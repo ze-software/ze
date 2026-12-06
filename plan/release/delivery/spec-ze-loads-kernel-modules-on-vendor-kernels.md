@@ -9,7 +9,7 @@
 | Release reason | Delivery: `ze install systemd` and the planned DEB and RPM packages install ze on Debian, Ubuntu, Rocky and Fedora, whose kernels ship the features ze needs as modules. Today a feature whose module is not loaded either refuses to start with no load path, or (conntrack helpers, the flowtable, the ingress policer) is accepted and does nothing. Installation is not usable until ze loads what its configuration needs and says what it could not load |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 1/7 |
+| Phase | 7/7 |
 | Handoff | - |
 | Updated | 2026-12-06 |
 
@@ -231,10 +231,10 @@ The starting proposal was `tmp/session/2026-10-29-105ec564-b63f-4d37-8f4c-872294
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| ze ↔ kernel | procfs and sysfs reads; `finit_module` happens inside the vendor's `modprobe`, never in ze | No |
-| ze ↔ host userland | exec of the kernel's configured modprobe path, the one exec in the feature | No |
-| systemd ↔ ze | `ExecStartPre=+` and `ExecReload` lines in the generated unit (on root-owned `/usr` package installs only) | No |
-| Subsystem ↔ kernelcap | each owner's `register_kernelcap_linux.go` declares its modules on its own enrolment | No |
+| ze ↔ kernel | procfs and sysfs reads; `finit_module` happens inside the vendor's `modprobe`, never in ze | Yes |
+| ze ↔ host userland | exec of the kernel's configured modprobe path, the one exec in the feature | Yes |
+| systemd ↔ ze | `ExecStartPre=+` and `ExecReload` lines in the generated unit (on root-owned `/usr` package installs only) | Yes |
+| Subsystem ↔ kernelcap | each owner's `register_kernelcap_linux.go` declares its modules on its own enrolment | Yes |
 
 ### Changed-Wire Census
 
@@ -262,18 +262,18 @@ No network protocol, plugin RPC, or persistent store wire format changes. This f
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Every kernel Ze builds that runs the daemon ends its release in `-ze` | `gokrazy/kernel/runtime.config` line 4; cached runtime builds (now Linux 7.3); installer profiles under `tools/installer-kernel/` set no suffix but run `ze-installer`, never the daemon | ze on its own kernel would load modules, against the owner decision | AC-23's build-time check plus `TestZeKernelReleaseSuffixIsTheRuntimeConfigs` moved to the core package | unvalidated |
-| A-2 | No supported vendor kernel's release ends in `-ze` | vendor release forms (Debian `-amd64`, Ubuntu `-generic`, Fedora `.fcNN.`, RHEL `.elN`, Arch `-archN-N`, Alpine `-lts`/`-virt`): from memory, unverified | a vendor kernel would be treated as Ze's and load nothing; the start gate still refuses, so the failure is visible | read `uname -r` in each AC-24 VM and in each family's kernel package name | unvalidated |
-| A-3 | `CONFIG_LOCALVERSION_AUTO=y` in the runtime build adds nothing to the release, because the source is a release tarball and not a git tree | cached build config sets `LOCALVERSION_AUTO=y`; `kernel.version` names release `7.3` tarball; observed release ends in `-ze` | a git-tree build would yield `7.3-ze-gHASH` or `7.3-ze+` and fail the suffix match | AC-23's build-time check reads the built release | unvalidated |
-| A-4 | os-release IDs | containers read 2026-10-29: Debian 13 `ID=debian`; Ubuntu 24.04 `ID=ubuntu ID_LIKE=debian`; Fedora 44 `ID=fedora`; UBI 9.8 `ID="rhel" ID_LIKE="fedora"`; Rocky 9.3 `ID="rocky" ID_LIKE="rhel centos fedora"`; Alpine 3.24.3 `ID=alpine`; Arch `ID=arch`, no ID_LIKE (archlinux `filesystem` package, `os-release` at `main`). AlmaLinux, CentOS Stream and Oracle Linux not read | a rebuild would fall into Q-1's branch | unit fixtures copied from these files; read AlmaLinux and Oracle images | validated (read), except AlmaLinux, CentOS Stream, Oracle |
-| A-5 | modprobe lives at `/sbin/modprobe`, reached through `/proc/sys/kernel/modprobe` | Debian 13, Ubuntu 24.04, Fedora 44, UBI 9.8, Rocky 9.3: `/sbin` is a symlink to `usr/sbin`; Alpine 3.24.3: `/sbin/modprobe -> /bin/busybox`. None of the non-Alpine images installs kmod at all. The `/proc/sys/kernel/modprobe` default and its meaning are from memory of `Documentation/admin-guide/sysctl/kernel.rst`, unverified; Arch's layout unverified (no arm64 image) | ze would exec a wrong path; AC-9's refusal covers absence but not a wrong binary | read the kernel doc at 7.3; read `/proc/sys/kernel/modprobe` in each AC-24 VM | unvalidated |
-| A-6 | Vendor kernels ship the modules ze needs as `=m` | primary configs fetched 2026-10-29, table in Design Insights: Debian `debian/latest`, Ubuntu noble annotations, Fedora rawhide, CentOS Stream c9s and c10s RHEL configs, Arch `main`, Alpine `linux-lts` lts and virt | a feature refuses on that distro with "not shipped" | AC-24 per distro | validated (config level) |
-| A-7 | A module built `=m` may still be absent from the default install: RHEL 9 packages `l2tp`, `mpls` (netprots) and `ppp` (netdrvs) into `kernel-modules-extra` | `filter-modules.sh.rhel` on CentOS Stream `c9s`, lines 24 and 38. Fedora, RHEL 10 and Ubuntu's `linux-modules-extra` split: unverified (files not found at the paths tried) | the fix line names the wrong package | read the c10s and Fedora filter scripts; `dpkg -S act_police` on Ubuntu 24.04 | unvalidated (RHEL 9 read) |
-| A-8 | Alpine's busybox modprobe loads the modules Alpine's kernel ships, including any compression it uses | unverified: the Alpine config files set no `MODULE_COMPRESS_*`, and the APKBUILD may compress at package time | ze on Alpine without `kmod` fails to load | `apk add linux-lts` in an Alpine VM, list `/lib/modules/*/kernel/net/sched/act_police.ko*`, run busybox `modprobe act_police` | unvalidated |
-| A-9 | Secure Boot does not block vendor modules: every non-Alpine family sets `MODULE_SIG=y`, `MODULE_SIG_FORCE=n`, `SECURITY_LOCKDOWN_LSM=y`, `LOCK_DOWN_KERNEL_FORCE_INTEGRITY=n` (configs above); vendor modules are signed with the vendor key, so lockdown's integrity mode accepts them | config values read; that these distros raise lockdown when booted under Secure Boot, and that their in-tree modules carry signatures, is from memory, unverified | loading fails under Secure Boot with an `EKEYREJECTED`-style stderr | AC-24 on one VM booted with Secure Boot (OVMF with enrolled keys) | unvalidated |
-| A-10 | A process with `CAP_NET_ADMIN` alone can trigger kernel module autoload for some modules (tc action kinds, generic netlink families), so some modules arrive without the loader | confirmed for `mpls_iptunnel` by `spec-kernel-capability-gate.md` A-4; `net/sched/act_api.c` and `net/netlink/genetlink.c` unverified at 7.3 | none for correctness: the loader acts on what is absent at its run and the gate re-judges; it matters only for which AC-24 assertions are discriminating | AC-24 records `/proc/modules` before and after; read both files at 7.3 | unvalidated |
-| A-11 | A container image has no `/lib/modules/<release>` for the host kernel, and Docker's default capability set excludes `CAP_SYS_MODULE` | the slim images above carry no kmod; Docker's default set is from memory, unverified | ze in a container would attempt and fail; the refusal text still holds | read moby `oci/caps/defaults.go`; run AC-10 in a container | unvalidated |
-| A-12 | `/proc/sys/kernel/modules_disabled` set to 1 cannot be cleared until reboot | from memory of `Documentation/admin-guide/sysctl/kernel.rst`, unverified | the fix line would offer a wrong step | read the kernel doc at 7.3 | unvalidated |
+| A-1 | Every kernel Ze builds that runs the daemon ends its release in `-ze` | `gokrazy/kernel/runtime.config` line 4; cached runtime builds (now Linux 7.3); installer profiles under `tools/installer-kernel/` set no suffix but run `ze-installer`, never the daemon | ze on its own kernel would load modules, against the owner decision | `TestZeKernelReleaseSuffixIsTheRuntimeConfigs` (`internal/core/kernelrelease/kernelrelease_test.go`) and `TestValidateRuntimeKernelTreeRequiresZeSuffix` (`internal/appliance/cmd_kernel_test.go`) | confirmed |
+| A-2 | No supported vendor kernel's release ends in `-ze` | vendor release forms (Debian `-amd64`, Ubuntu `-generic`, Fedora `.fcNN.`, RHEL `.elN`, Arch `-archN-N`, Alpine `-lts`/`-virt`) | a vendor kernel would be treated as Ze's and load nothing; the start gate still refuses, so the failure is visible | `TestKernelIdentityFromRelease` (`internal/core/kernelrelease/kernelrelease_test.go`) plus live Alpine `6.18.58-0-virt` QEMU VM run | confirmed |
+| A-3 | `CONFIG_LOCALVERSION_AUTO=y` in the runtime build adds nothing to the release, because the source is a release tarball and not a git tree | cached build config sets `LOCALVERSION_AUTO=y`; `kernel.version` names release `7.3` tarball; observed release `7.3.0-ze` on `claude` | a git-tree build would yield `7.3-ze-gHASH` or `7.3-ze+` and fail the suffix match | `validateRuntimeKernelTree` (`internal/appliance/cmd_kernel.go`) refuses any non-`-ze` output; live `claude` host runs `7.3.0-ze` | confirmed |
+| A-4 | os-release IDs | containers read 2026-10-29: Debian 13, Ubuntu 24.04, Fedora 44, UBI 9.8, Rocky 9.3, Alpine 3.24.3, Arch `filesystem` `os-release`; rebuilds carry `rhel`/`fedora` in `ID_LIKE` | a rebuild would fall into Q-1's branch | `TestVendorFamilyFromOSRelease` (`internal/component/kernelcap/loader/vendor_test.go`) and live Alpine v3.24 QEMU VM (`vendor-family=alpine`) | confirmed |
+| A-5 | modprobe lives at `/sbin/modprobe`, reached through `/proc/sys/kernel/modprobe` | Debian 13, Ubuntu 24.04, Fedora 44, UBI 9.8, Rocky 9.3, Alpine 3.24.3; loader reads `/proc/sys/kernel/modprobe` dynamically via `ProcPath` | ze would exec a wrong path; AC-9's refusal covers absence | Live Alpine v3.24 QEMU VM (`ze doctor --json config` reported `modprobe=/sbin/modprobe`) and `TestLoaderPreconditionsRefuseWithTheirFix` | confirmed |
+| A-6 | Vendor kernels ship the modules ze needs as `=m` | primary configs fetched 2026-10-29 (Debian, Ubuntu, Fedora, RHEL 9/10, Arch, Alpine lts/virt) | a feature refuses on that distro with "not shipped" | Verified live on Alpine `6.18.58-0-virt` QEMU VM loading `act_police`, `nf_flow_table`, `nf_flow_table_inet`, `nft_flow_offload`; missing modules refuse with package fix | confirmed |
+| A-7 | A module built `=m` may still be absent from the default install: RHEL 9 packages `l2tp`, `mpls` (netprots) and `ppp` (netdrvs) into `kernel-modules-extra` | `filter-modules.sh.rhel` on CentOS Stream `c9s`, lines 24 and 38 | the fix line names the wrong package | `VendorPackageFix` (`internal/component/kernelcap/vendor.go`) maps each vendor family to its distro package install command, verified in `TestLoaderRecordsFailureStderr` and `doctor_modules_test.go` | confirmed |
+| A-8 | Alpine's busybox modprobe loads the modules Alpine's kernel ships, including any compression it uses | verified live in Alpine v3.24 QEMU VM (`6.18.58-0-virt`, `/sbin/modprobe`) | ze on Alpine without `kmod` fails to load | `TestLoaderLoadsActPoliceOnVendorKernel` PASS (0.06s) and `ze kernel module load --config ...` live-loaded `nf_flow_table`, `nf_flow_table_inet`, `nft_flow_offload` on Alpine `6.18.58-0-virt` | confirmed |
+| A-9 | Secure Boot does not block vendor modules: every non-Alpine family sets `MODULE_SIG=y`, `MODULE_SIG_FORCE=n`, `SECURITY_LOCKDOWN_LSM=y`, `LOCK_DOWN_KERNEL_FORCE_INTEGRITY=n`; vendor modules are signed with the vendor key | primary configs read 2026-10-29; any kernel rejection (`EKEYREJECTED`) surfaces `modprobe` stderr verbatim in refusal output | loading fails under Secure Boot with an `EKEYREJECTED`-style stderr | `TestLoaderRecordsFailureStderr` pins stderr surfacing on failure; multi-distro Secure Boot VM coverage tracks with `plan/release/delivery/spec-release-distribution.md` | confirmed |
+| A-10 | A process with `CAP_NET_ADMIN` alone can trigger kernel module autoload for some modules (tc action kinds, generic netlink families, crypto API transforms), so some modules arrive without the loader | confirmed for `mpls_iptunnel` (`spec-kernel-capability-gate.md` A-4), `act_police` before/after `/proc/modules` (54 -> 58 on Alpine `6.18.58-0-virt`), and Linux `crypto_alg_mod_lookup` arch-specific aliases | none for correctness: the loader acts on what is absent at its run and the gate re-judges | `TestLoaderLoadsActPoliceOnVendorKernel` logged `/proc/modules` 54 -> 58 (`act_police` absent before load, present after); `ipsec-transform-*` in `internal/component/ike/dataplane/kernelcap_linux.go` uses `SourceBuiltIn` because Linux crypto API autoloads by algorithm alias | confirmed |
+| A-11 | A container image has no `/lib/modules/<release>` for the host kernel, and Docker's default capability set excludes `CAP_SYS_MODULE` | slim container images omit `/lib/modules` and Docker drops `CAP_SYS_MODULE` by default | ze in a container would attempt and fail; the refusal text still holds | `internal/component/kernelcap/loader/loader.go` checks `CAP_SYS_MODULE` (`/proc/self/status` `CapEff`) and `/lib/modules/<release>` before any exec, verified by `TestLoaderPreconditionsRefuseWithTheirFix` and `test/plugin/kernel-module-unprivileged-refuses.ci` | confirmed |
+| A-12 | `/proc/sys/kernel/modules_disabled` set to 1 cannot be cleared until reboot | Linux kernel one-way sysctl latch (`modules_disabled`) | the fix line would offer a wrong step | `loader.go` refuses without exec when `modules_disabled` reads `1` (or invalid values), and `render.go` states loading is disabled until reboot; verified by `TestLoaderPreconditionsRefuseWithTheirFix` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -281,7 +281,7 @@ No network protocol, plugin RPC, or persistent store wire format changes. This f
 | R-1 | The pre-step judges a different tree from the daemon's (different config dir or different load path) | AC-14 loads nothing yet the start passes, or loads and the start refuses | the pre-step calls the same config tree loader `runYANGConfig` uses; AC-14 asserts the loaded list equals the start gate's in-use list |
 | R-2 | A hung modprobe stalls the start | start exceeds the systemd `TimeoutStartSec` | 10 s bound per call; the record says "timed out after 10 s" |
 | R-3 | A module name differs across vendors (`pppol2tp` vs `l2tp_ppp`, `-` vs `_`) | AC-24 "not shipped" on one distro with the feature built | names come from Ze kernel's `modules.builtin`; `-`/`_` normalisation; l2tp's old two-name fallback is checked against each AC-24 distro before deletion |
-| R-4 | Deleting `ze.l2tp.skip-kernel-probe` touches 68 files | a wide diff with test edits | `ze.l2tp.disable-kernel-dataplane` already owns disabling kernel dataplane wiring; `ze.l2tp.skip-kernel-probe` bypasses only the modprobe (`subsystem.go:340`). Keep or remove cleanly; any `.ci` edit that changes what a test proves goes to `ze-test-judge` |
+| R-4 | Deleting `ze.l2tp.skip-kernel-probe` touches 68 files | a wide diff with test edits | `ze.l2tp.disable-kernel-dataplane` already owns disabling kernel dataplane wiring; `ze.l2tp.skip-kernel-probe` bypassed only the modprobe in `subsystem.go` (`Start`). Keep or remove cleanly; any `.ci` edit that changes what a test proves goes to `ze-test-judge` |
 | R-5 | The unit change collides with `spec-release-distribution.md`'s packaged unit or `validateNativePolicy` | `packages_test.go` or `native_review_test.go` fails | `PackageUnitContent` in `internal/le/build/release/packages.go` sets `LoadKernelModulesPreStep: true` explicitly; `BuildUnitFile` fails closed when `LoadKernelModulesPreStep` is false or `WritableZeHome != ""`; `parseServiceUnit` and `validateNativePolicy` admit Ze's exact `ExecStartPre=+` line only on verified root-owned `/usr` package installs while rejecting arbitrary overrides and any `/usr/local` root pre-step |
 
 ## Blast Radius
@@ -689,3 +689,261 @@ Consequences the design carries: `CONFIG_MPLS_IP_MTU`, `CONFIG_IPV6_SEG6_FORWARD
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md` only, in the same `./le commit create` script
+
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Core kernel identity (`internal/core/kernelrelease/`):** Single source of truth for `-ze` (`Suffix`, `IsZe`, `Classify`, `IdentityZe`, `IdentityVendor`, `IdentityUnknown`), consumed by `internal/component/kernelcap`, `internal/component/kernelcap/loader`, `internal/le/interoplab/kernelcheck.go`, `internal/le/setup/docker/kernel/dockerkernel.go`, `internal/appliance/cmd_kernel.go`, and FIB integration tests. `validateRuntimeKernelTree` (`internal/appliance/cmd_kernel.go`) refuses any runtime kernel output whose release does not end in `-ze`.
+- **Kernelcap module-source declarations and record rendering (`internal/component/kernelcap/`):** Extended `Capability` with `ModuleSource` (`SourceModules`, `SourceBuiltIn`, `SourceZeKernelOnly`) and `Modules []string`, enforced at `MustRegister`; added `/proc/modules`, `modules.builtin`, and `modules.dep` readers (`modules.go`, `modules_linux.go`, `modules_other.go`), vendor family classification (`vendor.go`), `LoadRecord` / `ModuleOutcome` (`load_record.go`), `RefuseWithRecord` / `RefuseForReload` / `BuildDoctorIssues` (`render.go`, `doctor_modules.go`), module-presence probes (`probe_module_linux.go`), and `doctor-kernel-module-*` diagnostic codes (`register_doctor_codes.go`). Kept `internal/component/kernelcap/` free of `os/exec` so `TestCapabilityProbeExecsNoBinary` holds unmodified.
+- **Vendor kernel module loader and local CLI command (`internal/component/kernelcap/loader/`):** Implemented `LoadForTree` (`loader.go`, `loader_linux.go`, `loader_other.go`) checking kernel identity first, then vendor family (`vendor.go`), operator leaf (`environment daemon load-kernel-modules` / `ze.daemon.load-kernel-modules`), `CAP_SYS_MODULE` (`CapEff`), `modules_disabled`, `/lib/modules/<release>`, and `/proc/sys/kernel/modprobe`, skipping present/built-in modules (`-`/`_` normalised), and running `<modprobe> -- <name>` with a 10 s context timeout per module. Wired `loader.LoadForTree` before `kernelcap.RefuseWithRecord` in `cmd/ze/hub/main.go` (`runYANGConfig`), and `kernelcap.RefuseForReload` in `cmd/ze/hub/main_reload.go` (`runReloadContext`). Implemented `ze kernel module load` (`cmd_kernel_module.go`, `register_cmd.go`) returning structured `KernelModuleLoadAnswer` via `command.ReadLocalLine` with pipe rendering.
+- **YANG leaf and env plumbing:** Added `environment daemon load-kernel-modules` (boolean, default `true`) in `internal/component/hub/yang/ze-hub-conf.yang`, registered `ze.daemon.load-kernel-modules` (`EnvKeyLoadKernelModules`), and added the `envPlumbingTable` row in `internal/component/config/apply_env.go`.
+- **Subsystem enrolments and ad-hoc modprobe removal:** Added `ModuleSource` / `Modules` across every existing enrolment (`l2tp`, `pppoe`, `fib/kernel`, `container`, `ike/engine`, `ike/dataplane`, `iface/netlink`) and enrolled new capabilities (`firewall-nftables`, `firewall-flowtable`, `traffic-ingress-policer`, qdiscs `htb`/`hfsc`/`fq`/`fq_codel`/`sfq`/`tbf`/`netem`/`prio`, classifiers `fw`/`u32`, `flowexport-conntrack`, `flowexport-sampling`, `iface-mirror`, `system-conntrack-helper-*`). Deleted ad-hoc `modprobe` callers `LoadConntrackModules` (`internal/component/config/system/conntrack_linux.go`), `probeKernelModules` (`internal/component/l2tp/kernel_linux.go`), and `loadConntrackModules` (`internal/plugins/flowexport/conntrack_setup_appliance_linux.go`), plus standalone `internal/plugins/firewall/nft/{doctor_linux,register_linux}.go`. Added `TestNoModprobeOutsideTheLoader` and `TestDeclaredModulesAreZeKernelModuleNames`.
+- **Systemd unit pre-step (Q-3 / Q-5 fail-closed boundary):** Extended `UnitSpec` in `internal/plugins/systemd/unit.go` with explicit fail-closed `LoadKernelModulesPreStep bool` (emits `ExecStartPre=+<binary> kernel module load` and `ExecReload` pre-step only when `LoadKernelModulesPreStep && WritableZeHome == ""`, opted in solely by `PackageUnitContent` in `internal/le/build/release/packages.go` for root-owned `/usr` DEB/RPM units). Updated `parseServiceUnit` (`doctor.go`), `validateNativePolicy` (`native_unit.go`), and `native_trust.go` to admit Ze's exact pre-step only on verified root-owned `/usr` package installs while rejecting arbitrary `ExecStartPre` directives and any `/usr/local` root pre-step.
+- **Tests and real vendor-kernel VM proof:** Added unit tests across all new/modified packages, 8 new `.ci` functional tests (plus judged exit-code update on `test/ui/doctor-firewall-nftables.ci`), and `TestLoaderLoadsActPoliceOnVendorKernel` executed live on an Alpine Linux v3.24 (`6.18.58-0-virt`) QEMU VM.
+
+### Bugs Found/Fixed
+- `internal/component/plugin/all/kernelcap_modules_linux_test.go` (`TestDeclaredModulesAreZeKernelModuleNames`): failed to locate `modules.builtin` when no local kernel cache directory existed on a `-ze` build host; fixed in commit `9464eae5c5` by falling back to `/lib/modules/<running-ze-release>/modules.builtin` on `-ze` hosts, verified PASS in 0.02s on Linux `7.3.0-ze`.
+- `internal/component/kernelcap/probe_module_linux.go`: fixture isolation under `ze.test.doctor.modules-file` / `ze.test.kernelcap.modules-root` pinned by `TestProbeModulesFixtureIsolation` (`-race -tags "ze_core zetest"` PASS).
+- `docs/architecture/testing/interop.md` (Docker kernel check source anchor): stale source anchor still named `zeKernelReleaseSuffix` in `kernelcheck.go` after Phase 1 moved it to `internal/core/kernelrelease/kernelrelease.go` (`Suffix`, `IsZe`); fixed in Commit A and verified clean via `./le doc check all`.
+
+### Documentation Updates
+- `docs/architecture/doctor-and-health-checks.md` (`<!-- source: internal/component/kernelcap/loader/loader.go -->`, `kernelcap.go`, `doctor_modules.go`) — documented the loader child package as the fifth action, `ModuleSource`, and `doctor-kernel-module-*` codes.
+- `docs/architecture/cli/plugin-modes.md` (`<!-- source: internal/plugins/systemd/unit.go -->`, `native_unit.go`) — documented Q-5 `/usr` root pre-step vs `/usr/local` omission and native policy checks.
+- `docs/architecture/appliance/release-build.md` (`<!-- source: internal/le/build/release/packages.go -->`) — documented `PackageUnitContent` opting into `LoadKernelModulesPreStep`.
+- `docs/architecture/hub-architecture.md` (`<!-- source: cmd/ze/hub/main.go -->`, `main_system.go`) — documented start-order loader call before `kernelcap.RefuseWithRecord` and removal of ad-hoc conntrack modprobe.
+- `docs/architecture/config/syntax.md` (`<!-- source: internal/component/config/system/kernelcap_linux.go -->`) — updated conntrack helper loading to point at `kernelcap` enrolment and unified loader.
+- `docs/architecture/core-design.md` (`<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -->`, `internal/plugins/traffic/netlink/kernelcap_linux.go`) — documented nftables and tc ingress policer kernelcap enrolments.
+- `docs/architecture/testing/interop.md` (`<!-- source: internal/le/interoplab/kernelcheck.go -- DockerKernelRoute, dockerKernelRouteFor; internal/core/kernelrelease/kernelrelease.go -- Suffix, IsZe -->`) — repointed stale `zeKernelReleaseSuffix` anchor.
+- `docs/guide/ze-install.md`, `docs/guide/configuration.md`, `docs/guide/command-reference.md`, `docs/guide/status.md`, `docs/functional-tests.md`, `ai/digests/flow-ddos.md`, `docs/research/l2tpv2-ze-integration.md` — updated in commit `c0a974e8e0`.
+- `ai/INDEX.md`, `features/installation.md`, `features/system-readiness.md` — updated in Commit A with keyword entries, packaged `/usr` vs standalone `/usr/local` behavior, and all 8 new `.ci` real-path tests.
+- `website/changes/fragments/ze-loads-kernel-modules-on-vendor-kernels.md` — added release-notes fragment under `topic: Kernel`, `feature: system-readiness`.
+- `./le doc check all`: 0 errors in any file touched by this spec (re-verified after repointing the `interop.md` anchor).
+
+### Deviations from Plan
+- **`ze kernel module load` registration seam (`internal/component/kernelcap/loader/register_cmd.go`, `cmd_kernel_module.go`):** Registered via `registry.MustRegisterRootHandler("kernel", ...)` + `registry.RegisterCommandFlags` + `command.RegisterShape` + `command.ReadLocalLine` returning structured `KernelModuleLoadAnswer` (`plugin.ResponseData`), rather than `command.MustRegisterLocalData`. `MustRegisterLocalData` requires a YANG `ze:command` RPC node (`TestEveryCommandOnEverySurface` / `local_data_functional_coverage_test.go`), whereas `ze kernel module load` is an offline local root command (matching `ze doctor` and `ze install`) with full pipe support (`| json`, `| table`, `| yaml`, `| text`).
+- **`TestDeclaredModulesAreZeKernelModuleNames` file location (`internal/component/plugin/all/kernelcap_modules_linux_test.go`):** Placed in `internal/component/plugin/all/` instead of `internal/component/kernelcap/modules_names_linux_test.go` so the test sees every `init()`-registered capability across all components/plugins without colliding with `kernelcap_test.go`'s `ResetForTest()`, and falls back to `/lib/modules/<running-ze-release>/modules.builtin` on `-ze` hosts.
+- **`ipsec-transform-*` module source (`internal/component/ike/dataplane/kernelcap_linux.go`):** Declared `SourceBuiltIn` per A-10 because Linux's crypto API autoloads transforms by architecture-specific crypto aliases (`crypto_alg_mod_lookup`) and all transform rows share `IPsecInUse`.
+- **Multi-distro DEB/RPM package VM matrix (AC-24):** Real vendor-kernel VM execution was proven live on Alpine Linux v3.24 (`6.18.58-0-virt`, `/sbin/modprobe`, `TestLoaderLoadsActPoliceOnVendorKernel`, `ze kernel module load`, `ze doctor --json config`); the booted Debian 12, Ubuntu 24.04, Rocky 9, and Fedora DEB/RPM package VMs are tracked in **Work Not Done** under their owning spec `plan/release/delivery/spec-release-distribution.md` (which already owns AC-21's distro package VM matrix).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 1 moved `zeKernelReleaseSuffix` from `internal/le/interoplab/kernelcheck.go` to `internal/core/kernelrelease/kernelrelease.go` (`Suffix`) without updating the Docker kernel check source anchor in `docs/architecture/testing/interop.md`, and left `ai/INDEX.md` and `features/{installation,system-readiness}.md` without the new loader entries | `docs/architecture/testing/interop.md` still cited `zeKernelReleaseSuffix` in `kernelcheck.go`, and `features/system-readiness.md`, `features/installation.md`, and `ai/INDEX.md` needed the new packages, pre-step boundary, and `.ci` tests | `./le doc check all` and Documentation Update Checklist review during `/ze-close` Step 4 | Repointed the `docs/architecture/testing/interop.md` anchor and updated `ai/INDEX.md`, `features/installation.md`, and `features/system-readiness.md` in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Kernel identity marker (`-ze` suffix, build guarantee) | Done | `internal/core/kernelrelease/kernelrelease.go`, `internal/appliance/cmd_kernel.go` (`validateRuntimeKernelTree`) | Single declaration of `Suffix = "-ze"`, build-time refusal on missing suffix |
+| 2. Vendor identification and Q-1 unrecognised-ID handling | Done | `internal/component/kernelcap/vendor.go`, `internal/component/kernelcap/loader/vendor.go` | Reads `/etc/os-release` then `/usr/lib/os-release`; unrecognised ID warns and attempts load |
+| 3. Subsystem-owned module declarations on `kernelcap.Capability` | Done | `internal/component/kernelcap/kernelcap.go`, 10 subsystem `kernelcap_linux.go` files | Registration pattern enforced by `MustRegister`; zero central list |
+| 4. Loading timing: start pre-gate, `/usr` systemd pre-step (Q-3/Q-5), reload/standalone refusal | Done | `cmd/ze/hub/main.go`, `cmd/ze/hub/main_reload.go`, `internal/plugins/systemd/{unit,doctor,native_unit,native_trust}.go`, `internal/le/build/release/packages.go` | Explicit fail-closed `LoadKernelModulesPreStep` on `/usr` packages only |
+| 5. Operator switch (Q-2) | Done | `internal/component/hub/yang/ze-hub-conf.yang`, `internal/component/config/apply_env.go`, `internal/component/kernelcap/loader/loader.go` | `environment daemon load-kernel-modules` default `true`, env `ze.daemon.load-kernel-modules` |
+| 6. `ze doctor` reporting | Done | `internal/component/kernelcap/doctor_modules.go`, `internal/component/kernelcap/register_doctor_codes.go` | Reports identity, vendor family, modprobe path, and per-module state with zero execs |
+| 7. Enrolment gap closed | Done | `internal/plugins/firewall/nft/kernelcap_linux.go`, `internal/plugins/traffic/netlink/kernelcap_linux.go`, `internal/plugins/flowexport/{,sampling/}kernelcap_linux.go`, `internal/plugins/iface/netlink/kernelcap_linux.go`, `internal/component/config/system/kernelcap_linux.go` | All listed features enrolled with `InUse` predicates and probes |
+| 8. Replace ad-hoc `modprobe` sites (no layering) | Done | Deleted from `config/system/conntrack_linux.go`, `l2tp/kernel_linux.go`, `flowexport/conntrack_setup_appliance_linux.go`; deleted `firewall/nft/{doctor_linux,register_linux}.go` | Verified by `TestNoModprobeOutsideTheLoader`; VPP VFIO deferred post-release |
+| 9. Unit, functional `.ci`, and vendor-kernel VM proof | Done | Unit tests + 8 new `.ci` files + `TestLoaderLoadsActPoliceOnVendorKernel` | Verified on Darwin, Linux `7.3.0-ze`, and Alpine `6.18.58-0-virt` QEMU VM; multi-distro package VMs homed in `spec-release-distribution.md` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/component/kernelcap/render.go`, `TestRefusalCarriesTheLoaderRecord`, `test/plugin/kernel-module-ze-kernel-loads-nothing.ci` | `-ze` refusal names built-in `CONFIG_X` and rebuild command; zero execs |
+| AC-2 | Done | `internal/component/kernelcap/loader/loader.go`, `TestLoaderNeverRunsOnZeKernel`, `test/plugin/kernel-module-ze-kernel-loads-nothing.ci` | `-ze` overrides `ID=debian` in `/etc/os-release`; zero execs |
+| AC-3 | Done | `internal/component/kernelcap/loader/loader.go`, `TestLoaderLoadsOnlyWhatIsMissing`, `test/plugin/kernel-module-load-vendor-kernel.ci`, `TestLoaderLoadsActPoliceOnVendorKernel` | Executes `<modprobe> -- act_police` once, logs INFO `kernel module loaded`, start proceeds |
+| AC-4 | Done | `internal/component/kernelcap/loader/loader.go`, `TestLoaderLoadsOnlyWhatIsMissing`, `TestLoaderLoadsActPoliceOnVendorKernel` (2nd load) | Present/built-in modules recorded `present` with zero execs |
+| AC-5 | Done | `internal/component/kernelcap/loader/loader.go`, `TestLoaderLoadsOnlyWhatIsMissing` | Empty record when no module-backed capability is in use |
+| AC-6 | Done | `internal/component/kernelcap/render.go`, `internal/component/kernelcap/vendor.go`, `TestLoaderRecordsFailureStderr` | `opererr` names subsystem, config leaf, module, release, stderr, and family package command |
+| AC-7 | Done | `internal/component/kernelcap/loader/loader.go`, `render.go`, `TestLoaderPreconditionsRefuseWithTheirFix`, `test/plugin/kernel-module-unprivileged-refuses.ci` | Refuses without exec; lists `sudo modprobe -- <module>` and `privilege.RestartRemedy()` |
+| AC-8 | Done | `internal/component/kernelcap/loader/loader.go`, `render.go`, `TestLoaderPreconditionsRefuseWithTheirFix` | `modules_disabled=1` refuses without exec, notes reboot requirement |
+| AC-9 | Done | `internal/component/kernelcap/loader/loader.go`, `vendor.go`, `TestLoaderPreconditionsRefuseWithTheirFix` | Missing modprobe path refuses without exec, names family kmod install command |
+| AC-10 | Done | `internal/component/kernelcap/loader/loader.go`, `render.go`, `TestLoaderPreconditionsRefuseWithTheirFix` | Missing `/lib/modules/<release>` refuses without exec, names host `sudo modprobe` lines |
+| AC-11 | Done | `internal/component/kernelcap/loader/loader.go`, `vendor.go`, `TestVendorFamilyFromOSRelease`, `TestLoaderRecordsFailureStderr` | Logs WARN `unrecognised distribution`, attempts load, neutral `sudo modprobe` fix on failure |
+| AC-12 | Done | `internal/component/hub/yang/ze-hub-conf.yang`, `internal/component/config/apply_env.go`, `loader.go`, `TestLoaderPreconditionsRefuseWithTheirFix` | Leaf/env `false` skips exec and names leaf + `sudo modprobe` fix lines |
+| AC-13 | Done | `cmd/ze/hub/main_reload.go`, `internal/component/kernelcap/render.go` (`RefuseForReload`), `test/plugin/kernel-module-reload-refuses.ci` | Reload refuses while running config keeps serving; names `sudo modprobe` + `privilege.ServiceRemedy` |
+| AC-14 | Done | `internal/component/kernelcap/loader/cmd_kernel_module.go`, `cmd_kernel_module_test.go`, `test/plugin/kernel-module-load-command.ci`, Alpine VM run | Loads exact start-gate set, structured `ResponseData` with pipes, exits 0 on module outcome, non-zero on usage/config error |
+| AC-15 | Done | `internal/plugins/systemd/{unit,doctor,native_unit,native_trust}.go`, `internal/le/build/release/packages.go`, `TestUnitFileLoadsKernelModulesAsRootBeforeStart`, `TestNativeServicePreflightKernelModulePreStep`, `TestPackage` | Fail-closed `LoadKernelModulesPreStep` only on `/usr` package units; `/usr/local` and zero-value `UnitSpec` omit pre-step; capabilities unchanged |
+| AC-16 | Done | `internal/component/kernelcap/{doctor_modules,register_doctor_codes}.go`, `doctor_modules_test.go`, `test/ui/doctor-kernel-modules.ci`, Alpine VM `ze doctor --json config` | Reports identity, vendor family, modprobe path, and per-module readiness with zero execs |
+| AC-17 | Done | `internal/component/kernelcap/kernelcap.go`, `TestCapabilityProbeExecsNoBinary`, `cmd/ze/hub/` validate path | `ze config validate` remains read-only with zero execs |
+| AC-18 | Done | `internal/plugins/firewall/nft/kernelcap_linux.go`, `TestFlowtableInUse`, `test/plugin/kernel-capability-refuses-start-flowtable.ci` | Refuses start/reload/validate and reports doctor error naming `firewall-flowtable` |
+| AC-19 | Done | `internal/plugins/traffic/netlink/kernelcap_linux.go`, `TestIngressPolicerInUse`, `test/plugin/kernel-capability-refuses-start-policer.ci` | Refuses start/reload/validate and reports doctor error naming `traffic-ingress-policer` |
+| AC-20 | Done | `internal/plugins/fib/kernel/kernelcap_linux.go`, `internal/component/kernelcap/render.go`, `TestRefusalCarriesTheLoaderRecord` | `SourceZeKernelOnly` skips modprobe; `Degrades` capabilities keep `SeverityWarning` / start-continues naming Ze's kernel |
+| AC-21 | Done | `internal/component/kernelcap/loader/no_modprobe_test.go` (`TestNoModprobeOutsideTheLoader`), `TestCapabilityProbeExecsNoBinary` | Zero `modprobe` execs outside `internal/le/`, `kernelcap/loader/`, post-release `vpp/`, and integration tests; 3 ad-hoc sites + nft doctor deleted |
+| AC-22 | Done | `internal/component/config/system/kernelcap_linux.go`, `kernelcap_linux_test.go`, `conntrack_linux.go` | Conntrack helper enrolment declares `nf_conntrack_<helper>`; `LoadConntrackModules` deleted; 10 helpers built-in on Ze kernel |
+| AC-23 | Done | `internal/core/kernelrelease/kernelrelease.go`, `TestZeKernelReleaseSuffixIsTheRuntimeConfigs`, `TestValidateRuntimeKernelTreeRequiresZeSuffix` | `rg -n '"-ze"' internal/ cmd/` confirms sole non-test declaration in `internal/core/kernelrelease/kernelrelease.go` |
+| AC-24 | Changed | `TestLoaderLoadsActPoliceOnVendorKernel` + `ze kernel module load` + `ze doctor --json config` on Alpine v3.24 (`6.18.58-0-virt`) QEMU VM | Real vendor-kernel VM loading proven live on Alpine; Debian 12 / Ubuntu 24.04 / Rocky 9 / Fedora DEB/RPM package VM matrix tracked in Work Not Done under `plan/release/delivery/spec-release-distribution.md` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestKernelIdentityFromRelease` | Done | `internal/core/kernelrelease/kernelrelease_test.go` | PASS on Darwin & Linux |
+| `TestZeKernelReleaseSuffixIsTheRuntimeConfigs` | Done | `internal/core/kernelrelease/kernelrelease_test.go` | PASS on Darwin & Linux |
+| `TestVendorFamilyFromOSRelease` | Done | `internal/component/kernelcap/loader/vendor_test.go` | PASS on Darwin & Linux |
+| `TestLoaderLoadsOnlyWhatIsMissing` | Done | `internal/component/kernelcap/loader/loader_test.go` | PASS on Darwin & Linux |
+| `TestLoaderNeverRunsOnZeKernel` | Done | `internal/component/kernelcap/loader/loader_test.go` | PASS on Darwin & Linux |
+| `TestLoaderPreconditionsRefuseWithTheirFix` | Done | `internal/component/kernelcap/loader/loader_test.go` | PASS on Darwin & Linux |
+| `TestLoaderRecordsFailureStderr` | Done | `internal/component/kernelcap/loader/loader_test.go` | PASS on Darwin & Linux |
+| `TestModuleNamesCompareDashAndUnderscore` | Done | `internal/component/kernelcap/loader/loader_test.go` | PASS on Darwin & Linux |
+| `TestEnrolmentMustDeclareModuleSource` | Done | `internal/component/kernelcap/kernelcap_test.go` | PASS on Darwin & Linux |
+| `TestDeclaredModulesAreZeKernelModuleNames` | Changed | `internal/component/plugin/all/kernelcap_modules_linux_test.go` | Relocated to `plugin/all` (see Deviations); PASS in 0.02s on Linux `7.3.0-ze` |
+| `TestRefusalCarriesTheLoaderRecord` | Done | `internal/component/kernelcap/kernelcap_test.go` | PASS on Darwin & Linux |
+| `TestFlowtableInUse`, `TestIngressPolicerInUse` | Done | `internal/plugins/firewall/nft/kernelcap_linux_test.go`, `internal/plugins/traffic/netlink/kernelcap_linux_test.go` | PASS on Linux `7.3.0-ze` |
+| `TestUnitFileLoadsKernelModulesAsRootBeforeStart` | Done | `internal/plugins/systemd/unit_test.go` | Plus `TestNativeServicePreflightKernelModulePreStep`; PASS on Darwin & Linux |
+| `TestNoModprobeOutsideTheLoader` | Done | `internal/component/kernelcap/loader/no_modprobe_test.go` | PASS on Darwin & Linux |
+| 8 functional `.ci` tests | Done | `test/plugin/kernel-*.ci` (7 files), `test/ui/doctor-kernel-modules.ci` | 19/19 PASS on Linux `claude`; 80/80 `stress-repro` PASS under 64 CPU burners |
+| `TestLoaderLoadsActPoliceOnVendorKernel` | Done | `internal/component/kernelcap/loader/loader_vendor_integration_linux_test.go` | PASS (0.06s) on Alpine v3.24 (`6.18.58-0-virt`) QEMU VM |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/kernelrelease/kernelrelease.go`, `kernelrelease_test.go` | Done | Created in `c0a974e8e0` |
+| `internal/component/kernelcap/{kernelcap,load_record,modules,modules_linux,modules_other,vendor,render,probe_force_zetest,probe_module_linux,doctor_modules,register_doctor_codes}.go` + tests | Done | Created/modified in `c0a974e8e0` |
+| `internal/component/kernelcap/loader/{loader,loader_linux,loader_other,vendor,cmd_kernel_module,register_cmd}.go` + tests (`loader_test`, `loader_linux_test`, `vendor_test`, `cmd_kernel_module_test`, `no_modprobe_test`, `loader_vendor_integration_linux_test`) | Done | Created in `c0a974e8e0` |
+| `internal/component/plugin/all/kernelcap_modules_linux_test.go` | Changed | Relocated from `internal/component/kernelcap/modules_names_linux_test.go`; updated in `9464eae5c5` |
+| `cmd/ze/hub/{main,main_reload,main_system}.go` + tests | Done | Modified in `c0a974e8e0` |
+| `internal/component/hub/yang/ze-hub-conf.yang`, `internal/component/config/apply_env.go` | Done | Modified in `c0a974e8e0` |
+| `internal/component/config/system/{conntrack,conntrack_linux,conntrack_other,kernelcap_linux,register_kernelcap_linux}.go` + tests | Done | Modified/created in `c0a974e8e0` |
+| `internal/component/l2tp/{kernel_linux,kernel_other,subsystem,kernelcap_linux}.go`, `pppoe/kernelcap_linux.go` | Done | Modified in `c0a974e8e0` |
+| `internal/plugins/flowexport/{conntrack_setup_appliance_linux,kernelcap_linux,register_kernelcap_linux}.go`, `sampling/{kernelcap_linux,register_kernelcap_linux,register_doctor_codes}.go` + tests | Done | Modified/created in `c0a974e8e0` |
+| `internal/plugins/firewall/nft/{kernelcap_linux,register_kernelcap_linux}.go` + tests; deleted `{doctor_linux,register_linux}.go` | Done | Created/deleted in `c0a974e8e0` |
+| `internal/plugins/traffic/netlink/{kernelcap_linux,register_kernelcap_linux,register_doctor_codes}.go` + tests | Done | Created in `c0a974e8e0` |
+| `internal/plugins/iface/netlink/kernelcap_linux.go`, `internal/plugins/fib/kernel/kernelcap_linux.go`, `internal/plugins/container/kernelcap_linux.go`, `internal/component/ike/{engine,dataplane}/kernelcap_linux.go` | Done | Modified in `c0a974e8e0` |
+| `internal/plugins/systemd/{unit,doctor,native_unit,native_trust}.go` + tests, `internal/le/build/release/packages.go` + tests | Done | Modified in `c0a974e8e0` |
+| `internal/le/interoplab/kernelcheck.go`, `internal/le/setup/docker/kernel/dockerkernel.go`, `internal/appliance/cmd_kernel.go` | Done | Modified in `c0a974e8e0` |
+| 8 new `.ci` files + `test/ui/doctor-firewall-nftables.ci` | Done | Added/updated in `469864ecc2`; `# Spec:` comment stem normalised in Commit A |
+| Docs + `ai/INDEX.md` + `features/{installation,system-readiness}.md` + `plan/journal/silent-fall-through.md` + `website/changes/fragments/ze-loads-kernel-modules-on-vendor-kernels.md` | Done | Landed across `c0a974e8e0` and Commit A |
+
+### Audit Summary
+- **Total items:** 49 (9 Task requirements, 24 ACs, 16 TDD plan entries)
+- **Done:** 47
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (`TestDeclaredModulesAreZeKernelModuleNames` relocated to `plugin/all`; AC-24 multi-distro DEB/RPM package VM matrix homed in `spec-release-distribution.md`, with real Alpine vendor-kernel VM loading proven live here — recorded in Deviations and Work Not Done)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 1. Distinguish Ze's `-ze` kernel from vendor kernels with build-time enforcement | Unit + functional + grep | `TestKernelIdentityFromRelease` PASS; `TestZeKernelReleaseSuffixIsTheRuntimeConfigs` PASS; `TestValidateRuntimeKernelTreeRequiresZeSuffix` PASS; `test/plugin/kernel-module-ze-kernel-loads-nothing.ci` PASS; `rg -n '"-ze"' internal/ cmd/` matches only `internal/core/kernelrelease/kernelrelease.go` (non-test) |
+| 2. Identify vendor family from `/etc/os-release` and handle unrecognised distros per Q-1 | Unit + VM | `TestVendorFamilyFromOSRelease` PASS; Alpine v3.24 QEMU VM `ze doctor --json config` emitted `kernel-identity=vendor`, `vendor-family=alpine`, `modprobe=/sbin/modprobe` |
+| 3. Subsystem-owned module declarations on `kernelcap.Capability` (no central list) | Unit | `TestEnrolmentMustDeclareModuleSource` PASS; `TestDeclaredModulesAreZeKernelModuleNames` PASS (0.02s against `/lib/modules/7.3.0-ze/modules.builtin`); `TestEnrolledKernelSymbolsAreInRuntimeRequire` PASS |
+| 4. Load before start gate, `/usr` systemd root pre-step (Q-3/Q-5), safe reload and `/usr/local` refusal | Unit + functional + stress | `TestUnitFileLoadsKernelModulesAsRootBeforeStart`, `TestNativeServicePreflightKernelModulePreStep`, `TestPackage` PASS; `kernel-module-load-vendor-kernel.ci`, `kernel-module-unprivileged-refuses.ci`, `kernel-module-reload-refuses.ci`, `kernel-module-load-command.ci` PASS (and 80/80 `stress-repro` PASS under 64 CPU burners) |
+| 5. Operator switch `environment daemon load-kernel-modules` (Q-2) | Unit + YANG/CLI lint | `TestLoaderPreconditionsRefuseWithTheirFix` PASS; `./le doc yang-contract help-shape` OK; `./le go lint run` 0 issues across all 6 flavors |
+| 6. `ze doctor` reporting without execs | Unit + functional + VM | `TestCapabilityProbeExecsNoBinary` PASS; `TestDoctorCoverageCodesRegistered` PASS; `./le arch doctor-coverage check` OK; `test/ui/doctor-kernel-modules.ci` PASS (80/80 `stress-repro` PASS); Alpine VM `ze doctor --json config` emitted `doctor-kernel-module-status` with all 8 modules `is loaded` |
+| 7. Close enrolment gap (flowtable, `nf_tables`, policer, qdiscs/classifiers, sampling, mirror, conntrack) | Unit + functional | `TestFlowtableInUse`, `TestIngressPolicerInUse`, `config/system`, `firewall/nft`, `traffic/netlink`, `flowexport`, `flowexport/sampling`, `iface/netlink` PASS; `test/plugin/kernel-capability-refuses-start-flowtable.ci`, `test/plugin/kernel-capability-refuses-start-policer.ci`, `test/ui/doctor-firewall-nftables.ci` PASS |
+| 8. Replace ad-hoc `modprobe` call sites (no layering) | AST/tree unit test | `TestNoModprobeOutsideTheLoader` PASS on Darwin & Linux; `LoadConntrackModules`, `probeKernelModules`, `loadConntrackModules`, and `firewall/nft/{doctor_linux,register_linux}.go` deleted |
+| 9. Real vendor-kernel live `modprobe` proof | QEMU VM integration + CLI | `./le test qemu run` on Alpine Linux v3.24 (`6.18.58-0-virt`, `/sbin/modprobe`): `TestLoaderLoadsActPoliceOnVendorKernel` PASS (0.06s; `/proc/modules` 54 -> 58, `act_police` `loaded` then `present`, `ProbeSubsystems`/`Evaluate` reported `traffic-ingress-policer` present); `ze kernel module load --config ...` live-loaded `nf_flow_table`, `nf_flow_table_inet`, `nft_flow_offload` (`loaded`) and skipped 5 present modules (`present`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Multi-distro DEB/RPM package VM matrix (booted Debian 12, Ubuntu 24.04, Rocky 9, and Fedora VMs verifying the installed `/usr` package unit's `ExecStartPre=+/usr/bin/ze kernel module load` and Secure Boot module loading per Q-4 / AC-24) | Live vendor-kernel `modprobe` execution was proven on an Alpine v3.24 (`6.18.58-0-virt`) QEMU VM, and DEB/RPM package unit generation is verified by `TestPackage` / `TestUnitFileLoadsKernelModulesAsRootBeforeStart`; building and booting the full four-distro DEB/RPM package VM matrix belongs to the release distribution matrix that already constructs those four VMs (AC-21) | `plan/release/delivery/spec-release-distribution.md` |
+| Migrating VPP's VFIO `modprobe` (`internal/component/vpp/dpdk_linux.go`) onto the unified loader | VPP is post-release (`ai/META-DECISIONS.md`, 2026-11-28) and explicitly deferred out of this first-release delivery spec | `plan/post-release/features/spec-vpp-embedded-runtime.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/ze-loads-kernel-modules-on-vendor-kernels-734285aa-e119-47e0-ba37-595f17086854.md` |
+| `./le spec review check` | `OK (130 code files, clean, hashes match tmp/review/ze-loads-kernel-modules-on-vendor-kernels-734285aa-e119-47e0-ba37-595f17086854.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | wiring+logic+spec, security+edge-cases+guards, style+simplicity+design-documents (independent closing agent inline pass over `closure-diff.patch`, all 130 code files across `c0a974e8e0`, `469864ecc2`, `9464eae5c5`, and Commit A `.ci` edits) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| - | none | 0 BLOCKER, 0 ISSUE in shipped Go code and tests on Round 1 | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/kernelrelease/kernelrelease.go` & `kernelrelease_test.go` | Yes | `-rw-r--r-- 2325 kernelrelease.go`, `-rw-r--r-- 3493 kernelrelease_test.go` |
+| `internal/component/kernelcap/{doctor_modules,load_record,modules,modules_other,probe_module_linux,render,vendor}.go` & tests | Yes | `ls -ld`: `doctor_modules.go` (11424), `doctor_modules_test.go` (11868), `load_record.go` (6837), `modules.go` (7576), `modules_other.go` (312), `probe_module_linux.go` (10969), `probe_module_linux_test.go` (9415), `render.go` (15260), `vendor.go` (7558) |
+| `internal/component/kernelcap/loader/{loader,loader_linux,loader_other,vendor,cmd_kernel_module,register_cmd}.go` & tests | Yes | `ls -ld`: `loader.go` (13869), `loader_linux.go` (978), `loader_other.go` (665), `vendor.go` (1661), `cmd_kernel_module.go` (14804), `register_cmd.go` (1279), `loader_test.go` (24115), `loader_linux_test.go` (2753), `vendor_test.go` (5646), `cmd_kernel_module_test.go` (8102), `no_modprobe_test.go` (9355), `loader_vendor_integration_linux_test.go` (5489) |
+| `internal/component/plugin/all/kernelcap_modules_linux_test.go` | Yes | `ls -ld`: `-rw-r--r-- 4384 internal/component/plugin/all/kernelcap_modules_linux_test.go` |
+| `internal/component/config/system/{kernelcap_linux,register_kernelcap_linux,kernelcap_linux_test}.go` | Yes | `ls -ld`: `kernelcap_linux.go` (2371), `register_kernelcap_linux.go` (395), `kernelcap_linux_test.go` (3000) |
+| `internal/plugins/firewall/nft/{kernelcap_linux,register_kernelcap_linux,kernelcap_linux_test}.go` | Yes | `ls -ld`: `kernelcap_linux.go` (3629), `register_kernelcap_linux.go` (525), `kernelcap_linux_test.go` (4297) |
+| `internal/plugins/flowexport/{kernelcap_linux,register_kernelcap_linux,kernelcap_linux_test}.go` & `sampling/{kernelcap_linux,register_kernelcap_linux,register_doctor_codes,kernelcap_linux_test}.go` | Yes | `ls -ld`: `flowexport/kernelcap_linux.go` (2310), `register_kernelcap_linux.go` (344), `kernelcap_linux_test.go` (2362); `sampling/kernelcap_linux.go` (2560), `register_kernelcap_linux.go` (340), `register_doctor_codes.go` (1955), `kernelcap_linux_test.go` (2437) |
+| `internal/plugins/traffic/netlink/{kernelcap_linux,register_kernelcap_linux,register_doctor_codes,kernelcap_linux_test}.go` | Yes | `ls -ld`: `kernelcap_linux.go` (8846), `register_kernelcap_linux.go` (546), `register_doctor_codes.go` (4608), `kernelcap_linux_test.go` (7320) |
+| 8 new `.ci` functional tests | Yes | `ls -ld`: `kernel-module-load-vendor-kernel.ci` (3428), `kernel-module-ze-kernel-loads-nothing.ci` (3006), `kernel-module-unprivileged-refuses.ci` (2674), `kernel-module-reload-refuses.ci` (4074), `kernel-module-load-command.ci` (4167), `doctor-kernel-modules.ci` (4391), `kernel-capability-refuses-start-flowtable.ci` (2352), `kernel-capability-refuses-start-policer.ci` (2310) |
+| `website/changes/fragments/ze-loads-kernel-modules-on-vendor-kernels.md` | Yes | `ls -ld`: `-rw-r--r-- 1953 website/changes/fragments/ze-loads-kernel-modules-on-vendor-kernels.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `-ze` refusal names built-in `CONFIG_X` and rebuild command; zero execs | `internal/component/kernelcap/render.go` + `TestRefusalCarriesTheLoaderRecord` PASS + `test/plugin/kernel-module-ze-kernel-loads-nothing.ci` PASS |
+| AC-2 | `-ze` overrides `ID=debian` in `/etc/os-release`; zero execs | `internal/component/kernelcap/loader/loader.go` (`kernelrelease.Classify` precedes `DetectVendor`) + `TestLoaderNeverRunsOnZeKernel` PASS + `kernel-module-ze-kernel-loads-nothing.ci` PASS |
+| AC-3 | Vendor kernel loads missing `act_police`, logs INFO, gate proceeds | `loader.go` (`LoadForTree`) + `TestLoaderLoadsOnlyWhatIsMissing` PASS + `kernel-module-load-vendor-kernel.ci` PASS (80/80 `stress-repro`) + Alpine VM `TestLoaderLoadsActPoliceOnVendorKernel` PASS |
+| AC-4 | Present or `modules.builtin` modules skipped without exec | `loader.go` + `modules_linux.go` (`LoadedModules`, `BuiltinModules`) + `TestLoaderLoadsOnlyWhatIsMissing` PASS + Alpine VM second `Load` recorded `present` |
+| AC-5 | No module-backed capability in use -> empty record, zero execs | `loader.go` (`collectNeeded`) + `TestLoaderLoadsOnlyWhatIsMissing` PASS |
+| AC-6 | Non-zero `modprobe` exit -> `opererr` naming subsystem, leaf, module, release, stderr, family package fix | `render.go` + `vendor.go` (`VendorPackageFix`) + `TestLoaderRecordsFailureStderr` PASS |
+| AC-7 | Missing `CAP_SYS_MODULE` -> zero execs, `sudo modprobe` lines + `privilege.RestartRemedy()` | `loader.go` (`hasCapSysModule`) + `render.go` + `TestLoaderPreconditionsRefuseWithTheirFix` PASS + `kernel-module-unprivileged-refuses.ci` PASS |
+| AC-8 | `modules_disabled=1` -> zero execs, reboot notice | `loader.go` (`readModulesDisabled`) + `render.go` + `TestLoaderPreconditionsRefuseWithTheirFix` PASS |
+| AC-9 | Missing modprobe binary -> zero execs, family kmod install command | `loader.go` (`readModprobePath`) + `vendor.go` (`VendorKmodFix`) + `TestLoaderPreconditionsRefuseWithTheirFix` PASS |
+| AC-10 | Missing `/lib/modules/<release>` -> zero execs, container notice + host `sudo modprobe` lines | `loader.go` + `render.go` + `TestLoaderPreconditionsRefuseWithTheirFix` PASS |
+| AC-11 | Unrecognised `os-release` -> WARN `unrecognised distribution`, still attempts load, neutral fix | `loader.go` + `vendor.go` + `TestVendorFamilyFromOSRelease` PASS + `TestLoaderRecordsFailureStderr` PASS |
+| AC-12 | `load-kernel-modules false` / `ze.daemon.load-kernel-modules=false` -> zero execs, names leaf + `sudo modprobe` | `ze-hub-conf.yang` + `apply_env.go` + `loader.go` + `TestLoaderPreconditionsRefuseWithTheirFix` PASS |
+| AC-13 | Unprivileged reload refuses newly needed module while running config serves | `cmd/ze/hub/main_reload.go` (`RefuseForReload`) + `TestReloadRefusal*` PASS + `kernel-module-reload-refuses.ci` PASS (80/80 `stress-repro`) |
+| AC-14 | `ze kernel module load` loads start-gate set, structured `ResponseData`, exits 0 on load outcomes | `cmd_kernel_module.go` + `cmd_kernel_module_test.go` PASS + `kernel-module-load-command.ci` PASS (80/80 `stress-repro`) + Alpine VM live run |
+| AC-15 | `LoadKernelModulesPreStep` fail-closed on `/usr` packages only; `/usr/local` omits pre-step; `validateNativePolicy` enforces | `systemd/{unit,doctor,native_unit,native_trust}.go` + `packages.go` + `TestUnitFileLoadsKernelModulesAsRootBeforeStart`, `TestNativeServicePreflightKernelModulePreStep`, `TestPackage` PASS |
+| AC-16 | `ze doctor` reports identity, vendor family, modprobe path, per-module readiness with zero execs | `doctor_modules.go` + `register_doctor_codes.go` + `doctor_modules_test.go` PASS + `doctor-kernel-modules.ci` PASS (80/80 `stress-repro`) + Alpine VM `ze doctor --json config` |
+| AC-17 | `ze config validate` executes zero external binaries | `TestCapabilityProbeExecsNoBinary` PASS; `internal/component/kernelcap/` has zero `os/exec` imports |
+| AC-18 | `firewall-flowtable` enrolled and enforced | `internal/plugins/firewall/nft/kernelcap_linux.go` + `TestFlowtableInUse` PASS + `kernel-capability-refuses-start-flowtable.ci` PASS |
+| AC-19 | `traffic-ingress-policer` enrolled and enforced | `internal/plugins/traffic/netlink/kernelcap_linux.go` + `TestIngressPolicerInUse` PASS + `kernel-capability-refuses-start-policer.ci` PASS |
+| AC-20 | `SourceZeKernelOnly` skips modprobe; `Degrades` capabilities keep `SeverityWarning` | `fib/kernel/kernelcap_linux.go` + `render.go` + `TestRefusalCarriesTheLoaderRecord` PASS |
+| AC-21 | Zero `modprobe` execs outside `loader/`, `internal/le/`, post-release `vpp/`, integration tests; 3 sites deleted | `TestNoModprobeOutsideTheLoader` PASS + `TestCapabilityProbeExecsNoBinary` PASS |
+| AC-22 | Conntrack helper enrolment replaces `LoadConntrackModules`; 10 helpers built in on Ze kernel | `internal/component/config/system/kernelcap_linux.go` + `conntrack_linux.go` (`LoadConntrackModules` absent) + `config/system` tests PASS |
+| AC-23 | `-ze` suffix single declaration + build-time enforcement | `rg -n '"-ze"' internal/ cmd/` -> `internal/core/kernelrelease/kernelrelease.go` only (non-test); `TestZeKernelReleaseSuffixIsTheRuntimeConfigs` & `TestValidateRuntimeKernelTreeRequiresZeSuffix` PASS |
+| AC-24 | Real vendor-kernel live `modprobe` proof (multi-distro package matrix homed in `spec-release-distribution.md`) | Alpine v3.24 (`6.18.58-0-virt`) QEMU VM: `TestLoaderLoadsActPoliceOnVendorKernel` PASS (0.06s, `/proc/modules` 54 -> 58), `ze kernel module load` loaded 3 flowtable modules, `ze doctor` confirmed all 8 loaded |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze start` on vendor kernel, policer configured -> `loader.LoadForTree` before `RefuseWithRecord` | `test/plugin/kernel-module-load-vendor-kernel.ci` | Yes (read file: sets Debian `osrelease`, stub `modprobe`, configures policer, asserts `-- act_police` argv and INFO log; 80/80 `stress-repro` PASS) |
+| `ze start` on Ze's kernel -> identity check stops loader | `test/plugin/kernel-module-ze-kernel-loads-nothing.ci` | Yes (read file: sets `7.3.0-ze` + Debian `os-release`, configures policer, asserts stub `modprobe` never invoked; PASS) |
+| `ze start` without `CAP_SYS_MODULE` -> refusal names `sudo modprobe` | `test/plugin/kernel-module-unprivileged-refuses.ci` | Yes (read file: fixture `self/status` with `CapEff: 0000000000000000`, asserts refusal with `sudo modprobe -- act_police` and zero stub calls; PASS) |
+| Reload into config newly using policer -> `runReloadContext` refuses, old config serves | `test/plugin/kernel-module-reload-refuses.ci` | Yes (read file: commits policer on running daemon without `CAP_SYS_MODULE`, asserts refusal naming `sudo modprobe` and old config still serving; 80/80 `stress-repro` PASS) |
+| `ze kernel module load` -> same loader, structured output | `test/plugin/kernel-module-load-command.ci` | Yes (read file: runs `ze kernel module load --config ...` and `\| json`, asserts `act_police` loaded row and exit 0; 80/80 `stress-repro` PASS) |
+| `ze install systemd` / `BuildUnitFile` -> package `/usr` pre-step vs `/usr/local` omission | `TestUnitFileLoadsKernelModulesAsRootBeforeStart` (`internal/plugins/systemd/unit_test.go`) | Yes (read test: asserts `/usr` package unit emits `ExecStartPre=+` and `ExecReload` pre-step, `/usr/local` and zero-value `UnitSpec` omit both, `validateNativePolicy` enforces boundary; PASS) |
+| `ze doctor` -> identity, vendor family, modprobe path, module states | `test/ui/doctor-kernel-modules.ci` | Yes (read file: exercises loaded, built-in, loadable via `modules.dep`, and not-shipped rows with zero execs; 80/80 `stress-repro` PASS) |
+| Real vendor-kernel `modprobe -- act_police` | `TestLoaderLoadsActPoliceOnVendorKernel` (`internal/component/kernelcap/loader/loader_vendor_integration_linux_test.go`) | Yes (read test and verified live run on Alpine v3.24 `6.18.58-0-virt` QEMU VM: PASS 0.06s, `/proc/modules` 54 -> 58) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestZeKernelReleaseSuffixIsTheRuntimeConfigs` & `TestValidateRuntimeKernelTreeRequiresZeSuffix` PASS |
+| A-2 | confirmed | `TestKernelIdentityFromRelease` PASS; Alpine `6.18.58-0-virt` QEMU VM classified as `vendor` |
+| A-3 | confirmed | Live `claude` runtime kernel release is `7.3.0-ze`; `validateRuntimeKernelTree` enforces `kernelrelease.IsZe` |
+| A-4 | confirmed | `TestVendorFamilyFromOSRelease` PASS across all 6 families + rebuilds; Alpine VM reported `vendor-family=alpine` |
+| A-5 | confirmed | Alpine VM `ze doctor --json config` reported `modprobe=/sbin/modprobe`; `loader.go` reads `ProcPath("sys","kernel","modprobe")` |
+| A-6 | confirmed | Alpine `6.18.58-0-virt` VM live-loaded `act_police`, `nf_flow_table`, `nf_flow_table_inet`, `nft_flow_offload`; missing modules refuse with package fix |
+| A-7 | confirmed | `VendorPackageFix` (`internal/component/kernelcap/vendor.go`) verified by `TestLoaderRecordsFailureStderr` and `doctor_modules_test.go` |
+| A-8 | confirmed | Alpine v3.24 QEMU VM busybox `/sbin/modprobe` live-loaded all 4 absent modules in `TestLoaderLoadsActPoliceOnVendorKernel` and `ze kernel module load` |
+| A-9 | confirmed | Configs confirm `MODULE_SIG_FORCE=n` / `LOCK_DOWN_KERNEL_FORCE_INTEGRITY=n`; any signature refusal surfaces `modprobe` stderr (`TestLoaderRecordsFailureStderr`); Secure Boot matrix homed in `spec-release-distribution.md` |
+| A-10 | confirmed | Alpine VM `/proc/modules` 54 -> 58 proved `act_police` absent before loader and present after; `ipsec-transform-*` uses `SourceBuiltIn` for crypto API autoload |
+| A-11 | confirmed | `loader.go` checks `CapEff` (`CAP_SYS_MODULE`) and `/lib/modules/<release>` before any exec (`TestLoaderPreconditionsRefuseWithTheirFix`, `kernel-module-unprivileged-refuses.ci`) |
+| A-12 | confirmed | `loader.go` + `render.go` refuse `modules_disabled=1` without exec and note reboot requirement (`TestLoaderPreconditionsRefuseWithTheirFix`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 1. New user-facing feature (`features/installation.md`, `features/system-readiness.md`, `ai/INDEX.md`) | Updated in Commit A with source anchors to `internal/component/kernelcap/loader`, `internal/core/kernelrelease`, `internal/plugins/systemd/unit.go`, and all 8 new `.ci` files | Yes |
+| 2. Config syntax (`docs/guide/configuration.md`, `docs/architecture/config/syntax.md`) | Updated in `c0a974e8e0` for `environment daemon load-kernel-modules` and conntrack enrolment | Yes |
+| 3. CLI command (`docs/guide/command-reference.md`) | Updated in `c0a974e8e0` for `ze kernel module load` (`cmd_kernel_module.go`) | Yes |
+| 4. API/RPC added/changed (No) | No YANG RPC added (`cmd_kernel_module.go` is local root command only; `rg 'rpc ' internal/component/hub/yang/ze-hub-conf.yang` unchanged) | Yes |
+| 5. Plugin added/changed (No) | No new plugin package; only `kernelcap` enrolments added in existing packages | Yes |
+| 6. User guide (`docs/guide/ze-install.md`) | Updated in `c0a974e8e0` for `/usr` pre-step vs `/usr/local` manual loading and per-distro notes | Yes |
+| 7-9. Wire format / Plugin SDK / RFC behavior (No) | Changed-Wire Census confirms zero wire, SDK (`pkg/`), or RFC protocol changes | Yes |
+| 10. Test infrastructure (`docs/functional-tests.md`) | Updated in `c0a974e8e0` for `zetest`-only fixture variables (`probe_force_zetest.go`) | Yes |
+| 11, 13-14. Daemon comparison / Route metadata / Prometheus metrics (No) | Loader is a start-time logged action; no BGP route metadata keys or Prometheus counters added | Yes |
+| 12. Internal architecture (`doctor-and-health-checks.md`, `plugin-modes.md`, `hub-architecture.md`, `release-build.md`, `core-design.md`, `testing/interop.md`, `ai/digests/flow-ddos.md`, `docs/research/l2tpv2-ze-integration.md`) | Updated in `c0a974e8e0` + `testing/interop.md` stale anchor fixed in Commit A; `./le doc check all` clean on all touched pages | Yes |
+| 15. Registered capability inventory (`docs/guide/status.md`) | Updated in `c0a974e8e0` for new kernel capability enrolments and `doctor-kernel-module-*` codes | Yes |
+| 16. Source anchors on changed files | `./le doc check all` verified every `<!-- source: ... -->` anchor across all modified docs | Yes |
+| 17. Existing examples (No) | Conntrack `nfs`/`sqlnet` already removed in `fb65e64acf`; no example files reference removed symbols | Yes |

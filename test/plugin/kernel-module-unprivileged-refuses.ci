@@ -6,7 +6,7 @@
 #           A unit test checks render.go in isolation; only running the real ze
 #           daemon proves runYANGConfig publishes the PreconditionNoCapability
 #           record, skips exec, and formats the full opererr refusal on stderr.
-# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-7
+# Spec: spec-ze-loads-kernel-modules-on-vendor-kernels AC-7
 # VALIDATES: AC-7 (unprivileged start refusal without executing modprobe).
 # PREVENTS: unprivileged ze invoking modprobe and failing with raw permission
 #           errors instead of actionable `sudo modprobe -- <module>` commands.

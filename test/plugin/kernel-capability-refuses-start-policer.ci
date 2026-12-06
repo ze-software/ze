@@ -7,7 +7,7 @@
 #           A unit test checks ingressPolicerInUse in isolation; only running
 #           ze proves the enrolment is registered via init() and reaches doctor,
 #           config validate, and daemon start end to end.
-# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-19
+# Spec: spec-ze-loads-kernel-modules-on-vendor-kernels AC-19
 # VALIDATES: AC-19 (traffic-ingress-policer enrolment refuses start, validate,
 #            and doctor when CONFIG_NET_ACT_POLICE is absent).
 # PREVENTS: an ingress policer configuration starting silently on a kernel

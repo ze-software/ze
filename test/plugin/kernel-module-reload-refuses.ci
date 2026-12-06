@@ -7,7 +7,7 @@
 #           A unit test calls RefuseForReload directly; only a live daemon
 #           SIGHUP reload proves runReloadContext rejects the candidate before
 #           ReloadConfig while keeping the previous running config intact.
-# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-13
+# Spec: spec-ze-loads-kernel-modules-on-vendor-kernels AC-13
 # VALIDATES: AC-13 (reload refusal on vendor kernel without CAP_SYS_MODULE, zero
 #            modprobe calls, running configuration preserved).
 # PREVENTS: live reload installing a feature whose kernel module is missing or

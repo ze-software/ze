@@ -7,7 +7,7 @@
 #           A unit test injects a fake runner; only running the real ze binary
 #           with a recording modprobe stub proves no code path execs modprobe
 #           on a -ze kernel.
-# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-1, AC-2
+# Spec: spec-ze-loads-kernel-modules-on-vendor-kernels AC-1, AC-2
 # VALIDATES: AC-1 (-ze kernel refusal names the built-in symbol and rebuild
 #            command with zero external execs) and AC-2 (-ze identity overrides
 #            ID=debian in os-release).

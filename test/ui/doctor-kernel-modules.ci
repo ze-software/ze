@@ -8,7 +8,7 @@
 #           Unit tests call evaluateKernelModules directly; only the real CLI
 #           proves the check is registered in doctor, reads the zetest fixture
 #           overrides, and emits registered diagnostic codes.
-# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-16
+# Spec: spec-ze-loads-kernel-modules-on-vendor-kernels AC-16
 # VALIDATES: AC-16 (`ze doctor` kernel-modules check on vendor kernels and
 #            silence on -ze kernels, zero modprobe execs).
 # PREVENTS: missing doctor registration, wrong diagnostic codes, or noisy

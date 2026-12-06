@@ -7,7 +7,7 @@
 #           Unit tests invoke runKernelModuleLoad with an injected loader func;
 #           only the real `ze` binary proves root handler wiring, config loading
 #           through ReadConfigForStart, pipe rendering, and exit codes.
-# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-14
+# Spec: spec-ze-loads-kernel-modules-on-vendor-kernels AC-14
 # VALIDATES: AC-14 (`ze kernel module load` text output, `| json` pipe output,
 #            exit 0 on module load failure, exit 1 on config/usage errors).
 # PREVENTS: the systemd ExecStartPre pre-step breaking on module failure or

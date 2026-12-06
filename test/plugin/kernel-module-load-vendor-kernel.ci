@@ -9,7 +9,7 @@
 #           before kernelcap.Refuse, executes the real binary named in
 #           /proc/sys/kernel/modprobe with `-- <module>`, and re-probes
 #           /proc/modules cleanly.
-# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-3, AC-4
+# Spec: spec-ze-loads-kernel-modules-on-vendor-kernels AC-3, AC-4
 # VALIDATES: AC-3 (vendor-kernel modprobe execution and INFO log before start
 #            gate) and AC-4 (already-loaded and modules.builtin modules skipped).
 # PREVENTS: missing vendor modules failing daemon start when modprobe can load

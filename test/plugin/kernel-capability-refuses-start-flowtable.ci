@@ -7,7 +7,7 @@
 #           A unit test checks firewallFlowtableInUse in isolation; only running
 #           ze proves the enrolment is registered via init() and reaches doctor,
 #           config validate, and daemon start end to end.
-# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-18
+# Spec: spec-ze-loads-kernel-modules-on-vendor-kernels AC-18
 # VALIDATES: AC-18 (firewall-flowtable enrolment refuses start, validate, and
 #            doctor when CONFIG_NFT_FLOW_OFFLOAD is absent).
 # PREVENTS: a firewall flowtable configuration starting silently on a kernel
