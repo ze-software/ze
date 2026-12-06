@@ -35,7 +35,7 @@ func TestOwnLinkLocalNotPairedWithAnotherRoutersGlobalOnTheSharedLink(t *testing
 	peer, conn := newOneHopInternalPeer(t)
 	route := staticRouteAt("2001:db8:77::/64", "2001:db8:1::99")
 
-	sent := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{route}, false, 4096, false)
+	sent := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{route}, false, 4096)
 
 	require.Len(t, sent, 1, "the route reached the wire")
 	written := string(conn.written())

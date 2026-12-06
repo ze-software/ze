@@ -87,7 +87,7 @@ func TestLinkLocalOwnAddressIncludedForDirectlyConnectedOriginatedRoute(t *testi
 	peer, conn := newOneHopInternalPeer(t)
 	route := StaticRoute{Prefix: netip.MustParsePrefix("2001:db8:77::/64"), NextHop: bgptypes.NewNextHopSelf()}
 
-	sent := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{route}, false, 4096, false)
+	sent := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{route}, false, 4096)
 
 	require.Len(t, sent, 1, "the route reached the wire")
 	assert.Contains(t, string(conn.written()), string(mpReachIPv6Attr(t, llAnnounceNLRI, "2001:db8:1::1", "fe80::1")),
@@ -109,7 +109,7 @@ func TestLinkLocalOwnAddressNotIncludedForRouteThroughAnotherRouter(t *testing.T
 	peer, conn := newOneHopInternalPeer(t)
 	route := staticRouteAt("2001:db8:77::/64", "2001:db8:dead::9")
 
-	sent := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{route}, false, 4096, false)
+	sent := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{route}, false, 4096)
 
 	require.Len(t, sent, 1, "the route reached the wire")
 	written := string(conn.written())
@@ -159,7 +159,7 @@ func TestLinkLocalBothAddressesSetTheWireLengthOctetToThirtyTwo(t *testing.T) {
 	peer, conn := newOneHopInternalPeer(t)
 	route := StaticRoute{Prefix: netip.MustParsePrefix("2001:db8:77::/64"), NextHop: bgptypes.NewNextHopSelf()}
 
-	sent := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{route}, false, 4096, false)
+	sent := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{route}, false, 4096)
 
 	require.Len(t, sent, 1, "the route reached the wire")
 	length, field := mpReachNextHopField(t, conn.written())
@@ -183,7 +183,7 @@ func TestLinkLocalSingleAddressSetsTheWireLengthOctetToSixteen(t *testing.T) {
 	peer, conn := newOneHopInternalPeer(t)
 	route := staticRouteAt("2001:db8:77::/64", "2001:db8:dead::9")
 
-	sent := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{route}, false, 4096, false)
+	sent := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{route}, false, 4096)
 
 	require.Len(t, sent, 1, "the route reached the wire")
 	length, field := mpReachNextHopField(t, conn.written())
@@ -212,7 +212,7 @@ func TestLinkLocalSecondConditionNeverReachesTheWire(t *testing.T) {
 	peer, conn := newOneHopInternalPeer(t)
 	route := staticRouteAt("2001:db8:77::/64", "2001:db8:1::2")
 
-	peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{route}, false, 4096, false)
+	peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{route}, false, 4096)
 
 	assert.Empty(t, conn.written(), "a route naming the peer's own address as next hop is withheld")
 }

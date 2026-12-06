@@ -98,8 +98,8 @@ func staticWireNextHopsAfterDelta(prev map[string]netip.Addr, surviving []Static
 // The returned slice is one allocation per call. Both callers run once per
 // session establishment or once per reload, so this is a control-plane cost and
 // not a per-UPDATE one (ai/rules/performance.md).
-func (p *Peer) sendStaticRoutes(session *Session, routes []StaticRoute, group bool, maxMsgSize int, prefixSIDAllowed bool) []StaticRoute {
-	sent, _ := p.sendStaticRoutesWithNextHops(session, routes, group, maxMsgSize, prefixSIDAllowed)
+func (p *Peer) sendStaticRoutes(session *Session, routes []StaticRoute, group bool, maxMsgSize int) []StaticRoute {
+	sent, _ := p.sendStaticRoutesWithNextHops(session, routes, group, maxMsgSize, false)
 	return sent
 }
 

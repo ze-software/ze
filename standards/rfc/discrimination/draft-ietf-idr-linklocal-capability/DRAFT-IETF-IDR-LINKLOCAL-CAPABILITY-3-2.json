@@ -3,23 +3,23 @@
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-3-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_announce_test.go::TestLinkLocalBothAddressesSetTheWireLengthOctetToThirtyTwo",
-    "unit-sha": "2712bcc177979816",
+    "unit-sha": "c02c807ed0e3b622",
     "claim-sha": "f943ab27b1e650d5",
     "route": "revert",
     "producer": "internal/core/bgp/attribute/mpnlri.go::nextHopLen",
     "producer-sha": "894ab2b4e7e7a9f8",
-    "break": "body of nextHopLen replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of nextHopLen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-3-2",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_announce_test.go::TestLinkLocalSingleAddressSetsTheWireLengthOctetToSixteen",
-    "unit-sha": "376da1e4275f5447",
+    "unit-sha": "0225e7070972a96a",
     "claim-sha": "becdfa8c8b442cd7",
     "route": "revert",
     "producer": "internal/core/bgp/attribute/mpnlri.go::nextHopLen",
     "producer-sha": "894ab2b4e7e7a9f8",
-    "break": "body of nextHopLen replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of nextHopLen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-3-2",

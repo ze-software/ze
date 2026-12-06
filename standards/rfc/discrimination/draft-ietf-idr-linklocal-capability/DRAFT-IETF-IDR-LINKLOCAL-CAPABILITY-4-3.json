@@ -25,22 +25,22 @@
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_announce_test.go::TestLinkLocalOwnAddressIncludedForDirectlyConnectedOriginatedRoute",
-    "unit-sha": "d782d91028f60f6d",
+    "unit-sha": "bcba5118f9e3ad24",
     "claim-sha": "4ce31e9e8c7bae64",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHopFor",
     "producer-sha": "9a08203bd65ccdc4",
-    "break": "body of linkLocalNextHopFor replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of linkLocalNextHopFor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-3",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_announce_test.go::TestLinkLocalOwnAddressNotIncludedForRouteThroughAnotherRouter",
-    "unit-sha": "563fa5eeec3f14a1",
+    "unit-sha": "a9044f44475ef859",
     "claim-sha": "c1a6e869347ea484",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
-    "producer-sha": "602df978457d6505",
+    "producer-sha": "856f237f52f5eac1",
     "break": "body of linkLocalNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
