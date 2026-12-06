@@ -241,13 +241,8 @@ ze-iface:interface-create-bridge
 ze-iface:interface-create-dummy
 ze-iface:interface-create-veth
 ze-iface:interface-delete
-ze-iface:interface-down
-ze-iface:interface-mac
-ze-iface:interface-migrate
-ze-iface:interface-mtu
 ze-iface:interface-unit-add
 ze-iface:interface-unit-del
-ze-iface:interface-up
 ze-iface:monitor-interface-rate
 ze-iface:monitor-system-netlink
 ze-iface:show-arp

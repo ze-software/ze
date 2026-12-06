@@ -5,6 +5,7 @@ module ze-iface-api {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
     description "Interface management RPC definitions with typed parameters";
+    revision 2026-12-06 { description "Remove rpc interface-migrate; interface migration is declarative through configuration and commit."; }
     revision 2026-04-04 { description "Initial revision"; }
 
     rpc interface-create-dummy {
@@ -148,39 +149,6 @@ into <name>.<vid> and deletes that device.";
                 description "The 802.1Q tag of the unit to remove. The device deleted is
 <name>.<vid>. A tag outside 1 to 4094 is refused before the handler runs.";
                 ze:help "VLAN ID (1-4094)";
-            }
-        }
-    }
-    rpc interface-migrate {
-        description "Ze runs five phases in a fixed order. It creates the
-destination interface where a create keyword names dummy, veth or bridge, then
-adds the address there. Phase 3 waits for the BGP listener-ready event on the
-new address. Phase 4 removes the address from the source, and phase 5 removes
-the source interface. Phase 4 does not start until phase 3 confirms, and a
-failure at any phase rolls the earlier phases back. The wait is 30 seconds
-where no timeout value is given.";
-        ze:help "Make-before-break IP migration between interfaces.";
-        input {
-            leaf from {
-                type string;
-                mandatory true;
-                description "The source, written as name.unit, where unit 0 is the interface
-itself. The address leaves it in phase 4, after BGP confirms readiness on the destination.";
-                ze:help "Source interface.unit (e.g. eth0.0)";
-            }
-            leaf to {
-                type string;
-                mandatory true;
-                description "The destination, written as name.unit. The address is added
-there in phase 2, before it leaves the source.";
-                ze:help "Destination interface.unit (e.g. eth1.0)";
-            }
-            leaf address {
-                type string;
-                mandatory true;
-                description "An IPv4 or IPv6 address with its prefix length. Phase 3 matches
-the BGP listener-ready event on the address part alone.";
-                ze:help "IP address to migrate (CIDR)";
             }
         }
     }

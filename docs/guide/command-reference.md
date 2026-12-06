@@ -1773,7 +1773,6 @@ ze interface unit add <name> <id> [vlan-id <vid>]  # Add a logical unit
 ze interface unit del <name> <id>  # Delete a logical unit
 ze interface addr add <name> unit <id> <cidr>      # Add IP address
 ze interface addr del <name> unit <id> <cidr>      # Remove IP address
-ze interface migrate from .. to .. address ..  # Make-before-break migration (requires daemon)
 ```
 
 **`show interface name <name> detail`** (and the standalone
@@ -3307,26 +3306,7 @@ without underflow.
 <!-- source: internal/component/iface/cmd/clear.go -- handleClearInterfaceCounters -->
 <!-- source: internal/component/iface/counters.go -- baselineStore, applyBaseline (wrap rebases) -->
 <!-- source: internal/component/iface/dispatch.go -- ResetCounters, GetStats/ListInterfaces/GetInterface apply baseline -->
-
-**migrate grammar (dispatched to the running daemon over SSH as
-`request interface migrate`):**
-
-```
-ze interface migrate [--user <name>] from <iface>.<unit> to <iface>.<unit> address <cidr> [create <type>] [timeout <duration>]
-```
-
-| Keyword | Purpose |
-|---------|---------|
-| `from <iface>.<unit>` | Source interface and unit (required) |
-| `to <iface>.<unit>` | Destination interface and unit (required) |
-| `address <cidr>` | IP address to migrate (required) |
-| `create <type>` | Create the destination interface: dummy, veth, bridge |
-| `timeout <duration>` | BGP readiness wait (default: 30s) |
-
-These five are grammar the daemon reads, not client flags: the daemon refuses a
-flag-shaped token before any handler runs. `--user` is the one flag this command
-interprets itself, and it comes before the first keyword.
-<!-- source: internal/component/iface/cli/main.go -- Run; internal/component/iface/cli/show.go -- cmdShow; internal/component/iface/cli/migrate.go -- cmdMigrate -->
+<!-- source: internal/component/iface/cli/main.go -- Run; internal/component/iface/cli/show.go -- cmdShow -->
 
 ### ze exabgp
 
@@ -3682,8 +3662,8 @@ still goes to stdout and the exit code stays 0, so a pipeline is unaffected. See
 
 ### --user / -u flag (all client CLIs)
 
-`ze cli`, `ze bgp plugin cli`, `ze signal`, `ze config set`, `ze config edit`,
-and `ze interface migrate` accept `--user <name>` (long) and `-u <name>`
+`ze cli`, `ze bgp plugin cli`, `ze signal`, `ze config set`, and
+`ze config edit` accept `--user <name>` (long) and `-u <name>`
 (short) to override the bootstrap super-admin username. Without the flag,
 the CLI uses the username stored for the selected zefs SSH target. By default it
 follows `meta/ssh/default`, then reads `meta/ssh/<host>/<port>/username`.

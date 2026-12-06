@@ -14,6 +14,7 @@
 | When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed. If Ze cannot persist the marker, restart, reboot and full-store restore report the error and keep the running daemon and peers. A rejected restore discards its unaccepted snapshot. | A successful acknowledgement or a teardown after marker publication failed | plan/records/ruling-bgp-graceful-restart-marker.md | 2026-12-01 |
 | In `\| text` and `\| table` output, a record holding scalar keys beside a nested list renders its scalar key-value block above and each nested list full-width below under its key heading, and a list holding a single object renders vertically as key-value rows instead of horizontal columns; structured formats (`\| json`, `\| yaml`, `\| ndjson`, `\| raw`) keep their data shape unchanged | Nesting a sibling list inside the right-hand value column of a key-value record; rendering a single-object list as horizontal columns in `\| text` or `\| table`; changing structured JSON, YAML, NDJSON, or raw payloads to achieve the layout | plan/records/ruling-cli-table-layout-and-single-row.md | 2026-12-06 |
 | BGP peer `capabilities` and `statistics` views are declared command-owned pipe operations (`\| capabilities` and `\| statistics`) on `show bgp`, `show bgp family`, and `show bgp peer <sel> detail` (moving onto bare `show bgp peer` when `spec-fixit-selector-narrows-through-a-pipe.md` lands), never subcommands under `show bgp peer`; `RegisterChildBoundary` confines a parent command's declared pipe filters to the parent just like its shapes, columns, and aliases | Subcommands `show bgp peer <sel> capabilities` or `show bgp peer <sel> statistics` (or `show bgp peer capabilities \| limit ...`); leaking `show bgp`'s declared pipe filters to unrelated `show bgp *` children | plan/records/ruling-cli-table-layout-and-single-row.md | 2026-12-06 |
+| Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing and `commit`; no `request interface` command (`migrate`, `up`, `down`, `mtu`, `mac`) exists | Adding or restoring `request interface` (`migrate`, `up`, `down`, `mtu`, `mac`), `ze interface migrate`, or any `request interface` mutation command | plan/records/ruling-no-request-interface-mutations.md | 2026-12-06 |
 
 ## Facts
 
@@ -3666,14 +3667,13 @@ the source location, and the reason, which quotes the pattern.
 
 A container that names an object declares the value the operator types after
 its keyword, once, and every command under it takes that value:
-`request interface <name> up`, `<name> down`, `<name> mtu <bytes>` share one
-`name` leaf on the `interface` container. `inheritArgDefs`
+`request peer <selector> pause`, `<selector> resume`, and `<selector> flush`
+share one `selector` leaf on the `peer` container. `inheritArgDefs`
 (`config/yang/command.go`) carries such a leaf down to each command after every
 module is merged, anchored to the container's name (`WithAnchor`), and the renderer
 places the value right after that keyword. The command under such a container
 that acts on no single member of the set states `ze:inherit "none"`:
-`show bgp peer list` reads every peer, and `request interface migrate` names two
-interfaces of its own. The dispatcher binds the bare token after the anchor
+`show bgp peer list` reads every peer. The dispatcher binds the bare token after the anchor
 keyword to the leaf anchored there (`anchoredDef`, `plugin/server/command.go`),
 and a surface that builds a command from a name-to-value map writes the value
 at that same place through `command.WriteInvocation` (`arguments.go`), which

@@ -293,72 +293,6 @@ func TestParseAddrArgs(t *testing.T) {
 	}
 }
 
-func TestParseIfaceUnit(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		input    string
-		wantName string
-		wantUnit int
-		wantOK   bool
-	}{
-		{
-			name:     "eth0.0",
-			input:    "eth0.0",
-			wantName: "eth0",
-			wantUnit: 0,
-			wantOK:   true,
-		},
-		{
-			name:     "eth0.100",
-			input:    "eth0.100",
-			wantName: "eth0",
-			wantUnit: 100,
-			wantOK:   true,
-		},
-		{
-			name:   "no dot",
-			input:  "eth0",
-			wantOK: false,
-		},
-		{
-			name:   "empty name before dot",
-			input:  ".0",
-			wantOK: false,
-		},
-		{
-			name:   "empty unit after dot",
-			input:  "eth0.",
-			wantOK: false,
-		},
-		{
-			name:   "negative unit",
-			input:  "eth0.-1",
-			wantOK: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			gotName, gotUnit, gotOK := parseIfaceUnit(tt.input)
-			if gotOK != tt.wantOK {
-				t.Fatalf("parseIfaceUnit(%q) ok = %v, want %v", tt.input, gotOK, tt.wantOK)
-			}
-			if !tt.wantOK {
-				return
-			}
-			if gotName != tt.wantName {
-				t.Errorf("parseIfaceUnit(%q) name = %q, want %q", tt.input, gotName, tt.wantName)
-			}
-			if gotUnit != tt.wantUnit {
-				t.Errorf("parseIfaceUnit(%q) unit = %d, want %d", tt.input, gotUnit, tt.wantUnit)
-			}
-		})
-	}
-}
-
 func TestCmdUp(t *testing.T) {
 	t.Parallel()
 
@@ -549,29 +483,6 @@ func TestCmdRoutes(t *testing.T) {
 			t.Parallel()
 			if got := cmdRoutes(tt.args); got != tt.want {
 				t.Errorf("cmdRoutes(%v) = %d, want %d", tt.args, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestCmdMigrate(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		args []string
-		want int
-	}{
-		// nil args: fs.Parse(nil) succeeds, from=="" -> prints error -> returns 1
-		{name: "nil args", args: nil, want: 1},
-		{name: "dash dash help", args: []string{"--help"}, want: 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := cmdMigrate(tt.args); got != tt.want {
-				t.Errorf("cmdMigrate(%v) = %d, want %d", tt.args, got, tt.want)
 			}
 		})
 	}

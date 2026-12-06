@@ -2,25 +2,26 @@
 #       mutations are observable through the producer (spec-test-coverage-gaps W-5/AC-11).
 #
 # VALIDATES: the operator verbs registered in internal/component/iface/cmd/cmd.go
-#            (ze-iface:interface-create-dummy, -mtu, -mac, -up, -addr-add, -addr-del,
-#            -down, -delete) actually drive the netlink socket and take effect, dispatched the
+#            (ze-iface:interface-create-dummy, -addr-add, -addr-del, -delete)
+#            actually drive the netlink socket and take effect, dispatched the
 #            same way operators reach them: ze-plugin-engine:dispatch-command parses
 #            the CLI grammar (internal/component/iface/yang/ze-iface-cmd.yang) into the
 #            WireMethod + name selector + args each handler in
-#            internal/component/iface/cmd/manage.go reads. After the create -> configure
+#            internal/component/iface/cmd/manage.go reads. After the create -> address
 #            sequence the test reads `show interface name zetest0 detail`
 #            (ze-iface:show-interface-detail -> handleShowInterfaceDetail -> iface.GetInterface
 #            -> netlinkBackend.GetInterface/linkToInfo) and asserts the REAL producer
-#            fields: type=dummy, mtu=1400, mac-address=02:de:ad:be:ef:01, state=up, and
-#            address 10.99.0.1/24. Teardown (addr-del, down, delete) must remove it so
-#            the detail read reports status=error.
+#            fields: type=dummy and address 10.99.0.1/24. Teardown (addr-del, delete)
+#            must remove it so the detail read reports status=error.
+#            (`request interface up/down/mtu/mac` were removed on 2026-12-06 per
+#            plan/records/ruling-no-request-interface-mutations.md.)
 # PREVENTS:  the existing test/plugin/iface-cli-ops.ci only asserts `ze interface help`
 #            LISTS these verbs; it never EXECUTES them, so a verb that parses but no
 #            longer mutates the kernel (broken selector wiring, a no-op backend, a
 #            regressed netlink call) would pass unnoticed. This test fails loudly
 #            (runtime_fail / ZE-OBSERVER-FAIL) when any verb stops taking effect.
 #
-# needs-linux: create-dummy/mtu/mac/up/addr-add program a real interface via netlink and
+# needs-linux: create-dummy/addr-add program a real interface via netlink and
 # require CAP_NET_ADMIN; the SKIPPED-on-darwin runner cannot exercise them. Run via
 # `./le test qemu all` (boots a root QEMU VM). zetest0 is a uniquely named
 # throwaway dummy in the VM's default namespace, deleted at the end (idempotent on rerun).

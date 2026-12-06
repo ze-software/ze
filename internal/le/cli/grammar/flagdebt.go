@@ -133,10 +133,6 @@ var flagDeclarationDebt = map[string]flagPathDebt{
 		Reason: "the flags are parsed in internal/plugins/env/env.go and no RegisterCommandFlags call declares them",
 		Flags:  []string{"--verbose", "-v"},
 	},
-	"interface migrate": {
-		Reason: "the flags are parsed in internal/component/iface/cli/migrate.go and no RegisterCommandFlags call declares them",
-		Flags:  []string{"--user", "-u"},
-	},
 	"interface scan": {
 		Reason: "the flags are parsed in internal/component/iface/cli/scan.go and no RegisterCommandFlags call declares them",
 		Flags:  []string{"--config", "--managed"},

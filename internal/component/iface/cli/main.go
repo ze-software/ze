@@ -31,7 +31,6 @@ const (
 	subcmdDelete    = command.VerbDelete
 	subcmdUnit      = "unit"
 	subcmdAddr      = "addr"
-	subcmdMigrate   = "migrate"
 	subcmdUp        = "up"
 	subcmdDown      = "down"
 	subcmdMTU       = "mtu"
@@ -76,7 +75,7 @@ const backendKernel = "kernel"
 // with the switch cases in Run below. Used by the known-subcommand gate,
 // suggestion hints, and Meta.Subs in register.go.
 var ifaceCommands = []string{
-	subcmdShow, subcmdScan, subcmdCreate, subcmdDelete, subcmdUnit, subcmdAddr, subcmdMigrate,
+	subcmdShow, subcmdScan, subcmdCreate, subcmdDelete, subcmdUnit, subcmdAddr,
 	subcmdUp, subcmdDown, subcmdMTU, subcmdMAC, subcmdNeighbors, subcmdRoutes, subcmdClear,
 }
 
@@ -144,8 +143,6 @@ func Run(args []string) int {
 		return cmdUnit(subArgs)
 	case subcmdAddr:
 		return cmdAddr(subArgs)
-	case subcmdMigrate:
-		return cmdMigrate(subArgs)
 	case subcmdUp:
 		return cmdUp(subArgs)
 	case subcmdDown:
@@ -189,7 +186,6 @@ func usage() {
 				{Name: "unit del <name> <id>", Desc: "Delete a logical unit"},
 				{Name: "addr add <name> unit <id> <cidr>", Desc: "Add an IP address to a unit"},
 				{Name: "addr del <name> unit <id> <cidr>", Desc: "Remove an IP address from a unit"},
-				{Name: "migrate from .. to .. address ..", Desc: "Make-before-break IP migration"},
 				{Name: subcmdHelp, Desc: "Show this help"},
 			}},
 		},

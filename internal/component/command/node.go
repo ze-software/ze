@@ -40,9 +40,8 @@ const (
 	// on this command's path declares is part of this command's grammar.
 	ArgInheritAncestors ArgInherit = iota
 	// ArgInheritNone says this command acts on none of the objects its
-	// containers name, so their leaves are not its arguments. `show bgp peer
-	// list` reads the whole peer set and `request interface migrate` names two
-	// interfaces of its own.
+	// containers name, so their leaves are not its arguments (for example,
+	// `show bgp peer list` reads the whole peer set).
 	ArgInheritNone
 )
 

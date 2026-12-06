@@ -194,7 +194,6 @@ close the access and its backend.
 <!-- source: internal/component/l2tp/pppoe/dataplane/kernel/prepare.go -- Prepare, kernelAccessOwner.Open, kernelAccessOwner.Close -->
 
 <!-- source: internal/component/iface/iface.go — bus topics, payload types, InterfaceStats -->
-<!-- source: internal/component/iface/migrate_linux.go — MigrateInterface 5-phase protocol -->
 <!-- source: internal/plugins/iface/netlink/manage_linux.go — CreateDummy, CreateVeth, CreateBridge, etc. -->
 <!-- source: internal/plugins/iface/netlink/tunnel_linux.go — CreateTunnel for 8 tunnel kinds via Gretun/Gretap/Iptun/Sittun/Ip6tnl -->
 <!-- source: internal/plugins/iface/netlink/wireguard_linux.go — CreateWireguardDevice (via netlink), ConfigureWireguardDevice and GetWireguardDevice (wgctrl) -->
@@ -510,6 +509,7 @@ device appears, and a config is validated on machines that will never run it.
 |----------|------------|--------|------|
 | `ze init` claims every discovered device by default, including the ones another program owns. `ze init --confirm` asks about each discovered device and writes only the ones the operator confirms | Leaving a discovered device out of the default `ze init` config by kind, membership, alias or any other ownership guess; asking about devices without `--confirm`; writing a device `--confirm` did not get a yes for | plan/records/ruling-ze-init-claims-discovered-devices.md | 2026-11-22 |
 | `ze init --confirm` takes only an explicit answer: `yes`, `y`, `no` or `n`. Anything else, an empty line included, is not accepted, and the same device is asked again | A default answer, an empty line read as no, refusing the whole init over an answer that is not accepted, and moving on to the next device before an explicit answer | plan/records/ruling-ze-init-claims-discovered-devices.md | 2026-11-22 |
+| Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing and `commit`; no `request interface` mutation command (`migrate`, `up`, `down`, `mtu`, `mac`) or `MigrateInterface` RPC exists | Any `request interface` (`migrate`, `up`, `down`, `mtu`, `mac`), `ze interface migrate`, `ze-iface:interface-*` mutation RPC (`migrate`, `up`, `down`, `mtu`, `mac`), `rpc interface-migrate`, or `iface.MigrateInterface` command or API | plan/records/ruling-no-request-interface-mutations.md | 2026-12-06 |
 
 ## Key Design Decisions
 

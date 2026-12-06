@@ -21,7 +21,6 @@ func init() {
 	registerPlugin08("plugin/iface-ensure-rollback", "iface-ensure-rollback", ifaceEnsureRollback08)
 	registerPlugin08("plugin/iface-learned-route-metric", "iface-learned-route-metric", ifaceLearnedRouteMetric08)
 	registerPlugin08("plugin/iface-mac-match-address-apply", "iface-mac-match-address-apply", ifaceMACMatch08)
-	registerPlugin08("plugin/iface-migrate", "iface-migrate", ifaceMigrate08)
 	registerPlugin08("plugin/iface-osname-alias-apply", "iface-osname-alias-apply", ifaceOSName08)
 	registerPlugin08("plugin/iface-route-protocol-name", "iface-route-protocol-name", ifaceRouteProtocol08)
 	registerPlugin08("plugin/iface-tunnel-kinds", "iface-tunnel-kinds-test", ifaceTunnelKinds08)
@@ -320,118 +319,6 @@ func ifaceMACMatch08(ctx context.Context, p *sdk.Plugin) error {
 	return nil
 }
 
-// detailCarries08 answers nil when `show interface name <name> detail` reports
-// the address, and an error naming what it reported instead.
-//
-// It reads Ze's own producer rather than `ip -j addr show`, so it needs no
-// iproute2 in the guest and it asserts what an operator would see. The poll
-// covers the netlink round trip the address add completes asynchronously.
-func detailCarries08(ctx context.Context, p *sdk.Plugin, name, address string, prefixLength float64) error {
-	var addresses []any
-	if Poll(ctx, statusPollAttempts, 250*time.Millisecond, func() bool {
-		raw, err := requireDone08(ctx, p, "show interface name "+name+" detail")
-		if err != nil {
-			return false
-		}
-		info, err := object08(raw)
-		if err != nil {
-			return false
-		}
-		addresses, _ = info["addresses"].([]any)
-		for _, value := range addresses {
-			row, _ := value.(map[string]any)
-			if row["address"] == address && number08(row["prefix-length"]) == prefixLength {
-				return true
-			}
-		}
-		return false
-	}) {
-		return nil
-	}
-	return fmt.Errorf("%s carries %v, not %s/%.0f", name, addresses, address, prefixLength)
-}
-
-// ifaceMigrate08 drives `request interface migrate` over the daemon's own
-// dispatcher, in the keyword form `ze interface migrate` builds and sends.
-//
-// It proves the boundary the grammar exists to cross. Every value arrives after
-// its own keyword, the dispatcher hands the tokens to the handler, and the
-// handler binds each one: the migration reaches phase 3 on the address the
-// command named, having created the destination the create keyword named and
-// waited the time the timeout keyword named.
-//
-// Phase 3 is where the observable ends, and that is a property of the
-// make-before-break protocol rather than a gap in this test. Phase 3 waits for a
-// (bgp, listener-ready) event on the NEW address, which a running daemon emits
-// only after BGP is reconfigured to bind it. A migration driven by a command
-// alone therefore always ends in the phase 3 timeout, and its rollback is the
-// evidence phases 1 and 2 ran: the destination was created and is gone again,
-// and the source still holds the address phase 4 never removed.
-func ifaceMigrate08(ctx context.Context, p *sdk.Plugin) error {
-	const (
-		source      = "zemig0"
-		destination = "zemig1"
-		cidr        = "10.98.0.1/24"
-		migrate     = "request interface migrate from zemig0.0 to zemig1.0 address 10.98.0.1/24"
-	)
-	defer func() {
-		for _, name := range []string{destination, source} {
-			_, _, _ = command08(context.Background(), p, "delete interface name "+name) //nolint:errcheck // best-effort teardown
-		}
-	}()
-
-	for _, command := range []string{
-		"create interface dummy name " + source,
-		"request interface " + source + " up",
-		"create interface " + source + " address " + cidr,
-	} {
-		if _, err := requireDone08(ctx, p, command); err != nil {
-			return err
-		}
-	}
-	if err := detailCarries08(ctx, p, source, "10.98.0.1", 24); err != nil {
-		return fmt.Errorf("precondition: %w", err)
-	}
-
-	// A: the whole grammar reaches the handler and the migration runs.
-	// A wait of 2s is long enough to tell a honored timeout from the 30s
-	// default, and short enough that the test does not sit on it.
-	started := time.Now()
-	status, message := status08(ctx, p, migrate+" create dummy timeout 2s")
-	waited := time.Since(started)
-	if status != statusError || !strings.Contains(message, cidr) {
-		return fmt.Errorf("%q: expected the phase 3 timeout naming %s, got status=%s %s", migrate, cidr, status, message)
-	}
-	if !strings.Contains(message, "phase 3") {
-		return fmt.Errorf("%q: the migration stopped before phase 3: %s", migrate, message)
-	}
-	if waited > 20*time.Second {
-		return fmt.Errorf("%q: waited %s, so the timeout keyword did not reach the handler", migrate, waited)
-	}
-	if status, message := pollStatus08(ctx, p, "show interface name "+destination+" detail", statusError); status != statusError {
-		return fmt.Errorf("%s survived the phase 3 rollback: status=%s %s", destination, status, message)
-	}
-	if err := detailCarries08(ctx, p, source, "10.98.0.1", 24); err != nil {
-		return fmt.Errorf("phase 4 ran without phase 3: %w", err)
-	}
-	fmt.Fprintln(os.Stderr, "OK: migrate bound from, to, address, create and timeout; it reached phase 3 in "+waited.String()+" and rolled back")
-
-	// B: a keyword nobody declared is refused by name, not skipped.
-	status, message = status08(ctx, p, migrate+" bogus value")
-	if status != statusError || !strings.Contains(message, "bogus") {
-		return fmt.Errorf("an unknown keyword was not refused by name: status=%s %s", status, message)
-	}
-	fmt.Fprintln(os.Stderr, "OK: migrate refused an unknown keyword by name")
-
-	// C: a required keyword left out is refused by name.
-	status, message = status08(ctx, p, "request interface migrate from zemig0.0 to zemig1.0")
-	if status != statusError || !strings.Contains(message, "address") {
-		return fmt.Errorf("a missing required keyword was not refused by name: status=%s %s", status, message)
-	}
-	fmt.Fprintln(os.Stderr, "OK: migrate refused a command with no address keyword")
-	return nil
-}
-
 func ifaceOSName08(ctx context.Context, p *sdk.Plugin) error {
 	device, logical, cidr := "zeosnsel0", "zeosnwan", "198.51.100.113/28"
 	links := ipJSONOptional08(ctx, "link", "show", device)
@@ -630,7 +517,7 @@ func ifaceTunnelRestartCheck08(ctx context.Context, p *sdk.Plugin) error {
 func ifaceVerbs08(ctx context.Context, p *sdk.Plugin) error {
 	name := "zetest0"
 	defer command08(context.Background(), p, "delete interface name "+name) //nolint:errcheck // best-effort cleanup
-	for _, command := range []string{"create interface dummy name zetest0", "request interface zetest0 mtu 1400", "request interface zetest0 mac 02:de:ad:be:ef:01", "request interface zetest0 up", "create interface zetest0 address 10.99.0.1/24"} {
+	for _, command := range []string{"create interface dummy name zetest0", "create interface zetest0 address 10.99.0.1/24"} {
 		if _, err := requireDone08(ctx, p, command); err != nil {
 			return err
 		}
@@ -650,7 +537,7 @@ func ifaceVerbs08(ctx context.Context, p *sdk.Plugin) error {
 	}) {
 		return fmt.Errorf("show interface detail has no addresses: %v", info)
 	}
-	if info["type"] != ipTypeDummy || number08(info["mtu"]) != 1400 || strings.ToLower(fmt.Sprint(info["mac-address"])) != "02:de:ad:be:ef:01" || info["state"] != "up" {
+	if info["type"] != ipTypeDummy {
 		return fmt.Errorf("wrong interface detail: %v", info)
 	}
 	addresses, _ := info["addresses"].([]any)
@@ -664,8 +551,8 @@ func ifaceVerbs08(ctx context.Context, p *sdk.Plugin) error {
 	if !found {
 		return fmt.Errorf("addresses missing 10.99.0.1/24: %v", addresses)
 	}
-	fmt.Fprintln(os.Stderr, "OK: zetest0 dummy mtu=1400 mac=02:de:ad:be:ef:01 state=up addr=10.99.0.1/24 confirmed via show interface detail")
-	for _, command := range []string{"delete interface name zetest0 address 10.99.0.1/24", "request interface zetest0 down", "delete interface name zetest0"} {
+	fmt.Fprintln(os.Stderr, "OK: zetest0 dummy addr=10.99.0.1/24 confirmed via show interface detail")
+	for _, command := range []string{"delete interface name zetest0 address 10.99.0.1/24", "delete interface name zetest0"} {
 		if _, err := requireDone08(ctx, p, command); err != nil {
 			return err
 		}

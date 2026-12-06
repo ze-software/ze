@@ -228,12 +228,11 @@ func TestAddressAddedOpensNoListenerForAnActiveOnlyPeer(t *testing.T) {
 
 // TestAddressAddedReadiesAnAddressOnlyActivePeersUse proves an added address
 // that only peers dialing out are bound to emits (bgp, listener-ready), with
-// no listener. It owes none, so it is ready as soon as it appears, and
-// MigrateInterface (iface/migrate_linux.go) waits for that event before it
-// removes the old address.
+// no listener. It owes none, so it is ready as soon as it appears, and config
+// transaction readiness waiters receive the event immediately.
 //
 // MUTATION: return before the emit when listenPortsAt answers no port: no
-// event goes out, and a migration of the address times out and rolls back.
+// event goes out, and readiness settlement times out.
 func TestAddressAddedReadiesAnAddressOnlyActivePeersUse(t *testing.T) {
 	r := newIfaceTestReactor(t)
 	bus := &operationEventBus{}

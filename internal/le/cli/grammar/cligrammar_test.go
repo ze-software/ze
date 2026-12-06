@@ -383,7 +383,7 @@ func flagFixture(t *testing.T) map[string]string {
 		"\tregistry.MustRegisterRootHandler(\"--everything\", nil, meta)\n" +
 		"}\n"
 	files["internal/fixture/client.go"] = "package fixture\n\n" +
-		"const send = \"request interface migrate --from a\"\n"
+		"const send = \"request peer teardown --reason 1\"\n"
 	files["internal/fixture/tool.go"] = "package fixture\n\n" +
 		"func register() {\n" +
 		"\tcommand.MustRegisterLocalData(\"show fixture thing\", nil, meta, nil)\n" +

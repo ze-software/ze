@@ -1,5 +1,5 @@
 // Design: docs/features/interfaces.md -- Interface management RPC handlers
-// Related: cmd.go -- Interface migrate handler and registration
+// Related: cmd.go -- Interface RPC registration
 
 package cmd
 
@@ -182,38 +182,6 @@ func handleUnitDel(ctx *pluginserver.CommandContext, validated command.Validated
 	}, nil
 }
 
-// handleInterfaceUp brings an interface administratively up.
-func handleInterfaceUp(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
-	name := ctx.Selector("name")
-	if name == "" {
-		return errResp("usage: request interface <name> up")
-	}
-	if err := iface.SetAdminUp(name); err != nil {
-		return errResp(err.Error())
-	}
-	var tb textbuf.Buffer
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data:   plugin.Map{fieldMessage: tb.Str("interface ").Str(name).Str(" up").String()},
-	}, nil
-}
-
-// handleInterfaceDown brings an interface administratively down.
-func handleInterfaceDown(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
-	name := ctx.Selector("name")
-	if name == "" {
-		return errResp("usage: request interface <name> down")
-	}
-	if err := iface.SetAdminDown(name); err != nil {
-		return errResp(err.Error())
-	}
-	var tb textbuf.Buffer
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data:   plugin.Map{fieldMessage: tb.Str("interface ").Str(name).Str(" down").String()},
-	}, nil
-}
-
 // MTU bounds per Linux (net/core/dev.c MTU checks): IPv6 requires 1280+,
 // but link-layer minimum is 68 (IPv4 minimum). Maximum is IP_MAX_MTU (65535).
 // Names MTUMin/MTUMax are used so callers can cite the bound in errors.
@@ -226,70 +194,17 @@ const (
 	MTUMax = 65535
 )
 
-// handleInterfaceMTU sets the MTU on an interface. Validates the
-// requested MTU is within MTUMin..MTUMax before calling the backend;
-// returning a range error here keeps the message consistent regardless
-// of how the backend would have phrased its own rejection.
-func handleInterfaceMTU(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	name := ctx.Selector("name")
-	if name == "" || len(args) == 0 {
-		return errResp("usage: request interface <name> mtu <bytes>")
-	}
-	mtu, parseErr := strconv.Atoi(args[0])
-	if parseErr != nil {
-		var b textbuf.Buffer
-		return errResp(b.Reset().Str("invalid MTU ").Str(args[0]).Str(": ").Str(parseErr.Error()).String())
-	}
-	if mtu < MTUMin || mtu > MTUMax {
-		var bMsg textbuf.Buffer
-		return errResp(bMsg.Reset().Str("MTU ").Int(int64(mtu)).Str(" out of range ").Int(int64(MTUMin)).Str("..").Int(int64(MTUMax)).String())
-	}
-	if err := iface.SetMTU(name, mtu); err != nil {
-		return errResp(err.Error())
-	}
-	var bMtu textbuf.Buffer
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data:   plugin.Map{fieldMessage: bMtu.Reset().Str("interface ").Str(name).Str(" mtu ").Int(int64(mtu)).String()},
-	}, nil
-}
-
 // macAddressRegexp matches the canonical xx:xx:xx:xx:xx:xx MAC form.
 // Duplicates internal/component/config/validators.go macPattern intentionally
 // to avoid pulling the validators package (and its YANG dependency chain)
-// into the iface/cmd RPC surface; the two sites should be kept in sync if
+// into the iface/cmd package; the two sites should be kept in sync if
 // the accepted MAC format changes.
 var macAddressRegexp = regexp.MustCompile(`^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$`)
 
 // IsValidMACAddress reports whether s is a canonical colon-separated
 // 48-bit MAC address ("xx:xx:xx:xx:xx:xx", hex, case-insensitive).
-// Exposed so the offline CLI (cmd/ze/iface) validates input with the
-// same rule as the daemon-side handler.
+// Exposed so the offline CLI (internal/component/iface/cli) validates input
+// with the same rule as config validation.
 func IsValidMACAddress(s string) bool {
 	return macAddressRegexp.MatchString(s)
-}
-
-// handleInterfaceMAC sets the MAC address on an interface. Validates
-// the MAC format before calling the backend; malformed input rejects
-// with a clear error rather than passing through to a backend syscall
-// that returns a less specific EINVAL.
-func handleInterfaceMAC(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	name := ctx.Selector("name")
-	if name == "" || len(args) == 0 {
-		return errResp("usage: request interface <name> mac <address>")
-	}
-	addr := args[0]
-	var tb textbuf.Buffer
-	if !IsValidMACAddress(addr) {
-		return errResp(tb.Str("invalid MAC address ").Str(addr).Str(" (expected xx:xx:xx:xx:xx:xx)").String())
-	}
-	if err := iface.SetMACAddress(name, addr); err != nil {
-		return errResp(err.Error())
-	}
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data:   plugin.Map{fieldMessage: tb.Reset().Str("interface ").Str(name).Str(" mac ").Str(addr).String()},
-	}, nil
 }

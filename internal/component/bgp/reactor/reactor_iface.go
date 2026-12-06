@@ -21,8 +21,8 @@ import (
 )
 
 // bgpListenerReadyPayload is the JSON payload emitted by the reactor on
-// (bgp, listener-ready). Iface migration consumers wait for this signal
-// before tearing down the old address.
+// (bgp, listener-ready) so config-transaction readiness waiters know a peer's
+// local address is bound and ready.
 type bgpListenerReadyPayload struct {
 	Address string `json:"address"`
 }
@@ -318,12 +318,11 @@ func (r *Reactor) addressBound(addr netip.Addr) bool {
 // handleAddressAdded starts the listeners the configuration wants on an
 // address that appeared (listenPortsAt): one per listen port of the passive
 // peers and dynamic groups bound to it, and none for a peer that only dials
-// out. When every one of them is up it emits (bgp, listener-ready) so iface
-// migration consumers can complete their make-before-break. An address bound
-// only by peers that dial out owes no listener, so it is ready as soon as it
-// appears and the event goes out at once: MigrateInterface waits for it before
-// it removes the old address, and would otherwise time out and roll back. It
-// runs on addressWatchWorker and MUST be called without reactor.mu held.
+// out. When every one of them is up it emits (bgp, listener-ready) so config
+// transaction readiness waiters can settle. An address bound only by peers
+// that dial out owes no listener, so it is ready as soon as it appears and the
+// event goes out at once. It runs on addressWatchWorker and MUST be called
+// without reactor.mu held.
 //
 // It answers false only when the address cannot be bound YET: an IPv6
 // address still in duplicate address detection is in the table, and the

@@ -67,13 +67,6 @@ func TestUsageRendersTheDeclaredValues(t *testing.T) {
 		{"create interface unit", "create interface unit <name> <vid>"},
 		{"create interface veth name", "create interface veth name <name> <peer>"},
 		{"delete interface name address", "delete interface name <name> address <prefix>"},
-		{"request interface mac", "request interface <name> mac <address>"},
-		// The one command here whose values are ALL keyword groups. It acts on
-		// two interfaces rather than on the one `interface` names, so it takes
-		// no inherited value and every value it does take needs a keyword of
-		// its own to say which interface it belongs to.
-		{"request interface migrate", "request interface migrate from <source> to <destination> address <prefix> [create <dummy|veth|bridge>] [timeout <duration>]"},
-		{"request interface mtu", "request interface <name> mtu <bytes>"},
 		{"resolve cymru asn-name", "resolve cymru asn-name <asn>"},
 		{"resolve dns a", "resolve dns a <hostname>"},
 		{"resolve dns aaaa", "resolve dns aaaa <hostname>"},
@@ -239,18 +232,6 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			selectors: map[string]string{"name": "zetest0"},
 		},
 		{
-			path:      "request interface mtu",
-			input:     "request interface zetest0 mtu 1400",
-			args:      []string{"1400"},
-			selectors: map[string]string{"name": "zetest0"},
-		},
-		{
-			path:      "request interface mac",
-			input:     "request interface zetest0 mac 02:de:ad:be:ef:01",
-			args:      []string{"02:de:ad:be:ef:01"},
-			selectors: map[string]string{"name": "zetest0"},
-		},
-		{
 			path:  "resolve cymru asn-name",
 			input: "resolve cymru asn-name 64512",
 			args:  []string{"64512"},
@@ -354,22 +335,10 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			input: "show policy test peer edge1 import filter my-filter update ffffffffffffffffffffffffffffffff00132 source-asn4 false",
 			args:  []string{"edge1", "import", "filter", "my-filter", "update", "ffffffffffffffffffffffffffffffff00132", "source-asn4", "false"},
 		},
-		// The nineteen commands whose value the operator types between the
+		// The seventeen commands whose value the operator types between the
 		// container that names the object and the action. The leaf moved onto
 		// that container, so the model now states the position; each case
 		// re-runs the invocation the dispatcher accepted before the move.
-		{
-			path:      "request interface up",
-			input:     "request interface zetest0 up",
-			args:      []string{},
-			selectors: map[string]string{"name": "zetest0"},
-		},
-		{
-			path:      "request interface down",
-			input:     "request interface zetest0 down",
-			args:      []string{},
-			selectors: map[string]string{"name": "zetest0"},
-		},
 		{
 			path:             "request peer flush",
 			input:            "request peer edge1 flush",
@@ -648,8 +617,7 @@ func TestAnnounceFlowspecUsageStatesTheComponents(t *testing.T) {
 // enforced, so declaring the type refuses nothing the handler accepted.
 // PREVENTS: a bound copied from the description rather than from the code. The
 // VLAN id read 1-4094 in handleUnitAdd until the model became its only
-// statement (parseVID, internal/component/iface/cmd/manage.go), and the MTU
-// reads 68-65535 in handleInterfaceMTU (same file); the ping count,
+// statement (parseVID, internal/component/iface/cmd/manage.go); the ping count,
 // ping size, traceroute hop count and probe count read theirs from
 // internal/component/ping/cmd/resolve.go and
 // internal/component/traceroute/cmd/resolve.go.
@@ -665,7 +633,6 @@ func TestDeclaredNumericBoundsHold(t *testing.T) {
 		{path: "create interface dummy name unit", leaf: "vid", lowest: "1", highest: "4094", below: "0", above: "4095"},
 		{path: "create interface unit", leaf: "vid", lowest: "1", highest: "4094", below: "0", above: "4095"},
 		{path: "delete interface name unit", leaf: "vid", lowest: "1", highest: "4094", below: "0", above: "4095"},
-		{path: "request interface mtu", leaf: "bytes", lowest: "68", highest: "65535", below: "67", above: "65536"},
 		{path: "resolve ping", leaf: "count", lowest: "1", highest: "100", below: "0", above: "101"},
 		{path: "resolve ping", leaf: "size", lowest: "1", highest: "65507", below: "0", above: "65508"},
 		{path: "resolve traceroute", leaf: "max-hops", lowest: "1", highest: "64", below: "0", above: "65"},
@@ -729,9 +696,9 @@ func TestDeclaredASNLeafTakesTheFullWidth(t *testing.T) {
 	assert.Error(t, command.ValidateArgString("0", &defs[0]))
 }
 
-// TestCommandsThatTakeNoInheritedValueKeepTheirBareForm dispatches the two
-// commands under a container that names an object, which act on no single
-// member of that set.
+// TestCommandsThatTakeNoInheritedValueKeepTheirBareForm dispatches the command
+// under a container that names an object, which acts on no single member of
+// that set.
 //
 // VALIDATES: ze:inherit "none" keeps the container's leaf out of the command's
 // argument definitions, so the bare invocation still reaches its handler.
@@ -744,7 +711,7 @@ func TestCommandsThatTakeNoInheritedValueKeepTheirBareForm(t *testing.T) {
 	require.NoError(t, err)
 	argDefs := yang.PathToArgDefs(loader)
 
-	for _, path := range []string{"show bgp peer list", "request interface migrate"} {
+	for _, path := range []string{"show bgp peer list"} {
 		t.Run(path, func(t *testing.T) {
 			assert.Empty(t, argDefs[path], "the container's leaf reached a command that takes none")
 

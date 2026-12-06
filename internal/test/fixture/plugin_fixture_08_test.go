@@ -34,7 +34,6 @@ func TestPluginFixture08RegistersEveryDriver(t *testing.T) {
 		"plugin/iface-learned-route-metric",
 		"plugin/iface-link-flap-during-commit",
 		"plugin/iface-mac-match-address-apply",
-		"plugin/iface-migrate",
 		"plugin/iface-osname-alias-apply",
 		"plugin/iface-rate-json",
 		"plugin/iface-route-protocol-name",
