@@ -4844,8 +4844,8 @@ The `exabgp` stage runs both populations once, under the last pin's
 environment, since their helpers import no ExaBGP. The mock is `le`
 itself, so a run after an edit to it names a session build,
 `./le --name <name> test exabgp old-4.2 --all`, or it runs the stale shared
-binary. Each allowance carries its reason; the ExaBGP gaps that remain are
-owned by `plan/release/fixes/spec-exabgp-bridge-refuses-untranslated.md`.
+binary. Each allowance carries its reason; the documented ExaBGP differences
+that remain are listed in `docs/exabgp/exabgp-differences.md`.
 
 ```bash
 ./le test exabgp old-5.0 --all

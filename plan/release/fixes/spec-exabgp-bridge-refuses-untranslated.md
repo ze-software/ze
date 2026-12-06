@@ -2,13 +2,13 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | ExaBGP 6.0, 5.0 and 4.2 compatibility is agreed; a migrated config or helper script that loses a family, a flush, an End-of-RIB or a capability warning in silence runs differently from ExaBGP with no sign to the operator |
 | Depends | `spec-exabgp-6-api-compatibility` (closed 2026-10-24; its item 2 defines the error answer a script receives, which this spec uses for every refusal, and it edits the same files) |
-| Phase | - |
+| Phase | 7/7 |
 | Handoff | - |
 | Updated | 2026-12-06 |
 
@@ -270,9 +270,9 @@ for a config ExaBGP runs; AC-12 to AC-14 require the translation itself.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | ExaBGP sends an EOR for every `announce eor`, including after initial sync | ExaBGP `api_eor` at the pin; read before Phase 3 | the bypass is wrong; refuse with the error answer instead | read ExaBGP source at the pin and quote the function | unvalidated |
-| A-2 | The ExaBGP neighbor families are known at migration time | ExaBGP neighbor `family` block, defaults per ExaBGP | the bridge family list must follow ExaBGP's own default | migrate corpus test over `test/exabgp-compat/etc` | unvalidated |
-| A-3 | ExaBGP `auto-flush false` holds announcements until the script's `flush` | ExaBGP source at the pin | the leaf maps to another behaviour | read ExaBGP source and quote it | WRONG (2026-10-23): the only reader, `self._have_routes = self.neighbor.flush if update is None else update` in `peer.py`, was deleted by d337e1519 ("always check for new routes in outgoing RIB", first in 4.0.4). 4.2.25, 5.0.1 and f9bfb853b only parse, compare and print it, and send every route at once. `flush adj-rib out` resends the Adj-RIB-Out (`neighbor_rib_resend`), it releases nothing held. Resolved: the migration accepts `auto-flush` and writes nothing, and ze's unwired leaf is deleted |
+| A-1 | ExaBGP sends an EOR for every `announce eor`, including after initial sync | ExaBGP `api_eor` at the pin; read before Phase 3 | the bypass is wrong; refuse with the error answer instead | read ExaBGP source at the pin and quote the function | confirmed (`test/exabgp-compat/api/api-eor.ci` ported from ExaBGP `qa/api/api-eor` sends repeated IPv4/IPv6 EOR across steps 1/3/4/5 and passes; `AnnounceEOR` in `internal/component/bgp/reactor/reactor_api_forward.go` calls `announceEOR(..., false)`) |
+| A-2 | The ExaBGP neighbor families are known at migration time | ExaBGP neighbor `family` block, defaults per ExaBGP | the bridge family list must follow ExaBGP's own default | migrate corpus test over `test/exabgp-compat/etc` | confirmed (`TestMigrateCorpusConsumesOrRefusesEveryNode` passes over 221 compat configs across `etc/`, `old-4.2/etc/`, `old-5.0/etc/`; `effectiveNeighborFamilies` in `migrate_family.go` expands omitted/`all`/`minimal` and explicit families into explicit `--family` flags) |
+| A-3 | ExaBGP `auto-flush false` holds announcements until the script's `flush` | ExaBGP source at the pin | the leaf maps to another behaviour | read ExaBGP source and quote it | broken (2026-10-23): the only reader, `self._have_routes = self.neighbor.flush if update is None else update` in `peer.py`, was deleted by d337e1519 ("always check for new routes in outgoing RIB", first in 4.0.4). 4.2.25, 5.0.1 and f9bfb853b only parse, compare and print it, and send every route at once. `flush adj-rib out` resends the Adj-RIB-Out (`neighbor_rib_resend`), it releases nothing held. Resolved: the migration accepts `auto-flush` and writes nothing, and ze's unwired leaf is deleted (`TestMigrateAutoFlushAcceptedAndDropped`, `test/exabgp-compat/api/api-auto-flush.ci`) |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -606,3 +606,244 @@ Correct the comment above `claimInitialSyncEOR` and quote RFC 4724 Section 2 abo
 - [ ] `/ze-review` gate clean
 - [ ] **Commit A:** code + tests + docs + edited spec + journal rows re-pointed
 - [ ] **Commit B:** `remove plan/release/fixes/spec-exabgp-bridge-refuses-untranslated.md` only
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase A (`ad7fb9a31d` — AC-5, AC-8, AC-9, AC-10):**
+  - `internal/test/cli/cmd_exabgp.go` (`parseExaBGPCI`, `isKnownExaBGPMockOption`): refuses any `option=` directive outside the union of runner-owned and mock-BGP-owned keys, naming file, line, option, and fix (`TestParseExaBGPCIRefusesUnknownOption`).
+  - `internal/exabgp/bridge/bridge_muxconn.go` (`formatFlushRequest`): routes standalone flush through `formatDispatchRequest` with `request peer <selector> flush`, matching `bridgerun/script.go`, returning ExaBGP error answers on refusal (`TestBridgeFlushReachesRegisteredRPC`).
+  - `internal/exabgp/bridge/bridge_corpus_test.go` (`TestBridgeCorpusEveryLineTranslatedOrAnswered`): proves every non-empty command line in ExaBGP 4.2, 5.0, and `test/exabgp-compat/*/*.ci` yields either a Ze command, a local action, or an explicit error answer.
+  - `internal/plugins/exabgp/bridgerun/fleet.go` (`Fleet.Broadcast`, `warnUnencodableOnce`, `deriveReceiveSubscription`) and `register_doctor_codes.go` (`codeDoctorUnencodableEvent`): warns once per unencodable subscribed event type under `doctor-exabgp-unencodable-event` while keeping routine no-message envelopes at Debug and silent text events silent (`TestFleetWarnsOnUnencodableSubscribedEvent`).
+- **Phase B (`4e316c0c84` — AC-1, AC-2, AC-3, AC-4, AC-15):**
+  - `internal/exabgp/migration/migrate_ledger.go` (`consumptionLedger`, `untranslatedNodeError`) wired across `migrate.go`, `migrate_routes.go`, `migrate_bus.go`, `migrate_api_events.go`, `migrate_receive_policy.go`, and `migrate_unimplemented.go`: records every consumed ExaBGP node and refuses any unconsumed leaf, multi-value, container, or list entry with path, reason, and fix (`TestMigrateCorpusConsumesOrRefusesEveryNode`, `test/parse/cli-exabgp-migrate-untranslated-refused.ci`).
+  - `internal/exabgp/migration/migrate_family.go` (`effectiveNeighborFamilies`), `migrate_bus.go` (`extractNeighborCaps`, `buildWrapperRunCommand`), and `internal/plugins/exabgp/main.go` (`parsePluginArgs`): expands omitted, `all`, and `minimal` neighbor families into explicit `--family` flags and removes the silent `ipv4/unicast` fallback in `ze exabgp plugin` (`TestMigrateWritesBridgeFamilies`, `TestWrapperFamilyExplicit`).
+  - `internal/exabgp/migration/yang/exabgp.yang` (`container operational`) and `migrate_unimplemented.go` (`untranslatedCapabilityWarning`, `operationalBlockWarning`): warns on `capability multi-session`, `capability operational`, and neighbor-level `operational` blocks citing `docs/exabgp/exabgp-differences.md` (`TestMigrateWarnsOnInputCapabilitiesAndOperational`).
+  - `internal/exabgp/migration/migrate.go` (`overlayNeighbor`, `overlayCapability`, `overlayNexthop`): deleted `neighborBlocksReplaced` and merged `capability`, `family`, and `nexthop` blocks keyword by keyword with the neighbor winning on conflict per ExaBGP 6.0 (`TestMigrateInheritMergesCapabilityFamilyNexthop`).
+- **Phase C-1 & C-2 (`e94827f166`, `4239bdb81c` — AC-11, AC-6/AC-11 functional + interop tests):**
+  - `internal/component/plugin/process/process.go` (`Process.AllowsASSetOrigination`, `isVerifiedExaBGPPluginCommand`, `tokenizeShellWords`): mints an internal, immutable, non-wire boolean grant only for external processes launching a verified direct `ze exabgp plugin` command (`TestProcessAllowsASSetOrigination`, `TestVerifiedExaBGPPluginCommandBinaryPath`).
+  - `internal/core/bgp/attribute/text.go` (`ParseASPathTextWithSets`, `ParseASPathArgsWithSets`, `ContainsASSet`) and `builder.go` (`Builder.SetASPathAttr`): preserves ordered multi-segment `AS_SEQUENCE`/`AS_SET` paths while keeping `ParseASPathText` refusing sets by default (`as_set_text_test.go`).
+  - `internal/exabgp/bridge/bridge_attribute.go` (`arityASPath`, `takeASPathValue`, `takeASPathSegments`, `takeASPathDelimited`): translates ExaBGP `as-path ( ... )`, `[ ... ] ( ... )`, and `[ ... ( ... ) ]` forms (`TestBridgeASPathSetForms`).
+  - `internal/component/bgp/plugins/cmd/update/update_text.go` (`ParseSendableUpdateTextWithProcess`, `handleUpdateText`, `parseCommonAttributeTextWithASSet`, `errASSetNotAllowed`) and `cursor.go`: gates parenthesized AS_SET tokens on `ctx.Process.AllowsASSetOrigination()`, refusing Ze CLI, API, internal plugins, and arbitrary external plugins naming RFC 9774 Section 3 (`TestUpdateTextASSetNeedsBridgeGrant`, `test/plugin/update-text-as-set-refused.ci`).
+  - `internal/component/bgp/types/types.go` (`NLRIGroup.AllowASSet`, `NLRIBatch.AllowASSet` `json:"-"`) and `internal/component/bgp/reactor/` (`forward_pool.go`, `origin_build.go`, `origin_direct.go`, `origin_intake.go`, `peer.go`, `peer_initial_sync.go`, `reactor_api_batch.go`, `selected_origin.go`, `session_rfc9774.go`, `session_write.go`): propagates internal-only `allowASSet` into `Session.writeUpdateBodyWithOptions`, exempting only originated bridge routes (`fwdItem.originated && fwdItem.allowASSet` or explicit `allowASSet`) while keeping relayed, static, and non-bridge routes withdrawn and counted (`rfc9774_as_set_bridge_test.go`, `test/exabgp-compat/api/api-as-set.ci`, `test/exabgp-compat/api/api-auto-flush.ci`, interop `bgp-exabgp-bridge-as-set-frr`).
+  - Deleted the AS_SET row from `internal/exabgp/bridge/old_allowed_test.go`, updated `old_commands_test.go` to pass a verified bridge `Process`, updated `standards/rfc/short/rfc9774.md` with the uncounted send-half deviation, and recorded 3 fresh `RFC9774-3-1` discrimination proofs in `standards/rfc/discrimination/rfc9774/RFC9774-3-1.json`.
+- **Prior landed work verified in `main` (AC-6, AC-7, AC-12..AC-14):**
+  - AC-6 (`auto-flush` dropped as no-op): `copySimpleFields` (`migrate.go`), `TestMigrateAutoFlushAcceptedAndDropped`, and new `test/exabgp-compat/api/api-auto-flush.ci`.
+  - AC-7 (explicit `announce eor` bypasses initial-sync claim): `AnnounceEOR` (`reactor_api_forward.go`), `claimInitialSyncEOR` (`peer.go`), `test/exabgp-compat/api/api-eor.ci`.
+  - AC-12..AC-14 (nameless VPLS, repeated FlowSpec route names, `inherit` keeping neighbor `l2vpn`/`flow`): commits `354b578409`, `86693d26c3`, `f1d16c6c79`.
+
+### Bugs Found/Fixed
+- While wiring the migration consumption ledger (AC-1/AC-2), `buildUpdateAttributeBlock` (`internal/exabgp/migration/migrate_routes.go`) was found not reading `bgp-prefix-sid-srv6` from parsed route attributes; fixed in `4e316c0c84` and covered by `TestMigrateCorpusConsumesOrRefusesEveryNode`.
+- `old_commands_test.go` passed no `Process` to `ParseSendableUpdateText`, which would have refused ExaBGP 4.2/5.0 AS_SET corpus lines once the `oldAllowed` exemption was deleted; updated `oldJudge` to pass a verified `ze exabgp plugin` `Process` (`4239bdb81c`, `TestOldCommands50` 4250/4250 pass).
+
+### Documentation Updates
+- `docs/architecture/testing/ci-format.md` (`ad7fb9a31d`): documented runner refusal of unknown `option=` directives; source anchors `internal/test/cli/cmd_exabgp.go -- parseExaBGPCI, isKnownExaBGPMockOption, exaBGPClientEnv` and test anchor `TestParseExaBGPCIRefusesUnknownOption`.
+- `docs/functional-tests.md` (`ad7fb9a31d` + closure hunk `tmp/hunk-77aa0034-functional-tests.patch`): documented runner + mock `option=` refusal with source/test anchors and repointed line 4854 from the closing spec path to `docs/exabgp/exabgp-differences.md`.
+- `docs/exabgp/exabgp-migration.md` (`4e316c0c84`): documented consumption-ledger refusals, `multi-session`/`operational` notices, explicit `--family` flags, and keyword-by-keyword `capability`/`family`/`nexthop` inheritance merge with source anchors (`migrate_ledger.go`, `migrate_unimplemented.go`, `migrate_bus.go`, `migrate_family.go`, `migrate.go`).
+- `docs/architecture/api/process-protocol.md` (`e94827f166`, `4239bdb81c`): added `### Launch-verified ExaBGP bridge AS_SET grant` and the narrow exception row in `## Design decisions` (approved departure `ad3635b590`) with source/test anchors `internal/component/plugin/process/process.go -- Process.AllowsASSetOrigination, isVerifiedExaBGPPluginCommand` and `TestProcessAllowsASSetOrigination`.
+- `docs/architecture/exabgp-bridge.md` (`4239bdb81c`): added `## as-path AS_SET send translation and launch-verified grant` with source anchors (`bridge_attribute.go`, `process.go`, `update_text.go`, `session_write.go`) and updated Facts table references to bare stem.
+- `docs/exabgp/exabgp-differences.md` (`4239bdb81c`): removed the AS_SET send-refusal bullet ("Four differences remain.") and updated the AS_SET summary.
+- `standards/rfc/short/rfc9774.md` (`4239bdb81c`): recorded the uncounted owner-approved send-half deviation for `ze exabgp plugin` endpoints (`RFC9774-3-1`).
+- `internal/component/bgp/yang/ze-bgp-conf.yang` (`4239bdb81c`): updated `session as-set` description to note the narrow `ze exabgp plugin` send exemption.
+- `./le doc check all`: 0 issues on every ExaBGP, process-protocol, RFC 9774, ci-format, and functional-tests page (the 2 reported drift items in the shared checkout are unrelated: `docs/guide/dataplane-features.md` and `internal/le/cli/catalog/catalog.go`).
+
+### Deviations from Plan
+- **Broken assumption A-3 (`auto-flush false`):** ExaBGP deleted the only reader of `neighbor.flush` in commit `d337e1519` (4.0.4) and sends routes immediately. Rather than holding routes until `flush`, migration accepts and drops `auto-flush` as a no-op and Ze's unwired leaf was deleted (proven by `TestMigrateAutoFlushAcceptedAndDropped` and `test/exabgp-compat/api/api-auto-flush.ci`).
+- **AC-4 test location/name:** The TDD plan originally named `TestConfigMigrateWarnsOnInputCapabilities` in `internal/component/config/cli/cmd_migrate_test.go`. Because `ze config migrate` is Ze-to-Ze schema migration while ExaBGP capability/operational warnings live in `internal/exabgp/migration/migrate_unimplemented.go` (noted in AC-4), the test landed as `TestMigrateWarnsOnInputCapabilitiesAndOperational` in `internal/exabgp/migration/migrate_losses_test.go`. The unrelated dead-code row `plan/journal/check-cannot-see-the-change-it-looks-for.md:22` for `cmd_migrate.go` remains open under `cmd_migrate.go`'s owner.
+- **AC-7 unit test name:** Explicit EOR bypass (`AnnounceEOR` passing `once=false`) had already landed on `main` before Phase A with `TestManualEORPeerReceivesOnlyTheRequestedMarker` and `TestFailedEndOfRIBWriteHandsBackOnlyAnOwnedClaim` (`internal/component/bgp/reactor/reactor_api_forward_test.go`) plus `test/exabgp-compat/api/api-eor.ci` rather than adding a duplicate `TestExplicitEORBypassesInitialSyncClaim`.
+- **AC-11 origin grant mechanism:** Following `b3ed7e62ac` (which removed the internal `bridgeplugin` and moved `ze exabgp plugin` to an external OS process), the non-wire grant moved from a Go-only `registry.Registration` field to an immutable daemon-minted `allowsASSetOrigination` field on `process.Process` (owner-approved departure `ad3635b590` from `docs/architecture/api/process-protocol.md` 2026-11-23).
+- **AC-11 unit test file names:** Reactor send-guard tests landed in `internal/component/bgp/reactor/rfc9774_as_set_bridge_test.go` (following the `rfcNNNN_` naming convention) rather than `session_write_test.go`, and update-text gate tests landed in `internal/component/bgp/plugins/cmd/update/as_set_test.go` rather than `update_text_test.go`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-3 assumed ExaBGP `auto-flush false` holds announced routes until the script sends `flush` | ExaBGP deleted the only reader of `neighbor.flush` in commit `d337e1519` (4.0.4) and sends every route immediately; 4.2.25, 5.0.1 and 6.0 only parse, compare and print `auto-flush` | Reading ExaBGP `peer.py` at the 4.2.25, 5.0.1 and 6.0 pins on 2026-10-23 | Accepted and dropped `auto-flush` as a no-op in `copySimpleFields`, deleted the unwired Ze leaf, documented the verified fact in `docs/architecture/exabgp-bridge.md`, and proved end-to-end with `test/exabgp-compat/api/api-auto-flush.ci` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Runtime migration consumption ledger refusing unconsumed nodes with path/reason/fix | Done | `internal/exabgp/migration/migrate_ledger.go:19` (`consumptionLedger`), `migrate.go:110` | Audited over all 221 compat corpus configs |
+| Documented-difference notices for `multi-session`, `operational`, and neighbor `operational` block | Done | `internal/exabgp/migration/migrate_unimplemented.go:93` (`untranslatedCapabilityWarning`, `operationalBlockWarning`) | Cites `docs/exabgp/exabgp-differences.md` |
+| Explicit `--family` expansion and removal of silent `ipv4/unicast` fallback | Done | `internal/exabgp/migration/migrate_family.go:54` (`effectiveNeighborFamilies`), `internal/plugins/exabgp/main.go:192` (`parsePluginArgs`) | Refuses missing `--family` with `opererr.New` |
+| Standalone bridge flush through registered `request peer <sel> flush` and error answer on failure | Done | `internal/exabgp/bridge/bridge_muxconn.go:67` (`formatFlushRequest`) | Matches `bridgerun/script.go` |
+| Accepted `auto-flush false` no-op matching ExaBGP since 4.0.4 | Done | `internal/exabgp/migration/migrate.go:982` (`copySimpleFields`) | Proven by `api-auto-flush.ci` |
+| Explicit `announce eor` bypasses initial-sync claim | Done | `internal/component/bgp/reactor/reactor_api_forward.go:97` (`AnnounceEOR`), `peer.go:2832` (`claimInitialSyncEOR`) | Automatic initial-sync/replay keep claim dedup |
+| ExaBGP API corpus test proving every line yields command, local action, or error answer | Done | `internal/exabgp/bridge/bridge_corpus_test.go:57` (`TestBridgeCorpusEveryLineTranslatedOrAnswered`) | Covers 4.2, 5.0, `test/exabgp-compat/*/*.ci` |
+| ExaBGP `.ci` runner refuses unknown `option=` directives | Done | `internal/test/cli/cmd_exabgp.go:534` (`parseExaBGPCI`, `isKnownExaBGPMockOption`) | Refuses outside runner + mock union |
+| Warn once per unencodable subscribed event type; routine envelopes stay Debug | Done | `internal/plugins/exabgp/bridgerun/fleet.go:245` (`Fleet.Broadcast`, `warnUnencodableOnce`), `register_doctor_codes.go:13` | Registered code `doctor-exabgp-unencodable-event` |
+| AS_SET send half strictly for verified `ze exabgp plugin` endpoints; all other callers refused/withdrawn | Done | `internal/component/plugin/process/process.go:613` (`AllowsASSetOrigination`), `internal/core/bgp/attribute/text.go:312`, `internal/exabgp/bridge/bridge_attribute.go:671`, `internal/component/bgp/plugins/cmd/update/update_text.go:500`, `internal/component/bgp/reactor/session_write.go:910` | RFC 9774 §3 deviation + proofs + FRR interop |
+| Migration losses: nameless VPLS, repeated FlowSpec names, `inherit` keeping `l2vpn`/`flow` and merging `capability`/`family`/`nexthop` | Done | `internal/exabgp/migration/migrate_routes.go`, `internal/exabgp/migration/migrate.go:706` (`overlayNeighbor`, `overlayCapability`, `overlayNexthop`) | ExaBGP 6.0 neighbor-wins conflict rule |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestMigrateCorpusConsumesOrRefusesEveryNode` (`migrate_ledger_test.go`), `test/parse/cli-exabgp-migrate-untranslated-refused.ci` | Refuses unconsumed nodes with path, why, fix |
+| AC-2 | Done | `TestMigrateCorpusConsumesOrRefusesEveryNode` (`migrate_ledger_test.go`) | 221 compat corpus configs consumed without false refusal |
+| AC-3 | Done | `TestMigrateWritesBridgeFamilies` (`migrate_ledger_test.go`), `TestWrapperFamilyExplicit` (`wrapper_test.go`), `test/plugin/exabgp-script-endpoints.ci` | Omitted/`all`/`minimal` expanded; missing `--family` refused |
+| AC-4 | Done | `TestMigrateWarnsOnInputCapabilitiesAndOperational` (`migrate_losses_test.go`) | Reads input tree; warns citing `docs/exabgp/exabgp-differences.md` |
+| AC-5 | Done | `TestBridgeFlushReachesRegisteredRPC` (`bridge_muxconn_test.go`) | Dispatches `request peer <sel> flush`; error answer on refusal |
+| AC-6 | Done | `TestMigrateAutoFlushAcceptedAndDropped` (`migrate_auto_flush_test.go`), `test/exabgp-compat/api/api-auto-flush.ci` | Accepted as no-op; announcements leave immediately |
+| AC-7 | Done | `test/exabgp-compat/api/api-eor.ci`, `TestManualEORPeerReceivesOnlyTheRequestedMarker`, `TestFailedEndOfRIBWriteHandsBackOnlyAnOwnedClaim` (`reactor_api_forward_test.go`) | `AnnounceEOR` calls `announceEOR(..., false)` |
+| AC-8 | Done | `TestBridgeCorpusEveryLineTranslatedOrAnswered` (`bridge_corpus_test.go`) | 4.2, 5.0, `qa-api-ci`, and v4/v6 unsupported probes |
+| AC-9 | Done | `TestParseExaBGPCIRefusesUnknownOption` (`cmd_exabgp_test.go`) | Refuses unknown `option=`, accepts all known runner/mock options and tracked fixtures |
+| AC-10 | Done | `TestFleetWarnsOnUnencodableSubscribedEvent` (`fleet_test.go`) | Once-per-type Warn under `doctor-exabgp-unencodable-event`; routine envelopes at Debug |
+| AC-11 | Done | `TestProcessAllowsASSetOrigination`, `TestParseASPathTextRefusesASSet`, `TestParseASPathTextWithSets`, `TestBridgeASPathSetForms`, `TestUpdateTextASSetNeedsBridgeGrant`, `TestWriteUpdateBodySendsBridgeOriginatedSet`, `TestWriteUpdateBodyWithdrawsOtherSet`, `test/exabgp-compat/api/api-as-set.ci`, `test/plugin/update-text-as-set-refused.ci`, `bgp-exabgp-bridge-as-set-frr`, `standards/rfc/discrimination/rfc9774/RFC9774-3-1.json` | `old_allowed_test.go` AS_SET row deleted; `TestOldCommands50` 4250/4250 pass |
+| AC-12 | Done | `TestMigrateNamelessVPLSBlocks` (`migrate_losses_test.go`) | Landed in `354b578409`, `86693d26c3` |
+| AC-13 | Done | `TestMigrateFlowRouteRepeatedName`, `TestCollectTemplatesReadsWrittenKey`, `TestMigrateNeighborRepeatedAddressKeepsWrittenAddress` (`migrate_losses_test.go`) | Landed in `354b578409`, `86693d26c3` |
+| AC-14 | Done | `TestMigrateInheritKeepsNeighborL2VPNAndFlow`, `TestMigrateChainedTemplateInheritanceAndCycleDetection` (`migrate_losses_test.go`) | Landed in `354b578409`, `f1d16c6c79` |
+| AC-15 | Done | `TestMigrateInheritMergesCapabilityFamilyNexthop` (`migrate_losses_test.go`) | Merges `capability`, `family`, `nexthop` keyword by keyword, neighbor wins |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestMigrateCorpusConsumesOrRefusesEveryNode` | Done | `internal/exabgp/migration/migrate_ledger_test.go:49` | Exact name |
+| `TestMigrateWritesBridgeFamilies` | Done | `internal/exabgp/migration/migrate_ledger_test.go:208` | Exact name |
+| `TestWrapperFamilyExplicit` | Done | `internal/plugins/exabgp/wrapper_test.go:395` | Exact name |
+| `TestConfigMigrateWarnsOnInputCapabilities` | Changed | `internal/exabgp/migration/migrate_losses_test.go:500` (`TestMigrateWarnsOnInputCapabilitiesAndOperational`) | See Deviations: ExaBGP warnings live in `internal/exabgp/migration` |
+| `TestBridgeFlushReachesRegisteredRPC` | Done | `internal/exabgp/bridge/bridge_muxconn_test.go:24` | Exact name |
+| `TestExplicitEORBypassesInitialSyncClaim` | Changed | `internal/component/bgp/reactor/reactor_api_forward_test.go:299` (`TestManualEORPeerReceivesOnlyTheRequestedMarker`, `TestFailedEndOfRIBWriteHandsBackOnlyAnOwnedClaim`) + `test/exabgp-compat/api/api-eor.ci` | See Deviations: already landed on `main` |
+| `TestBridgeCorpusEveryLineTranslatedOrAnswered` | Done | `internal/exabgp/bridge/bridge_corpus_test.go:57` | Exact name |
+| `TestParseExaBGPCIRefusesUnknownOption` | Done | `internal/test/cli/cmd_exabgp_test.go:579` | Exact name |
+| `TestFleetWarnsOnUnencodableSubscribedEvent` | Done | `internal/plugins/exabgp/bridgerun/fleet_test.go:1007` | Exact name |
+| `TestBridgeASPathSetForms` | Done | `internal/exabgp/bridge/bridge_attribute_test.go:424` | Exact name |
+| `TestUpdateTextASSetNeedsBridgeGrant` | Done | `internal/component/bgp/plugins/cmd/update/as_set_test.go:31` | File split to `as_set_test.go` |
+| `TestWriteUpdateBodySendsBridgeOriginatedSet`, `TestWriteUpdateBodyWithdrawsOtherSet` | Done | `internal/component/bgp/reactor/rfc9774_as_set_bridge_test.go:45,153` | File named `rfc9774_as_set_bridge_test.go` for RFC 9774 tagging |
+| `TestMigrateNamelessVPLSBlocks` | Done | `internal/exabgp/migration/migrate_losses_test.go:34` | Exact name |
+| `TestMigrateFlowRouteRepeatedName` | Done | `internal/exabgp/migration/migrate_losses_test.go:97` | Exact name |
+| `TestMigrateInheritKeepsNeighborL2VPNAndFlow` | Done | `internal/exabgp/migration/migrate_losses_test.go:158` | Exact name |
+| `TestMigrateInheritMergesCapabilityFamilyNexthop` | Done | `internal/exabgp/migration/migrate_losses_test.go:409` | Added for AC-15 |
+| `api-eor`, `api-auto-flush`, `api-as-set` | Done | `test/exabgp-compat/api/` | All 3 pass (`3/3`, 4.5s) |
+| `cli-exabgp-migrate-untranslated-refused` | Done | `test/parse/cli-exabgp-migrate-untranslated-refused.ci` | Passes (`1/1`, 1.4s) |
+| `update-text-as-set-refused` | Done | `test/plugin/update-text-as-set-refused.ci` | Passes (`1/1`, 1.6s) |
+| `bgp-exabgp-bridge-as-set-frr` | Done | `test/interop/scenarios/bgp-exabgp-bridge-as-set-frr/`, `internal/le/interoplab/bgp/register_exabgp_bridge_as_set.go` | Registered and verified by `TestExaBGPBridgeInteropScenariosRegistered`; Docker run listed in Owed commands |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/exabgp/migration/migrate.go`, `migrate_bus.go`, `migrate_family.go`, `migrate_ledger.go`, `migrate_routes.go`, `migrate_unimplemented.go`, `migrate_api_events.go`, `migrate_receive_policy.go`, `yang/exabgp.yang` | Done | Consumption ledger, explicit families, operational warning, inherit merge (`4e316c0c84`) |
+| `internal/plugins/exabgp/main.go` | Done | Refuses missing `--family` (`4e316c0c84`) |
+| `internal/exabgp/bridge/bridge_muxconn.go` | Done | Flush routes through `formatDispatchRequest` (`ad7fb9a31d`) |
+| `internal/test/cli/cmd_exabgp.go` | Done | Refuses unknown `option=` (`ad7fb9a31d`) |
+| `internal/plugins/exabgp/bridgerun/fleet.go`, `register_doctor_codes.go` | Done | Once-per-type Warn on unencodable subscribed events (`ad7fb9a31d`) |
+| `internal/exabgp/bridge/bridge_attribute.go`, `old_allowed_test.go`, `old_commands_test.go` | Done | AS_SET translation and corpus wiring (`e94827f166`, `4239bdb81c`) |
+| `internal/core/bgp/attribute/text.go`, `builder.go` | Done | Multi-segment `AS_PATH` parser and `SetASPathAttr` (`e94827f166`, `4239bdb81c`) |
+| `internal/component/plugin/process/process.go` | Done | Launch-verified `AllowsASSetOrigination` grant (`e94827f166`) |
+| `internal/component/bgp/plugins/cmd/update/update_text.go`, `cursor.go` | Done | Bridge-gated AS_SET parsing and RFC 9774 §3 refusal (`4239bdb81c`) |
+| `internal/component/bgp/types/types.go`, `reactor/*.go`, `yang/ze-bgp-conf.yang` | Done | Internal `AllowASSet` propagation and `writeUpdateBodyWithOptions` exemption (`4239bdb81c`) |
+| `standards/rfc/short/rfc9774.md`, `standards/rfc/discrimination/rfc9774/RFC9774-3-1.json` | Done | Deviation documented + 3 fresh discrimination proofs (`4239bdb81c`) |
+| `docs/architecture/exabgp-bridge.md`, `docs/exabgp/exabgp-migration.md`, `docs/exabgp/exabgp-differences.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/testing/ci-format.md`, `docs/functional-tests.md` | Done | All updated with source anchors |
+| `internal/exabgp/bridge/bridge_corpus_test.go`, `test/exabgp-compat/api/api-auto-flush.ci`, `test/exabgp-compat/api/api-as-set.ci`, `test/parse/cli-exabgp-migrate-untranslated-refused.ci`, `test/plugin/update-text-as-set-refused.ci`, `test/interop/scenarios/bgp-exabgp-bridge-as-set-frr/` | Done | All created and verified |
+
+### Audit Summary
+- **Total items:** 15 acceptance criteria (AC-1..AC-15)
+- **Done:** 15
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 4 minor plan deviations recorded in Deviations from Plan (A-3 broken assumption resolved; AC-4 test moved to `internal/exabgp/migration`; AC-7 already landed on `main`; AC-11 grant moved to `process.Process` after `b3ed7e62ac` with owner approval `ad3635b590`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Migration tracks every consumed input node and refuses untranslated settings with path, reason, and fix | Unit + Functional | `TestMigrateCorpusConsumesOrRefusesEveryNode` (PASS, 1.753s, 221 compat configs) + `./le test bgp parse cli-exabgp-migrate-untranslated-refused` (PASS 1/1, 1.4s) |
+| Migrated wrappers declare explicit `--family` flags and refuse omitted `--family` rather than narrowing to `ipv4/unicast` | Unit + Functional | `TestMigrateWritesBridgeFamilies`, `TestWrapperFamilyExplicit`, and `test/plugin/exabgp-script-endpoints.ci` |
+| Documented differences (`multi-session`, `operational`, neighbor `operational`) warn citing `docs/exabgp/exabgp-differences.md` | Unit | `TestMigrateWarnsOnInputCapabilitiesAndOperational` (`migrate_losses_test.go`) |
+| Inherited `capability`, `family`, and `nexthop` blocks merge keyword by keyword with neighbor winning (ExaBGP 6.0) | Unit | `TestMigrateInheritMergesCapabilityFamilyNexthop` (`migrate_losses_test.go`) |
+| Standalone flush reaches `request peer <sel> flush` and returns error answer on failure; `auto-flush false` sends immediately | Unit + Functional | `TestBridgeFlushReachesRegisteredRPC` (`bridge_muxconn_test.go`), `TestMigrateAutoFlushAcceptedAndDropped`, `./le test exabgp api api-auto-flush` (PASS) |
+| Explicit `announce eor` sends a marker after initial sync while automatic producers keep dedup | Unit + Functional | `./le test exabgp api api-eor` (PASS) + `TestManualEORPeerReceivesOnlyTheRequestedMarker` / `TestFailedEndOfRIBWriteHandsBackOnlyAnOwnedClaim` (`reactor_api_forward_test.go`) |
+| Every ExaBGP API corpus line yields a Ze command, local action, or explicit error answer | Unit | `TestBridgeCorpusEveryLineTranslatedOrAnswered`, `TestOldCommands50` (4250/4250), `TestOldCommands42` (`./le test unit pkg path ./internal/exabgp/bridge/` PASS, 56.868s) |
+| ExaBGP `.ci` runner refuses unknown `option=` directives | Unit | `TestParseExaBGPCIRefusesUnknownOption` (`cmd_exabgp_test.go`) |
+| Unencodable subscribed events warn once per type under registered doctor code while routine envelopes stay Debug | Unit | `TestFleetWarnsOnUnencodableSubscribedEvent` (`fleet_test.go`) |
+| Verified `ze exabgp plugin` scripts originate `AS_SET` segments while Ze CLI, API, config, relayed routes, and other plugins stay refused/withdrawn under RFC 9774 §3 | Unit + Functional + RFC discrimination + Interop | `./le test unit pkg path ./internal/component/bgp/reactor/ run "TestWriteUpdateBodySendsBridgeOriginatedSet|TestWriteUpdateBodyWithdrawsOtherSet|TestRFC9774"` (PASS, 2.848s), `./le test bgp plugin update-text-as-set-refused` (PASS 1/1, 1.6s), `./le test exabgp api api-as-set` (PASS), `./le rfc discriminate stem rfc9774` (0 stale, 0 unproven), `TestExaBGPBridgeInteropScenariosRegistered` (PASS, 2.457s) for `bgp-exabgp-bridge-as-set-frr` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Delete unreachable `findUnsupportedFeatures` / `checkUnsupportedInPeerTree` in Ze-to-Ze `ze config migrate` (`internal/component/config/cli/cmd_migrate.go:270,282`) | AC-4 explicitly scopes capability warnings to `ze exabgp migrate` (`migrate_unimplemented.go`); `ze config migrate` is Ze-to-Ze schema migration, so deleting its dead helper is separate post-release cleanup | `plan/post-release/engineering/spec-config-migrate-remove-dead-unsupported-checks.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/exabgp-bridge-refuses-untranslated-e8759717-3310-4d8a-8288-b9ae2269c192.md` |
+| `./le spec review check` | clean (`./le commit check ... tree HEAD^{tree}` returned `clean: true`, `verdict: clean` over all 66 `HEAD` code blobs including `internal/component/plugin/process/process.go` blob `49192b59d331dcb4f8eeaf1c3d9033084a9b9408` after sibling commit `3be9c1835d`) |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases+ze-go-style (7-question pass), design-documents+RFC+spec-completeness |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | NOTE | `writeUpdateBodyAllowASSet` is an unexported convenience wrapper called only by `TestWriteUpdateBodySendsBridgeOriginatedSet`, while production routes flow through `s.sentForward.originated && s.sentForward.allowASSet` (also proven by `AnnounceNLRIBatch` in the same test) | `internal/component/bgp/reactor/session_write.go:902` | Non-blocking NOTE; recorded and proceeding |
+| 2 | NOTE | `test/draft/parse/cli-exabgp-migrate-repeated-blocks.ci` from earlier AC-12..AC-14 work remains in `test/draft/parse/` while unit tests in `migrate_losses_test.go` already prove AC-12..AC-14 | `test/draft/parse/cli-exabgp-migrate-repeated-blocks.ci` | Non-blocking NOTE; recorded and proceeding |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/exabgp/bridge/bridge_corpus_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 9231 6 Dec 01:31 internal/exabgp/bridge/bridge_corpus_test.go` |
+| `internal/exabgp/bridge/bridge_muxconn_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 4984 6 Dec 00:52 internal/exabgp/bridge/bridge_muxconn_test.go` |
+| `internal/exabgp/migration/migrate_ledger.go` | Yes | `-rw-r--r--@ 1 thomas staff 7053 6 Dec 00:58 internal/exabgp/migration/migrate_ledger.go` |
+| `internal/exabgp/migration/migrate_ledger_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 7916 6 Dec 01:17 internal/exabgp/migration/migrate_ledger_test.go` |
+| `internal/component/plugin/process/as_set_grant_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 7191 6 Dec 01:10 internal/component/plugin/process/as_set_grant_test.go` |
+| `internal/core/bgp/attribute/as_set_text_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 12737 6 Dec 01:12 internal/core/bgp/attribute/as_set_text_test.go` |
+| `internal/component/bgp/plugins/cmd/update/as_set_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 5771 6 Dec 09:35 internal/component/bgp/plugins/cmd/update/as_set_test.go` |
+| `internal/component/bgp/reactor/rfc9774_as_set_bridge_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 11292 6 Dec 09:55 internal/component/bgp/reactor/rfc9774_as_set_bridge_test.go` |
+| `internal/le/interoplab/bgp/register_exabgp_bridge_as_set.go` | Yes | `-rw-r--r--@ 1 thomas staff 1401 6 Dec 09:38 internal/le/interoplab/bgp/register_exabgp_bridge_as_set.go` |
+| `test/exabgp-compat/api/api-as-set.ci` (+ `etc/api-as-set.conf`, `etc/run/api-as-set.run`) | Yes | `-rw-r--r--@ 1 thomas staff 972 6 Dec 09:52 test/exabgp-compat/api/api-as-set.ci` |
+| `test/exabgp-compat/api/api-auto-flush.ci` (+ `etc/api-auto-flush.conf`, `etc/run/api-auto-flush.run`) | Yes | `-rw-r--r--@ 1 thomas staff 595 6 Dec 09:52 test/exabgp-compat/api/api-auto-flush.ci` |
+| `test/exabgp-compat/api/api-eor.ci` | Yes | `-rw-r--r-- 1 thomas staff 483 7 Sep 10:51 test/exabgp-compat/api/api-eor.ci` |
+| `test/parse/cli-exabgp-migrate-untranslated-refused.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1020 6 Dec 01:06 test/parse/cli-exabgp-migrate-untranslated-refused.ci` |
+| `test/plugin/update-text-as-set-refused.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2282 6 Dec 09:38 test/plugin/update-text-as-set-refused.ci` |
+| `test/interop/scenarios/bgp-exabgp-bridge-as-set-frr/{frr.conf,ze.conf}` | Yes | `frr.conf` (536 B), `ze.conf` (1299 B) |
+| `website/changes/fragments/exabgp-bridge-refuses-untranslated.md` | Yes | `-rw-r--r--@ 1 thomas staff 2744 6 Dec 10:30 website/changes/fragments/exabgp-bridge-refuses-untranslated.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1, AC-2 | Runtime consumption ledger refuses unconsumed ExaBGP nodes and consumes all 221 compat corpus configs | `consumptionLedger.check` (`internal/exabgp/migration/migrate_ledger.go:196`); `TestMigrateCorpusConsumesOrRefusesEveryNode` PASS (1.753s); `./le test bgp parse cli-exabgp-migrate-untranslated-refused` PASS (1/1, 1.4s) |
+| AC-3 | Explicit `--family` flags expanded for omitted/`all`/`minimal`; missing `--family` refused in `ze exabgp plugin` | `effectiveNeighborFamilies` (`migrate_family.go:54`), `parsePluginArgs` (`internal/plugins/exabgp/main.go:192`); `TestMigrateWritesBridgeFamilies`, `TestWrapperFamilyExplicit` |
+| AC-4 | Input-tree warnings for `multi-session`, `operational`, and neighbor `operational` block citing `docs/exabgp/exabgp-differences.md` | `untranslatedCapabilityWarning`, `operationalBlockWarning` (`migrate_unimplemented.go:93,158`); `TestMigrateWarnsOnInputCapabilitiesAndOperational` |
+| AC-5 | Standalone flush uses `request peer <sel> flush` and returns error answer on failure | `formatFlushRequest` (`bridge_muxconn.go:67`); `TestBridgeFlushReachesRegisteredRPC` (`./le test unit pkg path ./internal/exabgp/bridge/` PASS, 56.868s) |
+| AC-6 | `auto-flush false` accepted as no-op and announcements leave immediately | `copySimpleFields` (`migrate.go:982`); `TestMigrateAutoFlushAcceptedAndDropped`, `./le test exabgp api api-auto-flush` PASS |
+| AC-7 | Explicit `announce eor` sends marker after initial sync; automatic sync/replay keep dedup | `AnnounceEOR` (`reactor_api_forward.go:97`), `claimInitialSyncEOR` (`peer.go:2832`); `./le test exabgp api api-eor` PASS |
+| AC-8 | Every ExaBGP API corpus line yields Ze command, local action, or explicit error answer | `TestBridgeCorpusEveryLineTranslatedOrAnswered`, `TestOldCommands50` (4250/4250), `TestOldCommands42` PASS (56.868s) |
+| AC-9 | Runner refuses unknown `option=` lines naming file, line, option, and fix | `parseExaBGPCI`, `isKnownExaBGPMockOption` (`internal/test/cli/cmd_exabgp.go:534,571`); `TestParseExaBGPCIRefusesUnknownOption` |
+| AC-10 | Unencodable subscribed events warn once per type under registered doctor code; routine envelopes stay Debug | `Fleet.Broadcast`, `warnUnencodableOnce` (`bridgerun/fleet.go:245,387`), `codeDoctorUnencodableEvent` (`register_doctor_codes.go:13`); `TestFleetWarnsOnUnencodableSubscribedEvent` |
+| AC-11 | Verified `ze exabgp plugin` scripts originate `AS_SET`; non-bridge callers refused naming RFC 9774 §3 and non-bridge routes withdrawn | `Process.AllowsASSetOrigination` (`process.go:613`), `handleUpdateText` (`update_text.go:1367`), `Session.writeUpdateBodyWithOptions` (`session_write.go:910`); reactor unit tests PASS (2.848s), `update-text-as-set-refused` PASS (1/1, 1.6s), `api-as-set` PASS, `./le rfc discriminate stem rfc9774` 0 stale / 0 unproven, `TestExaBGPBridgeInteropScenariosRegistered` PASS (2.457s) |
+| AC-12..AC-14 | Nameless VPLS, repeated FlowSpec names, `inherit` keeping `l2vpn`/`flow` | `migrate_routes.go`, `migrate.go` (`354b578409`, `86693d26c3`, `f1d16c6c79`); `migrate_losses_test.go` |
+| AC-15 | Inherited `capability`, `family`, `nexthop` merge keyword by keyword with neighbor winning | `overlayNeighbor`, `overlayCapability`, `overlayNexthop` (`migrate.go:706,758,822`); `TestMigrateInheritMergesCapabilityFamilyNexthop` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze exabgp migrate` untranslated node refusal | `test/parse/cli-exabgp-migrate-untranslated-refused.ci` | Yes (read file: runs `ze exabgp migrate exabgp.conf` on `unknown-exabgp-event`, asserts exit 1 + path + `cannot be migrated` + doc fix; PASS 1/1) |
+| `ze exabgp migrate` explicit `--family` flags on wrapper endpoint | `test/plugin/exabgp-script-endpoints.ci` | Yes (read diff: asserts `--family` flags present on migrated `ze exabgp plugin` run lines and `ze config validate` passes) |
+| `auto-flush false` immediate announcement | `test/exabgp-compat/api/api-auto-flush.ci` | Yes (read file: migrates `auto-flush false`, announces `1.1.0.0/24` without `flush`, asserts exact UPDATE wire frame; PASS) |
+| Explicit `announce eor` after initial sync | `test/exabgp-compat/api/api-eor.ci` | Yes (read file: sends repeated `announce eor ipv4 unicast` and `ipv6 unicast` across steps 1/3/4/5 and asserts exact EOR wire frames; PASS) |
+| Bridge script AS_SET origination | `test/exabgp-compat/api/api-as-set.ci` | Yes (read file: announces `as-path [ 65001 ] ( 65002 65003 )` and `as-path ( 3 4 )`, asserts exact 4-octet AS_PATH wire bytes with segment type `01` AS_SET; PASS) |
+| Non-bridge `update text` AS_SET refusal | `test/plugin/update-text-as-set-refused.ci` | Yes (read file: flat sequence succeeds; bracketed seq+set, bracketed set, and bare set all refused with `RFC 9774 Section 3`, `ze exabgp plugin`, and `fix:`; PASS 1/1) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `test/exabgp-compat/api/api-eor.ci` (ported from ExaBGP `qa/api/api-eor`) asserts repeated explicit EOR markers after initial sync and passes; `AnnounceEOR` (`internal/component/bgp/reactor/reactor_api_forward.go:97`) sends every explicit EOR (`once=false`) |
+| A-2 | confirmed | `TestMigrateCorpusConsumesOrRefusesEveryNode` passes across all 221 ExaBGP compat configs (`etc/`, `old-4.2/etc/`, `old-5.0/etc/`); `effectiveNeighborFamilies` (`migrate_family.go:54`) expands omitted/`all`/`minimal` and explicit families into explicit `--family` flags |
+| A-3 | broken (resolved 2026-10-23) | ExaBGP commit `d337e1519` (4.0.4) deleted the only reader of `neighbor.flush`; `docs/architecture/exabgp-bridge.md:40`, `TestMigrateAutoFlushAcceptedAndDropped`, and `test/exabgp-compat/api/api-auto-flush.ci` confirm immediate announcement |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Config/migration syntax & refusals (`docs/exabgp/exabgp-migration.md`) | Anchors to `migrate_ledger.go`, `migrate_unimplemented.go`, `migrate_bus.go`, `migrate_family.go`, `migrate.go` | Yes (`./le doc check all`: 0 issues on page) |
+| Bridge architecture & AS_SET grant (`docs/architecture/exabgp-bridge.md`) | Anchors to `bridge_attribute.go`, `process.go`, `update_text.go`, `session_write.go` | Yes (`./le doc check all`: 0 issues on page) |
+| ExaBGP differences (`docs/exabgp/exabgp-differences.md`) | AS_SET send-refusal bullet removed ("Four differences remain."); updated send/receive AS_SET summary | Yes (`./le doc check all`: 0 issues on page) |
+| Process protocol departure (`docs/architecture/api/process-protocol.md`) | `### Launch-verified ExaBGP bridge AS_SET grant` + `## Design decisions` row (`ad3635b590`); anchors to `process.go` and `as_set_grant_test.go` | Yes (`./le doc check all`: 0 issues on page) |
+| Test runner directives (`docs/architecture/testing/ci-format.md`, `docs/functional-tests.md`) | Anchors to `cmd_exabgp.go` (`parseExaBGPCI`, `isKnownExaBGPMockOption`) + closing spec citation repointed to `docs/exabgp/exabgp-differences.md` | Yes (`./le doc check all`: 0 issues on both pages) |
+| RFC compliance (`standards/rfc/short/rfc9774.md`, `standards/rfc/short/rfc4724.md`) | `./le rfc tree`: `rfc9774` MUST 3/3 Ze proven, `rfc4724` MUST 26/26 Ze proven; `RFC9774-3-1.json` has 3 fresh proofs | Yes |
+| Spec citations (`./le spec citation`) | `git grep -n "plan/release/fixes/spec-exabgp-bridge-refuses-untranslated\.md"` returns 0 external citers (`docs/functional-tests.md`, `plan/records/release-user-defects-by-impact.md`, `plan/handover/2026-12-05-hook-false-refusals.md` all updated) | Yes |

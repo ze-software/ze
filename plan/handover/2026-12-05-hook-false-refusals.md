@@ -68,7 +68,7 @@ text; commit them by hunk if the awk fix lands alone.
 ## Also owed from the same session (each belongs to its spec)
 
 - ExaBGP AC-12 to AC-14 landed in 354b578409
-  (plan/release/fixes/spec-exabgp-bridge-refuses-untranslated.md). The entry
+  (spec-exabgp-bridge-refuses-untranslated). The entry
   point test `test/draft/parse/cli-exabgp-migrate-repeated-blocks.ci` passes as
   a draft; owed: show it red with a fix removed (unit-level red is proven),
   stress it, move it to test/parse/, and record it in the spec.
