@@ -122,10 +122,15 @@ type sessionMembers struct {
 // says which plugins load, and every compiled-in plugin's insertions are
 // placed: the widest set a daemon could run, so a required-member refusal it
 // could meet is reported there too.
+//
+// Config validation builds the peer populations, and so runs this, more than
+// once per config. It reads the registrations without their compiled YANG,
+// whose copy cost a third of the CPU of a corpus validation, and asks the
+// registry for the owning module's name alone.
 func declaredInsertions() ([]rpc.FilterInsertion, error) {
 	var insertions []rpc.FilterInsertion
 	loaded, known := registry.LoadedPlugins()
-	for _, r := range registry.All() {
+	for _, r := range registry.AllWithoutYANG() {
 		if len(r.FilterInsertions) == 0 {
 			continue
 		}
@@ -135,7 +140,8 @@ func declaredInsertions() ([]rpc.FilterInsertion, error) {
 		if err := registry.CheckFilterInsertions(r.Name, r.Filters, r.FilterTypes, r.FilterInsertions); err != nil {
 			return nil, err
 		}
-		if err := config.CheckFilterInsertionPaths(r.Name, r.YANG, r.FilterInsertions); err != nil {
+		module, owned := registry.OwnedYANGModule(r.Name)
+		if err := config.CheckFilterInsertionPaths(r.Name, module, owned, r.FilterInsertions); err != nil {
 			return nil, err
 		}
 		insertions = append(insertions, r.FilterInsertions...)

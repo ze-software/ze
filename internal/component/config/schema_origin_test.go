@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -54,23 +53,27 @@ func TestFilterInsertionPathsJudged(t *testing.T) {
 	owner, restore := yangtest.UsePluginModule(t, "ze-test-insertion-conf.yang", insertionTestYANG)
 	t.Cleanup(restore)
 	own := []rpc.FilterInsertion{{Filter: "p:f", Config: []string{"insertion-test", "mode"}}}
-	if err := CheckFilterInsertionPaths("p", owner, own); err != nil {
+	if err := CheckFilterInsertionPaths("p", owner.Name, true, own); err != nil {
 		t.Fatalf("own path refused: %v", err)
 	}
-	if err := CheckFilterInsertionPaths("p", nil, own); err != nil {
+	if err := CheckFilterInsertionPaths("p", "", false, own); err != nil {
 		t.Fatalf("third-party compiled path refused: %v", err)
 	}
 	foreign := []rpc.FilterInsertion{{Filter: "p:f", Config: []string{"session"}}}
-	err := CheckFilterInsertionPaths("p", owner, foreign)
+	err := CheckFilterInsertionPaths("p", owner.Name, true, foreign)
 	if err == nil || !strings.Contains(err.Error(), "ze-bgp-conf defines, not the plugin's own module ze-test-insertion-conf") {
 		t.Fatalf("foreign path err = %v, want the ownership refusal", err)
 	}
-	if err := CheckFilterInsertionPaths("p", nil, foreign); err != nil {
+	if err := CheckFilterInsertionPaths("p", "", false, foreign); err != nil {
 		t.Fatalf("third-party foreign compiled path refused: %v", err)
 	}
 	unknown := []rpc.FilterInsertion{{Filter: "p:f", Config: []string{"insertion-test", "nope"}}}
-	for _, module := range []*model.Module{owner, nil} {
-		err := CheckFilterInsertionPaths("p", module, unknown)
+	for _, owned := range []bool{true, false} {
+		module := ""
+		if owned {
+			module = owner.Name
+		}
+		err := CheckFilterInsertionPaths("p", module, owned, unknown)
 		if err == nil || !strings.Contains(err.Error(), "bgp peer insertion-test nope") {
 			t.Fatalf("unknown path err = %v, want it to name the path", err)
 		}

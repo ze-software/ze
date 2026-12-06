@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
-	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -19,30 +18,29 @@ import (
 // peer's entry (rpc.FilterInsertionSchemaPath), MUST be a node the daemon
 // compiled, or no config could ever meet it.
 //
-// ownerYANG is the compiled module registered by the plugin, nil for a
-// third-party plugin. For a compiled-in one the node the path names MUST be
-// defined by that module, an augment included, so the insertion applies only
-// where config the plugin owns is set, and that config's presence is what loads the
-// plugin. A third-party plugin is loaded by the operator's `plugin external`
-// entry, and its own YANG is not compiled (docs/plugin-development/schema.md),
-// so it may name any compiled path.
-func CheckFilterInsertionPaths(pluginName string, ownerYANG *model.Module, insertions []rpc.FilterInsertion) error {
+// ownerModule and owned are registry.OwnedYANGModule's answer for the plugin:
+// the name of the compiled module it registered, and whether it registered
+// one. For a compiled-in plugin the node the path names MUST be defined by
+// that module, an augment included, so the insertion applies only where
+// config the plugin owns is set, and that config's presence is what loads the
+// plugin. A third-party plugin (owned false) is loaded by the operator's
+// `plugin external` entry, and its own YANG is not compiled
+// (docs/plugin-development/schema.md), so it may name any compiled path. The
+// judge takes the name alone so a caller never copies a compiled module to
+// answer it.
+func CheckFilterInsertionPaths(pluginName, ownerModule string, owned bool, insertions []rpc.FilterInsertion) error {
 	if len(insertions) == 0 {
 		return nil
 	}
-	owner := ""
-	if ownerYANG != nil {
-		owner = ownerYANG.Name
-	}
 	for i := range insertions {
-		if err := checkFilterInsertionPath(pluginName, owner, &insertions[i]); err != nil {
+		if err := checkFilterInsertionPath(pluginName, ownerModule, owned, &insertions[i]); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func checkFilterInsertionPath(pluginName, owner string, ins *rpc.FilterInsertion) error {
+func checkFilterInsertionPath(pluginName, owner string, owned bool, ins *rpc.FilterInsertion) error {
 	// A session condition names no config path: registry.CheckFilterInsertions
 	// judges its facts against the facts their owners registered.
 	if len(ins.Config) == 0 {
@@ -54,7 +52,7 @@ func checkFilterInsertionPath(pluginName, owner string, ins *rpc.FilterInsertion
 		return insertionPathError(pluginName, ins.Filter, "conditions on "+strings.Join(path, " ")+
 			", and "+err.Error()+"; name a path of the peer config the daemon compiles")
 	}
-	if owner == "" {
+	if !owned {
 		return nil
 	}
 	// The node the condition names is judged, not the first word: a plugin's

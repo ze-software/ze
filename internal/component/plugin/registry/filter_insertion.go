@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -160,15 +159,31 @@ func OwnedFilterTypes(pluginName string) []string {
 	return reg.FilterTypes
 }
 
-// OwnedYANG returns the compiled module registered for pluginName.
-// The insertion path judge reads it to tell a compiled-in plugin, whose
-// conditions must name config its own module adds, from a third-party one.
-func OwnedYANG(pluginName string) *model.Module {
-	reg := Lookup(pluginName)
-	if reg == nil {
-		return nil
+// OwnedYANGModule answers the name of the compiled YANG module registered for
+// pluginName, read in place rather than through a Lookup clone, which would
+// copy the whole compiled module to read its name. The insertion path judge
+// (config.CheckFilterInsertionPaths) reads it to tell a compiled-in plugin,
+// whose conditions must name config its own module adds, from a third-party
+// one. owned is false when no compiled module owns the plugin's config: no
+// compiled registration is filed under pluginName (a third-party plugin,
+// whose own YANG is not compiled), or the registration carries no named
+// module.
+// Safe for concurrent use.
+func OwnedYANGModule(pluginName string) (module string, owned bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	reg, found := plugins[pluginName]
+	if !found {
+		return "", false
 	}
-	return reg.YANG
+	if reg.YANG == nil {
+		return "", false
+	}
+	if reg.YANG.Name == "" {
+		// A nameless module can define no schema node, so it owns none.
+		return "", false
+	}
+	return reg.YANG.Name, true
 }
 
 // priorityRange is the refusal of a priority outside 0 to FilterInsertionPriorityMax.
