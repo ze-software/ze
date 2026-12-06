@@ -265,7 +265,11 @@ values onto presentation copies. It never rewrites the metadata's original
 `committedPathOf` resolver as conflict checks. Deleting and recreating a plain
 (non-user-ordered) list entry with semantically identical content produces no
 diff in review while keeping the pending records intact so commit preserves the
-recorded list order; user-ordered lists remain visible. Explicit source, target
+recorded list order; user-ordered lists remain visible. Likewise, an activation
+toggle (`deactivate` or `activate` on a path, leaf, or leaf-list member) whose
+target's effective inactive state in the candidate equals committed, or was
+reversed by a later toggle, is elided in review while keeping the recorded
+structural ops intact in the change file. Explicit source, target
 and format comparisons retain their parsed-tree representation.
 The session count uses the same logical record collector as review, including
 saved metadata and unsaved structural intent. It reads that user's known

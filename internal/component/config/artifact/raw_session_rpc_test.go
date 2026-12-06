@@ -200,7 +200,7 @@ func TestArtifactSessionNativeEditingForms(t *testing.T) {
 		text := artifactOperationText(t, fixture, verb+" bgp")
 		artifactOperationData(t, fixture, "request config artifact session "+verb+selection+" text "+text)
 		if verb == "deactivate" {
-			require.Contains(t, difference(), "inactive:")
+			require.Contains(t, difference(), "~ deactivate bgp")
 		} else {
 			require.Empty(t, difference(), "activation must reverse the pending deactivation")
 		}
@@ -216,7 +216,7 @@ func TestArtifactSessionNativeEditingForms(t *testing.T) {
 	}
 	deletion := artifactOperationText(t, fixture, "delete bgp session")
 	artifactOperationData(t, fixture, "request config artifact session delete"+selection+" text "+deletion)
-	require.Contains(t, difference(), "65000", "the deleted committed session must appear in the native difference")
+	require.Contains(t, difference(), "- bgp session", "the deleted committed session must appear in the native difference")
 	artifactOperationData(t, fixture, "request config artifact session discard"+selection)
 	require.Empty(t, difference())
 	committed, err := fixture.owner.Config(t.Context(), "alice", id, "router.conf")

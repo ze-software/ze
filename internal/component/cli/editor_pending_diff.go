@@ -82,6 +82,13 @@ func (e *Editor) pendingReviewChanges(guard storage.WriteGuard, scope []string) 
 		if elided {
 			continue
 		}
+		toggleElided, err := e.isUnchangedToggleChange(committed, ops, change)
+		if err != nil {
+			return nil, err
+		}
+		if toggleElided {
+			continue
+		}
 		if change.Member == "" {
 			// Only assignment kinds carry a previous scalar value. Structural
 			// intent remains one row even when its current target is absent.
@@ -189,6 +196,423 @@ func isPlainListReorderChange(schema *config.Schema, change config.PendingChange
 		}
 	}
 	return false, nil
+}
+
+// toggleActivation names the effective activation state of a path, leaf, or
+// leaf-list member in a configuration tree. Zero is Unknown (cannot inspect).
+type toggleActivation uint8
+
+const (
+	toggleActivationUnknown toggleActivation = iota
+	toggleActivationAbsent
+	toggleActivationActive
+	toggleActivationInactive
+	toggleActivationMixed
+)
+
+// isUnchangedToggleChange reports whether a PendingChangeDeactivate or
+// PendingChangeActivate row produces no net activation difference against its
+// baseline, or was reversed by a later toggle of the same target in e.tree.
+// Recorded structural ops remain untouched in the change file for replay and
+// commit.
+func (e *Editor) isUnchangedToggleChange(committed *config.Tree, ops []config.StructuralOp, change config.PendingChange) (bool, error) {
+	// Only activation toggles can cancel out against committed or working state.
+	//exhaustive:ignore
+	switch change.Kind {
+	case config.PendingChangeDeactivate, config.PendingChangeActivate:
+	default:
+		return false, nil
+	}
+	if !e.treeValid {
+		return false, nil
+	}
+	if e.tree == nil {
+		return false, nil
+	}
+	if committed == nil {
+		return false, nil
+	}
+	path, err := config.ParseEditPath(change.Path)
+	if err != nil {
+		return false, err
+	}
+	if len(path) == 0 {
+		return false, nil
+	}
+	path, err = config.CanonicalEditPath(e.schema, path)
+	if err != nil {
+		return false, err
+	}
+	matched := 0
+	for i := range ops {
+		if !toggleOpMatchesChange(e.schema, ops[i], change) {
+			continue
+		}
+		matched++
+		unchanged, err := e.isUnchangedToggleOp(committed, ops, i, path, change)
+		if err != nil {
+			return false, err
+		}
+		if !unchanged {
+			return false, nil
+		}
+	}
+	return matched > 0, nil
+}
+
+// isUnchangedToggleOp judges one matching structural toggle op at ops[idx] by
+// projecting its target forward through later renames to inspect e.tree and
+// walking ops[:idx] backward to find its baseline activation.
+func (e *Editor) isUnchangedToggleOp(committed *config.Tree, ops []config.StructuralOp, idx int, path []string, change config.PendingChange) (bool, error) {
+	pathAtIdx := path
+	if change.Member != "" {
+		var err error
+		pathAtIdx, err = undoRenamesAfter(e.schema, ops[idx+1:], path)
+		if err != nil {
+			return false, err
+		}
+	}
+	workingPath, alive, err := forwardWorkingTogglePath(e.schema, ops[idx+1:], pathAtIdx)
+	if err != nil {
+		return false, err
+	}
+	if !alive {
+		return false, nil
+	}
+	working := e.toggleActivationAt(e.tree, workingPath, change.Member)
+	if working == toggleActivationUnknown {
+		return false, nil
+	}
+	if working == toggleActivationAbsent {
+		return false, nil
+	}
+	if working == toggleActivationMixed {
+		return false, nil
+	}
+	if toggleContradictsWorking(working, change.Kind) {
+		return true, nil
+	}
+	base, err := e.toggleBaselineActivation(committed, ops, idx, pathAtIdx, change.Member)
+	if err != nil {
+		return false, err
+	}
+	if base == toggleActivationUnknown {
+		return false, nil
+	}
+	return working == base, nil
+}
+
+func toggleOpMatchesChange(schema *config.Schema, op config.StructuralOp, change config.PendingChange) bool {
+	// Only activation toggle ops produce PendingChangeDeactivate or PendingChangeActivate.
+	//exhaustive:ignore
+	switch op.Type {
+	case config.StructuralOpDeactivatePath, config.StructuralOpActivatePath,
+		config.StructuralOpDeactivateLeaf, config.StructuralOpActivateLeaf,
+		config.StructuralOpDeactivateMember, config.StructuralOpActivateMember:
+	default:
+		return false
+	}
+	candidate := op.PendingChange(schema)
+	if candidate.Kind != change.Kind {
+		return false
+	}
+	if candidate.Path != change.Path {
+		return false
+	}
+	return candidate.Member == change.Member
+}
+
+// toggleContradictsWorking reports whether working is already fully in the
+// opposite activation state from kind, meaning an earlier toggle row was
+// superseded by a later toggle on the same target.
+func toggleContradictsWorking(working toggleActivation, kind config.PendingChangeKind) bool {
+	if kind == config.PendingChangeDeactivate {
+		return working == toggleActivationActive
+	}
+	return working == toggleActivationInactive
+}
+
+// toggleActivationAt reads the effective activation of a path, leaf, or
+// leaf-list member in tree.
+func (e *Editor) toggleActivationAt(tree *config.Tree, path []string, member string) toggleActivation {
+	if tree == nil {
+		return toggleActivationUnknown
+	}
+	if e.schema == nil {
+		return toggleActivationUnknown
+	}
+	if len(path) == 0 {
+		return toggleActivationUnknown
+	}
+	node := e.schema.LookupTokenPath(path)
+	if node == nil {
+		return toggleActivationUnknown
+	}
+	if member != "" {
+		parent := walkPath(tree, e.schema, path[:len(path)-1])
+		if parent == nil {
+			return toggleActivationAbsent
+		}
+		present, inactive := parent.MultiValueMemberState(path[len(path)-1], member)
+		if !present {
+			return toggleActivationAbsent
+		}
+		if inactive {
+			return toggleActivationInactive
+		}
+		return toggleActivationActive
+	}
+	if target := walkPath(tree, e.schema, path); target != nil {
+		blockInactive := target.IsInactive()
+		if flagParent := presenceFlagParent(tree, e.schema, path); flagParent != nil {
+			if blockInactive != flagParent.IsLeafInactive(path[len(path)-1]) {
+				return toggleActivationMixed
+			}
+		}
+		if blockInactive {
+			return toggleActivationInactive
+		}
+		return toggleActivationActive
+	}
+	parent := walkPath(tree, e.schema, path[:len(path)-1])
+	if parent == nil {
+		return toggleActivationAbsent
+	}
+	leafName := path[len(path)-1]
+	switch node.Kind() {
+	case config.NodeLeaf:
+		if parent.IsLeafInactive(leafName) {
+			return toggleActivationInactive
+		}
+		return toggleActivationActive
+	case config.NodeContainer:
+		container, ok := node.(*config.ContainerNode)
+		if !ok {
+			return toggleActivationUnknown
+		}
+		if !container.Presence {
+			return toggleActivationAbsent
+		}
+		if parent.IsLeafInactive(leafName) {
+			return toggleActivationInactive
+		}
+		if _, present := parent.Get(leafName); present {
+			return toggleActivationActive
+		}
+		return toggleActivationAbsent
+	case config.NodeList:
+		return toggleActivationAbsent
+	case config.NodeFreeform, config.NodeFlex, config.NodeInlineList:
+		return toggleActivationUnknown
+	default:
+		return toggleActivationUnknown
+	}
+}
+
+// forwardWorkingTogglePath projects a toggle op's address at ops[idx] forward
+// through subsequent renames so it names the same entity in e.tree. Returns
+// alive=false when a subsequent structural deletion removes path or an ancestor.
+func forwardWorkingTogglePath(schema *config.Schema, laterOps []config.StructuralOp, path []string) ([]string, bool, error) {
+	current := path
+	for i := range laterOps {
+		op := &laterOps[i]
+		// Only renames relocate the target and structural deletions remove it.
+		//exhaustive:ignore
+		switch op.Type {
+		case config.StructuralOpRename:
+			source, err := structuralEntryTokens(schema, *op, op.OldKey)
+			if err != nil {
+				return nil, false, err
+			}
+			target, err := structuralEntryTokens(schema, *op, op.NewKey)
+			if err != nil {
+				return nil, false, err
+			}
+			current, err = config.RebaseEditTokens(schema, current, source, target)
+			if err != nil {
+				return nil, false, err
+			}
+		case config.StructuralOpDeleteEntry, config.StructuralOpDeleteContainer, config.StructuralOpDeleteList:
+			removed, err := structuralOpCoversPath(schema, *op, current)
+			if err != nil {
+				return nil, false, err
+			}
+			if removed {
+				return nil, false, nil
+			}
+		}
+	}
+	return current, true, nil
+}
+
+// undoRenamesAfter maps a session-view member op path back across renames that
+// happened after the op was recorded (rebaseSessionMemberOps rewrites member
+// ops in place on rename).
+func undoRenamesAfter(schema *config.Schema, laterOps []config.StructuralOp, path []string) ([]string, error) {
+	current := path
+	for i := range slices.Backward(laterOps) {
+		op := &laterOps[i]
+		if op.Type != config.StructuralOpRename {
+			continue
+		}
+		target, err := structuralEntryTokens(schema, *op, op.NewKey)
+		if err != nil {
+			return nil, err
+		}
+		source, err := structuralEntryTokens(schema, *op, op.OldKey)
+		if err != nil {
+			return nil, err
+		}
+		current, err = config.RebaseEditTokens(schema, current, target, source)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return current, nil
+}
+
+// toggleBaselineActivation determines the target's activation before this
+// session's toggles on the current entity began. It walks ops[:idx] backward
+// through renames and copies: crossing a copy-entry op lets any earlier toggle
+// on the copy's source fix the copied entry's initial activation, while a prior
+// creation or deletion means the target started active rather than inheriting
+// committed state.
+func (e *Editor) toggleBaselineActivation(committed *config.Tree, ops []config.StructuralOp, idx int, pathAtIdx []string, member string) (toggleActivation, error) {
+	curPath := pathAtIdx
+	crossedCopy := false
+	for i := idx - 1; i >= 0; i-- {
+		op := &ops[i]
+		switch op.Type {
+		case config.StructuralOpRename:
+			target, err := structuralEntryTokens(e.schema, *op, op.NewKey)
+			if err != nil {
+				return toggleActivationUnknown, err
+			}
+			source, err := structuralEntryTokens(e.schema, *op, op.OldKey)
+			if err != nil {
+				return toggleActivationUnknown, err
+			}
+			curPath, err = config.RebaseEditTokens(e.schema, curPath, target, source)
+			if err != nil {
+				return toggleActivationUnknown, err
+			}
+		case config.StructuralOpCopyEntry:
+			target, err := structuralEntryTokens(e.schema, *op, op.NewKey)
+			if err != nil {
+				return toggleActivationUnknown, err
+			}
+			source, err := structuralEntryTokens(e.schema, *op, op.OldKey)
+			if err != nil {
+				return toggleActivationUnknown, err
+			}
+			rebased, err := config.RebaseEditTokens(e.schema, curPath, target, source)
+			if err != nil {
+				return toggleActivationUnknown, err
+			}
+			if !slices.Equal(rebased, curPath) {
+				curPath = rebased
+				crossedCopy = true
+			}
+		case config.StructuralOpCreateEntry, config.StructuralOpDeleteEntry,
+			config.StructuralOpDeleteContainer, config.StructuralOpDeleteList:
+			covered, err := structuralOpCoversPath(e.schema, *op, curPath)
+			if err != nil {
+				return toggleActivationUnknown, err
+			}
+			if covered {
+				return toggleActivationActive, nil
+			}
+		case config.StructuralOpDeactivatePath, config.StructuralOpActivatePath,
+			config.StructuralOpDeactivateLeaf, config.StructuralOpActivateLeaf,
+			config.StructuralOpDeactivateMember, config.StructuralOpActivateMember:
+			if !crossedCopy {
+				continue
+			}
+			desired, matched, err := toggleOpActivationForTarget(e.schema, ops, i, curPath, member)
+			if err != nil {
+				return toggleActivationUnknown, err
+			}
+			if matched {
+				return desired, nil
+			}
+		case config.StructuralOpInsertMember:
+		case "":
+			return toggleActivationUnknown, fmt.Errorf("unsupported structural op %q", op.Type)
+		default:
+			// StructuralOpType is an open change-file token; refuse an unrecognized op type.
+			return toggleActivationUnknown, fmt.Errorf("unsupported structural op %q", op.Type)
+		}
+	}
+	base := e.toggleActivationAt(committed, curPath, member)
+	if base == toggleActivationAbsent {
+		return toggleActivationActive, nil
+	}
+	return base, nil
+}
+
+// toggleOpActivationForTarget reports whether ops[idx] toggles the exact target
+// (curPath, member) and returns the activation it establishes.
+func toggleOpActivationForTarget(schema *config.Schema, ops []config.StructuralOp, idx int, curPath []string, member string) (toggleActivation, bool, error) {
+	op := ops[idx]
+	var desired toggleActivation
+	// Only activation toggle ops reach this helper from toggleBaselineActivation.
+	//exhaustive:ignore
+	switch op.Type {
+	case config.StructuralOpDeactivatePath, config.StructuralOpDeactivateLeaf, config.StructuralOpDeactivateMember:
+		desired = toggleActivationInactive
+	case config.StructuralOpActivatePath, config.StructuralOpActivateLeaf, config.StructuralOpActivateMember:
+		desired = toggleActivationActive
+	default:
+		return toggleActivationUnknown, false, fmt.Errorf("unsupported toggle op %q", op.Type)
+	}
+	candidate := op.PendingChange(schema)
+	if candidate.Member != member {
+		return toggleActivationUnknown, false, nil
+	}
+	opTokens, err := config.ParseEditPath(candidate.Path)
+	if err != nil {
+		return toggleActivationUnknown, false, err
+	}
+	if candidate.Member != "" {
+		opTokens, err = undoRenamesAfter(schema, ops[idx+1:], opTokens)
+		if err != nil {
+			return toggleActivationUnknown, false, err
+		}
+	}
+	canonOp, err := config.CanonicalEditPath(schema, opTokens)
+	if err != nil {
+		return toggleActivationUnknown, false, err
+	}
+	if !slices.Equal(canonOp, curPath) {
+		return toggleActivationUnknown, false, nil
+	}
+	return desired, true, nil
+}
+
+// structuralOpCoversPath reports whether a deletion or creation op targets path
+// or one of its ancestors.
+func structuralOpCoversPath(schema *config.Schema, op config.StructuralOp, path []string) (bool, error) {
+	if op.Type == config.StructuralOpDeleteList {
+		canonPath, err := config.CanonicalEditPath(schema, path)
+		if err != nil {
+			return false, err
+		}
+		parent := []string(op.ParentPath)
+		if len(parent) > 0 {
+			parent, err = config.CanonicalEditPath(schema, parent)
+			if err != nil {
+				return false, err
+			}
+		}
+		if len(canonPath) <= len(parent) {
+			return false, nil
+		}
+		if !slices.Equal(canonPath[:len(parent)], parent) {
+			return false, nil
+		}
+		return canonPath[len(parent)] == op.ListName, nil
+	}
+	return config.EditPathHasPrefix(schema, config.FormatEditPath(path), op.SourcePath(schema))
 }
 
 func pendingReviewAtPath(schema *config.Schema, change config.PendingChange, scope []string) (bool, error) {
