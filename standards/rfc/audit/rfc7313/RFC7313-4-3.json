@@ -5,9 +5,9 @@
     "internal/component/bgp/plugins/rib/rfc7313_subtype_action_test.go::TestRFC7313PeerMarkersStartNoRefresh": "9796039ce37162b7",
     "internal/component/bgp/plugins/rib/rfc7313_subtype_action_test.go::TestRFC7313SubtypeZeroStartsTheRefresh": "9796039ce37162b7",
     "internal/component/bgp/reactor/session_handlers_test.go::TestHandleRouteRefresh_UnknownSubtype": "31075046745d98d8",
-    "internal/component/bgp/reactor/session_test.go::TestHandleRouteRefreshBoRR": "65b78caa8bc5491e",
-    "internal/component/bgp/reactor/session_test.go::TestHandleRouteRefreshEoRR": "65b78caa8bc5491e",
-    "internal/component/bgp/reactor/session_test.go::TestHandleRouteRefreshUnknown": "65b78caa8bc5491e"
+    "internal/component/bgp/reactor/session_test.go::TestHandleRouteRefreshBoRR": "d503e561d1f1f8a4",
+    "internal/component/bgp/reactor/session_test.go::TestHandleRouteRefreshEoRR": "d503e561d1f1f8a4",
+    "internal/component/bgp/reactor/session_test.go::TestHandleRouteRefreshUnknown": "d503e561d1f1f8a4"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc7313_subtype_action_test.go::TestRFC7313PeerMarkersStartNoRefresh": "8b53b9ee1343739b",

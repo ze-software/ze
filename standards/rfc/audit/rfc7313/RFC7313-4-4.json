@@ -1,15 +1,15 @@
 {
-  "note": "RFC 7313 Section 4 requires marking all <AFI, SAFI> routes from a peer stale upon receiving BoRR, applicable only when the speaker has received the Enhanced Route Refresh Capability (code 70) from that peer. RIBManager.handleBoRRForPeer (internal/component/bgp/plugins/rib/rib_refresh_rx.go) calls PeerRIB.MarkFamilyStale, and Session.normalizeReceivedRouteRefresh (internal/component/bgp/reactor/selected_refresh_eor.go) wired via Reactor.messageReceiverForPeer (source_session.go, used by both static and dynamic peers) normalizes octet 2 of a 4-byte ROUTE-REFRESH to 0 when the peer did not advertise Cap 70. TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale (internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go) exercises both DirectBridge structured and real JSONEncoder.Message -> ParseEvent rails: positive proves all three IPv4 unicast routes from peer 1 are marked stale on BoRR; negative proves subtype-0 normal refresh leaves routes fresh and peer 1's IPv6 unicast and peer 2's IPv4 unicast routes remain fresh. TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR (internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go) proves via Session.ReadAndProcess + messageReceiverForPeer that an RFC-2918-only peer's Reserved=1 delivers subtype 0 ('refresh'), while a Cap-70 peer delivers BoRR ('borr').",
+  "note": "Independent re-judgment against RFC 7313 Section 4 ('When a BGP speaker receives a BoRR message from a peer, it MUST mark all the routes with the given Address Family Identifier and Subsequent Address Family Identifier, <AFI, SAFI> [RFC2918], from that peer as stale.', scoped to peers that advertised Enhanced Route Refresh Capability 70) after commit 0c97d3b675. Re-read standards/rfc/full/rfc7313.txt Section 4, standards/rfc/short/rfc7313.md, RIBManager.handleBoRRForPeer (unchanged), Session.normalizeReceivedRouteRefresh (unchanged), and both tagged test units (TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale and TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR). The only edits to both tests pass &bgptypes.RawMessage{...} and &gotMsg to match the *bgptypes.RawMessage pointer signature of JSONEncoder.Message and bgpformat.AppendMessage; every positive and negative assertion across structured and JSON rails (marking all peer 1 IPv4 routes stale on BoRR, leaving peer 1 IPv6, peer 2 IPv4, and subtype-0 refresh fresh, and normalizing RFC-2918-only Reserved=1 to subtype 0 while preserving Cap-70 BoRR=1) is byte-for-byte intact. Verdict remains enforced.",
   "requirement_sha": "6460051606a15a4b",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "6dfb2b23b78cfdeb",
-    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "6dfb2b23b78cfdeb",
-    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR": "6a2b63e301ca67f7"
+    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "f56edd94d9200f35",
+    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "f56edd94d9200f35",
+    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR": "99ccd563ddf7791d"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "d1c66673e262a159",
-    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "d1c66673e262a159",
-    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR": "00935a6ea24a3503"
+    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "f3103a31b04ac7d5",
+    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "f3103a31b04ac7d5",
+    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR": "bb93f4805c7206dc"
   },
   "verdict": "enforced"
 }

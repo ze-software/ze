@@ -4,29 +4,34 @@
     "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::consumedRefreshRoutes": "7966769529d45d9e",
     "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::parseRefreshCommand": "464ead29b737ee57",
     "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::requireBracketedReadvertisement": "bac24038fe346b37",
-    "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::rfc7313SequencedRIB": "b6c9e9629bfa810c",
-    "internal/component/bgp/plugins/rib/rfc7313_test.go::rfc7313ReadyRIB": "5511d15bdf4a2df1",
-    "internal/component/bgp/plugins/rib/rib.go::RIBManager.handleRefresh": "4d28e4db041164b4",
+    "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::rfc7313SequencedRIB": "7cc1f34c615e8101",
+    "internal/component/bgp/plugins/rib/rfc7313_test.go::rfc7313ReadyRIB": "ff5d312b24b88669",
+    "internal/component/bgp/plugins/rib/rib.go::RIBManager.handleRefresh": "010d1034abd38294",
     "internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.sendRoutes": "6f454b5222f8e407",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.currentRefreshSession": "e3f099b5ab39201a",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.queueSelectedRefresh": "ae86cc25aee59f5b",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.replayLegacyRefresh": "d4c462e2f689378c",
-    "internal/component/bgp/plugins/rib/rib_structured.go::RIBManager.handleRefreshStructured": "0353b2658123f270",
-    "internal/component/bgp/plugins/rib/ribout_entry.go::RIBManager.collectRibOutRoutes": "ca4a1082dd06ca9f"
+    "internal/component/bgp/plugins/rib/rib_structured.go::RIBManager.handleRefreshStructured": "3acda554f2071cd1",
+    "internal/component/bgp/plugins/rib/ribout_entry.go::RIBManager.collectRibOutRoutes": "069694b6b628a035",
+    "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer": "302002e3cf974019",
+    "internal/component/bgp/reactor/selected_refresh.go::Session.sendEngineRefreshMarker": "1901c90d8a4df7ec",
+    "internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh": "2489bee72a9e0059"
   },
-  "note": "Independent re-judgment against RFC 7313 Section 4 ('or in response to a \"normal route refresh request\" from the peer, the speaker MUST send a BoRR message.') and {single-polarity: positive} after spec-bgp-refresh-reapplies-export-policy updates to RIBManager.sendRoutes, queueSelectedRefresh, replayLegacyRefresh, and collectRibOutRoutes. Both refresh entry points (handleRefresh and handleRefreshStructured subtype 0) still enter queueSelectedRefresh: ordinary destinations queue on selectedDispatch.requestRefresh (executing selectedRefreshBegin/BoRR before selectedRefreshRoutes, selectedRefreshConfigured, and selectedRefreshEnd), and non-ordinary destinations enter replayLegacyRefresh, which now binds markers to the captured destination Session via sendRefreshMarker and still dispatches BoRR strictly before sendRoutesTransactional or sendRoutes (stopping before route replay if the session retired). collectRibOutRoutes now stamps pre-policy replay input via stampReplayInput and sendRoutes uses replayRequestMeta/sendReplay, neither altering BoRR-before-routes ordering or creating any refresh path that omits BoRR. All four tagged test units (TestRouteRefreshSubtypes, TestRFC7313BoRRRoutesEoRRInOneSequence, TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR, TestDispatchBGPPeerBoRR) are unchanged and enforce the requirement. Locally initiated refresh is separately covered by RFC7313-4-13.",
+  "note": "Independent re-judgment against RFC 7313 Section 4 ('or in response to a \"normal route refresh request\" from the peer, the speaker MUST send a BoRR message.') and its {single-polarity: positive} annotation after commits af4fc1ff97 and 681e68ebde. Re-read standards/rfc/full/rfc7313.txt Section 4, standards/rfc/short/rfc7313.md, standards/rfc/discrimination/rfc7313/RFC7313-4-1.json, RIBManager.handleRefresh, RIBManager.handleRefreshStructured, Session.handleRouteRefresh, Reactor.ResendDirectAndConfiguredForPeer, Session.sendEngineRefreshMarker, and all five tagged test units. RIBManager.handleRefresh and handleRefreshStructured now return early for rib-from-disable peers so bgp-rib does not duplicate the reactor's answer, while non-disabled peers still enter queueSelectedRefresh and dispatch BoRR strictly before routes. For rib-from-disable peers, Session.handleRouteRefresh dispatches normal requests (subtype 0 when Enhanced Route Refresh is negotiated, returning early on BoRR/EoRR) to Reactor.ResendDirectAndConfiguredForPeer, which calls Session.sendEngineRefreshMarker(SelectedRefreshBegin) strictly before re-advertising static, default-originate, and direct routes (aborting before any route if BoRR fails, and omitting BoRR when Enhanced Route Refresh was not negotiated). Newly tagged TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer asserts exact wire order [borr, route, eorr] on handleRouteRefresh and zero wire output on a received BoRR, with a verified discrimination record on ResendDirectAndConfiguredForPeer; all four existing bgp-rib/message/handler tagged tests are unchanged. Note: the {single-polarity} prose in standards/rfc/short/rfc7313.md names only the two bgp-rib producers and predates ResendDirectAndConfiguredForPeer. Verdict remains enforced.",
   "requirement_sha": "217c600dede3bfbf",
   "tests": {
     "internal/component/bgp/message/routerefresh_test.go::TestRouteRefreshSubtypes": "30b8b3abfb09b975",
-    "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::TestRFC7313BoRRRoutesEoRRInOneSequence": "0db70f7fe19035f0",
-    "internal/component/bgp/plugins/rib/rfc7313_test.go::TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR": "15435ae000a9bf2f",
-    "internal/component/bgp/plugins/route_refresh/handler/rfc7313_dispatch_test.go::TestDispatchBGPPeerBoRR": "bf7992ea6a608871"
+    "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::TestRFC7313BoRRRoutesEoRRInOneSequence": "6c36a7ac2e243094",
+    "internal/component/bgp/plugins/rib/rfc7313_test.go::TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR": "6bac50b1fd0dbbd0",
+    "internal/component/bgp/plugins/route_refresh/handler/rfc7313_dispatch_test.go::TestDispatchBGPPeerBoRR": "bf7992ea6a608871",
+    "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer": "5ef19819ce1b6c63"
   },
   "units": {
     "internal/component/bgp/message/routerefresh_test.go::TestRouteRefreshSubtypes": "e6ccc2c8b29f98ab",
     "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::TestRFC7313BoRRRoutesEoRRInOneSequence": "dd0109500dd02a1f",
     "internal/component/bgp/plugins/rib/rfc7313_test.go::TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR": "dcc59f1c4ef5444a",
-    "internal/component/bgp/plugins/route_refresh/handler/rfc7313_dispatch_test.go::TestDispatchBGPPeerBoRR": "240b1f83aa9371f3"
+    "internal/component/bgp/plugins/route_refresh/handler/rfc7313_dispatch_test.go::TestDispatchBGPPeerBoRR": "240b1f83aa9371f3",
+    "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer": "b8badf244c22d04e"
   },
   "verdict": "enforced"
 }

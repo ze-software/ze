@@ -1,13 +1,13 @@
 {
-  "note": "RFC 7313 Section 4 requires immediately removing routes from the peer that are still marked stale for <AFI, SAFI> on EoRR. RIBManager.handleEoRRForPeer (internal/component/bgp/plugins/rib/rib_refresh_rx.go) gates on per-(peer, family) borrActive, purges remaining stale routes of (peerOwner, fam) via PeerRIB.RemoveFamilyMatching, withdraws sent copies, and reconciles Loc-RIB/BestChange. TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale (internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go) exercises both DirectBridge structured and real JSONEncoder.Message / AppendMessage -> ParseEvent rails: positive proves EoRR immediately purges still-stale pDrop and pBackup from peer 1's Adj-RIB-In, removes pDrop from Loc-RIB with BestChangeWithdraw, and fails pBackup over to peer 2; negative proves unsolicited EoRR without prior BoRR does not purge already-stale routes, re-advertising pKeep through production UPDATE ingest (handleReceivedStructured / handleReceived -> InsertEntry) clears its stale mark so it survives EoRR, and simultaneously-stale routes in peer 1's sibling family (IPv6) and peer 2's Adj-RIB-In survive peer 1's IPv4 EoRR still marked stale.",
+  "note": "Independent re-judgment against RFC 7313 Section 4 ('When a BGP speaker receives an EoRR message from a peer, it MUST immediately remove any routes from the peer that are still marked as stale for that <AFI, SAFI>.') after commit 0c97d3b675. Re-read standards/rfc/full/rfc7313.txt Section 4, standards/rfc/short/rfc7313.md, RIBManager.handleEoRRForPeer (unchanged), and TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale. The only edit to the test passes &bgptypes.RawMessage{...} to JSONEncoder.Message and bgpformat.AppendMessage; every positive and negative assertion across both DirectBridge structured and JSON rails (immediately removing still-stale pDrop and pBackup on EoRR, withdrawing pDrop from Loc-RIB with BestChangeWithdraw, failing pBackup over to peer 2, preserving refreshed pKeep and simultaneously-stale sibling family/peer routes, and ignoring unsolicited EoRR without prior BoRR) is intact. Verdict remains enforced.",
   "requirement_sha": "35c94a51e10f4189",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "6dfb2b23b78cfdeb",
-    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "6dfb2b23b78cfdeb"
+    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "f56edd94d9200f35",
+    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "f56edd94d9200f35"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "d1c66673e262a159",
-    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "d1c66673e262a159"
+    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "f3103a31b04ac7d5",
+    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "f3103a31b04ac7d5"
   },
   "verdict": "enforced"
 }
