@@ -1724,9 +1724,41 @@ Write a `bus` block on a group and every peer of that group inherits it item by
 item, dynamic members included. A member that writes a field replaces only that
 field from its group. `show event delivery` prints the edges the running config
 produces, peer by peer.
+
+Control whether a bus participant exchanges routes with the RIB using the `rib`
+block (`to enable|disable;` and `from enable|disable;`, both `enable` by
+default) on `bus { endpoint <name> { ... } }` or centrally on
+`bus { participant <path> { ... } }`:
+
+```
+bus {
+    endpoint script-a {
+        rib { to disable; from enable; }
+        ...
+    }
+    participant /bgp/peer/transit-a {
+        rib { to disable; from enable; }
+    }
+}
+```
+
+The `rib` block is a bus setting and is refused inside a `bgp` peer or group
+block (the error points to `bus { participant <path> { rib { ... } } }`). On an
+endpoint, `rib { to disable; }` sends originated routes straight to the direct
+rail (bypassing RIB best-path election, carrying caller withdrawal attributes
+and batch packing as written) and `rib { from disable; }` blocks messages from
+the RIB. On a BGP peer, `rib { to disable; }` keeps received routes out of both
+`bgp-rib` and `bgp-adj-rib-in` (while scripts subscribed to the peer still
+receive them), and `rib { from disable; }` stops `bgp-rib` and `bgp-adj-rib-in`
+from sending or replaying learned routes to that peer while the reactor answers
+its `ROUTE-REFRESH` and `clear bgp rib out` from configured routes and the
+direct record. Changing a peer's `rib` lines on reload re-establishes that
+peer; changing a running endpoint's `rib to` is refused and requires restarting
+`ze`.
 <!-- source: internal/core/bgp/events/events.go -- EventUpdateFiltered -->
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- grouping participant-bus -->
 <!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph -->
+<!-- source: internal/component/plugin/server/bus_filter_rib.go -- SenderRIBToDisabled, PeerRIBToDisabled, PeerRIBFromDisabled -->
 
 ### Opt-in Pre-Policy Adj-RIB-In (`pre-policy-rib`)
 

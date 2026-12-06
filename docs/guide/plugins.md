@@ -100,9 +100,10 @@ forwarding and recovery behavior.
 | `external > run` | `external` endpoint | Command to start an external program. Ze runs it as `/bin/sh -c <run>`, so quoting, pipes and variable expansion work |
 | `external > respawn` | `external` endpoint | Whether Ze restarts the process when it exits. Read the section below before you write it |
 | `external > timeout` | `external` endpoint | Startup stall timeout for this endpoint (e.g., `10s`, `1m`) |
-| `external > on-exit` | `external` endpoint | Disposition of routes originated by this endpoint on exit: `withdraw` (default) or `keep` (ExaBGP compatibility). A stop of ze is not an exit of the endpoint: ze withdraws nothing then, and the routes go when the BGP sessions end |
+| `external > on-exit` | `external` endpoint | Disposition of routes originated by this endpoint on exit: `withdraw` or `keep`. When written, the operator's leaf wins; when omitted, a running plugin's runtime statement (`SetExitDisposition`) decides, else `withdraw`. A stop of ze is not an exit of the endpoint: ze withdraws nothing then, and the routes go when the BGP sessions end |
 | `encoding` | endpoint | Wire encoding of delivered events: `json` (default) or `text` |
 | `delivery-queue-max` | endpoint | Optional upper bound (`64..1048576`) on the bounded lossless FIFO delivery queue; defaults to `65536` for ordinary endpoints and `256` for cache-consumer forwarding plugins (`bgp-rs`, `bgp-rr`) |
+| `rib` | `endpoint`, `participant` | Optional `rib { to enable\|disable; from enable\|disable; }` block (both `enable` by default). Controls whether an endpoint or BGP participant exchanges routes with the RIB; changing a running endpoint's `rib to` requires restarting `ze` |
 | `receive`, `send` | endpoint | Optional direction-grouped bus filters (`allow`, `from`/`to`, per-message `message <name>`) |
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- delivery-queue-max -->
 

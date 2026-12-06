@@ -1,21 +1,22 @@
 {
   "code": {
     "internal/component/bgp/reactor/origin_intake.go::AnnounceNLRIBatch": "f2217d2de84d14a6",
-    "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchAnnounceUpdate": "fb3e850f73a1602f",
-    "internal/component/bgp/reactor/session_negotiate.go::buildOpenFromSnapshot": "cc08ea7c9a65ad0f",
+    "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchAnnounceUpdate": "a7b4cfb2778271da",
+    "internal/component/bgp/reactor/session_negotiate.go::buildOpenFromSnapshot": "56763cd6d4504033",
+    "internal/component/bgp/reactor/session_negotiate.go::buildOpenMessage": "e8471602eb1a0386",
     "internal/core/bgp/capability/capability.go::Multiprotocol.WriteTo": "432076ce315be8f0",
     "internal/core/bgp/capability/capability.go::parseCapability": "dca88ec1fc7109a5",
     "internal/core/bgp/capability/negotiated.go::Negotiate": "a5e816d5c1e28c2a"
   },
-  "note": "Independent rejudge against RFC 7752 Section 3.2 (\"In order for two BGP speakers to exchange Link-State NLRI, they MUST use BGP Capabilities Advertisement to ensure that they are both capable of properly processing such NLRI.\") and its RFC 9552 Section 5.2 restatement (RFC9552-5.2-7). Three changes staled the prior stamp: (1) rfc9552_capability_test.go helper gained peer.session.negotiated = forwardFixtureNegotiation(peer) in ba0f3a3a7d with test bodies and assertions unchanged; (2) AnnounceNLRIBatch moved from reactor_api_batch.go to origin_intake.go (code anchor updated); (3) Negotiate in negotiated.go gained a display-only case *FQDN (code 73) in 34227d6869 leaving Multiprotocol family intersection untouched. All six tagged tests remain exact: TestMultiprotocolApplicationsAdvertiseLiteralCodeOne independently walks OPEN TLVs for literal code 1 / length 4 / 16388/71 and negotiates with a handwritten peer stream; TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode rejects code 250 while preserving code-1 unicast; TestRFC7752BGPLSCapabilityAdvertisedAndNegotiated and TestRFC7752BGPLSCapabilityNotNegotiatedWhenPeerSilent pin codec and intersection; TestRFC9552LinkStateSentToCapablePeer and TestRFC9552LinkStateNeverSentToIncapablePeer prove conditional UPDATE emission vs ErrNoPeersAcceptedFamily. Verdict enforced stands.",
+  "note": "Independent re-judgment against RFC 7752 Section 3.2 (restated RFC9552-5.2-7). Read standards/rfc/full/rfc7752.txt Section 3.2, standards/rfc/short/rfc7752.md, all 6 tagged tests, and changed producers. buildBatchAnnounceUpdate (reactor_api_batch.go) only changed its batch parameter to *bgptypes.NLRIBatch and dereferences *batch into buildBatchAnnounceOutcome; buildOpenFromSnapshot (session_negotiate.go) delegates to buildOpenMessage, leaving Code 1 Multiprotocol (AFI 16388 / SAFI 71) encoding, intersection, and AnnounceNLRIBatch family gating intact. All 6 tagged tests are unchanged and enforce literal Code 1 advertisement, Code 250 rejection, capability intersection, and conditional Link-State UPDATE emission vs ErrNoPeersAcceptedFamily.",
   "requirement_sha": "3471b349f96fe2fe",
   "tests": {
-    "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsAdvertiseLiteralCodeOne": "61fec69d8026e253",
-    "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode": "61fec69d8026e253",
-    "internal/component/bgp/reactor/rfc9552_capability_test.go::TestRFC9552LinkStateNeverSentToIncapablePeer": "bbfe37e46465ce60",
-    "internal/component/bgp/reactor/rfc9552_capability_test.go::TestRFC9552LinkStateSentToCapablePeer": "bbfe37e46465ce60",
-    "internal/core/bgp/capability/rfc7752_bgpls_test.go::TestRFC7752BGPLSCapabilityAdvertisedAndNegotiated": "421f3e1a06d77bc9",
-    "internal/core/bgp/capability/rfc7752_bgpls_test.go::TestRFC7752BGPLSCapabilityNotNegotiatedWhenPeerSilent": "421f3e1a06d77bc9"
+    "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsAdvertiseLiteralCodeOne": "2ba59e0c0e29a5f0",
+    "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode": "2ba59e0c0e29a5f0",
+    "internal/component/bgp/reactor/rfc9552_capability_test.go::TestRFC9552LinkStateNeverSentToIncapablePeer": "bf033084f14a506e",
+    "internal/component/bgp/reactor/rfc9552_capability_test.go::TestRFC9552LinkStateSentToCapablePeer": "bf033084f14a506e",
+    "internal/core/bgp/capability/rfc7752_bgpls_test.go::TestRFC7752BGPLSCapabilityAdvertisedAndNegotiated": "7a53cdd4661da90d",
+    "internal/core/bgp/capability/rfc7752_bgpls_test.go::TestRFC7752BGPLSCapabilityNotNegotiatedWhenPeerSilent": "7a53cdd4661da90d"
   },
   "units": {
     "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsAdvertiseLiteralCodeOne": "c38cd77b21b8336a",

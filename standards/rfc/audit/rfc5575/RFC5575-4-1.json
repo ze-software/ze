@@ -1,18 +1,19 @@
 {
   "code": {
     "internal/component/bgp/reactor/origin_intake.go::AnnounceNLRIBatch": "f2217d2de84d14a6",
-    "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchAnnounceUpdate": "fb3e850f73a1602f",
-    "internal/component/bgp/reactor/session_negotiate.go::buildOpenFromSnapshot": "cc08ea7c9a65ad0f",
+    "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchAnnounceUpdate": "a7b4cfb2778271da",
+    "internal/component/bgp/reactor/session_negotiate.go::buildOpenFromSnapshot": "56763cd6d4504033",
+    "internal/component/bgp/reactor/session_negotiate.go::buildOpenMessage": "e8471602eb1a0386",
     "internal/core/bgp/capability/capability.go::Multiprotocol.WriteTo": "432076ce315be8f0",
     "internal/core/bgp/capability/capability.go::parseCapability": "dca88ec1fc7109a5",
     "internal/core/bgp/capability/negotiated.go::Negotiate": "a5e816d5c1e28c2a"
   },
-  "note": "Independent re-judgment at HEAD (audit-b). RFC 5575 Section 4: \"Implementations wishing to exchange flow specification rules MUST use BGP's Capability Advertisement facility to exchange the Multiprotocol Extension Capability Code (Code 1) as defined in RFC 4760 [RFC4760].\" Superseded annotation (restated RFC8955-4-1) matches RFC 8955 Section 4. All 4 tagged tests (5 tags) verified: literal code-1 OPEN wire check and code-250 rejection in multiprotocol_application_code_test.go, plugin registration, and TestRFC5575OpenCapabilityMatchesTransmittedFlowFamily proving matched OPEN delivers exact MP_REACH while mismatched SAFI returns ErrNoPeersAcceptedFamily with zero wire bytes. Updated AnnounceNLRIBatch producer path from reactor_api_batch.go to origin_intake.go.",
+  "note": "Independent re-judgment against RFC 5575 Section 4 (restated RFC8955-4-1). Read standards/rfc/full/rfc5575.txt Section 4, standards/rfc/short/rfc5575.md, all 4 tagged tests (5 tags), and changed producers. buildBatchAnnounceUpdate (reactor_api_batch.go) only changed its batch parameter to *bgptypes.NLRIBatch and dereferences *batch into buildBatchAnnounceOutcome; buildOpenFromSnapshot (session_negotiate.go) delegates to buildOpenMessage (RFC 8654 4096-octet OPEN check and per-peer attached plugin families), leaving Code 1 Multiprotocol capability encoding, intersection, and AnnounceNLRIBatch family gating intact. All tagged tests remain unchanged and enforce literal Code 1 OPEN advertisement, Code 250 rejection, and negotiated-family-only MP_REACH emission vs ErrNoPeersAcceptedFamily.",
   "requirement_sha": "6e0283b093f53403",
   "tests": {
-    "internal/component/bgp/plugins/nlri/flowspec/plugin_test.go::TestIPv4FlowSpecNegotiatesMultiprotocolCapability": "b05b4ad2c54b5998",
-    "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsAdvertiseLiteralCodeOne": "61fec69d8026e253",
-    "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode": "61fec69d8026e253",
+    "internal/component/bgp/plugins/nlri/flowspec/plugin_test.go::TestIPv4FlowSpecNegotiatesMultiprotocolCapability": "22dbafbda68c5618",
+    "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsAdvertiseLiteralCodeOne": "2ba59e0c0e29a5f0",
+    "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode": "2ba59e0c0e29a5f0",
     "internal/component/bgp/reactor/rfc5575_capability_wire_test.go::TestRFC5575OpenCapabilityMatchesTransmittedFlowFamily": "433e76d0c096b9e4",
     "internal/component/bgp/reactor/rfc5575_capability_wire_test.go::TestRFC5575OpenCapabilityMatchesTransmittedFlowFamily#2": "433e76d0c096b9e4"
   },
