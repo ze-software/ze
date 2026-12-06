@@ -1,0 +1,400 @@
+# Test: ExaBGP scripts launched under bus endpoints inspect live established, ordinary down, and operator-disabled peers via API 4 `show neighbor` (summary, extensive, configuration, json) and API 6 `peer show`, enforcing per-peer bus authorization and excluding secrets, while preserving ACK-disabled replies and subsequent route announcements.
+# QUESTION: with three configured peers (`edge1` at 127.0.0.2 AS 65002 established to `le test peer`, `downpeer` at 127.0.0.3 AS 65003 ordinary Idle/down, and `shutpeer` at 127.0.0.4 AS 65004 with `shutdown {}` and a synthetic TCP MD5 password) and three TLS bus endpoints running `ze exabgp plugin` (`s4` API 4 `--encoder text`, `s6` API 6 `--encoder json`, and `scoped` API 6 `--encoder text` restricted to `/bgp/peer/edge1`):
+# does `s4` receive exact 5.0.15 `summary`, `extensive`, secret-free `configuration`, `json`, and ACK-disabled replies followed by a working route announcement;
+# does `s6` receive 6.0 JSON arrays distinguishing `ESTABLISHED`, `IDLE`, and `DISABLED` (including with `text` ignored) followed by a working route announcement;
+# and does `scoped` see only `edge1` (127.0.0.2) in both `peer show` and `daemon status`, while receiving `error` for `peer 127.0.0.3 show`?
+# A unit test cannot decide this because the path spans live `ze exabgp plugin` subprocesses, TLS bus dispatch of `show bgp peer * detail | session-facts` and `show bgp peer * detail`, real per-peer compiled bus authorization, real BGP peer establishment and operator-shutdown state, secret exclusion from live config, and subsequent live UPDATE delivery.
+#
+# VALIDATES: spec-exabgp-bridge-show-neighbor AC-1, AC-2, AC-3, AC-4, AC-5, AC-6 end-to-end through bus endpoints.
+# PREVENTS: `show neighbor` / `peer show` / `status` leaking unauthorized peers or MD5 secrets, mislabeling `DISABLED` vs `IDLE`, dropping payloads under `disable-ack`, or breaking subsequent route commands.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Established BGP peer `edge1` receives EOR, then 203.0.113.0/24 from s4, then 203.0.113.128/25 from s6.
+stdin=edge1:terminator=EOF_EDGE1
+option=tcp_connections:value=1
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+option=linger:value=true
+option=established-file:path=edge1.up
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:announced=18CB0071
+expect=bgp:conn=1:seq=3:announced=19CB007180
+EOF_EDGE1
+
+# API 4 helper script (`--encoder text`): exercises summary, extensive, configuration, json,
+# ACK-disabled reply preservation, and subsequent route announcement.
+tmpfs=s4.sh:mode=755:terminator=EOF_S4
+#!/bin/sh
+set -eu
+le test fixture plugin/bus-wait-file edge1.up >/dev/null
+
+read_until_term() {
+	out="$1"
+	: > "$out"
+	while IFS= read -r line; do
+		printf '%s\n' "$line" >> "$out"
+		case "$line" in
+			done|error) break ;;
+		esac
+	done
+}
+
+printf 'show neighbor summary\n'
+read_until_term s4.summary
+
+printf 'show neighbor 127.0.0.2 extensive\n'
+read_until_term s4.extensive
+
+printf 'show neighbor 127.0.0.4 configuration\n'
+read_until_term s4.config
+
+printf 'show neighbor json\n'
+read_until_term s4.json
+
+printf 'disable-ack\n'
+IFS= read -r dis_ack
+printf '%s\n' "$dis_ack" > s4.disack
+
+printf 'show neighbor 127.0.0.2 json\n'
+IFS= read -r noack_json
+printf '%s\n' "$noack_json" > s4.noack
+
+printf 'enable-ack\n'
+IFS= read -r en_ack
+printf '%s\n' "$en_ack" > s4.enack
+
+printf 'announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
+IFS= read -r ann_ack
+printf '%s\n' "$ann_ack" > s4.ann
+
+le test fixture plugin/bus-touch-file s4.done >/dev/null
+while IFS= read -r _; do
+	:
+done
+EOF_S4
+
+# API 6 helper script (`--encoder json`): waits for s4 to finish so BGP UPDATE order is deterministic,
+# exercises bare `peer show` and `peer 127.0.0.2 show summary text`, then announces 203.0.113.128/25.
+tmpfs=s6.sh:mode=755:terminator=EOF_S6
+#!/bin/sh
+set -eu
+le test fixture plugin/bus-wait-file s4.done >/dev/null
+
+read_until_term() {
+	out="$1"
+	: > "$out"
+	while IFS= read -r line; do
+		printf '%s\n' "$line" >> "$out"
+		case "$line" in
+			done|error) break ;;
+		esac
+	done
+}
+
+printf 'peer show\n'
+read_until_term s6.json
+
+printf 'peer 127.0.0.2 show summary text\n'
+read_until_term s6.one
+
+printf 'peer * announce route 203.0.113.128/25 next-hop 192.0.2.10\n'
+IFS= read -r ann_ack
+printf '%s\n' "$ann_ack" > s6.ann
+
+le test fixture plugin/bus-touch-file s6.done >/dev/null
+while IFS= read -r _; do
+	:
+done
+EOF_S6
+
+# Scoped API 6 helper script (`--encoder text`, `send { to [ /bgp/peer/edge1 ]; }`):
+# verifies both `peer show` and `daemon status` expose ONLY `edge1` (127.0.0.2),
+# and that explicitly querying an ungranted peer (`127.0.0.3`) returns `error`.
+tmpfs=scoped.sh:mode=755:terminator=EOF_SCOPED
+#!/bin/sh
+set -eu
+le test fixture plugin/bus-wait-file s6.done >/dev/null
+
+read_until_term() {
+	out="$1"
+	: > "$out"
+	while IFS= read -r line; do
+		printf '%s\n' "$line" >> "$out"
+		case "$line" in
+			done|error) break ;;
+		esac
+	done
+}
+
+printf 'peer show\n'
+read_until_term scoped.show
+
+printf 'peer 127.0.0.3 show\n'
+read_until_term scoped.denied
+
+printf 'daemon status\n'
+read_until_term scoped.status
+
+le test fixture plugin/bus-touch-file scoped.done >/dev/null
+while IFS= read -r _; do
+	:
+done
+EOF_SCOPED
+
+tmpfs=verify-show.py:mode=755:terminator=EOF_VERIFY
+#!/usr/bin/env python3
+import json
+
+SECRET = "SYNTHETIC-SHOW-NEIGHBOR-SECRET"
+
+
+def read_lines(path):
+    with open(path, encoding="utf-8") as fh:
+        return [ln.rstrip("\r\n") for ln in fh]
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+# 1. Verify API 4 `show neighbor summary`.
+s4_sum = read_lines("s4.summary")
+want_hdr = "Peer            AS        up/down state       |     #sent     #recvd"
+if len(s4_sum) != 5 or s4_sum[0] != want_hdr or s4_sum[-1] != "done":
+    raise SystemExit(f"s4.summary expected 5.0.15 header + 3 peer rows + done, got: {s4_sum!r}")
+body_s4 = s4_sum[1:-1]
+if not (body_s4[0].startswith("127.0.0.2") and "65002" in body_s4[0] and "established" in body_s4[0]):
+    raise SystemExit(f"s4.summary bad edge1 row: {body_s4[0]!r}")
+if not (body_s4[1].startswith("127.0.0.3") and "65003" in body_s4[1] and "down" in body_s4[1] and "idle" in body_s4[1]):
+    raise SystemExit(f"s4.summary bad downpeer row: {body_s4[1]!r}")
+if not (body_s4[2].startswith("127.0.0.4") and "65004" in body_s4[2] and "down" in body_s4[2] and "idle" in body_s4[2]):
+    raise SystemExit(f"s4.summary bad shutpeer row (API 4 must use idle, not disabled): {body_s4[2]!r}")
+
+# 2. Verify API 4 `show neighbor 127.0.0.2 extensive`.
+s4_ext_text = read_text("s4.extensive")
+s4_ext_lines = read_lines("s4.extensive")
+if s4_ext_lines[-1] != "done":
+    raise SystemExit(f"s4.extensive missing done terminator: {s4_ext_lines[-1]!r}")
+for required in [
+    "Neighbor 127.0.0.2",
+    "    Session                         Local",
+    "    Setup                           Local          Remote",
+    "    Capability                      Local          Remote",
+    "    Families                        Local          Remote        Add-Path",
+    "    Message Statistic                Sent        Received",
+    "ESTABLISHED",
+    "192.0.2.2",
+    "ipv4 unicast",
+]:
+    if required not in s4_ext_text:
+        raise SystemExit(f"s4.extensive missing {required!r}:\n{s4_ext_text}")
+if "127.0.0.3" in s4_ext_text or "127.0.0.4" in s4_ext_text:
+    raise SystemExit(f"s4.extensive leaked unselected peers:\n{s4_ext_text}")
+
+# 3. Verify API 4 `show neighbor 127.0.0.4 configuration` allowlist and secret exclusion.
+s4_cfg_text = read_text("s4.config")
+s4_cfg_lines = read_lines("s4.config")
+if s4_cfg_lines[-1] != "done":
+    raise SystemExit(f"s4.config missing done terminator: {s4_cfg_lines[-1]!r}")
+for required in [
+    "neighbor 127.0.0.4 {",
+    "    local-address 127.0.0.1;",
+    "    local-as 65001;",
+    "    peer-as 65004;",
+    "    family {",
+    "        ipv4 unicast;",
+]:
+    if required not in s4_cfg_text:
+        raise SystemExit(f"s4.config missing {required!r}:\n{s4_cfg_text}")
+for forbidden in [SECRET, "md5", "s6.sh", "scoped.sh", "127.0.0.2", "127.0.0.3"]:
+    if forbidden in s4_cfg_text:
+        raise SystemExit(f"s4.config leaked forbidden token {forbidden!r}:\n{s4_cfg_text}")
+
+# 4. Verify API 4 `show neighbor json` (5.0.15 JSON: no prefixes, IDLE for shutpeer).
+s4_json_lines = read_lines("s4.json")
+if len(s4_json_lines) != 2 or s4_json_lines[1] != "done":
+    raise SystemExit(f"s4.json expected JSON array + done, got: {s4_json_lines!r}")
+v4_rows = json.loads(s4_json_lines[0])
+if not isinstance(v4_rows, list) or len(v4_rows) != 3:
+    raise SystemExit(f"s4.json expected 3 rows, got: {v4_rows!r}")
+for row in v4_rows:
+    if "prefixes" in row:
+        raise SystemExit(f"API 4 JSON must omit prefixes: {row!r}")
+v4_by_addr = {r["peer"]["address"]: r for r in v4_rows}
+if v4_by_addr["127.0.0.2"]["fsm"] != "ESTABLISHED" or v4_by_addr["127.0.0.2"]["peer"]["id"] != "192.0.2.2":
+    raise SystemExit(f"s4.json bad 127.0.0.2 row: {v4_by_addr['127.0.0.2']!r}")
+if v4_by_addr["127.0.0.3"]["fsm"] != "IDLE":
+    raise SystemExit(f"s4.json bad 127.0.0.3 row: {v4_by_addr['127.0.0.3']!r}")
+if v4_by_addr["127.0.0.4"]["fsm"] != "IDLE":
+    raise SystemExit(f"s4.json shutpeer must be IDLE in API 4, got: {v4_by_addr['127.0.0.4']!r}")
+
+# 5. Verify ACK-disabled reply preservation and subsequent route announcement on s4.
+if read_lines("s4.disack") != ["done"] or read_lines("s4.enack") != ["done"]:
+    raise SystemExit(f"s4 disable-ack/enable-ack unexpected: {read_lines('s4.disack')} / {read_lines('s4.enack')}")
+noack_rows = json.loads(read_lines("s4.noack")[0])
+if len(noack_rows) != 1 or noack_rows[0]["peer"]["address"] != "127.0.0.2":
+    raise SystemExit(f"s4.noack payload missing under disable-ack: {noack_rows!r}")
+if read_lines("s4.ann") != ["done"]:
+    raise SystemExit(f"s4 subsequent announce ack != done: {read_lines('s4.ann')}")
+
+# 6. Verify API 6 `peer show` (6.0 JSON: prefixes present, DISABLED vs IDLE).
+s6_lines = read_lines("s6.json")
+if len(s6_lines) != 2 or s6_lines[1] != "done":
+    raise SystemExit(f"s6.json expected JSON array + done, got: {s6_lines!r}")
+v6_rows = json.loads(s6_lines[0])
+if not isinstance(v6_rows, list) or len(v6_rows) != 3:
+    raise SystemExit(f"s6.json expected 3 rows, got: {v6_rows!r}")
+v6_by_addr = {r["peer"]["address"]: r for r in v6_rows}
+if v6_by_addr["127.0.0.2"]["fsm"] != "ESTABLISHED" or "prefixes" not in v6_by_addr["127.0.0.2"]:
+    raise SystemExit(f"s6.json bad 127.0.0.2 row: {v6_by_addr['127.0.0.2']!r}")
+if v6_by_addr["127.0.0.3"]["fsm"] != "IDLE" or v6_by_addr["127.0.0.3"]["state"] != "down":
+    raise SystemExit(f"s6.json ordinary down peer must be IDLE/down: {v6_by_addr['127.0.0.3']!r}")
+if v6_by_addr["127.0.0.4"]["fsm"] != "DISABLED" or v6_by_addr["127.0.0.4"]["state"] != "down":
+    raise SystemExit(f"s6.json shutdown peer must be DISABLED/down: {v6_by_addr['127.0.0.4']!r}")
+
+s6_one_lines = read_lines("s6.one")
+if len(s6_one_lines) != 2 or s6_one_lines[1] != "done":
+    raise SystemExit(f"s6.one expected JSON array + done, got: {s6_one_lines!r}")
+s6_one_rows = json.loads(s6_one_lines[0])
+if len(s6_one_rows) != 1 or s6_one_rows[0]["peer"]["address"] != "127.0.0.2":
+    raise SystemExit(f"s6.one (`peer 127.0.0.2 show summary text`) wrong rows: {s6_one_rows!r}")
+if read_lines("s6.ann") != ["done"]:
+    raise SystemExit(f"s6 subsequent announce ack != done: {read_lines('s6.ann')}")
+
+# 7. Verify scoped endpoint (`--encoder text`, `send { to [ /bgp/peer/edge1 ]; }`).
+sc_show = read_lines("scoped.show")
+if len(sc_show) != 2 or sc_show[1] != "done":
+    raise SystemExit(f"scoped.show expected JSON array + done, got: {sc_show!r}")
+sc_rows = json.loads(sc_show[0])
+if len(sc_rows) != 1 or sc_rows[0]["peer"]["address"] != "127.0.0.2":
+    raise SystemExit(f"scoped.show leaked unauthorized peers: {sc_rows!r}")
+
+sc_denied = read_lines("scoped.denied")
+if sc_denied != ["error"]:
+    raise SystemExit(f"scoped.denied expected ['error'], got: {sc_denied!r}")
+
+sc_status = read_lines("scoped.status")
+if len(sc_status) != 2 or sc_status[1] != "done":
+    raise SystemExit(f"scoped.status expected JSON object + done, got: {sc_status!r}")
+status_obj = json.loads(sc_status[0])
+status_peers = status_obj.get("peers", {})
+if len(status_peers) != 1 or not any("neighbor 127.0.0.2 " in k for k in status_peers):
+    raise SystemExit(f"scoped.status leaked unauthorized peers: {status_peers!r}")
+
+print("OK: API 4, API 6, secret exclusion, ACK-disabled, and per-peer bus scoping verified")
+EOF_VERIFY
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+bus {
+	endpoint bgp-rib { internal bgp-rib; }
+	endpoint s4 {
+		external {
+			run "ze exabgp plugin --encoder text --family ipv4/unicast ./s4.sh";
+		}
+		encoding text;
+		receive { from none; }
+	}
+	endpoint s6 {
+		external {
+			run "ze exabgp plugin --encoder json --family ipv4/unicast ./s6.sh";
+		}
+		encoding json;
+		receive { from none; }
+	}
+	endpoint scoped {
+		external {
+			run "ze exabgp plugin --encoder text --family ipv4/unicast ./scoped.sh";
+		}
+		encoding text;
+		receive { from none; }
+		send {
+			to [ /bgp/peer/edge1 ];
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer edge1 {
+		connection {
+			remote { ip 127.0.0.2; port $PORT; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65001; remote 65002; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer downpeer {
+		connection {
+			remote { ip 127.0.0.3; port $PORT3; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65001; remote 65003; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer shutpeer {
+		connection {
+			remote { ip 127.0.0.4; port $PORT3; }
+			local { ip 127.0.0.1; accept false; }
+			md5 { password "SYNTHETIC-SHOW-NEIGHBOR-SECRET"; }
+		}
+		shutdown {}
+		session {
+			asn { local 65001; remote 65004; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=edge1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=edge1
+cmd=background:seq=3:name=daemon:exec=ze start running.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=SYNTHETIC-SHOW-NEIGHBOR-SECRET
+
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-wait-file scoped.done:exit=0
+expect=stdout:contains=OK: marker file scoped.done appeared
+cmd=foreground:seq=5:exec=python3 verify-show.py:exit=0
+expect=stdout:contains=OK: API 4, API 6, secret exclusion, ACK-disabled, and per-peer bus scoping verified
+
+cmd=stop:seq=6:name=daemon:signal=term
+cmd=stop:seq=7:name=edge1

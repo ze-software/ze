@@ -40,6 +40,10 @@ func (r *groupRunner) Status(context.Context, bool) ([]byte, BatchAnswer) {
 	return nil, BatchAnswer{}
 }
 
+func (r *groupRunner) ShowNeighbor(context.Context, APIVersion, *ShowNeighborQuery) ([]byte, BatchAnswer) {
+	return nil, BatchAnswer{}
+}
+
 // groupScript is one script's command side, fed one line per batch as a
 // script that waits for each answer writes them.
 type groupScript struct {

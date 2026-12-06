@@ -257,3 +257,31 @@ func TestExaBGPServerASNumbersReadASDot(t *testing.T) {
 		t.Fatalf("peer-as 3.10 = %d found %v, error %v; want 196618 found", peerAS, found, err)
 	}
 }
+
+// TestComprehensiveProfileValidatesPeerShowBody checks that the comprehensive
+// helper asserts actual JSON peer array body content for `peer 127.0.0.1 show`
+// and rejects bare acknowledgments or empty/wrong-peer arrays.
+func TestComprehensiveProfileValidatesPeerShowBody(t *testing.T) {
+	validRow := `[{"state": "up", "duration": 10, "fsm": "ESTABLISHED", "local": {"address": "127.0.0.1"}, "peer": {"address": "127.0.0.1"}, "messages": {"sent": {}, "received": {}}, "prefixes": {"received": 0, "withdrawn": 0}}]`
+	if err := validateComprehensivePeerShowPayloads([]string{validRow}, "127.0.0.1"); err != nil {
+		t.Fatalf("valid live peer row rejected: %v", err)
+	}
+	otherRow := `[{"state": "up", "duration": 10, "fsm": "ESTABLISHED", "local": {"address": "192.0.2.2"}, "peer": {"address": "192.0.2.1"}, "messages": {"sent": {}, "received": {}}, "prefixes": {"received": 0, "withdrawn": 0}}]`
+	if err := validateComprehensivePeerShowPayloads([]string{otherRow}, "192.0.2.1"); err != nil {
+		t.Fatalf("valid non-loopback live peer row rejected: %v", err)
+	}
+	cfgOnlyRow := `[{"peer-address": "127.0.0.1", "local-address": "127.0.0.1", "peer-as": 65001, "local-as": 65000}]`
+	if err := validateComprehensivePeerShowPayloads([]string{cfgOnlyRow}, "127.0.0.1"); err != nil {
+		t.Fatalf("valid configured-only peer row rejected: %v", err)
+	}
+	for _, bad := range [][]string{
+		nil,
+		{`[]`},
+		{`[{"peer": {"address": "192.0.2.9"}}]`},
+		{`[{"state": "up", "peer": {"address": "127.0.0.1"}}]`},
+	} {
+		if err := validateComprehensivePeerShowPayloads(bad, "127.0.0.1"); err == nil {
+			t.Fatalf("invalid payload %v was accepted", bad)
+		}
+	}
+}

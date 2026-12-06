@@ -21,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/exabgp/bridge"
 )
@@ -315,6 +316,11 @@ func (r scriptRunner) Status(ctx context.Context, asJSON bool) ([]byte, bridge.B
 	return r.s.status(ctx, r.d, asJSON)
 }
 
+// ShowNeighbor performs a `show neighbor` or `peer [<sel>] show` line.
+func (r scriptRunner) ShowNeighbor(ctx context.Context, version bridge.APIVersion, query *bridge.ShowNeighborQuery) ([]byte, bridge.BatchAnswer) {
+	return r.s.showNeighbor(ctx, r.d, version, query)
+}
+
 // flush drains the forward pool of the peers selector names.
 func (s *script) flush(ctx context.Context, d Dispatcher, selector string) error {
 	var tb textbuf.Buffer
@@ -336,6 +342,35 @@ func (s *script) status(ctx context.Context, d Dispatcher, asJSON bool) ([]byte,
 		return nil, bridge.BatchAnswer{Failed: true, Error: err.Error()}
 	}
 	return bridge.StatusReply(peers, asJSON), bridge.BatchAnswer{}
+}
+
+// showNeighbor performs a `show neighbor` or `peer [<sel>] show` line via ze's
+// `session-facts` peer command projection. Unreadable daemon replies are
+// normalized into the failure path without echoing raw reply data.
+func (s *script) showNeighbor(ctx context.Context, d Dispatcher, version bridge.APIVersion, query *bridge.ShowNeighborQuery) ([]byte, bridge.BatchAnswer) {
+	cmd := bridge.ShowNeighborCommand(query)
+	_, detail, err := d.DispatchCommand(ctx, cmd)
+	if err != nil {
+		s.log.Warn("exabgp-bridge show neighbor: peer query refused",
+			"code", diagnostic.CodeDoctorPluginRequestRefused,
+			"script", s.name, "error", err, "cmd", cmd)
+		return nil, bridge.BatchAnswer{Failed: true, Error: err.Error()}
+	}
+	peers, err := bridge.ParseShowNeighborPeers(detail)
+	if err != nil {
+		s.log.Warn("exabgp-bridge show neighbor: peer data unreadable",
+			"code", diagnostic.CodeDoctorPluginRequestRefused,
+			"script", s.name, "error", err)
+		return nil, bridge.BatchAnswer{Failed: true, Error: err.Error()}
+	}
+	reply, err := bridge.ShowNeighborReply(version, query, peers)
+	if err != nil {
+		s.log.Warn("exabgp-bridge show neighbor: query matched no peer",
+			"code", diagnostic.CodeDoctorPluginRequestRefused,
+			"script", s.name, "error", err)
+		return nil, bridge.BatchAnswer{Failed: true, Error: err.Error()}
+	}
+	return reply, bridge.BatchAnswer{}
 }
 
 // reap waits for the exited child, forgets its pipes, and returns Wait's error.

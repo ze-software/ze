@@ -527,7 +527,6 @@ func TestTranslateV6Vocabulary(t *testing.T) {
 		{"system crash", "crash"},
 		{"system queue-status", "queue-status"},
 		{"rib show in", "show adj-rib in"},
-		{"peer show", "show neighbor"},
 	}
 	for _, tc := range refused {
 		t.Run(tc.v6, func(t *testing.T) {

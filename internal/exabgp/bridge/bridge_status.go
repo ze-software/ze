@@ -151,7 +151,7 @@ func StatusPeers(detail json.RawMessage) ([]StatusPeer, error) {
 func statusPeerName(address netip.Addr, row *statusDetailRow) string {
 	local := row.LocalIP
 	if local == "" {
-		local = "auto"
+		local = exabgpAutoWord
 	}
 	var tb textbuf.Buffer
 	tb.Str("neighbor ").Addr(address).Str(" local-ip ").Str(local)
@@ -168,11 +168,11 @@ func statusPeerName(address netip.Addr, row *statusDetailRow) string {
 // be in the operator's asdot notation, so the value is read, never the spelling.
 func writeStatusASN(tb *textbuf.Buffer, number *asn.Number) {
 	if number == nil {
-		tb.Str("auto")
+		tb.Str(exabgpAutoWord)
 		return
 	}
 	if number.Value() == 0 {
-		tb.Str("auto")
+		tb.Str(exabgpAutoWord)
 		return
 	}
 	tb.Uint32(number.Value())

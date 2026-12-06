@@ -39,6 +39,9 @@ func runExaBGPHelper(args []string, input io.Reader, output, diagnostic io.Write
 	if !ok {
 		return fmt.Errorf("unknown ExaBGP API profile %q", args[0])
 	}
+	if args[0] == "api-v6-comprehensive" {
+		return runComprehensiveProfile(input, output, profile)
+	}
 	return runExaProfile(input, output, profile)
 }
 
@@ -332,4 +335,148 @@ func mvpnCommands() []string {
 
 func comprehensiveCommands() []string {
 	return []string{"system version", "system help", "system api version", "system queue-status", "session ping", "session ack enable", "session sync enable", "session sync disable", "session reset", cmdShowStatus, "show bgp peer list", "peer 127.0.0.1 show", "peer 127.0.0.1 show summary", "peer 127.0.0.1 announce route 10.0.0.0/24 next-hop 1.2.3.4", "peer 127.0.0.1 announce ipv4 unicast 10.0.1.0/24 next-hop 1.2.3.4", "peer 127.0.0.1 announce eor ipv4 unicast", "peer 127.0.0.1 announce route-refresh ipv4 unicast", "peer 127.0.0.1 withdraw route 10.0.0.0/24", "peer 127.0.0.1 withdraw ipv4 unicast 10.0.1.0/24", "rib show in", "rib show out", "rib clear in", "rib clear out *", "invalid_command_xyz_12345", "request invalid_action_xyz", "peer 999.999.999.999 show", "# this is a comment", "peer 127.0.0.1 announce route 255.255.255.255/32 next-hop 255.255.255.255", "request shutdown"}
+}
+
+const (
+	exabgpAnswerDone   = "done"
+	exabgpShowKeyLocal = "local"
+)
+
+// runComprehensiveProfile executes the api-v6-comprehensive profile while
+// validating that `peer 127.0.0.1 show` and `peer 127.0.0.1 show summary`
+// return a JSON peer array containing peer 127.0.0.1 followed by `done`, and
+// that `peer 999.999.999.999 show` returns `error`.
+func runComprehensiveProfile(input io.Reader, output io.Writer, profile exaProfile) error {
+	lines := exaLines(input)
+	time.Sleep(profile.startup)
+	for _, command := range profile.commands {
+		if _, err := fmt.Fprintln(output, command); err != nil {
+			return err
+		}
+		if strings.HasPrefix(strings.TrimSpace(command), "#") {
+			continue
+		}
+		if command == "request shutdown" {
+			break
+		}
+		payloads, answer, err := readComprehensiveCommandReply(lines, 3*time.Second)
+		if err != nil {
+			return fmt.Errorf("command %q: %w", command, err)
+		}
+		switch command {
+		case "peer 127.0.0.1 show", "peer 127.0.0.1 show summary":
+			if answer != exabgpAnswerDone {
+				return fmt.Errorf("command %q: expected done, got %q", command, answer)
+			}
+			if err := validateComprehensivePeerShowPayloads(payloads, "127.0.0.1"); err != nil {
+				return fmt.Errorf("command %q: %w", command, err)
+			}
+		case "peer 999.999.999.999 show":
+			if answer != fieldError {
+				return fmt.Errorf("command %q: expected error, got %q", command, answer)
+			}
+		}
+		time.Sleep(profile.between)
+	}
+	wait := profile.wait
+	if wait == 0 {
+		wait = 5 * time.Second
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		select {
+		case line, open := <-lines:
+			// refuse-by-default: guards runExaBGPHelper -- stdin EOF after shutdown command completes the helper cleanly
+			if !open {
+				return nil
+			}
+			if strings.Contains(line, "shutdown") {
+				return nil
+			}
+		case <-timer.C:
+			return nil
+		}
+	}
+}
+
+func readComprehensiveCommandReply(lines <-chan string, timeout time.Duration) ([]string, string, error) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	var payloads []string
+	for {
+		select {
+		case line, open := <-lines:
+			if !open {
+				return payloads, "", errors.New("input closed before command terminator")
+			}
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" {
+				continue
+			}
+			if trimmed == exabgpAnswerDone {
+				return payloads, exabgpAnswerDone, nil
+			}
+			if trimmed == fieldError {
+				return payloads, fieldError, nil
+			}
+			if trimmed == "shutdown" {
+				return payloads, "shutdown", nil
+			}
+			var obj map[string]any
+			if json.Unmarshal([]byte(trimmed), &obj) == nil {
+				if ans, ok := obj["answer"].(string); ok {
+					return payloads, ans, nil
+				}
+				if _, isEvent := obj["exabgp"]; isEvent {
+					continue
+				}
+			}
+			payloads = append(payloads, trimmed)
+		case <-timer.C:
+			return payloads, "", errors.New("timed out waiting for command terminator")
+		}
+	}
+}
+
+func validateComprehensivePeerShowPayloads(payloads []string, wantAddr string) error {
+	for _, raw := range payloads {
+		var rows []map[string]any
+		if err := json.Unmarshal([]byte(raw), &rows); err != nil {
+			continue
+		}
+		for _, row := range rows {
+			if peerObj, ok := row["peer"].(map[string]any); ok {
+				if peerObj["address"] == wantAddr {
+					if hasPeerShowLiveKeys(row) {
+						return nil
+					}
+				}
+			}
+			if row["peer-address"] == wantAddr {
+				if hasPeerShowConfiguredOnlyKeys(row) {
+					return nil
+				}
+			}
+		}
+	}
+	return fmt.Errorf("no valid JSON peer row for %s in %d payload lines", wantAddr, len(payloads))
+}
+
+func hasPeerShowLiveKeys(row map[string]any) bool {
+	for _, key := range []string{"state", "duration", "fsm", exabgpShowKeyLocal, "peer", "messages", "prefixes"} {
+		if _, ok := row[key]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func hasPeerShowConfiguredOnlyKeys(row map[string]any) bool {
+	for _, key := range []string{"peer-address", "local-address", "peer-as", "local-as"} {
+		if _, ok := row[key]; !ok {
+			return false
+		}
+	}
+	return true
 }

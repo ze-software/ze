@@ -2070,6 +2070,7 @@ applied. Given no file, it refuses and names `show config running`. REST
 ```
 show bgp peer list                    # List all peers
 show bgp peer <selector> detail       # Show specific peer detail
+show bgp peer <selector> detail | session-facts  # Structured ordered per-session facts (live + configured-only)
 show bgp peer <selector> capabilities # Show specific peer capabilities
 show bgp peer <selector> statistics   # Show specific peer statistics
 show bgp peer <selector> history      # Show FSM transition history
@@ -2119,8 +2120,27 @@ object of a BGP event has `group` and no `description`.
 `show bgp peer <selector> detail` reports the peer's effective `import-policy`
 and `export-policy` chains — including built-in `next-hop:auto`, `next-hop:self`,
 or `next-hop:unchanged` in `export-policy` — rather than a separate session
-`next-hop` field (`session { next-hop }` is removed).
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerDetail -->
+`next-hop` field (`session { next-hop }` is removed). For plugin senders
+(including the ExaBGP wrapper's `status` query), `handleBgpPeerDetail` enforces
+canonical per-peer bus authorization against the sender's compiled
+`cli:show bgp peer` grant and refuses a zero-value sender fail-closed; operator
+callers continue to see all matching peers.
+
+`show bgp peer <selector> detail | session-facts` is a command-owned pipe
+operation that returns a deterministically ordered `peers` list sorted by
+`(address, configured-port, canonical-path)` rather than an address-keyed map,
+preserving multiple peers sharing an IP on different ports and joining live
+peers with authorized configured-only static peers. Each row carries neutral
+kebab-case session facts (configured vs remote OPEN identities, capabilities,
+families, per-direction ADD-PATH, selected-session message counts, and
+validated receive-boundary NLRI counts) while excluding authentication
+secrets. Live-only plugin queries authorize directly against the active
+delivery graph; configured-only static peers authorize through a request-local
+read-only preview guarded by the non-blocking `appliedGen` counter without
+acquiring `txLock`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, handleBgpPeerDetail -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers, handleBgpPeerSessionFacts, buildSessionFactsRow, buildConfiguredOnlyFactsRow -->
+<!-- source: internal/component/plugin/server/read_preview.go -- CaptureAppliedBusSnapshot, CompileReadOnlyDeliveryPreview, VerifyAppliedBusSnapshot -->
 
 `show bgp peer <selector> history` reads the peer's retained FSM transitions
 through the registered BGP adapter. Each row carries the source and destination
@@ -2531,10 +2551,20 @@ than queueing it, so undelivered means dropped and `done` would be untrue.
 ### Show Commands
 
 ```
-show neighbor [summary|extensive|configuration]
+show neighbor [<ip>] [summary|extensive|configuration] [json]   # ExaBGP API 4 script command (translated by ze exabgp plugin)
+peer [<selector>] show [summary|extensive|configuration]        # ExaBGP API 6 script command (translated by ze exabgp plugin)
 show adj-rib in [<afi> <safi>]
 show adj-rib out [<afi> <safi>]
 ```
+
+The `show neighbor` and `peer show` forms above are ExaBGP process-API commands
+answered by the `ze exabgp plugin` bus endpoint wrapper in ExaBGP's 5.0.15 or
+6.0 format (`docs/architecture/exabgp-bridge.md`), backed by Ze's native
+`show bgp peer <selector> detail | session-facts`. On Ze's own CLI, `show
+neighbor` displays the host kernel neighbor (ARP/ND) table, while native BGP
+peer inspection uses `show bgp peer <selector> detail` (and `| session-facts`).
+<!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, ShowNeighborCommand -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts -->
 
 ### Announce/Withdraw
 

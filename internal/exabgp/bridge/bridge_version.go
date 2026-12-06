@@ -67,7 +67,7 @@ var v4SimpleWords = map[string]struct{}{
 func (v APIVersion) String() string {
 	switch v {
 	case APIVersionAuto:
-		return "auto"
+		return exabgpAutoWord
 	case APIV4:
 		return "4"
 	case APIV6:
@@ -85,7 +85,7 @@ func (v APIVersion) String() string {
 //	"`auto` (0), each helper's version detected from its commands, or 4 or 6
 //	for all of them." (api_version, src/exabgp/environment/parsing.py)
 func ParseAPIVersion(word string) (APIVersion, error) {
-	if strings.EqualFold(strings.TrimSpace(word), "auto") {
+	if strings.EqualFold(strings.TrimSpace(word), exabgpAutoWord) {
 		return APIVersionAuto, nil
 	}
 	number, err := strconv.Atoi(strings.TrimSpace(word))
@@ -156,16 +156,16 @@ func hasV6Translation(words []string) bool {
 		return true
 	}
 	switch words[0] {
-	case "teardown", "announce", "withdraw":
+	case teardownWord, announceVerb, withdrawVerb:
 		return true
 	case apiWord:
 		return len(words) >= 2 && words[1] == apiVersionWord
-	case "show":
+	case showWord:
 		if len(words) >= 3 && words[1] == adjRIBWord {
 			return words[2] == ribInWord || words[2] == ribOutWord
 		}
 		return len(words) >= 2 && words[1] == neighborWord
-	case "flush":
+	case flushWord:
 		return len(words) >= 3 && words[1] == adjRIBWord && words[2] == ribOutWord
 	case clearWord:
 		return len(words) >= 3 && words[1] == adjRIBWord && (words[2] == ribInWord || words[2] == ribOutWord)

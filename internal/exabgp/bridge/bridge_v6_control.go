@@ -27,9 +27,12 @@ type v6ControlSpelling struct {
 // both spellings with the same reason.
 //
 // `system api version` is not here: apiVersionRequest reads it before this
-// table is consulted. `peer list` has no v4 spelling and is refused as written.
-// The selector forms (`peer <sel> announce ...`) are the `neighbor` selector's
-// other spelling and are read by splitNeighborSelector.
+// table is consulted. `peer show` / `show neighbor` is not here either:
+// parseShowNeighbor reads both before v4ControlSpelling so API 4 and API 6
+// keep their own selector and formatting rules. `peer list` has no v4 spelling
+// and is refused as written. The selector forms (`peer <sel> announce ...`)
+// are the `neighbor` selector's other spelling and are read by
+// splitNeighborSelector.
 var v6ControlSpellings = []v6ControlSpelling{
 	{"daemon shutdown", shutdownWord},
 	{"daemon reload", "reload"},
@@ -50,7 +53,6 @@ var v6ControlSpellings = []v6ControlSpelling{
 	{"rib show", "show adj-rib"},
 	{"rib flush", "flush adj-rib"},
 	{"rib clear", "clear adj-rib"},
-	{"peer show", "show neighbor"},
 	{"peer create", "create neighbor"},
 	{"peer delete", "delete neighbor"},
 }

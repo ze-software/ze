@@ -9,6 +9,7 @@
 - ExaBGP scripts run as external `bus { endpoint }` wrappers via `ze exabgp plugin` rather than an internal bridge plugin
 - Two modes: standalone (stdin/stdout) for development, TLS connect-back when launched by engine
 - Bidirectional translation: Ze events to ExaBGP text or JSON, ExaBGP text commands to Ze commands
+- Bus-endpoint peer inspection: answers API 4 `show neighbor` (`summary`, `extensive`, allowlisted non-secret `configuration`, `json`, bare usage) in the ExaBGP 5.0.15 profile and API 6 `peer [<selector>] show` in ExaBGP 6.0 JSON (`DISABLED` for operator-shutdown Idle, `IDLE` for ordinary Idle, `prefixes`, configured-only rows), backed by `show bgp peer <sel> detail | session-facts` with canonical per-peer bus authorization (standalone mode refuses by name)
 - Event transport: `bgp plugin format base64` (`FormatBase64`) emits positional ASCII `upd` wire lines carrying base64 UPDATE bytes beside JSON control events. On `ze_bgp` builds, live `ze exabgp plugin` endpoints select `FormatBase64` automatically whenever a script receives UPDATEs (non-`ze_bgp` builds and standalone JSON inputs continue using `FormatFull`)
 - Forward-barrier flush injected after route commands for ordering guarantees
 - `ze exabgp migrate` converts ExaBGP configs to ze format

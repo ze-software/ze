@@ -411,6 +411,44 @@ The wrapper translates bidirectionally:
 - Ze bus events -> ExaBGP JSON or text (to script stdin, selected by `--encoder`)
 - ExaBGP commands -> Ze commands (from script stdout)
 
+#### Neighbor Inspection (`show neighbor` and `peer show`)
+
+Under a `bus { endpoint }` wrapper, scripts can inspect their permitted BGP
+peers using API 4 `show neighbor [<ip>] [summary|extensive|configuration] [json]`
+or API 6 `peer [<selector>] show [summary|extensive|configuration]`:
+
+- **API 4 uses the ExaBGP 5.0.15 profile.** Summary lists all live peers
+  including down peers (where ExaBGP 4.2 listed only established peers),
+  extensive lists live peers with both sides' OPEN facts and message counts,
+  `json` anywhere returns the 5.0.15 bare JSON array, and bare `show neighbor`
+  returns the usage line. API 4 always renders the FSM name (`IDLE`), never
+  `DISABLED`.
+- **API 6 always returns the ExaBGP 6.0 bare JSON array** (even with `text`),
+  including `prefixes` (`received`, `withdrawn`), `DISABLED` for
+  operator-shutdown Idle peers (ordinary Idle remains `IDLE`), and the 4-field
+  flat object (`peer-address`, `local-address`, `peer-as`, `local-as`) for
+  authorized configured-only static peers.
+- **Exact remote-address filter across every view.** An API 4 address filters
+  `summary`, `extensive`, `configuration`, and `json` by exact remote IP (never
+  a prefix or local address).
+- **Allowlisted `configuration` output.** The `configuration` view emits only
+  non-secret peer settings (addresses with `auto` when absent, ASNs, router ID,
+  hold time, passive, TTL/GTSM, configured capabilities, and families). TCP
+  authentication keys/passwords and other endpoints' API settings are omitted.
+- **Actual Ze down duration.** A runtime peer that has never established
+  reports `0`; a peer that went down reports elapsed time since its last
+  established session ended.
+- **Per-script bus scoping.** Every neighbor inspection query (bare or
+  addressed) and `status` returns only the peers admitted by the endpoint's
+  compiled `cli:show bgp peer` bus grant (`send { to [ ... ]; }`).
+- **Standalone refusal.** Invoking `show neighbor` or `peer show` under
+  standalone stdin/stdout mode (`ze exabgp plugin <script>` with no hub token)
+  refuses by name and answers `error`; run the script as a `bus { endpoint }`
+  wrapper instead.
+<!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, errShowNeighborStandalone -->
+<!-- source: internal/exabgp/bridge/bridge_show_neighbor_render.go -- ShowNeighborReply, renderShowNeighborConfiguration -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers, handleBgpPeerSessionFacts -->
+
 When the script exits, the wrapper exits with the script's outcome, and Ze's
 process manager restarts the endpoint according to `external { respawn }`. See
 `internal/exabgp/` and `internal/plugins/exabgp/` for the Go implementation.

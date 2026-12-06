@@ -527,7 +527,11 @@ Peers: 1
 {"version": "6.0.0", "uuid": "<uuid>", "pid": 4242, "uptime": 65, "start_time": 1760960000.2499998, "peers": {"<name>": "ESTABLISHED"}}
 ```
 
-The peer list is read from `show bgp peer * detail`. Each name is ExaBGP's
+The peer list is read from `show bgp peer * detail`. For plugin callers, the
+peer-detail handler enforces canonical per-peer bus authorization against the
+script's compiled `cli:show bgp peer` grant, so a restricted endpoint sees only
+the peers its bus policy admits (operator callers continue to see all peers).
+Each name is ExaBGP's
 `Neighbor.name()`, with `auto` for an absent local address or AS. The bridge
 reads the peer's lowercase `state` and uses the RFC 4271 Section 8.2.2 state
 name as ExaBGP prints it (`IDLE`, `ACTIVE`, `CONNECT`, `OPENSENT`,
@@ -542,7 +546,67 @@ refuses `status` by name in its log and answers `error`.
 
 <!-- source: internal/exabgp/bridge/bridge_status.go -- StatusPeers, StatusReply, StatusInJSON, errStatusStandalone -->
 <!-- source: internal/plugins/exabgp/bridgerun/script.go -- script.status -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers -->
 <!-- source: internal/exabgp/bridge/bridge.go -- Bridge.zebgpToPluginWithScanner, muxRunner.Status -->
+
+## `show neighbor` and `peer show` are answered by the bridge
+
+Legacy `show neighbor [<ip>] [summary|extensive|configuration] [json]` (API 4)
+and API 6 `peer [<selector>] show [summary|extensive|configuration]` are parsed
+before `v4ControlSpelling` and `servedSelector` so each API keeps its own
+semantics and uses its daemon `cli:show bgp peer` read grant rather than its
+route-sending scope.
+
+| API / Input | Reply format | Notes |
+|-------------|--------------|-------|
+| API 4 bare `show neighbor [<ip>]` (no mode, no `json`) | Usage line (`usage: show neighbor ...`) | Followed by `done` when ACKs are enabled |
+| API 4 `summary` / `extensive` / `configuration` | ExaBGP 5.0.15 text profile | Precedence: `summary` > `extensive` > `configuration`. Summary and extensive list live runtime peers (always using the FSM name, never `DISABLED`); configuration renders allowlisted settings for live and configured-only static peers |
+| API 4 with `json` anywhere as a distinct option | ExaBGP 5.0.15 bare JSON array | Omits configured-only rows and API 6 `prefixes`; top-level `capabilities` includes each remote-enabled capability; always uses FSM name |
+| API 6 `peer [<selector>] show ...` (any mode, even with `text`) | ExaBGP 6.0 bare JSON array | Includes `prefixes` (`received`, `withdrawn`), maps `idle` + `operator-shutdown` to `DISABLED` (ordinary Idle stays `IDLE`), requires both sides enabled in top-level `capabilities`, and emits the 4-field flat object (`peer-address`, `local-address`, `peer-as`, `local-as`) for authorized configured-only static peers |
+
+<!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, ShowNeighborCommand, ParseShowNeighborPeers, filterShowNeighborPeers -->
+<!-- source: internal/exabgp/bridge/bridge_show_neighbor_render.go -- ShowNeighborReply, renderShowNeighborSummary, renderShowNeighborExtensive, renderShowNeighborConfiguration, renderShowNeighborJSON -->
+
+The bus endpoint wrapper queries `show bgp peer <sel> detail | session-facts`
+(narrowing `<sel>` only for a single exact IP; using `*` otherwise and
+evaluating API 6 single/bracket conjunction qualifiers and `family-allowed
+in-open` in the wrapper). An explicit API 6 narrowing selector with no
+permitted match returns `error`; an admitted legacy address query with no
+permitted match returns `[]`, the summary header alone, or empty text. The
+legacy address filter matches the remote address exactly in every view, never a
+prefix or local address.
+
+On the daemon, `handleBgpPeerSessionFacts` returns neutral per-session facts
+ordered deterministically by `(address, configured-port, canonical-path)`. Live
+peers authorize against the active compiled delivery graph with zero preview
+compilation. When a selected applied static peer has no live object, a plugin
+query captures applied inputs under the non-blocking `appliedGen` generation
+counter (refusing with retry-after-reload if a write transaction is active,
+without ever acquiring `txLock`), compiles one request-local read-only preview
+graph, and verifies the snapshot before serializing. Message counters come from
+the selected physical session (reset on reconnect, counting End-of-RIB once as
+UPDATE) and API 6 prefix counters count validated receive-boundary NLRIs before
+policy. Configuration text renders only an explicit non-secret allowlist
+(addresses with `auto` when configured local address is absent, ASNs, router
+ID, hold time, passive, TTL/GTSM, configured capabilities, and configured
+families); authentication material and other endpoints' API settings are never
+included.
+
+In `ScriptLines.Batch`, a `LocalShowNeighbor` line flushes and answers all
+earlier commands in the batch first, runs the query at its original position,
+and writes the complete reply bytes before any enabled `done` acknowledgment
+(still writing the complete payload when acknowledgments are disabled via
+`disable-ack` or `silence-ack`). Subsequent commands in the batch dispatch
+normally after it. The standalone stdin/stdout runner refuses both forms by
+name (`errShowNeighborStandalone`), logs `doctor-plugin-request-refused` naming
+the bus endpoint remedy, dispatches nothing, and answers `error`.
+
+<!-- source: internal/exabgp/bridge/bridge_lines.go -- LineRunner.ShowNeighbor, ScriptLines.Batch -->
+<!-- source: internal/plugins/exabgp/bridgerun/script.go -- scriptRunner.ShowNeighbor, script.showNeighbor -->
+<!-- source: internal/exabgp/bridge/bridge.go -- muxRunner.ShowNeighbor -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts, collectAuthorizedSessionFacts -->
+<!-- source: internal/component/plugin/server/read_preview.go -- CaptureAppliedBusSnapshot, CompileReadOnlyDeliveryPreview, VerifyAppliedBusSnapshot -->
+<!-- source: internal/component/bgp/reactor/reactor_api_session_facts.go -- populateSessionFactsSnapshot, AppliedStaticPeers -->
 
 <!-- source: internal/component/command/grammar/checker.go -- bridgeSurface, ExemptCategory -->
 
@@ -1268,7 +1332,7 @@ its script's exit and writes no withdrawals to stdout.
 
 Each script runs in its own endpoint process with its own bounded stdin event
 queue (1000 lines), a prioritized lossless control channel for command replies
-(`done`, `error`, `pong`, `status`) and the shutdown line, and a single writer
+(`done`, `error`, `pong`, `status`, `show neighbor`, `peer show`) and the shutdown line, and a single writer
 goroutine. A script that stops reading fills only its own pipe and event queue,
 where excess BGP events are dropped and counted without blocking other endpoints
 or the daemon's event loop, while command replies and shutdown notices are never

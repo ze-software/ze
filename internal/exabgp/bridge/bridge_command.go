@@ -99,6 +99,10 @@ type Translation struct {
 	// answer depends on the script's version and the fleet's setting, which the
 	// runner holds, so the runner performs it (APIVersionRequest.Answer).
 	APIVersion APIVersionRequest
+	// ShowNeighbor is the parsed `show neighbor` or `peer [<sel>] show` query
+	// when Local is LocalShowNeighbor. Stored by pointer so BatchLine stays
+	// compact on the route hot path.
+	ShowNeighbor *ShowNeighborQuery
 }
 
 // Command is one ze command line, with the route it carries named by the
@@ -218,6 +222,10 @@ const (
 	// runner writes the group's answer line, if any, then done, or error when
 	// the group refused the line (Group, ScriptLines.Batch).
 	LocalGroup
+	// LocalShowNeighbor is `show neighbor ...` (API 4) or `peer [<sel>] show ...`
+	// (API 6): the runner settles earlier lines in the batch, queries authorized
+	// peer session facts from ze, and writes the profile reply before done.
+	LocalShowNeighbor
 )
 
 // statusWord is ExaBGP's daemon status command, `status` in API 4 and
@@ -406,11 +414,21 @@ func (t Translator) Line(line string) (Translation, error) {
 	// ExaBGP pads a command to align it in a script, and its own qa/api corpus
 	// writes `announce` and `route` with 38 spaces between them. Every match
 	// below is on token text, so the run of spaces is collapsed once here
-	// rather than guarded against at each site. A v6 control line is read in
-	// its v4 spelling from here on (v4ControlSpelling), so both spellings of a
-	// word reach one translation, and one refusal, which still quotes the line
-	// as the script wrote it.
-	collapsed := v4ControlSpelling(strings.Join(strings.Fields(line), " "))
+	// rather than guarded against at each site. Neighbor inspection is parsed
+	// before v4ControlSpelling (to preserve API 4 vs API 6 semantics) and before
+	// servedSelector (because peer inspection uses `cli:show bgp peer` daemon
+	// grants rather than `cli:send bgp` route-scoping). A v6 control line is
+	// read in its v4 spelling from here on (v4ControlSpelling), so both
+	// spellings of a word reach one translation, and one refusal, which still
+	// quotes the line as the script wrote it.
+	rawCollapsed := strings.Join(strings.Fields(line), " ")
+	if query, ok, err := parseShowNeighbor(rawCollapsed); ok {
+		if err != nil {
+			return Translation{}, fmt.Errorf("%w: %q", err, line)
+		}
+		return Translation{Local: LocalShowNeighbor, ShowNeighbor: &query}, nil
+	}
+	collapsed := v4ControlSpelling(rawCollapsed)
 	// Peer-independent local control commands (`enable-ack`, `disable-ack`,
 	// `silence-ack`, `ping`, `status`) address no BGP peer, so a receive-only
 	// script with `NoPeers: true` (`send { to none; }`) can still issue them.
@@ -614,7 +632,7 @@ func convertControl(selector, rest string) (Translation, bool) {
 		// the session's Adj-RIB-Out, not bgp-rib's resend.
 		command := Command{Text: tb.Str("clear bgp rib advertised ").Str(selector).String(), WithdrawsAdjRIBOut: true}
 		return Translation{Commands: []Command{command}, Selector: selector}, true
-	case len(fields) == 3 && fields[0] == "flush" && fields[1] == adjRIBWord && fields[2] == ribOutWord:
+	case len(fields) == 3 && fields[0] == flushWord && fields[1] == adjRIBWord && fields[2] == ribOutWord:
 		// ExaBGP resends the adj-rib-out (OutgoingRIB.resend at the pin),
 		// bracketed by BoRR and EoRR when Enhanced Route Refresh was
 		// negotiated: bgp-rib's resend does both.

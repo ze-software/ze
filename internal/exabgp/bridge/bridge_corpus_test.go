@@ -43,7 +43,7 @@ func (r *corpusLineRunner) Status(_ context.Context, _ bool) ([]byte, BatchAnswe
 	return []byte("ExaBGP Daemon Status\n"), BatchAnswer{}
 }
 
-func (r *corpusLineRunner) ShowNeighbor(_ context.Context, _ APIVersion, _ ShowNeighborQuery) ([]byte, BatchAnswer) {
+func (r *corpusLineRunner) ShowNeighbor(_ context.Context, _ APIVersion, _ *ShowNeighborQuery) ([]byte, BatchAnswer) {
 	return []byte("neighbor 127.0.0.1\n"), BatchAnswer{}
 }
 

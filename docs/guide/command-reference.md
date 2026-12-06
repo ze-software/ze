@@ -4540,7 +4540,8 @@ Many commands take a `peer <selector>` argument:
 | Command | Access | Purpose |
 |---------|--------|---------|
 | `show bgp peer list` | read-only | List all peers (IP, ASN, state, uptime). A dynamic peer whose OPEN has not arrived has no AS yet, so its row carries no `remote-as` rather than AS 0; `show bgp`, `show bgp peer <sel> detail` and the `as` of `show bgp health` do the same <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- setRemoteAS; internal/component/bgp/plugins/cmd/peer/health.go -- handleShowBGPHealth --> |
-| `show bgp peer <sel> detail` | read-only | Detailed peer info (config, state, counters, `prefix-updated` date, `doctor-bgp-prefix-stale` warning) |
+| `show bgp peer <sel> detail` | read-only | Detailed peer info (config, state, counters, `prefix-updated` date, `doctor-bgp-prefix-stale` warning). Plugin callers see only peers admitted by their compiled `cli:show bgp peer` bus grant; operator callers see all matching peers <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerDetail; internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers --> |
+| `show bgp peer <sel> detail \| session-facts` | read-only | Deterministically ordered (`address`, `configured-port`, `canonical-path`) neutral per-session peer projection joining live peers with authorized configured-only static peers, carrying configured/remote OPEN facts, directional ADD-PATH, selected-session message counts, and validated receive-boundary prefix counts while omitting authentication secrets <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts --> |
 | `show bgp peer <sel> capabilities` | read-only | Negotiated capabilities |
 | `show bgp peer <sel> statistics` | read-only | Per-peer update statistics with rates |
 | `show bgp peer <sel> history` | read-only | FSM transition history |

@@ -26,6 +26,9 @@ type LineRunner interface {
 	Flush(ctx context.Context, selector string) error
 	// Status performs a `status` line: the reply ExaBGP writes and the outcome.
 	Status(ctx context.Context, asJSON bool) ([]byte, BatchAnswer)
+	// ShowNeighbor performs a `show neighbor` or `peer [<sel>] show` line: the
+	// profile reply bytes and the outcome.
+	ShowNeighbor(ctx context.Context, version APIVersion, query *ShowNeighborQuery) ([]byte, BatchAnswer)
 }
 
 // ScriptLines is one script's command side for one batch: the translator for
@@ -106,6 +109,19 @@ func (s ScriptLines) Batch(ctx context.Context, r LineRunner, w io.Writer, lines
 		}
 		if translation.Local == LocalStatus {
 			line.Reply, answer = r.Status(ctx, StatusInJSON(version, text))
+		}
+		if translation.Local == LocalShowNeighbor {
+			// Settle all earlier commands in this batch before reading live
+			// peer state, then flush the query's reply and ack immediately so
+			// subsequent commands in the batch execute after it.
+			s.answer(ctx, r, w, batch, answers)
+			batch, answers = batch[:0], answers[:0]
+			line.Reply, answer = r.ShowNeighbor(ctx, version, translation.ShowNeighbor)
+			batch = append(batch, line)
+			answers = append(answers, answer)
+			s.answer(ctx, r, w, batch, answers)
+			batch, answers = batch[:0], answers[:0]
+			continue
 		}
 		batch = append(batch, line)
 		answers = append(answers, answer)

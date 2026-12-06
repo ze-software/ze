@@ -541,6 +541,14 @@ an OPEN or a NOTIFICATION included. `bgp:update` does not imply it.
 An operator at the CLI, over SSH or through the REST API is not a plugin
 participant and is not gated by this: their authority is the one AAA checks.
 
+For `cli:show bgp peer` reads from external endpoints (including ExaBGP scripts
+running under `ze exabgp plugin` that issue `show neighbor`, `peer show`, or
+`status`), the peer-detail handler enforces the same canonical per-peer bus
+grant so a restricted endpoint sees only the peers its compiled bus policy
+admits. See [ExaBGP Compatibility Wrapper — `show neighbor` and `peer show`](../architecture/exabgp-bridge.md#show-neighbor-and-peer-show-are-answered-by-the-bridge)
+for the wrapper's reply profiles, configuration allowlist, and standalone
+behavior.
+
 The counter `ze_bus_send_refused_total{participant,message}` counts refused bus
 sends. For BGP it increments once per refused peer and the warning names that
 peer. A send command with no identified sender increments once with participant
@@ -548,6 +556,7 @@ peer. A send command with no identified sender increments once with participant
 
 <!-- source: internal/component/bgp/reactor/send_permission.go -- Peer.maySend, sendPermissionDenied, sendNoSenderDenied -->
 <!-- source: internal/component/plugin/server/bus_op_gate.go -- RecordBusSendRefused -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers, handleBgpPeerSessionFacts -->
 
 ### Reading the delivery graph
 
@@ -1288,7 +1297,7 @@ curated date as comments, and after the paste the config holds the numbers.
 
 <!-- source: internal/component/bgp/plugins/filter_path_asn/condition.go -- compileBGPCondition, conditionCheck -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/command.go -- showRejectASN, showKnownTransitFree -->
-<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- recordReject -->
+<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- rejectCounter -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/config.go -- positionsByKey, parseRejectASNLists -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/match.go -- matchPositions, matchPattern -->
 

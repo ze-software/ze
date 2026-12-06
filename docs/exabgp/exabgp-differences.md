@@ -494,6 +494,63 @@ than inside a shared in-daemon fleet. The differences from ExaBGP are:
 <!-- source: internal/plugins/exabgp/main_sdk.go -- runSDKMode -->
 <!-- source: internal/component/plugin/process/manager.go -- RespawnLimit, RespawnWindow, MaxTotalRespawns, ErrProcessDisabled -->
 
+---
+
+## Neighbor inspection (`show neighbor` and `peer show`)
+
+**ExaBGP behavior:**
+- ExaBGP 4.2.25 `show neighbor summary` lists established peers only, whereas
+  5.0.15 lists all reactor peers. Both 4.2.25 and 5.0.15 apply a substring
+  filter on the compound neighbor name for `extensive` and `configuration`, and
+  5.0.15 ignores the address filter when `json` is requested.
+- ExaBGP 4.2.25 and 5.0.15 `show neighbor configuration` can emit configured
+  MD5 passwords and other processes' API blocks.
+- ExaBGP 5.0.15 and 6.0 compute a down peer's JSON `duration` as last-reset
+  time minus peer-creation time, and list peers in configuration order.
+- Bare ExaBGP 6.0 `peer show` enumerates every configured neighbor regardless
+  of the requesting service; only explicit selectors are scoped to the
+  service's peers.
+
+**ZeBGP behavior:**
+- **5.0.15 profile for API 4.** Both 4.2 and 5.0 API 4 scripts receive the
+  5.0.15 format (summary includes down peers alongside established peers; `json`
+  returns the 5.0.15 array). API 6 `peer show` returns the 6.0 JSON array for
+  every mode (even with `text`), mapping `idle` + `operator-shutdown` to
+  `DISABLED` while keeping ordinary Idle as `IDLE`.
+- **Exact remote-address filter in every view.** An API 4 address matches the
+  remote peer address exactly across `summary`, `extensive`, `configuration`,
+  and `json` (never a prefix or local address).
+- **Non-secret `configuration` allowlist.** `show neighbor configuration`
+  emits only allowlisted peer settings (neighbor address, configured local
+  address or `auto`, local/peer AS, router ID, hold time, passive mode,
+  TTL/GTSM, configured capabilities, and configured families). Authentication
+  secrets and other endpoints' API settings are never emitted.
+- **Actual Ze down duration.** A down peer that has never established reports
+  `0`; a peer that went down reports elapsed seconds since its last established
+  session ended.
+- **Deterministic peer ordering.** Authorized rows are ordered by numeric peer
+  address, configured port, and canonical participant path.
+- **Per-script bus authorization.** Both bare and addressed `show neighbor` /
+  `peer show` queries — as well as `status` — enforce canonical per-peer
+  authorization against the script's compiled `cli:show bgp peer` bus grant, so
+  a restricted script never sees peers outside its grant.
+- **Standalone refusal.** Standalone stdin/stdout mode (`ze exabgp plugin
+  <script>` without a hub token) refuses `show neighbor` and `peer show` by
+  name and answers `error`; bus endpoint mode is required.
+<!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, filterShowNeighborPeers, errShowNeighborStandalone -->
+<!-- source: internal/exabgp/bridge/bridge_show_neighbor_render.go -- ShowNeighborReply, showNeighborDurationSeconds, renderShowNeighborConfiguration -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers, handleBgpPeerSessionFacts, compareSessionFactEntries -->
+
+**RFC compliance:**
+- N/A - Process API inspection syntax, not BGP wire protocol
+
+**Impact:**
+- Migrated 4.2 scripts that parse `show neighbor summary` see down peers in
+  addition to established peers (matching an upgrade to ExaBGP 5.0).
+- Scripts relying on credentials or other processes' API blocks appearing in
+  `show neighbor configuration`, or on bare `peer show` / `status` seeing
+  peers outside their bus grant, see only their authorized non-secret view.
+
 ## Template for Future Differences
 
 ### Feature Name

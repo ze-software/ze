@@ -130,7 +130,7 @@ func convertNeighborControl(selector, rest string) (Translation, bool, error) {
 
 	// enumeration: exempt (these are ExaBGP's own neighbor control words, not the CLI verb vocabulary)
 	switch {
-	case verb == "teardown":
+	case verb == teardownWord:
 		return convertTeardown(selector, rest)
 	case verb == "disable":
 		return convertDisable(selector, rest)
@@ -493,6 +493,12 @@ const (
 	zeKeywordFamily          = "family"
 	zeKeywordGracefulRestart = "graceful-restart"
 	zeKeywordGroupUpdates    = "group-updates"
+
+	exabgpKeywordLocalIP = "local-ip"
+	exabgpKeywordPeerAS  = "peer-as"
+	exabgpAutoWord       = "auto"
+	teardownWord         = "teardown"
+	flushWord            = "flush"
 )
 
 // neighborParameter is one ExaBGP `create neighbor` parameter: the
@@ -519,14 +525,14 @@ type neighborParameter struct {
 var neighborCreateParameters = map[string]neighborParameter{
 	// ExaBGP accepts two spellings for the local address, and they are one
 	// parameter: a line naming both is a duplicate, as it is in ExaBGP.
-	"local-address":     {keyword: zeKeywordLocalAddress, convert: neighborValueAsIs},
-	"local-ip":          {keyword: zeKeywordLocalAddress, convert: neighborValueAsIs},
-	"local-as":          {keyword: zeKeywordLocalAS, convert: neighborValueAsIs},
-	"peer-as":           {keyword: zeKeywordASN, convert: neighborValueAsIs},
-	"router-id":         {keyword: zeKeywordRouterID, convert: neighborValueAsIs},
-	bridgeFamilyAllowed: {keyword: zeKeywordFamily, convert: neighborFamilies},
-	"graceful-restart":  {keyword: zeKeywordGracefulRestart, convert: neighborValueAsIs},
-	"group-updates":     {keyword: zeKeywordGroupUpdates, convert: neighborValueAsIs},
+	zeKeywordLocalAddress:    {keyword: zeKeywordLocalAddress, convert: neighborValueAsIs},
+	exabgpKeywordLocalIP:     {keyword: zeKeywordLocalAddress, convert: neighborValueAsIs},
+	zeKeywordLocalAS:         {keyword: zeKeywordLocalAS, convert: neighborValueAsIs},
+	exabgpKeywordPeerAS:      {keyword: zeKeywordASN, convert: neighborValueAsIs},
+	zeKeywordRouterID:        {keyword: zeKeywordRouterID, convert: neighborValueAsIs},
+	bridgeFamilyAllowed:      {keyword: zeKeywordFamily, convert: neighborFamilies},
+	zeKeywordGracefulRestart: {keyword: zeKeywordGracefulRestart, convert: neighborValueAsIs},
+	zeKeywordGroupUpdates:    {keyword: zeKeywordGroupUpdates, convert: neighborValueAsIs},
 }
 
 // neighborCreateOrder is the order the keywords are written in, so one line

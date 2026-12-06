@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -939,6 +940,15 @@ func (r muxRunner) Flush(ctx context.Context, selector string) error {
 func (r muxRunner) Status(context.Context, bool) ([]byte, BatchAnswer) {
 	slog.Warn("plugin->zebgp: line refused", "error", errStatusStandalone)
 	return nil, BatchAnswer{Failed: true, Error: errStatusStandalone.Error()}
+}
+
+// ShowNeighbor refuses `show neighbor` and `peer show` in standalone mode. The
+// MuxConn dispatch answer carries only an ok/error verdict and drops structured
+// response records, so this runner refuses by name and points to the bus
+// endpoint wrapper.
+func (r muxRunner) ShowNeighbor(context.Context, APIVersion, *ShowNeighborQuery) ([]byte, BatchAnswer) {
+	slog.Warn("plugin->zebgp: line refused", "code", diagnostic.CodeDoctorPluginRequestRefused, "error", errShowNeighborStandalone)
+	return nil, BatchAnswer{Failed: true, Error: errShowNeighborStandalone.Error()}
 }
 
 // truncate returns s truncated to maxLen runes with "..." suffix if needed.

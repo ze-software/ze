@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | Migrated ExaBGP scripts cannot inspect their BGP peers through the bridge. The wrapper refuses the existing process API command. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 3/3 |
 | Handoff | - |
 | Updated | 2026-12-06 |
 

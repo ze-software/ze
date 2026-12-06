@@ -221,6 +221,50 @@ class APITest:
         self.log(f'PASS: {test_desc}')
         return True
 
+    def expect_peer_show(self, cmd: str, peer_ip: str, desc: str = '', timeout: float = 3.0) -> bool:
+        """Send a v6 `peer ... show` command and assert a JSON array containing peer_ip."""
+        response = self.send(cmd, timeout)
+        test_desc = desc or cmd
+
+        if not isinstance(response, dict) or response.get('answer') != 'done':
+            self.failed += 1
+            self.errors.append(f'{test_desc}: expected done with peer JSON array, got {response}')
+            self.log(f'FAIL: {test_desc} (missing done)')
+            return False
+
+        data = response.get('data')
+        if not isinstance(data, list) or not data or not isinstance(data[0], list) or not data[0]:
+            self.failed += 1
+            self.errors.append(f'{test_desc}: expected non-empty JSON peer array, got {response}')
+            self.log(f'FAIL: {test_desc} (missing JSON peer array)')
+            return False
+
+        matched = False
+        for row in data[0]:
+            if not isinstance(row, dict):
+                continue
+            peer_obj = row.get('peer')
+            if isinstance(peer_obj, dict) and peer_obj.get('address') == peer_ip:
+                required = ('state', 'duration', 'fsm', 'local', 'peer', 'messages', 'prefixes')
+                if all(k in row for k in required):
+                    matched = True
+                    break
+            elif row.get('peer-address') == peer_ip:
+                required = ('peer-address', 'local-address', 'peer-as', 'local-as')
+                if all(k in row for k in required):
+                    matched = True
+                    break
+
+        if not matched:
+            self.failed += 1
+            self.errors.append(f'{test_desc}: JSON peer array lacked valid row for {peer_ip}: {data[0]}')
+            self.log(f'FAIL: {test_desc} (missing peer row for {peer_ip})')
+            return False
+
+        self.passed += 1
+        self.log(f'PASS: {test_desc}')
+        return True
+
     def validate(self, expected: Any, actual: Any) -> bool:
         """Validate actual response against expected pattern.
 
@@ -362,15 +406,17 @@ class APITest:
             'show bgp peer list returns peer array',
         )
 
-        # peer show (may fail if peer not established yet)
-        self.expect_any(
+        # peer show returns a JSON array carrying the requested peer's row
+        self.expect_peer_show(
             'peer 127.0.0.1 show',
+            '127.0.0.1',
             'peer show returns neighbor info',
             timeout=3.0,
         )
 
-        self.expect_any(
+        self.expect_peer_show(
             'peer 127.0.0.1 show summary',
+            '127.0.0.1',
             'peer show summary works',
             timeout=3.0,
         )
@@ -467,15 +513,12 @@ class APITest:
             'invalid daemon action returns error',
         )
 
-        # Invalid peer IP (should error or return empty)
-        response = self.send('peer 999.999.999.999 show', timeout=2.0)
-        if response is None or (isinstance(response, dict) and response.get('answer') == 'error'):
-            self.passed += 1
-            self.log('PASS: invalid peer returns error or no response')
-        else:
-            # It's OK if it returns something - peer might not exist
-            self.passed += 1
-            self.log('PASS: invalid peer handled (returned response)')
+        # Invalid peer IP must return an error
+        self.expect_error(
+            'peer 999.999.999.999 show',
+            'invalid peer IP returns error',
+            timeout=2.0,
+        )
 
     def test_comment(self) -> None:
         """Phase 9: Test comment handling."""

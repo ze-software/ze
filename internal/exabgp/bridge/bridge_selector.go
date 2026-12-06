@@ -30,12 +30,12 @@ import (
 const bridgeFamilyAllowed = "family-allowed"
 
 var bridgeSelectorKeys = map[string]bool{
-	"local-ip":          true,
-	"local-address":     true,
-	"local-as":          true,
-	"peer-as":           true,
-	"router-id":         true,
-	bridgeFamilyAllowed: true,
+	exabgpKeywordLocalIP:  true,
+	zeKeywordLocalAddress: true,
+	zeKeywordLocalAS:      true,
+	exabgpKeywordPeerAS:   true,
+	zeKeywordRouterID:     true,
+	bridgeFamilyAllowed:   true,
 }
 
 // bridgeSelectorKeyword reports whether a token is the word ExaBGP writes
