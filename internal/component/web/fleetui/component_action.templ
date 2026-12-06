@@ -22,12 +22,14 @@ type NavLinkView struct {
 // NavLink draws a link that opens a fleet address. It is a real link, so it
 // works without the script; with it, htmx loads the address into the content
 // region and pushes it, so every view keeps an address that reproduces it.
+// class precedes the conditional id so the generated Go string starts with
+// "<a class=" rather than a bare "<a" that confuses HTML-tokenizing scanners.
 templ NavLink(v NavLinkView) {
 	<a
+		class={ v.Class }
 		if v.ID != "" {
 			id={ v.ID }
 		}
-		class={ v.Class }
 		href={ templ.URL(v.Href) }
 		hx-get={ v.Href }
 		hx-target={ contentTarget }

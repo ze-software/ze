@@ -316,7 +316,7 @@ func devicesEye(t *testing.T, body, row string) (href, panel, pushed string) {
 	t.Helper()
 
 	eye := regexp.MustCompile(`<a class="fleet-icon-button" href="([^"]+)" hx-get="([^"]+)" hx-target="#fleet-side-panel" ` +
-		`hx-swap="outerHTML" hx-push-url="([^"]+)" data-fleet-eye="` + regexp.QuoteMeta(row) + `"`)
+		`hx-swap="outerHTML" hx-push-url="([^"]+)" data-fleet-eye="` + regexp.QuoteMeta(row) + `"[^>]*>.*?</a>`)
 	match := eye.FindStringSubmatch(body)
 	require.NotNil(t, match, "the row %s has an eye that asks for the side panel alone", row)
 
