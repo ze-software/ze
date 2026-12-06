@@ -33,7 +33,19 @@ sequenceDiagram
     S-->>PM: Handshakes and initialization complete
     PM-->>ENG: plugins initialized
     ENG->>SUB: Start(ctx, bus, config)
+    ENG->>S: started callback: release the held post-startup fan-out
+    Note over S: Every plugin's OnAllPluginsReady runs
 ```
+
+The server does not tell the plugins that everything is ready when its own
+startup completes. The hub holds that fan-out (`Server.HoldPostStartup`) and
+binds its release to `Engine.OnStarted`, so the callback reaches the plugins
+after the last subsystem started. A subsystem's commands are registered before
+it starts, and a plugin that dispatched one from `OnAllPluginsReady` before
+then was refused.
+<!-- source: cmd/ze/hub/ready_announcement.go -- announceReadyAfterSubsystems -->
+<!-- source: internal/component/engine/engine.go -- Start, OnStarted -->
+<!-- source: internal/component/plugin/server/poststartup.go -- HoldPostStartup, releasePostStartup -->
 
 ### Process Lifetime (PluginManager owns)
 

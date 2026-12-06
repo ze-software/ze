@@ -522,3 +522,90 @@ Still uncommitted in the working tree for next pass:
   `tmp/commit-rfc-approved-{a81aa2ee,b40ddfa1}.md` and
   `tmp/commit-weakening-approved-{a81aa2ee,b40ddfa1}.md` (commits `639ee524cb`,
   `2ba3fc843b`, `458976014d` landed cleanly).
+
+## Session 6 state (2026-12-06)
+
+Landed 18 commits (plus two sibling-session commits `0c97d3b675` and
+`e9f9935452` that carried our freshly recorded RFC proofs and YANG imports):
+- `0a6cdf937d` (`plan/doc-reviewed`: prune stale rows and remove rebased shard
+  `5d346469.md`).
+- `17c7c79558` (`adj_rib_in`, `rib`, `rs`, `bgp/server` lint & ASN-parse
+  cleanups; `0c97d3b675` landed the 64-file `bgp/format` `*RawMessage` pointer
+  set with our 7 fresh `RFC7313` / `RFC8277` discrimination proofs).
+- `5ce0e3f767` (`bgp/reactor/peer_static_wire.go` `unparam` `prefixSIDAllowed`
+  by hunk + 2 RFC tests + 5 fresh `DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY` /
+  `RFC2545` discrimination proofs).
+- `3377d3c3d6` (config validation speed: `LookupWithoutYANG` / `AllWithoutYANG`
+  / `OwnedYANGModule` / `ReadDeclarations`, `TestValidationCopiesNoCompiledYANG`
+  green, `TestRepositoryConfigsValidate` 977s -> 209.47s under `-race`, plus
+  `cli` unknown-`show`-path refusal and `config`/`storage`/`pki`/`le/cli` lint).
+- `23a520f0f8` (`config/artifact/http_policy_test.go` + 24 `config/yang` and
+  compiler lint/test updates, judged).
+- `eda1c12f5a` (11 live `test/plugin/*` + fixture updates, including
+  `bgp_best_route_origin_distance.go`, `rpki-decorator-merge`, `plugin_fixture_14.go`
+  `plugin14RIBWithdrawal`, `rfc8212_reload_fault.go`, `misc_fixture_observers.go`).
+- `a58f9e12ed` (promoted 10 verified plugin drafts + `bgp-bfd-auth-ebgp-warn.ci`,
+  including CI failures `1209` `rfc9774-as-set-receive-treat-as-withdraw.ci` and
+  `1235` `rib-withdrawal.ci`, plus `diag-correlation-and-watchdog.ci`,
+  `kernel-capability-unused-starts.ci`, `session-editor-commit-{force,verify}`,
+  `rpki-renamed-block-pki`, `bgp-bfd-profile-undefined-boot`,
+  `enum-refusal-daemon-start*`). Live `drain-plugin-never-replies.ci` passed
+  unchanged (`2.6s`) after `458976014d`; obsolete "way A" draft removed.
+- `8c98ec3532` (2 `test/install/*` dry-run `.ci` tests, 2/2 PASS).
+- `44058e8d7c` + `5681fa7544` (all 9 UI `.ci` + fixtures, including fixed
+  `ui_fixture_alias_peers.go` JSON array decode and `ui_fixture_web_commit_reject.go`
+  boot-time EOR wait, 9/9 PASS).
+- `94e49d14bf` (all 7 `test/editor/*` `.et` tests, 7/7 PASS).
+- `217b6e19b6` (`bgp/rs,rr`: product fix for CI failure `266`
+  `bus-plugin-own-section` + sibling `bgp-rr` path so unannounced optional
+  `receiveGate` never wedges `FencesLiveForwards`, with `waitColdRouteSource`
+  and new unit tests in `rs` and `rr`; `bus-plugin-own-section` PASS 7.1s).
+- `0cab0989ec` (35 files: Batch 1 non-BGP, BMP, and RPKI lint across 16
+  packages, 16/17 green; only darwin-only host samples test in `managed`).
+- `f269133754` (28 files: Batch 2 non-BGP lint across 17 packages, 17/17 green).
+- `90434955ee` (promoted all 5 verified `test/draft/web/*.wb` drafts +
+  `test/web/graphical-prefix-key-path.wb`, 6/6 PASS).
+- `63ce518d31` (`docs/architecture/command-ownership.md` + `cmd/show/goroutines.go`;
+  the 3 `ze-raw-cmd` YANG files landed in `e9f9935452`).
+- `3dcab67c2a` (`rpki/rtr_session_test.go` + 2 fresh `RFC8210` proofs).
+- `d2ff3926b4` (9 doc anchor and guide sync edits).
+
+Remaining after Session 6 (blocked on concurrent `spec-ze-loads-kernel-modules-on-vendor-kernels`
+edits in `internal/component/kernelcap/loader/register_cmd.go` and
+`duplicate doctor check kernel-modules` init panic):
+- Batch 3 non-BGP lint + hookruntime (re-run once `kernelcap`/`doctor` settles):
+  `chaos/orchestrator`, `doctor`, `le/doc/yangcontract` (+ 13 `ui_fixture_le_*`
+  files), `le/site`, `le/hookruntime` (+ `.claude/hooks/README.md`,
+  `spec-workflow.md`, `HOOK-FRICTION.md`, then re-seal `hookSourcesDigest`),
+  `plugin/all`, `cmd/ze/hub` (+ `docs/architecture/pki/tls-listeners.md`), `web`
+  (+ check the 3 web goldens).
+- Two RFC-tagged non-BGP lint files already RFC-approved in `tmp/commit-rfc-approved-da28bea1.md`
+  awaiting `./le rfc record`: `internal/component/lg/rfc8522_handler_test.go`
+  (36 revert records) and `internal/component/config/{archive_secret_test.go,rfc7617_archive_credentials_test.go}`
+  (6 mutant records).
+- Linux/QEMU items (run in QEMU or on `claude` once `kernelcap` settles):
+  - 4 `needs-linux` plugin drafts: `filter-wire-match-conditions-one-instance.ci`,
+    `bgp-listen-privileged-port-refused.ci`, `export-chain-nexthop-precedence.ci`,
+    `wellknown-no-advertise-egress.ci` (+ 4 `RFC1997-Well-2/3` records).
+  - Linux-only files: `rfc4659_configured_ipv6_transport_integration_linux_test.go`,
+    `internal/plugins/firewall/nft/{restore_linux.go,restore_batch_linux_test.go}`,
+    `internal/plugins/iface/netlink/native_access_linux_test.go`,
+    `test/plugin/{init-from-refused.ci,start-refuses-loose-mode.ci}` (hit macOS
+    `/var -> /private/var` symlink guard only).
+  - Doctor `150`/`174` JSON confirmation on `claude`.
+- Remaining 4 small test items to diagnose/verify:
+  - `test/draft/plugin/{bus-route-ownership.ci,exabgp-script-exit.ci}` (timed
+    out after `6ce857621d` ExaBGP RIB opt-out; re-check against new RIB opt-out
+    contract), `test/draft/plugin/llnh-refuses-without-link-local.ci` (failed 15s),
+  - `test/reload/rfc7999-blackhole-agreement-removed-by-reload.ci` (teardown
+    withdrawal cured by `458976014d`; stage 1 `b-holds` did not appear on Mac run),
+  - `internal/component/config/artifact/raw_session_rpc_test.go`
+    (`TestArtifactSessionNativeEditingForms`: `~ activate bgp` did not cancel
+    `~ deactivate bgp`),
+  - `test/ui/show-column-order-absent-unchanged.ci` (recorded-red subject).
+- Ledger cleanup once `kernel-modules` init panic clears: run the printed
+  `./le --name commit-approval-da28bea1 commit approval clean ...` for
+  `3dcab67c2a` and prune spent rows from `b40ddfa1`/`a81aa2ee`.
+- Owner-only items unchanged: push `main`, Mac `./le perf record evidence`,
+  `../gh-pages` site publish, ExaBGP `C-3..C-8` decisions, and `compilegate`
+  review decision.

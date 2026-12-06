@@ -798,6 +798,12 @@ not treat a read timeout as an acknowledgement or a message boundary.
 <!-- source: internal/test/peer/message.go -- messageReader.readMessage -->
 <!-- test: internal/test/peer/message_timeout_test.go -- TestMessageLoopPreservesPartialFrame, TestHoldSessionPreservesPartialFrame, TestPartialFrameTimeoutCancellation -->
 
+### A fixture a config runs as an endpoint answers the declaration query
+
+`ze config validate` starts every program a config names under `external { run ...; }` in declare mode (`ZE_PLUGIN_MODE=declare`) and refuses the config when one writes no Stage 1 declaration. A compiled fixture run that way answers before it connects: it builds the registration it passes to `Run` (through `mergeObserverSends` when it runs through `runObserver`), hands it to `answerQuery`, which writes it through `sdk.RunOrDeclare` and connects nothing, and only then calls `newObserver`. `Observe` does this for every observer built on it. Because `sdk.Plugin.Run` derives `DrainHandler` from `OnDrain`, and no plugin exists under a query, a fixture that registers a drain handler sets `DrainHandler: true` in its registration. Under a query `newObserver` refuses, naming the fix. `TestEndpointFixturesAnswerDeclarationQuery` walks the fixture registry, finds every run string a `.ci` config under `test/` starts a registered fixture with (ports expanded by the runner, endpoints read by the config first pass), and queries each one through `plugin.QueryDeclaration`, the fork validate uses. It requires a declaration and a clean exit 0 within the query budget. A registered fixture that no config runs as an endpoint is only ever an `exec=` step, and validate never queries it.
+<!-- source: internal/test/fixture/fixture.go -- answerQuery, newObserver, observeConfigured -->
+<!-- test: internal/test/fixture/endpoint_declaration_query_test.go -- TestEndpointFixturesAnswerDeclarationQuery -->
+
 ### External plugin YANG fixtures
 
 `le test fixture plugin/external-yang <variant>` runs a real external plugin process built on `pkg/plugin/sdk` that answers declare mode (`sdk.RunOrDeclare`), connects back over TLS, declares YANG modules from `internal/test/externalyang` at Stage 1, prints received Stage 2 configure, verify, apply, and command lines to stderr, and turns an unexpected acceptance into `ZE-OBSERVER-FAIL`. Variants select the module set and behavior: `valid`, `valid-config-refused`, `valid-environment`, `redeclare`, `invalid`, `clash`, `augment`, `unheld-validate`, `commands`, `commands-redeclare`, `command-clash`, and `command-unserved`.

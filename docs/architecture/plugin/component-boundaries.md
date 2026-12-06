@@ -30,6 +30,17 @@ plugins depend on them.
 daemon is a subsystem: it owns TCP and the FSM. `bgp-rib`, `bgp-rs` and `bgp-gr`
 are plugins.
 
+`Engine.Start` starts the plugin manager, then every subsystem in registration
+order, then runs the one callback bound with `Engine.OnStarted`. The callback
+is last so that nothing is told the daemon started while a subsystem is still
+to start: the hub binds to it the release of the plugins' post-startup
+callback (`docs/architecture/hub-architecture.md`, "Startup Sequence"). A Start
+that fails stops what it started and never runs the callback. `OnStarted`
+refuses a nil callback, a second binding and a binding after Start.
+<!-- source: internal/component/engine/engine.go -- Start, OnStarted, rollbackStart -->
+<!-- test: internal/component/engine/started_callback_test.go TestStartRunsStartedCallbackAfterEverySubsystem -->
+<!-- test: internal/component/engine/started_callback_test.go TestStartFailureNeverRunsStartedCallback -->
+
 `Engine.Stop` visits every subsystem in reverse registration order, then the
 plugin manager. A failure never skips the next owner. Its returned error keeps
 every cleanup cause, so the hub can report an unclean stop with the complete

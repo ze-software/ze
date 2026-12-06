@@ -91,9 +91,10 @@ rather than 2N of each.
 The worker starts from `OnStarted` and never from `OnConfigure`. Its first act is
 a resolve, a resolve is an engine call, and `OnConfigure` runs while the engine is
 waiting for its response. A name with no cached answer is due immediately, so a
-worker started at config time asks for it at once, and the startup coordinator
-reads that request where it expects the plugin's `ready`: the daemon then refuses
-to start with `stage 5: expected ready, got ze-plugin-engine:resolve-dns`.
+worker started at config time asks for it at once, before the engine has
+accepted the plugin's `ready`, and the engine refuses `resolve-dns` until then
+(it is not a configure-safe operation, `process-protocol.md`, "Engine calls
+between configure and ready"), so that first resolve would fail.
 `OnStarted` is the callback the SDK names as the safe place for an engine call.
 
 The handshake's `OnConfigure` only holds the config (`holdStartupConfig`).

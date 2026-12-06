@@ -67,7 +67,14 @@ that seal take a `registry.Snapshot` first: it records the seal state,
 `registry.LookupWithoutYANG` and `registry.AllWithoutYANG` make detached
 copies of the same registration metadata with the compiled schema omitted.
 Config validation uses these copies for bus, data-plane, optional provider,
-and plugin verifier declarations.
+and plugin verifier declarations, and so do the delivery graph, the offline
+participant walk, the BGP bus requirement checks and the declared filter
+insertions of each peer population build it runs for every validated config,
+where a full copy would deep-copy the plugin's compiled schema on each lookup.
+The insertion path judge needs only the owning module's name, which
+`registry.OwnedYANGModule` answers in place. `registry.FullHandouts` counts
+the calls of `Lookup` and `All`, and a validation of a config with a BGP peer
+makes none (`TestValidationCopiesNoCompiledYANG`).
 
 A transport fixture uses `registry.WrapRunnerForTest` to wrap the connection
 passed to a real engine, for example to hide `DirectBridge` and exercise JSON
@@ -79,7 +86,11 @@ refuses to overwrite a later declaration change. This helper is for tests only.
 <!-- source: internal/component/plugin/registry/registration_clone.go -- cloneRegistration, cloneDoctorCheck -->
 <!-- source: internal/component/plugin/registry/dataplane_decl.go -- RegisterDataPlaneFeature, StandaloneDataPlaneFeatures, DataPlaneSelector, DataPlaneFeature -->
 <!-- source: internal/component/plugin/registry/registry.go -- Lookup, All, ClaimsFor, ConfigRootsMap, StartOrderEdges, RegisteredSessionReady, Snapshot, Restore -->
-<!-- source: internal/component/plugin/registry/registry.go -- LookupWithoutYANG, AllWithoutYANG -->
+<!-- source: internal/component/plugin/registry/registry.go -- LookupWithoutYANG, AllWithoutYANG, FullHandouts -->
+<!-- source: internal/component/plugin/registry/filter_insertion.go -- OwnedYANGModule -->
+<!-- source: internal/component/bgp/config/filter_insertion.go -- declaredInsertions -->
+<!-- source: internal/component/config/cli/validate_registry_clone_test.go -- TestValidationCopiesNoCompiledYANG -->
+<!-- source: internal/component/plugin/server/delivery_graph.go -- defaultNamespaceDeclarations -->
 <!-- source: internal/component/plugin/registry/runner.go -- WrapRunnerForTest -->
 <!-- source: internal/component/plugin/registry/doctor.go -- PluginDoctorChecks -->
 <!-- source: internal/component/plugin/registry/seal_test.go -- TestEveryRegistryWriterIsGuardedOrASeam -->
@@ -780,7 +791,7 @@ displaced writer has unsubscribed.
 | Callback | What belongs in it |
 |----------|--------------------|
 | `OnStarted(fn)` | Local setup: long-lived goroutines, subscriptions, per-plugin state; return only when the initialized resources are usable |
-| `OnAllPluginsReady(fn)` | Any `DispatchCommand` that targets another plugin's command at startup. The callback fires through the event loop once the dispatcher command registry is frozen, so cross-plugin dispatch resolves |
+| `OnAllPluginsReady(fn)` | Any `DispatchCommand` that targets another plugin's command at startup. The callback fires through the event loop once the dispatcher command registry is frozen, so cross-plugin dispatch resolves, and in the daemon once every engine subsystem has started, so a subsystem's command answers (`docs/architecture/hub-architecture.md`, "Startup Sequence") |
 
 `bgp-rpki` is the reference. Its `adj-rib-in enable-validation` dispatch runs
 from `OnAllPluginsReady`. From `OnStarted` it can run before `bgp-adj-rib-in`
