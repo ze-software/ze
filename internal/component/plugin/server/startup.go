@@ -361,11 +361,16 @@ func startupSelectedPhases(configPaths, explicit []plugin.PluginConfig) ([]plugi
 }
 
 // signalStartupComplete freezes registries for lock-free dispatch and
-// notifies reactor that plugin startup is done. A terminal lifetime observed
-// before final publication closes the completion channel with an error instead.
+// notifies reactor that plugin startup is done. A terminal lifetime or an
+// earlier recorded startup refusal observed before completion skips reactor
+// readiness and post-startup fan-out, closing the completion channel with that
+// error instead.
 func (s *Server) signalStartupComplete() {
 	defer s.finishStartupCompletion()
 	if s.startupCompletionStopped() {
+		return
+	}
+	if s.startupFailed() {
 		return
 	}
 
@@ -408,8 +413,8 @@ func (s *Server) signalStartupComplete() {
 	// required one is refused there (Coordinator.OnPostStartup). That refusal
 	// is the startup error, so WaitForStartupComplete answers it and
 	// cmd/ze/hub exits with it, as `ze config validate` refuses the same
-	// config. An earlier phase's failure stays the startup error: it is the
-	// cause, and this step ran after it.
+	// config. An earlier startup refusal already returned above, so this step
+	// runs only when every startup phase succeeded.
 	//
 	// Run this BEFORE sendPostStartupToAll so RebuildRunningPeers and StartPeers
 	// settle before any OnAllPluginsReady handler dispatches routes or commands
@@ -497,6 +502,15 @@ func (s *Server) startupCompletionStopped() bool {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	return s.startupCompletionStoppedLocked()
+}
+
+// startupFailed reports whether a startup refusal was already recorded before
+// completion steps run. Callbacks MUST run after this method releases
+// lifecycleMu.
+func (s *Server) startupFailed() bool {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	return s.startupErr != nil
 }
 
 // startupCompletionStoppedLocked orders terminal result recording against Stop

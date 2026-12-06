@@ -46,8 +46,9 @@ func TestPostStartupRefusalIsTheStartupError(t *testing.T) {
 }
 
 // TestPostStartupRefusalKeepsEarlierStartupError checks that a plugin phase's
-// failure stays the startup error when the post-startup callback also refuses:
-// the phase failure is the cause, and the callback ran after it.
+// failure stays the startup error even when a refusing post-startup callback
+// is registered: signalStartupComplete skips the callback and publishes the
+// earlier phase failure.
 func TestPostStartupRefusalKeepsEarlierStartupError(t *testing.T) {
 	coord := plugin.NewCoordinator(map[string]any{})
 	coord.OnPostStartup(func() error { return errPostStartupRefusal })
@@ -63,4 +64,47 @@ func TestPostStartupRefusalKeepsEarlierStartupError(t *testing.T) {
 	got := s.WaitForStartupComplete(ctx)
 	require.ErrorIs(t, got, phaseErr)
 	assert.NotErrorIs(t, got, errPostStartupRefusal)
+}
+
+// TestStartupFailureSkipsReactorAndPostStartup proves that once a startup
+// refusal is recorded (for example a FatalOnConfigError Stage 2 refusal),
+// signalStartupComplete does not invoke the reactor's OnPostStartup callback
+// or start the post-startup plugin fan-out, while still settling the boot
+// refusal record and publishing the recorded error on WaitForStartupComplete.
+//
+// VALIDATES: signalStartupComplete returns before verifyAdvertisedClaims,
+// SignalPluginStartupComplete, and sendPostStartupToAll when startupErr is set.
+// PREVENTS: a daemon that already recorded a fatal startup failure starting
+// BGP peers ("bgp peers started") or fanning out OnAllPluginsReady before
+// exiting on WaitForStartupComplete.
+// MUTATION: removing the startupFailed guard in signalStartupComplete runs
+// OnPostStartup (turning called true) and initiates the post-startup fan-out.
+func TestStartupFailureSkipsReactorAndPostStartup(t *testing.T) {
+	useLastStopStore(t)
+	coord := plugin.NewCoordinator(map[string]any{})
+	called := false
+	coord.OnPostStartup(func() error {
+		called = true
+		return nil
+	})
+	s, err := NewServer(&ServerConfig{}, coord)
+	require.NoError(t, err)
+	phaseErr := errors.New("bgp-llnh: link-local next-hop requires an IPv6 link-local address")
+	s.recordStartupFailure(phaseErr)
+
+	s.signalStartupComplete()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	got := s.WaitForStartupComplete(ctx)
+	require.ErrorIs(t, got, phaseErr, "WaitForStartupComplete must publish the recorded refusal")
+	assert.False(t, called, "OnPostStartup / SignalPluginStartupComplete must not run after a startup refusal")
+	assert.False(t, s.postStartupStarted.Load(), "post-startup fan-out must not start after a startup refusal")
+
+	record, found, err := ReadLastStop()
+	require.NoError(t, err)
+	require.True(t, found, "finishStartupCompletion must still settle the boot refusal record")
+	require.Len(t, record.Entries, 1)
+	assert.Equal(t, LastStopBootRefused, record.Entries[0].Reason)
+	assert.Equal(t, phaseErr.Error(), record.Entries[0].Detail)
 }
