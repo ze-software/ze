@@ -12,7 +12,7 @@ import (
 
 func TestHandlerCacheList(t *testing.T) {
 	reactor := &mockReactor{cachedIDs: []uint64{100, 200, 300}}
-	ctx := newTestContext(reactor)
+	ctx := newTestContext(t, reactor)
 
 	resp, err := handleCacheListRPC(ctx, commandtest.Args())
 	require.NoError(t, err)
@@ -24,7 +24,7 @@ func TestHandlerCacheList(t *testing.T) {
 }
 
 func TestHandlerCacheListEmpty(t *testing.T) {
-	ctx := newTestContext(&mockReactor{})
+	ctx := newTestContext(t, &mockReactor{})
 
 	resp, err := handleCacheListRPC(ctx, commandtest.Args())
 	require.NoError(t, err)
@@ -37,7 +37,7 @@ func TestHandlerCacheListEmpty(t *testing.T) {
 
 func TestHandlerCacheRetain(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := newTestContext(reactor)
+	ctx := newTestContext(t, reactor)
 
 	resp, err := handleCacheRetainRPC(ctx, commandtest.Args("42"))
 	require.NoError(t, err)
@@ -49,7 +49,7 @@ func TestHandlerCacheRetain(t *testing.T) {
 
 func TestHandlerCacheRelease(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := newTestContext(reactor)
+	ctx := newTestContext(t, reactor)
 
 	resp, err := handleCacheReleaseRPC(ctx, commandtest.Args("42"))
 	require.NoError(t, err)
@@ -61,7 +61,7 @@ func TestHandlerCacheRelease(t *testing.T) {
 
 func TestHandlerCacheExpire(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := newTestContext(reactor)
+	ctx := newTestContext(t, reactor)
 
 	resp, err := handleCacheExpireRPC(ctx, commandtest.Args("42"))
 	require.NoError(t, err)
@@ -86,7 +86,7 @@ func TestHandlerCacheExpire(t *testing.T) {
 // every forward answer a usage line.
 func TestHandlerCacheForward(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := newTestContext(reactor)
+	ctx := newTestContext(t, reactor)
 	ctx.Peer = "192.0.2.9"
 
 	resp, err := handleCacheForwardRPC(ctx, commandtest.Args("42"))
@@ -107,7 +107,7 @@ func TestHandlerCacheForward(t *testing.T) {
 // handler runs (TestSendRefusesAMissingSelector,
 // internal/component/plugin/server/send_test.go).
 func TestHandlerCacheForwardMissingID(t *testing.T) {
-	ctx := newTestContext(&mockReactor{})
+	ctx := newTestContext(t, &mockReactor{})
 	ctx.Peer = "192.0.2.9"
 
 	resp, err := handleCacheForwardRPC(ctx, commandtest.Args())
@@ -118,7 +118,7 @@ func TestHandlerCacheForwardMissingID(t *testing.T) {
 }
 
 func TestHandlerCacheRetainMissingID(t *testing.T) {
-	ctx := newTestContext(&mockReactor{})
+	ctx := newTestContext(t, &mockReactor{})
 
 	resp, err := handleCacheRetainRPC(ctx, commandtest.Args())
 	require.Error(t, err)
@@ -126,7 +126,7 @@ func TestHandlerCacheRetainMissingID(t *testing.T) {
 }
 
 func TestHandlerCacheInvalidID(t *testing.T) {
-	ctx := newTestContext(&mockReactor{})
+	ctx := newTestContext(t, &mockReactor{})
 
 	resp, err := handleCacheRetainRPC(ctx, commandtest.Args("notanumber"))
 	require.Error(t, err)
@@ -134,7 +134,7 @@ func TestHandlerCacheInvalidID(t *testing.T) {
 }
 
 func TestHandlerCacheNilReactor(t *testing.T) {
-	ctx := newTestContext(nil)
+	ctx := newTestContext(t, nil)
 
 	_, err := handleCacheListRPC(ctx, commandtest.Args())
 	require.Error(t, err)
@@ -142,7 +142,7 @@ func TestHandlerCacheNilReactor(t *testing.T) {
 
 func TestHandlerCacheBatchForward(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := newTestContext(reactor)
+	ctx := newTestContext(t, reactor)
 
 	resp, err := handleCacheForwardRPC(ctx, commandtest.Args("10,20,30"))
 	require.NoError(t, err)
@@ -156,7 +156,7 @@ func TestHandlerCacheBatchForward(t *testing.T) {
 
 func TestHandlerCacheBatchRelease(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := newTestContext(reactor)
+	ctx := newTestContext(t, reactor)
 
 	resp, err := handleCacheReleaseRPC(ctx, commandtest.Args("10,20,30"))
 	require.NoError(t, err)
@@ -167,7 +167,7 @@ func TestHandlerCacheBatchRelease(t *testing.T) {
 
 func TestHandlerCacheBatchPartialFailure(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := newTestContext(reactor)
+	ctx := newTestContext(t, reactor)
 
 	resp, err := handleCacheForwardRPC(ctx, commandtest.Args("10,abc,30"))
 	require.Error(t, err)

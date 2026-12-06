@@ -2,7 +2,13 @@ module ze-cli-announce-cmd {
     namespace "urn:ze:cli:announce:cmd";
     prefix cliannouncecmd;
     import ze-extensions { prefix ze; }
+    // Every announce and withdraw form takes its peer from the selector leaf
+    // ze-raw-cmd declares on the bgp container. The import states that
+    // dependency, and the generated register.go turns it into a Go import, so a
+    // binary that links this module links that leaf with it.
+    import ze-raw-cmd { prefix rawcmd; }
     description "On-demand route origination and lifecycle management";
+    revision 2026-12-04 { description "The module imports ze-raw-cmd, which declares the selector leaf that every announce and withdraw form inherits. A binary that linked this module without ze-raw-cmd held the six forms with no leaf to name their peer, and the daemon refused to start."; }
     revision 2026-09-05 { description "Every announce and withdraw form answers at one path, send bgp <selector>, and the two paths each had before are gone. The bare form is gone with them, so a form with no selector is refused and send bgp * is how an operator reaches every peer. The announce keyword is gone too: send is the verb, and to send a route IS to announce it, so the token after the selector names what goes on the wire (owner decision, 2026-09-05). withdraw stays, because a withdraw is the opposite act rather than the same act named twice, and it is the word RFC 4271 and ExaBGP both use. The root peer container is deleted: both its children moved and nothing else declared it."; }
     revision 2026-09-05 { description "This module states the text of the top-level peer container. ze-raw-cmd stated it while raw and update answered under that keyword, and both forms have moved to send bgp. No announce or withdraw form changes."; }
     revision 2026-09-01 { description "The two-path declaration is restored, and the flowspec traffic action is a one-of. A replay of an older upstream snapshot dropped the announce-forms and withdraw-forms groupings and the peer container, while ze-flowspec-cmd kept augmenting /cliannouncecmd:peer/announce/flowspec. That augment then resolved against nothing, so every config load failed and the daemon started for nobody. The one-of the same replay introduced is kept: community, rate-limit and discard are three spellings of the one extended community RFC 8955 Section 7 defines, an operator supplies exactly one, and the generated line bracketed all three as if the command ran without any. They sit in an action container carrying ze:modifier one-of, which the renderer states as a required alternation. The container's name is never typed."; }
@@ -334,6 +340,7 @@ peer to withdraw only the announcements made to it, or * for every one.";
             // No description on either container, and no selector leaf. The send
             // and bgp nodes are shared with ze-raw-cmd, which owns the text they
             // state and declares the selector every command below bgp inherits.
+            // This module imports ze-raw-cmd for that leaf.
             // mergeYANGEntry warns when two modules describe one node differently.
 
             // The three announce forms sit directly under bgp. There is no

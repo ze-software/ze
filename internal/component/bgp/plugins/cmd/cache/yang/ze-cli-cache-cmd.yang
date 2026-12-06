@@ -2,7 +2,13 @@ module ze-cli-cache-cmd {
     namespace "urn:ze:cli:cache:cmd";
     prefix clicachecmd;
     import ze-extensions { prefix ze; }
+    // send bgp cached takes its peer from the selector leaf ze-raw-cmd declares
+    // on the bgp container. The import states that dependency, and the generated
+    // register.go turns it into a Go import, so a binary that links this module
+    // links that leaf with it.
+    import ze-raw-cmd { prefix rawcmd; }
     description "BGP message cache for deferred forwarding and replay";
+    revision 2026-12-04 { description "The module imports ze-raw-cmd, which declares the selector leaf that send bgp cached inherits. A binary that linked this module without ze-raw-cmd held the command with no leaf to name its peer, and the daemon refused to start."; }
     revision 2026-09-05 { description "cache forward answers at send bgp <selector> cached <id>. It puts a whole UPDATE on each matched peer's wire, so it belongs under the verb that sends rather than under request. Its own selector leaf goes: the bgp container declares the one every command below it reads."; }
     revision 2026-03-16 { description "Initial revision"; }
     revision 2026-06-04 { description "Verb-first grammar: show cache (read), request cache (actions)."; }
@@ -102,6 +108,7 @@ number is refused as an invalid cache id.";
             // No description on either container, and no selector leaf. The send
             // and bgp nodes are shared with ze-raw-cmd, which owns the text they
             // state and declares the selector every command below bgp inherits.
+            // This module imports ze-raw-cmd for that leaf.
 
             container cached {
                 config false;

@@ -2,7 +2,13 @@ module ze-update-cmd {
     namespace "urn:ze:update:cmd";
     prefix updatecmd;
     import ze-extensions { prefix ze; }
+    // send bgp update takes its peer from the selector leaf ze-raw-cmd declares
+    // on the bgp container. The import states that dependency, and the generated
+    // register.go turns it into a Go import, so a binary that links this module
+    // links that leaf with it.
+    import ze-raw-cmd { prefix rawcmd; }
     description "Send BGP UPDATE messages to peers";
+    revision 2026-12-04 { description "The module imports ze-raw-cmd, which declares the selector leaf that send bgp update inherits. A binary that linked this module without ze-raw-cmd held the command with no leaf to name its peer, and the daemon refused to start."; }
     revision 2026-03-16 { description "Initial revision"; }
     revision 2026-09-05 { description "The encoding word is a declared enumeration, and the dispatcher refuses a fifth word before the handler runs. Completion offers the four the handler reads. The route expression after that word stays a tail ParseUpdateText owns. It is a recursive attribute and NLRI grammar that no flat leaf list can state, and ze:help names the page that does. The form answers at one path, send bgp, and the peer path it answered at before is gone. The bgp container declares the selector on the keyword the operator types it after."; }
 
@@ -15,7 +21,8 @@ module ze-update-cmd {
             // No description on either container. The send and bgp nodes are
             // shared with ze-raw-cmd, and mergeYANGEntry warns when two modules
             // describe one node differently. The text those nodes carry, and the
-            // selector leaf every command below bgp inherits, are ze-raw-cmd's.
+            // selector leaf every command below bgp inherits, are ze-raw-cmd's,
+            // which is why this module imports it.
 
             container update {
                 config false;

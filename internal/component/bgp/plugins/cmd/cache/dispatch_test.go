@@ -12,8 +12,10 @@ import (
 
 // newDispatchContext creates a CommandContext with all init()-registered RPCs,
 // simulating the production dispatch chain.
-func newDispatchContext(reactor plugin.ReactorLifecycle) *pluginserver.CommandContext {
-	server, _ := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
+func newDispatchContext(t testing.TB, reactor plugin.ReactorLifecycle) *pluginserver.CommandContext {
+	t.Helper()
+	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
+	require.NoError(t, err)
 	return &pluginserver.CommandContext{Server: server}
 }
 
@@ -22,7 +24,7 @@ func newDispatchContext(reactor plugin.ReactorLifecycle) *pluginserver.CommandCo
 // VALIDATES: Dispatch chain reaches handleCacheListRPC via init() registration.
 // PREVENTS: Cache list handler not registered in dispatcher.
 func TestDispatchShowCache(t *testing.T) {
-	ctx := newDispatchContext(&mockReactor{})
+	ctx := newDispatchContext(t, &mockReactor{})
 
 	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show cache")
 	require.NoError(t, err)
@@ -36,7 +38,7 @@ func TestDispatchShowCache(t *testing.T) {
 // TestDispatchRequestCacheRetain verifies "request cache retain" dispatches.
 func TestDispatchRequestCacheRetain(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := newDispatchContext(reactor)
+	ctx := newDispatchContext(t, reactor)
 
 	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "request cache retain 42")
 	require.NoError(t, err)

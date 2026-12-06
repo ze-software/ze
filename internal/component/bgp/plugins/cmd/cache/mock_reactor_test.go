@@ -3,6 +3,9 @@ package cache
 import (
 	"context"
 	"net/netip"
+	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 
@@ -176,8 +179,10 @@ func (m *mockReactor) ForwardUpdate(sel *selector.Selector, id uint64, _ string,
 }
 
 // newTestContext creates a CommandContext backed by a mock reactor.
-func newTestContext(reactor plugin.ReactorLifecycle) *pluginserver.CommandContext {
-	server, _ := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
+func newTestContext(t testing.TB, reactor plugin.ReactorLifecycle) *pluginserver.CommandContext {
+	t.Helper()
+	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
+	require.NoError(t, err)
 	return &pluginserver.CommandContext{Server: server}
 }
 
