@@ -11,7 +11,6 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
-	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -213,7 +212,11 @@ func buildCombinedUpdates(
 	// prefix." Deduplicate any prefix both withdrawn and announced in this
 	// UPDATE across legacy IPv4 unicast and MP families so relayed output never
 	// flaps withdraw-then-announce.
-	ipv4W, mpUnreach = deduplicateSameUpdateWithdrawals(ipv4W, mpUnreach, mpReach, ipv4A, srcCtx)
+	var addPathFor func(family.Family) bool
+	if srcCtx != nil {
+		addPathFor = srcCtx.AddPathFor
+	}
+	ipv4W, mpUnreach = message.DeduplicateSameUpdateWithdrawals(ipv4W, mpUnreach, mpReach, ipv4A, addPathFor)
 
 	// RFC 7606 Section 5.1: "An UPDATE message MUST NOT contain more than one of the
 	// following: non-empty Withdrawn Routes field, non-empty Network Layer Reachability
@@ -310,181 +313,6 @@ func mpUnreachHasNLRI(attr []byte) bool {
 	}
 	// AFI(2)+SAFI(1) = 3 value bytes with no NLRI following.
 	return len(attr) > headerLen+3
-}
-
-// deduplicateSameUpdateWithdrawals removes any withdrawn NLRI that the same
-// UPDATE also announces, across both legacy IPv4 unicast and MP families
-// (RFC 4271 Section 4.3). Distinct withdrawn prefixes remain intact; if every
-// withdrawn prefix of an MP_UNREACH is removed, mpUnreach becomes nil so the
-// splitter never emits an empty MP_UNREACH that would forge an End-of-RIB.
-func deduplicateSameUpdateWithdrawals(
-	ipv4W, mpUnreach, mpReach, ipv4A []byte, srcCtx *bgpctx.EncodingContext,
-) ([]byte, []byte) {
-	rFam, rNLRI, rOK := parseMPReachSections(mpReach)
-	uFlags, uFam, uAfiSafi, uNLRI, uOK := parseMPUnreachSections(mpUnreach)
-
-	if len(ipv4W) > 0 {
-		v4AddPath := srcCtx.AddPathFor(family.IPv4Unicast)
-		if len(ipv4A) > 0 {
-			ipv4W = dedupWithdrawnAgainstAnnounced(family.IPv4Unicast, ipv4W, ipv4A, v4AddPath)
-		}
-		if len(ipv4W) > 0 && rOK && rFam == family.IPv4Unicast {
-			ipv4W = dedupWithdrawnAgainstAnnounced(family.IPv4Unicast, ipv4W, rNLRI, v4AddPath)
-		}
-	}
-
-	if uOK {
-		filtered := uNLRI
-		uAddPath := srcCtx.AddPathFor(uFam)
-		if rOK && uFam == rFam {
-			filtered = dedupWithdrawnAgainstAnnounced(uFam, filtered, rNLRI, uAddPath)
-		}
-		if len(filtered) > 0 && uFam == family.IPv4Unicast && len(ipv4A) > 0 {
-			filtered = dedupWithdrawnAgainstAnnounced(uFam, filtered, ipv4A, uAddPath)
-		}
-		switch {
-		case len(filtered) == 0:
-			mpUnreach = nil
-		case len(filtered) != len(uNLRI):
-			mpUnreach = buildMPAttribute(uFlags, attribute.AttrMPUnreachNLRI, uAfiSafi, filtered)
-		}
-	}
-
-	return ipv4W, mpUnreach
-}
-
-// parseMPUnreachSections extracts header flags, family, AFI/SAFI bytes, and
-// withdrawn NLRI bytes from a complete MP_UNREACH_NLRI attribute. Returns
-// ok=false if the attribute is absent, truncated, or carries no withdrawn NLRI.
-func parseMPUnreachSections(attr []byte) (flags byte, fam family.Family, afiSafi, nlris []byte, ok bool) {
-	if len(attr) == 0 {
-		return 0, family.Family{}, nil, nil, false
-	}
-	flags = attr[0]
-	headerLen := 3
-	if flags&0x10 != 0 {
-		headerLen = 4
-	}
-	if len(attr) <= headerLen+3 {
-		return 0, family.Family{}, nil, nil, false
-	}
-	afi := binary.BigEndian.Uint16(attr[headerLen : headerLen+2])
-	safi := attr[headerLen+2]
-	return flags, family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}, attr[headerLen : headerLen+3], attr[headerLen+3:], true
-}
-
-// parseMPReachSections extracts family and announced NLRI bytes from a complete
-// MP_REACH_NLRI attribute. Returns ok=false if absent, truncated, or empty.
-func parseMPReachSections(attr []byte) (fam family.Family, nlris []byte, ok bool) {
-	if len(attr) == 0 {
-		return family.Family{}, nil, false
-	}
-	headerLen := 3
-	if attr[0]&0x10 != 0 {
-		headerLen = 4
-	}
-	if len(attr) < headerLen+4 {
-		return family.Family{}, nil, false
-	}
-	afi := binary.BigEndian.Uint16(attr[headerLen : headerLen+2])
-	safi := attr[headerLen+2]
-	nhLen := int(attr[headerLen+3])
-	nlriStart := headerLen + 4 + nhLen + 1
-	if len(attr) <= nlriStart {
-		return family.Family{}, nil, false
-	}
-	return family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}, attr[nlriStart:], true
-}
-
-// dedupWithdrawnAgainstAnnounced drops any withdrawn NLRI whose canonical route
-// identity (plus ADD-PATH path ID when addPath is true) appears in announced.
-// Returns withdrawn unchanged when there is no overlap or if either section
-// cannot be framed cleanly.
-func dedupWithdrawnAgainstAnnounced(fam family.Family, withdrawn, announced []byte, addPath bool) []byte {
-	if len(withdrawn) == 0 {
-		return withdrawn
-	}
-	if len(announced) == 0 {
-		return withdrawn
-	}
-	annSplit := nlrisplit.Get(fam)
-	if annSplit == nil {
-		return withdrawn
-	}
-	wdSplit := nlrisplit.GetWithdraw(fam)
-	if wdSplit == nil {
-		return withdrawn
-	}
-	keyFn := nlrisplit.GetPrefixKey(fam)
-
-	var scratch [nlrisplit.PrefixKeyScratchSize]byte
-	announcedKeys := make(map[string]struct{})
-	_, annErr := annSplit(announced, addPath, func(raw []byte) bool {
-		announcedKeys[nlriIdentityKey(keyFn, raw, addPath, false, &scratch)] = struct{}{}
-		return true
-	})
-	if annErr != nil {
-		return withdrawn
-	}
-	if len(announcedKeys) == 0 {
-		return withdrawn
-	}
-
-	var filtered []byte
-	dropped := false
-	keptEnd := 0
-	_, wdErr := wdSplit(withdrawn, addPath, func(raw []byte) bool {
-		if _, overlap := announcedKeys[nlriIdentityKey(keyFn, raw, addPath, true, &scratch)]; overlap {
-			if !dropped {
-				filtered = make([]byte, 0, len(withdrawn))
-				filtered = append(filtered, withdrawn[:keptEnd]...)
-				dropped = true
-			}
-			return true
-		}
-		if dropped {
-			filtered = append(filtered, raw...)
-		} else {
-			keptEnd += len(raw)
-		}
-		return true
-	})
-	if wdErr != nil {
-		return withdrawn
-	}
-	if !dropped {
-		return withdrawn
-	}
-	return filtered
-}
-
-// nlriIdentityKey returns the canonical route identity key for one framed NLRI,
-// prefixed with its 4-octet ADD-PATH identifier when addPath is enabled.
-func nlriIdentityKey(
-	keyFn nlrisplit.PrefixKeyFunc, raw []byte, addPath, withdraw bool,
-	scratch *[nlrisplit.PrefixKeyScratchSize]byte,
-) string {
-	if addPath && len(raw) >= 4 {
-		key, err := keyFn(raw[4:], scratch[:], withdraw)
-		if err != nil {
-			return string(raw)
-		}
-		if len(key) <= nlrisplit.PrefixKeyScratchSize {
-			var combined [4 + nlrisplit.PrefixKeyScratchSize]byte
-			copy(combined[:4], raw[:4])
-			copy(combined[4:], key)
-			return string(combined[:4+len(key)])
-		}
-		combined := make([]byte, 4+len(key))
-		copy(combined[:4], raw[:4])
-		copy(combined[4:], key)
-		return string(combined)
-	}
-	key, err := keyFn(raw, scratch[:], withdraw)
-	if err != nil {
-		return string(raw)
-	}
-	return string(key)
 }
 
 // splitMPReach splits MP_REACH_NLRI to fit within maxBytes.

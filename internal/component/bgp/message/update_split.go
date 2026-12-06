@@ -317,13 +317,34 @@ func (s *Splitter) splitUpdateWithMP(u *Update, maxSize int, mpReachInfo, mpUnre
 	// is also what RFC 7606 Section 5.1 asks of a sender: at most one of Withdrawn Routes,
 	// NLRI, MP_REACH_NLRI and MP_UNREACH_NLRI per UPDATE. Order across the whole function
 	// is withdrawals then announcements: IPv4 withdrawn, MP_UNREACH, MP_REACH, IPv4 NLRI.
+	// Pre-parse MP_REACH_NLRI when present so RFC 4271 Section 4.3 same-prefix
+	// deduplication can drop overlapping withdrawals from both legacy IPv4
+	// withdrawn routes and MP_UNREACH_NLRI before emitting any withdrawal chunk.
+	var parsedMPReach *attribute.MPReachNLRI
+	var mpReachFam family.Family
+	if mpReachInfo.found {
+		var err error
+		parsedMPReach, err = attribute.ParseMPReachNLRI(mpReachInfo.value)
+		if err != nil {
+			return fmt.Errorf("parsing MP_REACH_NLRI: %w", err)
+		}
+		mpReachFam = family.Family{AFI: family.AFI(parsedMPReach.AFI), SAFI: family.SAFI(parsedMPReach.SAFI)}
+	}
+
 	addPathIPv4 := false
 	if len(u.WithdrawnRoutes) > 0 || len(u.NLRI) > 0 {
 		addPathIPv4 = addPathFor(family.IPv4Unicast)
 	}
-	if len(u.WithdrawnRoutes) > 0 {
+	ipv4Withdrawn := u.WithdrawnRoutes
+	if len(ipv4Withdrawn) > 0 && len(u.NLRI) > 0 {
+		ipv4Withdrawn = DedupWithdrawnAgainstAnnounced(family.IPv4Unicast, ipv4Withdrawn, u.NLRI, addPathIPv4)
+	}
+	if len(ipv4Withdrawn) > 0 && parsedMPReach != nil && mpReachFam == family.IPv4Unicast && len(parsedMPReach.NLRI) > 0 {
+		ipv4Withdrawn = DedupWithdrawnAgainstAnnounced(family.IPv4Unicast, ipv4Withdrawn, parsedMPReach.NLRI, addPathIPv4)
+	}
+	if len(ipv4Withdrawn) > 0 {
 		// Withdrawals carry no attributes, so the whole budget after the header is theirs.
-		chunks, err := chunkIPv4NLRI(u.WithdrawnRoutes, maxSize-overhead, addPathIPv4)
+		chunks, err := chunkIPv4NLRI(ipv4Withdrawn, maxSize-overhead, addPathIPv4)
 		if err != nil {
 			return fmt.Errorf("chunking withdrawn routes: %w", err)
 		}
@@ -344,6 +365,16 @@ func (s *Splitter) splitUpdateWithMP(u *Update, maxSize int, mpReachInfo, mpUnre
 		if maxMPAttrValue <= 0 {
 			return ErrAttributesTooLarge
 		}
+		mpUnreachFam := family.Family{AFI: family.AFI(mpUnreach.AFI), SAFI: family.SAFI(mpUnreach.SAFI)}
+		addPath := addPathFor(mpUnreachFam)
+		if len(mpUnreach.NLRI) > 0 {
+			if parsedMPReach != nil && mpUnreachFam == mpReachFam && len(parsedMPReach.NLRI) > 0 {
+				mpUnreach.NLRI = DedupWithdrawnAgainstAnnounced(mpUnreachFam, mpUnreach.NLRI, parsedMPReach.NLRI, addPath)
+			}
+			if len(mpUnreach.NLRI) > 0 && mpUnreachFam == family.IPv4Unicast && len(u.NLRI) > 0 {
+				mpUnreach.NLRI = DedupWithdrawnAgainstAnnounced(mpUnreachFam, mpUnreach.NLRI, u.NLRI, addPath)
+			}
+		}
 		// RFC 4724 Section 2: "For any other address family, it is an UPDATE
 		// message that contains only the MP_UNREACH_NLRI attribute [BGP-MP]
 		// with no withdrawn routes for that <AFI, SAFI>."
@@ -351,7 +382,6 @@ func (s *Splitter) splitUpdateWithMP(u *Update, maxSize int, mpReachInfo, mpUnre
 		emptyMixed := len(mpUnreach.NLRI) == 0 &&
 			(len(u.WithdrawnRoutes) > 0 || len(u.NLRI) > 0 || mpReachInfo.found)
 		if !emptyMixed {
-			addPath := addPathFor(family.Family{AFI: family.AFI(mpUnreach.AFI), SAFI: family.SAFI(mpUnreach.SAFI)})
 			mpChunks, err := splitMPUnreachNLRIWithAddPath(mpUnreach, maxMPAttrValue, addPath)
 			if err != nil {
 				return fmt.Errorf("splitting MP_UNREACH_NLRI: %w", err)
@@ -367,16 +397,12 @@ func (s *Splitter) splitUpdateWithMP(u *Update, maxSize int, mpReachInfo, mpUnre
 	}
 
 	// MP_REACH_NLRI (announcements).
-	if mpReachInfo.found {
-		mpReach, err := attribute.ParseMPReachNLRI(mpReachInfo.value)
-		if err != nil {
-			return fmt.Errorf("parsing MP_REACH_NLRI: %w", err)
-		}
+	if parsedMPReach != nil {
 		if maxMPAttrValue <= 0 {
 			return ErrAttributesTooLarge
 		}
-		addPath := addPathFor(family.Family{AFI: family.AFI(mpReach.AFI), SAFI: family.SAFI(mpReach.SAFI)})
-		mpChunks, err := SplitMPReachNLRIWithAddPath(mpReach, maxMPAttrValue, addPath)
+		addPath := addPathFor(mpReachFam)
+		mpChunks, err := SplitMPReachNLRIWithAddPath(parsedMPReach, maxMPAttrValue, addPath)
 		if err != nil {
 			return fmt.Errorf("splitting MP_REACH_NLRI: %w", err)
 		}
@@ -521,13 +547,17 @@ func (s *Splitter) splitUpdateIPv4(u *Update, maxSize int, addPath bool, emit fu
 		return ErrAttributesTooLarge
 	}
 
-	hasWithdrawn := len(u.WithdrawnRoutes) > 0
+	withdrawn := u.WithdrawnRoutes
 	hasNLRI := len(u.NLRI) > 0
+	if len(withdrawn) > 0 && hasNLRI {
+		withdrawn = DedupWithdrawnAgainstAnnounced(family.IPv4Unicast, withdrawn, u.NLRI, addPath)
+	}
+	hasWithdrawn := len(withdrawn) > 0
 
 	// Split withdrawals (no attributes needed for withdrawals).
 	if hasWithdrawn {
 		withdrawnSpace := maxSize - overhead // No attrs for withdrawals
-		withdrawnChunks, err := chunkIPv4NLRI(u.WithdrawnRoutes, withdrawnSpace, addPath)
+		withdrawnChunks, err := chunkIPv4NLRI(withdrawn, withdrawnSpace, addPath)
 		if err != nil {
 			return fmt.Errorf("chunking withdrawn routes: %w", err)
 		}
