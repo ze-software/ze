@@ -570,15 +570,24 @@ when the design is presented for approval.
 
 | Field | Value |
 |-------|-------|
-| Artifact | |
-| `./le spec review check` | |
-| Rounds | |
-| Reviewer lenses used | |
+| Artifact | `tmp/review/exabgp-bridge-show-neighbor-f7b1ef99-07cf-44c6-91e9-ac79deb3d3aa.md` |
+| `./le spec review check` | `review_gate: OK (43 code files, clean, hashes match tmp/review/exabgp-bridge-show-neighbor-f7b1ef99-07cf-44c6-91e9-ac79deb3d3aa.md)` |
+| Rounds | 2 (Run 1: 3 ISSUEs fixed by `ze-work` closer `f17aeee0`; Run 2: CLEAN — 0 BLOCKER, 0 ISSUE, 0 NOTE by independent `research` reviewer `9f95479e`) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents, Go style 7-question pass, `/ze-review-spec` |
+
+### Run 2 Verdict (Final)
+
+- **Reviewer:** Independent `research` (`ze-read`) subagent `9f95479e-64ab-4d12-a10a-d95f3c0651c7`
+- **Verdict:** `CLEAN (0 BLOCKER, 0 ISSUE, 0 NOTE)`
+- **Checks verified:** Go style 7-question pass (zero peer-reachable panics, bounded retry loops, no transitional shims), `collectAuthorizedSessionFacts` shared-IP alias dedup + `appliedGen` TOCTOU guard, `asn.Parse` RFC 5396 asdot qualifiers, news fragment schema, citer cleanup, and all closure tables.
 
 ### Findings fixed
 
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
+| 1 | ISSUE | `applyShowNeighborQualifier` parsed `local-as` and `peer-as` with `strconv.ParseUint(..., 10, 32)` instead of `asn.Parse`, failing `./le repo check` (`numberparse-allowlist`) and rejecting RFC 5396 asdot AS numbers in API 6 selectors. | `internal/exabgp/bridge/bridge_show_neighbor.go:applyShowNeighborQualifier` | Switched both cases to `asn.Parse(val)` (`internal/core/bgp/asn`) and added `api6-asdot-selector-qualifiers` regression subtest in `TestShowNeighborParsingAndProfiles` (`bridge_show_neighbor_test.go`). |
+| 2 | ISSUE | `collectAuthorizedSessionFacts` passed selector-filtered `missingStatic` to `CompileReadOnlyDeliveryPreview` and skipped preview when `selectedMissingStatic` was empty, allowing an ambiguous `/bgp/ip/<addr>` alias grant to match a peer by name when an unselected configured-only peer shared that IP. | `internal/component/bgp/plugins/cmd/peer/session_facts.go:collectAuthorizedSessionFacts` | Passed `allMissingStatic` to `CompileReadOnlyDeliveryPreview` and triggered preview whenever `len(selectedMissingStatic) > 0` or `hasSharedIPWithMissing(selectedLive, allMissingStatic)` (preserving zero previews for normal live-only queries), with name-selector regression assertions in `TestPeerInspectionRejectsStagedBusGrants` (`peer_inspection_auth_test.go`). |
+| 3 | ISSUE | Go style pass: type-suffixed names (`selectorStr`, `addrStr`, `rtStr`) and leftover Phase 1→2 transitional duplicate JSON keys (`hold-time`, `remote-as`, `messages`, `capabilities`) + dead decoder fallback branches. | `internal/component/bgp/plugins/cmd/peer/session_facts.go`, `internal/component/bgp/reactor/reactor_api_session_facts.go`, `internal/exabgp/bridge/bridge_show_neighbor.go` | Renamed variables to `selector`, `localAddr`, `restartTimeText`; removed transitional duplicate JSON keys and dead fallback DTO fields/branches. |
 
 ## Design approval
 
@@ -603,3 +612,160 @@ is now closed and shipped (`peer-state` and `state-reason` in `internal/componen
 `appliedGen` generation check; re-approve the updated digest before implementation.
 
 Updated 2026-12-06: refreshed stale and newly added design-document rows and added the two December 5 refinements to the design presentation. An independent Antigravity judge (`antigravity+385ac2c7-913c-41bb-8d38-e5ac65c95521`) recorded approval for digest `2ad756a3009c68db9b1860a2e16c7826f76c02bd5083cad66e5138468d6a7929`. Thomas approved that digest from his terminal on 2026-12-06 with the words “I approve the updated ExaBGP neighbor inspection design”.
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Reactor & plugin observation (`833803efdc`):** Added neutral session-inspection types (`PeerCapabilityOffer`, `PeerAddPathDirections`, `SessionMessageCounts`, `SessionPrefixCounts`, `AppliedPeerBusInfo`, `AppliedPeerInfo`, `AppliedPeerSettingsProvider`) on `internal/component/plugin/types_bgp.go`; selected-session atomic message counters (`sessionMessageCounts` hooked at `Session.observeReceivedFrame` and `observedBGPWriter.complete`, counting EOR once as UPDATE) and single-pass validated receive-boundary NLRI counters (`sessionPrefixCounts` inside `Session.checkPrefixLimits`); bidirectional negotiated ADD-PATH retention (`NegotiatedCapabilities.addPath`); `populateSessionFactsSnapshot` and `reactorAPIAdapter.AppliedStaticPeers` (allowlisted non-secret fields only, wired via `SetStaticPeersFromTreeFunc` in `CreateReactorFromTree`).
+- **Non-blocking read preview & canonical per-peer authorization (`833803efdc` + closure fix):** Added `Server.AppliedGen`, `Server.ReloadInProgress`, `CaptureAppliedBusSnapshot`, `CompileReadOnlyDeliveryPreview` (with `dedupDeliveryPeerSecondaryPaths`, never mutating `Server.deliveryGraph`), and `VerifyAppliedBusSnapshot` in `internal/component/plugin/server/read_preview.go` without acquiring `Server.txLock`. Registered `session-facts` (`command.ArgNone`) on `show bgp peer detail` (`internal/component/bgp/plugins/cmd/peer/peer.go`), enforced canonical per-peer bus authorization in both `handleBgpPeerDetail` (`authorizeLiveDetailPeers`, closing the restricted-script `status` bypass) and `handleBgpPeerSessionFacts` (`collectAuthorizedSessionFacts`), with fail-closed zero-sender refusal and deterministic `(address, configured-port, canonical-path)` ordering.
+- **ExaBGP bridge parser, renderers, batching, and tests (`d9e125a737` + closure fix):** Added API 4 `show neighbor [<ip>] [summary|extensive|configuration] [json]` and API 6 `peer [<selector>] show [summary|extensive|configuration]` parsing in `internal/exabgp/bridge/bridge_show_neighbor.go` (using `asn.Parse` for AS qualifiers, bypassing route-scoping `servedSelector`), ExaBGP 5.0.15 and 6.0 rendering in `internal/exabgp/bridge/bridge_show_neighbor_render.go` (`DISABLED` vs `IDLE`, non-secret configuration allowlist, pinned SHA-256 fixtures), `LineRunner.ShowNeighbor` batch settling in `internal/exabgp/bridge/bridge_lines.go`, standalone named refusal in `internal/exabgp/bridge/bridge.go` (`muxRunner.ShowNeighbor`), bus endpoint dispatch in `internal/plugins/exabgp/bridgerun/script.go` (`script.showNeighbor`), strengthened body assertions in `test/exabgp-compat/etc/run/api-v6-comprehensive.run` and `internal/le/interoplab/bgp/exabgp_helpers.go`, and promoted end-to-end TLS bus-endpoint proof `test/plugin/exabgp-bridge-show-neighbor.ci`.
+
+### Bugs Found/Fixed
+- **Restricted-script `status` global peer list leak:** Closed in `handleBgpPeerDetail` via `authorizeLiveDetailPeers` (`internal/component/bgp/plugins/cmd/peer/session_facts.go`), covered by `TestPeerInspectionRespectsShowGrant` and `test/plugin/exabgp-bridge-show-neighbor.ci` (`scoped.status`).
+- **RFC 5396 AS-number parse violation in selector qualifiers:** Found by `./le repo check` in closure Step 5 Run 1 (`applyShowNeighborQualifier`); switched from `strconv.ParseUint` to `asn.Parse` and covered by `TestShowNeighborParsingAndProfiles/api6-asdot-selector-qualifiers`.
+- **Single-name selector bypassing ambiguous IP-alias dedup across live + configured-only peers:** Found in closure Step 5 Run 1 (`collectAuthorizedSessionFacts`); fixed to pass `allMissingStatic` to `CompileReadOnlyDeliveryPreview` and trigger preview on shared-IP collision with missing static peers, covered by `TestPeerInspectionRejectsStagedBusGrants`.
+
+### Documentation Updates
+- `docs/architecture/exabgp-bridge.md` — documented `show neighbor` / `peer show` profiles, authorization, field sources, configuration allowlist, standalone refusal, and updated anchors (`internal/exabgp/bridge/bridge_show_neighbor.go`, `bridge_show_neighbor_render.go`, `internal/plugins/exabgp/bridgerun/script.go`, `internal/component/bgp/reactor/reactor_api_session_facts.go`, `internal/component/plugin/server/read_preview.go`).
+- `docs/architecture/api/commands.md` — documented `show bgp peer <selector> detail | session-facts`, canonical per-peer authorization on `handleBgpPeerDetail`, and corrected the Show Commands section (`internal/component/bgp/plugins/cmd/peer/peer.go`, `session_facts.go`, `internal/component/plugin/server/read_preview.go`).
+- `docs/guide/command-reference.md` — added `show bgp peer <sel> detail | session-facts` row (`internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts`).
+- `docs/guide/plugins.md` — documented `cli:show bgp peer` canonical per-peer authorization for external endpoints (`internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers, handleBgpPeerSessionFacts`).
+- `docs/exabgp/exabgp-migration.md` & `docs/exabgp/exabgp-differences.md` — documented 5.0.15 API 4 / 6.0 API 6 neighbor inspection profiles, configuration allowlist, down-duration difference, and standalone refusal.
+- `features/exabgp-compatibility.md` & `docs/features/exabgp-compatibility.md` — added `test/plugin/exabgp-bridge-show-neighbor.ci` to `Real-path tests` and documented bus-endpoint peer inspection.
+- `website/changes/fragments/exabgp-bridge-show-neighbor.md` — operator-facing news fragment for weekly update / release notes.
+- `plan/records/release-user-defects-by-impact.md` — cleared citer on row 57 (bare stem `spec-exabgp-bridge-show-neighbor`, status `closed`).
+- `./le doc check all`: 0 issues in any of the 8 edited docs or our anchors (`checked 6524 code paths, 949 packages`; `All commands validated`; `Every command states its grammar in the model`; unrelated dirty-tree drift in `dataplane-features.md` and `request peer teardown` belongs to other sessions).
+
+### Deviations from Plan
+- None from the approved design (`2ad756a3009c68db9b1860a2e16c7826f76c02bd5083cad66e5138468d6a7929`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `applyShowNeighborQualifier` used `strconv.ParseUint(val, 10, 32)` for `local-as` / `peer-as`. | Ze requires `asn.Parse` (`internal/core/bgp/asn`) for all AS numbers so RFC 5396 asdot/asdot+ spellings are accepted and `./le repo check` passes. | Closure Step 5 Run 1 (`./le repo check`) | Switched to `asn.Parse` and added asdot unit test. |
+| approach | Phase 2 kept transitional Phase 1 JSON keys (`hold-time`, `remote-as`, `messages`, `capabilities`) in `session_facts.go` and Phase 3 left dead fallback branches in `bridge_show_neighbor.go`. | Compatibility shims are forbidden (`docs/contributing/ze-go-style.md`) and duplicate keys risk drift. | Closure Step 5 Run 1 Go style pass | Removed transitional keys and dead fallback branches. |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Answer ExaBGP `show neighbor` (API 4, 5.0.15 profile) in `summary`, `extensive`, `configuration`, `json`, and bare usage | Done | `internal/exabgp/bridge/bridge_show_neighbor.go:parseShowNeighborV4`, `bridge_show_neighbor_render.go:ShowNeighborReply` | Exact 5.0.15 formatting and pinned SHA-256 fixtures verified |
+| Answer ExaBGP `peer [<selector>] show` (API 6, 6.0 JSON array) across bare/mode/text forms | Done | `internal/exabgp/bridge/bridge_show_neighbor.go:parseShowNeighborV6`, `bridge_show_neighbor_render.go:renderShowNeighborJSON` | Always emits JSON array; `text` ignored |
+| API 6 `DISABLED` for `idle` + `operator-shutdown`, `IDLE` for ordinary Idle; API 4 always FSM name | Done | `internal/exabgp/bridge/bridge_show_neighbor_render.go:showNeighborFSMLabel` | Verified in unit and live `.ci` tests |
+| Keep ExaBGP translation in compatibility wrapper; neutral BGP fields in daemon `session-facts` pipe | Done | `internal/component/bgp/plugins/cmd/peer/session_facts.go:handleBgpPeerSessionFacts`, `internal/plugins/exabgp/bridgerun/script.go:script.showNeighbor` | Zero ExaBGP formatting in daemon |
+| Preserve ExaBGP process reply & ACK sequence (including `disable-ack`/`silence-ack`) | Done | `internal/exabgp/bridge/bridge_lines.go:ScriptLines.Batch`, `bridge_ack.go:AckMode.apply` | Earlier batch commands settle first; reply ahead of ACK |
+| Enforce canonical per-peer bus authorization on `session-facts` and `handleBgpPeerDetail` (`status`), plus non-secret allowlist | Done | `internal/component/bgp/plugins/cmd/peer/session_facts.go:authorizeLiveDetailPeers,collectAuthorizedSessionFacts`, `internal/component/plugin/server/read_preview.go` | Non-blocking `appliedGen` guard, zero `txLock` acquisition |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestShowNeighborReplyBytes`, `test/plugin/exabgp-bridge-show-neighbor.ci` (`s4.summary`, `s4.extensive`, `s4.config`) | 5.0.15 SHA-256 summary, extensive sections, allowlisted configuration |
+| AC-2 | Done | `TestShowNeighborReplyBytes`, `TestPeerInspectionPreservesConfiguredOnlyRows`, `test/plugin/exabgp-bridge-show-neighbor.ci` | API 4/6 JSON under both encoders; configured-only row via read-only preview without mutating active graph |
+| AC-3 | Done | `TestShowNeighborReplyBytes`, `test/plugin/exabgp-bridge-show-neighbor.ci` (`s4.summary`, `s4.json`, `s6.json`) | `DISABLED` vs `IDLE` vs `ESTABLISHED` in API 6; `IDLE` in API 4 |
+| AC-4 | Done | `TestShowNeighborParsingAndProfiles`, `TestPeerInspectionRespectsShowGrant`, `test/plugin/exabgp-bridge-show-neighbor.ci` (`scoped.*`) | Exact IP, same-IP multi-port canonical grant, reload swap, `status` scoping |
+| AC-5 | Done | `TestShowNeighborReplyBytes/5.0.15-configuration-allowlist-and-zero-secrets`, `TestPeerInspectionUsesCurrentSessionFacts`, `test/plugin/exabgp-bridge-show-neighbor.ci` (`s4.config`) | MD5/TCP-AO secrets and sibling endpoints absent from payload and stderr |
+| AC-6 | Done | `TestShowNeighborBatchOrder`, `TestStandaloneShowNeighborRefusesByName`, `TestShowNeighborParsingAndProfiles`, `test/plugin/exabgp-bridge-show-neighbor.ci` | Batch ordering, `disable-ack`/`silence-ack`, malformed selector refusal, named standalone refusal |
+| AC-7 | Done | `TestPeerInspectionUsesCurrentSessionFacts` (`internal/component/bgp/reactor/session_facts_test.go`) | Distinct OPEN offers, collision loser excluded, EOR counted once as UPDATE, validated NLRI counts reset on replacement, late callbacks isolated |
+| AC-8 | Done | `TestPeerInspectionRejectsStagedBusGrants`, `TestAppliedBusSnapshotNonBlockingAndDetectsInterveningChanges` | Paused reload refusal, rollback, deferred acceptance, shared-IP ambiguous alias rejection (wildcard and by-name), zero `txLock` blocking |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestShowNeighborParsingAndProfiles` | Done | `internal/exabgp/bridge/bridge_show_neighbor_test.go:69` | Covers profiles, modes, selectors, asdot ASNs, invalid inputs, empty matches |
+| `TestShowNeighborReplyBytes` | Done | `internal/exabgp/bridge/bridge_show_neighbor_test.go:280` | Covers 5.0.15 SHA-256 fixtures, 6.0 JSON, secret exclusion, both encoders |
+| `TestPeerInspectionRespectsShowGrant` | Done | `internal/component/bgp/plugins/cmd/peer/peer_inspection_auth_test.go:114` | Covers canonical grant, same-IP multi-port, reload swap, `status`, fail-closed zero sender |
+| `TestPeerInspectionPreservesConfiguredOnlyRows` | Done | `internal/component/bgp/plugins/cmd/peer/peer_inspection_auth_test.go:285` | Covers configured-only preview, R-7 zero-preview live path, active graph immutability |
+| `TestPeerInspectionRejectsStagedBusGrants` | Done | `internal/component/bgp/plugins/cmd/peer/peer_inspection_auth_test.go:408` | Covers paused reload, rollback, deferred acceptance, shared-IP alias (wildcard + by-name) |
+| `TestPeerInspectionUsesCurrentSessionFacts` | Done | `internal/component/bgp/reactor/session_facts_test.go:42` | Covers distinct OPENs, ADD-PATH send/recv, collision, EOR, reconnect reset, late callbacks |
+| `TestShowNeighborBatchOrder` | Done | `internal/exabgp/bridge/bridge_show_neighbor_test.go:660` | Covers batch settling, reply-before-ACK, `disable-ack`/`silence-ack`, adjacent commands |
+| `TestStandaloneShowNeighborRefusesByName` | Done | `internal/exabgp/bridge/bridge_show_neighbor_test.go:34` | Wiring test row 2: named standalone refusal and bus endpoint fix |
+| `exabgp-bridge-show-neighbor.ci` | Done | `test/plugin/exabgp-bridge-show-neighbor.ci` | Wiring test row 1: 80/80 PASS under load, promoted to `test/plugin/` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/exabgp/bridge/*` (`bridge_show_neighbor.go`, `bridge_show_neighbor_render.go`, `bridge_show_neighbor_test.go`, `bridge.go`, `bridge_ack.go`, `bridge_command.go`, `bridge_lines.go`, `bridge_neighbor.go`, `bridge_selector.go`, `bridge_status.go`, `bridge_v6_control.go`, `bridge_version.go`, `bridge_control_test.go`, `bridge_corpus_test.go`, `bridge_group_test.go`) | Done | Declared subsystem `internal/exabgp/bridge` |
+| `internal/plugins/exabgp/bridgerun/script.go` | Done | Declared subsystem `internal/plugins/exabgp/bridgerun` |
+| `internal/component/bgp/plugins/cmd/peer/*` (`peer.go`, `session_facts.go`, `session_facts_test.go`, `peer_inspection_auth_test.go`, `dispatch_test.go`, `mock_reactor_test.go`) | Done | Declared subsystem `internal/component/bgp/plugins/cmd/peer` |
+| `internal/component/bgp/reactor/*` (`negotiated.go`, `peer_stats.go`, `reactor_api.go`, `reactor_api_session_facts.go`, `reload_tree.go`, `selected_refresh_eor.go`, `session.go`, `session_prefix.go`, `session_read.go`, `session_facts_test.go`) + `internal/component/bgp/config/loader_create.go` | Done | Declared subsystem `internal/component/bgp/reactor` + `CreateReactorFromTree` wiring |
+| `internal/component/plugin/types_bgp.go`, `internal/component/plugin/server/*` (`server.go`, `delivery_graph.go`, `reload_tx.go`, `reload_compensation.go`, `read_preview.go`, `read_preview_test.go`) | Done | Declared subsystem `internal/component/plugin` |
+| `internal/le/interoplab/bgp/exabgp_helpers.go`, `exabgp_helpers_test.go`, `test/exabgp-compat/etc/run/api-v6-comprehensive.run` | Done | Changed-wire census helpers strengthened with body assertions |
+| `test/plugin/exabgp-bridge-show-neighbor.ci` | Done | Functional wiring proof |
+| 8 documentation/feature pages + `website/changes/fragments/exabgp-bridge-show-neighbor.md` + `plan/records/release-user-defects-by-impact.md` | Done | Docs, news fragment, and citer cleanup |
+
+### Audit Summary
+- **Total items:** 31 (6 Task requirements, 8 ACs, 9 Tests, 8 File groups)
+- **Done:** 31
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Answer ExaBGP 4.2/5.0 `show neighbor` (`summary`, `extensive`, `configuration`, `json`) in 5.0.15 format via bus endpoint | Functional + unit fixtures | `test/plugin/exabgp-bridge-show-neighbor.ci` (`s4.summary`, `s4.extensive`, `s4.config`, `s4.json`, 80/80 load PASS); `TestShowNeighborReplyBytes` SHA-256 `5119d2ce...` (summary) and `fece6774...` (JSON) |
+| Answer ExaBGP API 6 `peer [<selector>] show` in 6.0 JSON array with `DISABLED` vs `IDLE`, session counters, and configured-only rows | Functional + unit | `test/plugin/exabgp-bridge-show-neighbor.ci` (`s6.json`, `s6.one`); `TestShowNeighborReplyBytes`; `TestPeerInspectionUsesCurrentSessionFacts`; `TestPeerInspectionPreservesConfiguredOnlyRows`; `TestComprehensiveProfileValidatesPeerShowBody` |
+| Keep ExaBGP translation in wrapper and preserve reply/ACK ordering (including ACK disabled and standalone refusal) | Functional + unit | `internal/component/bgp/plugins/cmd/peer/session_facts.go` emits neutral kebab-case JSON; `TestShowNeighborBatchOrder`; `TestStandaloneShowNeighborRefusesByName`; `test/plugin/exabgp-bridge-show-neighbor.ci` (`s4.noack`, `s4.ann`, `s6.ann`) |
+| Enforce canonical per-peer bus authorization and non-secret allowlist across `session-facts`, `status`, and reloads without blocking operator commits | Functional + unit | `TestPeerInspectionRespectsShowGrant`; `TestPeerInspectionRejectsStagedBusGrants`; `TestAppliedBusSnapshotNonBlockingAndDetectsInterveningChanges`; `test/plugin/exabgp-bridge-show-neighbor.ci` (`scoped.show`, `scoped.denied`, `scoped.status`, `s4.config` rejecting `SYNTHETIC-SHOW-NEIGHBOR-SECRET`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — all in-scope Task requirements and AC-1 through AC-8 are implemented. | N/A | N/A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/plugins/cmd/peer/session_facts.go` | Yes | `-rw-r--r--@ 1 thomas staff 30552 6 Dec 02:50 internal/component/bgp/plugins/cmd/peer/session_facts.go` |
+| `internal/component/bgp/plugins/cmd/peer/session_facts_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3670 6 Dec 01:33 internal/component/bgp/plugins/cmd/peer/session_facts_test.go` |
+| `internal/component/bgp/plugins/cmd/peer/peer_inspection_auth_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 21969 6 Dec 02:50 internal/component/bgp/plugins/cmd/peer/peer_inspection_auth_test.go` |
+| `internal/component/bgp/reactor/reactor_api_session_facts.go` | Yes | `-rw-r--r--@ 1 thomas staff 10138 6 Dec 02:50 internal/component/bgp/reactor/reactor_api_session_facts.go` |
+| `internal/component/bgp/reactor/session_facts_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 11371 6 Dec 02:18 internal/component/bgp/reactor/session_facts_test.go` |
+| `internal/component/plugin/server/read_preview.go` | Yes | `-rw-r--r--@ 1 thomas staff 8042 6 Dec 01:56 internal/component/plugin/server/read_preview.go` |
+| `internal/component/plugin/server/read_preview_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3784 6 Dec 01:00 internal/component/plugin/server/read_preview_test.go` |
+| `internal/exabgp/bridge/bridge_show_neighbor.go` | Yes | `-rw-r--r--@ 1 thomas staff 31745 6 Dec 02:49 internal/exabgp/bridge/bridge_show_neighbor.go` |
+| `internal/exabgp/bridge/bridge_show_neighbor_render.go` | Yes | `-rw-r--r--@ 1 thomas staff 24482 6 Dec 01:22 internal/exabgp/bridge/bridge_show_neighbor_render.go` |
+| `internal/exabgp/bridge/bridge_show_neighbor_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 39344 6 Dec 02:50 internal/exabgp/bridge/bridge_show_neighbor_test.go` |
+| `test/plugin/exabgp-bridge-show-neighbor.ci` | Yes | `-rw-r--r--@ 1 thomas staff 15358 6 Dec 01:28 test/plugin/exabgp-bridge-show-neighbor.ci` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | API 4 5.0.15 `summary`/`extensive`/`configuration` | `bridge_show_neighbor_render.go:renderShowNeighborSummary,renderShowNeighborExtensive,renderShowNeighborConfiguration`; `TestShowNeighborReplyBytes` SHA-256 `5119d2ce...`; `test/plugin/exabgp-bridge-show-neighbor.ci` L173-224 |
+| AC-2 | API 4/6 JSON under both encoders + configured-only preview | `bridge_show_neighbor_render.go:renderShowNeighborJSON`; `session_facts.go:collectAuthorizedSessionFacts`; `read_preview.go:CompileReadOnlyDeliveryPreview`; `TestPeerInspectionPreservesConfiguredOnlyRows` + `TestShowNeighborReplyBytes` |
+| AC-3 | `DISABLED` only for API 6 `idle`+`operator-shutdown` | `bridge_show_neighbor_render.go:showNeighborFSMLabel`; `test/plugin/exabgp-bridge-show-neighbor.ci` L182, 240, 262-265; `TestShowNeighborReplyBytes` L512-534 |
+| AC-4 | Canonical per-peer auth, same-IP multi-port, exact selectors, `status` scoping | `session_facts.go:authorizeLiveDetailPeers,handleBgpPeerSessionFacts`; `bridge_show_neighbor.go:peerMatchesShowSelector`; `TestPeerInspectionRespectsShowGrant`; `test/plugin/exabgp-bridge-show-neighbor.ci` L276-294 |
+| AC-5 | Non-secret configuration allowlist, zero MD5/sibling leaks | `reactor_api_session_facts.go:populateSessionFactsSnapshot,AppliedStaticPeers`; `bridge_show_neighbor_render.go:writeConfigurationPeer`; `test/plugin/exabgp-bridge-show-neighbor.ci` L221-223, 392 |
+| AC-6 | Batch order, reply before ACK, ACK-disabled, malformed & standalone refusal | `bridge_lines.go:ScriptLines.Batch`; `bridge_ack.go:AckMode.apply`; `bridge.go:muxRunner.ShowNeighbor`; `TestShowNeighborBatchOrder`; `TestStandaloneShowNeighborRefusesByName` |
+| AC-7 | Session-bound OPEN, message, EOR, and validated NLRI counters | `peer_stats.go:sessionMessageCounts,sessionPrefixCounts`; `session_read.go:observeReceivedFrame`; `selected_refresh_eor.go:observedBGPWriter.complete`; `session_prefix.go:checkPrefixLimits`; `TestPeerInspectionUsesCurrentSessionFacts` (20x `-race` PASS) |
+| AC-8 | Non-blocking `appliedGen` guard, staged/rolled-back/deferred reload refusal, shared-IP alias dedup | `read_preview.go:CaptureAppliedBusSnapshot,CompileReadOnlyDeliveryPreview,VerifyAppliedBusSnapshot`; `session_facts.go:collectAuthorizedSessionFacts,hasSharedIPWithMissing`; `TestPeerInspectionRejectsStagedBusGrants` (including by-name regression); `TestAppliedBusSnapshotNonBlockingAndDetectsInterveningChanges` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Script launched by a Ze bus endpoint (`ze exabgp plugin`) | `test/plugin/exabgp-bridge-show-neighbor.ci` | Yes — read full 400-line `.ci`; runs 3 real TLS bus endpoints (`s4`, `s6`, `scoped`) against live `edge1` (`le test peer`), `downpeer`, and `shutpeer` (with MD5), verifies all replies + `daemon status` + subsequent BGP UPDATEs (`seq=2`, `seq=3`). |
+| Script launched by standalone wrapper (`Bridge.pluginToZebgp`) | `TestStandaloneShowNeighborRefusesByName` (`internal/exabgp/bridge/bridge_show_neighbor_test.go:34`) | Yes — drives `Bridge.pluginToZebgp` end-to-end for both `show neighbor summary` and `peer show`, verifying zero `zeOut` dispatch, `error\n` to script stdin, and `errShowNeighborStandalone` + `CodeDoctorPluginRequestRefused` log. |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Thomas's 2026-12-03 decision in `docs/architecture/exabgp-bridge.md` ("Use the 5.0 format for API 4 neighbor inspection"); 4.2 vs 5.0 differences documented in `docs/exabgp/exabgp-migration.md` and `docs/exabgp/exabgp-differences.md`; 5.0.15 SHA-256 fixtures verified in `TestShowNeighborReplyBytes`. |
+| A-2 | confirmed | `internal/exabgp/bridge/bridge.go:muxRunner.ShowNeighbor` logs `errShowNeighborStandalone` naming the bus endpoint fix and returns failed `BatchAnswer`; verified by `TestStandaloneShowNeighborRefusesByName` and documented in `docs/architecture/exabgp-bridge.md` and `docs/exabgp/exabgp-differences.md`. |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declaration (`features/exabgp-compatibility.md`, `docs/features/exabgp-compatibility.md`) | Lists `test/plugin/exabgp-bridge-show-neighbor.ci` under `Real-path tests` and describes API 4/6 peer inspection | Yes (`./le doc check all` clean) |
+| Command & API docs (`docs/architecture/api/commands.md`, `docs/guide/command-reference.md`) | Anchored to `peer.go`, `session_facts.go`, `read_preview.go`; distinguishes ExaBGP `show neighbor` from native `show bgp peer <sel> detail \| session-facts` | Yes (`./le doc check all` clean) |
+| Bridge & migration docs (`docs/architecture/exabgp-bridge.md`, `docs/exabgp/exabgp-migration.md`, `docs/exabgp/exabgp-differences.md`, `docs/guide/plugins.md`) | Anchored to `bridge_show_neighbor.go`, `bridge_show_neighbor_render.go`, `bridgerun/script.go`, `reactor_api_session_facts.go`, `read_preview.go`, `session_facts.go` | Yes (`./le doc check all` clean) |
+| News fragment (`website/changes/fragments/exabgp-bridge-show-neighbor.md`) | Front matter (`spec: exabgp-bridge-show-neighbor`, `topic: ExaBGP Migration`, `feature: exabgp-compatibility`) and six fixed headings | Yes |
+| Citer cleanup (`plan/records/release-user-defects-by-impact.md:90`) | Repointed to bare stem `spec-exabgp-bridge-show-neighbor`, status `closed` (`./le spec citation OK`) | Yes |
+| Non-applicable categories (config syntax, SDK protocol, RFC status, test harness, route metadata, Prometheus counters) | Grep over `git show --stat 833803efdc d9e125a737`: zero YANG config/RPC schema changes, zero `pkg/plugin/` wire changes, zero RFC-tagged unit edits, zero Prometheus registrations, zero new runtime dependencies needing doctor checks | Yes |

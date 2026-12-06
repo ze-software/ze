@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -192,16 +193,6 @@ type showNeighborSessionMsgDirDTO struct {
 	Total        uint64 `json:"total"`
 }
 
-// showNeighborLegacyMsgDirDTO mirrors one direction under legacy messages.
-type showNeighborLegacyMsgDirDTO struct {
-	Opens         uint64 `json:"opens"`
-	Updates       uint64 `json:"updates"`
-	Notifications uint64 `json:"notifications"`
-	Keepalives    uint64 `json:"keepalives"`
-	RouteRefresh  uint64 `json:"route-refresh"`
-	Total         uint64 `json:"total"`
-}
-
 // showNeighborPrefixesDTO mirrors session-prefixes in session-facts JSON.
 type showNeighborPrefixesDTO struct {
 	Received  uint64 `json:"received"`
@@ -229,13 +220,11 @@ type showNeighborPeerDTO struct {
 	ConfiguredLocalAddress string                         `json:"configured-local-address"`
 	LocalAS                *uint32                        `json:"local-as"`
 	PeerAS                 *uint32                        `json:"peer-as"`
-	RemoteAS               *uint32                        `json:"remote-as"`
 	RouterID               string                         `json:"router-id"`
 	RemoteRouterID         string                         `json:"remote-router-id"`
 	TTL                    int                            `json:"ttl"`
 	GTSMMinTTL             int                            `json:"gtsm-min-ttl"`
 	LocalHoldTime          *int                           `json:"local-hold-time"`
-	HoldTime               int                            `json:"hold-time"`
 	NegotiatedHoldTime     int                            `json:"negotiated-hold-time"`
 	RemoteOpenReceived     bool                           `json:"remote-open-received"`
 	RemoteHoldTime         *int                           `json:"remote-hold-time"`
@@ -251,21 +240,6 @@ type showNeighborPeerDTO struct {
 		Sent     showNeighborSessionMsgDirDTO `json:"sent"`
 	} `json:"session-messages"`
 	SessionPrefixes *showNeighborPrefixesDTO `json:"session-prefixes"`
-	Capabilities    *struct {
-		NegotiationComplete bool     `json:"negotiation-complete"`
-		ASN4                bool     `json:"asn4"`
-		ExtendedMessage     bool     `json:"extended-message"`
-		RouteRefresh        bool     `json:"route-refresh"`
-		EnhancedRR          bool     `json:"enhanced-route-refresh"`
-		Families            []string `json:"families"`
-		GracefulRestart     *struct {
-			RestartTime uint16 `json:"restart-time"`
-		} `json:"graceful-restart"`
-	} `json:"capabilities"`
-	Messages *struct {
-		Received showNeighborLegacyMsgDirDTO `json:"received"`
-		Sent     showNeighborLegacyMsgDirDTO `json:"sent"`
-	} `json:"messages"`
 }
 
 const (
@@ -630,23 +604,23 @@ func applyShowNeighborQualifier(entry *ShowNeighborSelectorEntry, key, val strin
 		}
 		entry.LocalAddress = addr
 	case zeKeywordLocalAS:
-		parsed, err := strconv.ParseUint(val, 10, 32)
+		parsed, err := asn.Parse(val)
 		if err != nil {
 			var tb textbuf.Buffer
 			return errors.Join(errInvalidShowNeighbor,
 				errors.New(tb.Str("invalid local-as value ").Str(strconv.Quote(val)).String()))
 		}
 		entry.HasLocalAS = true
-		entry.LocalAS = uint32(parsed)
+		entry.LocalAS = parsed
 	case exabgpKeywordPeerAS:
-		parsed, err := strconv.ParseUint(val, 10, 32)
+		parsed, err := asn.Parse(val)
 		if err != nil {
 			var tb textbuf.Buffer
 			return errors.Join(errInvalidShowNeighbor,
 				errors.New(tb.Str("invalid peer-as value ").Str(strconv.Quote(val)).String()))
 		}
 		entry.HasPeerAS = true
-		entry.PeerAS = uint32(parsed)
+		entry.PeerAS = parsed
 	case zeKeywordRouterID:
 		addr, err := netip.ParseAddr(val)
 		if err != nil {
@@ -752,7 +726,7 @@ func decodeShowNeighborPeer(dto *showNeighborPeerDTO) (ShowNeighborPeer, error) 
 	if configuredPort == 0 {
 		configuredPort = dto.RemotePort
 	}
-	localHold := dto.HoldTime
+	localHold := 0
 	if dto.LocalHoldTime != nil {
 		localHold = *dto.LocalHoldTime
 	}
@@ -823,9 +797,6 @@ func decodeShowNeighborIdentities(peer *ShowNeighborPeer, dto *showNeighborPeerD
 	if dto.PeerAS != nil {
 		peer.HasPeerAS = true
 		peer.PeerAS = *dto.PeerAS
-	} else if dto.RemoteAS != nil {
-		peer.HasPeerAS = true
-		peer.PeerAS = *dto.RemoteAS
 	}
 	if dto.RouterID != "" {
 		rid, err := netip.ParseAddr(dto.RouterID)
@@ -860,23 +831,6 @@ func decodeShowNeighborCapabilities(peer *ShowNeighborPeer, dto *showNeighborPee
 			ExtendedMessage:     dto.NegotiatedCapabilities.ExtendedMessage,
 			GracefulRestart:     dto.NegotiatedCapabilities.GracefulRestart,
 			GracefulRestartTime: dto.NegotiatedCapabilities.GracefulRestartTime,
-		}
-	} else if dto.Capabilities != nil {
-		peer.NegotiationComplete = dto.Capabilities.NegotiationComplete
-		peer.NegotiatedCapabilities = ShowNeighborCapabilityOffer{
-			AS4:             dto.Capabilities.ASN4,
-			RouteRefresh:    dto.Capabilities.RouteRefresh,
-			EnhancedRR:      dto.Capabilities.EnhancedRR,
-			ExtendedMessage: dto.Capabilities.ExtendedMessage,
-		}
-		if dto.Capabilities.GracefulRestart != nil {
-			peer.NegotiatedCapabilities.GracefulRestart = true
-			peer.NegotiatedCapabilities.GracefulRestartTime = dto.Capabilities.GracefulRestart.RestartTime
-		}
-	}
-	if len(peer.NegotiatedFamilies) == 0 {
-		if dto.Capabilities != nil {
-			peer.NegotiatedFamilies = dto.Capabilities.Families
 		}
 	}
 	if dto.AddPath != nil {
@@ -925,23 +879,6 @@ func decodeShowNeighborCounters(peer *ShowNeighborPeer, dto *showNeighborPeerDTO
 			Update:       dto.SessionMessages.Sent.Update,
 			Refresh:      dto.SessionMessages.Sent.Refresh,
 			Total:        dto.SessionMessages.Sent.Total,
-		}
-	} else if dto.Messages != nil {
-		peer.MessagesReceived = ShowNeighborMessages{
-			Open:         dto.Messages.Received.Opens,
-			Notification: dto.Messages.Received.Notifications,
-			Keepalive:    dto.Messages.Received.Keepalives,
-			Update:       dto.Messages.Received.Updates,
-			Refresh:      dto.Messages.Received.RouteRefresh,
-			Total:        dto.Messages.Received.Total,
-		}
-		peer.MessagesSent = ShowNeighborMessages{
-			Open:         dto.Messages.Sent.Opens,
-			Notification: dto.Messages.Sent.Notifications,
-			Keepalive:    dto.Messages.Sent.Keepalives,
-			Update:       dto.Messages.Sent.Updates,
-			Refresh:      dto.Messages.Sent.RouteRefresh,
-			Total:        dto.Messages.Sent.Total,
 		}
 	}
 	if dto.SessionPrefixes != nil {

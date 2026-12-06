@@ -103,8 +103,8 @@ func configuredCapabilitiesFromSettings(s *PeerSettings) (
 		if grCfg, ok := s.RawCapabilityConfig["graceful-restart"]; ok {
 			if !slices.Contains(s.RefusedCapabilities, capability.CodeGracefulRestart) {
 				offer.GracefulRestart = true
-				if rtStr, hasRT := grCfg["restart-time"]; hasRT {
-					if rt, err := strconv.ParseUint(rtStr, 10, 16); err == nil {
+				if restartTimeText, hasRT := grCfg["restart-time"]; hasRT {
+					if rt, err := strconv.ParseUint(restartTimeText, 10, 16); err == nil {
 						offer.GRRestartTime = uint16(rt)
 					}
 				}

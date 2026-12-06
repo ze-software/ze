@@ -590,8 +590,17 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 	assert.Equal(t, "/bgp/peer/p2", acceptedRows[1]["canonical-path"])
 	assert.Equal(t, false, acceptedRows[1]["live"])
 
-	// Ambiguous secondary IP alias STILL grants neither peer even after acceptance.
+	// Ambiguous secondary IP alias STILL grants neither peer even after acceptance,
+	// whether queried with `*` or by a single peer's name (`p1` or `p2`).
 	aliasRowsAfter, _, err := dispatchSessionFactsRows(t, aliasCtx, "show bgp peer * detail | session-facts")
 	require.NoError(t, err)
 	assert.Empty(t, aliasRowsAfter)
+
+	aliasByLiveName, _, err := dispatchSessionFactsRows(t, aliasCtx, "show bgp peer p1 detail | session-facts")
+	require.NoError(t, err)
+	assert.Empty(t, aliasByLiveName, "ambiguous secondary IP alias must not match live p1 by name when configured-only p2 shares its IP")
+
+	aliasByCfgName, _, err := dispatchSessionFactsRows(t, aliasCtx, "show bgp peer p2 detail | session-facts")
+	require.NoError(t, err)
+	assert.Empty(t, aliasByCfgName, "ambiguous secondary IP alias must not match configured-only p2 by name when live p1 shares its IP")
 }

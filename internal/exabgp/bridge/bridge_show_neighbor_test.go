@@ -168,6 +168,17 @@ func TestShowNeighborParsingAndProfiles(t *testing.T) {
 		assert.Equal(t, "192.0.2.10", peer1["address"])
 	})
 
+	t.Run("api6-asdot-selector-qualifiers", func(t *testing.T) {
+		got, err := tr.Line("peer 192.0.2.1 local-as 0.65000 peer-as 1.1 show")
+		require.NoError(t, err)
+		require.NotNil(t, got.ShowNeighbor)
+		require.Len(t, got.ShowNeighbor.Selectors, 1)
+		assert.True(t, got.ShowNeighbor.Selectors[0].HasLocalAS)
+		assert.Equal(t, uint32(65000), got.ShowNeighbor.Selectors[0].LocalAS)
+		assert.True(t, got.ShowNeighbor.Selectors[0].HasPeerAS)
+		assert.Equal(t, uint32(65537), got.ShowNeighbor.Selectors[0].PeerAS)
+	})
+
 	t.Run("exact-ip-never-matches-prefix-or-local-address", func(t *testing.T) {
 		peers := sampleTwoLivePeers(t)
 		// 192.0.2.1 must NOT match 192.0.2.10 in any view (check distinct peer 2 AS 65002

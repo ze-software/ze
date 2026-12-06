@@ -128,7 +128,7 @@ func peerInspectionPreviewError(cause error) (*plugin.Response, error) {
 // Operator callers see all matching peers; plugin callers see only the peers
 // admitted by their compiled `cli:show bgp peer` grant on the active delivery
 // graph. A zero-value Sender is refused fail-closed.
-func authorizeLiveDetailPeers(ctx *pluginserver.CommandContext, selectorStr string) ([]plugin.PeerInfo, *plugin.Response, error) {
+func authorizeLiveDetailPeers(ctx *pluginserver.CommandContext, selector string) ([]plugin.PeerInfo, *plugin.Response, error) {
 	if ctx == nil {
 		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
 	}
@@ -136,7 +136,7 @@ func authorizeLiveDetailPeers(ctx *pluginserver.CommandContext, selectorStr stri
 		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
 	}
 	if ctx.Sender.IsOperator() {
-		return filterPeersBySelectorValue(ctx, selectorStr)
+		return filterPeersBySelectorValue(ctx, selector)
 	}
 	procName, isProc := ctx.Sender.Process()
 	if !isProc {
@@ -192,7 +192,7 @@ func authorizeLiveDetailPeers(ctx *pluginserver.CommandContext, selectorStr stri
 		if ctx.Server.DeliveryGraph() != graphBefore {
 			continue
 		}
-		return selectLegacyDetailPeers(authorized, selectorStr), nil, nil
+		return selectLegacyDetailPeers(authorized, selector), nil, nil
 	}
 
 	errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
@@ -201,8 +201,8 @@ func authorizeLiveDetailPeers(ctx *pluginserver.CommandContext, selectorStr stri
 
 // selectLegacyDetailPeers applies the `show bgp peer <sel> detail` selector
 // rules over an already-authorized peer slice.
-func selectLegacyDetailPeers(allPeers []plugin.PeerInfo, selectorStr string) []plugin.PeerInfo {
-	sel := peersel.ParseDefault(selectorStr)
+func selectLegacyDetailPeers(allPeers []plugin.PeerInfo, selector string) []plugin.PeerInfo {
+	sel := peersel.ParseDefault(selector)
 
 	switch sel.SelectorKind() {
 	case peersel.KindAll:
@@ -367,29 +367,31 @@ func collectAuthorizedSessionFacts(
 		allLive := ctx.Reactor().Peers()
 		selectedLive := selectSessionFactPeers(allLive, selector)
 
-		var missingStatic []plugin.AppliedPeerInfo
+		var allMissingStatic []plugin.AppliedPeerInfo
+		var selectedMissingStatic []plugin.AppliedPeerInfo
 		if provider, ok := ctx.Reactor().(plugin.AppliedPeerSettingsProvider); ok {
 			allStatic, err := provider.AppliedStaticPeers()
 			if err != nil {
 				errResp, opErr := peerInspectionPreviewError(err)
 				return nil, errResp, opErr
 			}
+			allMissingStatic = findMissingStaticPeers(allLive, allStatic)
 			selectedStatic := selectAppliedStaticPeers(allStatic, selector)
-			missingStatic = findMissingStaticPeers(allLive, selectedStatic)
+			selectedMissingStatic = findMissingStaticPeers(allLive, selectedStatic)
 		}
 
 		if isOperator {
-			entries := make([]*sessionFactEntry, 0, len(selectedLive)+len(missingStatic))
+			entries := make([]*sessionFactEntry, 0, len(selectedLive)+len(selectedMissingStatic))
 			for i := range selectedLive {
 				entries = append(entries, liveFactEntry(&selectedLive[i]))
 			}
-			for i := range missingStatic {
-				entries = append(entries, appliedFactEntry(&missingStatic[i]))
+			for i := range selectedMissingStatic {
+				entries = append(entries, appliedFactEntry(&selectedMissingStatic[i]))
 			}
 			return entries, nil, nil
 		}
 
-		if len(missingStatic) == 0 {
+		if len(selectedMissingStatic) == 0 && !hasSharedIPWithMissing(selectedLive, allMissingStatic) {
 			compiled := graphBefore.Compiled()
 			entries := make([]*sessionFactEntry, 0, len(selectedLive))
 			for i := range selectedLive {
@@ -434,13 +436,16 @@ func collectAuthorizedSessionFacts(
 			errResp, opErr := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
 			return nil, errResp, opErr
 		}
-		preview, err := pluginserver.CompileReadOnlyDeliveryPreview(snap, deliveryPeersFromApplied(missingStatic))
+		// Compile the preview with every missing applied static peer (not only
+		// the selector-filtered subset) so secondary IP alias collisions are
+		// deduplicated identically whether the caller selects by `*`, IP, or name.
+		preview, err := pluginserver.CompileReadOnlyDeliveryPreview(snap, deliveryPeersFromApplied(allMissingStatic))
 		if err != nil {
 			errResp, opErr := peerInspectionPreviewError(err)
 			return nil, errResp, opErr
 		}
 		compiled := preview.Compiled()
-		entries := make([]*sessionFactEntry, 0, len(selectedLive)+len(missingStatic))
+		entries := make([]*sessionFactEntry, 0, len(selectedLive)+len(selectedMissingStatic))
 		for i := range selectedLive {
 			entry := liveFactEntry(&selectedLive[i])
 			if entry.canonicalPath == "" {
@@ -450,8 +455,8 @@ func collectAuthorizedSessionFacts(
 				entries = append(entries, entry)
 			}
 		}
-		for i := range missingStatic {
-			entry := appliedFactEntry(&missingStatic[i])
+		for i := range selectedMissingStatic {
+			entry := appliedFactEntry(&selectedMissingStatic[i])
 			if entry.canonicalPath == "" {
 				continue
 			}
@@ -500,6 +505,23 @@ func effectiveConfiguredPort(p *plugin.PeerInfo) uint16 {
 		return p.ConfiguredPort
 	}
 	return p.RemotePort
+}
+
+func hasSharedIPWithMissing(live []plugin.PeerInfo, missing []plugin.AppliedPeerInfo) bool {
+	if len(live) == 0 {
+		return false
+	}
+	if len(missing) == 0 {
+		return false
+	}
+	for i := range live {
+		for j := range missing {
+			if live[i].Address == missing[j].Address {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func findMissingStaticPeers(allLive []plugin.PeerInfo, selectedStatic []plugin.AppliedPeerInfo) []plugin.AppliedPeerInfo {
@@ -774,7 +796,6 @@ func buildSessionFactsRow(p *plugin.PeerInfo) map[string]any {
 		"has-established":      p.HasEstablished,
 		"passive":              passive,
 		"local-hold-time":      localHoldSec,
-		"hold-time":            localHoldSec,
 		"remote-open-received": p.RemoteOpenReceived,
 		"local-capabilities":   capabilityOfferMap(p.ConfiguredCapabilities),
 		"negotiated-capabilities": map[string]any{
@@ -806,10 +827,6 @@ func buildSessionFactsRow(p *plugin.PeerInfo) map[string]any {
 			fieldReceived:  p.SessionPrefixCounts.Received,
 			fieldWithdrawn: p.SessionPrefixCounts.Withdrawn,
 		},
-		"messages": map[string]any{
-			fieldReceived: messageCounters(p.OpensReceived, p.UpdatesReceived, p.NotificationsReceived, p.KeepalivesReceived, p.RefreshReceived, p.EORReceived),
-			fieldSent:     messageCounters(p.OpensSent, p.UpdatesSent, p.NotificationsSent, p.KeepalivesSent, p.RefreshSent, p.EORSent),
-		},
 	}
 
 	if p.Name != "" {
@@ -832,7 +849,6 @@ func buildSessionFactsRow(p *plugin.PeerInfo) map[string]any {
 	}
 	if peerAS, known := p.PeerAS.ASN(); known {
 		row["peer-as"] = peerAS
-		row[fieldRemoteAS] = peerAS
 	}
 	if p.RouterID != 0 {
 		row[fieldRouterID] = ipv4FromUint32(p.RouterID)
@@ -895,30 +911,6 @@ func buildSessionFactsRow(p *plugin.PeerInfo) map[string]any {
 		row["add-path"] = addPath
 	}
 
-	caps := map[string]any{
-		fieldNegotiationComplete:  p.NegotiationComplete,
-		fieldASN4:                 p.NegotiatedASN4,
-		fieldExtendedMessage:      p.NegotiatedExtMsg,
-		fieldRouteRefresh:         p.NegotiatedRouteRefresh,
-		fieldEnhancedRouteRefresh: p.NegotiatedEnhancedRR,
-	}
-	if p.NegotiationComplete {
-		fams := make([]string, len(p.NegotiatedFamilies))
-		for i, f := range p.NegotiatedFamilies {
-			fams[i] = f.String()
-		}
-		caps["families"] = fams
-		if p.NegotiatedAddPath != nil {
-			caps["add-path"] = p.NegotiatedAddPath
-		}
-		if p.GracefulRestart {
-			caps[fieldGracefulRestart] = map[string]any{
-				"restart-time": p.GRRestartTime,
-			}
-		}
-	}
-	row["capabilities"] = caps
-
 	return row
 }
 
@@ -931,10 +923,8 @@ func buildConfiguredOnlyFactsRow(sp *plugin.AppliedPeerInfo) map[string]any {
 		"canonical-path":     canonicalAppliedPeerPath(sp),
 		fieldAddress:         sp.Address.String(),
 		"configured-port":    sp.ConfiguredPort,
-		"remote-port":        sp.ConfiguredPort,
 		"passive":            sp.ConfiguredPassive,
 		"local-hold-time":    holdSec,
-		"hold-time":          holdSec,
 		"local-capabilities": capabilityOfferMap(sp.ConfiguredCapabilities),
 	}
 	if sp.Name != "" {
@@ -944,16 +934,14 @@ func buildConfiguredOnlyFactsRow(sp *plugin.AppliedPeerInfo) map[string]any {
 		row[fieldGroup] = sp.GroupName
 	}
 	if sp.ConfiguredLocalAddress.IsValid() {
-		addrStr := sp.ConfiguredLocalAddress.String()
-		row["local-address"] = addrStr
-		row["configured-local-address"] = addrStr
+		localAddr := sp.ConfiguredLocalAddress.String()
+		row["configured-local-address"] = localAddr
 	}
 	if sp.LocalAS != 0 {
 		row[fieldLocalAS] = sp.LocalAS
 	}
 	if sp.PeerAS != 0 {
 		row["peer-as"] = sp.PeerAS
-		row[fieldRemoteAS] = sp.PeerAS
 	}
 	if sp.RouterID != 0 {
 		row[fieldRouterID] = ipv4FromUint32(sp.RouterID)
