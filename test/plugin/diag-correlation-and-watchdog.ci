@@ -189,7 +189,8 @@ def wait_until(fn, timeout_s, desc):
         last = val
         if ok:
             return val
-        time.sleep(0.1)
+        # Each probe is a blocking `ze cli` round trip, so the loop is paced by
+        # the daemon answering, and the deadline above bounds it.
     raise SystemExit(f"TIMEOUT waiting for {desc}: last={last}")
 
 

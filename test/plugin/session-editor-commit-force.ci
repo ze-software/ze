@@ -109,7 +109,7 @@ wait set system authentication user carol password
 # Validate the repaired candidate and change the status prefix before the next
 # `set` acknowledgement; the terminal otherwise redraws only its differing tail.
 send commit verify
-wait nothing was applied; 0 error(s), 2 warning(s):
+wait nothing was applied; 0 error(s), 2 warning(s)
 send set bgp router-id 6.6.6.6
 wait set bgp router-id 6.6.6.6
 send commit confirmed 60 force

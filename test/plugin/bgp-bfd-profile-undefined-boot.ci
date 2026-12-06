@@ -10,6 +10,7 @@
 option=env:var=ze.bfd.test-parallel:value=true
 # BFD binds the RFC 5881 fixed ports; see test/plugin/bgp-bfd-opt-in.ci.
 option=exclusive:group=bfd-ports
+option=env:var=ze.log.bgp.reactor:value=info
 
 stdin=ze-bgp:terminator=EOF_CONF
 bfd {

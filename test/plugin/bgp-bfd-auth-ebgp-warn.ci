@@ -4,8 +4,8 @@
 #            is strongly encouraged." An EBGP peer that enables BFD under the
 #            profile fast, which has no auth block, is accepted (the SHOULD
 #            permits it), and BGP's commit check logs one warning naming the
-#            peer and the profile, with a fix attribute giving the auth block
-#            to add under bfd profile fast.
+#            peer and the profile, with a fix attribute giving the editor
+#            commands that set the mandatory auth leaves of bfd profile fast.
 # PREVENTS:  an EBGP peer running unauthenticated BFD with nothing said, and a
 #            warning that leaves the operator to find the fix.
 #
@@ -19,4 +19,6 @@ option=exclusive:group=bfd-ports
 cmd=foreground:seq=1:exec=le test fixture plugin/bgp-bfd-auth-ebgp-warn:timeout=30s
 expect=exit:code=0
 expect=stderr:contains=bfd profile of an EBGP peer has no authentication
-expect=stderr:contains=fix="add auth { type keyed-sha1; key-id <0-255>; secret <secret>; } under bfd { profile fast { } }
+expect=stderr:contains=fix="set bfd profile fast auth type <peer-auth-type>
+expect=stderr:contains=set bfd profile fast auth key-id <peer-key-id>
+expect=stderr:contains=set bfd profile fast auth secret-hex <shared-key-hex>"

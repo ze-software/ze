@@ -1,12 +1,17 @@
 # Test: a subsystem the configuration does not use gates nothing
-# Spec: plan/immediate/spec-kernel-capability-gate.md AC-5, AC-11
-# VALIDATES: on a host whose kernel holds no XFRM dataplane, a configuration that
-# installs no Security Association is not gated: ze starts, ze doctor reports
-# nothing about IPsec and exits 0, and ze config validate passes.
+# Spec: plan/release/validation/spec-kernel-capability-gate.md AC-5, AC-11
+# VALIDATES: on a host whose kernel holds no XFRM dataplane, a `vpn { ipsec { } }`
+# block that describes no tunnel (no site-to-site peer, no remote-access) is not
+# gated by the kernel-capability check: ze doctor reports no doctor-ipsec-xfrm,
+# ze config validate reports no config-kernel-capability, and the daemon starts
+# with no kernel-capability refusal.
 # PREVENTS: an absent feature nobody asked for reading as a fault. Under a
-# refusal an over-reporting predicate stops a router that was working (R-3), and
-# this is the shape that would do it: the `vpn { ipsec { } }` block below is
-# EMPTY, so it describes no tunnel and installs nothing (AC-11).
+# refusal an over-reporting predicate stops a router that was working (R-3).
+#
+# `application-override allow` keeps this test on an unprivileged runner: the
+# default `deny` attaches a cgroup BPF guard that needs CAP_BPF and CAP_NET_ADMIN
+# and fails the apply without them (docs/guide/ipsec.md), which is not the XFRM
+# gate this test is about. IPsecInUse reads neither `interface` nor this leaf.
 #
 # The gNMI listener is the readiness fence. It is the daemon saying it got past
 # the capability gate, on loopback so no management guard is involved.
@@ -18,6 +23,7 @@ tmpfs=ipsec-unused.conf:terminator=EOF_CONF
 vpn {
     ipsec {
         interface lo
+        application-override allow
     }
 }
 EOF_CONF
@@ -34,6 +40,7 @@ stdin=ze-bgp:terminator=EOF_START
 vpn {
     ipsec {
         interface lo
+        application-override allow
     }
 }
 EOF_START
