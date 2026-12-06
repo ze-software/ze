@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/test/plugins/optionalboot/provider"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -22,6 +23,10 @@ import (
 // the carve-out did not cause.
 func TestOwnerReachesProviderThroughOneOptionalEdge(t *testing.T) {
 	t.Parallel()
+
+	if ProviderName != provider.Name {
+		t.Fatalf("ProviderName = %q, provider.Name = %q, want equal", ProviderName, provider.Name)
+	}
 
 	owner := registry.Lookup(OwnerName)
 	if owner == nil {
@@ -40,15 +45,15 @@ func TestOwnerReachesProviderThroughOneOptionalEdge(t *testing.T) {
 		t.Errorf("%s ConfigRoots = %v, want [%s]", OwnerName, owner.ConfigRoots, OwnerName)
 	}
 
-	provider := registry.Lookup(ProviderName)
-	if provider == nil {
+	prov := registry.Lookup(ProviderName)
+	if prov == nil {
 		t.Fatalf("%s is not registered", ProviderName)
 	}
-	if !slices.Equal(provider.ConfigRoots, []string{ProviderName}) {
-		t.Errorf("%s ConfigRoots = %v, want [%s]", ProviderName, provider.ConfigRoots, ProviderName)
+	if !slices.Equal(prov.ConfigRoots, []string{ProviderName}) {
+		t.Errorf("%s ConfigRoots = %v, want [%s]", ProviderName, prov.ConfigRoots, ProviderName)
 	}
-	if len(provider.Dependencies) != 0 {
-		t.Errorf("%s Dependencies = %v, want none", ProviderName, provider.Dependencies)
+	if len(prov.Dependencies) != 0 {
+		t.Errorf("%s Dependencies = %v, want none", ProviderName, prov.Dependencies)
 	}
 	if registry.IsFatalOnConfigError(ProviderName) {
 		t.Errorf("%s is fatal on a config error: its own declaration would stop ze, not the boot rule", ProviderName)
@@ -70,8 +75,8 @@ func TestProviderRefusesEveryConfiguration(t *testing.T) {
 	for name, sections := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if err := refuseConfiguration(sections); !errors.Is(err, errProviderRefuses) {
-				t.Errorf("refuseConfiguration(%v) = %v, want %v", sections, err, errProviderRefuses)
+			if err := provider.RefuseConfiguration(sections); !errors.Is(err, provider.ErrRefuses) {
+				t.Errorf("RefuseConfiguration(%v) = %v, want %v", sections, err, provider.ErrRefuses)
 			}
 		})
 	}

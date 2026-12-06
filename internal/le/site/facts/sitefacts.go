@@ -37,6 +37,7 @@ import (
 
 	"github.com/ze-software/ze/internal/le/gitenv"
 	reporewrite "github.com/ze-software/ze/internal/le/repo/rewrite"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 // factsFile is the committed file, relative to the checkout root. It sits
@@ -602,6 +603,29 @@ func countGoPackages(root string, tracked []string) (int, error) {
 	return packages, nil
 }
 
+// ensureBuildCacheFn prepares the checkout's compiled YANG cache before
+// `go list` loads the package graph. A package var so unit tests can observe
+// or refuse preparation without compiling the full built-in schema.
+var ensureBuildCacheFn = yangglue.EnsureBuildCache
+
+// ensureYANGCache prepares the built-in YANG cache when root carries the cache
+// producer, so `go list` in a fresh worktree or checkout resolves generated
+// schema packages such as coreyang and */yang.
+func ensureYANGCache(ctx context.Context, root string) error {
+	_, err := os.Stat(filepath.Join(root, yangglue.CompilerCacheMarker))
+	// refuse-by-default: guards goPackageDirs -- fixtures and older trees without cache.go have no ensure command.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := ensureBuildCacheFn(ctx, root); err != nil {
+		return fmt.Errorf("sitefacts: prepare built-in YANG cache for %s: %w", root, err)
+	}
+	return nil
+}
+
 // goPackageDirs answers the directory of every package of the module at root,
 // relative to the module root and separated by slashes, as `go list` reports
 // them.
@@ -611,6 +635,12 @@ func countGoPackages(root string, tracked []string) (int, error) {
 // symlink stands between them: a temporary directory on macOS is reached as
 // /var and reported as /private/var. Both paths in one answer cannot disagree.
 func goPackageDirs(root string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), goListTimeout)
+	defer cancel()
+	if err := ensureYANGCache(ctx, root); err != nil {
+		return nil, err
+	}
+
 	raw, err := output(root, goListTimeout, "go", "list", "-json=Dir,Module", "./...")
 	if err != nil {
 		return nil, fmt.Errorf("sitefacts: list the Go packages of %s: %w", root, err)

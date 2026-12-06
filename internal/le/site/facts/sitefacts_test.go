@@ -7,6 +7,7 @@ package sitefacts
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	leroot "github.com/ze-software/ze/internal/le/le/root"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 // fixtureModule is the go.mod every fixture carries, because the derivation
@@ -544,6 +546,60 @@ func tamper(t *testing.T, root, name string, value int) {
 func TestCommandIsRegistered(t *testing.T) {
 	if !leroot.Owns(area) {
 		t.Fatalf("le does not own %q, so nothing can type it", area)
+	}
+}
+
+// TestCheckPreparesYANGCacheBeforeListingPackages proves check and update prepare
+// the built-in YANG cache before `go list` runs when the checkout carries the
+// cache producer, and fail closed when cache preparation fails.
+// VALIDATES: a fresh detached worktree of HEAD without untracked compiled YANG
+// packages still lists its Go packages once ensureYANGCache prepares them,
+// without counting untracked generated packages as tracked repository packages.
+// PREVENTS: `./le site facts check` failing with `cannot find module providing
+// package .../coreyang` on a clean worktree export of HEAD.
+func TestCheckPreparesYANGCacheBeforeListingPackages(t *testing.T) {
+	original := ensureBuildCacheFn
+	t.Cleanup(func() { ensureBuildCacheFn = original })
+
+	var prepared []string
+	ensureBuildCacheFn = func(_ context.Context, dir string) (yangglue.DaemonYANGInputs, error) {
+		prepared = append(prepared, dir)
+		writeFixtureFile(t, dir, "generated/yang/compiled.go", "package yang\n")
+		return yangglue.DaemonYANGInputs{}, nil
+	}
+
+	root := newCheckout(t, map[string]string{
+		".gitignore":                 "generated/yang/compiled.go\n",
+		yangglue.CompilerCacheMarker: "package glue\n",
+		"a/a.go":                     "// Design: one\npackage a\n\nimport _ \"fixture/generated/yang\"\n",
+	})
+
+	updated(t, root)
+	commit(t, root)
+
+	held := readFacts(t, root)
+	if got := held.Facts["repo.go_packages"].Value; got != 2 {
+		t.Fatalf("repo.go_packages = %d, want 2 (only tracked packages a and glue, not untracked generated/yang)", got)
+	}
+
+	prepared = nil
+	report := checked(t, root, 0)
+	if len(report.Stale) != 0 {
+		t.Fatalf("check reported stale facts %v, want none", report.Stale)
+	}
+	if len(prepared) != 1 {
+		t.Fatalf("ensureBuildCacheFn called %d times during check, want 1", len(prepared))
+	}
+	if prepared[0] == root {
+		t.Errorf("ensureBuildCacheFn prepared checkout root %s instead of the materialized worktree", root)
+	}
+
+	sentinel := errors.New("yang cache preparation refused")
+	ensureBuildCacheFn = func(context.Context, string) (yangglue.DaemonYANGInputs, error) {
+		return yangglue.DaemonYANGInputs{}, sentinel
+	}
+	if _, err := check(root); !errors.Is(err, sentinel) {
+		t.Errorf("check error = %v, want %v", err, sentinel)
 	}
 }
 

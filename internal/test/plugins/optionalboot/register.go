@@ -1,9 +1,13 @@
 // Design: docs/architecture/api/process-protocol.md -- a plugin only an optional dependency loads
-// Related: optionalboot.go -- the two engines these registrations run
+// Related: optionalboot.go -- the owner engine this registration runs
+// Related: provider/register.go -- the paired provider registered in its own package
 
-// Package optionalboot registers a test-only pair of plugins that drives the
-// boot rule for a plugin only an optional dependency loads
-// (plan/records/ruling-optional-plugin-boot-failure.md) through the daemon.
+// Package optionalboot registers fake-optional-owner, the test-only owner half
+// of the pair that drives the boot rule for a plugin only an optional
+// dependency loads (plan/records/ruling-optional-plugin-boot-failure.md)
+// through the daemon. The paired provider lives in the sibling subpackage
+// optionalboot/provider so plugin-declarations pairs one runner to one
+// registration.
 //
 // fake-optional-owner owns the `fake-optional-owner` section and names
 // fake-optional-provider in its OptionalDependencies, and nothing else: no
@@ -51,21 +55,5 @@ func init() {
 	owner.CLIHandler = func(_ []string) int { return 1 }
 	if err := registry.Register(owner); err != nil {
 		panic("BUG: optionalboot: owner registration failed: " + err.Error())
-	}
-
-	provider := registry.Registration{
-		Name:        ProviderName,
-		Description: "Test-only provider that refuses every configuration, so its start always fails (harmless unless fake-optional-owner or `fake-optional-provider { }` is configured)",
-		Features:    "yang",
-		YANG:        optionalbootyang.ZeFakeOptionalProviderConf,
-		ConfigRoots: []string{ProviderName},
-		RunEngine:   runProvider,
-		ConfigureEngineLogger: func(loggerName string) {
-			providerLog.set(slogutil.Logger(loggerName))
-		},
-	}
-	provider.CLIHandler = func(_ []string) int { return 1 }
-	if err := registry.Register(provider); err != nil {
-		panic("BUG: optionalboot: provider registration failed: " + err.Error())
 	}
 }

@@ -2905,7 +2905,9 @@ it, and ze exits 1. Neither plugin declares a failure policy or
 unit tests refuse a change to that shape.
 
 <!-- source: internal/test/plugins/optionalboot/register.go -- init -->
-<!-- source: internal/test/plugins/optionalboot/optionalboot.go -- runOwner, runProvider, refuseConfiguration -->
+<!-- source: internal/test/plugins/optionalboot/optionalboot.go -- runOwner -->
+<!-- source: internal/test/plugins/optionalboot/provider/register.go -- init -->
+<!-- source: internal/test/plugins/optionalboot/provider/provider.go -- runProvider, RefuseConfiguration -->
 <!-- test: internal/test/plugins/optionalboot/optionalboot_test.go TestOwnerReachesProviderThroughOneOptionalEdge, TestProviderRefusesEveryConfiguration -->
 
 The pool reload test uses the same internal `fakel2tp` plugin as a synthetic

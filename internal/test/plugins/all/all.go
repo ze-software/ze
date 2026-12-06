@@ -34,6 +34,7 @@ import (
 	_ "github.com/ze-software/ze/internal/test/plugins/flowspecdisconnect"
 	_ "github.com/ze-software/ze/internal/test/plugins/lateregister"
 	_ "github.com/ze-software/ze/internal/test/plugins/optionalboot"
+	_ "github.com/ze-software/ze/internal/test/plugins/optionalboot/provider"
 	_ "github.com/ze-software/ze/internal/test/plugins/optionalboot/yang"
 	_ "github.com/ze-software/ze/internal/test/plugins/recordplugin/yang"
 )
