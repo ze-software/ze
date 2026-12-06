@@ -54,6 +54,8 @@ func TestResolveAlias(t *testing.T) {
 		{"med passthrough", "med", "med"},
 		{"label passthrough", "label", "label"},
 		{"nlri passthrough", "nlri", "nlri"},
+		{"nlri-error passthrough", KWNLRIError, KWNLRIError},
+		{"raw passthrough", KWRaw, KWRaw},
 		{"unknown passthrough", "foobar", "foobar"},
 	}
 
@@ -108,14 +110,14 @@ func TestIsAttributeKeyword(t *testing.T) {
 
 	// Non-attribute keywords.
 	for _, kw := range []string{
-		KWNLRI, KWRD, KWLabel, KWWatchdog, KWAttr,
+		KWNLRI, KWNLRIError, KWRaw, KWRD, KWLabel, KWWatchdog, KWAttr,
 		KWAdd, KWDel, KWEOR, KWSelf,
 	} {
 		assert.False(t, isAttributeKeyword(kw), "%s should NOT be attribute keyword", kw)
 	}
 }
 
-// VALIDATES: IsTopLevelKeyword includes all attribute keywords plus nlri.
+// VALIDATES: IsTopLevelKeyword includes all attribute keywords plus nlri and nlri-error.
 // PREVENTS: NLRI collection not stopping at the right boundary.
 func TestIsTopLevelKeyword(t *testing.T) {
 	// All attribute keywords are top-level.
@@ -128,13 +130,15 @@ func TestIsTopLevelKeyword(t *testing.T) {
 		assert.True(t, IsTopLevelKeyword(kw), "%s should be top-level keyword", kw)
 	}
 
-	// nlri is top-level but not attribute.
+	// nlri and nlri-error are top-level but not attributes.
 	assert.True(t, IsTopLevelKeyword(KWNLRI))
 	assert.False(t, isAttributeKeyword(KWNLRI))
+	assert.True(t, IsTopLevelKeyword(KWNLRIError))
+	assert.False(t, isAttributeKeyword(KWNLRIError))
 
 	// Non-top-level.
 	for _, kw := range []string{
-		KWRD, KWLabel, KWWatchdog, KWAdd, KWDel,
+		KWRaw, KWRD, KWLabel, KWWatchdog, KWAdd, KWDel,
 	} {
 		assert.False(t, IsTopLevelKeyword(kw), "%s should NOT be top-level keyword", kw)
 	}

@@ -247,7 +247,10 @@ func parseTextUpdateFamilies(text string) map[family.Family]bool {
 		if !ok {
 			break
 		}
-		if tok == textparse.KWNLRI {
+		switch tok {
+		case textparse.KWNLRIError:
+			consumeTextNLRIError(&s)
+		case textparse.KWNLRI:
 			if famStr, ok := s.Next(); ok {
 				if fam, ok := family.LookupFamily(famStr); ok {
 					families[fam] = true
@@ -258,14 +261,51 @@ func parseTextUpdateFamilies(text string) map[family.Family]bool {
 	return families
 }
 
+// consumeTextNLRIError consumes the positional fields of an <nlri-error>
+// section after its leading "nlri-error" keyword:
+//
+//	<family> <action> <reason-token> "raw" <hex>
+//
+// It stops before any unexpected top-level keyword so a truncated error
+// section cannot swallow a following <nlri-section>.
+func consumeTextNLRIError(s *textparse.Scanner) {
+	for range 3 {
+		next, ok := s.Peek()
+		if !ok {
+			return
+		}
+		if textparse.IsTopLevelKeyword(next) {
+			return
+		}
+		s.Next()
+	}
+	next, ok := s.Peek()
+	if !ok {
+		return
+	}
+	if next != textparse.KWRaw {
+		return
+	}
+	s.Next() // consume "raw"
+	next, ok = s.Peek()
+	if !ok {
+		return
+	}
+	if textparse.IsTopLevelKeyword(next) {
+		return
+	}
+	s.Next() // consume <hex>
+}
+
 // parseTextNLRIOps extracts family operations (add/del + NLRIs) from a text UPDATE.
 // Used by processForward to populate the withdrawal map.
 //
-// Format: "peer <addr> remote as <n> <dir> update <id> <attrs> [next <nh>] nlri <fam> add|del <nlris> ..."
+// Format: "peer <addr> remote as <n> <dir> update <id> <attrs> ([next <nh>] nlri <fam> add|del <nlris> | [next <nh>] nlri-error <fam> add|del <reason> raw <hex>) ..."
 //
 // Key-dispatch loop processes keywords sequentially, resolving aliases via textparse.ResolveAlias:
 // - Attribute keywords (origin, path, pref, etc.): skip value(s)
 // - "nlri": consume family, extract action (add/del) and collect NLRI tokens until next keyword.
+// - "nlri-error": consume family, action, reason-token, "raw", and hex without misparsing as prefixes.
 func parseTextNLRIOps(text string) map[string][]FamilyOperation {
 	result := make(map[string][]FamilyOperation)
 	s := textparse.NewScanner(strings.TrimRight(text, "\n"))
@@ -288,6 +328,9 @@ func parseTextNLRIOps(text string) map[string][]FamilyOperation {
 			s.Next() // Provenance was parsed before worker dispatch.
 		case textparse.KWNextHop:
 			s.Next() // consume the address
+
+		case textparse.KWNLRIError:
+			consumeTextNLRIError(&s)
 
 		case textparse.KWNLRI:
 			// Family: nlri <family> add|del
@@ -327,7 +370,10 @@ func parseTextNLRIOps(text string) map[string][]FamilyOperation {
 			var nlriTokens []string
 			for !s.Done() {
 				next, ok := s.Peek()
-				if !ok || textparse.IsTopLevelKeyword(next) {
+				if !ok {
+					break
+				}
+				if textparse.IsTopLevelKeyword(next) {
 					break
 				}
 				tok, _ := s.Next()
@@ -569,6 +615,7 @@ func parseTextRefresh(text string) *Event {
 	// peer <addr>
 	s.Next()
 	addr, ok := s.Next()
+	// refuse-by-default: guards routeServer.dispatchText -- nil refuses a truncated refresh event missing its peer address, so dispatchText never invokes handleRefresh
 	if !ok {
 		return nil
 	}
@@ -581,6 +628,7 @@ func parseTextRefresh(text string) *Event {
 	// <dir> <type> <id>
 	s.Next() // direction
 	refreshType, ok := s.Next()
+	// refuse-by-default: guards routeServer.dispatchText -- nil refuses a truncated refresh event missing its refresh type, so dispatchText never invokes handleRefresh
 	if !ok {
 		return nil
 	}

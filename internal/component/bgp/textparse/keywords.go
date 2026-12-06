@@ -34,6 +34,8 @@ const (
 
 	// Structure keywords.
 	KWNLRI            = "nlri"
+	KWNLRIError       = "nlri-error"
+	KWRaw             = "raw"
 	KWPathInformation = "path-information"
 	KWRD              = "rd"
 	KWLabel           = "label"
@@ -175,6 +177,7 @@ var topLevelKeywords = map[string]bool{
 	KWAIGP:              true,
 	KWNextHop:           true,
 	KWNLRI:              true,
+	KWNLRIError:         true,
 	KWSourcePolicyEpoch: true,
 	KWSourceReceipt:     true,
 	KWPeerOwner:         true,

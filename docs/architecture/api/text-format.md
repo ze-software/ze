@@ -76,11 +76,13 @@ forward this bookkeeping suffix.
 <initial-replay> ::= "initial-replay" <uint64-decimal>
 <session-generation> ::= "session-generation" <uint64-decimal>
 
-<update-body>   ::= <attribute>* <nlri-section>* | <empty>
+<update-body>   ::= <attribute>* (<nlri-section> | <nlri-error>)* | <empty>
 <nlri-section>  ::= ["next" <address>] "nlri" <family> [<path-info>] <action> <nlri-token>+
+<nlri-error>    ::= ["next" <address>] "nlri-error" <family> <action> <reason-token> "raw" <hex>
 <path-info>     ::= "info" <path-id>
 <action>        ::= "add" | "del"
 <family>        ::= <afi> "/" <safi>
+<reason-token>  ::= <non-whitespace-token>
 
 <attributes>    ::= <attribute>*
 <attribute>     ::= <origin> | <as-path> | <next-hop> | <med> | <local-pref>
@@ -107,8 +109,9 @@ forward this bookkeeping suffix.
 <refresh-body>  ::= "family" <family>
 ```
 <!-- source: internal/component/bgp/format/text.go -- AppendOpen, AppendNotification, AppendKeepalive, AppendRouteRefresh -->
-<!-- source: internal/component/bgp/format/text_human.go -- appendFilterResultText, appendAttributesText -->
-<!-- source: internal/component/bgp/textparse/keywords.go -- KWOrigin, ShortPath, ShortNext, ShortPref, ShortSCom, ShortLCom, ShortXCom, ShortInfo -->
+<!-- source: internal/component/bgp/format/text_human.go -- appendFilterResultText, appendTextNLRIError, appendAttributesText -->
+<!-- source: internal/component/bgp/textparse/keywords.go -- KWOrigin, ShortPath, ShortNext, ShortPref, ShortSCom, ShortLCom, ShortXCom, ShortInfo, KWNLRIError, KWRaw -->
+<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextNLRIOps, consumeTextNLRIError -->
 
 ### Attribute Formats
 
@@ -274,6 +277,18 @@ peer 10.0.0.1 remote as 65001 received update 1 origin igp next 10.0.0.1 nlri ip
 ```
 <!-- source: internal/component/bgp/format/text_human.go -- appendFilterResultText -->
 
+### Unsplit NLRI Errors
+
+When an announced or withdrawn NLRI field fails to split into individual routes (`fam.SplitErr != nil`), the text formatter emits a top-level `nlri-error` section rather than silently omitting the family, and logs a warning under `doctor-bgp-text-nlri-unsplittable`. Announced errors include `next <address>` when a valid next hop is present; withdrawn errors omit it. `<reason-token>` is a single non-whitespace token and `<hex>` is lowercase hex of the raw NLRI bytes (or `-` when empty):
+
+```
+peer 10.0.0.1 remote as 65001 received update 7 origin igp next 2001:db8::1 nlri-error ipv6/unicast add truncated-prefix raw 8020010db8
+```
+<!-- source: internal/component/bgp/format/text_human.go -- appendFilterResultText, appendTextNLRIError, appendTextNLRIErrorReason -->
+<!-- source: internal/component/bgp/format/register_doctor_codes.go -- CodeDoctorBGPTextNLRIUnsplittable -->
+<!-- source: internal/component/bgp/textparse/keywords.go -- KWNLRIError, KWRaw -->
+<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextNLRIOps, consumeTextNLRIError -->
+
 ---
 
 ## Current and Remaining Text Grammar Work
@@ -287,9 +302,10 @@ The unified text protocol work already landed the pieces used by the current for
 | Alias resolution for long, short, and selected legacy forms | Implemented in `textparse/keywords.go` |
 | Shared keyword tables across formatter, command parser, and event parser | Implemented in `textparse/keywords.go` |
 | Event UPDATE operations as `nlri <family> add\|del` | Implemented in formatter and route-server parser |
-<!-- source: internal/component/bgp/format/text_human.go -- appendFilterResultText -->
-<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextNLRIOps -->
-<!-- source: internal/component/bgp/textparse/keywords.go -- ShortPath, ShortNext, ShortPref, ShortSCom, ShortLCom, ShortXCom, aliasToCanonical -->
+| Unsplit NLRI fields as `nlri-error <family> add\|del <reason-token> raw <hex>` | Implemented in formatter and route-server parser |
+<!-- source: internal/component/bgp/format/text_human.go -- appendFilterResultText, appendTextNLRIError -->
+<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextNLRIOps, consumeTextNLRIError -->
+<!-- source: internal/component/bgp/textparse/keywords.go -- ShortPath, ShortNext, ShortPref, ShortSCom, ShortLCom, ShortXCom, KWNLRIError, KWRaw, aliasToCanonical -->
 
 ### Still Proposed: Complex NLRI Dict Mode
 

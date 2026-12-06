@@ -5,6 +5,7 @@ package format
 
 import (
 	"encoding/hex"
+	"errors"
 	"strconv"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -17,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -51,11 +53,10 @@ func appendFilterResultText(buf []byte, peer *plugin.PeerInfo, result bgpfilter.
 	buf = appendAttributesText(buf, result)
 
 	// Announced routes: next <nh> nlri <fam> add <nlri>[,<nlri>]...
-	for _, fam := range announced {
+	for i := range announced {
+		fam := &announced[i]
 		if fam.SplitErr != nil {
-			// The text grammar has no spelling for a field that did not split
-			// (the JSON form carries it as an error member), so it writes no
-			// route for it rather than an empty list.
+			buf = appendTextNLRIError(buf, peer, fam, false)
 			continue
 		}
 		buf = append(buf, ' ')
@@ -66,14 +67,112 @@ func appendFilterResultText(buf []byte, peer *plugin.PeerInfo, result bgpfilter.
 	}
 
 	// Withdrawn routes: nlri <fam> del <nlri>[,<nlri>]...
-	for _, fam := range withdrawn {
+	for i := range withdrawn {
+		fam := &withdrawn[i]
 		if fam.SplitErr != nil {
+			buf = appendTextNLRIError(buf, peer, fam, true)
 			continue
 		}
 		buf = appendTextFamilyNLRIs(buf, fam.Family, fam.NLRIs, true)
 	}
 
 	buf = append(buf, '\n')
+	return buf
+}
+
+// appendTextNLRIError emits a top-level <nlri-error> section for an announced
+// or withdrawn NLRI field whose wire bytes failed to split into routes, and
+// logs a warning under CodeDoctorBGPTextNLRIUnsplittable.
+//
+// Grammar (docs/architecture/api/text-format.md):
+//
+//	["next" <address>] "nlri-error" <family> <action> <reason-token> "raw" <hex>
+//
+// Announced errors carry "next <address>" only when fam.NextHop is valid.
+func appendTextNLRIError(buf []byte, peer *plugin.PeerInfo, fam *bgpfilter.FamilyNLRI, withdraw bool) []byte {
+	action := textparse.KWAdd
+	if withdraw {
+		action = textparse.KWDel
+	}
+	formatLogger().Warn("BGP text event NLRI field did not split",
+		"code", CodeDoctorBGPTextNLRIUnsplittable,
+		"fix", fixTextNLRIUnsplittable,
+		"peer", peer.Address,
+		"family", fam.Family,
+		"action", action,
+		"error", fam.SplitErr,
+	)
+
+	if !withdraw && fam.NextHop.IsValid() {
+		buf = append(buf, ' ')
+		buf = append(buf, textparse.ShortNext...)
+		buf = append(buf, ' ')
+		buf = fam.NextHop.AppendTo(buf)
+	}
+	buf = append(buf, ' ')
+	buf = append(buf, textparse.KWNLRIError...)
+	buf = append(buf, ' ')
+	buf = fam.Family.AppendTo(buf)
+	buf = append(buf, ' ')
+	buf = append(buf, action...)
+	buf = append(buf, ' ')
+	buf = appendTextNLRIErrorReason(buf, fam.SplitErr)
+	buf = append(buf, ' ')
+	buf = append(buf, textparse.KWRaw...)
+	buf = append(buf, ' ')
+	if len(fam.Raw) > 0 {
+		buf = hex.AppendEncode(buf, fam.Raw)
+	} else {
+		buf = append(buf, '-')
+	}
+	return buf
+}
+
+// appendTextNLRIErrorReason maps a split error to a single non-whitespace
+// lowercase token that never collides with a top-level text grammar keyword.
+func appendTextNLRIErrorReason(buf []byte, err error) []byte {
+	switch {
+	case errors.Is(err, nlri.ErrPathIDTruncated):
+		return append(buf, "truncated-path-id"...)
+	case errors.Is(err, nlri.ErrShortRead):
+		return append(buf, "truncated-prefix"...)
+	case errors.Is(err, nlri.ErrInvalidPrefix):
+		return append(buf, "invalid-prefix-length"...)
+	case errors.Is(err, nlri.ErrInvalidAddress):
+		return append(buf, "invalid-address"...)
+	case errors.Is(err, nlrisplit.ErrUnsupported):
+		return append(buf, "unsupported-family"...)
+	}
+
+	const fallbackReason = "split-error"
+	if err == nil {
+		return append(buf, fallbackReason...)
+	}
+
+	start := len(buf)
+	msg := err.Error()
+	pendingDash := false
+	for i := range len(msg) {
+		c := msg[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' {
+			if pendingDash && len(buf) > start {
+				buf = append(buf, '-')
+			}
+			pendingDash = false
+			buf = append(buf, c)
+		} else if len(buf) > start {
+			pendingDash = true
+		}
+	}
+	if len(buf) == start {
+		return append(buf[:start], fallbackReason...)
+	}
+	if textparse.IsTopLevelKeyword(string(buf[start:])) {
+		return append(buf[:start], fallbackReason...)
+	}
 	return buf
 }
 
