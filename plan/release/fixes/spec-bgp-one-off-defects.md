@@ -28,7 +28,7 @@ The 2026-10-23 journal sweep gathered 67 BGP one-off defects and later amendment
 - **74 open journal rows** remain (`54 + 12 + 8 = 74`; `58 + 74 = 132`) and are split cleanly by subsystem door with zero duplicate AC or journal ownership across three release-fix child specs:
   1. `spec-bgp-one-off-defects-1-bgp-engine` (closed; `ai/doors/bgp-engine.md`, plus `ai/doors/bgp-plugins.md` for lockstep `plugins/rs/server_text.go` in AC-6; 53 rows repaired/retired, 6 retired pre-impl, 1 macOS-only GTSM row moved to `plan/post-release/features/spec-bgp-gtsm-macos.md`)
   2. `spec-bgp-one-off-defects-2-bgp-plugins` (closed; `ai/doors/bgp-plugins.md`; 12 rows repaired and 12 retired)
-  3. `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` (`ai/doors/le-tooling.md`, plus `ai/doors/bgp-engine.md` & `ai/doors/core.md` for the `internal/core/bgp/attribute` unit test; 8 open rows, 7 retired)
+  3. `spec-bgp-one-off-defects-3-tests-and-interop` (closed; `ai/doors/le-tooling.md`, plus `ai/doors/bgp-engine.md` & `ai/doors/core.md` for the `internal/core/bgp/attribute` unit test; 8 rows repaired and 7 retired)
 
 Standing architectural constraints that every child spec enforces:
 1. **Startup, essential-service boot, and per-peer BGP failures (`docs/architecture/core-design.md`, `Design decisions`)**:
@@ -44,7 +44,7 @@ Standing architectural constraints that every child spec enforces:
 |---|------|----------------|-----------|-------|--------|
 | 1 | `spec-bgp-one-off-defects-1-bgp-engine` | `ai/doors/bgp-engine.md` (+ `ai/doors/bgp-plugins.md` for `plugins/rs/server_text.go` AC-6) | 0 (53 fixed/retired; 1 macOS-only row moved to `plan/post-release/features/spec-bgp-gtsm-macos.md`) | Reactor, FSM, wire/wireu, BGP config, BGP CLI decode, BGP server/format/textparse, core BGP attributes, lockstep `plugins/rs/server_text.go` (6 retired) | closed |
 | 2 | `spec-bgp-one-off-defects-2-bgp-plugins` | `ai/doors/bgp-plugins.md` | 0 (12 fixed) | BGP plugins (`cmd/peer`, `filter_community`, `rib`, `adj_rib_in`, `rr`, `rpki`, `nlri/{ls,mvpn,rtc,vpls,mup,flowspec}`) (12 retired) | closed |
-| 3 | `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` | `ai/doors/le-tooling.md` (+ `bgp-engine.md` / `core.md` for `attribute` unit test) | 8 | `.ci` functional tests, QEMU/Linux Go fixtures, `test/interop/scenarios/`, `internal/le/interoplab/bgp/`, `standards/rfc/short/` enrollment, `docs/architecture/testing/interop.md` (7 retired) | design |
+| 3 | `spec-bgp-one-off-defects-3-tests-and-interop` | `ai/doors/le-tooling.md` (+ `bgp-engine.md` / `core.md` for `attribute` unit test) | 0 (8 fixed) | `.ci` functional tests, QEMU/Linux Go fixtures, `test/interop/scenarios/`, `internal/le/interoplab/bgp/`, `standards/rfc/short/` enrollment, `docs/architecture/testing/interop.md` (7 retired) | closed |
 
 ## Required Reading
 
@@ -66,7 +66,7 @@ Standing architectural constraints that every child spec enforces:
 - [ ] `internal/component/bgp/fsm/fsm.go` (`handleOpenSent`, `handleOpenConfirm`, `handleEstablished`) - ignores Start events with no state or counter change (`42bdb05df3`), and recovers panicking FSM callbacks (`898caba3f6`).
 - [ ] `internal/component/bgp/reactor/session_hold_expiry.go`, `session_write.go`, `peer_bfd.go`, `session_open_as.go`, `session_handlers.go`, `reactor_notify.go`, `forward_pool.go`, `peer_initial_sync_test.go`, `rfc8654_directional_session_test.go` - verified HEAD fixes for AC-2, AC-14, AC-19, AC-24 (callback type), AC-35, AC-40, AC-57, `validateOpenPeerAS`, `takeOverflowReleased`, `delay_open_test`, and `reactor_connection` clock.
 - [ ] `internal/component/bgp/config/routeattr.go` (`parseRawAttributeInto`) - refuses duplicate generic and typed attributes per RFC 4271 Section 6.3 (`6399061087`).
-- [ ] `internal/component/bgp/plugins/rib/rib_replay.go` (`resendRoutesWithCursor`), `storage/attrparse.go`, `plugins/adj_rib_in/rib.go` (`handleReceived`), `plugins/rpki/rtr_cache_restart_test.go`, `server/events.go` (`procRequiresPeerUpBarrier`) - verified HEAD fixes for AC-6, AC-7 storage/rebuilds, AC-59, AC-60, and the RPKI restart test race.
+- [ ] `internal/component/bgp/plugins/rib/rib_replay.go` (`resendRoutesWithCursor`), `storage/attrparse.go`, `plugins/adj_rib_in/rib.go` (`handleReceived`), `plugins/rpki/rtr_cache_restart_test.go`, `internal/component/bgp/server/events.go` (`procRequiresPeerUpBarrier`) - verified HEAD fixes for AC-6, AC-7 storage/rebuilds, AC-59, AC-60, and the RPKI restart test race.
 - [ ] `internal/plugins/mrt/dump.go`, `component.go` - verified HEAD fixes for AC-50, AC-58 (MRT abbreviated `MP_REACH_NLRI`), AC-62 (ADD-PATH Path ID), and AC-24 (callback type).
 - [ ] `internal/core/network/md5_freebsd.go` - verified `TCPMD5Supported()` returns `false` on FreeBSD (`2cfa63332e`).
 
@@ -127,7 +127,7 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 ### Integration Points
 - `spec-bgp-one-off-defects-1-bgp-engine` - Closed BGP engine defects (`ai/doors/bgp-engine.md`).
 - `spec-bgp-one-off-defects-2-bgp-plugins` - Closed BGP plugin defects (`ai/doors/bgp-plugins.md`).
-- `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` - Functional tests, interop scenarios, and RFC short enrollment (`ai/doors/le-tooling.md`).
+- `spec-bgp-one-off-defects-3-tests-and-interop` - Closed functional tests, interop scenarios, and RFC short enrollment (`ai/doors/le-tooling.md`).
 - `spec-rfc2545-readvertise-on-condition-flip` - Closed sibling release fix that delivered RFC 2545 condition-flip re-advertisement (the re-advertisement half of historical AC-10).
 
 ### Architectural Verification
@@ -269,7 +269,7 @@ none
 
 1. Implement and close `spec-bgp-one-off-defects-1-bgp-engine` (`ai/doors/bgp-engine.md`) — closed.
 2. Implement and close `spec-bgp-one-off-defects-2-bgp-plugins` (`ai/doors/bgp-plugins.md`) — closed.
-3. Implement and close `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` (`ai/doors/le-tooling.md`).
+3. Implement and close `spec-bgp-one-off-defects-3-tests-and-interop` (`ai/doors/le-tooling.md`) — closed.
 4. Close this umbrella once all three child specs have closed.
 
 ## Work Not Done
@@ -278,7 +278,7 @@ All 74 remaining open rows from the original 132-row table (after 33 retired her
 
 - `spec-bgp-one-off-defects-1-bgp-engine` - Closed; 53 BGP engine journal rows repaired/retired and 6 retired pre-impl across reactor, FSM, wire/wireu, BGP config, CLI decode, format/textparse, core BGP attributes, and lockstep `plugins/rs/server_text.go`; 1 post-release macOS-only GTSM row transferred to `plan/post-release/features/spec-bgp-gtsm-macos.md`.
 - `spec-bgp-one-off-defects-2-bgp-plugins` - Closed; 12 BGP plugin journal rows repaired and 12 retired across `cmd/peer`, `filter_community`, `rib`, `adj_rib_in`, `rr`, `rpki`, and `nlri/{ls,mvpn,rtc,vpls,mup,flowspec}`.
-- `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` - 8 open test/fixture/interop/RFC-short journal rows (7 retired in Child 3; 8 active ACs covering `RFC2545-3-2` unit proof & `new-v6.ci`, `draft-simpson-idr-flowspec-redirect-02` enrollment, Prefix-SID FRR peer difference in `interop.md`, multihop link-local idempotent route setup, `plugin/rfc2545-joint-subnet-frr` QEMU fixture, `bgp-labeled-withdraw-compatibility-frr` OPENSENT 5/0, `rpki-decorator-merge.ci`, and untracked `rib-rail-two-octet-source.ci`).
+- `spec-bgp-one-off-defects-3-tests-and-interop` - Closed; 8 test/fixture/interop/RFC-short journal rows repaired and 7 retired (`RFC2545-3-2` unit proof & `new-v6.ci`, `draft-simpson-idr-flowspec-redirect-02` enrollment, Prefix-SID FRR peer difference in `interop.md`, multihop link-local idempotent route setup, `plugin/rfc2545-joint-subnet-frr` QEMU fixture, `bgp-labeled-withdraw-compatibility-frr` OPENSENT 5/0, `rpki-decorator-merge.ci`, and promoted `rib-rail-two-octet-source.ci`).
 - `spec-rfc2545-readvertise-on-condition-flip` - Closed sibling release fix for RFC 2545 condition-flip re-advertisement (`refreshPeerLinkScopes` re-advertise half of historical AC-10).
 
 ## Owned journal rows
