@@ -24,7 +24,7 @@ func pluginSetup() {
 	reg := registry.Registration{
 		Name:         "bgp-healthcheck",
 		Description:  "Service healthcheck plugin with watchdog route control",
-		ConfigRoots:  []string{configRootBGP},
+		ConfigRoots:  []string{configRootBGP + "/healthcheck"},
 		Dependencies: []string{configRootBGP, "bgp-watchdog"},
 		Features:     "yang",
 		YANG:         yang.ZeHealthcheckConf,
