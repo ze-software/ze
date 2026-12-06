@@ -543,7 +543,9 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 		logBatchNotDelivered("no subscriber and no monitor", peer, msgs)
 		return counts
 	}
-	logger().Debug("OnMessageBatchReceived", "peer", peerAddr, "event", eventTypeStr, "dir", msgs[0].Direction, "procs", len(procs), "msgs", len(msgs))
+	if log := logger(); log.Enabled(context.Background(), slog.LevelDebug) {
+		log.Debug("OnMessageBatchReceived", "peer", peerAddr, "event", eventTypeStr, "dir", msgs[0].Direction, "procs", len(procs), "msgs", len(msgs))
+	}
 
 	// Fire-and-forget delivery: deliver events to subscriber channels without
 	// waiting for results. The cache consumer count is pre-computed from the
@@ -578,9 +580,18 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 			msg.UndrainedAttrs = nil
 		}
 
-		var snapshotMsg bgptypes.RawMessage
-		if hasStructured && msg.WireUpdate != nil {
-			snapshotMsg = structuredUpdateSnapshot(msg)
+		// Snapshot in place into the caller-owned batch slice (freshly allocated
+		// per batch in peer_run.go) so structured consumers share &msgs[i] with
+		// zero per-message RawMessage heap allocation. All writes to msgs[i]
+		// complete before proc.Deliver establishes happens-before.
+		var structuredMsg *bgptypes.RawMessage
+		if hasStructured {
+			if msg.WireUpdate != nil {
+				snapshotRawMessageInPlace(msg)
+				structuredMsg = msg
+			} else {
+				structuredMsg = &emptyRawMessage
+			}
 		}
 
 		fmtCache.reset()
@@ -601,7 +612,7 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 			tracked := msg.CacheDelivery != nil && consumer
 			var delivery process.EventDelivery
 			if proc.HasStructuredHandler() {
-				se := getStructuredEvent(peer, &snapshotMsg)
+				se := getStructuredEvent(peer, structuredMsg)
 				delivery = process.EventDelivery{Event: se}
 			} else {
 				output, _ := fmtCache.get(proc.FormatCacheKey())
@@ -625,14 +636,13 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 
 		counts[i] = cacheCount
 
-		// Deliver to CLI monitors per message (non-blocking) — lazy: only format
-		// json+parsed when a monitor matches this message's peer/event/direction.
-		monitorDeliverLazyTyped(s, etID, rpcDirToDir(msg.Direction), peerAddr, peer.Name, func() string {
-			if jsonOutput, ok := fmtCache.get(monitorFormatKey); ok {
-				return jsonOutput
-			}
-			return formatMessageForSubscription(encoder, peer, msg, "parsed", "json")
-		})
+		// Deliver to CLI monitors lazily: only enter the helper when at least one
+		// monitor is active so the closure never escapes fmtCache or peer on the
+		// common zero-monitor path.
+		if hasMonitors {
+			cachedJSON, hasCachedJSON := fmtCache.get(monitorFormatKey)
+			deliverBatchItemToMonitors(s, encoder, etID, rpcDirToDir(msg.Direction), peer, msg, peerAddr, cachedJSON, hasCachedJSON)
+		}
 
 		// RFC 4724 Section 2: detect EOR markers in received UPDATEs.
 		if isUpdate && msg.Direction == rpc.DirectionReceived && msg.WireUpdate != nil {
@@ -645,20 +655,53 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 	return counts
 }
 
+// emptyRawMessage is a read-only zero RawMessage delivered to structured
+// subscribers when a batch item carries no WireUpdate.
+var emptyRawMessage bgptypes.RawMessage //nolint:gochecknoglobals // immutable zero sentinel avoids per-message heap allocation
+
+// deliverBatchItemToMonitors formats and delivers a received batch message to
+// matching CLI monitors. Copies peer locally so the monitor closure never
+// forces the caller's *plugin.PeerInfo to escape on the zero-monitor hot path.
+func deliverBatchItemToMonitors(
+	s *pluginserver.Server,
+	encoder *format.JSONEncoder,
+	etID events.EventTypeID,
+	dir events.Direction,
+	peer *plugin.PeerInfo,
+	msg *bgptypes.RawMessage,
+	peerAddr, cachedJSON string,
+	hasCachedJSON bool,
+) {
+	peerCopy := *peer
+	monitorDeliverLazyTyped(s, etID, dir, peerAddr, peerCopy.Name, func() string {
+		if hasCachedJSON {
+			return cachedJSON
+		}
+		return formatMessageForSubscription(encoder, &peerCopy, msg, "parsed", "json")
+	})
+}
+
+// snapshotRawMessageInPlace promotes msg's borrowed WireUpdate to an owned
+// snapshot in place so asynchronous consumers never alias a recyclable receive
+// buffer. An already-owned WireUpdate is left unchanged.
+func snapshotRawMessageInPlace(msg *bgptypes.RawMessage) {
+	if msg.WireUpdate.OwnsPayload() {
+		return
+	}
+	msg.WireUpdate = msg.WireUpdate.Snapshot()
+	if msg.AttrsWire != nil {
+		if attrs, err := msg.WireUpdate.Attrs(); err == nil {
+			msg.AttrsWire = attrs
+		}
+	}
+	msg.RawBytes = msg.WireUpdate.Payload()
+}
+
 // structuredUpdateSnapshot owns the message for asynchronous consumers. A
 // borrowed body may be returned to the receive pool before they finish.
 func structuredUpdateSnapshot(msg *bgptypes.RawMessage) bgptypes.RawMessage {
 	snapshot := *msg
-	if msg.WireUpdate.OwnsPayload() {
-		return snapshot
-	}
-	snapshot.WireUpdate = msg.WireUpdate.Snapshot()
-	if snapshot.AttrsWire != nil {
-		if attrs, err := snapshot.WireUpdate.Attrs(); err == nil {
-			snapshot.AttrsWire = attrs
-		}
-	}
-	snapshot.RawBytes = snapshot.WireUpdate.Payload()
+	snapshotRawMessageInPlace(&snapshot)
 	return snapshot
 }
 
@@ -1678,6 +1721,8 @@ func onMessageSent(s *pluginserver.Server, encoder *format.JSONEncoder, peer *pl
 // deliverSentToMonitors formats and delivers a sent BGP message to matching
 // CLI monitors. Reuses scratch when already acquired by onMessageSent, or
 // acquires a pooled scratch lazily only when a monitor actually matches.
+// Copies peer locally so the monitor closure never forces the caller's
+// *plugin.PeerInfo to escape on the zero-monitor hot path.
 func deliverSentToMonitors(
 	s *pluginserver.Server,
 	encoder *format.JSONEncoder,
@@ -1688,7 +1733,8 @@ func deliverSentToMonitors(
 	isUpdate, hasCachedJSON bool,
 	scratch *[]byte,
 ) {
-	monitorDeliverLazyTyped(s, sentETID, events.DirSent, peerAddr, peer.Name, func() string {
+	peerCopy := *peer
+	monitorDeliverLazyTyped(s, sentETID, events.DirSent, peerAddr, peerCopy.Name, func() string {
 		if hasCachedJSON {
 			return cachedJSON
 		}
@@ -1699,10 +1745,10 @@ func deliverSentToMonitors(
 				defer putSentScratch(buf)
 			}
 			content := bgptypes.ContentConfig{Encoding: "json", Format: "parsed"}
-			*buf = format.AppendSentMessage((*buf)[:0], peer, msg, content)
+			*buf = format.AppendSentMessage((*buf)[:0], &peerCopy, msg, content)
 			return string(*buf)
 		}
-		return formatMessageForSubscription(encoder, peer, msg, "parsed", "json")
+		return formatMessageForSubscription(encoder, &peerCopy, msg, "parsed", "json")
 	})
 }
 

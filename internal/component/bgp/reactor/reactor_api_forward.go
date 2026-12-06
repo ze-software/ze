@@ -1678,10 +1678,13 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			}
 			return result
 		}
-		a.r.recentUpdates.retainN(updateID, len(pending))
-		for i := range pending {
-			pending[i].item.done = func() { a.r.recentUpdates.Release(updateID) }
-			if srcInfo.bound != nil {
+		if srcInfo.bound != nil {
+			// Bound forward callers (forwardUpdates, relayRoutesToPeers) already
+			// hold a cache retain on updateID across stage.flush() and
+			// stage.release(), and stage.flush() synchronously joins every
+			// admitted worker before returning, so per-item retainN/Release
+			// closures are redundant.
+			for i := range pending {
 				owner, session := srcInfo.bound.request.senderFor(pending[i].item.peer).Destination()
 				pending[i].item.destinationOwner = owner
 				pending[i].item.destinationSession = session
@@ -1691,64 +1694,69 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					dispatchedCount++
 					result.sentTo(pending[i].item.session)
 				}
-				continue
 			}
-			if srcInfo.selected != nil {
-				pending[i].item.authority = adjOutSelected
-				pending[i].item.selected = srcInfo.selected.write
-				pending[i].item.supersedeKey = 0
-				srcInfo.selected.items = append(srcInfo.selected.items, pending[i].item)
-				if !pending[i].cleanup {
-					dispatchedCount++
-					result.sentTo(pending[i].item.session)
+		} else {
+			a.r.recentUpdates.retainN(updateID, len(pending))
+			releaseUpdate := func() { a.r.recentUpdates.Release(updateID) }
+			for i := range pending {
+				pending[i].item.done = releaseUpdate
+				if srcInfo.selected != nil {
+					pending[i].item.authority = adjOutSelected
+					pending[i].item.selected = srcInfo.selected.write
+					pending[i].item.supersedeKey = 0
+					srcInfo.selected.items = append(srcInfo.selected.items, pending[i].item)
+					if !pending[i].cleanup {
+						dispatchedCount++
+						result.sentTo(pending[i].item.session)
+					}
+					continue
 				}
-				continue
-			}
-			if srcInfo.recovery != nil {
-				srcInfo.recovery.items = append(srcInfo.recovery.items, pending[i].item)
-				if !pending[i].cleanup {
-					dispatchedCount++
-					result.sentTo(pending[i].item.session)
+				if srcInfo.recovery != nil {
+					srcInfo.recovery.items = append(srcInfo.recovery.items, pending[i].item)
+					if !pending[i].cleanup {
+						dispatchedCount++
+						result.sentTo(pending[i].item.session)
+					}
+					continue
 				}
-				continue
-			}
-			// Ordering gate: a destination inside its initial sync still has
-			// route operations of its own to put on the wire. Sending this
-			// UPDATE now would overtake them, and a forwarded withdraw landing
-			// before the queued announce of the same prefix leaves the peer
-			// holding a route that was withdrawn. Park it in overflow instead;
-			// drainOverflow releases it when the sync ends, on this same
-			// predicate (peer.go forwardOrderHold, forward_pool.go takeOverflowReleased).
-			//
-			// The same predicate carries the replay fence: while a process
-			// still owes this destination part of its initial update, a live
-			// change parks here and an item of that update passes
-			// (Peer.initialUpdateOwed).
-			pending[i].item.initialUpdate = srcInfo.initialUpdate
-			if dst := pending[i].item.peer; dst != nil && dst.forwardOrderHold(srcInfo.initialUpdate) {
-				if a.r.fwdPool.dispatchOverflow(pending[i].key, &pending[i].item) {
+				// Ordering gate: a destination inside its initial sync still has
+				// route operations of its own to put on the wire. Sending this
+				// UPDATE now would overtake them, and a forwarded withdraw landing
+				// before the queued announce of the same prefix leaves the peer
+				// holding a route that was withdrawn. Park it in overflow instead;
+				// drainOverflow releases it when the sync ends, on this same
+				// predicate (peer.go forwardOrderHold, forward_pool.go takeOverflowReleased).
+				//
+				// The same predicate carries the replay fence: while a process
+				// still owes this destination part of its initial update, a live
+				// change parks here and an item of that update passes
+				// (Peer.initialUpdateOwed).
+				pending[i].item.initialUpdate = srcInfo.initialUpdate
+				if dst := pending[i].item.peer; dst != nil && dst.forwardOrderHold(srcInfo.initialUpdate) {
+					if a.r.fwdPool.dispatchOverflow(pending[i].key, &pending[i].item) {
+						a.r.fwdPool.recordOverflowed(srcAddr)
+						if !pending[i].cleanup {
+							dispatchedCount++
+							result.sentTo(pending[i].item.session)
+						}
+					}
+					continue
+				}
+				if a.r.fwdPool.TryDispatch(pending[i].key, &pending[i].item) {
+					a.r.fwdPool.recordForwarded(srcAddr)
+					if !pending[i].cleanup {
+						dispatchedCount++
+						result.sentTo(pending[i].item.session)
+					}
+				} else if a.r.fwdPool.dispatchOverflow(pending[i].key, &pending[i].item) {
 					a.r.fwdPool.recordOverflowed(srcAddr)
 					if !pending[i].cleanup {
 						dispatchedCount++
 						result.sentTo(pending[i].item.session)
 					}
 				}
-				continue
+				// dispatchOverflow false = pool stopped; done() already called (releasing cache ref).
 			}
-			if a.r.fwdPool.TryDispatch(pending[i].key, &pending[i].item) {
-				a.r.fwdPool.recordForwarded(srcAddr)
-				if !pending[i].cleanup {
-					dispatchedCount++
-					result.sentTo(pending[i].item.session)
-				}
-			} else if a.r.fwdPool.dispatchOverflow(pending[i].key, &pending[i].item) {
-				a.r.fwdPool.recordOverflowed(srcAddr)
-				if !pending[i].cleanup {
-					dispatchedCount++
-					result.sentTo(pending[i].item.session)
-				}
-			}
-			// dispatchOverflow false = pool stopped; done() already called (releasing cache ref).
 		}
 	}
 

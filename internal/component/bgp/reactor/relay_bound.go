@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/netip"
 	"slices"
+	"sync"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -15,6 +16,15 @@ import (
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// emptyBoundUpdate is a read-only sentinel passed to Session.sendUpdateCounted
+// when the callback ignores its *message.Update parameter and writes staged
+// items directly.
+var emptyBoundUpdate message.Update //nolint:gochecknoglobals // immutable zero sentinel avoids per-flush heap allocation
+
+// boundFlushInlineTargets is the number of distinct destination peers handled
+// without heap allocation for visited tracking and pending target writes.
+const boundFlushInlineTargets = 8
 
 // boundForwardRequest holds one validated original destination and authenticated
 // process lifetime. Its nil value denotes the existing unbound operation.
@@ -27,6 +37,51 @@ type boundForwardRequest struct {
 	resolved        map[*Peer]plugin.Sender // This call's captured target set; no persistent registry.
 	targetError     error
 	expectedSkipped atomic.Bool
+
+	// Batch-scoped cancellation contexts cached across UPDATEs in one
+	// ForwardUpdatesBound / RelayStoredRouteBound call. Released by
+	// closeFlushContext before the request returns.
+	batchManaged bool
+	liveRecord   *sourceReceiptRecord
+	liveCtx      context.Context
+	liveCancel   context.CancelFunc
+	liveStop     func() bool
+	flushLease   *sourceReceiptLease
+	flushLive    bool
+	flushCtx     context.Context
+	flushCancel  context.CancelFunc
+	flushStop    func() bool
+}
+
+// closeFlushContext stops and releases every batch-scoped cancellation context
+// cached on this request. MUST be called before the request returns when
+// batchManaged is true.
+func (request *boundForwardRequest) closeFlushContext() {
+	request.closeFlushLeaseContext()
+	if request.liveStop != nil {
+		request.liveStop()
+		request.liveStop = nil
+	}
+	if request.liveCancel != nil {
+		request.liveCancel()
+		request.liveCancel = nil
+	}
+	request.liveRecord = nil
+	request.liveCtx = nil
+}
+
+func (request *boundForwardRequest) closeFlushLeaseContext() {
+	if request.flushStop != nil {
+		request.flushStop()
+		request.flushStop = nil
+	}
+	if request.flushCancel != nil {
+		request.flushCancel()
+		request.flushCancel = nil
+	}
+	request.flushLease = nil
+	request.flushLive = false
+	request.flushCtx = nil
 }
 
 func requireBoundForwardContext(sender plugin.Sender, bound *boundForwardRequest) error {
@@ -64,6 +119,8 @@ func (a *reactorAPIAdapter) RelayStoredRouteBound(ctx context.Context, destinati
 	if err != nil {
 		return err
 	}
+	request.batchManaged = true
+	defer request.closeFlushContext()
 	return a.relayStoredRoutes(ctx, destination, routes, sender, request)
 }
 func (a *reactorAPIAdapter) ForwardUpdatesBound(ctx context.Context, ids []uint64, targets []rpc.ForwardTarget, name string, sender plugin.Sender, owner plugin.SelectedOwner) error {
@@ -95,7 +152,15 @@ func (a *reactorAPIAdapter) ForwardUpdatesBound(ctx context.Context, ids []uint6
 	if err := rpc.ValidateForwardTargets(targets); err != nil {
 		return err
 	}
-	request := &boundForwardRequest{ctx: ctx, sender: sender, owner: owner, targets: targets, resolved: make(map[*Peer]plugin.Sender, len(targets))}
+	request := &boundForwardRequest{
+		ctx:          ctx,
+		sender:       sender,
+		owner:        owner,
+		targets:      targets,
+		resolved:     make(map[*Peer]plugin.Sender, len(targets)),
+		batchManaged: true,
+	}
+	defer request.closeFlushContext()
 	// Addresses constrain matching below. Their duplication is not deduplication
 	// of owners: two captured peers at one display address stay distinct.
 	destinations := make([]netip.AddrPort, 0, len(targets))
@@ -185,9 +250,32 @@ func (a *reactorAPIAdapter) relaySourceForRequest(ctx context.Context, address n
 // flush completes. No callback can acknowledge queued work as final completion.
 // It owns only items materialized for this one UPDATE, bounded by its sections.
 type boundForwardStage struct {
-	request *boundForwardRequest
-	source  sourceReceiptWrite
-	items   []fwdItem
+	request     *boundForwardRequest
+	source      sourceReceiptWrite
+	items       []fwdItem
+	inlineItems [4]fwdItem
+	pendingBuf  [boundFlushInlineTargets]*boundForwardTargetWrite
+	pooled      bool
+}
+
+// boundForwardStagePool recycles boundForwardStage values allocated by
+// boundForwardRequest.stage. Stages are returned only from release() after
+// flush() has joined every admitted target and all pointer fields are cleared.
+var boundForwardStagePool sync.Pool //nolint:gochecknoglobals // hot-path pool avoids per-UPDATE stage allocation
+
+func getBoundForwardStage(request *boundForwardRequest, write sourceReceiptWrite) *boundForwardStage {
+	var stage *boundForwardStage
+	if pooled, ok := boundForwardStagePool.Get().(*boundForwardStage); ok {
+		stage = pooled
+	}
+	if stage == nil {
+		stage = new(boundForwardStage)
+	}
+	stage.request = request
+	stage.source = write
+	stage.items = stage.inlineItems[:0]
+	stage.pooled = true
+	return stage
 }
 
 // stage acquires one original-source write guard. On success the caller MUST
@@ -207,7 +295,7 @@ func (request *boundForwardRequest) stage(receipt, epoch uint64) (*boundForwardS
 		if err != nil {
 			return nil, err
 		}
-		return &boundForwardStage{request: request, source: write}, nil
+		return getBoundForwardStage(request, write), nil
 	}
 	lease, err := sourceReceipts.ownedLease(receipt, request.owner)
 	if err != nil {
@@ -217,7 +305,7 @@ func (request *boundForwardRequest) stage(receipt, epoch uint64) (*boundForwardS
 	if err != nil {
 		return nil, err
 	}
-	return &boundForwardStage{request: request, source: write}, nil
+	return getBoundForwardStage(request, write), nil
 }
 func cachedSourceForRequest(update *ReceivedUpdate, bound *boundForwardRequest) (forwardSourceInfo, *boundForwardStage, error) {
 	if bound == nil {
@@ -272,8 +360,79 @@ func (stage *boundForwardStage) release() {
 			item.done = nil
 		}
 	}
+	clear(stage.items)
+	clear(stage.inlineItems[:])
+	clear(stage.pendingBuf[:])
 	stage.items = nil
-	stage.source.complete()
+	source := stage.source
+	stage.source = sourceReceiptWrite{}
+	stage.request = nil
+	pooled := stage.pooled
+	stage.pooled = false
+	source.complete()
+	if pooled {
+		boundForwardStagePool.Put(stage)
+	}
+}
+
+// flushContext returns a cancellation context honoring request.ctx,
+// lease.lifetime, and (when live) record.liveLifetime. When the request is
+// batch-managed by ForwardUpdatesBound or RelayStoredRouteBound, the derived
+// contexts are cached across UPDATEs sharing the same source record/lease and
+// released when the request returns. Standalone callers receive a per-flush
+// cleanup function.
+func (stage *boundForwardStage) flushContext() (context.Context, func()) {
+	lease := stage.source.lease
+	if lease == nil {
+		return stage.request.ctx, nil
+	}
+	req := stage.request
+	if !req.batchManaged {
+		ctx, cancel := context.WithCancel(req.ctx)
+		stop := context.AfterFunc(lease.lifetime, cancel)
+		var stopLive func() bool
+		if stage.source.live {
+			stopLive = context.AfterFunc(lease.record.liveLifetime, cancel)
+		}
+		return ctx, func() {
+			stop()
+			if stopLive != nil {
+				stopLive()
+			}
+			cancel()
+		}
+	}
+	if req.flushLease == lease && req.flushLive == stage.source.live && req.flushCtx != nil {
+		return req.flushCtx, nil
+	}
+	req.closeFlushLeaseContext()
+	parent := req.ctx
+	if stage.source.live {
+		record := lease.record
+		if req.liveRecord != record || req.liveCtx == nil {
+			if req.liveStop != nil {
+				req.liveStop()
+				req.liveStop = nil
+			}
+			if req.liveCancel != nil {
+				req.liveCancel()
+				req.liveCancel = nil
+			}
+			liveCtx, liveCancel := context.WithCancel(req.ctx)
+			req.liveRecord = record
+			req.liveCtx = liveCtx
+			req.liveCancel = liveCancel
+			req.liveStop = context.AfterFunc(record.liveLifetime, liveCancel)
+		}
+		parent = req.liveCtx
+	}
+	ctx, cancel := context.WithCancel(parent)
+	req.flushLease = lease
+	req.flushLive = stage.source.live
+	req.flushCtx = ctx
+	req.flushCancel = cancel
+	req.flushStop = context.AfterFunc(lease.lifetime, cancel)
+	return ctx, nil
 }
 
 // flush MUST follow a successful stage and joins every admitted target before
@@ -283,41 +442,63 @@ func (stage *boundForwardStage) flush() (result error) {
 	if len(stage.items) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithCancel(stage.request.ctx)
-	stop := context.AfterFunc(stage.source.lease.lifetime, cancel)
-	stopLive := func() bool { return false }
-	if stage.source.live {
-		stopLive = context.AfterFunc(stage.source.lease.record.liveLifetime, cancel)
+	ctx, cleanup := stage.flushContext()
+	if cleanup != nil {
+		defer cleanup()
 	}
-	defer func() { stop(); stopLive(); cancel() }()
 	// One carrier per actual target, bounded by the complete admitted target set.
 	// All carriers MUST be dispatched before joining any blocked target.
-	visited := make(map[*Peer]struct{}, len(stage.items))
-	pending := make([]*boundForwardTargetWrite, 0, len(stage.items))
+	// Up to boundFlushInlineTargets distinct peers avoid heap allocations via
+	// stack visitedInline and the pooled stage.pendingBuf backing array.
+	var visitedInline [boundFlushInlineTargets]*Peer
+	visitedCount := 0
+	var visitedMap map[*Peer]struct{}
+	pending := stage.pendingBuf[:0]
 	defer func() {
 		// This join also precedes source/cache release during panic unwinding.
 		// Cancellation interrupts sockets but MUST NOT bypass admitted ownership.
-		for _, write := range pending {
+		// Each write is returned to boundForwardTargetWritePool ONLY after
+		// <-write.done establishes happens-before with the worker's signalDone.
+		for i, write := range pending {
 			<-write.done
 			result = errors.Join(result, write.err)
+			putBoundForwardTargetWrite(write)
+			pending[i] = nil
 		}
+		clear(stage.pendingBuf[:])
 	}()
 	for i := range stage.items {
-		item := stage.items[i]
-		if _, done := visited[item.peer]; done {
-			continue
+		item := &stage.items[i]
+		if visitedMap != nil {
+			if _, done := visitedMap[item.peer]; done {
+				continue
+			}
+			visitedMap[item.peer] = struct{}{}
+		} else {
+			if slices.Contains(visitedInline[:visitedCount], item.peer) {
+				continue
+			}
+			if visitedCount < len(visitedInline) {
+				visitedInline[visitedCount] = item.peer
+				visitedCount++
+			} else {
+				visitedMap = make(map[*Peer]struct{}, len(stage.items))
+				for _, seen := range visitedInline {
+					visitedMap[seen] = struct{}{}
+				}
+				visitedMap[item.peer] = struct{}{}
+			}
 		}
-		visited[item.peer] = struct{}{}
 		pool := item.peer.reactor.fwdPool
 		if pool == nil {
 			result = errors.Join(result, errBoundForwardUnsettled)
 			continue
 		}
-		write := &boundForwardTargetWrite{stage: stage, ctx: ctx, peer: item.peer,
-			session: item.session, owner: item, pool: pool, done: make(chan struct{}), err: errBoundForwardUnsettled}
+		write := getBoundForwardTargetWrite(stage, ctx, item.peer, item.session, item, pool)
 		carrier := fwdItem{peer: item.peer, session: item.session, initialUpdate: item.initialUpdate,
-			boundWrite: write, done: func() { close(write.done) }}
+			boundWrite: write, done: write.signalDone}
 		if !pool.tryDispatchBound(fwdKey{peerAddr: item.peer.settings.PeerKey()}, &carrier) {
+			putBoundForwardTargetWrite(write)
 			result = errors.Join(result, errBoundForwardUnsettled)
 			continue
 		}
@@ -330,7 +511,7 @@ func (stage *boundForwardStage) flushPeer(ctx context.Context, target *Peer, ses
 	if err := stage.current(target, session); err != nil {
 		return err
 	}
-	err := session.sendUpdateCounted(ctx, &message.Update{}, nil, bgptypes.ReplayNone, owner, func(s *Session, _ *message.Update) error {
+	err := session.sendUpdateCounted(ctx, &emptyBoundUpdate, nil, bgptypes.ReplayNone, owner, func(s *Session, _ *message.Update) error {
 		defer func() {
 			s.sentMeta = nil
 			s.sentSourcePeerStr = ""
@@ -381,17 +562,66 @@ var errBoundForwardHeld = errors.New("captured live forward is held behind the d
 
 // boundForwardTargetWrite is one current request obligation on an existing
 // per-peer worker. The worker MUST call run before the carrier's done callback.
-// The request MUST join done before releasing stage.items or its source guard.
+// The request MUST join done before releasing stage.items or its source guard,
+// and MUST NOT return a write to boundForwardTargetWritePool until either
+// tryDispatchBound refused admission or <-done has completed.
 // Its initial error makes stop cleanup and panic unwinding fail closed.
 type boundForwardTargetWrite struct {
-	stage   *boundForwardStage
-	ctx     context.Context
-	peer    *Peer
-	session *Session
-	owner   fwdItem
-	pool    *fwdPool
-	done    chan struct{}
-	err     error
+	stage      *boundForwardStage
+	ctx        context.Context
+	peer       *Peer
+	session    *Session
+	owner      fwdItem
+	pool       *fwdPool
+	done       chan struct{}
+	signalDone func()
+	err        error
+}
+
+// boundForwardTargetWritePool recycles boundForwardTargetWrite structs along
+// with their buffered done channel and pre-bound signalDone method value.
+var boundForwardTargetWritePool sync.Pool //nolint:gochecknoglobals // hot-path pool avoids per-target chan and closure allocation
+
+func getBoundForwardTargetWrite(stage *boundForwardStage, ctx context.Context, peer *Peer, session *Session, owner *fwdItem, pool *fwdPool) *boundForwardTargetWrite {
+	var w *boundForwardTargetWrite
+	if pooled, ok := boundForwardTargetWritePool.Get().(*boundForwardTargetWrite); ok {
+		w = pooled
+	}
+	if w == nil {
+		w = &boundForwardTargetWrite{
+			done: make(chan struct{}, 1),
+		}
+		w.signalDone = w.markDone
+	}
+	w.stage = stage
+	w.ctx = ctx
+	w.peer = peer
+	w.session = session
+	w.owner = *owner
+	w.pool = pool
+	w.err = errBoundForwardUnsettled
+	return w
+}
+
+func putBoundForwardTargetWrite(w *boundForwardTargetWrite) {
+	// Drain defensively before pooling; callers MUST only return w after
+	// <-w.done has completed (or after tryDispatchBound rejected admission).
+	select {
+	case <-w.done:
+	default:
+	}
+	w.stage = nil
+	w.ctx = nil
+	w.peer = nil
+	w.session = nil
+	w.owner = fwdItem{}
+	w.pool = nil
+	w.err = nil
+	boundForwardTargetWritePool.Put(w)
+}
+
+func (write *boundForwardTargetWrite) markDone() {
+	write.done <- struct{}{}
 }
 
 // run reports whether the carrier must return to overflow without completing.

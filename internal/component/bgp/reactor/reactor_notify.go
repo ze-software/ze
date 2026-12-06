@@ -595,6 +595,8 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 	// which runs on that session's read goroutine, after negotiateWith stored
 	// localLLGR; the atomic load takes no session lock.
 	var llgrAdvertised bool
+	var endOfRIB bool
+	var eorChecked bool
 	var deliverChan chan deliveryItem
 	if hasPeer {
 		s := peer.Settings()
@@ -681,7 +683,10 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 					peer.incrUpdatesReceived()
 					// Additionally count EOR as a subset of updates.
 					if wireUpdate != nil {
-						if eorFamily, isEOR := wireUpdate.IsEOR(); isEOR {
+						eorFamily, isEOR := wireUpdate.IsEOR()
+						endOfRIB = isEOR
+						eorChecked = true
+						if isEOR {
 							peer.incrEORReceived()
 							// RFC 4724 Section 4.1 defers the initial routing
 							// update until the End-of-RIB marker has arrived from
@@ -872,7 +877,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		// handleSentStructured) to extract NLRIs via wu.NLRI()/MPReach().
 		// AttrsWire is needed to extract path attributes for ribOut storage.
 		if msgType == msgtype.TypeUPDATE && len(rawCopy) >= 4 {
-			wu := wireu.NewWireUpdate(rawCopy, ctxID)
+			wu := wireu.NewOwnedWireUpdate(rawCopy, ctxID)
 			wu.SetMessageID(messageID)
 			msg.WireUpdate = wu
 			if aw, parseErr := wu.Attrs(); parseErr == nil {
@@ -895,8 +900,11 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 	// established." The marker carries no route for a filter to judge: judged,
 	// an import member that rejects or fails closed would drop it, and the
 	// plugins attached to the peer would never see its initial update complete.
-	endOfRIB := false
-	if wireUpdate != nil {
+	//
+	// Guard on DirectionReceived (and reuse the result already computed above
+	// when hasPeer is true): sent UPDATEs pass the writer's payload-less
+	// sentReceipt, which MUST NOT be parsed.
+	if !eorChecked && policyDisposition != ingressPolicyAlreadyApplied && direction == rpc.DirectionReceived && wireUpdate != nil {
 		_, endOfRIB = wireUpdate.IsEOR()
 	}
 	var routeMeta map[string]any
@@ -1164,7 +1172,17 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 
 	// Sent messages: synchronous delivery, no async channel.
 	if direction == rpc.DirectionSent {
-		// Give the synchronous receiver its own copy so the queued path's
+		if r.eventDispatcher != nil && receiver == r.eventDispatcher {
+			// Direct call on the concrete *bgpserver.EventDispatcher avoids the
+			// interface-call heap escape of PeerInfo; SentObservation stays scoped
+			// to this sent branch because we return immediately.
+			if originalPeer != nil && msgType == msgtype.TypeUPDATE {
+				peerInfo.SentObservation = originalPeer
+			}
+			r.eventDispatcher.OnMessageSent(&peerInfo, msg)
+			return kept
+		}
+		// Give a custom/mock MessageReceiver its own copy so the queued path's
 		// value does not escape through this interface call.
 		callbackPeer := peerInfo
 		if originalPeer != nil && msgType == msgtype.TypeUPDATE {
