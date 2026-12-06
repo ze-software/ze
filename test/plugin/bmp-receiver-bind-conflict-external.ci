@@ -1,9 +1,9 @@
-# QUESTION: does an actual forked BMP process report startup bind refusal,
-# release its sibling socket and leave the daemon available with that failed
-# process absent from the process manager? Unit callbacks cannot prove the
-# CLI launcher, TLS callback response, process removal and failure policy.
-# Explicit external plugins default to ignore on failure. Daemon exit 1 is
-# deliberately NOT the expected outcome for this mode.
+# QUESTION: when the forked bgp-bmp endpoint the config writes cannot bind one
+# of its BMP servers at boot, does ze stop with exit 1, name the fix, and leave
+# no forked bgp-bmp process holding the sibling port? The endpoint is required,
+# so its bind refusal stops ze rather than being left out. Unit callbacks cannot
+# prove the CLI launcher, TLS callback response, the daemon's exit and the
+# forked process releasing its sibling socket.
 
 option=timeout:value=60s
 option=env:var=ZE_CONFIG_DIR:value=.
@@ -55,19 +55,13 @@ EOF_CONF
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:name=holder:exec=le test fixture plugin/bmp-bind-holder $PORT3:ready=BMP-BIND-HELD
-cmd=background:seq=3:name=daemon:exec=ze start bmp-bind-external.conf:ready=Ze running.
+cmd=foreground:seq=3:exec=ze start bmp-bind-external.conf:timeout=30s
+expect=exit:code=1
 expect=stderr:contains=BMP receiver server \"blocked\" cannot listen on
 expect=stderr:contains=delete environment bmp server blocked
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=4:exec=ze cli -c "show system subsystem list | json":exit=0
-expect=stdout:pattern="subsystems".*\[
-expect=stdout:pattern="count".*[0-9]
-reject=stdout:pattern="name".*"bgp-bmp"
-expect=exit:code=0
-
-cmd=foreground:seq=5:exec=le test fixture plugin/bmp-bind-free $PORT2:exit=0
+cmd=foreground:seq=4:exec=le test fixture plugin/bmp-bind-free $PORT2:exit=0
 expect=stdout:contains=BMP bind release verified at
 
-cmd=stop:seq=6:name=daemon:signal=term
-cmd=stop:seq=7:name=holder:signal=term
+cmd=stop:seq=5:name=holder:signal=term

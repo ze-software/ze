@@ -7,7 +7,7 @@
 # Each invalid graph has its own test: daemon exit assertions are file-level.
 
 option=timeout:value=25s
-option=env:var=ze.log.bgp.plugin:value=info
+option=env:var=ze.log.bgp.reactor:value=info
 
 stdin=split-instances:terminator=CONFIG
 bus {
