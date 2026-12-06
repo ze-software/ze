@@ -81,7 +81,7 @@ func TestGraphicalLeafListsHaveMemberControls(t *testing.T) {
 func TestGraphicalLeafListReplacementUsesCandidate(t *testing.T) {
 	mgr, schema := newPromotingEditorManagerOver(t, windowCommittedConfig)
 	require.NoError(t, mgr.SetValue("testuser", []string{"bgp", "filter", "import"}, "filters", "old"))
-	require.NoError(t, mgr.SetValue("testuser", []string{"bgp", "filter", "import"}, "final", "reject"))
+	require.NoError(t, mgr.SetValue("testuser", []string{"bgp", "filter", "import"}, "final", "deny"))
 	renderer, err := NewRenderer()
 	require.NoError(t, err)
 	handler := HandleConfigSetWithAuthorizer(mgr, schema, renderer, nil)
@@ -96,7 +96,7 @@ func TestGraphicalLeafListReplacementUsesCandidate(t *testing.T) {
 	assert.Equal(t, []string{"second", "first"}, tree.GetSlice("filters"))
 	value, present := tree.Get("final")
 	assert.True(t, present)
-	assert.Equal(t, "reject", value)
+	assert.Equal(t, "deny", value)
 }
 
 // TestGraphicalTerminalKindsRenderRows checks every non-scalar terminal kind
