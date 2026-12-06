@@ -38,7 +38,7 @@ func TestWebTerminalChangesDisplaysInactiveCandidateUntilCommit(t *testing.T) {
 	issues := terminalAsUser(t, mgr, "testuser", nil, "errors")
 	assert.Equal(t, "No issues", issues.Output)
 	changes := terminalAsUser(t, mgr, "testuser", nil, "show | changes")
-	assert.Contains(t, changes.Output, "2 pending changes")
+	assert.Contains(t, changes.Feedback, "2 pending changes")
 	assert.Contains(t, changes.Output, "inactive: router-id 10.0.0.9")
 	assert.Contains(t, changes.Output, "inactive: peer view-peer")
 	confirmed := terminalAsUser(t, mgr, "testuser", nil, "show confirmed")

@@ -108,18 +108,20 @@ func TestExecCountedDocumentKeepsWholeChainColumnRequest(t *testing.T) {
 	assert.Equal(t, rpc.VerdictDone, answer.Verdict)
 	assert.Equal(t, uint64(1), answer.Count)
 	assert.Zero(t, answer.Faults)
-	foundHeader := false
+	var keys []string
 	for line := range strings.SplitSeq(body.String(), "\n") {
-		state := strings.Index(line, "state")
-		address := strings.Index(line, "address")
-		if state >= 0 {
-			if address >= 0 {
-				foundHeader = true
-				assert.Less(t, state, address, "explicit display order was lost at the selection frontier")
+		line = strings.Map(func(r rune) rune {
+			if strings.ContainsRune("│┌┐└┘├┤┬┴┼─", r) {
+				return ' '
 			}
+			return r
+		}, line)
+		fields := strings.Fields(line)
+		if len(fields) > 0 {
+			keys = append(keys, fields[0])
 		}
 	}
-	assert.True(t, foundHeader, "text rendering lost its selected header")
+	assert.Equal(t, []string{"state", "address"}, keys, "explicit display order was lost at the selection frontier")
 	assert.Contains(t, body.String(), "up")
 	assert.Contains(t, body.String(), "192.0.2.1")
 	assert.NotContains(t, body.String(), "ignored")

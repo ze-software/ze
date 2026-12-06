@@ -89,19 +89,28 @@ func TestHandleRelatedToolRun_DispatchesResolvedCommand(t *testing.T) {
 	tree := buildPeerTree(t, "thomas", "10.0.0.1")
 	renderer := testRenderer(t)
 
-	for _, verb := range []string{"detail", "capabilities", "statistics"} {
-		t.Run(verb, func(t *testing.T) {
+	cases := []struct {
+		verb        string
+		wantCommand string
+	}{
+		{verb: "detail", wantCommand: "show bgp peer 10.0.0.1 detail"},
+		{verb: "capabilities", wantCommand: "show bgp peer 10.0.0.1 detail | capabilities"},
+		{verb: "statistics", wantCommand: "show bgp peer 10.0.0.1 detail | statistics"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.verb, func(t *testing.T) {
 			disp := &fakeDispatcher{response: "OK"}
 			handler := HandleRelatedToolRun(renderer, schema, tree, nil, disp.dispatch())
 			form := url.Values{
-				"tool_id":      {"peer-" + verb},
+				"tool_id":      {"peer-" + tc.verb},
 				"context_path": {"bgp/peer/thomas"},
 			}
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, toolsRequest(t, "/tools/related/run", form, "alice"))
 
 			assert.Equal(t, http.StatusOK, rec.Code)
-			assert.Equal(t, "show bgp peer 10.0.0.1 "+verb, disp.command)
+			assert.Equal(t, tc.wantCommand, disp.command)
 			assert.Equal(t, "alice", disp.username)
 			assert.Contains(t, disp.remote, "10.0.0.5")
 		})

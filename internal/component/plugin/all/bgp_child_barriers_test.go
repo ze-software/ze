@@ -71,7 +71,7 @@ func TestRegisteredShowBGPChildShapesBlockNewBranches(t *testing.T) {
 	if shape, declared := command.ShapeForCommand("show bgp"); !declared || shape != command.ShapeTab {
 		t.Errorf("show bgp lost its own tab shape: %s/%v", shape, declared)
 	}
-	if fields := command.AddressFieldsForCommand("show bgp"); !slices.Equal(fields, []string{"address"}) {
+	if fields := command.AddressFieldsForCommand("show bgp"); !slices.Equal(fields, []string{"address", "peer"}) {
 		t.Errorf("show bgp lost its own address field: %v", fields)
 	}
 }

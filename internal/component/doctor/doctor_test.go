@@ -192,8 +192,19 @@ func TestRunChecksExecutesRegisteredPluginCheck(t *testing.T) {
 			if !isTree || tree == nil || ctx.Store == nil || ctx.Platform == nil || ctx.ConfigDir == "" {
 				return nil
 			}
-			if len(ctx.Plugins) != 1 || ctx.Plugins[0].Name != "rib" {
+			if len(ctx.Plugins) == 0 {
 				return nil
+			}
+			if ctx.Plugins[0].Name != "rib" {
+				return nil
+			}
+			if ctx.Plugins[0].Implied {
+				return nil
+			}
+			for _, extra := range ctx.Plugins[1:] {
+				if !extra.Implied {
+					return nil
+				}
 			}
 			called = true
 			return []diagnostic.Diagnostic{{

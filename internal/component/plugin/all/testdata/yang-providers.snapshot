@@ -4,6 +4,7 @@ anomaly-shape
 as112
 bfd
 bgp
+bgp-adj-rib-in
 bgp-bmp
 bgp-epe
 bgp-filter-aspath
