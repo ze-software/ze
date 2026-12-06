@@ -91,7 +91,6 @@ var fileAllowlist = map[string]string{
 	"internal/plugins/fib/kernel/labelspace_linux.go":                 "writes /proc/sys/net/mpls/platform_labels (via writeFile test seam) to enable the kernel MPLS label table before programming the first label; procfs scalar, no runtime state",
 	"internal/component/kernelcap/probe_linux.go":                     "writes /proc/sys/net/mpls/platform_labels (via writeFile test seam) inside a throwaway mount+network namespace to probe kernel MPLS support; procfs scalar, no runtime state",
 	"internal/component/vpp/dpdk.go":                                  "sysfs PCI/VFIO/hugepage knobs",
-	"internal/component/l2tp/ppp/kernel/devppp_linux.go":              "opens the /dev/ppp kernel device",
 	"internal/component/l2tp/ppp/kernel/created_channel_linux.go":     "opens the /dev/ppp kernel device for original PPP channel capture",
 	"internal/component/l2tp/ppp/kernel/created_unit_linux.go":        "opens the /dev/ppp kernel device for original PPP unit creation",
 	"internal/component/l2tp/ppp/kernel/original_attachment_linux.go": "opens the /dev/ppp kernel device to probe kernel PPP attachment support",
@@ -105,7 +104,7 @@ var fileAllowlist = map[string]string{
 	// --- artifacts produced for external consumers (not our state) ---
 	"internal/plugins/systemd/main.go":                        "systemd unit file consumed by systemd",
 	"internal/plugins/skills/agent_hook.go":                   "local agent-skill setup edits external Claude/Codex settings owned by the operator; the daemon route returns a placement plan without writing",
-	"internal/plugins/local/cmd_install.go":                   "installs the ze binary + config tree into a prefix",
+	"internal/plugins/local/versions.go":                      "atomically renames an installed <zeHome>/<release> binary-version directory to a hidden dot-prefixed name before deleting it in ze uninstall version; manages release artifacts, not daemon runtime state",
 	"internal/plugins/provision/staging.go":                   "netboot kernel/initrd/iPXE artifacts for PXE clients",
 	"internal/component/pki/store.go":                         "PEM cert/key export for an external IKE daemon",
 	"internal/component/support/support.go":                   "support bundle archive artifact",
@@ -115,7 +114,7 @@ var fileAllowlist = map[string]string{
 	"internal/component/cli/transcript.go":                    "operator CLI session transcript log",
 	"internal/component/config/system/resolv_linux.go":        "system /etc/resolv.conf for libc/other daemons",
 	"internal/component/config/archive/archive.go":            "operator/external config backup artifact",
-	"internal/component/config/system/selfupdate.go":          "stages/installs/rolls-back the ze binary (a real executable file); the update-history JSON is persisted via statestore",
+	"internal/component/config/system/selfupdate_archive.go":  "unpacks verified release archive files into a staging directory under Ze home and atomically renames it to <zeHome>/<release>; installs executable release artifacts while update-history state stays in statestore",
 	// --- config storage / editing machinery (the layer, not state) ---
 	"internal/component/config/artifact/store.go":    "ephemeral private backup-workspace staging rename under MkdirTemp",
 	"internal/component/config/artifact/transfer.go": "ephemeral private backup-upload staging file under MkdirTemp (0700)",

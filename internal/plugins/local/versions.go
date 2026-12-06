@@ -915,7 +915,7 @@ func readReleaseSidecars(tarballPath string) (stmtBytes, sigBytes []byte, err er
 }
 
 func verifyFileDigestAndSize(filePath, wantSHA256 string, wantSize int64) error {
-	f, err := os.Open(filePath) //nolint:gosec // caller-supplied release tarball
+	f, err := os.Open(filePath) //nolint:gosec // cliio:allow release tarball needs adjacent sidecar files and two passes (hash then tar inspection), never "-"
 	if err != nil {
 		return opererr.Wrap(err, "cannot open release archive "+filePath, "Ze must hash the archive before extraction", "check permissions on "+filePath)
 	}
@@ -946,7 +946,7 @@ func verifyFileDigestAndSize(filePath, wantSHA256 string, wantSize int64) error 
 // usr/local/, symlinks, hard links, devices, setuid/setgid bits, and archives
 // missing usr/local/lib/ze/<release>/ze.
 func verifyReleaseArchiveMembers(tarballPath, release string) error {
-	f, err := os.Open(tarballPath) //nolint:gosec // verified release tarball
+	f, err := os.Open(tarballPath) //nolint:gosec // cliio:allow release tarball needs adjacent sidecar files and two passes (hash then tar inspection), never "-"
 	if err != nil {
 		return opererr.Wrap(err, "cannot open release archive "+tarballPath, "archive safety inspection failed", "check permissions on "+tarballPath)
 	}

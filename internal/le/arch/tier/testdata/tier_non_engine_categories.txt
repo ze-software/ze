@@ -13,6 +13,7 @@ internal/component/cli	framework	CLI framework package used by command/plugin in
 internal/component/cmd	framework	command implementation framework under the component tier
 internal/component/command	framework	command registry and execution framework
 internal/component/config	framework	configuration framework and schema integration
+internal/component/debug	framework	debug YANG module registry used by subsystem debug registrations and the debug plugin
 internal/component/doctor	framework	doctor check framework registered through the plugin registry
 internal/component/engine	framework	runtime engine orchestration helpers, not a config-driven engine package
 internal/component/hub	framework	daemon service hub registration and orchestration framework

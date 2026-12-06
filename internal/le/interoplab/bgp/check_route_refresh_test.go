@@ -1,4 +1,12 @@
 // Design: docs/architecture/testing/interop.md -- FRR refresh wire discrimination.
+// Related: check_route_refresh_wire.go -- the wire check these tests drive.
+//
+// Every test here expects requireRefreshExchange to decode BGP OPEN, UPDATE
+// and ROUTE-REFRESH frames, which only the ze_bgp build can decode, so this
+// file carries the same gate.
+
+//go:build ze_bgp
+
 package bgp
 
 import (
