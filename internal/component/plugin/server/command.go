@@ -804,17 +804,26 @@ var ErrCommandHeld = errors.New("command name already registered")
 // ErrSelectorLeafMissing identifies a peer guard its command's model cannot satisfy.
 var ErrSelectorLeafMissing = errors.New("the command model has no selector leaf")
 
+// builtinCommandEntry caches a registered builtin command's key, handler
+// record, and pre-split key tokens in longest-key-first order.
+type builtinCommandEntry struct {
+	key       string
+	cmd       *Command
+	keyTokens []string
+}
+
 // Dispatcher routes commands to handlers.
 type Dispatcher struct {
 	commands         map[string]*Command
-	sortedKeys       []string          // sorted keys for longest-match lookup (longest first)
-	maxTokens        int               // max token count among registered builtin command keys
-	registry         *CommandRegistry  // Plugin commands
-	pending          *PendingRequests  // In-flight plugin requests
-	subsystems       *SubsystemManager // Forked subsystem processes
-	authorizer       aaa.Authorizer    // Authorization checker (nil = allow all)
-	accountant       aaa.Accountant    // Accounting recorder (nil = disabled)
-	audit            audit.Recorder    // Local audit recorder (nil = disabled)
+	sortedKeys       []string                         // sorted keys for longest-match lookup (longest first)
+	byFirstWord      map[string][]builtinCommandEntry // sortedKeys partitioned by lowercase first word, longest first
+	maxTokens        int                              // max token count among registered builtin command keys
+	registry         *CommandRegistry                 // Plugin commands
+	pending          *PendingRequests                 // In-flight plugin requests
+	subsystems       *SubsystemManager                // Forked subsystem processes
+	authorizer       aaa.Authorizer                   // Authorization checker (nil = allow all)
+	accountant       aaa.Accountant                   // Accounting recorder (nil = disabled)
+	audit            audit.Recorder                   // Local audit recorder (nil = disabled)
 	handlerTimeoutMu sync.RWMutex
 	handlerTimeout   time.Duration
 }
@@ -822,10 +831,11 @@ type Dispatcher struct {
 // NewDispatcher creates a new command dispatcher.
 func NewDispatcher() *Dispatcher {
 	return &Dispatcher{
-		commands:   make(map[string]*Command),
-		registry:   newCommandRegistry(),
-		pending:    newPendingRequests(),
-		subsystems: NewSubsystemManager(),
+		commands:    make(map[string]*Command),
+		byFirstWord: make(map[string][]builtinCommandEntry),
+		registry:    newCommandRegistry(),
+		pending:     newPendingRequests(),
+		subsystems:  NewSubsystemManager(),
 	}
 }
 
@@ -916,7 +926,7 @@ func (d *Dispatcher) RegisterWithOptions(name string, handler Handler, help stri
 			"Contact your Ze maintainer for a corrected build.")
 	}
 	d.commands[key] = cmd
-	d.updateSortedKeys(key)
+	d.updateSortedKeys(key, cmd)
 	if tokens := commandTokenCount(key); tokens > d.maxTokens {
 		d.maxTokens = tokens
 	}
@@ -940,10 +950,27 @@ func heldCommandError(name, holder string) error {
 }
 
 // updateSortedKeys inserts the newly registered command into longest-prefix
-// order. Registration can add hundreds of names to this index at startup.
-func (d *Dispatcher) updateSortedKeys(key string) {
+// order in both sortedKeys and the first-word dispatch index. Registration can
+// add hundreds of names to this index at startup.
+func (d *Dispatcher) updateSortedKeys(key string, cmd *Command) {
 	i := sort.Search(len(d.sortedKeys), func(i int) bool { return len(d.sortedKeys[i]) < len(key) })
 	d.sortedKeys = slices.Insert(d.sortedKeys, i, key)
+
+	keyTokens := strings.Fields(key)
+	if len(keyTokens) == 0 {
+		return
+	}
+	if d.byFirstWord == nil {
+		d.byFirstWord = make(map[string][]builtinCommandEntry)
+	}
+	first := keyTokens[0]
+	bucket := d.byFirstWord[first]
+	pos := sort.Search(len(bucket), func(i int) bool { return len(bucket[i].key) < len(key) })
+	d.byFirstWord[first] = slices.Insert(bucket, pos, builtinCommandEntry{
+		key:       key,
+		cmd:       cmd,
+		keyTokens: keyTokens,
+	})
 }
 
 // matchBuiltinTokens finds the longest registered builtin whose key prefixes
@@ -963,21 +990,78 @@ func (d *Dispatcher) updateSortedKeys(key string) {
 // test is a registered PATH, never the presence of leftover tokens: leftovers
 // are how every argument-taking command works.
 func (d *Dispatcher) matchBuiltinTokens(tokens []string) (*Command, []string, map[string]string, bool) {
-	for _, key := range d.sortedKeys {
-		cmd := d.commands[key]
-		if cmd == nil {
+	if len(tokens) == 0 {
+		return nil, nil, nil, false
+	}
+	bucket := d.byFirstWord[strings.ToLower(tokens[0])]
+	for i := range bucket {
+		entry := &bucket[i]
+		if entry.cmd == nil {
 			continue
 		}
-		args, selectors, ok := matchCommandTokens(tokens, key, cmd.ArgDefs)
-		if !ok {
+		if len(tokens) < len(entry.keyTokens) {
 			continue
+		}
+		var args []string
+		var selectors map[string]string
+		if len(entry.cmd.ArgDefs) == 0 {
+			if !matchLiteralKeyTokens(tokens, entry.keyTokens) {
+				continue
+			}
+			args = tokens[len(entry.keyTokens):]
+		} else {
+			if !keyTokensInWindow(tokens, entry.keyTokens) {
+				continue
+			}
+			var ok bool
+			args, selectors, ok = matchCommandTokens(tokens, entry.key, entry.cmd.ArgDefs)
+			if !ok {
+				continue
+			}
 		}
 		if d.longerCommandPath(tokens, len(tokens)-len(args)) {
 			return nil, nil, nil, false
 		}
-		return cmd, args, selectors, true
+		return entry.cmd, args, selectors, true
 	}
 	return nil, nil, nil, false
+}
+
+// matchLiteralKeyTokens reports whether the prefix of tokens equals keyTokens
+// case-insensitively. Used for commands with no ArgDefs, where
+// MatchInvocationPath performs pure literal prefix matching.
+func matchLiteralKeyTokens(tokens, keyTokens []string) bool {
+	for i := range keyTokens {
+		if !strings.EqualFold(tokens[i], keyTokens[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// keyTokensInWindow reports whether every word in keyTokens after token 0
+// appears within the index range MatchInvocationPath can reach. At key index k,
+// MatchInvocationPath has consumed either 1 or 2 input tokens per prior key
+// word, so k <= inIdx <= min(2*k, len(tokens)-(len(keyTokens)-k)). Checking
+// this necessary condition avoids allocating in MatchInvocationPath for
+// non-matching commands that share a verb.
+func keyTokensInWindow(tokens, keyTokens []string) bool {
+	n := len(tokens)
+	kLen := len(keyTokens)
+	for k := 1; k < kLen; k++ {
+		hi := min(2*k, n-(kLen-k))
+		found := false
+		for j := k; j <= hi; j++ {
+			if strings.EqualFold(tokens[j], keyTokens[k]) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 // commandTokenCount returns the number of whitespace-separated tokens in path

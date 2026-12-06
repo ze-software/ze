@@ -83,29 +83,47 @@ func (p *Plugin) UpdateRouteRequestResult(ctx context.Context, input rpc.UpdateR
 	}
 	deadline, _ := work.Deadline()
 	input.DeadlineMS = deadline.UnixMilli()
-	var result json.RawMessage
-	var err error
-	if p.engineBridgeActive() {
-		result, err = p.callEngineWithResult(work, rpc.MethodUpdateRoute, &input)
-	} else {
-		result, err = p.engineMux.CallRPCCancellable(work, rpc.MethodUpdateRoute, &input)
-	}
-	if err != nil {
-		var unsettled *rpc.CancellationUnsettledError
-		if work.Err() != nil && !errors.As(err, &unsettled) {
-			return nil, work.Err()
-		}
-		return nil, err
-	}
 	var output *rpc.UpdateRouteOutput
-	if err := json.Unmarshal(result, &output); err != nil {
-		return nil, fmt.Errorf("unmarshal update-route result: %w", err)
+	value, handled, err := p.TryEngineNative(work, rpc.MethodUpdateRoute, input)
+	if err != nil {
+		return nil, updateRouteRequestError(work, err)
+	}
+	if handled {
+		typed, valid := value.(*rpc.UpdateRouteOutput)
+		if !valid {
+			return nil, fmt.Errorf("%s answer has the wrong type; restart the plugin", rpc.MethodUpdateRoute)
+		}
+		output = typed
+	} else {
+		var result json.RawMessage
+		if p.engineBridgeActive() {
+			result, err = p.callEngineWithResult(work, rpc.MethodUpdateRoute, &input)
+		} else {
+			result, err = p.engineMux.CallRPCCancellable(work, rpc.MethodUpdateRoute, &input)
+		}
+		if err != nil {
+			return nil, updateRouteRequestError(work, err)
+		}
+		if err := json.Unmarshal(result, &output); err != nil {
+			return nil, fmt.Errorf("unmarshal update-route result: %w", err)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return output, err
 	}
 	resultErr := output.Err()
 	return output, resultErr
+}
+
+func updateRouteRequestError(work context.Context, err error) error {
+	if work.Err() == nil {
+		return err
+	}
+	var unsettled *rpc.CancellationUnsettledError
+	if errors.As(err, &unsettled) {
+		return err
+	}
+	return work.Err()
 }
 
 func updateRouteCounts(output *rpc.UpdateRouteOutput, err error) (uint32, uint32, error) {

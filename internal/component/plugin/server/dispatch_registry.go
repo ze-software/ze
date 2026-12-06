@@ -92,6 +92,7 @@ var engineOps = []engineOp{
 		method:            rpc.MethodUpdateRoute,
 		BusMessage:        busMsgDynamicUpdateRoute,
 		handle:            (*Server).opUpdateRoute,
+		native:            (*Server).nativeUpdateRoute,
 		cancellationScope: updateRouteCancellationScope,
 		typedWire: func(s *Server, proc *process.Process, b *rpc.DirectBridge) {
 			b.SetUpdateRouteSelResult(func(ctx context.Context, sel *selector.Selector, command string, meta map[string]any, sourcePolicyEpoch uint64) (*rpc.UpdateRouteOutput, error) {
@@ -468,8 +469,8 @@ func rpcErrMessage(err error) string {
 	return err.Error()
 }
 
-// opUpdateRoute is the shared handler for update-route (JSON + Direct). It
-// dispatches the peer-scoped command string through the standard dispatcher.
+// opUpdateRoute is the JSON-decoded handler for update-route (socket and JSON
+// Direct). It delegates to handleUpdateRoute, which nativeUpdateRoute shares.
 func (s *Server) opUpdateRoute(ctx context.Context, proc *process.Process, params json.RawMessage) (any, error) {
 	if err := proc.RequirePeerDeclarations(); err != nil {
 		return nil, err
@@ -478,6 +479,35 @@ func (s *Server) opUpdateRoute(ctx context.Context, proc *process.Process, param
 	var input rpc.UpdateRouteInput
 	if err := json.Unmarshal(params, &input); err != nil {
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid update-route params: ").Err(err).String()}
+	}
+	return s.handleUpdateRoute(ctx, proc, &input)
+}
+
+// nativeUpdateRoute handles in-process update-route calls through
+// DirectBridge.DispatchNative without JSON marshaling, sharing the exact
+// validation, bus send gate, dispatch, and failure classification of
+// opUpdateRoute.
+func (s *Server) nativeUpdateRoute(ctx context.Context, proc *process.Process, value any) (any, error) {
+	var input rpc.UpdateRouteInput
+	switch v := value.(type) {
+	case rpc.UpdateRouteInput:
+		input = v
+	case *rpc.UpdateRouteInput:
+		if v == nil {
+			return nil, errors.New("update-route input is nil; send its declared request value")
+		}
+		input = *v
+	default:
+		return nil, errors.New("update-route input has the wrong type; send its declared request value")
+	}
+	return s.handleUpdateRoute(ctx, proc, &input)
+}
+
+// handleUpdateRoute is the core update-route evaluator shared by opUpdateRoute
+// (JSON socket + JSON Direct) and nativeUpdateRoute (typed DirectBridge).
+func (s *Server) handleUpdateRoute(ctx context.Context, proc *process.Process, input *rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+	if err := proc.RequirePeerDeclarations(); err != nil {
+		return nil, err
 	}
 	sender, err := plugin.ProcessSender(proc.Name()).WithDestination(input.DestinationOwner, input.DestinationSession)
 	if err != nil {
@@ -490,11 +520,11 @@ func (s *Server) opUpdateRoute(ctx context.Context, proc *process.Process, param
 	}
 	// Restrict update-route to UPDATE subcommands or borr/eorr markers before
 	// checking the bus send gate (Q-T4(b)).
-	dispatchCmd, err := updateRouteDispatchCommand(input, peer)
+	dispatchCmd, err := updateRouteDispatchCommand(*input, peer)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkEngineOpBusSend(s, proc, updateRouteBusMessage(input)); err != nil {
+	if err := checkEngineOpBusSend(s, proc, updateRouteBusMessage(*input)); err != nil {
 		return nil, err
 	}
 	cmdCtx := &CommandContext{

@@ -342,12 +342,22 @@ func (rs *routeServer) stopDepartures() {
 // command's opening tokens.
 type withdrawalGroup struct {
 	owner    uint64
-	fam      string
+	fam      family.Family
 	wireForm bool
 	addPath  bool
 	// generation is the departed session the group's entries belong to: a
 	// merged departure sends each session's entries under its own bound.
 	generation uint64
+}
+
+// withdrawalItem holds one route identity queued for a batched departure
+// command. Plain unicast prefixes keep their netip.Prefix directly so grouping
+// and sorting allocate no per-route string; wire hex and non-prefix text NLRIs
+// carry their pre-formatted text in raw.
+type withdrawalItem struct {
+	prefix   netip.Prefix
+	raw      string
+	isPrefix bool
 }
 
 // departureCommand is one pre-built batched withdrawal command ready to send
@@ -388,8 +398,10 @@ func compareWithdrawalGroup(a, b withdrawalGroup) int {
 	if c := cmp.Compare(a.generation, b.generation); c != 0 {
 		return c
 	}
-	if c := cmp.Compare(a.fam, b.fam); c != 0 {
-		return c
+	if a.fam != b.fam {
+		if c := cmp.Compare(a.fam.String(), b.fam.String()); c != 0 {
+			return c
+		}
 	}
 	if a.wireForm != b.wireForm {
 		if a.wireForm {
@@ -404,6 +416,63 @@ func compareWithdrawalGroup(a, b withdrawalGroup) int {
 		return -1
 	}
 	return 0
+}
+
+// compareWithdrawalItem orders items within a departure batch deterministically
+// without allocating strings for plain unicast prefixes.
+func compareWithdrawalItem(a, b withdrawalItem) int {
+	if a.isPrefix != b.isPrefix {
+		var ta, tb textbuf.Buffer
+		return cmp.Compare(withdrawalItemText(a, &ta), withdrawalItemText(b, &tb))
+	}
+	if a.isPrefix {
+		if c := a.prefix.Addr().Compare(b.prefix.Addr()); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.prefix.Bits(), b.prefix.Bits())
+	}
+	return cmp.Compare(a.raw, b.raw)
+}
+
+func withdrawalItemText(item withdrawalItem, tb *textbuf.Buffer) string {
+	if item.isPrefix {
+		return tb.Reset().Str("prefix ").Prefix(item.prefix).Slice()
+	}
+	return item.raw
+}
+
+// departureBatchCap returns an upper-bound byte size for one formatted batch
+// command so textbuf.Buffer allocates once with zero growth copies.
+func departureBatchCap(g withdrawalGroup, famStr string, legacy bool, batch []withdrawalItem) int {
+	const (
+		ipv4PrefixCap = 18 // "255.255.255.255/32"
+		ipv6PrefixCap = 43 // full IPv6 CIDR
+	)
+	size := len("update text")
+	switch {
+	case g.wireForm:
+		size = len("update hex nlri ") + len(famStr)
+		if g.addPath {
+			size += len(" addpath")
+		}
+	case legacy:
+		size += len(" nlri")
+	default:
+		size += len(" mp ") + len(famStr)
+	}
+	for _, item := range batch {
+		if item.isPrefix {
+			size += len(" del prefix ")
+			if item.prefix.Addr().Is4() {
+				size += ipv4PrefixCap
+			} else {
+				size += ipv6PrefixCap
+			}
+			continue
+		}
+		size += len(" del ") + len(item.raw)
+	}
+	return size
 }
 
 // sendBatchedWithdrawals groups withdrawal entries by family and command form
@@ -454,32 +523,32 @@ func buildDepartureCommands(entries map[withdrawalKey]withdrawalEntry) []departu
 		return nil
 	}
 
-	// Group by family and form for batched commands. String conversion on cold
-	// path only.
-	var tb textbuf.Buffer
-	byGroup := make(map[withdrawalGroup][]string)
+	// Group by family and form for batched commands. Plain unicast prefixes stay
+	// as netip.Prefix until final batch serialization, avoiding per-route string
+	// allocations across large table teardowns.
+	byGroup := make(map[withdrawalGroup][]withdrawalItem, 2)
 	for wk, entry := range entries {
 		// CIDR and native VPN identities retain the latest announcement's hex.
 		if entry.wire != "" {
-			g := withdrawalGroup{fam: wk.fam.String(), wireForm: true, addPath: entry.addPath,
+			g := withdrawalGroup{fam: wk.fam, wireForm: true, addPath: entry.addPath,
 				owner: entry.owner, generation: entry.generation}
-			byGroup[g] = append(byGroup[g], entry.wire)
+			byGroup[g] = append(byGroup[g], withdrawalItem{raw: entry.wire})
 			continue
 		}
 		// An ADD-PATH unicast route has no text spelling that keeps its Path
 		// Identifier in a batch, so it goes out as its native NLRI.
 		if wk.nlriStr == "" && wk.addPath {
-			g := withdrawalGroup{fam: wk.fam.String(), wireForm: true, addPath: true,
+			g := withdrawalGroup{fam: wk.fam, wireForm: true, addPath: true,
 				owner: entry.owner, generation: entry.generation}
-			byGroup[g] = append(byGroup[g], addPathUnicastHex(wk.pathID, wk.prefix))
+			byGroup[g] = append(byGroup[g], withdrawalItem{raw: addPathUnicastHex(wk.pathID, wk.prefix)})
 			continue
 		}
-		g := withdrawalGroup{fam: wk.fam.String(), wireForm: wk.wireForm, addPath: wk.addPath,
+		g := withdrawalGroup{fam: wk.fam, wireForm: wk.wireForm, addPath: wk.addPath,
 			owner: entry.owner, generation: entry.generation}
 		if wk.nlriStr == "" {
-			byGroup[g] = append(byGroup[g], tb.Reset().Str("prefix ").Prefix(wk.prefix).String())
+			byGroup[g] = append(byGroup[g], withdrawalItem{prefix: wk.prefix, isPrefix: true})
 		} else {
-			byGroup[g] = append(byGroup[g], wk.nlriStr)
+			byGroup[g] = append(byGroup[g], withdrawalItem{raw: wk.nlriStr})
 		}
 	}
 
@@ -500,14 +569,16 @@ func buildDepartureCommands(entries map[withdrawalKey]withdrawalEntry) []departu
 		// same peer-down emits a different byte sequence on every run:
 		// unreadable in a log, and untestable on the wire. Cold path, once per
 		// peer-down across all targets.
-		slices.Sort(nlris)
+		slices.SortFunc(nlris, compareWithdrawalItem)
+		famStr := g.fam.String()
+		legacy := !g.wireForm && textparse.LegacyNLRISection(famStr, false)
 		for i := 0; i < len(nlris); i += withdrawalBatchSize {
 			end := min(i+withdrawalBatchSize, len(nlris))
 			batch := nlris[i:end]
 
-			buf.Reset()
+			buf.Reset(departureBatchCap(g, famStr, legacy, batch))
 			if g.wireForm {
-				buf.Str("update hex nlri ").Str(g.fam)
+				buf.Str("update hex nlri ").Str(famStr)
 				if g.addPath {
 					// RFC 7911 Section 3: tells the receiving sizer that each
 					// NLRI opens with a 4-octet path identifier.
@@ -517,14 +588,18 @@ func buildDepartureCommands(entries map[withdrawalKey]withdrawalEntry) []departu
 				// RFC 4271 Section 4.3: IPv4 unicast is withdrawn in the Withdrawn Routes
 				// field, ze's `nlri` section; every other family in MP_UNREACH_NLRI (`mp`).
 				buf.Str("update text")
-				if textparse.LegacyNLRISection(g.fam, false) {
+				if legacy {
 					buf.Str(" nlri")
 				} else {
-					buf.Str(" mp ").Str(g.fam)
+					buf.Str(" mp ").Str(famStr)
 				}
 			}
-			for _, p := range batch {
-				buf.Str(" del ").Str(p)
+			for _, item := range batch {
+				if item.isPrefix {
+					buf.Str(" del prefix ").Prefix(item.prefix)
+				} else {
+					buf.Str(" del ").Str(item.raw)
+				}
 			}
 			commands = append(commands, departureCommand{
 				owner:      g.owner,
