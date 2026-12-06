@@ -18,10 +18,13 @@
 # PREVENTS: HandleAdminExecute building the command from the URL path alone,
 # so the typed value is dropped in silence and the daemon answers for the
 # bare command. The web suite starts `ze start --web-only`, whose dispatcher
-# (webOnlyDispatcher, cmd/ze/hub/service_web.go) answers every operational
-# command with the standalone-mode message, so the answer the card carries is
-# that message: it proves the POST reached the dispatcher and its answer came
-# back to the card, and the title proves what the dispatcher was handed.
+# (webOnlyDispatcher, cmd/ze/hub/service_web.go) sends the command through the
+# native command registry, and only a command that registry does not hold gets
+# the refusal that it needs a running daemon with a loaded configuration.
+# `clear firewall domain-group` is not held there, so the answer the card
+# carries is that refusal: it proves the POST reached the dispatcher and its
+# answer came back to the card, and the title proves what the dispatcher was
+# handed.
 
 option=timeout:value=30s
 
@@ -32,5 +35,5 @@ expect=element:text=A group from the firewall configuration.
 action=fill:id=param-name:value=blocked
 action=click:text=Execute
 expect=element:text=clear firewall domain-group name blocked
-expect=element:text=running in standalone mode
+expect=element:text=This command needs a running daemon with a loaded configuration.
 expect=element:not-text=panic

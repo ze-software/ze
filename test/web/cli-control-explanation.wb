@@ -14,8 +14,8 @@ action=press:id=terminal-input:key=Escape
 action=fill:id=terminal-input:value=exit
 action=press:id=terminal-input:key=Enter
 expect=element:text=ze>
-action=fill:id=terminal-input:value=show ver
+action=fill:id=terminal-input:value=show upti
 action=press:id=terminal-input:key=Tab
 action=press:id=terminal-input:key=?
-expect=element:text=You can verify which release is deployed on this box.
+expect=element:text=Returns the start time and elapsed uptime.
 expect=element:text=ze>

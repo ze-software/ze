@@ -30,18 +30,18 @@ expect=element:text=cost accepts a value in 1..65535
 expect=element:text=fix: set ospf interfaces interface eth0 cost <1..65535>
 
 # An accepted value makes the later readback prove that refusal kept the leaf.
-action=fill:id=terminal-input:value=set exabgp bridge process p1 run "/bin/echo length-browser-sentinel"
+action=fill:id=terminal-input:value=set bgp peer p1 capture directory /var/tmp/length-browser-sentinel
 action=press:id=terminal-input:key=Enter
 action=wait
-expect=element:text=set exabgp bridge process p1 run /bin/echo length-browser-sentinel
+expect=element:text=set bgp peer p1 capture directory /var/tmp/length-browser-sentinel
 
-action=fill:id=terminal-input:value=set exabgp bridge process p1 run ""
+action=fill:id=terminal-input:value=set bgp peer p1 capture directory ""
 action=press:id=terminal-input:key=Enter
 action=wait
 # Read quoted output from the DOM without accessibility serialization escapes.
-expect=html:contains=exabgp bridge process p1 run: "" is outside the accepted length (0 characters)
-expect=element:text=run accepts 1..4096 characters
-expect=element:text=fix: set exabgp bridge process p1 run <1..4096 characters>
+expect=html:contains=bgp peer p1 capture directory: "" is outside the accepted length (0 characters)
+expect=element:text=directory accepts 1..4096 characters
+expect=element:text=fix: set bgp peer p1 capture directory <1..4096 characters>
 
 action=fill:id=terminal-input:value=set l2tp shaper default-rate fast
 action=press:id=terminal-input:key=Enter
@@ -57,5 +57,5 @@ expect=element:not-text=default-rate fast
 expect=element:text=length-browser-sentinel
 
 # A fresh server render must read the accepted value, not the empty attempt.
-action=open:path=/show/exabgp/bridge/process/p1/
-expect=html:contains=value="/bin/echo length-browser-sentinel"
+action=open:path=/show/bgp/peer/p1/capture/
+expect=html:contains=value="/var/tmp/length-browser-sentinel"

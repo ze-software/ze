@@ -15,10 +15,12 @@
 # the bare `system command help`, which the daemon refuses with its usage line
 # (plan/journal/command-takes-an-untyped-positional-value.md, 2026-09-15).
 # The web suite starts `ze start --web-only`, whose dispatcher
-# (webOnlyDispatcher, cmd/ze/hub/service_web.go) answers every operational
-# command with the standalone-mode message, so the answer the card carries is
-# that message: it proves the POST reached the dispatcher and the title proves
-# what the dispatcher was handed. The daemon's own answer to both forms is
+# (webOnlyDispatcher, cmd/ze/hub/service_web.go) sends the command through the
+# native command registry, which serves `system command help`. Its answer names
+# the typed value: `list` is no full command name, so the card carries
+# `unknown command: list`. That proves the POST reached the command's handler
+# with the typed value, and the title proves what the dispatcher was handed.
+# The daemon's own answer to both forms is
 # TestCommandHelpAnswersTheKeywordForm
 # (internal/component/plugin/server/command_help_argument_test.go).
 
@@ -31,5 +33,5 @@ expect=element:text=as command list prints it
 action=fill:id=param-name:value=list
 action=click:text=Execute
 expect=element:text=system command help name list
-expect=element:text=running in standalone mode
+expect=element:text=unknown command: list
 expect=element:not-text=panic

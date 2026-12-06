@@ -10,19 +10,22 @@ action=open:path=/cli
 action=fill:id=terminal-input:value=configure
 action=press:id=terminal-input:key=Enter
 action=wait
-action=fill:id=terminal-input:value=set policy prefix-list browser-prefix entry 192.0.2.0/24 action accept
+action=fill:id=terminal-input:value=set policy statement browser-prefix rule r1 action accept
 action=press:id=terminal-input:key=Enter
 action=wait
-action=open:path=/show/policy/prefix-list/browser-prefix/entry/
+action=fill:id=terminal-input:value=set policy statement browser-prefix rule r1 when prefix 192.0.2.0/24 ge 24
+action=press:id=terminal-input:key=Enter
+action=wait
+action=open:path=/show/policy/statement/browser-prefix/rule/r1/when/prefix/
 expect=element:text=192.0.2.0/24
 action=click:text=192.0.2.0/24
 action=wait
 expect=html:contains=192.0.2.0%2F24
-expect=element:id=input-policy-sprefix--list-sbrowser--prefix-sentry-s192-d0-d2-d0-x252F24-sge
-action=fill:id=input-policy-sprefix--list-sbrowser--prefix-sentry-s192-d0-d2-d0-x252F24-sge:value=25
-action=press:id=input-policy-sprefix--list-sbrowser--prefix-sentry-s192-d0-d2-d0-x252F24-sge:key=Enter
+expect=element:id=input-policy-sstatement-sbrowser--prefix-srule-sr1-swhen-sprefix-s192-d0-d2-d0-x252F24-sge
+action=fill:id=input-policy-sstatement-sbrowser--prefix-srule-sr1-swhen-sprefix-s192-d0-d2-d0-x252F24-sge:value=25
+action=press:id=input-policy-sstatement-sbrowser--prefix-srule-sr1-swhen-sprefix-s192-d0-d2-d0-x252F24-sge:key=Enter
 action=wait
-action=open:path=/show/policy/prefix-list/browser-prefix/entry/192.0.2.0%2F24/
+action=open:path=/show/policy/statement/browser-prefix/rule/r1/when/prefix/192.0.2.0%2F24/
 expect=html:contains=value="25"
 action=open:path=/cli
 action=fill:id=terminal-input:value=configure
