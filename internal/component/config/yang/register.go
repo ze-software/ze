@@ -3,6 +3,7 @@
 package yang
 
 import (
+	"reflect"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -48,10 +49,28 @@ func RegisteredCompiledModules() []*model.Module {
 	return modules
 }
 
-// IsRegisteredCompiledModule reports whether module is the exact declaration
-// passed to the registry during init.
+// IsRegisteredCompiledModule reports whether module matches a declaration
+// passed to the registry during init, either directly or as a detached copy
+// returned by registry snapshots or plugin lookups.
 func IsRegisteredCompiledModule(module *model.Module) bool {
-	return slices.Contains(compiledModules, module)
+	if module == nil {
+		return false
+	}
+	for _, registered := range compiledModules {
+		if registered == module {
+			return true
+		}
+		if registered.Name != module.Name {
+			continue
+		}
+		if !slices.Equal(registered.Sources, module.Sources) {
+			continue
+		}
+		if reflect.DeepEqual(registered, module) {
+			return true
+		}
+	}
+	return false
 }
 
 // ModuleRegistrar reports the package whose init registered the named module.

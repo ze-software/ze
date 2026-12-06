@@ -85,6 +85,35 @@ func TestModuleRegistrationRetainsProvenance(t *testing.T) {
 	require.False(t, forged)
 }
 
+// TestIsRegisteredCompiledModuleMatchesDetachedClone verifies that
+// IsRegisteredCompiledModule recognizes detached copies of registered compiled
+// modules (such as clones returned by plugin registry lookups) while rejecting
+// nil, unregistered, and tampered declarations.
+//
+// VALIDATES: detached copies of a registered module return true; nil, unknown
+// names, and modified sources or metadata return false.
+// PREVENTS: pointer-identity checks refusing detached clones from
+// registry.Lookup / plugin.GetInternalPluginYANG in `ze plugin test`.
+func TestIsRegisteredCompiledModuleMatchesDetachedClone(t *testing.T) {
+	modules := yang.RegisteredCompiledModules()
+	require.NotEmpty(t, modules)
+
+	detached := modules[0]
+	require.True(t, yang.IsRegisteredCompiledModule(detached), "detached snapshot of registered module must match")
+	require.False(t, yang.IsRegisteredCompiledModule(nil), "nil module must not match")
+	require.False(t, yang.IsRegisteredCompiledModule(&model.Module{Name: "ze-unregistered-probe"}), "unregistered module must not match")
+
+	mutatedNS := *detached
+	mutatedNS.Namespace = "urn:ze:forged"
+	require.False(t, yang.IsRegisteredCompiledModule(&mutatedNS), "modified metadata must not match")
+
+	require.NotEmpty(t, detached.Sources)
+	mutatedSource := *detached
+	mutatedSource.Sources = slices.Clone(detached.Sources)
+	mutatedSource.Sources[0].Text = "forged YANG"
+	require.False(t, yang.IsRegisteredCompiledModule(&mutatedSource), "modified source text must not match")
+}
+
 func assertReadonlyModuleRegistrar(t *testing.T, module, want string) {
 	t.Helper()
 	got, found := yang.ModuleRegistrar(module)
