@@ -201,6 +201,16 @@ func TestA(t *testing.T) { t.Run("a", logA) }`, 1},
 import "testing"
 func again(t *testing.T) { t.Run("again", again) }
 func TestA(t *testing.T) { t.Run("a", again) }`, 1},
+	{"aliased testing import still counts as a failure path", `package p
+import gotesting "testing"
+func TestA(t *gotesting.T) { t.Fatal("x") }`, 0},
+	{"aliased testing import without an assertion still asserts nothing", `package p
+import gotesting "testing"
+func TestA(t *gotesting.T) { t.Log("x") }`, 1},
+	{"aliased testing import in a helper counts", `package p
+import gotesting "testing"
+func mustEq(t *gotesting.T) { t.Fatalf("ne") }
+func TestA(t *gotesting.T) { mustEq(t) }`, 0},
 }
 
 // crossCases pin the one-level follow into another first-party package. They
@@ -363,7 +373,7 @@ func countInert(src string, index *pkgIndex) (int, error) {
 		if !ok || !isTestFunc(fn) || hasEscape(fn, file) {
 			continue
 		}
-		if !canFail(fn.Body, sc.withTesting(testingIdents(fn)), helperDepth) {
+		if !canFail(fn.Body, sc.withTesting(testingIdents(fn, sc.imports)), helperDepth) {
 			count++
 		}
 	}

@@ -38,6 +38,13 @@ func (f fakeServiceFileInfo) ModTime() time.Time { return time.Time{} }
 func (f fakeServiceFileInfo) IsDir() bool        { return f.isDir }
 func (f fakeServiceFileInfo) Sys() any           { return nil }
 
+// TestHelperServiceQueryProcess is the subprocess entry point spawned by
+// buildHelperQueryCmd to simulate bounded, oversized, failing, and slow
+// systemctl output.
+//
+// test-asserts-nothing: subprocess helper entry point;
+// TestDoctorServiceQueryFailures asserts its stdout cap, stderr diagnostics,
+// and timeout handling.
 func TestHelperServiceQueryProcess(t *testing.T) {
 	mode := os.Getenv(serviceQueryHelperEnv)
 	if mode == "" {

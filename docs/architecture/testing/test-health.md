@@ -47,8 +47,8 @@ red.
 Benchmarks and fuzz targets are exempt: a benchmark measures, and a fuzz target
 delegates its oracle to the engine. Assertion helpers are followed at most two
 calls deep, so a scenario helper can delegate to an assertion helper. Recursive
-or deeper chains stay bounded. Import aliases are resolved so `require` under
-a different name still counts.
+or deeper chains stay bounded. Import aliases are resolved so `testing` or
+`require` under a different name still counts.
 A helper is judged with the imports of the file that declares it, so a test
 whose own file imports only `testing` is credited when a helper in a sibling
 file asserts through testify. Testing-receiver names come from the helper's own

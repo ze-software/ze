@@ -149,7 +149,11 @@ func packageFuncs(parsed map[string]*ast.File, order []string) map[pkgKey]map[st
 // including the parameters of subtest closures
 // (`t.Run("x", func(t *testing.T) {...})`), since those routinely rebind the
 // name. ast.Inspect descends into FuncLit, so one pass covers them all.
-func testingIdents(node ast.Node) map[string]bool {
+//
+// imports maps the file's local package names to their import paths, so a test
+// file that aliases the standard library (`gotesting "testing"`, required inside
+// a package named `testing`) still resolves its testing receivers.
+func testingIdents(node ast.Node, imports map[string]string) map[string]bool {
 	out := map[string]bool{}
 	ast.Inspect(node, func(node ast.Node) bool {
 		fnType, ok := node.(*ast.FuncType)
@@ -167,7 +171,10 @@ func testingIdents(node ast.Node) map[string]bool {
 				continue
 			}
 			pkg, isIdent := selector.X.(*ast.Ident)
-			if !isIdent || pkg.Name != "testing" {
+			if !isIdent {
+				continue
+			}
+			if !isTestingImport(pkg.Name, imports) {
 				continue
 			}
 			switch selector.Sel.Name {
@@ -189,6 +196,15 @@ func testingIdents(node ast.Node) map[string]bool {
 		return true
 	})
 	return out
+}
+
+// isTestingImport reports whether name refers to the standard library "testing"
+// package in the file whose imports are given.
+func isTestingImport(name string, imports map[string]string) bool {
+	if imports == nil {
+		return name == "testing"
+	}
+	return imports[name] == "testing"
 }
 
 // union merges two identifier sets without mutating either.
@@ -280,12 +296,13 @@ func fileImports(file *ast.File) map[string]string {
 }
 
 // crossHelper is a function in another first-party package that canFail may
-// follow. Its file's assertion aliases travel with it: a helper imports its own
-// assertion library, and judging its body under the CALLER's aliases would
-// credit the wrong names.
+// follow. Its file's assertion aliases and imports travel with it: a helper
+// imports its own assertion library and may alias "testing", and judging its
+// body under the CALLER's imports would credit or miss the wrong names.
 type crossHelper struct {
 	decl    *ast.FuncDecl
 	aliases map[string]bool
+	imports map[string]string
 }
 
 // pkgIndex resolves a first-party import path to the functions its non-test
@@ -367,14 +384,14 @@ func (p *pkgIndex) funcs(importPath string) map[string]crossHelper {
 		if parseErr != nil {
 			continue
 		}
-		aliases := assertAliases(file)
+		aliases, imports := assertAliases(file), fileImports(file)
 		for _, decl := range file.Decls {
 			fn, isFunc := decl.(*ast.FuncDecl)
 			if !isFunc || fn.Body == nil || fn.Recv != nil {
 				continue
 			}
 			if _, seen := out[fn.Name.Name]; !seen {
-				out[fn.Name.Name] = crossHelper{decl: fn, aliases: aliases}
+				out[fn.Name.Name] = crossHelper{decl: fn, aliases: aliases, imports: imports}
 			}
 		}
 	}
@@ -400,7 +417,7 @@ type scope struct {
 func (s scope) inHelperFile(helper pkgHelper) scope {
 	s.aliases = helper.aliases
 	s.imports = helper.imports
-	s.testing = testingIdents(helper.decl)
+	s.testing = testingIdents(helper.decl, helper.imports)
 	return s
 }
 
@@ -564,6 +581,6 @@ func selectorCanFail(fun *ast.SelectorExpr, sc scope, depth int) bool {
 	if !known {
 		return false
 	}
-	inner := scope{aliases: helper.aliases, testing: testingIdents(helper.decl), index: sc.index}
+	inner := scope{aliases: helper.aliases, imports: helper.imports, testing: testingIdents(helper.decl, helper.imports), index: sc.index}
 	return canFail(helper.decl.Body, inner, depth-1)
 }

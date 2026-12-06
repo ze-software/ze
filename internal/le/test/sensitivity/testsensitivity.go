@@ -145,7 +145,10 @@ func Scan(root string, population Population) (Result, error) {
 					continue
 				}
 				result.TestsScanned++
-				if hasEscape(fn, file) || canFail(fn.Body, sc.withTesting(testingIdents(fn)), helperDepth) {
+				if hasEscape(fn, file) {
+					continue
+				}
+				if canFail(fn.Body, sc.withTesting(testingIdents(fn, sc.imports)), helperDepth) {
 					continue
 				}
 				result.AssertNothing = append(result.AssertNothing, Finding{
