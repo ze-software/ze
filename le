@@ -580,9 +580,12 @@ lock_busy() {
 # Builds HEAD into bin/builds under the lock, which the caller holds, and keeps
 # the lock's time fresh for as long as that takes. $1 is the platform suffix.
 # The heartbeat holds none of the caller's output, so a caller reading this
-# call through a pipe never waits on it.
+# call through a pipe never waits on it. The missing-Go refusal comes first,
+# before any external program runs: a PATH without go is often a bare one, and
+# a `cat: not found` there would hide the refusal that names the repair.
 build_head() {
-	builder_pid=$(cat "$lock/pid") || return 1
+	require_go "$root" || return 1
+	read -r builder_pid <"$lock/pid" || return 1
 	lock_heartbeat "$builder_pid" </dev/null >/dev/null 2>&1 &
 	heartbeat_pid=$!
 	build_status=0
@@ -596,7 +599,6 @@ build_head() {
 # passed, and the staging directory goes either way. The export sits in the
 # lock, so it is removed only while this process still owns the lock.
 build_published() {
-	require_go "$root" || return 1
 	head_commit=$(git -C "$root" rev-parse --verify 'HEAD^{commit}') || return 1
 	head_sha=$(git -C "$root" rev-parse --short "$head_commit") || return 1
 	head_stamp=$(TZ=UTC git -C "$root" log -1 --date=format-local:%Y%m%dT%H%M%SZ --format=%cd "$head_commit") || return 1
