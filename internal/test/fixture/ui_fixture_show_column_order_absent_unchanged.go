@@ -44,11 +44,26 @@ func runShowColumnOrderAbsentUnchanged(ctx context.Context) (retErr error) {
 	}
 	defer os.RemoveAll(cwd) //nolint:errcheck // fixture cleanup
 
-	config := `bgp {
+	config := `bus {
+    endpoint healthcheck {
+        internal bgp-healthcheck
+    }
+}
+
+bgp {
     router-id 192.0.2.254
     session {
         asn {
             local 65000
+        }
+    }
+    healthcheck {
+        probe p1 {
+            command "true"
+            group transit
+            interval 60
+            rise 1
+            fall 1
         }
     }
     group transit {
@@ -150,27 +165,48 @@ system {
 		envConfigDir:   cwd,
 	})
 
-	code, out, stderr, err := uiShowColumnOrderAbsentUnchangedRunCaptured(
-		ctx,
-		cliEnv,
-		"",
-		"ze", "cli", "-c", "show bgp peer 192.0.2.1 detail | text",
+	// bgp-healthcheck applies probe configuration on its plugin goroutine,
+	// so wait until the named probe answers before inspecting its field order.
+	var (
+		out      string
+		lastCode int
+		lastOut  string
+		lastErr  string
 	)
+	probeReady, err := uiShowColumnOrderAbsentUnchangedPoll(ctx, WaitAttempts(50, 100*time.Millisecond, 200), 100*time.Millisecond, func() (bool, error) {
+		probeCode, stdout, probeStderr, runErr := uiShowColumnOrderAbsentUnchangedRunCaptured(
+			ctx,
+			cliEnv,
+			"",
+			"ze", "cli", "-c", "show bgp healthcheck p1 | text",
+		)
+		if runErr != nil {
+			return false, fmt.Errorf("run show bgp healthcheck p1: %w", runErr)
+		}
+		if probeCode != 0 {
+			lastCode = probeCode
+			lastOut = stdout
+			lastErr = probeStderr
+			return false, nil
+		}
+		out = stdout
+		return true, nil
+	})
 	if err != nil {
-		return fmt.Errorf("run show bgp peer detail: %w", err)
+		return err
 	}
-	if code != 0 {
-		return fmt.Errorf("show bgp peer detail exit=%d: %s%s", code, out, stderr)
+	if !probeReady {
+		return fmt.Errorf("show bgp healthcheck p1 never became ready (exit=%d: %s%s)", lastCode, lastOut, lastErr)
 	}
 	keys := recordKeys(out)
 	if len(keys) <= 5 {
-		return fmt.Errorf("the detail record is too small to say anything: %q", out)
+		return fmt.Errorf("the healthcheck probe record is too small to say anything: %q", out)
 	}
 	if !alphabetical(keys) {
 		return fmt.Errorf("a command that declares no order rendered out of alphabetical order: %v", keys)
 	}
 
-	code, out, stderr, err = uiShowColumnOrderAbsentUnchangedRunCaptured(
+	code, out, stderr, err := uiShowColumnOrderAbsentUnchangedRunCaptured(
 		ctx,
 		cliEnv,
 		"",
