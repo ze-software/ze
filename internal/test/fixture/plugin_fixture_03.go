@@ -54,6 +54,7 @@ func init() {
 	Register("plugin/rfc6793-ingest-collapse", observe03("shutdown-after-up", routeServerObserver03(2, true)), StopsDaemon)
 	Register("plugin/rfc6793-narrow-to-old-speaker", observe03("shutdown-after-up", routeServerObserver03(2, true)), StopsDaemon)
 	Register("plugin/rfc6793-no-as4path-from-new-speaker", observe03("shutdown-after-up", routeServerObserver03(2, true)), StopsDaemon)
+	Register("plugin/rib-rail-two-octet-source", observe03("shutdown-after-up", routeServerObserver03(2, true)), StopsDaemon)
 }
 
 func observe03(name string, scenario ObserverScenario) Driver {

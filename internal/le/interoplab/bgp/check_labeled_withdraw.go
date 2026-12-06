@@ -62,6 +62,9 @@ func checkLabeledWithdrawCompatibility(ctx context.Context, check *interoplab.Ch
 	neighbor := networkHostAddress(check.Network, 2)
 	injector := networkHostAddress(check.Network, 9)
 	if err := waitContains(ctx, check.Lab, peerFRR, frrNeighborCommand(neighbor), 90*time.Second, "BGP state = Established"); err != nil {
+		if frrLog, logErr := check.Lab.Query(ctx, peerFRR, []string{cmdCat, frrLogPath}, nil); logErr == nil && frrLog != "" {
+			return fmt.Errorf("%w\n--- %s ---\n%s", err, frrLogPath, frrLog)
+		}
 		return err
 	}
 	generation, err := queryFRRSessionGeneration(ctx, check.Lab, neighbor)

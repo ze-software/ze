@@ -167,6 +167,7 @@ const gobgpDetailEstablished = "BGP state = SESSION_STATE_ESTABLISHED"
 const (
 	containerInterface = "eth0"
 	ipActionAdd        = "add"
+	ipActionReplace    = "replace"
 	ipActionSet        = "set"
 	ipFamilyInet       = "inet"
 	ipFamilyMPLS       = "mpls"

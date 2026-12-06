@@ -1,0 +1,149 @@
+# QUESTION: Does ordinary bgp-rib selected-route dissemination (no bgp-rs or rs-client)
+# relay a route learned from a two-octet eBGP peer (AS_PATH [65001, AS_TRANS] + AS4_PATH
+# [65001, 4200000123]) to a four-octet eBGP peer with the reconciled four-octet AS_PATH
+# [65000, 65001, 4200000123], no AS4_PATH attribute, and NEXT_HOP set to the eBGP local
+# address? A unit test cannot prove the live ingest collapse, bus delivery, static
+# next-hop resolution, best-path election, and eBGP selected-route wire encoding work
+# together across two real TCP peers.
+#
+# VALIDATES: RFC 6793 Sections 4.1 and 4.2.3 on ordinary bgp-rib selected-route
+# dissemination -- the AS_PATH / AS4_PATH pair from a two-octet peer is reconciled once
+# at ingest, elected by bgp-rib, and transmitted to a four-octet eBGP peer with local AS
+# 65000 prepended and without AS4_PATH.
+# PREVENTS: bgp-rib selected-route dissemination dropping the reconciled four-octet AS
+# number, widening AS_TRANS (23456) onto a four-octet session, or leaking AS4_PATH to a
+# NEW speaker.
+#
+# Companion to test/plugin/rfc6793-ingest-collapse.ci (bgp-rs route-server rail) and
+# test/plugin/rfc6793-narrow-to-old-speaker.ci (bgp-rib 2-octet to 2-octet narrowing).
+
+# Linux-only: static `next { interface lo { } }` resolves loopback `lo` via the Linux netlink socket.
+option=needs-linux
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=2
+option=timeout:value=45s
+option=bind:value=0.0.0.0
+option=conn_map:value=remote-ip
+# Hold both sessions open after each expectation completes until the compiled observer
+# confirms both EORs and the forwarded UPDATE and requests graceful shutdown.
+option=linger:value=true
+
+# Source peer (conn=1), the OLD speaker (asn4 disable):
+#   40 01 01 00                        ORIGIN igp
+#   40 02 06 0202 FDE9 5BA0            AS_PATH [65001, AS_TRANS], two-octet
+#   40 03 04 01010101                  NEXT_HOP 1.1.1.1
+#   C0 11 0A 0202 0000FDE9 FA56EA7B    AS4_PATH [65001, 4200000123]
+#   18 0A0000                          NLRI 10.0.0.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003C0200000021400101004002060202FDE95BA040030401010101C0110A02020000FDE9FA56EA7B180A0000
+
+# Source peer's own End-of-RIB (conn=1).
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+
+# Receiver peer (conn=2), the NEW speaker (4-octet ASN4 enabled), asserted by full
+# wire byte-equality:
+#   40 01 01 00                               ORIGIN igp
+#   40 02 0E 0203 0000FDE8 0000FDE9 FA56EA7B  AS_PATH [65000, 65001, 4200000123], four-octet
+#   40 03 04 7F00000C                         NEXT_HOP 127.0.0.12 (bgp-rib eBGP local address)
+#   18 0A0000                                 NLRI 10.0.0.0/24
+# No AS4_PATH (RFC 6793 Section 4.1 MUST NOT between NEW BGP speakers).
+# attr len = 4 + 17 + 7 = 28 = 0x1C; total = 19 + 2 + 2 + 28 + 4 = 55 = 0x37.
+expect=bgp:conn=2:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001C4001010040020E02030000FDE80000FDE9FA56EA7B4003047F00000C180A0000
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send {
+			message bgp:update {
+				to none;
+			}
+		}
+	}
+	endpoint shutdown-after-up {
+		external {
+			run "le test fixture plugin/rib-rail-two-octet-source";
+		}
+		encoding json;
+	}
+}
+fib {
+	dummy { }
+}
+static {
+	table default {
+		route 1.1.1.1/32 { next { interface lo { } } }
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer source-old {
+		connection {
+			remote {
+				ip 127.0.0.1;
+			}
+			local {
+				ip 127.0.0.1;
+				accept false;
+			}
+		}
+		session {
+			asn {
+				local 65000;
+				remote 65001;
+			}
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				asn4 disable;
+				graceful-restart disable;
+			}
+		}
+		behavior {
+			group-updates disable;
+		}
+	}
+	peer receiver-new {
+		connection {
+			remote {
+				ip 127.0.0.2;
+			}
+			local {
+				ip 127.0.0.12;
+				accept false;
+			}
+		}
+		session {
+			asn {
+				local 65000;
+				remote 65002;
+			}
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable;
+			}
+		}
+		behavior {
+			group-updates disable;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=45s
+expect=exit:code=0
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

@@ -33,7 +33,7 @@ router bgp 65003
  no bgp default ipv4-unicast
  no bgp ebgp-requires-policy
  no bgp enforce-first-as
- neighbor 2001:db8:a::1 remote-as 65001
+ neighbor 2001:db8:a::1 remote-as 65002
  neighbor 2001:db8:a::1 passive
  address-family ipv6 unicast
   neighbor 2001:db8:a::1 activate
@@ -41,30 +41,38 @@ router bgp 65003
 !
 `
 
+// Speaker S uses AS 65002 rather than 65001 because rs-client true treats
+// <local-as>:X as an RFC 7947 Euro-IX control community; 65001:7 stays an
+// ordinary transitive completion marker on the control route.
 const jointSubnetFRRZeConfig = `bus {
  endpoint rs { internal bgp-rs; }
 }
 bgp {
  router-id 203.0.113.253;
+ # RFC 8212: an EBGP direction with no policy is refused; this fixture relays routes.
+ filter {
+  import { final accept; }
+  export { filters [ next-hop:unchanged ]; final accept; }
+ }
  peer inject {
   connection { remote { ip GLOBAL; port PORT; } local { ip SOURCE_LOCAL; accept false; } }
   session {
-   asn { local 65001; remote 65004; }
+   rs-client true;
+   asn { local 65002; remote 65004; }
    router-id 10.254.5.1;
    family { ipv6/unicast { prefix { maximum 10000; } } }
   }
-  filter { export { filters [ next-hop:unchanged ]; final accept; } }
   behavior { rs-fast-path enable; }
   timer { connect-retry 2; }
  }
  peer receive {
   connection { remote { ip 2001:db8:a::2; port PORT; } local { ip 2001:db8:a::1; accept false; } }
   session {
-   asn { local 65001; remote 65003; }
+   rs-client true;
+   asn { local 65002; remote 65003; }
    router-id 10.254.5.1;
    family { ipv6/unicast { prefix { maximum 10000; } } }
   }
-  filter { export { filters [ next-hop:unchanged ]; final accept; } }
   behavior { rs-fast-path enable; }
   timer { connect-retry 2; }
  }
@@ -430,14 +438,17 @@ func jointSubnetFRRCommand(parent context.Context, argv []string, namespace *tes
 	if err := netns.Set(namespace.ns); err != nil {
 		return nil, err
 	}
-	var output jointSubnetFRRBuffer
+	var output, stderr jointSubnetFRRBuffer
 	command := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // the fixture chooses the program and its arguments
-	command.Stdout, command.Stderr = &output, &output
+	command.Stdout, command.Stderr = &output, &stderr
 	runErr := command.Run()
 	if err := netns.Set(orig); err != nil {
 		return nil, err
 	}
 	if runErr != nil {
+		if stderr.used > 0 {
+			return output.data[:output.used], fmt.Errorf("FRR command %q: %w (stderr: %s)", argv, runErr, strings.TrimSpace(string(stderr.data[:stderr.used])))
+		}
 		return output.data[:output.used], fmt.Errorf("FRR command %q: %w", argv, runErr)
 	}
 	return output.data[:output.used], nil

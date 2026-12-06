@@ -232,6 +232,28 @@
   },
   {
     "rid": "RFC2545-3-2",
+    "polarity": "negative",
+    "unit": "internal/core/bgp/attribute/rfc2545_mpnlri_test.go::TestRFC2545RejectsInvalidIPv6NextHopLengths",
+    "unit-sha": "c6fae7b44323a55d",
+    "claim-sha": "d347c7079c2c3e1c",
+    "route": "revert",
+    "producer": "internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.ValidateNextHops",
+    "producer-sha": "0e386620ae01bb4b",
+    "break": "body of MPReachNLRI.ValidateNextHops replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2545-3-2",
+    "polarity": "positive",
+    "unit": "internal/core/bgp/attribute/rfc2545_mpnlri_test.go::TestRFC2545WriteToNextHopLengthOctet",
+    "unit-sha": "e3c924e5143c5126",
+    "claim-sha": "1454cbb636ba7e6f",
+    "route": "revert",
+    "producer": "internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.WriteTo",
+    "producer-sha": "9ae401765f3b7014",
+    "break": "body of MPReachNLRI.WriteTo replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2545-3-2",
     "polarity": "positive",
     "unit": "internal/le/interoplab/bgp/check_rfc.go::checkRFC2545NextHops",
     "unit-sha": "bee8f5c56f378919",

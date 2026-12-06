@@ -1,0 +1,15 @@
+{
+  "note": "Independent audit against draft-simpson-idr-flowspec-redirect-02 Section 3 ('It MUST be possible to disable this additional validation check on a per-EBGP session basis.'). Verified producers (rib/yang/ze-rib.yang flowspec-redirect-check-fields, rib_flowspec_redirect.go::parseFlowSpecRedirectConfig, flowSpecRedirectLevel, flowSpecRedirectChecked, config_tx.go, rib_flowspec_validation.go::reconcileFlowSpecs) and all three tagged tests. Positive TestDraftSimpsonFlowSpecRedirectPerSessionDisable proves setting flowspec-redirect-check enabled false on one peer overrides a group-level enabled true while leaving a sibling EBGP peer in the same group checked. Negative TestDraftSimpsonFlowSpecRedirectPerSessionDisableRejectsInvalidAndIsolatesPeers proves flowSpecRedirectLevel rejects non-boolean values ('maybe', 42, 'yes') with an error rather than silently disabling validation and proves disabling one peer leaves another EBGP session enabled. Positive test/plugin/flowspec-redirect-check-disabled.ci runs the identical live EBGP exchange as flowspec-redirect-check-refused.ci with flowspec-redirect-check { enabled false } on the source peer (and flowspec-redirect-next-hop true on the receiver) and asserts exact wire hex on the receiver carrying MP_REACH next hop 192.0.2.77 (04 C000024D) and EXT_COMMUNITY 0x0800 (C01008 0800000000000000), proving the per-session disable switch reaches the RIB check in the running daemon. Q1-Q4 satisfied; polarity pairs intact. Source-level judgment only.",
+  "requirement_sha": "08e8930e40fc2f89",
+  "tests": {
+    "internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go::TestDraftSimpsonFlowSpecRedirectPerSessionDisable": "ea3b21ef9c19b864",
+    "internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go::TestDraftSimpsonFlowSpecRedirectPerSessionDisableRejectsInvalidAndIsolatesPeers": "ea3b21ef9c19b864",
+    "test/plugin/flowspec-redirect-check-disabled.ci": "bc4477eaebb0ba42"
+  },
+  "units": {
+    "internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go::TestDraftSimpsonFlowSpecRedirectPerSessionDisable": "df6e446d5d335eee",
+    "internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go::TestDraftSimpsonFlowSpecRedirectPerSessionDisableRejectsInvalidAndIsolatesPeers": "4b5edca41cd5c942",
+    "test/plugin/flowspec-redirect-check-disabled.ci": "bc4477eaebb0ba42"
+  },
+  "verdict": "enforced"
+}

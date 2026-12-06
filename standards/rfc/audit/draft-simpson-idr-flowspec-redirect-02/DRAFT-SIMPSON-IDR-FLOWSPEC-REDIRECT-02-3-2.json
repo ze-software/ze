@@ -1,0 +1,15 @@
+{
+  "note": "Independent audit against draft-simpson-idr-flowspec-redirect-02 Section 3 ('BGP speakers that support the redirect-to-IP extended community MUST also, by default, enforce the following check when receiving a flow-spec route from an EBGP peer: If the flow-spec route has an IP next-hop X and includes a redirect-to-IP extended community, then the BGP speaker SHOULD discard the redirect-to-ip extended community (and not propagate it further with the flow-spec route) if the last AS in the AS_PATH or AS4_PATH attribute of the longest prefix match for X does not match the AS of the EBGP peer.'). Verified producers (rib_flowspec_redirect.go::flowSpecRedirectRefused, stripFlowSpecRedirect, flowSpecRedirectChecked, rib_flowspec_validation.go::reconcileFlowSpecs, reactor/forward_validation.go::flowSpecRuleBatch, reactor/forward_next_hop.go::discardRedirectAction) and all three tagged tests. Positive TestDraftSimpsonFlowSpecRedirectEBGPCheckAllowsPeerOrigin asserts empty config defaults to enabled (base=true, flowSpecRedirectChecked=true) and flowSpecRedirectRefused returns false when the longest matching unicast prefix for X originates in the peer AS (/24 peer match and /32 peer match beating /24 other AS). Negative TestDraftSimpsonFlowSpecRedirectEBGPCheckRefusesOtherOrigin asserts flowSpecRedirectRefused returns true for other-AS /24, other-AS /32 beating peer /24, missing covering route, and lastAS==0 (AS_SET/empty path), and asserts stripFlowSpecRedirect removes both C=0 and C=1 0x0800 communities while preserving sibling rate-limit. Negative test/plugin/flowspec-redirect-check-refused.ci exercises the live daemon EBGP default path with an RFC 8955/9117-valid FlowSpec rule (isolating the redirect check from base FlowSpec validation) whose next hop 192.0.2.77 resolves to 192.0.2.0/24 originated by AS 65009 != peer AS 65002, asserting exact wire propagation without 0x0800 and with MP_REACH next-hop length 0 plus an explicit reject pattern for 0x0800. Q1-Q4 satisfied; polarity pairs intact. Source-level judgment only.",
+  "requirement_sha": "9782c8ec68ded816",
+  "tests": {
+    "internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go::TestDraftSimpsonFlowSpecRedirectEBGPCheckAllowsPeerOrigin": "ea3b21ef9c19b864",
+    "internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go::TestDraftSimpsonFlowSpecRedirectEBGPCheckRefusesOtherOrigin": "ea3b21ef9c19b864",
+    "test/plugin/flowspec-redirect-check-refused.ci": "414ab55ff4f4ef9e"
+  },
+  "units": {
+    "internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go::TestDraftSimpsonFlowSpecRedirectEBGPCheckAllowsPeerOrigin": "c4a3f09e9b2c11f7",
+    "internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go::TestDraftSimpsonFlowSpecRedirectEBGPCheckRefusesOtherOrigin": "42634ca03a823d55",
+    "test/plugin/flowspec-redirect-check-refused.ci": "414ab55ff4f4ef9e"
+  },
+  "verdict": "enforced"
+}

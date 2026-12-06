@@ -207,3 +207,28 @@ func jointSubnetFRRFirstObject(t *testing.T, value any) map[string]any {
 	}
 	return object
 }
+
+func TestParseJointSubnetFRRAccount(t *testing.T) {
+	t.Parallel()
+
+	const (
+		passwdWithFRR = "root:x:0:0:root:/root:/bin/sh\nfrr:x:100:101:FRRouting:/var/run/frr:/sbin/nologin\n"
+		groupWithVty  = "root:x:0:\nfrr:x:101:\nfrrvty:x:102:frr\n"
+		groupNoVty    = "root:x:0:\nfrr:x:101:\n"
+	)
+
+	user, group, uid, gid, chown := parseJointSubnetFRRAccount(passwdWithFRR, groupWithVty)
+	if !chown || user != "frr" || group != "frr" || uid != 100 || gid != 101 {
+		t.Fatalf("with frr+frrvty = (%q, %q, %d, %d, %v), want (frr, frr, 100, 101, true)", user, group, uid, gid, chown)
+	}
+
+	user, group, _, _, chown = parseJointSubnetFRRAccount(passwdWithFRR, groupNoVty)
+	if chown || user != "root" || group != "root" {
+		t.Fatalf("without frrvty = (%q, %q, chown=%v), want (root, root, false)", user, group, chown)
+	}
+
+	user, group, _, _, chown = parseJointSubnetFRRAccount("root:x:0:0:root:/root:/bin/sh\n", groupWithVty)
+	if chown || user != "root" || group != "root" {
+		t.Fatalf("without frr user = (%q, %q, chown=%v), want (root, root, false)", user, group, chown)
+	}
+}

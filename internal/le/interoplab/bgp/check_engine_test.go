@@ -212,3 +212,26 @@ func TestQueryEnvironmentCoversCLIAndSignal(t *testing.T) {
 		})
 	}
 }
+
+func TestJSONHasVPNRoute(t *testing.T) {
+	t.Parallel()
+
+	presentOut := `{"65001:1":{"prefix":"10.0.3.0/24","paths":[{"remoteLabel":2000}]}}`
+	if has, measured := jsonHasVPNRoute(presentOut, "10.0.3.0/24", true); !measured || !has {
+		t.Fatalf("present RD answer = (%v, %v), want (true, true)", has, measured)
+	}
+	if has, measured := jsonHasVPNRoute(presentOut, "10.0.2.0/24", true); measured || has {
+		t.Fatalf("mismatched prefix = (%v, %v), want (false, false)", has, measured)
+	}
+	if has, measured := jsonHasVPNRoute(`{}`, "10.0.2.0/24", false); measured || has {
+		t.Fatalf("empty {} for absence = (%v, %v), want (false, false)", has, measured)
+	}
+
+	tableAbsent := `{"routerId":"172.30.0.3","totalRoutes":1,"routes":{"routeDistinguishers":{"65001:1":{"10.0.3.0/24":[{"peerId":"172.30.0.2"}]}}}}`
+	if has, measured := jsonHasVPNRoute(tableAbsent, "10.0.2.0/24", false); !measured || has {
+		t.Fatalf("absent prefix in measured table = (%v, %v), want (false, true)", has, measured)
+	}
+	if has, measured := jsonHasVPNRoute(tableAbsent, "10.0.3.0/24", false); !measured || !has {
+		t.Fatalf("present prefix in measured table = (%v, %v), want (true, true)", has, measured)
+	}
+}

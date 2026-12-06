@@ -45,9 +45,74 @@ const (
 	jointSubnetFRRSplitLink
 )
 
-// jointSubnetFRRDaemonAccount is the user and the group FRR runs as: the fixture
-// already runs as root inside its namespaces, so FRR drops no privilege.
-const jointSubnetFRRDaemonAccount = "root"
+// jointSubnetFRRDaemonAccount is the fallback user and group FRR runs as when
+// the host packages FRR without a dedicated frr user and frrvty vty group.
+const (
+	jointSubnetFRRDaemonAccount = "root"
+	jointSubnetFRRPackageUser   = "frr"
+	jointSubnetFRRVtyGroup      = "frrvty"
+)
+
+// jointSubnetFRRAccount resolves the user and group passed to zebra and bgpd.
+// Upstream FRR builds compiled with --enable-vty-group=frrvty reject -u root
+// with `privs_init: user(root) is not part of vty group specified(frrvty)`
+// when only the packaged frr account belongs to frrvty. When both frr and
+// frrvty exist on the system, run the daemons as frr:<group> and chown
+// runtimeDir to that account so zebra and bgpd can bind zserv.api and bgpd.vty.
+func jointSubnetFRRAccount() (userName, groupName string, uid, gid int, chown bool) {
+	groupData, err := os.ReadFile("/etc/group")
+	if err != nil {
+		return jointSubnetFRRDaemonAccount, jointSubnetFRRDaemonAccount, 0, 0, false
+	}
+	passwdData, err := os.ReadFile("/etc/passwd")
+	if err != nil {
+		return jointSubnetFRRDaemonAccount, jointSubnetFRRDaemonAccount, 0, 0, false
+	}
+	return parseJointSubnetFRRAccount(string(passwdData), string(groupData))
+}
+
+func parseJointSubnetFRRAccount(passwdData, groupData string) (userName, groupName string, uid, gid int, chown bool) {
+	hasVtyGroup := false
+	groupByGID := make(map[int]string)
+	for line := range strings.SplitSeq(groupData, "\n") {
+		fields := strings.Split(strings.TrimSpace(line), ":")
+		if len(fields) < 3 {
+			continue
+		}
+		if fields[0] == jointSubnetFRRVtyGroup {
+			hasVtyGroup = true
+		}
+		if parsed, err := strconv.Atoi(fields[2]); err == nil {
+			groupByGID[parsed] = fields[0]
+		}
+	}
+	if !hasVtyGroup {
+		return jointSubnetFRRDaemonAccount, jointSubnetFRRDaemonAccount, 0, 0, false
+	}
+	for line := range strings.SplitSeq(passwdData, "\n") {
+		fields := strings.Split(strings.TrimSpace(line), ":")
+		if len(fields) < 4 {
+			continue
+		}
+		if fields[0] != jointSubnetFRRPackageUser {
+			continue
+		}
+		parsedUID, err := strconv.Atoi(fields[2])
+		if err != nil {
+			return jointSubnetFRRDaemonAccount, jointSubnetFRRDaemonAccount, 0, 0, false
+		}
+		parsedGID, err := strconv.Atoi(fields[3])
+		if err != nil {
+			return jointSubnetFRRDaemonAccount, jointSubnetFRRDaemonAccount, 0, 0, false
+		}
+		groupName = jointSubnetFRRPackageUser
+		if resolved := groupByGID[parsedGID]; resolved != "" {
+			groupName = resolved
+		}
+		return fields[0], groupName, parsedUID, parsedGID, true
+	}
+	return jointSubnetFRRDaemonAccount, jointSubnetFRRDaemonAccount, 0, 0, false
+}
 
 // String is only for human output and the legacy topology configuration sink.
 func (scenario jointSubnetFRRScenario) String() string {
@@ -210,7 +275,13 @@ func runJointSubnetFRR(ctx context.Context, plan *jointSubnetFRRPlan, topology *
 	}()
 	portArgument := strconv.Itoa(int(plan.port))
 	zserv := filepath.Join(plan.runtimeDir, "zserv.api")
-	common := []string{"-f", filepath.Join(plan.output, "frr.conf"), "-z", zserv, "--vty_socket", plan.runtimeDir, "-P", "0", "-u", jointSubnetFRRDaemonAccount, "-g", jointSubnetFRRDaemonAccount}
+	daemonUser, daemonGroup, daemonUID, daemonGID, chownRuntime := jointSubnetFRRAccount()
+	if chownRuntime {
+		if err := os.Chown(plan.runtimeDir, daemonUID, daemonGID); err != nil {
+			return fmt.Errorf("FRR runtime directory ownership: %w", err)
+		}
+	}
+	common := []string{"-f", filepath.Join(plan.output, "frr.conf"), "-z", zserv, "--vty_socket", plan.runtimeDir, "-P", "0", "-u", daemonUser, "-g", daemonGroup}
 	zebra := append([]string{plan.zebra}, common...)
 	zebra = append(zebra, "-i", filepath.Join(plan.runtimeDir, "zebra.pid"))
 	if _, err := startJointSubnetFRRProcess(ctx, zebra, topology.path.router, orig, plan.output, "zebra", watched); err != nil {

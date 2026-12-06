@@ -1,0 +1,36 @@
+[
+  {
+    "rid": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go::TestDraftSimpsonFlowSpecRedirectPerSessionDisable",
+    "unit-sha": "b916fb6e3f7b1148",
+    "claim-sha": "522b97638617040d",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/rib_flowspec_redirect.go::parseFlowSpecRedirectConfig",
+    "producer-sha": "a0dabf9246a7a8de",
+    "break": "body of parseFlowSpecRedirectConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go::TestDraftSimpsonFlowSpecRedirectPerSessionDisableRejectsInvalidAndIsolatesPeers",
+    "unit-sha": "b4a7059d0f6452a0",
+    "claim-sha": "b5929db501b2dca6",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/rib_flowspec_redirect.go::flowSpecRedirectLevel",
+    "producer-sha": "83914ed5d1ca6c0a",
+    "break": "body of flowSpecRedirectLevel replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3",
+    "polarity": "positive",
+    "unit": "test/plugin/flowspec-redirect-check-disabled.ci",
+    "unit-sha": "dfe793d85cb9c86c",
+    "claim-sha": "e6bcf505d6ca4977",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/rib_flowspec_redirect.go::parseFlowSpecRedirectConfig",
+    "producer-sha": "a0dabf9246a7a8de",
+    "break": "body of parseFlowSpecRedirectConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "citation": "expect=bgp:conn=2:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0041020000002A800E0F00018504C000024D00050118C000024001010040020602010000FDEAC010080800000000000000"
+  }
+]

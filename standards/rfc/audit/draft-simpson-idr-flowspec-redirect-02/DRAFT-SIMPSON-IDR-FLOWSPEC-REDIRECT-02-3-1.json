@@ -1,0 +1,8 @@
+{
+  "code": {
+    "internal/plugins/flowspec-firewall/translate.go::parseExtendedCommunities": "af1b256d6ca86534"
+  },
+  "note": "Independent audit against draft-simpson-idr-flowspec-redirect-02 Section 3 ('if an IPv4 [or IPv6] packet with destination address D that is normally forwarded to a next-hop A matches a filter entry of the type described above it MUST instead be redirected (C=0) or mirrored (C=1) to next-hop B, where B is found by FIB lookup of the IPv4 [or IPv6] address contained in the MP_REACH_NLRI next-hop field'). Verified against internal/plugins/flowspec-firewall/translate.go::parseExtendedCommunities and internal/component/bgp/plugins/rib/rib_flowspec_validation.go::emitFlowSpecChanges: FlowSpecChange does not carry the MP_REACH_NLRI next hop, and parseExtendedCommunities translates only rate-limit, traffic-action, mark, and discard into firewall actions without lowering 0x0800 into FIB-resolved dataplane redirect or mirror forwarding. The {gap} annotation accurately discloses the missing dataplane behavior and names the real producing boundary. Source-level judgment only.",
+  "requirement_sha": "8736ecfc1d2065a2",
+  "verdict": "unimplemented"
+}

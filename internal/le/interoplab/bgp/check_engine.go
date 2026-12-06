@@ -535,10 +535,109 @@ func waitFRRRoute(ctx context.Context, lab interoplab.CheckerLab, prefix, family
 	}, func(probeCtx context.Context) (string, error) {
 		return lab.Query(probeCtx, peerFRR, command, nil)
 	}, func(output string) bool {
-		hasRoute, measured := jsonHasRoute(output, prefix)
+		var hasRoute, measured bool
+		if family == frrFamilyIPv4VPN || family == "ipv6 vpn" {
+			hasRoute, measured = jsonHasVPNRoute(output, prefix, present)
+		} else {
+			hasRoute, measured = jsonHasRoute(output, prefix)
+		}
 		return measured && hasRoute == present
 	})
 	return err
+}
+
+// jsonHasVPNRoute recognizes FRR 10.7.1's RD-keyed VPN exact-prefix answer
+// (`{"65001:1":{"prefix":"10.0.3.0/24","paths":[...]}}`) when checking
+// presence and its measured VPN table (`routes.routeDistinguishers`) when
+// checking absence. Empty `{}` is never accepted as absence proof.
+func jsonHasVPNRoute(output, prefix string, present bool) (bool, bool) {
+	want, err := netip.ParsePrefix(prefix)
+	if err != nil {
+		return false, false
+	}
+	if present {
+		var byRD map[string]struct {
+			Prefix string      `json:"prefix"`
+			Paths  []*struct{} `json:"paths"`
+		}
+		if err := json.Unmarshal([]byte(output), &byRD); err != nil {
+			return false, false
+		}
+		for _, entry := range byRD {
+			got, parseErr := netip.ParsePrefix(entry.Prefix)
+			if parseErr != nil {
+				continue
+			}
+			if got != want {
+				continue
+			}
+			if len(entry.Paths) == 0 {
+				continue
+			}
+			allNonNil := true
+			for _, path := range entry.Paths {
+				if path == nil {
+					allNonNil = false
+					break
+				}
+			}
+			if allNonNil {
+				return true, true
+			}
+		}
+		return false, false
+	}
+	var table struct {
+		RouterID    string          `json:"routerId"`
+		TotalRoutes *int            `json:"totalRoutes"`
+		Error       json.RawMessage `json:"error"`
+		Routes      struct {
+			RDs map[string]map[string][]*struct{} `json:"routeDistinguishers"`
+		} `json:"routes"`
+	}
+	if err := json.Unmarshal([]byte(output), &table); err != nil {
+		return false, false
+	}
+	if table.Error != nil {
+		return false, false
+	}
+	if table.TotalRoutes == nil {
+		return false, false
+	}
+	if table.Routes.RDs == nil {
+		return false, false
+	}
+	routerID, err := netip.ParseAddr(table.RouterID)
+	if err != nil {
+		return false, false
+	}
+	if !routerID.Is4() {
+		return false, false
+	}
+	found := false
+	for _, prefixes := range table.Routes.RDs {
+		for route, paths := range prefixes {
+			got, parseErr := netip.ParsePrefix(route)
+			if parseErr != nil {
+				return false, false
+			}
+			if got.Addr().Is4() != want.Addr().Is4() {
+				return false, false
+			}
+			if paths == nil {
+				return false, false
+			}
+			for _, path := range paths {
+				if path == nil {
+					return false, false
+				}
+			}
+			if got == want && len(paths) > 0 {
+				found = true
+			}
+		}
+	}
+	return found, true
 }
 
 // jsonHasRoute recognizes FRR 10.7.1's exact-prefix answer or default-VRF

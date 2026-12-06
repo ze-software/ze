@@ -1,0 +1,83 @@
+{
+  "schema-version": 1,
+  "stem": "draft-simpson-idr-flowspec-redirect-02",
+  "register": "rfc2119",
+  "source-path": "standards/rfc/drafts/draft-simpson-idr-flowspec-redirect-02.txt",
+  "source-sha": "700917a70b1b8adc",
+  "signed-off": "2026-12-06",
+  "reviewer": "spec-bgp-one-off-defects-3-tests-and-interop Wave A agent",
+  "sections": [
+    {
+      "id": "front",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "front-matter",
+      "reason": "Title block, Status of this Memo, Copyright Notice, Abstract, and Table of Contents. Contains no capitalized RFC 2119 obligations."
+    },
+    {
+      "id": "1",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Introduction. Background on FlowSpec redirect-to-VRF and motivation for redirect-to-IP; imposes no obligations."
+    },
+    {
+      "id": "2",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Terminology. Standard RFC 2119 keywords boilerplate; excluded by boilerplate filter and imposes no protocol obligations."
+    },
+    {
+      "id": "3",
+      "sites": 3,
+      "disposition": "walked",
+      "reason": "Redirect to IP Extended Community. All three capitalized MUST sites (3:1 dataplane redirect/mirror, 3:2 default EBGP next-hop-origin check, 3:3 per-EBGP-session disable switch) are mapped 1-to-1 to DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1 through -3-3."
+    },
+    {
+      "id": "4",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Security Considerations. Describes DDoS amplification risk across AS boundaries and references Section 3 validation; imposes no new MUST-level obligations."
+    },
+    {
+      "id": "5",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "iana",
+      "reason": "IANA Considerations. Requests reference update for BGP Extended Communities Type 0x0800; binds IANA, not a BGP speaker."
+    },
+    {
+      "id": "6",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "references",
+      "reason": "References (6.1 Normative References and 6.2 Informative References)."
+    },
+    {
+      "id": "7",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "acknowledgements",
+      "reason": "Acknowledgments and Authors' Addresses."
+    }
+  ],
+  "sites": [
+    {
+      "id": "3:1",
+      "quote": "More specifically: if an IPv4 [or IPv6] packet with destination address D that is normally forwarded to a next-hop A matches a filter entry of the type described above it MUST instead be redirected (C=0) or mirrored (C=1) to next-hop B, where B is found by FIB lookup of the IPv4 [or IPv6] address contained in the MP_REACH_NLRI next-hop field (i.e. a longest-prefix-match lookup).",
+      "disposition": "mapped",
+      "mapped-to": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1"
+    },
+    {
+      "id": "3:2",
+      "quote": "BGP speakers that support the redirect-to-IP extended community MUST also, by default, enforce the following check when receiving a flow-spec route from an EBGP peer:",
+      "disposition": "mapped",
+      "mapped-to": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-2"
+    },
+    {
+      "id": "3:3",
+      "quote": "It MUST be possible to disable this additional validation check on a per-EBGP session basis.",
+      "disposition": "mapped",
+      "mapped-to": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3"
+    }
+  ]
+}

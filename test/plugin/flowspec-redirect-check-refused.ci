@@ -1,3 +1,5 @@
+# RFC requirement: DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-2 negative -- by default on an EBGP session, a FlowSpec redirect-to-IP rule whose next hop X resolves to a route originated by another AS (65009 != peer AS 65002) is forwarded without its 0x0800 community and with MP_REACH next-hop length 0.
+#
 # flowspec-redirect-check-refused -- an EBGP FlowSpec redirect-to-IP rule whose
 # redirect address resolves to a route originated in another AS is forwarded
 # without its 0x0800 community and with a zero next-hop length.

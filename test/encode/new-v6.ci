@@ -3,9 +3,6 @@
 # 0002 01 10 followed by 2a02:b80:0:2::1, the configured next hop. An encoder that wrote any
 # other address in the first slot fails this assertion.
 #
-# RFC requirement: RFC2545-3-2 negative -- the Length of Next Hop Network Address octet is
-# 0x10 (16), not 0x20, when only a global address is present.
-#
 # RFC requirement: RFC2545-3-4 positive -- the "in all other cases" branch. No link-local
 # is configured for this peer, so the speaker advertises only the global IPv6 address of
 # the next hop and sets the length octet to 16.

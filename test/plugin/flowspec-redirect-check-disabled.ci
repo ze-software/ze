@@ -1,3 +1,5 @@
+# RFC requirement: DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3 positive -- setting flowspec-redirect-check { enabled false } on the source EBGP session disables the additional redirect-to-IP validation check for that session, so the receiver gets MP_REACH next hop 192.0.2.77 and the 0x0800 redirect-to-IP community.
+#
 # flowspec-redirect-check-disabled -- with `flowspec-redirect-check { enabled
 # false }` on the EBGP session a FlowSpec redirect-to-IP rule arrives on, the
 # rule is forwarded with its 0x0800 community and its next hop X, even though X
