@@ -198,12 +198,21 @@ const (
 	configRoot = "ldp"
 )
 
+const bindingEmitTimeout = 5 * time.Second
+
 func ldpSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: Namespace + ":" + EventSessionUp},
 		{Message: Namespace + ":" + EventSessionDown},
 		{Message: Namespace + ":" + EventLabelBind},
 		{Message: mplsfibevents.Namespace + ":" + mplsfibevents.EventEntry},
+		{Message: mplsfibevents.Namespace + ":" + mplsfibevents.EventLabelBinding},
+	}
+}
+
+func ldpReceives() []rpc.MessageReceiveDecl {
+	return []rpc.MessageReceiveDecl{
+		{Message: mplsfibevents.Namespace + ":" + mplsfibevents.EventBindingReplayRequest},
 	}
 }
 
@@ -224,6 +233,7 @@ func registerLDP() {
 		// fib-kernel here would load the kernel writer on a VPP deployment.
 		NeedsDataPlane: true,
 		Sends:          ldpSends(),
+		Receives:       ldpReceives(),
 		RunEngine:      runLDPEngine,
 		Commands:       commandDecls(),
 		ConfigureEngineLogger: func(loggerName string) {
@@ -325,9 +335,11 @@ func runLDPEngine(conn net.Conn) int {
 		if unsub != nil {
 			unsub()
 		}
-		// Withdraw the egress pop entries this LSR programmed for its local
-		// FECs so the data plane's writer does not retain stale label state
-		// after the engine exits.
+		// Withdraw any remaining remote peer bindings from sysrib (idempotent
+		// with OnBye) and withdraw the egress pop entries this LSR programmed
+		// for its local FECs so neither sysrib nor the data plane's writer
+		// retains stale label state after the engine exits.
+		withdrawAllPeerBindings(labelFIB, lib)
 		if labelFIB != nil {
 			for _, lb := range lib.localBindings() {
 				labelFIB.removePop(lb.FEC, lb.Label)
@@ -405,10 +417,22 @@ func runLDPEngine(conn net.Conn) int {
 			"hello-interval", cfg.HelloInterval, "hello-hold-time", cfg.HelloHoldTime,
 			"keepalive-time", cfg.KeepaliveTime)
 
-		// Published under mgrMu: the doctor callback reads fib from its own
-		// goroutine.
+		// Published under mgrMu: the doctor and event callbacks read fib from
+		// their own goroutines. Binding events go through p.EmitEvent so both
+		// internal and forked placements deliver (mpls-fib, label-binding) to
+		// sysrib identically.
+		emitBindings := func(batch *mplsfibevents.LabelBindingBatch) error {
+			raw, err := json.Marshal(batch)
+			if err != nil {
+				return err
+			}
+			emitCtx, emitCancel := context.WithTimeout(context.Background(), bindingEmitTimeout)
+			defer emitCancel()
+			_, err = p.EmitEvent(emitCtx, mplsfibevents.Namespace, mplsfibevents.EventLabelBinding, "", "", string(raw))
+			return err
+		}
 		mgrMu.Lock()
-		fib = newLDPFIB(getEventBus(), log)
+		fib = newLDPFIBWithBindingEmitter(getEventBus(), log, emitBindings)
 		labelFIB := fib
 		mgrMu.Unlock()
 		// A label writer that opens after this point (VPP connects late, or
@@ -492,6 +516,29 @@ func runLDPEngine(conn net.Conn) int {
 		return labelFIB.labelDoctorFindings(), nil
 	})
 
+	// Answer (mpls-fib, binding-replay-request) over the SDK event envelope so
+	// late or restarted sysrib instances receive every active remote binding
+	// identically in internal and forked modes.
+	p.OnEvent(func(text string) error {
+		mgrMu.Lock()
+		labelFIB := fib
+		mgrMu.Unlock()
+		return handleBindingReplayEvent(labelFIB, lib, text)
+	})
+
+	// Withdraw every peer's remote label bindings from sysrib while the plugin
+	// RPC connection is still open on graceful stop.
+	p.OnBye(func(_ string) error {
+		mgrMu.Lock()
+		labelFIB := fib
+		mgrMu.Unlock()
+		withdrawAllPeerBindings(labelFIB, lib)
+		return nil
+	})
+
+	p.SetEventFormat("json")
+	p.SetEnvelope(true)
+
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
@@ -500,6 +547,7 @@ func runLDPEngine(conn net.Conn) int {
 		ApplyBudget:  1,
 		Commands:     commandDecls(),
 		Sends:        ldpSends(),
+		Receives:     ldpReceives(),
 		DoctorChecks: []rpc.DoctorCheckDecl{labelEntriesCheckDecl},
 	})
 	if err != nil {
@@ -717,11 +765,10 @@ func startSessionForAdj(ctx context.Context, log *slog.Logger, adj *Adjacency, l
 		}
 		sessionsMu.Unlock()
 
-		// Remove the peer's bindings and reconcile each affected FEC (re-point to a
-		// surviving peer, or withdraw the push). reconcilePeerDown takes the reconcile
-		// lock per FEC so a large peer's teardown does not stall other sessions. It
-		// runs on every end: for a session that never reached operational it finds
-		// no binding and withdraws nothing.
+		// Remove the peer's bindings from the LIB and emit a single
+		// (mpls-fib, label-binding) withdraw-peer so sysrib drops every binding
+		// from this peer in one step. It runs on every end: for a session that
+		// never reached operational it finds no binding and emits nothing.
 		removed := reconcilePeerDown(fib, lib, key, log)
 		eb := getEventBus()
 		// SessionDown answers the SessionUp the session published when it became
@@ -1128,19 +1175,23 @@ func runSession(ctx context.Context, log *slog.Logger, sess *Session, lib *LIB, 
 
 	err := sess.ReadLoop(
 		func(lm labelMappingMessage, _ [4]byte) {
-			// AC-4: resolve the data-plane next hop from the peer's advertised
-			// interface addresses (Address message) when a label is imposed;
-			// implicit-null forwards as plain IP and needs no next hop.
-			var nextHop netip.Addr
+			// Build the deduplicated candidate next-hop list (directly connected
+			// next hop from pickNextHop, every peer-advertised interface address,
+			// and sess.PeerAddr()) so sysrib matches both single-hop and
+			// targeted/loopback sessions. Implicit NULL forwards as plain IP and
+			// needs no next hop (RFC 5036 Section 3.5.7 / RFC 3032 Section 2.1).
+			var nextHops []netip.Addr
 			if lm.Label != ImplicitNull {
-				nextHop = pickNextHop(sess.PeerAddr(), sess.peerAddresses(), localPrefixes)
+				peerAddrs := sess.peerAddresses()
+				nextHop := pickNextHop(sess.PeerAddr(), peerAddrs, localPrefixes)
+				nextHops = bindingNextHops(nextHop, peerAddrs, sess.PeerAddr())
 			}
-			// Record the binding and reconcile the FEC's forwarding atomically so a
-			// concurrent update for the same FEC cannot interleave (reconcileFEC
-			// selects the best binding, so this also picks the active peer).
+			// Record the binding and publish (mpls-fib, label-binding) atomically
+			// so concurrent session updates and binding-replay requests cannot
+			// interleave out of order.
 			fib.withReconcileLock(func() {
-				lib.AddRemote(lm.FEC.Prefix, lm.Label, peerKey, sess.PeerAddr(), nextHop)
-				reconcileFEC(fib, lib, lm.FEC.Prefix, log)
+				lib.AddRemoteWithNextHops(lm.FEC.Prefix, lm.Label, peerKey, sess.PeerAddr(), nextHops)
+				applyRemoteBinding(fib, lm.FEC.Prefix, lm.Label, peerKey, nextHops, log)
 			})
 			if m := ldpMetricsPtr.Load(); m != nil {
 				m.bindingsTotal.Inc()
@@ -1154,8 +1205,8 @@ func runSession(ctx context.Context, log *slog.Logger, sess *Session, lib *LIB, 
 			})
 		},
 		func(lw labelWithdrawMessage, _ [4]byte) {
-			// AC-5: drop the LIB entry and reconcile the kernel forwarding for the
-			// FEC (re-point to a surviving peer, or withdraw the push) atomically.
+			// Drop the LIB entry and emit a (mpls-fib, label-binding) withdrawal
+			// atomically so sysrib clears this peer's binding for the FEC.
 			fib.withReconcileLock(func() {
 				withdrawRemoteBinding(fib, lib, lw.FEC.Prefix, peerKey, log)
 			})

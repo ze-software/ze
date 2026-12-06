@@ -452,7 +452,7 @@ func (e *engine) tryLocalRepair(lsp *LSP, key lspKey) bool {
 	if e.fib != nil {
 		var err error
 		if role == RoleIngress {
-			err = e.fib.programPush(netip.PrefixFrom(key.TunnelEndpoint, key.TunnelEndpoint.BitLen()), imposedLabels(bypassLabel, protectedOut), bypassNextHop, 0, pathMTU)
+			err = e.fib.programPush(netip.PrefixFrom(key.TunnelEndpoint, key.TunnelEndpoint.BitLen()), imposedLabels(bypassLabel, protectedOut), bypassNextHop, 0, pathMTU, uint32(key.TunnelID))
 		} else {
 			err = e.programBackupStack(inLabel, imposedLabels(bypassLabel, protectedOut), bypassNextHop, pathMTU)
 		}
@@ -571,7 +571,7 @@ func (e *engine) clearBypassReferences(bypass lspKey) {
 		if e.fib != nil {
 			var err error
 			if role == RoleIngress {
-				err = e.fib.removePush(netip.PrefixFrom(key.TunnelEndpoint, key.TunnelEndpoint.BitLen()), 0)
+				err = e.fib.removePush(netip.PrefixFrom(key.TunnelEndpoint, key.TunnelEndpoint.BitLen()), 0, uint32(key.TunnelID))
 			} else if label != 0 {
 				err = e.fib.removeSwap(label)
 			}
@@ -768,7 +768,7 @@ func (e *engine) refreshBackupForwarding(lsp *LSP, inner, pathMTU uint32) error 
 		return errForwardingUnavailable
 	}
 	if role == RoleIngress {
-		return e.fib.programPush(netip.PrefixFrom(endpoint, endpoint.BitLen()), imposedLabels(label, inner), hop, 0, pathMTU)
+		return e.fib.programPush(netip.PrefixFrom(endpoint, endpoint.BitLen()), imposedLabels(label, inner), hop, 0, pathMTU, uint32(lsp.Key.TunnelID))
 	}
 	return e.programBackupStack(in, imposedLabels(label, inner), hop, pathMTU)
 }

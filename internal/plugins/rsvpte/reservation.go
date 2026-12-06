@@ -305,7 +305,7 @@ func (e *engine) installReservation(lsp *LSP, role lspRole, inLabel, outLabel ui
 		tableID = bypassTableID(lsp.Key)
 	}
 	fec := netip.PrefixFrom(lsp.Key.TunnelEndpoint, 32)
-	return e.fib.programPush(fec, imposedLabels(outLabel), src, tableID, pathMTU)
+	return e.fib.programPush(fec, imposedLabels(outLabel), src, tableID, pathMTU, uint32(lsp.Key.TunnelID))
 }
 
 // imposedLabels returns the label stack to impose, outermost first, with every
@@ -564,7 +564,7 @@ func (e *engine) removeReservation(lsp *LSP, objects [][]byte) {
 		if lsp.IsBypass {
 			tableID = bypassTableID(lsp.Key)
 		}
-		err = e.fib.removePush(netip.PrefixFrom(lsp.Key.TunnelEndpoint, 32), tableID)
+		err = e.fib.removePush(netip.PrefixFrom(lsp.Key.TunnelEndpoint, 32), tableID, uint32(lsp.Key.TunnelID))
 	} else if label != 0 {
 		err = e.fib.removeSwap(label)
 	}

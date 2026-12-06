@@ -3,13 +3,15 @@
 // Related: register.go -- the ldp-label-entries runtime check and its OnDoctorCheck answer
 // Related: ../../core/mplsfib/refusal.go -- Refusals, the record every label source keeps
 //
-// LDP hands every label entry to the writer of the selected data plane and
-// learns from the acknowledgement whether it was installed. An entry no
-// writer carried out (no writer running, or the writer refused it) is kept,
-// with the cause, until a later apply of the same FEC or in-label succeeds.
-// The ldp-label-entries check runs in the runtime phase, through LDP's own
-// doctor callback, because the record lives in LDP's process, which may be a
-// forked one.
+// LDP hands its AF_MPLS pop (and transit swap) entries to the writer of the
+// selected data plane over (mpls-fib, entry) and learns from the
+// acknowledgement whether each was installed. An entry no writer carried out
+// (no writer running, or the writer refused it) is kept, with the cause, until
+// a later apply of the same in-label succeeds. Remote FEC-to-label bindings
+// reach table-0 IP routes through (mpls-fib, label-binding) and sysrib, where
+// FIB programming failures report fib-sync-failure. The ldp-label-entries check
+// runs in the runtime phase, through LDP's own doctor callback, because the
+// record lives in LDP's process, which may be a forked one.
 package ldp
 
 import (

@@ -2,18 +2,28 @@
 package rsvpte
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/family"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/replay"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/rib/routeinstall"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+const testBypassTableID uint32 = 0x5a00f001
 
 func TestForwardingAcceptancePrecedesReservation(t *testing.T) {
 	for _, role := range []string{"ingress", "transit", "egress"} {
@@ -181,7 +191,7 @@ func TestRSVPTEReplayReappliesInstalledEntries(t *testing.T) {
 
 	nh := netip.MustParseAddr("10.0.0.3")
 	fec := netip.MustParsePrefix("10.0.0.9/32")
-	require.NoError(t, fib.programPush(fec, []uint32{18000}, nh, 0, 0))
+	require.NoError(t, fib.programPush(fec, []uint32{18000}, nh, testBypassTableID, 0, 1))
 	require.NoError(t, fib.programSwap(1001, 18001, nh, 0))
 	require.NoError(t, fib.programBackup(1002, []uint32{19000, 18002}, nh, 0))
 	require.NoError(t, fib.programPop(1003, fec, netip.Addr{}, 0))
@@ -195,14 +205,15 @@ func TestRSVPTEReplayReappliesInstalledEntries(t *testing.T) {
 	assert.Len(t, kernel.batches, kernelBefore, "a writer that did not ask receives nothing")
 	answer := vpp.batches[len(vpp.batches)-1]
 	assert.Equal(t, vpp.held, answer.ReplayID)
-	require.Len(t, answer.Entries, 3, "push, backup swap and pop; the removed swap is gone")
+	require.Len(t, answer.Entries, 3, "bypass push, backup swap and pop; the removed swap is gone")
 	byLabel := map[uint32]mplsfibevents.Entry{}
 	for _, e := range answer.Entries {
 		assert.Equal(t, mplsfibevents.ActionAdd, e.Action)
 		assert.Equal(t, mplsSourceRSVPTE, e.Source)
 		byLabel[e.InLabel] = e
 	}
-	assert.Equal(t, fec, byLabel[0].FEC, "the push")
+	assert.Equal(t, fec, byLabel[0].FEC, "the private-table bypass push")
+	assert.Equal(t, testBypassTableID, byLabel[0].TableID)
 	assert.Equal(t, []uint32{18000}, byLabel[0].OutLabels)
 	assert.Equal(t, []uint32{19000, 18002}, byLabel[1002].OutLabels, "the backup stack keeps its order")
 	assert.Equal(t, mplsfibevents.OpPop, byLabel[1003].Op)
@@ -382,11 +393,11 @@ func TestRSVPTEReplaySuccessKeepsRefusedRemoval(t *testing.T) {
 
 	nh := netip.MustParseAddr("10.0.0.3")
 	fec := netip.MustParsePrefix("10.0.0.9/32")
-	require.NoError(t, fib.programPush(fec, []uint32{18000}, nh, 0, 0))
+	require.NoError(t, fib.programPush(fec, []uint32{18000}, nh, testBypassTableID, 0, 1))
 	require.NoError(t, fib.programSwap(1001, 18001, nh, 0))
 
 	writer.liveErr = errors.New("remove refused")
-	require.Error(t, fib.removePush(fec, 0))
+	require.Error(t, fib.removePush(fec, testBypassTableID, 1))
 
 	before := len(writer.batches)
 	require.NoError(t, fib.replay(&replay.Request{ReplayID: writer.held}))
@@ -415,7 +426,7 @@ func TestRSVPTEReplaySkipsWithdrawnEntry(t *testing.T) {
 	nh := netip.MustParseAddr("10.0.0.3")
 	fec := netip.MustParsePrefix("10.0.0.9/32")
 	require.NoError(t, fib.programSwap(1001, 18001, nh, 0))
-	require.NoError(t, fib.programPush(fec, []uint32{18000}, nh, 0, 0))
+	require.NoError(t, fib.programPush(fec, []uint32{18000}, nh, testBypassTableID, 0, 1))
 
 	writer.liveErr = errors.New("fib dummy programs no label")
 	require.Error(t, fib.removeSwap(1001))
@@ -548,4 +559,345 @@ func TestRSVPTEPathRefreshReappliesRefusedEgressPop(t *testing.T) {
 	assert.Len(t, fib.installed, 1)
 	assert.Equal(t, 1, transport.countByType(MsgTypeResv))
 	assert.Empty(t, fib.labelDoctorFindings())
+}
+
+// captureRouteClient records forked route-install and route-remove RPC batches
+// emitted by routeinstall.Sink.
+type captureRouteClient struct {
+	mu       sync.Mutex
+	installs [][]rpc.RouteInstallEntry
+	removes  [][]rpc.RouteRemoveEntry
+}
+
+func (c *captureRouteClient) RouteInstall(_ context.Context, routes []rpc.RouteInstallEntry) (uint32, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.installs = append(c.installs, slices.Clone(routes))
+	return uint32(len(routes)), nil
+}
+
+func (c *captureRouteClient) RouteRemove(_ context.Context, routes []rpc.RouteRemoveEntry) (uint32, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.removes = append(c.removes, slices.Clone(routes))
+	return uint32(len(routes)), nil
+}
+
+func (c *captureRouteClient) Close() error { return nil }
+
+func testFlowSpecWithMTU(mtu uint32) FlowSpec {
+	return FlowSpec{
+		Service:        serviceControlledLoad,
+		TokenRate:      1e6,
+		TokenBucket:    1e6,
+		PeakRate:       1e6,
+		MinPolicedUnit: 20,
+		MaxPacketSize:  mtu,
+	}
+}
+
+func lookupRSVPTEPaths(t *testing.T, loc *locrib.RIB, fec netip.Prefix) map[uint32]locrib.Path {
+	t.Helper()
+	grp, ok := loc.Lookup(family.IPv4Unicast, fec)
+	out := make(map[uint32]locrib.Path)
+	if !ok {
+		return out
+	}
+	for i := range grp.Paths {
+		p := &grp.Paths[i]
+		if p.Source == rsvpteProtocolID {
+			out[p.Instance] = *p
+		}
+	}
+	return out
+}
+
+// VALIDATES: spec-fib-kernel-label-ownership AC-7, AC-8 -- table-0 ingress
+// LSPs, Implicit NULL (RFC 3032 Section 2.1), make-before-break same-TunnelID
+// replacement, teardown removal, and ingress FRR local repair insert, update,
+// and remove locrib.Path values (with Labels and PathMTU, both in-process and
+// forked via routeinstall.Sink), while facility-backup bypass pushes
+// (TableID != 0) and transit OpSwap/OpPop continue using synchronous
+// mplsfib.Apply and ReplayRequest.
+// PREVENTS: RSVP-TE table-0 ingress pushes bypassing locrib/sysrib over
+// mpls-fib, label 3 leaking into locrib.Path.Labels, make-before-break
+// leaving orphaned ECMP siblings or tearing down a replacement tunnel's Path,
+// or table-0 pushes entering busFIB.installed / ReplayRequest.
+func TestRSVPTEIngressLSPUsesLocRIBAndBypassUsesMPLSFIB(t *testing.T) {
+	t.Run("protocol-registration", func(t *testing.T) {
+		id, ok := redistevents.ProtocolIDOf(Namespace)
+		require.True(t, ok, "rsvp-te protocol must be registered at init")
+		assert.Equal(t, rsvpteProtocolID, id)
+		assert.Equal(t, Namespace, redistevents.ProtocolName(rsvpteProtocolID))
+		require.NoError(t, redistevents.CheckDrainDispositions())
+		decoratable, known := redistevents.LDPDecoratable(rsvpteProtocolID)
+		assert.True(t, known)
+		assert.False(t, decoratable, "RSVP-TE routes must never be LDP-decorated")
+	})
+
+	t.Run("ingress-locrib-implicit-null-mbb-and-teardown", func(t *testing.T) {
+		bus, err := server.NewServer(&server.ServerConfig{}, nil)
+		require.NoError(t, err)
+		writer := &switchableLabelWriter{held: mplsfibevents.NewReplayToken()}
+		t.Cleanup(mplsfibevents.EntryChange.Subscribe(bus, writer.handle))
+
+		loc := locrib.NewRIB()
+		e, _, _ := testEngine(t, "10.0.0.1", nil)
+		fib := &busFIB{bus: bus, loc: loc}
+		e.fib = fib
+
+		endpoint := netip.MustParseAddr("10.0.0.9")
+		fec := netip.PrefixFrom(endpoint, 32)
+		nh1 := netip.MustParseAddr("10.0.0.5")
+		nh2 := netip.MustParseAddr("10.0.0.6")
+		nh3 := netip.MustParseAddr("10.0.0.7")
+
+		// Establish TunnelID 1 via nh1 with label 200 and PathMTU 1400.
+		t1 := tunnelConfig{
+			Name: "t1", Destination: endpoint, TunnelID: 1, Bandwidth: 8e6,
+			ERO: []eroHop{{Address: netip.PrefixFrom(nh1, 32)}, {Address: fec}},
+		}
+		setupTunnel(e.log, e.table, t1, e.cfg(), e)
+		t1Key := tunnelKey(t1, e.cfg().RouterID)
+		resv1 := buildResv(&resvStateBlock{
+			Session:  sessionIPv4{TunnelEndpoint: endpoint, TunnelID: 1, ExtTunnelID: t1Key.ExtTunnelID},
+			FlowSpec: testFlowSpecWithMTU(1400),
+			Label:    labelObject{Label: 200},
+			Style:    StyleSharedExplicit,
+		}, senderTemplateIPv4{SenderAddr: t1Key.SenderAddr, LSPID: 1}, DefaultRefreshPeriod, nh1)
+		e.handlePacket(Packet{Src: nh1, Payload: resv1})
+
+		assert.Empty(t, writer.batches, "table-0 ingress LSP must not emit mpls-fib entries")
+		assert.Empty(t, fib.installed, "table-0 ingress LSP must not enter busFIB.installed")
+		paths := lookupRSVPTEPaths(t, loc, fec)
+		require.Len(t, paths, 1)
+		assert.Equal(t, nh1, paths[1].NextHop)
+		assert.Equal(t, []uint32{200}, paths[1].Labels)
+		assert.Equal(t, uint32(1400), paths[1].PathMTU)
+
+		// Establish distinct TunnelID 2 to the same destination with Implicit NULL (3).
+		t2 := tunnelConfig{
+			Name: "t2", Destination: endpoint, TunnelID: 2, Bandwidth: 8e6,
+			ERO: []eroHop{{Address: netip.PrefixFrom(nh2, 32)}, {Address: fec}},
+		}
+		setupTunnel(e.log, e.table, t2, e.cfg(), e)
+		t2Key := tunnelKey(t2, e.cfg().RouterID)
+		resv2 := buildResv(&resvStateBlock{
+			Session:  sessionIPv4{TunnelEndpoint: endpoint, TunnelID: 2, ExtTunnelID: t2Key.ExtTunnelID},
+			FlowSpec: testFlowSpecWithMTU(1420),
+			Label:    labelObject{Label: labelImplicitNull},
+			Style:    StyleSharedExplicit,
+		}, senderTemplateIPv4{SenderAddr: t2Key.SenderAddr, LSPID: 1}, DefaultRefreshPeriod, nh2)
+		e.handlePacket(Packet{Src: nh2, Payload: resv2})
+
+		paths = lookupRSVPTEPaths(t, loc, fec)
+		require.Len(t, paths, 2, "distinct tunnels to the same destination hold distinct instances")
+		assert.Equal(t, nh2, paths[2].NextHop)
+		assert.Nil(t, paths[2].Labels, "RFC 3032 Section 2.1: Implicit NULL installs a plain IP route with no label 3")
+		assert.Equal(t, uint32(1420), paths[2].PathMTU)
+
+		// Make-before-break reroute of TunnelID 1 (LSPID 1 -> 2) replaces Instance 1
+		// in place and retiring LSPID 1 skips Remove.
+		newKey, started := e.reroute(t1Key, []eroHop{{Address: netip.PrefixFrom(nh3, 32)}, {Address: fec}})
+		require.True(t, started)
+		require.Equal(t, uint16(1), newKey.TunnelID)
+		require.Equal(t, uint16(2), newKey.LSPID)
+		resvMBB := buildResv(&resvStateBlock{
+			Session:  sessionIPv4{TunnelEndpoint: endpoint, TunnelID: 1, ExtTunnelID: newKey.ExtTunnelID},
+			FlowSpec: testFlowSpecWithMTU(1380),
+			Label:    labelObject{Label: 201},
+			Style:    StyleSharedExplicit,
+		}, senderTemplateIPv4{SenderAddr: newKey.SenderAddr, LSPID: newKey.LSPID}, DefaultRefreshPeriod, nh3)
+		e.handlePacket(Packet{Src: nh3, Payload: resvMBB})
+
+		_, oldAlive := e.table.Get(t1Key)
+		assert.False(t, oldAlive, "MBB retired LSPID 1")
+		paths = lookupRSVPTEPaths(t, loc, fec)
+		require.Len(t, paths, 2, "MBB updates Instance 1 in place with no orphaned ECMP sibling")
+		assert.Equal(t, nh3, paths[1].NextHop)
+		assert.Equal(t, []uint32{201}, paths[1].Labels)
+		assert.Equal(t, uint32(1380), paths[1].PathMTU)
+		assert.Equal(t, nh2, paths[2].NextHop)
+
+		// Tearing down TunnelID 2 removes only Instance 2; Instance 1 survives.
+		e.teardownLSP(t2Key)
+		paths = lookupRSVPTEPaths(t, loc, fec)
+		require.Len(t, paths, 1, "teardown of TunnelID 2 must remove Instance 2 even while TunnelID 1 is up")
+		assert.Equal(t, []uint32{201}, paths[1].Labels)
+
+		// Tearing down TunnelID 1 removes Instance 1 completely.
+		e.teardownLSP(newKey)
+		assert.Empty(t, lookupRSVPTEPaths(t, loc, fec))
+		assert.Empty(t, writer.batches, "no table-0 ingress operation ever touched mpls-fib")
+	})
+
+	t.Run("ingress-frr-locrib-and-bypass-transit-mplsfib", func(t *testing.T) {
+		bus, err := server.NewServer(&server.ServerConfig{}, nil)
+		require.NoError(t, err)
+		writer := &switchableLabelWriter{held: mplsfibevents.NewReplayToken()}
+		t.Cleanup(mplsfibevents.EntryChange.Subscribe(bus, writer.handle))
+
+		loc := locrib.NewRIB()
+		e, ft, _ := plrEngine(t)
+		fib := &busFIB{bus: bus, loc: loc}
+		e.fib = fib
+
+		cfg := e.cfg()
+		cfg.Interfaces[0].Prefix = netip.MustParsePrefix("10.0.0.2/24")
+		cfg.Interfaces[1].Prefix = netip.MustParsePrefix("10.0.1.2/24")
+		ft.localAddresses = append(ft.localAddresses, netip.MustParseAddr("10.0.1.2"))
+		e.setConfig(cfg)
+
+		// Configure and bring up the facility-backup bypass LSP (TableID != 0).
+		bpKey := bypassKey(cfg.Bypasses[0], cfg.RouterID)
+		bpTable := bypassTableID(bpKey)
+		bpNextHop := netip.MustParseAddr("10.0.1.3")
+		setupBypass(e.log, e.table, cfg.Bypasses[0], cfg, e)
+		bpResv := buildResv(&resvStateBlock{
+			Session:  bypassSession(cfg.Bypasses[0], bpKey),
+			FlowSpec: testFlowSpecWithMTU(1360),
+			Label:    labelObject{Label: 5000},
+			Style:    StyleSharedExplicit,
+		}, senderTemplateIPv4{SenderAddr: bpKey.SenderAddr, LSPID: bpKey.LSPID}, DefaultRefreshPeriod, bpNextHop)
+		e.handlePacket(Packet{Src: bpNextHop, Payload: bpResv})
+
+		require.Len(t, writer.batches, 1, "TableID != 0 bypass uses mplsfib.Apply")
+		require.Len(t, writer.batches[0].Entries, 1)
+		bpEntry := writer.batches[0].Entries[0]
+		assert.Equal(t, mplsfibevents.OpPush, bpEntry.Op)
+		assert.Equal(t, bpTable, bpEntry.TableID)
+		assert.Equal(t, []uint32{5000}, bpEntry.OutLabels)
+		assert.Empty(t, lookupRSVPTEPaths(t, loc, netip.PrefixFrom(bpKey.TunnelEndpoint, 32)),
+			"private-table bypass must not enter Loc-RIB")
+
+		// Establish a protected table-0 ingress tunnel on the same head-end PLR.
+		psb := protectedTransitPSB(&protectionRequest{Facility: true})
+		psb.SenderTemplate.SenderAddr = cfg.RouterID
+		psb.RefreshPeriod = DefaultRefreshPeriod
+		psb.LastRefresh = time.Now()
+		key := keyFromMessage(mustDecode(t, buildPath(psb, cfg.RouterID, 64)))
+		lsp, _ := e.table.GetOrCreate(key)
+		lsp.mu.Lock()
+		lsp.Role = RoleIngress
+		lsp.PSB = psb
+		lsp.mu.Unlock()
+		require.NoError(t, e.sendPath(lsp))
+
+		mp := cfg.Bypasses[0].MergePoint
+		fec := netip.PrefixFrom(key.TunnelEndpoint, 32)
+		origResv := buildResv(&resvStateBlock{
+			Session:  psb.Session,
+			FlowSpec: testFlowSpecWithMTU(1400),
+			Label:    labelObject{Label: 18000},
+			Style:    StyleSharedExplicit,
+		}, psb.SenderTemplate, DefaultRefreshPeriod, mp)
+		e.handlePacket(Packet{Src: mp, Payload: origResv})
+
+		paths := lookupRSVPTEPaths(t, loc, fec)
+		require.Len(t, paths, 1)
+		inst := uint32(key.TunnelID)
+		assert.Equal(t, []uint32{18000}, paths[inst].Labels)
+		assert.Equal(t, uint32(1400), paths[inst].PathMTU)
+		mplsBatchesBefore := len(writer.batches)
+
+		// Link down triggers ingress FRR local repair: updates the same
+		// locrib.Path with [bypassLabel, protectedLabel] and min(1400, 1360),
+		// without touching mpls-fib.
+		e.handleLinkDown("eth0")
+		assert.Len(t, writer.batches, mplsBatchesBefore, "ingress FRR local repair uses Loc-RIB, not mpls-fib")
+		paths = lookupRSVPTEPaths(t, loc, fec)
+		require.Len(t, paths, 1)
+		assert.Equal(t, bpNextHop, paths[inst].NextHop)
+		assert.Equal(t, []uint32{5000, 18000}, paths[inst].Labels)
+		assert.Equal(t, uint32(1360), paths[inst].PathMTU)
+
+		// Returning backup RESV updates the inner label in Loc-RIB via refreshBackupForwarding.
+		alternate := netip.MustParseAddr("10.0.1.2")
+		backupResv := buildResv(&resvStateBlock{
+			Session:  psb.Session,
+			FlowSpec: testFlowSpecWithMTU(1340),
+			Label:    labelObject{Label: 21000},
+			Style:    StyleSharedExplicit,
+		}, senderTemplateIPv4{SenderAddr: alternate, LSPID: psb.SenderTemplate.LSPID}, DefaultRefreshPeriod, mp)
+		e.handlePacket(Packet{Src: mp, Payload: backupResv})
+		assert.Len(t, writer.batches, mplsBatchesBefore, "backup RESV refresh for table-0 ingress uses Loc-RIB")
+		paths = lookupRSVPTEPaths(t, loc, fec)
+		require.Len(t, paths, 1)
+		assert.Equal(t, []uint32{5000, 21000}, paths[inst].Labels)
+		assert.Equal(t, uint32(1340), paths[inst].PathMTU)
+
+		// Transit OpSwap and OpPop continue using synchronous mplsfib.Apply,
+		// and ReplayRequest replays only bypass push + swap + pop (never table-0 pushes).
+		require.NoError(t, fib.programSwap(1010, 22000, bpNextHop, 1400))
+		require.NoError(t, fib.programPop(1011, fec, netip.Addr{}, 0))
+		beforeReplay := len(writer.batches)
+		require.NoError(t, fib.replay(&replay.Request{ReplayID: writer.held}))
+		require.Len(t, writer.batches, beforeReplay+1)
+		replayed := writer.batches[len(writer.batches)-1]
+		require.Len(t, replayed.Entries, 3, "only bypass push, transit swap, and pop are replayed")
+		for _, entry := range replayed.Entries {
+			if entry.Op == mplsfibevents.OpPush {
+				assert.NotZero(t, entry.TableID, "table-0 push must never appear in mpls-fib replay")
+			}
+		}
+
+		// Tearing down the bypass retires the repaired ingress LSP's Loc-RIB path
+		// and removes the bypass's TableID != 0 push over mpls-fib.
+		e.teardownLSP(bpKey)
+		assert.Empty(t, lookupRSVPTEPaths(t, loc, fec), "bypass teardown withdraws repaired ingress Loc-RIB path")
+		last := writer.batches[len(writer.batches)-1]
+		require.Len(t, last.Entries, 1)
+		assert.Equal(t, mplsfibevents.ActionRemove, last.Entries[0].Action)
+		assert.Equal(t, mplsfibevents.OpPush, last.Entries[0].Op)
+		assert.Equal(t, bpTable, last.Entries[0].TableID)
+	})
+
+	t.Run("forked-routeinstall-sink", func(t *testing.T) {
+		bus, err := server.NewServer(&server.ServerConfig{}, nil)
+		require.NoError(t, err)
+		writer := &switchableLabelWriter{held: mplsfibevents.NewReplayToken()}
+		t.Cleanup(mplsfibevents.EntryChange.Subscribe(bus, writer.handle))
+
+		client := &captureRouteClient{}
+		remote := routeinstall.New(t.Context(), client)
+		e, _, _ := testEngine(t, "10.0.0.1", nil)
+		e.fib = &busFIB{bus: bus, remote: remote}
+
+		endpoint := netip.MustParseAddr("10.0.0.9")
+		fec := netip.PrefixFrom(endpoint, 32)
+		nh := netip.MustParseAddr("10.0.0.5")
+		tc := tunnelConfig{
+			Name: "forked-t1", Destination: endpoint, TunnelID: 7, Bandwidth: 8e6,
+			ERO: []eroHop{{Address: netip.PrefixFrom(nh, 32)}, {Address: fec}},
+		}
+		setupTunnel(e.log, e.table, tc, e.cfg(), e)
+		key := tunnelKey(tc, e.cfg().RouterID)
+
+		resv := buildResv(&resvStateBlock{
+			Session:  sessionIPv4{TunnelEndpoint: endpoint, TunnelID: 7, ExtTunnelID: key.ExtTunnelID},
+			FlowSpec: testFlowSpecWithMTU(1400),
+			Label:    labelObject{Label: 250},
+			Style:    StyleSharedExplicit,
+		}, senderTemplateIPv4{SenderAddr: key.SenderAddr, LSPID: 1}, DefaultRefreshPeriod, nh)
+		e.handlePacket(Packet{Src: nh, Payload: resv})
+
+		require.Len(t, client.installs, 1, "forked ingress RESV flushes one route-install batch")
+		require.Len(t, client.installs[0], 1)
+		got := client.installs[0][0]
+		assert.Equal(t, Namespace, got.Protocol)
+		assert.Equal(t, fec.String(), got.Prefix)
+		assert.Equal(t, uint32(7), got.Instance)
+		assert.Equal(t, nh.String(), got.NextHop)
+		assert.Equal(t, []uint32{250}, got.Labels)
+		assert.Equal(t, uint32(1400), got.PathMTU)
+
+		e.teardownLSP(key)
+		require.Len(t, client.removes, 1, "forked teardown flushes one route-remove batch")
+		require.Len(t, client.removes[0], 1)
+		rem := client.removes[0][0]
+		assert.Equal(t, Namespace, rem.Protocol)
+		assert.Equal(t, fec.String(), rem.Prefix)
+		assert.Equal(t, uint32(7), rem.Instance)
+		assert.Empty(t, writer.batches, "forked table-0 ingress never emits mpls-fib entries")
+	})
 }

@@ -3,12 +3,15 @@
 // Related: register.go -- the rsvp-te-label-entries runtime check and its OnDoctorCheck answer
 // Related: ../../core/mplsfib/refusal.go -- Refusals, the record every label source keeps
 //
-// busFIB records every label entry a writer refused on live apply as well as
-// every installed entry a writer's replay did not restore, with the writer's
+// busFIB records every mpls-fib label entry (transit swap/pop or private-table
+// facility-backup bypass push) a writer refused on live apply as well as every
+// installed mpls-fib entry a writer's replay did not restore, with the writer's
 // cause, until a later apply of the same slot succeeds (or a later replay
-// restores that exact entry). The rsvp-te-label-entries check runs in the
-// runtime phase, through RSVP-TE's own doctor callback, because the record
-// lives in RSVP-TE's process, which may be a forked one.
+// restores that exact entry). Table-0 ingress LSPs go through Loc-RIB / sysrib
+// instead of mpls-fib (FIB write failures report fib-sync-failure). The
+// rsvp-te-label-entries check runs in the runtime phase, through RSVP-TE's own
+// doctor callback, because the record lives in RSVP-TE's process, which may be
+// a forked one.
 package rsvpte
 
 import (

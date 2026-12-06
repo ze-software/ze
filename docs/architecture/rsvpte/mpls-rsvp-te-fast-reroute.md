@@ -110,28 +110,37 @@ A head-end can also be the PLR. It then needs a second IPv4 address assigned in
 its network namespace: Section 6.1.1 requires a different SENDER_TEMPLATE
 address for the backup. A configured link prefix is not address ownership.
 Without an assigned alternate it does not arm a bypass. With one, repair
-installs a two-label ingress push, uses that alternate sender, sets RSVP_HOP
-to the outgoing interface, and starts make-before-break re-optimization.
-Retiring the old LSP tears the backup sender through the bypass without removing
-the replacement's ingress FEC.
+updates the tunnel's `locrib.Path` (`Instance: uint32(key.TunnelID)`) with the
+two-label backup stack and composed `PathMTU` through `locrib`/`sysrib`
+(asynchronously, matching normal table-0 ingress RESV), uses that alternate
+sender, sets RSVP_HOP to the outgoing interface, and starts make-before-break
+re-optimization. Retiring the old LSP tears the backup sender through the bypass
+without removing the replacement's ingress `locrib.Path` (same `TunnelEndpoint`
+and `TunnelID`).
 
 The bypass RESV installs its merge-point host route in a private forwarding
-table, selected by that bypass's packet mark. Two bypasses to the same merge
-point therefore keep separate stacks and output links. PATH, PathTear and
-ResvConf select the protected LSP's exact bypass context. Their IP destination
-remains the session endpoint or confirmation receiver; the routing lookup uses
-the merge point. An absent or unlabeled context is refused, and a terminal
-reserved-mark rule prevents fallback to the ordinary routing table.
+table (`TableID != 0`), selected by that bypass's packet mark, synchronously
+over `(mpls-fib, entry)`. Two bypasses to the same merge point therefore keep
+separate stacks and output links. PATH, PathTear and ResvConf select the
+protected LSP's exact bypass context. Their IP destination remains the session
+endpoint or confirmation receiver; the routing lookup uses the merge point. An
+absent or unlabeled context is refused, and a terminal reserved-mark rule
+prevents fallback to the ordinary routing table.
 
-Native forwarding acceptance precedes an Up state or an advertised label.
-Kernel refusal, including a conflicting route, prevents a new reservation from
-coming up. If replacing an accepted reservation fails, the previous reservation
-remains in place.
-Returning backup RESVs update the inner merge label without restoring the
-failed swap. A PathErr is translated to the original sender before going
-upstream. An alternate merge-point source address is accepted only when the
-live native OSPF or IS-IS database attributes it to the same node. A reachable
-host prefix alone is not proof of address ownership.
+For transit swaps/pops and private-table bypasses (`TableID != 0`), synchronous
+native `mpls-fib` acceptance precedes an Up state or an advertised label:
+kernel refusal, including a conflicting route, prevents a new reservation from
+coming up, and if replacing an accepted reservation fails, the previous
+reservation remains in place. Table-0 head-end ingress routes and head-end
+ingress local repair follow the asynchronous `locrib`/`sysrib` model instead
+(reporting FIB programming failures via `fib-sync-failure`), since a head-end
+advertises no incoming label upstream.
+Returning backup RESVs update the inner merge label (in `locrib` for a table-0
+head-end, or via synchronous `mpls-fib` swap for a transit) without restoring
+the failed primary hop. A PathErr is translated to the original sender before
+going upstream. An alternate merge-point source address is accepted only when
+the live native OSPF or IS-IS database attributes it to the same node. A
+reachable host prefix alone is not proof of address ownership.
 
 Withdrawing a bypass retires dependent backup senders and their repair stacks
 before removing its private route and selector. Shutdown stops the signaling
@@ -157,12 +166,16 @@ label and downstream state.
 <!-- source: internal/plugins/rsvpte/reroute.go -- shutdown -->
 <!-- source: internal/plugins/fib/kernel/mplscontext_linux.go -- scoped forwarding contexts -->
 
-The MPLS FIB entry carries the full outgoing label stack. Its native owner
-acknowledges installation synchronously; a published event alone is not
-forwarding evidence. Kernel MTU handling must be checked separately from
-small-packet push, swap and pop behavior.
+For transit local repair (`OpSwap`/`OpPop`) and private-table facility-backup
+bypasses (`TableID != 0`), the `mpls-fib` entry carries the full outgoing label
+stack and its native owner acknowledges installation synchronously; a published
+event alone is not forwarding evidence. For head-end ingress local repair
+(`TableID == 0`), `busFIB` updates the tunnel's `locrib.Path` (`Labels` and
+`PathMTU`) asynchronously via `locrib`/`sysrib` (in-process or over
+`routeinstall.Sink` when forked). Kernel MTU handling must be checked separately
+from small-packet push, swap and pop behavior.
 
-<!-- source: internal/plugins/rsvpte/fib.go -- busFIB programBackup -->
+<!-- source: internal/plugins/rsvpte/fib.go -- busFIB programBackup, programPush, insertIngressRoute -->
 <!-- source: internal/plugins/rsvpte/reservation.go -- acceptReservation, installReservation -->
 
 ## Decision: node protection requires label recording

@@ -149,13 +149,17 @@ func (e *engine) teardownLSP(key lspKey) {
 	if admIface != "" {
 		e.admission.release(admIface, key)
 	}
-	// A replacement already owns the same ingress FEC. Retiring its old LSP
-	// must not withdraw the push entry just installed by the replacement RESV.
+	// A make-before-break replacement generation shares both TunnelEndpoint and
+	// TunnelID (keying the same Loc-RIB Instance). Retiring the old generation
+	// skips Remove so the replacement's path stays intact, while tearing down an
+	// unreplaced tunnel removes only its own TunnelID instance.
 	replaced := false
 	for _, other := range e.table.All() {
 		other.mu.Lock()
 		replaced = other.Role == RoleIngress && other.State == LSPStateUp &&
-			!isBypass && !other.IsBypass && other.Key.TunnelEndpoint == key.TunnelEndpoint
+			!isBypass && !other.IsBypass &&
+			other.Key.TunnelEndpoint == key.TunnelEndpoint &&
+			other.Key.TunnelID == key.TunnelID
 		other.mu.Unlock()
 		if replaced {
 			break
@@ -167,7 +171,7 @@ func (e *engine) teardownLSP(key lspKey) {
 		if isBypass {
 			tableID = bypassTableID(key)
 		}
-		if err := e.fib.removePush(fec, tableID); err != nil {
+		if err := e.fib.removePush(fec, tableID, uint32(key.TunnelID)); err != nil {
 			e.log.Warn("rsvp-te: head-end fib remove failed", "lsp", key.String(), "error", err)
 		}
 	}

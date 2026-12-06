@@ -261,24 +261,41 @@ stops sending Hellos retries nothing.
 
 ## Decision: LDP names no forwarding writer
 
-LDP's label entries reach forwarding through the writer of the data plane
-`interface { backend }` selects, so its registration declares
-`NeedsDataPlane` and its `Dependencies` hold only `sysctl`. The engine loads
-`fib-kernel` on `kernel` and `fib-vpp` on `vpp`. Naming `fib-kernel` instead loaded
-the kernel writer on a VPP deployment, where no label LDP advertised was
-forwarded.
+LDP's forwarding entries reach the data plane `interface { backend }` selects,
+so its registration declares `NeedsDataPlane` and its `Dependencies` hold only
+`sysctl`. The engine loads `fib-kernel` on `kernel` and `fib-vpp` on `vpp`.
+Naming `fib-kernel` instead loaded the kernel writer on a VPP deployment, where
+no label LDP advertised was forwarded.
 
-`fib.go` submits each batch with `mplsfib.Apply`, which waits for the writer to
-accept it, and logs a refused batch with the entry and its cause. It keeps the
-set of pushes and pops it wants installed and answers a writer's
-`(mpls-fib, replay-request)` by re-applying that set with `mplsfib.ApplyReplay`,
-so a writer that opens after LDP started, or after VPP lost its FIB, still gets
-the egress pops LDP programmed at start
-(`docs/architecture/mpls/mpls-kernel.md`). The replay subscription ends before
-the engine withdraws its entries at stop.
+Forwarding splits by table ownership:
 
-<!-- source: internal/plugins/ldp/register.go -- NeedsDataPlane, the replay subscription -->
-<!-- source: internal/plugins/ldp/fib.go -- Apply, the wanted sets, replay -->
+- **Remote FEC-to-label bindings (`(mpls-fib, label-binding)` -> `sysrib`):**
+  LDP does not program table-0 `OpPush` entries directly on `(mpls-fib, entry)`.
+  Instead, `fib.go` publishes each peer's remote bindings via
+  `(mpls-fib, label-binding)` (`LabelBindingAdd` with masked `FEC`, `PeerID`,
+  deduplicated `NextHops` covering the resolved directly connected next hop, all
+  peer-advertised interface addresses, and the session peer address, and
+  `Label`; `LabelBindingWithdraw` on Implicit NULL or Label Withdraw per RFC
+  5036 Section 3.5.7 and RFC 3032 Section 2.1; `LabelBindingWithdrawPeer` on
+  peer-down or LDP shutdown). `sysrib` decorates eligible unlabeled winning
+  routes (`ospf`, `isis`, `static`) whose resolved next hop matches the
+  advertising peer and programs the selected data-plane writer. LDP declares
+  `mpls-fib:label-binding` in `Sends` and `mpls-fib:binding-replay-request` in
+  `Receives`, and answers `(mpls-fib, binding-replay-request)` over the SDK
+  event envelope (`OnEvent` / `EmitEvent`, internal and forked alike) by
+  re-emitting every active remote non-Implicit-NULL binding held in `LIB`.
+- **Local egress pops (`(mpls-fib, entry)`):** `fib.go` submits egress `OpPop`
+  entries (and any transit `OpSwap` entries) with synchronous `mplsfib.Apply`,
+  which waits for the writer to accept the batch and logs any refusal with the
+  entry and its cause. It keeps the set of pops it wants installed and answers a
+  writer's `(mpls-fib, replay-request)` by re-applying that set with
+  `mplsfib.ApplyReplay`, so a writer that opens after LDP started, or after VPP
+  lost its FIB, still gets the egress pops LDP programmed at start
+  (`docs/architecture/mpls/mpls-kernel.md`). The replay subscription ends before
+  the engine withdraws its entries at stop.
+
+<!-- source: internal/plugins/ldp/register.go -- NeedsDataPlane, ldpSends, ldpReceives -->
+<!-- source: internal/plugins/ldp/fib.go -- applyRemoteBinding, withdrawRemoteBinding, reconcilePeerDown, replayRemoteBindings, programPop, replay -->
 
 ## Decision: the doctor check is self-contained
 
@@ -287,14 +304,17 @@ registers through the plugin's own `Registration.DoctorChecks`, not a central
 check list. Its `DoctorCheckDef.Dependencies` names the LDP plugin itself, not a
 forwarding writer. Removing the LDP plugin removes its check.
 
-The runtime check `ldp-label-entries` reports what only LDP knows: each push or
-pop it wants that no writer carried out, because no writer was running or the
-writer refused it. `fib.go` keeps each such entry with the writer's cause until
-a later apply of the same FEC or in-label succeeds, and the check answers one
-`doctor-fib-mpls-no-writer` error per entry, at most 32 and a count of the
-rest. It is declared in the Stage 1 registration LDP's runner sends and
-answered by LDP's own `OnDoctorCheck`, because the record lives in LDP's
-process, which may be a forked one. The writer's own check
+The runtime check `ldp-label-entries` reports what only LDP knows on
+`(mpls-fib, entry)`: each egress pop (and transit swap) it wants that no writer
+carried out, because no writer was running or the writer refused it. `fib.go`
+keeps each such entry with the writer's cause until a later apply of the same
+in-label succeeds, and the check answers one `doctor-fib-mpls-no-writer` error
+per entry, at most 32 and a count of the rest. Remote FEC-to-label bindings
+reach table-0 IP routes through `(mpls-fib, label-binding)` and `sysrib`, where
+FIB programming failures report `fib-sync-failure` on the FIB writer rather than
+`ldp-label-entries`. It is declared in the Stage 1 registration LDP's runner
+sends and answered by LDP's own `OnDoctorCheck`, because the record lives in
+LDP's process, which may be a forked one. The writer's own check
 (`fib-vpp-label-entries`, including the label routes a previous run left in
 VPP) is described in `docs/architecture/mpls/mpls-kernel.md`, "Doctor checks".
 

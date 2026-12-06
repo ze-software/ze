@@ -10,7 +10,11 @@ package ldp
 import (
 	"errors"
 	"net/netip"
+	"slices"
+	"strings"
 	"sync"
+
+	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 )
 
 // ErrLabelSpaceExhausted is returned when every local label from 16 to
@@ -25,10 +29,41 @@ type LabelBinding struct {
 	PeerKey  string
 	PeerAddr netip.Addr
 	// NextHop is the resolved data-plane next hop for this binding (from the
-	// peer's Address message, falling back to PeerAddr). Stored at learn time so a
-	// later reconcile can program the binding without the originating session's
-	// address list in scope.
+	// peer's Address message, falling back to PeerAddr).
 	NextHop netip.Addr
+	// NextHops is the deduplicated list of candidate next hops (the directly
+	// connected next hop from pickNextHop, every peer-advertised interface
+	// address, and PeerAddr) emitted on (mpls-fib, label-binding) so sysrib
+	// matches targeted and loopback sessions as well as single-hop peers.
+	NextHops []netip.Addr
+}
+
+// bindingNextHops builds the deduplicated candidate next-hop list for a remote
+// LDP binding: primary (from pickNextHop) first, then every peer-advertised
+// interface address, then peerAddr. Carrying all three mitigates targeted and
+// loopback LDP sessions whose TCP transport address differs from the IGP link
+// next hop.
+func bindingNextHops(primary netip.Addr, peerAddrs []netip.Addr, peerAddr netip.Addr) []netip.Addr {
+	out := make([]netip.Addr, 0, len(peerAddrs)+2)
+	add := func(a netip.Addr) {
+		if !a.IsValid() {
+			return
+		}
+		a = a.Unmap()
+		if slices.Contains(out, a) {
+			return
+		}
+		out = append(out, a)
+	}
+	add(primary)
+	for _, a := range peerAddrs {
+		add(a)
+	}
+	add(peerAddr)
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // localBinding is a FEC-to-label binding this LSR originates. In downstream
@@ -124,7 +159,24 @@ func (l *LIB) localBindings() []localBinding {
 // AddRemote stores a label binding received from a peer. nextHop is the resolved
 // data-plane next hop for the binding (see LabelBinding.NextHop).
 func (l *LIB) AddRemote(fec netip.Prefix, label uint32, peerKey string, peerAddr, nextHop netip.Addr) {
+	var nextHops []netip.Addr
+	if label != ImplicitNull {
+		nextHops = bindingNextHops(nextHop, nil, peerAddr)
+	}
+	l.AddRemoteWithNextHops(fec, label, peerKey, peerAddr, nextHops)
+}
+
+// AddRemoteWithNextHops stores a label binding received from a peer together
+// with its deduplicated candidate next-hop list for (mpls-fib, label-binding)
+// publication and replay.
+func (l *LIB) AddRemoteWithNextHops(fec netip.Prefix, label uint32, peerKey string, peerAddr netip.Addr, nextHops []netip.Addr) {
+	fec = fec.Masked()
 	key := fec.String()
+	var primary netip.Addr
+	if len(nextHops) > 0 {
+		primary = nextHops[0]
+	}
+	cloned := slices.Clone(nextHops)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -138,27 +190,31 @@ func (l *LIB) AddRemote(fec netip.Prefix, label uint32, peerKey string, peerAddr
 		Label:    label,
 		PeerKey:  peerKey,
 		PeerAddr: peerAddr,
-		NextHop:  nextHop,
+		NextHop:  primary,
+		NextHops: cloned,
 	}
 }
 
-// removeRemote removes a label binding from a peer.
-// Returns the removed binding, or nil if not found.
-func (l *LIB) removeRemote(fec netip.Prefix, peerKey string) *LabelBinding {
-	key := fec.String()
+// removeRemote removes a label binding from a peer, returning the removed
+// binding and whether one was present.
+func (l *LIB) removeRemote(fec netip.Prefix, peerKey string) (*LabelBinding, bool) {
+	key := fec.Masked().String()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	peers, ok := l.bindings[key]
 	if !ok {
-		return nil
+		return nil, false
 	}
-	binding := peers[peerKey]
+	binding, ok := peers[peerKey]
+	if !ok {
+		return nil, false
+	}
 	delete(peers, peerKey)
 	if len(peers) == 0 {
 		delete(l.bindings, key)
 	}
-	return binding
+	return binding, true
 }
 
 // removeAllForPeer removes all bindings from a specific peer.
@@ -182,7 +238,7 @@ func (l *LIB) removeAllForPeer(peerKey string) []*LabelBinding {
 
 // LookupRemote returns the remote binding for a FEC from a specific peer.
 func (l *LIB) LookupRemote(fec netip.Prefix, peerKey string) (*LabelBinding, bool) {
-	key := fec.String()
+	key := fec.Masked().String()
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 
@@ -195,30 +251,75 @@ func (l *LIB) LookupRemote(fec netip.Prefix, peerKey string) (*LabelBinding, boo
 		return nil, false
 	}
 	cp := *b
+	cp.NextHops = slices.Clone(b.NextHops)
 	return &cp, true
 }
 
-// remainingForFEC returns a surviving remote binding for fec, choosing the lowest
-// peer key for a deterministic, stable result, or false if no peer advertises it.
-// Used to re-point a FEC's push to another peer when one withdraws, rather than
-// dropping forwarding for a FEC that is still reachable.
-func (l *LIB) remainingForFEC(fec netip.Prefix) (LabelBinding, bool) {
-	key := fec.String()
+// activePeerIDs returns the sorted list of peer keys that currently hold at
+// least one remote binding in the LIB.
+func (l *LIB) activePeerIDs() []string {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 
-	peers, ok := l.bindings[key]
-	if !ok || len(peers) == 0 {
-		return LabelBinding{}, false
-	}
-	var best *LabelBinding
-	var bestKey string
-	for pk, b := range peers {
-		if best == nil || pk < bestKey {
-			best, bestKey = b, pk
+	seen := make(map[string]struct{})
+	for _, peers := range l.bindings {
+		for peerKey := range peers {
+			seen[peerKey] = struct{}{}
 		}
 	}
-	return *best, true
+	out := make([]string, 0, len(seen))
+	for peerKey := range seen {
+		out = append(out, peerKey)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// activeRemoteLabelBindings returns a deterministic snapshot of every active
+// remote non-Implicit-NULL binding formatted for (mpls-fib, label-binding)
+// replay.
+//
+// RFC 5036 Section 3.5.7: "An LSR receiving a Label Mapping message from a
+// downstream LSR for a Prefix SHOULD NOT use the label for forwarding unless
+// its routing table contains an entry that exactly matches the FEC Element."
+// RFC 3032 Section 2.1: "A value of 3 represents the \"Implicit NULL Label\".
+// This is a label that an LSR may assign and distribute, but which never
+// actually appears in the encapsulation."
+func (l *LIB) activeRemoteLabelBindings() []mplsfibevents.LabelBinding {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+
+	var out []mplsfibevents.LabelBinding
+	for _, peers := range l.bindings {
+		for _, b := range peers {
+			if b.Label == ImplicitNull {
+				continue
+			}
+			if !b.FEC.IsValid() {
+				continue
+			}
+			if b.PeerKey == "" {
+				continue
+			}
+			if len(b.NextHops) == 0 {
+				continue
+			}
+			out = append(out, mplsfibevents.LabelBinding{
+				Action:   mplsfibevents.LabelBindingAdd,
+				FEC:      b.FEC.Masked(),
+				PeerID:   b.PeerKey,
+				NextHops: slices.Clone(b.NextHops),
+				Label:    b.Label,
+			})
+		}
+	}
+	slices.SortFunc(out, func(a, b mplsfibevents.LabelBinding) int {
+		if cmp := strings.Compare(a.PeerID, b.PeerID); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.FEC.String(), b.FEC.String())
+	})
+	return out
 }
 
 // allBindings returns a snapshot of all remote bindings.
@@ -229,7 +330,9 @@ func (l *LIB) allBindings() []LabelBinding {
 	var out []LabelBinding
 	for _, peers := range l.bindings {
 		for _, b := range peers {
-			out = append(out, *b)
+			cp := *b
+			cp.NextHops = slices.Clone(b.NextHops)
+			out = append(out, cp)
 		}
 	}
 	return out

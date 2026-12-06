@@ -12,7 +12,7 @@ bandwidth reservation.
 | Bandwidth admission control | `admission.go` |
 | Make-before-break reroute | `reroute.go` |
 | RRO collection and display | `rro.go` |
-| Dataplane write through the MPLS FIB bus | `fib.go` |
+| Dataplane write through Loc-RIB and the MPLS FIB bus | `fib.go` |
 | Raw IP transport, protocol 46 | `transport.go`, `transport_linux.go`, `transport_other.go` |
 | Component registration, config, reconcile | `register.go` |
 | `show rsvp-te ...` proxies and data builders | `cmd_show.go`, `show_data.go` |
@@ -452,43 +452,68 @@ Verify a named interop peer exists before an acceptance criterion names it.
 
 ## Dataplane
 
-The engine submits push, swap and pop entries to the writer of the selected
-data plane. RSVP-TE names no writer: its registration declares
-`NeedsDataPlane`, and the engine loads `fib-kernel` under `interface { backend
-kernel }` and `fib-vpp` under `backend vpp`. An Up transition or outgoing label
-advertisement follows successful acceptance, not merely event publication.
-`fib-kernel` programs the corresponding IP and `AF_MPLS` routes, `fib-vpp` the
-routes in VPP MPLS table 0. Bypass control traffic uses private mark-selected
-contexts, which only the kernel writer can install: `fib-vpp` refuses such a
-push, so a facility backup is not available on VPP. An egress pop carries the
-session's tunnel endpoint as its `FEC`, which tells a writer the payload family
-of the popped packet. RSVP-TE answers a writer's `(mpls-fib, replay-request)` by
-re-applying every entry it has installed and not withdrawn, so a writer that
-opens late or after a VPP restart gets them all; an entry a writer refused on
-apply is applied again when its reservation is next refreshed. An entry a writer
-refused on apply, as well as an entry that replay asked for again and the writer
-did not install, is kept by `fib.go` with the writer's cause until a later apply
-of the same slot succeeds (or a later replay restores that exact entry), and the
-runtime doctor check `rsvp-te-label-entries` answers one
-`doctor-fib-mpls-no-writer` error per entry, at most 32 and a count of the rest.
-RSVP-TE declares the check in the Stage 1 registration its runner
-sends and answers it from its own `OnDoctorCheck`, because the record lives in
-its process, which may be a forked one. A label route a previous run left in
-VPP is the writer's to remove, not RSVP-TE's.
-See [`../mpls/mpls-kernel.md`](../mpls/mpls-kernel.md), including "Doctor
-checks" and "Label routes a previous run left in VPP".
+RSVP-TE splits dataplane programming along the IP-table vs. `AF_MPLS` ownership
+boundary so `sysrib` stays the single IP-table arbiter for every data plane:
+
+- **Table-0 ingress LSPs (`TableID == 0`) go through `locrib` and `sysrib`.**
+  RSVP-TE registers protocol `rsvp-te` with administrative distance declared
+  under `rib { distance { rsvp-te } }` (default `100`: beats `ospf` 110,
+  `isis` 115, and `ibgp` 200; loses to `connected` 0, `static` 10, and `ebgp`
+  20 unless overridden). On ingress RESV, ingress FRR local repair, and
+  teardown, `fib.go` inserts or removes a `locrib.Path` carrying the imposed
+  `Labels` and `PathMTU`, keyed by `Instance: uint32(key.TunnelID)` so a
+  make-before-break generation (`LSPID` bump for the same tunnel) replaces the
+  tunnel's path in place while distinct tunnels to the same endpoint keep
+  separate instances. In-process it writes `locrib.Default()` directly; when
+  forked it ships batches through `routeinstall.Sink` (`ze-plugin-engine:route-install`
+  and `:route-remove`). Table-0 ingress LSPs follow the asynchronous
+  `locrib`/`sysrib` model (same as BGP-LU, OSPF, and static; FIB programming
+  failures report `fib-sync-failure`), because a head-end advertises no
+  incoming label upstream.
+- **Transit swaps/pops and private-table facility-backup bypasses (`TableID != 0`)
+  stay on synchronous `(mpls-fib, entry)`.** RSVP-TE names no writer: its
+  registration declares `NeedsDataPlane`, and the engine loads `fib-kernel`
+  under `interface { backend kernel }` and `fib-vpp` under `backend vpp`. For
+  transit swaps, transit/egress pops (where RSVP-TE advertises an incoming
+  label upstream in RESV), and private-table bypasses (`TableID != 0`), an Up
+  transition or outgoing label advertisement follows synchronous `mplsfib.Apply`
+  acceptance, not merely event publication. `fib-kernel` programs the
+  corresponding `AF_MPLS` and private-table routes, `fib-vpp` the routes in VPP
+  MPLS table 0. Bypass control traffic uses private mark-selected contexts
+  (`TableID != 0`), which only the kernel writer can install: `fib-vpp` refuses
+  such a push, so a facility backup is not available on VPP. An egress pop
+  carries the session's tunnel endpoint as its `FEC`, which tells a writer the
+  payload family of the popped packet. RSVP-TE answers a writer's
+  `(mpls-fib, replay-request)` by re-applying every `mpls-fib` entry it has
+  installed and not withdrawn (swaps, pops, and `TableID != 0` bypasses; never
+  table-0 ingress routes), so a writer that opens late or after a VPP restart
+  gets them all; an entry a writer refused on apply is applied again when its
+  reservation is next refreshed. Every `mpls-fib` entry a writer refused on
+  apply, as well as an entry that replay asked for again and the writer did not
+  install, is kept by `fib.go` with the writer's cause until a later apply of
+  the same slot succeeds (or a later replay restores that exact entry), and the
+  runtime doctor check `rsvp-te-label-entries` answers one
+  `doctor-fib-mpls-no-writer` error per entry, at most 32 and a count of the
+  rest. RSVP-TE declares the check in the Stage 1 registration its runner sends
+  and answers it from its own `OnDoctorCheck`, because the record lives in its
+  process, which may be a forked one. A label route a previous run left in the
+  kernel or VPP is the writer's to reclaim or remove, not RSVP-TE's.
+  See [`../mpls/mpls-kernel.md`](../mpls/mpls-kernel.md), including "Doctor
+  checks" and "Label routes a previous run left in VPP".
 
 A transit whose downstream RESV carries the Implicit NULL label (3) programs a pop
 toward the downstream hop, not a swap. RFC 3032 Section 2.1: "When an LSR would
 otherwise replace the label at the top of the stack with a new label, but the new
 label is "Implicit NULL", the LSR will pop the stack instead of doing the
 replacement." Every imposed stack goes through `imposedLabels`, which drops label
-3: an ingress that receives Implicit NULL programs its tunnel FEC with an empty
-push stack, and the writer installs that as a plain IP route via the next hop. At local repair a bypass or inner label of 3 is left out of the stack,
-and a transit whose whole backup stack empties pops toward the bypass next hop.
+3: an ingress that receives Implicit NULL inserts its tunnel `locrib.Path` with
+empty `Labels`, and `sysrib` / the FIB writer installs that as a plain IP route
+via the next hop (never putting label 3 on the wire). At local repair a bypass
+or inner label of 3 is left out of the stack, and a transit whose whole backup
+stack empties pops toward the bypass next hop.
 
 <!-- source: internal/plugins/rsvpte/reservation.go -- installReservation, imposedLabels -->
-<!-- source: internal/plugins/rsvpte/fib.go -- busFIB programSwap, programPop, programPush -->
+<!-- source: internal/plugins/rsvpte/fib.go -- busFIB programSwap, programPop, programPush, insertIngressRoute, removeIngressRoute -->
 <!-- source: internal/plugins/rsvpte/doctor_label.go -- the rsvp-te-label-entries check -->
 <!-- source: internal/core/mplsfib/events.go -- the MPLS forwarding-entry event -->
 

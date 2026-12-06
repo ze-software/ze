@@ -35,15 +35,18 @@ func TestLIBRemoveRemote(t *testing.T) {
 
 	lib.AddRemote(fec, 1000, peerKey, netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("10.0.0.1"))
 
-	removed := lib.removeRemote(fec, peerKey)
+	removed, ok := lib.removeRemote(fec, peerKey)
+	if !ok {
+		t.Fatal("removeRemote returned not found")
+	}
 	if removed == nil {
-		t.Fatal("RemoveRemote returned nil")
+		t.Fatal("removeRemote returned nil binding")
 	}
 	if removed.Label != 1000 {
 		t.Errorf("removed Label = %d, want 1000", removed.Label)
 	}
 
-	_, ok := lib.LookupRemote(fec, peerKey)
+	_, ok = lib.LookupRemote(fec, peerKey)
 	if ok {
 		t.Fatal("LookupRemote succeeded after remove")
 	}
@@ -115,9 +118,12 @@ func TestLIBRemoveNonExistent(t *testing.T) {
 	lib := newLIB()
 	fec := netip.MustParsePrefix("10.1.0.0/24")
 
-	removed := lib.removeRemote(fec, "nonexistent")
+	removed, ok := lib.removeRemote(fec, "nonexistent")
+	if ok {
+		t.Error("removeRemote should report not found for non-existent")
+	}
 	if removed != nil {
-		t.Error("RemoveRemote should return nil for non-existent")
+		t.Error("removeRemote should return nil for non-existent")
 	}
 }
 

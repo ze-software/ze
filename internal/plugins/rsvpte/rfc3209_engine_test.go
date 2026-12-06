@@ -103,24 +103,27 @@ type backupRec struct {
 }
 
 type fakeFIB struct {
-	pushed       []netip.Prefix
-	pushLabels   [][]uint32
-	pushTables   []uint32
-	removed      []netip.Prefix
-	removeTables []uint32
-	swapped      []swapRec
-	backups      []backupRec
-	popped       []uint32
-	popFECs      []netip.Prefix
-	removedSwap  []uint32
-	pathMTUs     []uint32
+	pushed          []netip.Prefix
+	pushLabels      [][]uint32
+	pushTables      []uint32
+	pushInstances   []uint32
+	removed         []netip.Prefix
+	removeTables    []uint32
+	removeInstances []uint32
+	swapped         []swapRec
+	backups         []backupRec
+	popped          []uint32
+	popFECs         []netip.Prefix
+	removedSwap     []uint32
+	pathMTUs        []uint32
 }
 
-func (f *fakeFIB) programPush(fec netip.Prefix, labels []uint32, _ netip.Addr, tableID, pathMTU uint32) error {
+func (f *fakeFIB) programPush(fec netip.Prefix, labels []uint32, _ netip.Addr, tableID, pathMTU, instance uint32) error {
 	f.pathMTUs = append(f.pathMTUs, pathMTU)
 	f.pushed = append(f.pushed, fec)
 	f.pushLabels = append(f.pushLabels, slices.Clone(labels))
 	f.pushTables = append(f.pushTables, tableID)
+	f.pushInstances = append(f.pushInstances, instance)
 	return nil
 }
 
@@ -143,9 +146,10 @@ func (f *fakeFIB) programPop(inLabel uint32, fec netip.Prefix, _ netip.Addr, pat
 	return nil
 }
 
-func (f *fakeFIB) removePush(fec netip.Prefix, tableID uint32) error {
+func (f *fakeFIB) removePush(fec netip.Prefix, tableID, instance uint32) error {
 	f.removed = append(f.removed, fec)
 	f.removeTables = append(f.removeTables, tableID)
+	f.removeInstances = append(f.removeInstances, instance)
 	return nil
 }
 

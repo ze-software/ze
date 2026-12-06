@@ -269,9 +269,9 @@ plugin's process:
 | `bgp-watchdog-runtime` | `bgp-watchdog` | owed session-ready reports from the watchdog plugin | `doctor-bgp-session-ready-failed` |
 | `bgp-role-runtime` | `bgp-role` | routes dropped or suppressed by RFC 9234 role/OTC checks in the last hour and sessions refused with Role Mismatch | `doctor-bgp-role-routes-dropped`, `doctor-bgp-role-mismatch` |
 | `bgp-rpki-runtime` | `bgp-rpki` | VRP, ASPA, or revalidation tracker tables at the 1,000,000 cap and RTR session groups with no cache in sync | `doctor-rpki-table-full`, `doctor-rpki-cache-down` |
-| `ldp-label-entries` | `ldp` | a push or pop LDP wants that no writer carried out | `doctor-fib-mpls-no-writer` |
-| `rsvp-te-label-entries` | `rsvp-te` | an entry a writer refused on apply or a replay did not restore, until a later apply of the same slot succeeds | `doctor-fib-mpls-no-writer` |
-| `ospf-sr-label-entries` | `ospf` | a Segment Routing push, swap or pop no writer carried out, or one OSPF cannot program because it runs forked | `doctor-fib-mpls-no-writer` |
+| `ldp-label-entries` | `ldp` | an egress pop or transit swap LDP wants on `mpls-fib` that no writer carried out (remote bindings reach table-0 IP routes via `sysrib`, where FIB failures raise `fib-sync-failure`) | `doctor-fib-mpls-no-writer` |
+| `rsvp-te-label-entries` | `rsvp-te` | a transit swap/pop or private-table facility-backup bypass (`TableID != 0`) on `mpls-fib` that a writer refused on apply or a replay did not restore, until a later apply of the same slot succeeds (table-0 ingress LSPs reach the FIB via `locrib` / `sysrib`) | `doctor-fib-mpls-no-writer` |
+| `ospf-sr-label-entries` | `ospf` | a Segment Routing transit swap, pop, or Adj-SID pop on `mpls-fib` that no writer carried out, or transit labels OSPF cannot program on `mpls-fib` when forked (primary Prefix-SID pushes ride on OSPF's `locrib.Path` via `routeinstall.Sink` when forked, with FIB failures under `fib-sync-failure`) | `doctor-fib-mpls-no-writer` |
 | `bgp-epe-label-entries` | `bgp-epe` | a PeerNode SID label no writer installed or removed as EPE wants | `doctor-fib-mpls-no-writer` |
 | `fib-vpp-label-entries` | `fib-vpp` | label entries installed without their path MTU; a label route a previous run left in VPP that could not be removed | `doctor-fib-vpp-mpls-path-mtu`, `doctor-fib-vpp-mpls-stale-label` |
 | `fib-vpp-stale-routes` | `fib-vpp` | an IP route or labeled push a previous run left in VPP that could not be removed, IP tables that could not be read, or no FIB source to mark routes with | `doctor-fib-vpp-stale-route` |

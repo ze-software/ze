@@ -49,8 +49,9 @@ func TestRSVPTELabelDoctorReportsUnreplayedEntries(t *testing.T) {
 	fib := &busFIB{bus: bus}
 
 	nh := netip.MustParseAddr("10.0.0.3")
+	const bypassTable uint32 = 0x5a00f001
 	require.NoError(t, fib.programSwap(1001, 18001, nh, 0))
-	require.NoError(t, fib.programPush(netip.MustParsePrefix("10.0.0.9/32"), []uint32{18000}, nh, 0, 0))
+	require.NoError(t, fib.programPush(netip.MustParsePrefix("10.0.0.9/32"), []uint32{18000}, nh, bypassTable, 0, 1))
 	require.Empty(t, fib.labelDoctorFindings(), "entries a writer accepted are not findings")
 
 	require.Error(t, fib.replay(&replay.Request{ReplayID: writer.held}))

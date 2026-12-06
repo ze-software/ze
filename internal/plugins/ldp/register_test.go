@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -140,6 +141,33 @@ func TestLDPRegistrationNeedsDataPlane(t *testing.T) {
 		if len(check.Dependencies) != 1 || check.Dependencies[0] != pluginName {
 			t.Errorf("ldp doctor check %q Dependencies = %v, want [%s]", check.Name, check.Dependencies, pluginName)
 		}
+	}
+
+	wantSendEntry := mplsfibevents.Namespace + ":" + mplsfibevents.EventEntry
+	wantSendBinding := mplsfibevents.Namespace + ":" + mplsfibevents.EventLabelBinding
+	wantRecvReplay := mplsfibevents.Namespace + ":" + mplsfibevents.EventBindingReplayRequest
+	var hasEntry, hasBinding, hasReplay bool
+	for _, s := range reg.Sends {
+		if s.Message == wantSendEntry {
+			hasEntry = true
+		}
+		if s.Message == wantSendBinding {
+			hasBinding = true
+		}
+	}
+	for _, r := range reg.Receives {
+		if r.Message == wantRecvReplay {
+			hasReplay = true
+		}
+	}
+	if !hasEntry {
+		t.Errorf("ldp Sends missing %q (egress OpPop)", wantSendEntry)
+	}
+	if !hasBinding {
+		t.Errorf("ldp Sends missing %q (remote bindings for sysrib)", wantSendBinding)
+	}
+	if !hasReplay {
+		t.Errorf("ldp Receives missing %q (binding replay from sysrib)", wantRecvReplay)
 	}
 }
 

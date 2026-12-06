@@ -226,18 +226,25 @@ func TestLDPInteropFRR(t *testing.T) {
 		"ze did not learn FRR's interface address from its Address message")
 
 	// FRR advertises implicit-null (label 3) for its connected FEC (PHP). Assert ze
-	// honored that: no OpPush was programmed for an implicit-null binding (ze would
-	// otherwise impose label 3 on the wire and break forwarding).
+	// honored that: neither an OpPush nor a LabelBindingAdd was emitted for an
+	// implicit-null binding (ze would otherwise impose label 3 on the wire and
+	// break forwarding).
 	for _, b := range bindings {
 		if b.Label == ImplicitNull {
-			for _, e := range bus.emits {
-				batch, ok := e.payload.(*mplsfibevents.EntryBatch)
-				if !ok {
-					continue
+			for _, e := range bus.snapshot() {
+				if batch, ok := e.payload.(*mplsfibevents.EntryBatch); ok {
+					for _, entry := range batch.Entries {
+						require.NotEqualf(t, mplsfibevents.OpPush, entry.Op,
+							"ze programmed a push for an implicit-null binding (%s)", b.FEC)
+					}
 				}
-				for _, entry := range batch.Entries {
-					require.NotEqualf(t, mplsfibevents.OpPush, entry.Op,
-						"ze programmed a push for an implicit-null binding (%s)", b.FEC)
+				if batch, ok := e.payload.(*mplsfibevents.LabelBindingBatch); ok {
+					for _, binding := range batch.Bindings {
+						if binding.FEC == b.FEC {
+							require.NotEqualf(t, mplsfibevents.LabelBindingAdd, binding.Action,
+								"ze published a LabelBindingAdd for an implicit-null binding (%s)", b.FEC)
+						}
+					}
 				}
 			}
 		}

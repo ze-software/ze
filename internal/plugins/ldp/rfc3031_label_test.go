@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -148,40 +149,53 @@ func TestRFC3031WrappedAllocatorNeverReissuesALabel(t *testing.T) {
 // distribution peer." The downstream peer requests it by binding the FEC to
 // Implicit NULL (label 3). Ze has no transit swap, so the request is honored at
 // ingress only: ze imposes no label and forwards the FEC as plain IP. The two
-// tests below check the (mpls-fib, entry) event ze hands fib-kernel, not the
-// kernel route fib-kernel installs from it.
+// tests below check the (mpls-fib, label-binding) event ze hands sysrib (which
+// decorates eligible winning routes), and verify no table-0 OpPush is emitted.
 
 // RFC requirement: RFC3031-3.16-1 negative -- with no penultimate-hop-popping
 // request, ze as ingress keeps the label: a real label (17000) learned from the
-// downstream peer produces a push entry imposing exactly that label.
-// VALIDATES: AC-4 -- a real label learned from a peer becomes an ingress push.
+// downstream peer publishes a LabelBindingAdd carrying exactly that label.
+// VALIDATES: AC-2 -- a real label learned from a peer becomes a LabelBindingAdd.
 func TestApplyRemoteBindingRealLabel(t *testing.T) {
 	bus := &captureBus{}
 	fib := newLDPFIB(bus, slogutil.DiscardLogger())
 	fec := netip.MustParsePrefix("10.9.0.0/24")
 	peer := netip.MustParseAddr("10.0.0.1")
 
-	applyRemoteBinding(fib, fec, 17000, peer, slogutil.DiscardLogger())
+	applyRemoteBinding(fib, fec, 17000, testPeerAKey, []netip.Addr{peer}, slogutil.DiscardLogger())
 
-	e := bus.lastEntry(t)
-	assert.Equal(t, mplsfibevents.OpPush, e.Op)
-	assert.Equal(t, []uint32{17000}, e.OutLabels)
+	batch := bus.lastBindingBatch(t)
+	require.Len(t, batch.Bindings, 1)
+	assert.Equal(t, mplsfibevents.LabelBindingAdd, batch.Bindings[0].Action)
+	assert.Equal(t, fec, batch.Bindings[0].FEC)
+	assert.Equal(t, testPeerAKey, batch.Bindings[0].PeerID)
+	assert.Equal(t, uint32(17000), batch.Bindings[0].Label)
+	assert.Equal(t, []netip.Addr{peer}, batch.Bindings[0].NextHops)
+	bus.assertNoPushEntries(t)
 }
 
 // RFC requirement: RFC3031-3.16-1 positive -- when the downstream peer requests
 // penultimate hop popping by binding the FEC to Implicit NULL, ze as ingress
-// imposes no label: no push entry is emitted for the FEC.
-// VALIDATES: implicit-null (3) means forward as plain IP -- ze must NOT push a
-// label (it would otherwise impose label 3 on the wire, breaking forwarding).
+// imposes no label: LDP emits a LabelBindingWithdraw for (FEC, PeerID) rather
+// than a LabelBindingAdd or push entry, so sysrib forwards the FEC as plain IP.
+// VALIDATES: implicit-null (3) means forward as plain IP -- ze must NOT publish
+// a label addition (it would otherwise impose label 3 on the wire, breaking
+// forwarding).
 func TestApplyRemoteBindingImplicitNull(t *testing.T) {
 	bus := &captureBus{}
 	fib := newLDPFIB(bus, slogutil.DiscardLogger())
 	fec := netip.MustParsePrefix("10.9.0.0/24")
 	peer := netip.MustParseAddr("10.0.0.1")
 
-	applyRemoteBinding(fib, fec, ImplicitNull, peer, slogutil.DiscardLogger())
+	applyRemoteBinding(fib, fec, ImplicitNull, testPeerAKey, []netip.Addr{peer}, slogutil.DiscardLogger())
 
-	assert.Empty(t, bus.emits, "implicit-null must not program a push entry")
+	batch := bus.lastBindingBatch(t)
+	require.Len(t, batch.Bindings, 1)
+	assert.Equal(t, mplsfibevents.LabelBindingWithdraw, batch.Bindings[0].Action)
+	assert.Equal(t, fec, batch.Bindings[0].FEC)
+	assert.Equal(t, testPeerAKey, batch.Bindings[0].PeerID)
+	assert.Zero(t, batch.Bindings[0].Label)
+	bus.assertNoPushEntries(t)
 }
 
 // TestLDPLabelExhaustionRefusesSecondBinding fills the local label space up to

@@ -36,12 +36,20 @@ import (
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 )
 
-// fibProgrammer returns only after the native forwarding owner accepts or
-// rejects a change. Signaling must not advertise a rejected installation.
+// fibProgrammer installs and removes RSVP-TE forwarding entries.
+//
+// Table-0 ingress pushes (tableID == 0) insert and remove locrib.Path values
+// asynchronously through Loc-RIB / sysrib (where FIB write failures report
+// fib-sync-failure). Transit swaps/pops and private-table facility-backup
+// bypass pushes (tableID != 0) use synchronous mplsfib.Apply and return only
+// after the native forwarding owner accepts or rejects the change so signaling
+// never advertises a rejected label.
 type fibProgrammer interface {
 	// programPush installs an ingress push entry: traffic to fec is forwarded
-	// to nextHop with labels pushed, outermost first.
-	programPush(fec netip.Prefix, labels []uint32, nextHop netip.Addr, tableID, pathMTU uint32) error
+	// to nextHop with labels pushed, outermost first. When tableID == 0,
+	// instance keys the Loc-RIB Path (uint32(key.TunnelID)); when tableID != 0,
+	// the entry targets that private bypass table on mpls-fib.
+	programPush(fec netip.Prefix, labels []uint32, nextHop netip.Addr, tableID, pathMTU, instance uint32) error
 	// programSwap installs a transit swap entry: packets arriving with inLabel
 	// are forwarded to nextHop with inLabel swapped for outLabel.
 	programSwap(inLabel, outLabel uint32, nextHop netip.Addr, pathMTU uint32) error
@@ -57,8 +65,9 @@ type fibProgrammer interface {
 	// egress pop, which has no next hop (RFC 3032 Section 2.2); a transit pop
 	// passes the zero prefix, because its next hop decides the forwarding.
 	programPop(inLabel uint32, fec netip.Prefix, nextHop netip.Addr, pathMTU uint32) error
-	// removePush withdraws a previously programmed push entry for fec.
-	removePush(fec netip.Prefix, tableID uint32) error
+	// removePush withdraws a previously programmed push entry for fec. When
+	// tableID == 0, instance identifies the Loc-RIB Path to remove.
+	removePush(fec netip.Prefix, tableID, instance uint32) error
 	// removeSwap withdraws a previously programmed swap or pop entry for inLabel.
 	removeSwap(inLabel uint32) error
 }
@@ -1075,7 +1084,7 @@ func (e *engine) handlePathTear(msg *ParsedMessage) {
 			if isBypass {
 				tableID = bypassTableID(key)
 			}
-			if err := e.fib.removePush(fec, tableID); err != nil {
+			if err := e.fib.removePush(fec, tableID, uint32(key.TunnelID)); err != nil {
 				e.log.Warn("rsvp-te: fib remove failed", "lsp", key.String(), "error", err)
 			}
 		case RoleEgress:
@@ -1296,7 +1305,7 @@ func (e *engine) tearLSPLocal(key lspKey) {
 			if isBypass {
 				tableID = bypassTableID(key)
 			}
-			if err := e.fib.removePush(fec, tableID); err != nil {
+			if err := e.fib.removePush(fec, tableID, uint32(key.TunnelID)); err != nil {
 				e.log.Warn("rsvp-te: fib remove failed on link-down", "lsp", key.String(), "error", err)
 			}
 		case RoleUnspecified:

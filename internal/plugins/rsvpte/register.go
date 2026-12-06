@@ -23,12 +23,15 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/events"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/linkstateevents"
 	"github.com/ze-software/ze/internal/core/metrics"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/replay"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/rib/routeinstall"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	rsvpteyang "github.com/ze-software/ze/internal/plugins/rsvpte/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -462,6 +465,7 @@ func rsvpteSends() []rpc.MessageSendDecl {
 		{Message: Namespace + ":" + EventPathErr},
 		{Message: linkstateevents.Request.Namespace() + ":" + linkstateevents.Request.EventType()},
 		{Message: mplsfibevents.Namespace + ":" + mplsfibevents.EventEntry},
+		{Message: sysribevents.Namespace + ":" + sysribevents.EventRouteInstall},
 	}
 }
 
@@ -615,6 +619,7 @@ func runRSVPTEEngine(conn net.Conn) int {
 			log.Warn("rsvp-te: no router-id configured, engine idle")
 			return nil
 		}
+		runCtx := ctx
 		ctx, stopWorkers = context.WithCancel(ctx) //nolint:gosec // the deferred cleanup at the top of this function calls stopWorkers
 
 		// Open the raw IP transport (protocol 46). On platforms without it, or
@@ -624,7 +629,15 @@ func runRSVPTEEngine(conn net.Conn) int {
 		if err != nil {
 			log.Warn("rsvp-te: raw IP transport unavailable, signaling disabled", "error", err)
 		} else {
-			fib := &busFIB{bus: getEventBus()}
+			loc := locrib.Default()
+			var remote routeSink
+			if loc == nil {
+				// Forked subprocess: locrib.Default() is nil; ship table-0
+				// ingress LSPs to the engine over route-install RPC bound to
+				// the plugin's run context so stopping unblocks in-flight RPCs.
+				remote = routeinstall.New(runCtx, p)
+			}
+			fib := &busFIB{bus: getEventBus(), loc: loc, remote: remote}
 			e := newEngine(t, lspTable, admission, fib, cfg, log)
 			e.startPeerIdentity(ctx)
 			tunnelsMu.Lock()
