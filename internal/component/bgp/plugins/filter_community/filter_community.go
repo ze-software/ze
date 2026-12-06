@@ -581,32 +581,39 @@ func relationIngressFilter(src filterapi.PeerFilterInfo, payload []byte, meta ma
 }
 
 // egressFilter is the decision the egress member answers
-// (evaluateCommunityFilter). It withholds a
-// BLACKHOLE-tagged route from a bilateral eBGP destination that did not agree
-// to the community, then looks up the destination peer's filter config and
-// accumulates ops.
+// (evaluateCommunityFilter). It applies the destination peer's egress
+// community strip/tag rules and then withholds any route whose transmitted
+// COMMUNITIES will carry BLACKHOLE toward an unagreed bilateral eBGP peer.
 //
-// The agreement gate runs before the filterConfig lookup's early return,
+// The agreement gate runs even when the peer has no community filterConfig,
 // because a destination with no community policy still owes the agreement.
 func egressFilter(_, dest filterapi.PeerFilterInfo, payload []byte, _ map[string]any, mods *filterapi.ModAccumulator) bool {
+	return egressFilterWithCommunities(dest, communityData(payload, attribute.AttrCommunity), mods)
+}
+
+// egressFilterWithCommunities applies dest's egress community rules into mods
+// and evaluates RFC 7999 Section 3.1 against the resulting COMMUNITIES that Ze
+// will transmit.
+func egressFilterWithCommunities(dest filterapi.PeerFilterInfo, communities []byte, mods *filterapi.ModAccumulator) bool {
 	mu.RLock()
 	defs := definitions
 	agreed := agreements
 	fc, hasCfg := lookupPeerConfigLocked(dest.Name, dest.GroupName)
 	mu.RUnlock()
 
-	// RFC 7999 Section 3.1.
-	if blackholeReadvertiseRefused(agreed, dest, payload) {
+	if hasCfg {
+		applyEgressFilter(defs, fc, mods)
+	}
+
+	// RFC 7999 Section 3.1: "In a bilateral peering relationship, use of the
+	// BLACKHOLE community MUST be agreed upon by the two networks before
+	// advertising it."
+	if blackholeEgressRefused(agreed, dest, communities, mods) {
 		logger().Debug("blackhole route withheld: destination did not agree to the BLACKHOLE community",
 			"code", codeDoctorBGPBlackholeWithheld,
 			"dest", dest.Address, "dest-name", dest.Name)
 		return false
 	}
 
-	if !hasCfg {
-		return true
-	}
-
-	applyEgressFilter(defs, fc, mods)
 	return true
 }

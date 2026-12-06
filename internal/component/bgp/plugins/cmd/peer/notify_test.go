@@ -229,10 +229,12 @@ func TestHandlerNotifyHexRefusals(t *testing.T) {
 // subcode's name as the communication when none is typed.
 //
 // VALIDATES: handleTeardown passes code 6 and the Shutdown Communication of the
-// default text under 2 and 4,
-// no text under another subcode, and a long communication cut to 128 octets as
-// teardown always has (notify refuses it instead).
-// PREVENTS: teardown's octets changing because notify shares its reactor call.
+// default text under 2 and 4, no text under another subcode, valid <= 128-octet
+// UTF-8 communications verbatim, and refuses > 128-octet or invalid UTF-8
+// communications under the same RFC 9003 contract as notify without closing the
+// session.
+// PREVENTS: teardown's octets changing because notify shares its reactor call,
+// or teardown silently truncating over-length messages instead of refusing them.
 func TestHandlerTeardownStaysCease(t *testing.T) {
 	cases := []struct {
 		args []string
@@ -241,7 +243,7 @@ func TestHandlerTeardownStaysCease(t *testing.T) {
 		{[]string{"2"}, "\x17Administrative Shutdown"},
 		{[]string{"4", "back", "soon"}, "\x09back soon"},
 		{[]string{"3", "dropped"}, ""},
-		{[]string{"2", strings.Repeat("a", 130)}, "\x80" + strings.Repeat("a", message.MaxShutdownMessageLen)},
+		{[]string{"2", strings.Repeat("a", message.MaxShutdownMessageLen)}, "\x80" + strings.Repeat("a", message.MaxShutdownMessageLen)},
 	}
 	for _, tc := range cases {
 		reactor := &mockReactor{}
@@ -253,4 +255,13 @@ func TestHandlerTeardownStaysCease(t *testing.T) {
 		assert.Equal(t, uint8(6), reactor.teardownCalls[0].code)
 		assert.Equal(t, tc.text, string(reactor.teardownCalls[0].data), "args %v", tc.args)
 	}
+
+	reactor := &mockReactor{}
+	ctx := newTestContext(reactor)
+	ctx.Peer = "192.0.2.1"
+	resp, err := handleTeardown(ctx, commandtest.Args("2", strings.Repeat("a", 130)))
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, message.ErrTeardownTextRefused), "%v", err)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Empty(t, reactor.teardownCalls, "a refused teardown text must not close the session")
 }

@@ -1014,3 +1014,73 @@ func TestRemovalSetIgnoresMalformedBufferForThreshold(t *testing.T) {
 	set := newRemovalSet(removalOps(malformed), size, 16383)
 	assert.False(t, set.indexed(), "a refused buffer contributes no values to the threshold")
 }
+
+// TestGenericCommunityHandlerRefusesMalformedAddBuffer verifies that
+// genericCommunityHandler validates AttrModAdd buffers with wholeValues across
+// all three community widths (4, 8, and 12 octets) at valueSize-1, valueSize,
+// and valueSize+1 boundaries.
+//
+// VALIDATES: spec-bgp-one-off-defects-2-bgp-plugins AC-9 -- non-multiple Add
+// buffers fail the AttrPlan cleanly and log at WARN rather than appending
+// truncated or malformed community bytes onto the wire, while whole-value
+// buffers (including empty) succeed.
+// PREVENTS: a malformed AttrModAdd buffer bypassing wholeValues and writing
+// corrupt COMMUNITY / EXTENDED_COMMUNITY / LARGE_COMMUNITY bytes on egress.
+func TestGenericCommunityHandlerRefusesMalformedAddBuffer(t *testing.T) {
+	var logged bytes.Buffer
+	saved := logger
+	logger = func() *slog.Logger {
+		return slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	}
+	t.Cleanup(func() { logger = saved })
+
+	for _, tc := range []struct {
+		name  string
+		width int
+	}{
+		{"community", 4},
+		{"extended-community", 8},
+		{"large-community", 12},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, code, known := handlerForWidth(tc.width)
+			require.True(t, known)
+
+			srcVal := bytes.Repeat([]byte{0x22}, tc.width)
+			src := buildFullAttr(code, srcVal)
+
+			// Boundary: valueSize - 1 (invalid below) and valueSize + 1 (invalid above) MUST fail.
+			for _, badLen := range []int{tc.width - 1, tc.width + 1} {
+				logged.Reset()
+				ops := []filterapi.AttrOp{{
+					Code:   code,
+					Action: filterapi.AttrModAdd,
+					Buf:    bytes.Repeat([]byte{0x33}, badLen),
+				}}
+				edit, id := planAttr(h, code, src, ops)
+				assert.True(t, edit.SlotFailed(id),
+					"Add buffer of %d bytes is not a whole multiple of %d: must fail plan", badLen, tc.width)
+				assert.False(t, edit.SlotDropped(id), "malformed Add must fail, not silently drop")
+				out := logged.String()
+				assert.Contains(t, out, "level=WARN", "refusal must log at WARN")
+				assert.Contains(t, out, "buffer-length="+strconv.Itoa(badLen))
+				assert.Contains(t, out, "value-size="+strconv.Itoa(tc.width))
+			}
+
+			// Boundary: valueSize (last valid) MUST succeed and append cleanly.
+			logged.Reset()
+			goodAdd := bytes.Repeat([]byte{0x44}, tc.width)
+			ops := []filterapi.AttrOp{{
+				Code:   code,
+				Action: filterapi.AttrModAdd,
+				Buf:    goodAdd,
+			}}
+			out, emitted := planHandlerBytes(h, code, src, ops)
+			require.True(t, emitted, "valid %d-byte Add must emit attribute", tc.width)
+			require.Len(t, out, 4+2*tc.width, "header(4) + existing + added")
+			assert.Equal(t, srcVal, out[4:4+tc.width])
+			assert.Equal(t, goodAdd, out[4+tc.width:])
+			assert.Empty(t, logged.String(), "valid Add must not log a warning")
+		})
+	}
+}

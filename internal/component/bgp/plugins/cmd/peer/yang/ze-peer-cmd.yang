@@ -529,10 +529,13 @@ glob that matches exactly one peer.";
                 description "The subcode is the NOTIFICATION subcode for error code 6 and it takes 0 to 255.
 Ze sends an RFC 9003 Shutdown Communication with subcode 2, Administrative
 Shutdown, and with subcode 4, Administrative Reset, and with no other subcode.
-The message follows the subcode on the command line, and the answer echoes the
-truncated text that went on the wire. With no message, Ze sends the subcode's
-name, such as Administrative Shutdown, as the communication. The selector names
-one peer: *, an exclusion and a selector matching several peers are refused.";
+The message follows the subcode on the command line as UTF-8, and the answer
+echoes the text sent on the wire. A message longer than 128 UTF-8 octets or
+containing invalid UTF-8 is refused without closing the session, matching
+request peer notify (RFC 9003 Sections 2 and 3). With no message, Ze sends the
+subcode's name, such as Administrative Shutdown, as the communication. The
+selector names one peer: *, an exclusion and a selector matching several peers
+are refused.";
                 ze:help "Tear down a peer session.";
                 leaf cease-subcode {
                     type uint8;

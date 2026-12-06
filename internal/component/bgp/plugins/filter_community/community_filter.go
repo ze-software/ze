@@ -96,7 +96,7 @@ func communityFilterDecls() []sdk.FilterDecl {
 			Name:      egressFilterName,
 			Direction: sdk.FilterExport,
 			Reads: []string{
-				rpc.FilterFieldRaw, policyview.FieldPeerName.String(), policyview.FieldPeerGroup.String(),
+				policy.FieldCommunity.String(), policyview.FieldPeerName.String(), policyview.FieldPeerGroup.String(),
 				policyview.FieldPeerAddress.String(), policyview.FieldIBGP.String(), policyview.FieldRSClient.String(),
 			},
 			Sets:    communitySets,
@@ -106,10 +106,11 @@ func communityFilterDecls() []sdk.FilterDecl {
 			Name:      blackholeFilterName,
 			Direction: sdk.FilterExport,
 			Reads: []string{
-				rpc.FilterFieldRaw, policyview.FieldPeerName.String(), policyview.FieldPeerGroup.String(),
+				policy.FieldCommunity.String(), policyview.FieldPeerName.String(), policyview.FieldPeerGroup.String(),
 				policyview.FieldPeerAddress.String(), policyview.FieldIBGP.String(), policyview.FieldRSClient.String(),
 			},
-			OnError: sdk.OnErrorReject,
+			OnError:     sdk.OnErrorReject,
+			JudgesFinal: true,
 		},
 	}
 }
@@ -155,7 +156,7 @@ func evaluateCommunityFilter(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, e
 		return rewriteVerdict(true, route.Raw(), modified)
 	case egressFilterName:
 		var mods filterapi.ModAccumulator
-		if !egressFilter(filterapi.PeerFilterInfo{}, session.peer, route.Raw(), nil, &mods) {
+		if !egressFilterWithCommunities(session.peer, session.communities, &mods) {
 			return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}, nil
 		}
 		return opsVerdict(mods.Ops())
@@ -163,8 +164,10 @@ func evaluateCommunityFilter(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, e
 		mu.RLock()
 		agreed := agreements
 		mu.RUnlock()
-		// RFC 7999 Section 3.1
-		if blackholeReadvertiseRefused(agreed, session.peer, route.Raw()) {
+		// RFC 7999 Section 3.1: "In a bilateral peering relationship, use of
+		// the BLACKHOLE community MUST be agreed upon by the two networks
+		// before advertising it."
+		if blackholeCommunitiesRefused(agreed, session.peer, session.communities) {
 			logger().Debug("blackhole route withheld: destination did not agree to the BLACKHOLE community",
 				"code", codeDoctorBGPBlackholeWithheld,
 				"dest", session.peer.Address, "dest-name", session.peer.Name)
@@ -316,17 +319,19 @@ func communitySet(code attribute.AttributeCode, action rpc.FilterSetAction, wire
 }
 
 // communitySession is what the members read beside the UPDATE body: the
-// session's peer, held in the form the existing decisions take, and
-// bgp-role's src-peer-role.
+// session's peer, held in the form the existing decisions take, bgp-role's
+// src-peer-role, and the effective 4-octet COMMUNITIES wire slice for export
+// members (which reflects egress policy and filter rewrites).
 type communitySession struct {
 	peer        filterapi.PeerFilterInfo
 	srcPeerRole string
+	communities []byte
 }
 
 // communityReaders are the view readers of the facts communitySession holds,
 // resolved once by resolveCommunityReaders from init.
 var communityReaders struct {
-	peerName, peerGroup, peerAddress, localAS, peerAS, routeServerAS, ibgp, rsClient policyview.Reader
+	peerName, peerGroup, peerAddress, localAS, peerAS, routeServerAS, ibgp, rsClient, community policyview.Reader
 }
 
 func resolveCommunityReaders() {
@@ -338,6 +343,7 @@ func resolveCommunityReaders() {
 	communityReaders.routeServerAS = mustCommunityReader(policyview.FieldRouteServerAS)
 	communityReaders.ibgp = mustCommunityReader(policyview.FieldIBGP)
 	communityReaders.rsClient = mustCommunityReader(policyview.FieldRSClient)
+	communityReaders.community = mustCommunityReader(policy.FieldCommunity)
 }
 
 func mustCommunityReader(field policy.Field) policyview.Reader {
@@ -408,6 +414,8 @@ func viewCommunitySession(view *policyview.View, filter string) (communitySessio
 		s.peer.IsIBGP = value.Flag()
 		value, errs[4] = view.Read(communityReaders.rsClient)
 		s.peer.RSClient = value.Flag()
+		value, errs[5] = view.Read(communityReaders.community)
+		s.communities = value.Wire()
 	}
 	if err := errors.Join(errs[:]...); err != nil {
 		return communitySession{}, fmt.Errorf("bgp-filter-community: %s: the session cannot be read: %w", filter, err)
@@ -424,15 +432,16 @@ func viewASN(value policyview.Value) uint32 {
 // communityFieldsJSON is the fields object of a forked call, keyed by the
 // field names communityFilterDecls declares.
 type communityFieldsJSON struct {
-	PeerName      string `json:"peer-name"`
-	PeerGroup     string `json:"peer-group"`
-	PeerAddress   string `json:"peer-address"`
-	LocalAS       uint32 `json:"local-as"`
-	PeerAS        uint32 `json:"peer-as"`
-	RouteServerAS uint32 `json:"route-server-as"`
-	IBGP          bool   `json:"ibgp"`
-	RSClient      bool   `json:"rs-client"`
-	SrcPeerRole   string `json:"src-peer-role"`
+	PeerName      string   `json:"peer-name"`
+	PeerGroup     string   `json:"peer-group"`
+	PeerAddress   string   `json:"peer-address"`
+	LocalAS       uint32   `json:"local-as"`
+	PeerAS        uint32   `json:"peer-as"`
+	RouteServerAS uint32   `json:"route-server-as"`
+	IBGP          bool     `json:"ibgp"`
+	RSClient      bool     `json:"rs-client"`
+	SrcPeerRole   string   `json:"src-peer-role"`
+	Community     []string `json:"community"`
 }
 
 func fieldsCommunitySession(raw []byte) (communitySession, error) {
@@ -446,6 +455,17 @@ func fieldsCommunitySession(raw []byte) (communitySession, error) {
 		Name: fields.PeerName, GroupName: fields.PeerGroup, LocalAS: fields.LocalAS, PeerAS: fields.PeerAS,
 		RouteServerAS: fields.RouteServerAS, IsIBGP: fields.IBGP, RSClient: fields.RSClient,
 	}}
+	if len(fields.Community) > 0 {
+		wire := make([]byte, 4*len(fields.Community))
+		for i, text := range fields.Community {
+			comm, err := attribute.ParseCommunity(text)
+			if err != nil {
+				return communitySession{}, fmt.Errorf("bgp-filter-community: community %q: %w", text, err)
+			}
+			binary.BigEndian.PutUint32(wire[i*4:], comm)
+		}
+		s.communities = wire
+	}
 	if fields.PeerAddress == "" {
 		return s, nil
 	}

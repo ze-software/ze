@@ -657,18 +657,25 @@ func handleTeardown(ctx *pluginserver.CommandContext, validated command.Validate
 	// Administrative Shutdown and Administrative Reset (RFC 9003 Section 2).
 	// When no message is typed Ze sends the subcode's name, so the peer's log
 	// says why: Ze's choice, as the RFC only says a zero length means no
-	// communication. teardown cuts a long message to the 128 octets of RFC 9003
-	// Section 3, on a UTF-8 boundary, and its answer shows what was sent;
-	// notify refuses one instead. Every other subcode sends no Data, so the
-	// text is dropped here rather than sent as Data.
+	// communication. Both teardown and notify apply the same RFC 9003 length
+	// (0..128 octets) and UTF-8 validation contract, refusing invalid or
+	// over-length text without closing the session. Every other subcode sends
+	// no Data, so the text is dropped here rather than sent as Data.
 	var data []byte
-	if subcode == message.NotifyCeaseAdminShutdown || subcode == message.NotifyCeaseAdminReset {
+	if isCeaseShutdownSubcode(message.NotifyCease, subcode) {
 		text := shutdownMsg
 		if text == "" {
 			text = message.CeaseSubcodeString(subcode)
 		}
-		// RFC 9003 Section 2
-		data = message.BuildShutdownData(text)
+		// RFC 9003 Section 2: "The Shutdown Communication field MUST be encoded
+		// using UTF-8"
+		// RFC 9003 Section 3: "Otherwise, a Shutdown Communication MAY be sent,
+		// but it SHOULD NOT be longer than 128 octets."
+		var buildErr error
+		data, buildErr = buildValidatedShutdownData(message.NotifyCease, subcode, text)
+		if buildErr != nil {
+			return shutdownCommunicationRefusal(message.NotifyCease, subcode, buildErr)
+		}
 	}
 	// RFC 4486 Section 4
 	if err := ctx.Reactor().TeardownPeer(addr, uint8(message.NotifyCease), subcode, data); err != nil {
@@ -682,11 +689,13 @@ func handleTeardown(ctx *pluginserver.CommandContext, validated command.Validate
 		fieldPeer:    addr.String(),
 		fieldSubcode: subcode,
 	}
-	if shutdownMsg != "" && (subcode == message.NotifyCeaseAdminShutdown || subcode == message.NotifyCeaseAdminReset) {
-		// Show the truncated message that was actually sent on the wire (RFC 9003 Section 3).
-		wireData := message.BuildShutdownData(shutdownMsg)
-		if wireData[0] > 0 {
-			resp["shutdown-message"] = string(wireData[1:])
+	if shutdownMsg != "" {
+		if isCeaseShutdownSubcode(message.NotifyCease, subcode) {
+			if len(data) > 1 {
+				if data[0] > 0 {
+					resp["shutdown-message"] = string(data[1:])
+				}
+			}
 		}
 	}
 

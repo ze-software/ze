@@ -18,11 +18,12 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
-// removeBufDefectRaised and attrValueDefectRaised ensure engine-contract
-// invariant violations in genericCommunityHandler raise doctor-internal-defect
-// once rather than per route (AC-80).
+// removeBufDefectRaised, addBufDefectRaised, and attrValueDefectRaised ensure
+// engine-contract invariant violations in genericCommunityHandler raise
+// doctor-internal-defect once rather than per route (AC-80).
 var (
 	removeBufDefectRaised atomic.Bool
+	addBufDefectRaised    atomic.Bool
 	attrValueDefectRaised atomic.Bool
 )
 
@@ -198,6 +199,41 @@ func genericCommunityHandler(code attribute.AttributeCode, valueSize int, p *fil
 		// already suspect the contract is being violated before you would go
 		// looking for the log line.
 		filterapi.RecordRemoveBufferRefused(byte(code))
+	}
+
+	// Refuse a malformed Add buffer before emitting any bytes onto the wire.
+	// Unlike a malformed Remove (where skipping the bad op leaves the source
+	// attribute intact), emitting a non-multiple Add buffer would put corrupt
+	// community bytes on the wire, and silently skipping an Add could drop a
+	// policy tag such as NO_EXPORT or BLACKHOLE.
+	for i := range ops {
+		if ops[i].Action != filterapi.AttrModAdd {
+			continue
+		}
+		if wholeValues(ops[i].Buf, valueSize) {
+			continue
+		}
+		reportErr, raised := raiseHandlerInternalDefect(&addBufDefectRaised,
+			"handler/add-buffer-size",
+			"bgp-filter-community: attribute-modification add buffer is not a whole number of wire values; modification refused")
+		if raised {
+			logger().Warn("attribute-modification add buffer is not a whole number of wire values; modification refused",
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"fix", fixShowErrors,
+				"attribute-code", int(code),
+				"value-size", valueSize,
+				"buffer-length", len(ops[i].Buf),
+				issuequeue.Outcome(reportErr))
+		} else {
+			logger().Warn("attribute-modification add buffer is not a whole number of wire values; modification refused",
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"fix", fixShowErrors,
+				"attribute-code", int(code),
+				"value-size", valueSize,
+				"buffer-length", len(ops[i].Buf))
+		}
+		p.Fail()
+		return
 	}
 
 	// The source value is a LIST of fixed-width values, so a length that is not a

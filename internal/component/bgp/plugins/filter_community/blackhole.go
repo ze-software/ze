@@ -228,12 +228,118 @@ func blackholeReadvertiseRefused(agreements *blackholeAgreements, dest filterapi
 	if !found {
 		return false
 	}
-	if !blackholecfg.Carries(payload[dataStart:dataEnd], wellKnownBlackhole) {
+	return blackholeCommunitiesRefused(agreements, dest, payload[dataStart:dataEnd])
+}
+
+// blackholeCommunitiesRefused reports whether RFC 7999 Section 3.1 withholds a
+// route carrying the given 4-octet COMMUNITIES wire slice from dest.
+//
+// RFC 7999 Section 3.1: "In a bilateral peering relationship, use of the
+// BLACKHOLE community MUST be agreed upon by the two networks before
+// advertising it."
+func blackholeCommunitiesRefused(agreements *blackholeAgreements, dest filterapi.PeerFilterInfo, communities []byte) bool {
+	if dest.IsIBGP {
 		return false
 	}
+	if dest.RSClient {
+		return false
+	}
+	if !blackholecfg.Carries(communities, wellKnownBlackhole) {
+		return false
+	}
+	return blackholeDestRefused(agreements, dest)
+}
+
+// blackholeEgressRefused reports whether RFC 7999 Section 3.1 withholds a
+// route from dest after applying any pending COMMUNITIES modifications in mods.
+//
+// RFC 7999 Section 3.1: "In a bilateral peering relationship, use of the
+// BLACKHOLE community MUST be agreed upon by the two networks before
+// advertising it."
+func blackholeEgressRefused(agreements *blackholeAgreements, dest filterapi.PeerFilterInfo, communities []byte, mods *filterapi.ModAccumulator) bool {
+	if dest.IsIBGP {
+		return false
+	}
+	if dest.RSClient {
+		return false
+	}
+	if !egressWillCarryBlackhole(communities, mods) {
+		return false
+	}
+	return blackholeDestRefused(agreements, dest)
+}
+
+// blackholeDestRefused reports whether dest is a bilateral eBGP session that
+// has not agreed to RFC 7999 BLACKHOLE propagation. The caller has already
+// confirmed the transmitted route carries the BLACKHOLE community.
+func blackholeDestRefused(agreements *blackholeAgreements, dest filterapi.PeerFilterInfo) bool {
 	rule, agreedSession := agreements.lookup(dest)
 	if !agreedSession {
 		return true
 	}
 	return !rule.Agreed(attribute.CommunityBlackhole)
+}
+
+// egressWillCarryBlackhole reports whether the COMMUNITIES attribute Ze will
+// transmit carries BLACKHOLE (65535:666), evaluating communities together with
+// pending AttrCommunity ops in mods under genericCommunityHandler semantics.
+func egressWillCarryBlackhole(communities []byte, mods *filterapi.ModAccumulator) bool {
+	if mods == nil {
+		return blackholecfg.Carries(communities, wellKnownBlackhole)
+	}
+	ops := mods.Ops()
+	lastOverride := -1
+	lastSuppress := false
+	for i := range ops {
+		if ops[i].Code != byte(attribute.AttrCommunity) {
+			continue
+		}
+		if ops[i].Action == filterapi.AttrModSet {
+			lastOverride = i
+			lastSuppress = false
+			continue
+		}
+		if ops[i].Action == filterapi.AttrModSuppress {
+			lastOverride = i
+			lastSuppress = true
+		}
+	}
+	if lastOverride >= 0 {
+		if lastSuppress {
+			return false
+		}
+		return blackholecfg.Carries(ops[lastOverride].Buf, wellKnownBlackhole)
+	}
+	for i := range ops {
+		if ops[i].Code != byte(attribute.AttrCommunity) {
+			continue
+		}
+		if ops[i].Action != filterapi.AttrModAdd {
+			continue
+		}
+		if !wholeValues(ops[i].Buf, 4) {
+			continue
+		}
+		if blackholecfg.Carries(ops[i].Buf, wellKnownBlackhole) {
+			return true
+		}
+	}
+	if !blackholecfg.Carries(communities, wellKnownBlackhole) {
+		return false
+	}
+	for i := range ops {
+		if ops[i].Code != byte(attribute.AttrCommunity) {
+			continue
+		}
+		if ops[i].Action != filterapi.AttrModRemove {
+			continue
+		}
+		if !wholeValues(ops[i].Buf, 4) {
+			continue
+		}
+		if blackholecfg.Carries(ops[i].Buf, wellKnownBlackhole) {
+			return false
+		}
+	}
+	return true
 }

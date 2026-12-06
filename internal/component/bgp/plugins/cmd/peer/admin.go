@@ -11,8 +11,55 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// isCeaseShutdownSubcode reports whether code and subcode carry an RFC 9003
+// Shutdown Communication (Cease Administrative Shutdown or Administrative
+// Reset).
+//
+// RFC 9003 Section 2: "The Error Subcode value MUST be one of the following
+// values: 2 ("Administrative Shutdown") or 4 ("Administrative Reset")."
+func isCeaseShutdownSubcode(code message.NotifyErrorCode, subcode uint8) bool {
+	if code != message.NotifyCease {
+		return false
+	}
+	if subcode == message.NotifyCeaseAdminShutdown {
+		return true
+	}
+	return subcode == message.NotifyCeaseAdminReset
+}
+
+// buildValidatedShutdownData builds and validates the NOTIFICATION Data field
+// for an operator-supplied message under the single RFC 9003 length (0..128
+// octets) and UTF-8 contract shared by request peer teardown, request peer
+// notify, and request peer disable.
+//
+// RFC 9003 Section 2: "The Shutdown Communication field MUST be encoded using UTF-8"
+// RFC 9003 Section 2: "UTF-8 'Shortest Form' encoding is REQUIRED"
+// RFC 9003 Section 3: "Otherwise, a Shutdown Communication MAY be sent, but it SHOULD NOT be longer than 128 octets."
+func buildValidatedShutdownData(code message.NotifyErrorCode, subcode uint8, text string) ([]byte, error) {
+	return message.BuildTeardownData(code, subcode, text)
+}
+
+// shutdownCommunicationRefusal builds the shared operator error refusal when
+// NOTIFICATION text or an RFC 9003 Shutdown Communication is rejected before
+// closing the session. Both request peer teardown and request peer notify
+// return this exact refusal for invalid Shutdown Communication inputs.
+func shutdownCommunicationRefusal(code message.NotifyErrorCode, subcode uint8, cause error) (*plugin.Response, error) {
+	fix := "Retype the NOTIFICATION text as valid UTF-8 within 4075 octets"
+	if isCeaseShutdownSubcode(code, subcode) {
+		fix = "Retype the Shutdown Communication as valid UTF-8 within 128 octets"
+	}
+	fault := opererr.Wrap(
+		cause,
+		"NOTIFICATION text refused; the session stays up",
+		"Ze refuses to truncate or rewrite NOTIFICATION text on the wire",
+		fix,
+	)
+	return plugin.OperatorErrorResponse(fault), fault
+}
 
 // handlePeerDisable handles "request peer <sel> disable [message]": the peer is
 // held administratively down until "request peer <sel> enable". Every token
@@ -27,6 +74,11 @@ func handlePeerDisable(ctx *pluginserver.CommandContext, validated command.Valid
 	}
 
 	shutdownMsg := textbuf.Join(validated.Tokens(), " ")
+	// RFC 9003 Section 2: "The Shutdown Communication field MUST be encoded using UTF-8"
+	wireData, err := buildValidatedShutdownData(message.NotifyCease, message.NotifyCeaseAdminShutdown, shutdownMsg)
+	if err != nil {
+		return shutdownCommunicationRefusal(message.NotifyCease, message.NotifyCeaseAdminShutdown, err)
+	}
 	if err := ctx.Reactor().DisablePeer(addr, shutdownMsg); err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
@@ -37,10 +89,11 @@ func handlePeerDisable(ctx *pluginserver.CommandContext, validated command.Valid
 	resp := map[string]any{fieldPeer: addr.String(), "admin-state": "down"}
 	if shutdownMsg != "" {
 		// RFC 9003 Section 2: the communication is carried in the Cease
-		// "Administrative Shutdown". The answer echoes what fits on the wire.
-		wireData := message.BuildShutdownData(shutdownMsg)
-		if wireData[0] > 0 {
-			resp["shutdown-message"] = string(wireData[1:])
+		// "Administrative Shutdown". The answer echoes the validated text sent on the wire.
+		if len(wireData) > 1 {
+			if wireData[0] > 0 {
+				resp["shutdown-message"] = string(wireData[1:])
+			}
 		}
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(resp)}, nil

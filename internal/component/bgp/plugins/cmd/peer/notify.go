@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -91,14 +92,19 @@ func handlePeerNotify(ctx *pluginserver.CommandContext, validated command.Valida
 
 	text, hasText := validated.Keyed(notifyLeafText)
 	digits, hasHex := validated.Keyed(notifyLeafHex)
-	data, err := notifyData(message.NotifyErrorCode(code), subcode, text, hasText, digits, hasHex)
+	notifyCode := message.NotifyErrorCode(code)
+	data, err := notifyData(notifyCode, subcode, text, hasText, digits, hasHex)
 	if err != nil {
-		var tb textbuf.Buffer
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error: tb.Str("notify refused, the session stays up: ").Str(err.Error()).
-				Str("\nthen run: request peer <selector> notify <code> <subcode> <text>, or ... notify <code> <subcode> hex <octets>").String(),
-		}, fmt.Errorf("notify peer %s: %w", addr, err)
+		if errors.Is(err, message.ErrTeardownTextRefused) {
+			return shutdownCommunicationRefusal(notifyCode, subcode, err)
+		}
+		fault := opererr.Wrap(
+			err,
+			"notify refused; the session stays up",
+			"The hex Data field could not be encoded as a NOTIFICATION payload",
+			"request peer <selector> notify <code> <subcode> hex <octets>",
+		)
+		return plugin.OperatorErrorResponse(fault), fault
 	}
 	// RFC 4271 Section 4.5
 	if err := ctx.Reactor().TeardownPeer(addr, code, subcode, data); err != nil {
@@ -138,15 +144,16 @@ func notifyOctet(validated command.ValidatedArgs, leaf string, free []string) (u
 }
 
 // notifyData builds the Data field: the octets of the hex leaf as they are,
-// or the text encoded by message.BuildTeardownData. Every refusal names what
+// or the text encoded by buildValidatedShutdownData. Every refusal names what
 // was typed and the fix.
 func notifyData(code message.NotifyErrorCode, subcode uint8, text string, hasText bool, digits string, hasHex bool) ([]byte, error) {
 	if hasText && hasHex {
 		return nil, fmt.Errorf("%w: give the Data field once, as words after the subcode or as hex <octets>", errNotifyBoth)
 	}
 	if !hasHex {
-		// RFC 4271 Section 4.5, RFC 9003 Section 2
-		return message.BuildTeardownData(code, subcode, text)
+		// RFC 4271 Section 4.5, RFC 9003 Section 2: "The Shutdown Communication
+		// field MUST be encoded using UTF-8"
+		return buildValidatedShutdownData(code, subcode, text)
 	}
 	data, err := hex.DecodeString(digits)
 	if err != nil {
