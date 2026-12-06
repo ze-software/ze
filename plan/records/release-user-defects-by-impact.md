@@ -19,7 +19,7 @@ Excludes non-runtime release work: 3 parent umbrellas (`spec-bgp-one-off-defects
 
 | # | Spec | Priority | Status | User impact |
 | ---: | --- | --- | --- | --- |
-| 1 | [spec-privilege-drop-keeps-capabilities](../release/fixes/spec-privilege-drop-keeps-capabilities.md) | P1 | skeleton | Starting Ze as root with `ze.user` drops every Linux capability, breaking all privileged routing and interface features. |
+| 1 | `spec-privilege-drop-keeps-capabilities` | P1 | closed | Starting Ze as root with `ze.user` drops every Linux capability, breaking all privileged routing and interface features. |
 | 2 | [spec-pki-certificate-issuance-rfc5280](../release/fixes/spec-pki-certificate-issuance-rfc5280.md) | P1 | skeleton | Self-signed web and local CA certificates violate RFC 5280 requirements and can be rejected by strict TLS clients. |
 | 3 | [spec-daemon-runtime-one-off-defects-6-provision-ipxe](../release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md) | P1 | design | `ze install remote` stages 28-byte placeholder iPXE files into TFTP so remote PXE boot fails. |
 | 4 | `spec-ze-loads-kernel-modules-on-vendor-kernels` | P2 | closed | On Debian, Ubuntu, Rocky, and Fedora kernels, features whose kernel module is not preloaded fail instead of auto-loading. |

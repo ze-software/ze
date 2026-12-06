@@ -8,7 +8,7 @@
 | Subsystem | daemon |
 | Release reason | Correctness defect in the shipped binary: starting `ze start <file>` as root with `ze.user` set opens or creates `<dir>/database/` as uid 0 before `dropPrivileges()` switches euid, so post-drop `secureNode` checks reject store writes (`bootRecord.Start`, commits, `statestore`) with `ErrPermissions`, and `joinDeclaredPlugins`/`eng.Start` fork plugins while still root. |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-privilege-drop-keeps-capabilities.md` |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |
@@ -23,7 +23,7 @@ When `ze start <file>` starts as root with `ze.user` configured:
 1. `cmdStart` (`cmd/ze/ze_core_start.go`) opens or creates `<config-dir>/database/` as uid 0 (mode `0700`) before `dropPrivileges()` runs in `hub.runYANGConfig` (`cmd/ze/hub/main.go`). After `dropPrivileges()` switches effective UID to `ze.user`, every post-drop store write (`bootRecord.Start`, commits, `statestore`, reloads) enters `secureNode` (`internal/component/config/storage/tree.go`), which refuses any inode whose owner UID (`0`) differs from `os.Geteuid()`.
 2. `joinDeclaredPlugins` and `eng.Start` run before `dropPrivileges()`, so initial external plugins are forked while root (contradicting `internal/component/hub/yang/ze-hub-conf.yang` and `cmd/ze/hub/main_system.go` comments).
 
-Found during research of `plan/release/fixes/spec-privilege-drop-keeps-capabilities.md` (2026-12-06). Separated per owner decision so capability retention lands cleanly first.
+Found during research of `spec-privilege-drop-keeps-capabilities` (2026-12-06; now closed, see `docs/architecture/system-architecture.md`, "Privilege Dropping (ExaBGP Pattern)"). Separated per owner decision so capability retention lands cleanly first.
 
 ## Required Reading
 

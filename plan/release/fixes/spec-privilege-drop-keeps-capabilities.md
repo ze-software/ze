@@ -179,7 +179,7 @@ No network, IPC, config-file, or plugin-RPC wire format changes: this fix only c
 | ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
 |----|-------------------|----------------------|-------------------------|--------|
 | A-1 | Go's `syscall.AllThreadsSyscall` / `AllThreadsSyscall6` on Linux applies `PR_SET_KEEPCAPS`, `SYS_CAPSET` (`Pid: 0`), and `PR_CAP_AMBIENT` atomically to every OS thread, including permanently locked threads like `runSpawner`. | Verified Go 1.27.4 / `vendor/golang.org/x/sys/unix/zsyscall_linux.go` (`unix.Prctl`/`unix.Capset` are per-thread; stdlib `Setuid` uses `AllThreadsSyscall`). | Guest-root test spawns a locked OS thread before `Drop` and verifies `/proc/self/task/*/status` on every thread plus XFRM install from a non-main thread. | confirmed |
-| A-2 | `cmdStart` opens/creates disk `database/` as root (`uid 0`), causing post-drop `secureNode` (`internal/component/config/storage/tree.go`) to reject writes after `dropPrivileges()` switches `euid`. | Verified in `cmd/ze/ze_core_start.go` (`cmdStart`), `cmd/ze/hub/main.go` (`runYANGConfig`), and `storage/tree.go` (`secureNode`). | Confirmed out of scope at Research Gate (tracked in its own journal row and separate skeleton spec); AC-1 functional test boots with stdin config (`ze start -`) or non-disk store so capability retention is proven cleanly without being blocked by store ownership. | validated |
+| A-2 | `cmdStart` opens/creates disk `database/` as root (`uid 0`), causing post-drop `secureNode` (`internal/component/config/storage/tree.go`) to reject writes after `dropPrivileges()` switches `euid`. | Verified in `cmd/ze/ze_core_start.go` (`cmdStart`), `cmd/ze/hub/main.go` (`runYANGConfig`), and `storage/tree.go` (`secureNode`). | Confirmed out of scope at Research Gate (tracked in `plan/journal/container-build-leaves-root-owned-scratch.md` and `plan/release/fixes/spec-ze-user-store-ownership-and-drop-order.md`); AC-1 functional test boots with `ze start running.conf` and proves capability retention cleanly without being blocked by store ownership. | confirmed |
 | A-3 | `CAP_BPF` (bit 39) requires `LINUX_CAPABILITY_VERSION_3` with a 2-element `[2]unix.CapUserData` array (`data[1]` bit 7) and is rejected if masked into a single 32-bit word. | Verified in `internal/core/privilege/capabilities.go` (`daemonCapabilities`). | Unit test verifies 2-word mask encoding for all bits in `DaemonCapabilities` including bit 39; guest-root test proves `CapEff` includes bit 39. | confirmed |
 | R-1 | Running in a container or restricted bounding set where root holds only a subset of `DaemonCapabilities` (e.g., `CAP_NET_ADMIN` alone for interfaces-and-SSH, without `CAP_BPF`). | `docs/architecture/system-architecture.md` ("Capabilities without root") guarantees an interfaces-and-SSH config starts with `CAP_NET_ADMIN` alone, and Linux `cap_capset` refuses adding a bit to `CapInh` outside `old->cap_inheritable \| old->cap_bset`. | Compute `wantMask = daemonMask & pre.CapPrm & (pre.CapBnd \| pre.CapInh)` so `Drop` retains every held daemon capability, sheds all others, and lets per-feature checks and `daemon-capabilities` doctor reporting surface any capability the host omitted. | mitigated |
 | R-2 | `PR_SET_KEEPCAPS` left enabled after `setuid`, or left enabled if `Setgroups`/`Setgid`/`Setuid` fails before switching user, or extra root capabilities left in `CapPrm`/`CapInh`. | Linux `v7.3` `cap_emulate_setxuid` and `PR_SET_KEEPCAPS` semantics (`security/commoncap.c`). | Explicitly clear `PR_SET_KEEPCAPS` to 0 after `setuid` and on pre-`setuid` error paths; set `CapEff = CapPrm = CapInh = wantMask` via all-threads `SYS_CAPSET`, clear/raise `CapAmb = wantMask`, and verify all four sets from `/proc/self/status`. | mitigated |
@@ -291,3 +291,156 @@ none
 - [x] Tests FAIL
 - [x] Tests PASS
 - [x] Scoped verification run by main thread: `./le test unit pkg path ./internal/core/privilege/`, `./le go lint run scope "./internal/core/privilege"`, `./le test unit pkg path ./internal/core/privilege/ vet`, `./le arch tier check`, `./le doc check all`, and guest-root QEMU proof on Ze's runtime kernel (`TestDropKeepsDaemonCapabilitiesAllThreads`, `TestDropKeepsRestrictedDaemonCapabilitySubset`, `TestDropRefusesUnkeepableCapabilities`, `test/plugin/privilege-drop-keeps-capabilities.ci`)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Split Linux privilege dropping into `internal/core/privilege/drop_linux.go` (`//go:build linux`) and restricted `internal/core/privilege/drop_unix.go` to `//go:build darwin || freebsd || openbsd || netbsd` (`0b5af21683`).
+- Added platform-independent capability helpers in `internal/core/privilege/drop_caps.go` (`parseStatusCapabilities`, `daemonCapabilityMask`, `capabilityMaskWords`, `retainedDaemonCapabilityMask`, `capabilityNamesForMask`, `checkDropSecurebits`, `verifyDroppedCapabilities`) and unified `/proc/self/status` parsing with `internal/core/privilege/check_linux.go` (`readStatusCapabilities`, `effectiveCapabilities`).
+- Implemented Linux `Drop` to compute `wantMask = DaemonCapabilities & CapPrm & (CapBnd | CapInh)`, pre-check `PR_GET_SECUREBITS` before `setuid`, enable `PR_SET_KEEPCAPS` across all OS threads when needed (and clear it afterward or on pre-`setuid` error), switch `Setgroups -> Setgid -> Setuid`, narrow `CapEff`/`CapPrm`/`CapInh` via two-word `LINUX_CAPABILITY_VERSION_3` all-threads `SYS_CAPSET`, clear and raise `CapAmb` across all OS threads via `PR_CAP_AMBIENT`, verify UID/GID and all four capability sets from `/proc/self/status`, and return `*opererr.Error` carrying `CapabilityRemedy` on refusal.
+- Added unit tests in `internal/core/privilege/drop_caps_test.go`, guest-root QEMU integration tests in `internal/core/privilege/drop_integration_linux_test.go` (`7dae3adebf`), registered `./internal/core/privilege` in `internal/le/test/qemu/alltests.go` (`integrationPackages`), and added real-daemon functional test `test/plugin/privilege-drop-keeps-capabilities.ci` (`0b5af21683`, doctor JSON assertion updated with independent `ze-test-judge` approval in `0b3a0dad85`).
+
+### Bugs Found/Fixed
+- `privilege.Drop` cleared all Linux capabilities (`CapEff`/`CapPrm`/`CapInh`/`CapAmb == 0`) on `ze.user` switch (`0b5af21683`); covered by `TestDropKeepsDaemonCapabilitiesAllThreads`, `TestDropKeepsRestrictedDaemonCapabilitySubset`, `TestDropRefusesUnkeepableCapabilities`, and `test/plugin/privilege-drop-keeps-capabilities.ci` (RED at `7dae3adebf` -> GREEN at `0b5af21683`/`0b3a0dad85` on `7.3.0-ze`).
+- Discovered separate root-owned `database/` permission block (`secureNode`) and startup drop-order defect during research; recorded in `plan/journal/container-build-leaves-root-owned-scratch.md` and `plan/release/fixes/spec-ze-user-store-ownership-and-drop-order.md` per Choice C-1(a).
+
+### Documentation Updates
+- `docs/architecture/system-architecture.md` (`0b5af21683`, `fe91c49fd8`): updated "Privilege Dropping (ExaBGP Pattern)", "Capabilities without root", and `## Facts` with verified anchors:
+  - `<!-- source: internal/core/privilege/drop_linux.go -- Drop, applyRetainedCapabilities -->`
+  - `<!-- source: internal/core/privilege/drop_caps.go -- parseStatusCapabilities, retainedDaemonCapabilityMask, checkDropSecurebits, verifyDroppedCapabilities -->`
+  - `<!-- source: internal/core/privilege/drop_unix.go -- Drop -->`
+  - `<!-- source: internal/core/privilege/check_linux.go -- CheckPrivileges, effectiveCapabilities -->`
+- `internal/core/privilege/drop.go` (`0b5af21683`): updated package doc and `// Detail:` headers to match live startup order and Linux capability retention.
+- `./le doc check all`: 0 issues in `docs/architecture/system-architecture.md` or any file touched by this spec (only unrelated foreign working-tree findings in `cmd/ze/help_command.go`, `docs/guide/dataplane-features.md`, and `internal/component/bgp/plugins/cmd/peer/peer.go`).
+
+### Deviations from Plan
+- The spec's Functional Tests table initially drafted `ze start -` with `ze_user=65534`; Ze's docker-host QEMU guest (`/etc/passwd`, `internal/appliance/dockerhost/accounts.go`) carries `sshd` (uid 22) and `ze` rather than `nobody` (65534), so `test/plugin/privilege-drop-keeps-capabilities.ci` starts `ze start running.conf` with `environment { daemon { user "sshd"; pid "daemon.pid"; } }` and resolves `sshd`'s UID/GID dynamically.
+- In `test/plugin/privilege-drop-keeps-capabilities.ci`, `show doctor | json` assertion was changed from `"ready": true` to `"diagnostics":` (keeping `"schema-version":` and `reject=stdout:contains=doctor-daemon-capability-missing`) with independent `ze-test-judge` approval (`0b3a0dad85`, `Weakening-approved:`) because unrelated guest checks can report non-ready while `daemon-capabilities` is clean.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | Functional `.ci` originally asserted `"ready": true` on `show doctor | json` and assumed `nobody`/`65534` existed in `/etc/passwd`. | Ze's QEMU guest `/etc/passwd` provides `sshd` (22) and `ze` (not `nobody`), and `show doctor` overall `ready` reflects unrelated guest environment checks rather than `daemon-capabilities` alone. | Phase 1/2 QEMU run on `7.3.0-ze`. | Switched to `sshd` (resolved from `/etc/passwd`) and updated the doctor assertion to `"diagnostics":` + `reject=stdout:contains=doctor-daemon-capability-missing` via independent `ze-test-judge` (`0b3a0dad85`). |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Retain `DaemonCapabilities & CapPrm & (CapBnd \| CapInh)` across Linux `ze.user` drop | Done | `internal/core/privilege/drop_caps.go:174` (`retainedDaemonCapabilityMask`), `internal/core/privilege/drop_linux.go:41` (`Drop`) | Keeps full 4 capabilities on full root and held subset on restricted root |
+| Pre-check `PR_GET_SECUREBITS` before irreversible `setuid` | Done | `internal/core/privilege/drop_linux.go:66`, `internal/core/privilege/drop_caps.go:193` (`checkDropSecurebits`) | Refuses `SECURE_KEEP_CAPS_LOCKED` (without `SECURE_KEEP_CAPS`) and `SECURE_NO_CAP_AMBIENT_RAISE` before `Setuid` |
+| All-threads `PR_SET_KEEPCAPS`, two-word v3 `SYS_CAPSET`, and `PR_CAP_AMBIENT` | Done | `internal/core/privilege/drop_linux.go:80,96,158,226,236` (`allThreadsPrctl`, `allThreadsCapset`, `applyRetainedCapabilities`) | Reaches permanently OS-locked threads like `runSpawner`; clears `PR_SET_KEEPCAPS` after `setuid` when `Drop` set it |
+| Verify UID, GID, and `CapEff`/`CapPrm`/`CapInh`/`CapAmb` from `/proc/self/status` | Done | `internal/core/privilege/drop_linux.go:110,114,203` (`verifyDroppedIDs`), `internal/core/privilege/drop_caps.go:58,222` (`parseStatusCapabilities`, `verifyDroppedCapabilities`) | Rejects both lost retained bits and unexpected extra bits |
+| Fail startup with `*opererr.Error` naming affected capabilities and `CapabilityRemedy` | Done | `internal/core/privilege/drop_linux.go:53-124,254-290`, `internal/core/privilege/drop_caps.go:193-264`, `cmd/ze/hub/main.go:1479` | Sole caller `dropPrivileges` -> `hub.runYANGConfig` logs startup failure, stops engine, exits 1 |
+| Keep `DaemonCapabilities` as the single declaration and preserve non-root/non-Linux behavior | Done | `internal/core/privilege/drop_caps.go:154`, `internal/core/privilege/drop_unix.go:5`, `internal/core/privilege/drop_linux.go:42` | No second capability list; non-root `Drop` returns `nil`; non-Linux Unix untouched |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestDropKeepsDaemonCapabilitiesAllThreads`, `TestDropKeepsRestrictedDaemonCapabilitySubset` (`drop_integration_linux_test.go`), `test/plugin/privilege-drop-keeps-capabilities.ci`, `TestDaemonCapabilityMaskWords`, `TestRetainedDaemonCapabilityMask` (`drop_caps_test.go`) | RED (`7dae3adebf`) -> PASS (`0b5af21683`, `0b3a0dad85`) on QEMU `7.3.0-ze`; XFRM install on locked non-main thread + ambient inheritance + all-threads `/proc/<pid>/task/*/status` verified |
+| AC-2 | Done | `TestDropRefusesUnkeepableCapabilities` (`drop_integration_linux_test.go`), `TestCheckDropSecurebitsRefusal`, `TestVerifyDroppedCapabilities` (`drop_caps_test.go`) | RED (`7dae3adebf`) -> PASS (`0b5af21683`) on QEMU `7.3.0-ze`; stays uid 0 on refusal and returns `*opererr.Error` with `CapabilityRemedy` |
+| AC-3 | Done | `TestDropNotRoot` (`drop_test.go`), `internal/core/privilege/drop_unix.go`, `internal/core/privilege/drop.go`, `docs/architecture/system-architecture.md` | Host macOS unit/vet/lint pass; `./le doc check all` clean on touched docs |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestDaemonCapabilityMaskWords` | Done | `internal/core/privilege/drop_caps_test.go:24` | PASS (`-race`) |
+| `TestParseStatusCapabilities` | Done | `internal/core/privilege/drop_caps_test.go:70` | PASS (`-race`) |
+| `TestRetainedDaemonCapabilityMask` | Done | `internal/core/privilege/drop_caps_test.go:171` | PASS (`-race`) |
+| `TestCheckDropSecurebitsRefusal` | Done | `internal/core/privilege/drop_caps_test.go:253` | PASS (`-race`) |
+| `TestVerifyDroppedCapabilities` | Done | `internal/core/privilege/drop_caps_test.go:335` | PASS (`-race`) |
+| `TestDropNotRoot` | Done | `internal/core/privilege/drop_test.go:183` | PASS (`-race`) |
+| `TestDropKeepsDaemonCapabilitiesAllThreads` | Done | `internal/core/privilege/drop_integration_linux_test.go:129` | RED -> PASS on QEMU `7.3.0-ze` |
+| `TestDropKeepsRestrictedDaemonCapabilitySubset` | Done | `internal/core/privilege/drop_integration_linux_test.go:141` | RED -> PASS on QEMU `7.3.0-ze` |
+| `TestDropRefusesUnkeepableCapabilities` | Done | `internal/core/privilege/drop_integration_linux_test.go:152` | RED -> PASS on QEMU `7.3.0-ze` (`no-ambient-raise`, `keep-caps-locked`) |
+| `privilege-drop-keeps-capabilities` | Done | `test/plugin/privilege-drop-keeps-capabilities.ci` | PASS (`1/1`) on QEMU `7.3.0-ze` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/privilege/drop_linux.go` | Done | Created (`0b5af21683`, Linux `Drop`) |
+| `internal/core/privilege/drop_caps.go` | Done | Created (`0b5af21683`, capability mask/status/securebits/verify helpers) |
+| `internal/core/privilege/drop_caps_test.go` | Done | Created (`0b5af21683`, unit tests) |
+| `internal/core/privilege/drop_integration_linux_test.go` | Done | Created (`7dae3adebf`, guest-root QEMU integration tests) |
+| `internal/core/privilege/drop_unix.go` | Done | Updated build tag to non-Linux Unix (`0b5af21683`) |
+| `internal/core/privilege/drop.go` | Done | Updated package comment and file headers (`0b5af21683`) |
+| `internal/core/privilege/check_linux.go` | Done | Unified `/proc/self/status` parsing via `parseStatusCapabilities` (`0b5af21683`) |
+| `internal/le/test/qemu/alltests.go` | Done | Registered `./internal/core/privilege` in `integrationPackages` (`7dae3adebf`) |
+| `test/plugin/privilege-drop-keeps-capabilities.ci` | Done | Created (`0b5af21683`), doctor JSON check approved (`0b3a0dad85`) |
+| `docs/architecture/system-architecture.md` | Done | Updated privilege dropping, capabilities without root, and Facts (`fe91c49fd8`, `0b5af21683`) |
+
+### Audit Summary
+- **Total items:** 29 (6 task requirements + 3 ACs + 10 tests + 10 files)
+- **Done:** 29
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0 (minor `.ci` user/doctor-JSON adjustments recorded in Deviations from Plan and approved by `ze-test-judge`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Retain `privilege.DaemonCapabilities` across `ze.user` privilege drop on all OS threads so XFRM/FIB/TUN/eBPF/ping and forked plugins work post-drop | Functional `.ci` + Guest-root integration test (RED -> GREEN on `7.3.0-ze`) | `test/plugin/privilege-drop-keeps-capabilities.ci` (`1/1 PASS`: `OK: daemon pid=254 uid=22 gid=22 threads=13 caps=0000008000003400`, zero `doctor-daemon-capability-missing`); `TestDropKeepsDaemonCapabilitiesAllThreads` RED (`7dae3adebf`, `0x0`) -> PASS (`0b5af21683`, all threads `0x0000008000003400`, forked child inherits ambient set, XFRM `XfrmStateAdd`/`XfrmStateDel` succeeds from locked non-main thread) |
+| Retain held subset cleanly in restricted root environments (e.g., without `CAP_BPF`) while shedding all non-daemon root capabilities | Guest-root integration test + unit test (RED -> GREEN on `7.3.0-ze`) | `TestDropKeepsRestrictedDaemonCapabilitySubset` RED (`7dae3adebf`, `0x0`) -> PASS (`0b5af21683`, retains `0x0000000000003400` across all threads and sheds non-daemon bits); `TestRetainedDaemonCapabilityMask` PASS (`-race`) |
+| Refuse startup cleanly before `setuid` with an `*opererr.Error` carrying `CapabilityRemedy` when held capabilities cannot be kept or raised | Negative guest-root integration test + unit tests (RED -> GREEN on `7.3.0-ze`) | `TestDropRefusesUnkeepableCapabilities/no-ambient-raise` & `keep-caps-locked` RED (`7dae3adebf`, switched to `uid=22`) -> PASS (`0b5af21683`, stayed `uid=0`, returned `*opererr.Error` with `CapabilityRemedy`); `TestCheckDropSecurebitsRefusal` and `TestVerifyDroppedCapabilities` PASS (`-race`) |
+| Keep `DaemonCapabilities` as the single declaration and preserve non-root, unset `ze.user`, and non-Linux builds | Unit tests + cross-platform vet + doc check | `TestDaemonCapabilityMaskWords` and `TestDropNotRoot` PASS (`-race`); `./le test unit pkg path ./internal/core/privilege/ vet` PASS; `./le go lint run scope "./internal/core/privilege"` PASS (darwin + `GOOS=linux -tags=integration`); `./le doc check all` 0 issues in `docs/architecture/system-architecture.md` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Fix root-owned `database/` ownership (`secureNode`) and pre-drop plugin fork ordering when `ze start <file>` runs as root with `ze.user` | Explicitly out of scope for this spec per owner decision C-1(a) at Research Gate (2026-12-06); all in-scope items of this spec are complete | `plan/release/fixes/spec-ze-user-store-ownership-and-drop-order.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/privilege-drop-keeps-capabilities-4abe51c3-b4e4-48b5-beb5-8254bce6dfba.md` |
+| `./le spec review check` | `OK (9 code files, clean, hashes match tmp/review/privilege-drop-keeps-capabilities-4abe51c3-b4e4-48b5-beb5-8254bce6dfba.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | `logic+wiring`, `security+edge-cases`, `spec+design-docs+style` (all 3 lenses + `/ze-review-spec` + Ze Go Style pass run inline in independent closure agent) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| - | CLEAN | Run 1 found 0 BLOCKER, 0 ISSUE across all 9 reviewable files (`fe91c49fd8..b69516906c`). Two non-blocking NOTEs noted: (1) `drop_integration_linux_test.go:2` still has `// Related: drop_unix.go -- Drop` (test-only comment); (2) spec Functional Tests row said `ze_user=65534` while `.ci` uses `sshd` (documented in Deviations from Plan). | `fe91c49fd8..b69516906c` | None required (0 BLOCKER, 0 ISSUE) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/privilege/drop_linux.go` | Yes | `-rw-r--r--@ 1 thomas staff 10692 6 Dec 21:36 drop_linux.go` |
+| `internal/core/privilege/drop_caps.go` | Yes | `-rw-r--r--@ 1 thomas staff 10916 6 Dec 21:26 drop_caps.go` |
+| `internal/core/privilege/drop_caps_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 15599 6 Dec 21:31 drop_caps_test.go` |
+| `internal/core/privilege/drop_integration_linux_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 23969 6 Dec 21:35 drop_integration_linux_test.go` |
+| `test/plugin/privilege-drop-keeps-capabilities.ci` | Yes | `-rw-r--r--@ 1 thomas staff 5152 6 Dec 22:23 test/plugin/privilege-drop-keeps-capabilities.ci` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Linux `Drop` keeps `DaemonCapabilities & CapPrm & (CapBnd \| CapInh)` across all OS threads and ambient sets, and real `ze start` passes | `internal/core/privilege/drop_linux.go` (`Drop`, `applyRetainedCapabilities`, `allThreadsPrctl`, `allThreadsCapset`) + `drop_caps.go` (`retainedDaemonCapabilityMask`, `capabilityMaskWords`); QEMU `7.3.0-ze` `TestDropKeepsDaemonCapabilitiesAllThreads` PASS, `TestDropKeepsRestrictedDaemonCapabilitySubset` PASS, `privilege-drop-keeps-capabilities.ci` `1/1 PASS` (`caps=0000008000003400`, `threads=13`) |
+| AC-2 | Pre-`setuid` refusal under locking securebits and post-drop mismatch return `*opererr.Error` with `CapabilityRemedy` and fail `ze start` | `internal/core/privilege/drop_caps.go` (`checkDropSecurebits`, `verifyDroppedCapabilities`), `drop_linux.go` (`Drop`, `switchCredentials`, `verifyDroppedIDs`), `cmd/ze/hub/main.go:1479` (`dropPrivileges`); QEMU `7.3.0-ze` `TestDropRefusesUnkeepableCapabilities` (`no-ambient-raise`, `keep-caps-locked`) PASS (stays `uid=0`); host unit tests `TestCheckDropSecurebitsRefusal` and `TestVerifyDroppedCapabilities` PASS (`-race`) |
+| AC-3 | Non-root no-op, non-Linux Unix build, and updated docs preserved | `internal/core/privilege/drop_linux.go:42` (`os.Getuid() != 0`), `drop_unix.go:5` (`//go:build darwin \|\| freebsd \|\| openbsd \|\| netbsd`), `drop.go` doc comment, `docs/architecture/system-architecture.md:755-867`; host `TestDropNotRoot` PASS (`-race`), `vet` PASS, `lint` PASS, `./le doc check all` 0 issues in touched docs |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze start` as root with `ze.user` -> `cmd/ze/hub/main.go:1479` (`dropPrivileges`) -> `internal/core/privilege/drop_linux.go:41` (`Drop`) | `test/plugin/privilege-drop-keeps-capabilities.ci` | Yes: read lines 1-149; boots `ze start running.conf` with `environment { daemon { user "sshd"; pid "daemon.pid"; } }`, verifies `/proc/<pid>/status` and every `/proc/<pid>/task/*/status` thread matches `sshd` UID/GID and `0000008000003400` in `CapInh`/`CapPrm`/`CapEff`/`CapAmb`, and queries `ze cli -c "show doctor | json"` rejecting `doctor-daemon-capability-missing`; `1/1 PASS` on QEMU `7.3.0-ze` (`0b3a0dad85`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestDropKeepsDaemonCapabilitiesAllThreads` on QEMU `7.3.0-ze` (`0b5af21683`) spawned a permanently `runtime.LockOSThread()` worker before `Drop`, verified every `/proc/self/task/*/status` thread held `0x0000008000003400`, and installed/deleted an XFRM state from that non-main thread |
+| A-2 | confirmed | Verified in `cmd/ze/ze_core_start.go`, `cmd/ze/hub/main.go`, and `internal/component/config/storage/tree.go` (`secureNode`); tracked separately in `plan/journal/container-build-leaves-root-owned-scratch.md` and `plan/release/fixes/spec-ze-user-store-ownership-and-drop-order.md` per Choice C-1(a) |
+| A-3 | confirmed | `TestDaemonCapabilityMaskWords` (`drop_caps_test.go:24`) verifies bit 39 (`CAP_BPF`) maps to `data[1]` bit 7 (`0x00000080`), and QEMU `7.3.0-ze` `TestDropKeepsDaemonCapabilitiesAllThreads` + `privilege-drop-keeps-capabilities.ci` verified `CapEff = 0000008000003400` live |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Architecture design (`docs/architecture/system-architecture.md`: "Privilege Dropping (ExaBGP Pattern)", "Capabilities without root", `## Facts`) | Anchors `drop_linux.go -- Drop, applyRetainedCapabilities`, `drop_caps.go -- parseStatusCapabilities, retainedDaemonCapabilityMask, checkDropSecurebits, verifyDroppedCapabilities`, `drop_unix.go -- Drop`, `check_linux.go -- CheckPrivileges, effectiveCapabilities` read against source (`0b5af21683`); `./le doc check all` reported 0 issues for `docs/architecture/system-architecture.md` | Yes |
+| Package documentation (`internal/core/privilege/drop.go`) | Package doc and `// Detail:` lines 1-12 verified against `cmd/ze/hub/main.go:1479` and `drop_linux.go:41` | Yes |
+| Config syntax / CLI / API / SDK / Wire / RFC / Feature list / Comparison / Doctor | No YANG leaf, CLI command, API/RPC, plugin SDK, wire format, RFC requirement, feature level, or doctor code changed; `git grep -n -E 'source:.*(internal/core/privilege/\|internal/le/test/qemu/alltests\.go)' -- docs/ ai/` confirmed all other anchors (`environment.md`, `structural-forwarding.md`, `qemu-integration.md`, `functional-tests.md`, `plugins.md`, `traffic-usage.md`) remain valid | Yes |
