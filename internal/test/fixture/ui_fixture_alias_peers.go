@@ -3,6 +3,7 @@ package fixture
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +15,13 @@ import (
 	"syscall"
 	"time"
 )
+
+// aliasPeersAggregateKeys are the keys of the record `show bgp` answers beside
+// its peer rows. `| peers` keeps the rows alone, so none of them may render.
+var aliasPeersAggregateKeys = []string{
+	fieldRouterID, fieldLocalAS, columnUptime, fieldPeersConfigured, fieldPeersEstablished,
+	fieldTableVersion, fieldRIBEntries, fieldRIBRecordBytes, fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes,
+}
 
 func init() {
 	Register("ui/alias-peers", uiDriver(uiAliasPeers))
@@ -303,37 +311,48 @@ system {
 		if strings.Contains(rows, "192.0.2.254") {
 			return fmt.Errorf("the router-id survived `| peers`: %q", rows)
 		}
-		if strings.Contains(rows, "65000") {
-			return fmt.Errorf("the local AS survived `| peers`: %q", rows)
+		// A peer row carries its own local-as, so the aggregate record is
+		// proven gone by its keys: an aggregate renders as an unindented line
+		// that starts with its key, and no such line may remain.
+		for line := range strings.SplitSeq(rows, "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				continue
+			}
+			if strings.HasPrefix(line, " ") {
+				continue
+			}
+			if slices.Contains(aliasPeersAggregateKeys, fields[0]) {
+				return fmt.Errorf("the aggregate %s survived `| peers`: %q", fields[0], rows)
+			}
 		}
 
 		// The rows render as a TABLE, so one header line names the peer columns and
-		// each peer sits on a line of its own.
+		// each peer sits on a line of its own. The columns are headed by the
+		// headings `show bgp` declares, so each is mapped back to its key.
 		var header []string
 		for line := range strings.SplitSeq(rows, "\n") {
-			fields := strings.Fields(line)
-			if len(fields) == 0 || (fields[0] != columnAddress && fields[0] != aliasPeers) {
+			cells := bgpHeaderCellSeparator.Split(strings.TrimSpace(line), -1)
+			if !slices.Contains(cells, "State") {
 				continue
 			}
-			for _, field := range fields {
-				if field != aliasPeers {
-					header = append(header, field)
-				}
-			}
+			header = bgpPeerHeaderKeys(line)
 			break
 		}
 		if header == nil {
-			return fmt.Errorf("the peer rows did not render as a table: %q", rows)
+			return fmt.Errorf("the peer rows did not render as a table with a State column: %q", rows)
 		}
 		if len(header) == 0 || header[0] != columnAddress {
 			return fmt.Errorf("the peer table must lead with the peer: %q", header)
 		}
-		if !slices.Contains(header, "state") {
+		if !slices.Contains(header, columnState) {
 			return fmt.Errorf("the peer table lost its state column: %q", header)
 		}
 
 		// The alias is a selection, so every format carries it. A program reading
-		// `| json` sees the same fields the table drew.
+		// `| json` sees the same fields the table drew. `| json` unwraps a
+		// single-key wrapper containing an array, so `| peers | json` answers
+		// the peer rows as a bare JSON array with no outer aggregate object.
 		asJSON, err := cli("show bgp | peers | json")
 		if err != nil {
 			return err
@@ -343,6 +362,34 @@ system {
 		}
 		if strings.Contains(asJSON, "router-id") {
 			return fmt.Errorf("`| peers | json` kept the aggregates: %q", asJSON)
+		}
+		var jsonRows []map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(asJSON), &jsonRows); err != nil {
+			return fmt.Errorf("`| peers | json` is not a JSON array of peer rows: %w: %q", err, asJSON)
+		}
+		if len(jsonRows) == 0 {
+			return fmt.Errorf("`| peers | json` returned no peer rows: %q", asJSON)
+		}
+		// Decoding as a JSON array already proves no outer aggregate object
+		// survived; each peer row carries its own local-as and uptime, so
+		// verify every aggregate-only key is absent from every row as well.
+		aggregateOnlyKeys := []string{
+			fieldRouterID, fieldPeersConfigured, fieldPeersEstablished, fieldTableVersion,
+			fieldRIBEntries, fieldRIBRecordBytes, fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes,
+			fieldPeers,
+		}
+		for i, row := range jsonRows {
+			if _, ok := row[columnAddress]; !ok {
+				return fmt.Errorf("`| peers | json` row %d has no %s key: %q", i, columnAddress, asJSON)
+			}
+			if _, ok := row[columnState]; !ok {
+				return fmt.Errorf("`| peers | json` row %d has no %s key: %q", i, columnState, asJSON)
+			}
+			for _, key := range aggregateOnlyKeys {
+				if _, ok := row[key]; ok {
+					return fmt.Errorf("`| peers | json` row %d kept the aggregate %s: %q", i, key, asJSON)
+				}
+			}
 		}
 
 		// An alias takes no argument, and a word after it is refused by name. The
