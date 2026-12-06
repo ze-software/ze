@@ -384,8 +384,10 @@ func dumpAsking(configPath, readPath string, stripPrivate bool, route command.Ro
 		return dumpOutcome{result: result, diag: own.String()}
 	}
 	if !route.CallerLocal() {
+		// The daemon read the file the operator named, so its refusal names
+		// that file in the fix, as the operator's own route does, never stdin.
 		outcome := local()
-		diag.Str(outcome.diag)
+		diag.Str(fixNamingFile(outcome.diag, configPath))
 		return outcome.result, outcome.code
 	}
 	var options, flags []string

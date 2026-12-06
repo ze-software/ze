@@ -115,7 +115,7 @@ func verifyTree(previous map[string]any, candidate *Tree) []error {
 // start.
 //
 // Not covered: the FIB plugin boot adds for the configured data plane
-// (appendDataPlaneWriter), because the data plane is read by the iface
+// (appendDataPlaneWriterWithReason), because the data plane is read by the iface
 // component, which config does not import.
 func refuseUnresolvableDependencies(tree *Tree, declared []plugin.PluginConfig) error {
 	names, external := dependencyRequest(declared)

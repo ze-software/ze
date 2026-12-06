@@ -842,7 +842,7 @@ func TestLGValidationTargetCapability(t *testing.T) {
 		defer func() { _ = memStore.Close() }()
 		t.Cleanup(SetDaemonValidationContext(memStore != nil))
 
-		// validationBytesAnswer uses daemonOrDetachedValidationContext(); filename is a label only.
+		// validationBytesAnswerWithContext uses daemonOrDetachedValidationContext(); filename is a label only.
 		res := runValidationWithContext(inheritedUserLG, "-", daemonOrDetachedValidationContext())
 		assert.True(t, res.Valid, "memory-backed daemon can store self-signed TLS: %+v", res.Diagnostics)
 	})
@@ -876,6 +876,8 @@ func TestLGValidationTargetCapability(t *testing.T) {
 				}
 			case diagnostic.SeverityWarning:
 				warnCount++
+			case diagnostic.SeverityError:
+				// ValidateContent below judges the errors.
 			}
 		}
 		assert.Equal(t, 1, infoCount, "detached inherited TLS must emit one SeverityInfo notice naming the address")

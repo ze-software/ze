@@ -1,7 +1,7 @@
 // Design: docs/architecture/plugin/plugin-system.md -- data-plane writer resolution
 // Related: registry.go -- PluginForDataPlane, NeedsDataPlane, the declarations it reads
 // Related: gated_plugins.go -- GatedDataPlaneWriter, the compiled-out writer
-// Related: ../server/startup_autoload.go -- appendDataPlaneWriter, the boot and reload refusal
+// Related: ../server/startup_autoload.go -- appendDataPlaneWriterWithReason, the boot and reload refusal
 // Related: ../doctor/check_dataplane_writer.go -- the doctor check reporting the same refusal
 
 package registry
@@ -44,7 +44,7 @@ func JudgeDataPlaneWriter(producers, chosenFIB []string, dataPlane string) (stri
 // writer out, else an operator error naming the data plane and the fix.
 //
 // It is the one judgement both the boot and reload selection
-// (appendDataPlaneWriter) and `ze doctor` (doctor-plugin-no-dataplane-writer)
+// (appendDataPlaneWriterWithReason) and `ze doctor` (doctor-plugin-no-dataplane-writer)
 // make, so the doctor row says what the daemon would refuse, in its words.
 // The caller decides first that a writer is needed: a NeedsDataPlane producer
 // is selected and no plugin that ProgramsFIB is chosen.

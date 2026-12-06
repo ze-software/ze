@@ -267,12 +267,6 @@ func dataValidate(validated command.ValidatedArgs) command.LocalAnswer {
 	return validationBytesAnswerWithContext(data, selected, vctx)
 }
 
-// validationBytesAnswer keeps the verdict and evidence identical for a file
-// and supplied bytes. The name labels diagnostics; it is never opened here.
-func validationBytesAnswer(data []byte, name string) command.LocalAnswer {
-	return validationBytesAnswerWithContext(data, name, daemonOrDetachedValidationContext())
-}
-
 func validationBytesAnswerWithContext(data []byte, name string, vctx config.ValidationContext) command.LocalAnswer {
 	result := runValidationWithContext(string(data), name, vctx)
 	payload := diagnostic.NewValidateResult(result.Path, result.Valid, result.Diagnostics, result.Config)

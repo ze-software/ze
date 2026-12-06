@@ -231,7 +231,7 @@ func savedBGPDoctorFindings(ctx diagnostic.DoctorCheckContext) []reactor.ConfigF
 // FilterReadsRaw reports whether pluginName's registration declares
 // filterName with the raw read.
 func (registeredFilterReads) FilterReadsRaw(pluginName, filterName string) bool {
-	reg := registry.Lookup(pluginName)
+	reg := registry.LookupWithoutYANG(pluginName)
 	if reg == nil {
 		return false
 	}
@@ -293,7 +293,7 @@ func endpointRegistrationNames(endpoints []plugin.PluginConfig) func(process str
 				return ""
 			}
 			for _, name := range plugin.RegistryNames(endpoints[i]) {
-				if registry.Lookup(name) != nil {
+				if registry.Has(name) {
 					return name
 				}
 			}

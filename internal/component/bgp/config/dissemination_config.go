@@ -85,8 +85,8 @@ func disseminationPeersFromTree(tree map[string]any) ([]pluginserver.DeliveryPee
 	}
 	if len(groupInputs) > 0 {
 		groupBlocks := make(map[string]pluginserver.BusParticipantInput, len(groupInputs))
-		for _, g := range groupInputs {
-			groupBlocks[g.Path] = g
+		for i := range groupInputs {
+			groupBlocks[groupInputs[i].Path] = groupInputs[i]
 		}
 		for i := range delivery {
 			if delivery[i].ParentPath == "" {

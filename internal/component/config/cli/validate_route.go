@@ -65,8 +65,8 @@ func validationQuestion(input, path string) suppliedQuestion {
 // answers, or the config declares no such plugin, the verdict is this
 // process's own (runValidation), which says why no ze answered beside the
 // refusal of a name no compiled-in schema defines.
-func judgeConfig(input, path, user string, ask daemonAsk) *validationResult {
-	return judgeConfigWithContext(input, path, user, ask, localSourceValidationContext(path))
+func judgeConfig(input, path string, ask daemonAsk) *validationResult {
+	return judgeConfigWithContext(input, path, "", ask, localSourceValidationContext(path))
 }
 
 func judgeConfigWithContext(input, path, user string, ask daemonAsk, vctx config.ValidationContext) *validationResult {

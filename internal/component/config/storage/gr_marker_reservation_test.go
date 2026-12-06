@@ -129,7 +129,7 @@ func TestGRMarkerFailedSyncKeepsOwnerCold(t *testing.T) {
 	source := newTreeStorage(t, t.TempDir())
 	marker := restartMarkerOwner(t, source)
 	require.NoError(t, marker.ReserveRestartMarker())
-	tree := source.(*store).tree
+	tree := storeOf(t, source).tree
 	failure := errors.New("injected restart marker sync failure")
 	tree.sync = func(file *os.File) error {
 		if filepath.Base(file.Name()) == restartStageName {

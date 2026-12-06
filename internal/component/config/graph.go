@@ -354,7 +354,7 @@ func addPluginRegistryEdges(g *Graph) {
 		}
 	}
 
-	for _, reg := range registry.All() {
+	for _, reg := range registry.AllWithoutYANG() {
 		if len(reg.Dependencies) == 0 {
 			continue
 		}

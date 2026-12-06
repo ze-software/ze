@@ -98,7 +98,7 @@ func TestBGPGRMarkerDamagedLocalRecordStartsCold(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, owner.ReserveRestartMarker())
 	require.NoError(t, owner.PrepareRestartMarker(time.Now().Add(time.Minute), ""))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "database.gr-state"), []byte("broken"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "database.gr-state"), []byte("broken"), 0o600))
 	cfg := new(reactor.Config)
 	readGRMarker(reactor.New(cfg), store, nil)
 	require.True(t, cfg.RestartUntil.IsZero())

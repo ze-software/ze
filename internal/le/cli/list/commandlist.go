@@ -122,10 +122,13 @@ func Collect() (Commands, error) {
 	// init(), and the registration a plugin carries
 	// (internal/component/command, DeclaredForCommand). `ze help command
 	// --json` and the wiki catalog read that same function, so the three
-	// inventories cannot disagree about one command.
+	// inventories cannot disagree about one command. One read of the plugin
+	// declarations answers every command (command.Declarations): a read per
+	// command deep-copies every registration once per row.
+	declarations := command.ReadDeclarations()
 	for index := range commands {
 		entry := &commands[index]
-		declared := command.DeclaredForCommand(entry.Path)
+		declared := declarations.ForCommand(entry.Path)
 		if declared.ShapeDeclared {
 			entry.Shape = declared.Shape.String()
 		}

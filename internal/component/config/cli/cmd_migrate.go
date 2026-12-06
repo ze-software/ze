@@ -203,7 +203,7 @@ func cmdMigrateDryRun(configPath string) int {
 
 	result, err := migration.DryRun(tree)
 	if err != nil {
-		return dryRunRefusal(opererr.Wrap(err, "the transformations could not be analysed",
+		return dryRunRefusal(opererr.Wrap(err, "the transformations could not be analyzed",
 			"the dry run stopped before every transformation was checked", "run ze config migrate --list and report the failing one"))
 	}
 

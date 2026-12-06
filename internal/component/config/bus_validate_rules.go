@@ -403,7 +403,7 @@ func lookupMessageTags(msg string) map[string]events.TagDef {
 			mergeTag(t.Name, t.Values)
 		}
 	}
-	for _, reg := range registry.All() {
+	for _, reg := range registry.AllWithoutYANG() {
 		for _, s := range reg.Sends {
 			if s.Message == msg {
 				for _, t := range s.Tags {

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	_ "github.com/ze-software/ze/internal/component/hub/yang"   // Required by ze-bgp-conf.yang.
 	_ "github.com/ze-software/ze/internal/component/iface/yang" // Register interface YANG for scoped show tests.
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // testShowModel creates a Model with a valid BGP config for show command tests.
@@ -178,16 +180,21 @@ func TestCmdOptionChangesEnableDisambiguation(t *testing.T) {
 	assert.Contains(t, result.statusMessage, "changes")
 }
 
-// TestCmdShowWithArgs verifies show ignores args and displays tree.
+// TestCmdShowWithArgs verifies show honours its path argument.
 //
-// VALIDATES: show with args still displays default tree (args reserved for future path filtering).
-// PREVENTS: Error on "show peer" or other schema path args.
+// VALIDATES: show at a schema path displays that subtree; a path the schema
+// does not define is refused with the nearest known path as the fix.
+// PREVENTS: an unknown path printing the whole configuration.
 func TestCmdShowWithArgs(t *testing.T) {
 	m := testShowModel(t)
-
-	result, err := m.cmdShow([]string{"peer"})
+	result, err := m.cmdShow([]string{"bgp"})
 	require.NoError(t, err)
-	assert.NotNil(t, result.configView, "show with args should display tree")
+	assert.NotNil(t, result.configView, "show with a schema path displays that subtree")
+
+	_, err = m.cmdShow([]string{"peer"})
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "a path the schema does not define is refused: %v", err)
+	assert.Equal(t, cmdShow, refusal.Fix(), "no part of the path is known, so the fix is bare show")
 }
 
 // TestCmdShowDisplayNoColumns verifies bare display uses standard serializers.
@@ -930,6 +937,127 @@ func TestCmdShowSavedNoDraft(t *testing.T) {
 	result, err := m.cmdShow([]string{srcSaved})
 	require.NoError(t, err)
 	assert.Contains(t, result.output, "no saved draft", "should indicate missing draft")
+}
+
+// VALIDATES: show confirmed and show saved at a path that ends on a leaf print
+// that leaf's statement with the value the source holds.
+// PREVENTS: the walk stopping at the block that holds the value, so a set leaf
+// answered "(empty configuration)" (test/web/discard-saved-leaf.wb).
+func TestCmdShowAlternateSourceAtLeafPath(t *testing.T) {
+	m := testScopedShowModel(t)
+	m.editor.SetSession(NewEditSession("alice", "local"))
+	require.NoError(t, m.editor.SetValue([]string{"bgp"}, "router-id", "8.8.8.8"))
+	require.NoError(t, m.editor.SaveDraft())
+	require.NoError(t, m.editor.SetValue([]string{"bgp"}, "router-id", "9.9.9.9"))
+
+	confirmed, err := m.cmdShow([]string{srcConfirmed, "bgp", "router-id"})
+	require.NoError(t, err)
+	assert.Equal(t, "router-id 1.2.3.4", strings.TrimSpace(showResultContent(confirmed)),
+		"show confirmed bgp router-id prints the committed leaf alone")
+
+	saved, err := m.cmdShow([]string{srcSaved, "bgp", "router-id"})
+	require.NoError(t, err)
+	assert.Equal(t, "router-id 8.8.8.8", strings.TrimSpace(showResultContent(saved)),
+		"show saved bgp router-id prints the saved leaf alone")
+
+	piped, err := m.cmdShowPipe([]string{srcConfirmed, "bgp", "router-id"}, []PipeFilter{{Type: cmdFormat, Arg: fmtTree}})
+	require.NoError(t, err)
+	assert.Equal(t, "router-id 1.2.3.4", strings.TrimSpace(showResultContent(piped)),
+		"the piped form reads the same leaf")
+
+	setForm, err := m.cmdShowPipe([]string{srcConfirmed, "bgp", "router-id"}, []PipeFilter{{Type: cmdFormat, Arg: fmtConfig}})
+	require.NoError(t, err)
+	assert.Equal(t, "set bgp router-id 1.2.3.4", strings.TrimSpace(showResultContent(setForm)),
+		"the set form filters to the same leaf")
+
+	working, err := m.cmdShow([]string{"bgp", "router-id"})
+	require.NoError(t, err)
+	assert.Equal(t, "router-id 9.9.9.9", strings.TrimSpace(showResultContent(working)),
+		"show bgp router-id prints the candidate leaf alone, not the whole configuration")
+
+	entry, err := m.cmdShow([]string{srcConfirmed, "interface", "ethernet", "eth0"})
+	require.NoError(t, err, "a keyed list entry is a known path")
+	assert.Contains(t, showResultContent(entry), "committed uplink")
+
+	inEntry, err := m.cmdShow([]string{srcConfirmed, "interface", "ethernet", "eth0", "description"})
+	require.NoError(t, err, "a leaf inside a list entry is a known path")
+	content := strings.TrimSpace(showResultContent(inEntry))
+	assert.True(t, strings.HasPrefix(content, "description "), "the leaf alone is shown, got %q", content)
+	assert.Contains(t, content, "committed uplink")
+}
+
+// VALIDATES: a leaf the source does not set still answers "(empty configuration)".
+// PREVENTS: the leaf render inventing a value, or printing its parent block.
+func TestCmdShowAlternateSourceAtUnsetLeaf(t *testing.T) {
+	m := testScopedShowModel(t)
+	m.editor.SetSession(NewEditSession("alice", "local"))
+	require.NoError(t, m.editor.DeleteValue([]string{"bgp"}, "router-id"))
+	require.NoError(t, m.editor.SaveDraft())
+
+	result, err := m.cmdShow([]string{srcSaved, "bgp", "router-id"})
+	require.NoError(t, err)
+	assert.Equal(t, emptyConfiguration, result.output, "the saved draft holds no router-id")
+}
+
+// VALIDATES: show confirmed at a secret leaf prints the placeholder, never the value.
+// PREVENTS: the leaf render reading the unmasked tree.
+func TestCmdShowConfirmedAtSecretLeafStaysMasked(t *testing.T) {
+	schema, tree := secretCLISchemaAndTree(true)
+	m := &Model{editor: secretCLIEditor(schema, tree)}
+
+	result, err := m.cmdShow([]string{srcConfirmed, "environment", "api-server", "token"})
+	require.NoError(t, err)
+	content := showResultContent(result)
+	assert.True(t, strings.HasPrefix(content, "token "), "the leaf alone is shown, got %q", content)
+	assert.Contains(t, content, config.SecretDataPlaceholder, "the leaf is shown masked")
+	assert.NotContains(t, content, storedCLISecret, "show confirmed published the stored secret")
+}
+
+// VALIDATES: show confirmed and show saved refuse a path the schema does not
+// define, naming the longest known part as the command that fixes it.
+// PREVENTS: a typo answering "(empty configuration)", which reads as a fact about
+// the committed configuration.
+func TestCmdShowAlternateSourceRefusesUnknownPath(t *testing.T) {
+	m := testScopedShowModel(t)
+
+	// The refusal comes before the saved source looks for a draft, so this
+	// model needs none.
+	for _, source := range []string{"", srcConfirmed, srcSaved} {
+		// The candidate is read by bare `show`: no source word precedes the path.
+		args := []string{"bgp", "no-such-leaf"}
+		if source != "" {
+			args = append([]string{source}, args...)
+		}
+		_, err := m.cmdShow(args)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "%s: want an operator error, got %v", source, err)
+		assert.Contains(t, refusal.Problem(), `no configuration path "bgp no-such-leaf"`)
+		assert.Equal(t, showSourceCommand(source)+" bgp", refusal.Fix())
+
+		_, err = m.cmdShowPipe(args, []PipeFilter{{Type: cmdFormat, Arg: fmtTree}})
+		_, ok = errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "%s piped: want an operator error, got %v", source, err)
+	}
+
+	m.contextPath = []string{"bgp"}
+	_, err := m.cmdShow([]string{srcConfirmed, "no-such-leaf"})
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "want an operator error, got %v", err)
+	assert.Equal(t, cmdShow+" "+srcConfirmed, refusal.Fix(), "the fix stays relative to the edit context")
+	assert.Equal(t, []string{"bgp"}, m.contextPath, "the refusal leaves the edit context alone")
+}
+
+// VALIDATES: show at a path the schema knows and the candidate does not hold
+// answers "(empty configuration)".
+// PREVENTS: the working view's old whole-on-miss fallback, which printed the
+// whole configuration as the answer for an absent list entry.
+func TestCmdShowWorkingAtAbsentPathIsEmpty(t *testing.T) {
+	m := testScopedShowModel(t)
+
+	result, err := m.cmdShow([]string{"interface", "ethernet", "eth9"})
+	require.NoError(t, err)
+	assert.Equal(t, emptyConfiguration, result.output)
+	assert.Nil(t, result.configView, "no view of the whole configuration")
 }
 
 // TestCmdShowCompareUsername verifies "show | compare <username>" shows diff for user's changes.

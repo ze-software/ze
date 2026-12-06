@@ -130,7 +130,7 @@ func (l *lazyLoweredTree) get() map[string]any {
 // schema default) and the schema default. It fails closed whenever the
 // selector, schema, leaf, or required schema default cannot be read.
 func ResolveDataPlaneSelector(tree *Tree, schema *Schema, ownerName string) (value, defaultVal string, err error) {
-	reg := registry.Lookup(ownerName)
+	reg := registry.LookupWithoutYANG(ownerName)
 	if reg == nil {
 		return "", "", fmt.Errorf("data-plane selector owner %q is not registered", ownerName)
 	}
@@ -148,7 +148,7 @@ func ResolveDataPlaneSelector(tree *Tree, schema *Schema, ownerName string) (val
 // (SelectsDataPlane == true) against tree and schema. It fails closed whenever
 // no primary selector is registered or its value/default cannot be read.
 func ResolvePrimaryDataPlane(tree *Tree, schema *Schema) (string, error) {
-	primary, _ := collectRegisteredSelectors(registry.All())
+	primary, _ := collectRegisteredSelectors(registry.AllWithoutYANG())
 	if primary == nil {
 		return "", errors.New("primary data-plane selector is not registered")
 	}
@@ -165,7 +165,7 @@ func ResolvePrimaryDataPlane(tree *Tree, schema *Schema) (string, error) {
 // closed whenever no primary selector is registered or its value/default cannot
 // be read.
 func ResolvePrimaryDataPlaneFromMap(tree map[string]any, schema *Schema) (string, error) {
-	primary, _ := collectRegisteredSelectors(registry.All())
+	primary, _ := collectRegisteredSelectors(registry.AllWithoutYANG())
 	if primary == nil {
 		return "", errors.New("primary data-plane selector is not registered")
 	}
@@ -534,7 +534,7 @@ func evaluateBackendFeatureWalkEntries(
 
 // collectRegisteredSelectors partitions all registered DataPlaneSelectors into
 // the single primary selector (SelectsDataPlane == true) and all secondary
-// selectors, preserving registry.All()'s sorted owner order.
+// selectors, preserving the registry's sorted owner order.
 func collectRegisteredSelectors(regs []*registry.Registration) (*registeredSelector, []*registeredSelector) {
 	var primary *registeredSelector
 	var secondaries []*registeredSelector

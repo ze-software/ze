@@ -82,7 +82,11 @@ func graphAnswer(route command.Route, args []string) command.LocalAnswer {
 	if route.CallerLocal() {
 		return graphAsking(fs.Arg(0), data, *user, routeAsk)
 	}
-	return graphBytesAnswer(data)
+	// The daemon read the file the operator named, so its refusal names that
+	// file in the fix, as the operator's own route does, never stdin.
+	answer := graphBytesAnswer(data)
+	answer.Diagnostic = fixNamingFile(answer.Diagnostic, fs.Arg(0))
+	return answer
 }
 
 // graphBytesAnswer builds the same inactive-pruned graph for a caller file

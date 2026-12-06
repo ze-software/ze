@@ -174,6 +174,8 @@ func isPlainListReorderChange(schema *config.Schema, change config.PendingChange
 	}
 	switch change.Kind {
 	case config.PendingChangeDelete, config.PendingChangeSet:
+	case config.PendingChangeRename, config.PendingChangeDeactivate, config.PendingChangeActivate, config.PendingChangeCopy:
+		return false, nil
 	default:
 		return false, nil
 	}

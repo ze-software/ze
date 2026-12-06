@@ -19,7 +19,7 @@ func TestGRMarkerFailedWriteRecovers(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, marker.ReserveRestartMarker())
 
-	tree := source.(*store).tree
+	tree := storeOf(t, source).tree
 	tree.restartWriteAt = func(file *os.File, data []byte, offset int64) (int, error) {
 		// Leave an incomplete record in staging, then let the recovery write run.
 		tree.restartWriteAt = nil

@@ -444,6 +444,9 @@ func subtreeDeclaresValidator(entry *model.Node, reg *yang.ValidatorRegistry) bo
 	if annotationRefuses(yang.GetValidateExtension(entry), reg) {
 		return true
 	}
+	// Only an operation is refused here; every other kind falls through to the
+	// checks below.
+	//exhaustive:ignore
 	switch entry.Kind {
 	case model.NodeRPC, model.NodeAction:
 		return false

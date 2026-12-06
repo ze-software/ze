@@ -393,6 +393,9 @@ func (m *Model) cmdShowPipe(args []string, filters []PipeFilter) (commandResult,
 		source = pathArgs[0]
 		pathArgs = pathArgs[1:]
 	}
+	if err := m.refuseUnknownShowPath(source, pathArgs); err != nil {
+		return commandResult{}, err
+	}
 
 	savedPath := m.contextPath
 	if len(pathArgs) > 0 {

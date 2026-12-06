@@ -114,6 +114,10 @@ type HiddenFailureEntry struct {
 func Collect() ([]Entry, error) {
 	var entries []Entry
 	seen := make(map[string]bool)
+	// One read of the plugin declarations answers every command below
+	// (command.Declarations): a read per command deep-copies every
+	// registration once per catalog row.
+	declarations := command.ReadDeclarations()
 
 	tree, err := cli.YANGCommandTree()
 	if err != nil {
@@ -153,7 +157,7 @@ func Collect() ([]Entry, error) {
 				entry.Backend = node.Backend
 				entry.TaskSupport = node.TaskSupport
 			}
-			declared := command.DeclaredForCommand(cliPath)
+			declared := declarations.ForCommand(cliPath)
 			entry.PipeOperations, entry.AnswerShape = pipeOperationsFor(cliPath, declared, wireToPaths)
 			entry.AddressFields = declared.AddressFields
 			entry.ColumnOrders = command.ColumnNames(declared.Columns)
@@ -174,7 +178,7 @@ func Collect() ([]Entry, error) {
 			labelLocalRoute(entries, builtins[index].Path)
 			continue
 		}
-		builtins[index].Failures = command.DeclaredForCommand(builtins[index].Path).Failures
+		builtins[index].Failures = declarations.ForCommand(builtins[index].Path).Failures
 		entries = append(entries, builtins[index])
 		seen[builtins[index].Path] = true
 	}
@@ -197,12 +201,12 @@ func Collect() ([]Entry, error) {
 			ShortHelp:   local.Meta.ShortHelp,
 			Description: local.Meta.Description,
 			Mode:        mode,
-			Failures:    command.DeclaredForCommand(local.Path).Failures,
+			Failures:    declarations.ForCommand(local.Path).Failures,
 		})
 		seen[local.Path] = true
 	}
 
-	entries = appendPluginCommands(entries, seen, tree, wireToPaths)
+	entries = appendPluginCommands(entries, seen, tree, wireToPaths, declarations)
 
 	slices.SortFunc(entries, func(left, right Entry) int {
 		return strings.Compare(left.Path, right.Path)
@@ -265,7 +269,7 @@ func labelLocalRoute(entries []Entry, path string) {
 // appendPluginCommands adds every command a plugin declares on its
 // registration that nothing above already named.
 //
-// It is the twin of appendPluginCommands in cmd/ze/help_command.go and MUST
+// It is the twin of appendPluginCommands in internal/plugins/help/help_command.go and MUST
 // stay its twin: the two catalogs are compared field for field
 // (internal/le/doc/yangcontract, compareWikiCatalogProducer). A plugin's command is
 // dispatched through the plugin, so it reaches neither the YANG command tree
@@ -279,8 +283,8 @@ func labelLocalRoute(entries []Entry, path string) {
 // The YANG node wins wherever one exists. A plugin command can be modeled and
 // still carry no wire method, `show vrrp interface` among them, so it arrives
 // with an authored summary, long help and grammar already written.
-func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.Node, wireToPaths map[string][]string) []Entry {
-	for _, registration := range pluginregistry.All() {
+func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.Node, wireToPaths map[string][]string, declarations command.Declarations) []Entry {
+	for _, registration := range pluginregistry.AllWithoutYANG() {
 		for index := range registration.Commands {
 			decl := &registration.Commands[index]
 			if command.HiddenAtPath(tree, strings.Fields(decl.Name)) {
@@ -315,7 +319,7 @@ func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.N
 					entry.Usage = command.UsageLine(grammar)
 				}
 			}
-			declared := command.DeclaredForCommand(decl.Name)
+			declared := declarations.ForCommand(decl.Name)
 			entry.PipeOperations, entry.AnswerShape = pipeOperationsFor(decl.Name, declared, wireToPaths)
 			entry.AddressFields = declared.AddressFields
 			entry.ColumnOrders = command.ColumnNames(declared.Columns)
@@ -346,10 +350,11 @@ func CollectHiddenFailures() ([]HiddenFailureEntry, error) {
 
 	var hidden []HiddenFailureEntry
 	seen := make(map[string]bool)
+	declarations := command.ReadDeclarations()
 
-	hidden = appendPluginHiddenFailures(hidden, seen, tree)
-	hidden = appendYANGHiddenFailures(hidden, seen, tree, wireToPaths)
-	hidden = appendLocalHiddenFailures(hidden, seen, tree)
+	hidden = appendPluginHiddenFailures(hidden, seen, tree, declarations)
+	hidden = appendYANGHiddenFailures(hidden, seen, tree, wireToPaths, declarations)
+	hidden = appendLocalHiddenFailures(hidden, seen, tree, declarations)
 
 	slices.SortFunc(hidden, func(left, right HiddenFailureEntry) int {
 		return strings.Compare(left.Path, right.Path)
@@ -357,8 +362,8 @@ func CollectHiddenFailures() ([]HiddenFailureEntry, error) {
 	return hidden, nil
 }
 
-func appendPluginHiddenFailures(hidden []HiddenFailureEntry, seen map[string]bool, tree *command.Node) []HiddenFailureEntry {
-	for _, registration := range pluginregistry.All() {
+func appendPluginHiddenFailures(hidden []HiddenFailureEntry, seen map[string]bool, tree *command.Node, declarations command.Declarations) []HiddenFailureEntry {
+	for _, registration := range pluginregistry.AllWithoutYANG() {
 		for index := range registration.Commands {
 			decl := &registration.Commands[index]
 			if decl.Name == "" {
@@ -371,7 +376,7 @@ func appendPluginHiddenFailures(hidden []HiddenFailureEntry, seen map[string]boo
 			if seen[key] {
 				continue
 			}
-			failures := command.DeclaredForCommand(decl.Name).Failures
+			failures := declarations.ForCommand(decl.Name).Failures
 			if len(failures) == 0 {
 				continue
 			}
@@ -403,6 +408,7 @@ func appendYANGHiddenFailures(
 	seen map[string]bool,
 	tree *command.Node,
 	wireToPaths map[string][]string,
+	declarations command.Declarations,
 ) []HiddenFailureEntry {
 	for _, cliPaths := range wireToPaths {
 		for _, cliPath := range cliPaths {
@@ -413,7 +419,7 @@ func appendYANGHiddenFailures(
 			if seen[key] {
 				continue
 			}
-			failures := command.DeclaredForCommand(cliPath).Failures
+			failures := declarations.ForCommand(cliPath).Failures
 			if len(failures) == 0 {
 				continue
 			}
@@ -433,7 +439,7 @@ func appendYANGHiddenFailures(
 	return hidden
 }
 
-func appendLocalHiddenFailures(hidden []HiddenFailureEntry, seen map[string]bool, tree *command.Node) []HiddenFailureEntry {
+func appendLocalHiddenFailures(hidden []HiddenFailureEntry, seen map[string]bool, tree *command.Node, declarations command.Declarations) []HiddenFailureEntry {
 	for _, local := range command.ListLocal() {
 		if strings.HasPrefix(local.Path, "le ") {
 			continue
@@ -445,7 +451,7 @@ func appendLocalHiddenFailures(hidden []HiddenFailureEntry, seen map[string]bool
 		if seen[key] {
 			continue
 		}
-		failures := command.DeclaredForCommand(local.Path).Failures
+		failures := declarations.ForCommand(local.Path).Failures
 		if len(failures) == 0 {
 			continue
 		}

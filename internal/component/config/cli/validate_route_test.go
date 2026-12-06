@@ -77,7 +77,7 @@ func TestValidateRouteDrawsTheDaemonsAcceptance(t *testing.T) {
 	text := monitorConfig(run, routeSection)
 	recorder := &askRecorder{verdict: daemonVerdict{body: daemonBody(t, true), address: "127.0.0.1:2222"}}
 
-	result := judgeConfig(text, "work/ze.conf", "", recorder.ask)
+	result := judgeConfig(text, "work/ze.conf", recorder.ask)
 
 	require.Equal(t, 1, recorder.calls)
 	assert.Empty(t, recorder.user)
@@ -109,7 +109,7 @@ func TestValidateRouteLeavesOutALabelTheDaemonRefuses(t *testing.T) {
 			text := monitorConfig(run, routeSection)
 			recorder := &askRecorder{verdict: daemonVerdict{body: daemonBody(t, true), address: "127.0.0.1:2222"}}
 
-			result := judgeConfig(text, path, "", recorder.ask)
+			result := judgeConfig(text, path, recorder.ask)
 
 			require.Equal(t, 1, recorder.calls)
 			words := strings.Fields(recorder.line)
@@ -139,7 +139,7 @@ func TestValidateRouteDrawsTheDaemonsRefusal(t *testing.T) {
 	}
 	recorder := &askRecorder{verdict: daemonVerdict{body: daemonBody(t, false, refusal), refused: true, address: "127.0.0.1:2222"}}
 
-	result := judgeConfig(monitorConfig(run, "acme-monitor {\n\tinterval 11\n}\n"), "ze.conf", "", recorder.ask)
+	result := judgeConfig(monitorConfig(run, "acme-monitor {\n\tinterval 11\n}\n"), "ze.conf", recorder.ask)
 
 	require.False(t, result.Valid)
 	require.Len(t, result.Diagnostics, 1)
@@ -170,7 +170,7 @@ func TestValidateRouteFallsBackWhenNoDaemonListens(t *testing.T) {
 			Step: sshclient.ReachStepListener, Address: "127.0.0.1:2222", Cause: errors.New("connection refused"),
 		}}
 
-		result := judgeConfig(monitorConfig(run, routeSection), "ze.conf", "", recorder.ask)
+		result := judgeConfig(monitorConfig(run, routeSection), "ze.conf", recorder.ask)
 
 		require.Equal(t, 1, recorder.calls)
 		require.True(t, result.Valid, "declaring plugin refused offline:\n%s", messagesOf(result, diagnostic.SeverityError))
@@ -185,7 +185,7 @@ func TestValidateRouteFallsBackWhenNoDaemonListens(t *testing.T) {
 			Step: sshclient.ReachStepListener, Address: "127.0.0.1:2222", Cause: errors.New("connection refused"),
 		}}
 
-		result := judgeConfig(monitorConfig(run, routeSection), "ze.conf", "", recorder.ask)
+		result := judgeConfig(monitorConfig(run, routeSection), "ze.conf", recorder.ask)
 
 		require.Equal(t, 1, recorder.calls)
 		require.False(t, result.Valid, "a non-declaring program was accepted")
@@ -265,7 +265,7 @@ func TestValidateRouteNamesOneFixPerReason(t *testing.T) {
 			assert.Contains(t, unanswered.Why, tc.why)
 			assert.Equal(t, tc.fix, unanswered.Fix)
 
-			result := judgeConfig(text, "ze.conf", "", recorder.ask)
+			result := judgeConfig(text, "ze.conf", recorder.ask)
 			require.False(t, result.Valid, "a failed ask was read as an acceptance")
 			require.NotEmpty(t, result.Diagnostics)
 			assert.Contains(t, result.Diagnostics[0].Message, `bus endpoint "acme"`)
@@ -287,7 +287,7 @@ func TestValidateRouteDoesNotAskForCompiledInConfig(t *testing.T) {
 	recorder := &askRecorder{err: errors.New("asked")}
 	text := "environment {\n\tssh {\n\t\tenabled false\n\t}\n}\n"
 
-	result := judgeConfig(text, "ze.conf", "", recorder.ask)
+	result := judgeConfig(text, "ze.conf", recorder.ask)
 	local := runValidation(text, "ze.conf")
 
 	assert.Zero(t, recorder.calls, "a compiled-in config was sent to a daemon")
@@ -309,7 +309,7 @@ func TestValidateRouteDoesNotAskFromInsideADaemon(t *testing.T) {
 	}}))
 	recorder := &askRecorder{err: errors.New("asked")}
 
-	result := judgeConfig(monitorConfig(run, routeSection), "ze.conf", "", recorder.ask)
+	result := judgeConfig(monitorConfig(run, routeSection), "ze.conf", recorder.ask)
 
 	assert.Zero(t, recorder.calls, "a process that holds the module set asked a daemon")
 	assert.True(t, result.Valid, "the section was not judged with the published module:\n%s", messagesOf(result, diagnostic.SeverityError))
@@ -340,7 +340,7 @@ func TestValidateRouteDoesNotSendOversizeContent(t *testing.T) {
 	assert.True(t, strings.HasPrefix(unanswered.Fix, "ze config validate /"), "fix: %q", unanswered.Fix)
 	assert.True(t, strings.HasSuffix(unanswered.Fix, "/big.conf"), "fix: %q", unanswered.Fix)
 
-	result := judgeConfig(text, "big.conf", "", recorder.ask)
+	result := judgeConfig(text, "big.conf", recorder.ask)
 
 	assert.Zero(t, recorder.calls, "a config over the bound was sent")
 	require.True(t, result.Valid, "oversize config with declaring plugin refused offline:\n%s", messagesOf(result, diagnostic.SeverityError))
@@ -370,7 +370,7 @@ func TestValidateRouteSendsOversizeConfigByPath(t *testing.T) {
 	path := filepath.Join(dir, "big.conf")
 	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
 
-	result := judgeConfig(text, path, "", recorder.ask)
+	result := judgeConfig(text, path, recorder.ask)
 
 	require.Equal(t, 1, recorder.calls, "errors:\n%s", messagesOf(result, diagnostic.SeverityError))
 	assert.True(t, strings.HasPrefix(recorder.line, "show config validation file "), "line: %.120q", recorder.line)

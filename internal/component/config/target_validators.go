@@ -65,7 +65,7 @@ func ValidateTarget(tree *Tree, path string, ctx ValidationContext) []diagnostic
 	targetValidators.RLock()
 	entries := slices.Clone(targetValidators.entries)
 	targetValidators.RUnlock()
-	var findings []diagnostic.Diagnostic
+	findings := make([]diagnostic.Diagnostic, 0, len(entries))
 	for _, entry := range entries {
 		findings = append(findings, entry.validate(tree, path, ctx)...)
 	}

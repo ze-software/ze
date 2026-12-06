@@ -45,9 +45,15 @@ func validateLocalCAInDaemon(source LocalCASource) []diagnostic.Diagnostic {
 	return []diagnostic.Diagnostic{localCAUnverified(source)}
 }
 
+// validateLocalCAOnHost names the inspecting account only once a finding can
+// carry it: the default source with no store, the common case of a config
+// validation, reports nothing and so never reads the effective UID. The UID is
+// read at each call rather than once per process because the daemon drops
+// privileges (privilege.Drop) after it starts, so a remembered UID would name
+// the wrong account in a later report.
 func validateLocalCAOnHost(source LocalCASource, path string) (findings []diagnostic.Diagnostic) {
-	observation := source.Description() + " inspected by " + localCAInspectionAuthority()
 	if source.kind != localCASourceDefault {
+		observation := source.Description() + " inspected by " + localCAInspectionAuthority()
 		if verdict := validateInspectedLocalCA(source, nil, observation); len(verdict) > 0 {
 			return verdict
 		}
@@ -63,6 +69,7 @@ func validateLocalCAOnHost(source LocalCASource, path string) (findings []diagno
 	if errors.Is(err, storage.ErrNoStore) {
 		return nil // A file start can create its store. Storeless stdin uses memory.
 	}
+	observation := source.Description() + " inspected by " + localCAInspectionAuthority()
 	if err != nil {
 		return []diagnostic.Diagnostic{localCAFailure(observation, err)}
 	}

@@ -614,7 +614,7 @@ func collectPluginFiles(tree, pluginDir string, registeredDirs map[string]bool, 
 func checkPluginFiles(reg *registry.Registration, files []pluginFile, fset *token.FileSet) []Finding {
 	funcWrappers, fieldWrappers := discoverPackageWrappers(files)
 
-	var reqs []requiredSend
+	reqs := make([]requiredSend, 0, len(files))
 	for _, pf := range files {
 		reqs = append(reqs, scanPluginFile(pf, fset, funcWrappers, fieldWrappers)...)
 	}

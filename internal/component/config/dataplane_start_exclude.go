@@ -93,7 +93,7 @@ type bootHolder struct {
 // the registry so no list here names a plugin.
 func bootHolders() []bootHolder {
 	var holders []bootHolder
-	for _, reg := range registry.All() {
+	for _, reg := range registry.AllWithoutYANG() {
 		if !reg.HoldsBoot {
 			continue
 		}

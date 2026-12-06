@@ -28,7 +28,7 @@ func TestRestartMarkerPrivateFailureKeepsPublishedGrant(t *testing.T) {
 				expiry := now.Add(time.Minute)
 				require.NoError(t, marker.ReserveRestartMarker())
 				require.NoError(t, marker.PrepareRestartMarker(expiry, ""))
-				tree := live.(*store).tree
+				tree := storeOf(t, live).tree
 				calls := 0
 				switch fault {
 				case "write":
@@ -97,12 +97,12 @@ func TestRestartMarkerRereservationRepairsCold(t *testing.T) {
 			require.True(t, got.IsZero())
 			// Interrupt replacement before the first new file can be
 			// published. Restoring staging must never revive an old arm.
-			live.(*store).tree.sync = func(*os.File) error { return syscall.EIO }
+			storeOf(t, live).tree.sync = func(*os.File) error { return syscall.EIO }
 			require.ErrorIs(t, marker.ReserveRestartMarker(), syscall.EIO)
 			got, err = marker.ConsumeRestartMarker(now)
 			require.NoError(t, err)
 			require.True(t, got.IsZero())
-			live.(*store).tree.sync = nil
+			storeOf(t, live).tree.sync = nil
 			require.NoError(t, marker.ReserveRestartMarker())
 			got, err = marker.ConsumeRestartMarker(now)
 			require.NoError(t, err)
@@ -162,7 +162,8 @@ func TestRestartMarkerRefusesOfflineSibling(t *testing.T) {
 	require.NoError(t, sibling.WriteKey("file/active/offline.conf", []byte("offline config")))
 	_, err = RestartMarkerFor(sibling)
 	require.ErrorIs(t, err, errors.ErrUnsupported)
-	offline := sibling.(RestartMarkerStorage)
+	offline, isMarker := sibling.(RestartMarkerStorage)
+	require.True(t, isMarker, "the sibling store answers the restart marker methods")
 	require.ErrorIs(t, offline.ReserveRestartMarker(), errors.ErrUnsupported)
 	for _, name := range []string{restartMarkerName, restartStageName} {
 		require.NoFileExists(t, filepath.Join(dir, name))
@@ -224,7 +225,7 @@ func TestRestartMarkerFollowsOnlyItsAcceptedSnapshot(t *testing.T) {
 					return refused
 				})
 				require.ErrorIs(t, err, refused)
-				prepare = func(id string) error {
+				prepare = func(id string) error { //nolint:unparam // the prepare hook's signature; this stage accepts every snapshot
 					require.NotEqual(t, firstID, id)
 					return nil
 				}
@@ -249,7 +250,8 @@ func TestRestartMarkerFollowsOnlyItsAcceptedSnapshot(t *testing.T) {
 				require.NoError(t, replacement.Close())
 			case "retained", "interrupted-cleanup":
 				// Model a previous process losing its in-memory capability.
-				accepted := closed.state.(closedRecoveryAccepted)
+				accepted, isAccepted := closed.state.(closedRecoveryAccepted)
+				require.True(t, isAccepted, "the closed store retained its accepted recovery")
 				if mode == "interrupted-cleanup" {
 					restored, err := applyRecoveryStore(accepted.folder, accepted.snapshot)
 					require.NoError(t, err)
@@ -343,7 +345,7 @@ func TestRestartMarkerDirectorySyncFailure(t *testing.T) {
 	source := newTreeStorage(t, dir)
 	marker := restartMarkerOwner(t, source)
 	require.NoError(t, marker.ReserveRestartMarker())
-	tree := source.(*store).tree
+	tree := storeOf(t, source).tree
 	failure := errors.New("directory sync refused")
 	left := 1
 	tree.sync = func(file *os.File) error {
@@ -376,7 +378,7 @@ func TestRestartMarkerConsumeDirectorySyncFailure(t *testing.T) {
 	now := time.Unix(1800000000, 0)
 	require.NoError(t, marker.ReserveRestartMarker())
 	require.NoError(t, marker.PrepareRestartMarker(now.Add(time.Minute), ""))
-	tree := source.(*store).tree
+	tree := storeOf(t, source).tree
 	barriers := 0
 	tree.sync = func(file *os.File) error {
 		if file == tree.folder {
@@ -537,4 +539,13 @@ func TestRestartMarkerRefusesUntrustedReservations(t *testing.T) {
 			require.Equal(t, before, actual, "unsafe reservation inode was modified")
 		})
 	}
+}
+
+// storeOf answers the file store behind source, failing the test when source
+// is another storage.
+func storeOf(t *testing.T, source any) *store {
+	t.Helper()
+	st, isStore := source.(*store)
+	require.True(t, isStore, "the storage is not the file store")
+	return st
 }

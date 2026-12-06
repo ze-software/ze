@@ -30,7 +30,7 @@ func validateDisseminationOnGraph(settings []*reactor.PeerSettings, busCtx *bgpC
 		}
 		seen[name] = true
 		for _, identity := range identities {
-			row := registry.Lookup(identity)
+			row := registry.LookupWithoutYANG(identity)
 			if row == nil {
 				continue
 			}
@@ -67,7 +67,7 @@ func validateDisseminationOnGraph(settings []*reactor.PeerSettings, busCtx *bgpC
 			if seen[f.EndpointName] {
 				continue
 			}
-			if row := registry.Lookup(f.EndpointName); row != nil && !seenCompiled[row.Name] {
+			if row := registry.LookupWithoutYANG(f.EndpointName); row != nil && !seenCompiled[row.Name] {
 				add(f.EndpointName, []string{row.Name})
 			}
 		}

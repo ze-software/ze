@@ -291,12 +291,10 @@ func peerOwnBusBlock(bgpTree *config.Tree, ps *reactor.PeerSettings, pPath strin
 		return plugin.BusBlock{}, nil
 	}
 	var peerTree *config.Tree
-	if ps.GroupName != "" {
-		if gTree := bgpTree.GetList("group")[ps.GroupName]; gTree != nil {
-			peerTree = gTree.GetList("peer")[ps.Name]
-		}
-	} else {
+	if ps.GroupName == "" {
 		peerTree = bgpTree.GetList("peer")[ps.Name]
+	} else if gTree := bgpTree.GetList("group")[ps.GroupName]; gTree != nil {
+		peerTree = gTree.GetList("peer")[ps.Name]
 	}
 	// refuse-by-default: guards buildBGPDeliveryPeersFromTree -- peer absent from raw bgp tree has no written own bus block.
 	if peerTree == nil {
@@ -429,7 +427,7 @@ func buildBGPEndpointInputs(
 	for _, ep := range endpoints {
 		var reg *registry.Registration
 		if ep.IsCompiled() {
-			reg = registry.Lookup(ep.CompiledIdentity())
+			reg = registry.LookupWithoutYANG(ep.CompiledIdentity())
 		}
 		if err := addEndpoint(ep.Name, reg, !ep.IsCompiled()); err != nil {
 			return nil, err
@@ -442,7 +440,7 @@ func buildBGPEndpointInputs(
 		if seenCompiled[name] {
 			continue
 		}
-		reg := registry.Lookup(name)
+		reg := registry.LookupWithoutYANG(name)
 		if reg == nil {
 			continue
 		}
@@ -457,7 +455,7 @@ func buildBGPEndpointInputs(
 		if seenEndpoint[epName] {
 			continue
 		}
-		reg := registry.Lookup(epName)
+		reg := registry.LookupWithoutYANG(epName)
 		if err := addEndpoint(epName, reg, reg == nil); err != nil {
 			return nil, err
 		}
@@ -592,7 +590,7 @@ func indexResolvedPeerMaps(resolvedBGPTree map[string]any) map[string]map[string
 // "bgp-selected-output" without claiming it as an override), avoiding any
 // hardcoded plugin name literal.
 func discoverSelectedRIBRegistration() *registry.Registration {
-	for _, reg := range registry.All() {
+	for _, reg := range registry.AllWithoutYANG() {
 		if slices.Contains(reg.Claims, reactor.SelectedDisseminationRole) {
 			continue
 		}
@@ -609,7 +607,7 @@ func discoverSelectedRIBRegistration() *registry.Registration {
 // dynamically by its declared ConfigRoots ("redistribute"), avoiding any
 // hardcoded plugin name literal.
 func discoverRedistributeRegistration() *registry.Registration {
-	for _, reg := range registry.All() {
+	for _, reg := range registry.AllWithoutYANG() {
 		if slices.Contains(reg.ConfigRoots, redistributeConfigRoot) {
 			return reg
 		}
@@ -654,6 +652,12 @@ func checkRedistributionRequirements(tree *config.Tree, settings []*reactor.Peer
 						{et: bgpevents.EventRefresh, dir: events.DirUnspecified, msg: msgBGPRefresh},
 					},
 				); err != nil {
+					if busCtx.compiled.ParticipantRIBToDisabled(pPath) {
+						refusals = append(refusals, ribToDisabledRequirementError(
+							busCtx.compiled, "redistribution (source bgp)", ps.Name, pPath, ribPath,
+						))
+						continue
+					}
 					refusals = append(refusals, err)
 				}
 			}
@@ -731,7 +735,7 @@ func checkFlowSpecRequirements(settings []*reactor.PeerSettings, busCtx *bgpComp
 			refusals = append(refusals, opererr.New(problem.String(), why.String(), fix.String()))
 			continue
 		}
-		reg := registry.Lookup(id)
+		reg := registry.LookupWithoutYANG(id)
 		if reg == nil {
 			continue
 		}
@@ -752,12 +756,17 @@ func checkFlowSpecRequirements(settings []*reactor.PeerSettings, busCtx *bgpComp
 	}
 
 	// Selected-RIB must receive bgp:update (direction received) and bgp:state
-	// from every BGP peer when FlowSpec is configured.
+	// from every BGP peer whose received routes enter the RIB when FlowSpec
+	// is configured (C-10, AC-17). A peer with `rib to disable` keeps its
+	// FlowSpec routes out of the RIB, so it is skipped here.
 	ribName := processNameFor(busCtx.endpoints, ribReg.Name)
 	ribPath := endpointCanonicalPath(busCtx.compiled, ribName)
 	for _, ps := range settings {
-		addr := busCtx.peerToAddr[ps]
 		pPath := busCtx.peerToPath[ps]
+		if busCtx.compiled.ParticipantRIBToDisabled(pPath) {
+			continue
+		}
+		addr := busCtx.peerToAddr[ps]
 		if err := requirePeerFeedsEndpoint(
 			busCtx, "FlowSpec authorization", ps.Name, addr, pPath, ribName, ribPath,
 			[]requiredEventFeed{
@@ -803,6 +812,12 @@ func checkExplicitAIGPRequirements(settings []*reactor.PeerSettings, busCtx *bgp
 				{et: bgpevents.EventState, dir: events.DirUnspecified, msg: msgBGPState},
 			},
 		); err != nil {
+			if busCtx.compiled.ParticipantRIBToDisabled(pPath) {
+				refusals = append(refusals, ribToDisabledRequirementError(
+					busCtx.compiled, "AIGP selection", ps.Name, pPath, ribPath,
+				))
+				continue
+			}
 			refusals = append(refusals, err)
 		}
 	}
@@ -944,6 +959,29 @@ func requirePeerFeedsEndpoint(
 		return nil
 	}
 	return missingReceiveRequirementError(busCtx.compiled, feature, peerName, peerPath, endpointName, endpointPath, missing)
+}
+
+func ribToDisabledRequirementError(
+	compiled *pluginserver.CompiledBus,
+	feature, peerName, peerPath, endpointPath string,
+) *opererr.Error {
+	var sources []string
+	if compiled != nil {
+		if pf := compiled.Filter(peerPath); pf != nil {
+			sources = pf.RIBToOrigin.Sources
+		}
+	}
+	var problem, why, fix textbuf.Buffer
+	problem.Str("feature ").Str(feature).Str(": peer ").Quoted(peerName).Str(" (").Str(peerPath).
+		Str(") has rib { to disable; } and cannot feed ").Str(endpointPath)
+	why.Str(feature).Str(" requires ").Str(endpointPath).Str(" to receive ").Str(msgBGPUpdate).
+		Str(" from ").Str(peerPath).Str(", but rib { to disable; } keeps received routes out of the RIB")
+	if len(sources) > 0 {
+		why.Str(" (set by ").Join(sources, ", ").Byte(')')
+	}
+	fix.Str("remove rib { to disable; } for ").Str(peerPath).
+		Str(" (bus { participant ").Str(peerPath).Str(" { rib { to enable; } } })")
+	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
 func missingReceiveRequirementError(

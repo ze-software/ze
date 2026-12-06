@@ -59,7 +59,7 @@ func TestSchemaRegistryStartsNoExternalProgram(t *testing.T) {
 	assert.NotEmpty(t, registry.ListModules(), "the compiled-in modules are still answered")
 
 	// Control: the marker is what a start of the program leaves.
-	require.NoError(t, exec.Command(program).Run()) //nolint:gosec // the test's own program
+	require.NoError(t, exec.CommandContext(t.Context(), program).Run()) //nolint:gosec // the test's own program
 	assert.FileExists(t, marker)
 }
 

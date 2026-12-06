@@ -279,10 +279,7 @@ func ResolveEffectiveLG(tree *Tree) (EffectiveLGConfig, error) {
 		out.Active = true
 		out.Servers = make([]LGServerEndpoint, 0, len(endpoints))
 		for _, ep := range endpoints {
-			out.Servers = append(out.Servers, LGServerEndpoint{
-				ServerEndpoint: ServerEndpoint{Host: ep.IP, Port: itoaPort(ep.Port)},
-				TLS:            LGServerTLSInherited,
-			})
+			out.Servers = append(out.Servers, LGServerEndpoint{Host: ep.IP, Port: itoaPort(ep.Port), TLS: LGServerTLSInherited})
 		}
 	} else if cfg, ok := ExtractLGConfig(tree); ok {
 		out.Active = true
@@ -292,10 +289,7 @@ func ResolveEffectiveLG(tree *Tree) (EffectiveLGConfig, error) {
 		if hasBlock {
 			out.Servers = settings.Servers
 		} else {
-			out.Servers = []LGServerEndpoint{{
-				ServerEndpoint: ServerEndpoint{Host: "0.0.0.0", Port: "8443"},
-				TLS:            LGServerTLSInherited,
-			}}
+			out.Servers = []LGServerEndpoint{{Host: "0.0.0.0", Port: "8443", TLS: LGServerTLSInherited}}
 		}
 	}
 

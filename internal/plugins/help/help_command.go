@@ -242,6 +242,9 @@ func extractCommandFilter(args []string) string {
 func collectCommands() ([]commandEntry, error) {
 	var entries []commandEntry
 	seen := make(map[string]bool)
+	// One read of the plugin declarations answers every command below: a read
+	// per command deep-copied every registration once per catalog row.
+	declarations := command.ReadDeclarations()
 
 	tree, err := cli.YANGCommandTree()
 	if err != nil {
@@ -281,7 +284,7 @@ func collectCommands() ([]commandEntry, error) {
 				Mode:        mode,
 				WireMethod:  wireMethod,
 			}
-			declared := command.DeclaredForCommand(cliPath)
+			declared := declarations.ForCommand(cliPath)
 			e.PipeOperations, e.AnswerShape = pipeOperationsFor(cliPath, declared, wireToPaths)
 			e.AddressFields = declared.AddressFields
 			e.ColumnOrders = command.ColumnNames(declared.Columns)
@@ -317,12 +320,12 @@ func collectCommands() ([]commandEntry, error) {
 			ShortHelp:   lc.Meta.ShortHelp,
 			Description: lc.Meta.Description,
 			Mode:        mode,
-			Failures:    command.DeclaredForCommand(lc.Path).Failures,
+			Failures:    declarations.ForCommand(lc.Path).Failures,
 		})
 		seen[lc.Path] = true
 	}
 
-	entries = appendPluginCommands(entries, seen, tree, wireToPaths)
+	entries = appendPluginCommands(entries, seen, tree, wireToPaths, declarations)
 
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].Path < entries[j].Path
@@ -356,8 +359,8 @@ func collectCommands() ([]commandEntry, error) {
 // a token list built from that text would state kinds nobody declared; the four
 // main-package builtins and every offline local command publish neither field
 // for the same reason.
-func appendPluginCommands(entries []commandEntry, seen map[string]bool, tree *command.Node, wireToPaths map[string][]string) []commandEntry {
-	for _, registration := range pluginregistry.All() {
+func appendPluginCommands(entries []commandEntry, seen map[string]bool, tree *command.Node, wireToPaths map[string][]string, declarations command.Declarations) []commandEntry {
+	for _, registration := range pluginregistry.AllWithoutYANG() {
 		for index := range registration.Commands {
 			decl := &registration.Commands[index]
 			if command.HiddenAtPath(tree, strings.Fields(decl.Name)) {
@@ -392,7 +395,7 @@ func appendPluginCommands(entries []commandEntry, seen map[string]bool, tree *co
 					e.Usage = command.UsageLine(grammar)
 				}
 			}
-			declared := command.DeclaredForCommand(decl.Name)
+			declared := declarations.ForCommand(decl.Name)
 			e.PipeOperations, e.AnswerShape = pipeOperationsFor(decl.Name, declared, wireToPaths)
 			e.AddressFields = declared.AddressFields
 			e.ColumnOrders = command.ColumnNames(declared.Columns)

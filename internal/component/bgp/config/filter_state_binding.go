@@ -35,7 +35,7 @@ func filterOwnerProcess(ref policy.Ref, plugins []plugin.PluginConfig, types map
 	if owner, isType := types[prefix]; isType {
 		return processNameFor(plugins, owner), true
 	}
-	if registry.Lookup(prefix) != nil {
+	if registry.Has(prefix) {
 		return processNameFor(plugins, prefix), true
 	}
 	declared := slices.ContainsFunc(plugins, func(p plugin.PluginConfig) bool { return p.Name == prefix })
