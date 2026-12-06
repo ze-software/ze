@@ -24,7 +24,10 @@ environment {
 }
 EOF_CFG
 
-stdin=env-only:refused=config-lg-invalid:terminator=EOF_ENV
+# No refused= here: this body alone is a valid config, refused only under the
+# ze.looking-glass.enabled=1 this test sets, which the repository config sweep
+# does not apply. Seq 2 below asserts that refusal.
+stdin=env-only:terminator=EOF_ENV
 bus {
 }
 EOF_ENV

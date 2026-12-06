@@ -420,7 +420,9 @@ func TestBGPPolicyEmptyState(t *testing.T) {
 	data := buildBGPPolicyTableData(entries, policyFilterAddActions(schema)...)
 	assert.Empty(t, data.Rows)
 	assert.Equal(t, "No filters configured.", data.EmptyMessage)
-	assertPolicyAddAction(t, data.AddActions, "/show/policy/prefix-list/")
+	// statement is the ze:filter list of the policy root itself; prefix-list
+	// is pure data a statement's when names, and no longer a filter type.
+	assertPolicyAddAction(t, data.AddActions, "/show/policy/statement/")
 }
 
 func TestBGPPolicyWithData(t *testing.T) {
@@ -428,34 +430,35 @@ func TestBGPPolicyWithData(t *testing.T) {
 	policy := config.NewTree()
 	tree.SetContainer("policy", policy)
 
-	// Add a filter list entry
+	// Add a filter instance: a statement with one rule.
 	filterEntry := config.NewTree()
 	rule := config.NewTree()
-	rule.Set("match", "any")
-	filterEntry.AddListEntry("rule", "10", rule)
-	policy.AddListEntry("prefix-list", "reject-all", filterEntry)
+	rule.Set("action", "deny")
+	filterEntry.AddListEntry("rule", "r1", rule)
+	policy.AddListEntry("statement", "reject-all", filterEntry)
 
 	schema, err := config.YANGSchema()
 	require.NoError(t, err)
 	entries := collectPolicies(tree, schema)
 	require.Len(t, entries, 1)
 	assert.Equal(t, "reject-all", entries[0].Name)
-	assert.Equal(t, "prefix-list", entries[0].Type)
+	assert.Equal(t, "statement", entries[0].Type)
 	assert.Equal(t, 1, entries[0].RuleCount)
 
 	data := buildBGPPolicyTableData(entries, policyFilterAddActions(schema)...)
 	require.Len(t, data.Rows, 1)
 	assert.Equal(t, "reject-all", data.Rows[0].Key)
-	assert.Equal(t, "/show/policy/prefix-list/reject-all/", data.Rows[0].URL,
+	assert.Equal(t, "/show/policy/statement/reject-all/", data.Rows[0].URL,
 		"a row links to the filter instance's editor: policy root, filter type, name")
 	assert.Empty(t, data.AddURL, "generic BGP policy page must not hardcode a single add target")
-	assertPolicyAddAction(t, data.AddActions, "/show/policy/prefix-list/")
+	assertPolicyAddAction(t, data.AddActions, "/show/policy/statement/")
 }
 
 // TestPolicyFiltersSkipNonFilterLists verifies that the filters page lists
-// only the ze:filter lists of the policy root. The root is shared with
-// policy routing, so a list without the marker must not be offered as a
-// filter type.
+// only the ze:filter lists of the policy root. The root also holds lists
+// that are not filter types (the pure-data prefix-list, as-path-list and
+// community-match a statement names, policy routing's route), so a list
+// without the marker must not be offered as a filter type.
 //
 // PREVENTS: an entry of a non-filter list under the policy root appearing as
 // a filter, or an "Add" action offered for it.
@@ -477,7 +480,7 @@ func TestPolicyFiltersSkipNonFilterLists(t *testing.T) {
 		}
 	}
 	if nonFilter == "" {
-		t.Skip("no list without ze:filter under the policy root in this build (policy routing needs ze_policyroute)")
+		t.Skip("no list without ze:filter under the policy root in this build (the pure-data lists need ze_bgp, policy routing needs ze_policyroute)")
 	}
 
 	tree := config.NewTree()
@@ -489,7 +492,7 @@ func TestPolicyFiltersSkipNonFilterLists(t *testing.T) {
 	for _, action := range policyFilterAddActions(schema) {
 		assert.NotEqual(t, "/show/policy/"+nonFilter+"/", action.URL, "%s is not a filter type", nonFilter)
 	}
-	assert.Contains(t, policyFilterListNames(schema), "prefix-list", "the ze:filter lists stay listed")
+	assert.Contains(t, policyFilterListNames(schema), "statement", "the ze:filter lists stay listed")
 }
 
 func assertPolicyAddAction(t *testing.T, actions []WorkbenchTableAddAction, url string) {

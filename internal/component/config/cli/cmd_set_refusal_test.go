@@ -158,13 +158,18 @@ func TestCmdSetKeyRefusalMasksSensitiveSuffix(t *testing.T) {
 }
 
 // TestCmdSetAcceptsPrefixKeys proves both union prefix-key members still
-// reach the entry creator through the offline writer (AC-32).
+// reach the entry creator through the offline writer (AC-32). The list keyed
+// by the IPv4/IPv6 prefix union is a statement rule's inline `when prefix`:
+// a prefix-list entry is keyed by name and holds the prefix as a leaf.
 func TestCmdSetAcceptsPrefixKeys(t *testing.T) {
-	for _, prefix := range []string{"10.0.0.0/8", "2001:db8::/32"} {
-		t.Run(prefix, func(t *testing.T) {
+	for _, tc := range []struct{ prefix, le string }{
+		{"10.0.0.0/8", "24"},
+		{"2001:db8::/32", "48"},
+	} {
+		t.Run(tc.prefix, func(t *testing.T) {
 			file := writeTestConfig(t, setSecretConfig)
 			code, stderr := captureStderr(t, func() int {
-				return cmdSet([]string{file, "policy", "prefix-list", "sample", "entry", prefix, "action", "accept"})
+				return cmdSet([]string{file, "policy", "statement", "sample", "rule", "r1", "when", "prefix", tc.prefix, "le", tc.le})
 			})
 			if code != exitOK {
 				t.Fatalf("exit = %d, want %d; stderr: %s", code, exitOK, stderr)
@@ -185,20 +190,28 @@ func TestCmdSetAcceptsPrefixKeys(t *testing.T) {
 			if policy == nil {
 				t.Fatal("no policy container was created")
 			}
-			list := policy.GetList("prefix-list")["sample"]
-			if list == nil {
-				t.Fatal("no prefix-list entry was created")
+			statement := policy.GetList("statement")["sample"]
+			if statement == nil {
+				t.Fatal("no statement entry was created")
 			}
-			entry := list.GetList("entry")[prefix]
+			rule := statement.GetList("rule")["r1"]
+			if rule == nil {
+				t.Fatal("no rule entry was created")
+			}
+			when := rule.GetContainer("when")
+			if when == nil {
+				t.Fatal("no when container was created")
+			}
+			entry := when.GetList("prefix")[tc.prefix]
 			if entry == nil {
-				t.Fatalf("no entry with key %q was created", prefix)
+				t.Fatalf("no prefix entry with key %q was created", tc.prefix)
 			}
-			action, ok := entry.Get("action")
+			le, ok := entry.Get("le")
 			if !ok {
-				t.Fatal("the created entry has no action")
+				t.Fatal("the created entry has no le")
 			}
-			if action != "accept" {
-				t.Errorf("action = %q, want accept", action)
+			if le != tc.le {
+				t.Errorf("le = %q, want %s", le, tc.le)
 			}
 		})
 	}

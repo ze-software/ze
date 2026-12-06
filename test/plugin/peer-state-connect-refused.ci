@@ -14,6 +14,13 @@ bus {
 }
 
 bgp {
+	# RFC 8212: `ze config validate` warns config-bgp-rfc8212-no-policy for an
+	# EBGP direction with no policy; this test exchanges no routes, so the
+	# explicit policy only clears that warning.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
 	peer peer1 {
 		connection {
 			remote { ip 127.0.0.1; port $PORT; }
