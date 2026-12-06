@@ -40,7 +40,7 @@ func BuildLe(ctx context.Context, tree, binary string) error {
 		return err
 	}
 	environ := append(os.Environ(), "GOFLAGS=-mod=vendor", "CGO_ENABLED=0")
-	if err := prepareCompiledYANG(ctx, tree, environ); err != nil {
+	if err := PrepareCompiledYANG(ctx, tree, environ); err != nil {
 		return err
 	}
 	build := exec.CommandContext(ctx, "go", "build", "-tags", tags, "-o", binary, "./cmd/ze") //nolint:gosec // binary is the caller's path; tags come from the exported tree's own declaration
@@ -59,9 +59,17 @@ func BuildLe(ctx context.Context, tree, binary string) error {
 	return nil
 }
 
-// prepareCompiledYANG uses the exported revision's own compiler. Revisions
-// before the cache contains all generated files in the archive already.
-func prepareCompiledYANG(ctx context.Context, tree string, environ []string) error {
+// PrepareCompiledYANG writes the built-in YANG glue (each generated
+// compiled.go and register.go) into an exported tree, with the exported
+// revision's own generator. The glue is generated and untracked, so a tree
+// Commit filled imports packages it does not hold until this has run: every
+// compile of an export runs it first. A revision from before the cache
+// producer (no internal/le/yang/glue/cache.go) tracks its generated files and
+// needs nothing.
+//
+// environ is the caller's build environment. The generator runs for the host,
+// so GOOS and GOARCH are appended to it whatever the caller's target is.
+func PrepareCompiledYANG(ctx context.Context, tree string, environ []string) error {
 	_, err := os.Stat(filepath.Join(tree, "internal/le/yang/glue/cache.go"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

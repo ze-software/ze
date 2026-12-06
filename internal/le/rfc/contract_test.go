@@ -32,7 +32,7 @@ const contractMetaHead = "# Example contract\n\n## Meta\n\n| Field | Value |\n|-
 // TestContractStemIsNeitherRFCNorDraft checks the one classification every
 // reader takes: a stem of rfc and digits is an RFC, a draft- stem is a draft,
 // and every other stem is a contract, which ImplementsRFC refuses however its
-// summary enrols it. Method: the three predicates over one stem of each class,
+// summary enrolls it. Method: the three predicates over one stem of each class,
 // and ImplementsRFC over an enrolled ze summary with a public row.
 func TestContractStemIsNeitherRFCNorDraft(t *testing.T) {
 	cases := []struct {

@@ -163,6 +163,22 @@ carries the absolute source directory, so every fresh scratch path is a full
 rebuild (measured 36s, then 36s again). With it the shared build cache is
 reused across scratch paths: 36s once, then 5.7s.
 
+The built-in YANG glue (each generated `compiled.go` and `register.go`, such as
+`internal/component/config/yang/coreyang` and every plugin's `yang/`) is
+generated and untracked, while tracked code imports it, so `git archive` leaves
+out packages the tree needs. Before the first flavor, `Run` calls
+`export.PrepareCompiledYANG`, which runs the commit's own generator
+(`go run ./internal/le/yang/glue/gen ensure`) in the extracted tree, for the
+host, with the flavors' isolation (`-buildvcs=false`, no go env file, no
+workspace). `export.BuildLe` calls the same helper. A commit from before the
+cache producer (`internal/le/yang/glue/cache.go`) tracks its generated files
+and is left alone. A generator that refuses leaves no flavor compiled, so the
+run answers 2 and quotes the generator's reason. Before this, every flavor of
+verify run 47314763648 failed with "cannot find module providing package"
+for the generated packages.
+<!-- source: internal/le/repo/export/build.go -- PrepareCompiledYANG -->
+<!-- source: internal/le/repo/compiles/repositorytrackedbuild.go -- Run -->
+
 `vendor/` must be included. The commit package's index extraction intentionally
 omits it, so that helper cannot serve this gate: a tree without `vendor/` does
 not build.

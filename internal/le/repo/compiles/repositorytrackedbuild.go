@@ -226,6 +226,21 @@ func Run(ctx context.Context, repo string, options Options) (Report, int, error)
 	if err := setBuildCache(absRepo); err != nil {
 		return Report{}, 2, err
 	}
+	// The built-in YANG glue is generated and untracked, so `git archive` leaves
+	// out every package it fills (coreyang, each plugin's yang/) while tracked
+	// code imports them: without this every flavor failed with "cannot find
+	// module providing package" (verify run 47314763648). The commit's own
+	// generator writes them, under the same isolation the flavor builds get.
+	// No flavor was compiled when it fails, so the run holds no verdict on
+	// the commit: 2, with the generator's own reason quoted.
+	if err := export.PrepareCompiledYANG(ctx, dir, goEnv(Flavor{})); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return Report{}, 2, fmt.Errorf(
+				"the %s deadline expired while the built-in YANG glue was being generated, so nothing was judged: %w",
+				options.Deadline, errors.Join(err, ctxErr))
+		}
+		return Report{}, 2, fmt.Errorf("no flavor was compiled because the commit's built-in YANG glue could not be generated: %w", err)
+	}
 
 	report := Report{
 		Rev: options.Rev, Commit: commit, Tree: dir, Features: features,
