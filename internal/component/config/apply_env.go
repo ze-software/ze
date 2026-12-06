@@ -57,6 +57,7 @@ var envPlumbingTable = []envPlumbing{
 	// The key is registered by internal/component/mtu/cmd, which reads it.
 	{section: sectionMTU, option: "reference-address", envKey: "ze.mtu.reference-address"},
 	{section: "", option: "pprof", envKey: "ze.pprof"},
+	{section: "", option: "flight-recorder", envKey: "ze.flight-recorder"},
 	// The key is registered by internal/core/version, which reads it, rather
 	// than by environment.go: env.Set ends the process on an unregistered key,
 	// so naming the constant here is what guarantees the registration is linked.

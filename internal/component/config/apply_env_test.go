@@ -65,6 +65,25 @@ func TestApplyEnvConfigPprof(t *testing.T) {
 	}
 }
 
+// TestApplyEnvConfigFlightRecorder verifies `environment { flight-recorder true; }`
+// (top-level leaf under environment) lands as env var `ze.flight-recorder` and
+// defaults to false when unset.
+func TestApplyEnvConfigFlightRecorder(t *testing.T) {
+	resetEnvCache(t)
+
+	if env.GetBool("ze.flight-recorder", false) {
+		t.Fatal("ze.flight-recorder must default to false when unset")
+	}
+
+	ApplyEnvConfig(map[string]map[string]string{
+		"": {"flight-recorder": "true"},
+	})
+
+	if !env.GetBool("ze.flight-recorder", false) {
+		t.Errorf("ze.flight-recorder = %q, want true", env.Get("ze.flight-recorder"))
+	}
+}
+
 // TestApplyEnvConfigBGPOpenwait verifies `environment { bgp { openwait 60; } }`
 // lands as env var `ze.bgp.openwait`.
 //

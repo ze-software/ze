@@ -26,7 +26,7 @@ is the reason none of them needed a bespoke transport.
 | Health | component health registry, HTTP `/health` returning 200 or 503 |
 | Log query | slog ring handler split into `general` (512 `debug`/`info`) and `faults` (256 `warn`/`error`) buffers filtered by level, component and count |
 | Live triage | single-call bounded daemon snapshot (`show system triage`) across version, health, doctor, reports, crashes, plugins, reload, recent logs and runtime (including watchdog, hung-handler, and bad-packet counts) |
-| Execution trace | always-on Go flight recorder, on-demand snapshot capture, and snapshot retrieval (`show system trace`, `request system trace snapshot`) |
+| Execution trace | opt-in Go flight recorder (`environment { flight-recorder true; }`), on-demand snapshot capture, and snapshot retrieval (`show system trace`, `request system trace snapshot`) |
 | Plugin runtime | cross-process `\| plugin <name>` inspection on goroutines, profiles (`\| summary`), Go memory, OS `/proc/<pid>` memory, and plugin log rings with non-destructive host fallback |
 | Operation correlation | process-scoped `op-<N>` IDs (`internal/core/opid`) propagated across commands, reloads, logs, events, report-bus issues, and audit records, queried with `\| operation <id>` |
 | Reload history | 32-entry leaf-locked reload transaction journal (`show system reload history`) with per-plugin verify/apply/rollback timings and errors |
@@ -65,13 +65,18 @@ appliance provenance from `version.BuildIdentity`.
 ### Execution flight recorder (`show system trace`)
 
 Daemon startup starts the process-global Go execution flight recorder in
-`internal/core/flightrec` (`10s` / `4 MiB` rolling window) and stops it on
-shutdown. If `flightrec.Start` returns an error at startup, the daemon logs a
+`internal/core/flightrec` (`10s` / `4 MiB` rolling window) when opted in via
+`environment { flight-recorder true; }` (or `ze.flight-recorder=true`, default
+`false`), and stops it on shutdown. Leaving it off by default avoids Go
+runtime execution-trace overhead on idle and steady-state daemons while
+keeping mutex/block sampling and the liveness watchdog active. If
+`flightrec.Start` returns an error at startup, the daemon logs a
 warning and continues to start. Recovered `taskguard` panics, slow plugin
 deliveries, hung operator command handlers (`"hung-command"`), and daemon
 liveness watchdog stalls (`"watchdog-stall"`) call `flightrec.CaptureAuto` with
 a 30-second cooldown to freeze the preceding execution window into a 4-slot
-in-memory snapshot ring (4 MiB cap per snapshot).
+in-memory snapshot ring (4 MiB cap per snapshot) whenever the recorder is
+enabled (silent no-op when disabled).
 
 Operators and AI agents capture a snapshot on demand with
 `request system trace snapshot` (`ze-cmd:request-system-trace-snapshot`), list

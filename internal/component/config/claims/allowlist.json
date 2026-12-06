@@ -40,6 +40,11 @@
     "owner": "internal/component/config/environment_extract.go ExtractEnvironment, applied by applyParsedEnvironment in internal/component/config/loader.go (extractSections in internal/component/config/constants.go)"
   },
   {
+    "path": "environment/flight-recorder",
+    "reason": "The config loader pushes this top-level environment leaf into ze.flight-recorder before any plugin runs, so no plugin can claim it.",
+    "owner": "internal/component/config/environment_extract.go ExtractEnvironment, applied by applyParsedEnvironment in internal/component/config/loader.go (the top-level environment leaves)"
+  },
+  {
     "path": "environment/gnmi",
     "reason": "The hub reads the gNMI listener settings directly and starts the gNMI server. No plugin is involved.",
     "owner": "internal/component/config/loader_extract.go ExtractGNMIConfig"

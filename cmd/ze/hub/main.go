@@ -1392,16 +1392,19 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	})
 	defer commandregistry.SetRuntimeConfigCommit(nil)
 
-	// Enable runtime contention sampling and the execution flight recorder
-	// before eng.Start so startup panics, slow plugin deliveries, and early
-	// RPC requests observe an active recorder without racing daemon startup.
+	// Enable low-overhead runtime contention sampling before eng.Start. The
+	// execution flight recorder is opt-in (environment { flight-recorder true; }
+	// or ze.flight-recorder=true) so idle and steady-state daemons do not pay
+	// runtime/trace background CPU and ring overhead by default.
 	runtime.SetMutexProfileFraction(10)
 	flightrec.SetBlockProfileRate(100_000)
-	if err := flightrec.Start(); err != nil {
-		slogutil.Logger("hub").Warn("flight recorder did not start",
-			"error", err, "code", diagnostic.CodeDoctorInternalDefect)
-	} else {
-		defer flightrec.Stop()
+	if env.GetBool("ze.flight-recorder", false) {
+		if err := flightrec.Start(); err != nil {
+			slogutil.Logger("hub").Warn("flight recorder did not start",
+				"error", err, "code", diagnostic.CodeDoctorInternalDefect)
+		} else {
+			defer flightrec.Stop()
+		}
 	}
 	watchdog.Start()
 	defer watchdog.Stop()
