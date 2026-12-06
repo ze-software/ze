@@ -40,9 +40,11 @@ func stateCallsFor(calls []stateCallRecord, method string) []stateCallRecord {
 //
 // VALIDATES: AC-14, write half. The record is what lets a later start withdraw
 // a rule a daemon stop or a kill left at the peers (AC-15).
-// METHOD: runEngine over a real sdk.Plugin pair; one announcement through the
-// bus. The bus runs the handler on the emitting goroutine and the stub records
-// a call before answering it, so the record is visible when Emit returns.
+// METHOD: runEngine over a real sdk.Plugin pair; one announcement emitted on
+// the test's stand-in for the plugin's own dispatch (exit_test.go exitTestBus),
+// which the responder subscribes on. That dispatch runs the handler on the
+// emitting goroutine and the stub records a call before answering it, so the
+// record is visible when Emit returns.
 // PREVENTS: plan/journal/component-rebuilt-during-reload.md (2026-11-11): a rule
 // the plugin could not withdraw was remembered nowhere, so the next start did
 // not know it existed.

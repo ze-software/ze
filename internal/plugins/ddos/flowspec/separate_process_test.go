@@ -1,5 +1,5 @@
 // Design: docs/architecture/ddos/cp-survival-5-detect-0-umbrella.md -- separate-process lifecycle for ddos-flowspec
-// Related: register.go (CLIHandler, loadBus, localEventBus, runEngine), exit_test.go (engineStub)
+// Related: register.go (CLIHandler, localEventBus, runEngine), exit_test.go (engineStub), delivery_test.go (event delivery)
 
 package flowspec
 
@@ -14,7 +14,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/ddosevent"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-	"github.com/ze-software/ze/pkg/ze"
 )
 
 // captureCLIStdout invokes fn with os.Stdout redirected to a temporary file
@@ -91,52 +90,32 @@ func TestCLIHandlerSupportsSeparateProcessEntry(t *testing.T) {
 	}
 }
 
-// TestLoadBusFallsBackToLocalBusOnlyWhenSeparate proves that loadBus refuses
-// a missing daemon EventBus for an in-process run, while falling back to a
-// reusable process-local bus when running as a separate OS process.
+// TestLocalEventBusDispatchesUntilUnsubscribed proves that the dispatch
+// runEngine builds is the plugin's own localEventBus, and that it runs a
+// subscribed handler on every Emit until that handler is unsubscribed.
 //
-// VALIDATES: separate-process startups (where ConfigureEventBus is never
-// called) get a working ze.EventBus without weakening in-process refusal.
-// PREVENTS: separate-process OnConfigure failing with "event bus not
-// configured", or an in-process wiring bug being masked by a silent fallback.
-func TestLoadBusFallsBackToLocalBusOnlyWhenSeparate(t *testing.T) {
-	previousBus := eventBusPtr.Load()
-	eventBusPtr.Store(nil)
-	t.Cleanup(func() { eventBusPtr.Store(previousBus) })
-
-	var fallback ze.EventBus
-	if _, err := loadBus(true, &fallback); err == nil {
-		t.Fatal("loadBus(isInternal=true) with nil eventBusPtr = nil error, want refusal")
-	}
-	if fallback != nil {
-		t.Fatalf("loadBus(isInternal=true) populated fallback = %T, want nil", fallback)
-	}
-
-	first, err := loadBus(false, &fallback)
-	if err != nil {
-		t.Fatalf("loadBus(isInternal=false) error = %v, want nil", err)
-	}
-	if first == nil {
-		t.Fatal("loadBus(isInternal=false) returned nil bus")
-	}
-	second, err := loadBus(false, &fallback)
-	if err != nil {
-		t.Fatalf("second loadBus(isInternal=false) error = %v, want nil", err)
-	}
-	if second != first {
-		t.Fatal("second loadBus(isInternal=false) allocated a different fallback bus")
+// VALIDATES: newEventDispatch, the dispatch runEngine subscribes its responder
+// on and deliverDDoSEvent re-emits the daemon's deliveries on: a nil handler
+// registers nothing, Emit reaches a subscribed handler and counts no
+// plugin-process subscriber, and an unsubscribe is idempotent.
+// PREVENTS: a responder that stays subscribed after unsubscribe, and so acts
+// on a detector event a reload or the plugin's exit had detached it from.
+func TestLocalEventBusDispatchesUntilUnsubscribed(t *testing.T) {
+	bus := newEventDispatch()
+	if _, ok := bus.(*localEventBus); !ok {
+		t.Fatalf("newEventDispatch() = %T, want *localEventBus", bus)
 	}
 
 	evType := ddosevent.Detected.EventType()
 	// Nil handler is a no-op per ze.EventBus contract.
-	noop := first.Subscribe(ddosevent.Namespace, evType, nil)
+	noop := bus.Subscribe(ddosevent.Namespace, evType, nil)
 	noop()
 
 	var received []any
-	unsub := first.Subscribe(ddosevent.Namespace, evType, func(payload any) {
+	unsub := bus.Subscribe(ddosevent.Namespace, evType, func(payload any) {
 		received = append(received, payload)
 	})
-	n, err := first.Emit(ddosevent.Namespace, evType, "hit")
+	n, err := bus.Emit(ddosevent.Namespace, evType, "hit")
 	if err != nil {
 		t.Fatalf("Emit() error = %v, want nil", err)
 	}
@@ -151,7 +130,7 @@ func TestLoadBusFallsBackToLocalBusOnlyWhenSeparate(t *testing.T) {
 	}
 	unsub()
 	unsub() // idempotent per ze.EventBus contract
-	if _, err := first.Emit(ddosevent.Namespace, evType, "after-unsub"); err != nil {
+	if _, err := bus.Emit(ddosevent.Namespace, evType, "after-unsub"); err != nil {
 		t.Fatalf("Emit after unsubscribe error = %v", err)
 	}
 	if len(received) != 1 {
@@ -162,19 +141,16 @@ func TestLoadBusFallsBackToLocalBusOnlyWhenSeparate(t *testing.T) {
 // TestRunEngineStartsAndReconfiguresInSeparateProcessWithoutEventBus proves
 // that runEngine completes startup (OnConfigure, OnStarted state read),
 // answers doctor checks, handles config verify/apply reloads, and exits
-// cleanly on bye when eventBusPtr is nil on a non-internal connection.
+// cleanly on bye on a non-internal connection, where no daemon Go value
+// reaches the plugin.
 //
 // VALIDATES: spec-explicit-plugin-and-attach-config S15 / AC-13 end-to-end
-// plugin lifecycle in `process separate;` mode without ConfigureEventBus.
+// plugin lifecycle in `process separate;` mode.
 // PREVENTS: handshake failure in OnConfigure or reload failure in
 // OnConfigApply when ddos-flowspec runs in a separate OS process.
 func TestRunEngineStartsAndReconfiguresInSeparateProcessWithoutEventBus(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-
-	previousBus := eventBusPtr.Load()
-	eventBusPtr.Store(nil)
-	t.Cleanup(func() { eventBusPtr.Store(previousBus) })
 
 	pluginEnd, engineEnd := net.Pipe()
 	e := &engineStub{

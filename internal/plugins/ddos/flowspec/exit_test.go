@@ -28,9 +28,13 @@ import (
 // names it can only have come from the test.
 const exitTestVictim = "192.0.2.9/32"
 
-// exitTestBus is an in-process event bus: Emit runs every handler on the
-// caller's goroutine, as the daemon's bus does for an in-process subscriber,
-// so an event the test emits has been handled when Emit returns.
+// exitTestBus stands in for the plugin's own dispatch (register.go
+// newEventDispatch), the bus runEngine subscribes its responder on. Emit runs
+// every handler on the caller's goroutine, as localEventBus does, so an event
+// the test emits has been handled when Emit returns. The plugin holds no bus
+// of the daemon's: in production the daemon delivers the detector's events
+// over the plugin protocol and deliverDDoSEvent re-emits them on that
+// dispatch, which delivery_test.go proves.
 type exitTestBus struct {
 	mu   sync.Mutex
 	subs map[string][]func(any)
@@ -79,6 +83,8 @@ type engineStub struct {
 	routes []string
 	state  []stateCallRecord
 	store  *stubStore // what the state calls read and change
+	// declaration is the Stage 1 registration the plugin sent. Guarded by mu.
+	declaration rpc.DeclareRegistrationInput
 	// routeRefusal, when set, is the error every update-route is answered with,
 	// as the daemon answers a send it refuses (reactor errSendNotPermitted).
 	// Guarded by mu, so refuseRoutes can set it while serve runs.
@@ -169,11 +175,14 @@ func startEngineStubOn(t *testing.T, store *stubStore, routeRefusal string) (*en
 // caller drives the startup: configure, then finishStartup.
 func launchEngineStub(ctx context.Context, t *testing.T, store *stubStore, routeRefusal string) (*engineStub, *exitTestBus) {
 	t.Helper()
+	// The responder subscribes on this bus in place of its own dispatch, so an
+	// event the test emits reaches the responder without the plugin protocol:
+	// these tests judge the responder and its lifecycle. The delivery over the
+	// protocol is TestForkedResponderActsOnDaemonDeliveredAttack's.
 	bus := &exitTestBus{subs: make(map[string][]func(any))}
-	var eb ze.EventBus = bus
-	previousBus := eventBusPtr.Load()
-	eventBusPtr.Store(&eb)
-	t.Cleanup(func() { eventBusPtr.Store(previousBus) })
+	previousDispatch := newEventDispatch
+	newEventDispatch = func() ze.EventBus { return bus }
+	t.Cleanup(func() { newEventDispatch = previousDispatch })
 
 	pluginEnd, engineEnd := net.Pipe()
 	e := &engineStub{
@@ -254,6 +263,13 @@ func (e *engineStub) answer(ctx context.Context, req *rpc.Request) {
 	var err error
 	switch req.Method {
 	case rpc.MethodDeclareRegistration:
+		var in rpc.DeclareRegistrationInput
+		if jsonErr := json.Unmarshal(req.Params, &in); jsonErr != nil {
+			e.t.Errorf("declare-registration params %s: %v", req.Params, jsonErr)
+		}
+		e.mu.Lock()
+		e.declaration = in
+		e.mu.Unlock()
 		err = e.mux.SendResult(ctx, req.ID, &rpc.DeclareRegistrationOutput{ProtocolVersion: rpc.ProtocolVersion})
 	case rpc.MethodUpdateRoute:
 		var in rpc.UpdateRouteInput

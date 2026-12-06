@@ -6,6 +6,7 @@ package flowspec
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,7 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/ddosevent"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -31,8 +33,6 @@ import (
 	"github.com/ze-software/ze/pkg/ze"
 	"github.com/ze-software/ze/pkg/zefs"
 )
-
-var eventBusPtr atomic.Pointer[ze.EventBus]
 
 // bgpPlugin is the registration name of the BGP subsystem, the engine an
 // enforcing responder announces its FlowSpec rules through.
@@ -53,11 +53,18 @@ var announcementKey = zefs.MustRegister(zefs.KeyEntry{
 	Description: "DDoS FlowSpec rule announced to the BGP peers and not yet withdrawn (JSON)",
 })
 
-// localEventBus is the process-local ze.EventBus used when ddos-flowspec runs
-// as a separate OS process (`process separate;`), where the daemon never
-// invokes ConfigureEventBus. Keeping a local bus lets OnConfigure, OnStarted,
-// OnConfigApply, OnBye, and OnDoctorCheck run with the same subscription
-// lifecycle instead of failing startup on a nil eventBusPtr.
+// localEventBus is the plugin's own dispatch of the detector's events, inside
+// its process, whichever way it runs. The daemon delivers each event it
+// receives for this plugin over the plugin protocol (ddosFlowspecReceives,
+// OnEvent, deliverDDoSEvent), on DirectBridge in the daemon and over the
+// connection when forked, and deliverDDoSEvent re-emits it here. The responder
+// subscribes here, so OnStarted, OnConfigure, OnConfigApply and the exit keep
+// one subscription lifecycle: an event that arrives while no responder is
+// subscribed reaches nobody.
+//
+// A plugin-local bus fed by nothing was the defect this replaced: run forked,
+// ddos-flowspec started cleanly and never responded to an attack, because the
+// daemon's bus is a Go value only a plugin in the daemon's own process can hold.
 //
 // Safe for concurrent use.
 type localEventBus struct {
@@ -130,22 +137,64 @@ func (b *localEventBus) Subscribe(namespace, eventType string, handler func(any)
 	}
 }
 
-// loadBus returns the daemon event bus installed by ConfigureEventBus. When
-// running in a separate process (`!isInternal`), ConfigureEventBus is never
-// called by the daemon, so loadBus returns *fallback (initializing a
-// process-local bus once). An in-process run without a configured bus still
-// refuses so missing daemon wiring fails loudly.
-func loadBus(isInternal bool, fallback *ze.EventBus) (ze.EventBus, error) {
-	if p := eventBusPtr.Load(); p != nil {
-		return *p, nil
+// newEventDispatch builds the dispatch runEngine subscribes its responder on.
+// Production always uses a localEventBus. A test replaces it to count the
+// subscriptions, or to drive the responder without the plugin protocol, and
+// restores it in its cleanup.
+var newEventDispatch = func() ze.EventBus { return newLocalEventBus() }
+
+// ddosFlowspecReceives declares the detector's four events, the only input the
+// responder acts on. The daemon activates a declared reception at Stage 5 for
+// an in-daemon and a forked run alike, so the responder hears the detector
+// however either of them runs. The registration and the Stage 1 declaration
+// runEngine sends both carry this list, so the delivery graph and `| implied`
+// show the same wiring for both runs.
+func ddosFlowspecReceives() []rpc.MessageReceiveDecl {
+	return []rpc.MessageReceiveDecl{
+		{Message: ddosevent.Namespace + ":" + ddosevent.Detected.EventType()},
+		{Message: ddosevent.Namespace + ":" + ddosevent.Characterized.EventType()},
+		{Message: ddosevent.Namespace + ":" + ddosevent.Ongoing.EventType()},
+		{Message: ddosevent.Namespace + ":" + ddosevent.Cleared.EventType()},
 	}
-	if isInternal {
-		return nil, errors.New("ddos-flowspec: event bus not configured")
+}
+
+// deliverDDoSEvent decodes one event the daemon delivered (an rpc.EventEnvelope,
+// SetEnvelope) into its registered ddosevent type and emits it on dispatch, where
+// the subscribed responder handles it before this returns. An event this plugin
+// did not declare, or a payload that does not decode, is refused with an error
+// the SDK answers the daemon with, never dropped in silence.
+func deliverDDoSEvent(dispatch ze.EventBus, text string) error {
+	envelope, err := rpc.ParseEventEnvelope(text)
+	if err != nil {
+		return fmt.Errorf("ddos-flowspec: decode the delivered event envelope: %w", err)
 	}
-	if *fallback == nil {
-		*fallback = newLocalEventBus()
+	if envelope.Namespace != ddosevent.Namespace {
+		return fmt.Errorf("ddos-flowspec: delivered event %s/%s was not declared in its receives",
+			envelope.Namespace, envelope.Event)
 	}
-	return *fallback, nil
+	switch envelope.Event {
+	case ddosevent.Detected.EventType():
+		return emitDelivered(dispatch, ddosevent.Detected, envelope.Payload)
+	case ddosevent.Characterized.EventType():
+		return emitDelivered(dispatch, ddosevent.Characterized, envelope.Payload)
+	case ddosevent.Ongoing.EventType():
+		return emitDelivered(dispatch, ddosevent.Ongoing, envelope.Payload)
+	case ddosevent.Cleared.EventType():
+		return emitDelivered(dispatch, ddosevent.Cleared, envelope.Payload)
+	}
+	return fmt.Errorf("ddos-flowspec: delivered event %s/%s was not declared in its receives",
+		envelope.Namespace, envelope.Event)
+}
+
+// emitDelivered decodes payload as the event's registered type and emits it on
+// dispatch.
+func emitDelivered[T any](dispatch ze.EventBus, event *events.Event[*T], payload json.RawMessage) error {
+	var value T
+	if err := json.Unmarshal(payload, &value); err != nil {
+		return fmt.Errorf("ddos-flowspec: decode delivered %s/%s: %w", event.Namespace(), event.EventType(), err)
+	}
+	_, err := event.Emit(dispatch, &value)
+	return err
 }
 
 func ddosFlowspecSends() []rpc.MessageSendDecl {
@@ -181,12 +230,10 @@ func init() {
 			Providers: []string{bgpPlugin},
 		}},
 		Sends:     ddosFlowspecSends(),
+		Receives:  ddosFlowspecReceives(),
 		RunEngine: runEngine,
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
-		},
-		ConfigureEventBus: func(eb ze.EventBus) {
-			eventBusPtr.Store(&eb)
 		},
 	}
 	reg.CLIHandler = func(args []string) int {
@@ -709,14 +756,13 @@ func runEngine(conn net.Conn) int {
 
 	var (
 		pending pendingConfig
-		// bus is the event bus OnConfigure loaded, for OnStarted to subscribe the
-		// responder on. fallbackBus holds the process-local bus allocated once
-		// when running as a separate OS process without ConfigureEventBus.
-		// started says OnStarted has run, so a configure delivered after it
-		// (a runtime redelivery) subscribes its responder itself.
-		// All are touched only on the goroutine the SDK runs callbacks on.
-		bus                ze.EventBus
-		fallbackBus        ze.EventBus
+		// bus is the dispatch the delivered detector events are re-emitted on
+		// (deliverDDoSEvent), for OnStarted to subscribe the responder on. It is
+		// set once, here, and never replaced. started says OnStarted has run, so
+		// a configure delivered after it (a runtime redelivery) subscribes its
+		// responder itself. started and the unsubscribe functions are touched
+		// only on the goroutine the SDK runs callbacks on.
+		bus                = newEventDispatch()
 		started            bool
 		unsubDetect        func()
 		unsubCharacterized func()
@@ -757,11 +803,6 @@ func runEngine(conn net.Conn) int {
 		if err != nil {
 			return err
 		}
-		loaded, err := loadBus(p.IsInternal(), &fallbackBus)
-		if err != nil {
-			return err
-		}
-		bus = loaded
 		if started {
 			unsubscribe()
 		}
@@ -788,7 +829,9 @@ func runEngine(conn net.Conn) int {
 	// rule, while show ddos flowspec still reported it.
 	//
 	// The cost: a detection the detector emits during the handshake reaches no
-	// responder and is not seen. The detector emits one AttackDetected per attack
+	// responder and is not seen. The daemon activates this plugin's declared
+	// receptions only at Stage 5 (ddosFlowspecReceives), and an event that
+	// reaches the dispatch before this subscribes reaches nobody. The detector emits one AttackDetected per attack
 	// (ddos/detect emitDetected, once per attack generation) and at most one
 	// AttackCharacterized after it, and AttackOngoing carries no severity and
 	// only feeds the leak probe (onOngoing). So an attack detected during the
@@ -847,11 +890,6 @@ func runEngine(conn net.Conn) int {
 			return errApplyWithoutVerify
 		}
 		unsubscribe()
-		loaded, err := loadBus(p.IsInternal(), &fallbackBus)
-		if err != nil {
-			return err
-		}
-		bus = loaded
 		resp = replaceResponder(cfg, dispatcher, resp, configured)
 		subscribe(bus, resp)
 		// Mirrors the "configured" line OnConfigure emits, so a reload that reached
@@ -875,9 +913,17 @@ func runEngine(conn net.Conn) int {
 		return answerOrphanRuntimeCheck(name, dispatcher, live, isLive)
 	})
 
+	// The detector's events arrive over the plugin protocol on both transports,
+	// enveloped so the four events can be told apart (deliverDDoSEvent).
+	p.SetEnvelope(true)
+	p.OnEvent(func(text string) error {
+		return deliverDDoSEvent(bus, text)
+	})
+
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{configRoot},
 		Sends:        ddosFlowspecSends(),
+		Receives:     ddosFlowspecReceives(),
 		VerifyBudget: 2,
 		ApplyBudget:  10,
 		DoctorChecks: []rpc.DoctorCheckDecl{orphanRuntimeCheckDecl},

@@ -74,11 +74,11 @@ func TestRunDDoSFlowspecInertOnStage1Abort(t *testing.T) {
 			sentinel := newResponder(DefaultConfig(), nil)
 			prevResp := activeResponder.Swap(sentinel)
 			countingBus := &countingFlowspecBus{}
-			var bus ze.EventBus = countingBus
-			prevBus := eventBusPtr.Swap(&bus)
+			prevDispatch := newEventDispatch
+			newEventDispatch = func() ze.EventBus { return countingBus }
 			t.Cleanup(func() {
 				activeResponder.Swap(prevResp)
-				eventBusPtr.Swap(prevBus)
+				newEventDispatch = prevDispatch
 			})
 
 			baseline := runtime.NumGoroutine()
@@ -101,11 +101,11 @@ func TestRunDDoSFlowspecInertOnStage1Abort(t *testing.T) {
 	t.Run("normal startup and clean shutdown", func(t *testing.T) {
 		prevResp := activeResponder.Swap(nil)
 		countingBus := &countingFlowspecBus{}
-		var bus ze.EventBus = countingBus
-		prevBus := eventBusPtr.Swap(&bus)
+		prevDispatch := newEventDispatch
+		newEventDispatch = func() ze.EventBus { return countingBus }
 		t.Cleanup(func() {
 			activeResponder.Swap(prevResp)
-			eventBusPtr.Swap(prevBus)
+			newEventDispatch = prevDispatch
 		})
 
 		baseline := runtime.NumGoroutine()
