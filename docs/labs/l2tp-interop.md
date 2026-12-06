@@ -138,20 +138,32 @@ enables cgo for this third-party peer. The runtime remains the maintained
 Alpine LAC image. Ze and the relay retain their own build settings.
 <!-- source: test/interop-l2tp/Dockerfile.kl2tpd -->
 
-The v0.1.8 peer includes one build-time diff for autonomous HELLOs. Upstream
-`sendHelloMessage` bypasses the ACK queue, so a genuine ACK cannot complete
-the send. The stock peer retried an acknowledged HELLO and closed its
-sessions after three retry attempts in the real guest. The diff sends HELLO
-through the existing reliable queue.
+The v0.1.8 peer includes two build-time diffs:
+
+1. **Autonomous HELLO queueing**: upstream `sendHelloMessage` bypasses the ACK
+   queue, so a genuine ACK cannot complete the send. The stock peer retried an
+   acknowledged HELLO and closed its sessions after three retry attempts in the
+   real guest. The diff sends HELLO through the existing reliable queue
+   ([transport.go](https://github.com/katalix/go-l2tp/blob/v0.1.8/l2tp/transport.go),
+   `sendHelloMessage`).
+2. **Event-handler mutex**: `l2tp.Context` invokes `HandleEvent` concurrently
+   from per-tunnel and per-session goroutines, while upstream `application.HandleEvent`
+   and `instantiatePPPPseudowire` read and write `app.sessionPW` with no lock
+   (causing `fatal error: concurrent map writes` under 16 concurrent sessions
+   per tunnel). The diff guards `HandleEvent` with `sessionPWMu`, removes the
+   duplicate map write in `instantiatePPPPseudowire`, and guards `SessionUpEvent`
+   against a concurrent `TunnelDownEvent` deleting the tunnel's map
+   ([kl2tpd.go](https://github.com/katalix/go-l2tp/blob/v0.1.8/cmd/kl2tpd/kl2tpd.go),
+   `HandleEvent` and `instantiatePPPPseudowire`).
 
 The five-second HELLO inputs, retry
 settings and all scale assertions remain required. The builder checks the
-original and patched source hashes, applies the diff with zero fuzz, and
-builds from that source. The runtime image retains the diff and pinned
+original and patched source hashes, applies each diff with zero fuzz, and
+builds from that source. The runtime image retains both diffs and the pinned
 module-download identity under `/usr/local/share/ze/`.
-[Pinned peer source](https://github.com/katalix/go-l2tp/blob/v0.1.8/l2tp/transport.go#L628-L651).
 <!-- source: test/interop-l2tp/Dockerfile.kl2tpd -->
 <!-- source: test/interop-l2tp/kl2tpd-v0.1.8-hello-queue.patch -->
+<!-- source: test/interop-l2tp/kl2tpd-v0.1.8-event-mutex.patch -->
 <!-- source: test/interop-l2tp/Dockerfile.kl2tpd.dockerignore -->
 
 The independent control decoder requires the omitted Receive Window Size AVP

@@ -1,0 +1,70 @@
+Ze-Reviewed-Against: github.com/katalix/go-l2tp v0.1.8
+Upstream-PR: none opened
+Purpose: protect application.sessionPW with a mutex in HandleEvent, remove the
+duplicate map write in instantiatePPPPseudowire, and guard against a nil tunnel
+map on SessionUpEvent, because l2tp.Context invokes HandleEvent concurrently
+from per-tunnel and per-session goroutines.
+Source: https://github.com/katalix/go-l2tp/blob/v0.1.8/cmd/kl2tpd/kl2tpd.go
+Source-SHA256: d5232745f501d470d11b388bd711171445a96666319351d9551ec2fbb4f26f32
+
+--- a/cmd/kl2tpd/kl2tpd.go
++++ b/cmd/kl2tpd/kl2tpd.go
+@@ -66,6 +66,7 @@
+ 	logger  log.Logger
+ 	l2tpCtx *l2tp.Context
+ 	// sessionPW[tunnel_name][session_name]
++	sessionPWMu    sync.Mutex
+ 	sessionPW      map[string]map[string]pseudowire
+ 	sigChan        chan os.Signal
+ 	pwCompleteChan chan pseudowire
+@@ -209,8 +210,6 @@
+ 		return nil
+ 	}
+ 
+-	app.sessionPW[ev.TunnelName][ev.SessionName] = pppd
+-
+ 	app.wg.Add(1)
+ 	go func() {
+ 		defer app.wg.Done()
+@@ -258,6 +257,9 @@
+ }
+ 
+ func (app *application) HandleEvent(event interface{}) {
++	app.sessionPWMu.Lock()
++	defer app.sessionPWMu.Unlock()
++
+ 	switch ev := event.(type) {
+ 	case *l2tp.TunnelUpEvent:
+ 		if _, ok := app.sessionPW[ev.TunnelName]; !ok {
+@@ -278,10 +280,17 @@
+ 			"peer_tunnel_id", ev.TunnelConfig.PeerTunnelID,
+ 			"peer_session_id", ev.SessionConfig.PeerSessionID)
+ 
+-		app.sessionPW[ev.TunnelName][ev.SessionName] = app.instantiatePseudowire(ev)
+-		if app.sessionPW[ev.TunnelName][ev.SessionName] == nil {
++		sessions, ok := app.sessionPW[ev.TunnelName]
++		if !ok {
++			app.closeSession(ev.Session)
++			return
++		}
++		pw := app.instantiatePseudowire(ev)
++		if pw == nil {
+ 			app.closeSession(ev.Session)
++			return
+ 		}
++		sessions[ev.SessionName] = pw
+ 
+ 	case *l2tp.SessionDownEvent:
+ 
+@@ -295,9 +304,9 @@
+ 			"peer_tunnel_id", ev.TunnelConfig.PeerTunnelID,
+ 			"peer_session_id", ev.SessionConfig.PeerSessionID)
+ 
+-		if app.sessionPW[ev.TunnelName][ev.SessionName] != nil {
++		if pw := app.sessionPW[ev.TunnelName][ev.SessionName]; pw != nil {
+ 			level.Info(app.logger).Log("message", "killing pseudowire")
+-			app.sessionPW[ev.TunnelName][ev.SessionName].close()
++			pw.close()
+ 			delete(app.sessionPW[ev.TunnelName], ev.SessionName)
+ 		}
+ 	}
