@@ -112,10 +112,11 @@ func matchChain(t *testing.T) *policychain.Chain {
 
 // TestBGPMatchPrefixListParity proves a match naming a prefix-list judges a
 // BGP UPDATE as the list's own filter judged it: accept, reject, or the
-// denied prefixes dropped (announced and withdrawn), a denied or absent
-// FlowSpec destination rejecting the whole UPDATE. Method: each case is one
-// UPDATE as wire bytes, run through a compiled chain; the verdict and the
-// dropped prefixes must be the ones the filter answered, fixed in the table.
+// denied announced prefixes dropped while any withdrawn prefix passes
+// unjudged and is never dropped, a denied or absent FlowSpec destination
+// rejecting the whole UPDATE. Method: each case is one UPDATE as wire bytes,
+// run through a compiled chain; the verdict and the dropped prefixes must be
+// the ones the filter answered, fixed in the table.
 func TestBGPMatchPrefixListParity(t *testing.T) {
 	family.RegisterTestFamilies()
 	v4 := func(octets ...byte) []byte { return octets }
@@ -140,9 +141,8 @@ func TestBGPMatchPrefixListParity(t *testing.T) {
 		{"denied prefix", nil, nil, denied, sdk.FilterReject, nil},
 		{"mixed announce", nil, nil, append(slices.Clone(accepted), denied...), sdk.FilterModify,
 			map[policychain.NLRISection][]uint16{policychain.NLRISectionAnnounce: {4}}},
-		{"denied withdrawal beside accepted announce", denied, nil, accepted, sdk.FilterModify,
-			map[policychain.NLRISection][]uint16{policychain.NLRISectionWithdrawn: {0}}},
-		{"denied withdrawal only", denied, nil, nil, sdk.FilterReject, nil},
+		{"denied withdrawal beside accepted announce", denied, nil, accepted, sdk.FilterAccept, nil},
+		{"denied withdrawal only", denied, nil, nil, sdk.FilterAccept, nil},
 		{"no prefix", nil, nil, nil, sdk.FilterAccept, nil},
 		{"ipv6 prefix against an ipv4 list", nil, mpReach(2, 1, make([]byte, 16), v6), nil, sdk.FilterReject, nil},
 		{"mixed mp-reach", nil, mpReach(1, 1, nh4, append(slices.Clone(accepted), denied...)), nil, sdk.FilterModify,
@@ -160,9 +160,8 @@ func TestBGPMatchPrefixListParity(t *testing.T) {
 		{"labeled mixed mp-reach", nil, mpReach(1, 4, nh4, append(slices.Clone(labeledAccepted), labeledDenied...)), nil, sdk.FilterModify,
 			map[policychain.NLRISection][]uint16{policychain.NLRISectionMPReach: {7}}},
 		{"labeled denied withdrawal beside accepted announce", nil,
-			append(mpReach(1, 4, nh4, labeledAccepted), mpUnreach(1, 4, labeled(compat, 192, 0, 2))...), nil, sdk.FilterModify,
-			map[policychain.NLRISection][]uint16{policychain.NLRISectionMPUnreach: {0}}},
-		{"labeled accepted withdrawal, zero Compatibility", nil, mpUnreach(1, 4, labeled([]byte{0, 0, 0}, 10, 1, 0)), nil, sdk.FilterAccept, nil},
+			append(mpReach(1, 4, nh4, labeledAccepted), mpUnreach(1, 4, labeled(compat, 192, 0, 2))...), nil, sdk.FilterAccept, nil},
+		{"labeled denied withdrawal only, zero Compatibility", nil, mpUnreach(1, 4, labeled([]byte{0, 0, 0}, 192, 0, 2)), nil, sdk.FilterAccept, nil},
 	}
 	chain := matchChain(t)
 	for _, tc := range cases {
@@ -196,8 +195,9 @@ func TestBGPMatchPrefixListParity(t *testing.T) {
 
 // TestBGPMatchLabeledAllocatesNothing proves judging labeled-unicast
 // prefixes at a BGP chain allocates nothing per run: the label stack is
-// skipped in place, never copied. Method: testing.AllocsPerRun over an
-// UPDATE with a mixed labeled MP_REACH_NLRI and a labeled withdrawal.
+// skipped in place, never copied, and a withdrawn prefix passes unjudged
+// and is never dropped. Method: testing.AllocsPerRun over an UPDATE with a
+// mixed labeled MP_REACH_NLRI and a labeled withdrawal.
 func TestBGPMatchLabeledAllocatesNothing(t *testing.T) {
 	family.RegisterTestFamilies()
 	chain := matchChain(t)
@@ -215,14 +215,22 @@ func TestBGPMatchLabeledAllocatesNothing(t *testing.T) {
 		view.Clear()
 	}
 	run()
+	if got := sets.Folded().NLRIDrops(policychain.NLRISectionMPReach); !slices.Equal(got, []uint16{7}) {
+		t.Fatalf("MP_REACH drops = %v, want [7]", got)
+	}
+	if got := sets.Folded().NLRIDrops(policychain.NLRISectionMPUnreach); len(got) != 0 {
+		t.Fatalf("MP_UNREACH drops = %v, want empty (withdrawn prefixes pass unjudged)", got)
+	}
 	if allocs := testing.AllocsPerRun(100, run); allocs != 0 {
 		t.Fatalf("a run allocates %.1f times, want 0", allocs)
 	}
 }
 
 // TestBGPMatchAllocatesNothing proves judging an UPDATE's prefixes at a BGP
-// chain allocates nothing per run once the view and sets are warm. Method:
-// testing.AllocsPerRun over a mixed UPDATE, one prefix dropped per run.
+// chain allocates nothing per run once the view and sets are warm, dropping
+// only the denied announced prefix while the withdrawn prefix passes
+// unjudged and is never dropped. Method: testing.AllocsPerRun over a mixed
+// UPDATE, one announced prefix dropped per run.
 func TestBGPMatchAllocatesNothing(t *testing.T) {
 	chain := matchChain(t)
 	update := bgpUpdate(t, []byte{24, 192, 0, 2}, nil, []byte{24, 10, 1, 0, 24, 192, 0, 2})
@@ -236,6 +244,12 @@ func TestBGPMatchAllocatesNothing(t *testing.T) {
 		view.Clear()
 	}
 	run()
+	if got := sets.Folded().NLRIDrops(policychain.NLRISectionAnnounce); !slices.Equal(got, []uint16{4}) {
+		t.Fatalf("announce drops = %v, want [4]", got)
+	}
+	if got := sets.Folded().NLRIDrops(policychain.NLRISectionWithdrawn); len(got) != 0 {
+		t.Fatalf("withdrawn drops = %v, want empty (withdrawn prefixes pass unjudged)", got)
+	}
 	if allocs := testing.AllocsPerRun(100, run); allocs != 0 {
 		t.Fatalf("a run allocates %.1f times, want 0", allocs)
 	}

@@ -206,13 +206,27 @@ func (r *Reactor) CompleteExportReconcileTx(txID string, accepted bool) {
 
 // needsPostCommitExportReconcile reports whether a hot-swapped export policy
 // change requires post-commit reconciliation across the peer's advertised
-// routes. Pure final-reject transitions with no active export filters are
-// already retired synchronously by reconcileExportFinalKinds.
+// routes. Two changes owe none, because reconcileExportFinalKinds already
+// settled them synchronously at apply:
+//   - a pure final-reject transition with no active export filter, whose
+//     output it retired;
+//   - a change of the learned final alone between policies that run the same
+//     members (an IBGP peer gaining or losing its export policy), whose learned
+//     routes it reoffered or retired while local output stayed as it was.
+//
+// A second pass over the second case announces every learned route twice: a
+// received path is never compared with the installed slot (adjOutWrite
+// ordinarySelectedOrigin).
+// RFC 4271 Section 9.2: "A BGP speaker SHOULD NOT advertise a given feasible BGP route from its Adj-RIB-Out
+// if it would produce an UPDATE message containing the same BGP route as was previously advertised."
 func needsPostCommitExportReconcile(before, after filterapi.Policy, finalChanged, acceptedAfter exportFinalKinds) bool {
 	if before.SameDecisions(after) {
 		return false
 	}
 	if finalChanged.local && !acceptedAfter.local && !hasActiveFilter(after, directionExport) {
+		return false
+	}
+	if finalChanged.learned && !finalChanged.local && before.SameMembers(after) {
 		return false
 	}
 	return true

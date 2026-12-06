@@ -365,10 +365,31 @@ func (c *Chain) SameDecisions(other filterapi.LibraryChain) bool {
 	if c == chain {
 		return true
 	}
-	if c.attachment != chain.attachment || c.final != chain.final {
+	if c.final != chain.final {
 		return false
 	}
-	if c.unconfigured != chain.unconfigured || c.bases != chain.bases {
+	if c.unconfigured != chain.unconfigured {
+		return false
+	}
+	return c.SameMembers(chain)
+}
+
+// SameMembers reports whether other runs the members c runs, under the same
+// attachment and bases, whatever final each was compiled under: SameDecisions
+// without the final and without unconfigured, which only says which final the
+// end of the chain reads.
+func (c *Chain) SameMembers(other filterapi.LibraryChain) bool {
+	chain, ok := other.(*Chain)
+	if !ok {
+		return false
+	}
+	if c == chain {
+		return true
+	}
+	if c.attachment != chain.attachment {
+		return false
+	}
+	if c.bases != chain.bases {
 		return false
 	}
 	return slices.EqualFunc(c.members, chain.members, func(a, b member) bool { return a.sameDecisions(&b) })
@@ -516,6 +537,10 @@ type RunSets struct {
 	stmtDrops      [nlriSectionCount][]uint16
 	stmtTentative  tentativeOverlayWire
 	stmtRuleTraces []RuleTrace
+	// stmtGrouped holds, by member index, each statement member's state
+	// across the announced prefixes of one RunGrouped run
+	// (resetGroupedStatements); its storage is kept across runs.
+	stmtGrouped []groupedStatement
 }
 
 // SetRoute records what external members are sent for the next runs. The

@@ -1,6 +1,6 @@
 // Design: docs/plugin-development/metrics.md -- reject-asn operator signal
 // Detail: config.go -- the position vocabulary the position label names
-// Related: condition.go -- conditionCheck, the caller of recordReject
+// Related: condition.go -- conditionCheck, the caller of rejectCounter
 //
 // The one counter this filter publishes.
 //
@@ -162,8 +162,9 @@ func fmetrics() *filterMetrics {
 	return filterMetricsPtr.Load()
 }
 
-// recordReject counts one route the reject-asn match condition refuses on a
-// live run.
-func recordReject(direction string, slot rejectSlot) {
-	fmetrics().rejects[flowOf(direction)][slot].Inc()
+// rejectCounter answers the counter of the routes the reject-asn match
+// condition refuses on a live run, under direction and slot. The condition
+// counts on it through MatchRoute.CountRefusal, once per UPDATE.
+func rejectCounter(direction string, slot rejectSlot) metrics.Counter {
+	return fmetrics().rejects[flowOf(direction)][slot]
 }

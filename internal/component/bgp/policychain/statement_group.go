@@ -177,12 +177,17 @@ func countCIDREntriesUpToTwo(view *policyview.View, fam family.Family, nlri []by
 
 // RunGrouped evaluates c per announced CIDR prefix when NeedsPrefixSplit is
 // true, partitioning accepted prefixes by identical folded Sets (Sets.Equal)
-// and collecting denied prefixes for import deniedPayload extraction.
+// and collecting denied prefixes for import deniedPayload extraction. On a
+// live run each statement member writes the decision line Chain.Run writes,
+// once per UPDATE over the prefixes that reached it, with the refusal it
+// counted and the modify apply lines it owes (reportGroupedStatements).
 //
 // Returns (zero, false) with zero allocations whenever the fast single-UPDATE
 // path applies (no active prefix-reading statement, <= 1 announced prefix,
 // non-CIDR MP_REACH_NLRI, malformed NLRI, or a whole-UPDATE raw override).
-// The caller then runs Chain.Run or Chain.Trace as usual.
+// The caller then runs Chain.Run or Chain.Trace as usual. A run that declines
+// on a raw override has written and counted nothing: the run that decides
+// the UPDATE does both.
 func (c *Chain) RunGrouped(view *policyview.View, sets *RunSets, record func(MemberTrace)) (GroupedOutcome, bool) {
 	if !c.NeedsPrefixSplit(view, sets) {
 		return GroupedOutcome{}, false
@@ -206,6 +211,7 @@ func (c *Chain) RunGrouped(view *policyview.View, sets *RunSets, record func(Mem
 	if display {
 		memberTraces = make([]groupedMemberTrace, len(c.members))
 	}
+	c.resetGroupedStatements(sets, display)
 
 	type groupAcc struct {
 		outcome     Outcome
@@ -223,12 +229,18 @@ func (c *Chain) RunGrouped(view *policyview.View, sets *RunSets, record func(Mem
 	for idx, entry := range entries {
 		out, entrySets, rawAbort := c.evalSinglePrefixChain(view, sets, entry, display, memberTraces)
 		if rawAbort {
+			// The caller judges the UPDATE whole (Chain.Run), and that run
+			// writes the lines and counts the refusals of the UPDATE, as
+			// for an UPDATE this run never saw. What this run parked in
+			// sets.stmtGrouped is dropped: only reportGroupedStatements
+			// writes or counts it, and the next run resets it.
 			return GroupedOutcome{}, false
 		}
 		if out.Teardown {
 			if display {
 				c.emitGroupedMemberTraces(view, sets, record, memberTraces)
 			}
+			c.reportGroupedStatements(view, sets)
 			return GroupedOutcome{Outcome: out}, true
 		}
 		if out.Failed {
@@ -272,6 +284,7 @@ func (c *Chain) RunGrouped(view *policyview.View, sets *RunSets, record func(Mem
 	if display {
 		c.emitGroupedMemberTraces(view, sets, record, memberTraces)
 	}
+	c.reportGroupedStatements(view, sets)
 
 	if anyFailed {
 		return GroupedOutcome{Outcome: lastRejectOutcome}, true
@@ -557,6 +570,7 @@ func (c *Chain) evalSinglePrefixChain(
 			if err == nil {
 				err = decisionError(dec)
 			}
+			sets.stmtGrouped[i].tallyPrefix(entry.prefix, dec, err)
 			if err != nil {
 				if c.recordGroupedFailure(m, m.onError, err, sets, display, traces, i) {
 					return Outcome{Action: OutcomeReject, Failed: true, Member: m.name}, Sets{}, false
@@ -755,8 +769,20 @@ func (c *Chain) evalStatementMemberForPrefix(
 	}()
 
 	stmt := m.statement
-	sets.stmtRoute = MatchRoute{View: view, Prefix: prefix}
-	defer func() { sets.stmtRoute = MatchRoute{} }()
+	state := &sets.stmtGrouped[memberIdx]
+	// The prefix the member judges first is where it takes the lines a
+	// whole-UPDATE run writes once per UPDATE (modify apply of a statement
+	// that does not read prefix). A refusal is parked once across the
+	// prefixes, so a condition counts one refusal per UPDATE, as on the
+	// whole-UPDATE run. Both wait for reportGroupedStatements.
+	first := !state.judged()
+	sets.stmtRoute = MatchRoute{View: view, Prefix: prefix, counted: state.refusal != nil, parking: true}
+	defer func() {
+		if parked := sets.stmtRoute.parked; parked != nil {
+			state.refusal = parked
+		}
+		sets.stmtRoute = MatchRoute{}
+	}()
 
 	var prefixLabel string
 	if display && prefix.IsValid() {
@@ -766,7 +792,7 @@ func (c *Chain) evalStatementMemberForPrefix(
 	var stmtAccum Sets
 	for i := range stmt.rules {
 		rule := &stmt.rules[i]
-		sets.stmtRoute.AcceptAction = rule.action == policy.StatementActionAccept
+		sets.stmtRoute.Reports = ruleReportsRefusal(rule.action, stmt.stmtDefault, display)
 		matched, matchErr := rule.matches(&sets.stmtRoute)
 		if matchErr != nil {
 			return DecisionUnspecified, matchErr
@@ -796,6 +822,9 @@ func (c *Chain) evalStatementMemberForPrefix(
 			}
 			if opErr := c.applyTentativeOverlayAndMerge(view, sets, folded); opErr != nil {
 				return DecisionUnspecified, opErr
+			}
+			if !display && first && !stmt.perPrefix {
+				state.applied = append(state.applied, i)
 			}
 			if display {
 				ruleDelta = string(sets.member.AppendText(nil))
@@ -886,4 +915,110 @@ func (c *Chain) applyTentativeOverlayAndMerge(view *policyview.View, sets *RunSe
 		}
 	}
 	return nil
+}
+
+// groupedStatement is one statement member's state across the announced
+// prefixes of one Chain.RunGrouped run. NOT safe for concurrent use.
+type groupedStatement struct {
+	// tally is the member's judgement, as its decision line reads it.
+	tally stmtTally
+	// refusal is the counter of the refusal a condition counted on one of
+	// the prefixes (MatchRoute.CountRefusal), parked until the run decides
+	// the UPDATE; nil while none was. It carries the once-per-UPDATE guard
+	// from one prefix to the next.
+	refusal RefusalCounter
+	// applied holds, by rule index, the rules whose operations applied on
+	// the first prefix the member judged: the modify apply lines a
+	// statement that does not read prefix owes the UPDATE. Its storage is
+	// kept across runs.
+	applied []int
+	// failed is set when a prefix failed the member. As on a whole-UPDATE
+	// run that fails it, the member then writes no decision line.
+	failed bool
+}
+
+// judged reports whether any prefix reached the member.
+func (s *groupedStatement) judged() bool {
+	return s.failed || s.tally.accepted+s.tally.rejected > 0
+}
+
+// tallyPrefix records the member's answer on prefix: dec, or err when the
+// member failed on it.
+func (s *groupedStatement) tallyPrefix(prefix netip.Prefix, dec Decision, err error) {
+	if err != nil {
+		s.failed = true
+		return
+	}
+	s.tally.judge(prefix)
+	if dec == DecisionReject {
+		s.tally.reject()
+		return
+	}
+	s.tally.survive(dec)
+}
+
+// resetGroupedStatements readies sets.stmtGrouped for one RunGrouped run of
+// c: one zero state per member, each statement member collecting the
+// prefixes it judges while its decision line is on. It drops what the last
+// run parked and did not report. The storage is kept, so a run allocates only
+// when it judges more prefixes, or applies more rules, than any run before it.
+func (c *Chain) resetGroupedStatements(sets *RunSets, display bool) {
+	if cap(sets.stmtGrouped) < len(c.members) {
+		sets.stmtGrouped = make([]groupedStatement, len(c.members))
+	}
+	sets.stmtGrouped = sets.stmtGrouped[:len(c.members)]
+	for i := range sets.stmtGrouped {
+		judged := sets.stmtGrouped[i].tally.judged[:0]
+		applied := sets.stmtGrouped[i].applied[:0]
+		sets.stmtGrouped[i] = groupedStatement{applied: applied}
+		stmt := c.members[i].statement
+		if stmt == nil {
+			continue
+		}
+		sets.stmtGrouped[i].tally = stmtTally{collecting: stmt.reporting(display), judged: judged}
+	}
+}
+
+// reportGroupedStatements writes what each statement member owes the UPDATE
+// one RunGrouped run decided, in member order, as Chain.Run writes it: the
+// refusal it parked, counted once, its modify apply lines, then one decision
+// line over the prefixes that reached it, and none for a member no prefix
+// reached or that a prefix failed. The lines read the received UPDATE, every
+// per-prefix overlay rolled back. It MUST be called only by a run that
+// decides the UPDATE, never by one that hands it back to Chain.Run.
+func (c *Chain) reportGroupedStatements(view *policyview.View, sets *RunSets) {
+	sets.stmtRoute = MatchRoute{View: view}
+	defer func() { sets.stmtRoute = MatchRoute{} }() // view MUST NOT outlive the run
+	for i := range c.members {
+		m := &c.members[i]
+		stmt := m.statement
+		if stmt == nil {
+			continue
+		}
+		state := &sets.stmtGrouped[i]
+		// As on Chain.Run, a refusal counted and a rule that applied stand
+		// even when a later prefix failed the member.
+		if state.refusal != nil {
+			state.refusal.Inc()
+		}
+		for _, rule := range state.applied {
+			logModifyApply(m, &stmt.rules[rule])
+		}
+		if state.failed {
+			continue
+		}
+		if !state.judged() {
+			continue
+		}
+		dec := state.tally.decision()
+		if stmt.perPrefix {
+			state.tally.report(stmt, &sets.stmtRoute, sets, dec)
+			continue
+		}
+		// A statement that does not read prefix judges the UPDATE once on
+		// Chain.Run (runStatement), so its line counts no entries.
+		if state.tally.collecting {
+			stmt.report(&sets.stmtRoute, sets, dec, 0, 0, nil)
+		}
+	}
 }

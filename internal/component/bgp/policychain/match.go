@@ -19,24 +19,48 @@ import (
 // MatchRoute is the route a BGP match condition judges: the UPDATE's view,
 // and the one NLRI prefix under judgement. Prefix is valid only for a rule
 // whose conditions read prefix; a condition that reads it on an invalid
-// prefix fails, as absence is never a match. A check MUST NOT keep either
-// past its return.
+// prefix fails, as absence is never a match. Prefix is always a prefix the
+// UPDATE announces (the body NLRI, MP_REACH_NLRI): a statement never hands a
+// condition a withdrawn prefix (runStatementPerPrefix), so no check has to
+// tell a withdrawal apart. A check MUST NOT keep either past its return.
 type MatchRoute struct {
 	View   *policyview.View
 	Prefix netip.Prefix
 	// Reports is set when a check answering false refuses the route on a
-	// live run (not a display-only Chain.Trace). A condition that counts the
-	// routes it refuses does so only when Reports is set.
+	// live run (not a display-only Chain.Trace). A condition counts the routes
+	// it refuses through CountRefusal, which counts only when Reports is set.
 	Reports bool
-	// Counted is set by a condition that counted its refusal in this run,
-	// so a statement judging each NLRI entry counts one refusal per UPDATE.
+	// counted is set once a refusal was counted for the member's UPDATE, so
+	// a statement judging each NLRI entry counts one refusal per UPDATE.
 	// runStatementMember clears it with the rest of the route at every run.
-	Counted bool
-	// Withdraw is set when the current NLRI entry comes from Withdrawn Routes
-	// or MP_UNREACH_NLRI rather than an announcement.
-	Withdraw bool
-	// AcceptAction is true when the rule's action is accept, false otherwise.
-	AcceptAction bool
+	counted bool
+	// parking is set on Chain.RunGrouped's per-prefix pass: the refusal is
+	// parked in parked and counted only once that pass decides the UPDATE
+	// (reportGroupedStatements). A pass that hands the UPDATE back to
+	// Chain.Run drops it, and the run that decides the UPDATE counts.
+	parking bool
+	parked  RefusalCounter
+}
+
+// RefusalCounter is the counter a condition counts its refusals on.
+type RefusalCounter interface{ Inc() }
+
+// CountRefusal counts one refusal of the route on counter: only on a live
+// run that reports refusals (Reports), and once per UPDATE for a member. A
+// condition calls it when its check answers false.
+func (r *MatchRoute) CountRefusal(counter RefusalCounter) {
+	if !r.Reports {
+		return
+	}
+	if r.counted {
+		return
+	}
+	r.counted = true
+	if r.parking {
+		r.parked = counter
+		return
+	}
+	counter.Inc()
 }
 
 // MatchConditions holds the checks of the match conditions a BGP chain can

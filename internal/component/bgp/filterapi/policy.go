@@ -101,6 +101,10 @@ type LibraryChain interface {
 	// which never compare equal, and its own counters, which say nothing of what
 	// it decides, so reflect.DeepEqual answers neither question.
 	SameDecisions(other LibraryChain) bool
+	// SameMembers reports whether other runs the members this chain runs, under
+	// the same attachment and bases, whatever final each was compiled under:
+	// SameDecisions without the final.
+	SameMembers(other LibraryChain) bool
 	// NamesExternalFilter reports whether the chain runs filter of plugin as one
 	// of its external members, the member a bgp:filter-definition-changed
 	// notice names.
@@ -202,6 +206,34 @@ func (p Policy) SameDecisions(other Policy) bool {
 	if p.chain.Final() != other.chain.Final() {
 		return false
 	}
+	if !p.sameOwnMembers(other) {
+		return false
+	}
+	if p.library == nil {
+		return other.library == nil
+	}
+	return other.library != nil && p.library.SameDecisions(other.library)
+}
+
+// SameMembers reports whether p and other run the same members and differ at
+// most in their final, configured or absent: SameDecisions without the final.
+// Every route then reaches the end of both chains in the same state, so a
+// caller that has already acted on the change of final owes no second
+// evaluation of the chain.
+func (p Policy) SameMembers(other Policy) bool {
+	if !p.sameOwnMembers(other) {
+		return false
+	}
+	if p.library == nil {
+		return other.library == nil
+	}
+	return other.library != nil && p.library.SameMembers(other.library)
+}
+
+// sameOwnMembers compares what the policy itself records of its members: the
+// refs, their stage bindings, the template and a failed member. The library
+// chain compares its own compiled members (SameDecisions, SameMembers).
+func (p Policy) sameOwnMembers(other Policy) bool {
 	if p.failedMember != other.failedMember {
 		return false
 	}
@@ -211,13 +243,7 @@ func (p Policy) SameDecisions(other Policy) bool {
 	if !slices.Equal(p.inProcess, other.inProcess) {
 		return false
 	}
-	if !reflect.DeepEqual(p.templated, other.templated) {
-		return false
-	}
-	if p.library == nil {
-		return other.library == nil
-	}
-	return other.library != nil && p.library.SameDecisions(other.library)
+	return reflect.DeepEqual(p.templated, other.templated)
 }
 
 // NamesExternalFilter reports whether the policy runs filter of plugin as an

@@ -403,7 +403,7 @@ func (c *Chain) runStatementMember(m *member, view *policyview.View, sets *RunSe
 func (c *Chain) runStatement(m *member, view *policyview.View, sets *RunSets, display bool) (Decision, error) {
 	stmt := m.statement
 	if !stmt.perPrefix {
-		dec, err := c.runStatementDirect(m, stmt, view, sets, netip.Prefix{}, false, display)
+		dec, err := c.runStatementDirect(m, stmt, view, sets, netip.Prefix{}, display)
 		if err == nil && stmt.reporting(display) {
 			stmt.report(&sets.stmtRoute, sets, dec, 0, 0, nil)
 		}
@@ -426,15 +426,15 @@ func ruleReportsRefusal(ruleAction policy.StatementAction, stmtDefault policy.St
 // when valid), applying each matched rule's overlay immediately onto view and
 // sets.folded so subsequent `action next` rules see prior edits with zero heap
 // allocations.
-func (c *Chain) runStatementDirect(m *member, stmt *compiledStatement, view *policyview.View, sets *RunSets, prefix netip.Prefix, withdraw, display bool) (Decision, error) {
-	sets.stmtRoute = MatchRoute{View: view, Prefix: prefix, Withdraw: withdraw}
+func (c *Chain) runStatementDirect(m *member, stmt *compiledStatement, view *policyview.View, sets *RunSets, prefix netip.Prefix, display bool) (Decision, error) {
+	counted := sets.stmtRoute.counted // false at a member's start (runStatementMember clears the route)
+	sets.stmtRoute = MatchRoute{View: view, Prefix: prefix, counted: counted}
 	var prefixLabel string
 	if display && prefix.IsValid() {
 		prefixLabel = prefix.String()
 	}
 	for i := range stmt.rules {
 		rule := &stmt.rules[i]
-		sets.stmtRoute.AcceptAction = rule.action == policy.StatementActionAccept
 		sets.stmtRoute.Reports = ruleReportsRefusal(rule.action, stmt.stmtDefault, display)
 		matched, err := rule.matches(&sets.stmtRoute)
 		if err != nil {
@@ -511,34 +511,56 @@ func (c *Chain) applyStatementRuleOps(m *member, rule *compiledBGPRule, view *po
 	if err := c.applyMemberOverlays(view, sets); err != nil {
 		return err
 	}
-	if !display && rule.ops.logDelta != "" {
-		if lg := stmtFilterLog(); lg.Enabled(context.Background(), slog.LevelInfo) {
-			lg.Info("modify apply", "filter", m.name, "rule", rule.name, "delta", rule.ops.logDelta)
-		}
-	}
 	if display {
 		return sets.stmtTrace.merge(&sets.member)
 	}
+	logModifyApply(m, rule)
 	return nil
 }
 
-// runStatementPerPrefix evaluates a prefix-reading statement against an UPDATE.
-// Single-prefix UPDATEs take the direct zero-allocation path; multi-prefix and
-// FlowSpec UPDATEs evaluate each entry with tentative overlays so rule edits
-// never bleed across entries.
+// logModifyApply writes the modify apply line of rule, a rule of m whose
+// operations applied on a live run, when the line is on. A statement that
+// judges the UPDATE whole writes it once per matched rule, on the chain's
+// whole-UPDATE run (applyStatementRuleOps) and on its per-prefix run
+// (reportGroupedStatements, for the rules that applied on the first prefix
+// the member judged) alike.
+func logModifyApply(m *member, rule *compiledBGPRule) {
+	if rule.ops.logDelta == "" {
+		return
+	}
+	if lg := stmtFilterLog(); lg.Enabled(context.Background(), slog.LevelInfo) {
+		lg.Info("modify apply", "filter", m.name, "rule", rule.name, "delta", rule.ops.logDelta)
+	}
+}
+
+// runStatementPerPrefix evaluates a prefix-reading statement against the
+// prefixes an UPDATE announces. Single-prefix UPDATEs take the direct
+// zero-allocation path; multi-prefix and FlowSpec UPDATEs evaluate each entry
+// with tentative overlays so rule edits never bleed across entries.
+//
+// A withdrawn prefix (the body Withdrawn Routes, MP_UNREACH_NLRI) is never
+// judged, counted or dropped, here as on the per-prefix run (Chain.RunGrouped):
+// the statement's rules read the UPDATE's path attributes, which describe the
+// announced destinations only, and a withdrawal the policy dropped would leave
+// the route it names in place. An UPDATE that announces nothing passes.
+//
+// RFC 4271 Section 4.3: "All path attributes contained in a given UPDATE message
+// apply to all destinations carried in the NLRI field of the UPDATE
+// message."
+//
+// RFC 4271 Section 9: "If the UPDATE message contains a non-empty WITHDRAWN ROUTES field,
+// the previously advertised routes, whose destinations (expressed as IP
+// prefixes) are contained in this field, SHALL be removed from the
+// Adj-RIB-In."
 func (c *Chain) runStatementPerPrefix(m *member, stmt *compiledStatement, view *policyview.View, sets *RunSets, display bool) (Decision, error) {
 	announced, err := view.Read(stmt.prefix)
-	if err != nil {
-		return DecisionUnspecified, err
-	}
-	withdrawn, mpUnreach, err := view.Withdrawn()
 	if err != nil {
 		return DecisionUnspecified, err
 	}
 	bodyNLRI := announced.Wire()
 	mpReach := announced.MPReach()
 
-	prefix, withdraw, single, empty, err := singlePrefixEntry(view, bodyNLRI, mpReach, withdrawn, mpUnreach)
+	prefix, single, empty, err := singlePrefixEntry(view, bodyNLRI, mpReach)
 	if err != nil {
 		return DecisionUnspecified, err
 	}
@@ -546,7 +568,7 @@ func (c *Chain) runStatementPerPrefix(m *member, stmt *compiledStatement, view *
 		return DecisionPass, nil
 	}
 	if single {
-		dec, runErr := c.runStatementDirect(m, stmt, view, sets, prefix, withdraw, display)
+		dec, runErr := c.runStatementDirect(m, stmt, view, sets, prefix, display)
 		if runErr == nil && stmt.reporting(display) {
 			one := [1]netip.Prefix{prefix}
 			accepted, rejected := 1, 0
@@ -557,106 +579,150 @@ func (c *Chain) runStatementPerPrefix(m *member, stmt *compiledStatement, view *
 		}
 		return dec, runErr
 	}
-	return c.runStatementMultiPrefix(m, stmt, view, sets, bodyNLRI, mpReach, withdrawn, mpUnreach, display)
+	return c.runStatementMultiPrefix(m, stmt, view, sets, bodyNLRI, mpReach, display)
 }
 
-// singlePrefixEntry checks whether the UPDATE carries zero entries (End-of-RIB)
-// or exactly one plain/labeled CIDR entry in a single NLRI section.
+// singlePrefixEntry checks whether the UPDATE announces zero entries
+// (End-of-RIB, or withdrawals alone) or exactly one plain/labeled CIDR entry
+// in a single announcing section. The withdrawn sections are not counted: a
+// statement judges none of their entries (runStatementPerPrefix).
 func singlePrefixEntry(
 	view *policyview.View,
 	bodyNLRI []byte,
 	mpReach wireu.MPReachWire,
-	withdrawn []byte,
-	mpUnreach wireu.MPUnreachWire,
-) (prefix netip.Prefix, withdraw, single, empty bool, err error) {
+) (prefix netip.Prefix, single, empty bool, err error) {
 	var nlri []byte
 	var fam family.Family
 	sections := 0
 
 	if len(bodyNLRI) > 0 {
 		sections++
-		nlri, fam, withdraw = bodyNLRI, family.IPv4Unicast, false
+		nlri, fam = bodyNLRI, family.IPv4Unicast
 	}
 	if mpReach != nil {
 		mpBytes := mpReach.NLRIBytes()
 		if len(mpBytes) > 0 {
 			sections++
-			nlri, fam, withdraw = mpBytes, mpReach.Family(), false
-		}
-	}
-	if len(withdrawn) > 0 {
-		sections++
-		nlri, fam, withdraw = withdrawn, family.IPv4Unicast, true
-	}
-	if mpUnreach != nil {
-		mpBytes := mpUnreach.WithdrawnBytes()
-		if len(mpBytes) > 0 {
-			sections++
-			nlri, fam, withdraw = mpBytes, mpUnreach.Family(), true
+			nlri, fam = mpBytes, mpReach.Family()
 		}
 	}
 
 	if sections == 0 {
-		return netip.Prefix{}, false, false, true, nil
+		return netip.Prefix{}, false, true, nil
 	}
 	if sections != 1 {
-		return netip.Prefix{}, false, false, false, nil
+		return netip.Prefix{}, false, false, nil
 	}
 
 	cidrFamily, labeled := isCIDRStatementSAFI(fam.SAFI)
 	if !cidrFamily {
-		return netip.Prefix{}, false, false, false, nil
+		return netip.Prefix{}, false, false, nil
 	}
 
 	addPath, err := view.AddPath(fam)
 	if err != nil {
-		return netip.Prefix{}, false, false, false, err
+		return netip.Prefix{}, false, false, err
 	}
 	cursor := wireu.NewCIDRCursor(nlri, addPath)
 	_, cidr, _, more := cursor.Next()
 	if !more {
 		if cursor.Bad() {
-			return netip.Prefix{}, false, false, false, errors.Join(policyview.ErrMalformed, fmt.Errorf("the %s NLRI does not frame", fam))
+			return netip.Prefix{}, false, false, errors.Join(policyview.ErrMalformed, fmt.Errorf("the %s NLRI does not frame", fam))
 		}
-		return netip.Prefix{}, false, false, true, nil
+		return netip.Prefix{}, false, true, nil
 	}
 	_, _, _, second := cursor.Next()
 	if second {
-		return netip.Prefix{}, false, false, false, nil
+		return netip.Prefix{}, false, false, nil
 	}
 	if cursor.Bad() {
-		return netip.Prefix{}, false, false, false, errors.Join(policyview.ErrMalformed, fmt.Errorf("the %s NLRI does not frame", fam))
+		return netip.Prefix{}, false, false, errors.Join(policyview.ErrMalformed, fmt.Errorf("the %s NLRI does not frame", fam))
 	}
 
 	bits, octets := int(cidr[0]), cidr[1:]
 	if labeled {
-		// RFC 8277 Section 2.3, Section 2.4
+		// RFC 8277 Section 2.3: an announced entry carries its label stack.
 		var framed bool
-		if bits, octets, framed = nlrisplit.LabeledPrefix(cidr, withdraw); !framed {
-			return netip.Prefix{}, false, false, false, errors.Join(policyview.ErrMalformed, errMatchLabelFraming)
+		if bits, octets, framed = nlrisplit.LabeledPrefix(cidr, false); !framed {
+			return netip.Prefix{}, false, false, errors.Join(policyview.ErrMalformed, errMatchLabelFraming)
 		}
 	}
 	p, ok := cidrPrefix(bits, octets, fam.AFI == family.AFIIPv4)
 	if !ok {
-		return netip.Prefix{}, false, false, false, errors.Join(policyview.ErrMalformed, errMatchCIDRFraming)
+		return netip.Prefix{}, false, false, errors.Join(policyview.ErrMalformed, errMatchCIDRFraming)
 	}
-	return p, withdraw, true, false, nil
+	return p, true, false, nil
 }
 
-// multiPrefixWalk holds per-call state for runStatementMultiPrefix.
-type multiPrefixWalk struct {
-	chain             *Chain
-	m                 *member
-	stmt              *compiledStatement
-	view              *policyview.View
-	sets              *RunSets
-	display           bool
+// stmtTally is one statement's judgement over the NLRI entries of one UPDATE,
+// as its decision line reads it: the entries it accepted and rejected, and,
+// while the line is on (collecting), the judged entries in walk order. The
+// chain's whole-UPDATE walk (multiPrefixWalk) and its per-prefix walk
+// (Chain.RunGrouped) each fill one, so both write the same line. NOT safe for
+// concurrent use.
+type stmtTally struct {
 	collecting        bool
 	judged            []netip.Prefix
 	accepted          int
 	rejected          int
-	whole             bool
 	survivingDecision Decision
+}
+
+// judge records that prefix reached the statement, in walk order.
+func (t *stmtTally) judge(prefix netip.Prefix) {
+	if t.collecting {
+		t.judged = append(t.judged, prefix)
+	}
+}
+
+// reject counts one entry the statement refused.
+func (t *stmtTally) reject() { t.rejected++ }
+
+// survive counts one entry the statement let through with dec, and answers
+// whether it is the first. Survivors whose decisions differ pass.
+func (t *stmtTally) survive(dec Decision) (first bool) {
+	t.accepted++
+	if t.accepted == 1 {
+		t.survivingDecision = dec
+		return true
+	}
+	if t.survivingDecision != dec {
+		t.survivingDecision = DecisionPass
+	}
+	return false
+}
+
+// decision answers the statement's decision on the UPDATE: the decision its
+// survivors share, reject when it refused every entry it judged, and pass
+// when it judged none.
+func (t *stmtTally) decision() Decision {
+	if t.accepted > 0 {
+		return t.survivingDecision
+	}
+	if t.rejected > 0 {
+		return DecisionReject
+	}
+	return DecisionPass
+}
+
+// report writes stmt's decision line for decision over the tallied entries,
+// when the line is on. route is the route the statement judged.
+func (t *stmtTally) report(stmt *compiledStatement, route *MatchRoute, sets *RunSets, decision Decision) {
+	if t.collecting {
+		stmt.report(route, sets, decision, t.accepted, t.rejected, t.judged)
+	}
+}
+
+// multiPrefixWalk holds per-call state for runStatementMultiPrefix.
+type multiPrefixWalk struct {
+	chain   *Chain
+	m       *member
+	stmt    *compiledStatement
+	view    *policyview.View
+	sets    *RunSets
+	display bool
+	tally   stmtTally
+	whole   bool
 }
 
 func (c *Chain) runStatementMultiPrefix(
@@ -666,8 +732,6 @@ func (c *Chain) runStatementMultiPrefix(
 	sets *RunSets,
 	bodyNLRI []byte,
 	mpReach wireu.MPReachWire,
-	withdrawn []byte,
-	mpUnreach wireu.MPUnreachWire,
 	display bool,
 ) (Decision, error) {
 	sets.stmtSurviving.Reset()
@@ -675,13 +739,13 @@ func (c *Chain) runStatementMultiPrefix(
 		sets.stmtDrops[section] = sets.stmtDrops[section][:0]
 	}
 	w := multiPrefixWalk{
-		chain:      c,
-		m:          m,
-		stmt:       stmt,
-		view:       view,
-		sets:       sets,
-		display:    display,
-		collecting: stmt.reporting(display),
+		chain:   c,
+		m:       m,
+		stmt:    stmt,
+		view:    view,
+		sets:    sets,
+		display: display,
+		tally:   stmtTally{collecting: stmt.reporting(display)},
 	}
 
 	if err := w.section(NLRISectionAnnounce, family.IPv4Unicast, bodyNLRI); err != nil {
@@ -692,29 +756,16 @@ func (c *Chain) runStatementMultiPrefix(
 			return DecisionUnspecified, err
 		}
 	}
-	if err := w.section(NLRISectionWithdrawn, family.IPv4Unicast, withdrawn); err != nil {
-		return DecisionUnspecified, err
-	}
-	if mpUnreach != nil {
-		if err := w.section(NLRISectionMPUnreach, mpUnreach.Family(), mpUnreach.WithdrawnBytes()); err != nil {
-			return DecisionUnspecified, err
-		}
-	}
+	// The withdrawn sections are not walked (runStatementPerPrefix): the
+	// tally and the drops below name announced entries only.
 
 	if w.whole {
-		if w.collecting {
-			stmt.report(&sets.stmtRoute, sets, DecisionReject, w.accepted, w.rejected, w.judged)
-		}
+		w.tally.report(stmt, &sets.stmtRoute, sets, DecisionReject)
 		return DecisionReject, nil
 	}
-	if w.accepted == 0 {
-		dec := DecisionReject
-		if w.rejected == 0 {
-			dec = DecisionPass
-		}
-		if w.collecting {
-			stmt.report(&sets.stmtRoute, sets, dec, w.accepted, w.rejected, w.judged)
-		}
+	if w.tally.accepted == 0 {
+		dec := w.tally.decision()
+		w.tally.report(stmt, &sets.stmtRoute, sets, dec)
 		return dec, nil
 	}
 
@@ -741,10 +792,9 @@ func (c *Chain) runStatementMultiPrefix(
 			}
 		}
 	}
-	if w.collecting {
-		stmt.report(&sets.stmtRoute, sets, w.survivingDecision, w.accepted, w.rejected, w.judged)
-	}
-	return w.survivingDecision, nil
+	dec := w.tally.decision()
+	w.tally.report(stmt, &sets.stmtRoute, sets, dec)
+	return dec, nil
 }
 
 func isCIDRStatementSAFI(safi family.SAFI) (ok, labeled bool) {
@@ -777,8 +827,10 @@ func (w *multiPrefixWalk) section(section NLRISection, fam family.Family, nlri [
 	return nil
 }
 
+// cidrSection judges each entry of one announcing section (the body NLRI or
+// MP_REACH_NLRI), and records the entries the statement refuses as drops of
+// that section. It MUST NOT be called for a withdrawn section.
 func (w *multiPrefixWalk) cidrSection(section NLRISection, fam family.Family, nlri []byte, addPath, labeled bool) error {
-	withdraw := section == NLRISectionWithdrawn || section == NLRISectionMPUnreach
 	cursor := wireu.NewCIDRCursor(nlri, addPath)
 	for {
 		_, cidr, start, more := cursor.Next()
@@ -787,9 +839,9 @@ func (w *multiPrefixWalk) cidrSection(section NLRISection, fam family.Family, nl
 		}
 		bits, octets := int(cidr[0]), cidr[1:]
 		if labeled {
-			// RFC 8277 Section 2.3, Section 2.4
+			// RFC 8277 Section 2.3: an announced entry carries its label stack.
 			var framed bool
-			if bits, octets, framed = nlrisplit.LabeledPrefix(cidr, withdraw); !framed {
+			if bits, octets, framed = nlrisplit.LabeledPrefix(cidr, false); !framed {
 				return errors.Join(policyview.ErrMalformed, errMatchLabelFraming)
 			}
 		}
@@ -797,15 +849,13 @@ func (w *multiPrefixWalk) cidrSection(section NLRISection, fam family.Family, nl
 		if !ok {
 			return errors.Join(policyview.ErrMalformed, errMatchCIDRFraming)
 		}
-		if w.collecting {
-			w.judged = append(w.judged, prefix)
-		}
-		dec, err := w.chain.evalPrefixRulesTentative(w.m, w.stmt, w.view, w.sets, prefix, withdraw, w.display)
+		w.tally.judge(prefix)
+		dec, err := w.chain.evalPrefixRulesTentative(w.m, w.stmt, w.view, w.sets, prefix, w.display)
 		if err != nil {
 			return err
 		}
 		if dec == DecisionReject {
-			w.rejected++
+			w.tally.reject()
 			w.sets.stmtDrops[section] = append(w.sets.stmtDrops[section], uint16(start)) //nolint:gosec // G115: offset in an UPDATE body, at most 65535 octets
 			continue
 		}
@@ -828,16 +878,14 @@ func (w *multiPrefixWalk) flowSpecSection(fam family.Family, nlri []byte, addPat
 			w.whole = true
 			return true
 		}
-		if w.collecting {
-			w.judged = append(w.judged, destination)
-		}
-		dec, evalErr := w.chain.evalPrefixRulesTentative(w.m, w.stmt, w.view, w.sets, destination, false, w.display)
+		w.tally.judge(destination)
+		dec, evalErr := w.chain.evalPrefixRulesTentative(w.m, w.stmt, w.view, w.sets, destination, w.display)
 		if evalErr != nil {
 			judgeErr = evalErr
 			return false
 		}
 		if dec == DecisionReject {
-			w.rejected++
+			w.tally.reject()
 			w.whole = true
 			return true
 		}
@@ -853,15 +901,11 @@ func (w *multiPrefixWalk) flowSpecSection(fam family.Family, nlri []byte, addPat
 	return nil
 }
 
+// recordSurviving counts one entry the statement let through, and keeps the
+// first survivor's edits as the edits every survivor carries.
 func (w *multiPrefixWalk) recordSurviving(dec Decision) {
-	w.accepted++
-	if w.accepted == 1 {
-		w.survivingDecision = dec
+	if w.tally.survive(dec) {
 		w.sets.stmtSurviving.copyFrom(&w.sets.stmtEntry)
-		return
-	}
-	if w.survivingDecision != dec {
-		w.survivingDecision = DecisionPass
 	}
 }
 
@@ -875,11 +919,11 @@ func (c *Chain) evalPrefixRulesTentative(
 	view *policyview.View,
 	sets *RunSets,
 	prefix netip.Prefix,
-	withdraw, display bool,
+	display bool,
 ) (Decision, error) {
 	sets.stmtEntry.Reset()
-	counted := sets.stmtRoute.Counted
-	sets.stmtRoute = MatchRoute{View: view, Prefix: prefix, Withdraw: withdraw, Counted: counted}
+	counted := sets.stmtRoute.counted
+	sets.stmtRoute = MatchRoute{View: view, Prefix: prefix, counted: counted}
 
 	overlaid := false
 	if stmt.hasOps {
@@ -903,7 +947,6 @@ func (c *Chain) evalPrefixRulesTentative(
 
 	for i := range stmt.rules {
 		rule := &stmt.rules[i]
-		sets.stmtRoute.AcceptAction = rule.action == policy.StatementActionAccept
 		sets.stmtRoute.Reports = ruleReportsRefusal(rule.action, stmt.stmtDefault, display)
 		matched, err := rule.matches(&sets.stmtRoute)
 		if err != nil {

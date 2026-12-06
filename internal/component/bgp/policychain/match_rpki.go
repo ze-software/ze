@@ -27,11 +27,8 @@ func compileBGPRPKIValidationState(value any, _ policy.InstanceResolver) (policy
 		return nil, err
 	}
 	return func(r *MatchRoute) (bool, error) {
-		// Origin validation governs announcements, not withdrawals: never drop
-		// or block a route withdrawal on RPKI validation state.
-		if r.Withdraw {
-			return r.AcceptAction, nil
-		}
+		// Origin validation governs announcements: r.Prefix is always an
+		// announced prefix, as a statement judges no withdrawal (MatchRoute).
 		if !r.Prefix.IsValid() {
 			return false, nil
 		}

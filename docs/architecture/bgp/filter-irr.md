@@ -59,10 +59,16 @@ the UPDATE.
 
 None accepted is a reject only when the UPDATE withdraws nothing. RFC 4271
 Section 9 says the withdrawn routes "SHALL be removed from the Adj-RIB-In", and
-the engine drops a rejected UPDATE whole, withdrawals included. So an UPDATE
+the filter judges announcements only, so it refuses no withdrawal: an UPDATE
 that only withdraws is accepted, even for an ASN with no list yet, and one
 that also announces is a modify removing every rejected prefix, which leaves
-the withdrawals.
+the withdrawals. A reject would not lose them, because the engine turns a
+rejected UPDATE into the withdrawal of every route it names, its explicit
+withdrawals included. It would deny the whole UPDATE, which the Adj-RIB-In of
+a route-server client then retains whole as import-filtered, where the modify
+denies the rejected announcements alone.
+<!-- source: internal/component/bgp/reactor/reactor_notify.go -- enqueueFilteredIngress -->
+<!-- source: internal/component/bgp/reactor/filter_library.go -- buildDeniedAnnouncementPayload -->
 
 A `prefix` or `withdrawn` element that names no prefix rejects the whole
 UPDATE and holds nothing. A labeled-unicast route under ADD-PATH cannot be

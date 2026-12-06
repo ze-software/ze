@@ -1,6 +1,7 @@
 package filter_path_asn
 
 import (
+	"log/slog"
 	"strconv"
 	"strings"
 	"testing"
@@ -129,6 +130,80 @@ func init() {
 // prefixes over a refused AS_PATH, and the counter reads 1.
 func TestBGPMatchRejectASNCountsOncePerUpdate(t *testing.T) {
 	reg := installMetrics(t)
+	chain := perPrefixRejectASNChain(t)
+	var view policyview.View
+	view.Reset(twoPrefixRefusedUpdate(t), policyview.Session{EBGP: true, Sender: 65001, SenderKnown: true})
+	defer view.Clear()
+	if outcome := chain.Run(&view, new(policychain.RunSets)); outcome.Action != policychain.OutcomeReject {
+		t.Fatalf("outcome %+v, want reject", outcome)
+	}
+	if got := rejectTotal(t, scrapeRejects(t, reg)); got != 1 {
+		t.Fatalf("counted %d rejects for one UPDATE, want 1", got)
+	}
+}
+
+// TestBGPMatchRejectASNGroupedMatchesRun proves the per-prefix path the
+// reactor takes for a multi-prefix UPDATE (Chain.RunGrouped) counts and logs
+// a reject-asn refusal as Chain.Run does: one count per UPDATE, not one per
+// prefix, and the same decision line, which reads the AS_PATH from the
+// route's view. PREVENTS: a grouped run that counts nothing, counts per
+// prefix, or writes no line. Method: the UPDATE of two prefixes over a refused
+// AS_PATH through Chain.Run, then through Chain.RunGrouped, each with a fresh
+// counter and the logger captured at Info; the counts must be 1 and the
+// lines equal.
+func TestBGPMatchRejectASNGroupedMatchesRun(t *testing.T) {
+	chain := perPrefixRejectASNChain(t)
+	judge := func(grouped bool) (lines string, counted int) {
+		reg := installMetrics(t)
+		buf := captureLogger(t, slog.LevelInfo)
+		var view policyview.View
+		view.Reset(twoPrefixRefusedUpdate(t), policyview.Session{EBGP: true, Sender: 65001, SenderKnown: true})
+		defer view.Clear()
+		sets := new(policychain.RunSets)
+		var outcome policychain.Outcome
+		if grouped {
+			if !chain.NeedsPrefixSplit(&view, sets) {
+				t.Fatal("NeedsPrefixSplit = false, want the per-prefix path")
+			}
+			result, ok := chain.RunGrouped(&view, sets, nil)
+			if !ok {
+				t.Fatal("RunGrouped declined the UPDATE")
+			}
+			outcome = result.Outcome
+		} else {
+			outcome = chain.Run(&view, sets)
+		}
+		if outcome.Action != policychain.OutcomeReject {
+			t.Fatalf("grouped=%v: outcome %+v, want reject", grouped, outcome)
+		}
+		var kept []string
+		for line := range strings.SplitSeq(strings.TrimSuffix(buf.String(), "\n"), "\n") {
+			_, rest, _ := strings.Cut(line, " ") // drop time=, which differs between runs
+			kept = append(kept, rest)
+		}
+		return strings.Join(kept, "\n"), rejectTotal(t, scrapeRejects(t, reg))
+	}
+	wholeLines, wholeCounted := judge(false)
+	if wholeCounted != 1 {
+		t.Fatalf("Run counted %d rejects for one UPDATE, want 1", wholeCounted)
+	}
+	if !strings.Contains(wholeLines, `msg="reject-asn reject"`) || !strings.Contains(wholeLines, "as-path=") {
+		t.Fatalf("Run wrote %q, want a reject-asn reject line with its as-path", wholeLines)
+	}
+	groupedLines, groupedCounted := judge(true)
+	if groupedCounted != 1 {
+		t.Fatalf("RunGrouped counted %d rejects for one UPDATE, want 1", groupedCounted)
+	}
+	if groupedLines != wholeLines {
+		t.Fatalf("RunGrouped wrote %q, want Run's %q", groupedLines, wholeLines)
+	}
+}
+
+// perPrefixRejectASNChain compiles a chain of one statement whose rule names
+// the guard reject-asn list and the per-prefix test condition, so the
+// statement judges each NLRI entry: action accept, default deny.
+func perPrefixRejectASNChain(t *testing.T) *policychain.Chain {
+	t.Helper()
 	stmtCfg := map[string]any{
 		"default": "deny",
 		"rule": map[string]any{
@@ -149,16 +224,14 @@ func TestBGPMatchRejectASNCountsOncePerUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compile: %v", err)
 	}
+	return chain
+}
+
+// twoPrefixRefusedUpdate is an UPDATE over the AS_PATH the guard list refuses,
+// announcing two prefixes.
+func twoPrefixRefusedUpdate(t *testing.T) *wireu.WireUpdate {
+	t.Helper()
 	update := pathUpdate(t, 65001, 3356, 64999)
 	payload := append(append([]byte(nil), update.Payload()...), 24, 10, 2, 0) // a second prefix, 10.2.0.0/24
-	update = wireu.NewWireUpdate(payload, update.SourceCtxID())
-	var view policyview.View
-	view.Reset(update, policyview.Session{EBGP: true, Sender: 65001, SenderKnown: true})
-	defer view.Clear()
-	if outcome := chain.Run(&view, new(policychain.RunSets)); outcome.Action != policychain.OutcomeReject {
-		t.Fatalf("outcome %+v, want reject", outcome)
-	}
-	if got := rejectTotal(t, scrapeRejects(t, reg)); got != 1 {
-		t.Fatalf("counted %d rejects for one UPDATE, want 1", got)
-	}
+	return wireu.NewWireUpdate(payload, update.SourceCtxID())
 }

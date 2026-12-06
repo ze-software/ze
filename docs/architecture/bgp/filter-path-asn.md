@@ -18,7 +18,7 @@ AS_PATH carries one of them is dropped and the session stays up.
 <!-- source: internal/component/bgp/plugins/filter_path_asn/register_completion.go -- curatedASNValues, curatedASNHelp -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/command.go -- handleCommand, showRejectASN, showRejectASNName, showKnownTransitFree, countAttachments, statementLists -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/register_command.go -- the wire methods, the forwarders and the pipe shapes -->
-<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- recordReject, rejectSlot -->
+<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- rejectCounter, rejectSlot -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/yang/ze-filter-path-asn-cmd.yang -- the command tree -->
 
 The interop proof is the scenario `bgp-path-asn-leak-frr`
@@ -173,9 +173,15 @@ from the list's own config, never from the plugin's process, and judges the same
 AS-path text with the same two arms; the sender comes from the view's session,
 which knows it on import only, as `senderOf` reads the direction. A reject that
 refuses the route on a live run is counted in
-`ze_filter_path_asn_rejects_total` under its direction and slot. A reject in
+`ze_filter_path_asn_rejects_total` under its direction and slot, once per
+UPDATE for a statement (`MatchRoute.CountRefusal`). A reject in
 `show policy test`, a display-only run that refuses no route
-(`MatchRoute.Reports`), is not counted.
+(`MatchRoute.Reports`), is not counted. On a multi-prefix UPDATE judged one
+prefix at a time (`Chain.RunGrouped`) the reject is held until that pass
+decides the UPDATE. When the pass hands the UPDATE back to the whole-UPDATE
+run (an external member's raw rewrite), the held reject is dropped and that
+run counts what it refuses, as it does for an UPDATE judged whole from the
+start.
 The `show ... reject-asn` commands are unchanged.
 
 The condition and its counters run in the daemon, including when
@@ -186,7 +192,7 @@ command process to publish anything. The command process does not publish
 another copy of these counters. With no metrics registry, filtering still
 runs and its counter updates are no-ops.
 <!-- source: internal/component/bgp/plugins/filter_path_asn/register.go -- init -->
-<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- setMetricsRegistry, fmetrics, recordReject -->
+<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- setMetricsRegistry, fmetrics, rejectCounter -->
 
 <!-- source: internal/component/bgp/plugins/filter_path_asn/condition.go -- compileBGPCondition -->
 <!-- source: internal/component/bgp/policychain/match.go -- MatchRoute -->

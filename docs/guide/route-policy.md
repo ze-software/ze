@@ -472,6 +472,23 @@ because it refuses no route.
 <!-- source: internal/component/bgp/plugins/filter_prefix/condition.go -- compileBGPReport -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/condition.go -- compileBGPReport, logListedReject, logPatternReject -->
 
+A statement writes one line per UPDATE however the chain judges it. When an
+UPDATE announces two or more prefixes and a statement on the chain reads
+`prefix`, Ze judges each announced prefix through the whole chain and splits
+the UPDATE by outcome. Each statement's line then counts and lists the
+prefixes that reached it, in the order the UPDATE carries them, and the lines
+come in chain order. However the chain judges the UPDATE, the prefixes it
+withdraws pass through unjudged: no line counts or lists them, and no
+statement drops them. A line that prints the AS path prints the received one,
+because a prepend by an earlier member is applied when the UPDATE is rebuilt,
+after the chain. The one exception is a statement that reads
+`rpki-validation-state` on an export chain: Ze runs it on the rebuilt UPDATE
+(RFC 8893 Section 1), so its line prints the path the chain rewrote. An inline
+`when { prefix <cidr> { ... } }` condition writes no line: only a named list
+writes its list's line.
+<!-- source: internal/component/bgp/policychain/statement_group.go -- RunGrouped, reportGroupedStatements -->
+<!-- source: internal/component/bgp/policychain/statement.go -- stmtTally, runStatementMultiPrefix -->
+
 ## What Ze refuses
 
 Ze checks every chain when it verifies the config. These are refused, and the

@@ -27,6 +27,11 @@ func (m compiledMarker) SameDecisions(other filterapi.LibraryChain) bool {
 	return other == filterapi.LibraryChain(m)
 }
 
+// SameMembers answers as SameDecisions: the marker has no final of its own.
+func (m compiledMarker) SameMembers(other filterapi.LibraryChain) bool {
+	return m.SameDecisions(other)
+}
+
 // NamesExternalFilter answers false: the marker stands for a compiled chain
 // and runs no member.
 func (compiledMarker) NamesExternalFilter(_, _ string) bool { return false }

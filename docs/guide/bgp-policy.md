@@ -292,6 +292,9 @@ count):
   checked for marker preservation (`atomicAggregatePolicyAllowed`) and only
   omitted source prefixes absent from every accepted group are retired
   (`atomicAggregatePolicyRemovalsMulti`).
+- Each statement still writes one decision line per UPDATE, counting the
+  prefixes that reached it (`route-policy.md`, "Decision lines on a BGP
+  chain").
 <!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement, runStatementMember -->
 <!-- source: internal/component/bgp/policychain/statement_group.go -- Chain.NeedsPrefixSplit, Chain.RunGrouped -->
 <!-- source: internal/component/bgp/policychain/sets.go -- Sets.Equal -->
@@ -362,11 +365,22 @@ effective result decides which source routes are left out.
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- recoveryOwedFor, run, decide -->
 
 A `statement` rule naming a `prefix-list` (or inline `prefix`) judges each
-prefix of the UPDATE, announced and withdrawn: an UPDATE with no prefix passes
-unmatched, one whose every prefix is denied is rejected, and when different
-prefixes match different rules the denied prefixes are dropped while accepted
-prefixes are grouped by identical folded edits. A FlowSpec rule is judged by its
-destination prefix, and a denied or absent destination rejects the whole UPDATE.
+prefix the UPDATE announces: an UPDATE that announces no prefix passes
+unmatched, one whose every announced prefix is denied is rejected, and when
+different prefixes match different rules the denied prefixes are dropped while
+accepted prefixes are grouped by identical folded edits. A FlowSpec rule is
+judged by its destination prefix, and a denied or absent destination rejects
+the whole UPDATE.
+
+**A statement never judges a withdrawal.** The prefixes an UPDATE withdraws
+pass every statement unjudged: no rule matches them, no line counts them, and
+no verdict drops them. A rule reads the path attributes of the UPDATE, which
+describe the announced prefixes only, and a withdrawal that a policy dropped
+would leave the peer's earlier route in place (RFC 4271 Section 9). An UPDATE a
+statement rejects still withdraws every route it names.
+<!-- source: internal/component/bgp/policychain/statement.go -- runStatementPerPrefix, singlePrefixEntry, runStatementMultiPrefix -->
+<!-- source: internal/component/bgp/policychain/statement_group.go -- collectAnnouncedCIDREntries, buildWithdrawalOnlyGroup -->
+<!-- test: internal/component/bgp/policychain/statement_withdrawn_test.go TestStatementJudgesNoWithdrawnPrefix, TestRunGroupedAndRunAgreeBesideWithdrawals -->
 
 ```text
 policy {
