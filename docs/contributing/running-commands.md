@@ -2195,10 +2195,14 @@ equivalent run's verdict or waits for a slot, as every admitted job does.
 <!-- source: internal/le/le/root/helpai.go -- actionOf, fillCommands -->
 
 `ZE_RUN_SLOTS` (`SlotsKey`) sets the slot count. It defaults to one slot per core
-share this machine holds (`defaultSlots`, `internal/le/job/job.go`), which is four
-on the 32-core development box, because `internal/le/go/toolchain` already caps each
-job at a quarter of the cores (`CoresPerJob`, which is the same number it uses for
-`GOMAXPROCS` and for the linter's `-j`).
+share this machine holds (`defaultSlots` / `slotsFor`, `internal/le/job/job.go`),
+which is four on the 32-core Linux development box, because
+`internal/le/go/toolchain` already caps each job at a quarter of the cores
+(`CoresPerJob`, which is the same number it uses for `GOMAXPROCS` and for the
+linter's `-j`). On macOS (`darwin`), the default is capped at two
+(`darwinSlotsMax`) so an interactive workstation running editors, browsers,
+multiple sessions, and out-of-slot post-edit hooks stays responsive; setting
+`ZE_RUN_SLOTS` still overrides the cap on any OS.
 
 Admission state is one file per running job,
 `tmp/.ze-jobs/<label>.<pid>.<claim>.job`. The unique claim suffix prevents a
