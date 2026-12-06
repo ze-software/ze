@@ -147,10 +147,19 @@ func (s tcInterfaceSnapshot) validateLink(link netlink.Link, bootID string) erro
 // is the state a QoS config is most often applied FROM, not an exotic corner.
 const qdiscTypeNoqueue = "noqueue"
 
-// qdiscTypeHTB is the kernel's name for the HTB root this package installs for
-// a class-based QoS config, and the name the integration tests read back out of
-// the kernel to confirm it landed.
-const qdiscTypeHTB = "htb"
+const (
+	// qdiscTypeHTB is the kernel's name for the HTB root this package installs for
+	// a class-based QoS config, and the name the integration tests read back out of
+	// the kernel to confirm it landed.
+	qdiscTypeHTB = "htb"
+
+	// Kernel qdisc type names shared by snapshot restore, classless-qdisc checks,
+	// and kernel capability enrolment.
+	qdiscTypeFQCodel = "fq_codel"
+	qdiscTypeSFQ     = "sfq"
+	qdiscTypeTBF     = "tbf"
+	qdiscTypeNetem   = "netem"
+)
 
 func newQdiscSnapshot(qdisc netlink.Qdisc) (tcQdiscSnapshot, error) {
 	if generic, ok := qdisc.(*netlink.GenericQdisc); ok {
@@ -222,19 +231,19 @@ func (s tcQdiscSnapshot) toNetlink(linkIndex int) (netlink.Qdisc, error) {
 	case "hfsc":
 		var q netlink.Hfsc
 		return finishSnapshotQdisc(&q, s, linkIndex)
-	case "tbf":
+	case qdiscTypeTBF:
 		var q netlink.Tbf
 		return finishSnapshotQdisc(&q, s, linkIndex)
-	case "netem":
+	case qdiscTypeNetem:
 		var q netlink.Netem
 		return finishSnapshotQdisc(&q, s, linkIndex)
 	case "fq":
 		var q netlink.Fq
 		return finishSnapshotQdisc(&q, s, linkIndex)
-	case "fq_codel":
+	case qdiscTypeFQCodel:
 		var q netlink.FqCodel
 		return finishSnapshotQdisc(&q, s, linkIndex)
-	case "sfq":
+	case qdiscTypeSFQ:
 		var q netlink.Sfq
 		return finishSnapshotQdisc(&q, s, linkIndex)
 	default:

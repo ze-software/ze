@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/core/kernelrelease"
 	buildhostdriver "github.com/ze-software/ze/internal/le/build/hostdriver"
 )
 
@@ -378,7 +379,7 @@ func TestInvokedLeWordsReadTheCommandLine(t *testing.T) {
 // PREVENTS: an install and a reboot prescribed for a daemon that already runs
 // Ze's kernel, which changes nothing.
 func TestDockerKernelRouteForZesKernelNamesTheRuntimeConfig(t *testing.T) {
-	const release = "7.2.9" + zeKernelReleaseSuffix
+	const release = "7.2.9" + kernelrelease.Suffix
 	answer := `{"ready": false, "capabilities": [
  {"subsystem": "ipsec-mobike", "kernel": "CONFIG_XFRM_MIGRATE", "state": "absent"}]}`
 	runner := &recordingRunner{run: func(command ProcessCommand) (ProcessResult, error) {
@@ -422,7 +423,7 @@ func TestDockerKernelRouteForZesKernelNamesTheRuntimeConfig(t *testing.T) {
 	}
 }
 
-// VALIDATES: zeKernelReleaseSuffix is the release suffix the runtime kernel
+// VALIDATES: kernelrelease.Suffix is the release suffix the runtime kernel
 // config declares, so a refusal recognizes the kernel Ze builds today.
 // METHOD: read CONFIG_LOCALVERSION from gokrazy/kernel/runtime.config, from the
 // package directory the test runs in.
@@ -433,7 +434,7 @@ func TestZeKernelReleaseSuffixIsTheRuntimeConfigs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the runtime kernel config: %v", err)
 	}
-	want := `CONFIG_LOCALVERSION="` + zeKernelReleaseSuffix + `"`
+	want := `CONFIG_LOCALVERSION="` + kernelrelease.Suffix + `"`
 	if !slices.Contains(strings.Split(string(config), "\n"), want) {
 		t.Errorf("gokrazy/kernel/runtime.config holds no line %s", want)
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/core/kernelrelease"
 )
 
 const ipv4ForwardSysctl = "/proc/sys/net/ipv4/ip_forward"
@@ -75,7 +76,7 @@ func TestSRv6Integration_ProbeAnswersFromAFreshNamespace(t *testing.T) {
 			t.Fatalf("srv6-forward-frag answered denied (%v)", forwardFrag.Reason)
 		}
 
-		if strings.HasSuffix(release, "-ze") {
+		if kernelrelease.IsZe(release) {
 			if encap.State != kernelcap.StatePresent {
 				t.Fatalf("on Ze kernel %s: srv6-encap = %v (%v), want present", release, encap.State, encap.Reason)
 			}

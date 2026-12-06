@@ -128,7 +128,7 @@ type Subsystem interface {
 ### Start sequence
 
 1. Parse L2TP config from `ConfigProvider` (YANG tree).
-2. Probe kernel modules: `modprobe l2tp_ppp || modprobe pppol2tp`.
+2. Kernel modules (`l2tp_core`, `l2tp_netlink`, `l2tp_ppp`) are declared on the `l2tp` and `l2tp-ppp` `kernelcap` enrolments (`kernelcap_linux.go`) and loaded before startup by `internal/component/kernelcap/loader` on vendor kernels (built in on Ze's `-ze` kernel); `Subsystem.Start` performs no ad-hoc `modprobe`.
 3. Resolve Generic Netlink family ID for `"l2tp"`.
 4. Create UDP listener socket, bind to configured address:port (default 0.0.0.0:1701).
 5. Register L2TP event namespace and types on `EventBus`.

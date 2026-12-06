@@ -11,7 +11,6 @@ import (
 	"net/netip"
 	"os"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/kernelrelease"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/test/userns"
 )
@@ -94,7 +94,7 @@ func TestMPLSIntegration_PatchGateAnswersInAUserNamespace(t *testing.T) {
 		probe := mplsIPMTUGateProbe()
 		t.Logf("kernel %s: mpls-transit-mtu %v (%v)", kernelRelease(t), probe.State, probe.Reason)
 		want := kernelcap.StateAbsent
-		if strings.HasSuffix(kernelRelease(t), "-ze") {
+		if kernelrelease.IsZe(kernelRelease(t)) {
 			want = kernelcap.StatePresent
 		}
 		if probe.State != want {

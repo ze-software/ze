@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/ze-software/ze/internal/component/kernelcap"
 )
 
 var counterTransportSequence atomic.Uint32
@@ -34,8 +36,8 @@ func kernelCounterTransport(t *testing.T) *os.File {
 // cached physical close, including failure; no consumed raw FD is retried.
 func kernelCounterTransportWithRelease(t *testing.T) (*os.File, func() error) {
 	t.Helper()
-	if err := probeKernelModules(); err != nil {
-		t.Fatalf("native PPP counter fixture requires L2TP: %v", err)
+	if res := l2tpSessionProbe(); res.State != kernelcap.StatePresent {
+		t.Fatalf("native PPP counter fixture requires L2TP: %s (%v)", res.State, res.Reason)
 	}
 	genl, err := resolveGenlFamily()
 	if err != nil {

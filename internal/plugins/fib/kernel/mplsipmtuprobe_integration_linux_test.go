@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/core/kernelrelease"
 )
 
 // TestMPLSIntegration_ProbeAnswersFromAFreshNamespace runs the enrolled
@@ -42,7 +43,7 @@ func TestMPLSIntegration_ProbeAnswersFromAFreshNamespace(t *testing.T) {
 			t.Errorf("the probe changed the caller's label space from %q to %q", before, after)
 		}
 		want := kernelcap.StateAbsent
-		if strings.HasSuffix(kernelRelease(t), "-ze") {
+		if kernelrelease.IsZe(kernelRelease(t)) {
 			want = kernelcap.StatePresent
 		}
 		if probe.State != want {

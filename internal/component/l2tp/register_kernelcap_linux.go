@@ -11,7 +11,8 @@ package l2tp
 import "github.com/ze-software/ze/internal/component/kernelcap"
 
 func init() {
-	for _, capability := range l2tpKernelCapabilities() {
-		kernelcap.MustRegister(capability)
+	caps := l2tpKernelCapabilities()
+	for i := range caps {
+		kernelcap.MustRegister(caps[i])
 	}
 }

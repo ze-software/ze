@@ -96,18 +96,23 @@ func serviceDoctorCheck() diagnostic.DoctorCheck {
 }
 
 type serviceUnitInfo struct {
-	execStart      string
-	execReload     []string
-	user           string
-	group          string
-	workingDir     string
-	configDir      string
-	execStartValue string
-	unsupported    string
+	execStartPre       []string
+	execStartPreValues []string
+	execStart          string
+	execReload         []string
+	execReloadValues   []string
+	readWritePaths     []string
+	user               string
+	group              string
+	workingDir         string
+	configDir          string
+	execStartValue     string
+	unsupported        string
 }
 
-// checkServiceInstall reads the installed unit back and reports an ExecStart,
-// an ExecReload, a User or a Group that systemd could not run.
+// checkServiceInstall reads the installed unit back and reports an
+// ExecStartPre, ExecStart, ExecReload, User, or Group that systemd could not
+// run.
 //
 // An absent unit is silent: nothing was installed, so there is nothing to
 // judge. On gokrazy and in a container there is no systemd to read, so those
@@ -140,9 +145,12 @@ func checkServiceInstall(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 
 	unit := parseServiceUnit(data)
 	var diags []diagnostic.Diagnostic
+	for _, executable := range unit.execStartPre {
+		diags = append(diags, checkServiceExecutable(unitPath, directiveExecStartPre, executable)...)
+	}
 	diags = append(diags, checkServiceExecutable(unitPath, "ExecStart", unit.execStart)...)
 	for _, executable := range unit.execReload {
-		diags = append(diags, checkServiceExecutable(unitPath, "ExecReload", executable)...)
+		diags = append(diags, checkServiceExecutable(unitPath, directiveExecReload, executable)...)
 	}
 	diags = append(diags, checkServicePolicy(unitPath)...)
 	if unit.user != "" {
@@ -174,18 +182,40 @@ func parseServiceUnit(data []byte) serviceUnitInfo {
 			continue
 		}
 		switch strings.TrimSpace(key) {
+		case directiveExecStartPre:
+			// ExecStartPre is a list: an empty assignment clears it, and each
+			// later line adds one command.
+			trimmed := strings.TrimSpace(value)
+			if trimmed == "" {
+				unit.execStartPre = nil
+				unit.execStartPreValues = nil
+				continue
+			}
+			unit.execStartPre = append(unit.execStartPre, firstSystemdCommand(trimmed))
+			unit.execStartPreValues = append(unit.execStartPreValues, trimmed)
 		case "ExecStart":
 			unit.execStart = execStartExecutable(value)
 			unit.execStartValue = strings.TrimSpace(value)
-		case "ExecReload":
+		case directiveExecReload:
 			// ExecReload is a list: an empty assignment clears it, and each
 			// later line adds one command.
-			cmd := firstSystemdCommand(value)
-			if cmd == "" {
+			trimmed := strings.TrimSpace(value)
+			if trimmed == "" {
 				unit.execReload = nil
+				unit.execReloadValues = nil
 				continue
 			}
-			unit.execReload = append(unit.execReload, cmd)
+			unit.execReload = append(unit.execReload, firstSystemdCommand(trimmed))
+			unit.execReloadValues = append(unit.execReloadValues, trimmed)
+		case "ReadWritePaths":
+			trimmed := strings.TrimSpace(value)
+			if trimmed == "" {
+				unit.readWritePaths = nil
+				continue
+			}
+			for field := range strings.FieldsSeq(trimmed) {
+				unit.readWritePaths = append(unit.readWritePaths, strings.Trim(field, `"`))
+			}
 		case "User":
 			unit.user = strings.TrimSpace(value)
 		case "Group":
@@ -202,7 +232,7 @@ func parseServiceUnit(data []byte) serviceUnitInfo {
 					unit.configDir = dir
 				}
 			}
-		case "EnvironmentFile", "UnsetEnvironment", "PassEnvironment", "RootDirectory", "RootImage", "RootEphemeral", "ExtensionDirectories", "ExtensionImages", "MountImages", "BindPaths", "BindReadOnlyPaths", "TemporaryFileSystem", "ExecStartPre", "ExecStartPost", "ExecCondition", "ExecStop", "ExecStopPost":
+		case "EnvironmentFile", "UnsetEnvironment", "PassEnvironment", "RootDirectory", "RootImage", "RootEphemeral", "ExtensionDirectories", "ExtensionImages", "MountImages", "BindPaths", "BindReadOnlyPaths", "TemporaryFileSystem", "ExecStartPost", "ExecCondition", "ExecStop", "ExecStopPost":
 			unit.unsupported = strings.TrimSpace(key)
 		}
 	}
@@ -245,8 +275,8 @@ func firstSystemdCommand(value string) string {
 // serviceReinstallFix is the remedy for a unit command ze's installer writes.
 const serviceReinstallFix = "; run `sudo ze install systemd --force` and `sudo systemctl daemon-reload`"
 
-// checkServiceExecutable reports a program the directive (ExecStart or
-// ExecReload) runs that systemd could not execute.
+// checkServiceExecutable reports a program the directive (ExecStartPre,
+// ExecStart, or ExecReload) runs that systemd could not execute.
 func checkServiceExecutable(unitPath, directive, executable string) []diagnostic.Diagnostic {
 	var tb textbuf.Buffer
 	if executable == "" {

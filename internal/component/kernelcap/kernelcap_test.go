@@ -7,11 +7,16 @@ package kernelcap
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/kernelrelease"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/privilege"
 )
 
 // withEnrolment replaces the enrolment for the duration of a test. Nothing else
@@ -20,9 +25,11 @@ import (
 func withEnrolment(t *testing.T, capabilities ...Capability) {
 	t.Helper()
 	ResetForTest()
+	ResetStartLoadRecordForTest()
 	t.Cleanup(ResetForTest)
-	for _, capability := range capabilities {
-		enrolForTest(capability)
+	t.Cleanup(ResetStartLoadRecordForTest)
+	for i := range capabilities {
+		EnrolForTest(capabilities[i])
 	}
 }
 
@@ -36,14 +43,15 @@ func neverInUse(*config.Tree) bool { return false }
 
 func capabilityFor(subsystem string, state State, reason error) Capability {
 	return Capability{
-		Subsystem:   subsystem,
-		Component:   subsystem,
-		Kernel:      "CONFIG_" + strings.ToUpper(subsystem),
-		ConfigLeaf:  subsystem + " block",
-		CodeAbsent:  "doctor-" + subsystem + "-unavailable",
-		CodeUnknown: "doctor-" + subsystem + "-unknown",
-		InUse:       alwaysInUse,
-		Probe:       probing(state, reason),
+		Subsystem:    subsystem,
+		Component:    subsystem,
+		Kernel:       "CONFIG_" + strings.ToUpper(subsystem),
+		ConfigLeaf:   subsystem + " block",
+		ModuleSource: SourceBuiltIn,
+		CodeAbsent:   "doctor-" + subsystem + "-unavailable",
+		CodeUnknown:  "doctor-" + subsystem + "-unknown",
+		InUse:        alwaysInUse,
+		Probe:        probing(state, reason),
 	}
 }
 
@@ -255,12 +263,12 @@ func TestNilTreeGatesNothing(t *testing.T) {
 // configuration, which an operator cannot act on.
 func TestIncompleteEnrolmentPanics(t *testing.T) {
 	for name, capability := range map[string]Capability{
-		"no subsystem":   {Component: "a", Kernel: "K", ConfigLeaf: "l", CodeAbsent: "doctor-a", CodeUnknown: "doctor-b", InUse: alwaysInUse, Probe: probing(StatePresent, nil)},
-		"no kernel":      {Subsystem: "a", Component: "a", ConfigLeaf: "l", CodeAbsent: "doctor-a", CodeUnknown: "doctor-b", InUse: alwaysInUse, Probe: probing(StatePresent, nil)},
-		"no predicate":   {Subsystem: "a", Component: "a", Kernel: "K", ConfigLeaf: "l", CodeAbsent: "doctor-a", CodeUnknown: "doctor-b", Probe: probing(StatePresent, nil)},
-		"no probe":       {Subsystem: "a", Component: "a", Kernel: "K", ConfigLeaf: "l", CodeAbsent: "doctor-a", CodeUnknown: "doctor-b", InUse: alwaysInUse},
-		"no codes":       {Subsystem: "a", Component: "a", Kernel: "K", ConfigLeaf: "l", InUse: alwaysInUse, Probe: probing(StatePresent, nil)},
-		"no config leaf": {Subsystem: "a", Component: "a", Kernel: "K", CodeAbsent: "doctor-a", CodeUnknown: "doctor-b", InUse: alwaysInUse, Probe: probing(StatePresent, nil)},
+		"no subsystem":   {Component: "a", Kernel: "K", ConfigLeaf: "l", ModuleSource: SourceBuiltIn, CodeAbsent: "doctor-a", CodeUnknown: "doctor-b", InUse: alwaysInUse, Probe: probing(StatePresent, nil)},
+		"no kernel":      {Subsystem: "a", Component: "a", ConfigLeaf: "l", ModuleSource: SourceBuiltIn, CodeAbsent: "doctor-a", CodeUnknown: "doctor-b", InUse: alwaysInUse, Probe: probing(StatePresent, nil)},
+		"no predicate":   {Subsystem: "a", Component: "a", Kernel: "K", ConfigLeaf: "l", ModuleSource: SourceBuiltIn, CodeAbsent: "doctor-a", CodeUnknown: "doctor-b", Probe: probing(StatePresent, nil)},
+		"no probe":       {Subsystem: "a", Component: "a", Kernel: "K", ConfigLeaf: "l", ModuleSource: SourceBuiltIn, CodeAbsent: "doctor-a", CodeUnknown: "doctor-b", InUse: alwaysInUse},
+		"no codes":       {Subsystem: "a", Component: "a", Kernel: "K", ConfigLeaf: "l", ModuleSource: SourceBuiltIn, InUse: alwaysInUse, Probe: probing(StatePresent, nil)},
+		"no config leaf": {Subsystem: "a", Component: "a", Kernel: "K", ModuleSource: SourceBuiltIn, CodeAbsent: "doctor-a", CodeUnknown: "doctor-b", InUse: alwaysInUse, Probe: probing(StatePresent, nil)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := validate(capability); err == nil {
@@ -268,6 +276,128 @@ func TestIncompleteEnrolmentPanics(t *testing.T) {
 			}
 		})
 	}
+}
+
+// VALIDATES: spec-ze-loads-kernel-modules-on-vendor-kernels explicit three-way
+// ModuleSource contract. MustRegister and validate refuse SourceUnspecified,
+// SourceModules with an empty or blank/whitespace module list, SourceBuiltIn
+// or SourceZeKernelOnly carrying modules, and any unknown ModuleSource value;
+// Capabilities returns a sorted defensive copy of enrolled capabilities.
+// PREVENTS: an empty Modules slice silently meaning "no module" (zero value as
+// an answer) or a caller mutating enrolled module names after registration.
+func TestEnrolmentMustDeclareModuleSource(t *testing.T) {
+	validBase := func() Capability {
+		return Capability{
+			Subsystem:   "alpha",
+			Component:   "alpha",
+			Kernel:      "CONFIG_ALPHA",
+			ConfigLeaf:  "alpha block",
+			CodeAbsent:  "doctor-alpha-unavailable",
+			CodeUnknown: "doctor-alpha-unknown",
+			InUse:       alwaysInUse,
+			Probe:       probing(StatePresent, nil),
+		}
+	}
+
+	rejected := map[string]func(Capability) Capability{
+		"unspecified source": func(c Capability) Capability {
+			c.ModuleSource = SourceUnspecified
+			return c
+		},
+		"modules with empty list": func(c Capability) Capability {
+			c.ModuleSource = SourceModules
+			return c
+		},
+		"modules with empty element": func(c Capability) Capability {
+			c.ModuleSource = SourceModules
+			c.Modules = []string{"act_police", ""}
+			return c
+		},
+		"modules with surrounding whitespace": func(c Capability) Capability {
+			c.ModuleSource = SourceModules
+			c.Modules = []string{" act_police "}
+			return c
+		},
+		"modules with interior whitespace": func(c Capability) Capability {
+			c.ModuleSource = SourceModules
+			c.Modules = []string{"act police"}
+			return c
+		},
+		"built-in with modules": func(c Capability) Capability {
+			c.ModuleSource = SourceBuiltIn
+			c.Modules = []string{"act_police"}
+			return c
+		},
+		"ze-kernel-only with modules": func(c Capability) Capability {
+			c.ModuleSource = SourceZeKernelOnly
+			c.Modules = []string{"mpls_router"}
+			return c
+		},
+		"unknown source value": func(c Capability) Capability {
+			c.ModuleSource = ModuleSource(99)
+			return c
+		},
+	}
+
+	for name, build := range rejected {
+		t.Run("reject/"+name, func(t *testing.T) {
+			if err := validate(build(validBase())); err == nil {
+				t.Errorf("%s: validate accepted invalid module source", name)
+			}
+		})
+	}
+
+	t.Run("MustRegister panics on SourceUnspecified", func(t *testing.T) {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("MustRegister did not panic on SourceUnspecified")
+			}
+		}()
+		MustRegister(validBase())
+	})
+
+	accepted := map[string]func(Capability) Capability{
+		"modules": func(c Capability) Capability {
+			c.ModuleSource = SourceModules
+			c.Modules = []string{"mpls_router", "mpls_iptunnel"}
+			return c
+		},
+		"built-in": func(c Capability) Capability {
+			c.ModuleSource = SourceBuiltIn
+			return c
+		},
+		"ze-kernel-only": func(c Capability) Capability {
+			c.ModuleSource = SourceZeKernelOnly
+			return c
+		},
+	}
+
+	for name, build := range accepted {
+		t.Run("accept/"+name, func(t *testing.T) {
+			if err := validate(build(validBase())); err != nil {
+				t.Errorf("%s: validate refused valid module source: %v", name, err)
+			}
+		})
+	}
+
+	t.Run("Capabilities returns sorted defensive copy", func(t *testing.T) {
+		b := capabilityFor("bravo", StatePresent, nil)
+		b.ModuleSource = SourceModules
+		b.Modules = []string{"mod_b"}
+		a := capabilityFor("alpha", StatePresent, nil)
+		a.ModuleSource = SourceZeKernelOnly
+		withEnrolment(t, b, a)
+
+		got := Capabilities()
+		if len(got) != 2 || got[0].Subsystem != "alpha" || got[1].Subsystem != "bravo" {
+			t.Fatalf("Capabilities() = %+v, want [alpha bravo]", got)
+		}
+		got[1].Modules[0] = "mutated"
+		again := Capabilities()
+		if again[1].Modules[0] != "mod_b" {
+			t.Errorf("caller mutated Capabilities() copy and affected registry: %v", again[1].Modules)
+		}
+	})
 }
 
 // VALIDATES: docker-hosts spec AC-1. ProbeAll probes EVERY enrolment, whatever
@@ -516,4 +646,398 @@ func TestDeniedCapabilityNamesThePolicyAndStarts(t *testing.T) {
 	if len(rows) != 1 || rows[0].State != "denied" || !strings.Contains(rows[0].Reason, "docker-default") {
 		t.Errorf("ProbeAll answered %+v, want one denied row carrying the reason", rows)
 	}
+}
+
+// VALIDATES: NormalizeModuleName, ModuleLoaded, ParseLoadedModules,
+// BuiltinModulesFromRoot, and DepModulesFromRoot handle "-", "_", ".ko",
+// ".ko.xz", ".ko.zst", empty files, and missing files (nil vs empty map).
+// PREVENTS: missing files collapsing into empty maps or compressed module
+// suffixes failing to match declared module names.
+func TestModuleListParsers(t *testing.T) {
+	if got := NormalizeModuleName("nf-conntrack-ftp"); got != "nf_conntrack_ftp" {
+		t.Errorf("NormalizeModuleName = %q, want nf_conntrack_ftp", got)
+	}
+
+	loaded := ParseLoadedModules([]byte("nf_conntrack_ftp 24576 0 - Live 0x0\nact-police 16384 0 - Live 0x0\n"))
+	if !ModuleLoaded(loaded, "nf-conntrack-ftp") || !ModuleLoaded(loaded, "act_police") {
+		t.Errorf("ModuleLoaded missed normalized names in %v", loaded)
+	}
+	if ModuleLoaded(nil, "act_police") {
+		t.Error("ModuleLoaded(nil, ...) must be false")
+	}
+
+	dir := t.TempDir()
+	if BuiltinModulesFromRoot(dir) != nil {
+		t.Error("missing modules.builtin must return nil")
+	}
+	if DepModulesFromRoot(dir) != nil {
+		t.Error("missing modules.dep must return nil")
+	}
+
+	builtinText := "kernel/net/sched/act_police.ko\nkernel/net/netfilter/nf-conntrack-ftp.ko.xz\nkernel/net/mpls/mpls_router.ko.zst\n"
+	if err := os.WriteFile(filepath.Join(dir, "modules.builtin"), []byte(builtinText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	builtins := BuiltinModulesFromRoot(dir)
+	for _, want := range []string{"act_police", "nf_conntrack_ftp", "mpls_router"} {
+		if !builtins[want] {
+			t.Errorf("builtins missing %q: %v", want, builtins)
+		}
+	}
+
+	depText := "kernel/net/sched/act_police.ko.xz: kernel/net/sched/cls_api.ko.xz\nkernel/net/l2tp/l2tp-ppp.ko.zst:\n"
+	if err := os.WriteFile(filepath.Join(dir, "modules.dep"), []byte(depText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deps := DepModulesFromRoot(dir)
+	if !deps["act_police"] || !deps["l2tp_ppp"] || deps["cls_api"] {
+		t.Errorf("deps = %v, want act_police and l2tp_ppp only (left side of ':')", deps)
+	}
+}
+
+// VALIDATES: spec-ze-loads-kernel-modules-on-vendor-kernels AC-1, AC-6, AC-7,
+// AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, and AC-20. Refuse, RefuseForReload,
+// and Evaluate fold StartLoadRecord() into opererr refusals and warnings with
+// exact per-condition fixes, while preserving Degrades capabilities at
+// SeverityWarning.
+// PREVENTS: refusals hiding modprobe stderr, losing the family fix line,
+// dropping privilege.RestartRemedy/ServiceRemedy, or turning a Degrades
+// Ze-kernel-only warning into a startup refusal.
+func TestRefusalCarriesTheLoaderRecord(t *testing.T) {
+	moduleCap := func(subsystem, leaf string, mods ...string) Capability {
+		c := capabilityFor(subsystem, StateAbsent, errors.New("feature absent"))
+		c.ConfigLeaf = leaf
+		c.ModuleSource = SourceModules
+		c.Modules = mods
+		return c
+	}
+
+	t.Run("AC-1 Ze kernel says Ze builds symbol in and names kernel rebuild", func(t *testing.T) {
+		withEnrolment(t, moduleCap("policer", "interface eth0 policer", "act_police"))
+		SetStartLoadRecord(&LoadRecord{
+			KernelRelease:  "7.3.0-ze",
+			KernelIdentity: kernelrelease.IdentityZe,
+			Precondition:   PreconditionZeKernel,
+		})
+
+		err := Refuse(config.NewTree())
+		var opErr *opererr.Error
+		if !errors.As(err, &opErr) {
+			t.Fatalf("Refuse returned %T (%v), want *opererr.Error", err, err)
+		}
+		if !strings.Contains(opErr.Error(), "Ze's kernel builds CONFIG_POLICER in and this build lacks it") {
+			t.Errorf("AC-1 message missing built-in explanation: %s", opErr.Error())
+		}
+		if !strings.Contains(opErr.Fix(), "appliance kernel --target runtime") {
+			t.Errorf("AC-1 fix = %q, want runtime kernel rebuild command", opErr.Fix())
+		}
+	})
+
+	t.Run("AC-6 failed modprobe renders stderr and per-family package fix", func(t *testing.T) {
+		families := []struct {
+			family  VendorFamily
+			release string
+			wantFix string
+		}{
+			{FamilyRHEL, "5.14.0-427.el9.x86_64", "sudo dnf install kernel-modules-extra-5.14.0-427.el9.x86_64"},
+			{FamilyDebian, "6.12.48+deb13-amd64", "sudo apt install linux-image-6.12.48+deb13-amd64"},
+			{FamilyArch, "6.11.5-arch1-1", "sudo pacman -S linux"},
+			{FamilyAlpine, "6.6.58-0-lts", "sudo apk add linux-lts"},
+		}
+		for _, tc := range families {
+			t.Run(string(tc.family), func(t *testing.T) {
+				withEnrolment(t, moduleCap("mpls", "fib kernel + ldp", "mpls_router"))
+				SetStartLoadRecord(&LoadRecord{
+					KernelRelease:  tc.release,
+					KernelIdentity: kernelrelease.IdentityVendor,
+					VendorFamily:   string(tc.family),
+					Precondition:   PreconditionOK,
+					Outcomes: []ModuleOutcome{{
+						Module:     "mpls_router",
+						Subsystems: []string{"mpls"},
+						ConfigLeaf: "fib kernel + ldp",
+						Status:     ModuleStatusFailed,
+						Stderr:     "modprobe: FATAL: Module mpls_router not found",
+						Err:        "exit status 1",
+					}},
+				})
+
+				err := Refuse(config.NewTree())
+				var opErr *opererr.Error
+				if !errors.As(err, &opErr) {
+					t.Fatalf("Refuse returned %T, want *opererr.Error", err)
+				}
+				for _, want := range []string{"mpls", "fib kernel + ldp", "mpls_router", tc.release, "Module mpls_router not found"} {
+					if !strings.Contains(opErr.Error(), want) {
+						t.Errorf("AC-6 error missing %q: %s", want, opErr.Error())
+					}
+				}
+				if opErr.Fix() != tc.wantFix {
+					t.Errorf("AC-6 fix = %q, want %q", opErr.Fix(), tc.wantFix)
+				}
+			})
+		}
+	})
+
+	t.Run("AC-6 timed-out modprobe renders timeout reason", func(t *testing.T) {
+		withEnrolment(t, moduleCap("policer", "interface eth0 policer", "act_police"))
+		SetStartLoadRecord(&LoadRecord{
+			KernelRelease:  "6.12.48+deb13-amd64",
+			KernelIdentity: kernelrelease.IdentityVendor,
+			VendorFamily:   string(FamilyDebian),
+			Precondition:   PreconditionOK,
+			Outcomes: []ModuleOutcome{{
+				Module: "act_police",
+				Status: ModuleStatusTimedOut,
+				Err:    "timed out after 10s",
+			}},
+		})
+
+		err := Refuse(config.NewTree())
+		if err == nil || !strings.Contains(err.Error(), "timed out after 10s") {
+			t.Errorf("timeout refusal missing timeout detail: %v", err)
+		}
+	})
+
+	t.Run("AC-7 no CAP_SYS_MODULE lists sudo modprobe lines and RestartRemedy", func(t *testing.T) {
+		t.Cleanup(privilege.SetServiceMembershipForTest(privilege.MembershipZeService, nil))
+		withEnrolment(t, moduleCap("flowtable", "firewall table inet filter flowtable fast", "nf_flow_table", "nf_flow_table_inet"))
+		SetStartLoadRecord(&LoadRecord{
+			KernelRelease:  "6.12.48+deb13-amd64",
+			KernelIdentity: kernelrelease.IdentityVendor,
+			VendorFamily:   string(FamilyDebian),
+			Precondition:   PreconditionNoCapability,
+			Outcomes: []ModuleOutcome{
+				{Module: "nf_flow_table", Status: ModuleStatusNotAttempted},
+				{Module: "nf_flow_table_inet", Status: ModuleStatusNotAttempted},
+			},
+		})
+
+		err := Refuse(config.NewTree())
+		var opErr *opererr.Error
+		if !errors.As(err, &opErr) {
+			t.Fatalf("Refuse returned %T, want *opererr.Error", err)
+		}
+		if !strings.Contains(opErr.Why(), "sudo modprobe -- nf_flow_table\nsudo modprobe -- nf_flow_table_inet") {
+			t.Errorf("AC-7 why missing per-line modprobe commands: %s", opErr.Why())
+		}
+		if opErr.Fix() != "sudo systemctl restart ze" {
+			t.Errorf("AC-7 fix = %q, want sudo systemctl restart ze", opErr.Fix())
+		}
+		lines := strings.Split(opErr.Error(), "\n")
+		if lines[len(lines)-1] != "fix: sudo systemctl restart ze" {
+			t.Errorf("AC-7 last line = %q, want fix: sudo systemctl restart ze", lines[len(lines)-1])
+		}
+	})
+
+	t.Run("AC-8 modules_disabled=1 names reboot and /etc/modules-load.d/ze.conf", func(t *testing.T) {
+		withEnrolment(t, moduleCap("policer", "interface eth0 policer", "act_police"))
+		SetStartLoadRecord(&LoadRecord{
+			KernelRelease:  "6.12.48+deb13-amd64",
+			KernelIdentity: kernelrelease.IdentityVendor,
+			VendorFamily:   string(FamilyDebian),
+			Precondition:   PreconditionModulesDisabled,
+			Outcomes:       []ModuleOutcome{{Module: "act_police", Status: ModuleStatusNotAttempted}},
+		})
+
+		err := Refuse(config.NewTree())
+		if err == nil {
+			t.Fatal("AC-8 did not refuse")
+		}
+		for _, want := range []string{"until reboot", "/etc/modules-load.d/ze.conf", "act_police"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("AC-8 error missing %q: %s", want, err.Error())
+			}
+		}
+	})
+
+	t.Run("AC-9 missing modprobe names family kmod install command", func(t *testing.T) {
+		for fam, wantFix := range map[VendorFamily]string{
+			FamilyDebian:       "sudo apt install kmod",
+			FamilyRHEL:         "sudo dnf install kmod",
+			FamilyArch:         "sudo pacman -S kmod",
+			FamilyAlpine:       "sudo apk add kmod",
+			FamilyUnrecognised: "install kmod (modprobe)",
+		} {
+			withEnrolment(t, moduleCap("policer", "interface eth0 policer", "act_police"))
+			SetStartLoadRecord(&LoadRecord{
+				KernelRelease:      "6.12.48+deb13-amd64",
+				KernelIdentity:     kernelrelease.IdentityVendor,
+				VendorFamily:       string(fam),
+				Precondition:       PreconditionNoModprobe,
+				PreconditionReason: "/sbin/modprobe: no such file or directory",
+				Outcomes:           []ModuleOutcome{{Module: "act_police", Status: ModuleStatusNotAttempted}},
+			})
+
+			err := Refuse(config.NewTree())
+			var opErr *opererr.Error
+			if !errors.As(err, &opErr) {
+				t.Fatalf("%s: Refuse returned %T, want *opererr.Error", fam, err)
+			}
+			if opErr.Fix() != wantFix {
+				t.Errorf("AC-9 (%s) fix = %q, want %q", fam, opErr.Fix(), wantFix)
+			}
+		}
+	})
+
+	t.Run("AC-10 missing /lib/modules/<release> explains container and host modprobe", func(t *testing.T) {
+		withEnrolment(t, moduleCap("policer", "interface eth0 policer", "act_police"))
+		SetStartLoadRecord(&LoadRecord{
+			KernelRelease:  "6.12.48+deb13-amd64",
+			KernelIdentity: kernelrelease.IdentityVendor,
+			VendorFamily:   string(FamilyDebian),
+			Precondition:   PreconditionNoModulesDir,
+			Outcomes:       []ModuleOutcome{{Module: "act_police", Status: ModuleStatusNotAttempted}},
+		})
+
+		err := Refuse(config.NewTree())
+		if err == nil {
+			t.Fatal("AC-10 did not refuse")
+		}
+		for _, want := range []string{"host modules are not visible", "container", "sudo modprobe -- act_police"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("AC-10 error missing %q: %s", want, err.Error())
+			}
+		}
+	})
+
+	t.Run("AC-11 unrecognized distribution renders neutral sudo modprobe fix", func(t *testing.T) {
+		withEnrolment(t, moduleCap("policer", "interface eth0 policer", "act_police"))
+		SetStartLoadRecord(&LoadRecord{
+			KernelRelease:  "6.12.0-gentoo",
+			KernelIdentity: kernelrelease.IdentityVendor,
+			VendorFamily:   string(FamilyUnrecognised),
+			VendorID:       "gentoo",
+			Precondition:   PreconditionOK,
+			Outcomes: []ModuleOutcome{{
+				Module: "act_police",
+				Status: ModuleStatusFailed,
+				Stderr: "modprobe: FATAL: Module act_police not found",
+				Err:    "exit status 1",
+			}},
+		})
+
+		err := Refuse(config.NewTree())
+		var opErr *opererr.Error
+		if !errors.As(err, &opErr) {
+			t.Fatalf("Refuse returned %T, want *opererr.Error", err)
+		}
+		if opErr.Fix() != "sudo modprobe -- act_police" {
+			t.Errorf("AC-11 fix = %q, want %q", opErr.Fix(), "sudo modprobe -- act_police")
+		}
+	})
+
+	t.Run("AC-12 disabled by config names leaf, env key, and sudo modprobe", func(t *testing.T) {
+		withEnrolment(t, moduleCap("policer", "interface eth0 policer", "act_police"))
+		SetStartLoadRecord(&LoadRecord{
+			KernelRelease:  "6.12.48+deb13-amd64",
+			KernelIdentity: kernelrelease.IdentityVendor,
+			VendorFamily:   string(FamilyDebian),
+			Precondition:   PreconditionDisabledByConfig,
+			Outcomes:       []ModuleOutcome{{Module: "act_police", Status: ModuleStatusNotAttempted}},
+		})
+
+		err := Refuse(config.NewTree())
+		if err == nil {
+			t.Fatal("AC-12 did not refuse")
+		}
+		for _, want := range []string{"environment daemon load-kernel-modules", EnvKeyLoadKernelModules, "sudo modprobe -- act_police"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("AC-12 error missing %q: %s", want, err.Error())
+			}
+		}
+	})
+
+	t.Run("AC-13 RefuseForReload lists sudo modprobe and ServiceRemedy", func(t *testing.T) {
+		withEnrolment(t, moduleCap("policer", "interface eth0 policer", "act_police"))
+		SetStartLoadRecord(&LoadRecord{
+			KernelRelease:  "6.12.48+deb13-amd64",
+			KernelIdentity: kernelrelease.IdentityVendor,
+			VendorFamily:   string(FamilyDebian),
+			Precondition:   PreconditionOK,
+		})
+
+		restoreUnit := privilege.SetServiceMembershipForTest(privilege.MembershipZeService, nil)
+		errUnit := RefuseForReload(config.NewTree())
+		restoreUnit()
+
+		var opUnit *opererr.Error
+		if !errors.As(errUnit, &opUnit) {
+			t.Fatalf("RefuseForReload returned %T, want *opererr.Error", errUnit)
+		}
+		if !strings.Contains(opUnit.Why(), "sudo modprobe -- act_police") {
+			t.Errorf("AC-13 why missing sudo modprobe -- act_police: %s", opUnit.Why())
+		}
+		if opUnit.Fix() != "sudo systemctl reload ze" {
+			t.Errorf("AC-13 ze.service fix = %q, want sudo systemctl reload ze", opUnit.Fix())
+		}
+
+		restoreOther := privilege.SetServiceMembershipForTest(privilege.MembershipOther, nil)
+		errOther := RefuseForReload(config.NewTree())
+		restoreOther()
+
+		var opOther *opererr.Error
+		if !errors.As(errOther, &opOther) {
+			t.Fatalf("RefuseForReload (other) returned %T, want *opererr.Error", errOther)
+		}
+		if opOther.Fix() != "reload ze once the modules are loaded" {
+			t.Errorf("AC-13 other fix = %q, want %q", opOther.Fix(), "reload ze once the modules are loaded")
+		}
+	})
+
+	t.Run("AC-20 degrading Ze-kernel-only stays warning naming Ze kernel", func(t *testing.T) {
+		c := capabilityFor("mpls-transit-mtu", StateAbsent, errors.New("unknown attribute"))
+		c.Kernel = "CONFIG_MPLS_IP_MTU"
+		c.ModuleSource = SourceZeKernelOnly
+		c.Degrades = "transit MPLS path MTU is not enforced"
+		withEnrolment(t, c)
+		SetStartLoadRecord(&LoadRecord{
+			KernelRelease:  "6.12.48+deb13-amd64",
+			KernelIdentity: kernelrelease.IdentityVendor,
+			VendorFamily:   string(FamilyDebian),
+			Precondition:   PreconditionOK,
+		})
+
+		diags := Evaluate(config.NewTree())
+		if len(diags) != 1 {
+			t.Fatalf("got %d diagnostics, want 1", len(diags))
+		}
+		if diags[0].Severity != diagnostic.SeverityWarning {
+			t.Errorf("AC-20 degrading severity = %q, want warning", diags[0].Severity)
+		}
+		if !strings.Contains(diags[0].Message, "only Ze's kernel provides CONFIG_MPLS_IP_MTU") {
+			t.Errorf("AC-20 warning missing Ze-kernel explanation: %s", diags[0].Message)
+		}
+		if !strings.Contains(diags[0].Fix, "Ze's own kernel") {
+			t.Errorf("AC-20 warning fix = %q, want Ze kernel fix", diags[0].Fix)
+		}
+		if err := Refuse(config.NewTree()); err != nil {
+			t.Errorf("AC-20 degrading Ze-kernel-only capability refused start: %v", err)
+		}
+	})
+
+	t.Run("AC-20 non-degrading Ze-kernel-only refuses naming Ze kernel", func(t *testing.T) {
+		c := capabilityFor("ze-custom-only", StateAbsent, errors.New("not supported"))
+		c.Kernel = "CONFIG_ZE_CUSTOM_ONLY"
+		c.ModuleSource = SourceZeKernelOnly
+		withEnrolment(t, c)
+		SetStartLoadRecord(&LoadRecord{
+			KernelRelease:  "6.12.48+deb13-amd64",
+			KernelIdentity: kernelrelease.IdentityVendor,
+			VendorFamily:   string(FamilyDebian),
+			Precondition:   PreconditionOK,
+		})
+
+		err := Refuse(config.NewTree())
+		var opErr *opererr.Error
+		if !errors.As(err, &opErr) {
+			t.Fatalf("AC-20 non-degrading Refuse returned %T, want *opererr.Error", err)
+		}
+		if !strings.Contains(opErr.Error(), "only Ze's kernel provides CONFIG_ZE_CUSTOM_ONLY") {
+			t.Errorf("AC-20 refusal missing Ze-kernel explanation: %s", opErr.Error())
+		}
+		if !strings.Contains(opErr.Fix(), "Ze's own kernel") {
+			t.Errorf("AC-20 refusal fix = %q, want Ze kernel fix", opErr.Fix())
+		}
+	})
 }

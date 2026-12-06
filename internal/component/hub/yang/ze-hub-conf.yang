@@ -21,8 +21,9 @@ module ze-hub-conf {
         ze:help "Daemon runtime, logging, CLI, and management service environment settings.";
 
         container daemon {
-            description "The container holds the path of the PID file and the user Ze changes to. Ze reads
-                both leaves at startup, in that order, and neither one changes a running daemon.";
+            description "The container holds the PID file path, the user Ze changes to, and whether Ze
+                loads kernel modules on vendor kernels. Ze reads these leaves at startup, and none
+                changes a running daemon.";
             ze:help "Daemon settings";
 
             leaf pid {
@@ -42,6 +43,18 @@ module ze-hub-conf {
                     plugin or accepts a connection. A user name and a numeric UID are both accepted, and
                     the user's primary group is used. Ze keeps root while the leaf is absent.";
                 ze:help "System user for privilege drop";
+            }
+
+            leaf load-kernel-modules {
+                type boolean;
+                default true;
+                description "When true on a vendor distribution kernel, Ze runs modprobe before the kernel
+                    capability gate to load missing kernel modules required by configured features. On Ze's
+                    own -ze kernel Ze loads nothing regardless of this leaf. When false, Ze executes no
+                    modprobe and refuses absent non-degrading capabilities with the manual modprobe commands.
+                    The ze.daemon.load-kernel-modules environment variable overrides this leaf. Ze reads the
+                    leaf at startup, so a new value applies at the next daemon start.";
+                ze:help "Load required kernel modules via modprobe on vendor kernels (default: true)";
             }
         }
 

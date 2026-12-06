@@ -19,8 +19,6 @@
 package kernelcap
 
 import (
-	"strings"
-
 	"github.com/ze-software/ze/internal/core/env"
 )
 
@@ -58,11 +56,9 @@ func LoadedModules() map[string]bool {
 	if err != nil {
 		return nil
 	}
-	set := make(map[string]bool)
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if sp := strings.IndexByte(line, ' '); sp > 0 {
-			set[line[:sp]] = true
-		}
-	}
-	return set
+	return ParseLoadedModules(data)
+}
+
+func loadedModulesForRender() map[string]bool {
+	return LoadedModules()
 }

@@ -94,34 +94,37 @@ func xfrmKernelCapabilities() []kernelcap.Capability {
 	capabilities := make([]kernelcap.Capability, 0, 3+len(transforms))
 	capabilities = append(capabilities,
 		kernelcap.Capability{
-			Subsystem:   "ipsec-mobike",
-			Component:   kernelcapComponent,
-			Kernel:      "CONFIG_XFRM_MIGRATE",
-			ConfigLeaf:  "vpn ipsec",
-			Degrades:    "MOBIKE is not offered, so a peer whose address changes must renegotiate its IKE SA",
-			CodeAbsent:  CodeDoctorIPsecMOBIKEUnavailable,
-			CodeUnknown: codeDoctorIPsecMOBIKEUnknown,
-			Order:       736,
-			InUse:       kernelcap.IPsecInUse,
-			Probe:       xfrmMigrationProbe,
+			Subsystem:    "ipsec-mobike",
+			Component:    kernelcapComponent,
+			Kernel:       "CONFIG_XFRM_MIGRATE",
+			ConfigLeaf:   "vpn ipsec",
+			ModuleSource: kernelcap.SourceBuiltIn,
+			Degrades:     "MOBIKE is not offered, so a peer whose address changes must renegotiate its IKE SA",
+			CodeAbsent:   CodeDoctorIPsecMOBIKEUnavailable,
+			CodeUnknown:  codeDoctorIPsecMOBIKEUnknown,
+			Order:        736,
+			InUse:        kernelcap.IPsecInUse,
+			Probe:        xfrmMigrationProbe,
 		},
-		xfrmESPCapability("ipsec-esp-ipv4", "CONFIG_INET_ESP", "an IPv4 Child SA fails to install", xfrmProbeSource4, xfrmProbeTarget4),
-		xfrmESPCapability("ipsec-esp-ipv6", "CONFIG_INET6_ESP", "an IPv6 Child SA fails to install", xfrmProbeSource6, xfrmProbeTarget6),
+		xfrmESPCapability("ipsec-esp-ipv4", "CONFIG_INET_ESP", "esp4", "an IPv4 Child SA fails to install", xfrmProbeSource4, xfrmProbeTarget4),
+		xfrmESPCapability("ipsec-esp-ipv6", "CONFIG_INET6_ESP", "esp6", "an IPv6 Child SA fails to install", xfrmProbeSource6, xfrmProbeTarget6),
 	)
 	return append(capabilities, transforms...)
 }
 
-func xfrmESPCapability(subsystem, kernel, degrades string, source, target net.IP) kernelcap.Capability {
+func xfrmESPCapability(subsystem, kernel, module, degrades string, source, target net.IP) kernelcap.Capability {
 	return kernelcap.Capability{
-		Subsystem:   subsystem,
-		Component:   kernelcapComponent,
-		Kernel:      kernel,
-		ConfigLeaf:  "vpn ipsec",
-		Degrades:    degrades,
-		CodeAbsent:  codeDoctorIPsecESPUnavailable,
-		CodeUnknown: codeDoctorIPsecESPUnknown,
-		Order:       737,
-		InUse:       kernelcap.IPsecInUse,
+		Subsystem:    subsystem,
+		Component:    kernelcapComponent,
+		Kernel:       kernel,
+		ConfigLeaf:   "vpn ipsec",
+		ModuleSource: kernelcap.SourceModules,
+		Modules:      []string{module},
+		Degrades:     degrades,
+		CodeAbsent:   codeDoctorIPsecESPUnavailable,
+		CodeUnknown:  codeDoctorIPsecESPUnknown,
+		Order:        737,
+		InUse:        kernelcap.IPsecInUse,
 		Probe: func() kernelcap.Result {
 			return classifyESPProbe(xfrmProbeUpdate(xfrmProbeState(source, target, xfrmRoleAEAD, xfrmAEADAESGCM)))
 		},
@@ -172,15 +175,20 @@ func xfrmTransformCapability(transform, kernel string, role xfrmTransformRole, w
 		Str(" fails to install, because the kernel cannot run ").Str(transform)
 
 	return kernelcap.Capability{
-		Subsystem:   "ipsec-transform-" + kernelSubsystemWord(transform),
-		Component:   kernelcapComponent,
-		Kernel:      kernel,
-		ConfigLeaf:  leaf.String(),
-		Degrades:    loss.String(),
-		CodeAbsent:  codeDoctorIPsecTransformUnavailable,
-		CodeUnknown: codeDoctorIPsecTransformUnknown,
-		Order:       738,
-		InUse:       kernelcap.IPsecInUse,
+		Subsystem:  "ipsec-transform-" + kernelSubsystemWord(transform),
+		Component:  kernelcapComponent,
+		Kernel:     kernel,
+		ConfigLeaf: leaf.String(),
+		// Linux's crypto API autoloads transforms by crypto alias per
+		// architecture (crypto_alg_mod_lookup), and every transform table
+		// entry shares IPsecInUse regardless of the negotiated proposal, so
+		// Ze does not pre-load individual crypto modules here.
+		ModuleSource: kernelcap.SourceBuiltIn,
+		Degrades:     loss.String(),
+		CodeAbsent:   codeDoctorIPsecTransformUnavailable,
+		CodeUnknown:  codeDoctorIPsecTransformUnknown,
+		Order:        738,
+		InUse:        kernelcap.IPsecInUse,
 		Probe: func() kernelcap.Result {
 			return classifyTransformProbe(xfrmProbeUpdate(xfrmProbeState(xfrmProbeSource4, xfrmProbeTarget4, role, transform)))
 		},

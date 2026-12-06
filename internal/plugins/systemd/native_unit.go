@@ -7,6 +7,14 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/ze-software/ze/internal/core/installlayout"
+)
+
+const (
+	packageInstallPrefix       = "/usr"
+	errExecStartPreUnsupported = "ze.service directive ExecStartPre can change execution or config ownership; preserve the unit and inspect systemctl cat ze.service"
+	errExecReloadUnsupported   = "ze.service directive ExecReload can change execution or config ownership; preserve the unit and inspect systemctl cat ze.service"
 )
 
 type nativeLoadState uint8
@@ -94,10 +102,24 @@ func (service nativeService) readNativePolicy(path string) ([]byte, error) {
 	return service.rt.ops.readFile(path)
 }
 
-func validateNativePolicy(data []byte, binary, configDir string) error {
+func isPackageLauncher(binary string) bool {
+	return binary == installlayout.LauncherPath(packageInstallPrefix)
+}
+
+func validateNativePolicy(data []byte, binary, configDir string, allowRootPreStep bool) error {
+	return validateNativePolicyWithReason(data, binary, configDir, allowRootPreStep, nil)
+}
+
+func validateNativePolicyWithReason(data []byte, binary, configDir string, allowRootPreStep bool, rootPackageErr error) error {
 	unit := parseServiceUnit(data)
 	if unit.unsupported != "" {
 		return fmt.Errorf("ze.service directive %s can change execution or config ownership; preserve the unit and inspect systemctl cat ze.service", unit.unsupported)
+	}
+	if err := validateNativePreStep(unit, binary, allowRootPreStep, rootPackageErr); err != nil {
+		return err
+	}
+	if err := validateNativeReload(unit, binary, allowRootPreStep, rootPackageErr); err != nil {
+		return err
 	}
 	if unit.execStartValue != binary+" start" {
 		if unit.execStartValue != execStartShell+" -c 'trap \"\" HUP; exec "+binary+" start'" {
@@ -105,4 +127,94 @@ func validateNativePolicy(data []byte, binary, configDir string) error {
 		}
 	}
 	return matchNativeUnit(unit, binary, configDir)
+}
+
+// admitsKernelModulePreStep reports whether a unit for binary is permitted to
+// carry Ze's root-privileged kernel-module pre-step (Q-5 (a)). Only verified
+// root-owned /usr package installs with no ReadWritePaths sandbox relaxation
+// are admitted.
+func admitsKernelModulePreStep(unit serviceUnitInfo, binary string, allowRootPreStep bool) bool {
+	if !allowRootPreStep {
+		return false
+	}
+	if !isPackageLauncher(binary) {
+		return false
+	}
+	return len(unit.readWritePaths) == 0
+}
+
+func validateNativePreStep(unit serviceUnitInfo, binary string, allowRootPreStep bool, rootPackageErr error) error {
+	if len(unit.execStartPreValues) == 0 {
+		return nil
+	}
+	if len(unit.execStartPreValues) != 1 {
+		return errors.New(errExecStartPreUnsupported)
+	}
+	if unit.execStartPreValues[0] != KernelModuleLoadCommand(binary) {
+		return errors.New(errExecStartPreUnsupported)
+	}
+	if !admitsKernelModulePreStep(unit, binary, allowRootPreStep) {
+		return rootPreStepRefusal(directiveExecStartPre, rootPackageErr)
+	}
+	return nil
+}
+
+func validateNativeReload(unit serviceUnitInfo, binary string, allowRootPreStep bool, rootPackageErr error) error {
+	if len(unit.execReloadValues) == 0 {
+		return nil
+	}
+	want := KernelModuleLoadCommand(binary)
+	if isPackagedReloadSequence(unit.execReloadValues, want) {
+		if !admitsKernelModulePreStep(unit, binary, allowRootPreStep) {
+			return rootPreStepRefusal(directiveExecReload, rootPackageErr)
+		}
+		return nil
+	}
+	for _, value := range unit.execReloadValues {
+		if value == want {
+			return errors.New(errExecReloadUnsupported)
+		}
+		if hasSystemdPrivilegePrefix(value) {
+			return errors.New(errExecReloadUnsupported)
+		}
+	}
+	return nil
+}
+
+func isPackagedReloadSequence(values []string, wantPreStep string) bool {
+	if len(values) != 2 {
+		return false
+	}
+	if values[0] != wantPreStep {
+		return false
+	}
+	return values[1] == execReloadSIGHUP
+}
+
+func rootPreStepRefusal(directive string, rootPackageErr error) error {
+	if rootPackageErr != nil {
+		return fmt.Errorf("ze.service directive %s runs as root and is only allowed for root-owned /usr package installs (%w); preserve the unit and inspect systemctl cat ze.service", directive, rootPackageErr)
+	}
+	return fmt.Errorf("ze.service directive %s runs as root and is only allowed for root-owned /usr package installs; preserve the unit and inspect systemctl cat ze.service", directive)
+}
+
+// hasSystemdPrivilegePrefix reports whether a systemd Exec* command value
+// carries a privilege-elevation prefix (+ or !) before its executable path.
+func hasSystemdPrivilegePrefix(value string) bool {
+	fields := strings.Fields(strings.TrimSpace(value))
+	if len(fields) == 0 {
+		return false
+	}
+	cmd := strings.Trim(fields[0], `"'`)
+	for i := range len(cmd) {
+		switch cmd[i] {
+		case '+', '!':
+			return true
+		case '-', '@', ':':
+			continue
+		default:
+			return false
+		}
+	}
+	return false
 }

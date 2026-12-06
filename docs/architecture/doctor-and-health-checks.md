@@ -835,13 +835,75 @@ dependency that can be absent for its own reasons is the fault this enrolment
 removes, not a way to detect it. `TestCapabilityProbeExecsNoBinary` holds the
 rule over the package's source.
 
+### Fifth action: vendor-kernel module loader
+
+Each `kernelcap.Capability` enrolment declares its `ModuleSource` (`SourceModules`
+with ordered `Modules`, `SourceBuiltIn`, or `SourceZeKernelOnly`; `MustRegister`
+refuses `SourceUnspecified`). On standard vendor distribution kernels (Linux
+releases not ending in `kernelrelease.Suffix`, `"-ze"`), the child package
+`internal/component/kernelcap/loader` runs as a fifth action over the same
+enrolments, immediately before `kernelcap.Refuse` in `runYANGConfig`. Keeping
+the loader in a child package preserves `TestCapabilityProbeExecsNoBinary` over
+`internal/component/kernelcap/`, which retains zero `os/exec` imports.
+
+The loader classifies `/proc/sys/kernel/osrelease` first and stops immediately
+with zero execs on Ze's own `-ze` kernel (even under a vendor userland) or on an
+empty or unreadable release. On a vendor kernel with in-use `SourceModules`
+capabilities, it classifies `/etc/os-release` (falling back to
+`/usr/lib/os-release`) into a `VendorFamily` for static fix commands, checks its
+five preconditions (`environment daemon load-kernel-modules` /
+`ze.daemon.load-kernel-modules`, `CAP_SYS_MODULE` in `CapEff`,
+`/proc/sys/kernel/modules_disabled` equal to `0`, `/lib/modules/<release>/`, and
+an executable `/proc/sys/kernel/modprobe`), skips any module present in
+`/proc/modules` or `modules.builtin` (`-` and `_` normalized equal), and runs
+`<modprobe> -- <module>` under a 10 s bound per module. It publishes its
+`LoadRecord` via `kernelcap.SetStartLoadRecord` so `Evaluate`, `Refuse`, and
+`RefuseForReload` fold loader outcomes, stderr, vendor-family install commands,
+and `privilege.RestartRemedy` / `privilege.ServiceRemedy` into `opererr`
+refusals while keeping `Degrades` capabilities (including Ze-kernel-only ones)
+at warning severity. Setting `load-kernel-modules false` disables only automatic
+`modprobe` execution and is never an override of the start gate.
+
+The offline `ze kernel module load [--config <path>]` command invokes the same
+`loader.Load` entry point over the startup configuration tree (`ReadConfigForStart`),
+returns structured `KernelModuleLoadAnswer` (`ResponseData`) supporting pipe
+rendering (`| json`, `| yaml`, `| table`), and exits `0` even when a module
+fails to load (leaving refusal to the daemon's capability gate) while exiting
+non-zero on usage or config-parse errors.
+
+The `kernel-module-loader` post-config doctor check (order 730, component `kernelcap`)
+inspects vendor-kernel readiness without executing any binary: on a `-ze` kernel
+or when no `SourceModules` capability is in use, it emits nothing; on a vendor
+kernel with in-use module-backed capabilities, it reports kernel identity,
+release, distribution family, modprobe path, and each required module's state
+(`loaded`, `built-in`, `loadable` via `modules.dep`, or `not-shipped`). Healthy
+host and module rows use `SeverityInfo` under `doctor-kernel-module-status`;
+absent modules emit `SeverityError` under `doctor-kernel-module-not-shipped`
+with the family's package install command; loadable modules blocked by
+`modules_disabled=1` or a missing/non-executable `modprobe` emit `SeverityError`
+under `doctor-kernel-modules-disabled` or `doctor-kernel-module-loader-missing`;
+and unrecognised `/etc/os-release` families emit `SeverityWarning` under
+`doctor-kernel-unrecognised-distribution`.
+<!-- source: internal/component/kernelcap/load_record.go -- LoadRecord, LoadPrecondition, ModuleOutcome, SetStartLoadRecord, StartLoadRecord -->
+<!-- source: internal/component/kernelcap/modules.go -- NormalizeModuleName, ModulesRoot, ModuleLoaded, BuiltinModules, DepModules, ReadKernelRelease, CheckModulesDisabled, InspectModprobePath -->
+<!-- source: internal/component/kernelcap/vendor.go -- VendorFamily, DetectVendor, ParseOSRelease, KmodInstallCommand, ExtraModulesInstallCommand -->
+<!-- source: internal/component/kernelcap/render.go -- renderAbsentDiagnostic, buildRefusalError -->
+<!-- source: internal/component/kernelcap/doctor_modules.go -- kernelModulesCheck, evaluateKernelModules, ModuleReadiness -->
+<!-- source: internal/component/kernelcap/register_doctor_codes.go -- CodeDoctorKernelModuleStatus, CodeDoctorKernelModuleNotShipped, CodeDoctorKernelModuleLoaderMissing, CodeDoctorKernelModulesDisabled, CodeDoctorKernelUnrecognisedDistribution -->
+<!-- source: internal/component/kernelcap/loader/loader.go -- Load, LoadForStart, loadWithDeps -->
+<!-- source: internal/component/kernelcap/loader/loader_linux.go -- execModprobe -->
+<!-- source: internal/component/kernelcap/loader/vendor.go -- DetectVendor -->
+<!-- source: internal/component/kernelcap/loader/register_cmd.go -- init -->
+<!-- source: internal/component/kernelcap/loader/cmd_kernel_module.go -- runKernel, runKernelModuleLoad, KernelModuleLoadAnswer -->
+<!-- source: internal/core/kernelrelease/kernelrelease.go -- Suffix, Classify, IsZe -->
+
 ### Four callers, one verdict
 
 | Caller | Where | What it does |
 |--------|-------|--------------|
 | `ze doctor` | the registered check, run by `runChecks` | renders the diagnostic; `Run` already exits 1 on any `SeverityError` |
 | daemon start | `runYANGConfig`, after `applyEvolutions` and before `EnsureActiveVersion` | one stderr line, one `logStartupFailure`, `return 1` |
-| config reload | `runReloadContext`, before `ReloadConfig` | refuses with the running configuration still serving |
+| config reload | `runReloadContext` (`kernelcap.RefuseForReload`), before `ReloadConfig` | refuses with the running configuration still serving, naming `sudo modprobe -- <module>` and `privilege.ServiceRemedy` for absent vendor modules |
 | `ze config validate` | `runValidation` | `config-kernel-capability` at error severity |
 
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig, the kernel capability refusal -->

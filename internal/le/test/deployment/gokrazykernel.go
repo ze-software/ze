@@ -6,8 +6,8 @@
 //
 // gokrazykernel.go answers whether a kernel package can carry an appliance L2TP
 // PPP proof. This check is a gate rather than a preference. The measured reason
-// is ze's FAIL-CLOSED L2TP module probe (probeKernelModules,
-// internal/component/l2tp/kernel_linux.go). An appliance booted on a kernel with
+// is ze's FAIL-CLOSED L2TP kernel capability gate (l2tpKernelCapabilities,
+// internal/component/l2tp/kernelcap_linux.go). An appliance booted on a kernel with
 // no PPPoL2TP exits at startup, and gokrazy turns that into a crash loop. The
 // proof then burns its whole boot bound and reports "the web server did not
 // start". This report directs the reader to the appliance rather than the kernel.

@@ -37,11 +37,6 @@ var _ ze.Subsystem = (*Subsystem)(nil)
 // SubsystemName is the canonical identifier for the L2TP subsystem.
 const SubsystemName = "l2tp"
 
-// probeKernelModulesFn is the kernel module probe invoked at Start().
-// Production uses probeKernelModules (Linux modprobe; no-op on other OS).
-// Tests override this via export_test.go to run without root privileges.
-var probeKernelModulesFn = probeKernelModules
-
 // newSubsystemKernelWorkerFn constructs the per-listener kernel worker.
 // Production uses newSubsystemKernelWorker (Linux genl; returns nil on other OS).
 // Indirected as a var so a test can assert WHETHER construction was attempted,
@@ -263,21 +258,10 @@ func (s *Subsystem) Start(ctx context.Context, bus ze.EventBus, _ ze.ConfigProvi
 			"bucket-count", bucketCount)
 	}
 
-	// Phase 5: probe kernel modules before binding listeners.
-	// AC-1/AC-2: on Linux, modprobe l2tp_ppp or pppol2tp must succeed.
-	// On non-Linux, probeKernelModules() is a no-op (returns nil).
-	// RFC 2661 Section 24.23: fail startup if module probe fails.
+	// Kernel module availability (l2tp_core, l2tp_netlink, l2tp_ppp) is declared
+	// on the l2tp and l2tp-ppp kernelcap enrolments (kernelcap_linux.go) and
+	// handled before daemon startup by internal/component/kernelcap/loader.
 	//
-	// spec-l2tp-7 Phase 8: ze.l2tp.skip-kernel-probe bypasses the probe
-	// so `.ci` tests that only exercise the CLI surface (no data plane)
-	// can boot ze without CAP_NET_ADMIN.
-	if env.GetBool("ze.l2tp.skip-kernel-probe", false) {
-		s.logger.Warn("l2tp: skipping kernel module probe (ze.l2tp.skip-kernel-probe=true)")
-	} else if err := probeKernelModulesFn(); err != nil {
-		s.unwindLocked()
-		return fmt.Errorf("l2tp: %w", err)
-	}
-
 	// Read once, outside the per-listener loop below: the value cannot change
 	// mid-Start, and re-reading it per listener would let a concurrent Setenv in
 	// a test produce a subsystem whose listeners disagree about whether the data
@@ -336,14 +320,6 @@ func (s *Subsystem) Start(ctx context.Context, bus ze.EventBus, _ ze.ConfigProvi
 		// is in on non-Linux (kernel_other.go newSubsystemKernelWorker returns
 		// nil). Sessions still establish on the control plane, so the CLI surface
 		// (show / teardown) is exercisable without CAP_NET_ADMIN.
-		//
-		// DISTINCT from ze.l2tp.skip-kernel-probe, which bypasses only the
-		// modprobe above and leaves the data plane fully wired. That distinction
-		// is load-bearing, not tidiness: test/l2tp/session-stopccn-cascade.ci
-		// sets skip-kernel-probe AND needs the data plane (it carries
-		// option=needs-linux:caps=net-admin and documents the reason inline), so
-		// widening that knob to cover this would break it with a symptom -- no
-		// session -- a long way from the cause.
 		var worker *kernelWorker
 		if disableDataplane {
 			s.logger.Warn("l2tp: kernel data plane disabled (ze.l2tp.disable-kernel-dataplane=true); sessions will not be programmed into the kernel")

@@ -16,16 +16,15 @@ import (
 )
 
 // These tests use real listeners, reactors and Start/Stop. Only the privileged
-// module probe and native worker constructor are disabled; no native I/O or
-// pending-cleanup success is claimed. Cleanup MUST join the original root.
+// native worker constructor is disabled; no native I/O or pending-cleanup
+// success is claimed. Cleanup MUST join the original root.
 func cqmAPIRoot(t *testing.T, addresses []netip.AddrPort) *Subsystem {
 	t.Helper()
-	previousProbe, previousWorker := probeKernelModulesFn, newSubsystemKernelWorkerFn
-	probeKernelModulesFn = func() error { return nil }
+	previousWorker := newSubsystemKernelWorkerFn
 	newSubsystemKernelWorkerFn = func(chan<- kernelSetupFailed, chan<- kernelSetupSucceeded, *slog.Logger, kernelBackendPreparation) (*kernelWorker, error) {
 		return nil, nil //nolint:nilnil // an inert root: Start runs with no native worker, the state it keeps after a worker error, without faking one
 	}
-	t.Cleanup(func() { probeKernelModulesFn, newSubsystemKernelWorkerFn = previousProbe, previousWorker })
+	t.Cleanup(func() { newSubsystemKernelWorkerFn = previousWorker })
 	previousRegistry, previousBinding := registry.GetMetricsRegistry(), l2tpMetricsPtr.Load()
 	registry.SetMetricsRegistry(metrics.NewPrometheusRegistry())
 	t.Cleanup(func() { registry.SetMetricsRegistry(previousRegistry); l2tpMetricsPtr.Store(previousBinding) })

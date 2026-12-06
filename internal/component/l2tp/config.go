@@ -44,27 +44,11 @@ var (
 		Description: "Log level for the L2TP subsystem",
 		Private:     true,
 	})
-	// Test-only: skip the modprobe l2tp_ppp / pppol2tp probe at Start.
-	// The .ci test harness sets this so l2tp-empty-show.ci can verify
-	// the CLI wiring without CAP_NET_ADMIN. Production paths leave it
-	// unset, so the real probe runs and surfaces loader errors.
-	_ = env.MustRegister(env.EnvEntry{
-		Key:         "ze.l2tp.skip-kernel-probe",
-		Type:        "bool",
-		Default:     configFalse,
-		Description: "Skip kernel module probe at Start (test-only; bypasses modprobe for L2TP CLI tests)",
-		Private:     true,
-	})
 	// Test-only: build no kernel worker at all, so a session establishes on the
 	// control plane and nothing is programmed into the kernel. This is what lets
 	// the CLI-surface tests (show l2tp sessions/history/session-detail, teardown
-	// session) run without CAP_NET_ADMIN on a host where l2tp_netlink IS loaded
-	// -- there, skip-kernel-probe alone is not enough, because the probe is not
-	// what needs the privilege; the genl tunnel create is.
-	//
-	// Deliberately SEPARATE from ze.l2tp.skip-kernel-probe rather than folded
-	// into it: test/l2tp/session-stopccn-cascade.ci sets that knob and still
-	// requires the data plane.
+	// session) run without CAP_NET_ADMIN on a host where l2tp_netlink IS loaded,
+	// because genl tunnel creation requires net-admin privilege.
 	_ = env.MustRegister(env.EnvEntry{
 		Key:         "ze.l2tp.disable-kernel-dataplane",
 		Type:        "bool",

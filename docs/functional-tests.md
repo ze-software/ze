@@ -2868,6 +2868,28 @@ name `fakeowner`, because the engine judges the authenticated process name.
 <!-- source: internal/test/plugins/fakeowner/fakeowner.go -- makeRequests, dispatchCommand -->
 <!-- source: internal/test/plugins/fakeowner/namespace_linux.go -- startNamespaceHolder -->
 
+### Kernel Capability and Module-Loader Fixture Overrides
+
+Functional tests that exercise kernel-capability gating, `ze doctor` kernel
+readiness checks, or the vendor-kernel module loader without altering the host
+kernel redirect procfs and module-tree reads through private environment
+variables:
+
+| Variable | Build tag | Overrides |
+|----------|-----------|-----------|
+| `ze.test.doctor.procfs-root` | always registered (private) | `/proc` root for `kernelcap.ProcPath` (`sys/kernel/osrelease`, `sys/kernel/modprobe`, `sys/kernel/modules_disabled`, `modules`, `config.gz`) and doctor procfs reads |
+| `ze.test.doctor.modules-file` | always registered (private) | `/proc/modules` path for `kernelcap.LoadedModules`. Setting it alone isolates `kernelcap.ProbeModules` from host `/lib/modules/<release>/modules.builtin` and host `/proc/config.gz` unless `ze.test.kernelcap.modules-root` or `ze.test.doctor.procfs-root` is also set |
+| `ze.test.kernelcap.force` | `zetest` only | Comma-separated `<subsystem>=<present\|absent\|unknown\|denied>` probe overrides for enrolled capabilities; ignored by shipped builds |
+| `ze.test.kernelcap.os-release` | `zetest` only | `/etc/os-release` (and `/usr/lib/os-release`) path read by `kernelcap.DetectVendor` for distribution-family classification; ignored by shipped builds |
+| `ze.test.kernelcap.modules-root` | `zetest` only | `/lib/modules` root directory whose `<root>/<release>/modules.{builtin,dep}` files the vendor loader, `ProbeModules`, and `ze doctor` read; ignored by shipped builds |
+| `ze.test.kernelcap.self-status` | `zetest` only | `/proc/self/status` path read by `internal/component/kernelcap/loader` to check `CAP_SYS_MODULE` (`CapEff` bit 16); ignored by shipped builds |
+
+<!-- source: internal/component/kernelcap/probe.go -- procRootEnv, forceEnv, testOSReleaseEnv, testModulesRootEnv, testSelfStatusEnv, ProcPath -->
+<!-- source: internal/component/kernelcap/probe_force_zetest.go -- TestOSReleasePath, TestModulesRoot, TestSelfStatusPath -->
+<!-- source: internal/component/kernelcap/probe_force_shipped.go -- TestOSReleasePath, TestModulesRoot, TestSelfStatusPath -->
+<!-- source: internal/component/kernelcap/modules_linux.go -- modulesFileEnv, LoadedModules -->
+<!-- source: internal/component/kernelcap/probe_module_linux.go -- ProbeModules -->
+
 `optionalboot` registers a pair that proves the boot rule for a plugin only an
 optional dependency loads (`docs/architecture/api/process-protocol.md`, "A
 plugin only an optional dependency loads"). `fake-optional-owner` owns the
@@ -5298,7 +5320,7 @@ gokrazy image, boots it under QEMU, drives a real `xl2tpd` and `pppd` LAC, and
 checks PPP/IPCP state, dataplane reachability, and route withdrawal.
 <!-- source: internal/le/test/deployment/actions.go -- Actions -->
 <!-- source: internal/appliance/kernelbuilder/driver.go -- Build -->
-<!-- source: internal/component/l2tp/kernel_linux.go -- probeKernelModules -->
+<!-- source: internal/component/l2tp/kernelcap_linux.go -- l2tpKernelCapabilities -->
 
 A ze appliance that dies before serving reports the reason on the serial
 console: every fatal pre-serve startup failure is mirrored onto the slog

@@ -227,8 +227,11 @@ func applyConsoleFromMap(tree map[string]any) {
 	}
 }
 
-// applyConntrack loads conntrack modules and sends sysctl values to the sysctl
-// plugin via EventBus. Best-effort: logs warnings on failure, never blocks startup.
+// applyConntrack validates configured conntrack helper names and sends sysctl
+// values to the sysctl plugin via EventBus. Helper kernel modules are loaded
+// before startup by the conntrack-helper-* kernelcap enrolments and the
+// unified vendor module loader. Best-effort: logs warnings on failure, never
+// blocks startup.
 func applyConntrack(sc *system.SystemConfig, eb ze.EventBus) {
 	cc := sc.Conntrack
 	if !cc.HasConfig() {
@@ -257,19 +260,13 @@ func applyConntrackConfig(cc *system.ConntrackConfig, eb ze.EventBus) {
 	log := slogutil.Logger("conntrack")
 
 	if err := cc.ValidateModules(); err != nil {
-		log.Warn("conntrack module validation failed", "error", err)
-	} else if len(cc.Modules) > 0 {
-		loaded, errs := system.LoadConntrackModules(cc.Modules)
-		for _, m := range loaded {
-			log.Info("conntrack module loaded", "module", m)
-		}
-		for _, err := range errs {
-			log.Warn("conntrack module load failed", "error", err)
-		}
+		log.Warn("conntrack module validation failed", "code", system.CodeDoctorConntrackHelperUnavailable, "error", err)
 	}
 
-	// Loading a module assigns nothing: since Linux 6.0 a helper sees no
-	// connection until a rule assigns it. The firewall engine owns that
+	// Kernel helper modules are declared on the conntrack-helper-* kernelcap
+	// enrolments and loaded by internal/component/kernelcap/loader before
+	// startup. Loading a module assigns nothing: since Linux 6.0 a helper sees
+	// no connection until a rule assigns it. The firewall engine owns that
 	// assignment through the config transaction, on its `system/conntrack`
 	// root (internal/component/firewall/conntrack_helpers.go), so verify
 	// refuses what cannot apply and rollback restores the previous helpers.

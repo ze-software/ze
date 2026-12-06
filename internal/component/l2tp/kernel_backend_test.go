@@ -31,12 +31,11 @@ func (b *kernelBackendProbe) Close() error {
 // preserve the configured global owner, and stop every PPP driver before Close.
 // The worker is inert: this proves lifecycle order, not native kernel I/O.
 func TestKernelBackendOwnedThroughSubsystemStop(t *testing.T) {
-	previousWorker, previousProbe := newSubsystemKernelWorkerFn, probeKernelModulesFn
+	previousWorker := newSubsystemKernelWorkerFn
 	newSubsystemKernelWorkerFn = func(chan<- kernelSetupFailed, chan<- kernelSetupSucceeded, *slog.Logger, kernelBackendPreparation) (*kernelWorker, error) {
 		return &kernelWorker{}, nil
 	}
-	probeKernelModulesFn = func() error { return nil }
-	t.Cleanup(func() { newSubsystemKernelWorkerFn, probeKernelModulesFn = previousWorker, previousProbe })
+	t.Cleanup(func() { newSubsystemKernelWorkerFn = previousWorker })
 	global, globalName := iface.GetBackend(), iface.ActiveBackendName()
 	address := netip.MustParseAddrPort("127.0.0.1:0")
 	sub := NewSubsystem(&Parameters{Enabled: true, ListenAddrs: []netip.AddrPort{address, address}})

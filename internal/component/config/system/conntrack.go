@@ -125,10 +125,10 @@ var conntrackModules = sync.OnceValues(func() ([]string, error) {
 // CheckConntrackModule answers nil when the model declares name as a conntrack
 // helper, and an error naming the values the model does declare otherwise.
 //
-// This is the guard in front of modprobe: LoadConntrackModules passes the name
-// it approves to an external command, so a name the model does not declare
-// MUST NOT reach it. A model that cannot be read is therefore an error rather
-// than an empty allowlist, so the refusal states why.
+// A model that cannot be read is an error rather than an empty allowlist, so
+// the refusal states why. Kernel module loading for declared helpers is owned
+// by the conntrack-helper-* kernelcap enrolments (kernelcap_linux.go) and the
+// unified vendor module loader (internal/component/kernelcap/loader).
 func CheckConntrackModule(name string) error {
 	allowed, err := conntrackModules()
 	if err != nil {

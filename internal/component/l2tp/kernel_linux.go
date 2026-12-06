@@ -14,10 +14,8 @@ import (
 	"log/slog"
 	"net/netip"
 	"os"
-	"os/exec"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -27,10 +25,6 @@ import (
 )
 
 var errRelayCallCancelled = errors.New("l2tp: relay call abandoned by the subscriber before the bridge completed")
-
-// No "l2tp:" prefix: the subsystem Start wraps this with fmt.Errorf("l2tp: %w"),
-// and the doubled prefix showed up verbatim on the appliance serial console.
-var errL2tpFailedToLoadKernelModules = errors.New("failed to load kernel modules (tried l2tp_ppp, pppol2tp)")
 
 // kernelOps holds function pointers for the actual kernel syscalls.
 // Tests inject fakes via the struct fields. Production uses newKernelOps().
@@ -49,9 +43,6 @@ type kernelOps struct {
 
 	// File descriptor close.
 	closeFD func(fd int) error
-
-	// Module probing.
-	probeModules func() error
 }
 
 // newKernelOps returns a kernelOps with real syscall implementations.
@@ -68,8 +59,7 @@ func newKernelOps(genl *genlConn, backend pppkernel.InterfaceOperations) kernelO
 		closePPP: func(owners *kernelPPPOwners, transport *os.File, labels [3]int) [3]error {
 			return closeOriginalKernelPPP(owners, transport, (*os.File).Close)
 		},
-		closeFD:      unix.Close,
-		probeModules: probeKernelModules,
+		closeFD: unix.Close,
 	}
 }
 
@@ -868,33 +858,6 @@ func (w *kernelWorker) reportError(ev kernelSetupEvent, err error) {
 	}:
 	case <-w.stop:
 	}
-}
-
-// probeKernelModules loads the L2TP kernel module. Tries l2tp_ppp first,
-// falls back to pppol2tp. Returns an error if both fail.
-// RFC 2661 Section 24.23: fail startup if module probe fails.
-//
-// Each modprobe invocation gets its own 10s deadline so a hung first call
-// does not starve the fallback.
-func probeKernelModules() error {
-	for _, mod := range [...]string{"l2tp_ppp", "pppol2tp"} {
-		if moduleBuiltIn(mod) {
-			return nil
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		// mod is bound to literals from the array above; not user input.
-		err := exec.CommandContext(ctx, "modprobe", mod).Run() //nolint:gosec // mod is a compile-time constant
-		cancel()
-		if err == nil {
-			return nil
-		}
-	}
-	return errL2tpFailedToLoadKernelModules
-}
-
-func moduleBuiltIn(name string) bool {
-	_, err := os.Stat("/sys/module/" + name)
-	return err == nil
 }
 
 // newSubsystemKernelWorker constructs a kernel worker ready for wiring

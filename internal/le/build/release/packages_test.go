@@ -357,11 +357,25 @@ func TestPackageUnitMatchesSystemdBuilder(t *testing.T) {
 	}
 
 	wantUnit := []byte(systemd.BuildUnitFile(systemd.UnitSpec{
-		BinaryPath: "/usr/bin/ze",
-		ConfigDir:  "/etc/ze",
+		BinaryPath:               "/usr/bin/ze",
+		ConfigDir:                "/etc/ze",
+		LoadKernelModulesPreStep: true,
 	}))
 	if bytes.Contains(wantUnit, []byte("ReadWritePaths=")) {
 		t.Fatalf("package unit must not contain ReadWritePaths=:\n%s", wantUnit)
+	}
+	wantPreStep := systemd.KernelModuleLoadCommand("/usr/bin/ze")
+	wantStartPre := "ExecStartPre=" + wantPreStep + "\n"
+	wantReloadPre := "ExecReload=" + wantPreStep + "\n"
+	wantReloadHUP := "ExecReload=/bin/sh -c 'kill -HUP $MAINPID'\n"
+	unitText := string(wantUnit)
+	if !strings.Contains(unitText, wantStartPre) {
+		t.Fatalf("package unit missing %q:\n%s", wantStartPre, unitText)
+	}
+	reloadPreIdx := strings.Index(unitText, wantReloadPre)
+	reloadHUPIdx := strings.Index(unitText, wantReloadHUP)
+	if reloadPreIdx < 0 || reloadHUPIdx < 0 || reloadPreIdx >= reloadHUPIdx {
+		t.Fatalf("package unit must emit %q before %q:\n%s", wantReloadPre, wantReloadHUP, unitText)
 	}
 
 	deb := readDebPackage(t, debPath)

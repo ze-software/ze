@@ -94,7 +94,6 @@ func (f *fakeKernelOps) ops() kernelOps {
 			f.closes = append(f.closes, fd)
 			return nil
 		},
-		probeModules: func() error { return nil },
 	}
 }
 

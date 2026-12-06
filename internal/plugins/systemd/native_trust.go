@@ -26,11 +26,11 @@ import (
 func (service nativeService) trustedExecutable(path string) error {
 	prefix, release, isZeLayout := installlayout.PrefixFromBinary(path)
 	if !isZeLayout {
-		return service.trustedPath(path, false, true)
+		return service.trustedPath(path, true)
 	}
 
 	launcher := installlayout.LauncherPath(prefix)
-	if err := service.trustedPath(launcher, false, true); err != nil {
+	if err := service.trustedPath(launcher, true); err != nil {
 		return err
 	}
 	return service.trustedVersionTree(prefix, release)
@@ -40,9 +40,34 @@ func (service nativeService) trustedExecutable(path string) error {
 // then checks <prefix>/lib/ze and its version directories under the versioned
 // owner rule (root or ze service user).
 func (service nativeService) trustedVersionTree(prefix, release string) error {
+	return service.trustedVersionTreeWithPolicy(prefix, release, true)
+}
+
+// verifyRootOwnedPackageInstall returns nil only when binary is the /usr
+// package launcher (/usr/bin/ze) backed by an existing, verified root-owned
+// /usr/lib/ze version tree (never owned by user ze). Only such installs may
+// execute the launcher as root in a systemd unit pre-step (Q-5 (a)).
+func (service nativeService) verifyRootOwnedPackageInstall(binary string) error {
+	if !isPackageLauncher(binary) {
+		return errors.New("binary is not the /usr package launcher")
+	}
+	if _, err := service.rt.ops.lstat(binary); err != nil {
+		return err
+	}
+	if err := service.trustedPath(binary, true); err != nil {
+		return err
+	}
+	zeHome := installlayout.ZeHome(packageInstallPrefix)
+	if _, err := service.rt.ops.lstat(zeHome); err != nil {
+		return err
+	}
+	return service.trustedVersionTreeWithPolicy(packageInstallPrefix, "", false)
+}
+
+func (service nativeService) trustedVersionTreeWithPolicy(prefix, release string, allowServiceOwner bool) error {
 	zeHome := installlayout.ZeHome(prefix)
 	parentDir := filepath.Dir(zeHome)
-	if err := service.trustedPath(parentDir, false, false); err != nil {
+	if err := service.trustedPath(parentDir, false); err != nil {
 		return err
 	}
 
@@ -53,7 +78,7 @@ func (service nativeService) trustedVersionTree(prefix, release string) error {
 	if err != nil {
 		return err
 	}
-	if err := service.trustedNodeWithPolicy(zeHome, homeInfo, true); err != nil {
+	if err := service.trustedNodeWithPolicy(zeHome, homeInfo, allowServiceOwner); err != nil {
 		return err
 	}
 	if !homeInfo.IsDir() {
@@ -64,7 +89,7 @@ func (service nativeService) trustedVersionTree(prefix, release string) error {
 
 	checked := make(map[string]bool)
 	if release != "" {
-		if err := service.trustedVersionDir(zeHome, release); err != nil {
+		if err := service.trustedVersionDirWithPolicy(zeHome, release, allowServiceOwner); err != nil {
 			return err
 		}
 		checked[release] = true
@@ -88,14 +113,14 @@ func (service nativeService) trustedVersionTree(prefix, release string) error {
 		if checked[name] {
 			continue
 		}
-		if err := service.trustedVersionDir(zeHome, name); err != nil {
+		if err := service.trustedVersionDirWithPolicy(zeHome, name, allowServiceOwner); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (service nativeService) trustedVersionDir(zeHome, release string) error {
+func (service nativeService) trustedVersionDirWithPolicy(zeHome, release string, allowServiceOwner bool) error {
 	verDir := filepath.Join(zeHome, release)
 	dirInfo, err := service.rt.ops.lstat(verDir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -104,7 +129,7 @@ func (service nativeService) trustedVersionDir(zeHome, release string) error {
 	if err != nil {
 		return err
 	}
-	if err := service.trustedNodeWithPolicy(verDir, dirInfo, true); err != nil {
+	if err := service.trustedNodeWithPolicy(verDir, dirInfo, allowServiceOwner); err != nil {
 		return err
 	}
 	if !dirInfo.IsDir() {
@@ -121,7 +146,7 @@ func (service nativeService) trustedVersionDir(zeHome, release string) error {
 	if err != nil {
 		return err
 	}
-	if err := service.trustedNodeWithPolicy(binPath, binInfo, true); err != nil {
+	if err := service.trustedNodeWithPolicy(binPath, binInfo, allowServiceOwner); err != nil {
 		return err
 	}
 	if !binInfo.Mode().IsRegular() {
@@ -132,16 +157,16 @@ func (service nativeService) trustedVersionDir(zeHome, release string) error {
 	return nil
 }
 
-// trustedPath checks every existing path component from root down to path. A
-// missing suffix can be created by the root installer only beneath an already
-// trusted directory.
-func (service nativeService) trustedPath(path string, allowServiceOwner, leafIsRegular bool) error {
+// trustedPath checks every existing path component from root down to path as
+// root-owned and non-writable by group or other. A missing suffix can be
+// created by the root installer only beneath an already trusted directory.
+func (service nativeService) trustedPath(path string, leafIsRegular bool) error {
 	current := string(filepath.Separator)
 	root, err := service.rt.ops.lstat(current)
 	if err != nil {
 		return err
 	}
-	if err := service.trustedNodeWithPolicy(current, root, false); err != nil {
+	if err := service.trustedNode(current, root); err != nil {
 		return err
 	}
 	parts := strings.Split(strings.TrimPrefix(path, current), current)
@@ -159,7 +184,7 @@ func (service nativeService) trustedPath(path string, allowServiceOwner, leafIsR
 		if err != nil {
 			return err
 		}
-		if err := service.trustedNodeWithPolicy(current, info, allowServiceOwner); err != nil {
+		if err := service.trustedNode(current, info); err != nil {
 			return err
 		}
 		if i < len(parts)-1 {

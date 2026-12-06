@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/kernelrelease"
 )
 
 // Native builder behavior has package-level fixtures in
@@ -1122,5 +1123,76 @@ func TestKernelVersionHasDigestPin(t *testing.T) {
 	}
 	if decoded, err := hex.DecodeString(digest); err != nil || len(decoded) != sha256.Size {
 		t.Errorf("tracked digest %q for %s is not a SHA-256", digest, defaultKernelVersion)
+	}
+}
+
+// VALIDATES: AC-23 (spec-ze-loads-kernel-modules-on-vendor-kernels).
+// validateRuntimeKernelTree accepts a runtime kernel tree whose lib/modules
+// release directory ends with kernelrelease.Suffix ("-ze"), and refuses a tree
+// with no release directory, a bare release, or a LOCALVERSION_AUTO suffix
+// after "-ze".
+// PREVENTS: a runtime kernel built without the "-ze" release suffix being
+// published and mistaken by Ze for a vendor kernel.
+func TestValidateRuntimeKernelTreeRequiresZeSuffix(t *testing.T) {
+	td, err := kernelTargetFor(kernelTargetRuntime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(t.TempDir(), "runtime.require")
+	if err := os.WriteFile(manifest, []byte("CONFIG_VETH\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resolved := kernelProfileResolution{Name: runtimeKernelProfile, Manifests: []string{manifest}}
+
+	makeTree := func(t *testing.T, releases ...string) string {
+		t.Helper()
+		staging := t.TempDir()
+		if err := os.WriteFile(filepath.Join(staging, td.artifact), []byte("vmlinuz"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(staging, "config"), []byte(fakeRuntimeConfig()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		modulesDir := filepath.Join(staging, "lib", "modules")
+		if err := os.MkdirAll(modulesDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, rel := range releases {
+			if err := os.MkdirAll(filepath.Join(modulesDir, rel), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return staging
+	}
+
+	t.Run("accepts -ze release", func(t *testing.T) {
+		staging := makeTree(t, "7.3.0"+kernelrelease.Suffix)
+		if err := validateRuntimeKernelTree(staging, td, resolved); err != nil {
+			t.Fatalf("validateRuntimeKernelTree refused valid -ze release: %v", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name     string
+		releases []string
+		want     string
+	}{
+		{name: "no release directory", releases: nil, want: "holds no release directory"},
+		{name: "bare upstream release", releases: []string{"7.3.0"}, want: `"7.3.0"`},
+		{name: "localversion-auto git suffix", releases: []string{"7.3.0-ze-g1234567"}, want: `"7.3.0-ze-g1234567"`},
+		{name: "one valid and one invalid release", releases: []string{"7.3.0-ze", "7.3.0-generic"}, want: `"7.3.0-generic"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			staging := makeTree(t, tc.releases...)
+			err := validateRuntimeKernelTree(staging, td, resolved)
+			if err == nil {
+				t.Fatalf("validateRuntimeKernelTree accepted %v, want refusal", tc.releases)
+			}
+			for _, want := range []string{tc.want, kernelrelease.Suffix, "gokrazy/kernel/runtime.config"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("refusal %q does not name %q", err.Error(), want)
+				}
+			}
+		})
 	}
 }

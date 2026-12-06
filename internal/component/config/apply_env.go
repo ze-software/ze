@@ -9,6 +9,20 @@ import (
 	"github.com/ze-software/ze/internal/core/version"
 )
 
+// EnvKeyLoadKernelModules is the Ze env key plumbed from
+// `environment { daemon { load-kernel-modules <bool>; } }`. It is declared and
+// registered here rather than in internal/component/kernelcap (which imports
+// config) so apply_env.go and kernelcap/loader share one registered key with no
+// import cycle.
+const EnvKeyLoadKernelModules = "ze.daemon.load-kernel-modules"
+
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         EnvKeyLoadKernelModules,
+	Type:        env.TypeBool,
+	Default:     configTrue,
+	Description: "Load required kernel modules via modprobe on vendor Linux kernels at startup",
+})
+
 // applyEnvLogger is the subsystem logger for YANG->env plumbing diagnostics.
 // Controlled by ze.log.config.
 //
@@ -34,6 +48,7 @@ type envPlumbing struct {
 var envPlumbingTable = []envPlumbing{
 	{section: sectionDaemon, option: "pid", envKey: "ze.pid.file"},
 	{section: sectionDaemon, option: "user", envKey: "ze.user"},
+	{section: sectionDaemon, option: "load-kernel-modules", envKey: EnvKeyLoadKernelModules},
 	{section: sectionBGP, option: "openwait", envKey: "ze.bgp.openwait"},
 	{section: sectionBGP, option: "announce-delay", envKey: "ze.bgp.announce.delay"},
 	{section: sectionChaos, option: "seed", envKey: "ze.bgp.chaos.seed"},

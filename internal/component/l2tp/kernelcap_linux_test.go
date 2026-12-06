@@ -15,7 +15,9 @@ import (
 // enrolled them. Method: read the declaration and the live enrolment.
 func TestL2TPKernelCapabilitiesAreEnrolled(t *testing.T) {
 	want := map[string]string{"l2tp": "CONFIG_L2TP", "l2tp-ppp": "CONFIG_PPPOL2TP"}
-	for _, capability := range l2tpKernelCapabilities() {
+	caps := l2tpKernelCapabilities()
+	for i := range caps {
+		capability := &caps[i]
 		kernel, ok := want[capability.Subsystem]
 		if !ok {
 			t.Errorf("unexpected capability %s", capability.Subsystem)

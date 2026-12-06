@@ -27,6 +27,38 @@ func TestZetestBuildReadsTheForceVariable(t *testing.T) {
 	}
 }
 
+// VALIDATES: a zetest build registers and reads the three loader fixture
+// override variables (os-release, modules-root, self-status).
+// PREVENTS: functional tests for vendor-kernel loading silently reading the
+// host's /etc/os-release, /lib/modules, or /proc/self/status.
+func TestZetestBuildReadsLoaderFixtureVariables(t *testing.T) {
+	registered := make(map[string]bool)
+	for _, entry := range env.AllEntries() {
+		registered[entry.Key] = true
+	}
+	for _, key := range []string{testOSReleaseEnv, testModulesRootEnv, testSelfStatusEnv} {
+		if !registered[key] {
+			t.Errorf("%s is not registered in a zetest build", key)
+		}
+	}
+
+	t.Setenv("ZE_TEST_KERNELCAP_OS_RELEASE", "/fixture/os-release")
+	t.Setenv("ZE_TEST_KERNELCAP_MODULES_ROOT", "/fixture/lib/modules")
+	t.Setenv("ZE_TEST_KERNELCAP_SELF_STATUS", "/fixture/self/status")
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
+
+	if got := TestOSReleasePath(); got != "/fixture/os-release" {
+		t.Errorf("TestOSReleasePath() = %q, want /fixture/os-release", got)
+	}
+	if got := TestModulesRoot(); got != "/fixture/lib/modules" {
+		t.Errorf("TestModulesRoot() = %q, want /fixture/lib/modules", got)
+	}
+	if got := TestSelfStatusPath(); got != "/fixture/self/status" {
+		t.Errorf("TestSelfStatusPath() = %q, want /fixture/self/status", got)
+	}
+}
+
 // VALIDATES: the force variable's registered description names every state
 // forcedState accepts, and forcedState accepts every state a probe can answer.
 // PREVENTS: the grammar a test author reads in `ze env` and the grammar the

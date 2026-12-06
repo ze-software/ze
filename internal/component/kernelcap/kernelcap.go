@@ -65,6 +65,9 @@ const (
 	StateDenied
 )
 
+// unspecifiedLabel is the String() spelling of zero-valued enums in this package.
+const unspecifiedLabel = "unspecified"
+
 // String names the state for a log line or a test failure.
 func (s State) String() string {
 	switch s {
@@ -77,7 +80,7 @@ func (s State) String() string {
 	case StateDenied:
 		return "denied"
 	case StateUnspecified:
-		return "unspecified"
+		return unspecifiedLabel
 	default:
 		panic("BUG: invalid kernel capability state")
 	}
@@ -98,6 +101,43 @@ type Result struct {
 // working router because of a bug in the probe.
 var errProbeNoVerdict = errors.New("the capability probe returned no verdict")
 
+// ModuleSource declares where kernel support for a capability comes from on
+// vendor distribution kernels.
+//
+// Zero is SourceUnspecified and is refused by MustRegister so no enrolment can
+// leave its module source implicit.
+type ModuleSource uint8
+
+const (
+	// SourceUnspecified is the zero value. MustRegister refuses it.
+	SourceUnspecified ModuleSource = iota
+	// SourceModules means vendor kernels supply this capability through the
+	// named loadable kernel modules in Capability.Modules.
+	SourceModules
+	// SourceBuiltIn means the capability is a boolean or built-in kernel
+	// option with no loadable module.
+	SourceBuiltIn
+	// SourceZeKernelOnly means only Ze's patched kernel provides this
+	// capability; no vendor kernel ships it as a module or built-in.
+	SourceZeKernelOnly
+)
+
+// String names the module source for diagnostics, logs, and tests.
+func (s ModuleSource) String() string {
+	switch s {
+	case SourceUnspecified:
+		return unspecifiedLabel
+	case SourceModules:
+		return "modules"
+	case SourceBuiltIn:
+		return "built-in"
+	case SourceZeKernelOnly:
+		return "ze-kernel-only"
+	default:
+		panic("BUG: invalid kernel capability module source")
+	}
+}
+
 // Capability is one subsystem's kernel requirement.
 //
 // The owning package fills it in and calls MustRegister from its own init(). No
@@ -114,6 +154,14 @@ type Capability struct {
 	// ConfigLeaf names the configuration that required the capability, so the
 	// operator is told which part of their config asked for it.
 	ConfigLeaf string
+	// ModuleSource declares whether vendor kernels supply this capability via
+	// loadable modules, as a built-in option, or only on Ze's patched kernel.
+	// MustRegister refuses SourceUnspecified.
+	ModuleSource ModuleSource
+	// Modules names the Linux kernel modules that supply this capability on
+	// vendor kernels, in load order. Required when ModuleSource is
+	// SourceModules; forbidden for SourceBuiltIn and SourceZeKernelOnly.
+	Modules []string
 	// Degrades is empty for a capability the subsystem cannot work without: its
 	// absence is an error, and the daemon refuses to start. A capability whose
 	// absence only weakens the subsystem names, here, what the operator loses
@@ -153,6 +201,10 @@ func MustRegister(capability Capability) {
 		panic("BUG: kernelcap: " + err.Error())
 	}
 
+	if len(capability.Modules) > 0 {
+		capability.Modules = append([]string(nil), capability.Modules...)
+	}
+
 	capabilities.Lock()
 	if _, exists := capabilities.names[capability.Subsystem]; exists {
 		capabilities.Unlock()
@@ -181,11 +233,14 @@ func MustRegister(capability Capability) {
 	}
 }
 
-// enrolForTest adds a capability to the enrolment WITHOUT registering a doctor
+// EnrolForTest adds a capability to the enrolment WITHOUT registering a doctor
 // check for it. The doctor check registry is process-global and refuses a
-// duplicate name, so a test that enrolls the same subsystem in two cases would
-// panic on the second. Test use only.
-func enrolForTest(capability Capability) {
+// duplicate name, so a test that enrolls the same subsystem in two cases (or
+// runs under -count=N) would panic on the second. Test use only.
+func EnrolForTest(capability Capability) {
+	if len(capability.Modules) > 0 {
+		capability.Modules = append([]string(nil), capability.Modules...)
+	}
 	capabilities.Lock()
 	defer capabilities.Unlock()
 	capabilities.names[capability.Subsystem] = struct{}{}
@@ -198,6 +253,23 @@ func ResetForTest() {
 	defer capabilities.Unlock()
 	capabilities.entries = nil
 	capabilities.names = make(map[string]struct{})
+}
+
+// Capabilities returns a sorted defensive copy of every enrolled capability,
+// including copied Modules slices. Safe for concurrent use.
+func Capabilities() []Capability {
+	capabilities.Lock()
+	entries := make([]Capability, len(capabilities.entries))
+	for i := range capabilities.entries {
+		entry := capabilities.entries[i]
+		if len(entry.Modules) > 0 {
+			entry.Modules = append([]string(nil), entry.Modules...)
+		}
+		entries[i] = entry
+	}
+	capabilities.Unlock()
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Subsystem < entries[j].Subsystem })
+	return entries
 }
 
 // Enrolled returns the enrolled subsystem names, sorted. It is what a test uses
@@ -246,9 +318,10 @@ func Evaluate(tree *config.Tree) []diagnostic.Diagnostic {
 
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Subsystem < entries[j].Subsystem })
 
+	rec := StartLoadRecord()
 	var diags []diagnostic.Diagnostic
 	for i := range entries {
-		if d, produced := evaluateOne(&entries[i], tree); produced {
+		if d, produced := evaluateOneWithRecord(&entries[i], tree, rec); produced {
 			diags = append(diags, d)
 		}
 	}
@@ -369,38 +442,65 @@ func probeEntries(entries []Capability) []Row {
 	return rows
 }
 
-// Refuse returns the error a caller that must not run on a missing capability
-// prints, or nil when every enrolled subsystem the configuration uses is
-// supported by this host.
+// Refuse returns an operator error when any enrolled non-degrading subsystem
+// the configuration uses is absent on this host, or nil when every required
+// capability is supported. When a start-time LoadRecord was published by
+// internal/component/kernelcap/loader, the refusal includes the loader outcome
+// and exact operator fix command.
 //
 // EVERY failing subsystem is named, not the first one. An operator who repairs
 // one fault and restarts to meet the next pays a whole boot for each fault
 // after the first, which is why the sibling plugin setup gate names them all
 // too (cmd/ze/hub/startup_gate.go).
 func Refuse(tree *config.Tree) error {
-	diags := Evaluate(tree)
+	return refuse(tree, false)
+}
 
-	var text textbuf.Buffer
-	failures := 0
-	for i := range diags {
-		if diags[i].Severity != diagnostic.SeverityError {
-			continue
-		}
-		if failures > 0 {
-			text.Str("; ")
-		}
-		text.Str(diags[i].Message)
-		failures++
-	}
-	if failures == 0 {
+// RefuseForReload applies the same kernel capability gate on a live daemon
+// reload. Because the running daemon does not hold CAP_SYS_MODULE, any absent
+// module-backed capability on a non-Ze kernel produces an operator error
+// listing the `sudo modprobe -- <module>` commands and the reload remedy from
+// privilege.ServiceRemedy.
+func RefuseForReload(tree *config.Tree) error {
+	return refuse(tree, true)
+}
+
+func refuse(tree *config.Tree, forReload bool) error {
+	if tree == nil {
 		return nil
 	}
-	return errors.New(text.String())
+
+	capabilities.Lock()
+	entries := append([]Capability(nil), capabilities.entries...)
+	capabilities.Unlock()
+
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Subsystem < entries[j].Subsystem })
+
+	rec := StartLoadRecord()
+	var failures []refusalFailure
+	for i := range entries {
+		d, produced := evaluateOneWithRecord(&entries[i], tree, rec)
+		if !produced {
+			continue
+		}
+		if d.Severity != diagnostic.SeverityError {
+			continue
+		}
+		failures = append(failures, refusalFailure{capability: &entries[i], diag: d})
+	}
+	if len(failures) == 0 {
+		return nil
+	}
+	return buildRefusalError(failures, rec, forReload)
 }
 
 // evaluateOne runs one capability against tree. The bool says whether a
 // diagnostic was produced, so a present capability adds nothing.
 func evaluateOne(capability *Capability, tree *config.Tree) (diagnostic.Diagnostic, bool) {
+	return evaluateOneWithRecord(capability, tree, StartLoadRecord())
+}
+
+func evaluateOneWithRecord(capability *Capability, tree *config.Tree, rec *LoadRecord) (diagnostic.Diagnostic, bool) {
 	if !capability.InUse(tree) {
 		return diagnostic.Diagnostic{}, false
 	}
@@ -410,26 +510,8 @@ func evaluateOne(capability *Capability, tree *config.Tree) (diagnostic.Diagnost
 		return forcedPresent(capability, result)
 	}
 
-	var text textbuf.Buffer
-	text.Str(capability.Subsystem)
 	if result.State == StateAbsent {
-		text.Str(": the kernel holds no ").Str(capability.Kernel).
-			Str(", which ").Str(capability.ConfigLeaf).Str(" requires")
-		if result.Reason != nil {
-			text.Str(": ").Err(result.Reason)
-		}
-		// A capability that only degrades its subsystem never refuses: the
-		// daemon starts, and the warning says what is lost.
-		severity := diagnostic.SeverityError
-		if capability.Degrades != "" {
-			severity = diagnostic.SeverityWarning
-			text.Str("; ze starts, and ").Str(capability.Degrades)
-		}
-		return diagnostic.Diagnostic{
-			Code:     capability.CodeAbsent,
-			Severity: severity,
-			Message:  text.String(),
-		}, true
+		return renderAbsentDiagnostic(capability, result, rec), true
 	}
 
 	reason := result.Reason
@@ -439,7 +521,9 @@ func evaluateOne(capability *Capability, tree *config.Tree) (diagnostic.Diagnost
 	if result.State == StateDenied {
 		return deniedDiagnostic(capability, reason), true
 	}
-	text.Str(": cannot determine whether the kernel holds ").Str(capability.Kernel).
+
+	var text textbuf.Buffer
+	text.Str(capability.Subsystem).Str(": cannot determine whether the kernel holds ").Str(capability.Kernel).
 		Str(", which ").Str(capability.ConfigLeaf).Str(" requires: ").Err(reason).
 		Str("; ze starts")
 	// A degrading capability's subsystem works either way, so the warning
@@ -453,6 +537,7 @@ func evaluateOne(capability *Capability, tree *config.Tree) (diagnostic.Diagnost
 		Code:     capability.CodeUnknown,
 		Severity: diagnostic.SeverityWarning,
 		Message:  text.String(),
+		Fix:      defaultCapFix,
 	}, true
 }
 
@@ -522,6 +607,7 @@ func checkFor(subsystem string) diagnostic.DoctorCheckFunc {
 		}
 
 		d, produced := evaluateOne(&found, tree)
+		// refuse-by-default: guards MustRegister -- evaluateOne returns produced=false when the subsystem is unused or the capability is present, so the registered doctor check emits no diagnostic
 		if !produced {
 			return nil
 		}
@@ -551,5 +637,35 @@ func validate(capability Capability) error {
 	if capability.Probe == nil {
 		return errors.New("missing probe for " + capability.Subsystem)
 	}
-	return nil
+	return validateModuleSource(capability)
+}
+
+func validateModuleSource(capability Capability) error {
+	switch capability.ModuleSource {
+	case SourceUnspecified:
+		return errors.New("missing module source for " + capability.Subsystem)
+	case SourceModules:
+		if len(capability.Modules) == 0 {
+			return errors.New("SourceModules requires at least one module name for " + capability.Subsystem)
+		}
+		for _, mod := range capability.Modules {
+			if mod == "" {
+				return errors.New("empty module name for " + capability.Subsystem)
+			}
+			if strings.TrimSpace(mod) != mod {
+				return errors.New("module name has surrounding whitespace for " + capability.Subsystem)
+			}
+			if strings.ContainsAny(mod, " \t\r\n") {
+				return errors.New("module name contains whitespace for " + capability.Subsystem)
+			}
+		}
+		return nil
+	case SourceBuiltIn, SourceZeKernelOnly:
+		if len(capability.Modules) > 0 {
+			return errors.New(capability.ModuleSource.String() + " capability must not declare modules for " + capability.Subsystem)
+		}
+		return nil
+	default:
+		return errors.New("invalid module source for " + capability.Subsystem)
+	}
 }

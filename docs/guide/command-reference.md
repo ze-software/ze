@@ -3613,6 +3613,31 @@ ze uninstall local --purge           # also remove config directory and database
 <!-- source: internal/plugins/local/ -- binary removal -->
 <!-- source: internal/plugins/systemd/ -- unit removal -->
 
+### ze kernel
+
+Load the Linux kernel modules declared by in-use features in the configuration
+when running on a vendor distribution kernel (a release not ending in `-ze`).
+On Ze's own `-ze` kernel, all networking features are built in and the command
+executes no external binary.
+
+```
+sudo ze kernel module load                               # Load modules for the stored active config
+sudo ze kernel module load --config /etc/ze/ze.conf      # Load modules for an explicit config file (or - for stdin)
+sudo ze kernel module load '|' json                      # Structured JSON output (also supports yaml, table)
+```
+
+Reads the same startup configuration tree as `ze start`, skips modules already
+present in `/proc/modules` or `modules.builtin`, and runs the host's configured
+`/proc/sys/kernel/modprobe` binary with a 10 s bound per module. Prints one row
+per required module (`loaded`, `present`, `failed` with stderr, `timed-out`, or
+`not-attempted`) and exits `0` whether or not a module failed (the daemon's
+start gate refuses missing capabilities); exits `1` only on usage errors or
+configuration read/parse errors. DEB and RPM package units invoke this command
+as a bounded root `ExecStartPre=+` and `ExecReload=+` pre-step so the long-lived
+daemon stays unprivileged.
+<!-- source: internal/component/kernelcap/loader/register_cmd.go -- init -->
+<!-- source: internal/component/kernelcap/loader/cmd_kernel_module.go -- runKernel, runKernelModuleLoad, KernelModuleLoadAnswer, KernelModuleRow -->
+
 
 ### ze passwd
 

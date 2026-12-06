@@ -9,6 +9,8 @@ const (
 	codeDoctorWireGuardUnknown         = "doctor-wireguard-unknown"
 	codeDoctorXFRMInterfaceUnavailable = "doctor-xfrm-interface-unavailable"
 	codeDoctorXFRMInterfaceUnknown     = "doctor-xfrm-interface-unknown"
+	codeDoctorIfaceMirrorUnavailable   = "doctor-iface-mirror-unavailable"
+	codeDoctorIfaceMirrorUnknown       = "doctor-iface-mirror-unknown"
 	codeDoctorIfaceNetlinkMonitorEmit  = "doctor-iface-netlink-monitor-emit"
 	exampleDoctorJSON                  = "ze doctor --json"
 )
@@ -56,6 +58,22 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"daemon and a refusal for a Docker host that runs Ze's labs. The message carries the reason.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-xfrm-interface-unknown"},
 		RelatedCodes: []string{codeDoctorXFRMInterfaceUnavailable},
+	},
+	{
+		Code:  codeDoctorIfaceMirrorUnavailable,
+		Title: "Interface traffic mirroring kernel support unavailable",
+		Description: "An interface configures traffic mirroring on the kernel backend, and the kernel lacks tc mirred / clsact / matchall support (CONFIG_NET_ACT_MIRRED: act_mirred, sch_ingress, cls_matchall). " +
+			"This is an ERROR: the daemon refuses to start. Remedy: load the required tc mirroring modules or run Ze's runtime kernel.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-iface-mirror-unavailable"},
+		RelatedCodes: []string{codeDoctorIfaceMirrorUnknown},
+	},
+	{
+		Code:  codeDoctorIfaceMirrorUnknown,
+		Title: "Interface traffic mirroring support could not be determined",
+		Description: "An interface configures traffic mirroring on the kernel backend and the probe for CONFIG_NET_ACT_MIRRED gave no verdict because the kernel module and config sources could not be read. " +
+			"This is a WARNING; the message carries the reason.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-iface-mirror-unknown"},
+		RelatedCodes: []string{codeDoctorIfaceMirrorUnavailable},
 	},
 	{
 		Code:        codeDoctorIfaceNetlinkMonitorEmit,

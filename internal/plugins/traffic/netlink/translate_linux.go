@@ -415,8 +415,8 @@ func formatTCHandle(h uint32) string {
 // that holds no tc classes, allowing readback to skip a wasted ClassList call.
 func isClasslessQdisc(q netlink.Qdisc) bool {
 	switch q.Type() {
-	case qdiscTypeNoqueue, "fq_codel", "pfifo_fast", "fq", "tbf", "sfq",
-		"netem", "clsact", "ingress", "pfifo", "bfifo", "codel",
+	case qdiscTypeNoqueue, qdiscTypeFQCodel, "pfifo_fast", "fq", qdiscTypeTBF, qdiscTypeSFQ,
+		qdiscTypeNetem, "clsact", "ingress", "pfifo", "bfifo", "codel",
 		"pie", "red", "choke":
 		return true
 	default:

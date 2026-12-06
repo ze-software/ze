@@ -465,7 +465,14 @@ availability, preflight, running-state, active-executable, stop, and removal
 callbacks. A successful stop returns the installation and recovery operations
 bound to the prior service state. The local plugin invokes those registrations
 without importing either sibling plugin.
+
+Linking the install package does not make `install` a command. The init plugin
+is always linked and imports it for the bootstrap seam alone, so the `install`
+root is registered by the first action a feature adds (`Register` or
+`RegisterDefault`), never from the package's `init`. A build that links no
+install action, such as `ze-stripped`, answers `unknown command: install`.
 <!-- source: cmd/ze/install/native.go -- NativeService, RegisterBootstrap, RegisterService -->
+<!-- source: cmd/ze/install/register.go -- registerRoot -->
 <!-- source: internal/plugins/init/register.go -- init -->
 <!-- source: internal/plugins/systemd/register.go -- init -->
 
@@ -496,18 +503,28 @@ service that was previously active. A fresh unit uses `BuildUnitFile`, writing
 `ReadWritePaths=<prefix>/lib/ze` alongside `ProtectSystem=true`, and
 `ze install systemd` transfers ownership of `<prefix>/lib/ze` and its version
 directories to `ze:ze` after creating the `ze` account so automatic updates
-can stage new version directories without root. Generated `ze.service` units
+can stage new version directories without root. `UnitSpec.LoadKernelModulesPreStep`
+is an explicit fail-closed opt-in (false by default, and ignored whenever
+`WritableZeHome` is non-empty) set only by `PackageUnitContent` for root-owned
+`/usr` `.deb`/`.rpm` package installs: when enabled with empty `WritableZeHome`,
+`BuildUnitFile` emits `ExecStartPre=+<binary> kernel module load` and a
+matching `ExecReload=+<binary> kernel module load` line before SIGHUP (derived
+from `KernelModuleLoadCommand`), leaving `User=ze`, `Group=ze`,
+`privilege.DaemonCapabilities()`, and `NoNewPrivileges=true` unchanged.
+Standalone `/usr/local` units omit the root pre-step so a `ze`-writable version
+tree is never executed as root. Generated `ze.service` units
 set `TimeoutStopSec=90` (derived from `rpc.DrainCeilingSeconds +
 rpc.DrainTeardownMarginSeconds`: 60 s drain ceiling plus 30 s teardown margin)
 and `KillMode=mixed` so systemd sends `SIGTERM` to `ze` alone rather than
 killing external plugins before the drain runs, while still sending `SIGKILL`
-to the whole cgroup on timeout. `ze doctor` inspects the effective unit values
+to the whole cgroup on timeout. `ze doctor` checks `ExecStartPre`, `ExecStart`,
+and `ExecReload` executables and inspects the effective unit values
 (`systemctl show -p TimeoutStopUSec -p KillMode ze`) and warns under
 `doctor-service-stop` if `TimeoutStopUSec` is below 90 s or `KillMode` is not
 `mixed`. Without a service manager, or with `--no-service`, installation prints
 the foreground start command.
-<!-- source: internal/plugins/systemd/unit.go -- UnitSpec, BuildUnitFile, stopTimeoutSeconds, stopKillMode -->
-<!-- source: internal/plugins/systemd/doctor.go -- checkServiceStop, checkServiceStopOutput -->
+<!-- source: internal/plugins/systemd/unit.go -- UnitSpec, BuildUnitFile, KernelModuleLoadCommand, stopTimeoutSeconds, stopKillMode -->
+<!-- source: internal/plugins/systemd/doctor.go -- checkServiceExecutable, checkServiceStop, checkServiceStopOutput -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Available, nativeService.Preflight, nativeService.Running, nativeService.ActiveExecutable, nativeService.Stop, nativeService.installSelected, nativeStoppedService.Restore -->
 <!-- source: internal/plugins/local/native_replace.go -- nativeRuntime.recoverInstall -->
 <!-- source: internal/plugins/local/native.go -- nativeRuntime.selectedService, nativeRuntime.install -->
@@ -521,7 +538,7 @@ owner. Symlinks and group or other write permissions (`0o022`) are refused
 everywhere before bootstrap, service stop, or unit installation. Foreground
 installation with `--no-service` retains support for a user-owned prefix.
 Explicit `ze install systemd` applies the same trust guard.
-<!-- source: internal/plugins/systemd/native_trust.go -- nativeService.trustedExecutable, nativeService.trustedVersionTree, nativeService.trustedNodeWithPolicy -->
+<!-- source: internal/plugins/systemd/native_trust.go -- nativeService.trustedExecutable, nativeService.trustedVersionTree, nativeService.trustedNodeWithPolicy, nativeService.verifyRootOwnedPackageInstall -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Preflight -->
 <!-- source: internal/plugins/systemd/cmd_install.go -- serviceRuntime.cmdInstall, serviceRuntime.chownZeHome -->
 
@@ -529,9 +546,15 @@ Preflight reads systemd's effective load state, fragment and ordered drop-in
 paths. Runtime units, masks, unsupported effective fragments and orphan
 unit-specific drop-ins refuse installation. Compatible global tuning remains
 supported. Indirect environment files, environment removal, root or mount
-overrides, execution hooks and alternate configuration arguments refuse the
-native path before mutation. Their administrator policy remains unchanged.
-<!-- source: internal/plugins/systemd/native_unit.go -- nativeService.effectiveUnit, validateNativePolicy -->
+overrides, arbitrary execution hooks (`ExecStartPre`, `ExecStartPost`,
+`ExecCondition`, `ExecStop`, `ExecStopPost`, or privileged `ExecReload`) and
+alternate configuration arguments refuse the native path before mutation. Ze's
+exact `KernelModuleLoadCommand` pre-step (`ExecStartPre=+` and first
+`ExecReload=+` before SIGHUP) is admitted only for verified root-owned `/usr`
+package installs (`/usr/bin/ze` with root-owned `/usr/lib/ze` and no
+`ReadWritePaths` override), never for `/usr/local` standalone installs. Their
+administrator policy remains unchanged.
+<!-- source: internal/plugins/systemd/native_unit.go -- nativeService.effectiveUnit, validateNativePolicy, admitsKernelModulePreStep -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.compatibleUnit -->
 <!-- source: internal/plugins/systemd/doctor.go -- parseServiceUnit -->
 
@@ -577,3 +600,4 @@ ownership check.
 | There is no install.sh. The Linux tarball holds its files under the paths where they are installed, so extracting it puts every file in the right location, and the ze launcher script carries the install and uninstall functions itself. In Thomas's words (voice-transcribed): "I don't think we need an install.sh; we just need a tar with absolute path for installation, and people can get directly files in the right location.", "I don't want an install.sh , That way we have a script for ze so that can be built inside of it." This reverses install.sh as a release artifact, agreed on 2026-09-28 | An install.sh, or any other separate installer script, as a release artifact. A tarball whose files must be moved after it is extracted | plan/release/delivery/spec-release-build.md | 2026-11-28 |
 | Ze does not require root to run. It runs as the ze user, provided the capabilities its programs need are available, and the version directories live where the ze user can write, so that user installs a version and an automatic update needs no operator. In Thomas's words (voice-transcribed), asked who installs a self-update when Ze runs as its service, (A) the daemon downloads and verifies and root installs with one command, (B) A plus a root-owned helper, or (C) version directories live where user ze can write, fully automatic: "C We do not require root users to run Ze. It could be run as a Ze user, provided the capability required to run the programs is available." | Requiring root to run Ze, or an operator to install an update. Refusing a version directory only because the ze user, and not root, owns it | plan/release/delivery/spec-release-build.md | 2026-11-28 |
 | A first-release version directory holds ze alone: the VPP folder beside ze (/usr/lib/ze/<release>/vpp/ on a package install, the same under /usr/local) exists only from the release that ships Ze's VPP, because VPP is post-release. In Thomas's words (voice-transcribed): "VPP is for post-release", "yes we do not have the time to complete VPP before the release" | A first-release version directory, package or tarball that holds a VPP folder | plan/release/delivery/spec-release-build.md | 2026-11-28 |
+| On vendor Linux kernels, the generated ze.service unit emits the root-privileged kernel-module loading pre-step (`ExecStartPre=+` and the matching `ExecReload` pre-step) only for package installs where the version tree under `/usr/lib/ze` is root-owned; standalone `/usr/local` installs where user `ze` owns `/usr/local/lib/ze` for automatic updates omit the root pre-step and refuse missing modules with the `sudo modprobe` commands. In Thomas's words, choosing between (a) root pre-step only on root-owned `/usr` package installs, (b) root pre-step on `/usr/local` too, or (c) `CAP_SYS_MODULE` everywhere: "a" | Running the launcher as root in a systemd unit pre-step when `/usr/local/lib/ze` is writable by user `ze`, or granting `CAP_SYS_MODULE` to the long-lived daemon service | plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md | 2026-12-06 |

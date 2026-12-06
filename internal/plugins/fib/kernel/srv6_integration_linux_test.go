@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"net/netip"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/kernelrelease"
 )
 
 const (
@@ -75,7 +75,7 @@ func srv6ForwardTTLPatched(t *testing.T) bool {
 	encap := kernelcap.SRv6Encap()
 	probe := kernelcap.SRv6ForwardTTL()
 	t.Logf("kernel %s: srv6-forward-ttl %v (%v)", release, probe.State, probe.Reason)
-	if strings.HasSuffix(release, "-ze") {
+	if kernelrelease.IsZe(release) {
 		require.Equal(t, kernelcap.StatePresent, probe.State,
 			"Ze kernel %s must carry CONFIG_IPV6_SEG6_FORWARD_TTL (%v)", release, probe.Reason)
 		return true
@@ -110,7 +110,7 @@ func srv6ForwardFragPatched(t *testing.T) bool {
 	encap := kernelcap.SRv6Encap()
 	probe := kernelcap.SRv6ForwardFrag()
 	t.Logf("kernel %s: srv6-forward-frag %v (%v)", release, probe.State, probe.Reason)
-	if strings.HasSuffix(release, "-ze") {
+	if kernelrelease.IsZe(release) {
 		require.Equal(t, kernelcap.StatePresent, probe.State,
 			"Ze kernel %s must carry CONFIG_IPV6_SEG6_FORWARD_FRAG (%v)", release, probe.Reason)
 		return true

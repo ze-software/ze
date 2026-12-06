@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/core/kernelrelease"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	buildhostdriver "github.com/ze-software/ze/internal/le/build/hostdriver"
@@ -529,7 +530,13 @@ func cachedKernelRelease(cache, version, builder string) (string, error) {
 			Str(": ").Err(err).Str("; installed under a bare release it would replace another kernel of that name.").
 			Str(" gokrazy/kernel/runtime.config declares the suffix. Rebuild it with:\n").Str(runtimeKernelRebuild(builder)).String())
 	}
-	if !strings.HasSuffix(release, suffix) {
+	if suffix != kernelrelease.Suffix {
+		var tb textbuf.Buffer
+		return "", errors.New(tb.Str("the runtime kernel in ").Str(cache).Str(" is release ").Str(release).
+			Str(", whose CONFIG_LOCALVERSION is ").Str(suffix).Str(", not ").Str(kernelrelease.Suffix).
+			Str(" (gokrazy/kernel/runtime.config). Rebuild it with:\n").Str(runtimeKernelRebuild(builder)).String())
+	}
+	if !kernelrelease.IsZe(release) {
 		var tb textbuf.Buffer
 		return "", errors.New(tb.Str("the runtime kernel in ").Str(cache).Str(" is release ").Str(release).
 			Str(", which does not end with its CONFIG_LOCALVERSION ").Str(suffix).

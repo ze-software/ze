@@ -268,3 +268,218 @@ func TestUnitRunsLauncher(t *testing.T) {
 		t.Fatalf("package unit must not emit ReadWritePaths:\n%s", pkgUnit)
 	}
 }
+
+// TestUnitFileLoadsKernelModulesAsRootBeforeStart verifies AC-15 and Q-5 (a):
+// the root kernel-module pre-step is emitted only when LoadKernelModulesPreStep
+// is explicitly set and WritableZeHome is empty (root-owned /usr package
+// installs), while default zero-value UnitSpec and standalone /usr/local
+// installs omit it and the daemon's own privileges remain unchanged.
+//
+// VALIDATES: spec-ze-loads-kernel-modules-on-vendor-kernels AC-15 and Q-5 (a).
+// PREVENTS: executing a ze-writable /usr/local launcher as root, failing open
+// on a zero-value UnitSpec, or granting CAP_SYS_MODULE to the long-lived daemon.
+func TestUnitFileLoadsKernelModulesAsRootBeforeStart(t *testing.T) {
+	const pkgBinary = "/usr/bin/ze"
+	const wantPreStep = "+/usr/bin/ze kernel module load"
+	if got := KernelModuleLoadCommand(pkgBinary); got != wantPreStep {
+		t.Fatalf("KernelModuleLoadCommand(%q) = %q, want %q", pkgBinary, got, wantPreStep)
+	}
+
+	pkgUnit := BuildUnitFile(UnitSpec{
+		BinaryPath:               pkgBinary,
+		ConfigDir:                "/etc/ze",
+		LoadKernelModulesPreStep: true,
+	})
+	wantStartPre := "ExecStartPre=" + wantPreStep + "\n"
+	wantStart := "ExecStart=/bin/sh -c 'trap \"\" HUP; exec " + pkgBinary + " start'\n"
+	wantReloadPre := "ExecReload=" + wantPreStep + "\n"
+	wantReloadHUP := "ExecReload=" + execReloadSIGHUP + "\n"
+
+	startPreIdx := strings.Index(pkgUnit, wantStartPre)
+	startIdx := strings.Index(pkgUnit, wantStart)
+	if startPreIdx < 0 || startIdx < 0 || startPreIdx >= startIdx {
+		t.Fatalf("packaged unit must emit %q before %q:\n%s", wantStartPre, wantStart, pkgUnit)
+	}
+	reloadPreIdx := strings.Index(pkgUnit, wantReloadPre)
+	reloadHUPIdx := strings.Index(pkgUnit, wantReloadHUP)
+	if reloadPreIdx < 0 || reloadHUPIdx < 0 || reloadPreIdx >= reloadHUPIdx {
+		t.Fatalf("packaged unit must emit %q before %q:\n%s", wantReloadPre, wantReloadHUP, pkgUnit)
+	}
+
+	assertContains(t, pkgUnit, "User=ze\n")
+	assertContains(t, pkgUnit, "Group=ze\n")
+	assertContains(t, pkgUnit, "AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_BPF\n")
+	assertContains(t, pkgUnit, "CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_BPF\n")
+	assertContains(t, pkgUnit, "NoNewPrivileges=true\n")
+	assertContains(t, pkgUnit, "ProtectSystem=true\n")
+	assertContains(t, pkgUnit, "ProtectHome=true\n")
+	if strings.Contains(pkgUnit, "CAP_SYS_MODULE") {
+		t.Fatalf("packaged unit must not grant CAP_SYS_MODULE:\n%s", pkgUnit)
+	}
+	if strings.Contains(pkgUnit, "ReadWritePaths=") {
+		t.Fatalf("packaged unit must not emit ReadWritePaths:\n%s", pkgUnit)
+	}
+
+	// Default zero-value UnitSpec fails closed (no root pre-step).
+	for _, spec := range []UnitSpec{
+		{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"},
+		{BinaryPath: pkgBinary, ConfigDir: "/etc/ze"},
+	} {
+		unit := BuildUnitFile(spec)
+		if strings.Contains(unit, "ExecStartPre=") || strings.Contains(unit, "kernel module load") {
+			t.Fatalf("default UnitSpec(%q) must omit root pre-step:\n%s", spec.BinaryPath, unit)
+		}
+	}
+
+	// Defense in depth: WritableZeHome != "" suppresses the pre-step even when
+	// LoadKernelModulesPreStep is set.
+	standaloneUnit := BuildUnitFile(UnitSpec{
+		BinaryPath:               "/usr/local/bin/ze",
+		ConfigDir:                "/etc/ze",
+		WritableZeHome:           "/usr/local/lib/ze",
+		LoadKernelModulesPreStep: true,
+	})
+	if strings.Contains(standaloneUnit, "ExecStartPre=") || strings.Contains(standaloneUnit, "kernel module load") {
+		t.Fatalf("standalone unit with WritableZeHome must omit root pre-step:\n%s", standaloneUnit)
+	}
+	assertContains(t, standaloneUnit, "ReadWritePaths=/usr/local/lib/ze\n")
+}
+
+// TestValidateNativePolicyKernelModulePreStep verifies that
+// validateNativePolicy admits Ze's exact kernel-module loading pre-step only
+// for verified root-owned /usr package installs with no ReadWritePaths override,
+// while continuing to refuse /usr/local root pre-steps and arbitrary
+// ExecStartPre or privileged ExecReload directives.
+//
+// VALIDATES: spec-ze-loads-kernel-modules-on-vendor-kernels AC-15 and Q-5 (a).
+// PREVENTS: admitting root execution of a ze-writable /usr/local binary or
+// relaxing the native unit policy to allow arbitrary ExecStartPre commands.
+func TestValidateNativePolicyKernelModulePreStep(t *testing.T) {
+	pkgUnit := BuildUnitFile(UnitSpec{
+		BinaryPath:               "/usr/bin/ze",
+		ConfigDir:                "/etc/ze",
+		LoadKernelModulesPreStep: true,
+	})
+
+	t.Run("accepts verified root-owned /usr package unit with Ze pre-step", func(t *testing.T) {
+		if err := validateNativePolicy([]byte(pkgUnit), "/usr/bin/ze", "/etc/ze", true); err != nil {
+			t.Fatalf("packaged unit refused: %v", err)
+		}
+	})
+
+	t.Run("refuses /usr package unit when root ownership is not verified", func(t *testing.T) {
+		err := validateNativePolicy([]byte(pkgUnit), "/usr/bin/ze", "/etc/ze", false)
+		if err == nil {
+			t.Fatal("unverified /usr pre-step accepted")
+		}
+		if !strings.Contains(err.Error(), "ExecStartPre") {
+			t.Fatalf("error %q does not name ExecStartPre", err.Error())
+		}
+	})
+
+	t.Run("refuses /usr/local standalone unit with root pre-step", func(t *testing.T) {
+		standaloneWithPreStep := BuildUnitFile(UnitSpec{
+			BinaryPath:               "/usr/local/bin/ze",
+			ConfigDir:                "/etc/ze",
+			LoadKernelModulesPreStep: true,
+		})
+		for _, allow := range []bool{false, true} {
+			if err := validateNativePolicy([]byte(standaloneWithPreStep), "/usr/local/bin/ze", "/etc/ze", allow); err == nil {
+				t.Fatalf("/usr/local root pre-step accepted with allowRootPreStep=%v", allow)
+			}
+		}
+	})
+
+	t.Run("refuses /usr unit with ReadWritePaths alongside root pre-step", func(t *testing.T) {
+		withRW := pkgUnit + "\n[Service]\nReadWritePaths=/usr/lib/ze\n"
+		if err := validateNativePolicy([]byte(withRW), "/usr/bin/ze", "/etc/ze", true); err == nil {
+			t.Fatal("unit with ReadWritePaths and root pre-step accepted")
+		}
+	})
+
+	t.Run("refuses arbitrary ExecStartPre", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			binary string
+			allow  bool
+			unit   string
+		}{
+			{
+				name:   "standalone arbitrary ExecStartPre",
+				binary: "/usr/local/bin/ze",
+				allow:  false,
+				unit:   BuildUnitFile(UnitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"}) + "\n[Service]\nExecStartPre=/bin/true\n",
+			},
+			{
+				name:   "package arbitrary ExecStartPre",
+				binary: "/usr/bin/ze",
+				allow:  true,
+				unit:   BuildUnitFile(UnitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"}) + "\n[Service]\nExecStartPre=/bin/true\n",
+			},
+			{
+				name:   "package extra ExecStartPre after Ze pre-step",
+				binary: "/usr/bin/ze",
+				allow:  true,
+				unit:   pkgUnit + "\n[Service]\nExecStartPre=/bin/true\n",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				err := validateNativePolicy([]byte(tc.unit), tc.binary, "/etc/ze", tc.allow)
+				if err == nil {
+					t.Fatalf("%s accepted", tc.name)
+				}
+				if !strings.Contains(err.Error(), "ExecStartPre") {
+					t.Fatalf("error %q does not name ExecStartPre", err.Error())
+				}
+			})
+		}
+	})
+
+	t.Run("refuses arbitrary or misordered privileged ExecReload", func(t *testing.T) {
+		base := BuildUnitFile(UnitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
+		for _, override := range []string{
+			"ExecReload=\nExecReload=+/bin/true\n",
+			"ExecReload=\nExecReload=!/bin/true\n",
+			"ExecReload=\nExecReload=-+/bin/true\n",
+			"ExecReload=\nExecReload=" + execReloadSIGHUP + "\nExecReload=" + KernelModuleLoadCommand("/usr/bin/ze") + "\n",
+		} {
+			err := validateNativePolicy([]byte(base+"\n[Service]\n"+override), "/usr/bin/ze", "/etc/ze", true)
+			if err == nil {
+				t.Fatalf("privileged ExecReload override accepted:\n%s", override)
+			}
+			if !strings.Contains(err.Error(), "ExecReload") {
+				t.Fatalf("error %q does not name ExecReload", err.Error())
+			}
+		}
+
+		localBase := BuildUnitFile(UnitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
+		localReloadOverride := "ExecReload=\nExecReload=" + KernelModuleLoadCommand("/usr/local/bin/ze") + "\nExecReload=" + execReloadSIGHUP + "\n"
+		if err := validateNativePolicy([]byte(localBase+"\n[Service]\n"+localReloadOverride), "/usr/local/bin/ze", "/etc/ze", true); err == nil {
+			t.Fatal("/usr/local privileged ExecReload pre-step accepted")
+		}
+	})
+
+	t.Run("accepts standalone /usr/local unit with WritableZeHome and no pre-step", func(t *testing.T) {
+		standalone := BuildUnitFile(UnitSpec{
+			BinaryPath:     "/usr/local/bin/ze",
+			ConfigDir:      "/etc/ze",
+			WritableZeHome: "/usr/local/lib/ze",
+		})
+		if err := validateNativePolicy([]byte(standalone), "/usr/local/bin/ze", "/etc/ze", false); err != nil {
+			t.Fatalf("standalone unit refused: %v", err)
+		}
+	})
+
+	t.Run("accepts custom config directory and refuses mismatch", func(t *testing.T) {
+		customUnit := BuildUnitFile(UnitSpec{
+			BinaryPath: "/opt/ze/bin/ze",
+			ConfigDir:  "/opt/ze/etc",
+		})
+		if err := validateNativePolicy([]byte(customUnit), "/opt/ze/bin/ze", "/opt/ze/etc", false); err != nil {
+			t.Fatalf("custom config dir unit refused: %v", err)
+		}
+		if err := validateNativePolicy([]byte(customUnit), "/opt/ze/bin/ze", "/etc/ze", false); err == nil {
+			t.Fatal("mismatched config dir unit accepted")
+		}
+	})
+}

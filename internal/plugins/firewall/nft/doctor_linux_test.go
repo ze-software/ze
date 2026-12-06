@@ -1,27 +1,51 @@
 //go:build linux
 
-// Design: docs/architecture/core-design.md -- the readiness check the kernel firewall backend owns
-// Detail: doctor_linux.go -- checkFirewallNftables and its registration
+// Design: docs/architecture/doctor-and-health-checks.md -- the kernel capability tier
+// Detail: kernelcap_linux.go -- firewall-nftables enrolment and its doctor check
 
 package firewallnft
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/env"
 )
 
-// withLoadedModules stands in a kernel whose module list is exactly names.
+const firewallNftablesDoctorCheckName = "kernel-capability-firewall-nftables"
+
+// firewallNftablesDoctorCheck looks up the doctor check registered by the
+// firewall-nftables kernelcap enrolment.
+func firewallNftablesDoctorCheck(t *testing.T) diagnostic.DoctorCheck {
+	t.Helper()
+	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhasePostConfig) {
+		if check.Name == firewallNftablesDoctorCheckName {
+			return check
+		}
+	}
+	t.Fatalf("doctor check %q is not registered for phase %q", firewallNftablesDoctorCheckName, diagnostic.DoctorPhasePostConfig)
+	return diagnostic.DoctorCheck{}
+}
+
+// withLoadedModules writes a fixture /proc/modules file listing names and
+// points ze.test.doctor.modules-file at it for the duration of the test.
 func withLoadedModules(t *testing.T, names ...string) {
 	t.Helper()
-	previous := nftLoadedModules
-	loaded := make(map[string]bool, len(names))
+	var content string
 	for _, name := range names {
-		loaded[name] = true
+		content += name + " 12345 0 - Live 0x0000000000000000\n"
 	}
-	nftLoadedModules = func() map[string]bool { return loaded }
-	t.Cleanup(func() { nftLoadedModules = previous })
+	path := filepath.Join(t.TempDir(), "modules")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write fixture modules file: %v", err)
+	}
+	t.Setenv("ze.test.doctor.modules-file", path)
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
 }
 
 // firewallTree builds the smallest config that carries a firewall block, on
@@ -35,81 +59,80 @@ func firewallTree(backend string) *config.Tree {
 	return tree
 }
 
-// TestCheckFirewallNftablesWarnsWithoutTheModule drives the check over a
-// firewall config on a kernel that has not loaded nf_tables, on the default
-// backend and on the named one.
+// TestCheckFirewallNftablesWarnsWithoutTheModule drives the enrolled
+// firewall-nftables doctor check over a firewall config when nf_tables is
+// absent, on the default backend and on the named kernel backend.
 //
-// VALIDATES: doctor-firewall-nftables at warning severity in both cases.
+// VALIDATES: doctor-firewall-nftables at error severity with a fix in both cases.
 // PREVENTS: nftables kernel support gaps being missed until firewall apply.
 func TestCheckFirewallNftablesWarnsWithoutTheModule(t *testing.T) {
-	withLoadedModules(t)
+	t.Cleanup(kernelcap.ForceAnswersForTest("firewall-nftables=absent"))
+	check := firewallNftablesDoctorCheck(t)
 
 	for _, backend := range []string{"", "kernel"} {
-		diags := checkFirewallNftables(diagnostic.DoctorCheckContext{Tree: firewallTree(backend)})
+		diags := check.Check(diagnostic.DoctorCheckContext{Tree: firewallTree(backend)})
 		if len(diags) != 1 {
 			t.Fatalf("backend %q: diagnostics = %d, want 1: %+v", backend, len(diags), diags)
 		}
-		if diags[0].Code != codeFirewallNftables || diags[0].Severity != diagnostic.SeverityWarning {
-			t.Fatalf("backend %q: diagnostic = %s/%s, want %s at warning", backend, diags[0].Code, diags[0].Severity, codeFirewallNftables)
+		if diags[0].Code != codeFirewallNftables || diags[0].Severity != diagnostic.SeverityError {
+			t.Fatalf("backend %q: diagnostic = %s/%s, want %s at error", backend, diags[0].Code, diags[0].Severity, codeFirewallNftables)
+		}
+		if diags[0].Fix == "" {
+			t.Fatalf("backend %q: diagnostic %s carries no Fix", backend, diags[0].Code)
 		}
 	}
 }
 
 // TestCheckFirewallNftablesIsSilentOffThisBackend is the negative half: a
 // loaded module, another backend, no firewall block, and no config each name
-// no dependency on nf_tables.
+// no missing dependency on nf_tables.
 //
 // VALIDATES: no diagnostic in each case.
-// PREVENTS: an nf_tables warning on a box programmed through VPP, or on one
+// PREVENTS: an nf_tables error on a box programmed through VPP, or on one
 // whose kernel already carries the module.
 func TestCheckFirewallNftablesIsSilentOffThisBackend(t *testing.T) {
-	withLoadedModules(t, nftModule)
-	if diags := checkFirewallNftables(diagnostic.DoctorCheckContext{Tree: firewallTree("")}); len(diags) != 0 {
-		t.Fatalf("module loaded: diagnostics = %d, want 0", len(diags))
+	check := firewallNftablesDoctorCheck(t)
+
+	withLoadedModules(t, "nf_tables")
+	if diags := check.Check(diagnostic.DoctorCheckContext{Tree: firewallTree("")}); len(diags) != 0 {
+		t.Fatalf("module loaded: diagnostics = %d, want 0: %+v", len(diags), diags)
 	}
 
-	withLoadedModules(t)
-	if diags := checkFirewallNftables(diagnostic.DoctorCheckContext{Tree: firewallTree("vpp")}); len(diags) != 0 {
+	t.Cleanup(kernelcap.ForceAnswersForTest("firewall-nftables=absent"))
+	if diags := check.Check(diagnostic.DoctorCheckContext{Tree: firewallTree("vpp")}); len(diags) != 0 {
 		t.Fatalf("vpp backend: diagnostics = %d, want 0", len(diags))
 	}
-	if diags := checkFirewallNftables(diagnostic.DoctorCheckContext{Tree: config.NewTree()}); len(diags) != 0 {
+	if diags := check.Check(diagnostic.DoctorCheckContext{Tree: config.NewTree()}); len(diags) != 0 {
 		t.Fatalf("no firewall block: diagnostics = %d, want 0", len(diags))
 	}
-	if diags := checkFirewallNftables(diagnostic.DoctorCheckContext{}); len(diags) != 0 {
+	if diags := check.Check(diagnostic.DoctorCheckContext{}); len(diags) != 0 {
 		t.Fatalf("nil tree: diagnostics = %d, want 0", len(diags))
 	}
 }
 
 // TestNftDoctorCheckRegistered asks the registry the doctor runner reads
-// whether it holds this backend's check, at the phase and order the
-// declaration states, and whether the code it emits resolves for `ze show diagnostic`.
+// whether it holds the firewall-nftables capability check at the phase, order,
+// and component the enrolment states, and whether its diagnostic codes resolve
+// for `ze show diagnostic`.
 //
-// VALIDATES: the init() in register_linux.go installed the check and the
-// registry accepted it.
+// VALIDATES: register_kernelcap_linux.go enrolled firewall-nftables and its
+// doctor check and diagnostic codes are registered.
 // PREVENTS: a check that `ze doctor` stopped running while its unit tests
 // stayed green.
 func TestNftDoctorCheckRegistered(t *testing.T) {
-	want := nftDoctorCheck
-	var found *diagnostic.DoctorCheck
-	checks := diagnostic.DoctorChecksForPhase(want.Phase)
-	for i := range checks {
-		if checks[i].Name == want.Name {
-			found = &checks[i]
-			break
-		}
+	found := firewallNftablesDoctorCheck(t)
+	if found.Order != 755 {
+		t.Fatalf("order = %d, want 755", found.Order)
 	}
-	if found == nil {
-		t.Fatalf("doctor check %q is not registered for phase %q", want.Name, want.Phase)
-	}
-	if found.Order != want.Order {
-		t.Fatalf("order = %d, want %d", found.Order, want.Order)
-	}
-	if found.Component != want.Component {
-		t.Fatalf("component = %q, want %q", found.Component, want.Component)
+	if found.Component != kernelcapComponent {
+		t.Fatalf("component = %q, want %q", found.Component, kernelcapComponent)
 	}
 
 	diagnostic.RegisterBuiltinCodes()
 	if diagnostic.Lookup(codeFirewallNftables) == nil {
 		t.Fatalf("diagnostic code %q is not registered", codeFirewallNftables)
+	}
+	if diagnostic.Lookup(codeFirewallNftablesUnknown) == nil {
+		t.Fatalf("diagnostic code %q is not registered", codeFirewallNftablesUnknown)
 	}
 }

@@ -53,7 +53,12 @@ func checkConntrackTracking(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDi
 	if ct == nil {
 		return nil
 	}
-	if enabled, ok := ct.Get("enabled"); !ok || enabled != "true" {
+	enabled, ok := ct.Get("enabled")
+	// refuse-by-default: guards startFlowSubsystems -- an unset flow-export conntrack enabled leaf keeps its YANG default false, so startFlowSubsystems starts no conntrack worker
+	if !ok {
+		return nil
+	}
+	if enabled != configBoolTrue {
 		return nil
 	}
 	if nfConntrackAvailable() {

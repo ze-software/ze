@@ -23,6 +23,27 @@ var _ = env.MustRegister(env.EnvEntry{
 	Private:     true,
 })
 
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         testOSReleaseEnv,
+	Type:        envTypeString,
+	Description: "Override /etc/os-release path for kernel module loader functional tests (zetest builds only)",
+	Private:     true,
+})
+
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         testModulesRootEnv,
+	Type:        envTypeString,
+	Description: "Override /lib/modules root path for kernel module loader functional tests (zetest builds only)",
+	Private:     true,
+})
+
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         testSelfStatusEnv,
+	Type:        envTypeString,
+	Description: "Override /proc/self/status path for kernel module loader functional tests (zetest builds only)",
+	Private:     true,
+})
+
 // forceGrammar is the forced-answer grammar the variable's description shows,
 // <subsystem>=<present|absent|...>[,...], built from forcedStates (probe.go).
 func forceGrammar() string {
@@ -36,4 +57,22 @@ func forceGrammar() string {
 // forcedAnswersFromEnv returns the variable's forced-answer list.
 func forcedAnswersFromEnv() string {
 	return env.Get(forceEnv)
+}
+
+// TestOSReleasePath returns the fixture os-release override path in zetest
+// builds, or "" when unset.
+func TestOSReleasePath() string {
+	return env.Get(testOSReleaseEnv)
+}
+
+// TestModulesRoot returns the fixture /lib/modules root override path in zetest
+// builds, or "" when unset.
+func TestModulesRoot() string {
+	return env.Get(testModulesRootEnv)
+}
+
+// TestSelfStatusPath returns the fixture /proc/self/status override path in
+// zetest builds, or "" when unset.
+func TestSelfStatusPath() string {
+	return env.Get(testSelfStatusEnv)
 }

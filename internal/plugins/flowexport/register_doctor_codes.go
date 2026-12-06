@@ -6,6 +6,8 @@ import "github.com/ze-software/ze/internal/core/diagnostic"
 
 const (
 	codeDoctorFlowexportConntrackUnavailable        = "doctor-flowexport-conntrack-unavailable"
+	codeDoctorFlowexportConntrackKernelUnavailable  = "doctor-flowexport-conntrack-kernel-unavailable"
+	codeDoctorFlowexportConntrackKernelUnknown      = "doctor-flowexport-conntrack-kernel-unknown"
 	codeDoctorFlowexportConntrackDestroyUnavailable = "doctor-flowexport-conntrack-destroy-unavailable"
 	codeDoctorFlowexportSamplingTeardownFailed      = "doctor-flowexport-sampling-teardown-failed"
 	codeDoctorFlowexportBootClockUnread             = "doctor-flowexport-boot-clock-unread"
@@ -23,6 +25,20 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "flow-export conntrack table unavailable",
 		Description: "flow-export conntrack export is enabled but nf_conntrack is not loaded (nothing -- no firewall/NAT rule, no modprobe -- pulled it in), so the ctnetlink dump reads an empty table. The recent-flow ring stays empty and DDoS characterization degrades to generic-flood with no discriminating vector. Load nf_conntrack (a firewall or NAT rule does this) so per-flow records are available.",
 		Examples:    []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorFlowexportConntrackUnavailable},
+	},
+	{
+		Code:         codeDoctorFlowexportConntrackKernelUnavailable,
+		Title:        "flow-export conntrack netlink kernel support unavailable",
+		Description:  "flow-export conntrack export is enabled on the kernel backend, and the kernel lacks conntrack netlink support (CONFIG_NF_CT_NETLINK: nf_conntrack, nf_conntrack_netlink). This is an ERROR: the daemon refuses to start. Remedy: load nf_conntrack and nf_conntrack_netlink or run Ze's runtime kernel.",
+		Examples:     []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorFlowexportConntrackKernelUnavailable},
+		RelatedCodes: []string{codeDoctorFlowexportConntrackKernelUnknown},
+	},
+	{
+		Code:         codeDoctorFlowexportConntrackKernelUnknown,
+		Title:        "flow-export conntrack netlink kernel support could not be determined",
+		Description:  "flow-export conntrack export is enabled and the probe for CONFIG_NF_CT_NETLINK gave no verdict because the kernel module and config sources could not be read. This is a WARNING; the message carries the reason.",
+		Examples:     []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorFlowexportConntrackKernelUnknown},
+		RelatedCodes: []string{codeDoctorFlowexportConntrackKernelUnavailable},
 	},
 	{
 		Code:        codeDoctorFlowexportConntrackDestroyUnavailable,

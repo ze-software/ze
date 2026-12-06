@@ -11,7 +11,8 @@ package ifacenetlink
 import "github.com/ze-software/ze/internal/component/kernelcap"
 
 func init() {
-	for _, capability := range ifaceKernelCapabilities() {
-		kernelcap.MustRegister(capability)
+	caps := ifaceKernelCapabilities()
+	for i := range caps {
+		kernelcap.MustRegister(caps[i])
 	}
 }

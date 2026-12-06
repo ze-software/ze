@@ -13,7 +13,8 @@ import "github.com/ze-software/ze/internal/component/kernelcap"
 
 //nolint:gochecknoinits // registration: the kernel capability registry names no feature, so the capability's owner enrolls it
 func init() {
-	for _, capability := range containerKernelCapabilities() {
-		kernelcap.MustRegister(capability)
+	caps := containerKernelCapabilities()
+	for i := range caps {
+		kernelcap.MustRegister(caps[i])
 	}
 }

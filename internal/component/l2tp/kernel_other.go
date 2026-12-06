@@ -14,8 +14,7 @@ import (
 )
 
 // kernelWorker is nil on non-Linux platforms. The reactor checks for nil
-// before enqueueing events, and the subsystem skips module probing and
-// worker creation.
+// before enqueueing events, and the subsystem skips worker creation.
 type kernelWorker struct{}
 
 // Enqueue is a no-op on non-Linux. Satisfies the reactor's call site.
@@ -54,10 +53,6 @@ func (w *kernelWorker) signalStop() {}
 
 // Start is a no-op on non-Linux.
 func (w *kernelWorker) Start() {}
-
-// probeKernelModules is a no-op on non-Linux. L2TP kernel integration
-// is Linux-only; other platforms run without data plane acceleration.
-func probeKernelModules() error { return nil }
 
 // newSubsystemKernelWorker returns a nil worker and errNoKernelDataPlane on
 // non-Linux. The reactor checks for nil before using the worker, so the

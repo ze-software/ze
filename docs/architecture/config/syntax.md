@@ -2674,6 +2674,20 @@ change takes.
 <!-- source: internal/component/sysrib/fibimport.go -- parseFIBImportConfig, applyFIBImport -->
 <!-- source: internal/component/sysrib/route_view_worker_operations.go -- ApplyConfiguration, configure, flush -->
 
+### Conntrack helper modules
+
+Configured helpers under `system conntrack module` are validated against the YANG
+enumeration (`CheckConntrackModule`). Kernel module availability for each helper
+(`nf_conntrack_<helper>`) is declared via the `conntrack-helper-*` kernel
+capability enrolments (`conntrackHelperKernelCapabilities`) rather than an ad-hoc
+`modprobe` call in `applyConntrackConfig`: on Ze's `-ze` kernel every helper is
+built in, and on vendor kernels `internal/component/kernelcap/loader` loads any
+missing helper modules before the capability start gate runs. `LoadedConntrackModules`
+continues to inspect `/proc/modules` for `show firewall conntrack`.
+
+<!-- source: internal/component/config/system/kernelcap_linux.go -- conntrackHelperKernelCapabilities, conntrackHelperCapability -->
+<!-- source: internal/component/config/system/conntrack_linux.go -- LoadedConntrackModules -->
+
 ## Custom YANG Extensions
 
 Ze defines custom extensions in `ze-extensions.yang` that control config parsing, validation, and UI behavior:

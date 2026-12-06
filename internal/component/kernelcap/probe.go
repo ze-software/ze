@@ -36,6 +36,13 @@ const (
 	// (probe_force_shipped.go), so it is not an operator override.
 	forceEnv = "ze.test.kernelcap.force"
 
+	// testOSReleaseEnv, testModulesRootEnv, and testSelfStatusEnv override
+	// vendor-kernel loader inputs in zetest builds only (probe_force_zetest.go);
+	// shipped builds never register or read them (probe_force_shipped.go).
+	testOSReleaseEnv   = "ze.test.kernelcap.os-release"
+	testModulesRootEnv = "ze.test.kernelcap.modules-root"
+	testSelfStatusEnv  = "ze.test.kernelcap.self-status"
+
 	envTypeString = "string"
 )
 

@@ -540,3 +540,70 @@ func TestParseServiceUnitExecReloadResets(t *testing.T) {
 		t.Fatalf("execReload = %q, want [/bin/sh]", unit.execReload)
 	}
 }
+
+// TestParseServiceUnitExecStartPreResets reads a unit whose drop-in clears
+// ExecStartPre and sets Ze's prefixed pre-step.
+//
+// VALIDATES: systemd list semantics for ExecStartPre and prefix stripping on
+// the executable path while preserving the exact value for policy checks.
+// PREVENTS: doctor or native policy rejecting valid resets or missing the
+// executable behind the + prefix.
+func TestParseServiceUnitExecStartPreResets(t *testing.T) {
+	unit := parseServiceUnit([]byte("[Service]\nExecStartPre=/bin/true\nExecStartPre=\nExecStartPre=+/usr/bin/ze kernel module load\n"))
+	if len(unit.execStartPre) != 1 || unit.execStartPre[0] != "/usr/bin/ze" {
+		t.Fatalf("execStartPre = %q, want [/usr/bin/ze]", unit.execStartPre)
+	}
+	if len(unit.execStartPreValues) != 1 || unit.execStartPreValues[0] != "+/usr/bin/ze kernel module load" {
+		t.Fatalf("execStartPreValues = %q, want [+/usr/bin/ze kernel module load]", unit.execStartPreValues)
+	}
+	if unit.unsupported != "" {
+		t.Fatalf("unsupported = %q, want empty", unit.unsupported)
+	}
+}
+
+// TestCheckServiceInstallAcceptsPackagedKernelModulePreStep drives
+// checkServiceInstall over a packaged unit carrying Ze's + kernel-module
+// pre-step on ExecStartPre and ExecReload, and over a unit whose ExecStartPre
+// binary is missing.
+//
+// VALIDATES: spec-ze-loads-kernel-modules-on-vendor-kernels AC-15 doctor read-back.
+// PREVENTS: doctor falsely flagging Ze's packaged + pre-step or silently
+// passing a unit whose ExecStartPre executable is absent.
+func TestCheckServiceInstallAcceptsPackagedKernelModulePreStep(t *testing.T) {
+	binPath := filepath.Join(t.TempDir(), "ze")
+	if err := os.WriteFile(binPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previousUser, previousGroup := lookupServiceUser, lookupServiceGroup
+	lookupServiceUser = func(string) (*user.User, error) { return &user.User{Username: serviceUser}, nil }
+	lookupServiceGroup = func(string) (*user.Group, error) { return &user.Group{Name: serviceGroup}, nil }
+	t.Cleanup(func() {
+		lookupServiceUser = previousUser
+		lookupServiceGroup = previousGroup
+	})
+
+	pkgUnit := BuildUnitFile(UnitSpec{
+		BinaryPath:               binPath,
+		ConfigDir:                "/etc/ze",
+		LoadKernelModulesPreStep: true,
+	})
+	withServiceUnit(t, pkgUnit)
+
+	if diags := checkServiceInstall(diagnostic.DoctorCheckContext{}); len(diags) != 0 {
+		t.Fatalf("diagnostics for valid packaged unit = %v, want none", diags)
+	}
+
+	withServiceUnit(t, "[Service]\nExecStartPre=+/missing/ze kernel module load\nExecStart="+binPath+" start\n")
+	diags := checkServiceInstall(diagnostic.DoctorCheckContext{})
+	if len(diags) != 1 {
+		t.Fatalf("diagnostics for missing ExecStartPre = %d, want 1: %v", len(diags), diags)
+	}
+	if diags[0].Code != codeDoctorServiceExecutable {
+		t.Fatalf("code = %q, want %q", diags[0].Code, codeDoctorServiceExecutable)
+	}
+	for _, want := range []string{"ExecStartPre", "/missing/ze"} {
+		if !strings.Contains(diags[0].Message, want) {
+			t.Errorf("message %q does not name %q", diags[0].Message, want)
+		}
+	}
+}

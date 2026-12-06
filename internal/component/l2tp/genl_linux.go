@@ -80,8 +80,9 @@ type genlConn struct {
 	familyID uint16
 }
 
-// resolveGenlFamily resolves the L2TP Generic Netlink family. This must
-// be called after the kernel module is loaded (probeKernelModules).
+// resolveGenlFamily resolves the L2TP Generic Netlink family. Kernel module
+// availability is handled before startup by the l2tp kernelcap enrolments
+// (kernelcap_linux.go) and the unified vendor module loader.
 // RFC 2661 Section 21: family "l2tp", version 1.
 func resolveGenlFamily() (*genlConn, error) {
 	family, err := netlink.GenlFamilyGet(genlL2TPName)

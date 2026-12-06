@@ -21,6 +21,14 @@ const (
 // doctor-conntrack-procfs` answers.
 const codeConntrackProcfs = "doctor-conntrack-procfs"
 
+// CodeDoctorConntrackHelperUnavailable and codeDoctorConntrackHelperUnknown
+// report absent or indeterminate kernel conntrack helper modules configured
+// under system conntrack module.
+const (
+	CodeDoctorConntrackHelperUnavailable = "doctor-conntrack-helper-unavailable"
+	codeDoctorConntrackHelperUnknown     = "doctor-conntrack-helper-unknown"
+)
+
 // codeUpdateHistoryPersistFailed names a failure to persist the self-update
 // history ring to the daemon's zefs store under meta/config/update-history.
 const codeUpdateHistoryPersistFailed = "doctor-update-history-persist-failed"
@@ -83,6 +91,20 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "Conntrack procfs unavailable",
 		Description: "Conntrack tuning is configured but /proc/sys/net/netfilter/nf_conntrack_max is unavailable or not writable.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-conntrack-procfs"},
+	},
+	{
+		Code:         CodeDoctorConntrackHelperUnavailable,
+		Title:        "Conntrack helper kernel module unavailable",
+		Description:  "A conntrack ALG helper is configured under system conntrack module, and the kernel lacks the corresponding nf_conntrack_<helper> support (CONFIG_NF_CONNTRACK_*). This is an ERROR: the daemon refuses to start. Remedy: load the named nf_conntrack_<helper> module or run Ze's runtime kernel.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-conntrack-helper-unavailable"},
+		RelatedCodes: []string{codeDoctorConntrackHelperUnknown},
+	},
+	{
+		Code:         codeDoctorConntrackHelperUnknown,
+		Title:        "Conntrack helper kernel support could not be determined",
+		Description:  "A conntrack ALG helper is configured under system conntrack module and its kernel capability probe gave no verdict because the kernel module and config sources could not be read. This is a WARNING; the message carries the reason.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-conntrack-helper-unknown"},
+		RelatedCodes: []string{CodeDoctorConntrackHelperUnavailable},
 	},
 	{
 		Code:        codeSystemHostNotApplied,

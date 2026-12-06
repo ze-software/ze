@@ -141,6 +141,100 @@ func TestNativeServicePreservesEffectiveGlobalTuning(t *testing.T) {
 	}
 }
 
+// TestNativeServicePreflightKernelModulePreStep exercises Preflight end to end
+// over root-owned vs ze-owned /usr version trees and /usr/local installs.
+//
+// VALIDATES: spec-ze-loads-kernel-modules-on-vendor-kernels AC-15 and Q-5 (a).
+// PREVENTS: Preflight accepting a root pre-step when /usr/lib/ze is ze-owned,
+// when the install is under /usr/local, or when an arbitrary ExecStartPre is
+// present.
+func TestNativeServicePreflightKernelModulePreStep(t *testing.T) {
+	newUsrPackageFixture := func() *fakeServiceOps {
+		fake := newFakeServiceOps()
+		fake.files["/usr/bin"] = ""
+		fake.files["/usr/bin/ze"] = "#!/bin/sh\n"
+		fake.files["/usr/lib"] = ""
+		fake.files["/usr/lib/ze"] = ""
+		fake.files["/usr/lib/ze/26.12.03"] = ""
+		fake.files["/usr/lib/ze/26.12.03/ze"] = "binary"
+		fake.statModes["/usr/bin"] = os.ModeDir | 0o755
+		fake.statModes["/usr/bin/ze"] = 0o755
+		fake.statModes["/usr/lib"] = os.ModeDir | 0o755
+		fake.statModes["/usr/lib/ze"] = os.ModeDir | 0o755
+		fake.statModes["/usr/lib/ze/26.12.03"] = os.ModeDir | 0o755
+		fake.statModes["/usr/lib/ze/26.12.03/ze"] = 0o755
+		fake.directories["/usr/lib/ze"] = []os.DirEntry{
+			trustDirEntry{name: "26.12.03", isDir: true},
+		}
+		fake.outputs["systemctl show --property=LoadState --property=FragmentPath --property=DropInPaths ze.service"] =
+			"LoadState=loaded\nFragmentPath=" + defaultUnitPath + "\nDropInPaths=\n"
+		fake.files[defaultUnitPath] = BuildUnitFile(UnitSpec{
+			BinaryPath:               "/usr/bin/ze",
+			ConfigDir:                "/etc/ze",
+			LoadKernelModulesPreStep: true,
+		})
+		return fake
+	}
+
+	t.Run("accepts verified root-owned /usr package unit", func(t *testing.T) {
+		fake := newUsrPackageFixture()
+		rt, _, _ := newTestRuntime(fake)
+		if err := (nativeService{rt: rt}).Preflight("/usr/bin/ze", "/etc/ze"); err != nil {
+			t.Fatalf("root-owned /usr package preflight refused: %v", err)
+		}
+	})
+
+	t.Run("refuses /usr package unit when version dir is ze-owned", func(t *testing.T) {
+		fake := newUsrPackageFixture()
+		fake.statUIDs["/usr/lib/ze/26.12.03"] = 999
+		rt, _, _ := newTestRuntime(fake)
+		err := (nativeService{rt: rt}).Preflight("/usr/bin/ze", "/etc/ze")
+		if err == nil {
+			t.Fatal("ze-owned /usr/lib/ze version directory accepted for root pre-step")
+		}
+		for _, want := range []string{"ExecStartPre", "999"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("error %q does not name %q", err.Error(), want)
+			}
+		}
+	})
+
+	t.Run("refuses /usr/local unit with root pre-step", func(t *testing.T) {
+		fake := versionedTrustFixture()
+		fake.outputs["systemctl show --property=LoadState --property=FragmentPath --property=DropInPaths ze.service"] =
+			"LoadState=loaded\nFragmentPath=" + defaultUnitPath + "\nDropInPaths=\n"
+		fake.files[defaultUnitPath] = BuildUnitFile(UnitSpec{
+			BinaryPath:               "/usr/local/bin/ze",
+			ConfigDir:                "/etc/ze",
+			LoadKernelModulesPreStep: true,
+		})
+		rt, _, _ := newTestRuntime(fake)
+		err := (nativeService{rt: rt}).Preflight("/usr/local/bin/ze", "/etc/ze")
+		if err == nil {
+			t.Fatal("/usr/local root pre-step accepted by Preflight")
+		}
+		if !strings.Contains(err.Error(), "ExecStartPre") {
+			t.Fatalf("error %q does not name ExecStartPre", err.Error())
+		}
+	})
+
+	t.Run("refuses arbitrary ExecStartPre on root-owned /usr install", func(t *testing.T) {
+		fake := newUsrPackageFixture()
+		fake.files[defaultUnitPath] = BuildUnitFile(UnitSpec{
+			BinaryPath: "/usr/bin/ze",
+			ConfigDir:  "/etc/ze",
+		}) + "\n[Service]\nExecStartPre=/bin/true\n"
+		rt, _, _ := newTestRuntime(fake)
+		err := (nativeService{rt: rt}).Preflight("/usr/bin/ze", "/etc/ze")
+		if err == nil {
+			t.Fatal("arbitrary ExecStartPre accepted by Preflight")
+		}
+		if !strings.Contains(err.Error(), "ExecStartPre") {
+			t.Fatalf("error %q does not name ExecStartPre", err.Error())
+		}
+	})
+}
+
 type fakeDirEntry struct{ name string }
 
 func (entry fakeDirEntry) Name() string      { return entry.name }

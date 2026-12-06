@@ -588,11 +588,14 @@ func reloadTriggerFrom(ctx context.Context, source reloadSource) string {
 	case reloadSourceSignal:
 		return "sighup"
 	case reloadSourceUnspecified:
-		return "unknown"
+		return reloadSourceUnknown
 	default:
-		return "unknown"
+		return reloadSourceUnknown
 	}
 }
+
+// reloadSourceUnknown names a reload whose source is not set.
+const reloadSourceUnknown = "unknown"
 
 // reloadSource names who authored the candidate a reload promotes, which
 // decides whether promotion may write the explicit config file. The caller
@@ -784,11 +787,13 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		}
 	}
 	// The same kernel capability gate the daemon start applies (main.go,
-	// runYANGConfig). It runs BEFORE ReloadConfig, before the provider refresh
-	// and before engine.Reload, so a reload into a configuration this kernel
-	// cannot carry is refused with the running configuration still serving. The
-	// operator sees the refusal through `ze config commit`.
-	if capErr := kernelcap.Refuse(parsedTree); capErr != nil {
+	// runYANGConfig), using RefuseForReload because the running daemon does not
+	// hold CAP_SYS_MODULE to load missing modules on a vendor kernel (AC-13). It
+	// runs BEFORE ReloadConfig, before the provider refresh and before
+	// engine.Reload, so a reload into a configuration this kernel cannot carry is
+	// refused with the running configuration still serving. The operator sees the
+	// refusal through `ze config commit`.
+	if capErr := kernelcap.RefuseForReload(parsedTree); capErr != nil {
 		return withUnwind(fmt.Errorf("reload: kernel capability: %w", capErr), unwindStep{unwindCandidateCleanup, clearCandidate()})
 	}
 	// Refuse changes to any running endpoint's compiled `rib to` BEFORE PKI,
@@ -1396,8 +1401,7 @@ func wrapIncompleteRollback(err error) error {
 	if err == nil {
 		return nil
 	}
-	var incomplete *transaction.IncompleteRollbackError
-	if errors.As(err, &incomplete) {
+	if _, incomplete := errors.AsType[*transaction.IncompleteRollbackError](err); incomplete {
 		return err
 	}
 	return &transaction.IncompleteRollbackError{Cause: err}
@@ -1488,44 +1492,6 @@ func reloadWebCertificate(parsedTree *zeconfig.Tree) string {
 	// Settings, not addresses: the certificate applies to a listener started by
 	// a flag or env var too (learned 1327).
 	cfg, ok := zeconfig.ExtractWebSettings(parsedTree)
-	if !ok {
-		return ""
-	}
-	return cfg.Certificate
-}
-
-// lgCertificateName returns the environment.looking-glass.certificate name the
-// looking glass presents on listeners, the ones parsedTree describes
-// (resolveLGListeners). The startup gate (cmd/ze/hub/main.go) and the reload
-// gate both reach it through lgListenerConfigFrom, so a restart and a reload
-// cannot disagree about which certificate one config asks for.
-//
-// The env var wins, exactly as it does for the web certificate, so a deployment
-// that pins the certificate through ze.looking-glass.certificate is not
-// silently re-pointed by a config edit.
-//
-// A looking glass whose every server entry says `tls false` presents no
-// certificate, so it reports no name. The leaf is inert there rather than
-// refused: no listener resolves it (service_lg.go, buildLGService), so a
-// commit rejected here over a name nothing reads would refuse a config the same
-// daemon boots happily. A config that describes no listener says nothing
-// about their protocol, and the name is reported: a looking glass that keeps
-// running on TLS presents it.
-func lgCertificateName(parsedTree *zeconfig.Tree, listeners []lgListener) string {
-	if len(listeners) > 0 {
-		if !lgAsksForTLS(listeners) {
-			return ""
-		}
-	}
-	if name := env.Get("ze.looking-glass.certificate"); name != "" {
-		return name
-	}
-	if parsedTree == nil {
-		return ""
-	}
-	// Settings, not addresses: the certificate applies to a listener started by
-	// a flag or env var too (learned 1327).
-	cfg, ok := zeconfig.ExtractLGSettings(parsedTree)
 	if !ok {
 		return ""
 	}

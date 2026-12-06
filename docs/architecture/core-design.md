@@ -3005,10 +3005,16 @@ own owner beside the firewall tables, and the apply journal restores both on
 rollback. A reload delivers only the roots that changed, so the root a
 delivery does not carry keeps its running value, and a deleted block arrives
 as an empty section that withdraws the tables. On a clean stop without a
-`firewall {}` block the engine withdraws only its own two owners.
+`firewall {}` block the engine withdraws only its own two owners. Kernel support
+for nftables (`firewall-nftables`), firewall flowtables (`firewall-flowtable`),
+and configured conntrack helpers (`conntrack-helper-*`) is enrolled through
+`kernelcap`, replacing the former standalone `nf_tables` doctor check so doctor,
+start, reload, validate, and the vendor module loader share one verdict.
 <!-- source: internal/component/firewall/conntrack_helpers.go -- ConntrackHelperTables, conntrackSectionModules -->
 <!-- source: internal/component/firewall/engine.go -- parseConfigSections, parseAndVerifyFirewallSections, flushOnStop -->
 <!-- source: internal/component/firewall/register.go -- ConfigRoots -->
+<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallKernelCapabilities -->
+<!-- source: internal/component/config/system/kernelcap_linux.go -- conntrackHelperKernelCapabilities -->
 
 Table ownership: ze tables are prefixed `ze_*`. Backends only touch `ze_*` tables and never
 modify tables owned by other software (e.g., Lachesis). Apply receives the full desired state
@@ -3133,6 +3139,7 @@ exercise the create/update/undo/reconcile/orphan branches without a running VPP 
 
 <!-- source: internal/component/traffic/backend.go -- Backend.Apply(ctx, desired) interface -->
 <!-- source: internal/plugins/traffic/netlink/policer_linux.go -- ingress policer translation, priority allocation, teardown -->
+<!-- source: internal/plugins/traffic/netlink/kernelcap_linux.go -- trafficKernelCapabilities -->
 <!-- source: internal/plugins/traffic/vpp/verify.go -- errIngressPolicerNotSupportedByBackend -->
 <!-- source: internal/plugins/traffic/vpp/ops.go -- vppOps interface (dumpInterfaces, policerAddDel, policerDel, policerOutput) -->
 <!-- source: internal/plugins/traffic/vpp/backend_linux.go -- govppOps adapter, applyWithOps, and WaitConnected honoring caller ctx -->

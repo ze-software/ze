@@ -32,3 +32,38 @@ func TestShippedBuildIgnoresTheForceVariable(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: shipped (!zetest) builds neither register nor read the loader
+// fixture override variables (ze.test.kernelcap.os-release,
+// ze.test.kernelcap.modules-root, ze.test.kernelcap.self-status).
+// PREVENTS: a shipped daemon honoring test fixture paths from its environment.
+func TestShippedBuildIgnoresLoaderFixtureVariables(t *testing.T) {
+	keys := []string{testOSReleaseEnv, testModulesRootEnv, testSelfStatusEnv}
+	for _, entry := range env.AllEntries() {
+		for _, key := range keys {
+			if entry.Key == key {
+				t.Errorf("shipped build registered zetest-only key %q", key)
+			}
+		}
+	}
+
+	for _, envVar := range []string{
+		testOSReleaseEnv, "ZE_TEST_KERNELCAP_OS_RELEASE",
+		testModulesRootEnv, "ZE_TEST_KERNELCAP_MODULES_ROOT",
+		testSelfStatusEnv, "ZE_TEST_KERNELCAP_SELF_STATUS",
+	} {
+		t.Setenv(envVar, "/tmp/fixture")
+	}
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
+
+	if got := TestOSReleasePath(); got != "" {
+		t.Errorf("TestOSReleasePath() = %q in shipped build, want empty", got)
+	}
+	if got := TestModulesRoot(); got != "" {
+		t.Errorf("TestModulesRoot() = %q in shipped build, want empty", got)
+	}
+	if got := TestSelfStatusPath(); got != "" {
+		t.Errorf("TestSelfStatusPath() = %q in shipped build, want empty", got)
+	}
+}

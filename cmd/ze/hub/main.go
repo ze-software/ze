@@ -42,6 +42,7 @@ import (
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	kmodloader "github.com/ze-software/ze/internal/component/kernelcap/loader"
 	"github.com/ze-software/ze/internal/component/managed"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
@@ -765,6 +766,12 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// could not be DETERMINED is a warning on the doctor surface and never a
 	// refusal, so an unreadable probe cannot turn a working deployment into a
 	// dead one.
+	// On vendor Linux kernels (releases not ending in "-ze"), attempt to load
+	// kernel modules declared by in-use capability enrolments before Refuse
+	// judges the host. On Ze's own kernel the loader stops immediately without
+	// executing any external binary.
+	kmodloader.LoadForStart(loadResult.Tree)
+
 	if err := kernelcap.Refuse(loadResult.Tree); err != nil {
 		fmt.Fprintln(os.Stderr, "error: kernel capability: "+err.Error())
 		logStartupFailure("kernel capability", err)

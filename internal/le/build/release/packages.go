@@ -98,11 +98,14 @@ func RPMName(tag string, target Target) string {
 
 // PackageUnitContent renders the canonical systemd unit shipped inside .deb
 // and .rpm packages, derived directly from systemd.BuildUnitFile with no
-// WritableZeHome (AC-14).
+// WritableZeHome and explicit opt-in to the root kernel-module loading
+// pre-step because /usr/lib/ze is root-owned (AC-14,
+// spec-ze-loads-kernel-modules-on-vendor-kernels AC-15).
 func PackageUnitContent() []byte {
 	return []byte(systemd.BuildUnitFile(systemd.UnitSpec{
-		BinaryPath: pkgLauncherPath,
-		ConfigDir:  pkgConfigDir,
+		BinaryPath:               pkgLauncherPath,
+		ConfigDir:                pkgConfigDir,
+		LoadKernelModulesPreStep: true,
 	}))
 }
 

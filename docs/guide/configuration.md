@@ -4173,6 +4173,9 @@ Global settings outside BGP:
 
 ```
 environment {
+    daemon {
+        load-kernel-modules true;  # load missing kernel modules on vendor kernels
+    }
     hide-version true;     # keep X-Ze-Version off every HTTP response
     tcp {
         attempts 3;        # connection retry attempts
@@ -4192,6 +4195,18 @@ environment {
     }
 }
 ```
+
+The `daemon { load-kernel-modules }` leaf controls whether Ze runs `modprobe` at
+startup on a standard distribution kernel to load missing kernel modules
+declared by configured features. The default is `true`. On Ze's own `-ze` kernel
+Ze builds networking features in and loads nothing regardless of this leaf. Set
+it to `false` (or export `ze.daemon.load-kernel-modules=false`) on hosts that
+manage kernel modules externally: Ze executes no `modprobe`, starts normally
+when required modules are already loaded or built in, and refuses absent
+non-degrading capabilities with the exact `sudo modprobe -- <module>` commands.
+Ze reads the leaf at startup, so a new value applies at the next daemon start.
+<!-- source: internal/component/hub/yang/ze-hub-conf.yang -- environment daemon load-kernel-modules -->
+<!-- source: internal/component/config/apply_env.go -- EnvKeyLoadKernelModules, envPlumbingTable -->
 
 The `hide-version` leaf keeps the `X-Ze-Version` response header off the web
 interface and the looking glass together. The header names the release, the git

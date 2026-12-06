@@ -13,7 +13,8 @@ package dataplane
 import "github.com/ze-software/ze/internal/component/kernelcap"
 
 func init() {
-	for _, capability := range xfrmKernelCapabilities() {
-		kernelcap.MustRegister(capability)
+	caps := xfrmKernelCapabilities()
+	for i := range caps {
+		kernelcap.MustRegister(caps[i])
 	}
 }

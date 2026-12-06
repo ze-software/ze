@@ -140,13 +140,10 @@ func TestResolveCall_NilChannelIsNoOp(t *testing.T) {
 // `(environment l2tp server lab)` and the `set` command. After a reload that
 // sets "lab" to 0.0.0.0, the same call is refused naming the configured
 // 0.0.0.0:1701 and "Restart ze to rebind the listener", with no `set` line.
-// METHOD: real Start over an ephemeral loopback port; the kernel module probe
-// is neutralized, as in TestSubsystem_StartEnabledWithListener.
+// METHOD: real Start over an ephemeral loopback port.
 // MUTATION: dropping ServerName from Start's reactorParams turns the first
 // half red; dropping the setConfiguredListen loop from Reload the second.
 func TestSubsystem_DialFromLoopbackNamesServer(t *testing.T) {
-	defer SetProbeKernelModulesForTest(func() error { return nil })()
-
 	s := NewSubsystem(&Parameters{
 		Enabled:       true,
 		HelloInterval: 60 * time.Second,

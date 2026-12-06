@@ -49,32 +49,96 @@ var xfrmInterfaceProbeAdd = func(handle *netlink.Handle) error {
 	return handle.LinkAdd(&netlink.Xfrmi{Name: xfrmProbeLinkName})
 }
 
-// ifaceKernelCapabilities returns the two capabilities this backend enrolls.
+// ifaceKernelCapabilities returns the capabilities this backend enrolls.
 func ifaceKernelCapabilities() []kernelcap.Capability {
 	return []kernelcap.Capability{
 		{
-			Subsystem:   "wireguard",
-			Component:   kernelcapComponent,
-			Kernel:      "CONFIG_WIREGUARD",
-			ConfigLeaf:  "interface wireguard",
-			CodeAbsent:  codeDoctorWireGuardUnavailable,
-			CodeUnknown: codeDoctorWireGuardUnknown,
-			Order:       751,
-			InUse:       interfaceKindInUse("wireguard"),
-			Probe:       wireguardProbe,
+			Subsystem:    "wireguard",
+			Component:    kernelcapComponent,
+			Kernel:       "CONFIG_WIREGUARD",
+			ConfigLeaf:   "interface wireguard",
+			ModuleSource: kernelcap.SourceModules,
+			Modules:      []string{"wireguard"},
+			CodeAbsent:   codeDoctorWireGuardUnavailable,
+			CodeUnknown:  codeDoctorWireGuardUnknown,
+			Order:        751,
+			InUse:        interfaceKindInUse("wireguard"),
+			Probe:        wireguardProbe,
 		},
 		{
-			Subsystem:   "xfrm-interface",
-			Component:   kernelcapComponent,
-			Kernel:      "CONFIG_XFRM_INTERFACE",
-			ConfigLeaf:  "interface xfrm",
-			CodeAbsent:  codeDoctorXFRMInterfaceUnavailable,
-			CodeUnknown: codeDoctorXFRMInterfaceUnknown,
-			Order:       752,
-			InUse:       interfaceKindInUse("xfrm"),
-			Probe:       xfrmInterfaceProbe,
+			Subsystem:    "xfrm-interface",
+			Component:    kernelcapComponent,
+			Kernel:       "CONFIG_XFRM_INTERFACE",
+			ConfigLeaf:   "interface xfrm",
+			ModuleSource: kernelcap.SourceModules,
+			Modules:      []string{"xfrm_interface"},
+			CodeAbsent:   codeDoctorXFRMInterfaceUnavailable,
+			CodeUnknown:  codeDoctorXFRMInterfaceUnknown,
+			Order:        752,
+			InUse:        interfaceKindInUse("xfrm"),
+			Probe:        xfrmInterfaceProbe,
+		},
+		{
+			Subsystem:    "iface-mirror",
+			Component:    kernelcapComponent,
+			Kernel:       "CONFIG_NET_ACT_MIRRED",
+			ConfigLeaf:   "interface unit mirror",
+			ModuleSource: kernelcap.SourceModules,
+			Modules:      []string{"act_mirred", "sch_ingress", "cls_matchall"},
+			CodeAbsent:   codeDoctorIfaceMirrorUnavailable,
+			CodeUnknown:  codeDoctorIfaceMirrorUnknown,
+			Order:        753,
+			InUse:        interfaceMirrorInUse,
+			Probe:        ifaceMirrorProbe,
 		},
 	}
+}
+
+// interfaceMirrorInUse reports whether tree configures ingress or egress
+// traffic mirroring on any interface unit under the kernel interface backend.
+func interfaceMirrorInUse(tree *config.Tree) bool {
+	if tree == nil {
+		return false
+	}
+	block := tree.GetContainer("interface")
+	if block == nil {
+		return false
+	}
+	backend, set := block.Get("backend")
+	if set && backend != "" && backend != backendName {
+		return false
+	}
+	for _, kind := range block.ListNames() {
+		for _, entry := range block.GetListOrdered(kind) {
+			if entry.Value == nil {
+				continue
+			}
+			for _, unit := range entry.Value.GetListOrdered("unit") {
+				if unit.Value == nil {
+					continue
+				}
+				mirror := unit.Value.GetContainer("mirror")
+				if mirror == nil {
+					continue
+				}
+				if ingress, _ := mirror.Get("ingress"); ingress != "" {
+					return true
+				}
+				if egress, _ := mirror.Get("egress"); egress != "" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func ifaceMirrorProbe() kernelcap.Result {
+	return kernelcap.ProbeModules(
+		kernelcap.ModuleProbeSpec{Module: "act_mirred", Config: "CONFIG_NET_ACT_MIRRED"},
+		kernelcap.ModuleProbeSpec{Module: "sch_ingress", Config: "CONFIG_NET_SCH_INGRESS"},
+		kernelcap.ModuleProbeSpec{Module: "cls_matchall", Config: "CONFIG_NET_CLS_MATCHALL"},
+	)
 }
 
 // interfaceKindInUse answers whether the configuration asks THIS backend for at

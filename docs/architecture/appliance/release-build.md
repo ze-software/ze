@@ -71,7 +71,12 @@ clean `git archive` compilation with `CGO_ENABLED=0`, `-trimpath`,
 `GOARM`, `GOARM64`, and `GO386` (`build.go`), deterministic USTAR `.tar.gz` /
 `.zip` assembly (`archive.go`), deterministic `.deb` (stdlib GNU `ar` + USTAR
 `tar` + zero-`ModTime` `gzip`) and `.rpm` (`github.com/google/rpmpack@v0.7.1`
-with embedded maintainer scripts under `scripts/`) packaging (`packages.go`),
+with embedded maintainer scripts under `scripts/`) packaging (`packages.go`,
+whose `PackageUnitContent` renders `/usr/lib/systemd/system/ze.service` via
+`systemd.BuildUnitFile` with `WritableZeHome: ""` and
+`LoadKernelModulesPreStep: true` so root-owned `/usr` package installs run
+`ExecStartPre=+/usr/bin/ze kernel module load` and the matching `ExecReload`
+pre-step before SIGHUP while keeping the daemon unprivileged),
 GPG detached signing + per-target `ssh-agent` SSHSIG update statements
 (`sign.go`), RPM signature-header-skipping hashing and CI hash-list comparison
 (`compare.go`), sorted SHA-256 `checksums.txt` (`checksums.go`), Homebrew
@@ -89,7 +94,7 @@ when present and excludes retired `install.sh` (`internal/le/site/paths.go`).
 <!-- source: internal/le/build/release/gate.go -- CheckReleaseGate -->
 <!-- source: internal/le/build/release/build.go -- Build, Rebuild -->
 <!-- source: internal/le/build/release/archive.go -- WriteArchive -->
-<!-- source: internal/le/build/release/packages.go -- WriteDebPackage, WriteRPMPackage -->
+<!-- source: internal/le/build/release/packages.go -- PackageUnitContent, WriteDebPackage, WriteRPMPackage -->
 <!-- source: internal/le/build/release/sign.go -- SignChecksums, EmitUpdateStatements -->
 <!-- source: internal/le/build/release/compare.go -- HashRPMWithoutSignatureHeader, CompareHashLists -->
 <!-- source: internal/le/build/release/checksums.go -- WriteChecksums -->

@@ -20,15 +20,17 @@ import (
 // pppoeKernelCapability is the one capability the PPPoE subsystem enrolls.
 func pppoeKernelCapability() kernelcap.Capability {
 	return kernelcap.Capability{
-		Subsystem:   SubsystemName,
-		Component:   SubsystemName,
-		Kernel:      "CONFIG_PPPOE",
-		ConfigLeaf:  configRoot,
-		CodeAbsent:  codeDoctorPPPoEUnavailable,
-		CodeUnknown: codeDoctorPPPoEUnknown,
-		Order:       749,
-		InUse:       PPPoEInUse,
-		Probe:       pppoeSessionProbe,
+		Subsystem:    SubsystemName,
+		Component:    SubsystemName,
+		Kernel:       "CONFIG_PPPOE",
+		ConfigLeaf:   configRoot,
+		ModuleSource: kernelcap.SourceModules,
+		Modules:      []string{"pppoe"},
+		CodeAbsent:   codeDoctorPPPoEUnavailable,
+		CodeUnknown:  codeDoctorPPPoEUnknown,
+		Order:        749,
+		InUse:        PPPoEInUse,
+		Probe:        pppoeSessionProbe,
 	}
 }
 

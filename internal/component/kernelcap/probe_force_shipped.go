@@ -13,3 +13,18 @@ package kernelcap
 func forcedAnswersFromEnv() string {
 	return ""
 }
+
+// TestOSReleasePath always returns "" in a shipped build.
+func TestOSReleasePath() string {
+	return ""
+}
+
+// TestModulesRoot always returns "" in a shipped build.
+func TestModulesRoot() string {
+	return ""
+}
+
+// TestSelfStatusPath always returns "" in a shipped build.
+func TestSelfStatusPath() string {
+	return ""
+}

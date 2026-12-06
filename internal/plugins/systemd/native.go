@@ -284,7 +284,15 @@ func (service nativeService) compatibleUnit(binary, configDir string) error {
 		combined.WriteByte('\n')
 		combined.Write(fragment)
 	}
-	return validateNativePolicy([]byte(combined.String()), binary, configDir)
+	allowRootPreStep := false
+	var rootPackageErr error
+	if isPackageLauncher(binary) {
+		rootPackageErr = service.verifyRootOwnedPackageInstall(binary)
+		if rootPackageErr == nil {
+			allowRootPreStep = true
+		}
+	}
+	return validateNativePolicyWithReason([]byte(combined.String()), binary, configDir, allowRootPreStep, rootPackageErr)
 }
 
 func matchNativeUnit(unit serviceUnitInfo, binary, configDir string) error {

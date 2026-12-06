@@ -172,9 +172,15 @@ latest installed version for every caller without checking caller identity:
 including a version written by the `ze` user.** A compromised `ze` daemon
 therefore controls the binary that a subsequent root `ze` invocation runs. On
 package installs (`.deb`/`.rpm`), `/usr/lib/ze` stays root-owned, the unit
-carries no `ReadWritePaths=`, and self-update is refused.
+carries no `ReadWritePaths=`, and self-update is refused; because root owns the
+entire `/usr/lib/ze` version tree, packaged `ze.service` units safely run a
+short-lived root pre-step (`ExecStartPre=+/usr/bin/ze kernel module load` and
+matching `ExecReload`) to load required kernel modules on vendor kernels,
+whereas standalone `/usr/local` units omit that root pre-step so a `ze`-writable
+binary is never executed as root.
 <!-- source: internal/plugins/systemd/cmd_install.go -- serviceRuntime.chownZeHome -->
 <!-- source: internal/plugins/systemd/native_trust.go -- nativeService.trustedExecutable -->
+<!-- source: internal/plugins/systemd/unit.go -- UnitSpec, BuildUnitFile, KernelModuleLoadCommand -->
 
 ### Systemd Service
 
@@ -263,10 +269,38 @@ milliseconds, before ze can register a handler, is then lost instead of killing
 the daemon (`docs/architecture/behavior/signals.md`). `ExecReload` sends that
 SIGHUP with the same shell's builtin `kill`, so the unit runs no program beyond
 `/bin/sh` and ze: `/bin/kill` comes from `procps`, which a minimal host does not
-install. `ze doctor` checks the programs `ExecStart` and `ExecReload` run, and
-reports a missing one under `doctor-service-executable`.
+install. `ze doctor` checks the programs `ExecStartPre`, `ExecStart`, and `ExecReload`
+run, and reports a missing one under `doctor-service-executable`.
 <!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
 <!-- source: internal/plugins/systemd/doctor.go -- checkServiceExecutable -->
+
+#### Automatic kernel module loading (vendor kernels)
+
+On Ze's own `-ze` kernel (appliances and Ze lab kernels), every networking
+feature is built in and Ze never invokes `modprobe`. On standard Linux
+distribution kernels (Debian, Ubuntu, Fedora, RHEL and its rebuilds, Arch
+Linux, and Alpine), kernel networking features are shipped as loadable modules:
+
+- **Distribution packages (`.deb` / `.rpm` under `/usr`):** `/usr/lib/ze` is
+  root-owned, so `/usr/lib/systemd/system/ze.service` includes
+  `ExecStartPre=+/usr/bin/ze kernel module load` before `ExecStart` and
+  `ExecReload=+/usr/bin/ze kernel module load` before the SIGHUP `ExecReload`.
+  systemd runs that short-lived step as root so the required modules load before
+  the daemon starts or reloads, while the long-lived `ze` process stays
+  unprivileged (`User=ze`, no `CAP_SYS_MODULE`).
+- **Standalone installs (`/usr/local`):** `/usr/local/lib/ze` is owned by user
+  `ze` so automatic updates need no root, so `ze.service` omits the root
+  pre-step. When a configured feature's module is not yet loaded, Ze refuses the
+  start or reload and prints the exact `sudo modprobe -- <module>` commands (or
+  you can run `sudo ze kernel module load` explicitly).
+- **Per-distribution notes:** RHEL/Rocky 9 ship `l2tp`, `mpls`, and `ppp`
+  modules in `kernel-modules-extra` rather than the base kernel package; Ubuntu
+  omits `CONFIG_XFRM_MIGRATE` (MOBIKE); Alpine `linux-virt` omits `pppoe` and
+  Alpine kernels omit flow sampling (`act_sample`, `psample`). Distributions
+  not in the supported list are attempted with a warning and carry no tested
+  guarantee.
+<!-- source: internal/plugins/systemd/unit.go -- UnitSpec, BuildUnitFile, KernelModuleLoadCommand -->
+<!-- source: internal/le/build/release/packages.go -- PackageUnitContent -->
 
 The install refuses a
 binary or config path holding a character that systemd or `/bin/sh` interprets:

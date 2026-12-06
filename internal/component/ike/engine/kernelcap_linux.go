@@ -20,14 +20,16 @@ import (
 
 func init() {
 	kernelcap.MustRegister(kernelcap.Capability{
-		Subsystem:   ipsecName,
-		Component:   "ike",
-		Kernel:      "CONFIG_XFRM_USER",
-		ConfigLeaf:  "vpn ipsec",
-		CodeAbsent:  codeDoctorIPsecXFRMUnavailable,
-		CodeUnknown: codeDoctorIPsecXFRMUnknown,
-		Order:       734,
-		InUse:       kernelcap.IPsecInUse,
-		Probe:       kernelcap.XFRM,
+		Subsystem:    ipsecName,
+		Component:    "ike",
+		Kernel:       "CONFIG_XFRM_USER",
+		ConfigLeaf:   "vpn ipsec",
+		ModuleSource: kernelcap.SourceModules,
+		Modules:      []string{"xfrm_user"},
+		CodeAbsent:   codeDoctorIPsecXFRMUnavailable,
+		CodeUnknown:  codeDoctorIPsecXFRMUnknown,
+		Order:        734,
+		InUse:        kernelcap.IPsecInUse,
+		Probe:        kernelcap.XFRM,
 	})
 }

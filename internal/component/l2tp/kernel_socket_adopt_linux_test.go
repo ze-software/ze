@@ -74,7 +74,6 @@ func connFDOps(connFD int, closes *[]int, mu *sync.Mutex) kernelOps {
 			*closes = append(*closes, fd)
 			return nil
 		},
-		probeModules: func() error { return nil },
 	}
 }
 

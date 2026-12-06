@@ -25,6 +25,7 @@ import (
 	"unicode"
 
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/core/kernelrelease"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	buildhostdriver "github.com/ze-software/ze/internal/le/build/hostdriver"
 	"github.com/ze-software/ze/internal/le/dockerhost"
@@ -98,11 +99,6 @@ func DockerKernelRoute(goos string, lab, environment []string) string {
 		"  ./le test qemu docker-lab"
 }
 
-// zeKernelReleaseSuffix ends the release of every kernel Ze builds. Its source
-// is CONFIG_LOCALVERSION in gokrazy/kernel/runtime.config, and
-// TestZeKernelReleaseSuffixIsTheRuntimeConfigs compares the two.
-const zeKernelReleaseSuffix = "-ze"
-
 // dockerKernelRouteFor is DockerKernelRoute for a daemon whose kernel release
 // was read. A daemon on Linux already running Ze's kernel (the QEMU guest of
 // `./le test qemu docker-lab`, or a host after `./le setup docker kernel
@@ -114,7 +110,7 @@ func dockerKernelRouteFor(goos, release string, lab, environment []string) strin
 	if goos == hostGOOSDarwin {
 		return DockerKernelRoute(goos, lab, environment)
 	}
-	if !strings.HasSuffix(release, zeKernelReleaseSuffix) {
+	if !kernelrelease.IsZe(release) {
 		return DockerKernelRoute(goos, lab, environment)
 	}
 	return "The Docker daemon already runs Ze's own kernel (" + release + "), so installing Ze's kernel changes nothing:" +

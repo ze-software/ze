@@ -14,12 +14,19 @@ import (
 	"github.com/ze-software/ze/internal/component/kernelcap"
 )
 
-// TestIfaceKernelCapabilitiesAreEnrolled proves the backend declares WireGuard
-// and the xfrm interface with their build symbols, and that the package init()
-// enrolled both. Method: read the declaration and the live enrolment.
+// TestIfaceKernelCapabilitiesAreEnrolled proves the backend declares WireGuard,
+// the xfrm interface, and interface mirroring with their build symbols, and
+// that the package init() enrolled all three. Method: read the declaration and
+// the live enrolment.
 func TestIfaceKernelCapabilitiesAreEnrolled(t *testing.T) {
-	want := map[string]string{"wireguard": "CONFIG_WIREGUARD", "xfrm-interface": "CONFIG_XFRM_INTERFACE"}
-	for _, capability := range ifaceKernelCapabilities() {
+	want := map[string]string{
+		"wireguard":      "CONFIG_WIREGUARD",
+		"xfrm-interface": "CONFIG_XFRM_INTERFACE",
+		"iface-mirror":   "CONFIG_NET_ACT_MIRRED",
+	}
+	caps := ifaceKernelCapabilities()
+	for i := range caps {
+		capability := &caps[i]
 		kernel, ok := want[capability.Subsystem]
 		if !ok {
 			t.Errorf("unexpected capability %s", capability.Subsystem)
@@ -59,6 +66,48 @@ func TestInterfaceKindInUse(t *testing.T) {
 	block.AddListEntry("wireguard", "wg0", config.NewTree())
 	if inUse(vpp) {
 		t.Fatal("the vpp backend creates its interfaces outside the kernel")
+	}
+}
+
+// VALIDATES: interfaceMirrorInUse returns true only when an interface unit
+// configures ingress or egress mirroring on the kernel backend.
+// PREVENTS: mirror-free or VPP configs gating on act_mirred / sch_ingress /
+// cls_matchall.
+func TestMirrorInUse(t *testing.T) {
+	if interfaceMirrorInUse(nil) {
+		t.Fatal("nil tree must not use iface-mirror")
+	}
+	if interfaceMirrorInUse(config.NewTree()) {
+		t.Fatal("empty tree must not use iface-mirror")
+	}
+
+	build := func(backend, direction, target string) *config.Tree {
+		tree := config.NewTree()
+		iface := tree.GetOrCreateContainer("interface")
+		if backend != "" {
+			iface.Set("backend", backend)
+		}
+		eth := config.NewTree()
+		unit := config.NewTree()
+		if direction != "" {
+			unit.GetOrCreateContainer("mirror").Set(direction, target)
+		}
+		eth.AddListEntry("unit", "u0", unit)
+		iface.AddListEntry("ethernet", "eth0", eth)
+		return tree
+	}
+
+	if interfaceMirrorInUse(build("", "", "")) {
+		t.Fatal("interface without mirror container must not use iface-mirror")
+	}
+	if !interfaceMirrorInUse(build("", "ingress", "mon0")) {
+		t.Fatal("ingress mirror on default kernel backend must use iface-mirror")
+	}
+	if !interfaceMirrorInUse(build("kernel", "egress", "mon0")) {
+		t.Fatal("egress mirror on explicit kernel backend must use iface-mirror")
+	}
+	if interfaceMirrorInUse(build("vpp", "ingress", "mon0")) {
+		t.Fatal("mirror under backend vpp must not use kernel iface-mirror")
 	}
 }
 

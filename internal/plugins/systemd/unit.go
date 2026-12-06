@@ -12,10 +12,12 @@ const (
 	// serviceName is the unit the installer writes. privilege declares it, because
 	// DaemonServiceMembership decides from the same name whether the systemd
 	// repair applies to a running ze.
-	serviceName     = privilege.ServiceUnit
-	serviceUser     = "ze"
-	serviceGroup    = "ze"
-	defaultUnitPath = "/etc/systemd/system/" + serviceName
+	serviceName           = privilege.ServiceUnit
+	serviceUser           = "ze"
+	serviceGroup          = "ze"
+	defaultUnitPath       = "/etc/systemd/system/" + serviceName
+	directiveExecStartPre = "ExecStartPre"
+	directiveExecReload   = "ExecReload"
 )
 
 // writeCapabilities writes the set the unit grants ze, ambient and bounding
@@ -49,20 +51,58 @@ const stopKillMode = "mixed"
 // WritableZeHome, when non-empty on standalone /usr/local installs (never on
 // /usr package installs), emits ReadWritePaths=<WritableZeHome> so the ze
 // service user can install new version directories under ProtectSystem=true.
+// LoadKernelModulesPreStep is an explicit fail-closed opt-in (false by default)
+// that emits the root-privileged kernel-module loading pre-step before
+// ExecStart and SIGHUP ExecReload. It MUST ONLY be set for root-owned /usr
+// package installs where /usr/lib/ze is root-owned (never on standalone
+// /usr/local installs where user ze owns /usr/local/lib/ze). BuildUnitFile
+// also refuses to emit the pre-step whenever WritableZeHome is non-empty.
 type UnitSpec struct {
-	BinaryPath     string
-	ConfigDir      string
-	WritableZeHome string
+	BinaryPath               string
+	ConfigDir                string
+	WritableZeHome           string
+	LoadKernelModulesPreStep bool
+}
+
+func (s UnitSpec) emitKernelModulePreStep() bool {
+	if !s.LoadKernelModulesPreStep {
+		return false
+	}
+	// Defense in depth: never execute the launcher as root when user ze can
+	// write version directories under WritableZeHome.
+	return s.WritableZeHome == ""
 }
 
 // execStartShell is the shell that starts ze with SIGHUP ignored. ExecReload
 // runs it too, so the unit needs no program beyond it and ze.
 const execStartShell = "/bin/sh"
 
+// execReloadSIGHUP is the reload command that sends SIGHUP to $MAINPID through
+// the shell's builtin kill, avoiding a procps (/bin/kill) dependency.
+const execReloadSIGHUP = execStartShell + " -c 'kill -HUP $MAINPID'"
+
+// kernelModuleLoadArgs is the subcommand appended to the launcher binary in
+// systemd's root kernel-module loading pre-step.
+const kernelModuleLoadArgs = " kernel module load"
+
+// KernelModuleLoadCommand returns the systemd ExecStartPre/ExecReload command
+// value (+<binary> kernel module load) that loads required kernel modules as
+// root on root-owned /usr package installs before the unprivileged daemon
+// starts or reloads.
+func KernelModuleLoadCommand(binary string) string {
+	var b textbuf.Buffer
+	return b.Byte('+').Str(binary).Str(kernelModuleLoadArgs).String()
+}
+
 // BuildUnitFile renders the ze.service systemd unit file for spec.
 func BuildUnitFile(spec UnitSpec) string {
+	emitPreStep := spec.emitKernelModulePreStep()
+	var preStepCmd string
+	if emitPreStep {
+		preStepCmd = KernelModuleLoadCommand(spec.BinaryPath)
+	}
 	var b textbuf.Buffer
-	b.Grow(1024 + len(spec.BinaryPath) + len(spec.ConfigDir)*2 + len(spec.WritableZeHome))
+	b.Grow(1024 + len(spec.BinaryPath)*3 + len(spec.ConfigDir)*2 + len(spec.WritableZeHome))
 	b.Str("[Unit]\n")
 	b.Str("Description=Ze Network OS\n")
 	b.Str("After=network-online.target\n")
@@ -72,6 +112,11 @@ func BuildUnitFile(spec UnitSpec) string {
 	b.Str("Type=simple\n")
 	b.Str("User=ze\n")
 	b.Str("Group=ze\n")
+	if emitPreStep {
+		b.Str("ExecStartPre=")
+		b.Str(preStepCmd)
+		b.Byte('\n')
+	}
 	// ze starts with SIGHUP ignored. Go keeps an inherited SIG_IGN for SIGHUP
 	// until signal.Notify registers the signal, and ze registers it first thing
 	// in main. Without this, a `systemctl reload` that lands during Go package
@@ -90,9 +135,14 @@ func BuildUnitFile(spec UnitSpec) string {
 	// `ze signal reload` is no substitute: it reloads over SSH, so it needs the
 	// SSH listener and login credentials, where SIGHUP needs neither. systemd sets
 	// MAINPID in the reload's environment, and exec keeps ze as the main PID.
+	if emitPreStep {
+		b.Str("ExecReload=")
+		b.Str(preStepCmd)
+		b.Byte('\n')
+	}
 	b.Str("ExecReload=")
-	b.Str(execStartShell)
-	b.Str(" -c 'kill -HUP $MAINPID'\n")
+	b.Str(execReloadSIGHUP)
+	b.Byte('\n')
 	b.Str("Restart=on-failure\n")
 	// Intentional in-place restart is successful, but MUST start a new
 	// process even under on-failure. Exit 0 remains an ordinary clean stop.

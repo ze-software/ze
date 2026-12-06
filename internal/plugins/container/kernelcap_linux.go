@@ -37,15 +37,16 @@ const cpuBandwidthSysctl = "sched_cfs_bandwidth_slice_us"
 // and of the confinement join it with the code that needs them.
 func containerKernelCapabilities() []kernelcap.Capability {
 	return []kernelcap.Capability{{
-		Subsystem:   capabilityCPULimit,
-		Component:   pluginName,
-		Kernel:      "CONFIG_CFS_BANDWIDTH",
-		ConfigLeaf:  "a container instance, for its cpu limit,",
-		CodeAbsent:  codeKernelCPULimitUnavailable,
-		CodeUnknown: codeKernelCPULimitUnknown,
-		Order:       790,
-		InUse:       containerInUse,
-		Probe:       cpuLimitProbe,
+		Subsystem:    capabilityCPULimit,
+		Component:    pluginName,
+		Kernel:       "CONFIG_CFS_BANDWIDTH",
+		ConfigLeaf:   "a container instance, for its cpu limit,",
+		ModuleSource: kernelcap.SourceBuiltIn,
+		CodeAbsent:   codeKernelCPULimitUnavailable,
+		CodeUnknown:  codeKernelCPULimitUnknown,
+		Order:        790,
+		InUse:        containerInUse,
+		Probe:        cpuLimitProbe,
 	}}
 }
 

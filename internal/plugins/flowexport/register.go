@@ -23,7 +23,10 @@ import (
 	"github.com/ze-software/ze/pkg/ze"
 )
 
-const configRootFlowExport = "flow-export"
+const (
+	configRootFlowExport = "flow-export"
+	configBoolTrue       = "true"
+)
 
 // bgpRIBPlugin is the registration name of the plugin that publishes the best
 // paths BGP enrichment consumes.
@@ -125,7 +128,7 @@ func init() {
 		OptionalDependencies: []string{bgpRIBPlugin},
 		ConfigNeeds: []registry.ConfigNeed{{
 			Path:      []string{configRootFlowExport, "enrichment", "bgp"},
-			Value:     "true",
+			Value:     configBoolTrue,
 			Providers: []string{bgpRIBPlugin},
 		}},
 		DataPlaneFeatures: []registry.DataPlaneFeature{

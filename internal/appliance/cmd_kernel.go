@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/kernelrelease"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -576,7 +577,8 @@ func resolveRuntimeKernel(root, version, arch, profile, builder string, td kerne
 }
 
 // validateRuntimeKernelTree checks a staged runtime kernel tree before it is
-// published: the kernel, its modules, and the requirements of its profile.
+// published: the kernel, its modules, the requirements of its profile, and
+// that every built release directory ends with kernelrelease.Suffix.
 func validateRuntimeKernelTree(staging string, td kernelTargetDesc, resolved kernelProfileResolution) error {
 	builtKernel := filepath.Join(staging, td.artifact)
 	if _, err := os.Stat(builtKernel); err != nil {
@@ -586,7 +588,37 @@ func validateRuntimeKernelTree(staging string, td kernelTargetDesc, resolved ker
 	if _, err := os.Stat(modulesDir); err != nil {
 		return fmt.Errorf("runtime kernel modules not produced at %s: %w", modulesDir, err)
 	}
-	return enforceKernelRequirements(resolved, filepath.Join(staging, "config"), td.floor)
+	if err := enforceKernelRequirements(resolved, filepath.Join(staging, "config"), td.floor); err != nil {
+		return err
+	}
+	return validateRuntimeKernelRelease(modulesDir)
+}
+
+// validateRuntimeKernelRelease refuses a runtime kernel tree unless
+// staging/lib/modules contains at least one release directory and every
+// release directory name ends with kernelrelease.Suffix.
+func validateRuntimeKernelRelease(modulesDir string) error {
+	entries, err := os.ReadDir(modulesDir)
+	if err != nil {
+		return fmt.Errorf("read runtime kernel modules directory %s: %w", modulesDir, err)
+	}
+	releases := 0
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		releases++
+		name := entry.Name()
+		if !kernelrelease.IsZe(name) {
+			return fmt.Errorf("runtime kernel release %q in %s does not end with %q; set CONFIG_LOCALVERSION=%q in gokrazy/kernel/runtime.config and rebuild",
+				name, modulesDir, kernelrelease.Suffix, kernelrelease.Suffix)
+		}
+	}
+	if releases == 0 {
+		return fmt.Errorf("runtime kernel modules directory %s holds no release directory ending with %q; set CONFIG_LOCALVERSION=%q in gokrazy/kernel/runtime.config and rebuild",
+			modulesDir, kernelrelease.Suffix, kernelrelease.Suffix)
+	}
+	return nil
 }
 
 // foreignArchKernelError refuses a runtime kernel this host cannot build: the

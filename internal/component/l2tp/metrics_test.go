@@ -200,13 +200,12 @@ func TestParsePollInterval_Default(t *testing.T) {
 
 func newInertMetricsTestSubsystem(t *testing.T, cqm bool) *Subsystem {
 	t.Helper()
-	previousProbe, previousWorker := probeKernelModulesFn, newSubsystemKernelWorkerFn
-	probeKernelModulesFn = func() error { return nil }
+	previousWorker := newSubsystemKernelWorkerFn
 	newSubsystemKernelWorkerFn = func(chan<- kernelSetupFailed, chan<- kernelSetupSucceeded, *slog.Logger, kernelBackendPreparation) (*kernelWorker, error) {
 		return nil, nil //nolint:nilnil // inert root without privileged netlink sockets
 	}
 	t.Cleanup(func() {
-		probeKernelModulesFn, newSubsystemKernelWorkerFn = previousProbe, previousWorker
+		newSubsystemKernelWorkerFn = previousWorker
 	})
 	return NewSubsystem(&Parameters{
 		Enabled:                 true,
