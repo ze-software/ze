@@ -12,7 +12,7 @@ import (
 	// the production wiring in internal/component/plugin/all. The probe
 	// behavior tests moved with the probes to
 	// internal/core/report/health_probe_test.go.
-	_ "github.com/ze-software/ze/internal/component/bgp/plugin"
+	_ "github.com/ze-software/ze/internal/component/bgp/reactor"
 	_ "github.com/ze-software/ze/internal/component/iface"
 	_ "github.com/ze-software/ze/internal/component/l2tp"
 	_ "github.com/ze-software/ze/internal/component/plugin/process"

@@ -20,6 +20,7 @@ ze-bgp:fleet-source-bgp-peer
 ze-bgp:fleet-source-bgp-rib
 ze-bgp:monitor
 ze-bgp:overview
+ze-bgp:overview-family
 ze-bgp:peer-borr
 ze-bgp:peer-capabilities
 ze-bgp:peer-clear-soft
@@ -44,6 +45,12 @@ ze-bgp:peer-teardown
 ze-bgp:peer-update
 ze-bgp:plugin-session-peer-ready
 ze-bgp:pool-stats
+ze-bgp:reset-all
+ze-bgp:reset-external
+ze-bgp:reset-group-hard
+ze-bgp:reset-group-soft-both
+ze-bgp:reset-group-soft-in
+ze-bgp:reset-group-soft-out
 ze-bgp:rib-best
 ze-bgp:rib-best-status
 ze-bgp:rib-clear-advertised
@@ -53,6 +60,7 @@ ze-bgp:rib-clear-out-excluding-owner
 ze-bgp:rib-fastpath
 ze-bgp:rib-inject
 ze-bgp:rib-protocol
+ze-bgp:rib-replay-destination
 ze-bgp:rib-routes
 ze-bgp:rib-rpf
 ze-bgp:rib-status
@@ -116,6 +124,7 @@ ze-cmd:show-system-triage
 ze-cmd:show-system-watchdog
 ze-cmd:show-uptime
 ze-cmd:show-version
+ze-cmd:show-version-list
 ze-cmd:show-warnings
 ze-config:archive-trigger
 ze-config:artifact-activate
@@ -424,6 +433,7 @@ ze-plugin:command-complete
 ze-plugin:command-help
 ze-plugin:command-list
 ze-plugin:help
+ze-plugin:request-conformance
 ze-plugin:session-bye
 ze-plugin:session-ping
 ze-plugin:session-ready

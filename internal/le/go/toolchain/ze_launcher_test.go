@@ -31,16 +31,29 @@ func TestZeLauncherBootstrapsPatchedGoWithoutLE(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(tree, "bin"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// The stand-in answers each go invocation the launcher makes, and refuses
+	// any other: the compiled-schema generator, which must run before the
+	// daemon build (it refuses invalid YANG first), the patched-tree bootstrap,
+	// and the patched build itself.
 	compiler := `#!/bin/sh
 set -eu
 test "$PWD" = "$ROOT_EXPECTED" || { echo "not in checkout" >&2; exit 1; }
 test -z "${GOOS:-}${GOARCH:-}" || { echo "cross target leaked" >&2; exit 1; }
 case "$1" in
 run)
-    test "$2" = ./internal/le/go/stdpatch/goroot
-    printf '%s\n' "$TREE_EXPECTED"
+    case "$2" in
+    ./internal/le/yang/glue/gen)
+        test "$3" = ensure
+        : > "$GLUE_MARK"
+        ;;
+    ./internal/le/go/stdpatch/goroot)
+        printf '%s\n' "$TREE_EXPECTED"
+        ;;
+    *) echo "unexpected go run target $2" >&2; exit 1 ;;
+    esac
     ;;
 build)
+    test -f "$GLUE_MARK" || { echo "daemon built before the schema generator ran" >&2; exit 1; }
     test "${GOROOT:-}" = "$TREE_EXPECTED" || { echo "unpatched build" >&2; exit 1; }
     test "${GOTOOLCHAIN:-}" = local
     while test "$1" != -o; do shift; done
@@ -66,6 +79,7 @@ esac
 	command.Dir = t.TempDir()
 	command.Env = append(os.Environ(), "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"ROOT_EXPECTED="+checkout, "TREE_EXPECTED="+tree, "HOME="+t.TempDir(),
+		"GLUE_MARK="+filepath.Join(tools, "glue-ensured"),
 		"GOOS=unwanted", "GOARCH=unwanted")
 	output, err := command.CombinedOutput()
 	if err != nil {

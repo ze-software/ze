@@ -28,8 +28,8 @@ var healthRPCOwners = []healthRPCOwner{
 		method:      "ze-bgp:show-health",
 		module:      "ze-bgp-api",
 		rpc:         "bgp-health",
-		help:        "Show BGP peer health sorted by state and activity.",
-		description: "Each row carries the peer address, the state, the remote AS and",
+		help:        "Show BGP peer health.",
+		description: "Each row carries the address, session FSM state, peer lifecycle, current",
 	},
 	{
 		method:      "ze-l2tp:show-health",

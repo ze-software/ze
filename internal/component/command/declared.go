@@ -40,6 +40,12 @@ type Declared struct {
 	// name: the global ones, the ones an in-tree package registered on this
 	// path, and the ones a registered plugin puts on it.
 	Aliases []Alias
+	// AliasesPath is the declared path the non-global Aliases come from: the
+	// command itself when it declares its own, an ancestor's path when it
+	// inherits them, and empty when only the global aliases apply. It is what
+	// tells a child that declares its parent's set on purpose from one that
+	// inherits it.
+	AliasesPath string
 	// Operations are the pipe operations the command runs in its own handler,
 	// sorted by name: an override of a generic or a name of its own, declared
 	// by an in-tree package (RegisterPipeFilters) or by a registered plugin's
@@ -81,15 +87,44 @@ type Declared struct {
 // granularity: an in-tree command package declares a shape for a path whose
 // plugin declares the column order beside it.
 func DeclaredForCommand(name string) Declared {
-	plugins := pluginregistry.All()
+	return ReadDeclarations().ForCommand(name)
+}
+
+// Declarations is one detached read of the plugin registrations' command
+// declarations, for a reader that resolves many commands in one pass.
+//
+// Reading the registry deep-copies every registration by reflection, and a
+// catalog asks for every command it lists, so a catalog that read it once per
+// command grew with commands times registrations: `ze help command` took
+// seconds. A catalog reads it once and asks ForCommand for each command.
+//
+// The registrations are fixed once init() has run, so one read answers the
+// whole pass. Safe for concurrent use: ForCommand only reads.
+type Declarations struct {
+	plugins []*pluginregistry.Registration
+}
+
+// ReadDeclarations reads the plugin registrations' command declarations once.
+// Only the declarations are copied, never the compiled YANG, which a deep copy
+// would walk node by node and nothing here reads.
+func ReadDeclarations() Declarations {
+	return Declarations{plugins: pluginregistry.AllWithoutYANG()}
+}
+
+// ForCommand answers what a command states about its answer, as
+// DeclaredForCommand does, from the registrations this read holds.
+func (declarations Declarations) ForCommand(name string) Declared {
+	plugins := declarations.plugins
 	shapes, shapePath, shapeFound := shapeRegistry.lookupPath(name)
 	orders, columnPath, columnFound := columnRegistry.lookupPath(name)
 	fields, addressPath, addressFound := addressFieldRegistry.lookupPath(name)
 
+	aliases, aliasesPath := aliasesIncludingPlugins(name, plugins)
 	declared := Declared{
 		Shape:         ShapeDoc,
 		ShapeDeclared: shapeFound && len(shapes) > 0,
-		Aliases:       aliasesIncludingPlugins(name, plugins),
+		Aliases:       aliases,
+		AliasesPath:   aliasesPath,
 		Operations:    operationsIncludingPlugins(name, plugins),
 		Failures:      failuresIncludingPlugins(name, plugins),
 	}
@@ -188,18 +223,23 @@ func (s declarationSite) winsOver(other declarationSite) bool {
 // the answer a daemon reaches.
 //
 // The global aliases sit under both, as they sit under every registered set.
-func aliasesIncludingPlugins(name string, plugins []*pluginregistry.Registration) []Alias {
+// The path answered is the winning declaration's, and empty when neither
+// channel declares for the command, so only the global aliases apply.
+func aliasesIncludingPlugins(name string, plugins []*pluginregistry.Registration) ([]Alias, string) {
 	name = normalizeCommand(name)
 
 	registered, registryPath, registryFound := aliasRegistry.lookupPath(name)
 	declared, pluginPath, pluginFound := aliasesByPlugin(name, plugins)
 
 	bestLen := 0
+	bestPath := ""
 	if registryFound {
 		bestLen = len(registryPath)
+		bestPath = registryPath
 	}
 	if pluginFound && len(pluginPath) > bestLen {
 		bestLen = len(pluginPath)
+		bestPath = pluginPath
 	}
 
 	byName := globalAliasesByName()
@@ -212,7 +252,7 @@ func aliasesIncludingPlugins(name string, plugins []*pluginregistry.Registration
 	if registryFound && len(registryPath) == bestLen {
 		addAliases(byName, registered)
 	}
-	return sortedAliases(byName)
+	return sortedAliases(byName), bestPath
 }
 
 // aliasesByPlugin answers the aliases a registered plugin puts on this command,
