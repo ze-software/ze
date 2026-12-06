@@ -35,7 +35,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze config completion --input set+bgp+peer+1.1.1.1+ test.conf
+cmd=foreground:seq=1:exec=ze config completion --input set+bgp+peer+peer1+ test.conf
 expect=exit:code=0
 expect=stdout:contains=connection
 expect=stdout:contains=session

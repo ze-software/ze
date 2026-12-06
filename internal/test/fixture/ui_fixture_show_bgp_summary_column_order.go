@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,20 +18,71 @@ import (
 	"unicode/utf8"
 )
 
+// bgpSummaryPeerOrder is the peer-row order `show bgp` declares, the first
+// ColumnOrder of registerColumns in
+// internal/component/bgp/plugins/cmd/peer/peer.go.
 var bgpSummaryPeerOrder = []string{
-	columnAddress, columnName, "description", columnGroup, columnRemoteAS, "peer-type",
-	columnState, columnUptime, "state-changed", "last-error",
+	columnAddress, columnName, columnHostname, columnDomain, "description", columnGroup, columnRemoteAS, "peer-type",
+	columnState, fieldPeerState, columnStateReason, columnReasonDetail, columnNextRetry,
+	"administrative-down", "family-negotiated", "up-down", "established-at",
+	"bgp-version", fieldLocalAS, columnUptime, "state-changed", "last-error",
+	"messages-received", "messages-sent", "session-messages-received", "session-messages-sent",
+	"incoming-queue-updates", "outgoing-queue-work-items", "outgoing-buffer-bytes",
+	"accepted-prefixes", "sent-prefixes",
 	"routes-received", "routes-accepted", "routes-sent",
 	"updates-received", "updates-sent",
-	"keepalives-received", "keepalives-sent",
+	columnKeepalivesReceived, "keepalives-sent",
 	"eor-received", "eor-sent",
-	columnConnectionsDropped,
+	"connections-established", columnConnectionsDropped,
 }
 
+// bgpSummaryRecordOrder is the order `show bgp` declares for the record that
+// carries the peer rows, the second ColumnOrder of the same registration.
 var bgpSummaryRecordOrder = []string{
 	fieldRouterID, fieldLocalAS, columnUptime,
 	fieldPeersConfigured, fieldPeersEstablished,
-	fieldFamily, "peers-in-family", fieldPeers,
+	fieldFamily, "peers-in-family", fieldTableVersion, fieldRIBEntries, fieldRIBRecordBytes,
+	fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes, fieldPeers,
+}
+
+// bgpPeerColumnHeadings maps each heading `show bgp` declares for a peer-row
+// column back to the key it heads (registerAliases in
+// internal/component/bgp/plugins/cmd/peer/peer.go). A column with no declared
+// heading is headed by its key.
+var bgpPeerColumnHeadings = map[string]string{
+	"Neighbor": columnAddress, "Peer": columnName, "Remote AS": columnRemoteAS, "Local AS": fieldLocalAS,
+	"V": "bgp-version", "State": columnState, "Peer state": fieldPeerState,
+	"Reason": columnStateReason, "Admin down": "administrative-down",
+	"Up/Down": "up-down", "Established (UTC)": "established-at", "Negotiated": "family-negotiated",
+	"MsgRcvd": "messages-received", "MsgSent": "messages-sent", "PfxRcd": "accepted-prefixes",
+	"InQ (UPDATEs)": "incoming-queue-updates", "OutQ (work items)": "outgoing-queue-work-items",
+	"Out buffer (bytes)": "outgoing-buffer-bytes",
+	"PfxSnt":             "sent-prefixes", "Uptime": columnUptime, "Description": "description",
+}
+
+// bgpHeaderCellSeparator is the gap the plain text renderer writes between two
+// cells: two spaces, then the padding of the cell before (tableStyle in
+// internal/component/command/pipe_table.go). A heading holds single spaces
+// only, so a run of two or more ends a cell.
+var bgpHeaderCellSeparator = regexp.MustCompile(` {2,}`)
+
+// bgpPeerHeaderKeys splits a `| text` header line of `show bgp` peer rows into
+// its cells and maps each heading to the key it heads. A leading cell naming
+// the record key that holds the rows is dropped.
+func bgpPeerHeaderKeys(line string) []string {
+	cells := bgpHeaderCellSeparator.Split(strings.TrimSpace(line), -1)
+	if len(cells) != 0 && cells[0] == aliasPeers {
+		cells = cells[1:]
+	}
+	keys := make([]string, 0, len(cells))
+	for _, cell := range cells {
+		if key, ok := bgpPeerColumnHeadings[cell]; ok {
+			keys = append(keys, key)
+			continue
+		}
+		keys = append(keys, cell)
+	}
+	return keys
 }
 
 func init() {
@@ -202,19 +254,18 @@ system {
 
 	// The peer table is the value of the outer record's peers key, so its
 	// header shares a line with that key. connections-dropped identifies the
-	// header unambiguously because no value in the table carries that text.
+	// header unambiguously because no value in the table carries that text,
+	// and the column has no heading of its own. The other columns are headed
+	// by the headings the command declares, so each is mapped back to its key.
 	var header []string
 	for line := range strings.SplitSeq(out, "\n") {
-		if strings.Contains(line, "connections-dropped") {
-			header = strings.Fields(line)
+		if strings.Contains(line, columnConnectionsDropped) {
+			header = bgpPeerHeaderKeys(line)
 			break
 		}
 	}
 	if header == nil {
 		return fmt.Errorf("no peer table in the answer: %q", out)
-	}
-	if len(header) != 0 && header[0] == aliasPeers {
-		header = header[1:]
 	}
 
 	expectedHeader := presentBGPColumnOrderKeys(bgpSummaryPeerOrder, header)

@@ -26,6 +26,7 @@ func init() {
 
 type webRecoveryResponse struct {
 	status *int
+	header http.Header
 	body   string
 }
 
@@ -197,10 +198,22 @@ func webRecoveryExercise(client *webRecoveryClient, logPath string) error {
 		return err
 	}
 
+	// An htmx request with no valid session is sent to the login page: HTTP 200
+	// with HX-Redirect to /login, and the edit handler never runs
+	// (writeWebLoginRedirect; docs/architecture/web-interface.md, C-1 (a)).
 	response = client.setFormat("not-a-session-token", "text")
-	inventedTokenRefused := response.status != nil && *response.status != http.StatusOK
-	if err := webRecoveryRequire(inventedTokenRefused,
-		fmt.Sprintf("an invented session token is refused (status %s)", webRecoveryStatusText(response.status))); err != nil {
+	redirect := ""
+	if response.header != nil {
+		redirect = response.header.Get("HX-Redirect")
+	}
+	inventedTokenRefused := webRecoveryStatusIs(response.status, http.StatusOK) &&
+		strings.HasPrefix(redirect, "/login") &&
+		!strings.Contains(response.body, `id="commit-bar"`)
+	var refusal textbuf.Buffer
+	refusal.Str("an invented session token is sent to the login page (status ").
+		Str(webRecoveryStatusText(response.status)).Str(", HX-Redirect ").Quoted(redirect).
+		Str(", no commit bar)")
+	if err := webRecoveryRequire(inventedTokenRefused, refusal.String()); err != nil {
 		return err
 	}
 
@@ -303,7 +316,7 @@ func (client *webRecoveryClient) post(path string, fields []webRecoveryField, he
 		return webRecoveryResponse{}
 	}
 	status := response.StatusCode
-	return webRecoveryResponse{status: &status, body: string(contents)}
+	return webRecoveryResponse{status: &status, header: response.Header, body: string(contents)}
 }
 
 func webRecoveryHTTPClient() (*http.Client, *http.Transport) {

@@ -1,9 +1,12 @@
-# Test: `show bgp | summary` answers the aggregate fields alone.
+# Test: `show bgp | summary` answers the aggregates and a compact session table.
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #
-# VALIDATES: spec-cli-pipe-aliases AC-6. The alias expands to a `display` over
-#            the five aggregate keys, and the peer rows are a sibling key that
-#            names none of them, so the selection drops the array whole.
+# VALIDATES: spec-cli-pipe-aliases AC-6, as `show bgp | summary` was redefined
+#            on 2026-12-02. The alias expands to a `display` over the router and
+#            table aggregates and the session columns of each peer row, so the
+#            peer rows stay while counters it does not name, such as
+#            connections-dropped and keepalives-received, are dropped in text
+#            and in JSON alike.
 #
 # The daemon runs with an ephemeral SSH listener; ZE_SSH_* carry the credentials
 # `ze cli` has no flags for. The peers never establish, and nothing here needs

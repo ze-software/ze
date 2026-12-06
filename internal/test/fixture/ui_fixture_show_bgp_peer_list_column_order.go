@@ -19,7 +19,10 @@ import (
 
 const peerListColumnOrderFixture = "ui/show-bgp-peer-list-column-order"
 
-var peerListOrder = []string{columnName, columnGroup, columnRemoteAS, columnState, columnUptime}
+var peerListOrder = []string{
+	columnName, columnHostname, columnDomain, columnGroup, columnRemoteAS,
+	columnState, fieldPeerState, columnStateReason, columnReasonDetail, columnNextRetry, columnUptime,
+}
 
 func init() {
 	Register(peerListColumnOrderFixture, uiDriver(runShowBGPPeerListColumnOrder))

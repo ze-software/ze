@@ -194,6 +194,13 @@ func aliasSummaryRunAssertions(ctx context.Context, daemon *aliasSummaryDaemon, 
 	if !strings.Contains(whole, "router-id") {
 		return fmt.Errorf("the summary does not carry router-id: %q", whole)
 	}
+	// Two counters the compact session table leaves out. Each is in the whole
+	// answer first, so its absence below is the alias's selection.
+	for _, key := range []string{columnConnectionsDropped, columnKeepalivesReceived} {
+		if !strings.Contains(whole, key) {
+			return fmt.Errorf("the whole answer does not carry %s: %q", key, whole)
+		}
+	}
 
 	only, err := cli("show bgp | summary | text")
 	if err != nil {
@@ -207,19 +214,30 @@ func aliasSummaryRunAssertions(ctx context.Context, daemon *aliasSummaryDaemon, 
 	if !strings.Contains(only, "10.255.255.254") {
 		return fmt.Errorf("the router-id value is missing: %q", only)
 	}
-	if strings.Contains(only, "192.0.2.1") {
-		return fmt.Errorf("a peer row survived `| summary`: %q", only)
+	// The compact session table keeps one row per peer.
+	if !strings.Contains(only, "192.0.2.1") {
+		return fmt.Errorf("the first peer row is missing from `| summary`: %q", only)
 	}
-	if strings.Contains(only, "192.0.2.2") {
-		return fmt.Errorf("a peer row survived `| summary`: %q", only)
+	if !strings.Contains(only, "192.0.2.2") {
+		return fmt.Errorf("the second peer row is missing from `| summary`: %q", only)
 	}
 
 	// "peers" is a prefix of two aggregate keys, so look for the rows array by
 	// checking the key at the start of each non-empty line.
+	rowsKept := false
 	for line := range strings.SplitSeq(only, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) != 0 && fields[0] == aliasPeers {
-			return fmt.Errorf("the peers array survived `| summary`: %q", only)
+			rowsKept = true
+			break
+		}
+	}
+	if !rowsKept {
+		return fmt.Errorf("the peers array is missing from `| summary`: %q", only)
+	}
+	for _, key := range []string{columnConnectionsDropped, columnKeepalivesReceived} {
+		if strings.Contains(only, key) {
+			return fmt.Errorf("the counter %s survived `| summary`: %q", key, only)
 		}
 	}
 
@@ -231,8 +249,11 @@ func aliasSummaryRunAssertions(ctx context.Context, daemon *aliasSummaryDaemon, 
 	if !strings.Contains(asJSON, "router-id") {
 		return fmt.Errorf("`| summary | json` dropped the aggregates: %q", asJSON)
 	}
-	if strings.Contains(asJSON, "192.0.2.1") {
-		return fmt.Errorf("`| summary | json` kept the peer rows: %q", asJSON)
+	if !strings.Contains(asJSON, "192.0.2.1") {
+		return fmt.Errorf("`| summary | json` dropped the peer rows: %q", asJSON)
+	}
+	if strings.Contains(asJSON, columnConnectionsDropped) {
+		return fmt.Errorf("`| summary | json` kept a counter the alias does not select: %q", asJSON)
 	}
 	return nil
 }
