@@ -24,9 +24,12 @@ import (
 )
 
 func init() {
-	Register("plugin/stop-fence-holder", stopFenceHolder, StopsDaemon)
+	// Both drivers stop the daemon with SIGTERM, not `request shutdown`, so
+	// neither declares StopsDaemon: their .ci files assert ze's exit code, and
+	// the runner already waits for that foreground daemon to exit on its own.
+	Register("plugin/stop-fence-holder", stopFenceHolder)
 	Register("plugin/stop-fence-exits", stopFenceExits)
-	Register("plugin/drain-reload-refused", drainReloadRefused, StopsDaemon)
+	Register("plugin/drain-reload-refused", drainReloadRefused)
 }
 
 const (
@@ -67,6 +70,14 @@ func stopFenceExits(ctx context.Context, _ []string) error {
 		return err
 	}
 
+	declaration := &sdk.Registration{
+		FailurePolicy: sdk.FailureRestart,
+		Receives:      bgpReceiveDecls([]string{eventSignal}, nil),
+		Commands:      []sdk.CommandDecl{{Name: stopFenceProbeCmd}},
+	}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver(stopFenceExitsName)
 	if err != nil {
 		return err
@@ -94,11 +105,7 @@ func stopFenceExits(ctx context.Context, _ []string) error {
 		return errStopFenceExitsLeft
 	})
 
-	runErr := runObserver(ctx, plugin, &sdk.Registration{
-		FailurePolicy: sdk.FailureRestart,
-		Receives:      bgpReceiveDecls([]string{eventSignal}, nil),
-		Commands:      []sdk.CommandDecl{{Name: stopFenceProbeCmd}},
-	})
+	runErr := runObserver(ctx, plugin, declaration)
 	if exitedOnFence.Load() {
 		return nil
 	}
@@ -116,6 +123,15 @@ func stopFenceHolder(ctx context.Context, args []string) error {
 	}
 	configFile := args[0]
 
+	declaration := &sdk.Registration{
+		DrainHandler: true,
+		WantsConfig:  []string{namespaceBGP},
+		ApplyBudget:  drainFenceApplyBudget,
+		DrainBudget:  drain.Budget,
+	}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("stop-fence-holder")
 	if err != nil {
 		return err
@@ -163,11 +179,7 @@ func stopFenceHolder(ctx context.Context, args []string) error {
 		return nil
 	})
 
-	runErr := runObserver(ctx, plugin, &sdk.Registration{
-		WantsConfig: []string{namespaceBGP},
-		ApplyBudget: drainFenceApplyBudget,
-		DrainBudget: drain.Budget,
-	})
+	runErr := runObserver(ctx, plugin, declaration)
 	if !applyHandled.Load() {
 		err := errors.New("config apply was never reached during stop-fence test")
 		failStopFence(err)
@@ -254,6 +266,10 @@ func drainReloadRefused(ctx context.Context, args []string) error {
 	}
 	configFile := args[0]
 
+	declaration := &sdk.Registration{DrainHandler: true, DrainBudget: drain.Budget}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-reload-refused")
 	if err != nil {
 		return err
@@ -277,7 +293,7 @@ func drainReloadRefused(ctx context.Context, args []string) error {
 		return nil
 	})
 
-	runErr := runObserver(ctx, plugin, &sdk.Registration{DrainBudget: drain.Budget})
+	runErr := runObserver(ctx, plugin, declaration)
 	if !drainAnswered.Load() {
 		err := errors.New("drain round did not reach drain-reload-refused")
 		failDrainReload(err)

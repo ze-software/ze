@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -39,8 +40,8 @@ const (
 	srv6BestPathResolvPfxB    = "198.19.162.0/24"
 	srv6BestPathStaticPfx     = "198.19.163.0/24"
 	srv6BestPathStaticCtrlPfx = "198.19.164.0/24"
-	srv6BestPathBypassV4Pfx   = "198.19.165.0/24"
-	srv6BestPathBypassV6Pfx   = "2001:db8:165::/48"
+	srv6BestPathBypassV4Pfx   = "198.19.165.0/24"   //nolint:gosec // G101: a route prefix; the name says bypass, not a password
+	srv6BestPathBypassV6Pfx   = "2001:db8:165::/48" //nolint:gosec // G101: a route prefix; the name says bypass, not a password
 	srv6BestPathStaticLink    = "zesrv6st"
 	srv6BestPathStaticConn    = "198.18.231.0/24"
 	srv6BestPathStaticGW      = "198.18.231.1"
@@ -798,9 +799,7 @@ func srv6DecodeIPv4Prefixes(wire []byte) ([]string, error) {
 // announcement (with exact AS_PATH) and withdrawal has been observed.
 func srv6WaitWireEvents(conn net.Conn, want srv6WireExpectation) error {
 	pendingAnn := make(map[string][]byte, len(want.announced))
-	for k, v := range want.announced {
-		pendingAnn[k] = v
-	}
+	maps.Copy(pendingAnn, want.announced)
 	pendingWdr := make(map[string]bool, len(want.withdrawn))
 	for k, v := range want.withdrawn {
 		if v {

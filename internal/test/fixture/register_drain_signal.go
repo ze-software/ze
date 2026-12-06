@@ -76,6 +76,10 @@ func drainSignaler(ctx context.Context, args []string) error {
 		}
 		request = true
 	}
+	declaration := &sdk.Registration{DrainHandler: true, DrainBudget: drain.Budget}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-signaler")
 	if err != nil {
 		return err
@@ -95,7 +99,7 @@ func drainSignaler(ctx context.Context, args []string) error {
 			return nil
 		})
 	}
-	return runObserver(ctx, plugin, &sdk.Registration{DrainBudget: drain.Budget})
+	return runObserver(ctx, plugin, declaration)
 }
 
 // drainShowCommand is the drain-show plugin's own command. Only this plugin's
@@ -119,6 +123,14 @@ func drainShow(ctx context.Context, args []string) error {
 		return errors.New("usage: plugin/drain-show <ssh-port>")
 	}
 	creds := sshclient.Credentials{Host: addrLoopback, Port: args[0], Username: valueTestUser, Auth: valueTestPassword}
+	registration := &sdk.Registration{
+		DrainHandler: true,
+		DrainBudget:  drain.Budget,
+		Commands:     []sdk.CommandDecl{{Name: drainShowCommand}},
+	}
+	if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-show")
 	if err != nil {
 		return err
@@ -146,11 +158,7 @@ func drainShow(ctx context.Context, args []string) error {
 		go signalDaemonAfterSSH(ctx, creds)
 		return nil
 	})
-	registration := sdk.Registration{
-		DrainBudget: drain.Budget,
-		Commands:    []sdk.CommandDecl{{Name: drainShowCommand}},
-	}
-	return drainAnsweredOrFail(answered, runObserver(ctx, plugin, &registration))
+	return drainAnsweredOrFail(answered, runObserver(ctx, plugin, registration))
 }
 
 // drainShowAnswers dispatches one command during the drain and answers true
@@ -262,6 +270,10 @@ func drainExits(ctx context.Context, _ []string) error {
 	if generation > 1 {
 		drain.Log("drain-fixture: FAIL drain-exits generation " + strconv.Itoa(generation) + " started")
 	}
+	declaration := &sdk.Registration{DrainHandler: true, DrainBudget: drain.Budget, FailurePolicy: sdk.FailureRestart}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-exits")
 	if err != nil {
 		return err
@@ -273,7 +285,7 @@ func drainExits(ctx context.Context, _ []string) error {
 		plugin.Close() //nolint:errcheck,gosec // closing is the exit under test; its error changes no assertion
 		return errDrainExitsLeft
 	})
-	runErr := runObserver(ctx, plugin, &sdk.Registration{DrainBudget: drain.Budget, FailurePolicy: sdk.FailureRestart})
+	runErr := runObserver(ctx, plugin, declaration)
 	if errors.Is(runErr, errDrainExitsLeft) {
 		return nil
 	}
@@ -286,6 +298,10 @@ func drainExits(ctx context.Context, _ []string) error {
 // signal starts. A plugin inside ze's group would be killed by that SIGTERM
 // and never answer.
 func drainGroup(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{DrainHandler: true, DrainBudget: drain.Budget}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-group")
 	if err != nil {
 		return err
@@ -297,7 +313,7 @@ func drainGroup(ctx context.Context, _ []string) error {
 		go signalDaemonGroupAfterSettle()
 		return nil
 	})
-	return drainAnsweredOrFail(answered, runObserver(ctx, plugin, &sdk.Registration{DrainBudget: drain.Budget}))
+	return drainAnsweredOrFail(answered, runObserver(ctx, plugin, declaration))
 }
 
 // signalDaemonGroupAfterSettle waits drainRequesterSettle, then signals ze's

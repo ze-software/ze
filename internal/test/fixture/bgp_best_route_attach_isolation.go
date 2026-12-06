@@ -102,6 +102,15 @@ func bgpBestRouteAttachObserver(ctx context.Context, args []string) error {
 	default:
 		return fmt.Errorf("unknown selected attachment observer %q", name)
 	}
+	declaration := &sdk.Registration{
+		Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
+		Sends: []sdk.MessageSendDecl{
+			{Message: bgpevents.Namespace + ":" + bgpevents.SendUpdate},
+		},
+	}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	plugin, err := newObserver(name)
 	if err != nil {
 		return err
@@ -129,12 +138,7 @@ func bgpBestRouteAttachObserver(ctx context.Context, args []string) error {
 		}
 		return nil
 	})
-	return plugin.Run(ctx, &sdk.Registration{
-		Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
-		Sends: []sdk.MessageSendDecl{
-			{Message: bgpevents.Namespace + ":" + bgpevents.SendUpdate},
-		},
-	})
+	return plugin.Run(ctx, declaration)
 }
 
 func attachIsolationRefusedSends(ctx context.Context, plugin *sdk.Plugin, name string) error {

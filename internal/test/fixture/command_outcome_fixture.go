@@ -43,11 +43,6 @@ func commandOutcomeProvider(ctx context.Context, args []string) error {
 			return errors.New("command-outcome-provider accepts only the optional web argument")
 		}
 	}
-	plugin, err := newObserver(externalyang.CommandOutcomePlugin)
-	if err != nil {
-		return err
-	}
-	defer plugin.Close() //nolint:errcheck // the run result owns transport failures
 	registration := &sdk.Registration{}
 	if len(args) == 1 {
 		declaration := externalyang.CommandOutcomeWeb()
@@ -66,6 +61,14 @@ func commandOutcomeProvider(ctx context.Context, args []string) error {
 		{Name: "show answer-outcome warning short", ShortHelp: outcomeShortHelp},
 		{Name: "show answer-outcome warning long", ShortHelp: outcomeShortHelp},
 	}
+	if declared, err := answerQuery(registration); declared {
+		return err
+	}
+	plugin, err := newObserver(externalyang.CommandOutcomePlugin)
+	if err != nil {
+		return err
+	}
+	defer plugin.Close() //nolint:errcheck // the run result owns transport failures
 	plugin.OnExecuteCommand(func(_ string, command string, args []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 		if len(args) != 0 {
 			return rpc.StatusError, nil, errors.New("command outcome fixture takes no arguments")

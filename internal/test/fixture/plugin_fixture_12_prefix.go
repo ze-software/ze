@@ -21,11 +21,16 @@ func p12PrefixChainOrder(ctx context.Context, plugin *sdk.Plugin) error {
 	return p12Quiesce(ctx, plugin)
 }
 
-func p12PrefixEntryOrder(ctx context.Context, plugin *sdk.Plugin) error {
+// p12PrefixRuleOrder waits for both UPDATEs of prefix-filter-rule-order.ci,
+// then requires exactly one route in the Adj-RIB-In: rules run in the order
+// the operator wrote them, so one prefix meets its deny rule first and the
+// other its accept rule first. Zero routes is a chain that refuses both, two
+// is one that accepts both; which prefix survived is the .ci's decision lines.
+func p12PrefixRuleOrder(ctx context.Context, plugin *sdk.Plugin) error {
 	if !Poll(ctx, 100, 200*time.Millisecond, func() bool {
-		return p12NumberAtLeast(p12PeerField(ctx, plugin, "peer1", "127.0.0.1", "updates-received"), 1)
+		return p12NumberAtLeast(p12PeerField(ctx, plugin, "peer1", "127.0.0.1", "updates-received"), 2)
 	}) {
-		return fmt.Errorf("ze never received the UPDATE")
+		return fmt.Errorf("ze never received both UPDATEs")
 	}
 	if err := p12Quiesce(ctx, plugin); err != nil {
 		return err
@@ -34,10 +39,10 @@ func p12PrefixEntryOrder(ctx context.Context, plugin *sdk.Plugin) error {
 	if !ok {
 		return fmt.Errorf("show bgp adj-rib-in status did not return total-routes")
 	}
-	if total != 0 {
-		return fmt.Errorf("expected 0 routes (first entry rejects), got %d; catch-all accept entry ran first", total)
+	if total != 1 {
+		return fmt.Errorf("expected 1 route (one prefix denied, one accepted by the rule written first), got %d", total)
 	}
-	fmt.Fprintln(os.Stderr, "OK: the first entry the operator wrote is the entry that matched")
+	fmt.Fprintln(os.Stderr, "OK: one route stored, one refused")
 	return nil
 }
 

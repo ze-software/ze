@@ -24,10 +24,14 @@ const pluginWithoutApplyName = "plugin-without-apply"
 // runPluginWithoutApply connects, wants bgp, and registers no way to apply a
 // change: the SDK default is the only answer a reload gets from it.
 func runPluginWithoutApply(ctx context.Context) error {
+	declaration := &sdk.Registration{WantsConfig: []string{namespaceBGP}}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	plugin, err := newObserver(pluginWithoutApplyName)
 	if err != nil {
 		return fmt.Errorf("connect %s: %w", pluginWithoutApplyName, err)
 	}
 	defer plugin.Close() //nolint:errcheck // Run returns the useful transport error
-	return plugin.Run(ctx, &sdk.Registration{WantsConfig: []string{namespaceBGP}})
+	return plugin.Run(ctx, declaration)
 }

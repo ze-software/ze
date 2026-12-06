@@ -47,6 +47,17 @@ func drainRequester(ctx context.Context, args []string) error {
 			return errors.New("plugin/drain-requester takes halt or reactorless, not " + arg)
 		}
 	}
+	registration := &sdk.Registration{
+		DrainHandler: true,
+		DrainBudget:  drain.Budget,
+		Receives:     bgpReceiveDecls([]string{eventState}, nil),
+	}
+	if reactorless {
+		registration = &sdk.Registration{DrainHandler: true, DrainBudget: drain.Budget}
+	}
+	if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-requester")
 	if err != nil {
 		return err
@@ -59,7 +70,7 @@ func drainRequester(ctx context.Context, args []string) error {
 			go requestStopAfterSettle(plugin, command)
 			return nil
 		})
-		return drainAnsweredOrFail(answered, runObserver(ctx, plugin, &sdk.Registration{DrainBudget: drain.Budget}))
+		return drainAnsweredOrFail(answered, runObserver(ctx, plugin, registration))
 	}
 
 	// The peer's session MUST still be up when the drain arrives: a stop that
@@ -94,10 +105,7 @@ func drainRequester(ctx context.Context, args []string) error {
 		go requestStopAfterSettle(plugin, command)
 		return nil
 	})
-	return drainAnsweredOrFail(answered, runObserver(ctx, plugin, &sdk.Registration{
-		DrainBudget: drain.Budget,
-		Receives:    bgpReceiveDecls([]string{eventState}, nil),
-	}))
+	return drainAnsweredOrFail(answered, runObserver(ctx, plugin, registration))
 }
 
 // drainAnsweredOrFail is the end of every responder fixture: Run returned,
@@ -133,6 +141,10 @@ func errorText(err error) string {
 // answers the stop drain exactly as the in-process plugin does, and fails the
 // run when its connection closes with no drain answered.
 func drainResponder(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{DrainHandler: true, DrainBudget: drain.Budget}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-responder")
 	if err != nil {
 		return err
@@ -140,12 +152,16 @@ func drainResponder(ctx context.Context, _ []string) error {
 	defer plugin.Close() //nolint:errcheck // fixture teardown, so a close failure changes no assertion
 
 	answered := drain.Responder(plugin)
-	return drainAnsweredOrFail(answered, runObserver(ctx, plugin, &sdk.Registration{DrainBudget: drain.Budget}))
+	return drainAnsweredOrFail(answered, runObserver(ctx, plugin, declaration))
 }
 
 // drainBudgetOverCeiling declares a DrainBudget one second above the daemon
 // drain ceiling, which Stage 1 refuses.
 func drainBudgetOverCeiling(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{DrainHandler: true, DrainBudget: rpc.DrainCeilingSeconds + 1}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-over-ceiling")
 	if err != nil {
 		return err
@@ -153,7 +169,7 @@ func drainBudgetOverCeiling(ctx context.Context, _ []string) error {
 	defer plugin.Close() //nolint:errcheck // fixture teardown, so a close failure changes no assertion
 
 	plugin.OnDrain(func(context.Context, rpc.DrainInput) error { return nil })
-	err = plugin.Run(ctx, &sdk.Registration{DrainBudget: rpc.DrainCeilingSeconds + 1})
+	err = plugin.Run(ctx, declaration)
 	// The daemon refusing this registration is the outcome the .ci asserts on
 	// the daemon's stderr. Usually the daemon drops the plugin before the
 	// refusal reaches Run; on a loaded host the refusal arrives first, and
@@ -165,8 +181,9 @@ func drainBudgetOverCeiling(ctx context.Context, _ []string) error {
 }
 
 // drainNeverRepliesBudget is the budget drain-never-replies declares: short,
-// so the .ci sees the round end at the plugin's own deadline and not at the
-// 60 s ceiling.
+// so the .ci sees the engine stop waiting for this plugin at its own 2 s
+// deadline, although BGP in the same daemon declares 60 s and so sets the
+// round's deadline at the 60 s ceiling (DrainRound.Run).
 const drainNeverRepliesBudget = 2
 
 // drainNeverReplies declares a drain budget and never answers the drain: its
@@ -174,6 +191,10 @@ const drainNeverRepliesBudget = 2
 // round at the deadline, name the plugin in its warning, and still exit 0
 // (AC-3).
 func drainNeverReplies(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{DrainHandler: true, DrainBudget: drainNeverRepliesBudget}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-never-replies")
 	if err != nil {
 		return err
@@ -185,13 +206,17 @@ func drainNeverReplies(ctx context.Context, _ []string) error {
 		<-drainCtx.Done()
 		return drainCtx.Err()
 	})
-	return runObserver(ctx, plugin, &sdk.Registration{DrainBudget: drainNeverRepliesBudget})
+	return runObserver(ctx, plugin, declaration)
 }
 
 // drainZeroWait declares a drain budget and answers its drain at once, the
 // shape of a protocol whose every wait is 0. The stop MUST then cost the
 // drain no more than the round trip (AC-13 (b)).
 func drainZeroWait(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{DrainHandler: true, DrainBudget: drain.Budget}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-zero-wait")
 	if err != nil {
 		return err
@@ -202,5 +227,5 @@ func drainZeroWait(ctx context.Context, _ []string) error {
 		drain.Log("drain-fixture: drain answered at once")
 		return nil
 	})
-	return runObserver(ctx, plugin, &sdk.Registration{DrainBudget: drain.Budget})
+	return runObserver(ctx, plugin, declaration)
 }

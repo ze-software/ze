@@ -42,6 +42,10 @@ const mixedRollbackRoot = "rsvp-te"
 // the section rollback. The unapplied observer never reaches its own apply, so
 // it owes none.
 func runMixedRollbackFailer(ctx context.Context) error {
+	declaration := &sdk.Registration{WantsConfig: []string{mixedRollbackRoot}}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	plugin, err := newObserver("config-apply-ordering-mixed-rollback-failer")
 	if err != nil {
 		return fmt.Errorf("connect mixed rollback failer: %w", err)
@@ -52,13 +56,17 @@ func runMixedRollbackFailer(ctx context.Context) error {
 		tb.Str("OK: mixed rollback: the failing participant refused its section apply\n").StdErr() //nolint:errcheck // fixture progress output
 		return errors.New("config-apply-ordering-mixed-rollback: refusing the section apply on purpose")
 	})
-	return plugin.Run(ctx, &sdk.Registration{WantsConfig: []string{mixedRollbackRoot}})
+	return plugin.Run(ctx, declaration)
 }
 
 // runMixedRollbackApplied prints the line the test asserts on when the
 // transaction-wide rollback reaches it. It declares that it applies nothing:
 // the SDK accepts the apply for it, which is what makes the rollback owed.
 func runMixedRollbackApplied(ctx context.Context) error {
+	declaration := &sdk.Registration{WantsConfig: []string{mixedRollbackRoot}}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	plugin, err := newObserver("config-apply-ordering-mixed-rollback-applied")
 	if err != nil {
 		return fmt.Errorf("connect mixed rollback applied observer: %w", err)
@@ -70,7 +78,7 @@ func runMixedRollbackApplied(ctx context.Context) error {
 		tb.Str("OK: mixed rollback: the coarse node received the section rollback\n").StdErr() //nolint:errcheck // fixture progress output
 		return nil
 	})
-	return plugin.Run(ctx, &sdk.Registration{WantsConfig: []string{mixedRollbackRoot}})
+	return plugin.Run(ctx, declaration)
 }
 
 // runMixedRollbackUnapplied prints the line the test rejects if the
@@ -78,6 +86,10 @@ func runMixedRollbackApplied(ctx context.Context) error {
 // SDK owes it no rollback (pkg/plugin/sdk/config_tx_gate.go); a handler run
 // here would replay an undo from an earlier, committed apply.
 func runMixedRollbackUnapplied(ctx context.Context) error {
+	declaration := &sdk.Registration{WantsConfig: []string{mixedRollbackRoot}}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	plugin, err := newObserver("config-apply-ordering-mixed-rollback-unapplied")
 	if err != nil {
 		return fmt.Errorf("connect mixed rollback unapplied observer: %w", err)
@@ -89,5 +101,5 @@ func runMixedRollbackUnapplied(ctx context.Context) error {
 		tb.Str("BUG: mixed rollback: a participant that never applied ran its rollback handler\n").StdErr() //nolint:errcheck // fixture progress output
 		return nil
 	})
-	return plugin.Run(ctx, &sdk.Registration{WantsConfig: []string{mixedRollbackRoot}})
+	return plugin.Run(ctx, declaration)
 }

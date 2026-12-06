@@ -246,6 +246,10 @@ func removeMED09(body []byte) ([]byte, bool, error) {
 }
 
 func medRawDrop09(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{Filters: []sdk.FilterDecl{{Name: "drop-med-raw", Direction: sdk.FilterExport, Reads: []string{sdk.FilterFieldRaw}, OnError: sdk.OnErrorReject}}}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("raw-med-drop")
 	if err != nil {
 		return err
@@ -295,13 +299,19 @@ func medRawDrop09(ctx context.Context, _ []string) error {
 		}()
 		return nil
 	})
-	runErr := runObserver(ctx, plugin, &sdk.Registration{Filters: []sdk.FilterDecl{{Name: "drop-med-raw", Direction: sdk.FilterExport, Reads: []string{sdk.FilterFieldRaw}, OnError: sdk.OnErrorReject}}})
+	runErr := runObserver(ctx, plugin, declaration)
 	return awaitObserverResult(started, result, runErr)
 }
 
 func rsObserver09(_ string, expectedPeers int) Driver {
 	const prefix = "10.0.0.0/24"
 	return func(ctx context.Context, _ []string) error {
+		declaration := &sdk.Registration{
+			Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
+		}
+		if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+			return err
+		}
 		plugin, err := newObserver("shutdown-after-up")
 		if err != nil {
 			return err
@@ -345,9 +355,7 @@ func rsObserver09(_ string, expectedPeers int) Driver {
 			}()
 			return nil
 		})
-		runErr := runObserver(ctx, plugin, &sdk.Registration{
-			Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
-		})
+		runErr := runObserver(ctx, plugin, declaration)
 		select {
 		case scenarioErr := <-result:
 			if scenarioErr != nil {
@@ -563,6 +571,12 @@ func metricsLifecycle09(ctx context.Context, _ []string) error {
 }
 
 func accumulatorIsolation09(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{
+		Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
+	}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("shutdown-after-up")
 	if err != nil {
 		return err
@@ -624,8 +638,6 @@ func accumulatorIsolation09(ctx context.Context, _ []string) error {
 		}()
 		return nil
 	})
-	runErr := runObserver(ctx, plugin, &sdk.Registration{
-		Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
-	})
+	runErr := runObserver(ctx, plugin, declaration)
 	return awaitObserverResult(started, result, runErr)
 }

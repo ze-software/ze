@@ -139,6 +139,12 @@ func rsObserver04(expected int, prefix string, requireReplay bool, requiredSerie
 		if len(args) != 0 {
 			return fmt.Errorf("unexpected arguments: %v", args)
 		}
+		declaration := &sdk.Registration{
+			Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
+		}
+		if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+			return err
+		}
 		p, err := newObserver("fixture-rs-observer-04")
 		if err != nil {
 			return err
@@ -286,9 +292,7 @@ func rsObserver04(expected int, prefix string, requireReplay bool, requiredSerie
 			}()
 			return nil
 		})
-		runErr := runObserver(ctx, p, &sdk.Registration{
-			Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
-		})
+		runErr := runObserver(ctx, p, declaration)
 		return awaitObserverResult(started, result, runErr)
 	}
 }

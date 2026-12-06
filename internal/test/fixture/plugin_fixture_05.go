@@ -681,6 +681,9 @@ func p05CursorReplay(ctx context.Context, args []string) error {
 }
 
 func p05RunActivePlugin(ctx context.Context, process string, registration *sdk.Registration, scenario func(context.Context, *sdk.Plugin) error) error {
+	if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+		return err
+	}
 	plugin, err := newObserver(process)
 	if err != nil {
 		return err
@@ -793,6 +796,10 @@ func p05ConcurrentConfigCommit(ctx context.Context, args []string) error {
 			return fmt.Errorf("remove stale %s: %w", marker, err)
 		}
 	}
+	declaration := &sdk.Registration{WantsConfig: []string{namespaceBGP}, VerifyBudget: 3}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("slow-commit")
 	if err != nil {
 		return err
@@ -842,7 +849,7 @@ func p05ConcurrentConfigCommit(ctx context.Context, args []string) error {
 	if err := declareObserverAppliesNothing(plugin); err != nil {
 		return err
 	}
-	runErr := runObserver(ctx, plugin, &sdk.Registration{WantsConfig: []string{namespaceBGP}, VerifyBudget: 3})
+	runErr := runObserver(ctx, plugin, declaration)
 	select {
 	case driverErr := <-driverDone:
 		return errors.Join(driverErr, runErr)

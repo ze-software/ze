@@ -20,7 +20,7 @@ type p12Peer struct {
 
 func init() {
 	Register("plugin/prefix-filter-chain-order", p12ObserveDriver("test-chain", p12PrefixChainOrder), StopsDaemon)
-	Register("plugin/prefix-filter-entry-order", p12ObserveDriver("test-prefix-order", p12PrefixEntryOrder), StopsDaemon)
+	Register("plugin/prefix-filter-rule-order", p12ObserveDriver("test-rule-order", p12PrefixRuleOrder), StopsDaemon)
 	Register("plugin/prefix-filter-modify-partial", p12ObserveDriver("test-modify-partial", p12WaitRoutes(2)), StopsDaemon)
 	Register("plugin/prefix-filter-plain", p12ObserveDriver("test-plain", p12WaitRoutes(1)), StopsDaemon)
 	Register("plugin/prefix-filter-reject", p12ObserveDriver("test-prefix-reject", p12PrefixReject), StopsDaemon)
@@ -74,6 +74,12 @@ func p12ObserveDriver(name string, scenario p12Scenario) Driver {
 // starts.
 func p12SubscribedDriver(name string, events []string, setup func(*sdk.Plugin) p12Scenario) Driver {
 	return func(ctx context.Context, _ []string) error {
+		declaration := &sdk.Registration{
+			Receives: bgpReceiveDecls(events, nil),
+		}
+		if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+			return err
+		}
 		plugin, err := newObserver(name)
 		if err != nil {
 			return fmt.Errorf("connect observer %s: %w", name, err)
@@ -93,9 +99,7 @@ func p12SubscribedDriver(name string, events []string, setup func(*sdk.Plugin) p
 			return nil
 		})
 
-		runErr := runObserver(ctx, plugin, &sdk.Registration{
-			Receives: bgpReceiveDecls(events, nil),
-		})
+		runErr := runObserver(ctx, plugin, declaration)
 		select {
 		case scenarioErr := <-result:
 			if scenarioErr != nil {
@@ -111,6 +115,10 @@ func p12SubscribedDriver(name string, events []string, setup func(*sdk.Plugin) p
 // until the daemon reload/test harness shuts them down.
 func p12WaitForDaemonDriver(name string, scenario p12Scenario) Driver {
 	return func(ctx context.Context, _ []string) error {
+		declaration := &sdk.Registration{}
+		if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+			return err
+		}
 		plugin, err := newObserver(name)
 		if err != nil {
 			return fmt.Errorf("connect observer %s: %w", name, err)
@@ -139,7 +147,7 @@ func p12WaitForDaemonDriver(name string, scenario p12Scenario) Driver {
 			}()
 			return nil
 		})
-		runErr := runObserver(ctx, plugin, &sdk.Registration{})
+		runErr := runObserver(ctx, plugin, declaration)
 		select {
 		case scenarioErr := <-result:
 			return errorsJoinP12(scenarioErr, runErr)

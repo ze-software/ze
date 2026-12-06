@@ -48,7 +48,7 @@ const (
 	lgaStreamReadTimeout   = 15 * time.Second
 	lgaRevokeWaitTimeout   = 5 * time.Second
 	lgaSurviveCheckWindow  = 600 * time.Millisecond
-	lgaReloadPasswordHash  = "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+	lgaReloadPasswordHash  = "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO" //nolint:gosec // G101: the bcrypt hash of a synthetic fixture password
 	lgaExpectedLimitHits   = 3
 	lgaSSEEventPrefix      = "event:"
 	lgaSSEDataPrefix       = "data:"
@@ -330,14 +330,14 @@ func lgaFixtureEventsEndsOnUserRemoval(ctx context.Context, args []string) error
 	client, closeIdle := liNewPlainHTTPClient()
 	defer closeIdle()
 
-	aliceLogin, err := liLGFormLogin(ctx, client, lgPort, liUserAlice, lsTestPassword, liLGPeersPath)
+	aliceLogin, err := liLGFormLogin(ctx, client, lgPort, liUserAlice, lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("alice login failed: %w", err)
 	}
 	if aliceLogin.cookie == "" {
 		return fmt.Errorf("alice login issued no cookie (status=%d)", aliceLogin.status)
 	}
-	bobLogin, err := liLGFormLogin(ctx, client, lgPort, lgaUserBob, lsTestPassword, liLGPeersPath)
+	bobLogin, err := liLGFormLogin(ctx, client, lgPort, lgaUserBob, lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("bob login failed: %w", err)
 	}
@@ -368,7 +368,7 @@ func lgaFixtureEventsEndsOnUserRemoval(ctx context.Context, args []string) error
 	select {
 	case readErr := <-aliceStream.done:
 		if !errors.Is(readErr, io.EOF) {
-			return fmt.Errorf("alice SSE stream ended with unexpected error %v, want EOF", readErr)
+			return errors.Join(errors.New("alice SSE stream ended with an unexpected error, want EOF"), readErr)
 		}
 	case <-time.After(lgaRevokeWaitTimeout):
 		return errors.New("alice /lg/events SSE stream did not close after user removal reload")
@@ -385,7 +385,7 @@ func lgaFixtureEventsEndsOnUserRemoval(ctx context.Context, args []string) error
 
 	select {
 	case readErr := <-bobStream.done:
-		return fmt.Errorf("unaffected user bob SSE stream closed unexpectedly across reload: %v", readErr)
+		return errors.Join(errors.New("unaffected user bob SSE stream closed unexpectedly across reload"), readErr)
 	case <-time.After(lgaSurviveCheckWindow):
 	}
 	bobAfter, err := liLGCookieRequest(ctx, client, http.MethodGet, lgPort, bobLogin.cookie, liLGPeersPath)
@@ -418,7 +418,7 @@ func lgaFixtureUserQueryAuthorization(ctx context.Context, args []string) error 
 	defer closeIdle()
 
 	// 1. bgponly user: allowed show bgp, denied resolve cymru asn-name / show route / show ping.
-	bgpLogin, err := liLGFormLogin(ctx, client, lgPort, lgaUserBGPOnly, lsTestPassword, liLGPeersPath)
+	bgpLogin, err := liLGFormLogin(ctx, client, lgPort, lgaUserBGPOnly, lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("bgponly login failed: %w", err)
 	}
@@ -476,7 +476,7 @@ func lgaFixtureUserQueryAuthorization(ctx context.Context, args []string) error 
 	}
 
 	// 3. locked user (all commands denied) -> 403 on HTML, HTMX, Birdwatcher JSON, and RFC 8522 JSend.
-	lockedLogin, err := liLGFormLogin(ctx, client, lgPort, lgaUserLocked, lsTestPassword, liLGPeersPath)
+	lockedLogin, err := liLGFormLogin(ctx, client, lgPort, lgaUserLocked, lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("locked login failed: %w", err)
 	}
@@ -603,24 +603,24 @@ func lgaFixtureUserModeBirdwatcher(ctx context.Context, args []string) error {
 	for _, path := range []string{liLGStatusPath, liLGBGPProtocolsPath, lgaRFC8522RoutersPath, lgaRFC8522CmdPath} {
 		resp, err := lgaDoHTTP(ctx, client, http.MethodGet, liHTTPURL(lgPort, path), "", basicHeaders)
 		if err != nil {
-			return fmt.Errorf("Basic GET %s: %w", path, err)
+			return fmt.Errorf("basic-auth GET %s: %w", path, err)
 		}
 		if resp.status != http.StatusOK {
-			return fmt.Errorf("Basic GET %s status = %d, want 200 (body: %s)", path, resp.status, resp.body)
+			return fmt.Errorf("basic-auth GET %s status = %d, want 200 (body: %s)", path, resp.status, resp.body)
 		}
 		if resp.cookie != "" {
-			return fmt.Errorf("Basic GET %s unexpectedly issued a session cookie", path)
+			return fmt.Errorf("basic-auth GET %s unexpectedly issued a session cookie", path)
 		}
 		if strings.HasPrefix(path, "/.well-known/") {
 			if err := lgaAssertJSendStatus(resp.body, "success"); err != nil {
-				return fmt.Errorf("Basic GET %s: %w", path, err)
+				return fmt.Errorf("basic-auth GET %s: %w", path, err)
 			}
 		}
 	}
 	fmt.Fprintln(os.Stderr, "OK: valid Basic Auth served Birdwatcher and RFC 8522 APIs with 200 and no session cookie")
 
 	// 3. Valid ze-lg-session cookie also serves Birdwatcher and RFC 8522 APIs with 200.
-	loginResp, err := liLGFormLogin(ctx, client, lgPort, liUserLG, lsTestPassword, liLGPeersPath)
+	loginResp, err := liLGFormLogin(ctx, client, lgPort, liUserLG, lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("form login failed: %w", err)
 	}

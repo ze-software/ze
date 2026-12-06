@@ -104,6 +104,9 @@ func plugin15Observe(name string, registration *sdk.Registration, scenario Obser
 
 func plugin15ObserveStarted(name string, registration *sdk.Registration, scenario ObserverScenario) Driver {
 	return func(ctx context.Context, _ []string) error {
+		if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+			return err
+		}
 		p, err := newObserver(name)
 		if err != nil {
 			return err

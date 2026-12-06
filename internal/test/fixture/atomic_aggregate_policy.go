@@ -67,6 +67,14 @@ func atomicAggregatePolicyForwarder(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return fmt.Errorf("atomic policy forwarder: unexpected arguments: %v", args)
 	}
+	declaration := &sdk.Registration{
+		CacheConsumer: true,
+		Sends:         []sdk.MessageSendDecl{{Message: "bgp:update"}},
+		Receives:      bgpReceiveDecls([]string{eventUpdate}, []string{addrLoopbackSecond}),
+	}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	plugin, err := newObserver("atomic-forwarder")
 	if err != nil {
 		return err
@@ -104,11 +112,7 @@ func atomicAggregatePolicyForwarder(ctx context.Context, args []string) error {
 		}
 		return nil
 	})
-	return plugin.Run(ctx, &sdk.Registration{
-		CacheConsumer: true,
-		Sends:         []sdk.MessageSendDecl{{Message: "bgp:update"}},
-		Receives:      bgpReceiveDecls([]string{eventUpdate}, []string{addrLoopbackSecond}),
-	})
+	return plugin.Run(ctx, declaration)
 }
 
 // atomicAggregatePolicyAnswer deliberately proposes the unsafe answer. A

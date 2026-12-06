@@ -105,6 +105,9 @@ func fixture10Observe(ctx context.Context, driver *fixture10Driver) error {
 	if driver.replayScenario != nil {
 		return fixtureObserveInitialReplay(ctx, driver.pluginName, &driver.registration, driver.replayScenario)
 	}
+	if declared, err := answerQuery(mergeObserverSends(&driver.registration)); declared {
+		return err
+	}
 	plugin, err := newObserver(driver.pluginName)
 	if err != nil {
 		return fmt.Errorf("connect observer %s: %w", driver.pluginName, err)
@@ -1192,6 +1195,12 @@ func fixture10CommandTwoTexts(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func fixture10PluginCheck(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{
+		Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
+	}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("check-and-announce")
 	if err != nil {
 		return err
@@ -1262,9 +1271,7 @@ func fixture10PluginCheck(ctx context.Context, _ []string) error {
 		}()
 		return nil
 	})
-	runErr := runObserver(ctx, plugin, &sdk.Registration{
-		Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
-	})
+	runErr := runObserver(ctx, plugin, declaration)
 	select {
 	case scenarioErr := <-result:
 		return errors.Join(scenarioErr, runErr)

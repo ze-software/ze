@@ -216,5 +216,5 @@ func (s *fleetHoldScenario) restartHub(ctx context.Context) error {
 	if !answered {
 		return fmt.Errorf("the hub did not answer over SSH after its restart: %s\nhub output:\n%s", last, s.hub.output.String())
 	}
-	return nil
+	return waitHubServesFleet(ctx, s, s.hub)
 }

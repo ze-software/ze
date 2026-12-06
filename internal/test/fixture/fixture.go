@@ -26,7 +26,6 @@ import (
 	testfunctional "github.com/ze-software/ze/internal/le/test/functional"
 	"github.com/ze-software/ze/internal/test/fixturedecl"
 	"github.com/ze-software/ze/internal/test/sessionpath"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -505,20 +504,8 @@ func observeConfigured(
 	setup observerSetup,
 	scenario ObserverScenario,
 ) error {
-	if sdk.QueryModeRequested() {
-		var reg sdk.Registration
-		if registration != nil {
-			reg = *registration
-		}
-		if len(reg.Sends) == 0 {
-			reg.Sends = mergeSendDecls(reg.Sends, defaultObserverSends)
-		}
-		reg.Sends = mergeSendDecls(reg.Sends, []sdk.MessageSendDecl{
-			{Message: observerSendQuiesce},
-			{Message: observerSendShutdown},
-		})
-		reg.ProtocolVersion = rpc.ProtocolVersion
-		return rpc.WriteDeclaration(os.Stdout, &reg)
+	if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+		return err
 	}
 	plugin, err := newObserver(name)
 	if err != nil {
@@ -627,9 +614,39 @@ func awaitObserverResult(started <-chan struct{}, result <-chan error, runErr er
 	}
 }
 
+// answerQuery answers a declaration query with reg, and reports whether this
+// process runs under one. A fixture calls it before newObserver, with the
+// registration it passes to Run (through mergeObserverSends when it runs
+// through runObserver), so `ze config validate` reads what the live start
+// declares and the query connects nothing. Run derives some fields from
+// callbacks (DrainHandler from OnDrain); no plugin exists under a query, so a
+// fixture that registers such a callback states the field in reg itself.
+func answerQuery(reg *sdk.Registration) (bool, error) {
+	if !sdk.QueryModeRequested() {
+		return false, nil
+	}
+	code := sdk.RunOrDeclare(reg, func() int {
+		panic("BUG: fixture.answerQuery: RunOrDeclare activated under a declaration query")
+	})
+	if code != 0 {
+		return true, fmt.Errorf("answer the declaration query: exit code %d", code)
+	}
+	return true, nil
+}
+
 // newObserver connects with the plugin name the daemon assigned to this
 // process. The caller's name is only the fallback for direct SDK tests.
+//
+// Under a declaration query it refuses and connects nothing: the fixture
+// reached its connection without answering the query, so `ze config validate`
+// of every config that runs it fails. The refusal names the fix
+// (TestEndpointFixturesAnswerDeclarationQuery finds such a fixture).
 func newObserver(fallback string) (*sdk.Plugin, error) {
+	if sdk.QueryModeRequested() {
+		return nil, fmt.Errorf("fixture %s reached its daemon connection under a declaration query: "+
+			"build the registration it runs, answer the query with answerQuery before newObserver, "+
+			"then Run that same registration (fixture.go, answerQuery)", fallback)
+	}
 	name := env.Get("ze.plugin.name")
 	if name == "" {
 		name = fallback

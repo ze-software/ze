@@ -51,11 +51,6 @@ const (
 func aliasProvider(which aliasCase) Driver {
 	return func(ctx context.Context, args []string) error {
 		name := aliasProviderName(which)
-		plugin, err := newObserver(name)
-		if err != nil {
-			return err
-		}
-		defer plugin.Close() //nolint:errcheck // fixture teardown, so a close failure changes no assertion
 		var registration sdk.Registration
 		switch which {
 		case aliasCaseBasic:
@@ -120,6 +115,14 @@ func aliasProvider(which aliasCase) Driver {
 			// again by the malformed replacement; neither may leak afterward.
 			registration.Commands = append(registration.Commands, sdk.CommandDecl{Name: aliasGenerationCommand})
 		}
+		if declared, err := answerQuery(&registration); declared {
+			return err
+		}
+		plugin, err := newObserver(name)
+		if err != nil {
+			return err
+		}
+		defer plugin.Close() //nolint:errcheck // fixture teardown, so a close failure changes no assertion
 		plugin.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 			switch command {
 			case aliasGenerationCommand:
@@ -616,13 +619,38 @@ func runCollisionAlias(_ context.Context, cli func(string) (string, error)) erro
 	if !strings.Contains(whole, "192.0.2.1") || !strings.Contains(whole, "10.255.255.254") {
 		return fmt.Errorf("bad whole BGP answer: %q", whole)
 	}
+	// Two counters the summary's compact session table leaves out, present in
+	// the whole answer so their absence below is the alias's selection.
+	counters := []string{columnConnectionsDropped, columnKeepalivesReceived}
+	for _, key := range counters {
+		if !strings.Contains(whole, key) {
+			return fmt.Errorf("the whole BGP answer does not carry %s: %q", key, whole)
+		}
+	}
 	only, err := cli("show bgp | summary | json")
-	if err != nil || !strings.Contains(only, "10.255.255.254") || strings.Contains(only, "192.0.2.1") {
-		return fmt.Errorf("bad summary answer: %q: %w", only, err)
+	if err != nil {
+		return fmt.Errorf("show bgp | summary: %w", err)
+	}
+	if !strings.Contains(only, "10.255.255.254") {
+		return fmt.Errorf("bad summary answer, want the router-id: %q", only)
+	}
+	if !strings.Contains(only, "192.0.2.1") {
+		return fmt.Errorf("bad summary answer, want the session rows: %q", only)
+	}
+	for _, key := range counters {
+		if strings.Contains(only, key) {
+			return fmt.Errorf("bad summary answer, it kept the counter %s: %q", key, only)
+		}
 	}
 	rows, err := cli("show bgp | peers | json")
-	if err != nil || !strings.Contains(rows, "192.0.2.1") || strings.Contains(rows, "10.255.255.254") {
-		return fmt.Errorf("bad peers answer: %q: %w", rows, err)
+	if err != nil {
+		return fmt.Errorf("show bgp | peers: %w", err)
+	}
+	if !strings.Contains(rows, "192.0.2.1") {
+		return fmt.Errorf("bad peers answer, want the peer rows: %q", rows)
+	}
+	if strings.Contains(rows, "10.255.255.254") {
+		return fmt.Errorf("bad peers answer, it kept the router-id: %q", rows)
 	}
 	return nil
 }

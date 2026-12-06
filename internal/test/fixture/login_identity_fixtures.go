@@ -151,13 +151,11 @@ func liDoHTTP(ctx context.Context, client *http.Client, method, endpoint, body s
 	}, nil
 }
 
-func liLGFormLogin(ctx context.Context, client *http.Client, port, username, password, returnTo string) (liHTTPResponse, error) {
+func liLGFormLogin(ctx context.Context, client *http.Client, port, username, password string) (liHTTPResponse, error) {
 	var tb textbuf.Buffer
 	tb.Str("username=").Str(url.QueryEscape(username)).
 		Str("&password=").Str(url.QueryEscape(password))
-	if returnTo != "" {
-		tb.Str("&return_to=").Str(url.QueryEscape(returnTo))
-	}
+	tb.Str("&return_to=").Str(url.QueryEscape(liLGPeersPath))
 	headers := map[string]string{lsHeaderCT: liFormContentType}
 	return liDoHTTP(ctx, client, http.MethodPost, liHTTPURL(port, liLGLoginPath), tb.String(), headers)
 }
@@ -668,7 +666,7 @@ func liFixtureLGOpenWithProfiles(ctx context.Context, args []string) error {
 }
 
 func liCheckLGUserFormRefusals(ctx context.Context, client *http.Client, lgPort string) error {
-	wrongResp, err := liLGFormLogin(ctx, client, lgPort, liUserLG, lsWrongPassword, liLGPeersPath)
+	wrongResp, err := liLGFormLogin(ctx, client, lgPort, liUserLG, lsWrongPassword)
 	if err != nil {
 		return fmt.Errorf("form wrong-password POST failed: %w", err)
 	}
@@ -679,7 +677,7 @@ func liCheckLGUserFormRefusals(ctx context.Context, client *http.Client, lgPort 
 		return errors.New("wrong-password form login issued a ze-lg-session cookie")
 	}
 
-	unknownResp, err := liLGFormLogin(ctx, client, lgPort, liUserGhost, lsWrongPassword, liLGPeersPath)
+	unknownResp, err := liLGFormLogin(ctx, client, lgPort, liUserGhost, lsWrongPassword)
 	if err != nil {
 		return fmt.Errorf("form unknown-user POST failed: %w", err)
 	}
@@ -693,7 +691,7 @@ func liCheckLGUserFormRefusals(ctx context.Context, client *http.Client, lgPort 
 		return errors.New("unknown-user form login issued a ze-lg-session cookie")
 	}
 
-	excludedResp, err := liLGFormLogin(ctx, client, lgPort, liUserNoLG, lsTestPassword, liLGPeersPath)
+	excludedResp, err := liLGFormLogin(ctx, client, lgPort, liUserNoLG, lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("form excluded-user POST failed: %w", err)
 	}
@@ -832,7 +830,7 @@ func liFixtureLGUserLogin(ctx context.Context, args []string) error {
 	fmt.Fprintln(os.Stderr, "OK: refused Authorization: Basic returned identical 401 with Basic challenge")
 
 	// 5. Valid POST /lg/login sets ze-lg-session cookie (HttpOnly, SameSite=Strict) and serves /lg/peers.
-	okLogin, err := liLGFormLogin(ctx, client, lgPort, liUserLG, lsTestPassword, liLGPeersPath)
+	okLogin, err := liLGFormLogin(ctx, client, lgPort, liUserLG, lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("valid POST %s failed: %w", liLGLoginPath, err)
 	}

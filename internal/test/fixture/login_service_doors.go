@@ -543,7 +543,7 @@ func lsFixtureWebCookieReload(ctx context.Context, args []string) error {
 		return fmt.Errorf("post-reload webop cookie returned HTTP %d, want 303 to /login", afterWebop.status)
 	}
 	if !strings.HasPrefix(afterWebop.location, "/login?") {
-		return fmt.Errorf("post-reload webop cookie returned location=%q, want /login?...", afterWebop.location)
+		return fmt.Errorf("post-reload webop cookie returned location=%q, want /login?<query>", afterWebop.location)
 	}
 	// webop still reaches SSH.
 	if _, err := lsExecSSHPassword(sshPort, lsUserWebOnly, lsTestPassword, lsCmdShowVersion); err != nil {

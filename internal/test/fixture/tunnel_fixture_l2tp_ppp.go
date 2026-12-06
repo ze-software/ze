@@ -540,7 +540,8 @@ const tunnelLCPRenegotiationMRU = 1500
 // valid reply has been received for a previous request."
 func (peer *tunnelAccountingPeer) sendLCPConfigureRequest() {
 	peer.lcpID++
-	options := []byte{1, 4, byte(tunnelLCPRenegotiationMRU >> 8), byte(tunnelLCPRenegotiationMRU & 0xff), 5, 6}
+	options := make([]byte, 0, 6+len(tunnelLACMagic))
+	options = append(options, 1, 4, byte(tunnelLCPRenegotiationMRU>>8), byte(tunnelLCPRenegotiationMRU&0xff), 5, 6)
 	options = append(options, tunnelLACMagic[:]...)
 	peer.sendPPP(0xc021, tunnelPPPControl(1, peer.lcpID, options))
 }

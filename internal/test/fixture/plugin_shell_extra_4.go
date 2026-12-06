@@ -311,10 +311,16 @@ func pluginShellExtra4TacacsDriver(ctx context.Context, name string, args []stri
 			options = append(options, "--author-allow", wireUser+"="+command)
 		}
 	}
+	// The TACACS+ server starts only for a live start: a declaration query
+	// answers before it, with what Observe declares for the same registration.
+	registration := &sdk.Registration{}
+	if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+		return err
+	}
 	if err := pluginShellExtra4StartTacacs(ctx, args[0], user, options...); err != nil {
 		return err
 	}
-	return Observe(ctx, "fixture-plugin-shell-extra-4-"+name, &sdk.Registration{}, func(ctx context.Context, plugin *sdk.Plugin) error {
+	return Observe(ctx, "fixture-plugin-shell-extra-4-"+name, registration, func(ctx context.Context, plugin *sdk.Plugin) error {
 		if err := scenario(ctx, plugin, args[1]); err != nil {
 			return err
 		}

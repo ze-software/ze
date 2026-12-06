@@ -16,6 +16,12 @@ import (
 
 func init() {
 	Register("plugin/bgpls-export-lifecycle", func(ctx context.Context, _ []string) error {
+		// A declaration query answers before the reload inputs are written,
+		// with what Observe declares for the same registration.
+		registration := &sdk.Registration{}
+		if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+			return err
+		}
 		// Prepare the three reload inputs before startup releases the peer.
 		// The observer waits for each wire transition and completed reload.
 		original, err := os.ReadFile(fileBGPConf)
@@ -50,7 +56,7 @@ func init() {
 				return err
 			}
 		}
-		return Observe(ctx, "plugin/bgpls-export-lifecycle", &sdk.Registration{}, bgplsExportLifecycle)
+		return Observe(ctx, "plugin/bgpls-export-lifecycle", registration, bgplsExportLifecycle)
 	}, StopsDaemon)
 }
 

@@ -32,6 +32,7 @@ const (
 	gaUserNoRead   = "noread"
 	gaUserBob      = "bob"
 
+	//nolint:gosec // G101: a synthetic shared secret for this fixture's own router
 	gaSharedSecret       = "phase4-shared-s3cret"
 	gaWrongSharedSecret  = "wrong-shared-s3cret-must-not-leak"
 	gaGNMIRefusedMetric  = "ze_gnmi_login_refused_total"
@@ -62,7 +63,7 @@ func gaGNMISecretContext(ctx context.Context, secret string) (context.Context, c
 	return reqCtx, cancel
 }
 
-func gaGNMISubscribeOnce(ctx context.Context, client gpb.GNMIClient, reqCtx context.Context) error {
+func gaGNMISubscribeOnce(reqCtx context.Context, client gpb.GNMIClient) error {
 	stream, err := client.Subscribe(reqCtx)
 	if err != nil {
 		return err
@@ -391,7 +392,7 @@ func gaFixtureGNMINoneModeReadOnly(ctx context.Context, args []string) error {
 	}
 
 	subCtx, subCancel := context.WithTimeout(ctx, 5*time.Second)
-	subErr := gaGNMISubscribeOnce(ctx, client, subCtx)
+	subErr := gaGNMISubscribeOnce(subCtx, client)
 	subCancel()
 	if subErr != nil {
 		return fmt.Errorf("none-mode Subscribe ONCE failed: %w", subErr)
@@ -450,7 +451,7 @@ func gaFixtureGNMIUserReadDenied(ctx context.Context, args []string) error {
 	}
 
 	onceCtx, onceCancel := liGNMIUserContext(ctx, gaUserNoRead, lsTestPassword)
-	onceErr := gaGNMISubscribeOnce(ctx, client, onceCtx)
+	onceErr := gaGNMISubscribeOnce(onceCtx, client)
 	onceCancel()
 	if status.Code(onceErr) != codes.PermissionDenied {
 		return fmt.Errorf("noread Subscribe ONCE code = %s, want PermissionDenied: %w", status.Code(onceErr), onceErr)
@@ -486,7 +487,7 @@ func gaFixtureGNMIUserReadDenied(ctx context.Context, args []string) error {
 		return fmt.Errorf("admin Get router-id = %q, want %q", gotRouterID, liRouterIDInitial)
 	}
 	adminSubCtx, adminSubCancel := liGNMIUserContext(ctx, liUserAdmin, lsTestPassword)
-	adminSubErr := gaGNMISubscribeOnce(ctx, client, adminSubCtx)
+	adminSubErr := gaGNMISubscribeOnce(adminSubCtx, client)
 	adminSubCancel()
 	if adminSubErr != nil {
 		return fmt.Errorf("admin Subscribe ONCE failed: %w", adminSubErr)
@@ -610,7 +611,7 @@ func gaFixtureGNMIStreamEndsOnUserRemoval(ctx context.Context, args []string) er
 	select {
 	case recvErr := <-aliceDone:
 		if status.Code(recvErr) != codes.Unauthenticated {
-			return fmt.Errorf("alice stream after removal ended with %s (%v), want Unauthenticated", status.Code(recvErr), recvErr)
+			return errors.Join(fmt.Errorf("alice stream after removal ended with %s, want Unauthenticated", status.Code(recvErr)), recvErr)
 		}
 	case <-time.After(5 * time.Second):
 		return errors.New("alice stream did not terminate after user removal reload")

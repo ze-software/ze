@@ -70,8 +70,9 @@ func typedSelectorProvider(ctx context.Context, args []string) error {
 }
 
 func typedSelectorServe(ctx context.Context, registration *sdk.Registration) error {
-	var declarations []yangloader.ExternalModule
-	for _, module := range externalyang.TypedSelectorModules() {
+	modules := externalyang.TypedSelectorModules()
+	declarations := make([]yangloader.ExternalModule, 0, len(modules))
+	for _, module := range modules {
 		declarations = append(declarations, yangloader.ExternalModule{
 			Plugin: externalyang.TypedSelectorProvider, Module: module.Name,
 			Namespace: module.Namespace, Text: module.Text,

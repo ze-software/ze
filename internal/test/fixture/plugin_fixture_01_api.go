@@ -357,6 +357,12 @@ func plugin01APIConfigEnumRefusal(ctx context.Context, plugin *sdk.Plugin, endpo
 }
 
 func plugin01APIDoctorProvider(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{DoctorChecks: []sdk.DoctorCheckDecl{{
+		Name: "test-cache-reachable", Phase: sdk.DoctorPhasePostConfig, Codes: []string{codeDoctorTestCacheDown},
+	}}}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	plugin, err := newObserver("doctor-provider")
 	if err != nil {
 		return err
@@ -370,9 +376,7 @@ func plugin01APIDoctorProvider(ctx context.Context, _ []string) error {
 			Code: codeDoctorTestCacheDown, Severity: severityWarning, Message: "test cache not responding",
 		}}, nil
 	})
-	return plugin.Run(ctx, &sdk.Registration{DoctorChecks: []sdk.DoctorCheckDecl{{
-		Name: "test-cache-reachable", Phase: sdk.DoctorPhasePostConfig, Codes: []string{codeDoctorTestCacheDown},
-	}}})
+	return plugin.Run(ctx, declaration)
 }
 
 func plugin01APIDoctorChecker(ctx context.Context, plugin *sdk.Plugin) error {

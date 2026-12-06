@@ -29,11 +29,6 @@ const (
 // line the .ci runs through the handler types the operation, so an empty list
 // is the defect under test, and its red names the missing list.
 func pipeOperationProvider(ctx context.Context, _ []string) error {
-	plugin, err := newObserver("pipe-operation-declared")
-	if err != nil {
-		return err
-	}
-	defer plugin.Close() //nolint:errcheck // fixture teardown, so a close failure changes no assertion
 
 	registration := sdk.Registration{
 		Commands: []sdk.CommandDecl{{Name: cmdShowFixturePipeOp}},
@@ -44,6 +39,14 @@ func pipeOperationProvider(ctx context.Context, _ []string) error {
 			Description: "Count the rows of each length.",
 		}},
 	}
+	if declared, err := answerQuery(&registration); declared {
+		return err
+	}
+	plugin, err := newObserver("pipe-operation-declared")
+	if err != nil {
+		return err
+	}
+	defer plugin.Close() //nolint:errcheck // fixture teardown, so a close failure changes no assertion
 	plugin.OnExecuteCommand(func(_, command string, args []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
 		if command != cmdShowFixturePipeOp {
 			return statusError, map[string]any{fieldError: "unknown: " + command}, nil

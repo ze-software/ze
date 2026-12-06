@@ -400,7 +400,8 @@ func endOfSlowStream04(verdict slowVerdict04, err error) slowVerdict04 {
 // bmpSlowObserver04 waits for Route Monitoring to reach the collector, then
 // for ze to report that collector disconnected, which with the collector's
 // listener closed is the reset and nothing else; then it releases the
-// collector and waits for its verdict before the daemon stops.
+// collector and waits for its verdict, and for ze to have sent the BGP peer
+// its End-of-RIB, before the daemon stops.
 func bmpSlowObserver04(ctx context.Context, p *sdk.Plugin) error {
 	const delay = 200 * time.Millisecond
 	_, value, err := pollCommand04(ctx, p, WaitAttempts(20, delay, 100), "show bmp collectors", func(status string, value any) bool {
@@ -431,6 +432,14 @@ func bmpSlowObserver04(ctx context.Context, p *sdk.Plugin) error {
 	}
 	if err := waitMarker04(ctx, bmpSlowMarker04(port, ".done"), WaitAttempts(20, delay, 100), delay); err != nil {
 		return fmt.Errorf("the collector never judged the end of its stream: %w", err)
+	}
+	// The BGP peer's script expects ze's End-of-RIB, the only frame ze sends
+	// it. Route Monitoring reached the collector, so the session was up, and
+	// ze sends its End-of-RIB as the session starts: this wait normally
+	// returns at once. It makes that send a checked condition, not an
+	// assumption, before Observe asks the daemon to stop.
+	if err := waitPeerEOR04(ctx, p); err != nil {
+		return fmt.Errorf("ze never sent its End-of-RIB to the BGP peer: %w", err)
 	}
 	return nil
 }

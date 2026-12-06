@@ -24,6 +24,10 @@ func init() {
 }
 
 func runExternalPluginTransactionObserver(ctx context.Context) error {
+	declaration := &sdk.Registration{WantsConfig: []string{namespaceBGP}}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	plugin, err := newObserver("tx-protocol-external-plugin-observer")
 	if err != nil {
 		return fmt.Errorf("connect external plugin transaction observer: %w", err)
@@ -36,5 +40,5 @@ func runExternalPluginTransactionObserver(ctx context.Context) error {
 		}
 		return nil
 	})
-	return plugin.Run(ctx, &sdk.Registration{WantsConfig: []string{namespaceBGP}})
+	return plugin.Run(ctx, declaration)
 }

@@ -185,6 +185,9 @@ func runPlugin13(ctx context.Context, name string, setup func(*sdk.Plugin), scen
 }
 
 func runPlugin13WithRegistration(ctx context.Context, name string, reg *sdk.Registration, setup func(*sdk.Plugin), scenario func(context.Context, *sdk.Plugin) error, shutdown bool) error {
+	if declared, err := answerQuery(mergeObserverSends(reg)); declared {
+		return err
+	}
 	plugin, err := newObserver(name)
 	if err != nil {
 		return err
@@ -221,12 +224,16 @@ func passivePlugin13(name string) Driver {
 		if len(args) != 0 {
 			return fmt.Errorf("%s takes no arguments", name)
 		}
+		declaration := &sdk.Registration{}
+		if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+			return err
+		}
 		plugin, err := newObserver(name)
 		if err != nil {
 			return err
 		}
 		defer plugin.Close() //nolint:errcheck // fixture teardown, so a close failure changes no assertion
-		return runObserver(ctx, plugin, &sdk.Registration{})
+		return runObserver(ctx, plugin, declaration)
 	}
 }
 

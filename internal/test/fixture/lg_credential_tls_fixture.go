@@ -26,6 +26,7 @@ import (
 )
 
 const (
+	//nolint:gosec // G101: a synthetic secret for this fixture's own looking glass
 	ac21Secret = "ac21-lg-s3cret"
 	ac21LeafCN = "ac21 lg leaf"
 )

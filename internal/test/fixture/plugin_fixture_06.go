@@ -15,7 +15,6 @@ import (
 
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/test/fixturedecl"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -85,9 +84,8 @@ func doctorBGPEncodeOnly(ctx context.Context, args []string) error {
 		}
 	}
 	reg := mergeObserverSends(&sdk.Registration{Families: fixturedecl.Families(fixturedecl.DoctorBGPEncodeOnly)})
-	if sdk.QueryModeRequested() {
-		reg.ProtocolVersion = rpc.ProtocolVersion
-		return rpc.WriteDeclaration(os.Stdout, reg)
+	if declared, err := answerQuery(reg); declared {
+		return err
 	}
 	p, err := newObserver(fixturedecl.DoctorBGPEncodeOnly)
 	if err != nil {
@@ -451,6 +449,10 @@ func fixture06DoctorOwnerCheck(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func fixture06EnricherExternalProvider(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{Enrichers: []sdk.EnricherDecl{{Command: "show test enrich", Key: "ext-cos"}}}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	p, err := newObserver("plugin/enricher-external-show-provider")
 	if err != nil {
 		return err
@@ -462,7 +464,7 @@ func fixture06EnricherExternalProvider(ctx context.Context, _ []string) error {
 		}
 		return map[string]any{}, nil
 	})
-	return runObserver(ctx, p, &sdk.Registration{Enrichers: []sdk.EnricherDecl{{Command: "show test enrich", Key: "ext-cos"}}})
+	return runObserver(ctx, p, declaration)
 }
 
 func fixture06EnricherExternalChecker(ctx context.Context, p *sdk.Plugin) error {

@@ -61,9 +61,12 @@ bgp {
 // (internal/component/bgp/reactor/peer_bfd.go).
 const logBFDAuthEBGPWarn = "bfd profile of an EBGP peer has no authentication; RFC 5882 Section 10.2 recommends BFD authentication" //nolint:gosec // G101: a log line naming missing authentication, no credential
 
-// logBFDAuthEBGPFix is the start of that warning's fix attribute, with the
-// profile name the peer configured.
-const logBFDAuthEBGPFix = `fix="add auth { type keyed-sha1; key-id <0-255>; secret <secret>; } under bfd { profile fast { } }`
+// logBFDAuthEBGPFix is that warning's whole fix attribute: the three editor
+// commands that set the profile's mandatory auth leaves, on the profile name
+// the peer configured (bfdProfileAuthFix,
+// internal/component/bgp/reactor/doctor_config_findings.go). The log quotes the
+// value, so each newline between two commands reads as the two characters \n.
+const logBFDAuthEBGPFix = `fix="set bfd profile fast auth type <peer-auth-type>\nset bfd profile fast auth key-id <peer-key-id>\nset bfd profile fast auth secret-hex <shared-key-hex>"`
 
 func bgpBFDAuthEBGPWarn03(ctx context.Context, _ []string) error {
 	return runZeUntilLogsRejecting03(ctx, bgpBFDAuthEBGPWarnConfig03,

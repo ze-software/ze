@@ -90,6 +90,13 @@ func plugin01ReplayAddPath(ctx context.Context, plugin *sdk.Plugin) error {
 		}
 	}
 	fmt.Fprintln(os.Stderr, "OK: both destinations were sent the relayed copy")
+	// The fourth peer's script expects ze's initial-sync End-of-RIB first. Its
+	// session is Established while its option=await-file holds its own sends,
+	// so ze sends that End-of-RIB before the collision scenario releases it,
+	// and the daemon must not stop before it has.
+	if !plugin01WaitCounter(ctx, plugin, "source-collision", "eor-sent", 1, 40) {
+		return errors.New("ze never sent its initial-sync EOR to the collision source peer")
+	}
 	return nil
 }
 

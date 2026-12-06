@@ -25,11 +25,6 @@ const (
 // three commands at Stage 1 to verify failure declarations across the external
 // JSON-RPC process boundary.
 func commandFailuresProvider(ctx context.Context, _ []string) error {
-	plugin, err := newObserver("command-failures-declared")
-	if err != nil {
-		return err
-	}
-	defer plugin.Close() //nolint:errcheck // fixture teardown, so a close failure changes no assertion
 
 	registration := sdk.Registration{
 		Commands: []sdk.CommandDecl{
@@ -68,6 +63,14 @@ func commandFailuresProvider(ctx context.Context, _ []string) error {
 		},
 	}
 
+	if declared, err := answerQuery(&registration); declared {
+		return err
+	}
+	plugin, err := newObserver("command-failures-declared")
+	if err != nil {
+		return err
+	}
+	defer plugin.Close() //nolint:errcheck // fixture teardown, so a close failure changes no assertion
 	plugin.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 		switch command {
 		case cmdShowFixtureFailureDeclared, cmdShowFixtureFailureHidden, cmdShowFixtureFailureChild:

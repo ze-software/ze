@@ -861,7 +861,7 @@ func busAssertRoundTripVerify(ctx context.Context, args []string) error {
 
 func busAssertRSDisplay(ctx context.Context, args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: plugin/bus-assert-implied rs-display <peer-path>...")
+		return errors.New("usage: plugin/bus-assert-implied rs-display <peer-path> [<peer-path>...]")
 	}
 	wantPeers := args
 

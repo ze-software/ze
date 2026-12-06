@@ -40,7 +40,9 @@ func verifyScopeFreshnessDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	env := envRootedAt(repo)
-	run := func(arguments ...string) (string, int, error) { return rawCommand(ctx, repo, env, le, arguments...) }
+	run := func(arguments ...string) (string, int, error) {
+		return rawCommand(ctx, repo, env, le, leArgv(arguments)...)
+	}
 	if out, code, err := run("verify status", "record", "exit-code", "0", "mode", "full"); err != nil || code != 0 {
 		return fmt.Errorf("record status exit=%d: %w %s", code, err, out)
 	}
@@ -165,9 +167,13 @@ func verifyScopeSelectorDriver(ctx context.Context, args []string) error {
 	// The graph is the host's: ./internal/appliance reaches ssh only through
 	// kernelreq_enrolled_linux_test.go, which blank-imports cmd/ze/hub, so a
 	// Darwin host neither builds that test nor selects the package.
-	want := "./cmd/ze\n./cmd/ze/hub\n./internal/component/ssh"
+	// ./internal/component/config/cli (validate_corpus_ssh_test.go) and
+	// ./internal/component/doctor (all_import_ze_ssh_test.go) import ssh from
+	// test files alone: each is selected, and none of their importers is,
+	// because an importer links their compiled files and never their tests.
+	want := "./cmd/ze\n./cmd/ze/hub\n./internal/component/config/cli\n./internal/component/doctor\n./internal/component/ssh"
 	if runtime.GOOS == "linux" {
-		want = "./cmd/ze\n./cmd/ze/hub\n./internal/appliance\n./internal/component/ssh"
+		want = "./cmd/ze\n./cmd/ze/hub\n./internal/appliance\n./internal/component/config/cli\n./internal/component/doctor\n./internal/component/ssh"
 	}
 	if packages != want {
 		return fmt.Errorf("SSH packages changed: %s, want %s", packages, want)

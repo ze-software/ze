@@ -95,6 +95,10 @@ func plugin01ReadOneDocument(ctx context.Context, plugin *sdk.Plugin, command st
 }
 
 func plugin01AnswerUnconditionalFirst(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("answer-silent")
 	if err != nil {
 		return err
@@ -117,7 +121,7 @@ func plugin01AnswerUnconditionalFirst(ctx context.Context, _ []string) error {
 		result <- scenarioErr
 		return scenarioErr
 	})
-	runErr := runObserver(ctx, plugin, &sdk.Registration{})
+	runErr := runObserver(ctx, plugin, declaration)
 	select {
 	case scenarioErr := <-result:
 		return errors.Join(scenarioErr, runErr)

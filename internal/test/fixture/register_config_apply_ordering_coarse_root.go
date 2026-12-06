@@ -22,6 +22,10 @@ func init() {
 }
 
 func runCoarseRootObserver(ctx context.Context) error {
+	declaration := &sdk.Registration{WantsConfig: []string{"rsvp-te"}}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	plugin, err := newObserver("config-apply-ordering-coarse-root")
 	if err != nil {
 		return fmt.Errorf("connect coarse root observer: %w", err)
@@ -34,5 +38,5 @@ func runCoarseRootObserver(ctx context.Context) error {
 		}
 		return nil
 	})
-	return plugin.Run(ctx, &sdk.Registration{WantsConfig: []string{"rsvp-te"}})
+	return plugin.Run(ctx, declaration)
 }

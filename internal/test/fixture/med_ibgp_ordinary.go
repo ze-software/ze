@@ -84,6 +84,17 @@ func medIBGPOrdinaryPostSelectionRemoval(ctx context.Context, args []string) err
 		return errors.New("med-ibgp-ordinary-post-selection-removal requires a non-empty <BGP listen address>")
 	}
 
+	reg := &sdk.Registration{
+		Filters: []sdk.FilterDecl{{
+			Name:      "drop-med-raw",
+			Direction: sdk.FilterExport,
+			Reads:     []string{sdk.FilterFieldRaw},
+			OnError:   sdk.OnErrorReject,
+		}},
+	}
+	if declared, err := answerQuery(mergeObserverSends(reg)); declared {
+		return err
+	}
 	plugin, err := newObserver("raw-med-drop")
 	if err != nil {
 		return err
@@ -101,14 +112,6 @@ func medIBGPOrdinaryPostSelectionRemoval(ctx context.Context, args []string) err
 		return nil
 	})
 
-	reg := &sdk.Registration{
-		Filters: []sdk.FilterDecl{{
-			Name:      "drop-med-raw",
-			Direction: sdk.FilterExport,
-			Reads:     []string{sdk.FilterFieldRaw},
-			OnError:   sdk.OnErrorReject,
-		}},
-	}
 	runErr := runObserver(ctx, plugin, reg)
 	return awaitObserverResult(started, result, runErr)
 }

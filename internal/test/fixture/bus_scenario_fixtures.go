@@ -250,7 +250,7 @@ func busBGPCollectorDriver(ctx context.Context, args []string) error {
 //	plugin/bus-bgp-sender update-and-refresh <go-file> <peer-selector> <prefix> <update-expect> <refresh-expect> <done-file>.
 func busBGPSenderDriver(ctx context.Context, args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: plugin/bus-bgp-sender <update|update-and-refresh> ...")
+		return errors.New("usage: plugin/bus-bgp-sender <update|update-and-refresh> <arguments>")
 	}
 	mode := args[0]
 	switch mode {

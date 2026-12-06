@@ -60,13 +60,22 @@ func failurePolicyAct(ctx context.Context, plugin *sdk.Plugin, act ObserverScena
 // goroutine for one plugin lifecycle, ended by the send; the channel is
 // buffered, so it never blocks.
 func failurePolicyServe(ctx context.Context, plugin *sdk.Plugin, policy sdk.FailurePolicy, ended chan<- error) {
-	ended <- runObserver(ctx, plugin, &sdk.Registration{FailurePolicy: policy})
+	ended <- runObserver(ctx, plugin, failurePolicyRegistration(policy))
+}
+
+// failurePolicyRegistration is what a failure-policy fixture declares, under a
+// declaration query and at its live start alike.
+func failurePolicyRegistration(policy sdk.FailurePolicy) *sdk.Registration {
+	return &sdk.Registration{FailurePolicy: policy}
 }
 
 // failurePolicyRun connects as an external plugin, declares policy, completes
 // the five stages, and calls act once every plugin is ready. It returns when act
 // returns, which ENDS THE PROCESS: that exit is what the daemon reads.
 func failurePolicyRun(ctx context.Context, name string, policy sdk.FailurePolicy, act ObserverScenario) error {
+	if declared, err := answerQuery(mergeObserverSends(failurePolicyRegistration(policy))); declared {
+		return err
+	}
 	plugin, err := newObserver(name)
 	if err != nil {
 		return fmt.Errorf("connect %s: %w", name, err)
@@ -149,6 +158,9 @@ func failurePolicyDisagreeDriver(ctx context.Context, args []string) error {
 	}
 	const name = "failure-disagree"
 
+	if declared, err := answerQuery(mergeObserverSends(failurePolicyRegistration(sdk.FailureIgnore))); declared {
+		return err
+	}
 	plugin, err := newObserver(name)
 	if err != nil {
 		return fmt.Errorf("connect %s: %w", name, err)

@@ -58,6 +58,9 @@ func runPlugin11(ctx context.Context, name string, setup func(*sdk.Plugin), scen
 }
 
 func runPlugin11WithRegistration(ctx context.Context, name string, reg *sdk.Registration, setup func(*sdk.Plugin), scenario ObserverScenario) error {
+	if declared, err := answerQuery(mergeObserverSends(reg)); declared {
+		return err
+	}
 	plugin, err := newObserver(name)
 	if err != nil {
 		return fmt.Errorf("connect plugin %s: %w", name, err)

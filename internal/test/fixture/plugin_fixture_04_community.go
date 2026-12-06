@@ -16,6 +16,12 @@ func communityAttributes04(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return fmt.Errorf("unexpected arguments: %v", args)
 	}
+	declaration := &sdk.Registration{
+		Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
+	}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	p, err := newObserver("fixture-community-attributes-04")
 	if err != nil {
 		return err
@@ -56,9 +62,7 @@ func communityAttributes04(ctx context.Context, args []string) error {
 		}()
 		return nil
 	})
-	runErr := runObserver(ctx, p, &sdk.Registration{
-		Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
-	})
+	runErr := runObserver(ctx, p, declaration)
 	select {
 	case scenarioErr := <-result:
 		return errors.Join(scenarioErr, runErr)

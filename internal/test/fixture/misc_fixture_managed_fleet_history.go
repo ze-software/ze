@@ -623,7 +623,7 @@ func restartHubStopped(ctx context.Context, s *fleetHoldScenario, whileStopped f
 	if !answered {
 		return fmt.Errorf("hub did not answer over SSH after restart (err=%w): %s", lastErr, lastAnswer)
 	}
-	return nil
+	return waitHubServesFleet(ctx, s, s.hub)
 }
 
 func storageReachedTightCap(st *pluginserver.HistoryStorageStatus) bool {

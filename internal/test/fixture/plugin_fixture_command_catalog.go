@@ -64,7 +64,7 @@ var catalogAddressFieldsROA = []string{columnPrefix}
 var (
 	catalogRibColumns = []string{
 		fieldPeer, "direction", fieldFamily, columnPrefix, columnNextHop, "path-id",
-		fieldASPath, columnOrigin, "local-pref", fieldMED, "communities",
+		fieldASPath, columnOrigin, "local-preference", fieldMED, "community",
 	}
 	catalogAddressFieldsRib = []string{fieldPeer, columnNextHop}
 )

@@ -186,6 +186,10 @@ func hubExternalAcceptor08(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return fmt.Errorf("unexpected arguments: %v", args)
 	}
+	declaration := &sdk.Registration{}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	p, err := newObserver("hub-acceptor-probe")
 	if err != nil {
 		return err
@@ -195,7 +199,7 @@ func hubExternalAcceptor08(ctx context.Context, args []string) error {
 		fmt.Fprintln(os.Stderr, "hub-external-plugin reached stage running")
 		return nil
 	})
-	err = p.Run(ctx, &sdk.Registration{})
+	err = p.Run(ctx, declaration)
 	if ctx.Err() != nil {
 		return nil
 	}

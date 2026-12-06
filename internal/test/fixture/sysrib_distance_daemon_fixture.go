@@ -178,6 +178,14 @@ func sysribDistanceRollbackDriver(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("distance rollback participant takes no arguments")
 	}
+	const operation rpc.ConfigOperationType = "sysrib-distance-proof"
+	// The commit fault reads the RIB through cli:show, so the participant
+	// declares the observer sends, and answers the declaration query that
+	// `ze config validate` makes before any daemon starts it.
+	reg := mergeObserverSends(&sdk.Registration{WantsConfig: []string{sysribConfigRoot}, ApplyBudget: 30, ConfigOperations: []rpc.ConfigOperationDecl{{Root: sysribConfigRoot, Decompose: true, Operations: []rpc.ConfigOperationType{operation}}}})
+	if declared, err := answerQuery(reg); declared {
+		return err
+	}
 	p, err := newObserver("sysrib-distance-rollback")
 	if err != nil {
 		return err
@@ -187,7 +195,6 @@ func sysribDistanceRollbackDriver(ctx context.Context, args []string) error {
 	p.OnConfigVerify(func([]sdk.ConfigSection) error { return nil })
 	p.OnConfigApply(func([]sdk.ConfigDiffSection) error { return nil })
 	p.OnConfigRollback(func(string) error { return nil })
-	const operation rpc.ConfigOperationType = "sysrib-distance-proof"
 	p.OnConfigOperationDecompose(func(sdk.ConfigOperationDecomposeInput) (*sdk.ConfigOperationDecomposeOutput, error) {
 		return &sdk.ConfigOperationDecomposeOutput{Status: rpc.StatusOK, Operations: []rpc.ConfigOperation{{ID: "sysrib-distance-observe", Root: sysribConfigRoot, Owner: "sysrib-distance-rollback", Type: operation, Verb: rpc.VerbModify, Target: rpc.ResourceRef{Kind: "sysrib-distance-proof", Name: rollbackProofResource}}}}, nil
 	})
@@ -212,7 +219,7 @@ func sysribDistanceRollbackDriver(ctx context.Context, args []string) error {
 		}
 		return fmt.Errorf("deliberate distance reversible commit refusal after %s reached actual static FIB", input.TransactionID)
 	})
-	return p.Run(ctx, &sdk.Registration{WantsConfig: []string{sysribConfigRoot}, ApplyBudget: 30, ConfigOperations: []rpc.ConfigOperationDecl{{Root: sysribConfigRoot, Decompose: true, Operations: []rpc.ConfigOperationType{operation}}}})
+	return p.Run(ctx, reg)
 }
 
 func sysribDistanceKernelEmpty(ctx context.Context, args []string) error {

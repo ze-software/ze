@@ -411,7 +411,7 @@ func TestRulesFixtureRootAliasesReachOnlyOwnedTree(t *testing.T) {
 			inherited := append(os.Environ(), alias+"="+foreign)
 			environment := uiLeRulesAnswersSetEnv(inherited, "ZE_REPO_ROOT", owned)
 			result, err := uiLeRulesAnswersExecute(t.Context(), owned, environment, binary,
-				areaAIRules, actionUpdate, rulesTargetRender)
+				leArgv([]string{areaAIRules, actionUpdate, rulesTargetRender})...)
 			if err != nil {
 				t.Fatal(err)
 			}

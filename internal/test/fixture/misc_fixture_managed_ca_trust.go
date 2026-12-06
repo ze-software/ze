@@ -386,15 +386,20 @@ func managedHubCAExportDriver(ctx context.Context, args []string) error {
 		return errors.New("out is required")
 	}
 
+	registration := &sdk.Registration{Sends: []sdk.MessageSendDecl{{Message: "cli:show pki"}}}
+	if *publicCA != "" {
+		registration.WantsConfig = []string{"pki"}
+	}
+	if declared, err := answerQuery(registration); declared {
+		return err
+	}
 	plugin, err := newObserver("ca-export")
 	if err != nil {
 		return fmt.Errorf("connect ca-export: %w", err)
 	}
 	defer plugin.Close() //nolint:errcheck // the run result carries the useful transport error
 
-	registration := &sdk.Registration{Sends: []sdk.MessageSendDecl{{Message: "cli:show pki"}}}
 	if *publicCA != "" {
-		registration.WantsConfig = []string{"pki"}
 		plugin.OnConfigure(func(sections []sdk.ConfigSection) error {
 			return checkPublicCAConfig(sections, *publicCA)
 		})

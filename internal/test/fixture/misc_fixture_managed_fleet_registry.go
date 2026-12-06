@@ -6,6 +6,7 @@ package fixture
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -248,7 +249,7 @@ func managedFleetDevicesDivergedDriver(ctx context.Context, args []string) error
 				return row.Name == caTrustClientName && row.Diverged != nil && *row.Diverged && row.ConfigState == "diverged"
 			})
 			if !found {
-				return fmt.Errorf("held device missing from the registry: %+v (read error %v)", rows, err)
+				return errors.Join(fmt.Errorf("held device missing from the registry: %+v", rows), err)
 			}
 			if err := s.hubImport(ctx, fleetHoldLocalRouterID); err != nil {
 				return err
@@ -263,7 +264,7 @@ func managedFleetDevicesDivergedDriver(ctx context.Context, args []string) error
 					row.HubVersion == s.version(fleetHoldLocalRouterID) && row.ConfigState == "in-sync"
 			})
 			if !found {
-				return fmt.Errorf("device still held after the hub served its exact configuration: %+v (read error %v)", rows, err)
+				return errors.Join(fmt.Errorf("device still held after the hub served its exact configuration: %+v", rows), err)
 			}
 			return storageLiveOK("fleet device showed the hold until the configurations matched")
 		})

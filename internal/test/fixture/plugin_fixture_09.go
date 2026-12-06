@@ -138,6 +138,9 @@ func observe09(ctx context.Context, name string, scenario ObserverScenario) erro
 	return Observe(ctx, name, &sdk.Registration{}, scenario)
 }
 func passiveObserve09(ctx context.Context, name string, registration *sdk.Registration, scenario ObserverScenario) error {
+	if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+		return err
+	}
 	plugin, err := newObserver(name)
 	if err != nil {
 		return fmt.Errorf("connect observer %s: %w", name, err)

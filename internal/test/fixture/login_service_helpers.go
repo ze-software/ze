@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -470,9 +471,7 @@ func lsStartDaemon(ctx context.Context, workDir, configPath string, extraEnv map
 		"ze.log.hub.ssh":  logLevelInfo,
 		"ze.log.web.auth": logLevelInfo,
 	}
-	for k, v := range extraEnv {
-		overrides[k] = v
-	}
+	maps.Copy(overrides, extraEnv)
 	cmd := exec.CommandContext(ctx, "ze", "start", configPath) //nolint:gosec // fixture controls path
 	cmd.Dir = workDir
 	cmd.Env = childEnvironment(os.Environ(), overrides)

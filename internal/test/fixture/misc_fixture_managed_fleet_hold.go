@@ -287,6 +287,9 @@ func fleetHoldRunWithHubConfig(ctx context.Context, name string, args []string, 
 	if err != nil {
 		return err
 	}
+	if err := waitHubServesFleet(ctx, s, hub); err != nil {
+		return err
+	}
 
 	device, err := restoreClientDaemon(ctx, base, "device", true)
 	if err != nil {
@@ -310,6 +313,27 @@ func fleetHoldRunWithHubConfig(ctx context.Context, name string, args []string, 
 		s.deviceOperator.env = fleetHoldOperatorEnv(device.env, devicePort)
 	}
 	return scenario(ctx, s)
+}
+
+// waitHubServesFleet waits until the hub answers a fleet read. The daemon
+// answers over SSH before it publishes its managed config server (it starts
+// that server after plugin startup), so `show version` answering is no barrier
+// for a fleet command: one asked in that window is refused with "the hub is
+// not serving managed devices". `show fleet alarm` reads the published server,
+// whose alarm store every managed server holds, so its answer is the barrier.
+func waitHubServesFleet(ctx context.Context, s *fleetHoldScenario, hub *caTrustDaemon) error {
+	var last string
+	var lastErr error
+	served := Poll(ctx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
+		last, lastErr = storageLiveRequest(ctx, s.hubOperator, fleetAlarmShowPrefix+fleetJSONCompactSuffix)
+		// refuse-by-default: guards waitHubServesFleet -- Poll stops when the fleet read succeeds and waitHubServesFleet returns lastErr on timeout
+		return lastErr == nil
+	})
+	if !served {
+		return fmt.Errorf("the hub never served its managed devices (err=%w): %s\nhub output:\n%s",
+			lastErr, last, hub.output.String())
+	}
+	return nil
 }
 
 // fleetHoldOperatorEnv is base with the SSH address and login of the daemon

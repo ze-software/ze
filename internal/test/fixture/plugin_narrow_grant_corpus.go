@@ -36,6 +36,17 @@ func replayPermissionClaimant(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("plugin/replay-permission-claimant takes no arguments")
 	}
+	declaration := &sdk.Registration{
+		Claims:   []string{"bgp-peer-up-replay"},
+		Receives: bgpReceiveDecls([]string{eventState}, nil),
+		Sends: []sdk.MessageSendDecl{
+			{Message: "bgp:update"},
+			{Message: "bgp:raw"},
+		},
+	}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	plugin, err := newObserver("replay-permission-claimant")
 	if err != nil {
 		return fmt.Errorf("connect replay permission claimant: %w", err)
@@ -43,14 +54,7 @@ func replayPermissionClaimant(ctx context.Context, args []string) error {
 	defer plugin.Close() //nolint:errcheck // the Run result carries transport failures
 	plugin.OnEvent(func(string) error { return nil })
 	plugin.OnBye(func(string) error { return nil })
-	return plugin.Run(ctx, &sdk.Registration{
-		Claims:   []string{"bgp-peer-up-replay"},
-		Receives: bgpReceiveDecls([]string{eventState}, nil),
-		Sends: []sdk.MessageSendDecl{
-			{Message: "bgp:update"},
-			{Message: "bgp:raw"},
-		},
-	})
+	return plugin.Run(ctx, declaration)
 }
 
 // These DTOs decode the existing operator command. Their zero values mean a

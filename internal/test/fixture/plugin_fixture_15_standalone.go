@@ -524,6 +524,12 @@ func plugin15ValidateStreamAnswer(answerBytes []byte, rendered string) error {
 }
 
 func plugin15SummaryFormat(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{
+		Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
+	}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	p, err := newObserver("summary-check")
 	if err != nil {
 		return err
@@ -610,9 +616,7 @@ func plugin15SummaryFormat(ctx context.Context, _ []string) error {
 		})
 		return nil
 	})
-	runErr := runObserver(ctx, p, &sdk.Registration{
-		Receives: bgpReceiveDecls([]string{eventUpdate}, nil),
-	})
+	runErr := runObserver(ctx, p, declaration)
 	if timer != nil {
 		timer.Stop()
 	}

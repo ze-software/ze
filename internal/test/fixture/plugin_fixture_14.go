@@ -73,6 +73,10 @@ type plugin14Update struct {
 }
 
 func plugin14RunUntilShutdown(ctx context.Context, name string, updates []plugin14Update) error {
+	declaration := &sdk.Registration{}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver(name)
 	if err != nil {
 		return fmt.Errorf("connect observer %s: %w", name, err)
@@ -106,7 +110,7 @@ func plugin14RunUntilShutdown(ctx context.Context, name string, updates []plugin
 		return nil
 	})
 
-	runErr := runObserver(ctx, plugin, &sdk.Registration{})
+	runErr := runObserver(ctx, plugin, declaration)
 	select {
 	case scenarioErr := <-result:
 		return errors.Join(scenarioErr, runErr)

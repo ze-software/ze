@@ -291,7 +291,7 @@ func waitDriftFleetStatus(
 		return pred(last)
 	})
 	if !reached {
-		return fleetDriftStatusAnswer{}, fmt.Errorf("%s did not reach expected fleet status (err=%v): %+v", desc, lastErr, last)
+		return fleetDriftStatusAnswer{}, errors.Join(fmt.Errorf("%s did not reach expected fleet status: %+v", desc, last), lastErr)
 	}
 	return last, nil
 }
@@ -327,8 +327,8 @@ func waitDaemonChainKey(
 		return last.Version == wantVersion && last.Chain == wantChain
 	})
 	if !ok {
-		return fmt.Errorf("%s: store key %s did not converge to {version:%s chain:%s} (got %+v, err=%v)",
-			desc, key, wantVersion, wantChain, last, lastErr)
+		return errors.Join(fmt.Errorf("%s: store key %s did not converge to {version:%s chain:%s} (got %+v)",
+			desc, key, wantVersion, wantChain, last), lastErr)
 	}
 	return nil
 }

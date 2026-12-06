@@ -152,6 +152,10 @@ func runDrainObserve(ctx context.Context, name, mode string, afterReady func(*sd
 	if err := validateDrainObserveMode(mode); err != nil {
 		return err
 	}
+	declaration := &sdk.Registration{DrainHandler: true, DrainBudget: drain.Budget}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver(name)
 	if err != nil {
 		return err
@@ -179,7 +183,7 @@ func runDrainObserve(ctx context.Context, name, mode string, afterReady func(*sd
 		go awaitDrainObserveReady(ctx, plugin, mode, afterReady)
 		return nil
 	})
-	return drainAnsweredOrFail(answered.Load, runObserver(ctx, plugin, &sdk.Registration{DrainBudget: drain.Budget}))
+	return drainAnsweredOrFail(answered.Load, runObserver(ctx, plugin, declaration))
 }
 
 func awaitDrainObserveReady(ctx context.Context, plugin *sdk.Plugin, mode string, afterReady func(*sdk.Plugin)) {
@@ -443,6 +447,10 @@ func drainCommitRefused(ctx context.Context, args []string) error {
 		return errors.New("usage: plugin/drain-commit-refused <ssh-port> <config-file>")
 	}
 	port, configFile := args[0], args[1]
+	declaration := &sdk.Registration{DrainHandler: true, DrainBudget: drain.Budget}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-commit-refused")
 	if err != nil {
 		return err
@@ -487,17 +495,28 @@ func drainCommitRefused(ctx context.Context, args []string) error {
 	})
 
 	plugin.OnAllPluginsReady(func() error {
-		go driveCommitDuringDrain(ctx, port, configFile, drainEntered, commitResult)
+		go driveCommitDuringDrain(ctx, plugin, port, configFile, drainEntered, commitResult)
 		return nil
 	})
-	return drainAnsweredOrFail(answered.Load, runObserver(ctx, plugin, &sdk.Registration{DrainBudget: drain.Budget}))
+	return drainAnsweredOrFail(answered.Load, runObserver(ctx, plugin, declaration))
 }
 
-func driveCommitDuringDrain(ctx context.Context, port, configFile string, drainEntered <-chan struct{}, commitResult chan<- error) {
-	commitResult <- runCommitDuringDrain(ctx, port, configFile, drainEntered)
+func driveCommitDuringDrain(ctx context.Context, plugin *sdk.Plugin, port, configFile string, drainEntered <-chan struct{}, commitResult chan<- error) {
+	commitResult <- runCommitDuringDrain(ctx, plugin, port, configFile, drainEntered)
 }
 
-func runCommitDuringDrain(ctx context.Context, port, configFile string, drainEntered <-chan struct{}) error {
+// runCommitDuringDrain stages an edit, sends the daemon SIGTERM and, once the
+// drain holds, commits. The .ci peer expects ze's End-of-RIB before the
+// Cease the stop sends, so the SIGTERM waits until ze has sent peer1 its
+// End-of-RIB. Only the drain handler reads the returned error, and a failed
+// wait sends no SIGTERM, so that failure is also reported here.
+func runCommitDuringDrain(ctx context.Context, plugin *sdk.Plugin, port, configFile string, drainEntered <-chan struct{}) error {
+	if !plugin01WaitCounter(ctx, plugin, peerNameOne, "eor-sent", 1, 40) {
+		err := errors.New("ze never sent its End-of-RIB to " + peerNameOne + " before the stop")
+		drain.Log(drainLogFailPrefix + err.Error())
+		ReportFailure(err)
+		return err
+	}
 	clientEnv, err := sessionEditorClientEnv(ctx, port, valueTestUser)
 	if err != nil {
 		return fmt.Errorf("init SSH editor client: %w", err)
@@ -584,6 +603,15 @@ func drainFenceDelay(ctx context.Context, args []string) error {
 		return errors.New("apply-delay must be positive")
 	}
 
+	declaration := &sdk.Registration{
+		DrainHandler: true,
+		WantsConfig:  []string{namespaceBGP},
+		ApplyBudget:  drainFenceApplyBudget,
+		DrainBudget:  drain.Budget,
+	}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-fence-delay")
 	if err != nil {
 		return err
@@ -647,11 +675,7 @@ func drainFenceDelay(ctx context.Context, args []string) error {
 		return nil
 	})
 
-	runErr := runObserver(ctx, plugin, &sdk.Registration{
-		WantsConfig: []string{namespaceBGP},
-		ApplyBudget: drainFenceApplyBudget,
-		DrainBudget: drain.Budget,
-	})
+	runErr := runObserver(ctx, plugin, declaration)
 	cancelEditor()
 	if drainCalled.Load() {
 		return errors.New("drain RPC arrived despite SIGTERM during config fence")
@@ -764,6 +788,10 @@ func drainBGPBarrier(ctx context.Context, args []string) error {
 		wants = append(wants, drainPeerExpect{name: key, minUpdates: n})
 	}
 
+	declaration := &sdk.Registration{}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-bgp-barrier")
 	if err != nil {
 		return err
@@ -774,7 +802,7 @@ func drainBGPBarrier(ctx context.Context, args []string) error {
 		go driveBGPBarrier(ctx, plugin, nhopPrefixes, wants)
 		return nil
 	})
-	return runObserver(ctx, plugin, &sdk.Registration{})
+	return runObserver(ctx, plugin, declaration)
 }
 
 type drainPeerExpect struct {
@@ -888,6 +916,10 @@ func awaitBGPPeerReady(ctx context.Context, plugin *sdk.Plugin, peerName string,
 // the test proves live originations during the drain still carry 65535:0 even
 // without Adj-RIB-Out replay.
 func drainNoRIB(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{DrainHandler: true, DrainBudget: drain.Budget}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("bgp-rib")
 	if err != nil {
 		return err
@@ -925,7 +957,7 @@ func drainNoRIB(ctx context.Context, _ []string) error {
 		drain.Log(drainLogAnswered)
 		return nil
 	})
-	return drainAnsweredOrFail(answered.Load, runObserver(ctx, plugin, &sdk.Registration{DrainBudget: drain.Budget}))
+	return drainAnsweredOrFail(answered.Load, runObserver(ctx, plugin, declaration))
 }
 
 // drainGate writes a marker file once the stop drain is underway so a waiting
@@ -935,6 +967,10 @@ func drainGate(ctx context.Context, args []string) error {
 		return errors.New("usage: plugin/drain-gate <marker-file>")
 	}
 	marker := args[0]
+	declaration := &sdk.Registration{DrainHandler: true, DrainBudget: drain.Budget}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("drain-gate")
 	if err != nil {
 		return err
@@ -963,7 +999,7 @@ func drainGate(ctx context.Context, args []string) error {
 		drain.Log(drainLogAnswered)
 		return nil
 	})
-	return drainAnsweredOrFail(answered.Load, runObserver(ctx, plugin, &sdk.Registration{DrainBudget: drain.Budget}))
+	return drainAnsweredOrFail(answered.Load, runObserver(ctx, plugin, declaration))
 }
 
 // drainAwaitPeer waits until markerFile appears (created by drain-gate once the

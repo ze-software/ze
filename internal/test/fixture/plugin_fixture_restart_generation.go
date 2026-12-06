@@ -91,6 +91,12 @@ func restartGenerationDriver(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	registration := &sdk.Registration{
+		Commands: []sdk.CommandDecl{{Name: restartGenerationCommand}},
+	}
+	if declared, err := answerQuery(registration); declared {
+		return err
+	}
 	plugin, err := newObserver("restart-generation")
 	if err != nil {
 		return fmt.Errorf("connect restart-generation: %w", err)
@@ -122,9 +128,7 @@ func restartGenerationDriver(ctx context.Context, args []string) error {
 		token.Str(restartGenerationToken).Int(int64(count))
 		return statusDone, map[string]any{restartGenerationKey: token.String()}, nil
 	})
-	runErr := plugin.Run(ctx, &sdk.Registration{
-		Commands: []sdk.CommandDecl{{Name: restartGenerationCommand}},
-	})
+	runErr := plugin.Run(ctx, registration)
 	if !ignoring.Load() {
 		return runErr
 	}

@@ -360,6 +360,16 @@ func importRollbackParticipant(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("import rollback participant takes no arguments")
 	}
+	const operation rpc.ConfigOperationType = "import-policy-rollback-check"
+	// The commit fault reads the RIB through cli:show, so the participant
+	// declares the observer sends, and answers the declaration query that
+	// `ze config validate` makes before any daemon starts it.
+	reg := mergeObserverSends(&sdk.Registration{WantsConfig: []string{importPolicyRoot}, ApplyBudget: 30,
+		ConfigOperations: []rpc.ConfigOperationDecl{{Root: importPolicyRoot, Decompose: true, Operations: []rpc.ConfigOperationType{operation}}},
+	})
+	if declared, err := answerQuery(reg); declared {
+		return err
+	}
 	p, err := newObserver("import-rollback")
 	if err != nil {
 		return err
@@ -369,7 +379,6 @@ func importRollbackParticipant(ctx context.Context, args []string) error {
 	p.OnConfigVerify(func([]sdk.ConfigSection) error { return nil })
 	p.OnConfigApply(func([]sdk.ConfigDiffSection) error { return nil })
 	p.OnConfigRollback(func(string) error { return nil })
-	const operation rpc.ConfigOperationType = "import-policy-rollback-check"
 	p.OnConfigOperationDecompose(func(sdk.ConfigOperationDecomposeInput) (*sdk.ConfigOperationDecomposeOutput, error) {
 		return &sdk.ConfigOperationDecomposeOutput{Status: rpc.StatusOK, Operations: []rpc.ConfigOperation{{
 			ID: "import-policy-observe", Root: importPolicyRoot, Owner: "import-rollback", Type: operation, Verb: rpc.VerbModify,
@@ -397,9 +406,7 @@ func importRollbackParticipant(ctx context.Context, args []string) error {
 		}
 		return fmt.Errorf("deliberate import-policy reversible commit refusal after transaction %s reached candidate and FIB", input.TransactionID)
 	})
-	return p.Run(ctx, &sdk.Registration{WantsConfig: []string{importPolicyRoot}, ApplyBudget: 30,
-		ConfigOperations: []rpc.ConfigOperationDecl{{Root: importPolicyRoot, Decompose: true, Operations: []rpc.ConfigOperationType{operation}}},
-	})
+	return p.Run(ctx, reg)
 }
 
 func importConnectedDriver(ctx context.Context, args []string) error {

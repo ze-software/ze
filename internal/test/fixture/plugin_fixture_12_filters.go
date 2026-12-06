@@ -70,6 +70,9 @@ func p12FilterDriver(name string, registration *sdk.Registration, handler sdk.Fi
 			return fmt.Errorf("%s takes no arguments", name)
 		}
 
+		if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+			return err
+		}
 		plugin, err := newObserver(name)
 		if err != nil {
 			return fmt.Errorf("connect observer %s: %w", name, err)

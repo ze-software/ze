@@ -558,6 +558,10 @@ func ifaceTunnelRestartBoot08(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return fmt.Errorf("unexpected arguments: %v", args)
 	}
+	declaration := &sdk.Registration{}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	p, err := newObserver("iface-tunnel-restart-boot")
 	if err != nil {
 		return err
@@ -575,7 +579,7 @@ func ifaceTunnelRestartBoot08(ctx context.Context, args []string) error {
 		result <- err
 		return nil
 	})
-	runErr := p.Run(ctx, &sdk.Registration{})
+	runErr := p.Run(ctx, declaration)
 	select {
 	case scenarioErr := <-result:
 		if scenarioErr != nil {

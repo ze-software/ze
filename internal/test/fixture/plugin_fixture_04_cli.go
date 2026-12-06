@@ -385,6 +385,10 @@ func commitRejectPlugin04(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return fmt.Errorf("unexpected arguments: %v", args)
 	}
+	declaration := &sdk.Registration{WantsConfig: []string{namespaceBGP}}
+	if declared, err := answerQuery(declaration); declared {
+		return err
+	}
 	p, err := newObserver("fixture-cli-reject-04")
 	if err != nil {
 		return err
@@ -402,7 +406,7 @@ func commitRejectPlugin04(ctx context.Context, args []string) error {
 	if err := declareObserverAppliesNothing(p); err != nil {
 		return err
 	}
-	return p.Run(ctx, &sdk.Registration{WantsConfig: []string{namespaceBGP}})
+	return p.Run(ctx, declaration)
 }
 
 func cliCommitDriver04(reject bool) Driver {

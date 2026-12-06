@@ -500,8 +500,8 @@ func busSIGHUPReloadExpect(ctx context.Context, args []string, wantOutcome, usag
 		return gen > baseline
 	})
 	if !advanced {
-		return fmt.Errorf("SIGHUP reload of %s never advanced generation past %d (last gen=%d outcome=%q err=%v)",
-			srcConf, baseline, gen, outcome, pollErr)
+		return errors.Join(fmt.Errorf("SIGHUP reload of %s never advanced generation past %d (last gen=%d outcome=%q)",
+			srcConf, baseline, gen, outcome), pollErr)
 	}
 	if outcome != wantOutcome {
 		return fmt.Errorf("SIGHUP reload of %s ended with last-outcome=%q (generation=%d), want %s",

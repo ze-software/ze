@@ -1,0 +1,132 @@
+# Test: the rules of a policy statement run in the order the operator wrote
+# them, never in the sort order of their names.
+# VALIDATES: the rule written first is the rule evaluated first, through the
+# real daemon (compileBGPStatement reads rules with configorder.Entries).
+# PREVENTS: a reader that recovers rule order by sorting the rule names. It
+# loads the config and evaluates it in the wrong order, silently.
+#
+# The rule names sort OPPOSITE to their written order: zz-deny-ten is written
+# first, mm-accept-all second, aa-deny-doc last. Each prefix meets a deny and
+# an accept rule, and only the order decides which wins:
+#
+#   prefix          | written order (zz, mm, aa) | name order (aa, mm, zz)
+#   10.0.0.0/24     | zz-deny-ten: reject        | mm-accept-all: accept
+#   192.0.2.0/24    | mm-accept-all: accept      | aa-deny-doc: reject
+#
+# Each rule names a prefix-list, so the statement writes the list's decision
+# line for each UPDATE (docs/guide/route-policy.md, "Decision lines on a BGP
+# chain"), one line per list it names, with the verdict and the judged nlri.
+# Written order writes reject for 10.0.0.0/24 and accept for 192.0.2.0/24;
+# name order writes the opposite pair. The observer requires exactly one
+# stored route, so a chain that refuses both or accepts both fails too.
+#
+# Flow:
+# 1. ze-peer sends two UPDATEs with distinct NEXT_HOPs (1.1.1.1 and 1.1.1.2, so
+#    ingress coalescing keeps them two UPDATEs): 10.0.0.0/24, then 192.0.2.0/24,
+#    each with ORIGIN=IGP, AS_PATH=[65001]
+# 2. The import chain names the statement prefix-list-ORDERED
+# 3. The observer waits for both UPDATEs and requires one route in adj-rib-in
+
+# Enable bgp.filter.prefix subsystem at Info level so decision lines are visible.
+option=env:var=ze.log.bgp.filter.prefix:value=info
+
+stdin=peer:terminator=EOF_PEER
+# The peer has no expectation left once it sends, so without linger it closes
+# the instant its write lands. ze reads that as session-down and purges the
+# peer's routes, which is the state this test's observer polls for.
+option=linger:value=true
+option=tcp_connections:value=1
+option=timeout:value=15s
+# 10.0.0.0/24 from AS 65001 (NEXT_HOP 1.1.1.1)
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# 192.0.2.0/24 from AS 65001 (NEXT_HOP 1.1.1.2, distinct attrs so ingress does not coalesce)
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C00002
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint test-rule-order {
+		external {
+			run "le test fixture plugin/prefix-filter-rule-order";
+		}
+		encoding json;
+	}
+}
+policy {
+	prefix-list TEN {
+		entry ten {
+			prefix 10.0.0.0/8;
+			le 32;
+		}
+	}
+	prefix-list ALL {
+		entry all {
+			prefix 0.0.0.0/0;
+			le 32;
+		}
+	}
+	prefix-list DOC {
+		entry doc {
+			prefix 192.0.2.0/24;
+			le 32;
+		}
+	}
+	statement prefix-list-ORDERED {
+		rule zz-deny-ten {
+			when { prefix-list TEN; }
+			action deny;
+		}
+		rule mm-accept-all {
+			when { prefix-list ALL; }
+			action accept;
+		}
+		rule aa-deny-doc {
+			when { prefix-list DOC; }
+			action deny;
+		}
+		default deny;
+	}
+}
+
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+
+		filter {
+			export { final accept; }
+			import { filters [ prefix-list-ORDERED ]; final accept; }
+		}
+
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze --plugin ze.bgp-filter-prefix --plugin ze.bgp-adj-rib-in -:stdin=ze-bgp:timeout=15s
+expect=exit:code=0
+# Written order: 10.0.0.0/24 denied by zz-deny-ten, 192.0.2.0/24 accepted by
+# mm-accept-all. Name order would write the opposite pair, which the reject
+# lines refuse.
+expect=stderr:pattern=prefix-list reject.*nlri=10\.0\.0\.0/24
+expect=stderr:pattern=prefix-list accept.*nlri=192\.0\.2\.0/24
+reject=stderr:pattern=prefix-list accept.*nlri=10\.0\.0\.0/24
+reject=stderr:pattern=prefix-list reject.*nlri=192\.0\.2\.0/24
+expect=stderr:contains=OK: one route stored, one refused

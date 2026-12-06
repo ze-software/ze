@@ -47,6 +47,12 @@ func sysribProducerSDKDriver(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("route producer fixture takes no arguments")
 	}
+	// The producer answers the declaration query that `ze config validate`
+	// makes before any daemon starts it, with the sends it uses at runtime.
+	reg := mergeObserverSends(&sdk.Registration{})
+	if declared, err := answerQuery(reg); declared {
+		return err
+	}
 	p, err := newObserver(sysribProducerOwner)
 	if err != nil {
 		return err
@@ -72,7 +78,7 @@ func sysribProducerSDKDriver(ctx context.Context, args []string) error {
 		}()
 		return nil
 	})
-	runErr := runObserver(ctx, p, &sdk.Registration{})
+	runErr := p.Run(ctx, reg)
 	cancel()
 	select {
 	case <-started:

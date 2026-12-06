@@ -72,6 +72,13 @@ func eventObserverWithSends02(name string, events []string, sends []sdk.MessageS
 		if len(args) != 0 {
 			return fmt.Errorf("%s takes no arguments", name)
 		}
+		declaration := &sdk.Registration{
+			Receives: bgpReceiveDecls(events, nil),
+			Sends:    sends,
+		}
+		if declared, err := answerQuery(declaration); declared {
+			return err
+		}
 		plugin, err := newObserver(name)
 		if err != nil {
 			return fmt.Errorf("connect observer %s: %w", name, err)
@@ -111,10 +118,7 @@ func eventObserverWithSends02(name string, events []string, sends []sdk.MessageS
 			return nil
 		})
 
-		runErr := plugin.Run(runCtx, &sdk.Registration{
-			Receives: bgpReceiveDecls(events, nil),
-			Sends:    sends,
-		})
+		runErr := plugin.Run(runCtx, declaration)
 		shutdownOnce.Do(func() { close(shutdown) })
 		cancel()
 		select {

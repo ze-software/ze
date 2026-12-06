@@ -52,12 +52,18 @@ func liveStagesDriver(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return errors.New("reload/live-stages takes one argument: the script file")
 	}
+	// The script is read only by a live start: a declaration query answers
+	// before it, with what Observe declares for the same registration.
+	registration := &sdk.Registration{}
+	if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+		return err
+	}
 	script, err := os.ReadFile(args[0])
 	if err != nil {
 		return fmt.Errorf("reload/live-stages: read script: %w", err)
 	}
 	steps := strings.Split(string(script), "\n")
-	return Observe(ctx, "live-stages", &sdk.Registration{}, func(ctx context.Context, plugin *sdk.Plugin) error {
+	return Observe(ctx, "live-stages", registration, func(ctx context.Context, plugin *sdk.Plugin) error {
 		for number, line := range steps {
 			step := strings.TrimSpace(line)
 			if step == "" || strings.HasPrefix(step, "#") {
