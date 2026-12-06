@@ -389,7 +389,7 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 			cacheKey = selectedStateFormatKey(cacheKey, projected.SelectedDestination)
 		}
 		if _, ok := fmtCache.get(cacheKey); !ok {
-			fmtCache.set(cacheKey, formatMessageForSubscription(encoder, deliveryPeer, msg, proc.Format(), proc.Encoding()))
+			fmtCache.set(cacheKey, formatMessageForSubscription(encoder, deliveryPeer, &msg, proc.Format(), proc.Encoding()))
 		}
 	}
 
@@ -420,7 +420,7 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 			if !cached {
 				// The fixed cache can be full when recipient classes differ.
 				// Render this exact request rather than delivering an empty event.
-				output = formatMessageForSubscription(encoder, deliveryPeer, msg, proc.Format(), proc.Encoding())
+				output = formatMessageForSubscription(encoder, deliveryPeer, &msg, proc.Format(), proc.Encoding())
 			}
 			output, err := envelopeCache.wrap(deliveryPeer, &msg, proc, output)
 			if err != nil {
@@ -471,7 +471,7 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 		if jsonOutput, ok := fmtCache.get(monitorFormatKey); ok {
 			return jsonOutput
 		}
-		return formatMessageForSubscription(encoder, peer, msg, "parsed", "json")
+		return formatMessageForSubscription(encoder, peer, &msg, "parsed", "json")
 	})
 
 	return cacheCount
@@ -591,7 +591,7 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 			}
 			cacheKey := proc.FormatCacheKey()
 			if _, ok := fmtCache.get(cacheKey); !ok {
-				fmtCache.set(cacheKey, formatMessageForSubscription(encoder, peer, *msg, proc.Format(), proc.Encoding()))
+				fmtCache.set(cacheKey, formatMessageForSubscription(encoder, peer, msg, proc.Format(), proc.Encoding()))
 			}
 		}
 
@@ -631,7 +631,7 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 			if jsonOutput, ok := fmtCache.get(monitorFormatKey); ok {
 				return jsonOutput
 			}
-			return formatMessageForSubscription(encoder, peer, *msg, "parsed", "json")
+			return formatMessageForSubscription(encoder, peer, msg, "parsed", "json")
 		})
 
 		// RFC 4724 Section 2: detect EOR markers in received UPDATEs.
@@ -703,7 +703,7 @@ func messageTypeToEventKind(msgType msgtype.MessageType) rpc.EventKind {
 // formatMessageForSubscription formats a BGP message for subscription-based delivery.
 // Uses the specified encoding and format (from process settings).
 // For text encoding, non-UPDATE types use dedicated text formatters instead of JSONEncoder.
-func formatMessageForSubscription(encoder *format.JSONEncoder, peer *plugin.PeerInfo, msg bgptypes.RawMessage, fmtMode, encoding string) string {
+func formatMessageForSubscription(encoder *format.JSONEncoder, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, fmtMode, encoding string) string {
 	// Stack-local scratch for the non-UPDATE Append path. The single string
 	// conversion at each return is this function's one named boundary.
 	// Size rationale: typical OPEN (~6 caps) / NOTIFICATION / KEEPALIVE /
@@ -1527,6 +1527,45 @@ func reportEOREmitFailure(peerAddr, family string, err error) {
 	)
 }
 
+const (
+	sentScratchInitialCap = 4096
+	sentScratchMaxCap     = 64 * 1024
+)
+
+var sentScratchPool = sync.Pool{ //nolint:gochecknoglobals // Reusable text-format scratch avoids 4KB heap allocation when only structured procs subscribe.
+	New: func() any {
+		buf := make([]byte, 0, sentScratchInitialCap)
+		return &buf
+	},
+}
+
+// getSentScratch returns a pooled byte slice for text-formatting sent UPDATEs.
+// Callers MUST pair it with putSentScratch before returning.
+func getSentScratch() *[]byte {
+	if p, ok := sentScratchPool.Get().(*[]byte); ok {
+		if p != nil {
+			*p = (*p)[:0]
+			return p
+		}
+	}
+	buf := make([]byte, 0, sentScratchInitialCap)
+	return &buf
+}
+
+// putSentScratch returns a sent-message scratch buffer to sentScratchPool,
+// dropping buffers that grew past sentScratchMaxCap so large UPDATEs do not pin
+// oversized arrays in the pool.
+func putSentScratch(p *[]byte) {
+	if p == nil {
+		return
+	}
+	if cap(*p) > sentScratchMaxCap {
+		return
+	}
+	*p = (*p)[:0]
+	sentScratchPool.Put(p)
+}
+
 // onMessageSent handles BGP messages sent to peers.
 // Forwards to the processes this peer feeds in the sent direction: a plain
 // receive token grants both directions, `update-received` grants only the
@@ -1555,7 +1594,6 @@ func onMessageSent(s *pluginserver.Server, encoder *format.JSONEncoder, peer *pl
 	}
 
 	peerAddr := peer.AddrStr()
-	eventTypeStr := eventType.String()
 	sentETID := eventKindToID(eventType)
 	publish := true
 	if msg.Type == msgtype.TypeUPDATE && peer.SentObservation != nil {
@@ -1572,17 +1610,24 @@ func onMessageSent(s *pluginserver.Server, encoder *format.JSONEncoder, peer *pl
 	if len(procs) == 0 && !hasMonitors {
 		return
 	}
-	logger().Debug("OnMessageSent", "peer", peerAddr, "type", eventTypeStr, "count", len(procs))
+	if log := logger(); log.Enabled(context.Background(), slog.LevelDebug) {
+		log.Debug("OnMessageSent", "peer", peerAddr, "type", eventType.String(), "count", len(procs))
+	}
 
 	isUpdate := msg.Type == msgtype.TypeUPDATE
 
 	// Pre-format: encode once per distinct format+encoding combination.
 	// DirectBridge structured consumers skip text formatting entirely.
+	// Scratch is acquired lazily from sentScratchPool only when a non-structured
+	// process needs text formatting, avoiding a 4KB heap allocation on the
+	// all-structured DirectBridge path.
 	var fmtCache formatCache
-	// Hoist the stack scratch above the loop: re-declaring inside the loop
-	// pays a 4KB zero-init per iteration; one declaration + scratch[:0]
-	// reset costs nothing after the first pass.
-	var sentScratch [4096]byte
+	var sentScratch *[]byte
+	defer func() {
+		if sentScratch != nil {
+			putSentScratch(sentScratch)
+		}
+	}()
 	for _, proc := range procs {
 		if proc.HasStructuredHandler() {
 			continue // DirectBridge — no text formatting needed
@@ -1590,10 +1635,14 @@ func onMessageSent(s *pluginserver.Server, encoder *format.JSONEncoder, peer *pl
 		cacheKey := proc.FormatCacheKey()
 		if _, ok := fmtCache.get(cacheKey); !ok {
 			if isUpdate {
+				if sentScratch == nil {
+					sentScratch = getSentScratch()
+				}
 				content := bgptypes.ContentConfig{Encoding: proc.Encoding(), Format: proc.Format()}
-				fmtCache.set(cacheKey, string(format.AppendSentMessage(sentScratch[:0], peer, msg, content)))
+				*sentScratch = format.AppendSentMessage((*sentScratch)[:0], peer, &msg, content)
+				fmtCache.set(cacheKey, string(*sentScratch))
 			} else {
-				fmtCache.set(cacheKey, formatMessageForSubscription(encoder, peer, msg, proc.Format(), proc.Encoding()))
+				fmtCache.set(cacheKey, formatMessageForSubscription(encoder, peer, &msg, proc.Format(), proc.Encoding()))
 			}
 		}
 	}
@@ -1617,19 +1666,41 @@ func onMessageSent(s *pluginserver.Server, encoder *format.JSONEncoder, peer *pl
 		proc.Deliver(delivery)
 	}
 
-	// Deliver to CLI monitors lazily: only format json+parsed when a monitor matches.
-	// Reuse sentScratch (already allocated above for the plugin pass): by the time
-	// this closure runs, its contents have been copied into fmtCache strings and
-	// the backing storage is free to reuse. Declaring a fresh scratch inside the
-	// closure body would force a heap allocation even though the closure does not
-	// escape.
+	// Deliver to CLI monitors lazily: only enter the helper when at least one
+	// monitor is active so the closure never escapes fmtCache on the common
+	// zero-monitor path.
+	if hasMonitors {
+		cachedJSON, hasCachedJSON := fmtCache.get(monitorFormatKey)
+		deliverSentToMonitors(s, encoder, sentETID, peer, &msg, peerAddr, cachedJSON, isUpdate, hasCachedJSON, sentScratch)
+	}
+}
+
+// deliverSentToMonitors formats and delivers a sent BGP message to matching
+// CLI monitors. Reuses scratch when already acquired by onMessageSent, or
+// acquires a pooled scratch lazily only when a monitor actually matches.
+func deliverSentToMonitors(
+	s *pluginserver.Server,
+	encoder *format.JSONEncoder,
+	sentETID events.EventTypeID,
+	peer *plugin.PeerInfo,
+	msg *bgptypes.RawMessage,
+	peerAddr, cachedJSON string,
+	isUpdate, hasCachedJSON bool,
+	scratch *[]byte,
+) {
 	monitorDeliverLazyTyped(s, sentETID, events.DirSent, peerAddr, peer.Name, func() string {
-		if jsonOutput, ok := fmtCache.get(monitorFormatKey); ok {
-			return jsonOutput
+		if hasCachedJSON {
+			return cachedJSON
 		}
 		if isUpdate {
+			buf := scratch
+			if buf == nil {
+				buf = getSentScratch()
+				defer putSentScratch(buf)
+			}
 			content := bgptypes.ContentConfig{Encoding: "json", Format: "parsed"}
-			return string(format.AppendSentMessage(sentScratch[:0], peer, msg, content))
+			*buf = format.AppendSentMessage((*buf)[:0], peer, msg, content)
+			return string(*buf)
 		}
 		return formatMessageForSubscription(encoder, peer, msg, "parsed", "json")
 	})

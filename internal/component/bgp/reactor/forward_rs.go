@@ -9,6 +9,7 @@
 // Related: forward_rs_direct.go -- tryDirectWriteNoFlush, the direct write
 // Related: forward_rs_source.go -- sourceUsesCachedForward, the source classification
 // Related: forward_rs_community.go -- recordRSCommunityEdits, the control-community counters
+// Related: forward_scratch.go -- pooled per-UPDATE forward section scratch
 package reactor
 
 import (
@@ -163,8 +164,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 	matchingPeers := peersBuf[:0]
 	var srcIsRRClient, srcIsIBGP bool
 	var srcRemoteRouterID uint32
-	var skippedBuf [4]rpc.ForwardTarget
-	skipped := skippedBuf[:0]
+	var skipped []rpc.ForwardTarget
 
 	for _, peer := range r.peers {
 		addr := peer.Settings().Address
@@ -295,18 +295,12 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		r.mu.RUnlock()
 	}
 
-	// Pending dispatch buffer.
-	type pendingFwd struct {
-		item fwdItem
-		key  fwdKey
-		// edits are counted at dispatch, past the fence check that can still
-		// hand the destination back (recordRSCommunityEdits).
-		edits    rsCommunityEdits
-		withdraw bool
-		cleanup  bool // Accepted removals alone do not claim survivor delivery.
-	}
-	var pendingBuf [16]pendingFwd
-	pending := pendingBuf[:0]
+	// Pooled per-UPDATE scratch holds the staging array, accumulator, AS_PATH
+	// edit resolver, ORIGINATOR_ID bytes, prepend buffer, FlowSpec redirect,
+	// and parsed community policy so none of them heap-escape per UPDATE.
+	scratch := getFwdSectionScratch()
+	defer putFwdSectionScratch(scratch)
+	pending := scratch.pendingBuf[:0]
 	// delivered counts peers the UPDATE actually REACHED, which is what the caller
 	// turns into a delivery claim. len(pending) counts items built, and the two
 	// differ whenever a peer leaves Established, a write fails, or no rail accepts.
@@ -355,7 +349,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 	}
 
 	// RFC 4456 Section 8: ORIGINATOR_ID bytes are per-UPDATE constant.
-	var origBuf [4]byte
+	origBuf := &scratch.origBuf
 	if srcIsIBGP {
 		origBuf[0] = byte(srcRemoteRouterID >> 24)
 		origBuf[1] = byte(srcRemoteRouterID >> 16)
@@ -368,14 +362,14 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 	// rails MUST stay behaviorally identical: hoisting one only would leave the
 	// other paying the per-destination zeroing that umbrella child 2 makes
 	// roughly eight times worse.
-	var mods filterapi.ModAccumulator
+	mods := &scratch.mods
 
 	// Hoisted with the accumulator: the resolver holds its generators inline, so
 	// one value serves the whole client fan-out without allocating per client.
-	var aspathEdit wireu.ASPathEdit
+	aspathEdit := &scratch.aspathEdit
 	// Three slots: the RS-client prepend a route requests is one to three
 	// copies of the route server's AS (wireu.CommunityPolicy.RSPrepend).
-	var prependBuf [3]uint32
+	prependBuf := &scratch.prependBuf
 
 	// RFC 4271 Section 5.1.5 needs one bit per UPDATE, not one scan per client:
 	// whether the source carries LOCAL_PREF at all. See applyFactsLocalPref
@@ -442,8 +436,8 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		if facts.rsClient && facts.peerAS != 0 {
 			if !communityParsed {
 				communityParsed = true
-				cp := wireu.ParseCommunityPolicy(wire.Payload(), rsLocalAS)
-				communityPolicy = &cp
+				scratch.cp = wireu.ParseCommunityPolicy(wire.Payload(), rsLocalAS)
+				communityPolicy = &scratch.cp
 				communityStripBytes = wireu.StripControlCommunities(wire.Payload(), rsLocalAS)
 				largeCommunityStripBytes = wireu.StripLargeControlCommunities(wire.Payload(), rsLocalAS)
 			}
@@ -589,6 +583,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			if len(retirement.policyRemovals) != 0 {
 				retirementIndex = len(pending)
 				pending = append(pending, pendingFwd{item: retirement, key: fwdKey{peerAddr: facts.peerKey}, withdraw: true, cleanup: true})
+				scratch.notePendingLen(len(pending))
 			}
 		}
 
@@ -604,17 +599,17 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		}
 
 		selfWithheld := applyEgressNextHopIntent(facts, egressNextHop, egressRawOverride, egressNextHopAfterRaw, egressHasAutoDefault,
-			srcNextHop, base.nextHop, wire.Payload(), base.wire.Payload(), &mods)
-		applyFactsSendCommunity(facts, &mods)
-		redirect := resolveRedirectNextHop(facts, egressNextHop, egressRawOverride, egressHasAutoDefault,
+			srcNextHop, base.nextHop, wire.Payload(), base.wire.Payload(), mods)
+		applyFactsSendCommunity(facts, mods)
+		scratch.redirect = resolveRedirectNextHop(facts, egressNextHop, egressRawOverride, egressHasAutoDefault,
 			srcNextHop, base.nextHop, wire.Payload(), base.wire.Payload())
-		applyNextHopFamilyRedirect(&redirect, &mods, base.nextHop, base.wire.Payload())
-		aigpCostWithheld := applyFactsAIGP(facts, srcAIGP, srcNextHop, base.wire.Payload(), sourcePeerAddr, srcAIGPLinkMetric, &mods)
+		applyNextHopFamilyRedirect(&scratch.redirect, mods, base.nextHop, base.wire.Payload())
+		aigpCostWithheld := applyFactsAIGP(facts, srcAIGP, srcNextHop, base.wire.Payload(), sourcePeerAddr, srcAIGPLinkMetric, mods)
 
 		// RFC 2545 Section 3; draft-ietf-idr-linklocal-capability Section 4.
 		// Keep the effective Global unchanged (RFC 7947 Section 2.2.1),
 		// normalizing its Link-Local exactly as the cached forwarding rail.
-		applyEgressNextHopScope(peer, facts, &mods, base.wire.Payload(), base.nextHop.mpFamily)
+		applyEgressNextHopScope(peer, facts, mods, base.wire.Payload(), base.nextHop.mpFamily)
 
 		// The egress gates that refuse an announcement because of the next hop
 		// about to be written. The general rail (forwardUpdateCore) asks the same
@@ -625,12 +620,12 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		if !mods.IsWithdraw() {
 			// RFC 4271 Section 5.1.3, RFC 8950 Section 4,
 			// draft-ietf-idr-linklocal-capability Sections 2 and 4.
-			if gate := egressNextHopWithheldWithSelf(peer, facts, &mods, base.nextHop, reflected, sourcePeerAddr, selfWithheld); gate != withholdNone {
+			if gate := egressNextHopWithheldWithSelf(peer, facts, mods, base.nextHop, reflected, sourcePeerAddr, selfWithheld); gate != withholdNone {
 				nextHopWithheld = true
 				// A mixed UPDATE is judged again per section
 				// (withdrawalBySection), and the section logs the refusal.
 				if !base.wire.MixesNLRIFields() {
-					gate.warn(facts, sourcePeerAddr, &mods, base.nextHop)
+					gate.warn(facts, sourcePeerAddr, mods, base.nextHop)
 				}
 				mods.SetWithdraw()
 			}
@@ -641,22 +636,22 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		// operation on code 5 and wins (filterapi.LastSetOrSuppress). This rail
 		// has no wire override, so the source payload is the base the rebuild
 		// runs over.
-		applyFactsLocalPref(facts, base.hasLocalPref, &mods)
+		applyFactsLocalPref(facts, base.hasLocalPref, mods)
 
 		// RFC 8669 Section 8: the Prefix-SID leaves this AS only toward an EBGP
 		// neighbor the operator has placed inside the SR domain. Same base as
 		// the sibling above.
-		applyFactsPrefixSID(facts, base.hasPrefixSID, &mods)
+		applyFactsPrefixSID(facts, base.hasPrefixSID, mods)
 		if !mods.IsWithdraw() {
 			// RFC 9252 Section 2: both rails share the effective-identity
 			// decision; configured mode alone never proves a change.
-			applyEgressPrefixSIDNextHop(facts, &mods, srcNextHop, base.nextHop, base.hasPrefixSID)
+			applyEgressPrefixSIDNextHop(facts, mods, srcNextHop, base.nextHop, base.hasPrefixSID)
 		}
 
 		// RFC 4271 Section 5.1.4: a MED received from one neighboring AS never
 		// reaches another, and RFC 7947 Section 2.2.3 exempts a route server
 		// client. Same base as the sibling above (applyFactsMED, forward_med.go).
-		applyFactsMED(facts, srcMED, base.med, base.wire.Payload(), &mods)
+		applyFactsMED(facts, srcMED, base.med, base.wire.Payload(), mods)
 
 		// The AS-path family is recorded as INTENT, exactly as on the general
 		// forward rail, so the one-pass writer emits it into the client's buffer
@@ -692,7 +687,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			// RFC 7947 Section 2.2.2: RS clients omit the protocol prepend unless the
 			// route requests one; explicit override and width projection share the
 			// same intent.
-			changed, aspErr := aspathEdit.Record(&mods, base.wire.Payload(), intent)
+			changed, aspErr := aspathEdit.Record(mods, base.wire.Payload(), intent)
 			if aspErr != nil {
 				peer.recordForwardRefusal(forwardASPathFailed, base.wire)
 				fwdLogger().Warn("AS_PATH resolve failed, suppressing route",
@@ -767,12 +762,12 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			// same community policy an identical edit set by construction.
 			var modified []byte
 			var bufIdx int
-			shared, cand := dedup.begin(fwdDedupIdentity{base: peerWire, preserveOpaque: preserveOpaque}, &mods)
+			shared, cand := dedup.begin(fwdDedupIdentity{base: peerWire, preserveOpaque: preserveOpaque}, mods)
 			if shared != nil {
 				modified, bufIdx = copyMaterialization(shared, modPool)
 			} else {
 				var modFail modifyFailure
-				modified, bufIdx, modFail = buildForwardPayload(peerWire.Payload(), &mods, r.attrModHandlers, modPool, preserveOpaque)
+				modified, bufIdx, modFail = buildForwardPayload(peerWire.Payload(), mods, r.attrModHandlers, modPool, preserveOpaque)
 				// Counts AND says it, once per reason per second; see
 				// recordModifyFailure. The route server fans one UPDATE out to every
 				// client, so this is the rail where an unbounded line hurt most.
@@ -932,6 +927,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			pending[retirementIndex] = staged
 		} else {
 			pending = append(pending, staged)
+			scratch.notePendingLen(len(pending))
 		}
 	}
 

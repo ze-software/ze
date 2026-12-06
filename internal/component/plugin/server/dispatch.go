@@ -1171,3 +1171,45 @@ func (s *Server) cleanupProcess(proc *process.Process) {
 	// extra goroutine.
 	s.lateCleanupOwed(proc.Name())
 }
+
+// HasEventSubscribers reports whether any plugin subscription or in-process
+// engine handler currently listens for (namespace, eventType).
+// Safe for concurrent use.
+func (s *Server) HasEventSubscribers(namespace, eventType string) bool {
+	if s == nil {
+		return false
+	}
+	nsID := events.LookupNamespaceID(namespace)
+	if nsID == events.NamespaceUnknown {
+		return false
+	}
+	etID := events.LookupEventTypeID(eventType)
+	if etID == events.EventTypeUnknown {
+		return false
+	}
+	if s.engineSubscribers != nil {
+		s.engineSubscribers.mu.RLock()
+		hasEngine := len(s.engineSubscribers.handlers[engineSubKey{Namespace: nsID, EventType: etID}]) > 0
+		s.engineSubscribers.mu.RUnlock()
+		if hasEngine {
+			return true
+		}
+	}
+	if s.subscriptions != nil {
+		s.subscriptions.mu.RLock()
+		for _, subs := range s.subscriptions.subscriptions {
+			for _, sub := range subs {
+				if sub.Namespace != nsID {
+					continue
+				}
+				if sub.EventType != etID {
+					continue
+				}
+				s.subscriptions.mu.RUnlock()
+				return true
+			}
+		}
+		s.subscriptions.mu.RUnlock()
+	}
+	return false
+}

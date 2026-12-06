@@ -581,6 +581,12 @@ type Reactor struct {
 	// SetTreeReloadFunc (reload_tree.go).
 	treeReloadFunc TreeReloadFunc
 
+	// staticPeersFromTreeFunc resolves concrete static peers from an applied
+	// config tree, skipping incomplete peers and excluding dynamic templates,
+	// for read-only inspection (AppliedStaticPeers). Set via
+	// SetStaticPeersFromTreeFunc (reload_tree.go).
+	staticPeersFromTreeFunc StaticPeersFromTreeFunc
+
 	// postStartFunc is called after the API server starts.
 	// Used by config loader to wire deferred components (SSH executor, authz).
 	postStartFunc func()
@@ -1124,22 +1130,68 @@ func (r *Reactor) emitCongestionEventBus(peerAddr, eventType string) {
 	}
 }
 
+// eventSubscriberChecker is an optional fast-path interface implemented by
+// *pluginserver.Server so hot-path emitters can skip payload construction when
+// nothing listens for an event.
+type eventSubscriberChecker interface {
+	HasEventSubscribers(namespace, eventType string) bool
+}
+
+// appendJSONString appends s as a JSON-encoded string to tb without allocating
+// or using reflection.
+func appendJSONString(tb *textbuf.Buffer, s string) {
+	const hexDigits = "0123456789abcdef"
+	tb.Byte('"')
+	for i := range len(s) {
+		c := s[i]
+		switch c {
+		case '"':
+			tb.Str(`\"`)
+		case '\\':
+			tb.Str(`\\`)
+		case '\b':
+			tb.Str(`\b`)
+		case '\f':
+			tb.Str(`\f`)
+		case '\n':
+			tb.Str(`\n`)
+		case '\r':
+			tb.Str(`\r`)
+		case '\t':
+			tb.Str(`\t`)
+		default:
+			if c < 0x20 {
+				tb.Str(`\u00`).Byte(hexDigits[c>>4]).Byte(hexDigits[c&0x0f])
+			} else {
+				tb.Byte(c)
+			}
+		}
+	}
+	tb.Byte('"')
+}
+
 // emitUpdateNotificationEvent emits a lightweight (bgp, update-notification)
 // event with the peer address and direction. This is observability-only --
 // the full UPDATE wire payload is delivered through the EventDispatcher.
-// No-op if no EventBus.
+// No-op if no EventBus is configured or if the EventBus reports zero
+// subscribers for (bgp, update-notification).
 func (r *Reactor) emitUpdateNotificationEvent(peerAddr, direction string) {
 	if r.eventBus == nil {
 		return
 	}
-	data, err := json.Marshal(map[string]string{
-		eventKeyPeer: peerAddr,
-		"direction":  direction,
-	})
-	if err != nil {
-		return
+	if checker, ok := r.eventBus.(eventSubscriberChecker); ok {
+		if !checker.HasEventSubscribers(bgpevents.Namespace, bgpevents.EventUpdateNotification) {
+			return
+		}
 	}
-	if _, err := r.eventBus.Emit(bgpevents.Namespace, bgpevents.EventUpdateNotification, string(data)); err != nil {
+	var payload textbuf.Buffer
+	payload.Reset()
+	payload.Str(`{"direction":`)
+	appendJSONString(&payload, direction)
+	payload.Str(`,"peer":`)
+	appendJSONString(&payload, peerAddr)
+	payload.Byte('}')
+	if _, err := r.eventBus.Emit(bgpevents.Namespace, bgpevents.EventUpdateNotification, payload.String()); err != nil {
 		subject := peerAddr
 		if subject == "" {
 			subject = "reactor"

@@ -8,6 +8,7 @@
 // Related: reactor_api_forward_batch.go — batch forwarding and dedup
 // Related: forward_pool.go — per-peer forward worker pool used by ForwardUpdate
 // Related: update_group.go — cross-peer UPDATE grouping index
+// Related: forward_scratch.go — pooled per-UPDATE forward section scratch
 // Detail: forward_build.go — progressive build for egress attribute modification
 package reactor
 
@@ -769,13 +770,12 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 	// correct outcome rather than a drop -- see errAllDestinationsSuppressed.
 	var suppressedCount int
 
-	type pendingFwd struct {
-		item    fwdItem
-		key     fwdKey
-		cleanup bool // Accepted removals alone do not claim survivor delivery.
-	}
-	var pendingBuf [16]pendingFwd
-	pending := pendingBuf[:0]
+	// Pooled per-UPDATE scratch holds the staging array, accumulator, AS_PATH
+	// edit resolver, ORIGINATOR_ID bytes, prepend buffer, FlowSpec redirect,
+	// and parsed community policy so none of them heap-escape per UPDATE.
+	scratch := getFwdSectionScratch()
+	defer putFwdSectionScratch(scratch)
+	pending := scratch.pendingBuf[:0]
 
 	type fwdBodyCacheEntry struct {
 		rawBodies    [][]byte
@@ -802,7 +802,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 	srcAddr := update.SourcePeerIP
 
 	// RFC 4456 Section 8: ORIGINATOR_ID bytes are per-UPDATE (same source for all peers).
-	var origBuf [4]byte
+	origBuf := &scratch.origBuf
 	if srcInfo.isIBGP {
 		origBuf[0] = byte(srcInfo.remoteRouterID >> 24)
 		origBuf[1] = byte(srcInfo.remoteRouterID >> 16)
@@ -828,16 +828,16 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 	// slice returned by Ops() past the Reset that follows it -- the obligation
 	// is stated on Reset, and buildModifiedPayload honors it by copying every
 	// op value into the destination's own output buffer before returning.
-	var mods filterapi.ModAccumulator
+	mods := &scratch.mods
 
 	// Hoisted for the same reason the accumulator is: the resolver holds every
 	// generator it can record inline, so one value serves the whole fan-out
 	// without allocating per destination. Same isolation contract, too -- nothing
 	// may read a generator after the Reset that follows it.
-	var aspathEdit wireu.ASPathEdit
+	aspathEdit := &scratch.aspathEdit
 	// Three slots: the RS-client prepend a route requests is one to three
 	// copies of the route server's AS (wireu.CommunityPolicy.RSPrepend).
-	var prependBuf [3]uint32
+	prependBuf := &scratch.prependBuf
 
 	// RFC 4271 Section 5.1.5 needs one bit per UPDATE, not one scan per
 	// destination: whether the source carries LOCAL_PREF at all. A destination
@@ -918,8 +918,8 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 		if rsLocalAS != 0 && facts.rsClient && facts.peerAS != 0 {
 			if !communityParsed {
 				communityParsed = true
-				cp := wireu.ParseCommunityPolicy(sourceWire.Payload(), rsLocalAS)
-				communityPolicy = &cp
+				scratch.cp = wireu.ParseCommunityPolicy(sourceWire.Payload(), rsLocalAS)
+				communityPolicy = &scratch.cp
 				communityStripBytes = wireu.StripControlCommunities(sourceWire.Payload(), rsLocalAS)
 				largeCommunityStripBytes = wireu.StripLargeControlCommunities(sourceWire.Payload(), rsLocalAS)
 			}
@@ -1093,6 +1093,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			if len(retirement.policyRemovals) != 0 {
 				retirementIndex = len(pending)
 				pending = append(pending, pendingFwd{item: retirement, key: fwdKey{peerAddr: facts.peerKey}, cleanup: true})
+				scratch.notePendingLen(len(pending))
 			}
 		}
 
@@ -1156,25 +1157,25 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				baseNextHop.mpRedirectRefused = baseNextHop.mpRedirect && srcNextHop.mpRedirectRefused
 			}
 			selfWithheld := applyEgressNextHopIntent(facts, egressNextHop, egressRawOverride, egressNextHopAfterRaw, egressHasAutoDefault,
-				srcNextHop, baseNextHop, sourceWire.Payload(), peerBaseWire.Payload(), &mods)
-			applyFactsSendCommunity(facts, &mods)
-			redirect := resolveRedirectNextHop(facts, egressNextHop, egressRawOverride, egressHasAutoDefault,
+				srcNextHop, baseNextHop, sourceWire.Payload(), peerBaseWire.Payload(), mods)
+			applyFactsSendCommunity(facts, mods)
+			scratch.redirect = resolveRedirectNextHop(facts, egressNextHop, egressRawOverride, egressHasAutoDefault,
 				srcNextHop, baseNextHop, sourceWire.Payload(), peerBaseWire.Payload())
-			applyNextHopFamilyRedirect(&redirect, &mods, baseNextHop, peerBaseWire.Payload())
+			applyNextHopFamilyRedirect(&scratch.redirect, mods, baseNextHop, peerBaseWire.Payload())
 			// A raw policy can introduce a second next hop even when the received
 			// UPDATE was single-field. Its AIGP decision needs each output section,
 			// but always the original received metric and next hop.
 			aigpBySection := len(srcAIGP) != 0 && peerBaseWire.MixesNLRIFields()
 			var aigpCostWithheld bool
 			if !aigpBySection {
-				aigpCostWithheld = applyFactsAIGP(facts, srcAIGP, srcAIGPNextHop, peerBaseWire.Payload(), update.SourcePeerIP, srcAIGPLinkMetric, &mods)
+				aigpCostWithheld = applyFactsAIGP(facts, srcAIGP, srcAIGPNextHop, peerBaseWire.Payload(), update.SourcePeerIP, srcAIGPLinkMetric, mods)
 			}
 
 			// RFC 2545 Section 3; draft-ietf-idr-linklocal-capability Section 4.
 			// Normalize the effective policy field before the gates read it:
 			// append the speaker's available own LL on a common subnet, or trim
 			// a valid pair outside that subnet. Policy is not run again.
-			applyEgressNextHopScope(peer, facts, &mods, peerBaseWire.Payload(), baseNextHop.mpFamily)
+			applyEgressNextHopScope(peer, facts, mods, peerBaseWire.Payload(), baseNextHop.mpFamily)
 
 			// The egress gates that refuse an announcement because of the next hop
 			// about to be written: RFC 4271 Section 5.1.3 (next-hop self with no
@@ -1192,7 +1193,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			if !mods.IsWithdraw() {
 				// RFC 4271 Section 5.1.3, RFC 8950 Section 4,
 				// draft-ietf-idr-linklocal-capability Sections 2 and 4.
-				if gate := egressNextHopWithheldWithSelf(peer, facts, &mods, baseNextHop, isReflected, srcAddr, selfWithheld); gate != withholdNone {
+				if gate := egressNextHopWithheldWithSelf(peer, facts, mods, baseNextHop, isReflected, srcAddr, selfWithheld); gate != withholdNone {
 					// A mixed output must retain its allowed sibling announcement.
 					// Finish its edits, then judge the resulting sections without
 					// running policy again.
@@ -1200,7 +1201,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 						nextHopRefusal = gate
 					} else {
 						singleNextHopRefusal = gate
-						gate.warn(facts, srcAddr, &mods, baseNextHop)
+						gate.warn(facts, srcAddr, mods, baseNextHop)
 						mods.SetWithdraw()
 					}
 				}
@@ -1218,7 +1219,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			if peerBaseWire != sourceWire {
 				baseHasLocalPref = payloadHasLocalPref(peerBaseWire.Payload())
 			}
-			applyFactsLocalPref(facts, baseHasLocalPref, &mods)
+			applyFactsLocalPref(facts, baseHasLocalPref, mods)
 
 			// RFC 8669 Section 8: the Prefix-SID leaves this AS only toward an EBGP
 			// neighbor the operator has placed inside the SR domain. Asked over the
@@ -1227,11 +1228,11 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			if peerBaseWire != sourceWire {
 				baseHasPrefixSID = payloadHasAttr(peerBaseWire.Payload(), attribute.AttrPrefixSID)
 			}
-			applyFactsPrefixSID(facts, baseHasPrefixSID, &mods)
+			applyFactsPrefixSID(facts, baseHasPrefixSID, mods)
 			// RFC 9252 Section 2: compare the original received entity with
 			// the effective field after policy, configured rewriting and scope.
 			if !mods.IsWithdraw() {
-				applyEgressPrefixSIDNextHop(facts, &mods, srcNextHop, baseNextHop, baseHasPrefixSID)
+				applyEgressPrefixSIDNextHop(facts, mods, srcNextHop, baseNextHop, baseHasPrefixSID)
 			}
 
 			// RFC 4271 Section 5.1.4: a MED received from one neighboring AS never
@@ -1244,7 +1245,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			if peerBaseWire != sourceWire {
 				baseMED = payloadMED(peerBaseWire.Payload())
 			}
-			applyFactsMED(facts, srcMED, baseMED, peerBaseWire.Payload(), &mods)
+			applyFactsMED(facts, srcMED, baseMED, peerBaseWire.Payload(), mods)
 
 			withdrawAll := mods.IsWithdraw()
 			partitioned := nextHopRefusal != withholdNone || (withdrawAll && withdrawalBySection(peerBaseWire, false)) ||
@@ -1258,7 +1259,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				// announcement path must not consume a sibling's withdrawal.
 				if !withdrawAll && mods.HasModifications() {
 					splitPool = a.r.fwdPool.outgoingPool(fwdKey{peerAddr: facts.peerKey})
-					modified, bufIdx, modFail := buildModifiedPayload(peerBaseWire.Payload(), &mods, a.r.attrModHandlers, splitPool, nil)
+					modified, bufIdx, modFail := buildModifiedPayload(peerBaseWire.Payload(), mods, a.r.attrModHandlers, splitPool, nil)
 					if modFail.failed() {
 						peer.recordForwardModifyFailure(modFail, refusalUnits(peerBaseWire.Payload(), peerBaseWire.SourceCtxID()))
 					}
@@ -1320,7 +1321,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 								srcNextHop, baseNextHop, sourceWire.Payload(), peerBaseWire.Payload(),
 							)
 						}
-						gate := egressNextHopWithheldWithSelf(peer, facts, &mods, baseNextHop, isReflected, srcAddr, sectionSelfWithheld)
+						gate := egressNextHopWithheldWithSelf(peer, facts, mods, baseNextHop, isReflected, srcAddr, sectionSelfWithheld)
 						if nextHopRefusal == withholdInvalidWidth && baseNextHop.mpFamily != (family.Family{}) {
 							// A wrong-width operation can be unsupported by the
 							// materializer. Its refusal must survive mods.Reset rather
@@ -1330,12 +1331,12 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 						}
 						sectionNextHopRefusal = gate
 						if gate != withholdNone {
-							gate.warn(facts, srcAddr, &mods, baseNextHop)
+							gate.warn(facts, srcAddr, mods, baseNextHop)
 							mods.SetWithdraw()
 						}
 					}
 					if aigpBySection && !mods.IsWithdraw() && baseNextHop.valid() {
-						sectionAIGPCostWithheld = applyFactsAIGP(facts, srcAIGP, srcAIGPNextHop, peerBaseWire.Payload(), srcAddr, srcAIGPLinkMetric, &mods)
+						sectionAIGPCostWithheld = applyFactsAIGP(facts, srcAIGP, srcAIGPNextHop, peerBaseWire.Payload(), srcAddr, srcAIGPLinkMetric, mods)
 					}
 				}
 
@@ -1385,7 +1386,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					// RFC 7947 Section 2.2.2: RS clients omit the protocol prepend unless the
 					// route requests one. An explicitly configured override still belongs to
 					// this same intent.
-					changed, aspErr := aspathEdit.Record(&mods, peerBaseWire.Payload(), intent)
+					changed, aspErr := aspathEdit.Record(mods, peerBaseWire.Payload(), intent)
 					if aspErr != nil {
 						// Fail closed: an EBGP peer receiving an unprepended path is a
 						// routing-loop risk, and a two-octet peer reads a four-octet path as
@@ -1454,12 +1455,12 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					// 0.5% and is not worth its blast radius.
 					var modified []byte
 					var bufIdx int
-					shared, cand := dedup.begin(fwdDedupIdentity{base: peerWire, preserveOpaque: preserveOpaque}, &mods)
+					shared, cand := dedup.begin(fwdDedupIdentity{base: peerWire, preserveOpaque: preserveOpaque}, mods)
 					if shared != nil {
 						modified, bufIdx = copyMaterialization(shared, modPool)
 					} else {
 						var modFail modifyFailure
-						modified, bufIdx, modFail = buildForwardPayload(peerWire.Payload(), &mods, a.r.attrModHandlers, modPool, preserveOpaque)
+						modified, bufIdx, modFail = buildForwardPayload(peerWire.Payload(), mods, a.r.attrModHandlers, modPool, preserveOpaque)
 						// Counts AND says it, once per reason per second; see
 						// recordModifyFailure. This fires once per DESTINATION, so an
 						// unbounded line here scaled with fan-out.
@@ -1655,6 +1656,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					retirementIndex = -1
 				} else {
 					pending = append(pending, staged)
+					scratch.notePendingLen(len(pending))
 				}
 				// The first staged section owns the whole decision's source removals.
 				exportRemovals = nil

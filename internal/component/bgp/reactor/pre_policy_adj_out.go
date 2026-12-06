@@ -91,8 +91,14 @@ func (r *Reactor) hasPrePolicyAdjRIBOutSubscriber(peerAddr, peerName string) boo
 	if r.api == nil {
 		return true
 	}
-	ns := events.LookupNamespaceID(bgpevents.Namespace)
-	et := events.LookupEventTypeID(bgpevents.EventUpdatePrePolicyOut)
+	ns := reactorBGPNamespaceID()
+	if ns == events.NamespaceUnknown {
+		return false
+	}
+	et := cachedEventTypeID(&reactorCachedEventPreOut, bgpevents.EventUpdatePrePolicyOut)
+	if et == events.EventTypeUnknown {
+		return false
+	}
 	return len(r.api.PeerScopedProcs(ns, et, events.DirSent, peerAddr, peerName)) > 0
 }
 

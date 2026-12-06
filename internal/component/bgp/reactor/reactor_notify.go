@@ -9,6 +9,7 @@ package reactor
 import (
 	"bytes"
 	"net/netip"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/format"
@@ -20,11 +21,112 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/source"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+var (
+	reactorCachedBGPNS        atomic.Uint32 //nolint:gochecknoglobals // cached BGP namespace ID avoids per-message global RLock
+	reactorCachedEventOpen    atomic.Uint32 //nolint:gochecknoglobals // cached event type ID avoids per-message global RLock
+	reactorCachedEventUpdate  atomic.Uint32 //nolint:gochecknoglobals // cached event type ID avoids per-message global RLock
+	reactorCachedEventNotify  atomic.Uint32 //nolint:gochecknoglobals // cached event type ID avoids per-message global RLock
+	reactorCachedEventKA      atomic.Uint32 //nolint:gochecknoglobals // cached event type ID avoids per-message global RLock
+	reactorCachedEventRefresh atomic.Uint32 //nolint:gochecknoglobals // cached event type ID avoids per-message global RLock
+	reactorCachedEventFilt    atomic.Uint32 //nolint:gochecknoglobals // cached event type ID avoids per-message global RLock
+	reactorCachedEventPreOut  atomic.Uint32 //nolint:gochecknoglobals // cached event type ID avoids per-message global RLock
+)
+
+// reactorBGPNamespaceID returns the cached NamespaceID for bgp, looking it up
+// until registered so tests that register the namespace after init still
+// resolve.
+func reactorBGPNamespaceID() events.NamespaceID {
+	if id := events.NamespaceID(reactorCachedBGPNS.Load()); id != events.NamespaceUnknown {
+		return id
+	}
+	id := events.LookupNamespaceID(bgpevents.Namespace)
+	if id != events.NamespaceUnknown {
+		reactorCachedBGPNS.Store(uint32(id))
+	}
+	return id
+}
+
+// cachedEventTypeID loads a cached EventTypeID from slot, populating it once
+// events.LookupEventTypeID resolves to a non-zero ID.
+func cachedEventTypeID(slot *atomic.Uint32, name string) events.EventTypeID {
+	if id := events.EventTypeID(slot.Load()); id != events.EventTypeUnknown {
+		return id
+	}
+	id := events.LookupEventTypeID(name)
+	if id != events.EventTypeUnknown {
+		slot.Store(uint32(id))
+	}
+	return id
+}
+
+// sentEventTypeID maps a BGP message type to its EventTypeID for sent delivery
+// subscriber checks.
+func sentEventTypeID(msgType msgtype.MessageType, filtered bool) events.EventTypeID {
+	switch msgType {
+	case msgtype.TypeUPDATE:
+		if filtered {
+			return cachedEventTypeID(&reactorCachedEventFilt, bgpevents.EventUpdateFiltered)
+		}
+		return cachedEventTypeID(&reactorCachedEventUpdate, bgpevents.EventUpdate)
+	case msgtype.TypeOPEN:
+		return cachedEventTypeID(&reactorCachedEventOpen, bgpevents.EventOpen)
+	case msgtype.TypeNOTIFICATION:
+		return cachedEventTypeID(&reactorCachedEventNotify, bgpevents.EventNotification)
+	case msgtype.TypeKEEPALIVE:
+		return cachedEventTypeID(&reactorCachedEventKA, bgpevents.EventKeepalive)
+	case msgtype.TypeROUTEREFRESH:
+		return cachedEventTypeID(&reactorCachedEventRefresh, bgpevents.EventRefresh)
+	default:
+		// BGP message types are an open wire set; unknown types have no event type.
+		return events.EventTypeUnknown
+	}
+}
+
+// skipSentDelivery reports whether a sent BGP message has no plugin subscriber
+// and no active CLI monitor, allowing notifyOneMessage to bypass eager raw-byte
+// copying, WireUpdate/AttrsWire allocation, and callbackPeer heap escape.
+//
+// Returns false whenever r.api or r.eventDispatcher is nil, or receiver is not
+// r.eventDispatcher, so unit tests with mock or wrapping MessageReceivers keep
+// receiving every sent callback unchanged.
+func (r *Reactor) skipSentDelivery(receiver MessageReceiver, msgType msgtype.MessageType, filtered bool, peerAddr, peerName string) bool {
+	if r.api == nil {
+		return false
+	}
+	if r.eventDispatcher == nil {
+		return false
+	}
+	if receiver != r.eventDispatcher {
+		return false
+	}
+	if ctx := r.api.Context(); ctx != nil {
+		if ctx.Err() != nil {
+			return true
+		}
+	}
+	if monitors := r.api.Monitors(); monitors != nil {
+		if monitors.HasMonitors() {
+			return false
+		}
+	}
+	nsID := reactorBGPNamespaceID()
+	if nsID == events.NamespaceUnknown {
+		return false
+	}
+	etID := sentEventTypeID(msgType, filtered)
+	if etID == events.EventTypeUnknown {
+		return true
+	}
+	return len(r.api.PeerScopedProcs(nsID, etID, events.DirSent, peerAddr, peerName)) == 0
+}
 
 // safeIngressFilter calls an engine ingress step with panic recovery.
 // Fail-closed: a panicking step rejects the route (drops the UPDATE).
@@ -646,6 +748,18 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 	if receiver == nil {
 		return false
 	}
+	if direction == rpc.DirectionSent {
+		if r.skipSentDelivery(receiver, msgType, filtered, peerInfo.AddressStr, peerInfo.Name) {
+			if !filtered && r.eventBus != nil {
+				addrStr := peerInfo.AddressStr
+				if addrStr == "" {
+					addrStr = peerAddr.String()
+				}
+				r.emitUpdateNotificationEvent(addrStr, direction.String())
+			}
+			return false
+		}
+	}
 	timestamp := r.clock.Now()
 
 	var msg bgptypes.RawMessage
@@ -870,7 +984,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 				accept, modifiedPayload, panicked := safeIngressFilter(step.inproc, src, payload, ingressMeta)
 				if panicked && hasPeer {
 					peer.recordRefusal(filterMemberFailed, refusalUnits(payload, wireUpdate.SourceCtxID()),
-						refusalDetail{subject: step.name, direction: directionImport, outcome: "reject", wholeChain: true})
+						refusalDetail{subject: step.name, direction: directionImport, outcome: refusalOutcomeReject, wholeChain: true})
 				}
 				res = ingressStepResult{accept: accept, modifiedPayload: modifiedPayload}
 			}
@@ -1039,9 +1153,11 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 	// the EventDispatcher delivery path instead.
 	if !filtered && r.eventBus != nil {
 		// Use cached addrString when available to avoid per-message String() allocation.
-		addrStr := peerAddr.String()
+		var addrStr string
 		if hasPeer {
 			addrStr = peer.addrString
+		} else {
+			addrStr = peerAddr.String()
 		}
 		r.emitUpdateNotificationEvent(addrStr, direction.String())
 	}
