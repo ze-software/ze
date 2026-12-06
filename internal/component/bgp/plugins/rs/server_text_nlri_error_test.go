@@ -26,7 +26,7 @@ import (
 // top-level `nlri-error`, consume its fields without misparsing them as
 // prefixes, and continue parsing any subsequent <nlri-section>.
 //
-// VALIDATES: AC-6 of plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md.
+// VALIDATES: AC-6 of spec-bgp-one-off-defects-1-bgp-engine.
 // PREVENTS: `nlri-error` tokens leaking into preceding NLRI slices or breaking
 // parsing of valid families on the same UPDATE line.
 func TestParseTextNLRIOpsWithNLRIError(t *testing.T) {

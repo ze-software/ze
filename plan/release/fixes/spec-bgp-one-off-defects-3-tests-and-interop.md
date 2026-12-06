@@ -21,7 +21,7 @@ Parent umbrella: `plan/release/fixes/spec-bgp-one-off-defects.md`. After auditin
 
 ## Task
 
-Repair the 8 remaining open BGP test, fixture, interop-scenario, and RFC-enrollment one-off rows after retiring 7 already-fixed rows with HEAD commit evidence. Every test expectation or RFC-tag modification goes through `ze-test-judge` (`ai/META-DECISIONS.md`) so no test is weakened to clear a red. If diagnosing a broken `.ci`, QEMU fixture, or interop scenario uncovers a real product defect in `internal/component/bgp/`, that product defect is routed to Child 1 (`spec-bgp-one-off-defects-1-bgp-engine.md`) or a new BGP plugin defect spec (`spec-bgp-one-off-defects-2-bgp-plugins` is closed) rather than hidden in the fixture.
+Repair the 8 remaining open BGP test, fixture, interop-scenario, and RFC-enrollment one-off rows after retiring 7 already-fixed rows with HEAD commit evidence. Every test expectation or RFC-tag modification goes through `ze-test-judge` (`ai/META-DECISIONS.md`) so no test is weakened to clear a red. If diagnosing a broken `.ci`, QEMU fixture, or interop scenario uncovers a real product defect in `internal/component/bgp/`, that product defect is routed to a new BGP defect spec (`spec-bgp-one-off-defects-1-bgp-engine` and `spec-bgp-one-off-defects-2-bgp-plugins` are closed) rather than hidden in the fixture.
 
 Standing architectural rules applied here:
 - **No test weakening (`ai/META-DECISIONS.md`)**: every change to an RFC-tagged test, fixture, or golden output is judged by `ze-test-judge`.
@@ -156,7 +156,7 @@ Standing architectural rules applied here:
 |----------|--------|
 | What breaks if this is wrong? | False green or flaky functional/fixture/interop/RFC gates |
 | How is it reverted? | Single commit revert of test/fixture/doc files |
-| Who else touches this path? | Child 1 (`spec-bgp-one-off-defects-1-bgp-engine.md`), Child 2 (`spec-bgp-one-off-defects-2-bgp-plugins`, closed), and `plan/post-release/engineering/spec-test-verdicts-independent-of-load.md` (owns the 2026-10-12 `rpki-decorator-merge.ci` stress flake) |
+| Who else touches this path? | Child 1 (`spec-bgp-one-off-defects-1-bgp-engine`, closed), Child 2 (`spec-bgp-one-off-defects-2-bgp-plugins`, closed), and `plan/post-release/engineering/spec-test-verdicts-independent-of-load.md` (owns the 2026-10-12 `rpki-decorator-merge.ci` stress flake) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -307,7 +307,7 @@ none
 
 ## Work Not Done
 
-- BGP engine defects (`ai/doors/bgp-engine.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md`.
+- BGP engine defects (`ai/doors/bgp-engine.md`) were completed by `spec-bgp-one-off-defects-1-bgp-engine` (closed); the post-release macOS GTSM row transferred to `plan/post-release/features/spec-bgp-gtsm-macos.md`.
 - BGP plugin defects (`ai/doors/bgp-plugins.md`) were completed by `spec-bgp-one-off-defects-2-bgp-plugins` (closed).
 - Parent umbrella retirement ledger: `plan/release/fixes/spec-bgp-one-off-defects.md`.
 - Sibling 2026-10-12 `rpki-decorator-merge.ci` stress-repro load flake is owned by `plan/post-release/engineering/spec-test-verdicts-independent-of-load.md`.

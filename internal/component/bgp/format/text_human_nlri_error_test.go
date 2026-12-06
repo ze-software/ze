@@ -67,7 +67,7 @@ func captureFormatLog(t *testing.T) *syncLogBuf {
 // lowercase raw hex, logs a Warn with a registered doctor code, and preserves
 // split `<nlri-section>` output untouched.
 //
-// VALIDATES: AC-6 of plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md.
+// VALIDATES: AC-6 of spec-bgp-one-off-defects-1-bgp-engine.
 // PREVENTS: appendFilterResultText silently dropping families with fam.SplitErr != nil.
 func TestAppendFilterResultTextUnsplitMPNLRI(t *testing.T) {
 	logs := captureFormatLog(t)

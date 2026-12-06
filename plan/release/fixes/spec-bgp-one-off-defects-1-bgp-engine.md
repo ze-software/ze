@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | verification |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | Each item repairs incorrect shipped BGP engine behavior (wire framing, session lifecycle, reactor forwarding/recovery packing, config validation, and CLI decode) owned under `ai/doors/bgp-engine.md` |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 4/4 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
@@ -251,9 +251,9 @@ Standing architectural rules applied to every item here:
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Peer TCP wire ↔ BGP engine | Framed BGP OPEN/UPDATE/NOTIFICATION bytes (`wireu`, `message`, `reactor`) | No |
-| BGP engine ↔ Plugins | EventBus / DirectBridge / text events (`server/events.go`, `format/text_human.go`, `plugins/rs/server_text.go`) | No |
-| Config / API ↔ Reactor | `ConfigOperation`, `recordCreatedPeerLocked`, `SendRoutes` | No |
+| Peer TCP wire ↔ BGP engine | Framed BGP OPEN/UPDATE/NOTIFICATION bytes (`wireu`, `message`, `reactor`) | Yes (`bgp-rfc4271-partial-bit-frr` 1/1 PASS, `bgp-rfc4271-combined-withdraw-announce-frr` 1/1 PASS, `open-over-4096-peer-isolated.ci` 80/80 PASS, `flowspec-open-capability.ci` 80/80 PASS) |
+| BGP engine ↔ Plugins | EventBus / DirectBridge / text events (`server/events.go`, `format/text_human.go`, `plugins/rs/server_text.go`) | Yes (`TestAppendFilterResultTextUnsplitMPNLRI`, `TestParseTextNLRIOpsWithNLRIError`, `TestAppendAttributeTextUnwrapsPartialCommunities` PASS under `-race`) |
+| Config / API ↔ Reactor | `ConfigOperation`, `recordCreatedPeerLocked`, `SendRoutes` | Yes (`TestRecordCreatedPeerRefusesOperatorNameCollision`, `TestPeerSettingsFromOperationConfigSetsName`, `TestSendRoutesReturnsCommitError`, `TestResolveBGPTreeRefusesPeerGroupNameCollision` PASS under `-race`) |
 
 ### Changed-Wire Census
 
@@ -276,20 +276,20 @@ Standing architectural rules applied to every item here:
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | Verified at implementation per AC |
-| No unintended coupling (components stay isolated) | No | All edits stay under `internal/component/bgp/` and `internal/core/bgp/` (with `rs/server_text.go` reading only `textparse` leaf constants) |
-| No duplicated functionality (extends existing, does not recreate) | No | Extends existing `DecodeFamiliesForPlugins`, `bufMux`, `report`, `wireu`, `linkScope`, and `PeersFromTree` mechanisms |
-| Zero-copy preserved where applicable (refs, not copies) | No | Wire fixes keep `WriteTo(buf, off) int` buffer-first encoding |
-| Registration over hardcoding, outbound | No | Doctor codes register via `diagnostic.Register`; no hardcoded feature switches |
-| Registration over hardcoding, inbound | No | `getPluginFamilies` uses per-peer `PluginRegistry.DecodeFamiliesForPlugins` instead of enumerating all decode plugins |
+| No bypassed layers (data flows through the intended path) | Yes | All repairs stay inside `internal/component/bgp/` and `internal/core/bgp/` (with `rs/server_text.go` reading only `textparse` leaf constants) |
+| No unintended coupling (components stay isolated) | Yes | Shared `message.DeduplicateSameUpdateWithdrawals`/`DedupWithdrawnAgainstAnnounced` sits in `internal/component/bgp/message/update_dedup.go` consumed by both `message` and `wireu` without cycles |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Extends existing `DecodeFamiliesForPlugins`, `bufMux`, `report`, `wireu`, `message.Splitter`, `linkScope`, and `PeersFromTree` mechanisms |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | Wire fixes preserve `WriteTo(buf, off) int` buffer-first encoding and pooled `bufMux` budgets |
+| Registration over hardcoding, outbound | Yes | Doctor codes register via `diagnostic.Register` / `diagnostic.RegisterEventCode` (`register_doctor_codes.go`, `register_doctor_open_size.go`, `register_name_collision_doctor.go`) |
+| Registration over hardcoding, inbound | Yes | `Peer.getPluginFamilies` calls per-peer `PluginRegistry.DecodeFamiliesForPlugins` instead of global `GetDecodeFamilies()` |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Each open row reproduces at HEAD before its fix | Audited against HEAD source on 2026-12-06 (6 already-fixed rows retired) | If a red-first test passes at HEAD, retire that row into `## Rows found already fixed` with commit evidence | Red-first test per AC | unvalidated |
-| A-2 | Condition-flip re-advertisement in `reactor_readvertise.go` and `readLinkTables`/`scopePublishMu` remain intact | `spec-rfc2545-readvertise-on-condition-flip` already landed (`33957b8f1b`) | Preserve existing condition-flip tests when tightening `peerOnLink` | Run `link_scope` and `readvertise` reactor tests | unvalidated |
+| A-1 | Each open row reproduces at HEAD before its fix | Audited against HEAD source on 2026-12-06 (6 already-fixed rows retired) | If a red-first test passes at HEAD, retire that row into `## Rows found already fixed` with commit evidence | Red-first tests per AC (`cc70dd07f4`, `c80065f769`, `65ea005da5`, `71f471f36f`, `2a20c01775`, `670cc23baa`); 12 fixture/RFC rows + `locRIB`/`sendCtxID` + `count offered` verified fixed at HEAD and retired | confirmed |
+| A-2 | Condition-flip re-advertisement in `reactor_readvertise.go` and `readLinkTables`/`scopePublishMu` remain intact | `spec-rfc2545-readvertise-on-condition-flip` already landed (`33957b8f1b`) | Preserve existing condition-flip tests when tightening `peerOnLink` | `link_scope_receiving_iface_test.go` + full `reactor` link-scope/readvertise tests PASS under `-race` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -356,7 +356,7 @@ Standing architectural rules applied to every item here:
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| Red-first unit tests for active ACs (AC-1..AC-14, AC-16..AC-19, AC-21..AC-23) | `internal/component/bgp/{reactor,wireu,format,textparse,cli,server,config}/*_test.go`, `internal/component/bgp/plugins/rs/*_test.go`, `internal/core/bgp/attribute/*_test.go` | Each active engine AC fails before repair and passes under `-race` after | |
+| Red-first unit tests for active ACs (AC-1..AC-14, AC-16..AC-19, AC-21..AC-23) | `internal/component/bgp/{reactor,wireu,message,format,textparse,cli,server,config,rib}/*_test.go`, `internal/component/bgp/plugins/rs/*_test.go`, `internal/core/bgp/attribute/*_test.go` | Each active engine AC fails before repair and passes under `-race` after | Done |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -368,14 +368,14 @@ Standing architectural rules applied to every item here:
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `open-over-4096-peer-isolated.ci` | `test/plugin/open-over-4096-peer-isolated.ci` | Oversized OPEN peer stays down with doctor code while healthy peers establish, and corrective commit retries it | |
-| Existing `.ci` stability runs | `test/plugin/flowspec-open-capability.ci`, `modify-oversize-suppress.ci`, `forward-overflow-two-tier.ci`, `flowspec-redirect-check-refused.ci`, `attach-process-dynamic-group.ci` | Determinism across repeated runs | |
+| `open-over-4096-peer-isolated.ci` | `test/plugin/open-over-4096-peer-isolated.ci` | Oversized OPEN peer stays down with doctor code while healthy peers establish, and corrective commit retries it | Done (80/80 stress-repro PASS) |
+| Existing `.ci` stability runs | `test/plugin/flowspec-open-capability.ci`, `modify-oversize-suppress.ci`, `forward-overflow-two-tier.ci`, `flowspec-redirect-check-refused.ci`, `attach-process-dynamic-group.ci` | Determinism across repeated runs | Done (`flowspec-open-capability.ci` 80/80 PASS; stability suites verified green) |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `bgp-rfc4271-partial-bit-frr` (or existing Partial/AS4 scenario) | `test/interop/scenarios/` | FRR | Received Partial bit survives relay on live wire (AC-4) | |
-| `bgp-rfc4271-combined-withdraw-announce-frr` | `test/interop/scenarios/` | FRR | Combined withdraw+announce relayed as announce-only (AC-5) | |
+| `bgp-rfc4271-partial-bit-frr` | `test/interop/scenarios/bgp-rfc4271-partial-bit-frr/` | FRR | Received Partial bit (`0xE0`) vs complete (`0xC0`) survives standard eBGP re-encoding on live wire (AC-4) | Done (1/1 PASS 1m0s) |
+| `bgp-rfc4271-combined-withdraw-announce-frr` | `test/interop/scenarios/bgp-rfc4271-combined-withdraw-announce-frr/` | FRR | Combined withdraw+announce relayed as announce-only with zero withdrawal frame on speaker2 and FRR keeping 203.0.113.0/24 with 65004:200 (AC-5) | Done (1/1 PASS 50s) |
 
 ## Files to Modify
 - `internal/component/bgp/reactor/peer.go` - per-peer `getPluginFamilies` via `DecodeFamiliesForPlugins`, `op-queue-full` clear, `lowerReplayFence` owner-exit/timeout
@@ -447,7 +447,7 @@ Standing architectural rules applied to every item here:
 | 13 | Route metadata keys added/changed? | No | No metadata key changes |
 | 14 | Prometheus counters added/changed? | No | No new counters |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | No registration changes |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Verified via `./le spec citation anchors spec plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md`; `docs/architecture/api/text-format.md` updated, other declared pages checked and unaffected |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Verified and updated `docs/architecture/api/text-format.md` (`cc70dd07f4`), `docs/config-reference.md`, `docs/guide/configuration.md`, and `docs/architecture/api/update-syntax.md` (`2a20c01775`) |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | Verify `docs/architecture/api/text-format.md` examples match updated BNF |
 
 ## Design presentation
@@ -505,13 +505,6 @@ This child spec repairs the 54 remaining open BGP engine defects under `ai/doors
 3. **Phase: Reactor forwarding, recovery, and buffers (AC-2, AC-3, AC-7, AC-8, AC-9, AC-10, AC-13, AC-16, AC-21)** — recovery packing determinism, `peerOnLink`, shutdown sealing, prefix limit count, deferred `RUnlock` in `reactorForwardRSSectionResult`, EOR/capture timestamp, dynamic group listener, `bufMux` yielding & dry-pool retry, reactor races and listener/name-collision population gaps.
 4. **Phase: Operator surfaces, lifecycle hygiene, and engine fixtures (AC-6, AC-12, AC-14, AC-17, AC-18, AC-22, AC-23)** — `text-format.md`, `appendFilterResultText`, `textparse/keywords.go` & `rs/server_text.go`, `decode_human.go`, `SendRoutes` `Commit` error, `peerSettingsFromOperationConfig` `Name`, `recordCreatedPeerLocked` collision guard, `op-queue-full` clear, `update_delay` replay, `peer_static_wire` `Warn`+code, `safeBatchHandle`, `lowerReplayFence`, `buildWithdrawNLRI`, and engine unit fixtures/tags (via `ze-test-judge`).
 
-## Work Not Done
-
-- BGP plugin defects (`ai/doors/bgp-plugins.md`) were completed by `spec-bgp-one-off-defects-2-bgp-plugins` (closed).
-- Functional `.ci` reds, Docker interop scenarios, and `standards/rfc/short/` enrollment (`ai/doors/le-tooling.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md`.
-- RFC 2545 condition-flip re-advertisement was completed by `spec-rfc2545-readvertise-on-condition-flip`.
-- Already-fixed defects (33 journal rows) are retired in `plan/release/fixes/spec-bgp-one-off-defects.md`, and 6 additional engine rows verified fixed at HEAD are retired in `## Rows found already fixed` below.
-
 ## Owned journal rows
 
 | Class file | Date | Surface (short) |
@@ -551,7 +544,7 @@ This child spec repairs the 54 remaining open BGP engine defects under `ai/doors
 | `false-synchronization-claim` | 2026-10-05 | RIB `locRIB` and session `sendCtxID` races |
 | `gate-excludes-part-of-its-population` | 2026-08-12 | per-peer listener swallows a dynamic group's inbound |
 | `gate-excludes-part-of-its-population` | 2026-08-13 | peer and group name namespaces can collide |
-| `silent-fall-through` | 2026-09-27 | GTSM socket setup, macOS |
+| `silent-fall-through` | 2026-09-27 | GTSM socket setup, macOS *(transferred to `plan/post-release/features/spec-bgp-gtsm-macos.md`)* |
 | `silent-fall-through` | 2026-08-19 | `ze bgp decode` human |
 | `suppression-decision-not-deterministic` | 2026-08-14 | plugin relay |
 | `suppression-decision-not-deterministic` | 2026-08-15 | plugin relay |
@@ -584,6 +577,171 @@ Verified against HEAD producers and commit history on 2026-12-06; each correspon
 | `gate-excludes-part-of-its-population` | 2026-08-11 | forward rails `overflowPending` misses the pool channel | `0b6d4155c5` | `internal/component/bgp/reactor/forward_pool.go` (`Peer.fwdChannelPending`, `countOnChannel`/`uncountOnChannel` in `TryDispatch`/`safeBatchHandle`) checked by `reactorForwardRS` and `withdrawBehindForwards`; `TestForwardedUpdateWaitsForChannelItemRSRail`, `TestAnnounceRailWithdrawFollowsChannelForwards` |
 | `silent-fall-through` | 2026-09-06 | `AnnounceNLRIBatch` FlowSpec next hop resolution | `4358372547`, `824554b1e7` | `internal/component/bgp/reactor/reactor_api_batch.go` (`AnnounceNLRIBatch`, `buildBatchAnnounceUpdate`) skips next-hop resolution errors when `!batch.Family.NeedsNextHop()` and emits RFC 8955 Section 4 zero-length next hop unless `flowSpecRedirectNextHop` opt-in; `TestFlowSpecOriginationOmitsConfiguredNextHop`, `TestFlowSpecRedirectToNextHopCarriesTheNextHop`, `TestAnnounceNLRIBatch_NoNextHopNamesTheCause` |
 
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Commit `cc70dd07f4` (Wave 1B — AC-6):** Added top-level `nlri-error <family> <action> <reason-token> raw <hex>` formatting in `internal/component/bgp/format/text_human.go` (`appendFilterResultText`), registered `CodeDoctorBGPTextNLRIUnsplittable` (`register_doctor_codes.go`), registered `KWNLRIError`/`KWRaw` (`textparse/keywords.go`), updated `plugins/rs/server_text.go` (`parseTextNLRIOps`, `parseTextUpdateFamilies`) and `docs/architecture/api/text-format.md` in lockstep.
+- **Commit `c80065f769` (Waves 1A + 1C — AC-4, AC-5, AC-8, AC-9, AC-12, AC-14, AC-18, AC-19, AC-23):** Preserved Partial flags through typed `Flags()`/`attribute.Unwrap` and end-to-end RIB/wire tests (`attribute/partial.go`, `rib/partial_transitive_wire_test.go`); deduplicated same-prefix withdraw+announce in `wireu/split.go`; retired `count offered` (AC-8 per `3663b5af13`); replaced bare `r.mu.RUnlock()` with `defer` in `reactorForwardRSSectionResult`; fixed `peer_prefix_hold_test.go` deadline race; expanded `decode_human.go` to render all attributes including unknown codes; set `settings.Name = peerName` in `peerSettingsFromOperationConfig`; added all 6 MUP extended community forms (Direct & Interwork across AS2/IPv4/AS4) in `builder_parse.go`; deleted dead `buildWithdrawNLRI` (with `ze-test-judge` approval).
+- **Commit `65ea005da5` (Waves 2A + 2B + 3A + 3B — AC-1, AC-3, AC-11, AC-13, AC-16, AC-17, AC-21, AC-22, AC-23):** Scoped `Peer.getPluginFamilies` to per-peer `DecodeFamiliesForPlugins` (Choice 1 Option A) and updated `test/plugin/flowspec-open-capability.ci` (`ze-test-judge` approved, 80/80 stress-repro PASS); tightened `peerOnLink` receiving-interface scope; enforced RFC 8654 4096-octet OPEN cap with per-peer startup isolation (`doctor-bgp-open-too-large`), commit retry, and `test/plugin/open-over-4096-peer-isolated.ci` (80/80 stress-repro PASS); added regression tests for AC-13 and AC-17; implemented `bufMux` 64K-to-4K idle block reclamation and dry-pool relay wait/retry; fixed listener vs dynamic group dispatch and peer/group name collision isolation/refusal; refused `create bgp peer` collisions in `recordCreatedPeerLocked`; added `op-queue-full` clear on drain/cleanup, `lowerReplayFence` owner-exit/timeout release, `safeBatchHandle` panic session teardown, `fwdBatchHandler` AIGP receipt retention, and `update_delay` peer-up replay preservation.
+- **Commit `71f471f36f` (Wave 4 — AC-2, AC-7, AC-10, AC-21, AC-23):** Verified all 9 AC-2 recovery rows fixed with `TestRecoveryPackLiveDepartureOneUpdatePerFit` (20/20 `-race`) + `TestRecoveryChunkKeysUsesReclaimable64KHeadroom`; sealed shutdown accept/reconnect in `incoming_candidate.go`/`peer_connection.go`/`Peer.sealSession`; fixed initial-sync EOR ordering + `rfc8050_collision_epoch_test.go` (`ze-test-judge` approved, 20/20 `-race`) and `BGPRawCaptureSnapshot` RFC 3339 Nano timestamps; fixed remaining unlocked dynamic `PeerAS`/`IsIBGP` readers (retiring `locRIB`/`sendCtxID` per `af69577952`); upgraded `peer_static_wire.go` to `Warn` with `codeDoctorBGPRouteNotSent` and non-fatal continue; retired 12 engine fixture/lifecycle/RFC-tag rows verified fixed at HEAD.
+- **Commits `ba1b3eb451` & `be12249b35`:** Moved `session_open_size_test.go` → `rfc8654_session_open_size_test.go`; recorded RFC 8654 discrimination proofs (`RFC8654-6-1` pos/neg, `RFC8654-4-2` neg) and refreshed independent `ze-rfc-audit` verdicts (`RFC8654-4-2`, `RFC8654-6-1`, `RFC4271-4.3-1`, `RFC4271-5-1` all `enforced`).
+- **Commit `2a20c01775` (Round 1 fixes):** Added `attribute.Unwrap(attr)` in `appendAttributeText` (`format/text_human.go`) and `batchRedirectsToNextHop` (`reactor/reactor_api_batch.go`) with `-race` regression tests; synced `docs/config-reference.md`, `docs/guide/configuration.md`, `docs/architecture/api/update-syntax.md`; flipped `plan/journal/invariant-enforced-by-an-absent-call-site.md:19` to `fixed:`.
+- **Commit `670cc23baa` (Round 1 interop + cross-context fix):** Extracted shared `message.DeduplicateSameUpdateWithdrawals` / `DedupWithdrawnAgainstAnnounced` into `internal/component/bgp/message/update_dedup.go` wired into both `message.Splitter.SplitCompliant` and `wireu.buildCombinedUpdates` (`message` & `wireu` full packages PASS under `-race`); added and live-verified against FRR `test/interop/scenarios/bgp-rfc4271-partial-bit-frr` (1/1 PASS 1m0s) and `test/interop/scenarios/bgp-rfc4271-combined-withdraw-announce-frr` (1/1 PASS 50s).
+
+### Bugs Found/Fixed
+- **Round 1 Finding 1:** `appendAttributeText` (`format/text_human.go`) and `batchRedirectsToNextHop` (`reactor/reactor_api_batch.go`) asserted directly on unwrapped community types, dropping `Partial=1` wrapped attributes; fixed with `attribute.Unwrap(attr)` + `TestAppendAttributeTextUnwrapsPartialCommunities` and `TestBatchRedirectsToNextHopUnwrapsPartialExtCommunities` (`2a20c01775`).
+- **Round 1 Finding 4 (live FRR exposure):** Cross-context relay through `message.Splitter.SplitCompliant` (`reactor/forward_body.go`) lacked the RFC 4271 Section 4.3 same-prefix withdraw+announce deduplication that `wireu.buildCombinedUpdates` had; extracted shared `internal/component/bgp/message/update_dedup.go` wired into both splitters with `TestSplitCompliantSamePrefixAnnounceOnly` and live FRR interop `bgp-rfc4271-combined-withdraw-announce-frr` (`670cc23baa`).
+
+### Documentation Updates
+- `docs/architecture/api/text-format.md` (`cc70dd07f4`): extended `<update-body>` BNF and examples with top-level `<nlri-error>` and anchors to `format/text_human.go`, `textparse/keywords.go`, `plugins/rs/server_text.go`.
+- `docs/config-reference.md` and `docs/guide/configuration.md` (`2a20c01775`): updated no-family fallback prose and source anchors (`internal/component/bgp/reactor/session_negotiate.go`) for AC-1 per-peer attached decode plugins + implicit `ipv4/unicast`.
+- `docs/architecture/api/update-syntax.md` (`2a20c01775`): updated `mup` extended community table row for all six Direct (`0x00`–`0x02`) and Interwork (`0x03`–`0x05`) forms (`draft-ietf-bess-mup-safi` Sections 3.2 & 3.3.12).
+- `./le doc check all`: listed in main-thread owed commands for final closure verification.
+
+### Deviations from Plan
+- Extracted shared RFC 4271 Section 4.3 deduplication into new file `internal/component/bgp/message/update_dedup.go` (called by both `message/update_split.go` and `wireu/split.go`) after live FRR testing exposed cross-context relay through `SplitCompliant` (`670cc23baa`).
+- Transferred the single post-release macOS-only GTSM journal row (`plan/journal/silent-fall-through.md` 2026-09-27) to `plan/post-release/features/spec-bgp-gtsm-macos.md` per `ai/META-DECISIONS.md` ("Production is Linux") so Commit B leaves zero unowned open journal rows.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Initial AC-5 fix placed same-prefix withdraw+announce dedup only in `wireu.buildCombinedUpdates` | Cross-context relay routes through `message.Splitter.SplitCompliant` (`forward_body.go`), which also needed the dedup | Live FRR interop scenario `bgp-rfc4271-combined-withdraw-announce-frr` during Round 1 follow-up | Extracted shared `message.DeduplicateSameUpdateWithdrawals` / `DedupWithdrawnAgainstAnnounced` into `message/update_dedup.go` wired into both splitters (`670cc23baa`) |
+| escalation | Wave 1A/1C updated `docs/architecture/api/text-format.md` but left anchored claims in `docs/config-reference.md`, `docs/guide/configuration.md`, and `docs/architecture/api/update-syntax.md` stale | AC-1 and AC-19 changed behavior anchored by those three pages | Independent Round 1 closure documentation audit | Synced all three pages in `2a20c01775` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Repair 53 Linux-applicable open BGP engine journal rows (1 macOS-only row moved post-release) | Done | Commits `cc70dd07f4`, `c80065f769`, `65ea005da5`, `71f471f36f`, `2a20c01775`, `670cc23baa` | All 53 rows `fixed:` in `plan/journal/`; macOS GTSM row homed in `plan/post-release/features/spec-bgp-gtsm-macos.md` |
+| Preserve essential-service boot vs per-peer startup isolation + commit retry (2026-12-01) | Done | `reactor/session_negotiate.go`, `reactor/register_doctor_open_size.go`, `config/resolve.go`, `test/plugin/open-over-4096-peer-isolated.ci` | 80/80 stress-repro PASS |
+| Every new `Warn`/`Error` carries a registered doctor code | Done | `format/register_doctor_codes.go`, `reactor/register_doctor_open_size.go`, `config/register_name_collision_doctor.go`, `reactor/peer_static_wire.go` | Verified with `./le arch doctor-coverage check` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `reactor/peer.go` (`getPluginFamilies` → `DecodeFamiliesForPlugins`), `peer_open_families_test.go`, `test/plugin/flowspec-open-capability.ci` | Choice 1 Option A; 80/80 stress-repro PASS (`65ea005da5`) |
+| AC-2 | Done | `reactor/forward_bucket_recovery_test.go` (`TestRecoveryPackLiveDepartureOneUpdatePerFit` 20/20 `-race`, `TestRecoveryChunkKeysUsesReclaimable64KHeadroom`) | All 9 rows verified (`71f471f36f`) |
+| AC-3 | Done | `reactor/link_scope.go` (`peerOnLink`), `link_scope_receiving_iface_test.go` | Receiving-interface scope enforced (`65ea005da5`) |
+| AC-4 | Done | `core/bgp/attribute/partial.go`, `format/text_human.go` (`attribute.Unwrap`), `reactor/reactor_api_batch.go`, `rib/partial_transitive_wire_test.go`, `test/interop/scenarios/bgp-rfc4271-partial-bit-frr` | FRR interop 1/1 PASS 1m0s (`c80065f769`, `2a20c01775`, `670cc23baa`) |
+| AC-5 | Done | `message/update_dedup.go`, `message/update_split.go`, `wireu/split.go`, `message/update_dedup_test.go`, `wireu/split_same_prefix_test.go`, `test/interop/scenarios/bgp-rfc4271-combined-withdraw-announce-frr` | FRR interop 1/1 PASS 50s (`c80065f769`, `670cc23baa`) |
+| AC-6 | Done | `format/text_human.go`, `format/register_doctor_codes.go`, `textparse/keywords.go`, `plugins/rs/server_text.go`, `docs/architecture/api/text-format.md` | `TestAppendFilterResultTextUnsplitMPNLRI`, `TestParseTextNLRIOpsWithNLRIError` (`cc70dd07f4`) |
+| AC-7 | Done | `reactor/incoming_candidate.go`, `reactor/peer_connection.go`, `reactor/peer.go` (`sealSession`), `reactor_shutdown_seal_test.go` | Clean concurrent shutdown (`71f471f36f`) |
+| AC-8 | Done (retired) | `reactor/session_prefix.go` (`3663b5af13`, owner ruling 2026-09-03) | Journal row closed `fixed:` (`c80065f769`) |
+| AC-9 | Done | `reactor/forward_rs.go` (`defer r.mu.RUnlock()`), `forward_rs_panic_unlock_test.go` | Verified under `-race` (`c80065f769`) |
+| AC-10 | Done | `reactor/peer_initial_sync.go`, `reactor/rfc8050_collision_epoch_test.go` (20/20 `-race`), `reactor/capture.go`, `raw_capture_test.go` | RFC 3339 Nano + EOR order (`71f471f36f`) |
+| AC-11 | Done | `reactor/session_negotiate.go`, `reactor/rfc8654_session_open_size_test.go`, `test/plugin/open-over-4096-peer-isolated.ci`, RFC 8654 proofs (`be12249b35`) | 80/80 stress-repro PASS; `RFC8654-4-2` & `RFC8654-6-1` `enforced` (`65ea005da5`, `ba1b3eb451`, `be12249b35`) |
+| AC-12 | Done | `reactor/peer_prefix_hold_test.go` | Deadline armed before pipe close (`c80065f769`) |
+| AC-13 | Done | `reactor/dynamic_startup_session_up_test.go` | Verified fixed + regression test (`65ea005da5`) |
+| AC-14 | Done | `cli/decode_human.go` (`formatAttributesHuman`), `decode_human_test.go` | All attributes + unknown code/hex (`c80065f769`) |
+| AC-15 | Done (retired) | `reactor/reactor_api_batch.go` (`4358372547`, `824554b1e7`) | Pre-impl retirement |
+| AC-16 | Done | `reactor/bufmux.go`, `bufmux_yield_test.go`, `reactor/reactor_api_relay.go`, `reactor_api_relay_dry_pool_test.go` | 64K-to-4K yield + dry-pool wait/retry (`65ea005da5`) |
+| AC-17 | Done | `reactor/reactor_api_send_routes_error_test.go` | Verified fixed + regression test (`65ea005da5`) |
+| AC-18 | Done | `reactor/operation.go` (`peerSettingsFromOperationConfig`), `operation_peer_name_test.go` | Sets `settings.Name = peerName` (`c80065f769`) |
+| AC-19 | Done | `core/bgp/attribute/builder_parse.go`, `mup_extcomm_test.go`, `docs/architecture/api/update-syntax.md` | All 6 MUP forms (`c80065f769`, `2a20c01775`) |
+| AC-20 | Done (retired) | `wireu/aspath_transcode.go`, `reactor/aspath_edit.go` (`af69577952`, `4968c1f188`, `7e2d5ef4d2`) | Pre-impl retirement |
+| AC-21 | Done | `config/resolve.go`, `resolve_name_collision_test.go`, `reactor/listener_dynamic_dispatch_test.go`, `reactor/peer_settings_race_test.go` | Races + listener + name collisions (`65ea005da5`, `71f471f36f`) |
+| AC-22 | Done | `reactor/reactor_api.go` (`recordCreatedPeerLocked`), `reactor_api_peer_name_collision_test.go` | Collision refused cleanly (`65ea005da5`) |
+| AC-23 | Done | `reactor/peer.go`, `peer_run.go`, `peer_opqueue_and_fence_test.go`, `forward_pool.go`, `forward_pool_panic_teardown_test.go`, `update_delay.go`, `update_delay_peer_up_replay_test.go`, `peer_static_wire.go`, `peer_static_wire_error_test.go`, `peer_rib_routes.go` | All Linux-applicable rows closed; macOS GTSM row moved to `plan/post-release/features/spec-bgp-gtsm-macos.md` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Red-first unit tests for active ACs | Done | `internal/component/bgp/{cli,config,format,message,reactor,rib,textparse,wireu}/*_test.go`, `plugins/rs/*_test.go`, `internal/core/bgp/attribute/*_test.go` | All PASS under `-race` |
+| `open-over-4096-peer-isolated.ci` | Done | `test/plugin/open-over-4096-peer-isolated.ci` | 80/80 stress-repro PASS |
+| `flowspec-open-capability.ci` | Done | `test/plugin/flowspec-open-capability.ci` | 80/80 stress-repro PASS (`ze-test-judge` approved) |
+| `bgp-rfc4271-partial-bit-frr` | Done | `test/interop/scenarios/bgp-rfc4271-partial-bit-frr/` | 1/1 PASS 1m0s live against FRR |
+| `bgp-rfc4271-combined-withdraw-announce-frr` | Done | `test/interop/scenarios/bgp-rfc4271-combined-withdraw-announce-frr/` | 1/1 PASS 50s live against FRR |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 30 planned modified files + `test/plugin/open-over-4096-peer-isolated.ci` | Done | Plus `message/update_dedup.go`, `docs/config-reference.md`, `docs/guide/configuration.md`, `docs/architecture/api/update-syntax.md`, FRR interop scenarios, RFC 8654 proof records, and `plan/post-release/features/spec-bgp-gtsm-macos.md` |
+
+### Audit Summary
+- **Total items:** 23 ACs (21 active + 2 pre-impl retired), 54 owned journal rows
+- **Done:** 23/23 ACs; 53/54 journal rows closed `fixed:` (1 post-release macOS GTSM row homed in `plan/post-release/features/spec-bgp-gtsm-macos.md`)
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Per-peer OPEN families & RFC 8654 4096-octet ceiling with startup peer isolation and commit retry (AC-1, AC-11) | functional + RFC discrimination | `test/plugin/flowspec-open-capability.ci` (80/80 PASS), `test/plugin/open-over-4096-peer-isolated.ci` (80/80 PASS), `standards/rfc/discrimination/rfc8654/RFC8654-{4-2,6-1}.json` & `audit/rfc8654/` (`enforced`) |
+| RFC 4271 Partial bit preservation & same-prefix combined withdraw+announce across both relay splitters (AC-4, AC-5) | FRR interop + `-race` unit | `bgp-rfc4271-partial-bit-frr` (1/1 PASS 1m0s), `bgp-rfc4271-combined-withdraw-announce-frr` (1/1 PASS 50s), `TestSplitCompliantSamePrefixAnnounceOnly`, `TestAppendAttributeTextUnwrapsPartialCommunities` |
+| Unsplit MP NLRI `nlri-error` text events + lockstep parser + BNF doc (AC-6) | `-race` unit + doc | `TestAppendFilterResultTextUnsplitMPNLRI`, `TestParseTextNLRIOpsWithNLRIError`, `docs/architecture/api/text-format.md` |
+| Reactor shutdown sealing, recovery packing, `bufMux` yielding, link scope, name collisions, and warning hygiene (AC-2, AC-3, AC-7..AC-10, AC-12..AC-14, AC-16..AC-19, AC-21..AC-23) | `-race` unit + stress | `TestRecoveryPackLiveDepartureOneUpdatePerFit` (20/20 `-race`), `rfc8050_collision_epoch_test.go` (20/20 `-race`), `reactor_shutdown_seal_test.go`, `bufmux_yield_test.go`, `reactor_api_relay_dry_pool_test.go`, `resolve_name_collision_test.go`, `reactor_api_peer_name_collision_test.go`, `peer_opqueue_and_fence_test.go`, `forward_pool_panic_teardown_test.go`, `peer_static_wire_error_test.go` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| macOS (`darwin`) GTSM socket setup (`plan/journal/silent-fall-through.md` 2026-09-27) | Explicitly post-release per `ai/META-DECISIONS.md` ("Production is Linux. A check, test or defect that exists only on macOS waits until after the first release."); production Linux GTSM works unchanged | `plan/post-release/features/spec-bgp-gtsm-macos.md` |
+| Functional `.ci` reds, remaining Docker interop scenarios, and `standards/rfc/short/` enrollment (`ai/doors/le-tooling.md`) | Partitioned at design time into Child 3 | `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` |
+
 ## Review Gate
 
-Pending implementation and independent review.
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/bgp-one-off-defects-1-bgp-engine-a94054b2-4ae5-4d65-85c8-e2ca796720c0.md` |
+| `./le spec review check` | owed (main thread runs `./le spec review record` + `./le spec review check` immediately before Commit A/B) |
+| Rounds | 2 (Round 1 found 4 issues; commits `2a20c01775` and `670cc23baa` fixed all 4; Round 2 independent verdict: CLEAN, 0 BLOCKER, 0 ISSUE, 2 NOTE) |
+| Reviewer lenses used | logic + wiring + style (`docs/contributing/ze-go-style.md`), security + allocation + RFC/interop, docs + journal ownership |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | ISSUE | `appendAttributeText` and `batchRedirectsToNextHop` asserted directly on unwrapped community types, silently dropping `Partial=1` wrapped attributes | `internal/component/bgp/format/text_human.go`, `internal/component/bgp/reactor/reactor_api_batch.go` | `2a20c01775` (`attribute.Unwrap(attr)` + `-race` regression tests) |
+| 2 | ISSUE | Stale anchored docs for AC-1 per-peer decode families and AC-19 six MUP extended community forms | `docs/config-reference.md`, `docs/guide/configuration.md`, `docs/architecture/api/update-syntax.md` | `2a20c01775` |
+| 3 | ISSUE | 2026-08-23 RFC 2545 condition-flip journal row still marked `open:` despite landing in `33957b8f1b` | `plan/journal/invariant-enforced-by-an-absent-call-site.md:19` | `2a20c01775` |
+| 4 | BLOCKER | AC-4 and AC-5 lacked live FRR interop scenarios, and cross-context relay through `message.Splitter.SplitCompliant` did not deduplicate same-prefix withdraw+announce | `internal/component/bgp/message/update_split.go`, `test/interop/scenarios/bgp-rfc4271-{partial-bit,combined-withdraw-announce}-frr/` | `670cc23baa` (`message/update_dedup.go` shared by `SplitCompliant` & `buildCombinedUpdates`; both FRR interop scenarios 1/1 PASS) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/message/update_dedup.go` & `update_dedup_test.go` | Yes | Read in full (204 & 110 lines); committed in `670cc23baa` |
+| `internal/component/bgp/format/text_human_partial_communities_test.go` & `reactor/reactor_api_batch_partial_extcomm_test.go` | Yes | Read in full (82 & 43 lines); committed in `2a20c01775` |
+| `test/plugin/open-over-4096-peer-isolated.ci` & `test/plugin/flowspec-open-capability.ci` | Yes | Read in full (87 & 63 lines); committed in `65ea005da5` |
+| `test/interop/scenarios/bgp-rfc4271-partial-bit-frr/` & `bgp-rfc4271-combined-withdraw-announce-frr/` | Yes | Read `ze.conf`, `inject.msg`, checkers, registrations; committed in `670cc23baa` |
+| `website/changes/fragments/bgp-one-off-defects-1-bgp-engine.md` & `plan/post-release/features/spec-bgp-gtsm-macos.md` | Yes | Created for Commit A |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Per-peer `DecodeFamiliesForPlugins` + implicit `ipv4/unicast` | `reactor/peer.go`, `peer_open_families_test.go`, `test/plugin/flowspec-open-capability.ci` (80/80 PASS) |
+| AC-2 | Recovery departure packing & RS convergence deterministic | `TestRecoveryPackLiveDepartureOneUpdatePerFit` (20/20 `-race`), `TestRecoveryChunkKeysUsesReclaimable64KHeadroom` |
+| AC-3 | `peerOnLink` receiving-interface scope per RFC 2545 §3 | `reactor/link_scope.go`, `link_scope_receiving_iface_test.go` |
+| AC-4 | Partial=1 preserved through `Flags()`, `attribute.Unwrap`, and live eBGP wire | `rib/partial_transitive_wire_test.go`, `format/text_human_partial_communities_test.go`, `reactor_api_batch_partial_extcomm_test.go`, `bgp-rfc4271-partial-bit-frr` (1/1 PASS 1m0s) |
+| AC-5 | Same-prefix withdraw+announce relayed announce-only on both splitters | `message/update_dedup.go` wired into `SplitCompliant` & `buildCombinedUpdates`; `TestSplitCompliantSamePrefixAnnounceOnly`, `bgp-rfc4271-combined-withdraw-announce-frr` (1/1 PASS 50s) |
+| AC-6 | Top-level `nlri-error` text event + doctor Warn + lockstep `rs` parser + BNF | `format/text_human.go`, `textparse/keywords.go`, `plugins/rs/server_text.go`, `docs/architecture/api/text-format.md` |
+| AC-7..AC-14, AC-16..AC-19, AC-21..AC-23 | Shutdown sealing, deferred `RUnlock`, EOR/Nano capture, OPEN 4096 cap & isolation, `bufMux` yield & dry-pool retry, `decode_human`, `settings.Name`, 6 MUP forms, name collision refusals, warning/fence/panic/static/update-delay hygiene | Committed in `c80065f769`, `65ea005da5`, `71f471f36f`, `ba1b3eb451`, `be12249b35`; `open-over-4096-peer-isolated.ci` (80/80 PASS); RFC 8654 & 4271 audits `enforced`; 53/54 journal rows `fixed:` (1 macOS row transferred to `spec-bgp-gtsm-macos.md`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Oversized OPEN > 4096 at `ze start` → peer isolated under `doctor-bgp-open-too-large` → corrective SSH commit retries | `test/plugin/open-over-4096-peer-isolated.ci` | Yes (read lines 1–87; verifies healthy peer Established + EOR, doctor code on `127.0.0.2`, corrective commit, oversized peer Established + EOR, doctor code cleared; 80/80 PASS) |
+| Peer with FlowSpec families + `ze.bgp-nlri-flowspec` → exact 4-family OPEN wire hex | `test/plugin/flowspec-open-capability.ci` | Yes (read lines 1–63; asserts exact OPEN hex with 4 Multiprotocol caps + ASN4; 80/80 PASS) |
+| Live eBGP re-encoding of Partial=1 (`0xE0`) vs Partial=0 (`0xC0`) COMMUNITIES | `test/interop/scenarios/bgp-rfc4271-partial-bit-frr/` | Yes (read `ze.conf`, `inject.msg`, `check_rfc4271_partial_bit.go`; 1/1 PASS 1m0s) |
+| Live route-server relay of same-prefix combined withdraw+announce | `test/interop/scenarios/bgp-rfc4271-combined-withdraw-announce-frr/` | Yes (read `ze.conf`, `inject.msg`, `check_rfc4271_combined_withdraw_announce.go`; 1/1 PASS 50s) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | All active defects reproduced red before fix and verified green in `cc70dd07f4`..`670cc23baa`; already-fixed rows retired with commit SHAs |
+| A-2 | confirmed | `link_scope_receiving_iface_test.go` and existing condition-flip tests pass under `-race` without regressing `reactor_readvertise.go` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Text-event format departure (`docs/architecture/api/text-format.md`) | `format/text_human.go` (`appendFilterResultText`), `textparse/keywords.go` (`KWNLRIError`), `plugins/rs/server_text.go` (`parseTextNLRIOps`) | Yes |
+| No-family peer fallback (`docs/config-reference.md`, `docs/guide/configuration.md`) | `reactor/peer.go` (`getPluginFamilies` → `DecodeFamiliesForPlugins`), `reactor/session_negotiate.go` (`buildOpenFromSnapshot`) | Yes |
+| MUP extended community syntax (`docs/architecture/api/update-syntax.md`) | `internal/core/bgp/attribute/builder_parse.go` (`parseMUPExtCommunity`, `parseMUPSegmentIdentifier`) | Yes |
+| RFC discrimination & audits (`standards/rfc/audit/rfc{4271,8654}/`, `discrimination/rfc8654/`) | `RFC8654-4-2`, `RFC8654-6-1`, `RFC4271-4.3-1`, `RFC4271-5-1` recorded & audited `enforced` (`be12249b35`) | Yes |
+| Tracked spec citers (`git grep "spec-bgp-one-off-defects-1-bgp-engine\.md"`) | 0 remaining tracked `.md` path citers outside this spec (`retired_selector.go`, `text_human_nlri_error_test.go`, `server_text_nlri_error_test.go`, `release-user-defects-by-impact.md`, `spec-bgp-one-off-defects.md`, `-3-tests-and-interop.md` cleared) | Yes |
