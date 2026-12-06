@@ -1,0 +1,257 @@
+# Test: policy-added BLACKHOLE (65535:666) is withheld from an unagreed bilateral eBGP peer
+# QUESTION: When an export `policy { statement ... }` adds 65535:666 (BLACKHOLE)
+# to an untagged received route in the running daemon, does Ze's
+# `bgp-filter-community:blackhole-agreement` final-judge gate withhold that
+# route from an unagreed bilateral eBGP peer while still advertising it to
+# agreed eBGP, iBGP, RFC 7705 migration iBGP, and route-server-client peers?
+# Why a unit test cannot decide it: unit tests check `blackholeCommunitiesRefused`
+# and `evaluateCommunityFilter` in isolation, whereas proving end-to-end
+# withholding requires the real daemon compiling `policy { statement }`,
+# inserting `bgp-filter-community:blackhole-agreement`, running
+# `reactor.runFinalJudges` over the rewritten UPDATE body, and observing the
+# actual wire bytes on each peer socket.
+#
+# VALIDATES: spec-bgp-one-off-defects-2-bgp-plugins AC-2 -- RFC 7999 Section 3.1
+#            holds for egress policy-added BLACKHOLE communities as well as
+#            received ones.
+# PREVENTS:  `blackholeReadvertiseRefused` inspecting only received payload bytes
+#            and advertising a policy-added 65535:666 route to an unagreed
+#            bilateral eBGP neighbor.
+#
+# Topology (ze AS 65000, export policy ADD-BLACKHOLE adds 65535:666 to 10.0.0.0/24 only):
+#   A 127.0.0.1 AS 65001  source, sends untagged 10.0.0.0/24 then untagged fence 10.0.1.0/24
+#   B 127.0.0.2 AS 65002  eBGP, `blackhole { communities [ blackhole ] }` -> receives 10.0.0.0/24 (with 65535:666) + fence
+#   C 127.0.0.3 AS 65003  eBGP, no blackhole container                   -> 10.0.0.0/24 withheld, receives fence
+#   D 127.0.0.4 AS 65000  iBGP, no blackhole container                   -> receives 10.0.0.0/24 (with 65535:666) + fence
+#   E 127.0.0.5 AS 65005  eBGP rs-client, no blackhole container         -> receives 10.0.0.0/24 (with 65535:666) + fence
+#   F 127.0.0.6 AS 65100  RFC 7705 migration iBGP (migration 65100)      -> receives 10.0.0.0/24 (with 65535:666) + fence
+#
+# UPDATE 1 (untagged victim): ORIGIN IGP, AS_PATH [65001], NEXT_HOP 1.1.1.1,
+#   NO COMMUNITIES, NLRI 180A0000 (10.0.0.0/24)
+# UPDATE 2 (untagged fence):  same, NLRI 180A0001 (10.0.1.0/24)
+
+# Linux-only: static `next { interface lo { } }` resolves loopback `lo` via the Linux netlink socket.
+option=needs-linux
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=20s
+option=linger:value=true
+option=asn:value=65001
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0001
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+# B: eBGP, agreed through its blackhole container: receives policy-tagged 10.0.0.0/24 with 65535:666 and fence.
+stdin=destb:terminator=EOF_DESTB
+option=tcp_connections:value=1
+option=timeout:value=20s
+option=linger:value=true
+option=asn:value=65002
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=180A0000:attribute=8,FFFF029A
+expect=bgp:conn=1:seq=1:announced=180A0001
+EOF_DESTB
+
+# C: bilateral eBGP with no agreement. Policy-tagged 10.0.0.0/24 is withheld and
+# never withdrawn because it was never advertised here; the untagged fence still arrives.
+stdin=destc:terminator=EOF_DESTC
+option=tcp_connections:value=1
+option=timeout:value=20s
+option=linger:value=true
+option=asn:value=65003
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=180A0001
+reject=bgp:conn=1:scope=announced:pattern=180A0000
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0000
+EOF_DESTC
+
+# D: iBGP, no blackhole container: one network, so RFC 7999 §3.1 does not bind; receives it.
+stdin=destd:terminator=EOF_DESTD
+option=tcp_connections:value=1
+option=timeout:value=20s
+option=linger:value=true
+option=asn:value=65000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=180A0000:attribute=8,FFFF029A
+expect=bgp:conn=1:seq=1:announced=180A0001
+EOF_DESTD
+
+# E: route-server client: multilateral case RFC 7999 §3.1 hands to operator policy; receives it.
+stdin=deste:terminator=EOF_DESTE
+option=tcp_connections:value=1
+option=timeout:value=20s
+option=linger:value=true
+option=asn:value=65005
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=180A0000:attribute=8,FFFF029A
+expect=bgp:conn=1:seq=1:announced=180A0001
+EOF_DESTE
+
+# F: RFC 7705 migration session (IsIBGP true through MigrationAS), no container; receives it.
+stdin=destf:terminator=EOF_DESTF
+option=tcp_connections:value=1
+option=timeout:value=20s
+option=linger:value=true
+option=asn:value=65100
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=180A0000:attribute=8,FFFF029A
+expect=bgp:conn=1:seq=1:announced=180A0001
+EOF_DESTF
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+		send {
+			message bgp:update {
+				to [ /bgp/peer/peer-b /bgp/peer/peer-c /bgp/peer/peer-d /bgp/peer/peer-f ];
+			}
+		}
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send {
+			message bgp:update {
+				to none;
+			}
+		}
+	}
+	endpoint rs {
+		internal bgp-rs;
+	}
+	endpoint test-blackhole {
+		external {
+			run "le test fixture plugin/rfc7999-blackhole-readvertise-agreement";
+		}
+		encoding json;
+	}
+}
+fib {
+	dummy { }
+}
+static {
+	table default {
+		route 1.1.1.1/32 { next { interface lo { } } }
+	}
+}
+policy {
+	statement ADD-BLACKHOLE {
+		rule tag-victim {
+			when { prefix 10.0.0.0/24; }
+			set { community-add [ 65535:666 ]; }
+			action accept;
+		}
+		rule allow-fence {
+			action accept;
+		}
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { filters [ ADD-BLACKHOLE ]; final accept; }
+	}
+	peer peer-a {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			rs-client true;
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+	}
+	peer peer-b {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.12; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		blackhole {
+			communities [ blackhole ];
+		}
+	}
+	peer peer-c {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.13; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+	}
+	peer peer-d {
+		connection {
+			remote { ip 127.0.0.4; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+	}
+	peer peer-e {
+		connection {
+			remote { ip 127.0.0.5; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65005; }
+			router-id 1.2.3.4;
+			rs-client true;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+	}
+	peer peer-f {
+		connection {
+			remote { ip 127.0.0.6; }
+			local { ip 127.0.0.6; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65100; migration 65100; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=destb
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=destc
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.4 --port $PORT:stdin=destd
+cmd=background:seq=5:exec=le test peer --bind 127.0.0.5 --port $PORT:stdin=deste
+cmd=background:seq=6:exec=le test peer --bind 127.0.0.6 --port $PORT:stdin=destf
+cmd=foreground:seq=7:exec=ze --plugin ze.bgp-filter-community -:stdin=ze-bgp:timeout=20s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=ZE-OBSERVER-FAIL
