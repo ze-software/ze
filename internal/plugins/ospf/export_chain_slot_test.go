@@ -11,7 +11,7 @@ import (
 // TestOSPFConfigTransactionRestoresExportOnce proves that the shared config
 // transaction restores the exact prior export chain once, and that an absent
 // candidate installs nothing and leaves rollback nothing to restore. Method:
-// parse real accept/reject OSPF deliveries, install them through ConfigTx, count
+// parse real accept/deny OSPF deliveries, install them through ConfigTx, count
 // installs and read the chain the redistribution consumer actually uses.
 func TestOSPFConfigTransactionRestoresExportOnce(t *testing.T) {
 	t.Cleanup(func() { ospfredistribute.SetExportChain(nil) })
@@ -31,7 +31,7 @@ func TestOSPFConfigTransactionRestoresExportOnce(t *testing.T) {
 	if running == nil {
 		t.Fatal("running config installed no export chain")
 	}
-	if err := tx.Verify(sections("reject")); err != nil {
+	if err := tx.Verify(sections("deny")); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Apply(); err != nil {
@@ -42,7 +42,7 @@ func TestOSPFConfigTransactionRestoresExportOnce(t *testing.T) {
 		t.Fatal("applied config installed no export chain")
 	}
 	if next == running {
-		t.Fatal("applied reject config kept the running accept chain")
+		t.Fatal("applied deny config kept the running accept chain")
 	}
 	if installs != 2 {
 		t.Fatalf("installs after apply = %d, want 2", installs)
