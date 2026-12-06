@@ -490,3 +490,126 @@ func TestRRHeldReadinessKeepsItsOriginalActor(t *testing.T) {
 	require.NoError(t, role.handleStructuredState(&rpc.StructuredEvent{PeerAddress: "192.0.2.252", PeerOwner: 174, ConnectionID: 204, SessionGeneration: 1204, DestinationSession: 304, State: rpc.SessionStateUp, Reason: rpc.ReasonAttached, IsIBGP: true, RouteReflectorClient: true}))
 	require.True(t, role.peers[useful].Up, "unrelated accepted state is not poisoned by the original output obligation")
 }
+
+// TestRRUnannouncedReceiveGateDoesNotWedgeReplayFence proves that an
+// unannounced receive-store eligibility gate does not leave a peer's
+// FencesLiveForwards permanently wedged during peer-up replay.
+//
+// VALIDATES: when receiveGate is empty, a cold route is skipped with an
+// optional replay warning while any already-received member route on the page
+// is still relayed, End-of-RIB and session-ready still run, and no replayDebt
+// blocks later settlement.
+// PREVENTS: block-level bus send > to filtering bgp-rib:gate-query from
+// trapping peer-up replay before signalSessionReady and stalling live forwards.
+func TestRRUnannouncedReceiveGateDoesNotWedgeReplayFence(t *testing.T) {
+	memberRow := rpc.StoredRoute{SourcePeer: "192.0.2.1", SourceOwner: 701, SourceConnectionID: 41, SourceReceipt: 70,
+		MsgID: 80, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRIHex: "180a0004", NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true}
+	coldRow := rpc.StoredRoute{SourcePeer: "192.0.2.1", SourceOwner: 701, SourceConnectionID: 41, SourceReceipt: 70,
+		MsgID: 81, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRIHex: "180a0005", NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true}
+
+	cases := []struct {
+		name        string
+		seedMember  bool
+		pageRoutes  []rpc.StoredRoute
+		wantRelayed []rpc.StoredRoute
+		wantWarn    bool
+	}{
+		{
+			name:        "cold route releases fence and warns",
+			seedMember:  false,
+			pageRoutes:  []rpc.StoredRoute{coldRow},
+			wantRelayed: nil,
+			wantWarn:    true,
+		},
+		{
+			name:        "member route relays while cold route warns",
+			seedMember:  true,
+			pageRoutes:  []rpc.StoredRoute{memberRow, coldRow},
+			wantRelayed: []rpc.StoredRoute{memberRow},
+			wantWarn:    true,
+		},
+		{
+			name:        "member route relays cleanly without warning",
+			seedMember:  true,
+			pageRoutes:  []rpc.StoredRoute{memberRow},
+			wantRelayed: []rpc.StoredRoute{memberRow},
+			wantWarn:    false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bridge := rpc.NewDirectBridge()
+			pluginEnd, engineEnd := net.Pipe()
+			t.Cleanup(func() { require.NoError(t, engineEnd.Close()) })
+			plugin := sdk.NewWithConn("rr-unannounced-gate", rpc.NewBridgedConn(pluginEnd, bridge))
+			t.Cleanup(func() { require.NoError(t, plugin.Close()) })
+
+			original := rrOriginalFixture(t, "192.0.2.1", 701, 41)
+			recipient := rrOriginalFixture(t, "192.0.2.2", 702, 42)
+			var relayed []rpc.StoredRoute
+			eor, ready := 0, 0
+
+			bridge.SetDispatchCommandArgs(func(_ context.Context, command string, args []string, _ string) (*rpc.DispatchCommandOutput, error) {
+				require.Equal(t, ribevents.ReplayRoutesCommand, command)
+				if len(args) >= 2 {
+					if args[1] != "0" {
+						data, err := json.Marshal(ribevents.ReplayPage{})
+						return &rpc.DispatchCommandOutput{Status: statusDone, Data: data}, err
+					}
+				}
+				data, err := json.Marshal(ribevents.ReplayPage{Routes: tc.pageRoutes, LastIndex: 1})
+				return &rpc.DispatchCommandOutput{Status: statusDone, Data: data}, err
+			})
+			bridge.SetRelayStoredRoute(func(_ context.Context, input rpc.RelayStoredRouteInput) (*rpc.CachedWriteOutput, error) {
+				require.Equal(t, uint64(702), input.DestinationOwner)
+				require.Equal(t, uint64(142), input.DestinationSession)
+				relayed = append(relayed, input.Routes...)
+				return rpc.CompletedCachedWrite(input.DeadlineMS, nil), nil
+			})
+			bridge.SetDispatchRPC(func(_ context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+				if result, handled, err := rrFixtureLeaseRPC(method, params); handled {
+					return result, err
+				}
+				if method == rpc.MethodUpdateRoute {
+					eor++
+					return json.RawMessage(`{"result":{"announced":0,"withdrawn":0}}`), nil
+				}
+				var input rpc.DispatchCommandInput
+				if err := json.Unmarshal(params, &input); err != nil {
+					return nil, err
+				}
+				require.Equal(t, rpc.MethodDispatchCommand, method)
+				ready++
+				return json.Marshal(rpc.DispatchCommandOutput{Status: statusDone, DestinationOwner: input.DestinationOwner, DestinationSession: input.DestinationSession, DeadlineMS: input.DeadlineMS})
+			})
+			bridge.SetReady()
+
+			rr := &routeReflector{plugin: plugin, peers: make(map[peerIdentity]*peerState), withdrawals: make(map[string]map[withdrawalKey]withdrawalInfo)}
+			rrFixtureStart(t, rr, original, 70, 7, 141)
+			rrFixtureStart(t, rr, recipient, 0, 7, 142)
+			rr.peers[recipient].ReplayGen = 1
+			rr.peers[recipient].Families = map[family.Family]bool{family.IPv4Unicast: true}
+			if tc.seedMember {
+				rrFixtureInventory(t, rr, original, memberRow)
+			}
+
+			target := peerTarget{identity: recipient, session: 142, generation: 1}
+			rr.replayForPeer(t.Context(), target, 17, make(chan struct{}))
+
+			require.Equal(t, tc.wantRelayed, relayed)
+			require.Equal(t, 1, eor, "replay must send End-of-RIB before releasing the fence")
+			require.Equal(t, 1, ready, "signalSessionReady must release FencesLiveForwards")
+			require.Nil(t, rr.peers[recipient].replayDebt, "unannounced optional receive gate must not leave blocking replayDebt")
+			require.NoError(t, rr.unsettledWork())
+			if tc.wantWarn {
+				require.ErrorContains(t, rr.peers[recipient].optionalReplayErr, "current receive-store eligibility command has not been announced")
+			} else {
+				require.NoError(t, rr.peers[recipient].optionalReplayErr)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			require.NoError(t, rr.settleReplays(ctx))
+		})
+	}
+}

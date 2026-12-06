@@ -365,12 +365,17 @@ const (
 	storedEligibilityPending
 )
 
-func (rr *routeReflector) currentStoredRoute(ctx context.Context, route ribevents.ValidationRoute, msgID, afterMsgID uint64) (storedEligibility, error) {
+func (rr *routeReflector) currentReceiveGate() string {
 	rr.mu.RLock()
 	command := rr.receiveGate
 	rr.mu.RUnlock()
+	return command
+}
+
+func (rr *routeReflector) currentStoredRoute(ctx context.Context, route ribevents.ValidationRoute, msgID, afterMsgID uint64) (storedEligibility, error) {
+	command := rr.currentReceiveGate()
 	if command == "" {
-		return storedEligibilityUnspecified, errors.New("bgp-rr: current receive-store eligibility command has not been announced")
+		return storedEligibilityUnspecified, &optionalReceiveReadError{cause: errors.New("bgp-rr: current receive-store eligibility command has not been announced")}
 	}
 	body, err := json.Marshal(ribevents.EligibilityRequest{Queries: []ribevents.EligibilityQuery{{Route: route, MsgID: msgID, AfterMsgID: afterMsgID}}})
 	if err != nil {

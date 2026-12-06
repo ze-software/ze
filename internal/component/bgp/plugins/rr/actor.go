@@ -192,6 +192,7 @@ func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ 
 			rr.forwards.leave()
 		}
 	}()
+	var optionalReadErr error
 	for _, route := range routes {
 		if !targetClient {
 			if srcID, idErr := newPeerIdentity(route.SourcePeer, route.SourceOwner, route.SourceConnectionID); idErr == nil {
@@ -206,6 +207,12 @@ func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ 
 		}
 		accepted, err := rr.admitStoredRoute(ctx, route)
 		if err != nil {
+			if _, ok := errors.AsType[*optionalReceiveReadError](err); ok {
+				if optionalReadErr == nil {
+					optionalReadErr = err
+				}
+				continue
+			}
 			return &storedAdmissionError{cause: err}
 		}
 		if accepted {
@@ -213,7 +220,7 @@ func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ 
 		}
 	}
 	if len(admitted) == 0 {
-		return nil
+		return optionalReadErr
 	}
 	if !rr.targetCurrent(target) {
 		return nil
@@ -230,5 +237,8 @@ func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ 
 			rr.noteForwardFailure("stored relay", err, source)
 		}
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return optionalReadErr
 }

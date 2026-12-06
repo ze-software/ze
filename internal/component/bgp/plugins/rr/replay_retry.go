@@ -18,6 +18,15 @@ type storedAdmissionError struct{ cause error }
 func (e *storedAdmissionError) Error() string { return e.cause.Error() }
 func (e *storedAdmissionError) Unwrap() error { return e.cause }
 
+// optionalReceiveReadError proves an optional receive-store eligibility read
+// could not run because no receive-store eligibility gate was announced.
+// Peer-up replay reports it as an optional replay warning and still finishes
+// mandatory FlowSpec replay, End-of-RIB, and session readiness.
+type optionalReceiveReadError struct{ cause error }
+
+func (e *optionalReceiveReadError) Error() string { return e.cause.Error() }
+func (e *optionalReceiveReadError) Unwrap() error { return e.cause }
+
 // peerReplayDebt belongs to one current actor, not process error history.
 // Successful pages have joined; a later reconciliation reads the current
 // snapshot again. An actual failed output is separately retained by workErr

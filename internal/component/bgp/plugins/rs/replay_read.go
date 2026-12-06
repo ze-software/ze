@@ -10,7 +10,21 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-const departedSourceReplayRetries = 10
+const (
+	departedSourceReplayRetries = 10
+	inFlightSourceWaitBudget    = time.Second
+	inFlightSourcePollInitial   = time.Millisecond
+)
+
+// optionalReceiveReadError marks a failed pre-output read against the optional
+// receive store (such as checkColdRoutes before RelayStoredRoute is
+// dispatched). Distinct from replayOutputError so finishOptionalReplayRead
+// completes mandatory FlowSpec replay, EOR, and signalSessionReady instead of
+// wedging FencesLiveForwards. The zero value is invalid.
+type optionalReceiveReadError struct{ cause error }
+
+func (e *optionalReceiveReadError) Error() string { return e.cause.Error() }
+func (e *optionalReceiveReadError) Unwrap() error { return e.cause }
 
 // replayOutputError marks a failed required relay, distinct from its caller's
 // optional page read. The zero value is invalid; relayReplayRead produces it
@@ -42,6 +56,9 @@ func (rs *routeServer) relayReplayRead(ctx context.Context, destination string, 
 		err = rs.relayReplayRoutes(ctx, destination, routes)
 		if err == nil {
 			return nil
+		}
+		if _, optional := errors.AsType[*optionalReceiveReadError](err); optional {
+			return err
 		}
 		if attempt == departedSourceReplayRetries {
 			break

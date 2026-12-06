@@ -1153,9 +1153,16 @@ func (rr *routeReflector) replayForPeer(parent context.Context, target peerTarge
 	defer cancel()
 	destination := target.identity.address.String()
 	var relayFailure error
+	var optionalReadFailure error
 	relay := func(ctx context.Context, destination string, routes []rpc.StoredRoute) error {
 		err := rr.relayToPeer(ctx, target, destination, routes)
 		if err != nil {
+			if _, ok := errors.AsType[*optionalReceiveReadError](err); ok {
+				if optionalReadFailure == nil {
+					optionalReadFailure = err
+				}
+				return nil
+			}
 			relayFailure = err
 		}
 		return err
@@ -1177,6 +1184,7 @@ func (rr *routeReflector) replayForPeer(parent context.Context, target peerTarge
 	if readFailure == nil {
 		for attempt := 0; attempt <= replayConvergenceMax; attempt++ {
 			relayFailure = nil
+			optionalReadFailure = nil
 			progress, err := ribevents.RelayReplay(ctx, rr.dispatchCommand, relay, destination, 0, "")
 			readFailure = err
 			replayed += progress.Replayed
@@ -1223,12 +1231,17 @@ func (rr *routeReflector) replayForPeer(parent context.Context, target peerTarge
 		rr.rememberReplay(target, initialReplay, relayFailure)
 		return
 	}
-	if readFailure != nil {
-		// An optional PAGE READ refuses no already joined output. In particular,
-		// its expired context must not suppress mandatory selecting-RIB replay.
-		rr.reportOptionalReplay(parent, target, readFailure)
+	optionalFailure := readFailure
+	if optionalFailure == nil {
+		optionalFailure = optionalReadFailure
 	}
-	if readFailure == nil {
+	if optionalFailure != nil {
+		// An optional PAGE READ refuses no already joined output. In particular,
+		// its expired context or unannounced eligibility gate must not suppress
+		// mandatory selecting-RIB replay or release of FencesLiveForwards.
+		rr.reportOptionalReplay(parent, target, optionalFailure)
+	}
+	if optionalFailure == nil {
 		rr.reportOptionalReplay(parent, target, nil)
 	}
 	flowCount, failed := rr.replayFlowSpecs(parent, target)

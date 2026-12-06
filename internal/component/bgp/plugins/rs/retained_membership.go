@@ -426,6 +426,94 @@ func (rs *routeServer) noteGateCommands(text string) bool {
 	return true
 }
 
+type coldRouteSourceState struct {
+	actor          *PeerState
+	command        string
+	flowCommand    string
+	revision       uint64
+	processed      uint64
+	pendingUpdates uint64
+	current        bool
+	live           bool
+}
+
+func (rs *routeServer) readColdRouteSource(source workerKey, route rpc.StoredRoute) coldRouteSourceState {
+	rs.withdrawalMu.Lock()
+	current := rs.currentStoredRouteLocked(route)
+	rs.mu.RLock()
+	actor := rs.peers[source]
+	state := coldRouteSourceState{
+		actor:       actor,
+		command:     rs.receiveGate,
+		flowCommand: rs.flowSpecGate,
+		current:     current,
+		live:        actor != nil && actor.Up && actor.RSClient && actor.adoptionOpen && actor.sourceLease,
+	}
+	if state.live {
+		state.revision = actor.inventoryRevision
+		state.processed = actor.processedMsgID
+		state.pendingUpdates = actor.pendingUpdates
+	}
+	rs.mu.RUnlock()
+	rs.withdrawalMu.Unlock()
+	return state
+}
+
+// waitColdRouteSource reads the current local inventory state for route's
+// source actor. When the route is not yet in rs.withdrawals only because an
+// already-admitted UPDATE on that source's worker has not finished applying
+// its inventory update (pendingUpdates > 0 and processedMsgID < route.MsgID),
+// it waits boundedly for the worker to catch up before classifying the route
+// as cold and querying the optional receive store.
+func (rs *routeServer) waitColdRouteSource(ctx context.Context, source workerKey, route rpc.StoredRoute) (coldRouteSourceState, error) {
+	state := rs.readColdRouteSource(source, route)
+	if state.current {
+		return state, nil
+	}
+	if !state.live {
+		return state, nil
+	}
+	if route.MsgID == 0 {
+		return state, nil
+	}
+	if state.pendingUpdates == 0 {
+		return state, nil
+	}
+	if state.processed >= route.MsgID {
+		return state, nil
+	}
+	deadline := time.Now().Add(inFlightSourceWaitBudget)
+	delay := inFlightSourcePollInitial
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			break
+		}
+		timer := time.NewTimer(min(delay, remaining))
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return state, ctx.Err()
+		}
+		delay = min(delay*2, replayConvergenceDelay)
+		state = rs.readColdRouteSource(source, route)
+		if state.current {
+			break
+		}
+		if !state.live {
+			break
+		}
+		if state.pendingUpdates == 0 {
+			break
+		}
+		if state.processed >= route.MsgID {
+			break
+		}
+	}
+	return state, nil
+}
+
 // checkColdRoutes MUST run outside withdrawalMu. Its caller MUST recheck every
 // returned actor revision under that lock before adoption/output enrollment.
 // This asks the current store even when optional validation is disabled.
@@ -439,23 +527,14 @@ func (rs *routeServer) checkColdRoutes(ctx context.Context, routes []rpc.StoredR
 		if err != nil {
 			return nil, err
 		}
-		rs.withdrawalMu.Lock()
-		current := rs.currentStoredRouteLocked(route)
-		rs.mu.RLock()
-		actor := rs.peers[source]
-		command := rs.receiveGate
-		flowCommand := rs.flowSpecGate
-		live := actor != nil && actor.Up && actor.RSClient && actor.adoptionOpen && actor.sourceLease
-		var revision, processed uint64
-		if live {
-			revision, processed = actor.inventoryRevision, actor.processedMsgID
+		state, err := rs.waitColdRouteSource(ctx, source, route)
+		if err != nil {
+			return nil, err
 		}
-		rs.mu.RUnlock()
-		rs.withdrawalMu.Unlock()
-		if current {
+		if state.current {
 			continue
 		}
-		if !live {
+		if !state.live {
 			continue
 		}
 		if _, bounded := ctx.Deadline(); !bounded {
@@ -474,53 +553,53 @@ func (rs *routeServer) checkColdRoutes(ctx context.Context, routes []rpc.StoredR
 		}
 		query := ribevents.ValidationRoute{Peer: source.address, PeerOwner: source.owner, ConnectionID: source.connectionID, Family: native.fam, Prefix: native.prefix, PathID: native.pathID, NLRI: string(raw)}
 		if ribevents.IsFlowSpec(native.fam) {
-			eligible, err := rs.currentColdFlowSpec(ctx, flowCommand, query, route, processed)
+			eligible, err := rs.currentColdFlowSpec(ctx, state.flowCommand, query, route, state.processed)
 			if err != nil {
 				return nil, err
 			}
 			if eligible {
-				checked[index] = coldRouteCheck{actor: actor, source: source, revision: revision}
+				checked[index] = coldRouteCheck{actor: state.actor, source: source, revision: state.revision}
 			}
 			continue
 		}
-		if command == "" {
-			return nil, errors.New("route-server current receive-store command has not been announced")
+		if state.command == "" {
+			return nil, &optionalReceiveReadError{cause: errors.New("route-server current receive-store command has not been announced")}
 		}
-		request := ribevents.EligibilityRequest{Queries: []ribevents.EligibilityQuery{{Route: query, MsgID: route.MsgID, AfterMsgID: processed}}}
+		request := ribevents.EligibilityRequest{Queries: []ribevents.EligibilityQuery{{Route: query, MsgID: route.MsgID, AfterMsgID: state.processed}}}
 		payload, err := json.Marshal(request)
 		if err != nil {
-			return nil, err
+			return nil, &optionalReceiveReadError{cause: err}
 		}
 		var answer ribevents.EligibilityAnswer
 		// The finite replay context bounds catch-up. Pending is structured unknown,
 		// not a verdict: neither a stale page nor another source's progress can win.
 		for {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return nil, &optionalReceiveReadError{cause: err}
 			}
-			status, data, err := rs.dispatchCommand(ctx, command, string(payload))
+			status, data, err := rs.dispatchCommand(ctx, state.command, string(payload))
 			if err != nil {
-				return nil, err
+				return nil, &optionalReceiveReadError{cause: err}
 			}
 			if status != statusDone {
-				return nil, errors.New("route-server current receive-store query did not complete")
+				return nil, &optionalReceiveReadError{cause: errors.New("route-server current receive-store query did not complete")}
 			}
 			answer = ribevents.EligibilityAnswer{}
 			if err := json.Unmarshal(data, &answer); err != nil {
-				return nil, err
+				return nil, &optionalReceiveReadError{cause: err}
 			}
 			if !answer.Pending {
 				break
 			}
 			if len(answer.Answers) != 0 {
-				return nil, errors.New("route-server pending eligibility query also carried a route verdict")
+				return nil, &optionalReceiveReadError{cause: errors.New("route-server pending eligibility query also carried a route verdict")}
 			}
 		}
 		if len(answer.Answers) != 1 {
-			return nil, errors.New("route-server eligibility answer does not match its one original path")
+			return nil, &optionalReceiveReadError{cause: errors.New("route-server eligibility answer does not match its one original path")}
 		}
 		if answer.Answers[0] {
-			checked[index] = coldRouteCheck{actor: actor, source: source, revision: revision}
+			checked[index] = coldRouteCheck{actor: state.actor, source: source, revision: state.revision}
 		}
 	}
 	return checked, nil

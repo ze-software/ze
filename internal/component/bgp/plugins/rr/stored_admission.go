@@ -56,12 +56,7 @@ func (rr *routeReflector) admitStoredRoute(ctx context.Context, route rpc.Stored
 		member := rr.storedMemberLocked(route)
 		rr.withdrawalMu.Unlock()
 		if !route.Withdraw {
-			var verdict storedEligibility
-			if ribevents.IsFlowSpec(validation.Family) {
-				verdict, err = currentStoredFlowSpec(ctx, validation, route, afterMsgID)
-			} else {
-				verdict, err = rr.currentStoredRoute(ctx, validation, route.MsgID, afterMsgID)
-			}
+			verdict, err := rr.storedRouteEligibility(ctx, validation, route, afterMsgID, member)
 			if err != nil {
 				return false, err
 			}
@@ -141,6 +136,22 @@ func (rr *routeReflector) admitStoredRoute(ctx context.Context, route rpc.Stored
 		state.leaseMu.Unlock()
 		return member, nil
 	}
+}
+
+// storedRouteEligibility checks whether a non-withdrawal stored route is still
+// eligible to relay. Mandatory FlowSpec always queries the selecting-RIB gate.
+// When no receive-store eligibility gate has been announced, an exact route
+// already held in local live inventory needs no remote eligibility round-trip.
+func (rr *routeReflector) storedRouteEligibility(ctx context.Context, validation ribevents.ValidationRoute, route rpc.StoredRoute, afterMsgID uint64, member bool) (storedEligibility, error) {
+	if ribevents.IsFlowSpec(validation.Family) {
+		return currentStoredFlowSpec(ctx, validation, route, afterMsgID)
+	}
+	if member {
+		if rr.currentReceiveGate() == "" {
+			return storedEligibilityAccepted, nil
+		}
+	}
+	return rr.currentStoredRoute(ctx, validation, route.MsgID, afterMsgID)
 }
 
 // waitStoredEligibility bounds projection catch-up polling by the existing
