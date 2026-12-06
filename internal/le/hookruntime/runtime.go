@@ -29,6 +29,15 @@ import (
 // it differently from an Edit, which changes one region.
 const toolWrite = "Write"
 
+// Shared hook payload field names and lifecycle hook names referenced across
+// Claude and Antigravity protocol adapters.
+const (
+	toolInputFilePath      = "file_path"
+	readResponseTypeText   = "text"
+	hookSessionID          = "session-id"
+	hookBlockPrematureStop = "block-premature-stop"
+)
+
 // toolBash is the harness tool name of a shell call.
 const toolBash = "Bash"
 
@@ -209,7 +218,7 @@ func newContext(payload Payload, root string) (context, bool) {
 		root:    root,
 		tool:    payload.ToolName,
 		input:   payload.ToolInput,
-		path:    stringInput(payload.ToolInput, "file_path"),
+		path:    stringInput(payload.ToolInput, toolInputFilePath),
 		content: standardContent(payload.ToolInput),
 		payload: payload,
 		call:    &callState{},
@@ -291,7 +300,7 @@ func Run(kind string, in io.Reader, out, errOut io.Writer) (code int) {
 		if recovered := recover(); recovered != nil {
 			fmt.Fprintf(errOut, "[%s] internal error (failing open): %v\n", kind, recovered) //nolint:errcheck // hook protocol
 			if ag != nil {
-				if kind != "session-id" {
+				if kind != hookSessionID {
 					writeAntigravityFailOpen(kind, ag, out)
 				}
 			}
@@ -302,7 +311,7 @@ func Run(kind string, in io.Reader, out, errOut io.Writer) (code int) {
 	raw, err := io.ReadAll(in)
 	// refuse-by-default: guards runSessionID -- hook protocol fails open on unread stdin except session-id
 	if err != nil {
-		if kind == "session-id" {
+		if kind == hookSessionID {
 			return 2
 		}
 		return 0
@@ -310,7 +319,7 @@ func Run(kind string, in io.Reader, out, errOut io.Writer) (code int) {
 	var payload Payload
 	// refuse-by-default: guards runSessionID -- hook protocol fails open on malformed JSON except session-id
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		if kind == "session-id" {
+		if kind == hookSessionID {
 			return 2
 		}
 		return 0

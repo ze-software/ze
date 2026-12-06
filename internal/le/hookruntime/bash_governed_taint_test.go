@@ -83,6 +83,11 @@ func TestGovernedWriteReadsTheLineBashRuns(t *testing.T) {
 		{"governed", bashGovernedWrite, "cat <<EOF # \\\nEOF\necho hi >&! plan/a.md\nEOF", true},
 		{"governed", bashGovernedWrite, "echo \"$\\\n(echo hi >! plan/a.md)\"", true},
 		{"governed", bashGovernedWrite, "echo \"$\\\n(echo hi >&! plan/a.md)\"", true},
+		// Control bytes (\r, \x00) the parser strips or drops must never trust the AST.
+		{"governed", bashGovernedWrite, "cat <<EOF # \\\x00\nEOF\necho hi >| plan/a.md\nEOF", true},
+		{"governed", bashGovernedWrite, "echo \"$\x00\\\n(echo hi >| plan/a.md)\"", true},
+		{"governed", bashGovernedWrite, "cat <<EOF # \\\r\nEOF\necho hi >| plan/a.md\nEOF", true},
+		{"governed", bashGovernedWrite, "echo \"$\\\r\n(echo hi >| plan/a.md)\"", true},
 		// A forced overwrite the misread tree still shows, onto a target the
 		// text routes do not read as governed.
 		{"governed", bashGovernedWrite, "echo x >!./plan/a.md # c \\\ntrue", true},
@@ -97,6 +102,101 @@ func TestGovernedWriteReadsTheLineBashRuns(t *testing.T) {
 		{"governed", bashGovernedWrite, "echo a\\\\\nf=plan/x.md; sed -i 's/a/b/' \"$f\"", true},
 		{"governed", bashGovernedWrite, "grep -n Status \\\n plan/a.md", false},
 	})
+}
+
+// TestGovernedWriteReadsAwkComparisons calls bashGovernedWrite alone, as the
+// main thread and as a subagent after its identity line (hereBodyProbe).
+// VALIDATES: a `>` before the first `{` of a bare awk's single-quoted program
+// is a comparison, not a redirection, read from the syntax tree on a line
+// whose nodes are all of a plain kind, so nothing may give the name awk to
+// another program or read the program back as text (awkComparisonsMasked,
+// awkMaskDefeated); every other `>` on such a line, and every `>` on any
+// other line, is read as before.
+// PREVENTS: "Blocked: shell write to plan/ or ai/rules/" for the read-only
+// line of 2026-12-04, `cd <root>/plan/journal; ... awk -F'|' 'NR>2{print
+// $2...}' ...`, whose `NR>2` the cd route read as a write of `2{print`; and,
+// in the other direction, a write into plan/ passing for the same reading:
+// through awk's own print, a system() or getline command, a `-v` value, a
+// shell, a function or a PATH that gives the name awk to another program
+// (bound by an assignment, a loop variable, `[[`, an expansion, a named
+// descriptor or `wait -p`), or a shell that runs the masked program as text
+// read back through `$_` or `/proc/$$`.
+func TestGovernedWriteReadsAwkComparisons(t *testing.T) {
+	root := t.TempDir()
+	passing := []string{
+		"cd " + root + "/plan/journal; head -12 identity-default-hides-a-mapping.md | cut -c1-200; " +
+			`awk -F'|' 'NR>2{print $2"|"$3"|"substr($4,1,80)"|"substr($6,1,60)}' identity-default-hides-a-mapping.md | tail -20; ` +
+			"echo ---; head -8 two-owners-share-one-name.md | cut -c1-300; echo ---; head -8 field-carries-two-meanings.md | cut -c1-300",
+		`cd plan/journal && awk 'NR>2{print $2}' a.md`,
+		`cd plan && awk -F: -v n=2 -- 'NR>n && $3>=5' a.md | sort`,
+	}
+	refused := []string{
+		`cd plan && echo x > r/x.md`,
+		`cd plan/journal; awk 'NR>2{print $2}' f > out.md`,
+		`cd plan && awk '{print > "x.md"}' f`,
+		`cd plan && awk 'NR>2{print > "x.md"}' f`,
+		`cd plan && awk -v 'c=echo x > y.md' 'BEGIN{system(c)}' f`,
+		`cd plan && awk 'system("echo x > y.md")' f`,
+		`cd plan && awk '"echo x > y.md" | getline' f`,
+		`cd plan && bash -c 'echo x > y.md'`,
+		`awk() { eval "$1"; }; cd plan; awk 'echo x >y.md'`,
+		`cd plan && PATH=/tmp/x awk 'x>y.md' f`,
+		// Each of these may give the name awk to another program first.
+		`cd plan && alias awk='sh -c'; awk 'echo x >y.md'`,
+		`hash -p /bin/sh awk; cd plan; awk 'echo x >y.md'`,
+		`cd plan && eval 'awk() { sh -c "$1"; }'; awk 'echo x >y.md'`,
+		`cd plan && export PATH=/tmp/x; awk 'x>y.md' f`,
+		`cd plan && path+=(/tmp/x); awk 'x>y.md' f`,
+		`cd plan && : ${PATH:=/tmp/x}; awk 'x>y.md' f`,
+		`cd plan && awk 'NR>2' f | sh -c 'cat > y.md'`,
+		`awk 'NR>2{print}' f > plan/x.md`,
+		`awk '{print > "plan/x.md"}' f`,
+		// Each of these may read the masked program back as text for a shell.
+		`awk 'echo hi>plan/a.md' </dev/null; sh -c "$_"`,
+		`cd plan; awk 'echo hi>a.md' </dev/null; echo "$_" | sh`,
+		`cd plan && cat /proc/$$/cmdline | sh; awk 'x>y.md' f`,
+		// Each of these binds PATH in a node kind that is not plain.
+		`for PATH in 0; do :; done; cd plan; awk 'x>y.md' f`,
+		`cd plan && select PATH in 0; do break; done; awk 'x>y.md' f`,
+		`cd plan && [[ PATH=0 -eq 0 ]]; awk 'x>y.md' f`,
+		`cd plan && : ${x:PATH=0}; awk 'x>y.md' f`,
+		`cd plan && true {PATH}>/dev/null; awk 'x>y.md' f`,
+		`cd plan && wait -p PATH; awk 'x>y.md' f`,
+		// zsh precommand modifiers and builtins, and bash test/[ subscript binding.
+		`cd plan && noglob eval 'awk() { sh -c "$1"; }'; awk 'echo hi>a.md'`,
+		`cd plan && nocorrect eval 'awk() { sh -c "$1"; }'; awk 'echo hi>a.md'`,
+		`cd plan && repeat 1 eval 'awk() { sh -c "$1"; }'; awk 'echo hi>a.md'`,
+		`cd plan && noglob export PATH=/evil; awk 'echo hi>a.md'`,
+		`cd plan && zformat -f PATH %s s:/evil; awk 'echo hi>a.md'`,
+		`cd plan && zregexparse PATH p2 "a" "/a/"; awk 'echo hi>a.md'`,
+		`cd plan && test -v 'a[PATH=0]'; awk 'x>y.md'`,
+		`cd plan && [ -v 'a[PATH=0]' ]; awk 'x>y.md'`,
+		// GNU awk strongly-typed regexp constants (@/.../) and pattern-level system/getline.
+		`cd plan && printf "x\n" | awk 'system(@/echo hi>a.md/)'`,
+		`cd plan && printf "x\n" | awk '@/echo hi>a.md/ | getline'`,
+		`cd plan && printf "x\n" | awk 'system(/x>y.md/)'`,
+		// Carriage returns and NUL bytes disable AST masking.
+		"cd plan && awk 'NR>2{print}' f\x00",
+		"cd plan && awk 'NR>2{print}' f\r",
+	}
+	for _, command := range passing {
+		main, subagent := hereBodyProbe(t, root, "bashGovernedWrite", command)
+		if main.code != 0 {
+			t.Errorf("main thread, %q: refused %q", command, main.message)
+		}
+		if subagent.code != 0 {
+			t.Errorf("subagent, %q: refused %q", command, subagent.message)
+		}
+	}
+	for _, command := range refused {
+		main, subagent := hereBodyProbe(t, root, "bashGovernedWrite", command)
+		if main.code != 2 {
+			t.Errorf("main thread, %q: got code %d, want 2", command, main.code)
+		}
+		if subagent.code != 2 {
+			t.Errorf("subagent, %q: got code %d, want 2", command, subagent.code)
+		}
+	}
 }
 
 // TestGovernedLiteralRouteStepsOverQuotedSemicolon drives the pretool-bash hook

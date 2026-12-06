@@ -19,29 +19,382 @@ import (
 // when the hook trusts it (governedPlainRedirects), so a quoted pattern that
 // holds one (`grep -rnE '=>|plan/' docs`, `cd plan && grep -E 'a>|b' .`) is
 // no redirection; and from its text (governedUnparsedWrite) when the line
-// does not parse, or parses into a tree that names fewer commands than bash
-// runs (treeMisreadsLine): a comment that ends in a backslash starts a
-// here-document body a line late, and a `$` before a backslash-newline hides
-// a substitution, so a redirection bash runs has no node in the tree.
+// holds a carriage return or NUL byte, does not parse, or parses into a tree
+// that names fewer commands than bash runs (treeMisreadsLine): the parser
+// drops `\r` before `\n` and every `\x00`, a comment that ends in a backslash
+// starts a here-document body a line late, and a `$` before a
+// backslash-newline hides a substitution, so a redirection bash runs has no
+// node in the tree.
 // The line as typed is judged first, so a line the `>` and `>>` routes
 // refuse is refused whatever the other routes find. Every route judges the
 // line also with the backslash-newlines bash joins removed
 // (governedTextWrite), so an operator or a target split by one is read.
-func governedLineWrite(root, command string, parse commandParse) bool {
-	if governedTextWrite(root, command, governedShellWrite) {
+// Every route reads the line with awk's comparisons blanked
+// (awkComparisonsMasked), so `cd plan/journal; awk 'NR>2{print $2}' f` is no
+// write; identity is the caller's own identity line, "" for the main thread.
+func governedLineWrite(root, command string, parse commandParse, identity string) bool {
+	judged := awkComparisonsMasked(command, parse, identity)
+	if governedTextWrite(root, judged, governedShellWrite) {
 		return true
 	}
+	if strings.ContainsAny(command, "\r\x00") {
+		return governedTextWrite(root, judged, governedUnparsedWrite)
+	}
 	if !parse.parsed() {
-		return governedTextWrite(root, command, governedUnparsedWrite)
+		return governedTextWrite(root, judged, governedUnparsedWrite)
 	}
 	if treeMisreadsLine(command, parse) != "" {
-		return governedTextWrite(root, command, governedUnparsedWrite)
+		return governedTextWrite(root, judged, governedUnparsedWrite)
 	}
-	plain, placed := governedPlainRedirects(command, parse)
+	plain, placed := governedPlainRedirects(judged, parse)
 	if !placed {
-		return governedTextWrite(root, command, governedUnparsedWrite)
+		return governedTextWrite(root, judged, governedUnparsedWrite)
 	}
 	return governedTextWrite(root, plain, governedShellWrite)
+}
+
+// awkComparisonsMasked answers command with each `>` an awk program reads as
+// a comparison written as a blank, so no text route reads it as a
+// redirection: `NR>2` in `awk 'NR>2{print $2}' f` after a cd into plan/ read
+// as a write of `2{print` there. Every other byte, and the whole line when any
+// condition below fails, is left as typed, so the routes judge it as before.
+//
+// awk redirects output only inside an action, from a print or printf, so a
+// `>` before the program's first `{` writes nothing: no action has begun.
+// That text is blanked only when all of these hold, each read from the
+// syntax tree alone; the reader set is never asked, so the guard never lifts
+// on a reader line:
+//   - the line holds no carriage return or NUL byte, parses into a tree the
+//     hook trusts (treeMisreadsLine), and after the caller's identity line
+//     (afterIdentityLine) nothing in it can give the name awk to another
+//     program, set the PATH it is found on, or read the program back as text
+//     (`"$_"`) for a shell to run (awkMaskDefeated);
+//   - the call's command word is the literal `awk` with no assignment in
+//     front (bareAwkCall);
+//   - the word is the program argument (awkProgram), not an option's value,
+//     so `-v 'c=echo x > y.md'` is still read;
+//   - the word is exactly one single-quoted string, whose text the parser
+//     placed at its offset;
+//   - the text before its first `{` holds no `"`, no `@` (GNU awk's
+//     strongly-typed regexp constants `@/.../` convert to strings), and
+//     neither `system` nor `getline`, so no awk expression there hands a
+//     command to a shell.
+//
+// A `>` inside an action (`{print > "x.md"}`) is never blanked. Each `>`
+// becomes one blank, so every offset of the tree still indexes the line
+// (governedPlainRedirects).
+func awkComparisonsMasked(command string, parse commandParse, identity string) string {
+	if strings.ContainsAny(command, "\r\x00") {
+		return command
+	}
+	if !parse.parsed() {
+		return command
+	}
+	if treeMisreadsLine(command, parse) != "" {
+		return command
+	}
+	statements, outside := afterIdentityLine(command, parse.file.Stmts, identity)
+	if outside != "" {
+		return command
+	}
+	if awkMaskDefeated(statements) {
+		return command
+	}
+	masked := []byte(command)
+	for _, statement := range statements {
+		syntax.Walk(statement, func(node syntax.Node) bool {
+			call, isCall := node.(*syntax.CallExpr)
+			if !isCall {
+				return true
+			}
+			if !bareAwkCall(call) {
+				return true
+			}
+			if program := awkProgram(call); program != nil {
+				maskAwkPattern(masked, program)
+			}
+			return true
+		})
+	}
+	return string(masked)
+}
+
+// awkNameBinders are the shell builtins and precommand modifiers, of bash and
+// of zsh, that can bind a command name to other code (a function, an alias, a
+// hashed path, a loaded module), set a variable such as PATH (including bash's
+// `test -v 'a[PATH=0]'` and `[` array subscript evaluation, and zsh's
+// `zformat` and `zregexparse`), wrap another binder (`noglob`, `nocorrect`,
+// `repeat`), change an option that decides how a name is found, or run text
+// or a file as code in the shell itself. Every other command runs in a
+// process of its own, or is a builtin that binds no name and sets no
+// variable, so it cannot change the program a later `awk` on the line runs.
+// `.` is `source`; `r` is zsh's `fc -e -`.
+var awkNameBinders = []string{
+	".", "[", "alias", "autoload", "bind", "builtin", "command", "compgen",
+	"complete", "declare", "disable", "emulate", "enable", evalCommand, "exec",
+	exportBuiltin, "fc", "float", "functions", "getln", "getopts", "hash",
+	"integer", "let", "local", "mapfile", "nameref", "nocorrect", "noglob",
+	"print", printfBuiltin, "private", "pushln", "r", "read", "readarray",
+	"readonly", "repeat", "sched", setBuiltin, "setopt", "shopt", "source",
+	testCommand, "trap", "typeset", "unalias", "unfunction", "unhash", "unset",
+	"unsetopt", "vared", "wait", "zformat", "zmodload", "zparseopts",
+	"zregexparse",
+}
+
+// awkMaskDefeated reports whether a line's statements hold anything that may
+// make the name awk run another program, or hand the masked program to a
+// shell as text, read from the tree. Only the node kinds awkNodeDefeatsMask
+// lists as plain pass, so a loop variable, arithmetic, `[[`, a coprocess, a
+// function, a declaration and any assignment (`PATH=x`, zsh's `path+=(x)`)
+// each defeat the mask, as does a parameter that reads the line's own text
+// back (`"$_"`, awkTextParams), a command word the shell expands, which may
+// be any builtin, and a builtin of awkNameBinders.
+func awkMaskDefeated(statements []*syntax.Stmt) bool {
+	defeated := false
+	for _, statement := range statements {
+		syntax.Walk(statement, func(node syntax.Node) bool {
+			if defeated {
+				return false
+			}
+			defeated = awkNodeDefeatsMask(node)
+			return !defeated
+		})
+	}
+	return defeated
+}
+
+// awkNodeDefeatsMask judges one node of the tree for awkMaskDefeated: a node
+// of a plain kind defeats nothing by itself, and every other kind defeats the
+// mask.
+func awkNodeDefeatsMask(node syntax.Node) bool {
+	switch node := node.(type) {
+	case *syntax.ParamExp:
+		return awkParamDefeatsMask(node)
+	case *syntax.CallExpr:
+		if len(node.Args) == 0 {
+			return false
+		}
+		value, err := readWord(node.Args[0])
+		// refuse-by-default: guards awkComparisonsMasked -- true masks nothing, the refusing side: a command word the hook cannot read may be any builtin
+		if err != nil {
+			return true
+		}
+		if value.expands {
+			return true
+		}
+		return slices.Contains(awkNameBinders, value.text)
+	case *syntax.Redirect:
+		return awkNamedDescriptor(node)
+	case nil:
+		// syntax.Walk calls its function with nil after each node's children.
+		return false
+	case *syntax.Stmt, *syntax.BinaryCmd, *syntax.Block, *syntax.Subshell, *syntax.CmdSubst,
+		*syntax.Word, *syntax.Lit, *syntax.SglQuoted, *syntax.DblQuoted, *syntax.Comment:
+		return false
+	}
+	// refuse-by-default: guards awkComparisonsMasked -- true masks nothing, the refusing side: every other kind of node (a loop, which binds its variable, `[[`, a case, a coprocess, a process substitution, and any kind the parser adds) is not read
+	return true
+}
+
+// awkParamDefeatsMask reports whether a parameter expansion may assign, or
+// read back text the line typed, so the masked program could reach a shell
+// as text. Only a plain name (`$x`, `${x}`, `${#x}`) outside awkTextParams
+// passes: an expansion with an operator, a slice, an index or a replacement,
+// which can assign (`${PATH:=x}`, `${x:PATH=0}`, `${a[PATH=0]}`), an
+// indirect one (`${!x}`), which reads whatever name the line holds, and every
+// form of zsh or mksh the bash parser never builds (flags, a nested
+// parameter, modifiers) each defeat the mask.
+func awkParamDefeatsMask(expansion *syntax.ParamExp) bool {
+	if expansion.Excl {
+		return true
+	}
+	if expansion.Names != 0 {
+		return true
+	}
+	if expansion.Exp != nil {
+		return true
+	}
+	if expansion.Slice != nil {
+		return true
+	}
+	if expansion.Index != nil {
+		return true
+	}
+	if expansion.Repl != nil {
+		return true
+	}
+	if awkParamOfZsh(expansion) {
+		return true
+	}
+	if expansion.Param == nil {
+		return true
+	}
+	return slices.Contains(awkTextParams, expansion.Param.Value)
+}
+
+// awkParamOfZsh reports whether an expansion carries a form of zsh or mksh:
+// flags (`${(P)x}` is indirect), a nested parameter, modifiers, `${+x}`,
+// mksh's `${%x}`, or an option override (`${=x}`, `${~x}`, `${^x}`).
+func awkParamOfZsh(expansion *syntax.ParamExp) bool {
+	if expansion.Flags != nil {
+		return true
+	}
+	if expansion.NestedParam != nil {
+		return true
+	}
+	if len(expansion.Modifiers) != 0 {
+		return true
+	}
+	if expansion.IsSet {
+		return true
+	}
+	if expansion.Width {
+		return true
+	}
+	if expansion.Split != syntax.OptUnset {
+		return true
+	}
+	if expansion.GlobSubst != syntax.OptUnset {
+		return true
+	}
+	return expansion.RcExpand != syntax.OptUnset
+}
+
+// awkTextParams are the parameters whose value holds text the line typed, or
+// names the shell whose command line holds it: `$_`, the last argument of
+// the previous command, which is awk's program when it comes last
+// (`awk 'echo hi>a.md' </dev/null; sh -c "$_"`); the string bash or zsh was
+// started with, and the command bash runs; and the shell's own process id
+// and its parent's, through which `ps -p $$` or `/proc/$$/cmdline` reads the
+// line back.
+var awkTextParams = []string{"_", "BASH_EXECUTION_STRING", "ZSH_EXECUTION_STRING", "BASH_COMMAND", "$", "PPID"}
+
+// awkNamedDescriptor reports whether a redirection's descriptor is a name
+// (`{PATH}>/dev/null`), which assigns the variable it names; a digit
+// descriptor, or none, assigns nothing.
+func awkNamedDescriptor(redirect *syntax.Redirect) bool {
+	if redirect.N == nil {
+		return false
+	}
+	return strings.Trim(redirect.N.Value, "0123456789") != ""
+}
+
+// bareAwkCall reports whether a call runs awk typed as its own name: a
+// command word whose value is `awk` with nothing the shell expands in it, and
+// no assignment in front.
+func bareAwkCall(call *syntax.CallExpr) bool {
+	if len(call.Assigns) != 0 {
+		return false
+	}
+	if len(call.Args) == 0 {
+		return false
+	}
+	value, err := readWord(call.Args[0])
+	// refuse-by-default: guards awkComparisonsMasked -- false masks nothing, the refusing side: a command word the hook cannot read may name any program
+	if err != nil {
+		return false
+	}
+	if value.expands {
+		return false
+	}
+	return value.text == awkCommand
+}
+
+// awkProgram answers the program argument of an awk call when it is exactly
+// one single-quoted string, and nil otherwise. The program is the first
+// argument after the options `-F` and `-v`, each with its value attached or as
+// the next argument, and an optional `--`. Any other option (`-f`, which reads
+// the program from a file, gawk's `-e` and `--source`, and every option the
+// hook does not know) answers nil.
+func awkProgram(call *syntax.CallExpr) *syntax.SglQuoted {
+	arguments := call.Args[1:]
+	for index := 0; index < len(arguments); index++ {
+		value, err := readWord(arguments[index])
+		// refuse-by-default: guards awkComparisonsMasked -- nil masks nothing, the refusing side: a word the hook cannot read may be any option, so the program is not placed
+		if err != nil {
+			return nil
+		}
+		// refuse-by-default: guards awkComparisonsMasked -- nil masks nothing, the refusing side: a word the shell expands may become any option
+		if value.expands {
+			return nil
+		}
+		option := value.text
+		if option == "--" {
+			return singleQuotedWord(arguments, index+1)
+		}
+		if !strings.HasPrefix(option, "-") {
+			return singleQuotedWord(arguments, index)
+		}
+		if !awkValueOption(option) {
+			return nil
+		}
+		if len(option) == len("-F") {
+			// The value is the next argument, read as no program.
+			index++
+		}
+	}
+	return nil
+}
+
+// awkValueOption reports whether an argument is awk's `-F` or `-v`, with its
+// value attached (`-F'|'`) or not.
+func awkValueOption(option string) bool {
+	if strings.HasPrefix(option, "-F") {
+		return true
+	}
+	return strings.HasPrefix(option, "-v")
+}
+
+// singleQuotedWord answers the word at index of arguments when it is exactly
+// one single-quoted string, not ANSI-C quoted, and nil otherwise.
+func singleQuotedWord(arguments []*syntax.Word, index int) *syntax.SglQuoted {
+	if index >= len(arguments) {
+		return nil
+	}
+	parts := arguments[index].Parts
+	if len(parts) != 1 {
+		return nil
+	}
+	quoted, isQuoted := parts[0].(*syntax.SglQuoted)
+	// refuse-by-default: guards awkComparisonsMasked -- nil masks nothing, the refusing side: a program that is not one single-quoted string may hold an expansion
+	if !isQuoted {
+		return nil
+	}
+	if quoted.Dollar {
+		return nil
+	}
+	return quoted
+}
+
+// maskAwkPattern writes a blank over each `>` of an awk program's text before
+// its first `{`, in masked, the line's bytes, when that text holds no `"`, no
+// `@` (GNU awk strongly-typed regexp constants `@/.../` convert to strings in
+// `system(@/.../)` or `@/.../ | getline`), and neither `system` nor `getline`,
+// and the program's text stands at the offset the parser gave it.
+func maskAwkPattern(masked []byte, program *syntax.SglQuoted) {
+	pattern, _, _ := strings.Cut(program.Value, "{")
+	if strings.ContainsAny(pattern, `"@`) {
+		return
+	}
+	if strings.Contains(pattern, "system") {
+		return
+	}
+	if strings.Contains(pattern, "getline") {
+		return
+	}
+	start := int(program.Left.Offset()) + len("'")
+	end := start + len(program.Value)
+	if end > len(masked) {
+		return
+	}
+	if string(masked[start:end]) != program.Value {
+		return
+	}
+	for index := range len(pattern) {
+		if pattern[index] == '>' {
+			masked[start+index] = ' '
+		}
+	}
 }
 
 // governedTextWrite reports whether judge refuses a line read two ways: as

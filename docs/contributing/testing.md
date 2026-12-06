@@ -683,7 +683,8 @@ read-only, so the word of `cd` names the file, as it does in `cd pkg && sed
 A command that does not parse names nothing, and the code-0 line says the
 command could not be read and how to check what it changed. So does a line
 whose tree names fewer commands than bash runs (`treeMisreadsLine`, read by
-`commandUnread` in `internal/le/hookruntime/postbash.go`): a comment that ends
+`commandUnread` in `internal/le/hookruntime/postbash.go`): a carriage return or
+NUL byte, which the parser drops while bash keeps them, a comment that ends
 in a backslash, which the parser joins to the next line while bash runs that
 line, and a `$` followed by a backslash-newline. Such a tree would read
 `echo a # x \` then `gofmt -w x.go` as one read-only echo, so the check does

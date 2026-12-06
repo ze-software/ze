@@ -29,6 +29,10 @@ const catCommand = "cat"
 // command, a reader command and a program that applies a patch.
 const gitCommand = "git"
 
+// awkCommand is the command word `awk`, which several checks name: a lossy
+// filter, a search command and the comparison-masking check.
+const awkCommand = "awk"
+
 var (
 	goBuildCall    = regexp.MustCompile(`(^|[^A-Za-z0-9_])go\s+build([^A-Za-z0-9_]|$)`)
 	goBuildBin     = regexp.MustCompile(`-o\s+bin/`)
@@ -784,7 +788,7 @@ func bashRawHeavy(ctx context) *verdict {
 func bashPollLoop(ctx context) *verdict {
 	command := stringInput(ctx.input, "command")
 	locations := waitKeyword.FindAllStringIndex(command, -1)
-	searches := map[string]bool{"grep": true, "egrep": true, "fgrep": true, "rg": true, "ag": true, gitCommand: true, "sed": true, "awk": true, catCommand: true, "echo": true, "printf": true}
+	searches := map[string]bool{"grep": true, "egrep": true, "fgrep": true, "rg": true, "ag": true, gitCommand: true, "sed": true, awkCommand: true, catCommand: true, "echo": true, "printf": true}
 	for _, location := range locations {
 		head := command[:location[0]]
 		cut := 0
@@ -1005,18 +1009,20 @@ func governedShellWrite(command string) bool {
 // the text by governedLineWrite when it writes into a governed tree, and
 // refused as a governed write.
 //
-// It never asks whether the line is a reader line: every line is judged by
+// It never lifts on a reader line: every line is judged by
 // governedLineWrite, which reads the output operators beyond `>` and `>>`
 // from the syntax tree of a line that parses into a tree the hook trusts, so
 // a quoted pattern holding one (`grep -rnE '=>|plan/' docs`) is no
-// redirection.
+// redirection. An awk comparison is read as one from the tree alone, never
+// from the reader set (awkComparisonsMasked), so `NR>2` in a bare awk's
+// program is no redirection either.
 func bashGovernedWrite(ctx context) *verdict {
 	command := stringInput(ctx.input, "command")
 	parse := ctx.commandParse()
 	if forced := forcedOverwriteIn(command, parse); forced != "" {
 		return forcedOverwriteVerdict(forced)
 	}
-	if !governedLineWrite(ctx.root, command, parse) {
+	if !governedLineWrite(ctx.root, command, parse, commandIdentityPrefix(ctx)) {
 		return nil
 	}
 	if governedReason(command) {

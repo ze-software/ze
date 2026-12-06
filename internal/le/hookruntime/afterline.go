@@ -40,6 +40,7 @@ func identityWrapper(word string) (heavytool.Launcher, bool) {
 const (
 	setBuiltin    = "set"
 	printfBuiltin = "printf"
+	exportBuiltin = "export"
 )
 
 // identitySetOptions are the long `set -o` names that change no variable.

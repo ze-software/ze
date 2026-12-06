@@ -46,11 +46,11 @@ func runLifecycleHook(kind string, ctx context, out, errOut io.Writer) (int, boo
 		hookSessionStart(ctx, out, errOut)
 	case "compaction-reminder":
 		hookCompactionReminder(ctx, errOut)
-	case "session-id":
+	case hookSessionID:
 		return runSessionID(ctx, out, errOut), true
 	case "pre-compact-save":
 		hookPreCompact(ctx, errOut)
-	case "block-premature-stop":
+	case hookBlockPrematureStop:
 		return hookStop(ctx, errOut), true
 	case "rule-coverage-report":
 		return hookRuleCoverage(ctx, errOut), true

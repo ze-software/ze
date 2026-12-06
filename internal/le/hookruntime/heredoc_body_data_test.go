@@ -45,7 +45,10 @@ func hereBodyProbe(t *testing.T, root, check, command string) (main, subagent *v
 // VALIDATES: HEAD's reading is the base and every other reading only adds to
 // it. Every row, passing or refused, is also judged by a copy of HEAD's
 // reading (headOwnerRecordNamed), and a row HEAD names that the current
-// reading admits fails unless it is a passing row the one exemption covers:
+// reading admits fails unless HEAD's reading also admits it once a `{` that
+// closes in neither the quote-blind nor the quote-aware reading of a word,
+// with no expansion of the word after it, is read as the literal bash keeps
+// (the one correction, U1), or it is a passing row the one exemption covers:
 // the body of `cat` with its output redirected to a file, or of `tee` with a
 // file argument, on a line whose every command is a reader or a bare cat, tee
 // or mkdir, with no assignment in front and no expansion in its command word
@@ -62,8 +65,15 @@ func hereBodyProbe(t *testing.T, root, check, command string) (main, subagent *v
 // is read as one path and glob (F3, round-5 R2). So a note with an
 // unbalanced brace, more brace groups than the hook expands, a block of code
 // or `./internal/*/*/rs` passes beside mkdir. An interpreter's body is code
-// and keeps HEAD's reading, so the four python3 rows HEAD refused are refused
-// again (flipped). A line the parser refuses is read token by token as a
+// and keeps HEAD's reading, so three of the four python3 rows HEAD refused
+// are refused again (flipped); the fourth, refused for an unclosed brace
+// alone, passes under U1, as does a python3 body that reads a transcript with
+// `'NR>2{print'` in a string, refused on 2026-12-05, and a sed call whose
+// double-quoted script holds an unclosed brace after its only parameter,
+// refused on 2026-12-05. A path, a brace group or an unclosed group past
+// such a brace still names the directory, and so does an unclosed brace an
+// expansion follows, in an unquoted body or in any word, which U1 does not
+// cover: the expansion may supply the `}` a later shell closes it with. A line the parser refuses is read token by token as a
 // script a shell runs (P3), and a line built to be slow is refused within a
 // time bound by the per-line work budget (round-5 R4).
 // Every way a line still writes into
@@ -83,9 +93,6 @@ func TestHereDocumentBodyIsData(t *testing.T) {
 	// word, so each of these is refused again; Write or Edit, or a script
 	// written by cat in one call and run in another, is the route.
 	flipped := []hereBodyCase{
-		{"python3 editing Go through a quoted body with an unbalanced brace",
-			"python3 - <<'EOF'\nimport pathlib\np = pathlib.Path('internal/component/bgp/plugins/rs/peer.go')\n" +
-				"p.write_text(p.read_text().replace('func f() {', 'func f() {\\n\\tm := map[string]int{\"a\": 1, \"b\": 2}'))\nEOF"},
 		{"python3 with more brace groups than the hook expands",
 			"python3 - <<'EOF'\nprint(" + strings.Repeat("{'a', 'b'}, ", 8) + ")\nEOF"},
 		{"python3 globbing two bare wildcards beside an unbalanced brace",
@@ -94,8 +101,9 @@ func TestHereDocumentBodyIsData(t *testing.T) {
 			"python3 - <<'EOF'\nd = [" + strings.Repeat(`{"a":1,"b":2},`, 7) + "]\nEOF"},
 	}
 
-	// Each passing row that HEAD's reading names is one the exemption admits:
-	// a body cat writes to a file on a data line.
+	// Each passing row that HEAD's reading names is one the exemption admits,
+	// a body cat writes to a file on a data line, or one U1 admits, an
+	// unclosed brace no expansion of its word follows.
 	passing := []hereBodyCase{
 		{"mkdir beside a note whose glob reads as two path segments",
 			"mkdir -p tmp/ci-logs && cat > tmp/ci-logs/summary.txt <<'EOF'\nrerun go test ./internal/*/*/rs\nEOF"},
@@ -110,6 +118,38 @@ func TestHereDocumentBodyIsData(t *testing.T) {
 		// word finds no path in it either.
 		{"python3 with a dict over several lines and an apostrophe in a value",
 			"python3 - <<'EOF'\nimport json\nd = {\n    'a': \"it's\",\n    'b': [1, 2],\n}\nprint(json.dumps(d))\nEOF"},
+		// A `{` that never closes in a quoted body is a literal, as bash keeps
+		// it (braceGroupOpening), so it no longer names the directory; the
+		// groups after it are still expanded (the stray-brace rows of
+		// ownerRefused). The first row is the line refused on 2026-12-05, its
+		// home directory replaced; HEAD refused the second for its brace alone.
+		{"python3 reading a transcript, with an unclosed brace in a string",
+			"cd " + root + " && python3 -I - <<'EOF'\nimport json\n" +
+				"p='/home/agent/.claude/projects/-home-agent-ze-main/e1d366df-5b4f-44a1-a028-bb7e3e76440f.jsonl'\n" +
+				"lines=open(p).read().splitlines()\nfor i,l in enumerate(lines):\n    if 'NR>2{print' in l:\n" +
+				"        try: d=json.loads(l)\n        except: continue\n        c=d.get('message',{}).get('content')\n" +
+				"        if isinstance(c,list):\n            for b in c:\n" +
+				"                if b.get('type')=='tool_use': print('CMD:',b['input'].get('command','')[:600])\n" +
+				"        # next tool result\n        for l2 in lines[i+1:i+4]:\n            if 'tool_result' in l2:\n" +
+				"                d2=json.loads(l2)\n                for b in d2['message']['content']:\n" +
+				"                    if b.get('type')=='tool_result':\n" +
+				"                        cc=b.get('content'); print('RES:',(cc if isinstance(cc,str) else json.dumps(cc))[:900])\n" +
+				"                break\n        break\nEOF"},
+		{"python3 editing Go through a quoted body with an unbalanced brace",
+			"python3 - <<'EOF'\nimport pathlib\np = pathlib.Path('internal/component/bgp/plugins/rs/peer.go')\n" +
+				"p.write_text(p.read_text().replace('func f() {', 'func f() {\\n\\tm := map[string]int{\"a\": 1, \"b\": 2}'))\nEOF"},
+		// A `{` that never closes in a word with an expansion is a literal
+		// when no expansion follows it: `${ln}` stands before both braces of
+		// the sed script. The first row is the line refused on 2026-12-05, its
+		// home directory replaced; HEAD refused both for the brace alone.
+		{"sed inserting a Go block after a line found by grep",
+			"cd /home/agent/ze/main && s=tmp/session/2026-12-04-220043/scratch; f=internal/exabgp/migration/migrate.go; " +
+				"cp $f $s/migrate.go.bak; ln=$(grep -n 'for _, name := range over.ContainerNames() {' $f | cut -d: -f1); " +
+				`sed -i '' "${ln}s/^\(\t*\)for _, name := range over.ContainerNames() {\$/&\n\1\tif name == \"flow\" || name == \"l2vpn\" {\n\1\t\tcontinue\n\1\t}/" $f; ` +
+				"git diff --stat $f; ./le job run label le-test quiet command ./le --name session test bgp parse --draft " +
+				"--pattern cli-exabgp-migrate-repeated-blocks 2>&1 | tail -1; cp $s/migrate.go.bak $f; cmp $f $s/migrate.go.bak && echo restored"},
+		{"sed inserting a block after a parameter, beside cp",
+			`cp a b; sed -i '' "${n}s/x {\$/&\n\tif y {\n\t}/" f`},
 		{"mkdir beside a Go function body cat writes",
 			"mkdir -p tmp/ci-logs && cat > tmp/ci-logs/f.go <<'EOF'\npackage x\n\nfunc f(a, b int) int {\n" +
 				"\tif a > b {\n\t\treturn a\n\t}\n\tswitch r := rune(a); r {\n\tcase '{':\n\t\treturn 1\n\t}\n\treturn b\n}\nEOF"},
@@ -136,6 +176,64 @@ func TestHereDocumentBodyIsData(t *testing.T) {
 			"mkdir -p tmp//spec-design/x && cat > tmp/ci-logs/n.md <<'EOF'\n{{a, b}\nEOF"},
 		{"a path spelled in the body of an interpreter",
 			"python3 - <<'EOF'\nopen('tmp/spec-design/away.md', 'w').write('x')\nEOF"},
+		// A `{` that never closes is a literal in a quoted body, and every
+		// group after it is still expanded, so a path past it still names the
+		// directory; in a body with a substitution it still names it alone.
+		{"a path spelled past a stray brace in the body of an interpreter",
+			"python3 - <<'EOF'\nprint('NR>2{print')\nopen('tmp/spec-design/away.md', 'w').write('x')\nEOF"},
+		{"a brace group past a stray brace in the body of an interpreter",
+			"python3 - <<'EOF'\nprint('{')\nimport shutil\nshutil.rmtree('tmp/spec-{design,x}')\nEOF"},
+		{"an unclosed group before the path past a stray brace in the body of an interpreter",
+			"python3 - <<'EOF'\nprint('{')\nimport os\nos.system('rm -rf x{/../tmp/spec-{design,o}')\nEOF"},
+		{"a stray brace in an interpreter's unquoted body with a substitution",
+			"python3 - <<EOF\nprint('{')\nx = '$(echo)'\nEOF"},
+		// A plain command has no token reading on a parsed line, so only the
+		// word route sees the group after the unclosed brace (zsh 5.9 prints
+		// `p{qr p{qs` for `echo p{q{r,s}`, as bash does).
+		{"an unclosed group before the path in a plain command", "rm -rf x{/../tmp/spec-{design,o}"},
+		// A `{` the quote-blind reading leaves open is no literal when a
+		// quoted inner `{` lets bash close it: `bash -c` runs
+		// `rm -rf tmp/spec-design tmp/spec-{`.
+		{"U1 a quoted inner brace a later shell reads", "bash -c 'rm -rf tmp/spec-{design,\"{\"}'{,}"},
+		{"U1 python3 shelling out with a quoted inner brace",
+			"python3 - <<'EOF'\nimport os\nos.system(\"rm -rf tmp/spec-{design,'{'}\")\nEOF"},
+		{"U1 a quoted inner brace in a plain command", "rm -rf tmp/spec-{design,'{'}"},
+		{"U1 an escaped inner brace in a plain command", "rm -rf tmp/spec-{design,\\{}"},
+		// A `{` that closes in neither reading is no literal when an expansion
+		// follows it in the word: `bash -c` with X set to `}` runs
+		// `rm -rf tmp/spec-design tmp/spec-x`.
+		{"U1 an unclosed brace a parameter after it may close", "bash -c \"rm -rf tmp/spec-{design,x$X\""},
+		{"U1 an unclosed brace a substitution after it may close", "bash -c \"rm -rf tmp/spec-{design,x$(printf '}')\""},
+		// A parameter before the `{` may open a quote for the later shell:
+		// with Q set to `'`, `bash -c` reads `''rm -rf tmp/spec-{design,'{'}`
+		// and runs `rm -rf tmp/spec-design tmp/spec-{`.
+		{"U1 an unclosed brace a quote a parameter before it opens may close",
+			"Q=\"'\"; bash -c \"$Q'rm -rf tmp/spec-{design,'{'}\""},
+		// A comma-less group holding an expansion must preserve substitutionMark
+		// rather than erasing it when replaced by `*`.
+		{"U1 a comma-less group holding a quote parameter before an unclosed brace",
+			"Q=\"'\"; bash -c \"{a$Q} ' ; rm -rf tmp/spec-{design,'{'}\""},
+		// Prefix and in-span shell constructs that desynchronize basic quoting
+		// with zero outer expansions (leading `#` comment, ANSI-C `$'\''`,
+		// command/process substitutions, nested shell escapes, zsh subscripts).
+		{"U1 a leading comment with an unmatched quote before a brace group",
+			"bash -c '# \"\nrm -rf tmp/spec-{design,\"{\"}'{,}"},
+		{"U1 an ANSI-C single quote inside a brace group",
+			"bash -c \"rm -rf tmp/spec-{design,\\$'\\\\\\\\''\\\"{\\\"}\"{,}"},
+		{"U1 an ANSI-C escaped single quote inside a brace group",
+			"bash -c \"rm -rf tmp/spec-{design,\\$'\\\\''\\\"{\\\"}\"{,}"},
+		{"U1 a comment inside a command substitution inside a brace group",
+			"bash -c 'rm -rf tmp/spec-{design,$(# \"\n)\"{\"}'{,}"},
+		{"U1 a comment inside a process substitution inside a brace group",
+			"bash -c 'rm -rf tmp/spec-{design,<(# \"\n)\"{\"}'{,}"},
+		{"U1 a nested bash -c with escaped quotes inside a brace group",
+			"bash -c 'bash -c \"rm -rf tmp/spec-{design,\\\"{\\\"}\"'{,}"},
+		{"U1 a zsh arithmetic character constant inside a brace group",
+			"zsh -c 'rm -rf tmp/spec-{design,$[#\"]\"{\"}'{,}"},
+		{"U1 a zsh subscript character constant inside a brace group",
+			"zsh -c 'rm -rf tmp/spec-{design,$a[#\"]\"{\"}'{,}"},
+		{"U1 a line-continuation split ANSI-C quote inside a brace group",
+			"bash -c \"rm -rf tmp/spec-{design,\\$\\\\\n'\\\\''\\\"{\\\"}\"{,}"},
 		{"a brace expansion in the script a shell reads from a quoted body",
 			"bash <<'EOF'\nrm -rf tmp/spec-{design,old}\nEOF"},
 		{"a doubled slash in the script a shell reads from a quoted body",
@@ -386,19 +484,38 @@ func TestHereDocumentBodyIsData(t *testing.T) {
 
 // requireHeadNamingKept fails when HEAD's reading (headOwnerRecordNamed, the
 // oracle) names the records directory on a line the current reading does not.
-// The one admission allowed is the exemption, and only where exemptAllowed:
-// the line must hold a body ownerRecordExemptBodies exempts, and HEAD's
-// reading with those bodies left out must name nothing, so the exemption is
-// the whole difference.
+// Two differences are allowed, never together. The exemption, only where
+// exemptAllowed: on a line that holds a body ownerRecordExemptBodies exempts,
+// HEAD's reading with those bodies left out must name nothing, so the
+// exemption is the whole difference; such a line is judged by this alone.
+// U1, the one correction, on a line with no exempt body: HEAD's reading with
+// a `{` that closes in neither the quote-blind nor the quote-aware reading of
+// a word, with no expansion of the word after it, read as the literal bash
+// keeps names nothing either.
 func requireHeadNamingKept(t *testing.T, root, name, command string, exemptAllowed bool) {
 	t.Helper()
 	parse := parseCommandLine(command)
 	starts, placed := ownerRecordStarts(root, parse)
-	if !headOwnerRecordNamed(command, parse, starts, placed, nil) {
+	if !headOwnerRecordNamed(command, parse, starts, placed, nil, false) {
 		return
 	}
 	dataLine := ownerRecordDataLine(command, parse, "")
 	if ownerRecordNamed(command, parse, starts, placed, dataLine) {
+		return
+	}
+	// A row that holds an exempt body is judged by the exemption alone, as
+	// before U1: HEAD's own reading with those bodies left out must name
+	// nothing, so U1 never stands in for the exemption.
+	if exemptAllowed && parse.parsed() {
+		if exempt := ownerRecordExemptBodies(parse.file, dataLine); len(exempt) != 0 {
+			if headOwnerRecordNamed(command, parse, starts, placed, exempt, false) {
+				t.Errorf("%s: HEAD's reading names tmp/spec-design/ outside the exempt bodies", name)
+			}
+			return
+		}
+	}
+	// A row with no exempt body may differ from HEAD by U1 alone.
+	if !headOwnerRecordNamed(command, parse, starts, placed, nil, true) {
 		return
 	}
 	if !exemptAllowed {
@@ -409,21 +526,16 @@ func requireHeadNamingKept(t *testing.T, root, name, command string, exemptAllow
 		t.Errorf("%s: admitted on a line with no tree, which no exemption covers", name)
 		return
 	}
-	exempt := ownerRecordExemptBodies(parse.file, dataLine)
-	if len(exempt) == 0 {
-		t.Errorf("%s: admitted with no exempt body on the line", name)
-		return
-	}
-	if headOwnerRecordNamed(command, parse, starts, placed, exempt) {
-		t.Errorf("%s: HEAD's reading names tmp/spec-design/ outside the exempt bodies", name)
-	}
+	t.Errorf("%s: admitted with no exempt body on the line", name)
 }
 
 // headOwnerRecordNamed is ownerRecordNamed as HEAD has it (commit b3a9fec80f),
 // copied as the oracle the current reading may only add to. skip leaves out
 // the here-document bodies it holds, still walking their words of expansion;
-// nil skips nothing, which is HEAD exactly.
-func headOwnerRecordNamed(command string, parse commandParse, starts []string, placed bool, skip map[*syntax.Word]bool) bool {
+// nil skips nothing. corrected reads a `{` that closes in neither reading,
+// with no expansion of its word after it, as a literal (U1); nil and false
+// are HEAD exactly.
+func headOwnerRecordNamed(command string, parse commandParse, starts []string, placed bool, skip map[*syntax.Word]bool, corrected bool) bool {
 	if ownerRecordWord.MatchString(command) {
 		return true
 	}
@@ -442,29 +554,34 @@ func headOwnerRecordNamed(command string, parse commandParse, starts []string, p
 			if skip[word] {
 				return true
 			}
-			named = headOwnerRecordWordNamed(word, starts)
+			named = headOwnerRecordWordNamed(word, starts, corrected)
 		}
 		return !named
 	})
 	return named
 }
 
-// headOwnerRecordWordNamed is HEAD's ownerRecordWordNamed.
-func headOwnerRecordWordNamed(word *syntax.Word, starts []string) bool {
+// headOwnerRecordWordNamed is HEAD's ownerRecordWordNamed, with U1 when
+// corrected.
+func headOwnerRecordWordNamed(word *syntax.Word, starts []string, corrected bool) bool {
 	value, err := readWord(word)
 	if err != nil {
 		return false
 	}
 	texts := []string{value.text}
 	if value.expands {
-		alternatives, placed := headBraceAlternatives(value.text)
+		text := value.text
+		if corrected {
+			text = headWordMarked(word)
+		}
+		alternatives, placed := headBraceAlternatives(text, corrected)
 		if !placed {
 			return true
 		}
 		texts = alternatives
 	}
 	for _, text := range texts {
-		if headOwnerRecordTextNamed(text, value.expands, starts) {
+		if headOwnerRecordTextNamed(strings.ReplaceAll(text, "\x00", ""), value.expands, starts) {
 			return true
 		}
 	}
@@ -486,8 +603,204 @@ func headOwnerRecordTextNamed(text string, pattern bool, starts []string) bool {
 	return headOwnerRecordValueNamed(optionValue, pattern, starts)
 }
 
-// headBraceAlternatives is HEAD's braceAlternatives, bound 64.
-func headBraceAlternatives(text string) ([]string, bool) {
+// headWordMarked is U1's text of a word, written apart from readWordMarking:
+// readWord's text of each literal part, each part inside double quotes read
+// alone, and a NUL where each part bash expands stands. It is read only for
+// a word readWord already read, so a part it reads alone reads too.
+func headWordMarked(word *syntax.Word) string {
+	var text strings.Builder
+	for _, part := range word.Parts {
+		switch part := part.(type) {
+		case *syntax.Lit, *syntax.SglQuoted:
+			text.WriteString(headPartText(part))
+		case *syntax.DblQuoted:
+			for _, inner := range part.Parts {
+				if _, isLiteral := inner.(*syntax.Lit); !isLiteral {
+					text.WriteByte(0)
+					continue
+				}
+				text.WriteString(headPartText(&syntax.DblQuoted{Parts: []syntax.WordPart{inner}}))
+			}
+		default:
+			text.WriteByte(0)
+		}
+	}
+	return text.String()
+}
+
+// headPartText is readWord's text of one part read as a word of its own.
+func headPartText(part syntax.WordPart) string {
+	value, err := readWord(&syntax.Word{Parts: []syntax.WordPart{part}})
+	if err != nil {
+		return "\x00"
+	}
+	return value.text
+}
+
+// headBraceOpening answers the first `{` of text, -1 for none, and false when
+// U1 cannot place it. With unclosedLiteral (U1) it skips a `{` that closes
+// neither as HEAD reads it (headBraceGroup, quotes ignored) nor with bash's
+// quoting read (headQuotedBraceCloses), when no NUL (headWordMarked) follows
+// it and, if a `}` follows, no later shell reading from `{` unquoted may close
+// it (headBraceMayCloseUnquoted); a `{` only the quoting reading closes, one
+// an expansion follows, or one a later shell may close, answers false, as
+// HEAD's unclosed brace did.
+func headBraceOpening(text string, unclosedLiteral bool) (int, bool) {
+	lastClose := strings.LastIndexByte(text, '}')
+	for index := range len(text) {
+		if text[index] != '{' {
+			continue
+		}
+		if !unclosedLiteral {
+			return index, true
+		}
+		if closing, _ := headBraceGroup(text, index); closing >= 0 {
+			return index, true
+		}
+		if headQuotedBraceCloses(text, index) {
+			return -1, false
+		}
+		if strings.IndexByte(text[index:], 0) >= 0 {
+			return -1, false
+		}
+		if index >= lastClose {
+			continue
+		}
+		if headBraceMayCloseUnquoted(text[index : lastClose+1]) {
+			return -1, false
+		}
+	}
+	return -1, true
+}
+
+// headBraceMayCloseUnquoted reports whether a later shell may close the `{` at
+// span[0], reading from outside quotes, or whether span[1:] holds shell syntax
+// that headQuotedBraceCloses does not model or escapes a nested shell removes.
+// It is U1's reparse reading, written apart from braceMayCloseUnquoted.
+func headBraceMayCloseUnquoted(span string) bool {
+	if headQuotedBraceCloses(span, 0) {
+		return true
+	}
+	rest := span[1:]
+	if headSpanHasDesync(rest) {
+		return true
+	}
+	joined := headWithoutLineContinuations(rest)
+	if joined == rest {
+		return false
+	}
+	return headSpanHasDesync(joined)
+}
+
+// headSpanHasDesync checks for shell tokens that desynchronize basic quoting
+// inside an unclosed brace span.
+func headSpanHasDesync(text string) bool {
+	for _, token := range []string{
+		"$'", `$"`, "$(", "${", "$[", "`", "<(", ">(", "=(",
+		`\"`, `\'`, `\{`, `\}`, `\\`,
+	} {
+		if strings.Contains(text, token) {
+			return true
+		}
+	}
+	for index := range len(text) {
+		if text[index] != '$' {
+			continue
+		}
+		cursor := index + 1
+		for cursor < len(text) && strings.IndexByte("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@#?*-", text[cursor]) >= 0 {
+			cursor++
+		}
+		if cursor >= len(text) {
+			continue
+		}
+		if text[cursor] == '[' {
+			return true
+		}
+	}
+	return false
+}
+
+// headWithoutLineContinuations strips unescaped backslash-newlines for the
+// oracle, written apart from withoutLineContinuations.
+func headWithoutLineContinuations(text string) string {
+	if !strings.Contains(text, "\\\n") {
+		return text
+	}
+	var out strings.Builder
+	slashes := 0
+	for index := range len(text) {
+		ch := text[index]
+		if ch == '\n' {
+			if slashes%2 == 1 {
+				prev := out.String()
+				out.Reset()
+				out.WriteString(prev[:len(prev)-1])
+				slashes = 0
+				continue
+			}
+		}
+		if ch == '\\' {
+			slashes++
+		} else {
+			slashes = 0
+		}
+		out.WriteByte(ch)
+	}
+	return out.String()
+}
+
+// headQuotedBraceCloses reports whether the `{` at open is one bash reads
+// unquoted, reading text's quotes and backslashes from its start, and a later
+// unquoted `}` closes it. It is U1's quoting reading, written apart from
+// braceCloses.
+func headQuotedBraceCloses(text string, open int) bool {
+	depth := 0
+	var quote byte
+	escaped := false
+	for index := range len(text) {
+		character := text[index]
+		unquoted := false
+		switch {
+		case escaped:
+			escaped = false
+		case quote == '\'':
+			if character == '\'' {
+				quote = 0
+			}
+		case character == '\\':
+			escaped = true
+		case quote == '"':
+			if character == '"' {
+				quote = 0
+			}
+		case character == '\'' || character == '"':
+			quote = character
+		default:
+			unquoted = true
+		}
+		if index == open && !unquoted {
+			return false
+		}
+		if index < open || !unquoted {
+			continue
+		}
+		if character == '{' {
+			depth++
+		}
+		if character == '}' {
+			depth--
+			if depth == 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// headBraceAlternatives is HEAD's braceAlternatives, bound 64, with U1 when
+// unclosedLiteral.
+func headBraceAlternatives(text string, unclosedLiteral bool) ([]string, bool) {
 	done := []string{}
 	pending := []string{text}
 	for len(pending) > 0 {
@@ -496,7 +809,10 @@ func headBraceAlternatives(text string) ([]string, bool) {
 		}
 		current := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		open := strings.IndexByte(current, '{')
+		open, opened := headBraceOpening(current, unclosedLiteral)
+		if !opened {
+			return nil, false
+		}
 		if open < 0 {
 			done = append(done, current)
 			continue
@@ -507,7 +823,11 @@ func headBraceAlternatives(text string) ([]string, bool) {
 		}
 		prefix, suffix := current[:open], current[closing+1:]
 		if len(commas) == 0 {
-			pending = append(pending, prefix+"*"+suffix)
+			replacement := "*"
+			if strings.Contains(current[open:closing+1], "\x00") {
+				replacement = "*\x00"
+			}
+			pending = append(pending, prefix+replacement+suffix)
 			continue
 		}
 		from := open + 1

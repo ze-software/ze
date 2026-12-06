@@ -302,12 +302,12 @@ const pkgActionCommand = "./le test unit pkg"
 // The keys are "test-label", "vet-label", "command", "path", "run" and "vet".
 func PackageActionWords() map[string]string {
 	return map[string]string{
-		"test-label": testLabel,
-		"vet-label":  vetLabel,
-		"command":    pkgActionCommand,
-		"path":       pkgPathKeyword,
-		"run":        pkgRunKeyword,
-		"vet":        pkgVetKeyword,
+		"test-label":   testLabel,
+		"vet-label":    vetLabel,
+		probeBashInput: pkgActionCommand,
+		"path":         pkgPathKeyword,
+		"run":          pkgRunKeyword,
+		"vet":          pkgVetKeyword,
 	}
 }
 

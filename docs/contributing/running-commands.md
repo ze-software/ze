@@ -2819,21 +2819,25 @@ governed tree, any in-place editor or a relative redirect, `tee`, copy or move
 target. A read into scratch passes, because the scratch variable never held a
 governed path: `grep x plan/a.md > "$S/out"` is free. An awk comparison is no
 redirect: in a call typed as `awk`, a `>` before the first `{` of its
-single-quoted program, with no `"` before that `{`, is read as the comparison
-it is, since awk redirects only from a print inside an action, so
-`cd plan/journal; awk 'NR>2{print $2}' f` passes (`awkComparisonsMasked`,
-`bash_governed_redirect.go`). The guard reads this from the syntax tree and
-never asks the reader set. A `>` inside an action (`{print > "x.md"}`), in a
-`-v` value, in an awk string a `system()` or getline runs, or on a line with
-a node of any kind but the plain ones (`awkMaskDefeated`, refuse by default)
-is read as before. The plain kinds are a statement, a pipe or list, a group,
-a subshell, a command substitution, a word, a literal, a quoted string, a
-comment, a redirection with a digit descriptor, a plain parameter, and a
-call whose literal command word is no builtin of `awkNameBinders` (`eval`,
-`alias`, `hash`, `source`, `read`, `export`, `wait` and the rest). So a loop
-variable, arithmetic, `[[`, a coprocess, a function, a declaration, any
-assignment, an expansion with an operator, slice or index, an indirect
-`${!x}` and a named descriptor (`{PATH}>`) each keep the line read as
+single-quoted program, with no `"`, no `@` (GNU awk's strongly-typed regexp
+constants `@/.../`), and neither `system` nor `getline` before that `{`, is
+read as the comparison it is, since awk redirects only from a print inside an
+action, so `cd plan/journal; awk 'NR>2{print $2}' f` passes
+(`awkComparisonsMasked`, `bash_governed_redirect.go`). The guard reads this
+from the syntax tree (never on a line holding `\r` or `\x00`, or one
+`treeMisreadsLine` names) and never asks the reader set. A `>` inside an
+action (`{print > "x.md"}`), in a `-v` value, in an awk string or GNU awk
+`@/.../` constant handed to `system()` or `getline`, or on a line with a node
+of any kind but the plain ones (`awkMaskDefeated`, refuse by default) is read
+as before. The plain kinds are a statement, a pipe or list, a group, a
+subshell, a command substitution, a word, a literal, a quoted string, a
+comment, a redirection with a digit descriptor, a plain parameter, and a call
+whose literal command word is no builtin or precommand modifier of
+`awkNameBinders` (`eval`, `alias`, `hash`, `source`, `read`, `export`, `wait`,
+`noglob`, `nocorrect`, `repeat`, `zformat`, `zregexparse`, `test`, `[` and the
+rest). So a loop variable, arithmetic, `[[`, a coprocess, a function, a
+declaration, any assignment, an expansion with an operator, slice or index, an
+indirect `${!x}` and a named descriptor (`{PATH}>`) each keep the line read as
 before, and so does a parameter that reads the line's own text back (`$_`,
 `$BASH_EXECUTION_STRING`, `$ZSH_EXECUTION_STRING`, `$BASH_COMMAND`, `$$`,
 `$PPID`), so `awk 'echo hi>plan/a.md' </dev/null; sh -c "$_"` stays refused.

@@ -107,7 +107,13 @@ func recordSectionRead(ctx context) int {
 	if err := json.Unmarshal(ctx.payload.ToolResponse, &response); err != nil {
 		return 0
 	}
-	if response.Type != "text" || response.File.Content == nil || response.File.StartLine == nil {
+	if response.Type != readResponseTypeText {
+		return 0
+	}
+	if response.File.Content == nil {
+		return 0
+	}
+	if response.File.StartLine == nil {
 		return 0
 	}
 	returned := response.File.Path
@@ -122,6 +128,7 @@ func recordSectionRead(ctx context) int {
 	if marker == "" {
 		return 0
 	}
+	// refuse-by-default: guards hookSourceRead -- a Read hook never blocks; failing to create the marker directory leaves the section owed
 	if err := os.MkdirAll(filepath.Dir(marker), 0o750); err != nil {
 		return 0
 	}

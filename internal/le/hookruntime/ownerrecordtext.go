@@ -119,15 +119,14 @@ func shellEscapes(text string, index int, open byte) bool {
 
 // wordShellText answers a parsed word as bash's brace expansion reads it: its
 // literal parts with their quoting kept, so a quoted or escaped brace or comma
-// stays literal, and nothing of a part bash expands, as readWord keeps nothing
-// of one. A quote that is a literal byte of a part, as in a here-document
-// body, is written escaped, so it quotes nothing. Only a word readWord reads
-// is passed; shellQuoteRemoved turns each brace alternative of the answer
-// back into readWord's text.
-func wordShellText(word *syntax.Word) string {
+// stays literal, and marker where a part bash expands stands, as
+// readWordMarking writes it. A quote that is a literal byte of a part, as in
+// a here-document body, is written escaped, so it quotes nothing. Only a word
+// readWord reads is passed; shellQuoteRemoved turns each brace alternative of
+// the answer back into readWordMarking's text.
+func wordShellText(word *syntax.Word, marker string) string {
 	var text strings.Builder
 	for _, part := range word.Parts {
-		// Every other part is one bash expands, of which readWord keeps nothing.
 		switch part := part.(type) {
 		case *syntax.Lit:
 			literalQuotesEscaped(&text, part.Value)
@@ -138,11 +137,17 @@ func wordShellText(word *syntax.Word) string {
 		case *syntax.DblQuoted:
 			text.WriteByte('"')
 			for _, inner := range part.Parts {
-				if literal, isLiteral := inner.(*syntax.Lit); isLiteral {
-					text.WriteString(literal.Value)
+				literal, isLiteral := inner.(*syntax.Lit)
+				if !isLiteral {
+					text.WriteString(marker)
+					continue
 				}
+				text.WriteString(literal.Value)
 			}
 			text.WriteByte('"')
+		default:
+			// Every other part is one bash expands.
+			text.WriteString(marker)
 		}
 	}
 	return text.String()

@@ -781,8 +781,8 @@ func TestAntigravityReadFileByteOffsetAndByteCap(t *testing.T) {
 	// 1. ByteOffset > 0 must not record a whole-read marker or source marker.
 	writeFixtureFile(t, root, "ai/doors/system.md", "# System door\n\n<!-- door-base: pkg cmd internal -->\n")
 	writeFixtureFile(t, root, "internal/le/sample/producer.go", "package sample\n\nfunc F() {}\n")
-	doorAbs := filepath.Join(root, "ai/doors/system.md")
-	srcAbs := filepath.Join(root, "internal/le/sample/producer.go")
+	doorAbs := filepath.Join(root, "ai", "doors", "system.md")
+	srcAbs := filepath.Join(root, "internal", "le", "sample", "producer.go")
 
 	code, stdout, _ := runAntigravityHook(t, "mark-source-read", map[string]any{
 		"conversationId": "conv-bo-1",
@@ -836,7 +836,7 @@ func TestAntigravityReadFileByteOffsetAndByteCap(t *testing.T) {
 		"toolCall": map[string]any{
 			"id":   "tc-huge1",
 			"name": "read_file",
-			"args": map[string]any{"Path": filepath.Join(hugeLineRoot, "ai/doors/system.md")},
+			"args": map[string]any{"Path": filepath.Join(hugeLineRoot, "ai", "doors", "system.md")},
 		},
 	})
 	if code != 0 || strings.TrimSpace(stdout) != "{}" {
@@ -860,7 +860,7 @@ func TestAntigravityReadFileByteOffsetAndByteCap(t *testing.T) {
 		"toolCall": map[string]any{
 			"id":   "tc-bytecap",
 			"name": "read_file",
-			"args": map[string]any{"Path": filepath.Join(byteCapRoot, "ai/doors/system.md")},
+			"args": map[string]any{"Path": filepath.Join(byteCapRoot, "ai", "doors", "system.md")},
 		},
 	})
 	if code != 0 || strings.TrimSpace(stdout) != "{}" {
@@ -953,7 +953,7 @@ func TestAntigravitySessionIDReadCapWorkspaceAndFailOpen(t *testing.T) {
 	// is NOT recorded as a whole read.
 	bigDoor := "# System door\n\n<!-- door-base: pkg cmd internal -->\n" + strings.Repeat("line\n", antigravityReadLineCap)
 	writeFixtureFile(t, root, "ai/doors/system.md", bigDoor)
-	doorAbs := filepath.Join(root, "ai/doors/system.md")
+	doorAbs := filepath.Join(root, "ai", "doors", "system.md")
 	code, stdout, _ = runAntigravityHook(t, "mark-source-read", map[string]any{
 		"conversationId": "conv-cap-1",
 		"workspacePaths": []string{root},

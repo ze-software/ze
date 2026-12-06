@@ -92,8 +92,13 @@ func writeOwnerRecord(ctx context) *verdict {
 // as data: a literal path, or a glob one of whose matched segments holds
 // anything but `*`, so `./*/spec-desig?` names it and `./internal/*/*/rs`
 // names nothing, and each whole text as one path. An interpreter's body is
-// code and keeps HEAD's reading, so an unbalanced brace in a python3 body
-// still names the directory. The words of a body's expansions and the
+// code and keeps HEAD's reading, with one correction: in any word, a quoted
+// body included, a `{` that closes in neither reading, quote-blind or
+// quote-aware, and that no expansion of the word follows, is a literal, as
+// bash keeps it, so `'NR>2{print'` in a python3 body and `"${n}s/x {\$/y/"`
+// in a sed call name nothing while the groups after it are still expanded
+// (ownerRecordWordNamed).
+// The words of a body's expansions and the
 // delimiter are read like any other word. The token readings of one line
 // share a work budget, past which the line names the directory. A line the
 // hook cannot read from its tree is read token by token as a script a shell
@@ -237,9 +242,12 @@ func directoryChange(call *syntax.CallExpr) (string, bool) {
 // follows is judged whole. The one exemption from HEAD's reading is a body
 // whose statement only writes it to a file, on a data line
 // (ownerRecordExemptBodies): its text is read token by token as data instead
-// of as one word, and the words of its expansions are still read. The words
-// are read before any body token, and the token readings of the line share
-// one budget (ownerRecordWork).
+// of as one word, and the words of its expansions are still read. The one
+// correction to HEAD's reading is a `{` that closes in neither the
+// quote-blind nor the quote-aware reading of a word, with no expansion of the
+// word after it, which is a literal there as it is to bash
+// (ownerRecordWordNamed). The words are read before any body token, and the
+// token readings of the line share one budget (ownerRecordWork).
 func ownerRecordNamed(command string, parse commandParse, starts []string, placed, dataLine bool) bool {
 	if ownerRecordWord.MatchString(command) {
 		return true
@@ -491,7 +499,7 @@ func ownerRecordWritesOnly(statement *syntax.Stmt) bool {
 // a file: `>`, `>>`, `>|`, `&>` or `&>>`, with no descriptor in front or
 // descriptor 1.
 func stdoutRedirected(redirects []*syntax.Redirect) bool {
-	operators := []syntax.RedirOperator{syntax.RdrOut, syntax.AppOut, syntax.ClbOut, syntax.RdrAll, syntax.AppAll}
+	operators := []syntax.RedirOperator{syntax.RdrOut, syntax.AppOut, syntax.RdrClob, syntax.RdrAll, syntax.AppAll}
 	for _, redirect := range redirects {
 		if !slices.Contains(operators, redirect.Op) {
 			continue
@@ -726,7 +734,7 @@ func braceExpansions(text string, work *ownerRecordWork) ([]string, bool) {
 		if !work.spend(len(text), braceAlternativesMax) {
 			return nil, false
 		}
-		alternatives, placed := braceAlternatives(text, quoted)
+		alternatives, placed := braceAlternatives(text, quoted, false)
 		if placed {
 			readings = append(readings, alternatives...)
 			continue
@@ -805,7 +813,7 @@ func braceReading(text string, spans []braceSpan, chosen int, alternative string
 	from := 0
 	dropping := false
 	for index, span := range spans {
-		dropping = braceLiteral(&reading, text[from:span.open], dropping)
+		braceLiteral(&reading, text[from:span.open], dropping)
 		from = span.closing + 1
 		if index == chosen {
 			reading.WriteString(alternative)
@@ -820,19 +828,17 @@ func braceReading(text string, spans []braceSpan, chosen int, alternative string
 }
 
 // braceLiteral writes literal to reading, and while dropping only from its
-// first slash on. It answers whether the next literal is still dropped: true
-// when dropping and literal holds no slash.
-func braceLiteral(reading *strings.Builder, literal string, dropping bool) bool {
+// first slash on.
+func braceLiteral(reading *strings.Builder, literal string, dropping bool) {
 	if !dropping {
 		reading.WriteString(literal)
-		return false
+		return
 	}
 	slash := strings.IndexByte(literal, '/')
 	if slash < 0 {
-		return true
+		return
 	}
 	reading.WriteString(literal[slash:])
-	return false
 }
 
 // braceSpans answers the top-level brace groups of text that close, in order.
@@ -858,12 +864,129 @@ func braceSpans(text string, quoted bool) []braceSpan {
 // pass: the same brace braceGroup finds, without a scan per `{`. With quoted,
 // a brace inside quotes or after a backslash is a literal (shellQuoting).
 func braceCloses(text string, quoted bool) []int {
-	closes := make([]int, len(text))
-	opens := []int{}
+	if quoted {
+		return braceClosesFrom(text, 0, &shellQuoting{})
+	}
+	return braceClosesFrom(text, 0, nil)
+}
+
+// braceShellDesyncs are the shell tokens inside an unclosed brace span that
+// shellQuoting does not model, or that a nested shell unescapes into quotes
+// or braces: ANSI-C and locale quoting, command, parameter, arithmetic and
+// process substitutions, backticks, and escaped quotes, braces or backslashes.
+var braceShellDesyncs = []string{
+	"$'", `$"`, "$(", "${", "$[", "`", "<(", ">(", "=(",
+	`\"`, `\'`, `\{`, `\}`, `\\`,
+}
+
+// braceMayCloseUnquoted reports whether the `{` at span[0] may close in a
+// shell that parses span as code: it closes when read from outside quotes
+// (braceClosesAt), or, when reparsed, span[1:] holds a construct shellQuoting
+// does not model or an escape a nested shell removes (spanHasShellDesync).
+// Starting unquoted at span[0] covers every prefix desync (a leading `#`
+// comment with an unmatched quote, an expansion before the `{` that opens a
+// quote, or a here-document before it), because a `{` only opens a brace
+// group when the shell is unquoted at that byte.
+func braceMayCloseUnquoted(span string, reparsed bool) bool {
+	if braceClosesAt(span) {
+		return true
+	}
+	if !reparsed {
+		return false
+	}
+	rest := span[1:]
+	if spanHasShellDesync(rest) {
+		return true
+	}
+	joined := withoutLineContinuations(rest)
+	if joined == rest {
+		return false
+	}
+	return spanHasShellDesync(joined)
+}
+
+// braceClosesAt reports whether the `{` at span[0] closes when read from
+// outside quotes (shellQuoting).
+func braceClosesAt(span string) bool {
+	depth := 0
 	var quoting shellQuoting
+	for index := range len(span) {
+		if !quoting.next(span[index]) {
+			continue
+		}
+		switch span[index] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// spanHasShellDesync reports whether text holds any token of
+// braceShellDesyncs or a zsh bare parameter subscript (`$name[`).
+func spanHasShellDesync(text string) bool {
+	for _, token := range braceShellDesyncs {
+		if strings.Contains(text, token) {
+			return true
+		}
+	}
+	return hasZshSubscript(text)
+}
+
+// hasZshSubscript reports whether text holds a zsh bare parameter subscript
+// (`$a[`, `$@[`), whose arithmetic subscript can hold an unquoted quote
+// (`$a[#"]`).
+func hasZshSubscript(text string) bool {
 	for index := range len(text) {
+		if text[index] != '$' {
+			continue
+		}
+		cursor := index + 1
+		for cursor < len(text) && zshParamByte(text[cursor]) {
+			cursor++
+		}
+		if cursor >= len(text) {
+			continue
+		}
+		if text[cursor] == '[' {
+			return true
+		}
+	}
+	return false
+}
+
+// zshParamByte reports whether character can appear in a zsh parameter name
+// before `[`.
+func zshParamByte(character byte) bool {
+	if character >= 'a' && character <= 'z' {
+		return true
+	}
+	if character >= 'A' && character <= 'Z' {
+		return true
+	}
+	if character >= '0' && character <= '9' {
+		return true
+	}
+	return strings.IndexByte("_@#?*-", character) >= 0
+}
+
+// braceClosesFrom is braceCloses over text from index from, every byte
+// before it answering -1. With quoting nil every brace is a brace; otherwise
+// the reading starts in the state quoting holds and steps it.
+func braceClosesFrom(text string, from int, quoting *shellQuoting) []int {
+	closes := make([]int, len(text))
+	for index := range from {
 		closes[index] = -1
-		if quoted {
+	}
+	opens := []int{}
+	for index := from; index < len(text); index++ {
+		closes[index] = -1
+		if quoting != nil {
 			if !quoting.next(text[index]) {
 				continue
 			}
@@ -978,22 +1101,29 @@ func hereTokenSeparator(character rune) bool {
 // a later shell may parse the word again (`bash -c "…{design,x}$X"`); and
 // beside it the word's shell text with its quoting kept (wordShellText),
 // where a quoted or escaped brace is literal, each alternative then
-// quote-removed (shellQuoteRemoved).
+// quote-removed (shellQuoteRemoved). Both readings carry substitutionMark
+// where an expansion stands, dropped before a reading is matched. A `{` that
+// closes in neither the quote-blind nor the quote-aware reading, with no
+// expansion after it in the word, is a literal, as bash keeps it, and the
+// groups after it are still expanded (braceGroupOpening); one closed in one
+// reading only, or followed by an expansion, which may supply the `}` that
+// closes it in a shell that parses the word again, is a brace the hook
+// cannot place.
 func ownerRecordWordNamed(word *syntax.Word, starts []string) bool {
-	value, err := readWord(word)
+	value, err := readWordMarking(word, substitutionMark)
 	// refuse-by-default: guards bashOwnerRecord -- a word readWord cannot read is ANSI-C or locale quoting, which bash decodes at run time, the residue bashOwnerRecord names; the line's text is still matched
 	if err != nil {
 		return false
 	}
 	texts := []string{value.text}
 	if value.expands {
-		alternatives, placed := braceAlternatives(value.text, false)
-		// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a brace word the hook cannot expand is read as naming the directory, so its line is judged whole
+		alternatives, placed := braceAlternatives(value.text, false, true)
+		// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a brace word the hook cannot expand (past the bound, or an unclosed brace an expansion follows) is read as naming the directory, so its line is judged whole
 		if !placed {
 			return true
 		}
 		texts = alternatives
-		quoted, quotedPlaced := braceAlternatives(wordShellText(word), true)
+		quoted, quotedPlaced := braceAlternatives(wordShellText(word, substitutionMark), true, true)
 		// refuse-by-default: guards bashOwnerRecord -- true is the refusing side, as above
 		if !quotedPlaced {
 			return true
@@ -1003,7 +1133,7 @@ func ownerRecordWordNamed(word *syntax.Word, starts []string) bool {
 		}
 	}
 	for _, text := range texts {
-		if ownerRecordTextNamed(text, value.expands, starts) {
+		if ownerRecordTextNamed(strings.ReplaceAll(text, substitutionMark, ""), value.expands, starts) {
 			return true
 		}
 	}
@@ -1030,18 +1160,27 @@ func ownerRecordTextNamed(text string, pattern bool, starts []string) bool {
 // with more is read as naming the directory rather than expanded further.
 const braceAlternativesMax = 64
 
+// substitutionMark stands where an expansion stands in the text of a word
+// ownerRecordWordNamed reads (readWordMarking, wordShellText): a NUL, which no
+// argument bash passes can hold, so it is never a byte the word typed.
+const substitutionMark = "\x00"
+
 // braceAlternatives answers each word brace expansion makes of text:
 // `tmp/spec-{design,old}` is `tmp/spec-design` and `tmp/spec-old`. A group
 // with no comma at its top level (`{n..n}`, a sequence) becomes `*`, which
 // matches whatever the sequence makes. It answers false past
-// braceAlternativesMax readings or an unbalanced brace it cannot place.
+// braceAlternativesMax readings. A `{` that never closes answers false too,
+// unless unclosedLiteral and no substitutionMark follows it: then it stays a
+// literal, as bash leaves it, and the groups after it are expanded
+// (`x{/../tmp/spec-{design,o}` is `x{/../tmp/spec-design` and
+// `x{/../tmp/spec-o`, braceGroupOpening).
 // Without quoted, every brace is a brace, as HEAD read the quote-removed text
 // of a word. With quoted, text holds its quoting, as bash's brace expansion
 // reads a word before quote removal: a brace or comma inside quotes or after a
 // backslash is a literal (`tmp/spec-{'}',design}` is `tmp/spec-'}'` and
 // `tmp/spec-design`), and each answer still holds its quoting, which the
 // caller removes.
-func braceAlternatives(text string, quoted bool) ([]string, bool) {
+func braceAlternatives(text string, quoted, unclosedLiteral bool) ([]string, bool) {
 	done := []string{}
 	pending := []string{text}
 	for len(pending) > 0 {
@@ -1050,9 +1189,9 @@ func braceAlternatives(text string, quoted bool) ([]string, bool) {
 		}
 		current := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		open := strings.IndexByte(current, '{')
-		if quoted {
-			open = braceOpening(current)
+		open, placed := braceGroupOpening(current, quoted, unclosedLiteral)
+		if !placed {
+			return nil, false
 		}
 		if open < 0 {
 			done = append(done, current)
@@ -1064,7 +1203,11 @@ func braceAlternatives(text string, quoted bool) ([]string, bool) {
 		}
 		prefix, suffix := current[:open], current[closing+1:]
 		if len(commas) == 0 {
-			pending = append(pending, prefix+"*"+suffix)
+			replacement := "*"
+			if strings.Contains(current[open:closing+1], substitutionMark) {
+				replacement = "*" + substitutionMark
+			}
+			pending = append(pending, prefix+replacement+suffix)
 			continue
 		}
 		from := open + 1
@@ -1074,6 +1217,76 @@ func braceAlternatives(text string, quoted bool) ([]string, bool) {
 		}
 	}
 	return done, true
+}
+
+// braceGroupOpening answers the index of the `{` that opens the first brace
+// group of text, -1 when there is none, and false when the hook cannot place
+// it: its first `{`, or with quoted its first `{` bash reads unquoted
+// (braceOpening). With unclosedLiteral it skips a `{` that never closes, which
+// bash's brace expansion leaves as a literal while it expands the groups
+// after it, so `'NR>2{print'` in a python3 body is text, not a group the hook
+// cannot place. A `{` is skipped only when it closes in neither reading of
+// text, the one that ignores quotes and the one that reads them (braceCloses):
+// a shell that parses the text again applies its own quoting, so in
+// `tmp/spec-{design,"{"}{,}` the quoted inner `{` lets the first group close
+// (`tmp/spec-design tmp/spec-{`). A `{` this pass's reading leaves open that
+// the other reading closes answers false, and so does one closed in neither
+// reading with a substitutionMark after it: the expansion may hold the `}`
+// that closes it in a shell that parses the word again
+// (`bash -c "rm -rf tmp/spec-{design,x$X"` with X set to `}`). When a `}`
+// follows the `{`, braceMayCloseUnquoted checks whether a later shell reading
+// from that `{` unquoted can close it (catching prefix desyncs such as a
+// leading `# "` comment or an expansion opening a quote before the `{`, and
+// on quote-removed text also constructs inside the span that shellQuoting
+// does not model such as `$'...'`, `$(...)`, backticks, process/parameter
+// substitutions, zsh subscripts, or escapes a nested shell removes).
+func braceGroupOpening(text string, quoted, unclosedLiteral bool) (int, bool) {
+	if !unclosedLiteral {
+		if quoted {
+			return braceOpening(text), true
+		}
+		return strings.IndexByte(text, '{'), true
+	}
+	blind := braceCloses(text, false)
+	aware := braceCloses(text, true)
+	own := blind
+	if quoted {
+		own = aware
+	}
+	lastMark := strings.LastIndex(text, substitutionMark)
+	lastClose := strings.LastIndexByte(text, '}')
+	var quoting shellQuoting
+	for index := range len(text) {
+		unquoted := quoting.next(text[index])
+		if text[index] != '{' {
+			continue
+		}
+		if quoted && !unquoted {
+			continue
+		}
+		if own[index] >= 0 {
+			return index, true
+		}
+		// refuse-by-default: guards ownerRecordWordNamed -- false is the refusing side: a `{` one reading closes is no literal the hook may skip
+		if blind[index] >= 0 {
+			return -1, false
+		}
+		if aware[index] >= 0 {
+			return -1, false
+		}
+		// refuse-by-default: guards ownerRecordWordNamed -- false is the refusing side: an expansion after the `{` may supply the `}` that closes it
+		if index < lastMark {
+			return -1, false
+		}
+		if index >= lastClose {
+			continue
+		}
+		// refuse-by-default: guards ownerRecordWordNamed -- false is the refusing side: a later shell reading from `{` unquoted, or encountering a construct shellQuoting does not model before `}`, may close it
+		if braceMayCloseUnquoted(text[index:lastClose+1], !quoted) {
+			return -1, false
+		}
+	}
+	return -1, true
 }
 
 // braceGroup answers the index of the brace that closes the group opening at

@@ -82,14 +82,19 @@ const (
 // read by no walk of the tree: the reader-line predicate puts it outside,
 // and the guards and the identity check judge it by its text.
 //
-// Both shapes come from the lexer (vendor/mvdan.cc/sh/v3/syntax/lexer.go):
-// it joins a backslash-newline before it ends a comment, so the next line
-// becomes words of the commented statement, and after a `$` it looks at the
-// next byte as typed, so `$` then a backslash-newline is a literal `$`
+// All three shapes come from the lexer (vendor/mvdan.cc/sh/v3/syntax/lexer.go):
+// it drops a carriage return before a newline and every NUL byte, while bash
+// keeps them in words (which can also hide the two shapes below from a byte
+// scan); it joins a backslash-newline before it ends a comment, so the next
+// line becomes words of the commented statement; and after a `$` it looks at
+// the next byte as typed, so `$` then a backslash-newline is a literal `$`
 // where bash, which removes the backslash-newline first, reads `$(`, `${` or
 // `$name`. The `$` test is on the text and so also fires inside single
 // quotes, where bash keeps it literal, which is the refusing side.
 func treeMisreadsLine(command string, parse commandParse) string {
+	if strings.ContainsAny(command, "\r\x00") {
+		return outsideControlByte
+	}
 	if strings.Contains(command, "$\\\n") {
 		return outsideDollarJoin
 	}
@@ -211,7 +216,15 @@ func (err wordNotRead) Error() string {
 // word nobody taught it to read is never given a value. TestWordValuesMatchBash
 // compares the reading with what a real bash passes.
 func readWord(word *syntax.Word) (wordValue, error) {
-	var reading wordReading
+	return readWordMarking(word, "")
+}
+
+// readWordMarking is readWord with marker written where each part bash
+// expands stands, inside double quotes included, so a reader of the text
+// knows what the expansions may add and where (ownerRecordWordNamed). With
+// marker "" it is readWord.
+func readWordMarking(word *syntax.Word, marker string) (wordValue, error) {
+	reading := wordReading{marker: marker}
 	for index, part := range word.Parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
@@ -230,6 +243,7 @@ func readWord(word *syntax.Word) (wordValue, error) {
 			}
 		case *syntax.ParamExp, *syntax.CmdSubst, *syntax.ArithmExp, *syntax.ProcSubst, *syntax.ExtGlob, *syntax.BraceExp:
 			reading.expands = true
+			reading.text.WriteString(reading.marker)
 		default:
 			return wordValue{}, wordNotRead{reason: "it holds a part of a kind the hook does not read"}
 		}
@@ -243,6 +257,9 @@ func readWord(word *syntax.Word) (wordValue, error) {
 type wordReading struct {
 	text    strings.Builder
 	expands bool
+	// marker is written where each expansion stands (readWordMarking); ""
+	// for readWord, whose text holds only the literal parts.
+	marker string
 	// assignment is set when the word starts with a name and `=`. Bash, out
 	// of POSIX mode, expands a tilde after that `=` or after a `:` in such a
 	// word even when it is a command's argument.
@@ -326,6 +343,7 @@ func (reading *wordReading) doubleQuoted(parts []syntax.WordPart) error {
 			reading.doubleQuotedLiteral(part.Value)
 		case *syntax.ParamExp, *syntax.CmdSubst, *syntax.ArithmExp:
 			reading.expands = true
+			reading.text.WriteString(reading.marker)
 		default:
 			return wordNotRead{reason: "it holds, inside double quotes, a part of a kind the hook does not read"}
 		}

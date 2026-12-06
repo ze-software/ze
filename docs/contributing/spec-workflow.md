@@ -463,8 +463,12 @@ read as naming it.
 <!-- source: internal/le/hookruntime/ownerrecord.go -- ownerRecordNamed, ownerRecordExemptBodies, ownerRecordDataLine, ownerRecordBodyNamed, ownerRecordGuardedGlob -->
 Every word of the line is read as above, and so is every here-document body,
 read as one word with its quoting removed and every brace expanded, a quoted
-one included, since a later shell may parse the text again. An unbalanced or
-oversized brace group names the directory. That reading is the base, and
+one included, since a later shell may parse the text again. An oversized
+brace group names the directory, and so does an unbalanced one, except a `{`
+that closes in neither the quote-blind nor the quote-aware reading of a word,
+with no expansion of the word after it, which is the literal bash keeps
+(below). That
+reading is the base, and
 every other reading only adds a refusal to it: each body is also read token
 by token as globs, each token read as written, with its quotes removed, and
 from each quoting it may start in, with a quoted brace read both as a brace
@@ -491,8 +495,29 @@ builds runs whatever its expansion holds (`$(echo sh /tmp/s)cat` runs
 
 <!-- source: internal/le/hookruntime/ownerrecordtext.go -- shellQuoting, braceJoinedEnd, goGlob, globTyped, ownerRecordUnparsedNamed -->
 An interpreter's body (python, perl, ruby, node) is code and is never exempt,
-so a `python3` body with an unbalanced brace, more brace groups than the hook
-expands, or a `*/*` glob is refused beside the path it names. Write the file
+so a `python3` body with more brace groups than the hook expands, or a `*/*`
+glob, is refused beside the path it names. A `{` that closes in neither the
+quote-blind nor the quote-aware reading of a word, a quoted body included,
+and that no expansion of the word follows, is the literal bash keeps, so a
+`python3` body holding `'NR>2{print'`, or a `sed` script
+`"${ln}s/x {\$/y/"`, names nothing for it, and the groups after it are
+still expanded (`braceGroupOpening`). A `{` one reading closes is still a
+group the hook cannot place: in `bash -c 'rm -rf tmp/spec-{design,"{"}'{,}`
+the quoted inner `{` lets the later shell close the first group. An unclosed `{` an expansion follows, in an unquoted body or any word, still
+names the directory, since the expansion may supply the `}` a later shell
+closes it with (`bash -c "rm -rf tmp/spec-{design,x$X"`), and a comma-less
+brace group holding an expansion keeps its `substitutionMark` when replaced by
+`*`. When any `}` follows the `{`, `braceMayCloseUnquoted` still refuses if
+reading from that `{` unquoted closes it (catching prefix desyncs such as a
+leading `# "` comment or an expansion opening a quote before the `{`, as in
+`Q="'"; bash -c "$Q'rm -rf tmp/spec-{design,'{'}"` or
+`Q="'"; bash -c "{a$Q} ' ; rm -rf tmp/spec-{design,'{'}"`), or, on
+quote-removed text, if the span before the last `}` holds shell syntax
+`shellQuoting` does not model (`$'`, `$"`, `$(`, `${`, `$[`, backticks, `<(`,
+`>(`, `=(`, zsh `$name[`) or escapes a nested shell removes (`\"`, `\'`, `\{`,
+`\}`, `\\`). A brace closed by an escape the interpreter decodes (`\x7d`,
+`chr(125)`) is not seen.
+Write the file
 with the Write or Edit tool, or write the script with `cat` in one call and
 run it in another. The token readings of one line share a work budget, and
 a line that needs more, such as a long token of many brace groups in a body

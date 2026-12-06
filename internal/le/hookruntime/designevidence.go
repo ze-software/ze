@@ -101,7 +101,17 @@ func recordSourceRead(ctx context) int {
 			TotalLines int     `json:"totalLines"`
 		} `json:"file"`
 	}
-	if err := json.Unmarshal(ctx.payload.ToolResponse, &response); err != nil || response.Type != "text" || response.File.Content == nil || response.File.StartLine == nil {
+	// refuse-by-default: guards hookSourceRead -- a Read hook never blocks; an unreadable response writes no marker, leaving the source read owed
+	if err := json.Unmarshal(ctx.payload.ToolResponse, &response); err != nil {
+		return 0
+	}
+	if response.Type != readResponseTypeText {
+		return 0
+	}
+	if response.File.Content == nil {
+		return 0
+	}
+	if response.File.StartLine == nil {
 		return 0
 	}
 	returned := judged
@@ -120,6 +130,7 @@ func recordSourceRead(ctx context) int {
 	digest := sha256.Sum256([]byte(*response.File.Content))
 	record.Digest = hex.EncodeToString(digest[:])
 	body, err := json.Marshal(record)
+	// refuse-by-default: guards hookSourceRead -- a Read hook never blocks; an unencoded marker writes nothing, leaving the source read owed
 	if err != nil {
 		return 0
 	}

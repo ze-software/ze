@@ -160,7 +160,7 @@ func readTreeLossyPipe(command string, parse commandParse) (words, written []str
 // lossyFilter reports a program that drops lines of what it reads: the
 // filters the piped-command refusal judges.
 func lossyFilter(program string) bool {
-	return oneOf(program, "head", "tail", "grep", "egrep", "fgrep", "awk", "sed", catCommand, "less", "more")
+	return oneOf(program, "head", "tail", "grep", "egrep", "fgrep", awkCommand, "sed", catCommand, "less", "more")
 }
 
 // lossyPipeLabel names the job the piped-command refusal advises. A go test

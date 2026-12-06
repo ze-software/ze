@@ -268,7 +268,7 @@ func translateAntigravityPayload(ag *antigravityPayload, root string) Payload {
 	case "run_command":
 		payload.ToolName = toolBash
 		payload.ToolInput = map[string]any{
-			"command": stringInput(args, "CommandLine"),
+			probeBashInput: stringInput(args, "CommandLine"),
 		}
 	case "write_file":
 		payload.ToolName = toolWrite
@@ -280,16 +280,16 @@ func translateAntigravityPayload(ag *antigravityPayload, root string) Payload {
 			}
 		}
 		payload.ToolInput = map[string]any{
-			"file_path": path,
-			"content":   content,
+			toolInputFilePath: path,
+			"content":         content,
 		}
 	case "edit_file":
 		payload.ToolName = toolEdit
 		payload.ToolInput = map[string]any{
-			"file_path":   resolveAntigravityPath(stringInput(args, "Path"), root, ag.Cwd),
-			"old_string":  stringInput(args, "Target"),
-			"new_string":  stringInput(args, "Replacement"),
-			"replace_all": true,
+			toolInputFilePath: resolveAntigravityPath(stringInput(args, "Path"), root, ag.Cwd),
+			"old_string":      stringInput(args, "Target"),
+			"new_string":      stringInput(args, "Replacement"),
+			"replace_all":     true,
 		}
 	case "read_file":
 		translateAntigravityRead(&payload, ag, args, root)
@@ -307,7 +307,7 @@ func translateAntigravityPayload(ag *antigravityPayload, root string) Payload {
 func translateAntigravityRead(payload *Payload, ag *antigravityPayload, args map[string]any, root string) {
 	path := resolveAntigravityPath(stringInput(args, "Path"), root, ag.Cwd)
 	input := map[string]any{
-		"file_path": path,
+		toolInputFilePath: path,
 	}
 	startArg, hasStart := intInput(args, "StartLine")
 	endArg, hasEnd := intInput(args, "EndLine")
@@ -407,7 +407,7 @@ func synthesizeReadResponse(path string, startLine, endArg int, hasEnd bool) (ra
 		return nil, 0, false
 	}
 	encoded, err := json.Marshal(synthesizedReadResponse{
-		Type: "text",
+		Type: readResponseTypeText,
 		File: synthesizedReadFile{
 			FilePath:   path,
 			Content:    content.String(),
@@ -501,7 +501,7 @@ func resolveAntigravityEvent(kind string, ag *antigravityPayload) antigravityEve
 		return antigravityEventPreToolUse
 	case "session-start":
 		return antigravityEventSessionStart
-	case "block-premature-stop", "session-end-summary", "rule-coverage-report":
+	case hookBlockPrematureStop, "session-end-summary", "rule-coverage-report":
 		return antigravityEventStop
 	default:
 		return antigravityEventPostToolUse
@@ -509,7 +509,7 @@ func resolveAntigravityEvent(kind string, ag *antigravityPayload) antigravityEve
 }
 
 func runAntigravityEnvelope(kind string, ag *antigravityPayload, out, errOut io.Writer) int {
-	if kind == "session-id" {
+	if kind == hookSessionID {
 		payload := translateAntigravityPayload(ag, "")
 		return runSessionID(context{payload: payload}, out, errOut)
 	}
@@ -668,7 +668,7 @@ func canContinueStop(ag *antigravityPayload) bool {
 func runAntigravityStop(kind string, ag *antigravityPayload, ctx context, out io.Writer) {
 	var stopOut, stopErr bytes.Buffer
 	stopCode, known := runLifecycleHook(kind, ctx, &stopOut, &stopErr)
-	if known && kind == "block-premature-stop" && stopCode >= 2 && canContinueStop(ag) {
+	if known && kind == hookBlockPrematureStop && stopCode >= 2 && canContinueStop(ag) {
 		reason := strings.TrimSpace(stripANSI(stopErr.String()))
 		if reason == "" {
 			reason = strings.TrimSpace(stripANSI(stopOut.String()))
