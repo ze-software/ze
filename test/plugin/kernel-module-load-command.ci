@@ -1,0 +1,111 @@
+# Test: `ze kernel module load` loads modules, renders text and `| json`, and sets exit codes
+# Question: Through the real `ze` CLI, does `ze kernel module load --config`
+#           execute modprobe for missing modules, skip present/built-in modules,
+#           exit 0 even when a module fails to load, render structured JSON via
+#           `| json` (kernel-release, kernel-identity, vendor-family, modules),
+#           and exit non-zero on missing config or unexpected arguments?
+#           Unit tests invoke runKernelModuleLoad with an injected loader func;
+#           only the real `ze` binary proves root handler wiring, config loading
+#           through ReadConfigForStart, pipe rendering, and exit codes.
+# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-14
+# VALIDATES: AC-14 (`ze kernel module load` text output, `| json` pipe output,
+#            exit 0 on module load failure, exit 1 on config/usage errors).
+# PREVENTS: the systemd ExecStartPre pre-step breaking on module failure or
+#           losing structured pipe rendering.
+
+option=needs-linux
+option=env:var=ze.test.doctor.procfs-root:value=proc
+option=env:var=ze.test.kernelcap.os-release:value=os-release
+option=env:var=ze.test.kernelcap.modules-root:value=lib/modules
+option=env:var=ze.test.kernelcap.self-status:value=self-status
+
+tmpfs=proc/sys/kernel/osrelease:terminator=EOF_OSREL
+6.12.48+deb13-amd64
+EOF_OSREL
+
+tmpfs=proc/sys/kernel/modules_disabled:terminator=EOF_DISABLED
+0
+EOF_DISABLED
+
+# cls_matchall starts loaded; sch_tbf starts built-in; act_police succeeds via
+# fake-modprobe; sch_ingress fails to simulate a module not shipped on the host.
+tmpfs=proc/modules:terminator=EOF_MODULES
+cls_matchall 16384 0 - Live 0x0
+EOF_MODULES
+
+tmpfs=lib/modules/6.12.48+deb13-amd64/modules.builtin:terminator=EOF_BUILTIN
+kernel/net/sched/sch_tbf.ko
+EOF_BUILTIN
+
+tmpfs=os-release:terminator=EOF_DISTRO
+ID=debian
+EOF_DISTRO
+
+tmpfs=self-status:terminator=EOF_STATUS
+Name:	ze
+CapEff:	0000000000010000
+EOF_STATUS
+
+tmpfs=fake-modprobe:mode=755:terminator=EOF_MODPROBE
+#!/bin/sh
+set -eu
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+mod=""
+for arg in "$@"; do
+    mod="$arg"
+done
+if [ "$mod" = "sch_ingress" ]; then
+    printf 'modprobe: FATAL: Module sch_ingress not found in directory /lib/modules/6.12.48+deb13-amd64\n' >&2
+    exit 1
+fi
+printf '%s 16384 0 - Live 0x0\n' "$mod" >> "$dir/proc/modules"
+EOF_MODPROBE
+
+tmpfs=setup.sh:terminator=EOF_SETUP
+#!/bin/sh
+set -eu
+printf '%s/fake-modprobe\n' "$(pwd -P)" > proc/sys/kernel/modprobe
+EOF_SETUP
+
+tmpfs=policer.conf:terminator=EOF_CONF
+l2tp {
+    enabled false;
+    shaper {
+        qdisc-type tbf;
+        default-rate 10mbit;
+        upload-rate 2mbit;
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=sh setup.sh:exit=0
+
+# First run: human-readable output, exits 0 even though sch_ingress failed.
+cmd=foreground:seq=2:exec=ze kernel module load --config policer.conf:exit=0
+expect=stdout:contains=release=6.12.48+deb13-amd64
+expect=stdout:contains=identity=vendor
+expect=stdout:contains=vendor-family=debian
+expect=stdout:contains=act_police	loaded
+expect=stdout:contains=sch_ingress	failed
+expect=stdout:contains=Module sch_ingress not found
+expect=stdout:contains=cls_matchall	present
+expect=stdout:contains=sch_tbf	present
+
+# Second run: structured JSON via pipe; act_police is now present from step 2.
+cmd=foreground:seq=3:exec=ze kernel module load --config policer.conf | json:exit=0
+expect=stdout:contains="kernel-release": "6.12.48+deb13-amd64"
+expect=stdout:contains="kernel-identity": "vendor"
+expect=stdout:contains="vendor-family": "debian"
+expect=stdout:contains="precondition": "ok"
+expect=stdout:contains="modules": [
+expect=stdout:contains="module": "act_police"
+expect=stdout:contains="status": "present"
+expect=stdout:contains="module": "sch_ingress"
+expect=stdout:contains="status": "failed"
+
+# Invalid config path and unexpected positional argument exit non-zero.
+cmd=foreground:seq=4:exec=ze kernel module load --config does-not-exist.conf:exit=1
+expect=stderr:contains=cannot read configuration file
+
+cmd=foreground:seq=5:exec=ze kernel module load unexpected-arg:exit=1
+expect=stderr:contains=unexpected argument

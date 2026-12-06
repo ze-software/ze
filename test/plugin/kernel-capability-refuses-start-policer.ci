@@ -1,0 +1,62 @@
+# Test: ingress policer refuses start, doctor, and validate when CONFIG_NET_ACT_POLICE is absent
+# Question: When a configuration activates traffic-ingress-policer (`l2tp shaper`)
+#           on the kernel backend and traffic-ingress-policer is forced absent
+#           via ze.test.kernelcap.force, do `ze doctor`, `ze config validate`,
+#           and `ze start` all refuse with the shared enrolment verdict naming
+#           traffic-ingress-policer and CONFIG_NET_ACT_POLICE?
+#           A unit test checks ingressPolicerInUse in isolation; only running
+#           ze proves the enrolment is registered via init() and reaches doctor,
+#           config validate, and daemon start end to end.
+# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-19
+# VALIDATES: AC-19 (traffic-ingress-policer enrolment refuses start, validate,
+#            and doctor when CONFIG_NET_ACT_POLICE is absent).
+# PREVENTS: an ingress policer configuration starting silently on a kernel
+#           missing act_police / sch_ingress / cls_matchall.
+
+option=needs-linux
+option=env:var=ze.test.kernelcap.force:value=traffic-ingress-policer=absent,traffic-qdisc-tbf=present
+
+tmpfs=policer.conf:terminator=EOF_CONF
+l2tp {
+    enabled false;
+    shaper {
+        qdisc-type tbf;
+        default-rate 10mbit;
+        upload-rate 2mbit;
+    }
+}
+environment {
+    ntp {
+        enabled true;
+    }
+}
+EOF_CONF
+
+stdin=ze-bgp:terminator=EOF_START
+l2tp {
+    enabled false;
+    shaper {
+        qdisc-type tbf;
+        default-rate 10mbit;
+        upload-rate 2mbit;
+    }
+}
+EOF_START
+
+cmd=foreground:seq=1:exec=ze doctor --json config policer.conf:exit=1
+expect=stdout:contains=doctor-traffic-ingress-policer-unavailable
+expect=stdout:contains=traffic-ingress-policer
+expect=stdout:contains=CONFIG_NET_ACT_POLICE
+expect=stdout:contains=ze.test.kernelcap.force
+
+cmd=foreground:seq=2:exec=ze config validate policer.conf:exit=1
+expect=stdout:contains=configuration invalid:
+expect=stdout:contains=traffic-ingress-policer
+expect=stdout:contains=CONFIG_NET_ACT_POLICE
+
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=error: kernel capability:
+expect=stderr:contains=traffic-ingress-policer
+expect=stderr:contains=CONFIG_NET_ACT_POLICE
+expect=stderr:contains=l2tp shaper (ingress policer)

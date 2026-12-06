@@ -1,0 +1,120 @@
+# Test: `ze doctor --json` reports vendor-kernel module readiness and is silent on -ze
+# Question: Through the real `ze doctor --json config <file>` command, does the
+#           registered `kernel-modules` check report kernel identity, vendor
+#           family, modprobe path, all four per-module readiness states (loaded,
+#           built-in, loadable, not-shipped), loader faults (modprobe missing,
+#           modules_disabled=1, unrecognised distribution), and stay silent on
+#           a -ze kernel — all without executing modprobe?
+#           Unit tests call evaluateKernelModules directly; only the real CLI
+#           proves the check is registered in doctor, reads the zetest fixture
+#           overrides, and emits registered diagnostic codes.
+# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-16
+# VALIDATES: AC-16 (`ze doctor` kernel-modules check on vendor kernels and
+#            silence on -ze kernels, zero modprobe execs).
+# PREVENTS: missing doctor registration, wrong diagnostic codes, or noisy
+#           vendor-module diagnostics on Ze's own -ze kernel.
+
+option=needs-linux
+option=env:var=ze.test.doctor.procfs-root:value=proc
+option=env:var=ze.test.kernelcap.os-release:value=os-release
+option=env:var=ze.test.kernelcap.modules-root:value=lib/modules
+
+tmpfs=proc/sys/kernel/osrelease:terminator=EOF_OSREL
+6.12.48+deb13-amd64
+EOF_OSREL
+
+tmpfs=proc/sys/kernel/modules_disabled:terminator=EOF_DISABLED
+0
+EOF_DISABLED
+
+# Point modprobe at a missing absolute path for step 1 so loader-missing fires
+# alongside the four module readiness states.
+tmpfs=proc/sys/kernel/modprobe:terminator=EOF_MODPROBE_PATH
+/nonexistent/ze-test-modprobe
+EOF_MODPROBE_PATH
+
+# act_police = loaded, sch_tbf = built-in, sch_ingress = loadable,
+# cls_matchall = not-shipped.
+tmpfs=proc/modules:terminator=EOF_MODULES
+act_police 16384 0 - Live 0x0
+EOF_MODULES
+
+tmpfs=lib/modules/6.12.48+deb13-amd64/modules.builtin:terminator=EOF_BUILTIN
+kernel/net/sched/sch_tbf.ko
+EOF_BUILTIN
+
+tmpfs=lib/modules/6.12.48+deb13-amd64/modules.dep:terminator=EOF_DEP
+kernel/net/sched/sch_ingress.ko:
+EOF_DEP
+
+tmpfs=os-release:terminator=EOF_DISTRO
+ID=debian
+EOF_DISTRO
+
+tmpfs=doctor-modules.conf:terminator=EOF_CONF
+l2tp {
+    enabled false;
+    shaper {
+        qdisc-type tbf;
+        default-rate 10mbit;
+        upload-rate 2mbit;
+    }
+}
+environment {
+    ntp {
+        enabled true;
+    }
+}
+EOF_CONF
+
+tmpfs=switch-disabled-unknown.sh:terminator=EOF_SWITCH1
+#!/bin/sh
+set -eu
+printf '1\n' > proc/sys/kernel/modules_disabled
+printf 'ID=customos\n' > os-release
+EOF_SWITCH1
+
+tmpfs=switch-ze-kernel.sh:terminator=EOF_SWITCH2
+#!/bin/sh
+set -eu
+printf '7.3-ze\n' > proc/sys/kernel/osrelease
+printf '0\n' > proc/sys/kernel/modules_disabled
+cat > proc/modules <<'MODS'
+act_police 16384 0 - Live 0x0
+sch_ingress 16384 0 - Live 0x0
+cls_matchall 16384 0 - Live 0x0
+sch_tbf 16384 0 - Live 0x0
+MODS
+EOF_SWITCH2
+
+# Step 1: Debian vendor kernel with all four module states + missing modprobe.
+cmd=foreground:seq=1:exec=ze doctor --json config doctor-modules.conf:exit=1
+expect=stdout:contains=doctor-kernel-module-status
+expect=stdout:contains=kernel-identity=vendor
+expect=stdout:contains=vendor-family=debian
+expect=stdout:contains=act_police
+expect=stdout:contains=is loaded
+expect=stdout:contains=sch_tbf
+expect=stdout:contains=is built-in
+expect=stdout:contains=sch_ingress
+expect=stdout:contains=is loadable
+expect=stdout:contains=doctor-kernel-module-not-shipped
+expect=stdout:contains=cls_matchall
+expect=stdout:contains=is not-shipped
+expect=stdout:contains=doctor-kernel-module-loader-missing
+expect=stdout:contains=sudo apt install kmod
+
+# Step 2: modules_disabled=1 and unrecognised distribution ID.
+cmd=foreground:seq=2:exec=sh switch-disabled-unknown.sh:exit=0
+cmd=foreground:seq=3:exec=ze doctor --json config doctor-modules.conf:exit=1
+expect=stdout:contains=doctor-kernel-modules-disabled
+expect=stdout:contains=doctor-kernel-unrecognised-distribution
+expect=stdout:contains=customos
+
+# Step 3: -ze kernel emits zero kernel-modules rows.
+cmd=foreground:seq=4:exec=sh switch-ze-kernel.sh:exit=0
+cmd=foreground:seq=5:exec=ze doctor --json config doctor-modules.conf:exit=0
+reject=stdout:contains=doctor-kernel-module-status
+reject=stdout:contains=doctor-kernel-module-not-shipped
+reject=stdout:contains=doctor-kernel-modules-disabled
+reject=stdout:contains=doctor-kernel-module-loader-missing

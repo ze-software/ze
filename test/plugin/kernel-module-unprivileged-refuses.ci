@@ -1,0 +1,78 @@
+# Test: unprivileged daemon on a vendor kernel refuses start with modprobe lines
+# Question: When ze starts on a vendor Linux kernel without CAP_SYS_MODULE and
+#           a configured capability's modules are absent, does ze refuse start
+#           without executing modprobe, name the capability and CAP_SYS_MODULE,
+#           and list each `sudo modprobe -- <module>` command?
+#           A unit test checks render.go in isolation; only running the real ze
+#           daemon proves runYANGConfig publishes the PreconditionNoCapability
+#           record, skips exec, and formats the full opererr refusal on stderr.
+# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-7
+# VALIDATES: AC-7 (unprivileged start refusal without executing modprobe).
+# PREVENTS: unprivileged ze invoking modprobe and failing with raw permission
+#           errors instead of actionable `sudo modprobe -- <module>` commands.
+
+option=needs-linux
+option=env:var=ze.test.doctor.procfs-root:value=proc
+option=env:var=ze.test.kernelcap.os-release:value=os-release
+option=env:var=ze.test.kernelcap.modules-root:value=lib/modules
+option=env:var=ze.test.kernelcap.self-status:value=self-status
+
+tmpfs=proc/sys/kernel/osrelease:terminator=EOF_OSREL
+6.12.48+deb13-amd64
+EOF_OSREL
+
+tmpfs=proc/sys/kernel/modules_disabled:terminator=EOF_DISABLED
+0
+EOF_DISABLED
+
+tmpfs=proc/modules:terminator=EOF_MODULES
+EOF_MODULES
+
+tmpfs=lib/modules/6.12.48+deb13-amd64/modules.builtin:terminator=EOF_BUILTIN
+EOF_BUILTIN
+
+tmpfs=os-release:terminator=EOF_DISTRO
+ID=debian
+EOF_DISTRO
+
+# Zero effective capabilities: CAP_SYS_MODULE (bit 16) is absent.
+tmpfs=self-status:terminator=EOF_STATUS
+Name:	ze
+CapEff:	0000000000000000
+EOF_STATUS
+
+tmpfs=fake-modprobe:mode=755:terminator=EOF_MODPROBE
+#!/bin/sh
+set -eu
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+printf '%s\n' "$*" >> "$dir/modprobe.log"
+EOF_MODPROBE
+
+tmpfs=setup.sh:terminator=EOF_SETUP
+#!/bin/sh
+set -eu
+printf '%s/fake-modprobe\n' "$(pwd -P)" > proc/sys/kernel/modprobe
+EOF_SETUP
+
+stdin=ze-bgp:terminator=EOF_CONF
+l2tp {
+    enabled false;
+    shaper {
+        qdisc-type tbf;
+        default-rate 10mbit;
+        upload-rate 2mbit;
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=sh setup.sh:exit=0
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=error: kernel capability:
+expect=stderr:contains=traffic-ingress-policer
+expect=stderr:contains=CAP_SYS_MODULE
+expect=stderr:contains=sudo modprobe -- act_police
+expect=stderr:contains=sudo modprobe -- sch_ingress
+expect=stderr:contains=sudo modprobe -- cls_matchall
+expect=stderr:contains=sudo modprobe -- sch_tbf
+expect=file:path=modprobe.log:absent=true

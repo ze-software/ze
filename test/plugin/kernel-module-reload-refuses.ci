@@ -1,0 +1,132 @@
+# Test: reloading into a feature whose vendor kernel module is absent refuses cleanly
+# Question: When a running ze daemon on a vendor Linux kernel without
+#           CAP_SYS_MODULE receives a reload adding a feature whose modules are
+#           not loaded, does runReloadContext refuse without executing modprobe,
+#           name the capability and exact `sudo modprobe -- <module>` commands
+#           plus the reload remedy, and keep the running configuration serving?
+#           A unit test calls RefuseForReload directly; only a live daemon
+#           SIGHUP reload proves runReloadContext rejects the candidate before
+#           ReloadConfig while keeping the previous running config intact.
+# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-13
+# VALIDATES: AC-13 (reload refusal on vendor kernel without CAP_SYS_MODULE, zero
+#            modprobe calls, running configuration preserved).
+# PREVENTS: live reload installing a feature whose kernel module is missing or
+#           disrupting the active configuration on refusal.
+
+option=needs-linux
+option=timeout:value=60s
+option=env:var=ze.test.doctor.procfs-root:value=proc
+option=env:var=ze.test.kernelcap.os-release:value=os-release
+option=env:var=ze.test.kernelcap.modules-root:value=lib/modules
+option=env:var=ze.test.kernelcap.self-status:value=self-status
+
+tmpfs=proc/sys/kernel/osrelease:terminator=EOF_OSREL
+6.12.48+deb13-amd64
+EOF_OSREL
+
+tmpfs=proc/sys/kernel/modules_disabled:terminator=EOF_DISABLED
+0
+EOF_DISABLED
+
+tmpfs=proc/modules:terminator=EOF_MODULES
+EOF_MODULES
+
+tmpfs=lib/modules/6.12.48+deb13-amd64/modules.builtin:terminator=EOF_BUILTIN
+EOF_BUILTIN
+
+tmpfs=os-release:terminator=EOF_DISTRO
+ID=debian
+EOF_DISTRO
+
+tmpfs=self-status:terminator=EOF_STATUS
+Name:	ze
+CapEff:	0000000000000000
+EOF_STATUS
+
+tmpfs=fake-modprobe:mode=755:terminator=EOF_MODPROBE
+#!/bin/sh
+set -eu
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+printf '%s\n' "$*" >> "$dir/modprobe.log"
+EOF_MODPROBE
+
+tmpfs=setup.sh:terminator=EOF_SETUP
+#!/bin/sh
+set -eu
+printf '%s/fake-modprobe\n' "$(pwd -P)" > proc/sys/kernel/modprobe
+EOF_SETUP
+
+# Initial config: no module-backed features in use, so start succeeds.
+stdin=ze-bgp:terminator=EOF_CONF1
+bus {
+    endpoint live-stages {
+        external {
+            run "le test fixture reload/live-stages stages.script";
+        }
+        encoding json;
+    }
+}
+
+bgp {
+    router-id 1.2.3.4;
+    session {
+        asn {
+            local 65000;
+        }
+    }
+}
+EOF_CONF1
+
+# Reload candidate: changes router-id and adds l2tp shaper (ingress policer).
+# The plugin block stays byte-identical so the live-stages observer stays up.
+tmpfs=config2.conf:terminator=EOF_CONF2
+bus {
+    endpoint live-stages {
+        external {
+            run "le test fixture reload/live-stages stages.script";
+        }
+        encoding json;
+    }
+}
+
+bgp {
+    router-id 5.6.7.8;
+    session {
+        asn {
+            local 65000;
+        }
+    }
+}
+
+l2tp {
+    enabled false;
+    shaper {
+        qdisc-type tbf;
+        default-rate 10mbit;
+        upload-rate 2mbit;
+    }
+}
+EOF_CONF2
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+has show config running => 1.2.3.4
+reload config2.conf
+has show config running => 1.2.3.4
+lacks show config running => 5.6.7.8
+lacks show config running => shaper
+say KERNEL-MODULE-RELOAD-REFUSED: running config intact
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=sh setup.sh:exit=0
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=stderr:contains=reload: kernel capability:
+expect=stderr:contains=traffic-ingress-policer
+expect=stderr:contains=the running daemon does not hold CAP_SYS_MODULE to load kernel modules during reload
+expect=stderr:contains=sudo modprobe -- act_police
+expect=stderr:contains=sudo modprobe -- sch_ingress
+expect=stderr:contains=sudo modprobe -- cls_matchall
+expect=stderr:contains=sudo modprobe -- sch_tbf
+expect=stderr:contains=reload ze once the modules are loaded
+expect=stderr:contains=KERNEL-MODULE-RELOAD-REFUSED: running config intact
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+expect=file:path=modprobe.log:absent=true

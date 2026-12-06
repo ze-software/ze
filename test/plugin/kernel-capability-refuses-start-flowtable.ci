@@ -1,0 +1,66 @@
+# Test: firewall flowtable refuses start, doctor, and validate when kernel offload is absent
+# Question: When a firewall table declares a flowtable on the kernel backend and
+#           firewall-flowtable is forced absent via ze.test.kernelcap.force, do
+#           `ze doctor`, `ze config validate`, and `ze start` all refuse with
+#           the shared enrolment verdict naming firewall-flowtable and
+#           CONFIG_NFT_FLOW_OFFLOAD?
+#           A unit test checks firewallFlowtableInUse in isolation; only running
+#           ze proves the enrolment is registered via init() and reaches doctor,
+#           config validate, and daemon start end to end.
+# Spec: plan/release/delivery/spec-ze-loads-kernel-modules-on-vendor-kernels.md AC-18
+# VALIDATES: AC-18 (firewall-flowtable enrolment refuses start, validate, and
+#            doctor when CONFIG_NFT_FLOW_OFFLOAD is absent).
+# PREVENTS: a firewall flowtable configuration starting silently on a kernel
+#           missing nf_flow_table / nf_flow_table_inet / nft_flow_offload.
+
+option=needs-linux
+option=env:var=ze.test.kernelcap.force:value=firewall-flowtable=absent,firewall-nftables=present
+
+tmpfs=flowtable.conf:terminator=EOF_CONF
+firewall {
+    table wan {
+        family inet;
+        flowtable ft0 {
+            hook ingress;
+            priority 0;
+            device [ eth0 ];
+        }
+    }
+}
+environment {
+    ntp {
+        enabled true;
+    }
+}
+EOF_CONF
+
+stdin=ze-bgp:terminator=EOF_START
+firewall {
+    table wan {
+        family inet;
+        flowtable ft0 {
+            hook ingress;
+            priority 0;
+            device [ eth0 ];
+        }
+    }
+}
+EOF_START
+
+cmd=foreground:seq=1:exec=ze doctor --json config flowtable.conf:exit=1
+expect=stdout:contains=doctor-firewall-flowtable-unavailable
+expect=stdout:contains=firewall-flowtable
+expect=stdout:contains=CONFIG_NFT_FLOW_OFFLOAD
+expect=stdout:contains=ze.test.kernelcap.force
+
+cmd=foreground:seq=2:exec=ze config validate flowtable.conf:exit=1
+expect=stdout:contains=configuration invalid:
+expect=stdout:contains=firewall-flowtable
+expect=stdout:contains=CONFIG_NFT_FLOW_OFFLOAD
+
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=error: kernel capability:
+expect=stderr:contains=firewall-flowtable
+expect=stderr:contains=CONFIG_NFT_FLOW_OFFLOAD
+expect=stderr:contains=firewall table flowtable
