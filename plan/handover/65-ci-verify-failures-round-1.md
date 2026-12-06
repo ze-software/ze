@@ -382,9 +382,22 @@ Written and judged, uncommitted, tests green unless noted:
   and filter_path_asn tests, docs route-policy.md / bgp-policy.md /
   filter-path-asn.md: green. Plus the withdrawal rule (a statement judges only
   announced prefixes, RFC 4271 s9/s4.3; `statement_withdrawn_test.go`):
-  unrun; `TestBGPMatchPrefixListParity` three cases owe a judge verdict (agent
-  running at handoff); docs filter-irr.md + `keepWithdrawals` comment being
-  corrected; `nlrisplit.LabeledPrefix(..., true)` maybe dead.
+  unrun. Judge APPROVED `filter_prefix.TestBGPMatchPrefixListParity` (ledger
+  row recorded) but the edits are NOT applied yet, in
+  `internal/component/bgp/plugins/filter_prefix/bgp_condition_test.go`:
+  "denied withdrawal beside accepted announce" (~143) → `accepted,
+  sdk.FilterAccept, nil`; "denied withdrawal only" (~145) → `sdk.FilterAccept,
+  nil`; "labeled denied withdrawal beside accepted announce" (~162-164) →
+  `sdk.FilterAccept, nil`; replace ~165 with `{"labeled denied withdrawal
+  only, zero Compatibility", nil, mpUnreach(1, 4, labeled([]byte{0, 0, 0},
+  192, 0, 2)), nil, sdk.FilterAccept, nil}`; in
+  `TestBGPMatchLabeledAllocatesNothing` assert after the warm run (outside
+  AllocsPerRun) `NLRIDrops(NLRISectionMPReach)` == {7} and MPUnreach empty; in
+  `TestBGPMatchAllocatesNothing` `NLRIDrops(NLRISectionAnnounce)` == {4} and
+  Withdrawn empty; comments ~113-118, ~197-200, ~223-225 say a withdrawn
+  prefix passes unjudged and is never dropped. filter-irr.md and the
+  `keepWithdrawals` comment are corrected; `nlrisplit.LabeledPrefix`'s withdraw
+  parameter is live (in-package caller), keep it.
 - SSH login keeps the welcome (`cmd/ze/hub/session_factory.go` SetStartMode,
   `TestSessionFactoryOperationalLoginCarriesWelcome`) + fixtures
   monitor_remote_as_stream.go / plugin_fixture_10_process.go (trailers in
