@@ -187,11 +187,12 @@ func (cb *combinedBudget) allocatedBytes() int64 {
 //  1. Allocate from lowest block with free buffers (steady-state packs low,
 //     higher blocks drain and become collapse candidates).
 //  2. Grow a new block when Get() finds no free buffer (subject to budget).
-//  3. Collapse highest block (via tryCollapse) when fully returned and
-//     block below has >=50% free. Triggered externally by probedPool on a
-//     traffic-driven interval — no timer, no per-Return check.
+//  3. Collapse highest block (via tryCollapse or when Return() empties a block
+//     while more than one block exists) when fully returned and block below has
+//     >=50% free. Also triggered externally by probedPool on a traffic-driven
+//     interval — no timer.
 //
-// No permanent block. No speculative growth. No shrink-on-return.
+// No permanent block. No speculative growth.
 //
 // Thread-safe: one mutex protects all operations. This is acceptable
 // because Get() and Return() are O(1).
@@ -338,6 +339,9 @@ func (m *BufMux) Return(h BufHandle) {
 		return
 	}
 	b.put(h.idx)
+	if len(m.blocks) > 1 && b.fullyReturned() {
+		m.collapseLocked()
+	}
 	m.mu.Unlock()
 
 	// After the unlock: a woken reader's Get takes mu at once.
@@ -423,9 +427,11 @@ func (m *BufMux) collapseLocked() {
 			return
 		}
 
-		// Delete highest: trim slice. The removed element becomes
-		// unreachable and eligible for GC.
-		m.blocks = m.blocks[:len(m.blocks)-1]
+		// Delete highest: nil the tail slot before trimming so the slice's
+		// backing array does not pin the removed block in memory.
+		last := len(m.blocks) - 1
+		m.blocks[last] = nil
+		m.blocks = m.blocks[:last]
 		if m.budget != nil {
 			m.budget.releaseBytes(m.blockBytes())
 		}

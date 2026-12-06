@@ -603,6 +603,10 @@ func (p *Peer) runOnce() (runErr error) {
 		p.upSession = nil
 		p.upPhase = sessionUpUnspecified
 		p.mu.Unlock()
+		// Drop the static wire record after p.session is cleared and initial sync
+		// has joined, so a disconnected peer does not pin the ended *Session.
+		// Runs outside p.mu to respect the staticMu -> p.mu lock order.
+		p.clearStaticWire(session)
 	}()
 	// The preceding epoch joined its capture before this runOnce began. The
 	// selected Session's immutable input can now open and drain its own file.

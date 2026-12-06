@@ -669,9 +669,9 @@ type Peer struct {
 	// A route the configuration named and next-hop resolution refused never
 	// reaches it, and is never withdrawn.
 	//
-	// The session pointer is what retires the record: a new connection has been
-	// sent nothing, so a set recorded against the previous session answers "this
-	// connection holds nothing" without a teardown hook to clear it.
+	// The session pointer guards concurrent reloads during transitions, and
+	// Peer.clearStaticWire clears this record on session teardown (Peer.runOnce)
+	// so a disconnected peer does not pin the ended *Session in memory.
 	staticWire staticWireSet
 
 	// reactor is set when peer is added to reactor.

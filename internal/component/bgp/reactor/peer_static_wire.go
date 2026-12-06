@@ -24,12 +24,24 @@ import (
 // The session pointer is half of the value rather than a detail: RFC 4271
 // Section 4.3 scopes "previously advertised" to one BGP speaker connection, so a
 // set recorded on a connection that has gone says nothing about the one running
-// now. Comparing the pointer is what retires the record, and it needs no hook on
-// teardown to do it.
+// now. Comparing the pointer guards concurrent reloads during transitions, and
+// Peer.clearStaticWire clears the record on session teardown (Peer.runOnce) so
+// a disconnected peer does not pin the ended *Session in memory.
 type staticWireSet struct {
 	session  *Session
 	routes   []StaticRoute
 	nextHops map[string]netip.Addr // Sent next hop per RouteKey(), used by withdrawStaticRoutes when resolution fails.
+}
+
+// clearStaticWire drops the static wire record for session so a disconnected
+// peer does not pin the ended *Session and its per-session tables in memory.
+// Caller MUST NOT hold p.mu (lock order is staticMu then p.mu).
+func (p *Peer) clearStaticWire(session *Session) {
+	p.staticMu.Lock()
+	defer p.staticMu.Unlock()
+	if p.staticWire.session == session {
+		p.staticWire = staticWireSet{}
+	}
 }
 
 // recordStaticWireNextHops merges sentNH into Peer.staticWire.nextHops.

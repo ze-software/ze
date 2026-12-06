@@ -1,6 +1,7 @@
 package seqmap
 
 import (
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -596,4 +597,94 @@ func TestPutKeepsTheLogSorted(t *testing.T) {
 		return true
 	})
 	assert.Equal(t, []uint64{5, 40, 41, 55, 60, 10}, got, "the replaced key moved to its new sequence")
+}
+
+// TestReclaimOnDeleteAfterLargePeak verifies that draining a map that reached
+// reclaimMinPeak replaces its backing Go map so bucket storage can be freed.
+//
+// VALIDATES: Delete replaces m.items, clears m.log, and resets dead and peakItems
+// when the last entry leaves a map that grew to at least reclaimMinPeak.
+// PREVENTS: Go map bucket arrays remaining allocated at peak route-table capacity
+// after all routes are withdrawn.
+func TestReclaimOnDeleteAfterLargePeak(t *testing.T) {
+	m := New[int, int]()
+	for i := range reclaimMinPeak {
+		m.Put(i, uint64(i+1), i)
+	}
+	beforePtr := reflect.ValueOf(m.items).Pointer()
+	require.Equal(t, reclaimMinPeak, m.peakItems)
+
+	for i := range reclaimMinPeak {
+		require.True(t, m.Delete(i))
+	}
+
+	assert.Equal(t, 0, m.Len())
+	assert.Nil(t, m.log)
+	assert.Equal(t, 0, m.dead)
+	assert.Equal(t, 0, m.peakItems)
+	assert.NotEqual(t, beforePtr, reflect.ValueOf(m.items).Pointer(),
+		"items map must be replaced after draining from a large peak")
+
+	// Map remains usable after reclaim.
+	m.Put(42, 9999, 420)
+	v, ok := m.Get(42)
+	require.True(t, ok)
+	assert.Equal(t, 420, v)
+}
+
+// TestReclaimOnClearAfterLargePeak verifies Clear replaces m.items after a large peak.
+//
+// VALIDATES: Clear replaces m.items and resets peakItems when peakItems >= reclaimMinPeak.
+// PREVENTS: Clear leaving peak-sized Go map buckets pinned on the heap.
+func TestReclaimOnClearAfterLargePeak(t *testing.T) {
+	m := New[int, int]()
+	for i := range reclaimMinPeak {
+		m.Put(i, uint64(i+1), i)
+	}
+	beforePtr := reflect.ValueOf(m.items).Pointer()
+
+	m.Clear()
+
+	assert.Equal(t, 0, m.Len())
+	assert.Nil(t, m.log)
+	assert.Equal(t, 0, m.dead)
+	assert.Equal(t, 0, m.peakItems)
+	assert.NotEqual(t, beforePtr, reflect.ValueOf(m.items).Pointer(),
+		"Clear must replace items map after a large peak")
+}
+
+// TestNoReclaimBelowPeakThreshold verifies small maps keep their backing map.
+//
+// VALIDATES: Maps below reclaimMinPeak reuse their backing map across drain and Clear.
+// PREVENTS: Unnecessary map reallocations on small churn workloads.
+func TestNoReclaimBelowPeakThreshold(t *testing.T) {
+	m := New[int, int]()
+	const small = 64
+	for i := range small {
+		m.Put(i, uint64(i+1), i)
+	}
+	beforePtr := reflect.ValueOf(m.items).Pointer()
+
+	for i := range small {
+		require.True(t, m.Delete(i))
+	}
+	assert.Equal(t, beforePtr, reflect.ValueOf(m.items).Pointer())
+
+	for i := range small {
+		m.Put(i, uint64(small+i+1), i)
+	}
+	m.Clear()
+	assert.Equal(t, beforePtr, reflect.ValueOf(m.items).Pointer())
+}
+
+// TestNilMapLenAndGet verifies nil *Map behaves like a nil Go map for Len and Get.
+//
+// VALIDATES: Len returns 0 and Get returns zero, false on a nil *Map.
+// PREVENTS: Nil-pointer panics when callers read an absent peer's map entry.
+func TestNilMapLenAndGet(t *testing.T) {
+	var m *Map[string, int]
+	assert.Equal(t, 0, m.Len())
+	v, ok := m.Get("missing")
+	assert.False(t, ok)
+	assert.Zero(t, v)
 }

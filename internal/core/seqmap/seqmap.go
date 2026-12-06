@@ -9,6 +9,10 @@ import "sort"
 // compactMinLog is the minimum log size before auto-compaction is considered.
 const compactMinLog = 256
 
+// reclaimMinPeak is the peak live-entry count at or above which an emptied map
+// replaces its backing Go map so runtime map buckets can be collected by GC.
+const reclaimMinPeak = 1024
+
 type entry[K comparable, V any] struct {
 	key  K
 	seq  uint64
@@ -30,9 +34,10 @@ type entry[K comparable, V any] struct {
 // per-UPDATE path under an exclusive lock, so paying a short insert on the rare
 // out-of-order arrival is far cheaper than dropping that walk to a full scan.
 type Map[K comparable, V any] struct {
-	items map[K]*entry[K, V]
-	log   []*entry[K, V]
-	dead  int
+	items     map[K]*entry[K, V]
+	log       []*entry[K, V]
+	dead      int
+	peakItems int
 }
 
 // New creates an empty Map.
@@ -55,6 +60,9 @@ func (m *Map[K, V]) Put(key K, seq uint64, value V) {
 	}
 	e := &entry[K, V]{key: key, seq: seq, val: value, live: true}
 	m.items[key] = e
+	if len(m.items) > m.peakItems {
+		m.peakItems = len(m.items)
+	}
 	m.insertLog(e)
 	m.maybeCompact()
 }
@@ -83,12 +91,23 @@ func (m *Map[K, V]) Delete(key K) bool {
 	e.live = false
 	m.dead++
 	delete(m.items, key)
+	if len(m.items) == 0 && m.peakItems >= reclaimMinPeak {
+		m.items = make(map[K]*entry[K, V])
+		m.log = nil
+		m.dead = 0
+		m.peakItems = 0
+		return true
+	}
 	m.maybeCompact()
 	return true
 }
 
 // Get retrieves a value by key. Returns the value and true if found.
 func (m *Map[K, V]) Get(key K) (V, bool) {
+	if m == nil {
+		var zero V
+		return zero, false
+	}
 	e, ok := m.items[key]
 	if !ok {
 		var zero V
@@ -97,14 +116,23 @@ func (m *Map[K, V]) Get(key K) (V, bool) {
 	return e.val, true
 }
 
-// Len returns the number of live entries.
+// Len returns the number of live entries. A nil map has zero entries.
 func (m *Map[K, V]) Len() int {
+	if m == nil {
+		return 0
+	}
 	return len(m.items)
 }
 
-// Clear removes all entries and resets internal state.
+// Clear removes all entries and resets internal state. When the map grew to at
+// least reclaimMinPeak entries, items is replaced so Go can collect its buckets.
 func (m *Map[K, V]) Clear() {
-	clear(m.items)
+	if m.peakItems >= reclaimMinPeak {
+		m.items = make(map[K]*entry[K, V])
+		m.peakItems = 0
+	} else {
+		clear(m.items)
+	}
 	m.log = nil
 	m.dead = 0
 }
