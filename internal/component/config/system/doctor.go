@@ -130,7 +130,7 @@ var systemDoctorChecks = []diagnostic.DoctorCheck{{
 	Component:    doctorComponentSystem,
 	Dependencies: []string{doctorDependencyConfigTree},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
-	Codes:        []string{codeConfigPlatformMismatch},
+	Codes:        []string{codeConfigPlatformMismatch, codeUpdatePackageManaged},
 	Check:        checkUpdateBackendConfig,
 }, {
 	Name:         "install-method",
@@ -361,26 +361,89 @@ func checkImageVerification(ctx diagnostic.DoctorCheckContext) []diagnostic.Diag
 	}}
 }
 
+const fixDeleteUpdateAutoApply = "delete system update-check auto-apply"
+
 // checkUpdateBackendConfig warns when a gokrazy appliance carries an
-// update-check block: gokrazy manages the image, so the block is ignored
-// (backend_gokrazy.go).
+// update-check block (gokrazy manages the image, so the block is ignored), or
+// when system update-check auto-apply is enabled on a package-managed install
+// (deb, rpm, homebrew, or fail-closed marker), where self-updates are refused
+// in favor of the host package manager.
 func checkUpdateBackendConfig(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	if ctx.Platform == nil || ctx.Platform.Type != host.PlatformGokrazy {
-		return nil
-	}
 	tree := doctorTree(ctx)
 	if tree == nil {
 		return nil
 	}
-	if updateCheckBlock(tree) == nil {
+	uc := updateCheckBlock(tree)
+	if uc == nil {
 		return nil
 	}
-	return []diagnostic.Diagnostic{{
-		Code:     codeConfigPlatformMismatch,
+	if ctx.Platform != nil {
+		if ctx.Platform.Type == host.PlatformGokrazy {
+			return []diagnostic.Diagnostic{{
+				Code:     codeConfigPlatformMismatch,
+				Severity: diagnostic.SeverityWarning,
+				Message:  "system update-check config is ignored on gokrazy; image updates are managed by gokrazy",
+				Path:     "system/update-check",
+			}}
+		}
+	}
+
+	autoApply, ok := uc.Get("auto-apply")
+	// refuse-by-default: guards systemDoctorChecks -- unset auto-apply defaults to false in YANG and enables no in-place binary replacement
+	if !ok {
+		return nil
+	}
+	if autoApply != boolTrue {
+		return nil
+	}
+
+	method, markerPath, methodErr := resolveInstallMethod()
+	if methodErr == nil && method == "" {
+		return nil
+	}
+	return []diagnostic.Diagnostic{updatePackageManagedDiagnostic(method, markerPath, methodErr)}
+}
+
+func updatePackageManagedDiagnostic(method, markerPath string, methodErr error) diagnostic.Diagnostic {
+	var tb textbuf.Buffer
+	tb.Str("system update-check auto-apply is incompatible with ")
+	if methodErr != nil {
+		tb.Str("fail-closed package-managed installs (cannot determine install method")
+		if markerPath != "" {
+			tb.Str(" at ").Str(markerPath)
+		}
+		tb.Str(": ").Err(methodErr).Str(")")
+	} else {
+		tb.Str("package-managed (").Str(method).Str(") installs")
+	}
+	tb.Str("; Ze refuses automatic in-place binary replacement to preserve package ownership. Remove it with `")
+	tb.Str(fixDeleteUpdateAutoApply).Str("`")
+	if upgradeCmd := packageUpgradeCommand(method); upgradeCmd == "" {
+		tb.Str(" and upgrade through the host package manager (`").
+			Str(fixUpgradeDeb).Str("` or `").Str(fixUpgradeRPM).Str("`)")
+	} else {
+		tb.Str(" and upgrade through the package manager with `").Str(upgradeCmd).Str("`")
+	}
+	return diagnostic.Diagnostic{
+		Code:     codeUpdatePackageManaged,
 		Severity: diagnostic.SeverityWarning,
-		Message:  "system update-check config is ignored on gokrazy; image updates are managed by gokrazy",
-		Path:     "system/update-check",
-	}}
+		Message:  tb.String(),
+		Path:     "system/update-check/auto-apply",
+		Fix:      fixDeleteUpdateAutoApply,
+	}
+}
+
+func packageUpgradeCommand(method string) string {
+	switch method {
+	case installlayout.InstallMethodDeb:
+		return fixUpgradeDeb
+	case installlayout.InstallMethodRPM:
+		return fixUpgradeRPM
+	case installlayout.InstallMethodHomebrew:
+		return fixUpgradeHomebrew
+	default:
+		return ""
+	}
 }
 
 // checkInstallMethod reports how this Ze binary was installed (deb, rpm,

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -45,8 +46,25 @@ const (
 	pkgLauncherPath    = "/usr/bin/ze"
 	pkgConfigDir       = "/etc/ze"
 	pkgSystemdUnitPath = "/usr/lib/systemd/system/ze.service"
+	pkgSysusersPath    = "/usr/lib/sysusers.d/ze.conf"
+	pkgTmpfilesZePath  = "/usr/lib/tmpfiles.d/ze.conf"
+	pkgTmpfilesPkgPath = "/usr/lib/tmpfiles.d/ze-package.conf"
+	pkgBashCompPath    = "/usr/share/bash-completion/completions/ze"
+	pkgFishCompPath    = "/usr/share/fish/vendor_completions.d/ze.fish"
+	pkgDebZshCompPath  = "/usr/share/zsh/vendor-completions/_ze"
+	pkgRPMZshCompPath  = "/usr/share/zsh/site-functions/_ze"
+	pkgRPMLicensePath  = "/usr/share/licenses/ze/LICENSE"
+	pkgRPMPresetPath   = "/usr/lib/systemd/system-preset/50-ze.preset"
 	pkgInstallMethod   = "/usr/share/ze/install-method"
 	pkgCopyrightPath   = "/usr/share/doc/ze/copyright"
+
+	pkgSysusersContent    = "g ze - -\nu ze - \"Ze Network OS\" /etc/ze /usr/sbin/nologin\n"
+	pkgTmpfilesZeContent  = "d /etc/ze 0700 ze ze -\n"
+	pkgTmpfilesPkgContent = "d /var/lib/ze-package 0700 root root -\n"
+	pkgRPMPresetContent   = "enable ze.service\n"
+
+	debDepends    = "passwd"
+	debRecommends = "systemd"
 
 	arMagicHeader = "!<arch>\n"
 	arFileMode    = "100644"
@@ -65,21 +83,23 @@ const (
 // PackageOptions supplies all inputs required to assemble a deterministic
 // Debian (.deb) or RPM (.rpm) package for one Linux release target.
 type PackageOptions struct {
-	Tag        string
-	Target     Target
-	BinaryPath string
-	License    []byte
-	Readme     []byte
-	ModulesTxt []byte
-	Launcher   []byte
-	CommitTime time.Time
-	GPGSigner  GPGSigner
+	Tag         string
+	Target      Target
+	BinaryPath  string
+	License     []byte
+	Readme      []byte
+	ModulesTxt  []byte
+	Launcher    []byte
+	Completions PackageCompletions
+	CommitTime  time.Time
+	GPGSigner   GPGSigner
 }
 
 type packageFile struct {
 	absPath string
 	mode    int64
 	body    []byte
+	rpmType rpmpack.FileType
 }
 
 // DebName returns the canonical Debian package filename for tag and target,
@@ -238,7 +258,7 @@ func validatePackageOptions(opts *PackageOptions, method string) error {
 			targetsCommand,
 		)
 	}
-	return nil
+	return ValidatePackageCompletions(opts.Completions)
 }
 
 func buildPackagePayload(opts *PackageOptions, method string) ([]packageFile, error) {
@@ -259,25 +279,71 @@ func buildPackagePayload(opts *PackageOptions, method string) ([]packageFile, er
 	files := []packageFile{
 		{absPath: pkgLauncherPath, mode: archiveExecMode, body: opts.Launcher},
 		{absPath: pkgSystemdUnitPath, mode: archiveFileMode, body: PackageUnitContent()},
+		{absPath: pkgSysusersPath, mode: archiveFileMode, body: []byte(pkgSysusersContent)},
+		{absPath: pkgTmpfilesZePath, mode: archiveFileMode, body: []byte(pkgTmpfilesZeContent)},
+		{absPath: pkgTmpfilesPkgPath, mode: archiveFileMode, body: []byte(pkgTmpfilesPkgContent)},
 		{absPath: versionDir + "/LICENSE", mode: archiveFileMode, body: opts.License},
 		{absPath: versionDir + "/README.md", mode: archiveFileMode, body: opts.Readme},
 		{absPath: versionDir + "/" + installlayout.BinaryName, mode: archiveExecMode, body: binaryBytes},
-		{absPath: pkgCopyrightPath, mode: archiveFileMode, body: RenderPackageCopyright(opts.License, opts.ModulesTxt)},
+		{absPath: pkgBashCompPath, mode: archiveFileMode, body: opts.Completions.Bash},
+		{absPath: pkgFishCompPath, mode: archiveFileMode, body: opts.Completions.Fish},
 		{absPath: pkgInstallMethod, mode: archiveFileMode, body: []byte(method + "\n")},
+	}
+	switch method {
+	case installlayout.InstallMethodDeb:
+		files = append(files,
+			packageFile{absPath: pkgCopyrightPath, mode: archiveFileMode, body: RenderPackageCopyright(opts.License, opts.ModulesTxt)},
+			packageFile{absPath: pkgDebZshCompPath, mode: archiveFileMode, body: opts.Completions.Zsh},
+		)
+	case installlayout.InstallMethodRPM:
+		files = append(files,
+			packageFile{absPath: pkgRPMPresetPath, mode: archiveFileMode, body: []byte(pkgRPMPresetContent)},
+			packageFile{absPath: pkgRPMLicensePath, mode: archiveFileMode, body: opts.License, rpmType: rpmpack.LicenceFile},
+			packageFile{absPath: pkgRPMZshCompPath, mode: archiveFileMode, body: opts.Completions.Zsh},
+		)
 	}
 	slices.SortFunc(files, func(a, b packageFile) int {
 		return cmp.Compare(a.absPath, b.absPath)
 	})
 	for i := range files {
-		if strings.Contains(strings.ToLower(files[i].absPath), "vpp") {
-			return nil, opererr.New(
-				"forbidden VPP path in release package: "+files[i].absPath,
-				"First-release packages must carry no VPP files (AC-56).",
-				targetsCommand,
-			)
+		if err := validatePackageFilePath(files[i].absPath); err != nil {
+			return nil, err
 		}
 	}
 	return files, nil
+}
+
+func validatePackageFilePath(absPath string) error {
+	lower := strings.ToLower(absPath)
+	if strings.Contains(lower, "vpp") {
+		return opererr.New(
+			"forbidden VPP path in release package: "+absPath,
+			"First-release packages must carry no VPP files (AC-56).",
+			targetsCommand,
+		)
+	}
+	if strings.HasPrefix(lower, "/etc/ze") {
+		return opererr.New(
+			"forbidden daemon config path in release package: "+absPath,
+			"Release packages must never embed /etc/ze configuration or credentials (AC-6).",
+			targetsCommand,
+		)
+	}
+	if strings.HasPrefix(lower, "/etc/apt") {
+		return opererr.New(
+			"forbidden repository config path in release package: "+absPath,
+			"First-release packages must carry no repository configuration or keys (AC-6).",
+			targetsCommand,
+		)
+	}
+	if strings.HasPrefix(lower, "/etc/yum.repos.d") {
+		return opererr.New(
+			"forbidden repository config path in release package: "+absPath,
+			"First-release packages must carry no repository configuration or keys (AC-6).",
+			targetsCommand,
+		)
+	}
+	return nil
 }
 
 // WriteDebPackage builds a byte-reproducible Debian binary package (.deb) at
@@ -294,7 +360,7 @@ func WriteDebPackage(destPath string, opts *PackageOptions) error {
 	if err != nil {
 		return err
 	}
-	dataTarGz, err := buildDebDataTarGz(opts.Tag, files, modTime)
+	dataTarGz, err := buildDebDataTarGz(files, modTime)
 	if err != nil {
 		return err
 	}
@@ -328,6 +394,8 @@ func buildDebControlTarGz(opts *PackageOptions, files []packageFile, modTime tim
 	control.Str("Installed-Size: ").Int(installedKiB).Byte('\n')
 	control.Str("Section: net\n")
 	control.Str("Priority: optional\n")
+	control.Str("Depends: ").Str(debDepends).Byte('\n')
+	control.Str("Recommends: ").Str(debRecommends).Byte('\n')
 	control.Str("Homepage: ").Str(pkgHomepage).Byte('\n')
 	control.Str("Description: ").Str(pkgSummary).Byte('\n')
 	control.Byte(' ').Str(pkgDescription).Byte('\n')
@@ -345,6 +413,7 @@ func buildDebControlTarGz(opts *PackageOptions, files []packageFile, modTime tim
 		{name: "./md5sums", mode: archiveFileMode, body: []byte(md5sums.String())},
 		{name: "./postinst", mode: archiveExecMode, body: []byte(scripts.PostInstall)},
 		{name: "./postrm", mode: archiveExecMode, body: []byte(scripts.PostRemove)},
+		{name: "./preinst", mode: archiveExecMode, body: []byte(scripts.PreInstall)},
 		{name: "./prerm", mode: archiveExecMode, body: []byte(scripts.PreRemove)},
 	}
 
@@ -355,30 +424,25 @@ func buildDebControlTarGz(opts *PackageOptions, files []packageFile, modTime tim
 	return buf.Bytes(), nil
 }
 
-func buildDebDataTarGz(tag string, files []packageFile, modTime time.Time) ([]byte, error) {
-	dirs := []string{
-		"./usr/",
-		"./usr/bin/",
-		"./usr/lib/",
-		"./usr/lib/systemd/",
-		"./usr/lib/systemd/system/",
-		"./usr/lib/ze/",
-		"./usr/lib/ze/" + tag + "/",
-		"./usr/share/",
-		"./usr/share/doc/",
-		"./usr/share/doc/ze/",
-		"./usr/share/ze/",
-	}
-	slices.Sort(dirs)
-
+func buildDebDataTarGz(files []packageFile, modTime time.Time) ([]byte, error) {
+	dirSet := make(map[string]bool)
 	members := make([]tarMember, 0, len(files))
 	for i := range files {
+		tarPath := "." + files[i].absPath
 		members = append(members, tarMember{
-			name: "." + files[i].absPath,
+			name: tarPath,
 			mode: files[i].mode,
 			body: files[i].body,
 		})
+		for cur := path.Dir(tarPath); cur != "." && cur != "/"; cur = path.Dir(cur) {
+			dirSet["./"+strings.TrimPrefix(cur, "./")+"/"] = true
+		}
 	}
+	dirs := make([]string, 0, len(dirSet))
+	for dir := range dirSet {
+		dirs = append(dirs, dir)
+	}
+	slices.Sort(dirs)
 
 	var buf bytes.Buffer
 	if err := writeDeterministicTarGz(&buf, dirs, members, modTime); err != nil {
@@ -514,6 +578,13 @@ func WriteRPMPackage(ctx context.Context, destPath string, opts *PackageOptions)
 		Compressor:  "gzip",
 		Epoch:       rpmpack.NoEpoch,
 		BuildTime:   modTime,
+		Requires: rpmpack.Relations{
+			{Name: "/bin/sh", Sense: rpmpack.SenseAny},
+			{Name: "shadow-utils", Sense: rpmpack.SenseAny},
+		},
+		Recommends: rpmpack.Relations{
+			{Name: "systemd", Sense: rpmpack.SenseAny},
+		},
 	}
 	rpm, err := rpmpack.NewRPM(meta)
 	if err != nil {
@@ -526,17 +597,18 @@ func WriteRPMPackage(ctx context.Context, destPath string, opts *PackageOptions)
 	}
 
 	scripts := PackageMaintainerScripts()
+	rpm.AddPrein(scripts.PreInstall)
 	rpm.AddPostin(scripts.PostInstall)
 	rpm.AddPreun(scripts.PreRemove)
 	rpm.AddPostun(scripts.PostRemove)
 
-	// Own only Ze-specific directories so installing on Fedora 45 never
+	// Own only Ze-specific directories so installing on Rocky/Fedora never
 	// conflicts with system directories owned by filesystem or systemd RPMs.
 	ownedDirs := []string{
 		"/usr/lib/ze",
 		"/usr/lib/ze/" + opts.Tag,
+		"/usr/share/licenses/ze",
 		"/usr/share/ze",
-		"/usr/share/doc/ze",
 	}
 	for _, dir := range ownedDirs {
 		rpm.AddFile(rpmpack.RPMFile{
@@ -558,7 +630,7 @@ func WriteRPMPackage(ctx context.Context, destPath string, opts *PackageOptions)
 			Owner: archiveRootOwner,
 			Group: archiveRootOwner,
 			MTime: mtimeU32,
-			Type:  rpmpack.GenericFile,
+			Type:  f.rpmType,
 		})
 	}
 

@@ -1,0 +1,104 @@
+# Test: ze doctor inspects effective systemd unit and ordered drop-ins in one bounded query
+# QUESTION: when /etc/systemd/system/ze.service is absent and systemd serves a vendor unit at
+#   /usr/lib/systemd/system/ze.service overridden by ordered drop-ins via `systemctl show`,
+#   does `ze doctor --json` merge the vendor unit and drop-ins cleanly, and emit
+#   `doctor-service-query` when the query fails or exceeds the 64 KiB cap?
+# WHY NOT A UNIT TEST: unit tests in internal/plugins/systemd/doctor_effective_test.go drive
+#   checkServiceInstall directly; this .ci proves the real compiled ze binary links the
+#   effective-unit doctor check, reads ze.test.doctor.service-query, renders JSON findings,
+#   and resolves `ze show diagnostic doctor-service-query`.
+# VALIDATES: spec-release-package-lifecycle AC-3.
+# PREVENTS: doctor missing vendor units, ignoring drop-ins, or failing silently when
+#   systemctl show fails or overflows 64 KiB.
+
+option=timeout:value=60s
+option=env:var=ze.test.doctor.platform:value=systemd
+option=env:var=ze.test.doctor.service-query:value=service-query.txt
+option=env:var=ze.test.doctor.machine-id-path:value=machine-id
+
+tmpfs=machine-id:terminator=EOF_MID
+0123456789abcdef0123456789abcdef
+EOF_MID
+
+tmpfs=vendor/ze.service:terminator=EOF_VENDOR
+[Unit]
+Description=Ze Network OS (Vendor)
+
+[Service]
+User=ze-missing-vendor-user
+Group=ze-missing-vendor-group
+ExecStartPre=+/missing/vendor-pre kernel module load
+ExecStart=/bin/sh -c 'trap "" HUP; exec /missing/vendor-ze start'
+ExecReload=+/missing/vendor-reload
+EOF_VENDOR
+
+tmpfs=dropins/10-override.dropin:terminator=EOF_DROPIN
+[Service]
+User=
+Group=
+ExecStartPre=
+ExecStart=
+ExecStart=/bin/sh -c 'trap "" HUP; exec /bin/sh start'
+ExecReload=
+ExecReload=/bin/sh -c 'kill -HUP $MAINPID'
+EOF_DROPIN
+
+tmpfs=service-query.txt:terminator=EOF_QUERY
+LoadState=loaded
+FragmentPath=vendor/ze.service
+DropInPaths=dropins/10-override.dropin
+ExecStart={ path=/bin/sh ; argv[]=/bin/sh -c trap "" HUP; exec /bin/sh start ; ignore_errors=no }
+User=
+Group=
+TimeoutStopUSec=1min 30s
+KillMode=mixed
+Restart=on-failure
+SuccessExitStatus=75
+RestartForceExitStatus=75
+RestartPreventExitStatus=
+EOF_QUERY
+
+tmpfs=make-overcap.sh:mode=0755:terminator=EOF_OVERCAP
+#!/bin/sh
+set -eu
+awk 'BEGIN { for (i = 0; i < 65537; i++) printf "x" }' > service-query.txt
+EOF_OVERCAP
+
+tmpfs=doctor.conf:terminator=EOF_CONF
+system {
+    dns {
+        resolv-conf-path /etc/resolv.conf;
+    }
+}
+environment {
+    ntp {
+        enabled true;
+    }
+}
+EOF_CONF
+
+# Step 1: effective vendor unit plus ordered drop-in passes without service diagnostics.
+cmd=foreground:seq=1:exec=ze doctor --json config doctor.conf:exit=0
+expect=stdout:contains="ready": true
+reject=stdout:contains=doctor-service-query
+reject=stdout:contains=doctor-service-executable
+reject=stdout:contains=doctor-service-stop
+reject=stdout:contains=doctor-service-restart
+
+# Step 2: unreadable effective-unit query emits registered doctor-service-query warning.
+cmd=foreground:seq=2:exec=env ze.test.doctor.service-query=missing-query.txt ze doctor --json config doctor.conf:exit=0
+expect=stdout:contains=doctor-service-query
+expect=stdout:contains=systemctl show
+expect=stdout:contains=ze.service
+
+# Step 3: output exceeding 64 KiB (65537 bytes) emits doctor-service-query naming the 65536-byte cap.
+cmd=foreground:seq=3:exec=sh make-overcap.sh:exit=0
+cmd=foreground:seq=4:exec=ze doctor --json config doctor.conf:exit=0
+expect=stdout:contains=doctor-service-query
+expect=stdout:contains=65536
+
+# Step 4: explain catalog resolves doctor-service-query cleanly.
+cmd=foreground:seq=5:exec=ze show diagnostic doctor-service-query:exit=0
+expect=stdout:contains=doctor-service-query
+expect=stdout:contains=systemctl show
+expect=stdout:contains=64 KiB

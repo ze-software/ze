@@ -27,6 +27,9 @@ import (
 // one test.
 func withServiceUnit(t *testing.T, data string) {
 	t.Helper()
+	t.Cleanup(env.ResetCache)
+	t.Setenv(doctorServiceUnitEnv, defaultUnitPath)
+	env.ResetCache()
 	previous := readServiceUnitFile
 	readServiceUnitFile = func(string) ([]byte, error) { return []byte(data), nil }
 	t.Cleanup(func() { readServiceUnitFile = previous })

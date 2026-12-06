@@ -14,6 +14,7 @@ package systemd
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"os/user"
@@ -35,33 +36,76 @@ const doctorServiceUnitEnv = "ze.test.doctor.service-unit"
 
 var _ = env.MustRegister(env.EnvEntry{
 	Key:         doctorServiceUnitEnv,
-	Type:        "string",
+	Type:        env.TypeString,
 	Description: "Override ze.service unit path for doctor functional tests",
 	Private:     true,
 })
 
-// doctorServiceStopEnv names a file holding the `systemctl show -p
-// TimeoutStopUSec -p KillMode` answer the stop check reads in place of the
-// host's systemd, so a functional test that sets doctorServiceUnitEnv judges
-// its own unit and never the host's ze.service.
+// doctorServiceStopEnv names a file holding the `systemctl show` stop settings
+// answer the stop check reads in place of the host's systemd, so a functional
+// test that sets doctorServiceUnitEnv judges its own unit and never the host's
+// ze.service.
 const doctorServiceStopEnv = "ze.test.doctor.service-stop"
 
 var _ = env.MustRegister(env.EnvEntry{
 	Key:         doctorServiceStopEnv,
-	Type:        "string",
+	Type:        env.TypeString,
 	Description: "File holding the systemctl show stop settings for doctor functional tests",
 	Private:     true,
 })
 
-// The five probes the check makes against the host, each a variable so a test
-// can stand in a host that lacks the unit, the binary, the user or the group,
-// or whose systemd applies other stop settings.
+// doctorServiceQueryEnv names a file holding the 12-property `systemctl show`
+// answer for effective unit discovery, allowing functional tests to exercise
+// the live effective-unit path without a host systemd instance.
+const doctorServiceQueryEnv = "ze.test.doctor.service-query"
+
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         doctorServiceQueryEnv,
+	Type:        env.TypeString,
+	Description: "File holding the systemctl show effective-unit properties for doctor functional tests",
+	Private:     true,
+})
+
+const (
+	serviceQueryTimeout  = 2 * time.Second
+	serviceQueryMaxBytes = 64 * 1024
+	vendorUnitPath       = "/usr/lib/systemd/system/" + serviceName
+	packageBinPath       = "/usr/bin/ze"
+	localShadowBinPath   = "/usr/local/bin/ze"
+	unitStateMasked      = "masked"
+
+	directiveExecStart           = "ExecStart"
+	directiveUser                = "User"
+	directiveGroup               = "Group"
+	propLoadState                = "LoadState"
+	propFragmentPath             = "FragmentPath"
+	propDropInPaths              = "DropInPaths"
+	propTimeoutStopUSec          = "TimeoutStopUSec"
+	propKillMode                 = "KillMode"
+	propRestart                  = "Restart"
+	propSuccessExitStatus        = "SuccessExitStatus"
+	propRestartForceExitStatus   = "RestartForceExitStatus"
+	propRestartPreventExitStatus = "RestartPreventExitStatus"
+
+	serviceShowQueryCmd = "systemctl show -p " + propLoadState + " -p " + propFragmentPath + " -p " + propDropInPaths +
+		" -p " + directiveExecStart + " -p " + directiveUser + " -p " + directiveGroup +
+		" -p " + propTimeoutStopUSec + " -p " + propKillMode + " -p " + propRestart +
+		" -p " + propSuccessExitStatus + " -p " + propRestartForceExitStatus + " -p " + propRestartPreventExitStatus +
+		" " + serviceName
+)
+
+// The probes the check makes against the host, each a variable so a test can
+// stand in a host that lacks the unit, the binary, the user or the group, or
+// whose systemd reports other effective settings.
 var (
 	readServiceUnitFile   = os.ReadFile
 	statServiceExecutable = os.Stat
+	statServiceUnit       = os.Stat
+	statLocalShadow       = func(path string) (os.FileInfo, error) { return statServiceExecutable(path) }
 	lookupServiceUser     = user.Lookup
 	lookupServiceGroup    = user.LookupGroup
 	showServiceStop       = queryServiceStop
+	showServiceUnit       = queryServiceUnit
 )
 
 // serviceDoctorCheck is the registration register.go installs.
@@ -85,6 +129,7 @@ func serviceDoctorCheck() diagnostic.DoctorCheck {
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes: []string{
 			codeDoctorServiceUnit,
+			codeDoctorServiceQuery,
 			codeDoctorServiceExecutable,
 			codeDoctorServiceUser,
 			codeDoctorServiceGroup,
@@ -110,37 +155,34 @@ type serviceUnitInfo struct {
 	unsupported        string
 }
 
-// checkServiceInstall reads the installed unit back and reports an
-// ExecStartPre, ExecStart, ExecReload, User, or Group that systemd could not
-// run.
+// checkServiceInstall inspects the effective systemd unit (and any ordered
+// drop-ins) and reports an ExecStartPre, ExecStart, ExecReload, User, Group,
+// stop setting, restart policy, or query failure.
 //
-// An absent unit is silent: nothing was installed, so there is nothing to
-// judge. On gokrazy and in a container there is no systemd to read, so those
-// platforms are skipped whatever the filesystem holds.
+// When doctorServiceUnitEnv is set, it reads that static unit path and
+// doctorServiceStopEnv for offline test compatibility. Otherwise it queries
+// systemd once via showServiceUnit. On gokrazy and in a container there is no
+// host systemd to read, so those platforms are skipped.
 func checkServiceInstall(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	platform := ctx.Platform
 	if platform != nil && (platform.Type == host.PlatformGokrazy || platform.Type == host.PlatformContainer) {
 		return nil
 	}
 
-	unitPath := env.Get(doctorServiceUnitEnv)
-	if unitPath == "" {
-		unitPath = defaultUnitPath
+	if unitPath := env.Get(doctorServiceUnitEnv); unitPath != "" {
+		return checkStaticServiceUnit(unitPath)
 	}
+	return checkEffectiveServiceUnit()
+}
 
+func checkStaticServiceUnit(unitPath string) []diagnostic.Diagnostic {
 	data, err := readServiceUnitFile(unitPath)
 	if err != nil {
+		// refuse-by-default: guards serviceDoctorCheck -- an absent unit file means ze systemd service is not installed
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
-		var tb textbuf.Buffer
-		return []diagnostic.Diagnostic{{
-			Code:     codeDoctorServiceUnit,
-			Fix:      cmdInstallSystemd,
-			Severity: diagnostic.SeverityWarning,
-			Message:  tb.Str("systemd service unit cannot be read: ").Str(unitPath).Str(": ").Err(err).String(),
-			Path:     unitPath,
-		}}
+		return []diagnostic.Diagnostic{unreadableServiceUnitDiag(unitPath, err)}
 	}
 
 	unit := parseServiceUnit(data)
@@ -148,7 +190,7 @@ func checkServiceInstall(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 	for _, executable := range unit.execStartPre {
 		diags = append(diags, checkServiceExecutable(unitPath, directiveExecStartPre, executable)...)
 	}
-	diags = append(diags, checkServiceExecutable(unitPath, "ExecStart", unit.execStart)...)
+	diags = append(diags, checkServiceExecutable(unitPath, directiveExecStart, unit.execStart)...)
 	for _, executable := range unit.execReload {
 		diags = append(diags, checkServiceExecutable(unitPath, directiveExecReload, executable)...)
 	}
@@ -162,8 +204,233 @@ func checkServiceInstall(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 	return diags
 }
 
+func unreadableServiceUnitDiag(unitPath string, err error) diagnostic.Diagnostic {
+	var tb textbuf.Buffer
+	return diagnostic.Diagnostic{
+		Code:     codeDoctorServiceUnit,
+		Fix:      cmdInstallSystemd,
+		Severity: diagnostic.SeverityWarning,
+		Message:  tb.Str("systemd service unit cannot be read: ").Str(unitPath).Str(": ").Err(err).String(),
+		Path:     unitPath,
+	}
+}
+
+func checkEffectiveServiceUnit() []diagnostic.Diagnostic {
+	output, err := showServiceUnit()
+	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return serviceQueryCommandMissing()
+		}
+		return []diagnostic.Diagnostic{serviceQueryFailure(defaultUnitPath, err)}
+	}
+
+	props := parseServiceShowProperties(output)
+	if !props.hasLoadState {
+		return []diagnostic.Diagnostic{serviceQueryFailure(defaultUnitPath, errors.New("systemctl show output omitted LoadState"))}
+	}
+	if props.loadState == unitStateNotFound {
+		if props.fragmentPath == "" {
+			// refuse-by-default: guards serviceDoctorCheck -- LoadState=not-found without FragmentPath means no ze.service is installed
+			return nil
+		}
+		return []diagnostic.Diagnostic{serviceQueryFailure(props.fragmentPath, errors.New("systemctl reported LoadState=not-found with a non-empty FragmentPath"))}
+	}
+	if props.loadState == unitStateMasked {
+		// refuse-by-default: guards serviceDoctorCheck -- an administrator masked ze.service (/dev/null), which must stay silent
+		return nil
+	}
+	if props.fragmentPath == "" {
+		return []diagnostic.Diagnostic{serviceQueryFailure(defaultUnitPath, errors.New("systemctl reported no FragmentPath for loaded ze.service"))}
+	}
+
+	effectivePath := props.fragmentPath
+	var diags []diagnostic.Diagnostic
+	var unit serviceUnitInfo
+	fragmentReadable := false
+
+	fragmentData, err := readServiceUnitFile(props.fragmentPath)
+	if err != nil {
+		diags = append(diags, unreadableServiceUnitDiag(props.fragmentPath, err))
+	} else {
+		fragmentReadable = true
+		parseServiceUnitInto(&unit, fragmentData)
+	}
+
+	for _, dropInPath := range props.dropInPaths {
+		dropInData, dropInErr := readServiceUnitFile(dropInPath)
+		if dropInErr != nil {
+			diags = append(diags, unreadableServiceUnitDiag(dropInPath, dropInErr))
+			continue
+		}
+		parseServiceUnitInto(&unit, dropInData)
+	}
+
+	for _, executable := range unit.execStartPre {
+		diags = append(diags, checkServiceExecutable(effectivePath, directiveExecStartPre, executable)...)
+	}
+
+	effectiveExec := unit.execStart
+	if effectiveExec == "" {
+		effectiveExec = parseSystemctlShowExecStart(props.execStart)
+	}
+	if fragmentReadable || effectiveExec != "" {
+		diags = append(diags, checkServiceExecutable(effectivePath, directiveExecStart, effectiveExec)...)
+	}
+
+	if effectiveExec == packageBinPath {
+		diags = append(diags, checkLocalBinaryShadow()...)
+	}
+
+	for _, executable := range unit.execReload {
+		diags = append(diags, checkServiceExecutable(effectivePath, directiveExecReload, executable)...)
+	}
+
+	diags = append(diags, checkServiceStopOutput(effectivePath, output)...)
+	diags = append(diags, checkServiceRestartOutput(effectivePath, output)...)
+
+	effectiveUser := unit.user
+	if props.user != "" {
+		effectiveUser = props.user
+	}
+	effectiveGroup := unit.group
+	if props.group != "" {
+		effectiveGroup = props.group
+	}
+	if effectiveUser != "" {
+		diags = append(diags, checkServiceUser(effectivePath, effectiveUser)...)
+	}
+	if effectiveGroup != "" {
+		diags = append(diags, checkServiceGroup(effectivePath, effectiveGroup)...)
+	}
+	return diags
+}
+
+func checkLocalBinaryShadow() []diagnostic.Diagnostic {
+	info, err := statLocalShadow(localShadowBinPath)
+	// refuse-by-default: guards checkEffectiveServiceUnit -- absent /usr/local/bin/ze produces no shadow warning
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		var tb textbuf.Buffer
+		return []diagnostic.Diagnostic{{
+			Code:     codeDoctorServiceExecutable,
+			Severity: diagnostic.SeverityWarning,
+			Message:  tb.Str("cannot stat ").Str(localShadowBinPath).Str(" while checking PATH shadow: ").Err(err).String(),
+			Path:     localShadowBinPath,
+			Fix:      "which -a ze",
+		}}
+	}
+	if info.IsDir() {
+		return nil
+	}
+	if info.Mode().Perm()&0o111 == 0 {
+		return nil
+	}
+	var tb textbuf.Buffer
+	return []diagnostic.Diagnostic{{
+		Code:     codeDoctorServiceExecutable,
+		Severity: diagnostic.SeverityWarning,
+		Message: tb.Str("executable ").Str(localShadowBinPath).
+			Str(" shadows packaged ").Str(packageBinPath).
+			Str(" in default PATH while systemd runs ").Str(packageBinPath).
+			Str("; run `which -a ze` to inspect PATH order and remove any redundant /usr/local/bin/ze").String(),
+		Path: localShadowBinPath,
+		Fix:  "which -a ze",
+	}}
+}
+
+type serviceShowProperties struct {
+	hasLoadState bool
+	loadState    string
+	fragmentPath string
+	dropInPaths  []string
+	execStart    string
+	user         string
+	group        string
+}
+
+func parseServiceShowProperties(output []byte) serviceShowProperties {
+	var props serviceShowProperties
+	for line := range strings.SplitSeq(string(output), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		switch key {
+		case propLoadState:
+			props.hasLoadState = true
+			props.loadState = value
+		case propFragmentPath:
+			props.fragmentPath = value
+		case propDropInPaths:
+			props.dropInPaths = strings.Fields(value)
+		case directiveExecStart:
+			props.execStart = value
+		case directiveUser:
+			props.user = value
+		case directiveGroup:
+			props.group = value
+		}
+	}
+	return props
+}
+
+// parseSystemctlShowExecStart extracts the executable path from a
+// `systemctl show -p ExecStart` value, handling both systemd's `{ path=... ;
+// argv[]=... ; ... }` format and unit ExecStart expressions.
+func parseSystemctlShowExecStart(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return ""
+	}
+	if !strings.HasPrefix(trimmed, "{") {
+		return execStartExecutable(trimmed)
+	}
+	if lastOpen := strings.LastIndex(trimmed, "{"); lastOpen >= 0 {
+		trimmed = trimmed[lastOpen+1:]
+	}
+	trimmed = strings.TrimSuffix(strings.TrimSpace(trimmed), "}")
+	trimmed = strings.TrimSpace(trimmed)
+
+	if _, afterArgv, ok := strings.Cut(trimmed, "argv[]="); ok {
+		argv := trimSystemdShowField(afterArgv)
+		if executable := execStartExecutable(argv); executable != "" {
+			return executable
+		}
+	}
+	if _, afterPath, ok := strings.Cut(trimmed, "path="); ok {
+		return firstSystemdCommand(trimSystemdShowField(afterPath))
+	}
+	return ""
+}
+
+func trimSystemdShowField(rest string) string {
+	for _, marker := range []string{
+		" ; ignore_errors=",
+		" ; start_time=",
+		" ; stop_time=",
+		" ; pid=",
+		" ; code=",
+		" ; status=",
+		" ; argv[]=",
+		" ; ",
+	} {
+		if idx := strings.Index(rest, marker); idx >= 0 {
+			rest = rest[:idx]
+		}
+	}
+	rest = strings.TrimSuffix(strings.TrimSpace(rest), " ;")
+	return strings.TrimSpace(rest)
+}
+
 func parseServiceUnit(data []byte) serviceUnitInfo {
 	var unit serviceUnitInfo
+	parseServiceUnitInto(&unit, data)
+	return unit
+}
+
+func parseServiceUnitInto(unit *serviceUnitInfo, data []byte) {
 	inService := false
 	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
@@ -193,7 +460,7 @@ func parseServiceUnit(data []byte) serviceUnitInfo {
 			}
 			unit.execStartPre = append(unit.execStartPre, firstSystemdCommand(trimmed))
 			unit.execStartPreValues = append(unit.execStartPreValues, trimmed)
-		case "ExecStart":
+		case directiveExecStart:
 			unit.execStart = execStartExecutable(value)
 			unit.execStartValue = strings.TrimSpace(value)
 		case directiveExecReload:
@@ -216,9 +483,9 @@ func parseServiceUnit(data []byte) serviceUnitInfo {
 			for field := range strings.FieldsSeq(trimmed) {
 				unit.readWritePaths = append(unit.readWritePaths, strings.Trim(field, `"`))
 			}
-		case "User":
+		case directiveUser:
 			unit.user = strings.TrimSpace(value)
-		case "Group":
+		case directiveGroup:
 			unit.group = strings.TrimSpace(value)
 		case "WorkingDirectory":
 			unit.workingDir = strings.Trim(strings.TrimSpace(value), `"`)
@@ -236,7 +503,6 @@ func parseServiceUnit(data []byte) serviceUnitInfo {
 			unit.unsupported = strings.TrimSpace(key)
 		}
 	}
-	return unit
 }
 
 // execStartExecutable answers the program an ExecStart line runs. A unit ze
@@ -327,10 +593,6 @@ func checkServiceExecutable(unitPath, directive, executable string) []diagnostic
 	return nil
 }
 
-// serviceStopQueryTimeout bounds the one `systemctl show` the stop check
-// makes, so a wedged systemd cannot hold a doctor run.
-const serviceStopQueryTimeout = 5 * time.Second
-
 // serviceStopFix is the remedy every stop-settings warning ends with.
 const serviceStopFix = "; run `sudo ze install systemd --force` and `sudo systemctl daemon-reload`, " +
 	"and remove any drop-in `systemctl cat ze.service` shows overriding it"
@@ -340,6 +602,158 @@ const serviceStopFix = "; run `sudo ze install systemd --force` and `sudo system
 var errStopSeamUnset = errors.New(doctorServiceUnitEnv + " is set but " + doctorServiceStopEnv +
 	" is not, and the host's own ze.service is not the unit under test; name a file holding the `systemctl show` answer in " +
 	doctorServiceStopEnv)
+
+var systemctlCommand = func(ctx context.Context) *exec.Cmd {
+	return exec.CommandContext(ctx, "systemctl", "show",
+		"-p", propLoadState,
+		"-p", propFragmentPath,
+		"-p", propDropInPaths,
+		"-p", directiveExecStart,
+		"-p", directiveUser,
+		"-p", directiveGroup,
+		"-p", propTimeoutStopUSec,
+		"-p", propKillMode,
+		"-p", propRestart,
+		"-p", propSuccessExitStatus,
+		"-p", propRestartForceExitStatus,
+		"-p", propRestartPreventExitStatus,
+		serviceName,
+	)
+}
+
+type serviceQueryCapError struct {
+	limit int
+}
+
+func (e *serviceQueryCapError) Error() string {
+	var tb textbuf.Buffer
+	return tb.Str("systemctl show output exceeded ").Int(int64(e.limit)).Str(" bytes").String()
+}
+
+type boundedStderrWriter struct {
+	buf []byte
+}
+
+func (w *boundedStderrWriter) Write(p []byte) (int, error) {
+	const stderrLimit = 4096
+	if len(w.buf) < stderrLimit {
+		rem := min(len(p), stderrLimit-len(w.buf))
+		w.buf = append(w.buf, p[:rem]...)
+	}
+	return len(p), nil
+}
+
+func runBoundedCommand(timeout time.Duration, buildCmd func(context.Context) *exec.Cmd) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	cmd := buildCmd(ctx)
+	cmd.WaitDelay = 200 * time.Millisecond
+
+	var stderr boundedStderrWriter
+	cmd.Stderr = &stderr
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+
+	data, readErr := io.ReadAll(io.LimitReader(stdout, int64(serviceQueryMaxBytes)+1))
+	if len(data) > serviceQueryMaxBytes {
+		cancel()
+		_ = stdout.Close()
+		_ = cmd.Wait()
+		return nil, &serviceQueryCapError{limit: serviceQueryMaxBytes}
+	}
+
+	waitErr := cmd.Wait()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, context.DeadlineExceeded
+	}
+	if readErr != nil {
+		return nil, readErr
+	}
+	if waitErr != nil {
+		if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
+			if len(exitErr.Stderr) == 0 && len(stderr.buf) > 0 {
+				exitErr.Stderr = stderr.buf
+			}
+		}
+		return nil, waitErr
+	}
+	return data, nil
+}
+
+// queryServiceUnit returns the effective unit property stream for ze.service,
+// honoring doctorServiceQueryEnv when functional tests override it.
+func queryServiceUnit() ([]byte, error) {
+	if path := env.Get(doctorServiceQueryEnv); path != "" {
+		data, err := readServiceUnitFile(path)
+		if err != nil {
+			return nil, err
+		}
+		if len(data) > serviceQueryMaxBytes {
+			return nil, &serviceQueryCapError{limit: serviceQueryMaxBytes}
+		}
+		return data, nil
+	}
+	return systemctlShowUnit()
+}
+
+// systemctlShowUnit asks systemd for the effective ze.service identity, unit
+// paths, execution user/group/command, and stop/restart policy in one bounded
+// call (2 s timeout, 64 KiB stdout cap).
+func systemctlShowUnit() ([]byte, error) {
+	return runBoundedCommand(diagnostic.DoctorProbeTimeout(serviceQueryTimeout), systemctlCommand)
+}
+
+func serviceQueryCommandMissing() []diagnostic.Diagnostic {
+	for _, candidate := range []string{defaultUnitPath, vendorUnitPath} {
+		_, statErr := statServiceUnit(candidate)
+		if statErr == nil {
+			return []diagnostic.Diagnostic{serviceQueryMissingSystemctl(candidate)}
+		}
+		if !errors.Is(statErr, os.ErrNotExist) {
+			return []diagnostic.Diagnostic{serviceQueryFailure(candidate, statErr)}
+		}
+	}
+	// refuse-by-default: guards serviceDoctorCheck -- neither systemctl nor any ze.service unit file exists on this host
+	return nil
+}
+
+func serviceQueryMissingSystemctl(unitPath string) diagnostic.Diagnostic {
+	var tb textbuf.Buffer
+	return diagnostic.Diagnostic{
+		Code:     codeDoctorServiceQuery,
+		Fix:      "sudo rm " + unitPath,
+		Severity: diagnostic.SeverityWarning,
+		Message: tb.Str("systemctl not found: this host does not run systemd, so the unit at ").Str(unitPath).
+			Str(" is never used and its effective policy cannot be read; remove it with `sudo rm ").Str(unitPath).
+			Str("`, or install systemd if ze is meant to run under it").String(),
+		Path: unitPath,
+	}
+}
+
+func serviceQueryFailure(unitPath string, err error) diagnostic.Diagnostic {
+	var tb textbuf.Buffer
+	tb.Str("the effective systemd unit for ").Str(serviceName).
+		Str(" could not be queried (2 s timeout, 64 KiB cap): ").Err(err)
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		if stderr := strings.TrimSpace(string(exitErr.Stderr)); stderr != "" {
+			tb.Str(" (").Str(stderr).Str(")")
+		}
+	}
+	return diagnostic.Diagnostic{
+		Code:     codeDoctorServiceQuery,
+		Fix:      serviceShowQueryCmd,
+		Severity: diagnostic.SeverityWarning,
+		Message:  tb.Str("; run `").Str(serviceShowQueryCmd).Str("` to see why").String(),
+		Path:     unitPath,
+	}
+}
 
 // queryServiceStop answers the stop settings systemd applies to ze. A run that
 // set doctorServiceUnitEnv judges a unit the test wrote, so its stop settings
@@ -351,17 +765,7 @@ func queryServiceStop() ([]byte, error) {
 	if env.Get(doctorServiceUnitEnv) != "" {
 		return nil, errStopSeamUnset
 	}
-	return systemctlShowStop()
-}
-
-// systemctlShowStop asks systemd for the stop settings it applies to ze, as
-// it applies them: the unit, its drop-ins and the manager defaults together.
-func systemctlShowStop() ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), serviceStopQueryTimeout)
-	defer cancel()
-	return exec.CommandContext(ctx, "systemctl", "show", "-p", "TimeoutStopUSec", "-p", "KillMode",
-		"-p", "Restart", "-p", "SuccessExitStatus", "-p", "RestartForceExitStatus",
-		"-p", "RestartPreventExitStatus", serviceName).Output()
+	return systemctlShowUnit()
 }
 
 // stopQueryFailure answers the warning for a stop query that gave no answer.
@@ -420,9 +824,9 @@ func checkServiceStopOutput(unitPath string, output []byte) []diagnostic.Diagnos
 			continue
 		}
 		switch key {
-		case "TimeoutStopUSec":
+		case propTimeoutStopUSec:
 			timeoutStop = value
-		case "KillMode":
+		case propKillMode:
 			killMode = value
 		}
 	}
@@ -478,14 +882,14 @@ func checkServiceRestartOutput(unitPath string, output []byte) []diagnostic.Diag
 		}
 	}
 	exit := strconv.Itoa(rpc.DaemonRestartExitStatus)
-	valid := properties["Restart"] == "on-failure"
-	if properties["SuccessExitStatus"] != exit {
+	valid := properties[propRestart] == "on-failure"
+	if properties[propSuccessExitStatus] != exit {
 		valid = false
 	}
-	if properties["RestartForceExitStatus"] != exit {
+	if properties[propRestartForceExitStatus] != exit {
 		valid = false
 	}
-	if properties["RestartPreventExitStatus"] != "" {
+	if properties[propRestartPreventExitStatus] != "" {
 		valid = false
 	}
 	if valid {
@@ -499,8 +903,8 @@ func checkServiceRestartOutput(unitPath string, output []byte) []diagnostic.Diag
 			Str("run `sudo ze install systemd --force` and `sudo systemctl daemon-reload`, then remove overriding drop-ins shown by `systemctl cat ze.service`").String(),
 		Path: unitPath, Fix: fix,
 		Expected: "Restart=on-failure SuccessExitStatus=" + exit + " RestartForceExitStatus=" + exit + " RestartPreventExitStatus=",
-		Actual: "Restart=" + properties["Restart"] + " SuccessExitStatus=" + properties["SuccessExitStatus"] +
-			" RestartForceExitStatus=" + properties["RestartForceExitStatus"] + " RestartPreventExitStatus=" + properties["RestartPreventExitStatus"],
+		Actual: "Restart=" + properties[propRestart] + " SuccessExitStatus=" + properties[propSuccessExitStatus] +
+			" RestartForceExitStatus=" + properties[propRestartForceExitStatus] + " RestartPreventExitStatus=" + properties[propRestartPreventExitStatus],
 	}}
 }
 

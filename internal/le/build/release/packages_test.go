@@ -19,12 +19,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/cavaliergopher/cpio"
+	"github.com/google/rpmpack"
 
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/plugins/systemd"
@@ -203,15 +206,20 @@ func makePackageTestOptions(t *testing.T, target Target) PackageOptions {
 	if err := os.WriteFile(binPath, binBytes, 0o755); err != nil { //nolint:gosec // synthetic executable fixture
 		t.Fatalf("write binary: %v", err)
 	}
+	comps, err := fakeDeterministicCompletions(t.Context(), "", TagMetadata{Tag: testBuildTag}, binPath)
+	if err != nil {
+		t.Fatalf("fakeDeterministicCompletions: %v", err)
+	}
 	return PackageOptions{
-		Tag:        testBuildTag,
-		Target:     target,
-		BinaryPath: binPath,
-		License:    []byte("Apache License 2.0\n"),
-		Readme:     []byte("# Ze Network OS\n"),
-		ModulesTxt: []byte("# github.com/google/rpmpack v0.7.1\n## explicit; go 1.24\n# golang.org/x/crypto v0.58.0\n"),
-		Launcher:   installlayout.LauncherScript,
-		CommitTime: time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC),
+		Tag:         testBuildTag,
+		Target:      target,
+		BinaryPath:  binPath,
+		License:     []byte("Apache License 2.0\n"),
+		Readme:      []byte("# Ze Network OS\n"),
+		ModulesTxt:  []byte("# github.com/google/rpmpack v0.7.1\n## explicit; go 1.24\n# golang.org/x/crypto v0.58.0\n"),
+		Launcher:    installlayout.LauncherScript,
+		Completions: comps,
+		CommitTime:  time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC),
 	}
 }
 
@@ -258,12 +266,14 @@ func TestPackagePayload(t *testing.T) {
 			"Package: ze\n",
 			"Version: " + testBuildTag + "\n",
 			"Architecture: " + want[0] + "\n",
+			"Depends: passwd\n",
+			"Recommends: systemd\n",
 		} {
 			if !strings.Contains(control, wantLine) {
 				t.Errorf("%s deb control missing %q:\n%s", target.Pair(), wantLine, control)
 			}
 		}
-		for _, scriptName := range []string{"./postinst", "./prerm", "./postrm"} {
+		for _, scriptName := range []string{"./preinst", "./postinst", "./prerm", "./postrm"} {
 			entry, exists := deb.controlFiles[scriptName]
 			if !exists {
 				t.Errorf("%s deb missing control script %s", target.Pair(), scriptName)
@@ -288,29 +298,57 @@ func TestPackagePayload(t *testing.T) {
 			t.Errorf("%s rpm main header missing embedded postinstall script", target.Pair())
 		}
 
-		// Verify exact 7 payload files + modes + copyright content + zero VPP in both DEB and RPM.
-		wantPaths := map[string]int64{
-			"/usr/bin/ze":                                archiveExecMode,
-			"/usr/lib/systemd/system/ze.service":         archiveFileMode,
-			"/usr/lib/ze/" + testBuildTag + "/LICENSE":   archiveFileMode,
-			"/usr/lib/ze/" + testBuildTag + "/README.md": archiveFileMode,
-			"/usr/lib/ze/" + testBuildTag + "/ze":        archiveExecMode,
-			"/usr/share/doc/ze/copyright":                archiveFileMode,
-			"/usr/share/ze/install-method":               archiveFileMode,
+		commonPaths := map[string]int64{
+			"/usr/bin/ze":                                  archiveExecMode,
+			"/usr/lib/systemd/system/ze.service":           archiveFileMode,
+			"/usr/lib/sysusers.d/ze.conf":                  archiveFileMode,
+			"/usr/lib/tmpfiles.d/ze-package.conf":          archiveFileMode,
+			"/usr/lib/tmpfiles.d/ze.conf":                  archiveFileMode,
+			"/usr/lib/ze/" + testBuildTag + "/LICENSE":     archiveFileMode,
+			"/usr/lib/ze/" + testBuildTag + "/README.md":   archiveFileMode,
+			"/usr/lib/ze/" + testBuildTag + "/ze":          archiveExecMode,
+			"/usr/share/bash-completion/completions/ze":    archiveFileMode,
+			"/usr/share/fish/vendor_completions.d/ze.fish": archiveFileMode,
+			"/usr/share/ze/install-method":                 archiveFileMode,
 		}
-		if len(deb.dataFiles) != len(wantPaths) {
-			t.Errorf("%s deb file count = %d, want %d", target.Pair(), len(deb.dataFiles), len(wantPaths))
+		debExtra := map[string]int64{
+			"/usr/share/doc/ze/copyright":           archiveFileMode,
+			"/usr/share/zsh/vendor-completions/_ze": archiveFileMode,
 		}
-		if len(rpm.cpioFiles) != len(wantPaths) {
-			t.Errorf("%s rpm file count = %d, want %d", target.Pair(), len(rpm.cpioFiles), len(wantPaths))
+		rpmExtra := map[string]int64{
+			"/usr/lib/systemd/system-preset/50-ze.preset": archiveFileMode,
+			"/usr/share/licenses/ze/LICENSE":              archiveFileMode,
+			"/usr/share/zsh/site-functions/_ze":           archiveFileMode,
 		}
-		for absPath, wantMode := range wantPaths {
+		if len(deb.dataFiles) != len(commonPaths)+len(debExtra) {
+			t.Errorf("%s deb file count = %d, want %d", target.Pair(), len(deb.dataFiles), len(commonPaths)+len(debExtra))
+		}
+		if len(rpm.cpioFiles) != len(commonPaths)+len(rpmExtra) {
+			t.Errorf("%s rpm file count = %d, want %d", target.Pair(), len(rpm.cpioFiles), len(commonPaths)+len(rpmExtra))
+		}
+		for absPath, wantMode := range commonPaths {
 			debEntry, ok := deb.dataFiles["."+absPath]
 			if !ok {
 				t.Errorf("%s deb missing %s", target.Pair(), absPath)
 			} else if debEntry.mode != wantMode {
 				t.Errorf("%s deb %s mode = %o, want %o", target.Pair(), absPath, debEntry.mode, wantMode)
 			}
+			rpmEntry, ok := rpm.cpioFiles[absPath]
+			if !ok {
+				t.Errorf("%s rpm missing %s", target.Pair(), absPath)
+			} else if rpmEntry.mode != wantMode {
+				t.Errorf("%s rpm %s mode = %o, want %o", target.Pair(), absPath, rpmEntry.mode, wantMode)
+			}
+		}
+		for absPath, wantMode := range debExtra {
+			debEntry, ok := deb.dataFiles["."+absPath]
+			if !ok {
+				t.Errorf("%s deb missing %s", target.Pair(), absPath)
+			} else if debEntry.mode != wantMode {
+				t.Errorf("%s deb %s mode = %o, want %o", target.Pair(), absPath, debEntry.mode, wantMode)
+			}
+		}
+		for absPath, wantMode := range rpmExtra {
 			rpmEntry, ok := rpm.cpioFiles[absPath]
 			if !ok {
 				t.Errorf("%s rpm missing %s", target.Pair(), absPath)
@@ -330,8 +368,19 @@ func TestPackagePayload(t *testing.T) {
 			t.Errorf("%s copyright unexpectedly mentions VPP:\n%s", target.Pair(), copyright)
 		}
 
-		// RPM must own ONLY Ze-specific dirs, never Fedora system directories.
-		for _, forbiddenDir := range []string{"/usr", "/usr/bin", "/usr/lib", "/usr/lib/systemd/system", "/usr/share", "/usr/share/doc"} {
+		// RPM must own ONLY Ze-specific dirs, never system directories.
+		for _, forbiddenDir := range []string{
+			"/usr",
+			"/usr/bin",
+			"/usr/lib",
+			"/usr/lib/systemd/system",
+			"/usr/lib/systemd/system-preset",
+			"/usr/lib/sysusers.d",
+			"/usr/lib/tmpfiles.d",
+			"/usr/share",
+			"/usr/share/doc",
+			"/usr/share/licenses",
+		} {
 			if _, owned := rpm.cpioDirs[forbiddenDir]; owned {
 				t.Errorf("%s rpm must not own system directory %s", target.Pair(), forbiddenDir)
 			}
@@ -484,5 +533,336 @@ func TestRealRPMSignedAndUnsignedHashIdentically(t *testing.T) {
 	}
 	if unsignedHash != signedHash {
 		t.Fatalf("real signed vs unsigned RPM hashes differ past signature header:\nunsigned=%s\nsigned  =%s", unsignedHash, signedHash)
+	}
+}
+
+type rpmHeaderTag struct {
+	rpmType int32
+	count   int32
+	data    []byte
+}
+
+func parseRPMMainHeaderTags(t *testing.T, mainHeader []byte) map[int32]rpmHeaderTag {
+	t.Helper()
+	if len(mainHeader) < rpmHeaderIntroSize {
+		t.Fatalf("main header too short: %d", len(mainHeader))
+	}
+	nIndex := int(binary.BigEndian.Uint32(mainHeader[8:12]))
+	storeOff := rpmHeaderIntroSize + nIndex*rpmHeaderIndexSize
+	if storeOff > len(mainHeader) {
+		t.Fatalf("rpm index exceeds main header: %d > %d", storeOff, len(mainHeader))
+	}
+	store := mainHeader[storeOff:]
+	tags := make(map[int32]rpmHeaderTag, nIndex)
+	for i := range nIndex {
+		entry := mainHeader[rpmHeaderIntroSize+i*rpmHeaderIndexSize : rpmHeaderIntroSize+(i+1)*rpmHeaderIndexSize]
+		tag := int32(binary.BigEndian.Uint32(entry[0:4]))
+		rpmType := int32(binary.BigEndian.Uint32(entry[4:8]))
+		offset := int32(binary.BigEndian.Uint32(entry[8:12]))
+		count := int32(binary.BigEndian.Uint32(entry[12:16]))
+		if offset < 0 || int(offset) >= len(store) {
+			continue
+		}
+		tags[tag] = rpmHeaderTag{
+			rpmType: rpmType,
+			count:   count,
+			data:    store[offset:],
+		}
+	}
+	return tags
+}
+
+func readRPMTagString(t *testing.T, tags map[int32]rpmHeaderTag, tag int32) string {
+	t.Helper()
+	entry, ok := tags[tag]
+	if !ok {
+		t.Fatalf("missing RPM header tag %d", tag)
+	}
+	idx := bytes.IndexByte(entry.data, 0)
+	if idx < 0 {
+		t.Fatalf("unterminated string in RPM header tag %d", tag)
+	}
+	return string(entry.data[:idx])
+}
+
+func readRPMTagStringArray(t *testing.T, tags map[int32]rpmHeaderTag, tag int32) []string {
+	t.Helper()
+	entry, ok := tags[tag]
+	if !ok {
+		t.Fatalf("missing RPM header tag %d", tag)
+	}
+	out := make([]string, 0, entry.count)
+	pos := 0
+	for range entry.count {
+		rel := bytes.IndexByte(entry.data[pos:], 0)
+		if rel < 0 {
+			t.Fatalf("truncated string array in RPM header tag %d", tag)
+		}
+		out = append(out, string(entry.data[pos:pos+rel]))
+		pos += rel + 1
+	}
+	return out
+}
+
+func readRPMTagUint32Array(t *testing.T, tags map[int32]rpmHeaderTag, tag int32) []uint32 {
+	t.Helper()
+	entry, ok := tags[tag]
+	if !ok {
+		t.Fatalf("missing RPM header tag %d", tag)
+	}
+	need := int(entry.count) * 4
+	if len(entry.data) < need {
+		t.Fatalf("truncated uint32 array in RPM header tag %d", tag)
+	}
+	out := make([]uint32, entry.count)
+	for i := range entry.count {
+		out[i] = binary.BigEndian.Uint32(entry.data[i*4 : (i+1)*4])
+	}
+	return out
+}
+
+func TestDebAndRPMPayloadAndScriptsComplete(t *testing.T) {
+	const (
+		rpmTagPrein      = 1023
+		rpmTagPostin     = 1024
+		rpmTagPreun      = 1025
+		rpmTagPostun     = 1026
+		rpmTagFileFlags  = 1037
+		rpmTagRequires   = 1049
+		rpmTagPreinProg  = 1085
+		rpmTagBasenames  = 1117
+		rpmTagDirindexes = 1116
+		rpmTagDirnames   = 1118
+		rpmTagRecommends = 5046
+	)
+
+	target, err := LookupTarget(osLinux, archAMD64)
+	if err != nil {
+		t.Fatalf("LookupTarget: %v", err)
+	}
+
+	origMask := syscall.Umask(0o022)
+	t.Cleanup(func() { syscall.Umask(origMask) })
+
+	dirA := t.TempDir()
+	optsA := makePackageTestOptions(t, target)
+	optsA.GPGSigner = nil
+	debA := filepath.Join(dirA, DebName(testBuildTag, target))
+	rpmUnsignedA := filepath.Join(dirA, RPMName(testBuildTag, target))
+	if err := WriteDebPackage(debA, &optsA); err != nil {
+		t.Fatalf("WriteDebPackage(A): %v", err)
+	}
+	if err := WriteRPMPackage(t.Context(), rpmUnsignedA, &optsA); err != nil {
+		t.Fatalf("WriteRPMPackage(A): %v", err)
+	}
+
+	syscall.Umask(0o077)
+	dirB := t.TempDir()
+	optsB := makePackageTestOptions(t, target)
+	optsB.GPGSigner = nil
+	debB := filepath.Join(dirB, DebName(testBuildTag, target))
+	rpmUnsignedB := filepath.Join(dirB, RPMName(testBuildTag, target))
+	if err := WriteDebPackage(debB, &optsB); err != nil {
+		t.Fatalf("WriteDebPackage(B): %v", err)
+	}
+	if err := WriteRPMPackage(t.Context(), rpmUnsignedB, &optsB); err != nil {
+		t.Fatalf("WriteRPMPackage(B): %v", err)
+	}
+
+	// Verify byte-for-byte reproducibility across builds and umasks.
+	debBytesA, err := os.ReadFile(debA)
+	if err != nil {
+		t.Fatalf("read debA: %v", err)
+	}
+	debBytesB, err := os.ReadFile(debB)
+	if err != nil {
+		t.Fatalf("read debB: %v", err)
+	}
+	if !bytes.Equal(debBytesA, debBytesB) {
+		t.Error("DEB package is not byte-identical across two builds")
+	}
+	rpmBytesA, err := os.ReadFile(rpmUnsignedA)
+	if err != nil {
+		t.Fatalf("read rpmUnsignedA: %v", err)
+	}
+	rpmBytesB, err := os.ReadFile(rpmUnsignedB)
+	if err != nil {
+		t.Fatalf("read rpmUnsignedB: %v", err)
+	}
+	if !bytes.Equal(rpmBytesA, rpmBytesB) {
+		t.Error("unsigned RPM package is not byte-identical across two builds")
+	}
+
+	// Verify signed vs unsigned RPM signature-header-free identity.
+	signedOpts := optsA
+	signedOpts.GPGSigner = &fakeGPGSigner{binarySig: bytes.Repeat([]byte{0x42}, 192)}
+	rpmSigned := filepath.Join(dirA, "signed.rpm")
+	if err := WriteRPMPackage(t.Context(), rpmSigned, &signedOpts); err != nil {
+		t.Fatalf("WriteRPMPackage(signed): %v", err)
+	}
+	sumUnsigned, err := HashRPMFileWithoutSignatureHeader(rpmUnsignedA)
+	if err != nil {
+		t.Fatalf("HashRPMFileWithoutSignatureHeader(unsigned): %v", err)
+	}
+	sumSigned, err := HashRPMFileWithoutSignatureHeader(rpmSigned)
+	if err != nil {
+		t.Fatalf("HashRPMFileWithoutSignatureHeader(signed): %v", err)
+	}
+	if sumUnsigned != sumSigned {
+		t.Errorf("signed vs unsigned RPM differs past signature header: %s vs %s", sumUnsigned, sumSigned)
+	}
+
+	deb := readDebPackage(t, debA)
+	rpm := readRPMPackage(t, rpmUnsignedA)
+	scripts := PackageMaintainerScripts()
+
+	// Verify sysusers.d, tmpfiles.d, preset, and shell completion contents + zero 'le' roots.
+	wantSysusers := "g ze - -\nu ze - \"Ze Network OS\" /etc/ze /usr/sbin/nologin\n"
+	wantTmpfilesZe := "d /etc/ze 0700 ze ze -\n"
+	wantTmpfilesPkg := "d /var/lib/ze-package 0700 root root -\n"
+	wantPreset := "enable ze.service\n"
+
+	for _, check := range []struct {
+		name string
+		deb  string
+		rpm  string
+		want []byte
+	}{
+		{"sysusers.d", "./usr/lib/sysusers.d/ze.conf", "/usr/lib/sysusers.d/ze.conf", []byte(wantSysusers)},
+		{"tmpfiles-ze", "./usr/lib/tmpfiles.d/ze.conf", "/usr/lib/tmpfiles.d/ze.conf", []byte(wantTmpfilesZe)},
+		{"tmpfiles-pkg", "./usr/lib/tmpfiles.d/ze-package.conf", "/usr/lib/tmpfiles.d/ze-package.conf", []byte(wantTmpfilesPkg)},
+		{"bash-comp", "./usr/share/bash-completion/completions/ze", "/usr/share/bash-completion/completions/ze", optsA.Completions.Bash},
+		{"fish-comp", "./usr/share/fish/vendor_completions.d/ze.fish", "/usr/share/fish/vendor_completions.d/ze.fish", optsA.Completions.Fish},
+		{"zsh-comp", "./usr/share/zsh/vendor-completions/_ze", "/usr/share/zsh/site-functions/_ze", optsA.Completions.Zsh},
+	} {
+		if got := deb.dataFiles[check.deb].body; !bytes.Equal(got, check.want) {
+			t.Errorf("deb %s (%s) mismatch:\ngot:\n%s\nwant:\n%s", check.name, check.deb, got, check.want)
+		}
+		if got := rpm.cpioFiles[check.rpm].body; !bytes.Equal(got, check.want) {
+			t.Errorf("rpm %s (%s) mismatch:\ngot:\n%s\nwant:\n%s", check.name, check.rpm, got, check.want)
+		}
+	}
+	if got := rpm.cpioFiles["/usr/lib/systemd/system-preset/50-ze.preset"].body; !bytes.Equal(got, []byte(wantPreset)) {
+		t.Errorf("rpm 50-ze.preset = %q, want %q", got, wantPreset)
+	}
+	if got := rpm.cpioFiles["/usr/share/licenses/ze/LICENSE"].body; !bytes.Equal(got, optsA.License) {
+		t.Errorf("rpm LICENSE = %q, want %q", got, optsA.License)
+	}
+	if err := ValidatePackageCompletions(PackageCompletions{
+		Bash: deb.dataFiles["./usr/share/bash-completion/completions/ze"].body,
+		Zsh:  deb.dataFiles["./usr/share/zsh/vendor-completions/_ze"].body,
+		Fish: deb.dataFiles["./usr/share/fish/vendor_completions.d/ze.fish"].body,
+	}); err != nil {
+		t.Errorf("packaged completions failed validation: %v", err)
+	}
+
+	// Verify zero VPP, repo configs/keys, or /etc/ze config/secrets in DEB and RPM.
+	checkForbiddenPayload := func(kind string, absPaths []string) {
+		t.Helper()
+		for _, p := range absPaths {
+			lower := strings.ToLower(p)
+			if strings.Contains(lower, "vpp") {
+				t.Errorf("%s payload contains forbidden VPP path %s", kind, p)
+			}
+			if strings.HasPrefix(lower, "/etc/ze") {
+				t.Errorf("%s payload contains forbidden /etc/ze path %s", kind, p)
+			}
+			if strings.HasPrefix(lower, "/etc/apt") || strings.HasPrefix(lower, "/etc/yum") || strings.HasSuffix(lower, ".asc") || strings.HasSuffix(lower, ".gpg") {
+				t.Errorf("%s payload contains forbidden repo config/key path %s", kind, p)
+			}
+		}
+	}
+	debAbsPaths := make([]string, 0, len(deb.dataFiles))
+	for p := range deb.dataFiles {
+		debAbsPaths = append(debAbsPaths, strings.TrimPrefix(p, "."))
+	}
+	rpmAbsPaths := make([]string, 0, len(rpm.cpioFiles))
+	for p := range rpm.cpioFiles {
+		rpmAbsPaths = append(rpmAbsPaths, p)
+	}
+	checkForbiddenPayload("deb", debAbsPaths)
+	checkForbiddenPayload("rpm", rpmAbsPaths)
+
+	// Verify DEB control maintainer scripts byte-equality and metadata.
+	for name, wantScript := range map[string]string{
+		"./preinst":  scripts.PreInstall,
+		"./postinst": scripts.PostInstall,
+		"./prerm":    scripts.PreRemove,
+		"./postrm":   scripts.PostRemove,
+	} {
+		entry := deb.controlFiles[name]
+		if entry.mode != archiveExecMode {
+			t.Errorf("deb %s mode = %o, want %o", name, entry.mode, archiveExecMode)
+		}
+		if string(entry.body) != wantScript {
+			t.Errorf("deb %s differs from PackageMaintainerScripts()", name)
+		}
+	}
+
+	// Verify RPM binary header tags: Requires, Recommends, %pre/%post/%preun/%postun, and %license flag.
+	tags := parseRPMMainHeaderTags(t, rpm.mainHeaderRaw)
+	requires := readRPMTagStringArray(t, tags, rpmTagRequires)
+	for _, wantReq := range []string{"/bin/sh", "shadow-utils"} {
+		if !slices.Contains(requires, wantReq) {
+			t.Errorf("rpm Requires = %v, missing %q", requires, wantReq)
+		}
+	}
+	recommends := readRPMTagStringArray(t, tags, rpmTagRecommends)
+	if !slices.Contains(recommends, "systemd") {
+		t.Errorf("rpm Recommends = %v, missing systemd", recommends)
+	}
+	if got := readRPMTagString(t, tags, rpmTagPreinProg); got != "/bin/sh" {
+		t.Errorf("rpm PreinProg = %q, want /bin/sh", got)
+	}
+	if got := readRPMTagString(t, tags, rpmTagPrein); got != scripts.PreInstall {
+		t.Error("rpm Prein differs from PackageMaintainerScripts().PreInstall")
+	}
+	if got := readRPMTagString(t, tags, rpmTagPostin); got != scripts.PostInstall {
+		t.Error("rpm Postin differs from PackageMaintainerScripts().PostInstall")
+	}
+	if got := readRPMTagString(t, tags, rpmTagPreun); got != scripts.PreRemove {
+		t.Error("rpm Preun differs from PackageMaintainerScripts().PreRemove")
+	}
+	if got := readRPMTagString(t, tags, rpmTagPostun); got != scripts.PostRemove {
+		t.Error("rpm Postun differs from PackageMaintainerScripts().PostRemove")
+	}
+
+	basenames := readRPMTagStringArray(t, tags, rpmTagBasenames)
+	dirIndexes := readRPMTagUint32Array(t, tags, rpmTagDirindexes)
+	dirNames := readRPMTagStringArray(t, tags, rpmTagDirnames)
+	fileFlags := readRPMTagUint32Array(t, tags, rpmTagFileFlags)
+	if len(basenames) != len(dirIndexes) {
+		t.Fatalf("rpm file index length mismatch: basenames=%d dirIndexes=%d", len(basenames), len(dirIndexes))
+	}
+	if len(basenames) != len(fileFlags) {
+		t.Fatalf("rpm file index length mismatch: basenames=%d fileFlags=%d", len(basenames), len(fileFlags))
+	}
+	for _, wantDir := range []string{
+		"./usr/",
+		"./usr/bin/",
+		"./usr/lib/sysusers.d/",
+		"./usr/lib/tmpfiles.d/",
+		"./usr/share/bash-completion/completions/",
+		"./usr/share/fish/vendor_completions.d/",
+		"./usr/share/zsh/vendor-completions/",
+	} {
+		if _, ok := deb.dataDirs[wantDir]; !ok {
+			t.Errorf("deb missing parent directory header %q", wantDir)
+		}
+	}
+	foundLicenseFlag := false
+	for i, base := range basenames {
+		full := dirNames[dirIndexes[i]] + base
+		if full == "/usr/share/licenses/ze/LICENSE" {
+			foundLicenseFlag = true
+			if fileFlags[i] != uint32(rpmpack.LicenceFile) {
+				t.Errorf("rpm %s file flag = %d, want %d (rpmpack.LicenceFile)", full, fileFlags[i], rpmpack.LicenceFile)
+			}
+		} else if fileFlags[i] != uint32(rpmpack.GenericFile) {
+			t.Errorf("rpm %s file flag = %d, want %d (GenericFile)", full, fileFlags[i], rpmpack.GenericFile)
+		}
+	}
+	if !foundLicenseFlag {
+		t.Error("rpm file index missing /usr/share/licenses/ze/LICENSE")
 	}
 }

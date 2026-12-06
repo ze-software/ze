@@ -23,18 +23,23 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/updatesig"
 )
 
 const (
-	spdxVersion23    = "SPDX-2.3"
-	spdxDataLicense  = "CC0-1.0"
-	spdxDocumentID   = "SPDXRef-DOCUMENT"
-	spdxNoAssertion  = "NOASSERTION"
-	spdxCreatorTool  = "Tool: ze-appliance-builder"
-	spdxNamespaceURI = "https://ze-software.net/spdx/appliance/"
-	spdxRelContains  = "CONTAINS"
+	spdxVersion23          = "SPDX-2.3"
+	spdxDataLicense        = "CC0-1.0"
+	spdxDocumentID         = "SPDXRef-DOCUMENT"
+	spdxNoAssertion        = "NOASSERTION"
+	spdxCreatorTool        = "Tool: ze-appliance-builder"
+	spdxBinaryCreatorTool  = "Tool: ze-release-builder"
+	spdxNamespaceURI       = "https://ze-software.net/spdx/appliance/"
+	spdxBinaryNamespaceURI = "https://ze-software.net/spdx/binary/"
+	spdxRelContains        = "CONTAINS"
+	spdxRelDescribes       = "DESCRIBES"
+	spdxAlgorithmSHA256    = "SHA256"
 
 	squashfsMagic           = 0x73717368
 	squashfsHeaderBytes     = 96
@@ -124,6 +129,132 @@ func readBuildInfoFiles(paths []string) ([]sbomBinary, error) {
 	return binaries, nil
 }
 
+type goModKey struct {
+	path    string
+	version string
+}
+
+// WriteBinarySBOM generates a deterministic SPDX 2.3 JSON SBOM for the Go
+// binary at binaryPath using createdAt (never wall-clock time), atomically
+// writes it to outPath (mode 0644), and returns the written file's lowercase
+// hex SHA-256 digest.
+func WriteBinarySBOM(binaryPath, outPath, version string, createdAt time.Time) (string, error) {
+	if strings.TrimSpace(binaryPath) == "" {
+		return "", opererr.New(
+			"cannot write binary SBOM: binary path is empty",
+			"Generating a binary SPDX SBOM requires a compiled Go executable path.",
+			"pass a built ze binary path to WriteBinarySBOM",
+		)
+	}
+	if strings.TrimSpace(outPath) == "" {
+		return "", opererr.New(
+			"cannot write binary SBOM: output path is empty",
+			"Generating a binary SPDX SBOM requires a destination .spdx.json path.",
+			"pass an output .spdx.json path to WriteBinarySBOM",
+		)
+	}
+	if createdAt.IsZero() {
+		return "", opererr.New(
+			"cannot write binary SBOM: creation timestamp is zero",
+			"Deterministic release SBOMs require an explicit UTC timestamp rather than wall-clock time.",
+			"pass the tagged commit timestamp to WriteBinarySBOM",
+		)
+	}
+
+	info, err := buildinfo.ReadFile(binaryPath)
+	if err != nil {
+		return "", opererr.Wrap(
+			err,
+			"cannot read Go build info from "+binaryPath,
+			"Generating a pure-Go binary SPDX SBOM requires embedded Go build info.",
+			"verify "+binaryPath+" is a compiled Go executable",
+		)
+	}
+	binSHA256, err := fileSHA256Hex(binaryPath)
+	if err != nil {
+		return "", opererr.Wrap(
+			err,
+			"cannot hash binary "+binaryPath+" for SBOM",
+			"Every binary SPDX SBOM records the SHA-256 checksum of its executable.",
+			"verify "+binaryPath+" is readable",
+		)
+	}
+
+	binName := filepath.Base(binaryPath)
+	binVer := strings.TrimSpace(version)
+	if binVer == "" {
+		binVer = info.Main.Version
+	}
+	if binVer == "" {
+		binVer = "devel"
+	}
+
+	createdUTC := createdAt.UTC()
+	createdRFC3339 := createdUTC.Format(time.RFC3339)
+	createdCompact := createdUTC.Format("20060102T150405Z")
+
+	var idBuf textbuf.Buffer
+	idBuf.Reset()
+	binPkgID := idBuf.Str("SPDXRef-Binary-").Str(sanitizeSPDXID(binName)).String()
+
+	var nsBuf textbuf.Buffer
+	nsBuf.Reset()
+	namespace := nsBuf.Str(spdxBinaryNamespaceURI).
+		Str(sanitizeSPDXID(binName)).Byte('-').
+		Str(sanitizeSPDXID(binVer)).Byte('-').
+		Str(binSHA256).Byte('-').
+		Str(createdCompact).String()
+
+	packages := []spdxPackage{
+		{
+			SPDXID:           binPkgID,
+			Name:             binName,
+			VersionInfo:      binVer,
+			DownloadLocation: spdxNoAssertion,
+			FilesAnalyzed:    false,
+			Checksums: []spdxChecksum{
+				{Algorithm: spdxAlgorithmSHA256, ChecksumValue: binSHA256},
+			},
+			Comment: "Go binary (" + info.GoVersion + ", main=" + info.Main.Path + ")",
+		},
+	}
+	relationships := []spdxRelationship{
+		{
+			SPDXElementID:      spdxDocumentID,
+			RelationshipType:   spdxRelDescribes,
+			RelatedSPDXElement: binPkgID,
+		},
+	}
+
+	seenMods := make(map[goModKey]*debug.Module)
+	collectGoBuildInfoModules(info, seenMods)
+	packages, relationships = appendGoModuleSPDXPackages(binPkgID, seenMods, packages, relationships)
+
+	doc := spdxDocument{
+		SPDXVersion:       spdxVersion23,
+		DataLicense:       spdxDataLicense,
+		SPDXID:            spdxDocumentID,
+		Name:              binName,
+		DocumentNamespace: namespace,
+		CreationInfo: spdxCreationInfo{
+			Created:  createdRFC3339,
+			Creators: []string{spdxBinaryCreatorTool},
+		},
+		Packages:      packages,
+		Relationships: relationships,
+	}
+
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil { //nolint:gosec // release output directory must be traversable
+		return "", opererr.Wrap(
+			err,
+			"cannot create SBOM output directory "+filepath.Dir(outPath),
+			"Writing a binary SPDX SBOM requires a writable destination directory.",
+			"check directory permissions on "+filepath.Dir(outPath),
+		)
+	}
+	return marshalAndWriteSPDXDocument(outPath, &doc)
+}
+
 // writeImageSBOM emits an SPDX 2.3 JSON document listing every Go module of
 // every Go binary in binaries (with version and checksum) plus the runtime
 // Linux kernel version, publishes it atomically to sbomPath, and returns its
@@ -144,7 +275,7 @@ func writeImageSBOM(sbomPath, imageName, arch string, binaries []sbomBinary, ker
 	relationships := []spdxRelationship{
 		{
 			SPDXElementID:      spdxDocumentID,
-			RelationshipType:   "DESCRIBES",
+			RelationshipType:   spdxRelDescribes,
 			RelatedSPDXElement: imagePkgID,
 		},
 	}
@@ -168,11 +299,7 @@ func writeImageSBOM(sbomPath, imageName, arch string, binaries []sbomBinary, ker
 		RelatedSPDXElement: kernelPkgID,
 	})
 
-	type modKey struct {
-		path    string
-		version string
-	}
-	seenMods := make(map[modKey]*debug.Module)
+	seenMods := make(map[goModKey]*debug.Module)
 	sortedBinaries := make([]sbomBinary, 0, len(binaries))
 	sortedBinaries = append(sortedBinaries, binaries...)
 	slices.SortFunc(sortedBinaries, func(a, b sbomBinary) int {
@@ -184,6 +311,7 @@ func writeImageSBOM(sbomPath, imageName, arch string, binaries []sbomBinary, ker
 			continue
 		}
 		var idBuf textbuf.Buffer
+		idBuf.Reset()
 		binID := idBuf.Str("SPDXRef-Binary-").Int(int64(idx + 1)).Byte('-').Str(sanitizeSPDXID(bin.Name)).String()
 		binVer := bin.Info.Main.Version
 		if binVer == "" {
@@ -203,32 +331,68 @@ func writeImageSBOM(sbomPath, imageName, arch string, binaries []sbomBinary, ker
 			RelatedSPDXElement: binID,
 		})
 
-		if bin.Info.Main.Path != "" {
-			mainMod := bin.Info.Main
-			k := modKey{path: mainMod.Path, version: mainMod.Version}
-			if _, ok := seenMods[k]; !ok {
-				cp := mainMod
-				seenMods[k] = &cp
-			}
-		}
-		for _, dep := range bin.Info.Deps {
-			effective := dep
-			if dep.Replace != nil {
-				effective = dep.Replace
-			}
-			k := modKey{path: effective.Path, version: effective.Version}
-			if _, ok := seenMods[k]; !ok {
-				cp := *effective
-				seenMods[k] = &cp
-			}
-		}
+		collectGoBuildInfoModules(bin.Info, seenMods)
 	}
 
-	modKeys := make([]modKey, 0, len(seenMods))
+	packages, relationships = appendGoModuleSPDXPackages(imagePkgID, seenMods, packages, relationships)
+
+	doc := spdxDocument{
+		SPDXVersion:       spdxVersion23,
+		DataLicense:       spdxDataLicense,
+		SPDXID:            spdxDocumentID,
+		Name:              imageName,
+		DocumentNamespace: spdxNamespaceURI + sanitizeSPDXID(imageName) + "-" + sanitizeSPDXID(now),
+		CreationInfo: spdxCreationInfo{
+			Created:  now,
+			Creators: []string{spdxCreatorTool},
+		},
+		Packages:      packages,
+		Relationships: relationships,
+	}
+
+	sumHex, err := marshalAndWriteSPDXDocument(sbomPath, &doc)
+	if err != nil {
+		return updatesig.SBOMDigest{}, err
+	}
+	return updatesig.SBOMDigest{
+		SHA256: sumHex,
+		Name:   filepath.Base(sbomPath),
+	}, nil
+}
+
+func collectGoBuildInfoModules(info *debug.BuildInfo, seenMods map[goModKey]*debug.Module) {
+	if info.Main.Path != "" {
+		mainMod := info.Main
+		k := goModKey{path: mainMod.Path, version: mainMod.Version}
+		if _, ok := seenMods[k]; !ok {
+			cp := mainMod
+			seenMods[k] = &cp
+		}
+	}
+	for _, dep := range info.Deps {
+		effective := dep
+		if dep.Replace != nil {
+			effective = dep.Replace
+		}
+		k := goModKey{path: effective.Path, version: effective.Version}
+		if _, ok := seenMods[k]; !ok {
+			cp := *effective
+			seenMods[k] = &cp
+		}
+	}
+}
+
+func appendGoModuleSPDXPackages(
+	parentPkgID string,
+	seenMods map[goModKey]*debug.Module,
+	packages []spdxPackage,
+	relationships []spdxRelationship,
+) ([]spdxPackage, []spdxRelationship) {
+	modKeys := make([]goModKey, 0, len(seenMods))
 	for k := range seenMods {
 		modKeys = append(modKeys, k)
 	}
-	slices.SortFunc(modKeys, func(a, b modKey) int {
+	slices.SortFunc(modKeys, func(a, b goModKey) int {
 		if c := strings.Compare(a.path, b.path); c != 0 {
 			return c
 		}
@@ -238,6 +402,7 @@ func writeImageSBOM(sbomPath, imageName, arch string, binaries []sbomBinary, ker
 	for idx, k := range modKeys {
 		mod := seenMods[k]
 		var idBuf textbuf.Buffer
+		idBuf.Reset()
 		pkgID := idBuf.Str("SPDXRef-GoMod-").Int(int64(idx + 1)).Byte('-').Str(sanitizeSPDXID(mod.Path)).String()
 		pkg := spdxPackage{
 			SPDXID:           pkgID,
@@ -257,47 +422,47 @@ func writeImageSBOM(sbomPath, imageName, arch string, binaries []sbomBinary, ker
 			pkg.Comment = "go-sum: " + mod.Sum
 			if hexDigest, ok := decodeGoModuleSumHex(mod.Sum); ok {
 				pkg.Checksums = []spdxChecksum{
-					{Algorithm: "SHA256", ChecksumValue: hexDigest},
+					{Algorithm: spdxAlgorithmSHA256, ChecksumValue: hexDigest},
 				}
 			}
 		}
 		packages = append(packages, pkg)
 		relationships = append(relationships, spdxRelationship{
-			SPDXElementID:      imagePkgID,
+			SPDXElementID:      parentPkgID,
 			RelationshipType:   spdxRelContains,
 			RelatedSPDXElement: pkgID,
 		})
 	}
+	return packages, relationships
+}
 
-	doc := spdxDocument{
-		SPDXVersion:       spdxVersion23,
-		DataLicense:       spdxDataLicense,
-		SPDXID:            spdxDocumentID,
-		Name:              imageName,
-		DocumentNamespace: spdxNamespaceURI + sanitizeSPDXID(imageName) + "-" + sanitizeSPDXID(now),
-		CreationInfo: spdxCreationInfo{
-			Created:  now,
-			Creators: []string{spdxCreatorTool},
-		},
-		Packages:      packages,
-		Relationships: relationships,
-	}
-
+func marshalAndWriteSPDXDocument(sbomPath string, doc *spdxDocument) (string, error) {
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		return updatesig.SBOMDigest{}, fmt.Errorf("marshal SPDX SBOM: %w", err)
+		return "", fmt.Errorf("marshal SPDX SBOM: %w", err)
 	}
 	data = append(data, '\n')
 
 	if err := writeFileAtomic(sbomPath, data, 0o644); err != nil {
-		return updatesig.SBOMDigest{}, err
+		return "", err
 	}
 
 	sum := sha256.Sum256(data)
-	return updatesig.SBOMDigest{
-		SHA256: hex.EncodeToString(sum[:]),
-		Name:   filepath.Base(sbomPath),
-	}, nil
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func fileSHA256Hex(filePath string) (string, error) {
+	f, err := os.Open(filePath) //nolint:gosec // caller supplies binary or SBOM path
+	if err != nil {
+		return "", err
+	}
+	defer f.Close() //nolint:errcheck // read-only input
+
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // decodeGoModuleSumHex converts a Go module checksum ("h1:<base64>") into a
@@ -359,18 +524,12 @@ func inspectImageForSBOM(imgPath string) (binaries []sbomBinary, zeVersion, kern
 // hashExistingSBOM computes the SBOMDigest of an already-written .spdx.json
 // file beside an image.
 func hashExistingSBOM(sbomPath string) (updatesig.SBOMDigest, error) {
-	f, err := os.Open(sbomPath) //nolint:gosec // sibling SBOM path
+	sumHex, err := fileSHA256Hex(sbomPath)
 	if err != nil {
 		return updatesig.SBOMDigest{}, err
 	}
-	defer f.Close() //nolint:errcheck // read-only
-
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return updatesig.SBOMDigest{}, err
-	}
 	return updatesig.SBOMDigest{
-		SHA256: hex.EncodeToString(h.Sum(nil)),
+		SHA256: sumHex,
 		Name:   filepath.Base(sbomPath),
 	}, nil
 }

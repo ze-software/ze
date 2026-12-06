@@ -1,0 +1,69 @@
+# Test: ze doctor reports doctor-update-package-managed when auto-apply is enabled on package-managed installs
+# QUESTION: when a versioned prefix carries <prefix>/share/ze/install-method holding "deb"
+#   and the config sets system { update-check { auto-apply true; } }, does `ze doctor --json`
+#   emit warning code `doctor-update-package-managed` with `delete system update-check auto-apply`
+#   and the package upgrade command, stay silent when auto-apply is false, and resolve
+#   `ze show diagnostic doctor-update-package-managed`?
+# WHY NOT A UNIT TEST: unit tests in internal/component/config/system/doctor_test.go override
+#   resolveRunningBinary; this .ci exercises the real launcher, real os.Executable() prefix
+#   resolution, config tree parsing, registered update-backend-config doctor check, and diagnostic catalog.
+# VALIDATES: spec-release-package-lifecycle AC-4.
+# PREVENTS: package-managed installs with incompatible update-check auto-apply escaping doctor detection.
+
+option=timeout:value=60s
+option=env:var=ZE_VERSION:value=
+option=env:var=ze.test.doctor.service-query:value=service-query-absent.txt
+
+tmpfs=service-query-absent.txt:terminator=EOF_SQ
+LoadState=not-found
+FragmentPath=
+EOF_SQ
+
+tmpfs=usr/local/share/ze/install-method:terminator=EOF_METHOD
+deb
+EOF_METHOD
+
+tmpfs=auto-apply.conf:terminator=EOF_AUTO
+system {
+    update-check {
+        auto-apply true;
+    }
+}
+EOF_AUTO
+
+tmpfs=no-auto-apply.conf:terminator=EOF_NOAUTO
+system {
+    update-check {
+        auto-apply false;
+    }
+}
+EOF_NOAUTO
+
+tmpfs=check-no-auto-apply.sh:mode=0755:terminator=EOF_CHECK
+#!/bin/sh
+set -eu
+out=$(./usr/local/bin/ze doctor --json config no-auto-apply.conf)
+if printf '%s\n' "$out" | grep -q "doctor-update-package-managed"; then
+  printf 'unexpected doctor-update-package-managed in:\n%s\n' "$out" >&2
+  exit 1
+fi
+EOF_CHECK
+
+cmd=foreground:seq=1:exec=le test fixture ui/install-launcher setup-real . 26.12.06:exit=0
+
+cmd=foreground:seq=2:exec=./usr/local/bin/ze doctor --json config auto-apply.conf:exit=0
+expect=stdout:contains=doctor-update-package-managed
+expect=stdout:contains=delete system update-check auto-apply
+expect=stdout:contains=sudo apt install ./ze_\u003cversion\u003e_\u003carch\u003e.deb
+reject=stdout:contains=ignored on gokrazy
+
+cmd=foreground:seq=3:exec=./usr/local/bin/ze doctor config auto-apply.conf:exit=0
+expect=stdout:contains=[doctor-update-package-managed]
+expect=stdout:contains=sudo apt install ./ze_<version>_<arch>.deb
+expect=stdout:contains=fix: delete system update-check auto-apply
+
+cmd=foreground:seq=4:exec=sh check-no-auto-apply.sh:exit=0
+
+cmd=foreground:seq=5:exec=./usr/local/bin/ze show diagnostic doctor-update-package-managed:exit=0
+expect=stdout:contains=doctor-update-package-managed
+expect=stdout:contains=delete system update-check auto-apply

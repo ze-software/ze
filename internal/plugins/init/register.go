@@ -19,12 +19,13 @@ func init() {
 		ShortHelp: "Initialize a live store or appliance seed with SSH credentials",
 		Mode:      "setup",
 		Section:   registry.SectionSystem,
-		Subs:      "--managed --hub-ca <file> --hub-trust-first-use --force --yes --web-cert <address> --web-cert-name <name> --seed --confirm --from <source> --sha256 <hex>",
+		Subs:      "--automatic --managed --hub-ca <file> --hub-trust-first-use --force --yes --web-cert <address> --web-cert-name <name> --seed --confirm --from <source> --sha256 <hex>",
 	})
 
 	// Flag inventory for shell completion (registration over hardcoding).
 	// Mirrors the flag.FlagSet declarations in main.go's Run.
 	registry.RegisterCommandFlags("init", []registry.FlagSpec{
+		{Name: flagAutomatic, Description: "bootstrap noninteractively with a random local credential and loopback SSH listener", ValueHint: registry.FlagValueNone},
 		{Name: flagManaged, Description: "enable managed (fleet) mode", ValueHint: registry.FlagValueNone},
 		{Name: flagHubCA, Description: "with --managed: file holding the hub's certificate authority root (PEM)", ValueHint: registry.FlagValueFile},
 		{Name: flagHubTrustFirstUse, Description: "with --managed: keep the certificate authority the hub presents on the first connection", ValueHint: registry.FlagValueNone},

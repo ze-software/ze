@@ -21,6 +21,11 @@ const (
 	ChecksumsFile = "checksums.txt"
 	// ChecksumsSigFile is the detached GPG signature over ChecksumsFile.
 	ChecksumsSigFile = "checksums.txt.asc"
+	// SHA256SUMSFile is the standard SHA-256 checksums file covering all
+	// release payload artifacts plus release-manifest.json.
+	SHA256SUMSFile = "SHA256SUMS"
+	// SHA256SUMSSigFile is the detached GPG signature over SHA256SUMSFile.
+	SHA256SUMSSigFile = "SHA256SUMS.asc"
 )
 
 // ChecksumEntry pairs an asset filename with its lowercase hex SHA-256 digest.
@@ -85,22 +90,67 @@ func WriteChecksums(dir string, files []string) (string, error) {
 		)
 	}
 	slices.Sort(names)
+	return writeChecksumsManifest(dir, ChecksumsFile, names)
+}
 
+// WriteSHA256SUMS hashes every supplied payload artifact in dir plus
+// ReleaseManifestFile (excluding SHA256SUMS, SHA256SUMS.asc,
+// release-manifest.json.asc, checksums.txt, checksums.txt.asc, and
+// hashes.json), sorts entries by filename, and atomically writes
+// dir/SHA256SUMS.
+func WriteSHA256SUMS(dir string, files []string) (string, error) {
+	seen := make(map[string]bool, len(files)+1)
+	names := make([]string, 0, len(files)+1)
+	for _, name := range files {
+		if isEnvelopeMetaFile(name) {
+			continue
+		}
+		if err := validatePayloadFilename(name); err != nil {
+			return "", err
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return "", opererr.New(
+			"cannot write "+SHA256SUMSFile+": no release assets were supplied",
+			"A release SHA256SUMS manifest must list at least one built payload artifact.",
+			targetsCommand,
+		)
+	}
+	names = append(names, ReleaseManifestFile)
+	slices.Sort(names)
+	return writeChecksumsManifest(dir, SHA256SUMSFile, names)
+}
+
+func writeChecksumsManifest(dir, destFile string, names []string) (string, error) {
 	entries := make([]ChecksumEntry, 0, len(names))
 	for _, name := range names {
-		sum, err := FileSHA256(filepath.Join(dir, name))
+		fullPath := filepath.Join(dir, name)
+		if _, err := lstatRegularFile(fullPath); err != nil {
+			return "", opererr.Wrap(
+				err,
+				"cannot inspect release artifact "+name,
+				"Every release artifact must be a readable regular file when building "+destFile+".",
+				"check that "+fullPath+" exists as a regular file",
+			)
+		}
+		sum, err := FileSHA256(fullPath)
 		if err != nil {
 			return "", opererr.Wrap(
 				err,
 				"cannot hash release artifact "+name,
-				"Every release artifact must be readable when building "+ChecksumsFile+".",
-				"verify "+filepath.Join(dir, name)+" exists and is readable",
+				"Every release artifact must be readable when building "+destFile+".",
+				"check read permissions on "+fullPath,
 			)
 		}
 		entries = append(entries, ChecksumEntry{Name: name, SHA256: sum})
 	}
 
-	destPath := filepath.Join(dir, ChecksumsFile)
+	destPath := filepath.Join(dir, destFile)
 	content := FormatChecksums(entries)
 	if err := writeFileAtomically(destPath, func(w io.Writer) error {
 		_, writeErr := io.WriteString(w, content)
@@ -109,7 +159,7 @@ func WriteChecksums(dir string, files []string) (string, error) {
 		return "", opererr.Wrap(
 			err,
 			"cannot write "+destPath,
-			"Release verification depends on a complete "+ChecksumsFile+" manifest.",
+			"Release verification depends on a complete "+destFile+" manifest.",
 			"check write permissions on "+dir,
 		)
 	}

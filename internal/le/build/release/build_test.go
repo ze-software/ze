@@ -14,14 +14,17 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/appliance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/updatesig"
 )
@@ -79,6 +82,38 @@ func fakeDeterministicBuilder(_ context.Context, srcDir string, meta TagMetadata
 	return os.WriteFile(outputPath, []byte(content), 0o755) //nolint:gosec // synthetic executable fixture
 }
 
+func fakeDeterministicSBOMWriter(binaryPath, outPath, version string, createdAt time.Time) (string, error) {
+	binSum, err := FileSHA256(binaryPath)
+	if err != nil {
+		return "", err
+	}
+	doc := struct {
+		SPDXVersion string `json:"spdxVersion"`
+		Name        string `json:"name"`
+		Version     string `json:"version"`
+		Created     string `json:"created"`
+		BinarySHA   string `json:"binary-sha256"`
+	}{
+		SPDXVersion: "SPDX-2.3",
+		Name:        filepath.Base(binaryPath),
+		Version:     version,
+		Created:     createdAt.UTC().Format(time.RFC3339),
+		BinarySHA:   binSum,
+	}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	raw = append(raw, '\n')
+	if err := writeFileAtomically(outPath, func(w io.Writer) error {
+		_, writeErr := w.Write(raw)
+		return writeErr
+	}); err != nil {
+		return "", err
+	}
+	return FileSHA256(outPath)
+}
+
 func deterministicFakeUpdateSigner() *fakeUpdateSigner {
 	seed := make([]byte, ed25519.SeedSize)
 	for i := range seed {
@@ -91,6 +126,17 @@ func deterministicFakeUpdateSigner() *fakeUpdateSigner {
 		panic("BUG: deterministicFakeUpdateSigner: " + err.Error())
 	}
 	return &fakeUpdateSigner{pub: pub, priv: priv}
+}
+
+func fakeDeterministicCompletions(_ context.Context, _ string, _ TagMetadata, hostBinary string) (PackageCompletions, error) {
+	if strings.TrimSpace(hostBinary) == "" {
+		return PackageCompletions{}, errors.New("fake completions called with empty hostBinary")
+	}
+	return PackageCompletions{
+		Bash: []byte("# ze bash completion\nlocal commands=\"bgp cli doctor init show\"\ncomplete -F _ze ze\n"),
+		Zsh:  []byte("#compdef ze\ncommands=(\n    'bgp:BGP tools'\n    'init:Bootstrap database'\n    'show:Show daemon state'\n)\ncompdef _ze ze\n"),
+		Fish: []byte("# ze fish completion\ncomplete -c ze -f\ncomplete -c ze -n __ze_needs_command -a bgp -d 'BGP tools'\ncomplete -c ze -n __ze_needs_command -a show -d 'Show daemon state'\n"),
+	}, nil
 }
 
 func testBuildOptions(repoDir, commitSHA string, commitTime time.Time, outputDir string) BuildOptions {
@@ -106,9 +152,11 @@ func testBuildOptions(repoDir, commitSHA string, commitTime time.Time, outputDir
 			ResolveTag:   func(context.Context, string, string) (string, time.Time, error) { return commitSHA, commitTime, nil },
 			VerifyCommit: func(context.Context, string, string) error { return nil },
 		},
-		GPGSigner:    &fakeGPGSigner{},
-		UpdateSigner: deterministicFakeUpdateSigner(),
-		BuildBinary:  fakeDeterministicBuilder,
+		GPGSigner:           &fakeGPGSigner{},
+		UpdateSigner:        deterministicFakeUpdateSigner(),
+		BuildBinary:         fakeDeterministicBuilder,
+		GenerateCompletions: fakeDeterministicCompletions,
+		WriteSBOM:           fakeDeterministicSBOMWriter,
 	}
 }
 
@@ -143,8 +191,8 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 			linuxCount++
 		}
 	}
-	wantRebuildCount := len(supported) + linuxCount*2 + 2 // archives + debs + rpms + ze.rb + CHANGELOG.md
-	wantBuildCount := len(supported)*3 + linuxCount*2 + 2 // archives + debs + rpms + update statements + update sigs + ze.rb + CHANGELOG.md
+	wantRebuildCount := len(supported) + linuxCount*3 + 2 // archives + debs + rpms + sboms + ze.rb + CHANGELOG.md
+	wantBuildCount := len(supported)*3 + linuxCount*3 + 2 // archives + debs + rpms + sboms + update statements + update sigs + ze.rb + CHANGELOG.md
 	if len(res.Artifacts) != wantBuildCount {
 		t.Fatalf("len(Artifacts) = %d, want %d", len(res.Artifacts), wantBuildCount)
 	}
@@ -162,6 +210,10 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(outDir, rpmFile)); err != nil {
 				t.Errorf("missing expected rpm %s: %v", rpmFile, err)
 			}
+			sbomFile := BinarySBOMName(testBuildTag, supported[i])
+			if _, err := os.Stat(filepath.Join(outDir, sbomFile)); err != nil {
+				t.Errorf("missing expected sbom %s: %v", sbomFile, err)
+			}
 		}
 		stmtFile := UpdateStatementName(testBuildTag, supported[i])
 		if _, err := os.Stat(filepath.Join(outDir, stmtFile)); err != nil {
@@ -172,10 +224,22 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 			t.Errorf("missing expected update statement sig %s: %v", sigFile, err)
 		}
 	}
-	for _, extraFile := range []string{FormulaFile, ChangelogFile, ChecksumsFile, ChecksumsSigFile} {
+	for _, extraFile := range []string{
+		FormulaFile,
+		ChangelogFile,
+		ChecksumsFile,
+		ChecksumsSigFile,
+		ReleaseManifestFile,
+		ReleaseManifestSigFile,
+		SHA256SUMSFile,
+		SHA256SUMSSigFile,
+	} {
 		if _, err := os.Stat(filepath.Join(outDir, extraFile)); err != nil {
 			t.Errorf("missing %s: %v", extraFile, err)
 		}
+	}
+	if err := VerifyReleaseEnvelope(outDir); err != nil {
+		t.Errorf("VerifyReleaseEnvelope(Build): %v", err)
 	}
 	if res.ChecksumsSig != filepath.Join(outDir, ChecksumsSigFile) {
 		t.Errorf("ChecksumsSig = %q, want %q", res.ChecksumsSig, filepath.Join(outDir, ChecksumsSigFile))
@@ -338,5 +402,327 @@ func TestReleaseArtifactsCarryNoVPP(t *testing.T) {
 				t.Errorf("archive %s contains forbidden VPP member %q", art.Name, tarEntries[i].hdr.Name)
 			}
 		}
+	}
+}
+
+func TestBuildEmitsSBOMAndClosedEnvelope(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	repoDir, commitSHA, commitTime := initTestGitRepo(t)
+
+	realBinarySBOM := func(_, outPath, version string, createdAt time.Time) (string, error) {
+		return appliance.WriteBinarySBOM(exe, outPath, version, createdAt)
+	}
+
+	newRebuildOpts := func(outDir string) BuildOptions {
+		opts := testBuildOptions(repoDir, commitSHA, commitTime, outDir)
+		opts.Targets = []string{"linux/amd64", "linux/arm64"}
+		opts.GPGSigner = nil
+		opts.UpdateSigner = nil
+		opts.BuildBinary = fakeDeterministicBuilder
+		opts.WriteSBOM = realBinarySBOM
+		return opts
+	}
+
+	dirA := filepath.Join(t.TempDir(), "rebuild-a", testBuildTag)
+	dirB := filepath.Join(t.TempDir(), "rebuild-b-longer-dir", testBuildTag)
+
+	optsA := newRebuildOpts(dirA)
+	resA, err := Rebuild(t.Context(), &optsA)
+	if err != nil {
+		t.Fatalf("Rebuild A: %v", err)
+	}
+	optsB := newRebuildOpts(dirB)
+	resB, err := Rebuild(t.Context(), &optsB)
+	if err != nil {
+		t.Fatalf("Rebuild B: %v", err)
+	}
+
+	if err := VerifyReleaseEnvelope(dirA); err != nil {
+		t.Fatalf("VerifyReleaseEnvelope(dirA): %v", err)
+	}
+	if err := VerifyReleaseEnvelope(dirB); err != nil {
+		t.Fatalf("VerifyReleaseEnvelope(dirB): %v", err)
+	}
+
+	linuxTargets := []Target{
+		{OS: osLinux, Arch: archAMD64},
+		{OS: osLinux, Arch: archARM64},
+	}
+	checkIdentical := []string{
+		ReleaseManifestFile,
+		SHA256SUMSFile,
+		ChecksumsFile,
+		HashListFile,
+	}
+	for _, tgt := range linuxTargets {
+		checkIdentical = append(checkIdentical, BinarySBOMName(testBuildTag, tgt))
+	}
+
+	for _, name := range checkIdentical {
+		bytesA, err := os.ReadFile(filepath.Join(dirA, name))
+		if err != nil {
+			t.Fatalf("read A %s: %v", name, err)
+		}
+		bytesB, err := os.ReadFile(filepath.Join(dirB, name))
+		if err != nil {
+			t.Fatalf("read B %s: %v", name, err)
+		}
+		if !bytes.Equal(bytesA, bytesB) {
+			t.Errorf("%s is not byte-identical across two Rebuild runs", name)
+		}
+	}
+
+	// Verify real SPDX 2.3 JSON fields produced by appliance.WriteBinarySBOM.
+	sbomName := BinarySBOMName(testBuildTag, linuxTargets[0])
+	rawSBOM, err := os.ReadFile(filepath.Join(dirA, sbomName))
+	if err != nil {
+		t.Fatalf("read %s: %v", sbomName, err)
+	}
+	var parsedSBOM struct {
+		SPDXVersion  string `json:"spdxVersion"`
+		DataLicense  string `json:"dataLicense"`
+		SPDXID       string `json:"SPDXID"`
+		CreationInfo struct {
+			Created string `json:"created"`
+		} `json:"creationInfo"`
+		Packages []struct {
+			Name string `json:"name"`
+		} `json:"packages"`
+	}
+	if err := json.Unmarshal(rawSBOM, &parsedSBOM); err != nil {
+		t.Fatalf("unmarshal %s: %v", sbomName, err)
+	}
+	if parsedSBOM.SPDXVersion != "SPDX-2.3" {
+		t.Errorf("spdxVersion = %q, want SPDX-2.3", parsedSBOM.SPDXVersion)
+	}
+	if parsedSBOM.DataLicense != "CC0-1.0" {
+		t.Errorf("dataLicense = %q, want CC0-1.0", parsedSBOM.DataLicense)
+	}
+	if parsedSBOM.SPDXID != "SPDXRef-DOCUMENT" {
+		t.Errorf("SPDXID = %q, want SPDXRef-DOCUMENT", parsedSBOM.SPDXID)
+	}
+	if parsedSBOM.CreationInfo.Created != commitTime.UTC().Format(time.RFC3339) {
+		t.Errorf("creationInfo.created = %q, want %q", parsedSBOM.CreationInfo.Created, commitTime.UTC().Format(time.RFC3339))
+	}
+	if len(parsedSBOM.Packages) < 2 {
+		t.Errorf("expected main binary + Go module packages in %s, got %d", sbomName, len(parsedSBOM.Packages))
+	}
+
+	// Verify hashes.json carries the *.spdx.json digests and BuildResult carries envelope paths.
+	hlA, err := ReadHashList(resA.HashListPath)
+	if err != nil {
+		t.Fatalf("ReadHashList(A): %v", err)
+	}
+	if _, ok := hlA.Hashes[sbomName]; !ok {
+		t.Errorf("hashes.json missing %s", sbomName)
+	}
+	if resA.ReleaseManifest != filepath.Join(dirA, ReleaseManifestFile) {
+		t.Errorf("resA.ReleaseManifest = %q, want %q", resA.ReleaseManifest, filepath.Join(dirA, ReleaseManifestFile))
+	}
+	if resB.SHA256SUMS != filepath.Join(dirB, SHA256SUMSFile) {
+		t.Errorf("resB.SHA256SUMS = %q, want %q", resB.SHA256SUMS, filepath.Join(dirB, SHA256SUMSFile))
+	}
+
+	// Verify signed Build path also emits detached .asc envelope signatures and passes verification.
+	buildDir := filepath.Join(t.TempDir(), "build-signed", testBuildTag)
+	buildOpts := testBuildOptions(repoDir, commitSHA, commitTime, buildDir)
+	buildOpts.Targets = []string{"linux/amd64"}
+	buildOpts.BuildBinary = fakeDeterministicBuilder
+	buildOpts.WriteSBOM = realBinarySBOM
+	buildRes, err := Build(t.Context(), &buildOpts)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if buildRes.ReleaseManifestSig != filepath.Join(buildDir, ReleaseManifestSigFile) {
+		t.Errorf("ReleaseManifestSig = %q, want %q", buildRes.ReleaseManifestSig, filepath.Join(buildDir, ReleaseManifestSigFile))
+	}
+	if buildRes.SHA256SUMSSig != filepath.Join(buildDir, SHA256SUMSSigFile) {
+		t.Errorf("SHA256SUMSSig = %q, want %q", buildRes.SHA256SUMSSig, filepath.Join(buildDir, SHA256SUMSSigFile))
+	}
+	if err := VerifyReleaseEnvelope(buildDir); err != nil {
+		t.Fatalf("VerifyReleaseEnvelope(Build): %v", err)
+	}
+}
+
+func TestGeneratePackageCompletionsCleanEnvAndLEGuard(t *testing.T) {
+	t.Setenv("ZE_COMPLETION_POISON", "must-not-leak")
+
+	dir := t.TempDir()
+	stubPath := filepath.Join(dir, "ze")
+	stubScript := `#!/bin/sh
+set -eu
+if [ "${ZE_COMPLETION_POISON:-}" != "" ]; then
+  echo "ambient env leaked" >&2
+  exit 1
+fi
+if [ "${HOME:-}" = "" ] || [ "${TMPDIR:-}" = "" ]; then
+  echo "missing clean HOME/TMPDIR" >&2
+  exit 1
+fi
+if [ "${1:-}" != "completion" ]; then
+  exit 1
+fi
+case "${2:-}" in
+  bash)
+    printf '# home=%s\nlocal commands="bgp cli doctor init show"\ncomplete -F _ze ze\n' "$HOME"
+    ;;
+  zsh)
+    printf '#compdef ze\ncommands=(\n    '\''bgp:BGP tools'\''\n    '\''show:Show state'\''\n)\ncompdef _ze ze\n'
+    ;;
+  fish)
+    printf 'complete -c ze -f\ncomplete -c ze -n __ze_needs_command -a bgp -d '\''BGP tools'\''\n'
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+`
+	if err := os.WriteFile(stubPath, []byte(stubScript), 0o755); err != nil { //nolint:gosec // synthetic executable completion test stub
+		t.Fatalf("write stub ze: %v", err)
+	}
+
+	got, err := GeneratePackageCompletions(t.Context(), dir, TagMetadata{Tag: testBuildTag}, stubPath)
+	if err != nil {
+		t.Fatalf("GeneratePackageCompletions: %v", err)
+	}
+	if !bytes.Contains(got.Bash, []byte("ze-completion-env-")) {
+		t.Errorf("expected isolated HOME inside bash stub output, got:\n%s", got.Bash)
+	}
+	if !bytes.Contains(got.Zsh, []byte("#compdef ze")) {
+		t.Errorf("unexpected zsh output:\n%s", got.Zsh)
+	}
+	if !bytes.Contains(got.Fish, []byte("complete -c ze")) {
+		t.Errorf("unexpected fish output:\n%s", got.Fish)
+	}
+
+	// Empty completion or leaked 'le' root command in any shell must fail closed.
+	poisonedCases := []struct {
+		name string
+		comp PackageCompletions
+	}{
+		{
+			name: "empty bash",
+			comp: PackageCompletions{Bash: []byte(" \n"), Zsh: got.Zsh, Fish: got.Fish},
+		},
+		{
+			name: "empty zsh",
+			comp: PackageCompletions{Bash: got.Bash, Zsh: nil, Fish: got.Fish},
+		},
+		{
+			name: "empty fish",
+			comp: PackageCompletions{Bash: got.Bash, Zsh: got.Zsh, Fish: []byte("")},
+		},
+		{
+			name: "bash le command",
+			comp: PackageCompletions{
+				Bash: []byte("local commands=\"bgp le show\"\ncomplete -F _ze ze\n"),
+				Zsh:  got.Zsh,
+				Fish: got.Fish,
+			},
+		},
+		{
+			name: "bash le case branch",
+			comp: PackageCompletions{
+				Bash: []byte("local commands=\"bgp show\"\nle)\n  ;;\n"),
+				Zsh:  got.Zsh,
+				Fish: got.Fish,
+			},
+		},
+		{
+			name: "zsh le entry",
+			comp: PackageCompletions{
+				Bash: got.Bash,
+				Zsh:  []byte("#compdef ze\ncommands=(\n    'le:Development launcher'\n)\n"),
+				Fish: got.Fish,
+			},
+		},
+		{
+			name: "fish le entry",
+			comp: PackageCompletions{
+				Bash: got.Bash,
+				Zsh:  got.Zsh,
+				Fish: []byte("complete -c ze -n __ze_needs_command -a le -d 'Development launcher'\n"),
+			},
+		},
+	}
+	for _, tc := range poisonedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidatePackageCompletions(tc.comp)
+			if err == nil {
+				t.Fatalf("ValidatePackageCompletions(%s) succeeded, want refusal", tc.name)
+			}
+			if _, ok := errors.AsType[*opererr.Error](err); !ok {
+				t.Errorf("ValidatePackageCompletions(%s) error is %T, want *opererr.Error", tc.name, err)
+			}
+		})
+	}
+}
+
+func TestBuildReusesOrCompilesHostBinaryForCompletions(t *testing.T) {
+	repoDir, commitSHA, commitTime := initTestGitRepo(t)
+	hostPair := runtime.GOOS + "/" + runtime.GOARCH
+	otherLinux := "linux/amd64"
+	if hostPair == otherLinux {
+		otherLinux = "linux/arm64"
+	}
+
+	// Case 1: Host target is included in requested targets -> reuse host binary, no extra build.
+	var builtTargets []string
+	var receivedHostBin string
+	reuseDir := filepath.Join(t.TempDir(), "reuse", testBuildTag)
+	reuseOpts := testBuildOptions(repoDir, commitSHA, commitTime, reuseDir)
+	reuseOpts.GPGSigner = nil
+	reuseOpts.UpdateSigner = nil
+	reuseOpts.Targets = []string{otherLinux, hostPair}
+	reuseOpts.BuildBinary = func(ctx context.Context, srcDir string, meta TagMetadata, target Target, outputPath string) error {
+		builtTargets = append(builtTargets, target.Pair())
+		return fakeDeterministicBuilder(ctx, srcDir, meta, target, outputPath)
+	}
+	reuseOpts.GenerateCompletions = func(ctx context.Context, srcDir string, meta TagMetadata, hostBinary string) (PackageCompletions, error) {
+		receivedHostBin = hostBinary
+		return fakeDeterministicCompletions(ctx, srcDir, meta, hostBinary)
+	}
+	if _, err := Rebuild(t.Context(), &reuseOpts); err != nil {
+		t.Fatalf("Rebuild(reuse): %v", err)
+	}
+	if len(builtTargets) != 2 {
+		t.Fatalf("reuse built %d binaries (%v), want 2", len(builtTargets), builtTargets)
+	}
+	wantSuffix := filepath.Join(runtime.GOOS+"_"+runtime.GOARCH, "ze")
+	if !strings.HasSuffix(receivedHostBin, wantSuffix) {
+		t.Errorf("GenerateCompletions hostBinary = %q, want suffix %q", receivedHostBin, wantSuffix)
+	}
+
+	// Case 2: Host target is absent from requested targets -> compile temporary bin/host/ze once.
+	builtTargets = nil
+	receivedHostBin = ""
+	extraDir := filepath.Join(t.TempDir(), "extra-host", testBuildTag)
+	extraOpts := testBuildOptions(repoDir, commitSHA, commitTime, extraDir)
+	extraOpts.GPGSigner = nil
+	extraOpts.UpdateSigner = nil
+	extraOpts.Targets = []string{otherLinux}
+	extraOpts.BuildBinary = func(ctx context.Context, srcDir string, meta TagMetadata, target Target, outputPath string) error {
+		builtTargets = append(builtTargets, target.Pair())
+		return fakeDeterministicBuilder(ctx, srcDir, meta, target, outputPath)
+	}
+	extraOpts.GenerateCompletions = func(ctx context.Context, srcDir string, meta TagMetadata, hostBinary string) (PackageCompletions, error) {
+		receivedHostBin = hostBinary
+		return fakeDeterministicCompletions(ctx, srcDir, meta, hostBinary)
+	}
+	if _, err := Rebuild(t.Context(), &extraOpts); err != nil {
+		t.Fatalf("Rebuild(extra-host): %v", err)
+	}
+	if len(builtTargets) != 2 {
+		t.Fatalf("extra-host built %d binaries (%v), want 2 (target + host)", len(builtTargets), builtTargets)
+	}
+	if builtTargets[1] != hostPair {
+		t.Errorf("second compiled target = %q, want host %q", builtTargets[1], hostPair)
+	}
+	wantHostSuffix := filepath.Join("host", "ze")
+	if !strings.HasSuffix(receivedHostBin, wantHostSuffix) {
+		t.Errorf("GenerateCompletions hostBinary = %q, want suffix %q", receivedHostBin, wantHostSuffix)
 	}
 }

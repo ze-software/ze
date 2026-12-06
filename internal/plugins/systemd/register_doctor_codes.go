@@ -7,6 +7,7 @@ import "github.com/ze-software/ze/internal/core/diagnostic"
 const (
 	codeDoctorServiceExecutable = "doctor-service-executable"
 	codeDoctorServiceGroup      = "doctor-service-group"
+	codeDoctorServiceQuery      = "doctor-service-query"
 	codeDoctorServiceRestart    = "doctor-service-restart"
 	codeDoctorServiceStop       = "doctor-service-stop"
 	codeDoctorServiceUnit       = "doctor-service-unit"
@@ -27,6 +28,14 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "Systemd service group missing",
 		Description: "The group configured in the ze systemd unit does not exist on this host.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-service-group"},
+	},
+	{
+		Code:  codeDoctorServiceQuery,
+		Title: "Systemd effective unit query failed",
+		Description: "Doctor inspects the effective ze.service unit, drop-ins, user, group, stop settings, and restart policy with one bounded `systemctl show` query (2 s timeout, 64 KiB cap). " +
+			"When systemctl fails, times out, exceeds the output cap, or is absent while a unit file remains on disk, doctor cannot confirm which unit or drop-ins systemd applies. " +
+			"Run `systemctl show ze.service` and `systemctl status ze.service` to inspect the host systemd state.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-service-query"},
 	},
 	{
 		Code:  codeDoctorServiceRestart,

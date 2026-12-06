@@ -134,13 +134,14 @@ func ReadHashList(path string) (HashList, error) {
 // signing outputs or manifests rather than unsigned reproducible build
 // artifacts compared against CI's hashes.json.
 func isSignatureOrMetaFile(name string) bool {
-	if name == ChecksumsFile {
-		return true
-	}
-	if name == ChecksumsSigFile {
-		return true
-	}
-	if name == HashListFile {
+	switch name {
+	case ChecksumsFile,
+		ChecksumsSigFile,
+		ReleaseManifestFile,
+		ReleaseManifestSigFile,
+		SHA256SUMSFile,
+		SHA256SUMSSigFile,
+		HashListFile:
 		return true
 	}
 	if strings.HasSuffix(name, updateStatementSuffix) {

@@ -3,6 +3,7 @@ module ze-update-show-cmd {
     prefix updateshowcmd;
     import ze-extensions { prefix ze; }
     description "show system update command tree. Owned by the update component because these handlers read the firmware update backend status. See ai/rules/plugin-self-containment.md.";
+    revision 2026-12-06 { description "Document package-manager ownership on DEB, RPM, and Homebrew installs."; }
     revision 2026-06-06 { description "Relocated show system update out of the central show schema (plugin self-containment)."; }
 
     container show {
@@ -17,16 +18,19 @@ module ze-update-show-cmd {
                 config false;
                 ze:command "ze-update:show-system-update";
                 ze:rpc "ze-update-api:system-update";
-                description "Shows the running version, latest available version, and when the last check
-ran. Use 'update system firmware check' to trigger an immediate re-check.";
-                ze:help "Check if a firmware update is available.";
+                description "Shows the active update backend, running version, latest available version, and
+last check time. Package-managed DEB, RPM, and Homebrew installs report
+package-manager ownership, refuse in-place binary mutations, and return the
+host package-manager upgrade command.";
+                ze:help "Show firmware update status or package-manager ownership.";
 
                 container history {
                     config false;
                     ze:command "ze-update:show-system-update-history";
                     ze:rpc "ze-update-api:system-update-history";
-                    description "Lists the last 20 update events: checks, downloads, installs, and rollbacks
-with timestamps and outcomes.";
+                    description "Lists the last 20 update events (checks, downloads, installs, and rollbacks)
+with timestamps and outcomes. Package-managed DEB, RPM, and Homebrew installs
+keep package upgrade history in the host package manager.";
                     ze:help "Show recent firmware update activity.";
                 }
             }

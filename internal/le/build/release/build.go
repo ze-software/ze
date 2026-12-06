@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/appliance"
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -31,8 +32,17 @@ const (
 	HashListFile = "hashes.json"
 
 	artifactKindArchive    = "archive"
+	artifactKindSBOM       = "sbom"
 	gitArchiveVerifyPrefix = "git archive --format=tar "
 )
+
+// BinarySBOMName returns the canonical SPDX 2.3 SBOM filename
+// ("ze_<T>_<os>_<arch>.spdx.json") for tag and target.
+func BinarySBOMName(tag string, target Target) string {
+	var tb textbuf.Buffer
+	tb.Reset()
+	return tb.Str("ze_").Str(tag).Byte('_').Str(target.OS).Byte('_').Str(target.Arch).Str(".spdx.json").String()
+}
 
 // ArtifactRecord describes one artifact written into the release output directory.
 type ArtifactRecord struct {
@@ -55,14 +65,18 @@ type HashList struct {
 
 // BuildResult is the structured answer of `le build release build` and `rebuild`.
 type BuildResult struct {
-	Tag          string           `json:"tag"`
-	Commit       string           `json:"commit"`
-	BuildDate    string           `json:"build-date"`
-	OutputDir    string           `json:"output-dir"`
-	Checksums    string           `json:"checksums,omitempty"`
-	ChecksumsSig string           `json:"checksums-sig,omitempty"`
-	HashListPath string           `json:"hash-list,omitempty"`
-	Artifacts    []ArtifactRecord `json:"artifacts"`
+	Tag                string           `json:"tag"`
+	Commit             string           `json:"commit"`
+	BuildDate          string           `json:"build-date"`
+	OutputDir          string           `json:"output-dir"`
+	Checksums          string           `json:"checksums,omitempty"`
+	ChecksumsSig       string           `json:"checksums-sig,omitempty"`
+	ReleaseManifest    string           `json:"release-manifest,omitempty"`
+	ReleaseManifestSig string           `json:"release-manifest-sig,omitempty"`
+	SHA256SUMS         string           `json:"sha256sums,omitempty"`
+	SHA256SUMSSig      string           `json:"sha256sums-sig,omitempty"`
+	HashListPath       string           `json:"hash-list,omitempty"`
+	Artifacts          []ArtifactRecord `json:"artifacts"`
 }
 
 // PostArchiveContext carries build inputs to Phase 9/10 post-archive hooks
@@ -83,26 +97,30 @@ type PostArchiveHook func(ctx context.Context, pctx *PostArchiveContext) ([]Arti
 
 // BuildOptions configures one release build or unsigned CI rebuild.
 type BuildOptions struct {
-	RepoRoot         string
-	Repo             string
-	Tag              string
-	OutputDir        string
-	Targets          []string
-	RunID            string
-	GateDeps         GateDeps
-	GPGSigner        GPGSigner
-	UpdateSigner     UpdateSigner
-	ExtractArchive   func(ctx context.Context, repoRoot, tag, destDir string) error
-	BuildBinary      func(ctx context.Context, srcDir string, meta TagMetadata, target Target, outputPath string) error
-	PostArchiveHooks []PostArchiveHook
+	RepoRoot            string
+	Repo                string
+	Tag                 string
+	OutputDir           string
+	Targets             []string
+	RunID               string
+	GateDeps            GateDeps
+	GPGSigner           GPGSigner
+	UpdateSigner        UpdateSigner
+	ExtractArchive      func(ctx context.Context, repoRoot, tag, destDir string) error
+	BuildBinary         func(ctx context.Context, srcDir string, meta TagMetadata, target Target, outputPath string) error
+	GenerateCompletions func(ctx context.Context, srcDir string, meta TagMetadata, hostBinary string) (PackageCompletions, error)
+	WriteSBOM           func(binaryPath, outPath, version string, createdAt time.Time) (string, error)
+	PostArchiveHooks    []PostArchiveHook
 }
 
 // Build runs the full local release build pipeline for a signed CalVer tag:
 // validates requested targets (AC-2), enforces every AC-8 pre-build gate,
 // verifies signing keys are reachable (R-10), extracts a clean git archive of
 // the tag, cross-compiles each target under reproducible flags, assembles
-// deterministic archives (AC-12, AC-13, AC-56), emits signed SSHSIG update
-// statements (AC-57), writes checksums.txt, and signs checksums.txt.asc (AC-18).
+// deterministic archives and Linux binary SBOMs (AC-12, AC-13, AC-56), emits
+// signed SSHSIG update statements (AC-57), writes checksums.txt,
+// release-manifest.json, and SHA256SUMS with detached .asc signatures (AC-18),
+// and verifies the closed release envelope.
 func Build(ctx context.Context, opts *BuildOptions) (BuildResult, error) {
 	if opts == nil {
 		return BuildResult{}, opererr.New(
@@ -154,7 +172,7 @@ func Build(ctx context.Context, opts *BuildOptions) (BuildResult, error) {
 	}
 	artifacts = append(artifacts, updateArtifacts...)
 
-	checksumsPath, err := WriteChecksums(outputDir, artifactNames(artifacts))
+	checksumsPath, manifestPath, sha256SumsPath, err := writeReleaseEnvelopeFiles(outputDir, meta, artifacts)
 	if err != nil {
 		return BuildResult{}, err
 	}
@@ -162,22 +180,38 @@ func Build(ctx context.Context, opts *BuildOptions) (BuildResult, error) {
 	if err != nil {
 		return BuildResult{}, err
 	}
+	manifestSigPath := filepath.Join(outputDir, ReleaseManifestSigFile)
+	if err := SignDetachedASCII(ctx, gpgSigner, manifestPath, manifestSigPath); err != nil {
+		return BuildResult{}, err
+	}
+	sha256SumsSigPath := filepath.Join(outputDir, SHA256SUMSSigFile)
+	if err := SignDetachedASCII(ctx, gpgSigner, sha256SumsPath, sha256SumsSigPath); err != nil {
+		return BuildResult{}, err
+	}
+	if err := VerifyReleaseEnvelope(outputDir); err != nil {
+		return BuildResult{}, err
+	}
+
 	return BuildResult{
-		Tag:          meta.Tag,
-		Commit:       meta.Commit,
-		BuildDate:    meta.CommitTime.Format(time.RFC3339),
-		OutputDir:    outputDir,
-		Checksums:    checksumsPath,
-		ChecksumsSig: checksumsSigPath,
-		Artifacts:    artifacts,
+		Tag:                meta.Tag,
+		Commit:             meta.Commit,
+		BuildDate:          meta.CommitTime.Format(time.RFC3339),
+		OutputDir:          outputDir,
+		Checksums:          checksumsPath,
+		ChecksumsSig:       checksumsSigPath,
+		ReleaseManifest:    manifestPath,
+		ReleaseManifestSig: manifestSigPath,
+		SHA256SUMS:         sha256SumsPath,
+		SHA256SUMSSig:      sha256SumsSigPath,
+		Artifacts:          artifacts,
 	}, nil
 }
 
 // Rebuild runs the unsigned deterministic rebuild used by CI (AC-27):
 // validates requested targets, resolves tag metadata without requiring a
 // maintainer GPG keyring or gh auth, builds every artifact from a git archive
-// of the tag, writes checksums.txt, and writes hashes.json recording tag,
-// commit, Go version, run ID, and every unsigned artifact's SHA-256.
+// of the tag, writes checksums.txt, release-manifest.json, SHA256SUMS, and
+// hashes.json, and verifies the closed release envelope.
 func Rebuild(ctx context.Context, opts *BuildOptions) (BuildResult, error) {
 	if opts == nil {
 		return BuildResult{}, opererr.New(
@@ -202,7 +236,7 @@ func Rebuild(ctx context.Context, opts *BuildOptions) (BuildResult, error) {
 	if err != nil {
 		return BuildResult{}, err
 	}
-	checksumsPath, err := WriteChecksums(outputDir, artifactNames(artifacts))
+	checksumsPath, manifestPath, sha256SumsPath, err := writeReleaseEnvelopeFiles(outputDir, meta, artifacts)
 	if err != nil {
 		return BuildResult{}, err
 	}
@@ -230,16 +264,42 @@ func Rebuild(ctx context.Context, opts *BuildOptions) (BuildResult, error) {
 	if err := writeHashList(hashListPath, &hashList); err != nil {
 		return BuildResult{}, err
 	}
+	if err := VerifyReleaseEnvelope(outputDir); err != nil {
+		return BuildResult{}, err
+	}
 
 	return BuildResult{
-		Tag:          meta.Tag,
-		Commit:       meta.Commit,
-		BuildDate:    meta.CommitTime.Format(time.RFC3339),
-		OutputDir:    outputDir,
-		Checksums:    checksumsPath,
-		HashListPath: hashListPath,
-		Artifacts:    artifacts,
+		Tag:             meta.Tag,
+		Commit:          meta.Commit,
+		BuildDate:       meta.CommitTime.Format(time.RFC3339),
+		OutputDir:       outputDir,
+		Checksums:       checksumsPath,
+		ReleaseManifest: manifestPath,
+		SHA256SUMS:      sha256SumsPath,
+		HashListPath:    hashListPath,
+		Artifacts:       artifacts,
 	}, nil
+}
+
+func writeReleaseEnvelopeFiles(
+	outputDir string,
+	meta TagMetadata,
+	artifacts []ArtifactRecord,
+) (checksumsPath, manifestPath, sha256SumsPath string, err error) {
+	names := artifactNames(artifacts)
+	checksumsPath, err = WriteChecksums(outputDir, names)
+	if err != nil {
+		return "", "", "", err
+	}
+	manifestPath, err = WriteReleaseManifest(outputDir, meta, artifacts)
+	if err != nil {
+		return "", "", "", err
+	}
+	sha256SumsPath, err = WriteSHA256SUMS(outputDir, names)
+	if err != nil {
+		return "", "", "", err
+	}
+	return checksumsPath, manifestPath, sha256SumsPath, nil
 }
 
 func resolveOutputDir(repoRoot, tag, explicit string) string {
@@ -341,7 +401,12 @@ func buildArtifacts(
 	binRoot := filepath.Join(workDir, "bin")
 	binaries := make(map[string]string, len(targets))
 	archiveHashes := make(map[string]string, len(targets))
-	artifacts := make([]ArtifactRecord, 0, len(targets)*3+2)
+	artifacts := make([]ArtifactRecord, 0, len(targets)*4+2)
+
+	sbomFn := opts.WriteSBOM
+	if sbomFn == nil {
+		sbomFn = appliance.WriteBinarySBOM
+	}
 
 	for i := range targets {
 		target := targets[i]
@@ -359,6 +424,42 @@ func buildArtifacts(
 			return nil, err
 		}
 		binaries[target.Pair()] = binPath
+	}
+
+	var completions PackageCompletions
+	if hasLinuxTarget(targets) {
+		hostPair := runtime.GOOS + "/" + runtime.GOARCH
+		hostBinary, ok := binaries[hostPair]
+		if !ok {
+			hostTarget, err := hostCompletionTarget()
+			if err != nil {
+				return nil, err
+			}
+			hostBinary = filepath.Join(binRoot, "host", installlayout.BinaryName)
+			if err := os.MkdirAll(filepath.Dir(hostBinary), 0o750); err != nil {
+				return nil, err
+			}
+			if err := buildFn(ctx, srcDir, meta, hostTarget, hostBinary); err != nil {
+				return nil, err
+			}
+		}
+		completionFn := opts.GenerateCompletions
+		if completionFn == nil {
+			completionFn = GeneratePackageCompletions
+		}
+		var err error
+		completions, err = completionFn(ctx, srcDir, meta, hostBinary)
+		if err != nil {
+			return nil, err
+		}
+		if err := ValidatePackageCompletions(completions); err != nil {
+			return nil, err
+		}
+	}
+
+	for i := range targets {
+		target := targets[i]
+		binPath := binaries[target.Pair()]
 
 		archiveFile := ArchiveName(meta.Tag, target)
 		archivePath := filepath.Join(outputDir, archiveFile)
@@ -389,15 +490,16 @@ func buildArtifacts(
 
 		if target.OS == osLinux {
 			pkgOpts := PackageOptions{
-				Tag:        meta.Tag,
-				Target:     target,
-				BinaryPath: binPath,
-				License:    licenseBytes,
-				Readme:     readmeBytes,
-				ModulesTxt: modulesBytes,
-				Launcher:   installlayout.LauncherScript,
-				CommitTime: meta.CommitTime,
-				GPGSigner:  rpmSigner,
+				Tag:         meta.Tag,
+				Target:      target,
+				BinaryPath:  binPath,
+				License:     licenseBytes,
+				Readme:      readmeBytes,
+				ModulesTxt:  modulesBytes,
+				Launcher:    installlayout.LauncherScript,
+				Completions: completions,
+				CommitTime:  meta.CommitTime,
+				GPGSigner:   rpmSigner,
 			}
 			debFile := DebName(meta.Tag, target)
 			debPath := filepath.Join(outputDir, debFile)
@@ -431,6 +533,20 @@ func buildArtifacts(
 				OS:     target.OS,
 				Arch:   target.Arch,
 				SHA256: rpmSum,
+			})
+
+			sbomFile := BinarySBOMName(meta.Tag, target)
+			sbomPath := filepath.Join(outputDir, sbomFile)
+			sbomSum, err := sbomFn(binPath, sbomPath, meta.Tag, meta.CommitTime)
+			if err != nil {
+				return nil, err
+			}
+			artifacts = append(artifacts, ArtifactRecord{
+				Name:   sbomFile,
+				Kind:   artifactKindSBOM,
+				OS:     target.OS,
+				Arch:   target.Arch,
+				SHA256: sbomSum,
 			})
 		}
 	}

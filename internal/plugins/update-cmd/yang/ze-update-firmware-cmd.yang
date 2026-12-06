@@ -5,6 +5,7 @@ module ze-update-firmware-cmd {
     // These handlers drive the firmware update lifecycle through the config and
     // system backends. See ai/rules/plugin-self-containment.md.
     description "The update system firmware command tree, owned by the update component.";
+    revision 2026-12-06 { description "Document package-manager ownership on DEB, RPM, and Homebrew installs."; }
     revision 2026-06-06 { description "Relocated update system firmware out of the central update schema (plugin self-containment)."; }
 
     container update {
@@ -13,23 +14,29 @@ module ze-update-firmware-cmd {
 
         container system {
             config false;
-            description "The lifecycle is check, download, apply and rollback. Rollback depends on the
-                         previous binary still being on disk, which apply is what puts there.";
+            description "Manages the firmware update lifecycle (check, download, apply, restart, and
+                         rollback) where Ze owns updates. On DEB, RPM, and Homebrew installs,
+                         package-manager ownership applies, in-place binary mutations are refused,
+                         and the host package-manager upgrade command is returned.";
             ze:help "System firmware lifecycle management.";
 
             container firmware {
                 config false;
-                description "Apply hard-links the running binary aside before it renames the new one in, and
-                             that saved copy is exactly what rollback renames back. A rollback after the copy
-                             is gone has nothing to restore.";
-                ze:help "Check, download, apply, and rollback firmware.";
+                description "Apply hard-links and renames version directories on direct Linux installs,
+                             or updates signed A/B images on gokrazy appliances. On DEB, RPM, and
+                             Homebrew installs, package-manager ownership applies: all in-place
+                             binary mutations are refused and the host package-manager upgrade
+                             command is returned (apt, dnf, or brew).";
+                ze:help "Manage firmware lifecycle or report package-manager ownership.";
 
                 container check {
                     config false;
                     ze:command "ze-update:system-firmware-check";
                     ze:rpc "ze-update-api:system-firmware-check";
                     description "Bypasses the scheduled interval timer and contacts the update server
-immediately. Compare the result with 'show system update'.";
+immediately on direct or gokrazy installs. Package-managed DEB, RPM, and
+Homebrew installs keep package-manager ownership, refuse the check, and return
+the host package-manager upgrade command. Compare with 'show system update'.";
                     ze:help "Check for a new firmware version right now.";
                 }
 
@@ -37,8 +44,10 @@ immediately. Compare the result with 'show system update'.";
                     config false;
                     ze:command "ze-update:system-firmware-download";
                     ze:rpc "ze-update-api:system-firmware-download";
-                    description "Bypasses the maintenance window and spread timers. The image is staged but not
-applied. Use 'update system firmware apply' or 'restart' to activate it.";
+                    description "Bypasses the maintenance window and spread timers on direct Linux
+installs so the release is staged without restarting. Package-managed DEB, RPM,
+and Homebrew installs keep package-manager ownership, refuse in-place downloads,
+and return the host package-manager upgrade command.";
                     ze:help "Download the latest firmware image right now.";
                 }
 
@@ -46,18 +55,21 @@ applied. Use 'update system firmware apply' or 'restart' to activate it.";
                     config false;
                     ze:command "ze-update:system-firmware-apply";
                     ze:rpc "ze-update-api:system-firmware-apply";
-                    description "Runs the complete update cycle in one command. Only available on platforms
-where Ze owns the update lifecycle (e.g. gokrazy). The box will reboot into
-the new version.";
-                    ze:help "Full upgrade: download, verify, stage, and restart.";
+                    description "Runs the complete update cycle in one command on platforms where Ze owns
+the update lifecycle (direct Linux installs and gokrazy). On DEB, RPM, and
+Homebrew installs, package-manager ownership applies: in-place binary mutations
+are refused and the host package-manager upgrade command is returned.";
+                    ze:help "Run full upgrade or report package-manager upgrade ownership.";
                 }
 
                 container restart {
                     config false;
                     ze:command "ze-update:system-firmware-restart";
                     ze:rpc "ze-update-api:system-firmware-restart";
-                    description "No download happens. Use this after 'update system firmware download' when you
-are ready to activate the new version.";
+                    description "Activates an already-staged version on direct or appliance installs
+without downloading. Package-managed DEB, RPM, and Homebrew installs keep
+package-manager ownership, refuse in-place restart mutations, and return the
+host package-manager upgrade command.";
                     ze:help "Reboot into the already-staged firmware.";
                 }
 
@@ -65,8 +77,10 @@ are ready to activate the new version.";
                     config false;
                     ze:command "ze-update:system-firmware-rollback";
                     ze:rpc "ze-update-api:system-firmware-rollback";
-                    description "Reverts to the prior image. Only available on platforms with A/B partitioning
-(e.g. gokrazy). Use this if the new version has issues.";
+                    description "Reverts to the prior image on platforms with A/B partitioning (gokrazy) or
+prints version removal steps on direct installs. Package-managed DEB, RPM, and
+Homebrew installs keep package-manager ownership, refuse in-place rollback, and
+return the host package-manager upgrade command.";
                     ze:help "Roll back to the previous firmware and restart.";
                 }
             }

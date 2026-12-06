@@ -1,0 +1,212 @@
+# Test: ze init --automatic bootstraps loopback-only config cleanly, re-runs
+# byte-identically, and refuses conflicting flags and unsafe state.
+#
+# VALIDATES: Spec release-package-lifecycle AC-1 and AC-2 through the shipped
+# ze binary (registered --automatic flag, config.ReadConfig validation, 0700/0600
+# permissions, byte-identical idempotent verification, conflict rejection, and
+# non-mutating symlink/loose-mode/corrupt/stray refusals).
+# PREVENTS: Automatic package bootstrap failing on clean hosts, claiming host
+# interfaces, leaking plaintext secrets, or mutating existing files on re-run
+# or error.
+
+option=storage:value=disk
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=fresh
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=snapshot-tree.sh:terminator=EOF_SNAP
+set -eu
+out="$1"
+: > "$out"
+hash_cmd=""
+if command -v sha256sum >/dev/null 2>&1; then
+    hash_cmd="sha256sum"
+elif command -v shasum >/dev/null 2>&1; then
+    hash_cmd="shasum -a 256"
+else
+    hash_cmd="cksum"
+fi
+find fresh/database fresh/database.lock | LC_ALL=C sort | while IFS= read -r p; do
+    perm=$(ls -ld "$p" | awk '{print substr($1, 1, 10)}')
+    if [ -f "$p" ]; then
+        sum=$($hash_cmd "$p")
+    else
+        sum="dir"
+    fi
+    printf '%s|%s|%s\n' "$p" "$perm" "$sum" >> "$out"
+done
+fresh_perm=$(ls -ld fresh | awk '{print substr($1, 1, 10)}')
+printf 'fresh|%s|dir\n' "$fresh_perm" >> "$out"
+EOF_SNAP
+
+tmpfs=verify-bootstrap.sh:terminator=EOF_VERIFY
+set -eu
+test -d fresh/database
+test -f fresh/database.lock
+if [ -e fresh/crash ]; then
+    test -d fresh/crash
+    test ! -L fresh/crash
+    crash_perm=$(ls -ld fresh/crash | awk '{print substr($1, 1, 10)}')
+    [ "$crash_perm" = "drwx------" ] || { echo "unexpected crash perm: $crash_perm" >&2; exit 1; }
+fi
+
+dir_perm=$(ls -ld fresh | awk '{print substr($1, 1, 10)}')
+[ "$dir_perm" = "drwx------" ] || { echo "unexpected dir perm: $dir_perm" >&2; exit 1; }
+db_perm=$(ls -ld fresh/database | awk '{print substr($1, 1, 10)}')
+[ "$db_perm" = "drwx------" ] || { echo "unexpected database perm: $db_perm" >&2; exit 1; }
+lock_perm=$(ls -ld fresh/database.lock | awk '{print substr($1, 1, 10)}')
+[ "$lock_perm" = "-rw-------" ] || { echo "unexpected lock perm: $lock_perm" >&2; exit 1; }
+
+conf_files=$(find fresh/database/file/active -type f -name '*.conf')
+[ -n "$conf_files" ] || { echo "no active .conf file written" >&2; exit 1; }
+for f in $conf_files; do
+    grep -q "ip 127.0.0.1;" "$f" || { echo "missing 127.0.0.1 listener in $f" >&2; exit 1; }
+    grep -q "port 2222;" "$f" || { echo "missing 2222 listener in $f" >&2; exit 1; }
+    if grep -q "interface {" "$f"; then
+        echo "unexpected claimed host interface in $f" >&2
+        exit 1
+    fi
+done
+
+for p in fresh/* fresh/.*; do
+    base_name=$(basename "$p")
+    case "$base_name" in
+        .|..|'*'|'.*'|database|database.lock|crash) ;;
+        *) echo "unexpected entry in fresh: $p" >&2; exit 1 ;;
+    esac
+done
+
+echo "VERIFY_BOOTSTRAP_OK"
+EOF_VERIFY
+
+tmpfs=check-safety.sh:terminator=EOF_SAFETY
+set -eu
+base=$(pwd -P)
+
+# 1. Refuse symlink directory without writing store data into link target.
+mkdir -m 0700 "$base/sym-target"
+ln -s "$base/sym-target" "$base/sym-dir"
+if ZE_CONFIG_DIR="$base/sym-dir" ze init --automatic >"$base/sym.out" 2>"$base/sym.err"; then
+    echo "symlink target dir unexpectedly succeeded" >&2
+    exit 1
+fi
+grep -q "fix: " "$base/sym.err" || { echo "missing fix in sym.err" >&2; exit 1; }
+if [ -e "$base/sym-target/database" ] || [ -e "$base/sym-target/database.lock" ]; then
+    echo "symlink target dir received database files" >&2
+    exit 1
+fi
+
+# 2. Refuse symlink file inside initialized dir without deleting symlink.
+ZE_CONFIG_DIR="$base/sym-file-dir" ze init --automatic >/dev/null
+printf 'outside\n' > "$base/outside.txt"
+ln -s "$base/outside.txt" "$base/sym-file-dir/ssh_host_ed25519_key"
+if ZE_CONFIG_DIR="$base/sym-file-dir" ze init --automatic 2>"$base/symfile.err"; then
+    echo "symlink file inside dir unexpectedly succeeded" >&2
+    exit 1
+fi
+grep -q "fix: " "$base/symfile.err" || { echo "missing fix in symfile.err" >&2; exit 1; }
+test -L "$base/sym-file-dir/ssh_host_ed25519_key" || { echo "symlink file was deleted" >&2; exit 1; }
+
+# 3. Refuse overly permissive mode (0755) without chmodding it back.
+ZE_CONFIG_DIR="$base/bad-mode-dir" ze init --automatic >/dev/null
+chmod 0755 "$base/bad-mode-dir"
+if ZE_CONFIG_DIR="$base/bad-mode-dir" ze init --automatic 2>"$base/mode.err"; then
+    echo "0755 dir unexpectedly succeeded" >&2
+    exit 1
+fi
+grep -q "fix: chmod 0700 " "$base/mode.err" || { echo "missing chmod fix in mode.err" >&2; exit 1; }
+mode_perm=$(ls -ld "$base/bad-mode-dir" | awk '{print substr($1, 1, 10)}')
+[ "$mode_perm" = "drwxr-xr-x" ] || { echo "0755 dir mode was mutated to $mode_perm" >&2; exit 1; }
+
+# 4. Refuse corrupt zefs frame without modifying corrupt bytes.
+ZE_CONFIG_DIR="$base/corrupt-dir" ze init --automatic >/dev/null
+printf 'corrupt-bytes' > "$base/corrupt-dir/database/meta/ssh/default"
+if ZE_CONFIG_DIR="$base/corrupt-dir" ze init --automatic 2>"$base/corrupt.err"; then
+    echo "corrupt store unexpectedly succeeded" >&2
+    exit 1
+fi
+grep -q "fix: " "$base/corrupt.err" || { echo "missing fix in corrupt.err" >&2; exit 1; }
+[ "$(cat "$base/corrupt-dir/database/meta/ssh/default")" = "corrupt-bytes" ] || {
+    echo "corrupt frame was overwritten" >&2
+    exit 1
+}
+
+# 5. Refuse stray file inside config directory without deleting it.
+ZE_CONFIG_DIR="$base/stray-dir" ze init --automatic >/dev/null
+umask_old=$(umask)
+umask 077
+printf 'stray\n' > "$base/stray-dir/stray.txt"
+umask "$umask_old"
+if ZE_CONFIG_DIR="$base/stray-dir" ze init --automatic 2>"$base/stray.err"; then
+    echo "stray file dir unexpectedly succeeded" >&2
+    exit 1
+fi
+grep -q "fix: " "$base/stray.err" || { echo "missing fix in stray.err" >&2; exit 1; }
+test -f "$base/stray-dir/stray.txt" || { echo "stray file was removed" >&2; exit 1; }
+
+# 6. Refuse permissive crash directory (0755) without chmodding it back.
+ZE_CONFIG_DIR="$base/bad-crash-dir" ze init --automatic >/dev/null
+chmod 0755 "$base/bad-crash-dir/crash"
+if ZE_CONFIG_DIR="$base/bad-crash-dir" ze init --automatic 2>"$base/badcrash.err"; then
+    echo "0755 crash dir unexpectedly succeeded" >&2
+    exit 1
+fi
+grep -q "fix: chmod 0700 " "$base/badcrash.err" || { echo "missing chmod fix in badcrash.err" >&2; exit 1; }
+crash_mode=$(ls -ld "$base/bad-crash-dir/crash" | awk '{print substr($1, 1, 10)}')
+[ "$crash_mode" = "drwxr-xr-x" ] || { echo "0755 crash mode mutated to $crash_mode" >&2; exit 1; }
+
+# 7. Refuse symlinked crash directory without deleting symlink.
+ZE_CONFIG_DIR="$base/sym-crash-dir" ze init --automatic >/dev/null
+rm -rf "$base/sym-crash-dir/crash"
+ln -s "$base/sym-target" "$base/sym-crash-dir/crash"
+if ZE_CONFIG_DIR="$base/sym-crash-dir" ze init --automatic 2>"$base/symcrash.err"; then
+    echo "symlink crash dir unexpectedly succeeded" >&2
+    exit 1
+fi
+grep -q "fix: " "$base/symcrash.err" || { echo "missing fix in symcrash.err" >&2; exit 1; }
+test -L "$base/sym-crash-dir/crash" || { echo "crash symlink was removed" >&2; exit 1; }
+
+echo "SAFETY_CHECKS_OK"
+EOF_SAFETY
+
+# Step 1: Fresh automatic bootstrap into absent directory.
+cmd=foreground:seq=1:exec=ze init --automatic:exit=0
+expect=stdout:contains=initialized automatic configuration in fresh
+reject=stderr:contains=error
+reject=stderr:contains=fix:
+
+cmd=foreground:seq=2:exec=sh verify-bootstrap.sh:exit=0
+expect=stdout:contains=VERIFY_BOOTSTRAP_OK
+
+# Step 2: Snapshot initialized tree, re-run ze init --automatic, verify byte-identical state.
+cmd=foreground:seq=3:exec=sh snapshot-tree.sh before.snap:exit=0
+
+cmd=foreground:seq=4:exec=ze init --automatic:exit=0
+expect=stdout:contains=verified existing configuration in fresh
+reject=stderr:contains=error
+reject=stderr:contains=fix:
+
+cmd=foreground:seq=5:exec=sh snapshot-tree.sh after.snap:exit=0
+cmd=foreground:seq=6:exec=diff -u before.snap after.snap:exit=0
+
+# Step 3: Conflicting flags and positional arguments fail non-zero cleanly.
+cmd=foreground:seq=7:exec=ze init --automatic --confirm:exit=1
+expect=stderr:contains=--automatic
+expect=stderr:contains=--confirm
+expect=stderr:contains=fix: ze init --automatic
+reject=stdout:contains=initialized
+
+cmd=foreground:seq=8:exec=ze init --automatic --force:exit=1
+expect=stderr:contains=--automatic
+expect=stderr:contains=--force
+expect=stderr:contains=fix: ze init --automatic
+reject=stdout:contains=initialized
+
+cmd=foreground:seq=9:exec=ze init --automatic extra-arg:exit=1
+expect=stderr:contains=--automatic
+expect=stderr:contains=fix: ze init --automatic
+reject=stdout:contains=initialized
+
+# Step 4: Symlink, loose mode, corrupt store, and stray-file safety refusals.
+cmd=foreground:seq=10:exec=sh check-safety.sh:exit=0
+expect=stdout:contains=SAFETY_CHECKS_OK

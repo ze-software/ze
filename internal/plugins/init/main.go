@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -42,6 +43,8 @@ var (
 )
 
 const (
+	// flagAutomatic bootstraps a loopback-only store noninteractively.
+	flagAutomatic = "--automatic"
 	// flagManaged is the one flag token the parser, the help page and the
 	// completion inventory each spell.
 	flagManaged = "--managed"
@@ -63,6 +66,7 @@ const (
 // Returns exit code.
 func Run(args []string) int {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	automaticFlag := fs.Bool("automatic", false, "Bootstrap noninteractively with a random local credential and loopback SSH listener")
 	managedFlag := fs.Bool("managed", false, "Enable managed (fleet) mode")
 	hubCAFlag := fs.String("hub-ca", "", "With --managed: file holding the hub's certificate authority root (PEM), from 'ze show pki local-ca pem' on the hub")
 	hubTrustFirstUseFlag := fs.Bool("hub-trust-first-use", false, "With --managed: keep the certificate authority the hub presents on the first connection")
@@ -80,7 +84,7 @@ func Run(args []string) int {
 		p := helpfmt.Page{
 			Command:   "ze init",
 			ShortHelp: "Bootstrap the ze database with SSH credentials",
-			Usage:     []string{"ze init [options]", "ze init --from <source> [--sha256 <hex>] [--force [--yes]]"},
+			Usage:     []string{"ze init [options]", "ze init --automatic", "ze init --from <source> [--sha256 <hex>] [--force [--yes]]"},
 			Sections: []helpfmt.HelpSection{
 				{Title: "Input (stdin or interactive prompts)", Entries: []helpfmt.HelpEntry{
 					{Name: "Line 1: username", Desc: ""},
@@ -93,6 +97,7 @@ func Run(args []string) int {
 					{Name: "Then: one line per device", Desc: "(--confirm only) for each discovered interface the config can hold, in 'ze interface scan' order: yes or y writes it, no or n leaves it out; any other line, an empty one included, is not accepted and the same interface is asked again"},
 				}},
 				{Title: "Options", Entries: []helpfmt.HelpEntry{
+					{Name: flagAutomatic, Desc: "Bootstrap noninteractively with a generated admin credential and loopback SSH listener (127.0.0.1:2222); verifies existing valid configuration without changing it"},
 					{Name: flagManaged, Desc: "Enable managed (fleet) mode"},
 					{Name: flagHubCA + " <file>", Desc: "With --managed: the hub's certificate authority root (PEM), printed on the hub by 'ze show pki local-ca pem'"},
 					{Name: flagHubTrustFirstUse, Desc: "With --managed: keep the certificate authority the hub presents on the first connection, unverified"},
@@ -108,6 +113,7 @@ func Run(args []string) int {
 			},
 			Examples: []string{
 				`echo -e "admin\nsecret\n127.0.0.1\n2222\nmy-router" | ze init`,
+				"ze init --automatic   (noninteractive loopback bootstrap for package installs)",
 				"ze init --confirm  (ask before writing each discovered interface)",
 				"ze init --managed  (interactive prompts, managed mode)",
 				"ze init --managed --hub-ca hub-root.pem   (authenticate the hub against its root)",
@@ -121,7 +127,14 @@ func Run(args []string) int {
 	}
 
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 1
+	}
+
+	if *automaticFlag {
+		return runAutomaticCommand(fs)
 	}
 
 	fleet, fleetErr := managedInitFromFlags(*managedFlag, *hubCAFlag, *hubTrustFirstUseFlag)

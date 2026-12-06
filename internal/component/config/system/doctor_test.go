@@ -571,6 +571,136 @@ func TestDoctorReportsOlderLauncher(t *testing.T) {
 	})
 }
 
+func updateCheckAutoApplyTree(value string) *config.Tree {
+	tree := config.NewTree()
+	uc := tree.GetOrCreateContainer("system").GetOrCreateContainer("update-check")
+	if value != "" {
+		uc.Set("auto-apply", value)
+	}
+	return tree
+}
+
+// VALIDATES: spec-release-package-lifecycle AC-4 -- checkUpdateBackendConfig
+// emits registered doctor-update-package-managed (with delete fix and package
+// upgrade command) when system/update-check/auto-apply is enabled on deb, rpm,
+// homebrew, or fail-closed package-managed installs, while staying silent when
+// auto-apply is false/unset or on direct installs.
+// PREVENTS: operators enabling incompatible auto-apply on package-managed
+// systems without a doctor warning naming how to disable auto-apply and upgrade.
+func TestDoctorUpdatePackageManagedWiring(t *testing.T) {
+	packageCases := []struct {
+		name        string
+		platform    host.PlatformType
+		prefixRel   string
+		marker      string
+		wantUpgrade string
+	}{
+		{
+			name:        "deb",
+			platform:    host.PlatformSystemd,
+			prefixRel:   "usr",
+			marker:      "deb\n",
+			wantUpgrade: fixUpgradeDeb,
+		},
+		{
+			name:        "rpm",
+			platform:    host.PlatformPlainLinux,
+			prefixRel:   "usr",
+			marker:      "rpm\n",
+			wantUpgrade: fixUpgradeRPM,
+		},
+		{
+			name:        "homebrew",
+			platform:    host.PlatformDarwin,
+			prefixRel:   filepath.Join("opt", "homebrew", "Cellar", "ze", "26.12.06"),
+			marker:      "homebrew\n",
+			wantUpgrade: fixUpgradeHomebrew,
+		},
+	}
+
+	for _, tc := range packageCases {
+		t.Run(tc.name, func(t *testing.T) {
+			prefix := filepath.Join(t.TempDir(), tc.prefixRel)
+			binPath := stageVersionedBinary(t, prefix, "26.12.06")
+			writeInstallMethodMarker(t, prefix, tc.marker)
+			withRunningBinary(t, binPath)
+
+			diags := checkUpdateBackendConfig(diagnostic.DoctorCheckContext{
+				Tree:     updateCheckAutoApplyTree("true"),
+				Platform: testPlatform(tc.platform),
+			})
+			require.Len(t, diags, 1)
+			assert.Equal(t, codeUpdatePackageManaged, diags[0].Code)
+			assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+			assert.Equal(t, "system/update-check/auto-apply", diags[0].Path)
+			assert.Equal(t, fixDeleteUpdateAutoApply, diags[0].Fix)
+			assert.Contains(t, diags[0].Message, "auto-apply")
+			assert.Contains(t, diags[0].Message, tc.wantUpgrade)
+
+			// Non-auto-apply (false or unset) stays clean on package-managed installs.
+			assert.Empty(t, checkUpdateBackendConfig(diagnostic.DoctorCheckContext{
+				Tree:     updateCheckAutoApplyTree("false"),
+				Platform: testPlatform(tc.platform),
+			}))
+			assert.Empty(t, checkUpdateBackendConfig(diagnostic.DoctorCheckContext{
+				Tree:     updateCheckAutoApplyTree(""),
+				Platform: testPlatform(tc.platform),
+			}))
+		})
+	}
+
+	t.Run("fail-closed-unknown-marker-warns", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr")
+		binPath := stageVersionedBinary(t, prefix, "26.12.06")
+		writeInstallMethodMarker(t, prefix, "unknown-pkg\n")
+		withRunningBinary(t, binPath)
+
+		diags := checkUpdateBackendConfig(diagnostic.DoctorCheckContext{
+			Tree:     updateCheckAutoApplyTree("true"),
+			Platform: testPlatform(host.PlatformSystemd),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeUpdatePackageManaged, diags[0].Code)
+		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+		assert.Equal(t, fixDeleteUpdateAutoApply, diags[0].Fix)
+	})
+
+	t.Run("direct-install-auto-apply-is-silent", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr", "local")
+		binPath := stageVersionedBinary(t, prefix, "26.12.06")
+		withRunningBinary(t, binPath)
+
+		assert.Empty(t, checkUpdateBackendConfig(diagnostic.DoctorCheckContext{
+			Tree:     updateCheckAutoApplyTree("true"),
+			Platform: testPlatform(host.PlatformSystemd),
+		}))
+	})
+
+	t.Run("gokrazy-preserves-platform-mismatch", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr")
+		binPath := stageVersionedBinary(t, prefix, "26.12.06")
+		writeInstallMethodMarker(t, prefix, "deb\n")
+		withRunningBinary(t, binPath)
+
+		diags := checkUpdateBackendConfig(diagnostic.DoctorCheckContext{
+			Tree:     updateCheckAutoApplyTree("true"),
+			Platform: testPlatform(host.PlatformGokrazy),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeConfigPlatformMismatch, diags[0].Code)
+	})
+
+	t.Run("diagnostic-code-registered-for-show-diagnostic", func(t *testing.T) {
+		diagnostic.RegisterBuiltinCodes()
+		meta := diagnostic.Lookup(codeUpdatePackageManaged)
+		require.NotNil(t, meta)
+		assert.Equal(t, codeUpdatePackageManaged, meta.Code)
+		assert.NotEmpty(t, meta.Title)
+		assert.NotEmpty(t, meta.Description)
+		assert.Contains(t, meta.Examples, "ze show diagnostic doctor-update-package-managed")
+	})
+}
+
 // TestSystemDoctorChecksRegistered asks the registry the doctor runner reads
 // whether it holds every check this component declares, at the phase and
 // order each declaration states, and whether every code they emit resolves

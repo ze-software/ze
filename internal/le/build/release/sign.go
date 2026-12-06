@@ -37,8 +37,9 @@ const (
 	pgpArmorPublicKeyHeader = "-----BEGIN PGP PUBLIC KEY BLOCK-----"
 	pgpArmorPublicKeyFooter = "-----END PGP PUBLIC KEY BLOCK-----"
 
-	gpgCardFix = "gpg --card-status && gpg --list-secret-keys"
-	sshAddFix  = "ssh-add -l"
+	gpgCardFix    = "gpg --card-status && gpg --list-secret-keys"
+	sshAddFix     = "ssh-add -l"
+	signErrPrefix = "cannot sign "
 )
 
 // GPGSigner abstracts OpenPGP detached signing so release builds use the
@@ -202,25 +203,52 @@ func hasGPGSecretKeyRecord(colonOutput string) bool {
 	return false
 }
 
+// SignDetachedASCII writes a detached ASCII-armored GPG signature for filePath
+// atomically to sigPath using signer.
+func SignDetachedASCII(ctx context.Context, signer GPGSigner, filePath, sigPath string) error {
+	if signer == nil {
+		return opererr.New(
+			signErrPrefix+filepath.Base(filePath)+": GPG signer is nil",
+			"Local release builds require a configured GPG signer for detached release signatures.",
+			gpgCardFix,
+		)
+	}
+	if strings.TrimSpace(filePath) == "" {
+		return opererr.New(
+			signErrPrefix+"release file: input path is empty",
+			"Detached GPG signing requires a built release file path.",
+			targetsCommand,
+		)
+	}
+	if strings.TrimSpace(sigPath) == "" {
+		return opererr.New(
+			signErrPrefix+filepath.Base(filePath)+": signature output path is empty",
+			"Detached GPG signing requires an output signature path.",
+			targetsCommand,
+		)
+	}
+	return signer.DetachSignArmor(ctx, filePath, sigPath)
+}
+
 // SignChecksums creates a detached ASCII-armored GPG signature beside
 // checksumsPath (checksums.txt.asc) using signer (AC-18).
 func SignChecksums(ctx context.Context, signer GPGSigner, checksumsPath string) (string, error) {
 	if signer == nil {
 		return "", opererr.New(
-			"cannot sign "+ChecksumsFile+": GPG signer is nil",
+			signErrPrefix+ChecksumsFile+": GPG signer is nil",
 			"Local release builds require a configured GPG signer for checksums.txt.asc.",
 			gpgCardFix,
 		)
 	}
 	if strings.TrimSpace(checksumsPath) == "" {
 		return "", opererr.New(
-			"cannot sign checksums: checksums path is empty",
+			signErrPrefix+"checksums: checksums path is empty",
 			"A checksums.txt path is required before creating checksums.txt.asc.",
 			targetsCommand,
 		)
 	}
 	sigPath := checksumsPath + ".asc"
-	if err := signer.DetachSignArmor(ctx, checksumsPath, sigPath); err != nil {
+	if err := SignDetachedASCII(ctx, signer, checksumsPath, sigPath); err != nil {
 		return "", err
 	}
 	return sigPath, nil

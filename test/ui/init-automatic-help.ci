@@ -1,0 +1,29 @@
+# Test: ze init --help exposes --automatic and update/show firmware help state package-manager ownership
+# QUESTION: does `ze init --help` exit 0 documenting `--automatic` (127.0.0.1:2222), and do
+#   `ze update system firmware help` and `ze show system update help` state package-manager
+#   ownership on DEB, RPM, and Homebrew installs?
+# WHY NOT A UNIT TEST: proves the real CLI binary flag table, generated YANG command glue,
+#   and command help renderer together.
+# VALIDATES: spec-release-package-lifecycle AC-1, AC-2, and AC-4 help surfaces.
+# PREVENTS: CLI help drifting from package-managed update refusal or omitting --automatic.
+
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=ze init --help:exit=0
+expect=stderr:contains=--automatic
+expect=stderr:contains=127.0.0.1:2222
+
+cmd=foreground:seq=2:exec=ze update system firmware help:exit=0
+expect=stderr:contains=package-manager
+expect=stderr:contains=ownership
+expect=stderr:contains=DEB
+expect=stderr:contains=RPM
+expect=stderr:contains=Homebrew
+expect=stderr:contains=refused
+
+cmd=foreground:seq=3:exec=ze show system update help:exit=0
+expect=stderr:contains=package-manager
+expect=stderr:contains=ownership
+expect=stderr:contains=DEB
+expect=stderr:contains=RPM
+expect=stderr:contains=Homebrew

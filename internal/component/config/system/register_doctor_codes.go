@@ -37,6 +37,11 @@ const codeUpdateHistoryPersistFailed = "doctor-update-history-persist-failed"
 // Ed25519 public keys available (neither configured nor compiled-in).
 const codeUpdateNoTrustedKey = "doctor-update-no-trusted-key"
 
+// codeUpdatePackageManaged warns when system update-check auto-apply is
+// enabled on a package-managed installation (deb, rpm, or homebrew) where
+// self-updates are refused in favor of the host package manager.
+const codeUpdatePackageManaged = "doctor-update-package-managed"
+
 // codeUpdateSignatureInvalid names a remote update manifest that failed SSHSIG
 // signature verification or lacked a signature.
 const codeUpdateSignatureInvalid = "doctor-update-signature-invalid"
@@ -129,6 +134,14 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "No trusted update signing key configured",
 		Description: "system update-check has a URL configured, but neither trusted-key entries nor compiled-in Ze release keys are present. Ze refuses all updates until at least one ssh-ed25519 public key is trusted.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-update-no-trusted-key"},
+	},
+	{
+		Code:  codeUpdatePackageManaged,
+		Title: "Automatic binary self-update is incompatible with package-managed installs",
+		Description: "system update-check auto-apply is enabled on a host where Ze is managed by a system package manager (deb, rpm, or homebrew) or carries an unreadable install-method marker. " +
+			"Package-managed installs refuse in-place binary replacement to preserve package-database ownership and require upgrading through the host package manager instead. " +
+			"Remove auto-apply from system update-check (`delete system update-check auto-apply`) and use the host package-manager upgrade command.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-update-package-managed"},
 	},
 	{
 		Code:        codeUpdateSignatureInvalid,
