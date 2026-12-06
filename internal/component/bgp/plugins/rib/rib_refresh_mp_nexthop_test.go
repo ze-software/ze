@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"maps"
 	"net/netip"
 	"strings"
 	"testing"
@@ -121,7 +120,7 @@ func mpHopMessage(t *testing.T, id uint64, body, inputSection []byte) *bgptypes.
 func mpHopJSON(message *bgptypes.RawMessage) []byte {
 	peer := pluginapi.PeerInfo{PeerOwner: mpHopOwner, Address: netip.MustParseAddr(mpHopDestination),
 		PeerAS: rpc.RemoteASOf(65001), LocalAS: 65000}
-	return format.AppendSentMessage(nil, &peer, *message,
+	return format.AppendSentMessage(nil, &peer, message,
 		bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 }
 

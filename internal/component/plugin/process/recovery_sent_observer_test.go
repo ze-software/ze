@@ -61,9 +61,9 @@ func TestRecoverySentObserverPayload(t *testing.T) {
 			content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatFull}
 			var payload []byte
 			if tc.direction == rpc.DirectionSent {
-				payload = format.AppendSentMessage(nil, &peer, update, content)
+				payload = format.AppendSentMessage(nil, &peer, &update, content)
 			} else {
-				payload = format.AppendMessage(nil, &peer, update, content)
+				payload = format.AppendMessage(nil, &peer, &update, content)
 			}
 			if tc.namespace != "" {
 				var err error

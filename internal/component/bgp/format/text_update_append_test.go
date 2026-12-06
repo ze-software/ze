@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -15,6 +13,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -71,7 +70,7 @@ func TestAppendSentMessage_TypeIsSent(t *testing.T) {
 				Encoding: plugin.EncodingJSON,
 				Format:   tt.format,
 			}
-			output := string(AppendSentMessage(nil, &peer, msg, content))
+			output := string(AppendSentMessage(nil, &peer, &msg, content))
 
 			// Direct substring check -- the envelope MUST contain
 			// `"message":{"type":"sent"` (immediately after the message
@@ -136,7 +135,7 @@ func TestAppendSentMessage_NoStringsReplaceSurgery(t *testing.T) {
 		Encoding: plugin.EncodingJSON,
 		Format:   plugin.FormatParsed,
 	}
-	output := string(AppendSentMessage(nil, &peer, msg, content))
+	output := string(AppendSentMessage(nil, &peer, &msg, content))
 	assert.Equal(t, 0, strings.Count(output, `"message":{"type":"update"`),
 		`"type":"update" must not appear anywhere in a sent envelope: %s`, output)
 	assert.Equal(t, 1, strings.Count(output, `"message":{"type":"sent"`),
@@ -168,9 +167,9 @@ func TestSourcePolicyEpochUpdateTransport(t *testing.T) {
 			for _, sent := range []bool{false, true} {
 				var encoded []byte
 				if sent {
-					encoded = AppendSentMessage(nil, &peer, msg, content)
+					encoded = AppendSentMessage(nil, &peer, &msg, content)
 				} else {
-					encoded = AppendMessage(nil, &peer, msg, content)
+					encoded = AppendMessage(nil, &peer, &msg, content)
 				}
 				event, err := bgp.ParseEvent(encoded)
 				if err != nil {
@@ -182,7 +181,7 @@ func TestSourcePolicyEpochUpdateTransport(t *testing.T) {
 			}
 		})
 	}
-	text := string(AppendMessage(nil, &peer, msg,
+	text := string(AppendMessage(nil, &peer, &msg,
 		bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
 	want := "peer 10.0.0.1 remote as 65001 received update 42 source-policy-epoch 18446744073709551615"
 	if !strings.HasPrefix(text, want) {

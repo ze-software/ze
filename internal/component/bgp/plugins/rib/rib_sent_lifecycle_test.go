@@ -367,7 +367,7 @@ func lifecycleFeedJSON(t *testing.T, r *RIBManager, source netip.Addr, message u
 		t.Fatal(err)
 	}
 	peer := pluginapi.PeerInfo{ConnectionID: 41, PeerOwner: 101, Address: source, AddressStr: source.String(), PeerAS: rpc.RemoteASOf(65001), LocalAS: 65000}
-	line := format.AppendMessage(nil, &peer, bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: body,
+	line := format.AppendMessage(nil, &peer, &bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: body,
 		WireUpdate: wu, AttrsWire: attrs, SourceOwner: 101, MessageID: message},
 		bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 	event, err := parseEvent(line)

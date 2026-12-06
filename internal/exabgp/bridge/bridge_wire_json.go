@@ -100,7 +100,7 @@ func WireUpdateToExabgpJSON(payload []byte, facts SessionFacts, direction rpc.Me
 	// The parsed ze document, with the UPDATE's bytes beside it as a `full`
 	// event carries them, so the one ExaBGP renderer (Event.exabgpJSON) reads
 	// both, as it does for the runner's events.
-	rendered := format.AppendMessage(nil, peer, message, bgptypes.ContentConfig{
+	rendered := format.AppendMessage(nil, peer, &message, bgptypes.ContentConfig{
 		Encoding: plugin.EncodingJSON,
 		Format:   plugin.FormatParsed,
 	})

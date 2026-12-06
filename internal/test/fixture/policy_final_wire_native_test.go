@@ -54,13 +54,13 @@ func TestPolicyFinalWireStateNativeEvents(t *testing.T) {
 		message := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: body,
 			AttrsWire: attrs, WireUpdate: update, Direction: rpc.DirectionReceived, MessageID: 1}
 		before := len(state.routes)
-		if err := state.receive(string(format.AppendSentMessage(nil, &peer, message, content))); err != nil {
+		if err := state.receive(string(format.AppendSentMessage(nil, &peer, &message, content))); err != nil {
 			t.Fatal(err)
 		}
 		if len(state.routes) != before {
 			t.Fatalf("%s: native sent event changed received state", tc.name)
 		}
-		event := string(format.AppendMessage(nil, &peer, message, content))
+		event := string(format.AppendMessage(nil, &peer, &message, content))
 		if err := state.receive(event); err != nil {
 			t.Fatal(err)
 		}

@@ -490,7 +490,7 @@ func TestFullJSONRoundTripPreservesRFC2545NextHop(t *testing.T) {
 		MessageID:  201,
 		Direction:  rpc.DirectionReceived,
 	}
-	rawJSON := format.AppendMessage(nil, &peer, msg, bgptypes.ContentConfig{
+	rawJSON := format.AppendMessage(nil, &peer, &msg, bgptypes.ContentConfig{
 		Encoding: plugin.EncodingJSON,
 		Format:   plugin.FormatFull,
 	})

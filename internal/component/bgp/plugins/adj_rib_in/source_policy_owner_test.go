@@ -71,7 +71,7 @@ func (p *adjOwnerProducer) receive(owner, connection, msgID uint64, octet byte) 
 	msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, MessageID: msgID, SourceOwner: owner, SourceReceipt: p.receipt, SourcePolicyEpoch: 5, RawBytes: body, WireUpdate: wire, AttrsWire: packed}
 	if p.json {
 		info := pluginapi.PeerInfo{Address: p.address, AddressStr: p.address.String(), PeerOwner: owner, ConnectionID: connection, PeerAS: rpc.RemoteASOf(65000), LocalAS: 65000}
-		line := format.AppendMessage(nil, &info, msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
+		line := format.AppendMessage(nil, &info, &msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 		event, err := bgp.ParseEvent(line)
 		require.NoError(p.t, err)
 		p.r.handleReceived(event)

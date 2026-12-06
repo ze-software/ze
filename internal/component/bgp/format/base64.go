@@ -49,7 +49,7 @@ const (
 // Peer addresses reuse PeerInfo's cached strings when present, base64 encodes
 // msg.RawBytes directly into buf without intermediate allocations, and
 // bgpfilter.ApplyToUpdate is never called.
-func appendBase64Update(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, direction rpc.MessageDirection) []byte {
+func appendBase64Update(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, direction rpc.MessageDirection) []byte {
 	var flags uint8
 	if direction == rpc.DirectionSent {
 		flags |= base64FlagSent

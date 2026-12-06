@@ -86,7 +86,7 @@ func TestExabgpBase64EndToEnd(t *testing.T) {
 		AttrsWire:  attrs,
 	}
 
-	rawLine := string(format.AppendMessage(nil, peer, msg, bgptypes.ContentConfig{
+	rawLine := string(format.AppendMessage(nil, peer, &msg, bgptypes.ContentConfig{
 		Encoding: plugin.EncodingJSON,
 		Format:   fmtMode,
 	}))

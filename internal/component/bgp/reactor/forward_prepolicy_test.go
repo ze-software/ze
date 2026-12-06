@@ -76,7 +76,7 @@ func recordSentPrePolicy(session *Session) <-chan sentPrePolicyRecord {
 			WireUpdate: sent, Direction: rpc.DirectionSent, MessageID: 1, PrePolicy: record.input}
 		peer := plugin.PeerInfo{Address: addr, PeerAS: rpc.RemoteASOf(65001)}
 		content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatFull}
-		event, err := bgp.ParseEvent(bytes.TrimSpace(format.AppendSentMessage(nil, &peer, msg, content)))
+		event, err := bgp.ParseEvent(bytes.TrimSpace(format.AppendSentMessage(nil, &peer, &msg, content)))
 		if err != nil {
 			record.err = err
 		} else {

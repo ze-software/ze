@@ -71,7 +71,7 @@ func TestRetainedCleanupSeesEffectiveImportNoLLGR(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, want, bytes.Contains(raw, []byte{0xff, 0xff, 0, 7}), "typed received attributes carry the effective predicate")
 			peer := plugin.PeerInfo{Address: address, AddressStr: address.String(), PeerAS: rpc.RemoteASOf(65001), LocalAS: 65000}
-			encoded := format.AppendMessage(nil, &peer, msg, bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatFull})
+			encoded := format.AppendMessage(nil, &peer, &msg, bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatFull})
 			parsed, err := bgp.ParseEvent(encoded)
 			require.NoError(t, err)
 			parsedAttrs, err := parsed.GetRawAttributesBytes()

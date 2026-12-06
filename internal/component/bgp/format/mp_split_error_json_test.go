@@ -40,7 +40,7 @@ func mpSplitErrorJSON(t *testing.T, mp []byte) string {
 		t.Fatalf("attributes: %v", err)
 	}
 	msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: body, AttrsWire: attrsWire, WireUpdate: wireUpdate}
-	return string(appendParsedUpdateJSONDirect(nil, testPeer(), msg, nil, rpc.DirectionReceived, "update"))
+	return string(appendParsedUpdateJSONDirect(nil, testPeer(), &msg, nil, rpc.DirectionReceived, "update"))
 }
 
 // splitErrorCase is one family operation whose NLRI field does not split.

@@ -132,7 +132,7 @@ func appendConnectionIDText(buf []byte, connectionID uint64) []byte {
 // AppendMessage appends a RawMessage to buf based on ContentConfig.
 // Uses lazy parsing via AttrsWire when available for optimal performance.
 // Handles encoding (json/text), format (parsed/raw/full), and attribute filtering.
-func AppendMessage(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, content bgptypes.ContentConfig) []byte {
+func AppendMessage(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, content bgptypes.ContentConfig) []byte {
 	msgType := messageTypeUpdate
 	if msg.Filtered {
 		msgType = messageTypeUpdateFiltered
@@ -144,14 +144,14 @@ func AppendMessage(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, c
 // Emits "type":"sent" in JSON (instead of "update") and "sent" as the text
 // direction. No strings.Replace surgery -- the message type is written at
 // source by threading `messageType` into the JSON writers.
-func AppendSentMessage(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, content bgptypes.ContentConfig) []byte {
+func AppendSentMessage(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, content bgptypes.ContentConfig) []byte {
 	return appendMessageTyped(buf, peer, msg, content, rpc.DirectionSent, messageTypeSent)
 }
 
 // appendMessageTyped is the shared implementation for AppendMessage and
 // AppendSentMessage. messageType is the literal JSON value for `message.type`
 // ("update" or "sent"); dirOverride replaces msg.Direction when non-zero.
-func appendMessageTyped(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, content bgptypes.ContentConfig, dirOverride rpc.MessageDirection, messageType string) []byte {
+func appendMessageTyped(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, content bgptypes.ContentConfig, dirOverride rpc.MessageDirection, messageType string) []byte {
 	content = content.WithDefaults()
 
 	direction := msg.Direction
@@ -255,7 +255,7 @@ func appendMessageTyped(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessa
 // JSON with a parsed form off its wire sections, the `parsed` and the `full`
 // formats, where an End-of-RIB marker is written as its `eor` member. A message
 // whose WireUpdate is nil is not one: nothing can be read back from it.
-func isEORJSONUpdate(msg bgptypes.RawMessage, content bgptypes.ContentConfig) bool {
+func isEORJSONUpdate(msg *bgptypes.RawMessage, content bgptypes.ContentConfig) bool {
 	if msg.Type != msgtype.TypeUPDATE || msg.WireUpdate == nil {
 		return false
 	}
@@ -277,7 +277,7 @@ func isEORJSONUpdate(msg bgptypes.RawMessage, content bgptypes.ContentConfig) bo
 //
 // A `full` subscriber's marker also carries its bytes, as every UPDATE does
 // (appendFullFromResult): `,"raw":{"update":"<hex>"}` beside `update`.
-func appendEORUpdateJSON(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, fam family.Family, direction rpc.MessageDirection, messageType string, full bool) []byte {
+func appendEORUpdateJSON(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, fam family.Family, direction rpc.MessageDirection, messageType string, full bool) []byte {
 	buf = append(buf, `{"type":"bgp","bgp":{"message":{"type":"`...)
 	buf = append(buf, messageType...)
 	buf = append(buf, '"')
@@ -319,7 +319,7 @@ func appendEORUpdateJSON(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMess
 // Until 2026-10-22 both were dropped, so the ExaBGP bridge wrote no `packets`
 // line and a `consolidate` line with no header or body for such an UPDATE
 // (TestOldResponses42), and a sent one read as received.
-func appendEmptyUpdate(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, content bgptypes.ContentConfig, direction rpc.MessageDirection, messageType string) []byte {
+func appendEmptyUpdate(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, content bgptypes.ContentConfig, direction rpc.MessageDirection, messageType string) []byte {
 	if content.Encoding == plugin.EncodingJSON {
 		buf = append(buf, `{"type":"bgp","bgp":{"message":{"type":"`...)
 		buf = append(buf, messageType...)
@@ -365,7 +365,7 @@ func appendEmptyUpdate(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessag
 // For RAW format, it respects Encoding (JSON or text with raw hex).
 // For structured JSON output of non-UPDATE messages, use Server.formatMessage()
 // which has access to the shared JSONEncoder with proper counter semantics.
-func appendNonUpdate(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, content bgptypes.ContentConfig, direction rpc.MessageDirection) []byte {
+func appendNonUpdate(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, content bgptypes.ContentConfig, direction rpc.MessageDirection) []byte {
 	// For parsed format, use dedicated text formatters.
 	if content.Format != plugin.FormatRaw {
 		switch msg.Type {
@@ -411,7 +411,7 @@ func appendNonUpdate(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage,
 // appendFromFilterResult appends UPDATE using lazy-parsed FilterResult to buf.
 // This is the optimized path that only parses requested attributes.
 // ctx provides ADD-PATH state per family (nil means no ADD-PATH).
-func appendFromFilterResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, content bgptypes.ContentConfig, result bgpfilter.FilterResult, ctx *bgpctx.EncodingContext, direction rpc.MessageDirection, messageType string) []byte {
+func appendFromFilterResult(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, content bgptypes.ContentConfig, result bgpfilter.FilterResult, ctx *bgpctx.EncodingContext, direction rpc.MessageDirection, messageType string) []byte {
 	switch content.Format {
 	case plugin.FormatRaw, plugin.FormatHex:
 		return appendRawFromResult(buf, peer, msg, content, ctx, direction, messageType)
@@ -424,7 +424,7 @@ func appendFromFilterResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawM
 
 // appendRawFromResult appends raw hex (does not need FilterResult attributes) to buf.
 // ze-bgp JSON format: {"type":"bgp","bgp":{"message":{"type":"update",...},...}}.
-func appendRawFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, content bgptypes.ContentConfig, ctx *bgpctx.EncodingContext, direction rpc.MessageDirection, messageType string) []byte {
+func appendRawFromResult(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, content bgptypes.ContentConfig, ctx *bgpctx.EncodingContext, direction rpc.MessageDirection, messageType string) []byte {
 	if content.Encoding == plugin.EncodingJSON {
 		buf = append(buf, `{"type":"bgp","bgp":{"message":{"type":"`...)
 		buf = append(buf, messageType...)
@@ -464,7 +464,7 @@ func appendRawFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMess
 // path for the common case: all attributes, all families, parsed JSON encoding.
 // On a warm AttrsWire (attributes already parsed and cached), no allocations
 // occur; the entire output is appended to the caller-owned buffer.
-func appendParsedUpdateJSONDirect(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, ctx *bgpctx.EncodingContext, direction rpc.MessageDirection, messageType string) []byte {
+func appendParsedUpdateJSONDirect(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, ctx *bgpctx.EncodingContext, direction rpc.MessageDirection, messageType string) []byte {
 	buf = append(buf, `{"type":"bgp","bgp":{`...)
 
 	buf = append(buf, `"message":{"type":"`...)
@@ -537,7 +537,7 @@ const updateFamilyKeysMax = 3
 // first copy in every map-based reader. The filtered producer's writer is not
 // shared because it reads parsed []nlri.NLRI, which this path never builds for
 // the body.
-func appendUpdateNLRIJSONDirect(buf []byte, msg bgptypes.RawMessage, ctx *bgpctx.EncodingContext) []byte {
+func appendUpdateNLRIJSONDirect(buf []byte, msg *bgptypes.RawMessage, ctx *bgpctx.EncodingContext) []byte {
 	buf = append(buf, `"nlri":{`...)
 
 	nlriData, _ := msg.WireUpdate.NLRI()
@@ -637,7 +637,7 @@ func appendFamilyKey(keys *[updateFamilyKeysMax]family.Family, count int, fam fa
 
 // appendBodyIPv4AddJSON writes the add operation of the body NLRI field, with
 // the NEXT_HOP attribute as its next hop.
-func appendBodyIPv4AddJSON(buf []byte, msg bgptypes.RawMessage, data []byte, addPath bool) []byte {
+func appendBodyIPv4AddJSON(buf []byte, msg *bgptypes.RawMessage, data []byte, addPath bool) []byte {
 	var nextHop netip.Addr
 	if nh, err := msg.AttrsWire.Get(attribute.AttrNextHop); err == nil && nh != nil {
 		if nhAttr, ok := nh.(*attribute.NextHop); ok {
@@ -802,7 +802,7 @@ func ipv4FieldError(offset int, cause error) error {
 
 // appendParsedFromResult appends parsed UPDATE using FilterResult to buf.
 // ctx provides ADD-PATH state per family.
-func appendParsedFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, content bgptypes.ContentConfig, result bgpfilter.FilterResult, ctx *bgpctx.EncodingContext, direction rpc.MessageDirection, messageType string) []byte {
+func appendParsedFromResult(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, content bgptypes.ContentConfig, result bgpfilter.FilterResult, ctx *bgpctx.EncodingContext, direction rpc.MessageDirection, messageType string) []byte {
 	if content.Encoding == plugin.EncodingJSON {
 		return appendFilterResultJSON(buf, peer, result, msg.MessageID, msg.SourcePolicyEpoch, msg.SourceReceipt, direction, ctx, messageType, true)
 	}
@@ -815,7 +815,7 @@ func appendParsedFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawM
 // Instead of the legacy strings.HasSuffix + slice surgery, this writes the
 // parsed body WITHOUT its final close, then appends `,"raw":{...}`,
 // `,"route-meta":{...}` (if present), and the closing `}}\n` directly.
-func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMessage, content bgptypes.ContentConfig, result bgpfilter.FilterResult, ctx *bgpctx.EncodingContext, direction rpc.MessageDirection, messageType string) []byte {
+func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMessage, content bgptypes.ContentConfig, result bgpfilter.FilterResult, ctx *bgpctx.EncodingContext, direction rpc.MessageDirection, messageType string) []byte {
 	if content.Encoding != plugin.EncodingJSON {
 		// Text path: parsed body + "peer <ip> <dir> update raw <hex>\n"
 		buf = appendFilterResultText(buf, peer, result, msg.MessageID, msg.SourcePolicyEpoch, msg.SourceReceipt, direction, ctx)

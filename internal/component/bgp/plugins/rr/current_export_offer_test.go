@@ -427,7 +427,7 @@ func TestRRCurrentExportOfferDirectAndFramedTransports(t *testing.T) {
 					SourceReceipt: sourceReceipt, RawMessage: &rawMsg,
 				}}))
 			} else {
-				text := string(format.AppendMessage(nil, &srcPeer, rawMsg, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
+				text := string(format.AppendMessage(nil, &srcPeer, &rawMsg, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
 				_, err := mux.CallRPC(ctx, "ze-plugin-callback:deliver-event", &rpc.DeliverEventInput{Event: text})
 				require.NoError(t, err)
 			}

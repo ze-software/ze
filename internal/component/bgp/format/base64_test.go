@@ -183,7 +183,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 			Direction:  rpc.DirectionReceived,
 			WireUpdate: &wu,
 		}
-		got := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, msg, content)))
+		got := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, &msg, content)))
 		assert.Equal(t, base64FlagHasASN4|base64FlagASN4|base64FlagHasRemoteAS, got.flags)
 		assert.Equal(t, uint32(65000), got.localAS)
 		assert.Equal(t, uint32(65001), got.remoteAS)
@@ -204,7 +204,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 			Direction:  rpc.DirectionUnspecified,
 			WireUpdate: &wu,
 		}
-		got := parseTestBase64Line(t, string(AppendSentMessage(nil, basePeer, msg, content)))
+		got := parseTestBase64Line(t, string(AppendSentMessage(nil, basePeer, &msg, content)))
 		assert.Equal(t, base64FlagSent|base64FlagHasASN4|base64FlagASN4|base64FlagHasRemoteAS, got.flags)
 		assert.Equal(t, sampleUpdate, got.decodedBody)
 	})
@@ -218,7 +218,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 			Direction:  rpc.DirectionReceived,
 			WireUpdate: &wu,
 		}
-		got := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, msg, content)))
+		got := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, &msg, content)))
 		assert.Equal(t, base64FlagHasASN4|base64FlagHasRemoteAS, got.flags)
 	})
 
@@ -231,7 +231,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 			Direction:  rpc.DirectionReceived,
 			WireUpdate: &wu,
 		}
-		got := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, msg, content)))
+		got := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, &msg, content)))
 		assert.Equal(t, base64FlagHasRemoteAS, got.flags)
 		assert.Empty(t, got.extraAddPath)
 
@@ -240,7 +240,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 			RawBytes:  sampleUpdate,
 			Direction: rpc.DirectionReceived,
 		}
-		gotNoWire := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, msgNoWire, content)))
+		gotNoWire := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, &msgNoWire, content)))
 		assert.Equal(t, base64FlagHasRemoteAS, gotNoWire.flags)
 		assert.Empty(t, gotNoWire.extraAddPath)
 	})
@@ -257,7 +257,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 			RawBytes:  sampleUpdate,
 			Direction: rpc.DirectionReceived,
 		}
-		got := parseTestBase64Line(t, string(AppendMessage(nil, dynPeer, msg, content)))
+		got := parseTestBase64Line(t, string(AppendMessage(nil, dynPeer, &msg, content)))
 		assert.Equal(t, uint8(0), got.flags)
 		assert.Equal(t, uint32(65100), got.localAS)
 		assert.Equal(t, uint32(0), got.remoteAS)
@@ -267,7 +267,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 		assert.Empty(t, got.routerID)
 		assert.Empty(t, got.extraAddPath)
 
-		gotNilPeer := parseTestBase64Line(t, string(AppendMessage(nil, nil, msg, content)))
+		gotNilPeer := parseTestBase64Line(t, string(AppendMessage(nil, nil, &msg, content)))
 		assert.Equal(t, uint8(0), gotNilPeer.flags)
 		assert.Equal(t, uint32(0), gotNilPeer.localAS)
 		assert.Equal(t, uint32(0), gotNilPeer.remoteAS)
@@ -286,7 +286,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 			Direction:  rpc.DirectionReceived,
 			WireUpdate: &wu,
 		}
-		got := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, msg, content)))
+		got := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, &msg, content)))
 		wantFlags := base64FlagHasASN4 | base64FlagASN4 | base64FlagHasRemoteAS |
 			base64FlagAddPathIPv4Unicast | base64FlagAddPathIPv6Unicast
 		assert.Equal(t, wantFlags, got.flags)
@@ -302,7 +302,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 			Direction:  rpc.DirectionSent,
 			WireUpdate: &wu,
 		}
-		got := parseTestBase64Line(t, string(AppendSentMessage(nil, basePeer, msg, content)))
+		got := parseTestBase64Line(t, string(AppendSentMessage(nil, basePeer, &msg, content)))
 		wantFlags := base64FlagSent | base64FlagHasASN4 | base64FlagASN4 |
 			base64FlagHasRemoteAS | base64FlagAddPathIPv4Unicast
 		assert.Equal(t, wantFlags, got.flags)
@@ -313,7 +313,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 		ipv4EOR := []byte{0x00, 0x00, 0x00, 0x00}
 		var wuIPv4 wireu.WireUpdate
 		wireu.InitWireUpdate(&wuIPv4, ipv4EOR, ctxASN4True)
-		gotIPv4 := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, bgptypes.RawMessage{
+		gotIPv4 := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, &bgptypes.RawMessage{
 			Type:       msgtype.TypeUPDATE,
 			RawBytes:   ipv4EOR,
 			Direction:  rpc.DirectionReceived,
@@ -325,7 +325,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 		mpEOR := []byte{0x00, 0x00, 0x00, 0x06, 0x80, 0x0f, 0x03, 0x00, 0x02, 0x01}
 		var wuMP wireu.WireUpdate
 		wireu.InitWireUpdate(&wuMP, mpEOR, ctxASN4True)
-		gotMP := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, bgptypes.RawMessage{
+		gotMP := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, &bgptypes.RawMessage{
 			Type:       msgtype.TypeUPDATE,
 			RawBytes:   mpEOR,
 			Direction:  rpc.DirectionReceived,
@@ -333,7 +333,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 		}, content)))
 		assert.Equal(t, mpEOR, gotMP.decodedBody)
 
-		gotEmpty := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, bgptypes.RawMessage{
+		gotEmpty := parseTestBase64Line(t, string(AppendMessage(nil, basePeer, &bgptypes.RawMessage{
 			Type:      msgtype.TypeUPDATE,
 			RawBytes:  nil,
 			Direction: rpc.DirectionReceived,
@@ -352,7 +352,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 			Direction: rpc.DirectionReceived,
 		}
 		var scratch [4096]byte
-		got := parseTestBase64Line(t, string(AppendMessage(scratch[:0], basePeer, msg, content)))
+		got := parseTestBase64Line(t, string(AppendMessage(scratch[:0], basePeer, &msg, content)))
 		assert.Equal(t, malformed, got.decodedBody)
 	})
 
@@ -377,7 +377,7 @@ func TestAppendBase64Update_FieldsAndFlags(t *testing.T) {
 		}
 		var scratch [4096]byte
 		allocs := testing.AllocsPerRun(100, func() {
-			out := AppendMessage(scratch[:0], cachedPeer, msg, content)
+			out := AppendMessage(scratch[:0], cachedPeer, &msg, content)
 			if len(out) == 0 {
 				t.FailNow()
 			}

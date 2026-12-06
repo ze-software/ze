@@ -492,9 +492,9 @@ func (s *Sessions) renderRawUpdateFallback(raw RawUpdate, outFormat Format, form
 	}
 	var rendered []byte
 	if raw.isSent() {
-		rendered = bgpformat.AppendSentMessage(scratch[:0], peer, message, content)
+		rendered = bgpformat.AppendSentMessage(scratch[:0], peer, &message, content)
 	} else {
-		rendered = bgpformat.AppendMessage(scratch[:0], peer, message, content)
+		rendered = bgpformat.AppendMessage(scratch[:0], peer, &message, content)
 	}
 
 	var zebgp map[string]any

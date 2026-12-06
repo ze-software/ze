@@ -37,7 +37,7 @@ func addPathUpdateEvent(t *testing.T, ctxID bgpctx.ContextID) string {
 	msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: body, AttrsWire: attrsWire, WireUpdate: wu}
 	peer := plugin.PeerInfo{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001)}
 	content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatParsed}
-	return string(AppendMessage(nil, &peer, msg, content))
+	return string(AppendMessage(nil, &peer, &msg, content))
 }
 
 // TestUnknownSourceContextReadsNoRoute renders one ADD-PATH UPDATE under its

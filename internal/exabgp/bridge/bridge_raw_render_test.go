@@ -183,9 +183,9 @@ func runRawDifferentialCheck(t *testing.T, tc rawDiffCase, outFormat Format, for
 	fullContent := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatFull}
 	var fullBuf []byte
 	if tc.sent {
-		fullBuf = bgpformat.AppendSentMessage(nil, tc.peer, msg, fullContent)
+		fullBuf = bgpformat.AppendSentMessage(nil, tc.peer, &msg, fullContent)
 	} else {
-		fullBuf = bgpformat.AppendMessage(nil, tc.peer, msg, fullContent)
+		fullBuf = bgpformat.AppendMessage(nil, tc.peer, &msg, fullContent)
 	}
 	var zebgp map[string]any
 	require.NoError(t, json.Unmarshal(fullBuf, &zebgp), "legacy FormatFull JSON invalid: %s", fullBuf)
@@ -205,9 +205,9 @@ func runRawDifferentialCheck(t *testing.T, tc rawDiffCase, outFormat Format, for
 	rawContent := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatBase64}
 	var rawBuf []byte
 	if tc.sent {
-		rawBuf = bgpformat.AppendSentMessage(nil, tc.peer, msg, rawContent)
+		rawBuf = bgpformat.AppendSentMessage(nil, tc.peer, &msg, rawContent)
 	} else {
-		rawBuf = bgpformat.AppendMessage(nil, tc.peer, msg, rawContent)
+		rawBuf = bgpformat.AppendMessage(nil, tc.peer, &msg, rawContent)
 	}
 	var scratch [4096]byte
 	rawUpdate, err := ReadBase64Update(string(rawBuf), scratch[:0])

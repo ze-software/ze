@@ -392,7 +392,7 @@ func TestRIBOutInternsUndrainedAttrs(t *testing.T) {
 			UndrainedAttrs: uAttrs,
 		}
 		content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatFull}
-		line := bgpformat.AppendSentMessage(nil, peerInfo, msg, content)
+		line := bgpformat.AppendSentMessage(nil, peerInfo, &msg, content)
 
 		// Verify JSON carries drained bytes in raw.update and raw.attributes, and U in raw.undrained-attributes.
 		var outer struct {

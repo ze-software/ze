@@ -54,7 +54,7 @@ func TestSourceReceiptReceivedRails(t *testing.T) {
 					msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, MessageID: 7, SourcePolicyEpoch: 17, SourceReceipt: receipt, SourceOwner: owner, RawBytes: body, WireUpdate: wu, AttrsWire: aw}
 					if jsonRail {
 						info := pluginapi.PeerInfo{ConnectionID: 41, PeerOwner: owner, Address: peer, AddressStr: peer.String(), PeerAS: rpc.RemoteASOf(65001), LocalAS: 65000}
-						line := format.AppendMessage(nil, &info, msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
+						line := format.AppendMessage(nil, &info, &msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 						event, err := parseEvent(line)
 						require.NoError(t, err)
 						r.dispatch(event)

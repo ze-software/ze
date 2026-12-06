@@ -76,7 +76,7 @@ func TestPendingAdmissionPublishesOriginalMembershipBothRails(t *testing.T) {
 						Address: peer, AddressStr: peer.String(), PeerOwner: owner, ConnectionID: connection,
 						PeerAS: rpc.RemoteASOf(65001), LocalAS: 65000,
 					}
-					line := format.AppendMessage(nil, &info, msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
+					line := format.AppendMessage(nil, &info, &msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 					event, err := bgp.ParseEvent(line)
 					require.NoError(t, err)
 					r.handleReceived(event)

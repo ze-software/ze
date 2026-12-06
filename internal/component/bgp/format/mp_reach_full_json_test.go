@@ -54,7 +54,7 @@ func TestFullJSONStatesMPReachOnce(t *testing.T) {
 				WireUpdate: wireUpdate, Direction: rpc.DirectionReceived,
 			}
 			content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: format}
-			output := string(AppendMessage(nil, &peer, msg, content))
+			output := string(AppendMessage(nil, &peer, &msg, content))
 
 			var document struct {
 				BGP struct {

@@ -219,7 +219,7 @@ func sourceLeaseReceive(t *testing.T, r *RIBManager, peer netip.Addr, peerOwner,
 	msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, MessageID: 9, SourcePolicyEpoch: 5, SourceReceipt: receipt, SourceOwner: peerOwner, RawBytes: body, WireUpdate: wu, AttrsWire: aw}
 	if jsonRail {
 		info := pluginapi.PeerInfo{ConnectionID: 41, PeerOwner: peerOwner, Address: peer, AddressStr: peer.String(), PeerAS: rpc.RemoteASOf(65001), LocalAS: 65000}
-		line := format.AppendMessage(nil, &info, msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
+		line := format.AppendMessage(nil, &info, &msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 		event, err := parseEvent(line)
 		require.NoError(t, err)
 		r.dispatch(event)

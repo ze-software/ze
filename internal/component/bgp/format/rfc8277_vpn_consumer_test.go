@@ -52,7 +52,7 @@ func TestVPNWithdrawalJSONConsumersIgnoreCompatibility(t *testing.T) {
 					message := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: body, AttrsWire: attrWire, WireUpdate: update}
 					peer := plugin.PeerInfo{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001)}
 					content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatParsed}
-					encoded := AppendMessage(nil, &peer, message, content)
+					encoded := AppendMessage(nil, &peer, &message, content)
 					var event map[string]any
 					require.NoError(t, json.Unmarshal(encoded, &event))
 					operations := getNLRI(t, getEventPayload(t, event))[fam.String()]

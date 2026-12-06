@@ -66,9 +66,9 @@ func TestSentUpdateJSONKeepsCapturedDestinationSession(t *testing.T) {
 					t.Run(event.name, func(t *testing.T) {
 						var encoded []byte
 						if event.sent {
-							encoded = AppendSentMessage(nil, &event.peer, shape.message, content)
+							encoded = AppendSentMessage(nil, &event.peer, &shape.message, content)
 						} else {
-							encoded = AppendMessage(nil, &event.peer, shape.message, content)
+							encoded = AppendMessage(nil, &event.peer, &shape.message, content)
 						}
 						decoded, err := bgp.ParseEvent(encoded)
 						require.NoError(t, err)

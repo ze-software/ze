@@ -52,7 +52,7 @@ func updateJSON(t *testing.T, withdrawn, extra, nlriField []byte) string {
 		t.Fatalf("attributes: %v", err)
 	}
 	msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: body, AttrsWire: attrsWire, WireUpdate: wireUpdate}
-	return string(appendParsedUpdateJSONDirect(nil, testPeer(), msg, nil, rpc.DirectionReceived, "update"))
+	return string(appendParsedUpdateJSONDirect(nil, testPeer(), &msg, nil, rpc.DirectionReceived, "update"))
 }
 
 // nlriFamilies decodes the event's "nlri" object key by key, failing when a

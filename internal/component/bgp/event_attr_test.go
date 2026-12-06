@@ -87,7 +87,7 @@ func parsedUpdateEvent(t *testing.T) []byte {
 		WireUpdate: wireUpdate,
 	}
 	content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatParsed}
-	return format.AppendMessage(nil, peer, msg, content)
+	return format.AppendMessage(nil, peer, &msg, content)
 }
 
 // TestParseEventReadsTheAttrKeyTheWriterProduces closes the producer-to-parser

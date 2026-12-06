@@ -55,7 +55,7 @@ func labeledWithdrawEvent(t *testing.T, compat [3]byte, addPath bool, pathID byt
 	}
 	peer := plugin.PeerInfo{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001)}
 	content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatParsed}
-	return string(AppendMessage(nil, &peer, msg, content))
+	return string(AppendMessage(nil, &peer, &msg, content))
 }
 
 // TestLabeledWithdrawalEventNamesThePrefix renders the JSON event a plugin
@@ -134,7 +134,7 @@ func labeledWithdrawEventFor(t *testing.T, withdrawn []byte) string {
 	}
 	peer := plugin.PeerInfo{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001)}
 	content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatParsed}
-	return string(AppendMessage(nil, &peer, msg, content))
+	return string(AppendMessage(nil, &peer, &msg, content))
 }
 
 // TestLabeledWithdrawalEventNeverReachesTheLabelDecoder renders the event for a

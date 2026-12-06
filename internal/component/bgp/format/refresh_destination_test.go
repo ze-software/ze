@@ -24,7 +24,7 @@ func TestRefreshDestinationTransports(t *testing.T) {
 		message := bgptypes.RawMessage{Type: msgtype.TypeROUTEREFRESH, RawBytes: []byte{0, 1, 0, 1},
 			Direction: rpc.DirectionReceived, MessageID: 42}
 		for _, form := range []string{plugin.FormatParsed, plugin.FormatFull} {
-			encoded := NewJSONEncoder("").Message(&peer, message, form)
+			encoded := NewJSONEncoder("").Message(&peer, &message, form)
 			event, err := bgp.ParseEvent([]byte(encoded))
 			require.NoError(t, err)
 			require.Equal(t, token, event.DestinationSession)

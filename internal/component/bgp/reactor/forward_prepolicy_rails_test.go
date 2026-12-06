@@ -307,7 +307,7 @@ func TestSentEventKeepsAnEmptyForwardInput(t *testing.T) {
 		WireUpdate: sent, Direction: rpc.DirectionSent, MessageID: 27, PrePolicy: input}
 	peer := plugin.PeerInfo{Address: netip.MustParseAddr("10.0.0.2"), PeerAS: rpc.RemoteASOf(65001)}
 	content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatFull}
-	event, err := bgp.ParseEvent(bytes.TrimSpace(format.AppendSentMessage(nil, &peer, message, content)))
+	event, err := bgp.ParseEvent(bytes.TrimSpace(format.AppendSentMessage(nil, &peer, &message, content)))
 	require.NoError(t, err)
 	require.NotNil(t, event.PrePolicy.Attributes, "the JSON reader keeps the empty block present")
 	requireSamePrePolicy(t, input, event.PrePolicy)

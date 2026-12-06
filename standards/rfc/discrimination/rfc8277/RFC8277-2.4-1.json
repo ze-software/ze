@@ -3,23 +3,23 @@
     "rid": "RFC8277-2.4-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/format/rfc8277_vpn_consumer_test.go::TestVPNWithdrawalJSONConsumersIgnoreCompatibility",
-    "unit-sha": "b1d8470c05211718",
+    "unit-sha": "5ac30652a1dfee92",
     "claim-sha": "c1a59812f48bfaf5",
     "route": "revert",
     "producer": "internal/component/bgp/format/text_json.go::appendNLRIJSONValue",
     "producer-sha": "cd11933374e22401",
-    "break": "body of appendNLRIJSONValue replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of appendNLRIJSONValue replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8277-2.4-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/format/rfc8277_vpn_consumer_test.go::TestVPNWithdrawalJSONConsumersIgnoreCompatibility",
-    "unit-sha": "b1d8470c05211718",
+    "unit-sha": "5ac30652a1dfee92",
     "claim-sha": "06da8e35c4f2de8e",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/nlri/vpn/types.go::parseVPN",
     "producer-sha": "a3575a7cc34f247c",
-    "break": "body of parseVPN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of parseVPN replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8277-2.4-1",

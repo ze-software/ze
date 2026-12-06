@@ -157,7 +157,7 @@ func grAuxSent(t *testing.T, r *RIBManager, jsonRail bool, destination, session,
 	r.peerMeta[destination] = &peerMetadata{Address: address, Session: session}
 	if jsonRail {
 		peer := pluginapi.PeerInfo{PeerOwner: destination, DestinationSession: session, Address: address}
-		event, err := parseEvent(format.AppendSentMessage(nil, &peer, msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull}))
+		event, err := parseEvent(format.AppendSentMessage(nil, &peer, &msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull}))
 		require.NoError(t, err)
 		r.handleSent(event)
 		return

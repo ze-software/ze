@@ -41,7 +41,7 @@ func feedReceivedJSONWithAS(t *testing.T, r *RIBManager, peerOwner uint64, peer 
 	require.NoError(t, err, "the test UPDATE body must parse")
 	peerInfo := pluginapi.PeerInfo{ConnectionID: 41, PeerOwner: peerOwner, Address: peer, AddressStr: peer.String(), PeerAS: peerAS, LocalAS: 65000}
 	msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, SourceOwner: peerOwner, RawBytes: unknownASAnnounce, WireUpdate: wu, AttrsWire: attrs}
-	line := format.AppendMessage(nil, &peerInfo, msg, bgptypes.ContentConfig{
+	line := format.AppendMessage(nil, &peerInfo, &msg, bgptypes.ContentConfig{
 		Encoding: pluginapi.EncodingJSON,
 		Format:   pluginapi.FormatFull,
 	})

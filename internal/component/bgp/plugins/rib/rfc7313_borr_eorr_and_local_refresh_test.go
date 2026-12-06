@@ -125,7 +125,7 @@ func TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale(t *testing.T) {
 					})
 					return
 				}
-				encoded := encoder.Message(peerInfoFor(owner, addr, peerAS), bgptypes.RawMessage{
+				encoded := encoder.Message(peerInfoFor(owner, addr, peerAS), &bgptypes.RawMessage{
 					Type:      msgtype.TypeROUTEREFRESH,
 					Direction: rpc.DirectionReceived,
 					RawBytes:  raw,
@@ -159,7 +159,7 @@ func TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale(t *testing.T) {
 					})
 					return
 				}
-				rawJSON := string(bgpformat.AppendMessage(nil, peerInfoFor(1, peer1, 65010), bgptypes.RawMessage{
+				rawJSON := string(bgpformat.AppendMessage(nil, peerInfoFor(1, peer1, 65010), &bgptypes.RawMessage{
 					Type:       msgtype.TypeUPDATE,
 					Direction:  rpc.DirectionReceived,
 					RawBytes:   body,

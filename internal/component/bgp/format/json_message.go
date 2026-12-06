@@ -31,7 +31,7 @@ const jsonKeyRaw = "raw"
 // ExaBGP bridge could write none of ExaBGP's `packets` or `consolidate` lines
 // for the other four kinds. A KEEPALIVE has no body, so its member is empty and
 // still present: the absence of the member means the subscriber did not ask.
-func (e *JSONEncoder) Message(peer *plugin.PeerInfo, msg bgptypes.RawMessage, fmtMode string) string {
+func (e *JSONEncoder) Message(peer *plugin.PeerInfo, msg *bgptypes.RawMessage, fmtMode string) string {
 	var payload map[string]any
 	switch msg.Type {
 	case msgtype.TypeOPEN:

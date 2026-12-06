@@ -729,12 +729,12 @@ func (s *oldSession) messageDocument(kind msgtype.MessageType, body []byte, dire
 		}
 		content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatFull}
 		if direction == rpc.DirectionSent {
-			return string(format.AppendSentMessage(nil, &s.peer, raw, content))
+			return string(format.AppendSentMessage(nil, &s.peer, &raw, content))
 		}
-		return string(format.AppendMessage(nil, &s.peer, raw, content))
+		return string(format.AppendMessage(nil, &s.peer, &raw, content))
 	case msgtype.TypeOPEN, msgtype.TypeNOTIFICATION, msgtype.TypeKEEPALIVE, msgtype.TypeROUTEREFRESH:
 		raw := bgptypes.RawMessage{Type: kind, RawBytes: body, Direction: direction}
-		return s.encoder.Message(&s.peer, raw, plugin.FormatFull)
+		return s.encoder.Message(&s.peer, &raw, plugin.FormatFull)
 	}
 	// OPERATIONAL (type 6) and any other code: ze delivers no event for it.
 	return ""

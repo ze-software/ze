@@ -50,7 +50,7 @@ func withdrawOnlyAddPathEvent(t *testing.T, content bgptypes.ContentConfig) stri
 		WireUpdate: wu,
 	}
 	peer := plugin.PeerInfo{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001)}
-	return string(AppendMessage(nil, &peer, msg, content))
+	return string(AppendMessage(nil, &peer, &msg, content))
 }
 
 // TestWithdrawOnlyUpdateKeepsPathIdentifier renders a withdraw-only UPDATE from

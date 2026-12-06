@@ -43,7 +43,7 @@ func TestReceivedAggregatorRendersDecoded(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			msg := aggregatorUpdateMessage(t, value)
-			got := string(format.AppendMessage(nil, format.PeerForTest(), msg, tt.content))
+			got := string(format.AppendMessage(nil, format.PeerForTest(), &msg, tt.content))
 			for _, want := range wants {
 				require.Contains(t, got, want, "the attribute must be decoded\n%s", got)
 			}

@@ -48,9 +48,9 @@ func TestSourceReceiptUpdateTransport(t *testing.T) {
 				for _, sent := range []bool{false, true} {
 					var encoded []byte
 					if sent {
-						encoded = AppendSentMessage(nil, &peer, shape.message, content)
+						encoded = AppendSentMessage(nil, &peer, &shape.message, content)
 					} else {
-						encoded = AppendMessage(nil, &peer, shape.message, content)
+						encoded = AppendMessage(nil, &peer, &shape.message, content)
 					}
 					event, err := bgp.ParseEvent(encoded)
 					if err != nil || event.SourceReceipt != receipt {
@@ -60,14 +60,14 @@ func TestSourceReceiptUpdateTransport(t *testing.T) {
 			})
 		}
 	}
-	parsed := string(AppendMessage(nil, &peer, message,
+	parsed := string(AppendMessage(nil, &peer, &message,
 		bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
 	epoch, source, _, err := textparse.SourceProvenance(parsed)
 	if err != nil || epoch != 9 || source != receipt {
 		t.Fatalf("parsed text lost original provenance: epoch=%d receipt=%d error=%v line=%s", epoch, source, err, parsed)
 	}
 	for _, message := range []bgptypes.RawMessage{message, empty} {
-		raw := string(AppendMessage(nil, &peer, message,
+		raw := string(AppendMessage(nil, &peer, &message,
 			bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatRaw}))
 		if strings.Contains(raw, "source-receipt") {
 			t.Fatalf("identity-free raw text acquired a source receipt: %s", raw)

@@ -35,7 +35,7 @@ func (p *adjOwnerProducer) withdraw(owner, connection, msgID uint64, octet byte)
 	msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, MessageID: msgID, WireUpdate: update, AttrsWire: attrs, RawBytes: body}
 	if p.json {
 		info := pluginapi.PeerInfo{Address: p.address, AddressStr: p.address.String(), PeerOwner: owner, ConnectionID: connection, PeerAS: rpc.RemoteASOf(65000), LocalAS: 65000}
-		encoded := format.AppendMessage(nil, &info, msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
+		encoded := format.AppendMessage(nil, &info, &msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 		event, err := bgp.ParseEvent(encoded)
 		require.NoError(p.t, err)
 		p.r.handleReceived(event)
@@ -200,7 +200,7 @@ func (p *adjOwnerProducer) deliverBody(owner, connection, msgID uint64, body []b
 	msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, MessageID: msgID, RawBytes: body, WireUpdate: update, AttrsWire: attrs, SourcePolicyEpoch: 5, SourceOwner: owner, SourceReceipt: p.receipt}
 	if p.json {
 		info := pluginapi.PeerInfo{Address: p.address, AddressStr: p.address.String(), PeerOwner: owner, ConnectionID: connection, PeerAS: rpc.RemoteASOf(65000), LocalAS: 65000}
-		line := format.AppendMessage(nil, &info, msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
+		line := format.AppendMessage(nil, &info, &msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 		event, err := bgp.ParseEvent(line)
 		require.NoError(p.t, err)
 		p.r.handleReceived(event)
@@ -274,7 +274,7 @@ func TestAdjOwnerBatchCommandCrossesSDKBothTransports(t *testing.T) {
 				require.NoError(t, err)
 				info := pluginapi.PeerInfo{Address: p.address, AddressStr: p.address.String(), PeerOwner: source.owner, ConnectionID: source.connection, PeerAS: rpc.RemoteASOf(65000), LocalAS: 65000}
 				msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, MessageID: source.message, RawBytes: body, WireUpdate: update, AttrsWire: attrs}
-				line := format.AppendMessage(nil, &info, msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
+				line := format.AppendMessage(nil, &info, &msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 				require.NoError(t, engine.Deliver(ctx, string(line)))
 			}
 			decide := func(owner, connection, message uint64) {

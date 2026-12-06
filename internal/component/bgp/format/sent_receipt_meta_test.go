@@ -56,7 +56,7 @@ func TestAppendSentMessageTypedReceiptProvenanceAndSpoofRejection(t *testing.T) 
 		msg.NextHopSelf = true
 		msg.Selected = true
 
-		encoded := AppendSentMessage(nil, &peer, msg, content)
+		encoded := AppendSentMessage(nil, &peer, &msg, content)
 		var doc struct {
 			BGP struct {
 				RouteMeta map[string]any `json:"route-meta"`
@@ -78,7 +78,7 @@ func TestAppendSentMessageTypedReceiptProvenanceAndSpoofRejection(t *testing.T) 
 			"tag.keep":                "ok",
 		}
 
-		encoded := AppendSentMessage(nil, &peer, msg, content)
+		encoded := AppendSentMessage(nil, &peer, &msg, content)
 		var doc struct {
 			BGP struct {
 				RouteMeta map[string]any `json:"route-meta"`

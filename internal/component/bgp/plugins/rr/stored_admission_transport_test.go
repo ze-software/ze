@@ -75,7 +75,7 @@ func (input rrAdmissionInput) deliverUpdate(t *testing.T, ctx context.Context, e
 			SourceReceipt: receipt, RawMessage: &message}}))
 		return
 	}
-	text := string(format.AppendMessage(nil, &peer, message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
+	text := string(format.AppendMessage(nil, &peer, &message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
 	if input == rrAdmissionEnvelope {
 		payload, err := json.Marshal(text)
 		require.NoError(t, err)

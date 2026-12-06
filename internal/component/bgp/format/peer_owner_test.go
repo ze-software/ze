@@ -52,16 +52,16 @@ func TestPeerOwnerUpdateRenderings(t *testing.T) {
 			content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: form}
 			var encoded []byte
 			if sent {
-				encoded = AppendSentMessage(nil, &peer, message, content)
+				encoded = AppendSentMessage(nil, &peer, &message, content)
 			} else {
-				encoded = AppendMessage(nil, &peer, message, content)
+				encoded = AppendMessage(nil, &peer, &message, content)
 			}
 			event, err := bgp.ParseEvent(encoded)
 			require.NoError(t, err)
 			require.Equal(t, peer.PeerOwner, event.PeerOwner, "event Peer stays separate from original sent source and route metadata")
 		}
 	}
-	text := string(AppendMessage(nil, &peer, message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
+	text := string(AppendMessage(nil, &peer, &message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
 	_, _, owner, err := textparse.SourceProvenance(text)
 	require.NoError(t, err)
 	require.Equal(t, peer.PeerOwner, owner)

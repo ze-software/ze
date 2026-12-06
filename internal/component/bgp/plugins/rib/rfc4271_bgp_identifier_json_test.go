@@ -57,7 +57,7 @@ func feedReceivedJSONWithIdentifier(t *testing.T, r *RIBManager, peerOwner uint6
 	// format=full is what the rib requires of an event (handleReceived refuses
 	// one without raw fields), and json is the encoding an external plugin
 	// process reads.
-	line := format.AppendMessage(nil, &peerInfo, msg, types.ContentConfig{
+	line := format.AppendMessage(nil, &peerInfo, &msg, types.ContentConfig{
 		Encoding: pluginapi.EncodingJSON,
 		Format:   pluginapi.FormatFull,
 	})

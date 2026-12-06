@@ -82,7 +82,7 @@ func TestRIBOriginalProgressFollowsWholeUpdateOnBothReceiveRails(t *testing.T) {
 					message := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, Direction: rpc.DirectionReceived, RawBytes: body, WireUpdate: wire, AttrsWire: attributes, MessageID: id, SourcePolicyEpoch: 5, SourceReceipt: receipt, SourceOwner: owner}
 					if jsonRail {
 						info := pluginapi.PeerInfo{Address: peer, AddressStr: peer.String(), PeerAS: rpc.RemoteASOf(65001), LocalAS: 65000, PeerOwner: owner, ConnectionID: connection}
-						raw := format.AppendMessage(nil, &info, message, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
+						raw := format.AppendMessage(nil, &info, &message, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 						event, err := parseEvent(raw)
 						require.NoError(t, err)
 						r.handleReceived(event)

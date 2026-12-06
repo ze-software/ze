@@ -59,7 +59,7 @@ func TestNativeTextAllAttributesCarriesNoLLGR(t *testing.T) {
 		wire, err := update.Attrs()
 		require.NoError(t, err)
 		message := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: body, AttrsWire: wire, WireUpdate: update, MessageID: 5, Direction: rpc.DirectionReceived}
-		rendered := string(AppendMessage(nil, testPeer(), message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
+		rendered := string(AppendMessage(nil, testPeer(), &message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
 		if present {
 			require.Contains(t, rendered, "s-com no-llgr")
 		} else {
@@ -74,7 +74,7 @@ func TestNativeTextOpenCarriesCapturedPhysicalIdentity(t *testing.T) {
 	before := bytes.Clone(body)
 	peer := &plugin.PeerInfo{Address: netip.MustParseAddr("192.0.2.7"), PeerAS: rpc.RemoteASOf(65001), PeerOwner: ^uint64(0), ConnectionID: ^uint64(0) - 1}
 	message := bgptypes.RawMessage{Type: msgtype.TypeOPEN, RawBytes: body, MessageID: 5, Direction: rpc.DirectionReceived}
-	rendered := string(AppendMessage(nil, peer, message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
+	rendered := string(AppendMessage(nil, peer, &message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
 	require.Contains(t, rendered, "open 5 peer-owner 18446744073709551615 connection-id 18446744073709551614 asn 65001")
 	require.Equal(t, before, body)
 }

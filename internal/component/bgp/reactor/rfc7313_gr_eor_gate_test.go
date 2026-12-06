@@ -234,7 +234,7 @@ func TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR(t *testing.T) {
 		require.NoError(t, s.ReadAndProcess())
 		require.Equal(t, 1, gotCount)
 
-		jsonEvent := bgpformat.NewJSONEncoder("test-host").Message(&gotPeer, gotMsg, plugin.FormatParsed)
+		jsonEvent := bgpformat.NewJSONEncoder("test-host").Message(&gotPeer, &gotMsg, plugin.FormatParsed)
 		return gotMsg, jsonEvent
 	}
 

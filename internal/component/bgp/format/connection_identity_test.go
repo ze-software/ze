@@ -36,7 +36,7 @@ func TestPhysicalConnectionTransportsKeepExactWideIdentity(t *testing.T) {
 	require.Contains(t, text, "connection-id 18446744073709551615")
 	msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: []byte{0, 0, 0, 0}, Direction: rpc.DirectionReceived, MessageID: 3}
 	for _, form := range []string{plugin.FormatFull, plugin.FormatRaw, plugin.FormatParsed, plugin.FormatSummary} {
-		event, err := bgp.ParseEvent(AppendMessage(nil, &peer, msg, bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: form}))
+		event, err := bgp.ParseEvent(AppendMessage(nil, &peer, &msg, bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: form}))
 		require.NoError(t, err)
 		require.Equal(t, connection, event.ConnectionID, "EOR form %s", form)
 	}

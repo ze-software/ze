@@ -42,7 +42,7 @@ func TestJSONEncoderMessageFull(t *testing.T) {
 	}
 	for _, tc := range cases {
 		raw := bgptypes.RawMessage{Type: tc.kind, RawBytes: tc.body, Direction: rpc.DirectionReceived}
-		bgp := decodeBGP(t, enc.Message(&peer, raw, plugin.FormatFull))
+		bgp := decodeBGP(t, enc.Message(&peer, &raw, plugin.FormatFull))
 		member, ok := bgp["raw"].(map[string]any)
 		if !ok {
 			t.Fatalf("%s full: no raw member in %v", tc.name, bgp)
@@ -53,12 +53,12 @@ func TestJSONEncoderMessageFull(t *testing.T) {
 		if _, parsed := bgp[tc.name]; !parsed {
 			t.Errorf("%s full: the parsed %s object is missing from %v", tc.name, tc.name, bgp)
 		}
-		if _, has := decodeBGP(t, enc.Message(&peer, raw, plugin.FormatParsed))["raw"]; has {
+		if _, has := decodeBGP(t, enc.Message(&peer, &raw, plugin.FormatParsed))["raw"]; has {
 			t.Errorf("%s parsed: a parsed subscriber is written the raw member", tc.name)
 		}
 	}
 	update := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: []byte{0, 0, 0, 0}}
-	if got := enc.Message(&peer, update, plugin.FormatFull); got != "" {
+	if got := enc.Message(&peer, &update, plugin.FormatFull); got != "" {
 		t.Errorf("an UPDATE has its own formatter, Message wrote %q", got)
 	}
 }
@@ -102,8 +102,8 @@ func TestJSONEncoderMessage_Base64AttachesRaw(t *testing.T) {
 
 		fullEnc := NewJSONEncoder("")
 		b64Enc := NewJSONEncoder("")
-		fullDoc := fullEnc.Message(&peer, raw, plugin.FormatFull)
-		b64Doc := b64Enc.Message(&peer, raw, plugin.FormatBase64)
+		fullDoc := fullEnc.Message(&peer, &raw, plugin.FormatFull)
+		b64Doc := b64Enc.Message(&peer, &raw, plugin.FormatBase64)
 		if b64Doc != fullDoc {
 			t.Errorf("%s base64 differs from full:\ngot:  %s\nwant: %s", tc.name, b64Doc, fullDoc)
 		}
@@ -119,7 +119,7 @@ func TestJSONEncoderMessage_Base64AttachesRaw(t *testing.T) {
 
 		for _, fmtMode := range omittedFormats {
 			enc := NewJSONEncoder("")
-			if _, has := decodeBGP(t, enc.Message(&peer, raw, fmtMode))[jsonKeyRaw]; has {
+			if _, has := decodeBGP(t, enc.Message(&peer, &raw, fmtMode))[jsonKeyRaw]; has {
 				t.Errorf("%s %s: unexpected raw member attached", tc.name, fmtMode)
 			}
 		}
@@ -127,7 +127,7 @@ func TestJSONEncoderMessage_Base64AttachesRaw(t *testing.T) {
 
 	enc := NewJSONEncoder("")
 	update := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: []byte{0, 0, 0, 0}}
-	if got := enc.Message(&peer, update, plugin.FormatBase64); got != "" {
+	if got := enc.Message(&peer, &update, plugin.FormatBase64); got != "" {
 		t.Errorf("an UPDATE has its own formatter, Message(FormatBase64) wrote %q", got)
 	}
 }

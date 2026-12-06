@@ -47,7 +47,7 @@ func TestEligibilityProgressFollowsWholeOriginalUpdateOnBothRails(t *testing.T) 
 				require.NoError(t, err)
 				message := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: body, WireUpdate: wire, AttrsWire: attributes, MessageID: id, SourcePolicyEpoch: 1, SourceOwner: owner, Direction: rpc.DirectionReceived}
 				if jsonRail {
-					bytes := bgpformat.AppendMessage(nil, &plugin.PeerInfo{Address: peer, PeerAS: rpc.RemoteASOf(65001), PeerOwner: owner, ConnectionID: connection}, message, bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatFull})
+					bytes := bgpformat.AppendMessage(nil, &plugin.PeerInfo{Address: peer, PeerAS: rpc.RemoteASOf(65001), PeerOwner: owner, ConnectionID: connection}, &message, bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatFull})
 					event, err := bgp.ParseEvent(bytes)
 					require.NoError(t, err)
 					r.handleReceived(event)

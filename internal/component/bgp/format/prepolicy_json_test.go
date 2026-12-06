@@ -78,7 +78,7 @@ func TestFullJSONCarriesPrePolicyInput(t *testing.T) {
 			}
 			msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, RawBytes: body, AttrsWire: attrsWire,
 				WireUpdate: wireUpdate, Direction: rpc.DirectionSent, MessageID: 7, PrePolicy: tt.input}
-			output := AppendSentMessage(nil, &peer, msg, content)
+			output := AppendSentMessage(nil, &peer, &msg, content)
 
 			var envelope struct {
 				BGP struct {

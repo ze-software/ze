@@ -127,7 +127,7 @@ func TestUpdateJSONStampsASN4(t *testing.T) {
 			for _, form := range forms {
 				t.Run(form.name, func(t *testing.T) {
 					t.Parallel()
-					encoded := AppendMessage(nil, &peer, form.msg, form.content)
+					encoded := AppendMessage(nil, &peer, &form.msg, form.content)
 					var doc struct {
 						BGP map[string]json.RawMessage `json:"bgp"`
 					}

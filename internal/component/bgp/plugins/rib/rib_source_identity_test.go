@@ -265,7 +265,7 @@ func (peer sourceIdentityPeer) receive(t *testing.T, r *RIBManager, jsonRail boo
 		info := pluginapi.PeerInfo{ConnectionID: 41, PeerOwner: peer.owner, Name: peer.name,
 			Address: address, AddressStr: sourceIdentityAddress,
 			PeerAS: rpc.RemoteASOf(65001), LocalAS: 65000, RemotePort: peer.remotePort}
-		encoded := format.AppendMessage(nil, &info, message,
+		encoded := format.AppendMessage(nil, &info, &message,
 			bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 		event, err := parseEvent(encoded)
 		require.NoError(t, err)

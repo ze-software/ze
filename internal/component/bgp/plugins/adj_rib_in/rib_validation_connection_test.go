@@ -44,7 +44,7 @@ func TestReceiveValidationKeepsOriginalConnectionBothRails(t *testing.T) {
 				msg := bgptypes.RawMessage{Type: msgtype.TypeUPDATE, MessageID: msgID, SourceOwner: 1701, RawBytes: body, WireUpdate: wire, AttrsWire: packed}
 				if jsonRail {
 					info := pluginapi.PeerInfo{Address: peer, AddressStr: peer.String(), PeerOwner: 1701, ConnectionID: connection, PeerAS: rpc.RemoteASOf(65000), LocalAS: 65000}
-					line := format.AppendMessage(nil, &info, msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
+					line := format.AppendMessage(nil, &info, &msg, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 					event, err := bgp.ParseEvent(line)
 					require.NoError(t, err)
 					r.handleReceived(event)

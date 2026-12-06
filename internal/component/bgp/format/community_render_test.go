@@ -214,7 +214,7 @@ func TestReceivedCommunitiesRenderDecoded(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			peer, msg := communityUpdateMessage(t)
-			got := string(format.AppendMessage(nil, peer, msg, tt.content))
+			got := string(format.AppendMessage(nil, peer, &msg, tt.content))
 
 			for _, want := range tt.wants {
 				require.Contains(t, got, want, "output must carry the decoded attribute\n%s", got)
