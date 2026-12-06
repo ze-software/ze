@@ -578,6 +578,94 @@ func (rs *routeServer) hasWithdrawalForSourceLocked(key workerKey) bool {
 	return false
 }
 
+// detachSourceWithdrawalsLocked removes and returns the withdrawal entries for
+// key that are not retained under keep, stamping each returned entry with
+// generation. Retained entries are marked in place. When every entry at addr
+// belongs to key and none is retained, the bucket map is detached directly
+// without allocating a replacement. Caller MUST hold rs.withdrawalMu.
+func (rs *routeServer) detachSourceWithdrawalsLocked(addr string, key workerKey, leased bool, keep map[family.Family]bool, generation uint64) map[withdrawalKey]withdrawalEntry {
+	entries := rs.withdrawals[addr]
+	if len(entries) == 0 {
+		return nil
+	}
+	ownerKey := withdrawalOwnerKey{address: addr, owner: key.owner, connectionID: key.connectionID}
+	var activeKeep map[family.Family]bool
+	if leased && len(keep) != 0 {
+		activeKeep = keep
+	}
+	indexed := rs.addressTracked[addr] == len(entries)
+	if indexed {
+		owned := rs.withdrawalCounts[ownerKey]
+		if owned == 0 {
+			return nil
+		}
+		if len(activeKeep) == 0 {
+			if owned == len(entries) {
+				return rs.detachAllWithdrawalsLocked(addr, ownerKey, entries, generation)
+			}
+			return rs.extractMatchingWithdrawalsLocked(addr, key, entries, owned, nil, generation)
+		}
+	}
+	withdrawCount := 0
+	for native, entry := range entries {
+		if entry.owner != key.owner {
+			continue
+		}
+		if entry.connectionID != key.connectionID {
+			continue
+		}
+		if activeKeep[native.fam] {
+			entry.retained = true
+			entries[native] = entry
+			continue
+		}
+		withdrawCount++
+	}
+	if withdrawCount == 0 {
+		return nil
+	}
+	if withdrawCount == len(entries) {
+		return rs.detachAllWithdrawalsLocked(addr, ownerKey, entries, generation)
+	}
+	return rs.extractMatchingWithdrawalsLocked(addr, key, entries, withdrawCount, activeKeep, generation)
+}
+
+// detachAllWithdrawalsLocked detaches the entire addr bucket directly when all
+// entries belong to ownerKey and none are retained. Caller MUST hold
+// rs.withdrawalMu.
+func (rs *routeServer) detachAllWithdrawalsLocked(addr string, ownerKey withdrawalOwnerKey, entries map[withdrawalKey]withdrawalEntry, generation uint64) map[withdrawalKey]withdrawalEntry {
+	for native, entry := range entries {
+		entry.generation = generation
+		entries[native] = entry
+	}
+	delete(rs.withdrawals, addr)
+	delete(rs.withdrawalCounts, ownerKey)
+	delete(rs.addressTracked, addr)
+	return entries
+}
+
+// extractMatchingWithdrawalsLocked moves key's non-retained entries into a
+// pre-sized map while leaving other owners and retained entries untouched.
+// Caller MUST hold rs.withdrawalMu.
+func (rs *routeServer) extractMatchingWithdrawalsLocked(addr string, key workerKey, entries map[withdrawalKey]withdrawalEntry, capacity int, keep map[family.Family]bool, generation uint64) map[withdrawalKey]withdrawalEntry {
+	selected := make(map[withdrawalKey]withdrawalEntry, capacity)
+	for native, entry := range entries {
+		if entry.owner != key.owner {
+			continue
+		}
+		if entry.connectionID != key.connectionID {
+			continue
+		}
+		if keep[native.fam] {
+			continue
+		}
+		entry.generation = generation
+		selected[native] = entry
+		rs.deleteWithdrawalLocked(addr, native)
+	}
+	return selected
+}
+
 // applyNLRIRecords updates the withdrawal map from pre-extracted NLRI records.
 // Called AFTER forwarding, off the forward critical path.
 // Caller must hold rs.withdrawalMu.

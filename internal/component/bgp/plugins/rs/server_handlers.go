@@ -6,6 +6,7 @@
 package rs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -305,7 +306,7 @@ func (rs *routeServer) enqueueDeparture(key workerKey, entries map[withdrawalKey
 	if rs.departures == nil {
 		rs.departures = syncutil.NewCoalescer(departureWorkers,
 			func(waiting, next departureWork) departureWork {
-				maps.Copy(waiting.entries, next.entries)
+				waiting.entries = mergeWithdrawalEntries(waiting.entries, next.entries)
 				waiting.revision = next.revision
 				return waiting
 			},
@@ -349,6 +350,62 @@ type withdrawalGroup struct {
 	generation uint64
 }
 
+// departureCommand is one pre-built batched withdrawal command ready to send
+// to every live target peer without rebuilding or re-sorting the NLRI list.
+type departureCommand struct {
+	owner      uint64
+	generation uint64
+	command    string
+}
+
+// mergeWithdrawalEntries combines dst and src, letting src win on key
+// collisions while avoiding copies when one side is empty or smaller.
+func mergeWithdrawalEntries(dst, src map[withdrawalKey]withdrawalEntry) map[withdrawalKey]withdrawalEntry {
+	if len(dst) == 0 {
+		return src
+	}
+	if len(src) == 0 {
+		return dst
+	}
+	if len(src) > len(dst) {
+		for k, v := range dst {
+			if _, exists := src[k]; !exists {
+				src[k] = v
+			}
+		}
+		return src
+	}
+	maps.Copy(dst, src)
+	return dst
+}
+
+// compareWithdrawalGroup orders batched departure groups deterministically so
+// multi-family or multi-generation peer-downs emit the same sequence every run.
+func compareWithdrawalGroup(a, b withdrawalGroup) int {
+	if c := cmp.Compare(a.owner, b.owner); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.generation, b.generation); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.fam, b.fam); c != 0 {
+		return c
+	}
+	if a.wireForm != b.wireForm {
+		if a.wireForm {
+			return 1
+		}
+		return -1
+	}
+	if a.addPath != b.addPath {
+		if a.addPath {
+			return 1
+		}
+		return -1
+	}
+	return 0
+}
+
 // sendBatchedWithdrawals groups withdrawal entries by family and command form
 // and sends them in batched RPCs. Each batch packs up to withdrawalBatchSize
 // NLRIs into a single "update text nlri del <p1> del <p2> ..." command for
@@ -382,7 +439,7 @@ func (rs *routeServer) sendBatchedWithdrawals(key workerKey, entries map[withdra
 			rs.warnLifecycle("original source DOWN remains unsettled", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "error", err)
 			return
 		}
-		maps.Copy(entries, selected)
+		entries = mergeWithdrawalEntries(entries, selected)
 	}
 	rs.recordDeparture(key, entries)
 	if err := rs.settleDepartureLocked(rs.replayParent(), key); err != nil {
@@ -390,8 +447,9 @@ func (rs *routeServer) sendBatchedWithdrawals(key workerKey, entries map[withdra
 	}
 }
 
-func (rs *routeServer) sendDepartureRoutes(ctx context.Context, key workerKey, entries map[withdrawalKey]withdrawalEntry, targets []rpc.ForwardTarget) error {
-	peerAddr := key.address.String()
+// buildDepartureCommands groups, sorts, and formats withdrawal entries into
+// batched departure commands once across all target peers.
+func buildDepartureCommands(entries map[withdrawalKey]withdrawalEntry) []departureCommand {
 	if len(entries) == 0 {
 		return nil
 	}
@@ -425,12 +483,23 @@ func (rs *routeServer) sendDepartureRoutes(ctx context.Context, key workerKey, e
 		}
 	}
 
+	groups := make([]withdrawalGroup, 0, len(byGroup))
+	totalCommands := 0
+	for g, nlris := range byGroup {
+		groups = append(groups, g)
+		totalCommands += (len(nlris) + withdrawalBatchSize - 1) / withdrawalBatchSize
+	}
+	slices.SortFunc(groups, compareWithdrawalGroup)
+
+	commands := make([]departureCommand, 0, totalCommands)
 	var buf textbuf.Buffer
 
-	for g, nlris := range byGroup {
-		// Map iteration is unordered, so without this the same peer-down emits a
-		// different byte sequence on every run: unreadable in a log, and
-		// untestable on the wire. Cold path, once per peer-down.
+	for _, g := range groups {
+		nlris := byGroup[g]
+		// Map iteration is unordered, so without sorting groups and NLRIs the
+		// same peer-down emits a different byte sequence on every run:
+		// unreadable in a log, and untestable on the wire. Cold path, once per
+		// peer-down across all targets.
 		slices.Sort(nlris)
 		for i := 0; i < len(nlris); i += withdrawalBatchSize {
 			end := min(i+withdrawalBatchSize, len(nlris))
@@ -457,13 +526,31 @@ func (rs *routeServer) sendDepartureRoutes(ctx context.Context, key workerKey, e
 			for _, p := range batch {
 				buf.Str(" del ").Str(p)
 			}
-			command := buf.String()
-			// The engine chooses replacement or withdrawal from the selecting
-			// RIB, then queues it behind this destination's prior forwards.
-			for _, target := range targets {
-				if err := rs.recoverBound(ctx, target, command, peerAddr, g.owner, g.generation); err != nil {
-					return err
-				}
+			commands = append(commands, departureCommand{
+				owner:      g.owner,
+				generation: g.generation,
+				command:    buf.String(),
+			})
+		}
+	}
+	return commands
+}
+
+// sendDepartureRoutes builds departure commands for entries and delivers them
+// to targets.
+func (rs *routeServer) sendDepartureRoutes(ctx context.Context, key workerKey, entries map[withdrawalKey]withdrawalEntry, targets []rpc.ForwardTarget) error {
+	commands := buildDepartureCommands(entries)
+	return rs.sendDepartureCommands(ctx, key.address.String(), commands, targets)
+}
+
+// sendDepartureCommands delivers pre-built departure commands to targets.
+func (rs *routeServer) sendDepartureCommands(ctx context.Context, peerAddr string, commands []departureCommand, targets []rpc.ForwardTarget) error {
+	for _, cmd := range commands {
+		// The engine chooses replacement or withdrawal from the selecting
+		// RIB, then queues it behind this destination's prior forwards.
+		for _, target := range targets {
+			if err := rs.recoverBound(ctx, target, cmd.command, peerAddr, cmd.owner, cmd.generation); err != nil {
+				return err
 			}
 		}
 	}

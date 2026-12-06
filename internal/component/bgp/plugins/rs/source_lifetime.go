@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -75,7 +74,7 @@ func (rs *routeServer) acquireSourceLocked(key workerKey, receipt uint64) error 
 		actor.sourceReleaseOwed = false
 		actor.sourceReceipt = 0
 		actor.sourceRetained = false
-		current := rs.peers[key] == actor && !(actor.StateSeen && !actor.Up)
+		current := rs.peers[key] == actor && (!actor.StateSeen || actor.Up)
 		rs.mu.Unlock()
 		if !current {
 			return errors.New("route-server original source ended while its prior release joined")
@@ -87,7 +86,7 @@ func (rs *routeServer) acquireSourceLocked(key workerKey, receipt uint64) error 
 	rs.mu.Lock()
 	actor.sourceReceipt = receipt
 	actor.sourceLease = true
-	current := rs.peers[key] == actor && !(actor.StateSeen && !actor.Up)
+	current := rs.peers[key] == actor && (!actor.StateSeen || actor.Up)
 	rs.mu.Unlock()
 	if !current {
 		return errors.New("route-server original source ended during lease acquisition")
@@ -187,20 +186,22 @@ func (rs *routeServer) finishSourceDown(ctx context.Context, key workerKey) (map
 	rs.mu.RLock()
 	leaseActor := rs.peers[key]
 	rs.mu.RUnlock()
+	// refuse-by-default: guards settlePendingDown -- an actor already gone owes no departure, so the empty withdrawal set is the answer
 	if leaseActor == nil {
-		return nil, nil
+		return nil, nil //nolint:nilnil // a nil map is the empty withdrawal set, read only by range and len
 	}
 	leaseActor.leaseMu.Lock()
 	defer leaseActor.leaseMu.Unlock()
 	rs.mu.RLock()
 	actor := rs.peers[key]
+	// refuse-by-default: guards settlePendingDown -- an actor removed while waiting for the lease owes no departure
 	if actor == nil {
 		rs.mu.RUnlock()
-		return nil, nil
+		return nil, nil //nolint:nilnil // a nil map is the empty withdrawal set, read only by range and len
 	}
 	if !actor.downPending {
 		rs.mu.RUnlock()
-		return nil, nil
+		return nil, nil //nolint:nilnil // a nil map is the empty withdrawal set, read only by range and len
 	}
 	receipt, leased, keep, generation, alreadyRetained := actor.sourceReceipt, actor.sourceLease, actor.retainedFamilies, actor.downGeneration, actor.sourceRetained
 	rs.mu.RUnlock()
@@ -213,25 +214,7 @@ func (rs *routeServer) finishSourceDown(ctx context.Context, key workerKey) (map
 	if txn := rs.sourcePolicy[key.owner]; txn != nil && txn.source == key {
 		delete(rs.sourcePolicy, key.owner)
 	}
-	selected := make(map[withdrawalKey]withdrawalEntry)
-	addr := key.address.String()
-	entries := rs.withdrawals[addr]
-	for native, entry := range entries {
-		if entry.owner != key.owner {
-			continue
-		}
-		if entry.connectionID != key.connectionID {
-			continue
-		}
-		if leased && keep[native.fam] {
-			entry.retained = true
-			entries[native] = entry
-			continue
-		}
-		entry.generation = generation
-		selected[native] = entry
-		rs.deleteWithdrawalLocked(addr, native)
-	}
+	selected := rs.detachSourceWithdrawalsLocked(key.address.String(), key, leased, keep, generation)
 	rs.withdrawalMu.Unlock()
 	rs.mu.Lock()
 	actor.downPending = false
@@ -313,6 +296,9 @@ func (rs *routeServer) releaseEmptySource(ctx context.Context, key workerKey) er
 	return nil
 }
 
+// recordDeparture takes ownership of entries when starting a new departure or
+// merges entries into an existing unsettled departure. The caller MUST NOT
+// mutate entries after calling recordDeparture.
 func (rs *routeServer) recordDeparture(key workerKey, entries map[withdrawalKey]withdrawalEntry) {
 	rs.mu.Lock()
 	actor := rs.peers[key]
@@ -322,9 +308,10 @@ func (rs *routeServer) recordDeparture(key workerKey, entries map[withdrawalKey]
 	}
 	if len(entries) != 0 {
 		if actor.departure == nil {
-			actor.departure = &sourceDeparture{routes: make(map[withdrawalKey]withdrawalEntry), targets: make(map[rpc.ForwardTarget]error)}
+			actor.departure = &sourceDeparture{routes: entries, targets: make(map[rpc.ForwardTarget]error)}
+		} else {
+			actor.departure.routes = mergeWithdrawalEntries(actor.departure.routes, entries)
 		}
-		maps.Copy(actor.departure.routes, entries)
 		for targetKey, peer := range rs.peers {
 			if targetKey.owner == key.owner || !peer.updateTarget() {
 				continue
@@ -409,6 +396,9 @@ func (rs *routeServer) settleDepartureLocked(ctx context.Context, key workerKey)
 			targets = append(targets, target)
 		}
 		rs.mu.RUnlock()
+		peerAddr := key.address.String()
+		var commands []departureCommand
+		commandsBuilt := false
 		for _, target := range targets {
 			rs.mu.RLock()
 			current := false
@@ -420,7 +410,11 @@ func (rs *routeServer) settleDepartureLocked(ctx context.Context, key workerKey)
 			}
 			rs.mu.RUnlock()
 			if current {
-				if err := rs.sendDepartureTo(ctx, key, owed, target); err != nil {
+				if !commandsBuilt {
+					commands = buildDepartureCommands(owed.routes)
+					commandsBuilt = true
+				}
+				if err := rs.sendDepartureTo(ctx, peerAddr, owed, target, commands); err != nil {
 					return err
 				}
 			}
@@ -443,8 +437,8 @@ func (rs *routeServer) settleDepartureLocked(ctx context.Context, key workerKey)
 // then a definite non-delivery, because nothing reached the session and its
 // Adj-RIB-Out ended with it, so nothing stays owed and nil is returned.
 // The caller MUST hold the source actor's nativeMu.
-func (rs *routeServer) sendDepartureTo(ctx context.Context, key workerKey, owed *sourceDeparture, target rpc.ForwardTarget) error {
-	err := rs.sendDepartureRoutes(ctx, key, owed.routes, []rpc.ForwardTarget{target})
+func (rs *routeServer) sendDepartureTo(ctx context.Context, peerAddr string, owed *sourceDeparture, target rpc.ForwardTarget, commands []departureCommand) error {
+	err := rs.sendDepartureCommands(ctx, peerAddr, commands, []rpc.ForwardTarget{target})
 	if err == nil {
 		return nil
 	}
