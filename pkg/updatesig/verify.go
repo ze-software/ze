@@ -202,11 +202,7 @@ func PublicKeyFromECDSA(pub *ecdsa.PublicKey, comment string) (PublicKey, error)
 		return PublicKey{}, fmt.Errorf("%w: ECDSA public key is nil", ErrMalformedPublicKey)
 	}
 	if pub.Curve != elliptic.P384() {
-		curveName := "unknown"
-		if pub.Curve != nil {
-			curveName = pub.Curve.Params().Name
-		}
-		return PublicKey{}, &UnsupportedKeyTypeError{KeyType: "ecdsa-" + curveName}
+		return PublicKey{}, &UnsupportedKeyTypeError{KeyType: sshECDSAKeyTypeName(pub.Curve)}
 	}
 	if strings.ContainsAny(comment, "\r\n") {
 		return PublicKey{}, fmt.Errorf("%w: comment must be a single line", ErrMalformedPublicKey)
@@ -235,7 +231,7 @@ func PublicKeyFromMLDSA87(pub *mldsa.PublicKey, comment string) (PublicKey, erro
 		return PublicKey{}, fmt.Errorf("%w: ML-DSA public key is nil", ErrMalformedPublicKey)
 	}
 	if pub.Parameters() != mldsa.MLDSA87() {
-		return PublicKey{}, &UnsupportedKeyTypeError{KeyType: pub.Parameters().String()}
+		return PublicKey{}, &UnsupportedKeyTypeError{KeyType: sshMLDSAKeyTypeName(pub.Parameters())}
 	}
 	if strings.ContainsAny(comment, "\r\n") {
 		return PublicKey{}, fmt.Errorf("%w: comment must be a single line", ErrMalformedPublicKey)
@@ -251,6 +247,34 @@ func PublicKeyFromMLDSA87(pub *mldsa.PublicKey, comment string) (PublicKey, erro
 	blob = appendSSHString(blob, raw)
 
 	return newValidatedPublicKey(mldsa87Key{key: keyCopy}, blob, comment), nil
+}
+
+func sshECDSAKeyTypeName(curve elliptic.Curve) string {
+	switch curve {
+	case elliptic.P256():
+		return "ecdsa-sha2-nistp256"
+	case elliptic.P384():
+		return KeyTypeECDSAP384
+	case elliptic.P521():
+		return "ecdsa-sha2-nistp521"
+	case nil:
+		return "ecdsa-unknown"
+	default:
+		return "ecdsa-" + curve.Params().Name
+	}
+}
+
+func sshMLDSAKeyTypeName(params mldsa.Parameters) string {
+	switch params {
+	case mldsa.MLDSA44():
+		return "ssh-mldsa-44"
+	case mldsa.MLDSA65():
+		return "ssh-mldsa-65"
+	case mldsa.MLDSA87():
+		return KeyTypeMLDSA87
+	default:
+		return params.String()
+	}
 }
 
 func newValidatedPublicKey(impl publicKeyImpl, blob []byte, comment string) PublicKey {

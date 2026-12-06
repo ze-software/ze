@@ -18,7 +18,35 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
-func mintSelfSignedMLDSACert(t *testing.T, params mldsa.Parameters, cn string) (certPEM, keyPEM []byte, cert *x509.Certificate, priv *mldsa.PrivateKey) {
+func mintMLDSACACert(t *testing.T) (caPEM []byte, caCert *x509.Certificate, caPriv *mldsa.PrivateKey) {
+	t.Helper()
+
+	caPriv, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		t.Fatalf("mldsa.GenerateKey(CA): %v", err)
+	}
+	now := time.Now()
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "Ze ML-DSA Test CA"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, caPriv.PublicKey(), caPriv)
+	if err != nil {
+		t.Fatalf("x509.CreateCertificate(CA): %v", err)
+	}
+	caCert, err = x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatalf("x509.ParseCertificate(CA): %v", err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: pemBlockCertificate, Bytes: der}), caCert, caPriv
+}
+
+func mintMLDSALeafCert(t *testing.T, params mldsa.Parameters, serial int64, cn string, caCert *x509.Certificate, caPriv *mldsa.PrivateKey) (certPEM, keyPEM []byte, cert *x509.Certificate, priv *mldsa.PrivateKey) {
 	t.Helper()
 
 	priv, err := mldsa.GenerateKey(params)
@@ -27,7 +55,7 @@ func mintSelfSignedMLDSACert(t *testing.T, params mldsa.Parameters, cn string) (
 	}
 	now := time.Now()
 	tmpl := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
+		SerialNumber:          big.NewInt(serial),
 		Subject:               pkix.Name{CommonName: cn},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.Add(24 * time.Hour),
@@ -36,7 +64,7 @@ func mintSelfSignedMLDSACert(t *testing.T, params mldsa.Parameters, cn string) (
 		BasicConstraintsValid: true,
 		DNSNames:              []string{"localhost"},
 	}
-	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, priv.PublicKey(), priv)
+	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, priv.PublicKey(), caPriv)
 	if err != nil {
 		t.Fatalf("x509.CreateCertificate(%s): %v", params, err)
 	}
@@ -84,13 +112,17 @@ func TestPKIAcceptsMLDSACertificatesAndShowOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	caPEM, caCert, caPriv := mintMLDSACACert(t)
+
 	tree := config.NewTree()
 	pkiContainer := tree.GetOrCreateContainer("pki")
-	certList := pkiContainer.GetOrCreateList("certificate")
+	caEntry := config.NewTree()
+	caEntry.Set("certificate", string(caPEM))
+	pkiContainer.AddListEntry("ca", "mldsa-ca", caEntry)
 
-	for _, tc := range cases {
+	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			certPEM, keyPEM, cert, priv := mintSelfSignedMLDSACert(t, tc.params, tc.name+".ze.test")
+			certPEM, keyPEM, cert, priv := mintMLDSALeafCert(t, tc.params, int64(i+2), tc.name+".ze.test", caCert, caPriv)
 
 			if err := verifyKeyMatchesCert(priv, cert); err != nil {
 				t.Fatalf("verifyKeyMatchesCert(matching %s): %v", tc.wantAlgo, err)
@@ -126,7 +158,7 @@ func TestPKIAcceptsMLDSACertificatesAndShowOutput(t *testing.T) {
 			entryTree := config.NewTree()
 			entryTree.Set("certificate", string(certPEM))
 			entryTree.GetOrCreateContainer("private").Set("key", string(keyPEM))
-			certList[tc.name] = entryTree
+			pkiContainer.AddListEntry("certificate", tc.name, entryTree)
 
 			// Config with mismatched key must be refused by ParseConfig.
 			badTree := config.NewTree()
@@ -137,7 +169,7 @@ func TestPKIAcceptsMLDSACertificatesAndShowOutput(t *testing.T) {
 				t.Fatal(err)
 			}
 			badEntry.GetOrCreateContainer("private").Set("key", string(pem.EncodeToMemory(&pem.Block{Type: pemBlockPrivateKey, Bytes: otherDER})))
-			badTree.GetOrCreateContainer("pki").GetOrCreateList("certificate")[tc.name] = badEntry
+			badTree.GetOrCreateContainer("pki").AddListEntry("certificate", tc.name, badEntry)
 			if _, err := ParseConfig(badTree); !errors.Is(err, errPKIKeyMismatch) {
 				t.Fatalf("ParseConfig(mismatched %s key) err = %v, want %v", tc.wantAlgo, err, errPKIKeyMismatch)
 			}
@@ -156,10 +188,10 @@ func TestPKIAcceptsMLDSACertificatesAndShowOutput(t *testing.T) {
 	}
 
 	// Install into live store and verify `show pki certificates` and `show pki certificate name <n>`.
-	prev := get()
-	t.Cleanup(func() { store.Store(prev) })
-	if err := Load(tree); err != nil {
-		t.Fatalf("Load(ML-DSA tree): %v", err)
+	prev := current.Load()
+	t.Cleanup(func() { current.Store(prev) })
+	if err := Load(parsed); err != nil {
+		t.Fatalf("Load(ML-DSA config): %v", err)
 	}
 
 	listResp, err := handleShowPKICertificates(nil, commandtest.Args())
@@ -191,7 +223,7 @@ func TestPKIAcceptsMLDSACertificatesAndShowOutput(t *testing.T) {
 			t.Errorf("summary[%s].KeyAlgo = %q, want %q", tc.name, summary.KeyAlgo, tc.wantAlgo)
 		}
 
-		detailResp, err := handleShowPKICertificate(nil, commandtest.Args("name", tc.name))
+		detailResp, err := handleShowPKICertificate(nil, commandtest.Args(tc.name))
 		if err != nil {
 			t.Fatalf("handleShowPKICertificate(%s): %v", tc.name, err)
 		}

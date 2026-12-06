@@ -57,12 +57,12 @@ func TestSignThenSSHKeygenFormat(t *testing.T) {
 			t.Errorf("footer = %q, want %q", gotLines[len(gotLines)-1], wantLines[len(wantLines)-1])
 		}
 		for i := 1; i < len(gotLines)-2; i++ {
-			if len(gotLines[i]) != sshsigArmorLineLen {
-				t.Errorf("body line %d length = %d, want %d", i, len(gotLines[i]), sshsigArmorLineLen)
+			if len(gotLines[i]) != sshsigArmorWidth {
+				t.Errorf("body line %d length = %d, want %d", i, len(gotLines[i]), sshsigArmorWidth)
 			}
 		}
-		if last := gotLines[len(gotLines)-2]; len(last) == 0 || len(last) > sshsigArmorLineLen {
-			t.Errorf("final body line length = %d, want 1..%d", len(last), sshsigArmorLineLen)
+		if last := gotLines[len(gotLines)-2]; len(last) == 0 || len(last) > sshsigArmorWidth {
+			t.Errorf("final body line length = %d, want 1..%d", len(last), sshsigArmorWidth)
 		}
 	})
 
@@ -77,10 +77,14 @@ func TestSignThenSSHKeygenFormat(t *testing.T) {
 	})
 
 	t.Run("SignWith callback signs preimage for ECDSA P-384", func(t *testing.T) {
+		_, signFn, err := NewSigner(priv, "")
+		if err != nil {
+			t.Fatalf("NewSigner: %v", err)
+		}
 		var sawPreimage []byte
 		cbSig, err := SignWith(stmtBytes, NamespaceBinary, pub, func(data []byte) ([]byte, error) {
 			sawPreimage = append([]byte(nil), data...)
-			return signECDSAP384Blob(priv, data)
+			return signFn(data)
 		})
 		if err != nil {
 			t.Fatalf("SignWith: %v", err)
