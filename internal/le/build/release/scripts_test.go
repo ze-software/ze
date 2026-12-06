@@ -118,18 +118,20 @@ func TestPackageMaintainerScriptsInvariants(t *testing.T) {
 }
 
 type scriptSandbox struct {
-	t         *testing.T
-	root      string
-	mockBin   string
-	mockState string
-	callsLog  string
-	scripts   map[string]string
+	t          *testing.T
+	root       string
+	mockBin    string
+	hostBinDir string
+	mockState  string
+	callsLog   string
+	scripts    map[string]string
 }
 
 func newScriptSandbox(t *testing.T, withPID1 bool) *scriptSandbox {
 	t.Helper()
 	root := t.TempDir()
 	mockBin := filepath.Join(root, "mockbin")
+	hostBinDir := filepath.Join(root, "hostbin")
 	mockState := filepath.Join(root, "mockstate")
 	varLibDir := filepath.Join(root, "var", "lib")
 	etcSystemdDir := filepath.Join(root, "etc", "systemd", "system")
@@ -142,6 +144,7 @@ func newScriptSandbox(t *testing.T, withPID1 bool) *scriptSandbox {
 
 	for _, dir := range []string{
 		mockBin,
+		hostBinDir,
 		mockState,
 		varLibDir,
 		etcSystemdDir,
@@ -155,6 +158,7 @@ func newScriptSandbox(t *testing.T, withPID1 bool) *scriptSandbox {
 			t.Fatalf("mkdir %s: %v", dir, err)
 		}
 	}
+	populateHostPOSIXBinDir(t, hostBinDir)
 	if withPID1 {
 		if err := os.MkdirAll(systemdRunDir, 0o755); err != nil { //nolint:gosec // sandbox PID1 marker
 			t.Fatalf("mkdir systemd run dir: %v", err)
@@ -401,20 +405,22 @@ exec "$@"
 	}
 
 	return &scriptSandbox{
-		t:         t,
-		root:      root,
-		mockBin:   mockBin,
-		mockState: mockState,
-		callsLog:  callsLog,
-		scripts:   scriptPaths,
+		t:          t,
+		root:       root,
+		mockBin:    mockBin,
+		hostBinDir: hostBinDir,
+		mockState:  mockState,
+		callsLog:   callsLog,
+		scripts:    scriptPaths,
 	}
 }
 
 func (s *scriptSandbox) run(scriptName string, args ...string) (string, error) {
 	s.t.Helper()
-	cmd := exec.CommandContext(s.t.Context(), "sh", append([]string{s.scripts[scriptName]}, args...)...) //nolint:gosec // sandbox test script execution
+	shBin := filepath.Join(s.hostBinDir, "sh")
+	cmd := exec.CommandContext(s.t.Context(), shBin, append([]string{s.scripts[scriptName]}, args...)...) //nolint:gosec // sandbox test script execution
 	cmd.Env = []string{
-		"PATH=" + s.mockBin + ":/bin:/usr/bin",
+		"PATH=" + s.mockBin + ":" + s.hostBinDir,
 		"LC_ALL=C",
 		"LANG=C",
 	}
@@ -468,6 +474,55 @@ func (s *scriptSandbox) readState() packageTransactionState {
 		s.t.Fatalf("unmarshal transaction.json: %v\n%s", err, raw)
 	}
 	return st
+}
+
+func populateHostPOSIXBinDir(t *testing.T, hostBinDir string) {
+	t.Helper()
+	// Expose ONLY standard POSIX utilities in the sandbox PATH so removing a
+	// stub (systemd-sysusers, systemd-tmpfiles, systemctl, setpriv, etc.) never
+	// falls through to real host binaries on Linux.
+	tools := []string{
+		"sh",
+		"awk",
+		"sed",
+		"mkdir",
+		"chmod",
+		"mv",
+		"rm",
+		"cat",
+		"readlink",
+		"id",
+		"stat",
+		"cp",
+		"dirname",
+		"basename",
+		"tr",
+		"grep",
+		"head",
+		"tail",
+		"wc",
+		"mktemp",
+		"printf",
+		"test",
+		"[",
+		"true",
+		"false",
+		"env",
+		"find",
+	}
+	for _, tool := range tools {
+		resolved, err := exec.LookPath(tool)
+		if err != nil {
+			t.Fatalf("resolve POSIX utility %q: %v", tool, err)
+		}
+		absPath, err := filepath.Abs(resolved)
+		if err != nil {
+			t.Fatalf("resolve absolute path for %q (%q): %v", tool, resolved, err)
+		}
+		if err := os.Symlink(absPath, filepath.Join(hostBinDir, tool)); err != nil {
+			t.Fatalf("symlink %s -> %s: %v", tool, absPath, err)
+		}
+	}
 }
 
 func TestMaintainerScriptsPOSIXAndTransactions(t *testing.T) {
@@ -551,7 +606,8 @@ func TestMaintainerScriptsPOSIXAndTransactions(t *testing.T) {
 		if err := os.Remove(filepath.Join(sb.mockBin, "systemd-tmpfiles")); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(sb.mockBin, "id"), []byte("#!/bin/sh\nif [ \"${1:-}\" = \"-u\" ]; then echo 0; exit 0; fi\n/usr/bin/id \"$@\"\n"), 0o755); err != nil { //nolint:gosec // mock id=0
+		hostID := filepath.Join(sb.hostBinDir, "id")
+		if err := os.WriteFile(filepath.Join(sb.mockBin, "id"), []byte("#!/bin/sh\nif [ \"${1:-}\" = \"-u\" ]; then echo 0; exit 0; fi\n\""+hostID+"\" \"$@\"\n"), 0o755); err != nil { //nolint:gosec // mock id=0
 			t.Fatal(err)
 		}
 		sb.mustRun("preinstall", "1")
