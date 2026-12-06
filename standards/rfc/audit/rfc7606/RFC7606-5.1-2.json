@@ -5,7 +5,7 @@
     "internal/component/bgp/message/update_split.go::SplitCompliant": "1b32028da99377eb",
     "internal/component/bgp/reactor/session_write.go::writeOrdinaryUpdateBody": "927f98b290b940f9"
   },
-  "note": "Independent HEAD re-judgment against RFC 7606 Section 5.1: \"An UPDATE message MUST NOT contain more than one of the following: non-empty Withdrawn Routes field, non-empty Network Layer Reachability Information field, MP_REACH_NLRI attribute, and MP_UNREACH_NLRI attribute.\" Read all eleven tagged units and producers (NLRIBearingFieldCount, MixesNLRIFields, SplitCompliant, writeOrdinaryUpdateBody). Positive tests cover the full 16-combination matrix (TestNLRIBearingFieldCountEveryCombination), parsed and wire splitting of fitting mixed UPDATEs (TestSplitCompliantSplitsMixedUpdateThatFits, TestSplitWireUpdateSplitsMixedShapeThatFits), egress override (TestEgressOverrideSplitsMixedShape), same/cross-context forwarding (TestForwardSplitsMixedShapeSameContextThatFits, TestForwardSplitsMixedShapeAcrossContextsThatFits), empty MP_UNREACH non-EoR preservation (TestSplitWireUpdateDoesNotManufactureEoR), and whole-daemon relay (test/plugin/rfc7606-relay-one-field.ci asserting exact withdraw-only frame seq=3 before announcement seq=4). Negative controls (TestSplitCompliantPassesThroughCompliantUpdate, TestForwardCompliantShapeKeepsZeroCopy, TestSplitWireUpdateCompliantShapeUntouched) assert object/pointer identity on compliant single-field UPDATEs. Changes since the prior audit (fwdPathOrigin, next-hop unchanged in .ci, CheckedWriteTo/flush in writeOrdinaryUpdateBody) preserved all splitting conditions and assertions. Source re-judgment only; no test or gate run claimed.",
+  "note": "Independent re-audit at HEAD against RFC 7606 Section 5.1: \"An UPDATE message MUST NOT contain more than one of the following: non-empty Withdrawn Routes field, non-empty Network Layer Reachability Information field, MP_REACH_NLRI attribute, and MP_UNREACH_NLRI attribute.\" Re-read all 11 tagged tests and all four cited producers. test/plugin/rfc7606-relay-one-field.ci migrated to bus + rs-client true + export filter next-hop:unchanged (065e6e2d16), updating seq=4 contains to transparent RS AS_PATH [65001] while keeping the exact withdraw-only seq=3 frame preceding announcement seq=4. SplitCompliant (update_split.go) still splits mixed shapes via splitByShape (with same-prefix withdraw/announce deduplication added in 670cc23baa), and writeOrdinaryUpdateBody (session_write.go) still invokes SplitCompliant for mixed overrides. All positive splitting and negative zero-copy/passthrough assertions remain intact. Verdict remains enforced.",
   "requirement_sha": "3233413f6055604c",
   "tests": {
     "internal/component/bgp/message/rfc7606_shape_test.go::TestNLRIBearingFieldCountEveryCombination": "aa45d556639c54f3",
@@ -18,7 +18,7 @@
     "internal/component/bgp/wireu/rfc7606_shape_test.go::TestSplitWireUpdateCompliantShapeUntouched": "416a192d23139e4d",
     "internal/component/bgp/wireu/rfc7606_shape_test.go::TestSplitWireUpdateSplitsMixedShapeThatFits": "416a192d23139e4d",
     "internal/component/bgp/wireu/rfc7606_split_eor_test.go::TestSplitWireUpdateDoesNotManufactureEoR": "af6e6610cb544b99",
-    "test/plugin/rfc7606-relay-one-field.ci": "58b8df6e1c5e71c3"
+    "test/plugin/rfc7606-relay-one-field.ci": "6f688975d57f4fc1"
   },
   "units": {
     "internal/component/bgp/message/rfc7606_shape_test.go::TestNLRIBearingFieldCountEveryCombination": "cee943d9f62d4134",
@@ -31,7 +31,7 @@
     "internal/component/bgp/wireu/rfc7606_shape_test.go::TestSplitWireUpdateCompliantShapeUntouched": "23997f3825d6f88f",
     "internal/component/bgp/wireu/rfc7606_shape_test.go::TestSplitWireUpdateSplitsMixedShapeThatFits": "2c77d524af9a9afc",
     "internal/component/bgp/wireu/rfc7606_split_eor_test.go::TestSplitWireUpdateDoesNotManufactureEoR": "7df1c7da3cd9f958",
-    "test/plugin/rfc7606-relay-one-field.ci": "58b8df6e1c5e71c3"
+    "test/plugin/rfc7606-relay-one-field.ci": "6f688975d57f4fc1"
   },
   "verdict": "enforced"
 }

@@ -1,19 +1,19 @@
 {
-  "note": "Re-judged 2026-11-24 (independent reader) against RFC 9252 Section 7: 'The path having any such Prefix-SID attribute without any valid SRv6 SID information MUST be considered ineligible during the selection of the best path for the corresponding prefix.' candidateAdmitted gates best-path admission via isSRv6Ineligible, which delegates to pool.ExtractSRv6SIDFull and srv6SIDValidForFamily (rejecting Section 3.2.1 SID Structure failures and transpositions wider than the family label width). Positives: TestSRv6TranspositionAtLabelWidthIsEligible (20-bit VPNv4 transposition admitted and SID reconstructed) and TestIsSRv6Ineligible_ValidSID. Negatives: TestIsSRv6Ineligible_InvalidSIDStructure (sum 200 > 128 excluded), TestSRv6TranspositionWiderThanLabelFieldIsIneligible (24 > 20 excluded), and test/plugin/srv6-invalid-sid-ineligible.ci (daemon test with static /32 next-hop cover resolving 10.0.0.1 for all 3 stored VPNv4 paths, confirming P1 and P2 are stored without treat-as-withdraw yet excluded from show bgp rib best while valid control P3 is selected). The peer-owner fixture migration and terminal cover addition preserve all assertions and isolate isSRv6Ineligible; all 5 discrimination records are fresh. Verdict remains enforced.",
+  "note": "Independent re-audit at HEAD against RFC 9252 Section 7: \"The path having any such Prefix-SID attribute without any valid SRv6 SID information MUST be considered ineligible during the selection of the best path for the corresponding prefix.\" test/plugin/srv6-invalid-sid-ineligible.ci migrated from plugin/attach to bus { endpoint ... } (065e6e2d16) with no change to its three VPNv4 wire UPDATEs (P1 sum 200 > 128, P2 24-bit transposition > 20-bit VPN label, P3 valid 20-bit transposition control), its best-path selection assertion, or its treat-as-withdraw reject rule. All four unit tests in internal/component/bgp/plugins/rib remain intact. Verdict remains enforced.",
   "requirement_sha": "9e89afa433b86ebd",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestIsSRv6Ineligible_InvalidSIDStructure": "9a145aab22a64d79",
-    "internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestSRv6TranspositionAtLabelWidthIsEligible": "9a145aab22a64d79",
+    "internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestIsSRv6Ineligible_InvalidSIDStructure": "e06b1e0225d1db3f",
+    "internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestSRv6TranspositionAtLabelWidthIsEligible": "e06b1e0225d1db3f",
     "internal/component/bgp/plugins/rib/rfc9252_srv6_ineligible_test.go::TestIsSRv6Ineligible_ValidSID": "894e6dd4de84a1d9",
-    "internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go::TestSRv6TranspositionWiderThanLabelFieldIsIneligible": "6b47b83f6744131c",
-    "test/plugin/srv6-invalid-sid-ineligible.ci": "3b973331cce5e1ef"
+    "internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go::TestSRv6TranspositionWiderThanLabelFieldIsIneligible": "0ac67e7f2f331d1e",
+    "test/plugin/srv6-invalid-sid-ineligible.ci": "2c4eba887030d960"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestIsSRv6Ineligible_InvalidSIDStructure": "1114e40510dfd106",
     "internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestSRv6TranspositionAtLabelWidthIsEligible": "5008c3bfd22d99b8",
     "internal/component/bgp/plugins/rib/rfc9252_srv6_ineligible_test.go::TestIsSRv6Ineligible_ValidSID": "eb417d5a58e12ca9",
     "internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go::TestSRv6TranspositionWiderThanLabelFieldIsIneligible": "6370a0e91b165a99",
-    "test/plugin/srv6-invalid-sid-ineligible.ci": "3b973331cce5e1ef"
+    "test/plugin/srv6-invalid-sid-ineligible.ci": "2c4eba887030d960"
   },
   "verdict": "enforced"
 }

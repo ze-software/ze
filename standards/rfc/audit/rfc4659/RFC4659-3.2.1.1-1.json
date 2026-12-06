@@ -1,14 +1,14 @@
 {
-  "note": "Independent re-judgment against RFC 4659 Section 3.2.1.1 ('When the IPv6 VPN traffic is to be transported to the BGP speaker using IPv6 tunneling ..., the BGP speaker SHALL advertise a Next Hop Network Address field containing a VPN-IPv6 address - whose 8-octet RD is set to zero, and - whose 16-octet IPv6 address is set to the global IPv6 address of the advertising BGP speaker.') after export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified changes: TestRFC4659LinkLocalPeeringPreservesUnspecifiedGlobalPair switched only NextHopMode=NextHopUnchanged to setExportNextHopUnchanged(ExportPolicy), preserving both cached and rs rails, the valid 48-octet link-local-only peering exception (zero-RD :: + zero-RD link-local), and all 8 invalid controls via egressNextHopWithheld. Unchanged units TestUpdateBuilder_BuildVPN_IPv6_NextHop and TestRFC4659ConfiguredIPv6TransportNextHopWire continue to verify exact 24-octet zero-RD + speaker-owned global IPv6 on wire frames. {single-polarity: positive} remains valid for sender emission under operator-selected IPv6 transport policy.",
+  "note": "Independent re-audit at HEAD against RFC 4659 Section 3.2.1.1: \"When the IPv6 VPN traffic is to be transported to the BGP speaker using IPv6 tunneling (e.g., IPv6 MPLS LSPs, IPsec-protected IPv6 tunnels), the BGP speaker SHALL advertise a Next Hop Network Address field containing a VPN-IPv6 address - whose 8-octet RD is set to zero, and - whose 16-octet IPv6 address is set to the global IPv6 address of the advertising BGP speaker.\" In cd39d131ae, TestRFC4659ConfiguredIPv6TransportNextHopWire only logged the teardown error from done via t.Logf to satisfy errcheck; all configured IPv6 transport wire assertions (24-octet zero-RD + speaker global IPv6) are unchanged. TestUpdateBuilder_BuildVPN_IPv6_NextHop and TestRFC4659LinkLocalPeeringPreservesUnspecifiedGlobalPair remain intact, and {single-polarity: positive} remains valid. Verdict remains enforced.",
   "requirement_sha": "b431818a1417e12c",
   "tests": {
-    "internal/component/bgp/message/update_build_test.go::TestUpdateBuilder_BuildVPN_IPv6_NextHop": "afd14a1be985cdbf",
-    "internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go::TestRFC4659ConfiguredIPv6TransportNextHopWire": "cbe386fd879f6b4a",
+    "internal/component/bgp/message/update_build_test.go::TestUpdateBuilder_BuildVPN_IPv6_NextHop": "327dbf9208782dce",
+    "internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go::TestRFC4659ConfiguredIPv6TransportNextHopWire": "96e4e534905e52d9",
     "internal/component/bgp/reactor/rfc4659_link_local_peering_test.go::TestRFC4659LinkLocalPeeringPreservesUnspecifiedGlobalPair": "1b999d1700837f7e"
   },
   "units": {
     "internal/component/bgp/message/update_build_test.go::TestUpdateBuilder_BuildVPN_IPv6_NextHop": "52de945e3731d8fa",
-    "internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go::TestRFC4659ConfiguredIPv6TransportNextHopWire": "e5b432a504525aa8",
+    "internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go::TestRFC4659ConfiguredIPv6TransportNextHopWire": "41f2266438daaff2",
     "internal/component/bgp/reactor/rfc4659_link_local_peering_test.go::TestRFC4659LinkLocalPeeringPreservesUnspecifiedGlobalPair": "b6757ae5c0a1efb5"
   },
   "verdict": "enforced"

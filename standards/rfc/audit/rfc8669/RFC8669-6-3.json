@@ -1,19 +1,19 @@
 {
-  "note": "Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc8669): \"Similarly, if a recognized TLV appears more than once in a BGP Prefix-SID attribute while the specification only allows for a single occurrence, then all the occurrences of the TLV other than the first one SHALL be discarded and the Prefix-SID attribute will continue to be processed.\" The only edit to test/plugin/prefixsid-duplicate-tlv-relay.ci since the last judgement is f8f7628bdf, which adds a bgp-level filter { import { final accept; } export { final accept; } } with no filter refs, because RFC 8212 Section 3 now makes an EBGP direction with no explicit policy reject. No expect, reject, input or requirement-tag line changed. policy.ConcatChains keeps every peer-level ref and takes the final from the most specific configured level, so a peer-level chain still decides where one exists. An accepting final with no refs neither refuses nor rewrites a route: a withheld, stripped or discarded outcome the file asserts can still come only from the producer under test, and a delivered outcome is the eligibility the test was written under before RFC 8212; without the block the positives would fail for the wrong reason. What the unit proves is unchanged. Verdict unchanged: enforced. Earlier judgements are in this file's git history.",
+  "note": "Independent re-audit at HEAD against RFC 8669 Section 6: \"Similarly, if a recognized TLV appears more than once in a BGP Prefix-SID attribute while the specification only allows for a single occurrence, then all the occurrences of the TLV other than the first one SHALL be discarded and the Prefix-SID attribute will continue to be processed.\" test/plugin/prefixsid-duplicate-tlv-relay.ci migrated from plugin/attach to bus { endpoint ... } with rs-client true (065e6e2d16) while preserving all three wire inputs and exact relay expectations: repeated unknown TLV (seq=1) and off-labeled-unicast repeated Label-Index TLV (seq=2) relay byte-identically, while repeated SRv6 L3 Service TLV (seq=3) drops the second occurrence while keeping the first, trailing unknown TLV, and COMMUNITIES attribute. All four Go unit tests in rib/pool and reactor remain intact. Verdict remains enforced.",
   "requirement_sha": "f72d6db1a19968f4",
   "tests": {
-    "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVCannotOverrideFirst": "880d4dcf544fb926",
-    "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVFirstWins": "880d4dcf544fb926",
+    "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVCannotOverrideFirst": "e6242727c44278cf",
+    "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVFirstWins": "e6242727c44278cf",
     "internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go::TestRFC8669DuplicateServiceTLVDiscardedOnReceive": "0d07d0f8e423f328",
     "internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go::TestRFC8669SingleOccurrencePrefixSIDKeptWhole": "0d07d0f8e423f328",
-    "test/plugin/prefixsid-duplicate-tlv-relay.ci": "d9adae4d18fd478d"
+    "test/plugin/prefixsid-duplicate-tlv-relay.ci": "d22dab0921a63325"
   },
   "units": {
     "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVCannotOverrideFirst": "98375fef4cd15f32",
     "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVFirstWins": "99938dd144ab230b",
     "internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go::TestRFC8669DuplicateServiceTLVDiscardedOnReceive": "2ad093df191738bb",
     "internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go::TestRFC8669SingleOccurrencePrefixSIDKeptWhole": "f15712c567723ab4",
-    "test/plugin/prefixsid-duplicate-tlv-relay.ci": "d9adae4d18fd478d"
+    "test/plugin/prefixsid-duplicate-tlv-relay.ci": "d22dab0921a63325"
   },
   "verdict": "enforced"
 }

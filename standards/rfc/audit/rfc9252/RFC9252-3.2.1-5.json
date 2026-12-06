@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-11-02 by an independent auditor who authored none of the changes named. RFC 9252 Section 3.2.1: \"Implementations supporting this specification MUST provide a mechanism to control the advertisement of SRv6-based BGP service routes on a per-neighbor and per-service basis.\" fd4c866c74 changed test/plugin/srv6-service-export-control.ci only to reach the community list through a match filter: a new policy match community-SERVICE-20 { community SERVICE-20 } and the filtered peer's export filters [ community-SERVICE-20 ] in place of community-match:SERVICE-20. The list (target:65000:10 reject, target:65000:20 accept), the final accept, both peers, the two services and every expect and reject line are byte-identical, so the filtered peer must still receive only the RT20/SID 2001:db8:20:: route and the unfiltered control both, the second service fencing the first. Verdict unchanged: enforced. Earlier judgements, including the note on the removed ExportFilters record, are in this file's git history.",
+  "note": "Independent re-audit at HEAD against RFC 9252 Section 3.2.1: \"Implementations supporting this specification MUST provide a mechanism to control the advertisement of SRv6-based BGP service routes on a per-neighbor and per-service basis.\" test/plugin/srv6-service-export-control.ci migrated to bus { endpoint ... } (065e6e2d16) and statement-based policy (ce33b20113: pure-data community-match SERVICE-20-DENY/ALLOW lists composed in statement community-SERVICE-20 with r-deny -> deny, r-allow -> continue, default deny). Filtered peer still applies export filter community-SERVICE-20, rejecting RT10/SID 2001:db8:10:: and receiving RT20/SID 2001:db8:20::, while unfiltered control-peer receives both services intact. Both polarities remain enforced.",
   "requirement_sha": "7a9827b5f9a77575",
   "tests": {
-    "test/plugin/srv6-service-export-control.ci": "c92763bb3504bc15",
-    "test/plugin/srv6-service-export-control.ci#2": "c92763bb3504bc15"
+    "test/plugin/srv6-service-export-control.ci": "1018a106d5efb924",
+    "test/plugin/srv6-service-export-control.ci#2": "1018a106d5efb924"
   },
   "units": {
-    "test/plugin/srv6-service-export-control.ci": "c92763bb3504bc15",
-    "test/plugin/srv6-service-export-control.ci#2": "c92763bb3504bc15"
+    "test/plugin/srv6-service-export-control.ci": "1018a106d5efb924",
+    "test/plugin/srv6-service-export-control.ci#2": "1018a106d5efb924"
   },
   "verdict": "enforced"
 }

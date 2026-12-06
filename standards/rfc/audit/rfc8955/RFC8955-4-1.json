@@ -1,16 +1,16 @@
 {
   "code": {
-    "internal/component/bgp/reactor/session_negotiate.go::buildOpenFromSnapshot": "cc08ea7c9a65ad0f",
+    "internal/component/bgp/reactor/session_negotiate.go::buildOpenFromSnapshot": "56763cd6d4504033",
     "internal/core/bgp/capability/capability.go::Multiprotocol.WriteTo": "432076ce315be8f0",
     "internal/core/bgp/capability/capability.go::parseCapability": "dca88ec1fc7109a5",
     "internal/core/bgp/capability/negotiated.go::Negotiate": "a5e816d5c1e28c2a"
   },
-  "note": "Independent re-judgment at HEAD (audit-b). RFC 8955 Section 4: \"Implementations wishing to exchange Flow Specification MUST use BGP's Capability Advertisement facility to exchange the Multiprotocol Extension Capability Code (Code 1), as defined in [RFC4760].\" TestMultiprotocolApplicationsAdvertiseLiteralCodeOne parses raw OPEN optional parameters without production decoder/constants and asserts literal byte 1 for ipv4/flow (1/133) and ipv4/flow-vpn (1/134); TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode proves code-250 payloads do not negotiate FlowSpec while genuine code-1 IPv4 unicast succeeds; TestIPv4FlowSpecNegotiatesMultiprotocolCapability verifies plugin registration. All 4 producers verified at HEAD.",
+  "note": "Independent re-audit at HEAD against RFC 8955 Section 4: \"Implementations wishing to exchange Flow Specification MUST use BGP's Capability Advertisement facility to exchange the Multiprotocol Extension Capability Code (Code 1), as defined in [RFC4760].\" Verified buildOpenFromSnapshot after 65ea005da5 (which added the RFC 8654 OPEN size guard and passed per-peer pluginFamilies into offeredMultiprotocol without altering Multiprotocol Code 1 emission) and all three tagged tests. TestMultiprotocolApplicationsAdvertiseLiteralCodeOne parses raw OPEN optional parameters without production constants to assert literal byte 1 for ipv4/flow (1/133) and ipv4/flow-vpn (1/134); TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode proves code-250 payloads do not negotiate FlowSpec while genuine code-1 IPv4 unicast succeeds; TestIPv4FlowSpecNegotiatesMultiprotocolCapability verifies plugin family registration. Verdict remains enforced.",
   "requirement_sha": "709d0aba2aaa3f64",
   "tests": {
-    "internal/component/bgp/plugins/nlri/flowspec/plugin_test.go::TestIPv4FlowSpecNegotiatesMultiprotocolCapability": "b05b4ad2c54b5998",
-    "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsAdvertiseLiteralCodeOne": "61fec69d8026e253",
-    "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode": "61fec69d8026e253"
+    "internal/component/bgp/plugins/nlri/flowspec/plugin_test.go::TestIPv4FlowSpecNegotiatesMultiprotocolCapability": "22dbafbda68c5618",
+    "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsAdvertiseLiteralCodeOne": "2ba59e0c0e29a5f0",
+    "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode": "2ba59e0c0e29a5f0"
   },
   "units": {
     "internal/component/bgp/plugins/nlri/flowspec/plugin_test.go::TestIPv4FlowSpecNegotiatesMultiprotocolCapability": "b6c6a9ba63ffd546",

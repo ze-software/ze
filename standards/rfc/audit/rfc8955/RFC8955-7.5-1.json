@@ -1,16 +1,16 @@
 {
-  "note": "encode through config and EncodeRoute pins every reserved octet and the two reserved bits zero for DSCP 0, 46, 63, and refuses 64 and above; decode renders 0xEE as mark:46 and 0x40 as mark:0; the .ci carries the reserved-bit community to a plugin",
+  "note": "Independent re-audit at HEAD against RFC 8955 Section 7.5: \"reserved (r): MUST be set to 0 on encoding and MUST be ignored during decoding\". test/plugin/community-attributes-json.ci migrated from plugin/attach to bus { endpoint ... } (b1eba99cf9) while keeping the identical wire payload (80090000000000EE carrying both reserved bits set above DSCP 46, decoded as mark:46). Unit tests across config, flowspec encode, and attribute decode continue to pin zeroed reserved octets/bits on encode (refusing DSCP >= 64) and ignored reserved bits on decode. Verdict remains enforced.",
   "requirement_sha": "5cc7cd59aa99daeb",
   "tests": {
-    "internal/component/bgp/config/rfc8955_routeattr_flowspec_test.go::TestParseExtendedCommunityMarkDSCPBound": "9e0728a5b41e7a0b",
-    "internal/component/bgp/config/rfc8955_routeattr_flowspec_test.go::TestParseExtendedCommunityMarkDSCPBound#2": "9e0728a5b41e7a0b",
-    "internal/component/bgp/plugins/nlri/flowspec/rfc8955_encode_test.go::TestEncodeRouteEmitsZeroValuedActions": "254f93c358e4eb09",
-    "internal/component/bgp/plugins/nlri/flowspec/rfc8955_encode_test.go::TestEncodeRouteMarkKeepsReservedBitsZero": "254f93c358e4eb09",
-    "internal/component/bgp/plugins/nlri/flowspec/rfc8955_encode_test.go::TestEncodeRouteMarkKeepsReservedBitsZero#2": "254f93c358e4eb09",
+    "internal/component/bgp/config/rfc8955_routeattr_flowspec_test.go::TestParseExtendedCommunityMarkDSCPBound": "51a6833927b8b022",
+    "internal/component/bgp/config/rfc8955_routeattr_flowspec_test.go::TestParseExtendedCommunityMarkDSCPBound#2": "51a6833927b8b022",
+    "internal/component/bgp/plugins/nlri/flowspec/rfc8955_encode_test.go::TestEncodeRouteEmitsZeroValuedActions": "99317b591f2b1f58",
+    "internal/component/bgp/plugins/nlri/flowspec/rfc8955_encode_test.go::TestEncodeRouteMarkKeepsReservedBitsZero": "99317b591f2b1f58",
+    "internal/component/bgp/plugins/nlri/flowspec/rfc8955_encode_test.go::TestEncodeRouteMarkKeepsReservedBitsZero#2": "99317b591f2b1f58",
     "internal/core/bgp/attribute/rfc8955_extcomm_decoded_test.go::TestRFC8955TrafficMarkingReservedBitsIgnored": "ccc1d8fecf4d366d",
     "internal/core/bgp/attribute/rfc8955_extcomm_decoded_test.go::TestRFC8955TrafficMarkingReservedBitsIgnored#2": "ccc1d8fecf4d366d",
-    "test/plugin/community-attributes-json.ci": "712c499f6e2ef41a",
-    "test/plugin/community-attributes-json.ci#2": "712c499f6e2ef41a"
+    "test/plugin/community-attributes-json.ci": "4a79a593c819829a",
+    "test/plugin/community-attributes-json.ci#2": "4a79a593c819829a"
   },
   "units": {
     "internal/component/bgp/config/rfc8955_routeattr_flowspec_test.go::TestParseExtendedCommunityMarkDSCPBound": "eab07fb95f9eec94",
@@ -20,8 +20,8 @@
     "internal/component/bgp/plugins/nlri/flowspec/rfc8955_encode_test.go::TestEncodeRouteMarkKeepsReservedBitsZero#2": "62d17b12c3c9d526",
     "internal/core/bgp/attribute/rfc8955_extcomm_decoded_test.go::TestRFC8955TrafficMarkingReservedBitsIgnored": "96c66870942d774e",
     "internal/core/bgp/attribute/rfc8955_extcomm_decoded_test.go::TestRFC8955TrafficMarkingReservedBitsIgnored#2": "96c66870942d774e",
-    "test/plugin/community-attributes-json.ci": "712c499f6e2ef41a",
-    "test/plugin/community-attributes-json.ci#2": "712c499f6e2ef41a"
+    "test/plugin/community-attributes-json.ci": "4a79a593c819829a",
+    "test/plugin/community-attributes-json.ci#2": "4a79a593c819829a"
   },
   "verdict": "enforced"
 }

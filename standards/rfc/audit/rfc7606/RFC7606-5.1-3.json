@@ -1,8 +1,8 @@
 {
   "code": {
-    "internal/component/bgp/reactor/session_validation.go::applyRFC7606": "6b0e26eeab25a51f"
+    "internal/component/bgp/reactor/session_validation.go::applyRFC7606": "25f5f1eafc4a49b7"
   },
-  "note": "Independent HEAD re-judgment against RFC 7606 Section 5.1: \"Since older BGP speakers may not implement these restrictions, an implementation MUST still be prepared to receive these fields in any position or combination.\" Verified the {single-polarity: positive} annotation: rejecting any permitted combination solely for sender restrictions would violate this receiver obligation. Read all eight tagged carriers (TestRFC7606Section51AcceptsMPUnreachAfterOtherAttributes, TestRFC7606Section51AcceptsReachAndUnreachTogether, TestRFC7606Section51AcceptsMPReachWithLegacyNLRI, TestRFC7606Section51AcceptsMPUnreachWithLegacyNLRI, TestRFC7606MPReachIPv4NextHopValid, test/plugin/rfc7606-receive-combinations.ci, test/plugin/rfc7606-relay-one-field.ci, and checkRFC7606MixedUpdate delegating to checkMixedUpdateWire) plus producer applyRFC7606. All five Go units assert RFC7606ActionNone for trailing MP attributes and mixed combinations; both .ci tests verify live-daemon acceptance, relay delivery, and absence of Error NOTIFICATIONs; checkMixedUpdateWire verifies real FRR interop with seeded withdrawal, announcement installation, exact split wire capture, and surviving session. Changes since the prior audit (next-hop unchanged in rfc7606-relay-one-field.ci and edits to an unrelated function in check_rfc.go) preserved every receive-acceptance assertion. Source re-judgment only; no test or gate run claimed.",
+  "note": "Independent re-audit at HEAD against RFC 7606 Section 5.1: \"Since older BGP speakers may not implement these restrictions, an implementation MUST still be prepared to receive these fields in any position or combination.\" {single-polarity: positive} remains valid. Both test/plugin/rfc7606-receive-combinations.ci and test/plugin/rfc7606-relay-one-field.ci migrated to bus + rs-client true (065e6e2d16) while preserving all nonconforming received UPDATE shapes, distinct receiver expectations, and the Error-NOTIFICATION stderr reject rule. All five Go unit tests, checkRFC7606MixedUpdate (FRR interop), and producer applyRFC7606 continue to verify receive-side acceptance. Verdict remains enforced.",
   "requirement_sha": "9a74ae4539a69bb6",
   "tests": {
     "internal/component/bgp/message/rfc7606_section51_receive_test.go::TestRFC7606Section51AcceptsMPReachWithLegacyNLRI": "b2618235905384c1",
@@ -11,8 +11,8 @@
     "internal/component/bgp/message/rfc7606_section51_receive_test.go::TestRFC7606Section51AcceptsReachAndUnreachTogether": "b2618235905384c1",
     "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MPReachIPv4NextHopValid": "bc2b72193ea95ce6",
     "internal/le/interoplab/bgp/check_rfc.go::checkRFC7606MixedUpdate": "7aa0ef34755a56dc",
-    "test/plugin/rfc7606-receive-combinations.ci": "21d4ea7e57771364",
-    "test/plugin/rfc7606-relay-one-field.ci": "58b8df6e1c5e71c3"
+    "test/plugin/rfc7606-receive-combinations.ci": "35104e0b8d6d2a6a",
+    "test/plugin/rfc7606-relay-one-field.ci": "6f688975d57f4fc1"
   },
   "units": {
     "internal/component/bgp/message/rfc7606_section51_receive_test.go::TestRFC7606Section51AcceptsMPReachWithLegacyNLRI": "319eea7142888e0d",
@@ -21,8 +21,8 @@
     "internal/component/bgp/message/rfc7606_section51_receive_test.go::TestRFC7606Section51AcceptsReachAndUnreachTogether": "98d86680268ef586",
     "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MPReachIPv4NextHopValid": "e8d83289676a1ed9",
     "internal/le/interoplab/bgp/check_rfc.go::checkRFC7606MixedUpdate": "d6c8e973eeb34730",
-    "test/plugin/rfc7606-receive-combinations.ci": "21d4ea7e57771364",
-    "test/plugin/rfc7606-relay-one-field.ci": "58b8df6e1c5e71c3"
+    "test/plugin/rfc7606-receive-combinations.ci": "35104e0b8d6d2a6a",
+    "test/plugin/rfc7606-relay-one-field.ci": "6f688975d57f4fc1"
   },
   "verdict": "enforced"
 }

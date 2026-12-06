@@ -1,5 +1,5 @@
 {
-  "note": "Independent re-audit against RFC 8050 Section 4.1 (Figure 1 RIB Entries with 4-byte Path Identifier for subtypes 8-11) at HEAD. dumpRIBForMRT (rib_mrt.go) uses IterateFamilyWire and IsAddPath to peel the 4-byte PathID and invoke OnRouteAddPath vs OnRoute; writeTableDumpV2 and ribSubtypeFor (dump.go) emit subtypes 8-11 with entryAddPath=true vs 2-5 with entryAddPath=false. TestRFC8050AddPathRIBEntryFollowsFigure1 byte-compares literal Figure 1 octets and decodes all four ADD-PATH subtypes. TestRFC8050DumpV2AddPathStoresPathID and TestRFC8050MRTSnapshotPreservesPathIDs prove all four AFI/SAFI pairs on default config for both ADD-PATH (base+4 body, PathIDs 7/42) and base layouts. TestRFC8050MRTDumpDefaultConfigKeepsPathIDs and TestRFC8050MRTDumpMixedAddPathState prove end-to-end RIB->MRT dumping with mixed per-peer/per-family ADD-PATH states; TestRIBRecordAddPathRoundTrip and TestRIBRecordRoundTrip cover codec round-trips.",
+  "note": "Independent re-audit at HEAD against RFC 8050 Section 4.1 (Figure 1 RIB Entries adding a 4-byte Path Identifier between Originated Time and Attribute Length for subtypes 8-11). In e9e40a0d87, TestRFC8050DumpV2AddPathStoresPathID added t.Parallel() to its independent per-family subtests without altering any input or assertion. All nine tagged test entries across internal/mrt, internal/plugins/mrt, and internal/component/bgp/plugins/rib continue to prove exact Figure 1 layout, subtypes 8-11 (+4 bytes, PathIDs 7/42) vs base subtypes 2-5 on default configuration across all four AFI/SAFI pairs, and mixed per-peer/per-family ADD-PATH dumping. Verdict remains enforced.",
   "requirement_sha": "0e4e298f95ef5404",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go::TestRFC8050MRTSnapshotPreservesPathIDs": "99508052a6dfd19e",
@@ -9,8 +9,8 @@
     "internal/mrt/mrt_test.go::TestRIBRecordAddPathRoundTrip": "fb2e8a7edf55af3c",
     "internal/mrt/mrt_test.go::TestRIBRecordRoundTrip": "fb2e8a7edf55af3c",
     "internal/mrt/rfc8050_layout_test.go::TestRFC8050AddPathRIBEntryFollowsFigure1": "9b52224532bd0e0b",
-    "internal/plugins/mrt/rfc8050_dump_addpath_test.go::TestRFC8050DumpV2AddPathStoresPathID": "7601b25b4b51938d",
-    "internal/plugins/mrt/rfc8050_dump_addpath_test.go::TestRFC8050DumpV2AddPathStoresPathID#2": "7601b25b4b51938d"
+    "internal/plugins/mrt/rfc8050_dump_addpath_test.go::TestRFC8050DumpV2AddPathStoresPathID": "7436859d0a6131b0",
+    "internal/plugins/mrt/rfc8050_dump_addpath_test.go::TestRFC8050DumpV2AddPathStoresPathID#2": "7436859d0a6131b0"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go::TestRFC8050MRTSnapshotPreservesPathIDs": "232fc11d0148fab6",
@@ -20,8 +20,8 @@
     "internal/mrt/mrt_test.go::TestRIBRecordAddPathRoundTrip": "8e03d227ce4c4eb5",
     "internal/mrt/mrt_test.go::TestRIBRecordRoundTrip": "a8270cec375affeb",
     "internal/mrt/rfc8050_layout_test.go::TestRFC8050AddPathRIBEntryFollowsFigure1": "20999c37aa3c7a0d",
-    "internal/plugins/mrt/rfc8050_dump_addpath_test.go::TestRFC8050DumpV2AddPathStoresPathID": "3c4244e8f924766a",
-    "internal/plugins/mrt/rfc8050_dump_addpath_test.go::TestRFC8050DumpV2AddPathStoresPathID#2": "3c4244e8f924766a"
+    "internal/plugins/mrt/rfc8050_dump_addpath_test.go::TestRFC8050DumpV2AddPathStoresPathID": "3af29a46c328730b",
+    "internal/plugins/mrt/rfc8050_dump_addpath_test.go::TestRFC8050DumpV2AddPathStoresPathID#2": "3af29a46c328730b"
   },
   "verdict": "enforced"
 }

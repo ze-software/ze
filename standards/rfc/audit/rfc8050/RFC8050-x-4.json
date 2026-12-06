@@ -1,15 +1,15 @@
 {
   "code": {
     "internal/component/bgp/reactor/incoming_candidate.go::adoptIncoming": "2bcc2c51a0ed2665",
-    "internal/component/bgp/reactor/selected_refresh_eor.go::complete": "56311f7bb51aef8c",
-    "internal/component/bgp/reactor/session_wire.go::observe": "20cdbae5e29d6ce8",
+    "internal/component/bgp/reactor/selected_refresh_eor.go::complete": "6c777304caa86ddd",
+    "internal/component/bgp/reactor/session_wire.go::observe": "43a73d602ab4c3c5",
     "internal/component/bgp/reactor/session_wire.go::observeReceivedWire": "664fc83cf230ac41",
     "internal/mrt/context.go::AddPathFor": "2b0d4d1e43d28ab8",
     "internal/mrt/context.go::ObserveMessage": "5d3fc30ce3f70e9a",
     "internal/mrt/context.go::updateContext": "ae3ed0dac2e4260d",
     "internal/plugins/mrt/component.go::OnBGPMessage": "5fe792adf6a03da4"
   },
-  "note": "Independent re-audit against RFC 8050 Section 2 (\"MRT parsers are usually stateless.  In order to parse BGP messages that contain data structures that depend on the capabilities negotiated during the BGP session setup, the MRT subtypes are utilized.\"). Re-read all 21 tagged test entries across internal/mrt, internal/analyze, and internal/component/bgp/reactor, plus all cited producers including the updated OnBGPMessage and observedBGPWriter.observe -> selected_refresh_eor.go::complete. On the parser side, TestRFC8050NoOPENSubtypeDecodesExactNLRI proves stateless decoding without OPENs across both TypeBGP4MP and TypeBGP4MPET, all eight BGP4MP subtypes (1, 4, 6, 7, 8, 9, 10, 11 \u2014 both 2-byte and 4-byte AS, received and LOCAL), and all six isolated NLRI locations, asserting exact prefixes, exact Path Identifiers (0 and 0x01020304 vs empty), and unchanged message bytes; TestIsAddPathHelpers covers all five RIB and four BGP4MP ADD-PATH subtypes vs base subtypes; TestRFC8050SubtypeControlsEveryNLRILocation verifies all eight subtypes and rejects truncated Path Identifiers in all four NLRI locations; TestRFC8050SessionContextDecodesMixedDirections, TestMRTContextCapabilityASNBoundaries (including narrow 2-byte AS_TRANS matching OnBGPMessage's new !as4 capping), TestMRTEmptyMPFamilyRequiresContext, TestRFC8050CommandsReadSubtypeContext, and TestRFC8050CommandsRequireMixedContext prove directional OPEN context for mixed-family UPDATEs and explicit ErrContextUnavailable refusal across all six CLI commands when context is missing, stale, mismatched, or ambiguous. Live collision and migration tests (TestMRTWinningCollisionPreservesOPEN, TestMRTCollisionWinnerReservation, TestMRTMigrationEpochUsesActualLocalOPEN) and TestRFC8050MessageCallbackPreservesEncodingAndFraming confirm original OPEN and frame preservation through observeReceivedWire, observe -> complete (whose completeEOR is read-only), adoptIncoming, and OnBGPMessage. Verdict: enforced.",
+  "note": "Independent re-audit at HEAD against RFC 8050 Section 2: \"MRT parsers are usually stateless. In order to parse BGP messages that contain data structures that depend on the capabilities negotiated during the BGP session setup, the MRT subtypes are utilized.\" Re-read the changed test helper in rfc8050_collision_epoch_test.go (PeerStatePassive and initial EOR wait before SendRawMessage) and all eight cited producers after 833803efdc (selected_refresh_eor.go::complete adds sessionMessages sent counter before read-only onWireMessage dispatch), 3a6bb8f72f/c7e95c5d18 (session_wire.go::observe factors invalidFrame and skips PeerInfo snapshot only when WantsBGPMessage is false), and 71f471f36f (adoptIncoming retains selectNegotiationEpoch). All 21 tagged test entries across internal/mrt, internal/analyze, and internal/component/bgp/reactor continue to prove stateless subtype decoding across all 8 BGP4MP subtypes and 6 NLRI locations, directional OPEN context for mixed-family UPDATEs, explicit ErrContextUnavailable refusal without context, and live OPEN/frame preservation across collisions and migrations. Verdict remains enforced.",
   "requirement_sha": "3dcf23f1c1c7357c",
   "tests": {
     "internal/analyze/rfc8050_boundary_test.go::TestMRTEmptyMPFamilyRequiresContext": "13e8f010a28bc208",
@@ -17,8 +17,8 @@
     "internal/analyze/rfc8050_commands_test.go::TestRFC8050CommandsReadSubtypeContext": "082c4c511e3c2765",
     "internal/analyze/rfc8050_session_commands_test.go::TestRFC8050CommandsRequireMixedContext": "0d12b415c89583c0",
     "internal/analyze/rfc8050_session_commands_test.go::TestRFC8050CommandsRequireMixedContext#2": "0d12b415c89583c0",
-    "internal/component/bgp/reactor/rfc8050_collision_epoch_test.go::TestMRTCollisionWinnerReservation": "9c6ff8be7ec28503",
-    "internal/component/bgp/reactor/rfc8050_collision_epoch_test.go::TestMRTWinningCollisionPreservesOPEN": "9c6ff8be7ec28503",
+    "internal/component/bgp/reactor/rfc8050_collision_epoch_test.go::TestMRTCollisionWinnerReservation": "97b31a48c6afe88b",
+    "internal/component/bgp/reactor/rfc8050_collision_epoch_test.go::TestMRTWinningCollisionPreservesOPEN": "97b31a48c6afe88b",
     "internal/component/bgp/reactor/rfc8050_migration_epoch_test.go::TestMRTMigrationEpochUsesActualLocalOPEN": "2736088310777bbb",
     "internal/component/bgp/reactor/rfc8050_mrt_observer_test.go::TestRFC8050MessageCallbackPreservesEncodingAndFraming": "b2739c74df09981c",
     "internal/component/bgp/reactor/rfc8050_mrt_observer_test.go::TestRFC8050MessageCallbackPreservesEncodingAndFraming#2": "b2739c74df09981c",

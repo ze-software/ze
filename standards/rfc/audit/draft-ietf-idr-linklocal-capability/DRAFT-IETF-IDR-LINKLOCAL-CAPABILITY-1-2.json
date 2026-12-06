@@ -1,9 +1,9 @@
 {
   "code": {
     "internal/component/bgp/plugins/rib/rib_bestchange.go::mpNextHopAddr": "0f926868911cdfca",
-    "internal/component/bgp/reactor/config_nexthop_form.go::applyLinkLocal": "16cfde244a2843ee"
+    "internal/component/bgp/reactor/config_nexthop_form.go::applyLinkLocal": "209c14dc99c2e969"
   },
-  "note": "Independent re-judgment at HEAD against draft-ietf-idr-linklocal-capability-06 Section 1 ('Since IPv6 Link-Local addresses are not required to be globally unique, implementations must ensure that they are strictly associated with a specific interface.'). Verified both cited producers at HEAD: internal/component/bgp/plugins/rib/rib_bestchange.go::mpNextHopAddr decodes the 16-octet next hop via parseNextHopAddr into a bare netip.Addr with no interface zone; internal/component/bgp/reactor/config_nexthop_form.go::applyLinkLocal parses session link-local with netip.ParseAddr and binds it to no interface. Row carries an accurate {gap} annotation and no tagged tests; remains unimplemented.",
+  "note": "Independent re-audit at HEAD against draft-ietf-idr-linklocal-capability-06 Section 1: \"Since IPv6 Link-Local addresses are not required to be globally unique, implementations must ensure that they are strictly associated with a specific interface.\" Verified both cited producers at HEAD: applyLinkLocal (updated in 7753acee57 only to wrap parse errors with peerRefusalf) still parses session link-local with netip.ParseAddr and binds it to no interface; mpNextHopAddr in rib_bestchange.go still returns a bare netip.Addr via parseNextHopAddr with no interface zone. The {gap} annotation remains accurate and no tests tag this row. Verdict remains unimplemented.",
   "requirement_sha": "79bb0f7a5e2b1ea8",
   "verdict": "unimplemented"
 }
