@@ -99,8 +99,10 @@ uses the script's acknowledgment mode.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/exabgp-bridge.md` | Design decisions | Declared subsystems | "A peer with `rib from disable` answers a route refresh the way ExaBGP does: Ze re-sends the routes the scripts announced to it and its configured routes, and nothing else." | agrees | The inspection query reads peer state and session counters; route-refresh replay stays owned by the peer and bus configuration. |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | Declared subsystems | "Use the 5.0 format for API 4 neighbor inspection." | agrees | Both supported legacy releases use the 5.0 profile Thomas selected. |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | Declared subsystems | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper; the bridge config section and the internal bridge" | agrees | The query uses the script’s ordinary bus endpoint and wrapper. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | Declared subsystems | "The routes of a migrated ExaBGP script skip the RIB, and the switch is on the bus, never on the BGP peer." | agrees | The query observes peers and session facts through the bus endpoint without changing route distribution or adding peer-level RIB switches. |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | Declared subsystems | "ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE delivery at Stage 5 `ready` using Ze's" | agrees | The new query uses structured command responses. UPDATE delivery continues through the existing event path. |
 | `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "A commit fails when it configures a feature that programs only the Linux kernel, or that reads only what the Linux" | agrees | The wrapper reads peer state from BGP, outside data-plane admission. |
 | `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "A configuration that holds such a mismatch is refused at daemon start as well as at commit, reload" | agrees | The wrapper reads the live reactor after startup and reload admission. |
@@ -110,7 +112,7 @@ uses the script's acknowledgment mode.
 | `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent exposed in" | agrees | The peer read uses snapshot values from the applied session settings. |
 | `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps compiled into" | agrees | The query uses the existing daemon dispatch path for its own data route. |
 | `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP address) use standard" | agrees | The query reports peer and OPEN facts outside UPDATE forwarding. |
-| `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "Explicit next-hop addresses in `policy { modify <name> { set { next-hop <ip>; } } }` and `policychain.Sets.NextHop`" | agrees | The observational path does not derive route next hops. |
+| `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "Explicit next-hop addresses in `policy { statement <name> { rule <name> { set { next-hop <ip>; } } } }` and `policychain.Sets.NextHop`" | agrees | The observational path does not derive route next hops. |
 | `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and preserves the originator-chosen next hop on" | agrees | ExaBGP route commands keep the existing export policy path. |
 | `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "Every automatic filter-chain member Ze inserts — both built-in BGP engine steps (`next-hop:auto` at the export tail," | agrees | The compatibility reply uses peer session facts. Existing config views own implied filter disclosure. |
 | `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose" | agrees | The show operation observes the reactor that started under the normal service policy. |
@@ -120,6 +122,7 @@ uses the script's acknowledgment mode.
 | `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers" | agrees | The peer query uses the reactor's published snapshots. Definition-change delivery keeps its peer-list contract. |
 | `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is" | agrees | The query reports usable peer settings and the published state reason. |
 | `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment," | agrees | The reply uses the applied peer state chosen by the reload owner. |
+| `docs/architecture/core-design.md` | Design decisions | Declared subsystems | "A firewall term's `source-address` and `destination-address` are leaf-lists, so the config editor adds, removes and places one member at a time" | agrees | The peer inspection query reads BGP peer state and changes no firewall schema or editor syntax. |
 | `docs/architecture/api/commands.md` | Design decisions | Declared subsystems | "The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it," | agrees | The view is a peer-detail data operation after a pipe. Existing peer grammar identifies the subject. |
 | `docs/architecture/api/commands.md` | Design decisions | Declared subsystems | "A pipe operation works on the answer of the command before it. It may narrow that answer, extend it, transform it, or" | agrees | The command-owned operation projects and enriches the structured peer answer. |
 | `docs/architecture/api/commands.md` | Design decisions | Declared subsystems | "When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed. If Ze cannot persist" | agrees | The query is observational and uses the current peer snapshot. |
@@ -131,6 +134,7 @@ uses the script's acknowledgment mode.
 | `docs/architecture/update-building.md` | Design decisions | Declared subsystems | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in" | agrees | The read path counts validated receive observations and writes no UPDATE. |
 | `docs/architecture/update-building.md` | Design decisions | Declared subsystems | "A condition-flip rebuild of a direct row (`refeed-local`) is a same-session write that carries the stored sent receipt" | agrees | The command acts as a local observation boundary between script lines. BGP refeed and replay keep their producers. |
 | `docs/architecture/bgp/structural-forwarding.md` | Design decisions | Declared subsystems | "Record the exact count, latest reason and time for each peer and route refusal class. Update these together when a route" | agrees | The prefix counters record per-session NLRI observations. Refusal records have their own producers. |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | Declared subsystems | "The RIB owes no order between different prefixes it sends together: selected output to one destination owes no order between UPDATEs for different prefixes" | agrees | Peer inspection reads session counts and orders peers deterministically by address, port, and participant path; RIB prefix send order is untouched. |
 | `docs/architecture/route-selection.md` | Design decisions | Declared subsystems | "The BGP RIB resolves next hops against directly connected networks without the operator writing a `connected { }` block." | agrees | The wrapper reads the BGP peer snapshot. Route selection and connected next-hop resolution are owned by the RIB. |
 | `docs/architecture/api/architecture.md` | Design decisions | Declared subsystems | "When `\| implied` modifies an existing config line (such as inserting automatic members into a `filters [ ... ];` list)," | agrees | The command view presents structured peer facts. It does not render implied configuration. |
 | `docs/architecture/api/architecture.md` | Design decisions | Declared subsystems | "Everything on the bus is a participant named by its configuration path. A participant registers the messages it sends" | agrees | The wrapper is a named bus participant and uses a declared command. |
@@ -141,6 +145,11 @@ uses the script's acknowledgment mode.
 | `docs/architecture/api/architecture.md` | Design decisions | Declared subsystems | "The bus does not arbitrate between participants: no exclusive-role rule, no commit refusal and no silent winner. A" | agrees | The wrapper is an ordinary endpoint. It makes no arbitration decisions. |
 | `docs/architecture/api/architecture.md` | Design decisions | Declared subsystems | "One display shows every registered default beside what the operator wrote, the defaults a written list replaced, and the" | agrees | The grant read uses the existing effective send rule and its diagnostic origin. |
 | `docs/architecture/api/architecture.md` | Design decisions | Declared subsystems | "Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only, while continuing to require TLS on all non-loopback" | agrees | The query uses the plugin connection. gNMI transport is outside it. |
+| `docs/architecture/api/architecture.md` | Design decisions | Declared subsystems | "Route distribution that is not normal BGP distribution is controlled on the bus only, never on a BGP peer." | agrees | The query reads the compiled bus filter for peer authorization and adds no RIB or distribution setting on BGP peers. |
+| `docs/architecture/config/syntax.md` | Design decisions | Declared subsystems | "The short form at the edge of the tree is a screen display only." | agrees | Legacy ExaBGP configuration output is formatted in the compatibility wrapper and leaves Ze's hierarchical config printer unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | Declared subsystems | "A list the printer groups into one multi-entry block prints its entry on the list's own line, on a screen an operator reads, values included" | agrees | The inspection query produces structured peer facts and ExaBGP compatibility replies without altering Ze's config printer. |
+| `docs/architecture/config/syntax.md` | Design decisions | Declared subsystems | "A validation hint whose line is the line that opens a context (`peer edge {`, for a missing mandatory field or a duplicate remote address) is not shown in the view under that context's path" | agrees | The inspection query runs as a daemon command and does not change config-editor context views or validation hints. |
+| `docs/architecture/config/syntax.md` | Design decisions | Declared subsystems | "A deactivated list entry never shares its key with another entry of the same list." | agrees | The query reads active resolved peer settings by canonical participant path and does not alter config key uniqueness or deactivation rules. |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | Declared subsystems | "With no daemon running, a command that parses a config starts each declared external program in query mode, never its" | agrees | The query requires a running endpoint and uses the normal wrapper declaration. |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | Declared subsystems | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support. This supersedes the dampening clause of the" | agrees | The new counters observe validated messages in the existing receive flow. |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | Declared subsystems | "Interface and neighbor change re-advertisement runs the first flip immediately, then coalesces bursts behind a per-peer" | agrees | The peer query reads the reactor’s snapshot. |
@@ -505,6 +514,14 @@ For API 6, an ordinary Idle peer shows `IDLE`, and an operator-shut Idle peer
 shows `DISABLED`. Legacy configuration returns the supported, non-secret
 settings of the selected peer.
 
+The peer-detail handler (`handleBgpPeerDetail`) enforces the same canonical
+per-peer bus authorization for non-operator plugin senders — including the
+wrapper's `status` query — while operator callers continue to see all peers.
+Read-only configured-peer graph previews check a non-blocking applied-config
+generation counter (`appliedGen`) instead of acquiring the exclusive write
+transaction lock (`txLock`), so polling scripts cannot fail concurrent operator
+commits.
+
 ### Before and after
 
 | Script input and situation | Today | Proposed |
@@ -512,6 +529,7 @@ settings of the selected peer.
 | `show neighbor summary` with one established peer and one down peer | `error` | The 5.0 summary header and two peer rows, then `done` with acknowledgments enabled. |
 | `peer 192.0.2.1 show extensive` for a peer the operator shut down | `error` | One JSON array row for that peer, with `state` `down` and `fsm` `DISABLED`. |
 | `show neighbor 192.0.2.1 configuration` on an authenticated peer | `error` | A stanza for that peer with its allowed settings, then `done`. |
+| `status` from a script restricted to one peer (`send { to [ /bgp/peer/p1 ]; }`) | Returns all peers via unguarded `show bgp peer * detail` | Returns only the peers admitted by the script's compiled `cli:show bgp peer` grant; operator callers still see all peers. |
 
 ### Alternatives set aside
 
@@ -583,3 +601,5 @@ is now closed and shipped (`peer-state` and `state-reason` in `internal/componen
 `addPeerStateFields`). Follow-up review updates above closed the `status` authorization bypass in
 `handleBgpPeerDetail` and replaced exclusive `txLock` acquisition on read paths with a non-blocking
 `appliedGen` generation check; re-approve the updated digest before implementation.
+
+Updated 2026-12-06: refreshed stale and newly added design-document rows and added the two December 5 refinements to the design presentation. An independent Antigravity judge (`antigravity+385ac2c7-913c-41bb-8d38-e5ac65c95521`) recorded approval for digest `2ad756a3009c68db9b1860a2e16c7826f76c02bd5083cad66e5138468d6a7929`; awaiting Thomas's terminal re-approval.
