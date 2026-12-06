@@ -609,3 +609,26 @@ edits in `internal/component/kernelcap/loader/register_cmd.go` and
 - Owner-only items unchanged: push `main`, Mac `./le perf record evidence`,
   `../gh-pages` site publish, ExaBGP `C-3..C-8` decisions, and `compilegate`
   review decision.
+
+## Session 7 state (2026-12-06)
+
+Landed 14 commits (all scoped tests, independent reviews, and test-judge approvals recorded):
+- `60e33c5364` (18 files: Batch 3 non-BGP, BGP plugin, and tooling lint cleanups across 12 packages + `internal/test/cli/cmd_lg.go` `LGAuthModeOpen`).
+- `d8a057ece8` (`internal/component/web` CLI notice separation, `NewRequestWithContext`, `port_check_test.go`, and judged `nav-show-health.txt`).
+- `c6213470b6` (21 files: `cmd/ze/hub` lint cleanups, `ze_web`/`ze_bgp` tagged test splits, and `docs/architecture/pki/tls-listeners.md`).
+- `688dd0dd55` (all 13 `ui_fixture_le_*` files for `leArgv` and current `docvalid`/`evidence-vpp`/`ste` producers).
+- `7c63392106` (promoted `bus-route-ownership.ci` and `exabgp-script-exit.ci` switched to ExaBGP API 6 `peer * announce route` so default `on-exit withdraw` and `external { on-exit keep; }` override are genuinely tested after `6ce857621d`; marked `rfc7999-blackhole-agreement-removed-by-reload.ci` `option=needs-linux`; synced `docs/architecture/api/process-protocol.md`).
+- `ab986a9798` (`plugin/server/startup.go` product fix: `signalStartupComplete` returns early via `startupFailed()` when `startupErr != nil`, skipping `SignalPluginStartupComplete`/`StartPeers` and post-startup hooks while still settling `LastStopBootRefused`; promoted `llnh-refuses-without-link-local.ci`, PASS 15.0s).
+- `87e7559058` (`cli/editor_pending_diff.go` product fix: elide reversed no-op activation toggles in `PendingReview` across containers, all `NodeLeaf` types, leaf-list members, pre-rename toggles, and post-toggle copies without altering change-file ops; aligned judged `TestArtifactSessionNativeEditingForms` with `PendingReview` output; updated `docs/architecture/config/change-file-structural-ops.md`).
+- `b53b9e4a15` (21 files: `internal/le/hookruntime` security hardening closing all 5 findings from the 4th review — zsh/bash `awkNameBinders`, GNU awk `@/.../` + `system`/`getline`, `\r`/`\x00` AST guards, `substitutionMark` preservation on comma-less brace groups, `braceMayCloseUnquoted` closing prefix/ANSI-C/subshell/escape desyncs — plus all 22 lint fixes and 5 companion docs; 5th independent security review PASS, 0 lint issues, package tests ok).
+- `569c9d0eb3` (refreshed and independently judged `post-cli.txt`, `post-cli-terminal.txt`, `nav-show-policy.txt`; `TestWebHandlerGoldenOutput` ok).
+- `3af9514a62` (`internal/component/config` archive credential tests + 6 re-recorded `RFC7617` mutant proofs).
+- `4b1bd9d069` (`internal/le/ai/hooks/fixtures.go` `hookSourcesDigest` re-sealed after `TestEveryWatchedHookSourceDiscriminates` PASS; `./le ai hooks unit` 33/33 passed).
+- `8951ded4f9` (`internal/component/lg/rfc8522_handler_test.go` + 36 re-recorded `RFC8522` revert proofs).
+- `0fcb5e7439` (`nft` Linux lint cleanups and `netlink` `synctest.Wait` race ordering fix) and `9cc0becfa0` (`init-from-refused.ci` and `start-refuses-loose-mode.ci` `option=storage:value=disk`). Verified in a detached worktree on `claude` (Linux): `nft` + `netlink` `-race` unit tests 2/2 ok, `init-from-refused` + `start-refuses-loose-mode` 2/2 PASS, `rfc7999-blackhole-agreement-removed-by-reload` PASS (1.8s).
+
+Remaining items (small Linux/QEMU tail + owner decisions):
+- Linux-only RFC test file (already RFC-approved in `tmp/commit-rfc-approved-b40ddfa1.md`, needs Linux `./le rfc record`): `internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go`.
+- 4 `needs-linux` plugin drafts in `test/draft/plugin/` (run on Linux/QEMU, promote, and for `wellknown-no-advertise-egress` re-record 4 `RFC1997-Well-2/3` proofs on Linux; approvals held in `b40ddfa1`): `bgp-listen-privileged-port-refused.ci`, `export-chain-nexthop-precedence.ci`, `filter-wire-match-conditions-one-instance.ci`, `wellknown-no-advertise-egress.ci`.
+- Doctor `150`/`174` JSON confirmation on `claude` (Linux), and `test/ui/show-column-order-absent-unchanged.ci` (recorded-red subject).
+- Owner-only items: push `main` (`./le commit push "<owner authorisation>"`), Mac `./le perf record evidence`, `../gh-pages` site publish, ExaBGP `C-3..C-8` decisions in `plan/release/fixes/spec-exabgp-origin-intake-compatibility.md`, and `compilegate` review decision.
