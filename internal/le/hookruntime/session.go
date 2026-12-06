@@ -55,6 +55,12 @@ const (
 	// sessionVariable carries the parent's session id to le, which keeps the
 	// session's directory and scratch shared.
 	sessionVariable = "CLAUDE_CODE_SESSION_ID"
+	// antigravityConversationVariable carries an Antigravity agent's own
+	// conversation id into every run_command environment.
+	antigravityConversationVariable = "ANTIGRAVITY_CONVERSATION_ID"
+	// antigravitySourceMetadataVariable carries an Antigravity subagent's
+	// rootConversationId into every run_command environment.
+	antigravitySourceMetadataVariable = "ANTIGRAVITY_SOURCE_METADATA"
 	// testCommand is the shell builtin `test`. It is the command word, not
 	// the path element testElement names, which only spells the same.
 	testCommand = "test"
@@ -87,7 +93,10 @@ func commandOutsideReaders(command string, parse commandParse) string {
 
 // identityMentions counts the identity variables' names in a text.
 func identityMentions(text string) int {
-	return strings.Count(text, agentVariable) + strings.Count(text, sessionVariable)
+	return strings.Count(text, agentVariable) +
+		strings.Count(text, sessionVariable) +
+		strings.Count(text, antigravityConversationVariable) +
+		strings.Count(text, antigravitySourceMetadataVariable)
 }
 
 // environmentTools are the commands that set, unset, export or clear
@@ -323,6 +332,22 @@ func bashAgentIdentity(ctx context) *verdict {
 			"\n  Next: stop and report the agent id to the main thread. " + lepath.IDRule()}
 	}
 	command := stringInput(ctx.input, "command")
+	if ctx.isAntigravity() {
+		// Antigravity natively exports ANTIGRAVITY_CONVERSATION_ID and
+		// ANTIGRAVITY_SOURCE_METADATA into every run_command environment, so
+		// ./le resolves subagent identity without an `export ZE_AGENT_ID=...`
+		// prefix. Still refuse any command that changes the environment or
+		// references identity variables outside admitted readers so a subagent
+		// cannot spoof another agent's or the main thread's identity.
+		if takesAnotherIdentity(command, ctx.commandParse(), "") {
+			return &verdict{2, red + bold + "BLOCKED: this subagent command takes another identity than the agent's own" + reset +
+				"\n  A command changes the environment (export, env, exec, sudo, set and the like, or an assignment to a name that is not plain), " +
+				"or a command other than a reader names " + agentVariable + ", " + sessionVariable + ", " + antigravityConversationVariable + " or " + antigravitySourceMetadataVariable + "." +
+				"\n  ./le would then act for another agent or for the main thread, and write into its commit namespace and spec claim." +
+				"\n  Next: run the command without modifying or overriding the harness identity environment variables."}
+		}
+		return nil
+	}
 	own := identityLine(agent, session)
 	// Leading whitespace runs nothing, so the agent's own exact line after it
 	// is the agent's line (review N4); every other check reads it as typed.
@@ -357,6 +382,9 @@ func bashAgentIdentity(ctx context) *verdict {
 // stop-and-report before any advice applies.
 func commandIdentityPrefix(ctx context) string {
 	if !fromSubagent(ctx) {
+		return ""
+	}
+	if ctx.isAntigravity() {
 		return ""
 	}
 	agent := ctx.payload.AgentID

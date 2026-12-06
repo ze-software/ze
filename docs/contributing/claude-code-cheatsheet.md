@@ -162,10 +162,11 @@ figure for a set no agent starts with. `| json` carries the rows under
 After the agent payloads, `./le ai sync check` prints one row per synced harness
 tree (`.claude/skills`, `.codex/skills`, `.agents/skills`) stating which
 capabilities that harness actually receives: skill stubs, mirrored subagent
-definitions, PreToolUse/PostToolUse hook enforcement (verified against
-`.claude/settings.json`), and `@path` include expansion. `| json` carries those
-rows under `harnesses`. Harnesses without hook enforcement rely on
-self-enforcing the rules in `AGENTS.md`.
+definitions, PreToolUse/PostToolUse hook enforcement (verified live against
+`.claude/settings.json` for Claude and `.agents/hooks.json` for `.agents/`
+(Antigravity)), and `@path` include expansion. `| json` carries those rows under
+`harnesses`. Harnesses without hook enforcement rely on self-enforcing the rules
+in `AGENTS.md`.
 
 A skill body holds every step, instruction, prohibition, command and gate the
 agent runs, because the whole body loads into that agent. The reasons, history

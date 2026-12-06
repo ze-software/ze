@@ -3,9 +3,10 @@
 // Detail: writeedit.go -- edit guards
 // Detail: postwrite.go -- post-edit guards
 // Detail: postbash.go -- post-command guards
+// Detail: antigravity.go -- Antigravity hook JSON protocol adapter
 //
-// Package hookruntime implements the Claude hook JSON protocol without an
-// interpreter or a shell wrapper.
+// Package hookruntime implements the Claude and Antigravity hook JSON
+// protocols without an interpreter or a shell wrapper.
 package hookruntime
 
 import (
@@ -111,6 +112,11 @@ type callState struct {
 	// gates that judge a design and stand aside for a relocation. nil until
 	// the first check asks.
 	relocation *relocationState
+	// antigravity reports that this hook call arrived in Antigravity's
+	// protojson hook envelope. bashAgentIdentity and commandIdentityPrefix read
+	// it: Antigravity natively exports ANTIGRAVITY_CONVERSATION_ID and
+	// ANTIGRAVITY_SOURCE_METADATA into every run_command environment.
+	antigravity bool
 }
 
 // earlierRefused reports that a check Run ran earlier for this call refused
@@ -121,6 +127,15 @@ func (ctx context) earlierRefused() bool {
 		return false
 	}
 	return ctx.call.refused
+}
+
+// isAntigravity reports whether this hook call arrived in Antigravity's
+// protojson hook envelope.
+func (ctx context) isAntigravity() bool {
+	if ctx.call == nil {
+		return false
+	}
+	return ctx.call.antigravity
 }
 
 type hookCheck func(context) *verdict
@@ -271,20 +286,38 @@ func ProbeLifecycle(kind string, payload Payload, root string) (code int, output
 // open on malformed input and unexpected internal errors, preserving the hook
 // protocol contract.
 func Run(kind string, in io.Reader, out, errOut io.Writer) (code int) {
+	var ag *antigravityPayload
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			fmt.Fprintf(errOut, "[%s] internal error (failing open): %v\n", kind, recovered) //nolint:errcheck // hook protocol
+			if ag != nil {
+				if kind != "session-id" {
+					writeAntigravityFailOpen(kind, ag, out)
+				}
+			}
 			code = 0
 		}
 	}()
 
-	var payload Payload
-	decoder := json.NewDecoder(in)
-	if err := decoder.Decode(&payload); err != nil {
+	raw, err := io.ReadAll(in)
+	// refuse-by-default: guards runSessionID -- hook protocol fails open on unread stdin except session-id
+	if err != nil {
 		if kind == "session-id" {
 			return 2
 		}
 		return 0
+	}
+	var payload Payload
+	// refuse-by-default: guards runSessionID -- hook protocol fails open on malformed JSON except session-id
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		if kind == "session-id" {
+			return 2
+		}
+		return 0
+	}
+	if parsed, isAG := parseAntigravityPayload(raw, payload); isAG {
+		ag = parsed
+		return runAntigravityEnvelope(kind, ag, out, errOut)
 	}
 	ctx, ok := newContext(payload, "")
 	if !ok {

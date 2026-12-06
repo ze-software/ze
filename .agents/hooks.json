@@ -1,0 +1,96 @@
+{
+  "ze-session": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "../le ai hooks session-start",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "../le ai hooks block-premature-stop",
+        "timeout": 10
+      },
+      {
+        "type": "command",
+        "command": "../le ai hooks session-end-summary",
+        "timeout": 10
+      }
+    ]
+  },
+  "ze-guards": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../le ai hooks pretool-bash",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../le ai hooks pretool-writeedit",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  },
+  "ze-post-tool": {
+    "PostToolUse": [
+      {
+        "matcher": "read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../le ai hooks mark-source-read",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../le ai hooks mark-agent-spawned",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../le ai hooks validate-spec",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "../le ai hooks posttool-writeedit",
+            "timeout": 90
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../le ai hooks posttool-bash",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

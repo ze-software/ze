@@ -5,9 +5,9 @@
 // harnesses.go declares, for every coding-agent harness tree Ze syncs into,
 // which enforcement and instruction capabilities that harness actually holds:
 // skill stubs, subagent definitions, PreToolUse/PostToolUse hooks, and `@path`
-// include expansion. Tests check every declaration against skillTrees and
-// `.claude/settings.json`, so adding a harness tree or dropping hooks cannot
-// leave a silent enforcement gap.
+// include expansion. Tests check every declaration against skillTrees,
+// `.claude/settings.json`, and `.agents/hooks.json`, so adding a harness tree
+// or dropping hooks cannot leave a silent enforcement gap.
 package aisync
 
 import (
@@ -15,11 +15,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-const claudeSettingsFile = ".claude/settings.json"
+const (
+	claudeSettingsFile = ".claude/settings.json"
+	agentsHooksFile    = ".agents/hooks.json"
+)
 
 // Support states whether a harness provides one capability.
 type Support uint8
@@ -77,6 +81,74 @@ type HarnessGrants struct {
 	IncludeExpansion Capability `json:"include-expansion"`
 }
 
+// agentHookHandler is one command handler in `.agents/hooks.json`.
+type agentHookHandler struct {
+	Type    string `json:"type"`
+	Command string `json:"command"`
+	Timeout int    `json:"timeout"`
+}
+
+// agentHookGroup is one matcher-grouped handler list in `.agents/hooks.json`.
+type agentHookGroup struct {
+	Matcher string             `json:"matcher"`
+	Hooks   []agentHookHandler `json:"hooks"`
+}
+
+// agentHookEntry is one named hook entry in `.agents/hooks.json`.
+type agentHookEntry struct {
+	Enabled        *bool              `json:"enabled"`
+	SessionStart   []agentHookHandler `json:"SessionStart"`
+	PreToolUse     []agentHookGroup   `json:"PreToolUse"`
+	PostToolUse    []agentHookGroup   `json:"PostToolUse"`
+	PreInvocation  []agentHookHandler `json:"PreInvocation"`
+	PostInvocation []agentHookHandler `json:"PostInvocation"`
+	Stop           []agentHookHandler `json:"Stop"`
+}
+
+func (e *agentHookEntry) enabled() bool {
+	if e.Enabled == nil {
+		return true
+	}
+	return *e.Enabled
+}
+
+func (e *agentHookEntry) hasCommand() bool {
+	if hasFlatCommand(e.SessionStart) {
+		return true
+	}
+	if hasFlatCommand(e.PreInvocation) {
+		return true
+	}
+	if hasFlatCommand(e.PostInvocation) {
+		return true
+	}
+	if hasFlatCommand(e.Stop) {
+		return true
+	}
+	if hasGroupCommand(e.PreToolUse) {
+		return true
+	}
+	return hasGroupCommand(e.PostToolUse)
+}
+
+func hasFlatCommand(handlers []agentHookHandler) bool {
+	for _, handler := range handlers {
+		if strings.TrimSpace(handler.Command) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasGroupCommand(groups []agentHookGroup) bool {
+	for _, group := range groups {
+		if hasFlatCommand(group.Hooks) {
+			return true
+		}
+	}
+	return false
+}
+
 // declaredHarnesses lists one row per synced harness directory in skillTrees.
 var declaredHarnesses = [...]HarnessGrants{
 	{
@@ -100,7 +172,7 @@ var declaredHarnesses = [...]HarnessGrants{
 		SkillsDir:        agentsSkills,
 		SkillStubs:       Capability{State: SupportYes},
 		AgentDefinitions: Capability{State: SupportNo, Reason: "only .claude/agents/ is mirrored and read"},
-		HookEnforcement:  Capability{State: SupportNo, Reason: "no PreToolUse/PostToolUse hook runtime; rules are self-enforced"},
+		HookEnforcement:  Capability{State: SupportYes},
 		IncludeExpansion: Capability{State: SupportNo, Reason: "reads AGENTS.md flat without expanding @path includes"},
 	},
 }
@@ -113,16 +185,21 @@ func DeclaredHarnesses() []HarnessGrants {
 }
 
 // InspectHarnesses returns the declared harness table verified against root's
-// live hook wiring (`.claude/settings.json`).
+// live hook wiring (`.claude/settings.json` and `.agents/hooks.json`).
 func InspectHarnesses(root string) []HarnessGrants {
 	rows := DeclaredHarnesses()
-	hooksWired, reason := claudeHooksWired(root)
+	claudeWired, claudeReason := claudeHooksWired(root)
+	agentsWired, agentsReason := agentsHooksWired(root)
 	for idx := range rows {
-		if rows[idx].Name != "claude" {
-			continue
-		}
-		if !hooksWired {
-			rows[idx].HookEnforcement = Capability{State: SupportNo, Reason: reason}
+		switch rows[idx].Name {
+		case "claude":
+			if !claudeWired {
+				rows[idx].HookEnforcement = Capability{State: SupportNo, Reason: claudeReason}
+			}
+		case "agents":
+			if !agentsWired {
+				rows[idx].HookEnforcement = Capability{State: SupportNo, Reason: agentsReason}
+			}
 		}
 	}
 	return rows
@@ -147,6 +224,30 @@ func claudeHooksWired(root string) (bool, string) {
 		return false, claudeSettingsFile + " declares no hooks"
 	}
 	return true, ""
+}
+
+func agentsHooksWired(root string) (bool, string) {
+	path := filepath.Join(root, filepath.FromSlash(agentsHooksFile))
+	raw, err := os.ReadFile(path) //nolint:gosec // reading canonical .agents/hooks.json under checkout root
+	if errors.Is(err, os.ErrNotExist) {
+		return false, agentsHooksFile + " is absent"
+	}
+	if err != nil {
+		return false, "cannot read " + agentsHooksFile + ": " + err.Error()
+	}
+	var parsed map[string]agentHookEntry
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return false, "cannot parse " + agentsHooksFile + ": " + err.Error()
+	}
+	for _, entry := range parsed {
+		if !entry.enabled() {
+			continue
+		}
+		if entry.hasCommand() {
+			return true, ""
+		}
+	}
+	return false, agentsHooksFile + " declares no enabled hooks"
 }
 
 func (h HarnessGrants) text(tb *textbuf.Buffer) {

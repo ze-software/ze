@@ -652,8 +652,12 @@ func hookSubagentContext(ctx context, out io.Writer) int {
 				// Both ids passed the one id check, which bounds their length
 				// under startTextErrorMax, so the line is printed whole: a cut
 				// id would make a line the Bash hook refuses.
-				text.Str("\nStart every Bash command that runs anything but readers (grep, sed, cat, a git read verb) with your identity line, exactly as printed. The Bash hook checks the line and never adds it:\n").
-					Str(identityLine(agent, id)).Byte('\n')
+				if ctx.isAntigravity() {
+					text.Str("\nAntigravity exports your subagent identity natively in every run_command environment, so you do not need an `export ZE_AGENT_ID=...` command prefix.\n")
+				} else {
+					text.Str("\nStart every Bash command that runs anything but readers (grep, sed, cat, a git read verb) with your identity line, exactly as printed. The Bash hook checks the line and never adds it:\n").
+						Str(identityLine(agent, id)).Byte('\n')
+				}
 			default:
 				text.Str("\nThis start payload's agent id cannot name a file: ").Str(lepath.IDRule()).
 					Str(" So you have no identity line: the Bash hook refuses every command, readers included. " +
