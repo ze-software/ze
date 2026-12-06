@@ -1,15 +1,12 @@
 // Design: docs/architecture/api/process-protocol.md -- runtime owner replacement.
-// Related: register_engine_op.go -- generic exact-generation teardown registration.
+// Related: register_engine_op.go -- RegisterProcessGenerationReady and exact-generation teardown registration.
 package server
 
 import (
 	"context"
-	"errors"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/callsite"
 )
 
 // ProcessGenerationReady runs after the full handshake and initialization
@@ -20,18 +17,6 @@ import (
 type ProcessGenerationReady func(context.Context, *Server, *process.Process) error
 
 var processGenerationReady []ProcessGenerationReady // engineOperationMu
-
-func RegisterProcessGenerationReady(ready ProcessGenerationReady) error {
-	return registry.WithRegistration("process generation ready", callsite.Package(2), func() error {
-		if ready == nil {
-			return errors.New("process generation ready has no handler")
-		}
-		engineOperationMu.Lock()
-		defer engineOperationMu.Unlock()
-		processGenerationReady = append(processGenerationReady, ready)
-		return nil
-	})
-}
 
 func (s *Server) runProcessGenerationReady(ctx context.Context, proc *process.Process) error {
 	engineOperationMu.RLock()

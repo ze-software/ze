@@ -86,6 +86,17 @@ func registerContainer() {
 	}
 }
 
+// RegisterSiblingConfigRead makes the plugin receive the config root root
+// beside its own, so a sibling's parse reads it: the network package reads
+// the interface and firewall roots. A read root never loads the plugin. It
+// MUST be called from a package init function. A refusal of the registry is a
+// Ze defect and panics.
+func RegisterSiblingConfigRead(root string) {
+	if err := registry.AddConfigRead(pluginName, root); err != nil {
+		panic("BUG: container config read " + root + ": " + err.Error())
+	}
+}
+
 // registerContainerDiagnosticCodes publishes the doctor codes this plugin owns
 // (doctor.go for the runtime, doctor_store.go for the image store), so `ze
 // show diagnostic <code>` explains them, then declares the store's event

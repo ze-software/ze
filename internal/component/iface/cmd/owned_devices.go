@@ -1,4 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md -- owned interface devices
+// Related: register_owned_devices.go -- init() registration of the owned-device engine operations and cleanup
 // Related: ../owned_bridge_link.go -- the owned bridges and links each request changes
 // Related: ../device_owner.go -- the device name grant each request checks
 // Related: ../../../../pkg/plugin/rpc/owned_devices.go -- the request values
@@ -26,27 +27,6 @@ import (
 
 // ownedDeviceSubject names the requests in a decode refusal.
 const ownedDeviceSubject = "Owned interface device request"
-
-// ownedDeviceBusExemptReason explains why the owned-device operations do not
-// carry a participant bus message.
-const ownedDeviceBusExemptReason = "governed by compile-time iface.MustGrantOwnedDeviceNames prefix grants keyed on compiled registration identity"
-
-func init() {
-	// ConfigureSafe: an owner may declare its bridges and start what needs a
-	// link from its configure stage, and every handler answers within ctx.
-	for _, operation := range []pluginserver.EngineOperation{
-		{Method: rpc.MethodOwnedBridgesReplace, Handler: ownedBridgesReplaceHandler, Startup: pluginserver.EngineOperationConfigureSafe, BusExemptReason: ownedDeviceBusExemptReason},
-		{Method: rpc.MethodOwnedLinkCreate, Handler: ownedLinkCreateHandler, Startup: pluginserver.EngineOperationConfigureSafe, BusExemptReason: ownedDeviceBusExemptReason},
-		{Method: rpc.MethodOwnedLinkRemove, Handler: ownedLinkRemoveHandler, Startup: pluginserver.EngineOperationConfigureSafe, BusExemptReason: ownedDeviceBusExemptReason},
-	} {
-		if err := pluginserver.RegisterEngineOp(operation); err != nil {
-			panic("BUG: owned interface device registration failed: " + err.Error())
-		}
-	}
-	if err := pluginserver.RegisterProcessGenerationCleanup(ownedDevicesCleanup); err != nil {
-		panic("BUG: owned interface device cleanup registration failed: " + err.Error())
-	}
-}
 
 // ownedDeviceCallers maps a compiled registration owner name to the process
 // that last made an owned-device request under it, so the generation cleanup

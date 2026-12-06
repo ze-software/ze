@@ -195,7 +195,8 @@ registry and `registry.AddConfigRead`. No feature-specific branch in VPP
 selects PPPoE.
 <!-- source: internal/component/l2tp/pppoe/backend_gate.go -- validateBackendGate, ConfiguredSessionBackendName -->
 <!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup, startupRequired -->
-<!-- source: internal/component/vpp/startup_feature.go -- RegisterStartupFeature, ParseConfigSections, startupConfigRoots -->
+<!-- source: internal/component/vpp/register_startup_feature.go -- RegisterStartupFeature -->
+<!-- source: internal/component/vpp/startup_feature.go -- ParseConfigSections, startupConfigRoots -->
 
 The wrapper also declares every generated PPPoE API name and CRC as a runtime
 requirement. `doctor-vpp-pppoe-plugin` queries the configured VPP API socket.

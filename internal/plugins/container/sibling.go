@@ -1,4 +1,5 @@
 // Design: docs/architecture/container/runtime.md -- the sibling seam: config, apply, engine calls, commands and doctor checks
+// Related: register.go -- plugin registration and RegisterSiblingConfigRead
 // Related: participant.go -- the start and end calls a sibling also takes part in
 // Related: sibling_engine.go -- the engine client a sibling is handed
 // Related: sibling_install.go -- the install that runs each sibling's apply before the supervisor's
@@ -11,7 +12,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -144,17 +144,6 @@ func (sibling *configSibling) valueIn(cfg containerConfig) any {
 		}
 	}
 	return sibling.unconfigured
-}
-
-// RegisterSiblingConfigRead makes the plugin receive the config root root
-// beside its own, so a sibling's parse reads it: the network package reads
-// the interface and firewall roots. A read root never loads the plugin. It
-// MUST be called from a package init function. A refusal of the registry is a
-// Ze defect and panics.
-func RegisterSiblingConfigRead(root string) {
-	if err := registry.AddConfigRead(pluginName, root); err != nil {
-		panic("BUG: container config read " + root + ": " + err.Error())
-	}
 }
 
 // SiblingCommand is one command a sibling answers in the plugin's process.

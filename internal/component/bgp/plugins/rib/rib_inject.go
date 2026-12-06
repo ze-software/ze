@@ -15,7 +15,6 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
-	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
@@ -206,10 +205,7 @@ func registerInjectCommands() {
 	}
 	for _, c := range cmds {
 		if err := registerCommand(c.name, c.help, c.handler); err != nil {
-			registry.RecordSetup("bgp-rib", registry.SetupFailedSoft,
-				"inject command registration failed ("+c.name+"): "+err.Error()+"; run ze show plugin list")
-			logger().Warn("inject command registration failed",
-				"code", "doctor-plugin-setup-failed", "command", c.name, "error", err, "fix", "ze show plugin list")
+			panic("BUG: rib command " + c.name + " registered twice: " + err.Error())
 		}
 	}
 	// The grammar is the model's, not this sentence's: ze-rib-cmd.yang

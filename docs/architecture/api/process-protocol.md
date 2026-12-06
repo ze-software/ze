@@ -5314,7 +5314,8 @@ while foreign `external` programs hold none of those grants even if their
 endpoint name matches a compiled-in plugin. Per-process runtime ledgers
 (`metrics-publish`, `report-issue`, `release-cached`) remain keyed on the
 endpoint name (`proc.Name()`).
-<!-- source: internal/component/iface/cmd/owned_devices.go -- init, ownedBridgesReplaceHandler -->
+<!-- source: internal/component/iface/cmd/register_owned_devices.go -- init -->
+<!-- source: internal/component/iface/cmd/owned_devices.go -- ownedBridgesReplaceHandler -->
 <!-- source: internal/component/firewall/register_contribution.go -- init, tablesReplaceHandler -->
 
 | Method | Request | Result | Startup admission |

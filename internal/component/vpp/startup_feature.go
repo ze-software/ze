@@ -1,4 +1,5 @@
 // Design: docs/research/vpp-deployment-reference.md -- registered startup requirements
+// Related: register_startup_feature.go -- RegisterStartupFeature initialization boundary
 // Related: startupconf.go -- renders the selected immutable requirements
 
 package vpp
@@ -14,7 +15,6 @@ import (
 	"go.fd.io/govpp/api"
 
 	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/naming"
 	"github.com/ze-software/ze/internal/core/opererr"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -49,23 +49,18 @@ type startupFeatureRegistry struct {
 
 var startupFeatures startupFeatureRegistry
 
-// RegisterStartupFeature registers a startup requirement from the package
-// owning the feature. The VPP component never names its consumers. Call from
-// init before the plugin registry is sealed; safe for concurrent registration.
-func RegisterStartupFeature(name string, input StartupFeature) error {
-	if err := startupFeatures.register(name, input, func(root string) error {
-		return registry.AddConfigRead(componentVPP, root)
-	}); err != nil {
-		return err
+func (r *startupFeatureRegistry) checkUnusedLocked(name string) error {
+	if _, exists := r.features[name]; exists {
+		return fmt.Errorf("VPP startup feature %q is already registered", name)
 	}
-	if input.Runtime == nil {
-		return nil
+	return nil
+}
+
+func (r *startupFeatureRegistry) insertLocked(name string, feature startupFeature) {
+	if r.features == nil {
+		r.features = make(map[string]startupFeature)
 	}
-	feature, err := newStartupFeature(name, input)
-	if err != nil {
-		return err
-	}
-	return registerStartupDoctor(name, feature)
+	r.features[name] = feature
 }
 
 func (r *startupFeatureRegistry) register(name string, input StartupFeature, addRead func(string) error) error {
@@ -75,18 +70,15 @@ func (r *startupFeatureRegistry) register(name string, input StartupFeature, add
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, exists := r.features[name]; exists {
-		return fmt.Errorf("VPP startup feature %q is already registered", name)
+	if err := r.checkUnusedLocked(name); err != nil {
+		return err
 	}
 	for _, root := range feature.reads {
 		if err := addRead(root); err != nil {
 			return err
 		}
 	}
-	if r.features == nil {
-		r.features = make(map[string]startupFeature)
-	}
-	r.features[name] = feature
+	r.insertLocked(name, feature)
 	return nil
 }
 

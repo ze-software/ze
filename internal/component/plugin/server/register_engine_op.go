@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -195,4 +196,19 @@ func (s *Server) runProcessGenerationCleanups(proc *process.Process) {
 	for _, cleanup := range hooks {
 		cleanup(s, proc)
 	}
+}
+
+// RegisterProcessGenerationReady adds an owner's post-startup generation-ready
+// hook from init. Safe for concurrent use; registration is refused after
+// registry.Seal.
+func RegisterProcessGenerationReady(ready ProcessGenerationReady) error {
+	return registry.WithRegistration("process generation ready", callsite.Package(2), func() error {
+		if ready == nil {
+			return errors.New("process generation ready has no handler")
+		}
+		engineOperationMu.Lock()
+		defer engineOperationMu.Unlock()
+		processGenerationReady = append(processGenerationReady, ready)
+		return nil
+	})
 }

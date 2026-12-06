@@ -11,7 +11,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
-	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -50,10 +49,7 @@ func registerCommunityCommands() {
 	}
 	for _, c := range cmds {
 		if err := registerCommand(c.name, c.help, c.handler); err != nil {
-			registry.RecordSetup("bgp-rib", registry.SetupFailedSoft,
-				"community command registration failed ("+c.name+"): "+err.Error()+"; run ze show plugin list")
-			logger().Warn("community command registration failed",
-				"code", "doctor-plugin-setup-failed", "command", c.name, "error", err, "fix", "ze show plugin list")
+			panic("BUG: rib command " + c.name + " registered twice: " + err.Error())
 		}
 	}
 }
