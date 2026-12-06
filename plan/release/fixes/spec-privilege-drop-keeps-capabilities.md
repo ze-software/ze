@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | daemon |
 | Release reason | Correctness defect in the shipped binary: a daemon started as root with `ze.user` set drops every capability at the user switch, so every feature that needs CAP_NET_ADMIN, CAP_NET_RAW or CAP_BPF fails after start. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 1/3 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |

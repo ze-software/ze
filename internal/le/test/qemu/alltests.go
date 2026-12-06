@@ -403,6 +403,13 @@ var integrationPackages = []string{
 	// refused, BLKPG_RESIZE_PARTITION taken, the filesystem resized into it)
 	// and reads the kernel's partition after every stop of the table rewrite.
 	"./internal/core/gptdisk",
+	// Added 2026-12-06 with drop_integration_linux_test.go, which proves
+	// privilege.Drop retains and narrows privilege.DaemonCapabilities across
+	// all OS threads (including locked worker threads), propagates them to
+	// forked children via ambient capabilities, allows post-drop XFRM installs,
+	// preserves restricted subsets, and refuses before setuid under locking
+	// securebits.
+	"./internal/core/privilege",
 }
 
 // excludedIntegrationPackages names a package that holds integration tests and
