@@ -1683,7 +1683,10 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 	requiresResolution := admission.requiresResolution()
 	recordSideEffects := admission.recordsSideEffects()
 	var candidates []*Candidate
-	var unresolved []unresolvedCandidate
+	// Stack-backed: most prefixes have at most a few excluded paths across peers,
+	// so keeping unresolved on the stack avoids heap churn on unreachable routes.
+	var unresolvedBuf [4]unresolvedCandidate
+	unresolved := unresolvedBuf[:0]
 	var unresolvedSRv6 []unresolvedCandidate
 	var selfExcluded []unresolvedCandidate
 	// Loaded ONCE, so every candidate for this prefix is judged against the same
@@ -1694,6 +1697,9 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 	// Stack-backed: a prefix carries one to a few paths per peer, so the common
 	// case appends without allocating. A peer with more paths grows it once.
 	var pathsArray [4]storage.PrefixPath
+	// Populated on the stack so candidates rejected by next-hop or SRv6 SID
+	// admission never heap-allocate a Candidate.
+	var scratch Candidate
 	// One receive-gate question per admitted path, asked for the whole
 	// selection at once: a gate owner in another process answers one command.
 	var gate *candidateGate
@@ -1722,56 +1728,56 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 			admitted, selfNH := r.candidateAdmittedWithSelf(fam, peerRIB, path.Entry, selfNextHops)
 			if !admitted {
 				if recordSideEffects && selfNH.IsValid() {
+					// Leave displayPrefix empty; reconcilePrefixRoute formats
+					// pfx lazily only when the entry is tracked within the cap.
 					selfExcluded = append(selfExcluded, unresolvedCandidate{
-						owner:         owner,
-						peerAddr:      peerRIB.PeerAddr(),
-						pathID:        path.PathID,
-						addPath:       peerAddPath,
-						displayPrefix: pfx.String(),
-						nextHop:       selfNH,
+						owner:    owner,
+						peerAddr: peerRIB.PeerAddr(),
+						pathID:   path.PathID,
+						addPath:  peerAddPath,
+						nextHop:  selfNH,
 					})
 				}
 				path.Release()
 				continue
 			}
-			c := r.extractCandidate(fam, owner, peer, peerRIB.PeerAddr(), path.Entry)
-			c.PathID = path.PathID
-			c.AddPath = peerAddPath
-			c.entry, c.labelHandle = path.Entry, path.Labels
+			r.extractCandidateInto(&scratch, fam, owner, peer, peerRIB.PeerAddr(), path.Entry)
+			scratch.PathID = path.PathID
+			scratch.AddPath = peerAddPath
+			scratch.entry, scratch.labelHandle = path.Entry, path.Labels
 			if requiresResolution {
 				// RFC 4271 Section 9.1.2: forwarding feasibility precedes ranking.
-				if !r.candidateNextHopResolved(fam, pfx, c) {
+				if !r.candidateNextHopResolved(fam, pfx, &scratch) {
 					if recordSideEffects {
 						unresolved = append(unresolved, unresolvedCandidate{
-							owner:         owner,
-							peerAddr:      peerRIB.PeerAddr(),
-							pathID:        path.PathID,
-							addPath:       peerAddPath,
-							displayPrefix: pfx.String(),
-							nextHop:       entryNextHopAddr(fam, path.Entry),
+							owner:    owner,
+							peerAddr: peerRIB.PeerAddr(),
+							pathID:   path.PathID,
+							addPath:  peerAddPath,
+							nextHop:  entryNextHopAddr(fam, path.Entry),
 						})
 					}
 					path.Release()
 					continue
 				}
 				// RFC 9252 Sections 5 and 6: SRv6 Service SID resolvability precedes ranking.
-				if sid, ok := r.candidateSRv6SIDResolved(fam, pfx, nil, c); !ok {
+				if sid, ok := r.candidateSRv6SIDResolved(fam, pfx, nil, &scratch); !ok {
 					if recordSideEffects {
 						r.incSRv6UnresolvableExclusions(fam)
 						unresolvedSRv6 = append(unresolvedSRv6, unresolvedCandidate{
-							owner:         owner,
-							peerAddr:      peerRIB.PeerAddr(),
-							pathID:        path.PathID,
-							addPath:       peerAddPath,
-							displayPrefix: pfx.String(),
-							nextHop:       sid,
+							owner:    owner,
+							peerAddr: peerRIB.PeerAddr(),
+							pathID:   path.PathID,
+							addPath:  peerAddPath,
+							nextHop:  sid,
 						})
 					}
 					path.Release()
 					continue
 				}
 			}
-			candidates = append(candidates, c)
+			accepted := scratch
+			candidates = append(candidates, &accepted)
 			if gate != nil {
 				gate.queries = append(gate.queries, ribevents.EligibilityQuery{
 					Route: ribevents.ValidationRoute{Peer: peer, PeerOwner: path.Entry.SourcePeerOwner(), ConnectionID: path.Entry.SourceConnectionID(), Family: fam, Prefix: pfx, PathID: path.PathID},
@@ -1784,7 +1790,13 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 		candidates = gate.filter(candidates)
 	}
 	if requiresResolution {
-		candidates, unresolved, unresolvedSRv6, selfExcluded = r.appendManualCandidatesLocked(candidates, unresolved, unresolvedSRv6, selfExcluded, fam, pfx, selfNextHops, admission)
+		if len(r.ribInPool[bgpProtocolID]) > 0 {
+			var manualUnresolved, manualSRv6, manualSelf []unresolvedCandidate
+			candidates, manualUnresolved, manualSRv6, manualSelf = r.appendManualCandidatesLocked(candidates, nil, nil, nil, fam, pfx, selfNextHops, admission)
+			unresolved = append(unresolved, manualUnresolved...)
+			unresolvedSRv6 = append(unresolvedSRv6, manualSRv6...)
+			selfExcluded = append(selfExcluded, manualSelf...)
+		}
 	}
 	if recordSideEffects {
 		r.unresolvedNextHops.reconcilePrefixRoute(fam, pfx, unresolved)
@@ -1819,13 +1831,15 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 	requiresResolution := admission.requiresResolution()
 	recordSideEffects := admission.recordsSideEffects()
 	var candidates []*Candidate
-	var unresolved []unresolvedCandidate
+	var unresolvedBuf [4]unresolvedCandidate
+	unresolved := unresolvedBuf[:0]
 	var unresolvedSRv6 []unresolvedCandidate
 	var selfExcluded []unresolvedCandidate
 	selfNextHops := r.selfNextHops.Load()
 	// Stack-backed for the same reason gatherPrefixCandidatesLocked's is.
 	var pathsArray [4]storage.PrefixPath
 	var nlriBuf [opaqueKeyOctetsInline]byte
+	var scratch Candidate
 	for owner, peerRIB := range r.bgpPeers {
 		peer, known := r.peerAddressLocked(owner)
 		if !known {
@@ -1866,14 +1880,14 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 				continue
 			}
 			// The exact owner selects metadata; the address is observed data.
-			c := r.extractCandidate(fam, owner, peer, peerRIB.PeerAddr(), path.Entry)
-			c.PathID = path.PathID
-			c.AddPath = peerAddPath
-			c.Route = path.Route
-			c.entry, c.labelHandle = path.Entry, path.Labels
+			r.extractCandidateInto(&scratch, fam, owner, peer, peerRIB.PeerAddr(), path.Entry)
+			scratch.PathID = path.PathID
+			scratch.AddPath = peerAddPath
+			scratch.Route = path.Route
+			scratch.entry, scratch.labelHandle = path.Entry, path.Labels
 			if requiresResolution {
 				// RFC 4271 Section 9.1.2: forwarding feasibility precedes ranking.
-				if !r.candidateNextHopResolved(fam, netip.Prefix{}, c) {
+				if !r.candidateNextHopResolved(fam, netip.Prefix{}, &scratch) {
 					if recordSideEffects {
 						unresolved = append(unresolved, unresolvedCandidate{
 							owner:         owner,
@@ -1888,7 +1902,7 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 					continue
 				}
 				// RFC 9252 Sections 5 and 6: SRv6 Service SID resolvability precedes ranking.
-				if sid, ok := r.candidateSRv6SIDResolved(fam, netip.Prefix{}, nlri, c); !ok {
+				if sid, ok := r.candidateSRv6SIDResolved(fam, netip.Prefix{}, nlri, &scratch); !ok {
 					if recordSideEffects {
 						r.incSRv6UnresolvableExclusions(fam)
 						unresolvedSRv6 = append(unresolvedSRv6, unresolvedCandidate{
@@ -1904,7 +1918,8 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 					continue
 				}
 			}
-			candidates = append(candidates, c)
+			accepted := scratch
+			candidates = append(candidates, &accepted)
 		}
 	}
 	if recordSideEffects {
@@ -1988,7 +2003,16 @@ func (r *RIBManager) candidateAdmittedWithSelf(fam family.Family, peerRIB *stora
 // observed address and cached canonical spelling. Passive fixtures can carry
 // unrecorded entries: that zero is not promoted into source authority.
 func (r *RIBManager) extractCandidate(fam family.Family, owner uint64, peerAddr netip.Addr, peerStr string, entry storage.RouteEntry) *Candidate {
-	c := &Candidate{
+	var c Candidate
+	r.extractCandidateInto(&c, fam, owner, peerAddr, peerStr, entry)
+	return &c
+}
+
+// extractCandidateInto populates dst from a RouteEntry by reading pool handles.
+// Populating a caller-owned Candidate avoids a heap allocation when admission
+// rejects the candidate before it joins the returned slice.
+func (r *RIBManager) extractCandidateInto(dst *Candidate, fam family.Family, owner uint64, peerAddr netip.Addr, peerStr string, entry storage.RouteEntry) {
+	*dst = Candidate{
 		origin:           candidateOriginFor(entry),
 		storeOwner:       owner,
 		Family:           fam,
@@ -2003,40 +2027,40 @@ func (r *RIBManager) extractCandidate(fam family.Family, owner uint64, peerAddr 
 	// Protocol metadata comes from this exact containing observation. The
 	// original entry owner above remains the only source provenance fact.
 	if meta := r.peerMeta[owner]; meta != nil {
-		c.PeerASN = meta.PeerASN
-		c.LocalASN = meta.LocalASN
+		dst.PeerASN = meta.PeerASN
+		dst.LocalASN = meta.LocalASN
 	}
 
 	b := entry.GetBundle()
 	// RFC 7611 Section 3: record ACCEPT_OWN community presence for VPN-IP selection.
-	c.HasAcceptOwn = entryHasAcceptOwn(b)
+	dst.HasAcceptOwn = entryHasAcceptOwn(b)
 
 	if b.HasLocalPref() {
 		if data, err := pool.LocalPref.Get(b.LocalPref); err == nil {
 			if v, ok := formatUint32Attr(data); ok {
-				c.LocalPref = v
+				dst.LocalPref = v
 			}
 		}
 	}
 
 	if entry.HasASPath() {
-		c.ASPathHandle = entry.ASPath
+		dst.ASPathHandle = entry.ASPath
 		if data, err := pool.ASPath.Get(entry.ASPath); err == nil {
-			c.ASPathLen = asPathLength(data)
-			c.FirstAS = firstASInPath(data)
+			dst.ASPathLen = asPathLength(data)
+			dst.FirstAS = firstASInPath(data)
 		}
 	}
 
 	if b.HasOrigin() {
 		if data, err := pool.Origin.Get(b.Origin); err == nil && len(data) > 0 {
-			c.Origin = attribute.Origin(data[0])
+			dst.Origin = attribute.Origin(data[0])
 		}
 	}
 
 	if b.HasMED() {
 		if data, err := pool.MED.Get(b.MED); err == nil {
 			if v, ok := formatUint32Attr(data); ok {
-				c.MED = v
+				dst.MED = v
 			}
 		}
 	}
@@ -2044,7 +2068,7 @@ func (r *RIBManager) extractCandidate(fam family.Family, owner uint64, peerAddr 
 	if b.HasOriginatorID() {
 		if data, err := pool.OriginatorID.Get(b.OriginatorID); err == nil {
 			if addr, ok := netip.AddrFromSlice(data); ok {
-				c.OriginatorIP = addr
+				dst.OriginatorIP = addr
 			}
 		}
 	}
@@ -2054,10 +2078,10 @@ func (r *RIBManager) extractCandidate(fam family.Family, owner uint64, peerAddr 
 	// the PEER's identifier, RemoteRouterID, and never RouterID: that one is
 	// this speaker's own, so every candidate carried it, the step tied on every
 	// comparison, and selection fell through to step g).
-	if !c.OriginatorIP.IsValid() {
+	if !dst.OriginatorIP.IsValid() {
 		if meta := r.peerMeta[owner]; meta != nil && meta.RemoteRouterID != 0 {
 			id := meta.RemoteRouterID
-			c.OriginatorIP = netip.AddrFrom4([4]byte{byte(id >> 24), byte(id >> 16), byte(id >> 8), byte(id)})
+			dst.OriginatorIP = netip.AddrFrom4([4]byte{byte(id >> 24), byte(id >> 16), byte(id >> 8), byte(id)})
 		}
 	}
 
@@ -2069,9 +2093,9 @@ func (r *RIBManager) extractCandidate(fam family.Family, owner uint64, peerAddr 
 		// defect rather than a wire condition. Leaving the count at zero would
 		// say "no CLUSTER_LIST" and win the step outright, so a value this
 		// speaker cannot read saturates and loses it instead.
-		c.ClusterListEntries = clusterListEntriesMax
+		dst.ClusterListEntries = clusterListEntriesMax
 		if data, err := pool.ClusterList.Get(b.ClusterList); err == nil {
-			c.ClusterListEntries = clusterListEntries(data)
+			dst.ClusterListEntries = clusterListEntries(data)
 		}
 	}
 
@@ -2083,19 +2107,17 @@ func (r *RIBManager) extractCandidate(fam family.Family, owner uint64, peerAddr 
 	// never touch it. Best path sees the higher of the two. The received case
 	// binds only "A BGP speaker that has advertised the Long-Lived Graceful
 	// Restart Capability to a neighbor", which the GR ingress step checked.
-	c.StaleLevel = storage.AdvertisedStaleLevel(entry.StaleLevel, entry.ReceivedLLGRStale)
+	dst.StaleLevel = storage.AdvertisedStaleLevel(entry.StaleLevel, entry.ReceivedLLGRStale)
 
-	c.AIGP, c.HasAIGP = entryAIGP(entry)
+	dst.AIGP, dst.HasAIGP = entryAIGP(entry)
 
 	// RFC 7311 Sections 4.1 and 4.2 use the selected family's next hop,
 	// including MP_REACH_NLRI, with the received metric kept separate.
 	if nextHop := entryNextHopAddr(fam, entry); nextHop.IsValid() {
 		if distance := r.igpDistance(nextHop); distance.Resolved {
-			c.IGPCost = distance.Cost
+			dst.IGPCost = distance.Cost
 		}
 	}
-
-	return c
 }
 
 const (

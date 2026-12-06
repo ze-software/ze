@@ -59,6 +59,8 @@ type unresolvedEntryValue struct {
 
 // unresolvedCandidate carries one forwarding candidate excluded by
 // candidateNextHopResolved into unresolvedNextHopTracker.reconcileRoute.
+// When displayPrefix is empty on a CIDR route, reconcileRoute formats
+// route.prefix lazily only if the entry is stored within the tracker cap.
 type unresolvedCandidate struct {
 	owner         uint64
 	peerAddr      string
@@ -158,7 +160,8 @@ func (t *unresolvedNextHopTracker) reconcileRoute(route unresolvedRouteKey, excl
 		t.byRoute = make(map[unresolvedRouteKey][]unresolvedEntryKey)
 	}
 
-	newKeys := make([]unresolvedEntryKey, 0, len(excluded))
+	var newKeys []unresolvedEntryKey
+	var prefixDisplay string
 	for _, ex := range excluded {
 		k := unresolvedEntryKey{
 			route:    route,
@@ -167,17 +170,34 @@ func (t *unresolvedNextHopTracker) reconcileRoute(route unresolvedRouteKey, excl
 			pathID:   ex.pathID,
 			addPath:  ex.addPath,
 		}
-		val := unresolvedEntryValue{
-			displayPrefix: ex.displayPrefix,
-			nextHop:       ex.nextHop,
+		existing, exists := t.entries[k]
+		canTrack := exists
+		if !canTrack {
+			canTrack = len(t.entries) < maxTrackedUnresolvedNextHops
 		}
-		if _, exists := t.entries[k]; exists {
-			t.entries[k] = val
-			newKeys = append(newKeys, k)
-			continue
-		}
-		if len(t.entries) < maxTrackedUnresolvedNextHops {
-			t.entries[k] = val
+		if canTrack {
+			if newKeys == nil {
+				if cap(oldKeys) >= len(excluded) {
+					clear(oldKeys[:cap(oldKeys)])
+					newKeys = oldKeys[:0]
+				} else {
+					newKeys = make([]unresolvedEntryKey, 0, len(excluded))
+				}
+			}
+			displayPrefix := ex.displayPrefix
+			if displayPrefix == "" && exists {
+				displayPrefix = existing.displayPrefix
+			}
+			if displayPrefix == "" && route.prefix.IsValid() {
+				if prefixDisplay == "" {
+					prefixDisplay = route.prefix.String()
+				}
+				displayPrefix = prefixDisplay
+			}
+			t.entries[k] = unresolvedEntryValue{
+				displayPrefix: displayPrefix,
+				nextHop:       ex.nextHop,
+			}
 			newKeys = append(newKeys, k)
 			continue
 		}
@@ -185,7 +205,9 @@ func (t *unresolvedNextHopTracker) reconcileRoute(route unresolvedRouteKey, excl
 	}
 
 	if len(newKeys) == 0 {
-		delete(t.byRoute, route)
+		if len(oldKeys) != 0 {
+			delete(t.byRoute, route)
+		}
 	} else {
 		t.byRoute[route] = newKeys
 	}
