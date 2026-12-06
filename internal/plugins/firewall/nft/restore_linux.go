@@ -466,7 +466,7 @@ func nftRestoreRejected(err error) bool {
 	if kernel.Sequence == 0 {
 		return false
 	}
-	_, authentic := kernel.Err.(unix.Errno)
+	_, authentic := errors.AsType[unix.Errno](kernel.Err)
 	return authentic
 }
 

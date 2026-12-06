@@ -280,7 +280,7 @@ func TestNftRestoreFirstLiveRestoreResolvesEmptyPriorReceiptAfterLostAck(t *test
 // PREVENTS: An abandoned candidate being flushed by a later owner.
 func TestNftRefusedPreparationDiscardsItsBatch(t *testing.T) {
 	var submitted []string
-	dial := func(messages []netlink.Message) ([]netlink.Message, error) {
+	dial := func(messages []netlink.Message) ([]netlink.Message, error) { //nolint:unparam // the netlink dial hook's signature; this fake answers no reply
 		for _, message := range messages {
 			const newTable netlink.HeaderType = (unix.NFNL_SUBSYS_NFTABLES << 8) | unix.NFT_MSG_NEWTABLE
 			if message.Header.Type != newTable {

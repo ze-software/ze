@@ -556,13 +556,15 @@ func TestNativeAccessPersistentTimeoutStillVisitsOtherResources(t *testing.T) {
 		if err := rig.backend.Close(); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("persistent native timeout: %v", err)
 		}
+		// The bounded caller timed out; let the native worker finish its turn,
+		// including the sibling's attempt, before reading what it wrote.
+		synctest.Wait()
 		if rig.aliases[sibling] != 1 {
 			t.Fatalf("persistent native timeout starved its retained sibling: blocked=%s sibling=%s attempts=%v", blocked, sibling, rig.aliases)
 		}
 		if rig.closes != 0 {
 			t.Fatal("backend closed before the blocked owner retired")
 		}
-		synctest.Wait() // Finish the second fake syscall before the cleanup retry.
 		rig.aliasFirst = false
 		rig.aliasTimeout = ""
 		rig.aliasNoWrite = false
