@@ -18,12 +18,12 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestHandleUpdateTextWithheldWithdrawalIsDoneAndNamed drives the answer an
@@ -61,4 +61,39 @@ func TestHandleUpdateTextWithheldWithdrawalIsDoneAndNamed(t *testing.T) {
 	require.Len(t, result.Warnings, 1, "the reason reaches the operator")
 	assert.Contains(t, result.Warnings[0], "10.0.0.2", "and it names the peer nothing was written to")
 	assert.Contains(t, result.Warnings[0], "withdrawal withheld")
+}
+
+// TestHandleUpdateTextHeldForRIBWithdrawalIsDoneAndNamed verifies Item 15 /
+// AC-16: a direct withdrawal held back because the RIB's selected route holds
+// the prefix on the peer returns `done` with a warning naming the peer, prefix,
+// and RIB ownership, never a hard failure and never rewritten into
+// route.ErrWithdrawWithheld.
+//
+// VALIDATES: route.ErrWithdrawHeldForRIB from the reactor answers `done`,
+// counts the withdrawal, and preserves its distinct RIB-held warning text.
+// PREVENTS: a RIB-held direct withdrawal failing the command or conflating
+// route.ErrWithdrawHeldForRIB with route.ErrWithdrawWithheld.
+func TestHandleUpdateTextHeldForRIBWithdrawalIsDoneAndNamed(t *testing.T) {
+	reactor := &mockReactorBatch{
+		withdrawError: fmt.Errorf("%w: ipv4/unicast, peer 10.0.0.2, prefix 1.1.0.0/24", route.ErrWithdrawHeldForRIB),
+	}
+	ctx := &pluginserver.CommandContext{
+		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
+		Peer:   "10.0.0.2",
+	}
+
+	resp, err := handleUpdateText(ctx, []string{"nlri", "del", "1.1.0.0/24"})
+
+	require.NoError(t, err, "a RIB-held direct withdrawal is a warning on done, not a command failure")
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusDone, resp.Status)
+
+	result, ok := resp.Data.(*plugin.RouteResult)
+	require.True(t, ok, "the answer carries the route result the warning rides on")
+	assert.Equal(t, uint32(1), result.Withdrawn)
+	require.Len(t, result.Warnings, 1)
+	assert.Contains(t, result.Warnings[0], "10.0.0.2")
+	assert.Contains(t, result.Warnings[0], "1.1.0.0/24")
+	assert.Contains(t, result.Warnings[0], "RIB's selected route")
+	assert.NotContains(t, result.Warnings[0], "withdrawal withheld", "must stay distinct from ErrWithdrawWithheld")
 }

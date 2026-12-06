@@ -538,7 +538,10 @@ Routes in transit can be managed via cache commands:
 For ordinary BGP transit, explicitly attach the same `bgp-rib` process to the
 source and destination peers. The source grants received UPDATEs and state;
 the destination grants state, received refresh and sent UPDATE observations,
-plus permission to send UPDATEs. The RIB advertises the selected learned
+plus permission to send UPDATEs. A peer carrying `rib { to disable; }` grants
+no received UPDATEs to the RIB and is not refused for it: `validateDisseminationProcess`
+treats `rib to disable` as an explicit opt-out of the source half for the
+ordinary role holder. The RIB advertises the selected learned
 route. Each destination also needs an export policy for learned routes;
 an absent export policy rejects them. Local origins keep their separate
 policy rules.

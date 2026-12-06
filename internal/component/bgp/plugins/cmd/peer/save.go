@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/cli"
@@ -17,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -41,9 +43,22 @@ const (
 // is silent in both directions: SetValue CREATES the path it is given, so a
 // misspelled level writes a peer into a container the loader never reads.
 const (
-	configRootBGP  = "bgp"
-	configListPeer = "peer"
+	configRootBGP         = "bgp"
+	configListPeer        = "peer"
+	configRootBus         = "bus"
+	configListParticipant = "participant"
+	configContainerRIB    = "rib"
+	configLeafRIBTo       = "to"
+	configLeafRIBFrom     = "from"
 )
+
+// createdPeerRIBProvider is the narrow optional reactor capability satisfied
+// by *reactorAPIAdapter to query a runtime-created peer's inherited RIB
+// exchange policy and canonical bus path when persisting it to config (C-9).
+type createdPeerRIBProvider interface {
+	CreatedPeerInheritedRIB(addr netip.Addr) (plugin.BusRIBConfig, string, bool)
+	CreatedPeerBusPath(addr netip.Addr) (string, bool)
+}
 
 var (
 	errSaveTakesNoSelector = errors.New("update bgp config takes no selector: it writes the whole running peer set")
@@ -121,6 +136,16 @@ func handleBgpPeerSave(ctx *pluginserver.CommandContext, validated command.Valid
 		return &plugin.Response{Status: plugin.StatusError, Error: tb.Err(err).String()}, err
 	}
 
+	if err := writeCreatedPeerInheritedRIB(ed, ctx.Reactor(), running, added); err != nil {
+		opErr := opererr.Wrap(
+			err,
+			"cannot write inherited RIB policy for saved peer",
+			"saving a runtime-created peer failed while updating its central bus participant rib block",
+			"inspect `show config running` and re-run `update bgp config`",
+		)
+		return plugin.OperatorErrorResponse(opErr), opErr
+	}
+
 	if _, err := ed.Save(); err != nil {
 		var tb textbuf.Buffer
 		return &plugin.Response{
@@ -180,6 +205,82 @@ func savePeerSet(ed *cli.Editor, running, onFile map[string]map[string]any) (add
 	}
 
 	return added, removed, nil
+}
+
+// writeCreatedPeerInheritedRIB persists each newly saved created peer's
+// inherited `rib { to ...; from ...; }` lines as its central
+// `bus { participant <path> { rib { ... } } }` entry so the saved config loads
+// back to the same RIB exchange policy (C-9).
+func writeCreatedPeerInheritedRIB(ed *cli.Editor, r plugin.ReactorLifecycle, running map[string]map[string]any, added []string) error {
+	provider, ok := r.(createdPeerRIBProvider)
+	if !ok {
+		return nil
+	}
+	for _, name := range added {
+		addrText := peerRemoteAddress(running[name])
+		if addrText == "" {
+			continue
+		}
+		addr, err := netip.ParseAddr(addrText)
+		if err != nil {
+			continue
+		}
+		ribCfg, _, hasRIB := provider.CreatedPeerInheritedRIB(addr)
+		if !hasRIB {
+			continue
+		}
+		if ribCfg.IsEmpty() {
+			continue
+		}
+		busPath, hasPath := provider.CreatedPeerBusPath(addr)
+		if !hasPath || busPath == "" {
+			busPath = "/" + configRootBGP + "/" + configListPeer + "/" + name
+		}
+		if err := writeParticipantRIBEntry(ed, busPath, ribCfg); err != nil {
+			return fmt.Errorf("write inherited rib for peer %s (%s): %w", name, busPath, err)
+		}
+	}
+	return nil
+}
+
+func writeParticipantRIBEntry(ed *cli.Editor, busPath string, ribCfg plugin.BusRIBConfig) error {
+	existing := existingParticipantRIB(ed, busPath)
+	path := []string{configRootBus, configListParticipant, busPath, configContainerRIB}
+	if ribCfg.To != "" && existing.To == "" {
+		if err := ed.SetValue(path, configLeafRIBTo, ribCfg.To); err != nil {
+			return fmt.Errorf("%s: %w", configLeafRIBTo, err)
+		}
+	}
+	if ribCfg.From != "" && existing.From == "" {
+		if err := ed.SetValue(path, configLeafRIBFrom, ribCfg.From); err != nil {
+			return fmt.Errorf("%s: %w", configLeafRIBFrom, err)
+		}
+	}
+	return nil
+}
+
+func existingParticipantRIB(ed *cli.Editor, busPath string) plugin.BusRIBConfig {
+	busTree := ed.Tree().GetContainer(configRootBus)
+	if busTree == nil {
+		return plugin.BusRIBConfig{}
+	}
+	partTree := busTree.GetList(configListParticipant)[busPath]
+	// refuse-by-default: guards writeParticipantRIBEntry -- no existing central participant entry for busPath means no pre-written rib lines to preserve.
+	if partTree == nil {
+		return plugin.BusRIBConfig{}
+	}
+	ribTree := partTree.GetContainer(configContainerRIB)
+	if ribTree == nil {
+		return plugin.BusRIBConfig{}
+	}
+	var out plugin.BusRIBConfig
+	if v, ok := ribTree.Get(configLeafRIBTo); ok {
+		out.To = v
+	}
+	if v, ok := ribTree.Get(configLeafRIBFrom); ok {
+		out.From = v
+	}
+	return out
 }
 
 // checkOnePeer refuses a name the file and the running configuration give to

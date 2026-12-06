@@ -50,9 +50,9 @@ GR addresses each of them with its own purge and release.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
-| The direct rail keeps a per-peer record of what each process announced on it, and nothing reads that record when a session comes up. `directOriginTable` holds, per Peer incarnation and per participant, the family, NLRI and build of each route a process wrote or queued on the direct rail. A session end removes nothing from it: an entry leaves on an explicit withdrawal, on its process's exit without `keep`, on the peer's removal and at reactor stop. Its readers are the exit cleanup (`endOwner`), the peer removal (`removePeer`), the reactor stop (`clear`) and the refresh's replay offer (`isContributionCurrent`). `restoreConfigured` keeps no record of process routes: it reads the peer's configured routes when a withdrawal is written. | internal/component/bgp/reactor/origin_direct.go directOriginTable, internal/component/bgp/reactor/origin_direct.go recordDirectOrigins, internal/component/bgp/reactor/origin_runtime.go completeOriginPeerRemoval, internal/component/bgp/reactor/peer_removal.go, internal/component/bgp/reactor/replay_transition.go, internal/component/bgp/reactor/peer.go, internal/component/bgp/reactor/peer_static_restore.go restoreConfigured | verified: read the table's type, `record`'s key (`directKeyFor`: the Peer and its `sourceOwner`, which `peer.go` sets once when the Peer is built), `removePeer` and `clear`; searched the reactor for every use of `directOrigins` and found only `endOwner`, `clear`, `removePeer` (from `peer_removal.go`), `isContributionCurrent` (from `replay_transition.go`) and `recordDirectOrigins` (from the announce rail of `reactor_api_batch.go`, the queued announce included); read `restoreConfigured` | 2026-12-04 |
-| The engine delivers a peer's up state to one process at a time and waits for each result, and it tells the reactor that a process acknowledged only when that process's compiled registration declares the peer-up barrier. `onPeerStateChangeTo` calls `AcknowledgePeerUp` and `SignalPeerUpBarrier` for a process `procRequiresPeerUpBarrier` accepts and for no other, and `bgp-rs` is the one plugin that declares `PeerUpBarrier`. The reactor therefore holds no record that the process deciding a peer's ordinary output took the up state: what it holds per session is that the whole notification returned (`Session.awaitPeerUpDeliveryReturn`). | internal/component/bgp/server/events.go onPeerStateChangeTo, internal/component/bgp/server/events.go procRequiresPeerUpBarrier, internal/component/bgp/reactor/doctor_plugin_readiness.go AcknowledgePeerUp, internal/component/bgp/reactor/peer_up_delivery.go awaitPeerUpDeliveryReturn, internal/component/bgp/plugins/rs/register.go | verified: read the delivery loop of `onPeerStateChangeTo` and its two barrier guards, `startEstablishedSession` and `awaitPeerUpDeliveryForMarker`; searched the `register*.go` files of the BGP plugins and of `internal/plugins` for `PeerUpBarrier:` and found `bgp-rs` alone | 2026-12-04 |
-| Only an ordinary owner, or a replay claimant that takes the peer's delivery, stands `bgp-adj-rib-in`'s automatic peer-up replay down. `selectedStatePeer` sets `ordinary-replay-owned` on an UP only when the session is captured and the peer has an ordinary owner, and reads nothing of the peer's bus lines beyond what the owner resolution answered. On an UP that carries neither that advisory nor the reason `attached`, `handleStructuredState` and `handleState` run `runPeerUpReplay` unless `replayDrivenElsewhere` answers that a claimant declared `bgp-peer-up-replay` and is not listed among the event's unheld roles; `signalSessionReady` runs either way. `runPeerUpReplay` relays the stored routes learned from every other peer that `walkReplayRoutes` keeps, which skips FlowSpec copies, ineligible routes, import-filtered routes and routes an applied source policy denies, and then the FlowSpec rules it fetches from the selecting RIB. `request bgp adj-rib-in replay <peer>` relays the same stored routes on an operator's command with no check of the target's bus lines. | internal/component/bgp/server/selected_state.go selectedStatePeer, internal/component/bgp/plugins/adj_rib_in/rib.go handleStructuredState handleState runPeerUpReplay buildReplayRoutes walkReplayRoutes, internal/component/bgp/plugins/adj_rib_in/rib_claims.go replayDrivenElsewhere, internal/component/bgp/plugins/adj_rib_in/rib_commands.go replayCommand | verified: read each function named on 2026-12-05 | 2026-12-05 |
+| The direct rail keeps a per-peer record of what each process announced on it and replays it at session up and on reactor-answered refreshes. `directOriginTable` holds, per Peer incarnation and per participant, the family, NLRI and build of each route a process wrote or queued on the direct rail. A session end removes nothing from it: an entry leaves on an explicit withdrawal, on its process's exit without `keep`, on the peer's removal and at reactor stop. Its readers are session-up replay (`replayDirectOriginsForSession`), reactor-answered refresh and `clear bgp rib out` for `rib from disable` peers (`ResendDirectAndConfiguredForPeer`), condition-flip direct rebuild (`rebuildDirectOriginsForFamily`), exit cleanup (`endOwner`), peer removal (`removePeer`), reactor stop (`clear`) and the refresh's replay offer (`isContributionCurrent`). `restoreConfigured` reads the peer's configured routes when a withdrawal leaves no displaced RIB route. | internal/component/bgp/reactor/origin_direct.go directOriginTable, internal/component/bgp/reactor/peer_initial_sync.go replayDirectOriginsForSession, internal/component/bgp/reactor/reactor_rib_refresh.go ResendDirectAndConfiguredForPeer, internal/component/bgp/reactor/origin_runtime.go completeOriginPeerRemoval, internal/component/bgp/reactor/peer_static_restore.go restoreConfigured | verified: updated with direct session-up replay, reactor refresh, and direct-slot arbitration | 2026-12-06 |
+| The engine delivers a peer's up state to one process at a time and waits for each result, and tracks per-process peer-up delivery on `sessionPluginReadiness` for every process (`BeginPeerUpDelivery`, `EndPeerUpDelivery`, `AcknowledgeProcessPeerUp`) in addition to the peer-up barrier for `bgp-rs`. `offerOriginBatch` waits on the deciding process's acknowledgement (`waitOwnerPeerUp`) for Established sessions while exempting callers currently inside `BeginPeerUpDelivery` so a plugin announcing from its peer-up handler cannot deadlock. | internal/component/bgp/server/events.go deliverPeerState, internal/component/bgp/reactor/doctor_plugin_readiness.go sessionPluginReadiness, internal/component/bgp/reactor/peer_up_delivery.go BeginPeerUpDelivery EndPeerUpDelivery AcknowledgeProcessPeerUp waitOwnerPeerUp, internal/component/bgp/reactor/origin_intake.go offerOriginBatch | verified: read `deliverPeerState` tracker calls and `sessionPluginReadiness` / `waitOwnerPeerUp` | 2026-12-06 |
+| `selectedStatePeer` projects `ordinary-replay-owned`, `rib-from-disable`, and `rib-to-disable` onto captured UP events (and `selectedRefreshPeer` projects `rib-from-disable` onto received ROUTE-REFRESH events). When `rib-from-disable` is set, `bgp-adj-rib-in` skips automatic peer-up replay (stored routes and FlowSpec) while still signaling session ready and refuses `request bgp adj-rib-in replay` for that peer, and `bgp-rib` skips peer-up replay, ROUTE-REFRESH, and `clear bgp rib out` for it. When `rib-to-disable` is set, `bgp-adj-rib-in` purges pre-UP routes, stores nothing from that peer, ignores validation decisions naming it, and treats it as eligible for live forwarding. | internal/component/bgp/server/selected_state.go selectedStatePeer selectedRefreshPeer, internal/component/bgp/plugins/adj_rib_in/rib.go handleStructuredState handleState, internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go routeEligible, internal/component/bgp/plugins/adj_rib_in/rib_commands.go replayCommand, internal/component/bgp/plugins/rib/rib_structured.go handleRefreshStructured | verified: updated with `rib-from-disable` and `rib-to-disable` projection and plugin handlers | 2026-12-06 |
 | Stage 2 projects a participant filter from the current delivery graph. After the startup phases settle, the server refreshes the graph, signals reactor startup completion, then reaches the per-process post-startup fan-out. It starts the fan-out there unless the daemon holds it for the engine's subsystems; then it leaves it owed, and the release starts it after the last subsystem started. | internal/component/plugin/server/startup.go deliverConfigRPCWithCoordinator and signalStartupComplete, internal/component/plugin/server/poststartup.go HoldPostStartup / owePostStartup / releasePostStartup, internal/component/bgp/plugin/register.go OnPostStartup | verified: traced the Stage-2 projection and the actual call order through the reactor’s peer rebuild and StartPeers, and the hold through signalStartupComplete and Engine.Start | 2026-12-04 |
 | A graph swap is serialized, but its participant notifications are enqueued after the swap lock is released. The worker considers running processes with a connection. The SDK stores each filter it receives and then invokes the registered handler after releasing its state lock. | internal/component/plugin/server/delivery_graph.go publishDeliveryGraphPostSwap, internal/component/plugin/server/participant_filter_delivery.go enqueueParticipantFilterPush, pkg/plugin/sdk/sdk_dispatch.go handleParticipantFilter | verified: traced graph publication, recipient selection and the SDK handler | 2026-11-30 |
 | Each running connection receives its current participant projection. Startup and live changes share its delivery slot, and both recheck the installed graph after an acknowledgement. | internal/component/plugin/server/participant_filter_delivery.go settleParticipantFilter and enqueueParticipantFilterPush, pkg/plugin/sdk/sdk_dispatch.go handleParticipantFilter | verified: traced the graph publication, delivery and SDK callback paths | 2026-11-30 |
@@ -3504,12 +3504,25 @@ A supplied receipt number alone grants no authority.
 <!-- source: internal/component/bgp/reactor/origin_receipt.go -- originReceiptStore, issue -->
 
 `getMatchingPeersSel` resolves the selector and sender grants. At the
-Announce/Withdraw batch entry points, an ordinary configured owner with intake
-receives the offer before direct output. The deciding plugin owns retention
-and candidate election. It serializes each exact source/key/scope and refuses
-an older issued generation after a replacement.
+Announce/Withdraw batch entry points, a sender whose compiled bus filter sets
+`rib to disable` (`DeliveryGraph().SenderRIBToDisabled`) makes no offer and
+keeps every target peer on the direct rail for both announce and withdraw,
+whatever the peer's owner state. For every sender keeping `rib to enable`, an
+ordinary configured owner with intake receives the offer before direct output.
+When the target session is already Established, `offerOriginBatch` first waits
+for that deciding process's peer-up acknowledgement (`waitOwnerPeerUp`,
+exempting callers currently inside `BeginPeerUpDelivery`) so an offer is never
+answered before the deciding process has admitted the session. The deciding
+plugin owns retention and candidate election. It serializes each exact
+source/key/scope and refuses an older issued generation after a replacement.
+Concurrent identical offers from the same source join the single in-flight
+`OriginIntake` RPC under a waiter-refcounted context (`issueOrJoin`,
+`inFlightOriginOffer`) without invalidating or withdrawing it, while a
+differing build replaces as before.
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- getMatchingPeersSel -->
 <!-- source: internal/component/bgp/reactor/origin_intake.go -- offerOriginBatch, offerOriginToPeer, withdrawOriginFromPeer -->
+<!-- source: internal/component/bgp/reactor/origin_receipt.go -- issueOrJoin, inFlightOriginOffer -->
+<!-- source: internal/component/bgp/reactor/peer_up_delivery.go -- Session.waitOwnerPeerUp -->
 
 The engine checks receipt freshness before and after the callback. An old
 acknowledgment cannot make a revoked or superseded receipt current. A retained
@@ -3545,15 +3558,24 @@ returned error. A stopped token alone proves neither provider destruction nor
 a joined stop.
 <!-- source: internal/component/bgp/reactor/origin_intake_compensation.go -- compensateOriginIntake, withdrawOriginIntake -->
 
-Explicit RS/RR, received maintenance, source recovery and SENT replay keep
-their existing paths. A fully registered, running owner without the optional
-callback keeps direct origination. API-only/no-RIB peers without an ordinary
-deciding owner also keep direct origination.
+Explicit RS/RR, received maintenance, and source recovery keep their existing
+paths. Direct-origin session-up replay is handled by the reactor from
+`directOriginTable` (`replayDirectOriginsForSession`), while `bgp-rib`'s
+non-selected SENT replay keeps its existing path for peers without `rib from
+disable`; peers with `rib from disable` receive nothing from `bgp-rib`, and the
+reactor answers their ROUTE-REFRESH and `clear bgp rib out` directly. A fully
+registered, running owner without the optional callback keeps direct
+origination. API-only/no-RIB peers without an ordinary deciding owner also keep
+direct origination.
 <!-- source: internal/component/bgp/reactor/origin_intake.go -- originBatchEligible, offerOriginBatch -->
+<!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- Peer.replayDirectOriginsForSession -->
+<!-- source: internal/component/bgp/reactor/reactor_rib_refresh.go -- Reactor.ResendDirectAndConfiguredForPeer -->
 
-An absent, stopped, pre-Stage1 or still-starting configured owner refuses the
-offer before direct output. An unknown capability never establishes legacy
-support.
+For a sender keeping `rib to enable`, an absent, stopped, pre-Stage1 or
+still-starting configured owner refuses the offer before direct output. An
+unknown capability never establishes legacy support. A sender configured with
+`rib to disable` bypasses origin intake and writes directly to the peer
+without offering or requiring the owner to be running.
 <!-- source: internal/component/plugin/server/origin_intake.go -- OriginIntakeOwner -->
 
 `ze-plugin-callback.yang` declares the callback RPC and its nested input. Its
@@ -3612,9 +3634,12 @@ cross-origin preference comparison remain required.
 
 `bgp-rib` registers origin intake with its selected dispatcher. At a destination
 whose explicit grants resolve that running process as the ordinary selecting
-owner, eligible API and admitted redistribution origins enter its scoped
-election beside the learned winner. A peer without an ordinary selecting owner
-keeps direct origination; an absent or unready configured owner refuses intake.
+owner, eligible API and admitted redistribution origins from senders keeping
+`rib to enable` enter its scoped election beside the learned winner. A peer
+without an ordinary selecting owner keeps direct origination; for senders
+keeping `rib to enable`, an absent or unready configured owner refuses intake,
+whereas a sender configured with `rib to disable` keeps direct origination
+regardless of the peer's owner.
 Configured-route restoration, static/default/plugin origination and
 redistribution still require exact original source provenance. SENT state supplies
 no candidate authority.
@@ -3649,8 +3674,9 @@ the old receipt's work, then offers the same original data under a fresh receipt
 to the current deciding process. If that process also ended, the data stays
 parked until the configured provider completes its replacement handshake. A
 provider restart uses this generic registered generation hook, never a plugin
-name branch. Rejected or failed replay is an error. It does not grant direct
-output around the provider.
+name branch. Rejected or failed replay is an error and never grants direct
+output around the provider (direct output around a peer's ordinary owner occurs
+only for a sender whose compiled bus filter sets `rib to disable`).
 
 What happens to the routes an external endpoint originated when its process
 exits is the endpoint's `on-exit` leaf: `withdraw`, the default, or `keep`. The
@@ -3676,20 +3702,34 @@ authorizes a new announcement or a successor's replacement data.
 A newly started producer can replace or withdraw a kept predecessor from the
 same configured source. It MUST use its own live Process token and current grant.
 
-An accepted direct entry carries no ordinary admission. Its trusted registry
-retirement is therefore restricted at the final writer. It cannot withdraw an
-entry now owned by a selecting process. This includes local selected routes
-that have no received source.
+An accepted direct entry carries no ordinary admission. On a peer the RIB also
+feeds, slot ownership at the final writer arbitrates direct routes against the
+RIB's selected output: a direct announce marks the slot `directHeld` and records
+any displaced RIB route (`displacedRIB`), and while `directHeld` stands, the
+RIB's selected writes for that prefix are held back and answered with
+`SelectedHeldBack` (outcome `6`), so a selecting process does not displace a
+standing direct route. A trusted registry retirement cannot withdraw a slot
+owned by a selecting process, and a direct withdrawal meeting a RIB-held
+non-`directHeld` slot is held back without writing to the wire (counted in
+`adjRIBOut.heldForRIB`, logged at Info, and returned as
+`route.ErrWithdrawHeldForRIB`, which `update text` reports as a warning on
+`done`).
 
 The restriction survives synchronous and queued
 maintenance sends, down-peer opQueue entries and policy-removal children. Both
 opQueue drains restore the private restriction at the owned final writer.
 Established publication does not make old queued cleanup own a later selection.
-It supplies no retroactive
-receipt or new selection authority. Current direct withdrawals and explicit
-manual API withdrawals retain their existing behavior.
-<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- initBatchOwner, queueBehindForwards -->
+It supplies no retroactive receipt or new selection authority. When the last
+direct route leaves a `directHeld` slot that recorded a `displacedRIB`, the
+reactor hands the prefix back to the deciding process through prefix-restricted
+`request bgp rib refresh-selected ... prefix <keys>` (writing the held-back
+withdrawal on RPC failure or non-replacement) instead of asking
+`restoreConfigured`; on a slot with no displaced RIB route (including every
+peer with no ordinary owner), direct withdrawals and `restoreConfigured` retain
+their existing behavior and restoration path.
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- initBatchOwner, queueBehindForwards, partitionDirectWithdrawals, handBackDisplacedPrefixes -->
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- allow -->
+<!-- source: internal/component/bgp/reactor/selected_flush.go -- writeSelected, retireSelected -->
 
 Published removal of a producer's send grant removes only that source's actual
 admitted scope. Loss of the deciding destination grants removes that destination

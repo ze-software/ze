@@ -2154,12 +2154,21 @@ configuration file. A commit or a reload whose configuration does not declare a
 created peer keeps it running: the reload leaves the created peers the
 candidate does not name out of the running tree it compares against, so the
 diff plans no removal, and carries them into the tree that replaces it.
+`create bgp peer` accepts `endpoint <name>[,<name>...]` naming one or more bus
+endpoints declared in the running configuration to grant send access to the
+newly created peer beside their written `send` rules (in addition to the
+creating participant's own endpoint); if any named endpoint is not declared in
+the running configuration, the entire command is refused with an operator error
+naming the unknown endpoint and no peer is created. When no bus rule matches a
+created peer's path, the peer inherits its creating endpoint's `rib` lines.
 `update bgp config` (`ze-bgp:peer-save`) takes no selector and makes the file state the whole running set: a created peer is
-written in, and a configured peer that was deleted is taken out.
-<!-- source: internal/component/bgp/plugins/cmd/peer/create.go -- handleBgpPeerCreate -->
+written in (including a central `bus { participant <path> { rib { ... } } }`
+entry when the created peer carries inherited `rib` lines, so the saved config
+loads back to the same RIB exchange policy), and a configured peer that was deleted is taken out.
+<!-- source: internal/component/bgp/plugins/cmd/peer/create.go -- handleBgpPeerCreate, isDeclaredBusEndpoint -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerDelete -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/save.go -- handleBgpPeerSave -->
-<!-- source: internal/component/bgp/reactor/reactor_api.go -- reactorAPIAdapter.ReloadRunning -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/save.go -- handleBgpPeerSave, writeCreatedPeerInheritedRIB -->
+<!-- source: internal/component/bgp/reactor/reactor_api.go -- reactorAPIAdapter.ReloadRunning, reactorAPIAdapter.AddDynamicPeerWithGrant -->
 
 ### Cache Commands (Ze)
 
@@ -2462,7 +2471,9 @@ completion status without interpreting diagnostic-looking result bytes.
 <!-- source: internal/component/cli/client/main.go -- Execute, commandWithFormat -->
 <!-- source: internal/component/cli/client/answer.go -- daemonOutput, newDaemonOutput -->
 
-`clear bgp rib out` and `clear bgp rib advertised` act on the same table in opposite ways. `out` is bgp-rib's replay: it resends what each peer was sent, configured routes included, one family at a time, and brackets each family with a BoRR before and an EoRR after (RFC 7313 Section 4, a locally initiated refresh). The engine sends the two markers only to a peer that advertised Enhanced Route Refresh; a family with nothing in the Adj-RIB-Out gets no bracket. `advertised` is the engine's: it withdraws every route the session's Adj-RIB-Out holds, configured routes included, and forgets the peer's configured set, so a later reload sends it again. The withdrawals take the local withdraw rail, so bgp-rib drops each route from its own copy and a later `out` does not bring it back. A labeled route (RFC 8277, RFC 3107) is withdrawn with the Section 2.4 Compatibility field 0x800000, rebuilt from the table key, which holds no label stack. A family whose key cannot be written back as the withdrawn NLRI is refused by name rather than guessed. A selector that matches no peer is an error.
+`clear bgp rib out` and `clear bgp rib advertised` act on the same table in opposite ways. `out` is bgp-rib's replay: it resends what each peer was sent, configured routes included, one family at a time, and brackets each family with a BoRR before and an EoRR after (RFC 7313 Section 4, a locally initiated refresh). The engine sends the two markers only to a peer that advertised Enhanced Route Refresh; a family with nothing in the Adj-RIB-Out gets no bracket. For peers whose compiled bus filter sets `rib from disable`, `bgp-rib` sends nothing; the command front (`forwardRibClearOut`) also asks the reactor (`ResendRIBFromDisabledPeers` / `ResendRIBFromDisabledPeersFamily`) to resend their configured and standing direct routes (bracketed with engine-owned BoRR/EoRR when negotiated) and sums `resent`, `refused`, and `peers` across both responses (returning the reactor's totals directly if `bgp-rib` is not running and matching `rib from disable` peers were resent). `advertised` is the engine's: it withdraws every route the session's Adj-RIB-Out holds, configured routes included, and forgets the peer's configured set, so a later reload sends it again. The withdrawals take the local withdraw rail, so bgp-rib drops each route from its own copy and a later `out` does not bring it back. A labeled route (RFC 8277, RFC 3107) is withdrawn with the Section 2.4 Compatibility field 0x800000, rebuilt from the table key, which holds no label stack. A family whose key cannot be written back as the withdrawn NLRI is refused by name rather than guessed. A selector that matches no peer is an error.
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- forwardRibClearOut, combineClearOutResults -->
+<!-- source: internal/component/bgp/reactor/reactor_rib_refresh.go -- Reactor.ResendRIBFromDisabledPeers, Reactor.ResendRIBFromDisabledPeersFamily -->
 <!-- source: internal/component/bgp/reactor/reactor_api_advertised.go -- WithdrawAdvertised, adjOutWithdrawalNLRI -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/advertised.go -- handleRibClearAdvertised -->
 

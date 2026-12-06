@@ -791,6 +791,17 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 	if capErr := kernelcap.Refuse(parsedTree); capErr != nil {
 		return withUnwind(fmt.Errorf("reload: kernel capability: %w", capErr), unwindStep{unwindCandidateCleanup, clearCandidate()})
 	}
+	// Refuse changes to any running endpoint's compiled `rib to` BEFORE PKI,
+	// auth, and ReloadConfigWithSelection side effects (C-6, AC-15): routes
+	// already sent by a running endpoint sit on one rail while later withdrawals
+	// would take the other, so flipping `rib to` requires restarting ze.
+	candidateBusCfg, candidateBusErr := zePlugin.ExtractBusConfigFromMap(newTree)
+	if candidateBusErr != nil {
+		return withUnwind(fmt.Errorf("reload: %w", candidateBusErr), unwindStep{unwindCandidateCleanup, clearCandidate()})
+	}
+	if err := s.RefuseChangedEndpointRIBTo(candidateBusCfg); err != nil {
+		return withUnwind(fmt.Errorf("reload: %w", err), unwindStep{unwindCandidateCleanup, clearCandidate()})
+	}
 	// Refuse changes to immutable boot authentication/TLS settings on a running
 	// looking glass or gNMI server BEFORE candidate PKI installation and BEFORE
 	// ReloadConfigWithSelection so zero plugin callbacks run and accepted PKI,

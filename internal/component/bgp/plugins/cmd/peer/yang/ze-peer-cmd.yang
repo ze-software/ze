@@ -8,6 +8,7 @@ module ze-peer-cmd {
     // and delete bgp peer command surface. Its show, create and delete subtrees
     // container-merge onto the show, create and delete verb roots.
     description "BGP peer operations: create, show, delete, and control peer sessions.";
+    revision 2026-12-06 { description "Add endpoint leaf on create bgp peer to grant send access to declared bus endpoints."; }
     revision 2026-12-03 { description "Document the session FSM state, peer lifecycle and current reason on peer inspection commands."; }
     revision 2026-12-01 { description "Declare the address-family view under show bgp family."; }
     revision 2026-11-26 { description "Added hidden show fleet source bgp-peer read-only sample producer."; }
@@ -358,6 +359,13 @@ the graceful restart capability of its OPEN. Absent, the session advertises none
 of UPDATE messages from one per route to one per set of path attributes. Use false for a
 peer that requires one prefix per UPDATE.";
                     ze:help "Group this peer's UPDATEs with other peers, default true";
+                }
+                leaf endpoint {
+                    type string;
+                    description "One or more bus endpoint names, comma separated, granted send access
+to the created peer beside their written send rules. Every named endpoint MUST exist in
+the running configuration, or the command is refused and no peer is created.";
+                    ze:help "Bus endpoint names granted send access, comma separated";
                 }
             }
         }

@@ -1669,6 +1669,15 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 				// reason is the silent no-op this rail must never produce
 				// (ai/rules/principles.md).
 				warnings = append(warnings, fmt.Sprintf("withdraw %v: %s", group.Family, err))
+			case errors.Is(err, route.ErrWithdrawHeldForRIB):
+				// A direct withdrawal met a slot held by the RIB's selected
+				// route with no direct route there (C-12, Item 15, AC-16): the
+				// slot rule held the withdrawal back so the RIB's route stays
+				// advertised. Answer `done` with its own distinct warning
+				// naming the peer and prefix without rewriting it into
+				// route.ErrWithdrawWithheld.
+				var tb textbuf.Buffer
+				warnings = append(warnings, tb.Str("withdraw ").Str(group.Family.String()).Str(": ").Err(err).String())
 			case errors.Is(err, route.ErrNoPeersAcceptedFamily):
 				warnings = append(warnings, fmt.Sprintf("withdraw %v: %s", group.Family, err))
 				continue

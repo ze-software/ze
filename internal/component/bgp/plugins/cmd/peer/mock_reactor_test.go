@@ -67,6 +67,9 @@ type mockReactor struct {
 	}
 	configTree     map[string]any   // returned by GetConfigTree
 	appliedConfigs []map[string]any // captured by ApplyConfigDiff
+	createdGrants  []createdPeerGrantRecord
+	inheritedRIB   map[netip.Addr]plugin.BusRIBConfig
+	createdBusPath map[netip.Addr]string
 	removedPeers   []netip.Addr
 	pausedPeers    []netip.Addr
 	resumedPeers   []netip.Addr
@@ -206,9 +209,45 @@ func (m *mockReactor) RemovePeer(addr netip.Addr) error {
 	return nil
 }
 
+type createdPeerGrantRecord struct {
+	addr             netip.Addr
+	tree             map[string]any
+	createdBy        string
+	grantedEndpoints []string
+}
+
 func (m *mockReactor) AddDynamicPeer(addr netip.Addr, tree map[string]any) error {
+	return m.AddDynamicPeerWithGrant(addr, tree, "", nil)
+}
+
+func (m *mockReactor) AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, createdBy string, grantedEndpoints []string) error {
 	m.appliedConfigs = append(m.appliedConfigs, tree)
+	m.createdGrants = append(m.createdGrants, createdPeerGrantRecord{
+		addr:             addr,
+		tree:             tree,
+		createdBy:        createdBy,
+		grantedEndpoints: append([]string(nil), grantedEndpoints...),
+	})
 	return nil
+}
+
+func (m *mockReactor) CreatedPeerInheritedRIB(addr netip.Addr) (plugin.BusRIBConfig, string, bool) {
+	if len(m.inheritedRIB) == 0 {
+		return plugin.BusRIBConfig{}, "", false
+	}
+	ribCfg, ok := m.inheritedRIB[addr.Unmap()]
+	if !ok || ribCfg.IsEmpty() {
+		return plugin.BusRIBConfig{}, "", false
+	}
+	return ribCfg, "created by test-script", true
+}
+
+func (m *mockReactor) CreatedPeerBusPath(addr netip.Addr) (string, bool) {
+	if len(m.createdBusPath) == 0 {
+		return "", false
+	}
+	path, ok := m.createdBusPath[addr.Unmap()]
+	return path, ok
 }
 
 // BGP reactor stubs (not tracked unless needed).

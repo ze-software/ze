@@ -17,15 +17,30 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // cmdBgpPeerCreate is the path an operator types to reach handleBgpPeerCreate.
 const cmdBgpPeerCreate = "create bgp peer"
+
+// dynamicPeerGrantReactor is the narrow optional reactor capability satisfied
+// by *reactorAPIAdapter to attach creator attribution, inherited RIB exchange
+// policy, and granted send-target endpoints when creating a runtime peer
+// (C-4, C-8, C-9).
+type dynamicPeerGrantReactor interface {
+	AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, createdBy string, grantedEndpoints []string) error
+}
+
+type peerCreateSpec struct {
+	tree      map[string]any
+	endpoints []string
+}
 
 var (
 	errCreateAddress = errors.New("create bgp peer takes one peer address")
@@ -70,12 +85,33 @@ func handleBgpPeerCreate(ctx *pluginserver.CommandContext, validated command.Val
 		}, fmt.Errorf("%w, got %q: %w", errCreateAddress, selector, err)
 	}
 
-	tree, err := peerCreateTree(selector, args)
+	spec, err := parsePeerCreateSpec(selector, args)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err
 	}
 
-	if err := ctx.Reactor().AddDynamicPeer(addr, tree); err != nil {
+	// Validate every granted endpoint against the running configuration BEFORE
+	// creating the peer so an unknown endpoint refuses the entire command and
+	// leaves no partial peer behind (C-4, AC-21).
+	for _, endpoint := range spec.endpoints {
+		if isDeclaredBusEndpoint(ctx, endpoint) {
+			continue
+		}
+		var problem, why, fix textbuf.Buffer
+		problem.Str("create bgp peer: unknown bus endpoint ").Quoted(endpoint)
+		why.Str("create bgp peer only grants send access to bus endpoints declared in the running configuration")
+		fix.Str("name an endpoint declared under bus { endpoint ").Str(endpoint).Str(" { ... } } or declare the endpoint first")
+		refusal := opererr.New(problem.String(), why.String(), fix.String())
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
+
+	createdBy, _ := ctx.Sender.Process()
+	if grantReactor, ok := ctx.Reactor().(dynamicPeerGrantReactor); ok {
+		err = grantReactor.AddDynamicPeerWithGrant(addr, spec.tree, createdBy, spec.endpoints)
+	} else {
+		err = ctx.Reactor().AddDynamicPeer(addr, spec.tree)
+	}
+	if err != nil {
 		var tb textbuf.Buffer
 		return &plugin.Response{
 			Status: plugin.StatusError,
@@ -87,20 +123,66 @@ func handleBgpPeerCreate(ctx *pluginserver.CommandContext, validated command.Val
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
 			fieldPeer:     addr.String(),
-			fieldRemoteAS: remoteASOf(tree),
+			fieldRemoteAS: remoteASOf(spec.tree),
 			fieldMessage:  "peer created",
 		},
 	}, nil
 }
 
-// peerCreateTree turns the command's keyword-value tail into the peer config
-// tree parsePeerFromTree reads.
+// isDeclaredBusEndpoint reports whether name identifies a bus endpoint present
+// in the running configuration, active compiled delivery graph, or process
+// manager.
+func isDeclaredBusEndpoint(ctx *pluginserver.CommandContext, name string) bool {
+	if name == "" {
+		return false
+	}
+	if ctx == nil {
+		return false
+	}
+	if ctx.Server == nil {
+		return false
+	}
+	if _, ok := ctx.Server.BusConfig().Endpoints[name]; ok {
+		return true
+	}
+	if graph := ctx.Server.DeliveryGraph(); graph != nil {
+		if compiled := graph.Compiled(); compiled != nil {
+			if compiled.EndpointFilter(name) != nil {
+				return true
+			}
+		}
+	}
+	if pm := ctx.Server.ProcessManager(); pm != nil {
+		if pm.GetProcess(name) != nil {
+			return true
+		}
+		if slices.Contains(pm.ConfiguredNames(), name) {
+			return true
+		}
+	}
+	if r := ctx.Reactor(); r != nil {
+		if tree := config.ActiveConfigMap(r.GetConfigTree()); tree != nil {
+			if busMap, ok := tree[configRootBus].(map[string]any); ok {
+				if epMap, ok := busMap["endpoint"].(map[string]any); ok {
+					if _, exists := epMap[name]; exists {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// parsePeerCreateSpec turns the command's keyword-value tail into the peer
+// config tree parsePeerFromTree reads plus any bus endpoints granted send
+// access to the newly created peer.
 //
 // selector is the address token the dispatcher bound. It arrives again as the
 // first argument, because the dispatcher hands the handler every token after
 // the command path, so it is skipped here rather than refused.
-func peerCreateTree(selector string, args []string) (map[string]any, error) {
-	tree := make(map[string]any)
+func parsePeerCreateSpec(selector string, args []string) (*peerCreateSpec, error) {
+	spec := &peerCreateSpec{tree: make(map[string]any)}
 
 	for i := 0; i < len(args); i++ {
 		keyword := args[i]
@@ -119,15 +201,15 @@ func peerCreateTree(selector string, args []string) (map[string]any, error) {
 		}
 
 		i++
-		if err := apply(tree, args[i]); err != nil {
+		if err := apply(spec, args[i]); err != nil {
 			return nil, fmt.Errorf("%s: %w", keyword, err)
 		}
 	}
 
-	if remoteASOf(tree) == "" {
+	if remoteASOf(spec.tree) == "" {
 		return nil, fmt.Errorf("%q: %w", "asn", errCreateValue)
 	}
-	return tree, nil
+	return spec, nil
 }
 
 // remoteASOf reads back the remote AS the tree states, written in the notation
@@ -146,26 +228,42 @@ func remoteASOf(tree map[string]any) string {
 }
 
 // peerCreateKeywords maps each keyword `create bgp peer` accepts to the leaf it
-// writes in the peer config tree. A table rather than a switch, so the refusal
-// above can name the whole set from the code that defines it
-// (ai/rules/evidence.md).
+// writes in the peer config tree (or to the peer-creation endpoint grants). A
+// table rather than a switch, so the refusal above can name the whole set from
+// the code that defines it (ai/rules/evidence.md).
 //
 // Each key is a leaf of the same name under `create bgp peer` in
-// ze-peer-cmd.yang, and each path is the one parsePeerFromTree reads
+// ze-peer-cmd.yang, and each config path is the one parsePeerFromTree reads
 // (internal/component/bgp/reactor/config.go).
-var peerCreateKeywords = map[string]func(tree map[string]any, value string) error{
-	"asn":               func(t map[string]any, v string) error { return setASN(t, "remote", v) },
-	"local-as":          func(t map[string]any, v string) error { return setASN(t, "local", v) },
-	"local-address":     setLocalAddress,
-	"router-id":         setRouterID,
-	"receive-hold-time": func(t map[string]any, v string) error { return setSeconds(t, "receive-hold-time", v) },
-	"send-hold-time":    func(t map[string]any, v string) error { return setSeconds(t, "send-hold-time", v) },
-	"connect-retry":     func(t map[string]any, v string) error { return setSeconds(t, "connect-retry", v) },
-	"connect":           setConnect,
-	"accept":            setAccept,
-	"family":            setFamilies,
-	"graceful-restart":  setGracefulRestart,
-	"group-updates":     setGroupUpdates,
+var peerCreateKeywords = map[string]func(spec *peerCreateSpec, value string) error{
+	"asn":               func(s *peerCreateSpec, v string) error { return setASN(s.tree, "remote", v) },
+	"local-as":          func(s *peerCreateSpec, v string) error { return setASN(s.tree, "local", v) },
+	"local-address":     func(s *peerCreateSpec, v string) error { return setLocalAddress(s.tree, v) },
+	"router-id":         func(s *peerCreateSpec, v string) error { return setRouterID(s.tree, v) },
+	"receive-hold-time": func(s *peerCreateSpec, v string) error { return setSeconds(s.tree, "receive-hold-time", v) },
+	"send-hold-time":    func(s *peerCreateSpec, v string) error { return setSeconds(s.tree, "send-hold-time", v) },
+	"connect-retry":     func(s *peerCreateSpec, v string) error { return setSeconds(s.tree, "connect-retry", v) },
+	"connect":           func(s *peerCreateSpec, v string) error { return setConnect(s.tree, v) },
+	"accept":            func(s *peerCreateSpec, v string) error { return setAccept(s.tree, v) },
+	"family":            func(s *peerCreateSpec, v string) error { return setFamilies(s.tree, v) },
+	"graceful-restart":  func(s *peerCreateSpec, v string) error { return setGracefulRestart(s.tree, v) },
+	"group-updates":     func(s *peerCreateSpec, v string) error { return setGroupUpdates(s.tree, v) },
+	"endpoint":          addEndpoints,
+}
+
+func addEndpoints(spec *peerCreateSpec, value string) error {
+	if value == "" {
+		return errors.New("endpoint name must not be empty")
+	}
+	for name := range strings.SplitSeq(value, ",") {
+		if name == "" {
+			return fmt.Errorf("endpoint name must not be empty in %q", value)
+		}
+		if !slices.Contains(spec.endpoints, name) {
+			spec.endpoints = append(spec.endpoints, name)
+		}
+	}
+	return nil
 }
 
 // peerCreateKeywordNames answers every keyword the command takes, sorted, so a

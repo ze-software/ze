@@ -311,17 +311,17 @@ func peerSessionFacts(ps *reactor.PeerSettings) map[string]string {
 	if ps == nil {
 		return nil
 	}
-	rsClient := "false"
+	rsClient := configFalse
 	if ps.RSClient {
-		rsClient = "true"
+		rsClient = configTrue
 	}
 	sessType := "ebgp"
 	if ps.IsIBGP() {
 		sessType = "ibgp"
 	}
-	rrClient := "false"
+	rrClient := configFalse
 	if ps.RouteReflectorClient {
-		rrClient = "true"
+		rrClient = configTrue
 	}
 	return map[string]string{
 		"rs-client":              rsClient,

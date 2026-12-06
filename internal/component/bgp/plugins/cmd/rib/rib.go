@@ -11,12 +11,17 @@
 package rib
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"maps"
 	"net/netip"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	peersel "github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -479,8 +484,24 @@ func forwardRibClearIn(ctx *pluginserver.CommandContext, validated command.Valid
 	return ctx.Dispatcher().ForwardToPlugin(ribClearHandoff(ctx), cmdRibClearIn, args, args[0])
 }
 
+const (
+	fieldClearOutResent  = "resent"
+	fieldClearOutRefused = "refused"
+	fieldClearOutPeers   = "peers"
+)
+
+// ribFromDisabledResender is the narrow optional reactor capability satisfied
+// by *reactorAPIAdapter to re-advertise Adj-RIB-Out for peers with `rib from
+// disable` during `clear bgp rib out` (C-14, AC-20).
+type ribFromDisabledResender interface {
+	ResendRIBFromDisabledPeers(ctx context.Context, rawSel string) (resent, refused, peers int, err error)
+	ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel string, filterFam family.Family) (resent, refused, peers int, err error)
+}
+
 // forwardRibClearOut hands the bgp-rib plugin the bound selector, then the
-// bound family when one was given, the two positions the plugin reads.
+// bound family when one was given, the two positions the plugin reads, and
+// also asks the reactor to re-advertise matching peers with `rib from disable`
+// (C-14, AC-20), summing resent, refused, and peers counts across both.
 func forwardRibClearOut(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args, refusal := ribClearArgs(ctx, validated, cmdRibClearOut)
 	if refusal != nil {
@@ -491,7 +512,157 @@ func forwardRibClearOut(ctx *pluginserver.CommandContext, validated command.Vali
 		return errResp, err
 	}
 	args[0] = sel
-	return ctx.Dispatcher().ForwardToPluginAfterEvents(ribClearHandoff(ctx), cmdRibClearOut, args, args[0])
+	fwdResp, fwdErr := ctx.Dispatcher().ForwardToPluginAfterEvents(ribClearHandoff(ctx), cmdRibClearOut, args, args[0])
+
+	resender, hasResender := ctx.Reactor().(ribFromDisabledResender)
+	if !hasResender {
+		return fwdResp, fwdErr
+	}
+	reactorResent, reactorRefused, reactorPeers, reactorErr := resendRIBFromDisabledForClearOut(ctx, resender, args)
+	return combineClearOutResults(fwdResp, fwdErr, reactorResent, reactorRefused, reactorPeers, reactorErr)
+}
+
+func resendRIBFromDisabledForClearOut(
+	ctx *pluginserver.CommandContext,
+	resender ribFromDisabledResender,
+	args []string,
+) (resent, refused, peers int, err error) {
+	reqCtx := ctx.RequestContext
+	if reqCtx == nil {
+		reqCtx = context.Background()
+	}
+	if len(args) >= 2 {
+		filterFam, ok := family.LookupFamily(args[1])
+		if !ok {
+			var problem, why, fix textbuf.Buffer
+			problem.Str("clear bgp rib out: unknown address family ").Quoted(args[1])
+			why.Str("the family argument must name a registered BGP address family")
+			fix.Str("clear bgp rib out ").Str(args[0]).Str(" family ipv4/unicast")
+			return 0, 0, 0, opererr.New(problem.String(), why.String(), fix.String())
+		}
+		return resender.ResendRIBFromDisabledPeersFamily(reqCtx, args[0], filterFam)
+	}
+	return resender.ResendRIBFromDisabledPeers(reqCtx, args[0])
+}
+
+func isRIBPluginAbsentError(err error) bool {
+	if errors.Is(err, pluginserver.ErrPluginProcessNotRunning) {
+		return true
+	}
+	return errors.Is(err, pluginserver.ErrUnknownCommand)
+}
+
+func combineClearOutResults(
+	fwdResp *plugin.Response,
+	fwdErr error,
+	reactorResent, reactorRefused, reactorPeers int,
+	reactorErr error,
+) (*plugin.Response, error) {
+	if reactorErr != nil {
+		combined := reactorErr
+		if fwdErr != nil && !isRIBPluginAbsentError(fwdErr) {
+			combined = errors.Join(fwdErr, reactorErr)
+		}
+		return &plugin.Response{Status: plugin.StatusError, Error: combined.Error()}, combined
+	}
+	if fwdErr != nil {
+		if reactorPeers > 0 && isRIBPluginAbsentError(fwdErr) {
+			return clearOutCountsResponse(reactorResent, reactorRefused, reactorPeers), nil
+		}
+		return fwdResp, fwdErr
+	}
+	if fwdResp == nil {
+		return clearOutCountsResponse(reactorResent, reactorRefused, reactorPeers), nil
+	}
+	if fwdResp.Status != plugin.StatusDone {
+		return fwdResp, nil
+	}
+	if reactorPeers == 0 && reactorResent == 0 && reactorRefused == 0 {
+		return fwdResp, nil
+	}
+	merged, err := mergeClearOutResponse(fwdResp, reactorResent, reactorRefused, reactorPeers)
+	if err != nil {
+		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err
+	}
+	return merged, nil
+}
+
+func clearOutCountsResponse(resent, refused, peers int) *plugin.Response {
+	return &plugin.Response{
+		Status: plugin.StatusDone,
+		Data: plugin.Map{
+			fieldClearOutResent:  resent,
+			fieldClearOutRefused: refused,
+			fieldClearOutPeers:   peers,
+		},
+	}
+}
+
+func mergeClearOutResponse(fwdResp *plugin.Response, reactorResent, reactorRefused, reactorPeers int) (*plugin.Response, error) {
+	merged := make(plugin.Map, 3)
+	switch existing := fwdResp.Data.(type) {
+	case plugin.Map:
+		maps.Copy(merged, existing)
+	case plugin.RawJSON:
+		if len(existing) > 0 {
+			var decoded map[string]any
+			if err := json.Unmarshal([]byte(existing), &decoded); err != nil {
+				return nil, err
+			}
+			maps.Copy(merged, decoded)
+		}
+	}
+	baseResent, err := readClearOutCount(merged, fieldClearOutResent)
+	if err != nil {
+		return nil, err
+	}
+	baseRefused, err := readClearOutCount(merged, fieldClearOutRefused)
+	if err != nil {
+		return nil, err
+	}
+	basePeers, err := readClearOutCount(merged, fieldClearOutPeers)
+	if err != nil {
+		return nil, err
+	}
+	merged[fieldClearOutResent] = baseResent + reactorResent
+	merged[fieldClearOutRefused] = baseRefused + reactorRefused
+	merged[fieldClearOutPeers] = basePeers + reactorPeers
+	out := *fwdResp
+	out.Data = merged
+	return &out, nil
+}
+
+func readClearOutCount(m map[string]any, key string) (int, error) {
+	raw, ok := m[key]
+	// refuse-by-default: guards mergeClearOutResponse -- an omitted count key in bgp-rib clear-out output contributes zero to the summed total.
+	if !ok {
+		return 0, nil
+	}
+	switch v := raw.(type) {
+	case int:
+		return v, nil
+	case int64:
+		return int(v), nil
+	case int32:
+		return int(v), nil
+	case uint:
+		return int(v), nil //nolint:gosec // bounded route/peer count
+	case uint64:
+		return int(v), nil //nolint:gosec // bounded route/peer count
+	case uint32:
+		return int(v), nil
+	case float64:
+		return int(v), nil
+	case json.Number:
+		n, err := v.Int64()
+		if err != nil {
+			return 0, err
+		}
+		return int(n), nil
+	default:
+		var tb textbuf.Buffer
+		return 0, errors.New(tb.Str("clear bgp rib out: non-numeric count for ").Quoted(key).String())
+	}
 }
 
 // forwardRibClearOutExcludingOwner retains the exact original-owner exclusion

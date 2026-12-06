@@ -426,9 +426,10 @@ the participant, and the completing bus line:
 
 | Configured feature | Required relationship | Why |
 |--------------------|-----------------------|-----|
-| `redistribute` importing BGP (`import bgp` or any BGP-protocol source) | `bgp-rib` receives `bgp:update`, `bgp:state`, and `bgp:refresh` from the peer | the Loc-RIB is the redistribution source and reads peer UPDATEs through the bus |
+| `redistribute` importing BGP (`import bgp` or any BGP-protocol source) | `bgp-rib` receives `bgp:update`, `bgp:state`, and `bgp:refresh` from the peer | the Loc-RIB is the redistribution source and reads peer UPDATEs through the bus (a peer with `rib { to disable; }` is refused, naming the `rib { to disable; }` line to remove) |
 | `redistribute` with `destination bgp` | `redistribute-orchestrator` receives `bgp:state` and may send `bgp:update` to the peer | redistributed routes reach the peer's wire through the orchestrator |
-| FlowSpec family or explicit `aigp` | `bgp-rib` receives `bgp:update` and `bgp:state` from the peer | FlowSpec validation and explicit AIGP selection read the Loc-RIB (default iBGP AIGP without explicit `aigp` activates no requirement) |
+| FlowSpec family | `bgp-rib` receives `bgp:update` and `bgp:state` from the peer, unless the peer opts out with `rib { to disable; }` | FlowSpec validation reads the Loc-RIB for peers that feed the RIB; peers with `rib { to disable; }` do not feed the RIB (so FlowSpec announcements from direct script endpoints remain allowed alongside them) |
+| Explicit `aigp` | `bgp-rib` receives `bgp:update` and `bgp:state` from the peer | explicit AIGP selection reads the Loc-RIB (default iBGP AIGP without explicit `aigp` activates no requirement; a peer with `rib { to disable; }` is refused, naming the `rib { to disable; }` line to remove) |
 | Peer import/export filter chain holding a plugin's filter member | that filter owner receives `bgp:state` from the peer | the plugin needs `bgp:state` (including `removed`) to free per-peer filter state; Ze never silently widens an operator's `bus` override to add it |
 
 <!-- source: internal/component/bgp/config/bus_requirements.go -- validateBGPBusRequirements -->
