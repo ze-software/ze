@@ -32,7 +32,6 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -397,7 +396,7 @@ func verifyAllThreadsState(t *testing.T, wantUID, wantGID int, wantMask uint64, 
 		if tid == wantWorkerTID {
 			sawWorker = true
 		}
-		statusPath := filepath.Join("/proc/self/task", entry.Name(), "status")
+		statusPath := "/proc/self/task/" + entry.Name() + "/status"
 		creds, readErr := readStatusCredentials(statusPath)
 		if readErr != nil {
 			t.Fatalf("read %s: %v", statusPath, readErr)

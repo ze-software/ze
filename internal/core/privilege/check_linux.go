@@ -1,17 +1,13 @@
 // Design: docs/architecture/system-architecture.md -- daemon privilege checking
 // Overview: drop.go -- privilege package
 // Related: capabilities.go -- DaemonCapabilities, the set this inventories
+// Related: drop_caps.go -- parseStatusCapabilities, shared /proc/self/status parser
 
 //go:build linux
 
 package privilege
 
-import (
-	"fmt"
-	"os"
-	"strconv"
-	"strings"
-)
+import "os"
 
 // CheckPrivileges answers the generic capability inventory: the capabilities of
 // DaemonCapabilities this process's effective set lacks, in the set's order, or
@@ -34,17 +30,22 @@ func CheckPrivileges() ([]Capability, error) {
 	return missing, nil
 }
 
+// readStatusCapabilities reads this process's five capability sets from
+// /proc/self/status.
+func readStatusCapabilities() (statusCapabilities, error) {
+	data, err := os.ReadFile(selfStatusPath)
+	if err != nil {
+		return statusCapabilities{}, err
+	}
+	return parseStatusCapabilities(data)
+}
+
 // effectiveCapabilities reads this process's effective capability set from
 // /proc/self/status, one bit per Capability.Bit.
 func effectiveCapabilities() (uint64, error) {
-	data, err := os.ReadFile("/proc/self/status")
+	caps, err := readStatusCapabilities()
 	if err != nil {
 		return 0, err
 	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if hex, ok := strings.CutPrefix(line, "CapEff:\t"); ok {
-			return strconv.ParseUint(strings.TrimSpace(hex), 16, 64)
-		}
-	}
-	return 0, fmt.Errorf("CapEff not found in /proc/self/status")
+	return caps.eff, nil
 }

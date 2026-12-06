@@ -1,10 +1,15 @@
-// Design: docs/architecture/system-architecture.md — daemon privilege dropping
-// Detail: drop_unix.go — Unix setuid/setgid implementation
-// Detail: drop_other.go — no-op for non-Unix platforms
+// Design: docs/architecture/system-architecture.md -- daemon privilege dropping and capabilities without root
+// Detail: drop_linux.go -- Linux capability-retaining privilege drop across all OS threads
+// Detail: drop_caps.go -- capability mask, /proc/self/status parsing, securebits pre-check, and verification
+// Detail: drop_unix.go -- non-Linux Unix setgroups/setgid/setuid implementation
+// Detail: drop_other.go -- no-op for non-Unix platforms
 //
-// Package privilege provides daemon privilege dropping after port binding.
-// When ze starts as root to bind port 179, it drops to the configured
-// user/group before spawning plugins or accepting connections.
+// Package privilege provides daemon privilege dropping and Linux capability
+// inventory and remediation. When ze starts as root with ze.user set, hub
+// startup calls Drop after eng.Start and PID file creation; on Linux, Drop
+// switches supplementary groups, gid, and uid while retaining the held subset
+// of DaemonCapabilities across all OS threads (and in CapAmb for forked
+// plugins) and shedding all other root capabilities.
 package privilege
 
 import (

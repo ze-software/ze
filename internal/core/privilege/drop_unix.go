@@ -1,7 +1,8 @@
-// Design: docs/architecture/system-architecture.md — daemon privilege dropping
-// Overview: drop.go — user/group resolution
+// Design: docs/architecture/system-architecture.md -- daemon privilege dropping
+// Overview: drop.go -- user/group resolution
+// Related: drop_linux.go -- Linux capability-retaining privilege drop
 
-//go:build linux || darwin || freebsd || openbsd || netbsd
+//go:build darwin || freebsd || openbsd || netbsd
 
 package privilege
 

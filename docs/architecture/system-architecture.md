@@ -749,31 +749,60 @@ internal/
 
 ### Privilege Dropping (ExaBGP Pattern)
 
-Ze follows the standard Unix daemon privilege separation model:
+Ze drops root privileges after engine start and PID file creation when `ze.user`
+is configured:
 
-1. Start as root (or with `CAP_NET_BIND_SERVICE`) to bind port 179
-2. Bind the BGP listening socket
-3. Drop privileges to the configured user/group
-4. All subsequent work -- including plugin spawning -- runs as the unprivileged user
+1. Hub starts the engine (`eng.Start`, binding privileged sockets and joining
+   declared plugins) and writes/chowns the PID file while still root
+2. `dropPrivileges` (`cmd/ze/hub/main_system.go`) calls `privilege.Drop`
+3. `Drop` switches supplementary groups, primary group, and user ID in the
+   canonical order `setgroups` -> `setgid` -> `setuid`
+4. On Linux, `Drop` retains and narrows `CapEff`, `CapPrm`, `CapInh`, and
+   `CapAmb` across every OS thread in the process (including permanently locked
+   worker threads such as `plugin.StartChild`'s `runSpawner`) to the held subset
+   of `privilege.DaemonCapabilities` (`DaemonCapabilities & CapPrm & (CapBnd |
+   CapInh)`), shedding all other root capabilities:
+   - pre-checks `PR_GET_SECUREBITS` before `setuid` so `SECURE_KEEP_CAPS_LOCKED`
+     (with `SECURE_KEEP_CAPS` unset) or `SECURE_NO_CAP_AMBIENT_RAISE` refuses
+     before any irreversible credential switch;
+   - sets `PR_SET_KEEPCAPS` across all OS threads when not already enabled,
+     switches credentials, and clears `PR_SET_KEEPCAPS` afterward only if `Drop`
+     enabled it;
+   - applies two-word `LINUX_CAPABILITY_VERSION_3` `SYS_CAPSET` and
+     `PR_CAP_AMBIENT` across all OS threads via `syscall.AllThreadsSyscall` /
+     `AllThreadsSyscall6` so forked plugins inherit the ambient set;
+   - leaves `CapBnd` and `PR_SET_NO_NEW_PRIVS` untouched so restricted root
+     environments without `CAP_SETPCAP` and external file-capability helpers
+     continue to work;
+   - verifies UID, GID, and all four capability sets from `/proc/self/status`,
+     refusing startup with an `*opererr.Error` carrying
+     `privilege.CapabilityRemedy` when keeping or raising the held set fails.
 
-The target user/group is configured via environment variables:
+The target user/group is configured via environment variables (or
+`environment { daemon { user ...; } }` for the user):
 
 | Variable | Underscore form | Purpose |
 |----------|-----------------|---------|
-| `ze.user` | `ze_user` | User to switch to after port binding |
+| `ze.user` | `ze_user` | User to switch to after engine start and PID file creation |
 | `ze.group` | `ze_group` | Group to switch to (default: primary group of user) |
 
-When `ze.user` is not set, no privilege dropping occurs.
+When `ze.user` is not set, no privilege dropping occurs. When the process is
+already non-root, `Drop` returns `nil` without changing credentials.
 
-Implementation: `internal/core/privilege/` -- calls `setgid` then `setuid` after `reactor.Start()` binds port 179.
-<!-- source: internal/core/privilege/ -- privilege dropping -->
+Implementation: `internal/core/privilege/` (`drop_linux.go` on Linux;
+`drop_unix.go` on Darwin and the BSDs for UID/GID switching only).
+<!-- source: internal/core/privilege/drop_linux.go -- Drop, applyRetainedCapabilities -->
+<!-- source: internal/core/privilege/drop_caps.go -- parseStatusCapabilities, retainedDaemonCapabilityMask, checkDropSecurebits, verifyDroppedCapabilities -->
+<!-- source: internal/core/privilege/drop_unix.go -- Drop -->
 
 ### Capabilities without root
 
 `privilege.DaemonCapabilities` is the one declaration of the capabilities a
 non-root daemon runs with: `CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_NET_BIND_SERVICE`
 and `CAP_BPF`, each with its kernel bit and what Ze needs it for. The systemd unit
-grants exactly that set, ambient and bounding alike; `CheckPrivileges` takes
+grants exactly that set, ambient and bounding alike; `privilege.Drop` on Linux
+reads the same set as the exact capability ceiling retained in `CapEff`, `CapPrm`,
+`CapInh`, and `CapAmb` across a `ze.user` privilege drop; `CheckPrivileges` takes
 the generic inventory of the ones this process lacks, reading the effective set
 of a root process like any other; the per-test netns mode of
 `./le test qemu all` runs ze with the same set (`netnsDaemonCapBits`); and a unit
