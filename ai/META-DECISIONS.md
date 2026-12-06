@@ -515,6 +515,14 @@ rule: it goes in the spec or commit it applies to.
   the development tier, the harness's high-capability model: reading and
   searching, audit, writing out a design that is already decided, a
   mechanical change, tests, docs, bookkeeping and review.
+- The strongest tier pays for a decision, never for carrying one out. Once
+  the cause of a defect is found, a review finding is written, Thomas has
+  ruled or a design is approved, the work that follows is legwork and runs
+  on the development tier: fixing the defect whose cause is known, applying
+  the findings, revising a spec to write in a ruling or a judge's refusal,
+  and judging a design or a test change. A brief that mixes a found cause
+  with its fix goes to the development tier; one that must still find the
+  cause goes to the strongest tier and hands its fix back.
 - The main thread cuts the work so that each agent holds one kind, and names
   the tier in every spawn. A harness hands the session's own model to an
   agent whose spawn names none, so a session on the strongest tier puts its
