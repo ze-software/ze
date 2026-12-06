@@ -59,6 +59,14 @@ func TestSelfCert_GenerateAndLoad(t *testing.T) {
 	if _, err := tls.X509KeyPair(certPEM, keyPEM); err != nil {
 		t.Fatalf("generated pair is not usable by TLS: %v", err)
 	}
+	cert := parseCertForTest(t, certPEM)
+	pub, ok := cert.PublicKey.(*ecdsa.PublicKey)
+	if !ok {
+		t.Fatalf("generated public key is %T, want *ecdsa.PublicKey", cert.PublicKey)
+	}
+	if pub.Curve != elliptic.P384() {
+		t.Fatalf("generated certificate curve = %s, want P-384", pub.Curve.Params().Name)
+	}
 
 	loadedCert, loadedKey, err := LoadOrGenerateCert(store, "127.0.0.1:9443")
 	if err != nil {
@@ -121,8 +129,61 @@ func TestSelfCert_NewTLSConfig(t *testing.T) {
 	if len(cfg.Certificates) != 1 {
 		t.Fatalf("certificates = %d, want 1", len(cfg.Certificates))
 	}
+	wantCurves := DefaultCurvePreferences()
+	if len(cfg.CurvePreferences) != len(wantCurves) {
+		t.Fatalf("CurvePreferences = %v, want %v", cfg.CurvePreferences, wantCurves)
+	}
+	for i := range wantCurves {
+		if cfg.CurvePreferences[i] != wantCurves[i] {
+			t.Fatalf("CurvePreferences[%d] = %v, want %v", i, cfg.CurvePreferences[i], wantCurves[i])
+		}
+	}
 	if _, err := NewTLSConfig([]byte("bad cert"), []byte("bad key")); err == nil {
 		t.Fatal("NewTLSConfig accepted invalid PEM")
+	}
+}
+
+// TestSelfCert_LoadsExistingP256Unchanged ensures an existing stored P-256
+// self-signed certificate continues to load and serve TLS unchanged after the
+// P-384 default upgrade.
+//
+// VALIDATES: backward compatibility with existing stored P-256 certificates.
+// PREVENTS: breaking existing boxes on upgrade by regenerating or rejecting P-256 certs.
+func TestSelfCert_LoadsExistingP256Unchanged(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              []string{"localhost"},
+	}
+	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p256CertPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
+	p256KeyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+
+	store := &memoryCertStore{cert: p256CertPEM, key: p256KeyPEM}
+	gotCert, gotKey, err := LoadOrGenerateCert(store, "127.0.0.1:8443")
+	if err != nil {
+		t.Fatalf("LoadOrGenerateCert(P-256): %v", err)
+	}
+	if !bytes.Equal(gotCert, p256CertPEM) || !bytes.Equal(gotKey, p256KeyPEM) {
+		t.Fatal("existing stored P-256 certificate was modified or regenerated")
+	}
+	if _, err := NewTLSConfig(gotCert, gotKey); err != nil {
+		t.Fatalf("NewTLSConfig(existing P-256): %v", err)
 	}
 }
 

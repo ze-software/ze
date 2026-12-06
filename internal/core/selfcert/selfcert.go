@@ -49,14 +49,14 @@ const certValidityDuration = 365 * 24 * time.Hour
 
 var certLogger = slogutil.Logger("web.server")
 
-// generateWebCert creates a self-signed ECDSA P-256 certificate suitable for
+// generateWebCert creates a self-signed ECDSA P-384 certificate suitable for
 // local HTTPS access. The certificate includes SANs for localhost, 127.0.0.1,
 // and ::1.
 func generateWebCert() (certPEM, keyPEM []byte, err error) {
 	return GenerateWebCertWithNames("", nil, 0)
 }
 
-// GenerateWebCertWithAddr creates a self-signed ECDSA P-256 certificate with
+// GenerateWebCertWithAddr creates a self-signed ECDSA P-384 certificate with
 // SANs for localhost, 127.0.0.1, ::1, and the host portion of listenAddr (if it
 // parses as a valid IP not already covered by the defaults).
 func GenerateWebCertWithAddr(listenAddr string) (certPEM, keyPEM []byte, err error) {
@@ -66,12 +66,12 @@ func GenerateWebCertWithAddr(listenAddr string) (certPEM, keyPEM []byte, err err
 	return GenerateWebCertWithNames(listenAddr, nil, 0)
 }
 
-// GenerateWebCertWithNames creates a self-signed ECDSA P-256 certificate with
+// GenerateWebCertWithNames creates a self-signed ECDSA P-384 certificate with
 // SANs for localhost, 127.0.0.1, ::1, the host portion of listenAddr, and any
 // extra DNS names provided. Extra names that parse as IPs are added as IP SANs
 // instead of DNS SANs. A zero validity uses the default one-year lifetime.
 func GenerateWebCertWithNames(listenAddr string, extraNames []string, validity time.Duration) (certPEM, keyPEM []byte, err error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return nil, nil, fmt.Errorf("generate ECDSA key: %w", err)
 	}
@@ -191,8 +191,23 @@ func interfaceHosts() []string {
 	return hosts
 }
 
+// DefaultCurvePreferences returns Ze's preferred TLS key-exchange group order:
+// NIST P-384 + ML-KEM-1024 first, then X25519 + ML-KEM-768, then classical
+// P-384 and P-521 ahead of 256-bit fallbacks.
+func DefaultCurvePreferences() []tls.CurveID {
+	return []tls.CurveID{
+		tls.SecP384r1MLKEM1024,
+		tls.X25519MLKEM768,
+		tls.CurveP384,
+		tls.CurveP521,
+		tls.X25519,
+		tls.CurveP256,
+	}
+}
+
 // NewTLSConfig creates a tls.Config from PEM-encoded certificate and key data.
-// The config enforces TLS 1.2 as the minimum version.
+// The config enforces TLS 1.2 as the minimum version and sets Ze's default
+// post-quantum and P-384-first key-exchange group preferences.
 func NewTLSConfig(certPEM, keyPEM []byte) (*tls.Config, error) {
 	cert, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
@@ -200,8 +215,9 @@ func NewTLSConfig(certPEM, keyPEM []byte) (*tls.Config, error) {
 	}
 
 	return &tls.Config{
-		Certificates: []tls.Certificate{cert},
-		MinVersion:   tls.VersionTLS12,
+		Certificates:     []tls.Certificate{cert},
+		MinVersion:       tls.VersionTLS12,
+		CurvePreferences: DefaultCurvePreferences(),
 	}, nil
 }
 

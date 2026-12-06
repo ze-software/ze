@@ -7,6 +7,7 @@ package pki
 
 import (
 	"crypto"
+	"crypto/mldsa"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -38,6 +39,9 @@ func certificatePublicKey(cert *x509.Certificate) (crypto.PublicKey, error) {
 
 // keyAlgorithmName names cert's public key algorithm for an operator.
 func keyAlgorithmName(cert *x509.Certificate) string {
+	if pub, ok := cert.PublicKey.(*mldsa.PublicKey); ok {
+		return pub.Parameters().String()
+	}
 	if cert.PublicKeyAlgorithm != x509.UnknownPublicKeyAlgorithm {
 		return cert.PublicKeyAlgorithm.String()
 	}

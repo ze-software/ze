@@ -258,6 +258,9 @@ rotate.
 - The health check reports degraded when a certificate expires within 30 days
   and down when one has expired. Expiry warnings are raised on the report bus
   after each load and clear when the certificate is renewed.
+- The local CA generates ECDSA P-384 roots and leaves by default, while
+  continuing to load existing stored P-256 roots unchanged so upgraded boxes
+  preserve their distributed trust anchors.
 - The root lives ten years and an issued leaf lives 24 hours. Those are the
   DEFAULTS, taken by every component that RENEWS its leaf, and such a component
   must not pick a lifetime of its own. A caller that mints once and keeps the
@@ -307,8 +310,11 @@ rotate.
 test that builds list entries with the container accessor produces a tree whose
 list getter returns nil. Always add list entries as list entries.
 
-**Key size needs an explicit type switch.** RSA, ECDSA and Ed25519 public keys
-have no common size method. ECDSA reads the curve parameter bit size.
+**Key size needs an explicit type switch.** RSA, ECDSA, Ed25519, Ed448, and
+ML-DSA (`ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`) public keys have no common size
+method. ECDSA reads the curve parameter bit size; ML-DSA reads
+`pub.Parameters().PublicKeySize() * 8` and reports the parameter set name via
+`pub.Parameters().String()`.
 
 **An Ed25519 private key in Go is a 64-byte seed.** The public key is the second
 half of the slice. Do not take the public key through the interface method and

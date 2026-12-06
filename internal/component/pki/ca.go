@@ -295,11 +295,11 @@ func parseRootBlocks(certBlock, keyBlock *pem.Block) (*Root, error) {
 	return &Root{cert: cert, key: key}, nil
 }
 
-// generateRoot mints a new self-signed ECDSA P-256 root that lives for validity
+// generateRoot mints a new self-signed ECDSA P-384 root that lives for validity
 // and returns it with the PEM material to persist. The key is marshaled PKCS#8,
 // which is what loadRoot parses back and what every other Ze surface writes.
 func generateRoot(validity time.Duration) (root *Root, certPEM, keyPEM []byte, err error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("pki: generate root key: %w", err)
 	}
@@ -407,7 +407,7 @@ func (r *Root) IssueLeafFor(commonName string, hosts []string, validity time.Dur
 		return tls.Certificate{}, fmt.Errorf("pki: leaf for %s: %w", commonName, errIssueNoValidity)
 	}
 
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return tls.Certificate{}, fmt.Errorf("pki: generate leaf key for %s: %w", commonName, err)
 	}

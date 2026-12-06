@@ -7,6 +7,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"time"
@@ -138,6 +139,8 @@ func keySize(cert *x509.Certificate) int {
 		return len(pub) * 8
 	case ed448.PublicKey:
 		return len(pub.Bytes()) * 8
+	case *mldsa.PublicKey:
+		return pub.Parameters().PublicKeySize() * 8
 	default:
 		return 0
 	}

@@ -8,9 +8,14 @@ package pki
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"math/big"
 	"os"
 	"path/filepath"
 	"sync"
@@ -282,5 +287,112 @@ func TestIssueLeafForHonoursTheLifetimeItIsGiven(t *testing.T) {
 	want := asked + clockSkewMargin
 	if life < want-time.Minute || life > want+time.Minute {
 		t.Errorf("leaf lives %s, want the asked %s plus the %s skew margin", life, asked, clockSkewMargin)
+	}
+}
+
+// TestRootAndLeafDefaultToP384AndKeepExistingP256Root verifies that newly
+// generated roots and issued leaves use ECDSA P-384, while an existing stored
+// P-256 root continues to load unchanged and issue P-384 leaves.
+//
+// VALIDATES: P-384 default key generation for local CA roots and leaves, and
+// backward compatibility with stored P-256 roots.
+// PREVENTS: silent P-256 generation on fresh installs or breaking existing
+// boxes whose persisted local CA root is P-256.
+func TestRootAndLeafDefaultToP384AndKeepExistingP256Root(t *testing.T) {
+	store, _ := newRootStore(t)
+
+	root, err := LoadOrGenerateRoot(store)
+	if err != nil {
+		t.Fatalf("LoadOrGenerateRoot: %v", err)
+	}
+	rootPub, ok := root.cert.PublicKey.(*ecdsa.PublicKey)
+	if !ok {
+		t.Fatalf("root public key is %T, want *ecdsa.PublicKey", root.cert.PublicKey)
+	}
+	if rootPub.Curve != elliptic.P384() {
+		t.Fatalf("new root curve = %s, want P-384", rootPub.Curve.Params().Name)
+	}
+
+	pair, err := root.IssueLeaf("ze-test", []string{"127.0.0.1"})
+	if err != nil {
+		t.Fatalf("IssueLeaf: %v", err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		t.Fatalf("parse issued leaf: %v", err)
+	}
+	leafPub, ok := leaf.PublicKey.(*ecdsa.PublicKey)
+	if !ok {
+		t.Fatalf("leaf public key is %T, want *ecdsa.PublicKey", leaf.PublicKey)
+	}
+	if leafPub.Curve != elliptic.P384() {
+		t.Fatalf("new leaf curve = %s, want P-384", leafPub.Curve.Params().Name)
+	}
+
+	// Seed a fresh store with an existing P-256 root and confirm it loads unchanged.
+	legacyStore, _ := newRootStore(t)
+	legacyKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	legacyTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(7),
+		Subject:               pkix.Name{CommonName: rootSubjectCN},
+		NotBefore:             now.Add(-clockSkewMargin),
+		NotAfter:              now.Add(rootValidity),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		MaxPathLen:            0,
+		MaxPathLenZero:        true,
+	}
+	legacyCertDER, err := x509.CreateCertificate(rand.Reader, legacyTmpl, legacyTmpl, &legacyKey.PublicKey, legacyKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyKeyDER, err := x509.MarshalPKCS8PrivateKey(legacyKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := legacyStore.WriteFile(zefs.KeyCACert.Pattern, pem.EncodeToMemory(&pem.Block{Type: pemBlockCertificate, Bytes: legacyCertDER}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := legacyStore.WriteFile(zefs.KeyCAKey.Pattern, pem.EncodeToMemory(&pem.Block{Type: pemBlockPrivateKey, Bytes: legacyKeyDER}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := LoadOrGenerateRoot(legacyStore)
+	if err != nil {
+		t.Fatalf("LoadOrGenerateRoot(existing P-256): %v", err)
+	}
+	if !bytes.Equal(loaded.cert.Raw, legacyCertDER) {
+		t.Fatal("existing P-256 root was replaced instead of loaded unchanged")
+	}
+	loadedPub, ok := loaded.cert.PublicKey.(*ecdsa.PublicKey)
+	if !ok || loadedPub.Curve != elliptic.P256() {
+		t.Fatalf("loaded legacy root curve = %v, want P-256", loaded.cert.PublicKey)
+	}
+
+	issuedByLegacy, err := loaded.IssueLeaf("ze-legacy-leaf", []string{"127.0.0.1"})
+	if err != nil {
+		t.Fatalf("IssueLeaf from existing P-256 root: %v", err)
+	}
+	issuedLeafCert, err := x509.ParseCertificate(issuedByLegacy.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuedLeafPub, ok := issuedLeafCert.PublicKey.(*ecdsa.PublicKey)
+	if !ok || issuedLeafPub.Curve != elliptic.P384() {
+		t.Fatalf("leaf issued by legacy P-256 root curve = %v, want P-384", issuedLeafCert.PublicKey)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(loaded.cert)
+	if _, err := issuedLeafCert.Verify(x509.VerifyOptions{
+		Roots:     roots,
+		DNSName:   "",
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}); err != nil {
+		t.Fatalf("leaf issued by existing P-256 root failed chain verification: %v", err)
 	}
 }

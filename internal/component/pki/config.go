@@ -7,6 +7,7 @@ package pki
 import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
@@ -454,6 +455,14 @@ func verifyKeyMatchesCert(privKey any, cert *x509.Certificate) error {
 			return errPKIKeyMismatch
 		}
 		if !k.Public().Equal(public) {
+			return errPKIKeyMismatch
+		}
+	case *mldsa.PrivateKey:
+		pub, ok := cert.PublicKey.(*mldsa.PublicKey)
+		if !ok {
+			return errPKIKeyMismatch
+		}
+		if !k.PublicKey().Equal(pub) {
 			return errPKIKeyMismatch
 		}
 	default:

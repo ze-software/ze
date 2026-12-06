@@ -1122,7 +1122,7 @@ values still pass through `maskSecretLeaf` before reaching an input.
 
 ## TLS
 
-Self-signed ECDSA P-256 certificate, valid 365 days. `WebCertHosts` is the one declaration of the SAN set: localhost, the two loopback addresses, the listen address, and any extra name the caller gives. When listening on `0.0.0.0`, all non-loopback interface IPs are added so the cert is valid regardless of which IP the client connects to. The appliance build host takes the same list and has its certificate authority issue the leaf instead (`architecture/appliance/builder.md`).
+Self-signed ECDSA P-384 certificate, valid 365 days (existing stored P-256 certificates continue to load unchanged on upgrade). `WebCertHosts` is the one declaration of the SAN set: localhost, the two loopback addresses, the listen address, and any extra name the caller gives. When listening on `0.0.0.0`, all non-loopback interface IPs are added so the cert is valid regardless of which IP the client connects to. The appliance build host takes the same list and has its certificate authority issue the leaf instead (`architecture/appliance/builder.md`). `NewTLSConfig` sets `DefaultCurvePreferences()` (`SecP384r1MLKEM1024`, `X25519MLKEM768`, `CurveP384`, `CurveP521`, `X25519`, `CurveP256`).
 
 Certificates are persisted in the configuration store (`meta/web/cert`, `meta/web/key`) via the `CertStore` interface. On restart, the existing cert is loaded instead of regenerated, so browsers don't need to re-accept.
 
