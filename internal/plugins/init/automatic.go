@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -33,6 +34,7 @@ import (
 
 const (
 	automaticUser         = "admin"
+	automaticServiceUser  = "ze"
 	automaticManagedFalse = "false"
 	automaticEntropyBytes = 32
 	automaticCrashDir     = "crash"
@@ -67,6 +69,14 @@ var (
 
 	// automaticChmod enforces restrictive permissions on newly created paths.
 	automaticChmod = os.Chmod
+
+	// automaticGeteuid returns the invoking effective user ID.
+	// A test replaces it to verify root and non-root ownership rules.
+	automaticGeteuid = os.Geteuid
+
+	// automaticLookupZeUID resolves the ze service account UID when present.
+	// A test replaces it to exercise service-owned directories offline.
+	automaticLookupZeUID = lookupZeServiceUID
 )
 
 type automaticTarget struct {
@@ -662,6 +672,18 @@ func probeRegularFileReadable(path string) error {
 	return nil
 }
 
+func lookupZeServiceUID() (uint32, bool) {
+	account, err := user.Lookup(automaticServiceUser)
+	if err != nil {
+		return 0, false
+	}
+	uid, parseErr := strconv.ParseUint(account.Uid, 10, 32)
+	if parseErr != nil {
+		return 0, false
+	}
+	return uint32(uid), true
+}
+
 func checkUnixOwner(path string, info fs.FileInfo) error {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
@@ -671,7 +693,7 @@ func checkUnixOwner(path string, info fs.FileInfo) error {
 			automaticCmdFix,
 		)
 	}
-	callerUID := os.Geteuid()
+	callerUID := automaticGeteuid()
 	if callerUID < 0 {
 		return opererr.New(
 			"cannot determine invoking user id to verify ownership of "+path,
@@ -682,8 +704,17 @@ func checkUnixOwner(path string, info fs.FileInfo) error {
 	if stat.Uid == uint32(callerUID) {
 		return nil
 	}
+	if callerUID == 0 {
+		if zeUID, zeFound := automaticLookupZeUID(); zeFound && zeUID > 0 && stat.Uid == zeUID {
+			return nil
+		}
+	}
 	var detail textbuf.Buffer
-	detail.Str("expected uid ").Int(int64(callerUID)).Str(", found uid ").Uint(uint64(stat.Uid))
+	detail.Str("expected uid ").Int(int64(callerUID))
+	if callerUID == 0 {
+		detail.Str(" or ").Str(automaticServiceUser)
+	}
+	detail.Str(", found uid ").Uint(uint64(stat.Uid))
 	var fix textbuf.Buffer
 	fix.Str("chown ").Int(int64(callerUID)).Byte(' ').Str(path)
 	return opererr.New(

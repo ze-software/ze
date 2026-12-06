@@ -75,6 +75,7 @@ func TestPackageMaintainerScriptsInvariants(t *testing.T) {
 		"useradd --system --gid ze",
 		"systemd-tmpfiles",
 		"init --automatic",
+		"chroot --userspec=",
 		"policy-rc.d",
 		"systemctl daemon-reload",
 		"systemctl preset ze.service",
@@ -376,6 +377,19 @@ done
 exec "$@"
 `, 0o755)
 
+	writeFile("mockbin/chroot", `#!/bin/sh
+set -eu
+printf 'chroot %s\n' "$*" >> "`+callsLog+`"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --userspec=*) shift ;;
+    /) shift; break ;;
+    *) break ;;
+  esac
+done
+exec "$@"
+`, 0o755)
+
 	// Materialize sandbox-scoped copies of all 4 scripts replacing only literal root paths.
 	rawScripts := PackageMaintainerScripts()
 	replacer := strings.NewReplacer(
@@ -479,8 +493,8 @@ func (s *scriptSandbox) readState() packageTransactionState {
 func populateHostPOSIXBinDir(t *testing.T, hostBinDir string) {
 	t.Helper()
 	// Expose ONLY standard POSIX utilities in the sandbox PATH so removing a
-	// stub (systemd-sysusers, systemd-tmpfiles, systemctl, setpriv, etc.) never
-	// falls through to real host binaries on Linux.
+	// stub (systemd-sysusers, systemd-tmpfiles, systemctl, setpriv, chroot, etc.)
+	// never falls through to real host binaries on Linux.
 	tools := []string{
 		"sh",
 		"awk",
@@ -625,6 +639,31 @@ func TestMaintainerScriptsPOSIXAndTransactions(t *testing.T) {
 			if !strings.Contains(calls, want) {
 				t.Errorf("calls missing %q:\n%s", want, calls)
 			}
+		}
+
+		// Minimal container without setpriv/runuser/su falls back to chroot --userspec.
+		sbChroot := newScriptSandbox(t, true)
+		if err := os.Remove(filepath.Join(sbChroot.mockBin, "setpriv")); err != nil {
+			t.Fatal(err)
+		}
+		hostIDChroot := filepath.Join(sbChroot.hostBinDir, "id")
+		if err := os.WriteFile(filepath.Join(sbChroot.mockBin, "id"), []byte("#!/bin/sh\nif [ \"${1:-}\" = \"-u\" ]; then echo 0; exit 0; fi\n\""+hostIDChroot+"\" \"$@\"\n"), 0o755); err != nil { //nolint:gosec // mock id=0
+			t.Fatal(err)
+		}
+		sbChroot.mustRun("preinstall", "1")
+		sbChroot.mustRun("postinstall", "1")
+		chrootCalls := sbChroot.calls()
+		if strings.Contains(chrootCalls, "setpriv ") {
+			t.Errorf("unexpected setpriv call after removal:\n%s", chrootCalls)
+		}
+		if !strings.Contains(chrootCalls, "chroot --userspec=998:998 /") {
+			t.Errorf("calls missing chroot --userspec fallback:\n%s", chrootCalls)
+		}
+		if !strings.Contains(chrootCalls, "ze init --automatic") {
+			t.Errorf("calls missing ze init --automatic under chroot fallback:\n%s", chrootCalls)
+		}
+		if _, err := os.Stat(filepath.Join(sbChroot.configDir(), "database", "marker")); err != nil {
+			t.Errorf("expected automatic database created under chroot fallback: %v", err)
 		}
 	})
 

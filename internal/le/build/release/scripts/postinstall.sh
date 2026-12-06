@@ -192,6 +192,11 @@ run_ze_init_automatic() {
       su -s /bin/sh ze -c 'env ZE_CONFIG_DIR="$1" HOME="$1" "$2" init --automatic' sh "$CONFIG_DIR" "$ZE_BIN"
       return $?
     fi
+    if command -v chroot >/dev/null 2>&1; then
+      chroot --userspec="$ze_uid:$ze_gid" / \
+        env ZE_CONFIG_DIR="$CONFIG_DIR" HOME="$CONFIG_DIR" "$ZE_BIN" init --automatic
+      return $?
+    fi
   fi
   env ZE_CONFIG_DIR="$CONFIG_DIR" HOME="$CONFIG_DIR" "$ZE_BIN" init --automatic
 }

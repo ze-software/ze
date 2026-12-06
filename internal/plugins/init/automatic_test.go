@@ -680,24 +680,69 @@ func TestInitAutomaticIdempotentAndSafety(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			otherUID := uint32(os.Geteuid()) + 1
-			ownerErr := checkUnixOwner(samplePath, fakeOwnerFileInfo{FileInfo: info, uid: otherUID})
-			if ownerErr == nil {
-				t.Fatal("checkUnixOwner accepted mismatched uid")
-			}
-			opErr, ok := errors.AsType[*opererr.Error](ownerErr)
-			if !ok {
-				t.Fatalf("owner error = %T, want *opererr.Error", ownerErr)
-			}
-			if !strings.Contains(opErr.Error(), "chown ") {
-				t.Fatalf("owner error missing chown fix: %s", opErr.Error())
-			}
+
+			origGeteuid := automaticGeteuid
+			origLookupZeUID := automaticLookupZeUID
+			t.Cleanup(func() {
+				automaticGeteuid = origGeteuid
+				automaticLookupZeUID = origLookupZeUID
+			})
+
 			missingSysErr := checkUnixOwner(samplePath, fakeOwnerFileInfo{FileInfo: info, noSys: true})
 			if missingSysErr == nil {
 				t.Fatal("checkUnixOwner accepted FileInfo without Unix Stat_t")
 			}
 			if _, ok := errors.AsType[*opererr.Error](missingSysErr); !ok {
 				t.Fatalf("missing stat error = %T, want *opererr.Error", missingSysErr)
+			}
+
+			// Root accepts uid 0 and the ze service uid (e.g. 999), rejecting other uids.
+			automaticGeteuid = func() int { return 0 }
+			automaticLookupZeUID = func() (uint32, bool) { return 999, true }
+			if err := checkUnixOwner(samplePath, fakeOwnerFileInfo{FileInfo: info, uid: 0}); err != nil {
+				t.Fatalf("root caller rejected uid 0: %v", err)
+			}
+			if err := checkUnixOwner(samplePath, fakeOwnerFileInfo{FileInfo: info, uid: 999}); err != nil {
+				t.Fatalf("root caller rejected ze service uid 999: %v", err)
+			}
+			rootRejectErr := checkUnixOwner(samplePath, fakeOwnerFileInfo{FileInfo: info, uid: 1000})
+			if rootRejectErr == nil {
+				t.Fatal("root caller accepted unrelated uid 1000")
+			}
+			opErr, ok := errors.AsType[*opererr.Error](rootRejectErr)
+			if !ok {
+				t.Fatalf("owner error = %T, want *opererr.Error", rootRejectErr)
+			}
+			if !strings.Contains(opErr.Error(), "expected uid 0 or ze") {
+				t.Fatalf("root owner error = %q, want 'expected uid 0 or ze'", opErr.Error())
+			}
+			if !strings.Contains(opErr.Error(), "chown 0 ") {
+				t.Fatalf("root owner error missing chown fix: %s", opErr.Error())
+			}
+
+			// When ze service user does not exist, root rejects uid 999.
+			automaticLookupZeUID = func() (uint32, bool) { return 0, false }
+			if err := checkUnixOwner(samplePath, fakeOwnerFileInfo{FileInfo: info, uid: 999}); err == nil {
+				t.Fatal("root caller accepted uid 999 when ze user lookup returned !ok")
+			}
+
+			// Non-root caller accepts only its own uid and rejects both ze (999) and root (0).
+			automaticGeteuid = func() int { return 1000 }
+			automaticLookupZeUID = func() (uint32, bool) { return 999, true }
+			if err := checkUnixOwner(samplePath, fakeOwnerFileInfo{FileInfo: info, uid: 1000}); err != nil {
+				t.Fatalf("non-root caller rejected own uid 1000: %v", err)
+			}
+			for _, rejectedUID := range []uint32{999, 0} {
+				nonRootErr := checkUnixOwner(samplePath, fakeOwnerFileInfo{FileInfo: info, uid: rejectedUID})
+				if nonRootErr == nil {
+					t.Fatalf("non-root caller 1000 unexpectedly accepted uid %d", rejectedUID)
+				}
+				if _, ok := errors.AsType[*opererr.Error](nonRootErr); !ok {
+					t.Fatalf("owner error = %T, want *opererr.Error", nonRootErr)
+				}
+				if !strings.Contains(nonRootErr.Error(), "chown 1000 ") {
+					t.Fatalf("non-root owner error missing chown fix: %s", nonRootErr.Error())
+				}
 			}
 		})
 	})
