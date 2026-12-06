@@ -233,6 +233,15 @@ func TestDeclaredShapeRefusesBeforeTheCommandRuns(t *testing.T) {
 	if strings.Contains(msg, "/some/file.conf") {
 		t.Errorf("refusal echoes the command's argument: %q", msg)
 	}
+	// The refusal names the chain that works: after `| text` the operator acts
+	// on the rendered lines, which validateDeclaredShape itself accepts, with
+	// the operator's own argument kept.
+	if !strings.Contains(msg, "| text | first 1") {
+		t.Errorf("refusal %q does not name the fix", msg)
+	}
+	if fixMsg := validateDeclaredShape("show doc thing", []pipeOp{{kind: pipeText}, {kind: pipeFirst, arg: "1"}}); fixMsg != "" {
+		t.Errorf("the fix the refusal names was itself refused: %s", fixMsg)
+	}
 
 	if msg := validateDeclaredShape("show row thing", rowOps); msg != "" {
 		t.Errorf("a row operator over a declared tab was refused: %s", msg)

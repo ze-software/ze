@@ -115,9 +115,10 @@ func parseFill(arg string) (way fillWay, reverse, ok bool) {
 }
 
 // columnsInChain returns what the chain asked for about columns, reading both
-// operators. A chain names each one at most once in practice. A second one
-// wins, which is what a reader of left-to-right pipes expects of a modifier
-// that replaces rather than accumulates.
+// operators. A second `| display` narrows the first (narrowDisplay), as a
+// second `| match` narrows the rows. A second `| fill` wins, which is what a
+// reader of left-to-right pipes expects of a modifier that replaces rather
+// than accumulates.
 func columnsInChain(ops []pipeOp) columnRequest {
 	var request columnRequest
 	for _, op := range ops {
@@ -548,7 +549,10 @@ func selectRecord(m map[string]any, keep map[string]struct{}) (map[string]any, i
 	if matches > 0 {
 		candidates = 1
 	}
-	refusal := ""
+	// tied holds the fields of m whose record ties for the most requested
+	// fields. m itself is a candidate too when it holds one, and has no name to
+	// list: the fix names a container the operator can type.
+	var tied []tiedContainer
 	for key, value := range m {
 		if key == pipeMetaKey {
 			continue
@@ -564,7 +568,7 @@ func selectRecord(m map[string]any, keep map[string]struct{}) (map[string]any, i
 			}
 			matches = nestedMatches
 			candidates = 1
-			refusal = nestedRefusal
+			tied = append(tied[:0], tiedContainer{key: key, refusal: nestedRefusal})
 			continue
 		}
 		if nestedMatches == 0 {
@@ -572,29 +576,84 @@ func selectRecord(m map[string]any, keep map[string]struct{}) (map[string]any, i
 		}
 		if nestedMatches == matches {
 			candidates++
+			tied = append(tied, tiedContainer{key: key, refusal: nestedRefusal})
 		}
 	}
 	if candidates > 1 {
-		return nil, matches, displayAmbiguousError(keep)
+		return nil, matches, displayAmbiguousError(keep, tied)
 	}
-	if refusal != "" {
-		return nil, matches, refusal
+	// One container won, and its own record was ambiguous: its fix names a path
+	// from that container down, so name the container too.
+	if len(tied) == 1 && tied[0].refusal != "" {
+		return nil, matches, qualifiedAmbiguity(tied[0])
 	}
 	return out, matches, ""
 }
 
-// displayAmbiguousError names only requested keys, never values from either
-// record. An explicit containing field resolves which record the reader wants.
-func displayAmbiguousError(keep map[string]struct{}) string {
-	fields := make([]string, 0, len(keep))
-	for field := range keep {
-		fields = append(fields, field)
+// tiedContainer is a field of a record whose value holds a record that ties
+// for the most requested fields, and the refusal that value's own selection
+// met, empty when it selected cleanly.
+type tiedContainer struct {
+	key     string
+	refusal string
+}
+
+// displayAmbiguousError names only requested keys and the containers that hold
+// them, never values from either record.
+//
+// The fix is ONE display naming a container and the fields, `display peers
+// uptime`, because naming a container explicitly chooses the record that holds
+// it (selectRecord) and the answer then carries each value under the record it
+// belongs to. It is never a chain of two displays: the second narrows the first
+// (narrowDisplay), so `display peers | display uptime` names nothing in common
+// and validateDisplayNarrowing refuses it.
+//
+// A tied container whose own record selected cleanly is named first, because
+// naming it alone is enough. When every tied container was itself ambiguous,
+// the fix names the path down to the record its own refusal named, `display
+// router peers uptime`, so that every record on the way is chosen explicitly.
+//
+// tied holds at least one container whenever two records tie, because only m
+// itself is a candidate without a name. Map order is random, so containers are
+// taken in sorted order, and the same answer always earns the same fix.
+func displayAmbiguousError(keep map[string]struct{}, tied []tiedContainer) string {
+	slices.SortFunc(tied, func(a, b tiedContainer) int { return strings.Compare(a.key, b.key) })
+	for _, container := range tied {
+		if container.refusal != "" {
+			continue
+		}
+		fields := make([]string, 0, len(keep))
+		for field := range keep {
+			fields = append(fields, field)
+		}
+		slices.Sort(fields)
+		var problem, fix textbuf.Buffer
+		problem.Str("display cannot choose one record for fields ").Str(textbuf.Join(fields, ", "))
+		fix.Str("display ").Str(container.key).Byte(' ').Str(textbuf.Join(fields, " "))
+		return opererr.New(problem.String(),
+			"These fields occur in more than one record, and choosing one would silently drop the other. Naming the container in the same display shows its values under its name.",
+			fix.String()).Error()
 	}
-	slices.Sort(fields)
-	var problem, fix textbuf.Buffer
-	problem.Str("display cannot choose one record for fields ").Str(textbuf.Join(fields, ", "))
-	fix.Str("display <record> | display ").Str(textbuf.Join(fields, " "))
-	return opererr.New(problem.String(),
-		"These fields occur in more than one record; name the containing record before selecting its fields.",
-		fix.String()).Error()
+	return qualifiedAmbiguity(tied[0])
+}
+
+// qualifiedAmbiguity answers the refusal a container's own record met, with
+// the container named in front of the path its fix names. Typed against the
+// outer record, the nested fix alone could match a second record there.
+//
+// Every refusal the selection walk returns is displayAmbiguousError's own
+// operator error, so the read-back always succeeds. A refusal it cannot read is
+// still answered as the refusal it is, never as data.
+func qualifiedAmbiguity(container tiedContainer) string {
+	nested, err := opererr.FromRendered(container.refusal)
+	if err != nil {
+		return container.refusal
+	}
+	path, isDisplay := strings.CutPrefix(nested.Fix(), "display ")
+	if !isDisplay {
+		return container.refusal
+	}
+	var fix textbuf.Buffer
+	fix.Str("display ").Str(container.key).Byte(' ').Str(path)
+	return opererr.New(nested.Problem(), nested.Why(), fix.String()).Error()
 }

@@ -491,6 +491,8 @@ func (s tableStyle) writeRow(b *textbuf.Buffer, cells []tableCell, widths []int)
 //   - `| fill` alone: every field, in the way it named. Nothing was displayed,
 //     so every field is a remaining field.
 //   - `| display` alone: the named fields alone, in the order they were named.
+//     A record that holds none of them keeps every field, in the command's
+//     own declared order.
 //   - Both: the named fields, then the rest in the way fill named.
 //
 // The two sequences are independent, and they cover disjoint key sets. The
@@ -519,11 +521,14 @@ func (s tableStyle) orderKeys(keys []string) []string {
 	if request.fill == fillNone {
 		// A record that shares none of the displayed fields is not the one
 		// whose columns the operator was choosing. Emptying it would answer a
-		// nested sub-table with a box and no rows.
+		// nested sub-table with a box and no rows, and the request says
+		// nothing about its sequence, so the command's own declaration orders
+		// it as it does when the operator asks for nothing: `display peers`
+		// keeps the peer rows whole and leading with the peer.
 		if len(displayed) > 0 {
 			return displayed
 		}
-		return keys
+		return s.declaredKeys(keys)
 	}
 	return append(displayed, s.fillKeys(keys, rest)...)
 }

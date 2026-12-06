@@ -127,6 +127,9 @@ func buildPositions(tokens []command.UsageToken, node *command.Node, pathWords i
 		return modifierPosition(token, node, rest)
 	case command.UsageValue, command.UsageOption:
 		return argumentPosition(token, node, rest)
+	case command.UsageUnspecified:
+		// A token the usage parser did not classify adds no position.
+		return rest
 	default:
 		return rest
 	}
@@ -152,13 +155,16 @@ func modifierPosition(token command.UsageToken, node *command.Node, rest *positi
 			state.edges = append(state.edges, positionEdge{label: member.Text,
 				next: buildPositions(member.Group, group.Children[member.Text], 0, rest)})
 		}
-	default:
+	case command.UsageGroup, command.UsageGroupRepeat:
 		end := rest
 		if token.Kind == command.UsageGroupRepeat {
 			end = state
 		}
 		state.edges = []positionEdge{{label: token.Text, next: buildPositions(token.Group, group, 0, end)}}
 		state.skip = rest
+	case command.UsageUnspecified, command.UsageKeyword, command.UsageValue, command.UsageOption, command.UsageFlag:
+		// buildPositions hands this function a group or a choice token only.
+		panic("BUG: grammar: modifierPosition called for the non-group token " + token.Text)
 	}
 	return state
 }
@@ -199,7 +205,7 @@ func appendArgumentEdges(state *positionState, def *command.ArgDef, rest *positi
 		for member := range def.UnionDefs() {
 			open = appendArgumentEdges(state, &member, rest) || open
 		}
-	default:
+	case command.ArgString, command.ArgUint, command.ArgFlag:
 		open = true
 	}
 	return open

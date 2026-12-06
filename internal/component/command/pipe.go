@@ -985,6 +985,18 @@ func validateDeclaredShape(command string, ops []pipeOp) string {
 			// The bytes have no rows to select from, so the fix is to read
 			// them whole, or to take the encoded form a program can parse.
 			tb.Str("; read it whole with | text, or as JSON with | json")
+			return tb.String()
+		}
+		if isLineTransformOp(op.kind) {
+			// After a format operator that renders lines, this operator acts
+			// on those lines (the `rendered` branch above accepts it), so the
+			// refusal names that chain as its fix, as the answer's own
+			// refusal does (rowOperatorRefusal).
+			tb.Str("; to act on the rendered lines instead, use | ").Str(pipeNameText).
+				Str(" | ").Str(entry.Name)
+			if op.arg != "" {
+				tb.Str(" ").Str(op.arg)
+			}
 		}
 		return tb.String()
 	}

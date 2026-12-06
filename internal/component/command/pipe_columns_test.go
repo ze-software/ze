@@ -500,6 +500,34 @@ func TestDisplaySelectsANestedRecordTheSameWay(t *testing.T) {
 	}
 }
 
+// VALIDATES: a nested record that `| display` named no field of renders in the
+// command's declared order, as it does when the operator asks for nothing.
+// The operator's request chose the outer record; it said nothing about the
+// rows inside it, so their built-in order still holds. `show bgp | peers` is
+// `display peers`, and its peer rows lead with the peer they are about.
+// PREVENTS: the rows falling back to alphabetical order, which put
+// accepted-prefixes ahead of the address once the peer rows gained it.
+func TestDisplayKeepsTheDeclaredOrderOfAnUnnamedNestedRecord(t *testing.T) {
+	ResetColumnsForTest()
+	t.Cleanup(ResetColumnsForTest)
+	// Neither order is alphabetical, so a renderer that ignored the
+	// declaration would answer a different header.
+	RegisterColumns([]string{"show test summary"},
+		ColumnOrder{"address", "state", "accepted-prefixes"},
+		ColumnOrder{"router-id", "peers"},
+	)
+
+	payload := `{"peers":[{"accepted-prefixes":3,"address":"192.0.2.1","state":"established"}],"router-id":"192.0.2.254"}`
+	header := headerFields(t, renderThroughPipes(t, "show test summary | display peers | text", payload))
+	if len(header) != 0 && header[0] == "peers" {
+		header = header[1:]
+	}
+	want := []string{"address", "state", "accepted-prefixes"}
+	if !slices.Equal(header, want) {
+		t.Errorf("header = %v, want the rows' declared order %v", header, want)
+	}
+}
+
 // VALIDATES: structured column transforms can follow json/raw while renderers
 // that no longer hold JSON refuse them by operator and chosen format.
 // PREVENTS: post-format display being accepted as an inert success.
