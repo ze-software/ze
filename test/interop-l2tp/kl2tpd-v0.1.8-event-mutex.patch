@@ -1,5 +1,5 @@
 Ze-Reviewed-Against: github.com/katalix/go-l2tp v0.1.8
-Upstream-PR: none opened
+Upstream-PR: https://github.com/katalix/go-l2tp/pull/11
 Purpose: protect application.sessionPW with a mutex in HandleEvent, remove the
 duplicate map write in instantiatePPPPseudowire, and guard against a nil tunnel
 map on SessionUpEvent, because l2tp.Context invokes HandleEvent concurrently
