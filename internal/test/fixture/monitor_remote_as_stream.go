@@ -84,11 +84,10 @@ func monitorRemoteASStream(ctx context.Context, args []string) error {
 	if _, err := terminal.file.WriteString("testpass\r"); err != nil {
 		return err
 	}
+	// A plain ssh login opens on the operational prompt with the welcome, both
+	// in one frame, so the transcript is kept between the two waits. Typing
+	// `exit` here would end the session, not change mode.
 	if err := monitorRemoteASAwait(ctx, terminal, &transcript, "Welcome to Ze"); err != nil {
-		return err
-	}
-	transcript.Reset()
-	if _, err := terminal.file.WriteString("exit\r"); err != nil {
 		return err
 	}
 	if err := monitorRemoteASAwait(ctx, terminal, &transcript, "ze> "); err != nil {

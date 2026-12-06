@@ -170,8 +170,12 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 						m.SetMonitorFactory(monitorFn)
 					}
 					m.SetLoginWarnings(cliWarnings)
+					// SetStartMode, not SetMode: the session opens here, so
+					// the welcome follows it onto the operational prompt
+					// instead of staying behind in config mode. The executor
+					// is installed above, which SetStartMode requires.
 					if startOperational {
-						m.SetMode(cli.ModeOperational)
+						m.SetStartMode(cli.ModeOperational)
 					}
 					return m, nil
 				}

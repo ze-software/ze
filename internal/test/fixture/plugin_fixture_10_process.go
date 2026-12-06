@@ -350,9 +350,10 @@ func fixture10PTYCommand(ctx context.Context, sshPort int, command, marker strin
 	if err := readUntil(func(text string) bool { return strings.Contains(strings.ToLower(text), "welcome to ze") }, "authenticated PTY did not render hub model"); err != nil {
 		return "", err
 	}
-	switchAt := len(transcript)
-	_, _ = session.file.WriteString("exit\r")
-	if err := readUntil(func(text string) bool { return strings.Contains(text[switchAt:], "ze> ") }, "hub model did not enter operational mode"); err != nil {
+	// A plain ssh login opens on the operational prompt, drawn in the same
+	// frame as the welcome, so the whole transcript is searched. Typing `exit`
+	// here would end the session, not change mode.
+	if err := readUntil(func(text string) bool { return strings.Contains(text, "ze> ") }, "hub model did not open on the operational prompt"); err != nil {
 		return "", err
 	}
 	commandAt := len(transcript)

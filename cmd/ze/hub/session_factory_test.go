@@ -186,6 +186,63 @@ func TestSessionFactoryLoginMode(t *testing.T) {
 	}
 }
 
+// TestSessionFactoryOperationalLoginCarriesWelcome opens storage-backed
+// sessions, which build the editor model in config mode and then move it to
+// the mode the login opens in.
+//
+// VALIDATES: a plain ssh login and a `ze cli` session, both opened on the
+// operational prompt, show the welcome there, as a `ze config edit` session
+// does in the editor.
+// PREVENTS: the welcome staying behind in config mode when the session factory
+// switches the new model to operational, so the operator lands on a bare
+// prompt.
+func TestSessionFactoryOperationalLoginCarriesWelcome(t *testing.T) {
+	tests := []struct {
+		name   string
+		mode   string
+		prompt string
+	}{
+		{name: "plain ssh login", prompt: "ze>"},
+		{name: "ze cli", mode: sshclient.CLIModeCommand, prompt: "ze>"},
+		{name: "ze config edit", mode: sshclient.CLIModeEdit, prompt: "ze#"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(zessh.LoginModeEnvKey, "")
+			env.ResetCache()
+			t.Cleanup(env.ResetCache)
+
+			dir := t.TempDir()
+			configPath := filepath.Join(dir, "config.conf")
+			store, err := storage.Create(dir)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = store.Close() })
+			require.NoError(t, store.WriteFile(configPath, nil, 0o600))
+
+			server, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
+			require.NoError(t, err)
+			server.SetExecutorFactory(func(_ context.Context, _, _ string, _ plugin.Authorizer) zessh.CommandExecutor {
+				return func(string) (*plugin.RenderedResponse, error) {
+					return &plugin.RenderedResponse{Output: "{}"}, nil
+				}
+			})
+			factory := buildSessionModelFactory(server, infra.HookParams{
+				ConfigPath:    configPath,
+				Store:         store,
+				RunningConfig: func() map[string]any { return map[string]any{} },
+			}, nil, nil)
+
+			created, err := factory(t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{Mode: tt.mode})
+			require.NoError(t, err)
+			model, ok := created.(cli.Model)
+			require.True(t, ok, "session model type = %T, want cli.Model", created)
+			view := model.View().Content
+			assert.Contains(t, view, tt.prompt)
+			assert.Contains(t, view, "welcome to ze, operator!", "the session opened without its welcome")
+		})
+	}
+}
+
 // TestSessionFactoryEditorModelRefusesSaveBeforeDispatch reaches the
 // storage-backed NewModel branch, rather than the command-model fallback. The
 // first run proves editor-mode mutation of the `run` command, then save must be
