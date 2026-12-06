@@ -105,7 +105,7 @@ const (
 	codeDoctorBGPSendRefused       = "doctor-bgp-send-refused"
 	codeDoctorBGPForwardSuppressed = "doctor-bgp-forward-suppressed"
 	codeDoctorBGPASPathEditSkipped = "doctor-bgp-aspath-edit-skipped"
-	codeDoctorBGPASSetWithdrawn    = "doctor-bgp-as-set-withdrawn"
+	codeDoctorBGPASSetWithdrawn    = "doctor-bgp-as-set-withdrawn" //nolint:gosec // G101 reads "BGPASSet" (BGP AS_SET) as "pass"; the value is a doctor code, not a credential.
 )
 
 var refusalCodes = [refusalClassCount]string{
@@ -142,7 +142,7 @@ type peerRefusals struct {
 	malformedEvents malformedEventBudget
 }
 
-// recordRefusal runs only after the producer knows this neighbour lost routes.
+// recordRefusal runs only after the producer knows this neighbor lost routes.
 // Read the clock while holding the count lock so competing producers agree on
 // which reason was latest even if the first worker gets descheduled.
 func (p *Peer) recordRefusal(reason refusalReason, count int, detail refusalDetail) {
@@ -239,6 +239,12 @@ func (p *Peer) recordForwardModifyFailure(failure modifyFailure, count int) {
 		reason = forwardHandlerAbsent
 	case modifyFailureAttrLenRange, modifyFailureWithdrawnSize, modifyFailureOverflow:
 		reason = forwardSizeExceeded
+	case modifyFailureMalformed, modifyFailureTruncated:
+		reason = forwardBadAttributes
+	case modifyFailureNone, modifyFailureCount:
+		// A refusal recorded without a failure kind still counts, under the
+		// generic bad-attributes reason it was given before.
+		reason = forwardBadAttributes
 	}
 	p.recordRefusal(reason, count, refusalDetail{})
 }
@@ -336,7 +342,7 @@ func forwardedRouteUnits(ctx *bgpctx.EncodingContext, bodies [][]byte, updates [
 
 func (p *Peer) recordExportWithdrawalFailure(member string, count int) {
 	if member != "" {
-		p.recordRefusal(filterChangeFailed, count, refusalDetail{direction: directionExport, subject: member, outcome: "reject"})
+		p.recordRefusal(filterChangeFailed, count, refusalDetail{direction: directionExport, subject: member, outcome: refusalOutcomeReject})
 	}
 }
 
@@ -352,3 +358,7 @@ func refusedWireUnits(update *wireu.WireUpdate) int {
 	}
 	return refusalUnits(update.Payload(), update.SourceCtxID())
 }
+
+// refusalOutcomeReject is the outcome a refusal records when a filter rejected
+// the route.
+const refusalOutcomeReject = "reject"

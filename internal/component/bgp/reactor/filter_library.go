@@ -38,7 +38,7 @@ var libraryRuns = sync.Pool{New: func() any { return new(libraryRun) }}
 // libraryIntentContext is the reactor-side state the named intents resolve
 // against, which no chain member can know (D-5).
 type libraryIntentContext struct {
-	owner *Peer // the live neighbour whose policy is running; display-only runs have no owner
+	owner *Peer // the live neighbor whose policy is running; display-only runs have no owner
 	// asn4 is the AS number width of the payload's AS_PATH, which each call
 	// site derives from the session the payload was encoded for.
 	asn4 bool
@@ -236,7 +236,7 @@ func (r *Reactor) runLibraryChain(library filterapi.LibraryChain, wireUpdate *wi
 // recordUnappliedFilter runs only when building or withdrawing a policy
 // result fails. The configured members are immutable through this call.
 func (p *Peer) recordUnappliedFilter(chain *policychain.Chain, folded *policychain.Sets, wire *wireu.WireUpdate, direction, member string) {
-	detail := refusalDetail{direction: direction, subject: member, outcome: "reject"}
+	detail := refusalDetail{direction: direction, subject: member, outcome: refusalOutcomeReject}
 	if member == "" {
 		names := chain.PossibleEditMembers(folded)
 		detail.subject = strings.Join(names, ", ")

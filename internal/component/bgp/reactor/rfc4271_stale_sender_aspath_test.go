@@ -106,7 +106,7 @@ func staleSenderASPathWrite(t *testing.T, judgeAll bool, delta string, peerAS, m
 	}
 	adapter := &reactorAPIAdapter{r: f.r}
 	facts := announceFactsFor(peer, batch.Family, netip.MustParseAddr("192.0.2.254"), peer.IsIBGP(), peer.negotiated.Load())
-	seed, err := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen), batch, facts)
+	seed, err := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen), &batch, facts)
 	require.NoError(t, err)
 	require.NoError(t, peer.session.SendUpdate(seed))
 	batch.SentOwnerMessage = peer.session.sentReceipt.MessageID()
@@ -128,7 +128,7 @@ func staleSenderASPathWrite(t *testing.T, judgeAll bool, delta string, peerAS, m
 	peer.refreshForwardFacts()
 	require.Equal(t, judgeAll, peer.exportPolicyNewerThan(batch.SentOwnerMessage), "the actual policy watermark selects the intended stale pass")
 	sent, err := adapter.sendStaleReadvertiseUnit(t.Context(), announceTarget{peer: peer, session: peer.session},
-		batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
+		&batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
 	require.NoError(t, err)
 	require.True(t, sent, "the stale sender accepts the useful advertisement")
 	forwardSocketBarrier(t, f.r)

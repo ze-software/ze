@@ -217,8 +217,7 @@ func (e *rsSettlementError) Error() string { return e.message }
 func (e *rsSettlementError) Unwrap() error { return e.cause }
 
 func (rs *routeServer) settlementFailure(source workerKey, cause error) error {
-	var existing *rsSettlementError
-	if errors.As(cause, &existing) {
+	if _, ok := errors.AsType[*rsSettlementError](cause); ok {
 		return cause
 	}
 	rs.outputMu.Lock()

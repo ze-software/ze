@@ -85,11 +85,11 @@ func forwardReplayBatch(t *testing.T, f *ownershipRailFixture, fam family.Family
 
 // replayForward sends batch to the fixture's destination through the real
 // update-route entry of the reactor, as the operator.
-func replayForward(t *testing.T, f *ownershipRailFixture, batch bgptypes.NLRIBatch) error {
+func replayForward(t *testing.T, f *ownershipRailFixture, batch *bgptypes.NLRIBatch) error {
 	t.Helper()
 	api := &reactorAPIAdapter{r: f.r}
 	var output rpc.UpdateRouteOutput
-	return api.announceNLRIBatch(t.Context(), selector.Addr(f.destination.Settings().Address), batch, plugin.OperatorSender(), &output)
+	return api.announceNLRIBatch(t.Context(), selector.Addr(f.destination.Settings().Address), *batch, plugin.OperatorSender(), &output)
 }
 
 // requireSameSend fails unless the refresh put the first send's attributes on
@@ -153,7 +153,7 @@ func TestRefreshForwardedRouteKeepsRailOrder(t *testing.T) {
 
 					batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
 					for refresh := range 2 {
-						require.NoError(t, replayForward(t, f, batch), "refresh %d", refresh)
+						require.NoError(t, replayForward(t, f, &batch), "refresh %d", refresh)
 						requireSameSend(t, first, awaitSentPrePolicy(t, records))
 					}
 				})
@@ -185,7 +185,7 @@ func TestRefreshReceivedAttributeProvenance(t *testing.T) {
 				first := awaitSentPrePolicy(t, records)
 				require.Equal(t, received, recordedInputAttributes(t, first), "the first send's input is the received section")
 
-				require.NoError(t, replayForward(t, f, forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)))
+				require.NoError(t, replayForward(t, f, new(forwardReplayBatch(t, f, family.IPv4Unicast, raw, first))))
 				again := awaitSentPrePolicy(t, records)
 				requireSameSend(t, first, again)
 				require.Equal(t, received, recordedInputAttributes(t, again), "the refresh judged another section than the received one")
@@ -210,7 +210,7 @@ func TestRefreshReceivedAttributeProvenance(t *testing.T) {
 				first := awaitSentPrePolicy(t, records)
 				require.Equal(t, field, first.input.MPNextHop, "the first send's input is the received next-hop field")
 
-				require.NoError(t, replayForward(t, f, forwardReplayBatch(t, f, family.IPv6Unicast, raw, first)))
+				require.NoError(t, replayForward(t, f, new(forwardReplayBatch(t, f, family.IPv6Unicast, raw, first))))
 				again := awaitSentPrePolicy(t, records)
 				requireSameSend(t, first, again)
 				require.Equal(t, field, again.input.MPNextHop, "the refresh rebuilt another next-hop field than the received one")
@@ -265,7 +265,7 @@ func TestRefreshForwardWithoutProvenanceWritesNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			batch := valid
 			tc.mutate(&batch)
-			require.Error(t, replayForward(t, f, batch))
+			require.Error(t, replayForward(t, f, &batch))
 			f.flush(t)
 			require.Len(t, f.conn.written(), written, "a refused replay reached the wire")
 		})
@@ -277,7 +277,7 @@ func TestRefreshForwardWithoutProvenanceWritesNothing(t *testing.T) {
 	// gained the marker's UPDATE and no other.
 	superseded := valid
 	superseded.SentOwnerMessage += 1 << 40
-	require.NoError(t, replayForward(t, f, superseded))
+	require.NoError(t, replayForward(t, f, &superseded))
 	f.marker(t, "cached", 45)
 	f.flush(t)
 	require.Len(t, updateBodies(t, f.conn.written()[written:]), 1, "the replay under a superseded receipt was written")

@@ -84,6 +84,8 @@ func newReplayQuestion(t *testing.T, relay func(context.Context, []rpc.StoredRou
 				}
 			case rpc.SourceLeaseRelease:
 				leased = false
+			case rpc.SourceLeaseUnspecified:
+				fallthrough
 			default:
 				return nil, true, fmt.Errorf("unknown source action")
 			}
@@ -285,7 +287,7 @@ func TestRoleReplayJoinWaitsForReadinessAndRefusesCancellation(t *testing.T) {
 	case err := <-joined:
 		require.ErrorIs(t, err, context.Canceled)
 	case <-time.After(5 * time.Second):
-		t.Fatal("cancelled replay join did not refuse")
+		t.Fatal("canceled replay join did not refuse")
 	}
 	release.Do(func() { close(readyRelease) })
 	require.NoError(t, role.settleReplays(t.Context()))
@@ -298,14 +300,14 @@ func TestRoleReplayJoinWaitsForReadinessAndRefusesCancellation(t *testing.T) {
 // MUTATION: omit cancellation of the captured active replay contexts in stop.
 func TestRoleReplayStopCancelsCapturedLifetimes(t *testing.T) {
 	entered := make(chan struct{}, 2)
-	cancelled := make(chan struct{}, 2)
+	canceled := make(chan struct{}, 2)
 	var writes atomic.Uint64
 	role, start := newReplayQuestion(t, func(ctx context.Context, _ []rpc.StoredRoute) error {
 		writes.Add(1)
 		entered <- struct{}{}
 		select {
 		case <-ctx.Done():
-			cancelled <- struct{}{}
+			canceled <- struct{}{}
 			return ctx.Err()
 		case <-t.Context().Done():
 			return t.Context().Err()
@@ -317,9 +319,9 @@ func TestRoleReplayStopCancelsCapturedLifetimes(t *testing.T) {
 	replayQuestionWait(t, entered, "second active producer")
 	stopped := make(chan struct{})
 	go func() { role.replays.stop(); close(stopped) }()
-	replayQuestionWait(t, stopped, "cancelled replay lifecycle owner")
-	replayQuestionWait(t, cancelled, "first actual producer cancellation")
-	replayQuestionWait(t, cancelled, "second actual producer cancellation")
+	replayQuestionWait(t, stopped, "canceled replay lifecycle owner")
+	replayQuestionWait(t, canceled, "first actual producer cancellation")
+	replayQuestionWait(t, canceled, "second actual producer cancellation")
 	start("192.0.2.254", 254, 354, 454, 7, 206)
 	require.Equal(t, uint64(2), writes.Load(), "stopped owner admits no new replay")
 	require.Empty(t, role.replays.snapshot(), "completed lifecycles leave no history")

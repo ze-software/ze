@@ -130,11 +130,11 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 	session := p.session
 	p.mu.RUnlock()
 	if missingReceive || missingSend {
-		direction := "receive"
+		direction := addPathReceiveDirection
 		if missingSend && missingReceive {
 			direction = "receive and send"
 		} else if missingSend {
-			direction = "send"
+			direction = addPathSendDirection
 		}
 		rows = append(rows, liveDiagnostic(codeDoctorBGPContextExhausted, diagnostic.SeverityError,
 			"BGP peer "+p.addrString+" has no "+direction+" encoding context ID. Registry occupancy: "+
@@ -214,9 +214,9 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 		}
 	}
 	for _, limit := range nc.unenforcedLimits {
-		direction := "receive"
+		direction := addPathReceiveDirection
 		if limit.direction == capability.AddPathSend {
-			direction = "send"
+			direction = addPathSendDirection
 		}
 		name := settings.configuredFamilyName(limit.family)
 		rows = append(rows, liveDiagnostic(codeDoctorBGPPathsLimitUnenforced, diagnostic.SeverityWarning,

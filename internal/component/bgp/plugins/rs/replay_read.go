@@ -71,8 +71,7 @@ func (rs *routeServer) relayReplayRead(ctx context.Context, destination string, 
 }
 
 func (rs *routeServer) finishOptionalReplayRead(parent context.Context, key workerKey, generation, cut, initial uint64, cause error) {
-	var output *replayOutputError
-	if errors.As(cause, &output) {
+	if _, ok := errors.AsType[*replayOutputError](cause); ok {
 		rs.failReplay(key, generation, cause)
 		return
 	}

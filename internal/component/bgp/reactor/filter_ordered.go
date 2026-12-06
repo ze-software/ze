@@ -325,7 +325,7 @@ func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filt
 				for i, ref := range exportPolicy.Filters() {
 					if !ref.Inactive && exportPolicy.InProcess(i) {
 						owner.recordRefusal(filterMemberFailed, refusalUnits(wireUpdate.Payload(), wireUpdate.SourceCtxID()),
-							refusalDetail{subject: ref.Name, direction: directionExport, outcome: "reject", wholeChain: true})
+							refusalDetail{subject: ref.Name, direction: directionExport, outcome: refusalOutcomeReject, wholeChain: true})
 						break
 					}
 				}
@@ -430,7 +430,7 @@ func ingressChainWithdrawal(peer *Peer, payload []byte, contextID bgpctx.Context
 	first, second := buf[:len(payload)+4], buf[len(payload)+4:]
 	firstN, secondN := buildWithdrawalPayloads(payload, first, second, bgpctx.Registry.Get(contextID))
 	if firstN == 0 {
-		peer.recordRefusal(filterChangeFailed, refusalUnits(payload, contextID), refusalDetail{direction: directionImport, subject: member, outcome: "reject"})
+		peer.recordRefusal(filterChangeFailed, refusalUnits(payload, contextID), refusalDetail{direction: directionImport, subject: member, outcome: refusalOutcomeReject})
 		fwdLogger().Warn("import filter: a withdraw verdict cannot be applied to this UPDATE -- route dropped, an earlier version stays",
 			"code", codeDoctorBGPFilterFailing, "fix", peerShowFix(peer.addrString),
 			"peer", peer.addrString, "filter", member)

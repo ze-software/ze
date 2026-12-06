@@ -137,7 +137,7 @@ func TestReadGRMarkerCorrupt(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := os.WriteFile(filepath.Join(store.dir, "database.gr-state"), tt.data, 0600); err != nil {
+			if err := os.WriteFile(filepath.Join(store.dir, "database.gr-state"), tt.data, 0o600); err != nil {
 				t.Fatalf("damage local restart record: %v", err)
 			}
 			expiration, err := store.ConsumeRestartMarker(time.Unix(0, 0))

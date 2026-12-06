@@ -83,7 +83,7 @@ func TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6(t *testing.T) {
 				nextHop: localIFv4,
 				prepend: localASPrepend{primary: 65000},
 			}
-			upd4, err := adapter.buildBatchAnnounceUpdate(attrBuf[:], nlriBuf[:], batch4, factsEBGP4)
+			upd4, err := adapter.buildBatchAnnounceUpdate(attrBuf[:], nlriBuf[:], &batch4, factsEBGP4)
 			require.NoError(t, err)
 			require.NotNil(t, upd4)
 
@@ -120,7 +120,7 @@ func TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6(t *testing.T) {
 				nextHop: localIFv4,
 				prepend: localASPrepend{primary: 65000},
 			}
-			upd2, err := adapter.buildBatchAnnounceUpdate(attrBuf[:], nlriBuf[:], batch4, factsEBGP2)
+			upd2, err := adapter.buildBatchAnnounceUpdate(attrBuf[:], nlriBuf[:], &batch4, factsEBGP2)
 			require.NoError(t, err)
 			_, _, aggVal2, found := attribute.AttrFind(upd2.PathAttributes, attribute.AttrAggregator)
 			require.True(t, found)
@@ -142,7 +142,7 @@ func TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6(t *testing.T) {
 				nextHop: localIFv4,
 				prepend: localASPrepend{primary: 4200000000},
 			}
-			upd2High, err := adapter.buildBatchAnnounceUpdate(attrBuf[:], nlriBuf[:], batch4ByteAS, factsEBGP2High)
+			upd2High, err := adapter.buildBatchAnnounceUpdate(attrBuf[:], nlriBuf[:], &batch4ByteAS, factsEBGP2High)
 			require.NoError(t, err)
 			_, _, aggValTrans, found := attribute.AttrFind(upd2High.PathAttributes, attribute.AttrAggregator)
 			require.True(t, found)
@@ -161,7 +161,7 @@ func TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6(t *testing.T) {
 				asn4:    true,
 				nextHop: localIFv6,
 			}
-			upd6, err := adapter.buildBatchAnnounceUpdate(attrBuf[:], nlriBuf[:], batch6, factsV6)
+			upd6, err := adapter.buildBatchAnnounceUpdate(attrBuf[:], nlriBuf[:], &batch6, factsV6)
 			require.NoError(t, err)
 			_, _, _, hasV4NH := attribute.AttrFind(upd6.PathAttributes, attribute.AttrNextHop)
 			require.False(t, hasV4NH, "IPv6 aggregate must not carry IPv4 NEXT_HOP attribute")

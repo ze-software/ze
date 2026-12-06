@@ -10,7 +10,11 @@ run:
   # away, which is the most expensive way to fail.
   timeout: 30m
   # The worker cap is not static YAML. `./le go lint run` passes `-j` from
-  # internal/le/go/toolchain, which assigns one quarter of the machine's cores.
+  # internal/le/go/toolchain, which assigns one quarter of the machine's cores
+  # unless ZE_LINT_JOBS names a count. The verify workflow names the runner's
+  # cores, because a shard shares its runner with nothing and golangci-lint
+  # sets its GOMAXPROCS to `-j`: one core of four linted the host pass for 80
+  # minutes before this timeout (verify run 47314763648).
   #
   # The former `concurrency: 8` matched one 32-core host and consumed half of a
   # 16-core development machine. The shared job admission calculation depends
@@ -169,6 +173,39 @@ linters:
       - path: "internal/plugins/container/seccomp/table_(x86_64|aarch64)\\.go"
         linters:
           - goconst
+      # goconst on the BGP debug module's registration: its flag and scope
+      # names ("keepalive", "timer", "bfd", "direction", the "bgp" prefix) are
+      # the words an operator types after `debug`, declared once here as a
+      # table. The same words elsewhere in the package name YANG nodes and
+      # config keys, a different meaning a shared constant would tie together.
+      - path: "internal/component/bgp/yang/register_debug\\.go"
+        linters:
+          - goconst
+      # gocritic hugeParam on a BGP message handed across the reactor's
+      # MessageReceiver interface (OnMessageReceived, OnMessageSent) and on the
+      # server functions it calls. The value is the contract: the reactor gives
+      # each synchronous receiver its own copy so the message does not escape
+      # to the heap through the interface call (reactor_notify.go, "Give the
+      # synchronous receiver its own copy"), and the server clears the
+      # writer-owned settlement fields (ReplayTransition, ReplayPriorReceipt,
+      # UndrainedAttrs) on that copy before delivery (server/events.go), which
+      # must not reach the message the writer reads back.
+      - linters:
+          - gocritic
+        text: "hugeParam"
+        source: "\\b(OnMessageReceived|OnMessageSent|onMessageReceived|onMessageSent)\\(.*bgptypes\\.RawMessage\\b"
+      # gocritic hugeParam on the route batch of the BGPReactor interface
+      # (AnnounceNLRIBatch, WithdrawNLRIBatch and their Result forms). The
+      # value is the contract: the reactor rewrites its copy before the build
+      # (OriginAdmissionID, and the replay swap of NextHop and Wire in
+      # announceNLRIBatch), while the announce command keeps its own batch for
+      # the timed withdrawal it registers afterwards (announceAndTrack,
+      # Registry.Announce). A pointer would hand the rewrites back to the
+      # caller. Every implementation, test doubles included, must match.
+      - linters:
+          - gocritic
+        text: "hugeParam"
+        source: "\\b(Announce|Withdraw)NLRIBatch(Result)?\\(.*(bgptypes|types)\\.NLRIBatch\\b"
 
   enable:
     # Core linters
@@ -302,6 +339,12 @@ linters:
       # exempt: a quote that ends mid-line still needs its sentence's stop.
       exclude:
         - '"$'
+        # An RFC test tag, `// RFC requirement: <ID> <polarity> -- <claim>`, is
+        # read by `./le rfc`, and its claim text is hashed into the test's
+        # discrimination record (claimSHA in internal/le/rfc/discriminate.go).
+        # A full stop added for this linter changes the hash and stales a
+        # record whose claim did not change, so the tag line is exempt.
+        - '^ RFC requirement: '
 
     misspell:
       # US spelling is the codebase convention (neighbor 1833:3, behavior 423:0, ...).

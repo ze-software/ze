@@ -185,9 +185,9 @@ func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string) ribSumm
 	if d == nil {
 		return ribSummary{}
 	}
-	var args []string
+	args := make([]string, 0, 2)
 	if famFilter != "" {
-		args = []string{famFilter}
+		args = append(args, famFilter)
 	}
 	args = append(args, "prefix-counts")
 	resp, err := d.ForwardToPlugin(ctx, cmdRibStatus, args, "")

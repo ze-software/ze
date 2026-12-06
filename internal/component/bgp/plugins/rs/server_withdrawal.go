@@ -87,7 +87,7 @@ func (rs *routeServer) processForward(key workerKey, item workItem) {
 	// The withdrawal map is still updated for peer-down correctness.
 	forwarded = true
 	if item.reactorForwarded {
-		rs.batchForwardUpdateSkipped(key, item.sourcePeer, item.msgID, families, item.fastPathSkipped)
+		rs.batchForwardUpdateSkipped(key, item.msgID, families, item.fastPathSkipped)
 	} else {
 		rs.batchForwardUpdateWithWithdraw(key, item.sourcePeer, item.msgID, families, hasWithdraw)
 	}

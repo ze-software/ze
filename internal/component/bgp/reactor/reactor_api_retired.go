@@ -24,7 +24,7 @@ var errAnnounceQueueBoundary = errors.New("unsent announcement boundary is unkno
 // retain their session authority; they never become new local origination.
 // The caller MUST keep update's build buffers and queue attributes borrowed
 // until return. QueueAnnounce takes ownership of each retained route.
-func (a *reactorAPIAdapter) queueRetiredAnnounce(ctx context.Context, target announceTarget, update *message.Update, batch bgptypes.NLRIBatch, facts announceFacts, attrs []attribute.Attribute, userASPath *attribute.ASPath, cause error) error {
+func (a *reactorAPIAdapter) queueRetiredAnnounce(ctx context.Context, target announceTarget, update *message.Update, batch bgptypes.NLRIBatch, facts announceFacts, attrs []attribute.Attribute, userASPath *attribute.ASPath, cause error) error { //nolint:gocritic // hugeParam: the batch is this call's own copy, rewritten below (NLRIs narrowed to the unsent suffix); a pointer would hand the rewrite back to the caller.
 	if target.destinationOwner != 0 {
 		return cause
 	}
@@ -62,12 +62,12 @@ func (a *reactorAPIAdapter) queueRetiredAnnounce(ctx context.Context, target ann
 		// than duplicating that output or silently claiming full acceptance.
 		return announceQueueBoundaryFailure(cause)
 	}
-	remaining, err := retiredAnnounceSuffix(update, batch, facts, progress.completed)
+	remaining, err := retiredAnnounceSuffix(update, &batch, facts, progress.completed)
 	if err != nil {
 		return announceQueueBoundaryFailure(err)
 	}
 	batch.NLRIs = remaining
-	_, err = a.queueAnnounceForPeer(ctx, target.peer, batch, attrs, userASPath, facts.isIBGP)
+	_, err = a.queueAnnounceForPeer(ctx, target.peer, &batch, attrs, userASPath, facts.isIBGP)
 	if err != nil {
 		return opererr.Wrap(err,
 			"BGP announcement could not be queued for the next session",
@@ -95,7 +95,7 @@ func announceQueueBoundaryFailure(cause error) error {
 // caller's typed NLRIs; the common successful send does no second wire walk.
 // Both walks are bounded by this UPDATE's build buffers and batch length.
 // The caller MUST retain update's borrowed storage through this synchronous use.
-func retiredAnnounceSuffix(update *message.Update, batch bgptypes.NLRIBatch, facts announceFacts, completed int) ([]nlri.NLRI, error) {
+func retiredAnnounceSuffix(update *message.Update, batch *bgptypes.NLRIBatch, facts announceFacts, completed int) ([]nlri.NLRI, error) {
 	if completed == 0 {
 		return batch.NLRIs, nil
 	}

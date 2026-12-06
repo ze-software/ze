@@ -989,10 +989,7 @@ func TestRFC2545AIGPCoexistenceControl(t *testing.T) {
 				}
 			}
 			destSettings.ExportPolicy = setExportNextHopSelf(mustPolicy(t, nil, routepolicy.FinalAccept))
-			if !ordinary {
-				sourceSettings.RSClient = true
-				destSettings.RSClient = true
-			} else {
+			if ordinary {
 				lowLiveAttachProcess(t, sourceSettings, selectedFlipRIBProcess, selectedFlipRIBReceive)
 				lowLiveAttachProcess(t, destSettings, selectedFlipRIBProcess, selectedFlipRIBReceive)
 				ribReg := registry.Lookup(selectedFlipRIBProcess)
@@ -1007,6 +1004,9 @@ func TestRFC2545AIGPCoexistenceControl(t *testing.T) {
 					}})
 				require.NoError(t, err)
 				destSettings.DisseminationOwner = owner
+			} else {
+				sourceSettings.RSClient = true
+				destSettings.RSClient = true
 			}
 
 			clk := newReadvertiseCooldownClock()
@@ -1201,7 +1201,114 @@ func TestRFC2545AIGPCoexistenceControl(t *testing.T) {
 			// replay reaching the writer after publication -> noteLinkScopeWrite ->
 			// advance fake clock past 1 s cooldown -> trailing pass repairs wire + record.
 			// =========================================================================
-			if !ordinary {
+			if ordinary {
+				// Ordinary destination: test BOTH orders (AIGP replay before refresh,
+				// and refresh before stale-built AIGP replay).
+				//
+				// Order 1 (AIGP replay writes first with stale scopeGeneration while
+				// worker is parked in 1 s cooldown at /128, then advancing clock runs
+				// trailing refresh-selected to repair next hop to 32-octet + AIGP=130).
+				genOld := dest.peer.scopeGeneration.Load()
+				enteredAIGP1, releaseAIGP1 := armAIGPHold()
+				setDistance(30)
+				select {
+				case <-enteredAIGP1:
+				case <-time.After(5 * time.Second):
+					t.Fatal("ordinary Order 1: stale-built AIGP replay did not reach worker")
+				}
+
+				// Flip /128 -> /64 while worker is still parked in Control B's 1 s cooldown.
+				addresses.set([]netip.Prefix{netip.MustParsePrefix(selectedFlipSubnet)})
+				addresses.signal()
+				lowEventually(t, func() bool {
+					return dest.peer.scopeGeneration.Load() > genOld
+				}, "ordinary Order 1: /64 link-scope publication raised scopeGeneration")
+
+				// Release stale-built AIGP replay -> writes (AIGP=130, 16-octet [OLD NH])
+				// with stale scopeGeneration=genOld < genNew -> noteLinkScopeWrite signals.
+				beforeStale1 := liveFrameCount(dest)
+				releaseAIGP1()
+				lowEventually(t, func() bool {
+					ups := aigpV6UpdatesSince(t, dest, beforeStale1, subjectNLRI)
+					if len(ups) == 0 {
+						return false
+					}
+					last := ups[len(ups)-1]
+					return last.hasMetric && last.metric == 130 && bytes.Equal(last.nextHop, nhGlobal)
+				}, "ordinary Order 1: stale-built AIGP replay wrote old 16-octet form with AIGP=130")
+
+				// Advance fake clock past 1 s cooldown -> trailing refresh-selected runs and
+				// lands FINAL UPDATE with BOTH AIGP=130 AND 32-octet pair.
+				beforeTrailing1 := liveFrameCount(dest)
+				clk.Add(defaultReadvertiseCooldown + 100*time.Millisecond)
+				waitV6EoRRSince(t, dest, beforeTrailing1)
+				ordinaryBoundaryCapture(t, dest)
+
+				ups1 := aigpV6UpdatesSince(t, dest, beforeTrailing1, subjectNLRI)
+				require.NotEmpty(t, ups1)
+				last1 := ups1[len(ups1)-1]
+				assert.True(t, last1.hasMetric)
+				assert.Equal(t, uint64(130), last1.metric)
+				assert.Equal(t, nhPair, last1.nextHop)
+
+				// Wait for trailing pass cooldown to arm, then expire it so worker is idle at /64.
+				clk.waitArmed(t)
+				clk.Add(defaultReadvertiseCooldown + 100*time.Millisecond)
+				clk.drainArmed()
+				drainRIBEvents(t, r.api)
+
+				// Order 2 (refresh-selected writes FIRST at /64 -> /128 while stale-built
+				// AIGP replay from /64 is held, then stale AIGP replay is released after
+				// refresh settles).
+				genBefore2 := dest.peer.scopeGeneration.Load()
+				enteredAIGP2, releaseAIGP2 := armAIGPHold()
+				setDistance(45)
+				select {
+				case <-enteredAIGP2:
+				case <-time.After(5 * time.Second):
+					t.Fatal("ordinary Order 2: stale-built AIGP replay did not reach worker")
+				}
+
+				beforeOrder2 := liveFrameCount(dest)
+				addresses.set([]netip.Prefix{netip.MustParsePrefix(selectedFlipOffLink)})
+				addresses.signal()
+				lowEventually(t, func() bool {
+					return dest.peer.scopeGeneration.Load() > genBefore2
+				}, "ordinary Order 2: /128 publication raised scopeGeneration")
+				waitV6EoRRSince(t, dest, beforeOrder2)
+				clk.waitArmed(t)
+
+				// Release the stale-built AIGP replay after refresh-selected already settled.
+				releaseAIGP2()
+				forwardSocketBarrier(t, r)
+				// Advance clock past 1 s cooldown so any trailing pass triggered by stale write also settles.
+				clk.Add(defaultReadvertiseCooldown + 100*time.Millisecond)
+				ordinaryBoundaryCapture(t, dest)
+
+				ups2 := aigpV6UpdatesSince(t, dest, beforeOrder2, subjectNLRI)
+				require.NotEmpty(t, ups2)
+				last2 := ups2[len(ups2)-1]
+				assert.True(t, last2.hasMetric)
+				assert.Equal(t, uint64(145), last2.metric, "ordinary Order 2: final UPDATE must carry current AIGP=145")
+				assert.Equal(t, nhGlobal, last2.nextHop, "ordinary Order 2: final UPDATE must carry current 16-octet next hop")
+
+				adMetric, adHas, adFound = lookupAIGPAd(t, r, dest.peer, subjectPfx)
+				require.True(t, adFound)
+				assert.True(t, adHas)
+				assert.Equal(t, uint64(145), adMetric)
+
+				// Subsequent Loc-RIB change 45 -> 60 still re-advertises cleanly.
+				beforeFinal := liveFrameCount(dest)
+				setDistance(60)
+				lowEventually(t, func() bool {
+					ups := aigpV6UpdatesSince(t, dest, beforeFinal, subjectNLRI)
+					if len(ups) == 0 {
+						return false
+					}
+					last := ups[len(ups)-1]
+					return last.hasMetric && last.metric == 160 && bytes.Equal(last.nextHop, nhGlobal)
+				}, "ordinary: subsequent Loc-RIB change still re-advertises AIGP=160 with 16-octet next hop")
+			} else {
 				// First return worker to idle after Control B's cooldown.
 				clk.Add(defaultReadvertiseCooldown + 100*time.Millisecond)
 				clk.drainArmed()
@@ -1319,113 +1426,6 @@ func TestRFC2545AIGPCoexistenceControl(t *testing.T) {
 					last := ups[len(ups)-1]
 					return last.hasMetric && last.metric == 150 && bytes.Equal(last.nextHop, nhGlobal)
 				}, "explicit-role: subsequent Loc-RIB change still re-advertises AIGP=150 with 16-octet next hop")
-			} else {
-				// Ordinary destination: test BOTH orders (AIGP replay before refresh,
-				// and refresh before stale-built AIGP replay).
-				//
-				// Order 1 (AIGP replay writes first with stale scopeGeneration while
-				// worker is parked in 1 s cooldown at /128, then advancing clock runs
-				// trailing refresh-selected to repair next hop to 32-octet + AIGP=130).
-				genOld := dest.peer.scopeGeneration.Load()
-				enteredAIGP1, releaseAIGP1 := armAIGPHold()
-				setDistance(30)
-				select {
-				case <-enteredAIGP1:
-				case <-time.After(5 * time.Second):
-					t.Fatal("ordinary Order 1: stale-built AIGP replay did not reach worker")
-				}
-
-				// Flip /128 -> /64 while worker is still parked in Control B's 1 s cooldown.
-				addresses.set([]netip.Prefix{netip.MustParsePrefix(selectedFlipSubnet)})
-				addresses.signal()
-				lowEventually(t, func() bool {
-					return dest.peer.scopeGeneration.Load() > genOld
-				}, "ordinary Order 1: /64 link-scope publication raised scopeGeneration")
-
-				// Release stale-built AIGP replay -> writes (AIGP=130, 16-octet [OLD NH])
-				// with stale scopeGeneration=genOld < genNew -> noteLinkScopeWrite signals.
-				beforeStale1 := liveFrameCount(dest)
-				releaseAIGP1()
-				lowEventually(t, func() bool {
-					ups := aigpV6UpdatesSince(t, dest, beforeStale1, subjectNLRI)
-					if len(ups) == 0 {
-						return false
-					}
-					last := ups[len(ups)-1]
-					return last.hasMetric && last.metric == 130 && bytes.Equal(last.nextHop, nhGlobal)
-				}, "ordinary Order 1: stale-built AIGP replay wrote old 16-octet form with AIGP=130")
-
-				// Advance fake clock past 1 s cooldown -> trailing refresh-selected runs and
-				// lands FINAL UPDATE with BOTH AIGP=130 AND 32-octet pair.
-				beforeTrailing1 := liveFrameCount(dest)
-				clk.Add(defaultReadvertiseCooldown + 100*time.Millisecond)
-				waitV6EoRRSince(t, dest, beforeTrailing1)
-				ordinaryBoundaryCapture(t, dest)
-
-				ups1 := aigpV6UpdatesSince(t, dest, beforeTrailing1, subjectNLRI)
-				require.NotEmpty(t, ups1)
-				last1 := ups1[len(ups1)-1]
-				assert.True(t, last1.hasMetric)
-				assert.Equal(t, uint64(130), last1.metric)
-				assert.Equal(t, nhPair, last1.nextHop)
-
-				// Wait for trailing pass cooldown to arm, then expire it so worker is idle at /64.
-				clk.waitArmed(t)
-				clk.Add(defaultReadvertiseCooldown + 100*time.Millisecond)
-				clk.drainArmed()
-				drainRIBEvents(t, r.api)
-
-				// Order 2 (refresh-selected writes FIRST at /64 -> /128 while stale-built
-				// AIGP replay from /64 is held, then stale AIGP replay is released after
-				// refresh settles).
-				genBefore2 := dest.peer.scopeGeneration.Load()
-				enteredAIGP2, releaseAIGP2 := armAIGPHold()
-				setDistance(45)
-				select {
-				case <-enteredAIGP2:
-				case <-time.After(5 * time.Second):
-					t.Fatal("ordinary Order 2: stale-built AIGP replay did not reach worker")
-				}
-
-				beforeOrder2 := liveFrameCount(dest)
-				addresses.set([]netip.Prefix{netip.MustParsePrefix(selectedFlipOffLink)})
-				addresses.signal()
-				lowEventually(t, func() bool {
-					return dest.peer.scopeGeneration.Load() > genBefore2
-				}, "ordinary Order 2: /128 publication raised scopeGeneration")
-				waitV6EoRRSince(t, dest, beforeOrder2)
-				clk.waitArmed(t)
-
-				// Release the stale-built AIGP replay after refresh-selected already settled.
-				releaseAIGP2()
-				forwardSocketBarrier(t, r)
-				// Advance clock past 1 s cooldown so any trailing pass triggered by stale write also settles.
-				clk.Add(defaultReadvertiseCooldown + 100*time.Millisecond)
-				ordinaryBoundaryCapture(t, dest)
-
-				ups2 := aigpV6UpdatesSince(t, dest, beforeOrder2, subjectNLRI)
-				require.NotEmpty(t, ups2)
-				last2 := ups2[len(ups2)-1]
-				assert.True(t, last2.hasMetric)
-				assert.Equal(t, uint64(145), last2.metric, "ordinary Order 2: final UPDATE must carry current AIGP=145")
-				assert.Equal(t, nhGlobal, last2.nextHop, "ordinary Order 2: final UPDATE must carry current 16-octet next hop")
-
-				adMetric, adHas, adFound = lookupAIGPAd(t, r, dest.peer, subjectPfx)
-				require.True(t, adFound)
-				assert.True(t, adHas)
-				assert.Equal(t, uint64(145), adMetric)
-
-				// Subsequent Loc-RIB change 45 -> 60 still re-advertises cleanly.
-				beforeFinal := liveFrameCount(dest)
-				setDistance(60)
-				lowEventually(t, func() bool {
-					ups := aigpV6UpdatesSince(t, dest, beforeFinal, subjectNLRI)
-					if len(ups) == 0 {
-						return false
-					}
-					last := ups[len(ups)-1]
-					return last.hasMetric && last.metric == 160 && bytes.Equal(last.nextHop, nhGlobal)
-				}, "ordinary: subsequent Loc-RIB change still re-advertises AIGP=160 with 16-octet next hop")
 			}
 
 			ownershipLiveEstablished(t, []*lowLivePeer{source, dest})

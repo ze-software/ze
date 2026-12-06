@@ -25,11 +25,11 @@
     "rid": "RFC4271-5.1.7-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_aggregate_wire_test.go::TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6",
-    "unit-sha": "272797336c837868",
+    "unit-sha": "97d100fe33693d88",
     "claim-sha": "cc09acb9492c1721",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/reactor_api_batch.go::reactorAPIAdapter.planBatchAttrs",
-    "producer-sha": "9b9701055243ba16",
+    "producer-sha": "31ba94c65a5d4d21",
     "break": "body of reactorAPIAdapter.planBatchAttrs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

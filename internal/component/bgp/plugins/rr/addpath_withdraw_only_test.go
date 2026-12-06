@@ -70,7 +70,7 @@ func TestWithdrawOnlyUpdateKeepsPathIdentifier(t *testing.T) {
 // VALIDATES: the withdrawal map still holds Path Identifier 2, as the native
 // NLRI [00000002][8][10] with ADD-PATH framing, which is what the peer-down
 // withdrawal sends.
-// PREVENTS: walkUnicastNLRIs discarding the Path Identifier, so both paths
+// PREVENTS: the withdrawal walk discarding the Path Identifier, so both paths
 // shared the key "ipv4/unicast|10.0.0.0/8": withdrawing path 1 deleted it, and
 // when the peer went down path 2 was never withdrawn from the other peers.
 // RFC 7911 Section 5 makes the identifier part of the route: "a new

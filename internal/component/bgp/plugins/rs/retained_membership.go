@@ -148,7 +148,10 @@ func storedKey(route rpc.StoredRoute, addPath bool) (withdrawalKey, error) {
 		if err != nil {
 			return withdrawalKey{}, err
 		}
+	case rpc.NLRIFramingUnrecorded:
+		fallthrough
 	default:
+		// The framing arrives over the plugin protocol, so the set is open.
 		return withdrawalKey{}, errors.New("route-server stored route has no original framing")
 	}
 	walk := nlrisplit.Get(fam)
@@ -1015,11 +1018,13 @@ func (rs *routeServer) classifyRSOfferEntryLocked(source workerKey, actor *PeerS
 	live = actor.Up && !actor.downPending && !actor.downApplied
 	retained = !live && wEntry.retained && actor.sourceRetained
 	if actor.downPending {
-		if actor.sourceRetained && actor.retainedFamilies[fam] {
-			inFlux = true
-		} else {
+		if !actor.sourceRetained {
 			return false, false, false, false
 		}
+		if !actor.retainedFamilies[fam] {
+			return false, false, false, false
+		}
+		inFlux = true
 	}
 	if !live && !retained && !inFlux {
 		return false, false, false, false

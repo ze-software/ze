@@ -98,7 +98,7 @@ func TestAtomicRetirementStaleFailureKeepsRemovals(t *testing.T) {
 				session.writeMu.Unlock()
 			}
 			sent, err := adapter.sendStaleReadvertiseUnit(t.Context(), announceTarget{peer: f.destination, session: f.destination.session},
-				batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
+				&batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
 			require.False(t, sent, "the unusable survivor must still be reported failed")
 			require.ErrorIs(t, err, errStaleReadvertiseBuildFailed)
 			if tc.writeFails {

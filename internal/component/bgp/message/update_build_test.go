@@ -2186,7 +2186,7 @@ func TestGroupedUnicastUnsentSuffix(t *testing.T) {
 		}
 		return nil
 	})
-	if err != sentinel || calls != 2 || accepted == 0 || unsent != len(routes)-accepted {
+	if !errors.Is(err, sentinel) || calls != 2 || accepted == 0 || unsent != len(routes)-accepted {
 		t.Fatalf("calls=%d accepted=%d unsent=%d err=%v", calls, accepted, unsent, err)
 	}
 }

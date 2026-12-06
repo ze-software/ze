@@ -15,15 +15,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // prefixSIDAnnounceWire is the Prefix-SID attribute the announce carries: flags
@@ -67,7 +67,7 @@ func TestAnnounceRailKeepsPrefixSIDInsideTheSRDomain(t *testing.T) {
 	build := func(isIBGP, propagatePrefixSID bool) []byte {
 		update, buildErr := adapter.buildBatchAnnounceUpdate(
 			make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen),
-			bgptypes.NLRIBatch{
+			&bgptypes.NLRIBatch{
 				Family:  family.IPv4Unicast,
 				NLRIs:   []nlri.NLRI{route},
 				NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("10.0.0.1")),

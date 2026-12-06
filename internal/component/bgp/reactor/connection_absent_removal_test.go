@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/ze-software/ze/internal/component/bgp/message"
 )
 
 // A deconfigured Peer can have no physical Session. Its departure still ends
@@ -20,7 +18,7 @@ func TestRemovalWithoutSessionKeepsTruthfulOriginalOwner(t *testing.T) {
 	require.Nil(t, peer.currentSession())
 	originalOwner := peer.sourceOwner
 	require.NotZero(t, originalOwner)
-	removal, err := r.doRemovePeer(address, message.NotifyCeasePeerDeconfigured)
+	removal, err := r.doRemovePeer(address)
 	require.NoError(t, err)
 	require.Equal(t, originalOwner, removal.removed.PeerOwner)
 	require.Zero(t, removal.removed.ConnectionID, "no physical identity may be invented for owner-terminal removal")

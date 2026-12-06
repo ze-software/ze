@@ -152,7 +152,7 @@ func TestRecoveryWaitsForFilteredReceivedPublication(t *testing.T) {
 				}
 			})
 			go func() {
-				done <- (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, batch,
+				done <- (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, &batch,
 					[]*Peer{destination.peer}, plugin.OperatorSender())
 			}()
 			lowEventually(t, func() bool { return cut.publication.waiting.Load() },

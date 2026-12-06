@@ -27,14 +27,14 @@ func TestEVPNAPIOriginChecksRouteAfterPathIdentifier(t *testing.T) {
 	batch := bgptypes.NLRIBatch{Family: fam, NLRIs: []nlri.NLRI{route}, Attrs: attrs}
 	facts := announceFacts{nextHop: netip.MustParseAddr("192.0.2.1"), isIBGP: true, asn4: true, addPath: true}
 	adapter := &reactorAPIAdapter{r: &Reactor{config: &Config{LocalAS: 65000}}}
-	update, err := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen), batch, facts)
+	update, err := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen), &batch, facts)
 	require.NoError(t, err)
 	_, _, reach, found := attribute.AttrFind(update.PathAttributes, attribute.AttrMPReachNLRI)
 	require.True(t, found)
 	require.Equal(t, withPath, reach[5+int(reach[3]):])
 
 	batch.Attrs = attribute.NewBuilder()
-	update, err = adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen), batch, facts)
+	update, err = adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen), &batch, facts)
 	require.Error(t, err)
 	require.Nil(t, update)
 }

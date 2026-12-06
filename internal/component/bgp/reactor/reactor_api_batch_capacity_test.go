@@ -245,7 +245,7 @@ func TestBuildBatchAnnounce_InvalidNextHopWithOversizeAttrs(t *testing.T) {
 	nlriBuf := make([]byte, message.MaxMsgLen)
 
 	adapter := &reactorAPIAdapter{r: &Reactor{config: &Config{LocalAS: 65000}}}
-	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{nextHop: netip.Addr{} /*invalid*/, asn4: true, prepend: localASOnly(65000)})
 
 	require.Nil(t, update, "a block that does not fit the slot must be rejected, not resliced past len")
@@ -273,7 +273,7 @@ func TestAnnounceAttrRegion_RejectsBlockLargerThanBuffer(t *testing.T) {
 	build := func(t *testing.T, wire *attribute.AttributesWire, attrBufLen int) *message.Update {
 		t.Helper()
 		update, _ := adapter.buildBatchAnnounceUpdate(make([]byte, attrBufLen), make([]byte, message.MaxMsgLen),
-			bgptypes.NLRIBatch{
+			&bgptypes.NLRIBatch{
 				Family:  family.IPv4Unicast,
 				NLRIs:   nlris,
 				NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("10.0.0.1")),

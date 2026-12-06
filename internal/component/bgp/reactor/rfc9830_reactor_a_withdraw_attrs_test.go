@@ -59,7 +59,7 @@ func TestRFC9830SRPolicyWithdrawalCarriesMandatoryAttributes(t *testing.T) {
 				batch.Attrs = tc.attrs
 			}
 			update := adapter.buildBatchWithdrawUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen),
-				batch, announceFacts{isIBGP: tc.isIBGP, asn4: true, prepend: localASOnly(65000)})
+				&batch, announceFacts{isIBGP: tc.isIBGP, asn4: true, prepend: localASOnly(65000)})
 			require.NotNil(t, update)
 			require.Empty(t, update.NLRI, "an SR Policy withdrawal carries no inline NLRI")
 

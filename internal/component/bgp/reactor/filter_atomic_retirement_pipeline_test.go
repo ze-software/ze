@@ -347,7 +347,7 @@ func TestAtomicRetirementStaleSender(t *testing.T) {
 	batch.Replay = bgptypes.ReplayRefresh
 	adapter := &reactorAPIAdapter{r: f.r}
 	facts := announceFactsFor(f.destination, batch.Family, netip.MustParseAddr("10.0.0.1"), false, f.destination.negotiated.Load())
-	seed, err := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen), batch, facts)
+	seed, err := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen), &batch, facts)
 	require.NoError(t, err)
 	require.NoError(t, f.destination.session.SendUpdate(seed))
 	batch.SentOwnerMessage = f.destination.session.sentReceipt.MessageID()
@@ -358,7 +358,7 @@ func TestAtomicRetirementStaleSender(t *testing.T) {
 	}, f.destination)
 	f.destination.raiseExportPolicyFrom(batch.SentOwnerMessage + 1)
 	sent, err := adapter.sendStaleReadvertiseUnit(t.Context(), announceTarget{peer: f.destination, session: f.destination.session},
-		batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
+		&batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
 	require.NoError(t, err)
 	require.True(t, sent)
 	atomicAdmissionAssertRetirement(t, aigpSocketBodies(t, f.conn)[before:], second, first)

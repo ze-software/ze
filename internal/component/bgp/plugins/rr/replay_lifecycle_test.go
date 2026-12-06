@@ -274,13 +274,13 @@ func TestRoleReplayJoinWaitsForReadinessAndRefusesCancellation(t *testing.T) {
 		t.Fatal("replay join did not begin within the replay bound")
 	}
 	cancel()
-	require.ErrorIs(t, replayQuestionResult(t, joined, "cancelled replay join refusal"), context.Canceled)
+	require.ErrorIs(t, replayQuestionResult(t, joined, "canceled replay join refusal"), context.Canceled)
 	// The refusal MUST come from the join's own cancellation, while the
 	// readiness RPC is still held: a join that ignored cancellation and
 	// returned its context error once the RPC ended would pass the check above.
 	select {
 	case <-readyReturned:
-		t.Fatal("cancelled replay join refused only after the held readiness RPC returned")
+		t.Fatal("canceled replay join refused only after the held readiness RPC returned")
 	default:
 	}
 	release.Do(func() { close(readyRelease) })
@@ -294,9 +294,9 @@ func TestRoleReplayJoinWaitsForReadinessAndRefusesCancellation(t *testing.T) {
 // MUTATION: omit cancellation of the captured active replay contexts in stop.
 func TestRoleReplayStopCancelsCapturedLifetimes(t *testing.T) {
 	entered := make(chan struct{}, 2)
-	cancelled := make(chan error, 2)
+	canceled := make(chan error, 2)
 	// A held producer never reaches its final readiness report before stop,
-	// and a cancelled one returns before it, so any report means a producer
+	// and a canceled one returns before it, so any report means a producer
 	// passed its relay phase without entering the held relay.
 	finished := make(chan struct{}, 3)
 	var writes atomic.Uint64
@@ -305,7 +305,7 @@ func TestRoleReplayStopCancelsCapturedLifetimes(t *testing.T) {
 		entered <- struct{}{}
 		select {
 		case <-ctx.Done():
-			cancelled <- ctx.Err()
+			canceled <- ctx.Err()
 			return ctx.Err()
 		case <-t.Context().Done():
 			return t.Context().Err()
@@ -326,12 +326,12 @@ func TestRoleReplayStopCancelsCapturedLifetimes(t *testing.T) {
 	replayQuestionEnter(t, entered, finished, "second active producer")
 	stopped := make(chan struct{})
 	go func() { role.replays.stop(); close(stopped) }()
-	replayQuestionWait(t, stopped, "cancelled replay lifecycle owner")
+	replayQuestionWait(t, stopped, "canceled replay lifecycle owner")
 	// Each held relay also ends at its own cached-write deadline. Only
-	// context.Canceled proves stop cancelled it; DeadlineExceeded means stop
+	// context.Canceled proves stop canceled it; DeadlineExceeded means stop
 	// waited for the deadline instead.
 	for _, producer := range []string{"first", "second"} {
-		err := replayQuestionResult(t, cancelled, producer+" actual producer cancellation")
+		err := replayQuestionResult(t, canceled, producer+" actual producer cancellation")
 		require.ErrorIs(t, err, context.Canceled, "%s producer ended by its own deadline, not by stop", producer)
 	}
 	start("192.0.2.254", 176, 206)

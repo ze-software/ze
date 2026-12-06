@@ -89,7 +89,7 @@ func newStaleChangeFixture(t *testing.T, typed bool, fields ...string) *staleCha
 func (f *staleChangeFixture) seedOwner(t *testing.T) uint64 {
 	t.Helper()
 	facts := announceFactsFor(f.peer, f.batch.Family, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
-	seed, err := f.a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), f.batch, facts)
+	seed, err := f.a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), &f.batch, facts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 		// 1. Current held S (!judgeAll): opted-only runs ONLY "stale" on SENT bytes (MED=200).
 		before := len(f.conn.written())
 		sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+			&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent)
 		assert.Equal(t, []string{"stale"}, f.calls)
@@ -307,7 +307,7 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 		staleAction = rpc.FilterReject
 		before = len(f.conn.written())
 		sent, err = f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+			&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		assert.Equal(t, 0, sent)
 		assert.Equal(t, before, len(f.conn.written()), "opted-only suppress must emit no wire bytes")
@@ -328,7 +328,7 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 
 		before = len(f.conn.written())
 		sent, err = f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+			&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent)
 		assert.Equal(t, []string{"passes", "stale"}, f.calls, "ordinary must run first and opted readvertise member last")
@@ -437,7 +437,7 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 		// and opted member "stale" runs LAST.
 		before := len(f.conn.written())
 		target := announceTarget{peer: f.peer, session: f.peer.session, sender: plugin.OperatorSender()}
-		sent, err := f.a.sendStaleReadvertise(t.Context(), target, f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+		sent, err := f.a.sendStaleReadvertise(t.Context(), target, &f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent)
 		assert.Equal(t, []string{"passes", "stale"}, f.calls)
@@ -468,7 +468,7 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 		f.peer.mu.Unlock()
 
 		before = len(f.conn.written())
-		sent, err = f.a.sendStaleReadvertise(t.Context(), target, f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+		sent, err = f.a.sendStaleReadvertise(t.Context(), target, &f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent)
 		assert.Equal(t, []string{"passes", "stale"}, f.calls)
@@ -491,7 +491,7 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 		f.peer.mu.Unlock()
 
 		before = len(f.conn.written())
-		sent, err = f.a.sendStaleReadvertise(t.Context(), target, f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+		sent, err = f.a.sendStaleReadvertise(t.Context(), target, &f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent)
 		assert.Equal(t, []string{"passes", "stale"}, f.calls)
@@ -546,7 +546,7 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 		// over original pre-policy input (MED=100), and ZERO withdrawal is emitted!
 		before := len(f.conn.written())
 		sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			wBatch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+			&wBatch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		assert.Equal(t, 0, sent)
 		assert.Equal(t, before, len(f.conn.written()), "continued denial over pending W must emit no withdrawal")
@@ -561,7 +561,7 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 
 		before = len(f.conn.written())
 		sent, err = f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			wBatch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+			&wBatch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent)
 		assert.Equal(t, []string{"passes", "stale"}, f.calls, "ordinary runs first, opted stale member runs last")
@@ -656,7 +656,7 @@ func TestStaleDenialWithdrawsHeldRoute(t *testing.T) {
 
 		before := len(f.conn.written())
 		sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+			&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent)
 		bodies := updateBodies(t, f.conn.written()[before:])
@@ -719,7 +719,7 @@ func TestStaleDenialWithdrawsHeldRoute(t *testing.T) {
 
 		before := len(f.conn.written())
 		target := announceTarget{peer: f.peer, session: f.peer.session, sender: plugin.OperatorSender()}
-		sent, err := f.a.sendStaleReadvertise(t.Context(), target, f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+		sent, err := f.a.sendStaleReadvertise(t.Context(), target, &f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent)
 		bodies := updateBodies(t, f.conn.written()[before:])
@@ -754,7 +754,7 @@ func TestStaleDenialOnNewSessionSendsNothing(t *testing.T) {
 
 	before := len(f.conn.written())
 	sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-		f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+		&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 	require.NoError(t, err)
 	assert.Equal(t, 0, sent)
 	assert.Equal(t, before, len(f.conn.written()), "new session with no receipt must send nothing")
@@ -805,7 +805,7 @@ func TestStaleWriteRecheckedUnderWriteMu(t *testing.T) {
 
 		before := len(f.conn.written())
 		sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+			&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent)
 		bodies := updateBodies(t, f.conn.written()[before:])
@@ -835,7 +835,7 @@ func TestStaleWriteRecheckedUnderWriteMu(t *testing.T) {
 
 		before := len(f.conn.written())
 		sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+			&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent)
 		bodies := updateBodies(t, f.conn.written()[before:])
@@ -867,7 +867,7 @@ func TestStaleWriteRecheckedUnderWriteMu(t *testing.T) {
 
 		before := len(f.conn.written())
 		sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+			&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent)
 		assert.Equal(t, staleExportRetryMax, attempts, "must succeed on attempt 8")
@@ -906,7 +906,7 @@ func TestStaleWriteRecheckedUnderWriteMu(t *testing.T) {
 
 		before := len(f.conn.written())
 		sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+			&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.Error(t, err)
 		assert.True(t, errors.Is(err, errStaleReadvertiseRetryExhausted), "want errStaleReadvertiseRetryExhausted, got %v", err)
 		assert.True(t, errors.Is(err, errStaleReadvertiseWithheld), "exhaustion must wrap errStaleReadvertiseWithheld")
@@ -940,7 +940,7 @@ func TestStaleWriteRecheckedUnderWriteMu(t *testing.T) {
 
 		before := len(f.conn.written())
 		sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+			&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent)
 		bodies := updateBodies(t, f.conn.written()[before:])

@@ -92,7 +92,7 @@ func TestBGPRuntimeASPathEditSkipped(t *testing.T) {
 }
 
 // VALIDATES: AC-6. Two independent classes each retain their own latest
-// refusal time and count after interleaved requests for the same neighbour.
+// refusal time and count after interleaved requests for the same neighbor.
 // PREVENTS: recording only the most recent class, or using doctor query time.
 func TestPeerRefusalRecordCountsByClass(t *testing.T) {
 	resetSendPermissionReports(t)
@@ -150,7 +150,7 @@ func TestBGPRuntimeConfigNotInEffect(t *testing.T) {
 
 // VALIDATES: AC-39. A stopped writer leaves an exact depth in the destination
 // worker's overflow queue. A different peer shares the pool and stays healthy.
-// PREVENTS: presenting a pool-wide backlog as a problem on every neighbour.
+// PREVENTS: presenting a pool-wide backlog as a problem on every neighbor.
 func TestBGPRuntimePeerCongested(t *testing.T) {
 	const code = "doctor-bgp-peer-congested"
 	peer, _ := newAttachedPeer(t, "192.0.2.41")
@@ -322,7 +322,7 @@ func TestBGPRuntimeRouteNotSent(t *testing.T) {
 	require.False(t, found)
 	routes := []StaticRoute{{Prefix: netip.MustParsePrefix("203.0.113.0/24")}}
 	for i := range 17 {
-		sent := peer.sendStaticRoutes(peer.currentSession(), routes, i%2 == 0, 4096, false)
+		sent := peer.sendStaticRoutes(peer.currentSession(), routes, i%2 == 0, 4096)
 		require.Empty(t, sent)
 	}
 	require.Empty(t, conn.written())
@@ -359,11 +359,11 @@ func TestBGPRuntimeASSetWithdrawn(t *testing.T) {
 	assert.False(t, found)
 }
 
-// VALIDATES: AC-33. The compiled graph serves one neighbour and refuses the
+// VALIDATES: AC-33. The compiled graph serves one neighbor and refuses the
 // same UPDATE from injector to the other. Its per-peer repair lifts the
 // receive block's explicit none and grants just this message to injector.
 // PREVENTS: proposing an endpoint edit when the receiving peer blocked the
-// UPDATE, or putting either refusal on the neighbour that received the EOR.
+// UPDATE, or putting either refusal on the neighbor that received the EOR.
 func TestBGPRuntimeSendRefused(t *testing.T) {
 	const code = "doctor-bgp-send-refused"
 	resetSendPermissionReports(t)
@@ -374,6 +374,7 @@ func TestBGPRuntimeSendRefused(t *testing.T) {
 	for range 3 {
 		require.NoError(t, adapter.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("injector")))
 	}
+	settleForwardPool(t, adapter)
 	require.NotEmpty(t, allowedConn.written())
 	require.Empty(t, blockedConn.written())
 
@@ -504,6 +505,7 @@ func TestBGPRuntimeSendRefusedEndpointGrant(t *testing.T) {
 	publishTestBusGraph(t, a.r, endpoint)
 	err := a.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("injector"))
 	require.Error(t, err)
+	settleForwardPool(t, a)
 	require.Empty(t, conn.written())
 	row, found := refusalFinding(peer, codeDoctorBGPSendRefused)
 	require.True(t, found)
@@ -512,6 +514,7 @@ func TestBGPRuntimeSendRefusedEndpointGrant(t *testing.T) {
 	graph := publishTestBusGraph(t, a.r, endpoint)
 	require.True(t, graph.Compiled().Filter(endpoint.Path).SendRules["bgp:refresh"].Allowed)
 	require.NoError(t, a.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("injector")))
+	settleForwardPool(t, a)
 	require.NotEmpty(t, conn.written())
 }
 
@@ -533,6 +536,7 @@ func TestBGPRuntimeSendRefusedTargetNone(t *testing.T) {
 			graph := publishTestBusGraph(t, a.r, endpoint)
 			peerPath := graph.ParticipantPathForAddr(peer.addrString)
 			require.Error(t, a.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("injector")))
+			settleForwardPool(t, a)
 			require.Empty(t, conn.written())
 			row, found := refusalFinding(peer, codeDoctorBGPSendRefused)
 			require.True(t, found)
@@ -546,6 +550,7 @@ func TestBGPRuntimeSendRefusedTargetNone(t *testing.T) {
 			graph = publishTestBusGraph(t, a.r, endpoint)
 			require.True(t, graph.Compiled().Filter(endpoint.Path).SendRules["bgp:refresh"].ToNone)
 			require.NoError(t, a.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("injector")))
+			settleForwardPool(t, a)
 			require.NotEmpty(t, conn.written())
 		})
 	}

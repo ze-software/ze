@@ -122,7 +122,8 @@ func TestAC18HeldOriginReplayCannotOverwriteReconnectedRecipient(t *testing.T) {
 		releaseOnce.Do(func() { close(release) })
 		stop()
 		select {
-		case <-joined:
+		case err := <-joined:
+			t.Logf("joined delivered: %v", err)
 		case <-time.After(5 * time.Second):
 			t.Error("held old origin replay did not join cleanup")
 		}

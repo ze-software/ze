@@ -93,7 +93,7 @@ func (rs *routeServer) prepareSourcePolicy(ctx context.Context, source string, i
 	if !rs.sourceUp(source, input.Source.PeerOwner, input.Source.SessionGeneration) {
 		return errors.New("bgp-rs: source " + source + " has no established session to prepare")
 	}
-	if err := rs.settleSource(ctx, source, input.Source.PeerOwner); err != nil {
+	if err := rs.settleSource(ctx, input.Source.PeerOwner); err != nil {
 		return errors.New("bgp-rs: source " + source + ": its queued forwarding work did not finish before prepare: " + err.Error())
 	}
 	// The coordinator stops waiting at the request's deadline, and a settle
@@ -169,7 +169,7 @@ func (rs *routeServer) applySourcePolicy(ctx context.Context, source string, inp
 	if duplicate {
 		return nil
 	}
-	settled := rs.settleSource(ctx, source, input.Source.PeerOwner)
+	settled := rs.settleSource(ctx, input.Source.PeerOwner)
 	if settled != nil {
 		settled = errors.New("bgp-rs: source " + source + ": the relays of its excluded routes did not reach the engine: " + settled.Error())
 	}
@@ -236,7 +236,7 @@ func (rs *routeServer) abortSourcePolicy(ctx context.Context, source string, inp
 	txn.pins = nil
 	rs.withdrawalMu.Unlock()
 
-	settled := rs.settleSource(ctx, source, input.Source.PeerOwner)
+	settled := rs.settleSource(ctx, input.Source.PeerOwner)
 	if settled != nil {
 		settled = errors.New("bgp-rs: source " + source + ": the relays of its restored routes did not reach the engine: " + settled.Error())
 	}
@@ -319,12 +319,12 @@ func (rs *routeServer) sourceActor(source string, owner, generation uint64) (wor
 	return workerKey{}, errors.New("bgp-rs: captured original UP no longer has an established physical actor")
 }
 
-// settleSource returns once a departure still queued for source has been sent
-// and every item queued on its worker before the call has been handled,
+// settleSource returns once a departure still queued for the source owner has
+// been sent and every item queued on its worker before the call has been handled,
 // including the worker's forward batch. It returns ctx's error when ctx ends
 // first. MUST NOT be called with withdrawalMu or mu held: the worker takes
 // both.
-func (rs *routeServer) settleSource(ctx context.Context, source string, owner uint64) error {
+func (rs *routeServer) settleSource(ctx context.Context, owner uint64) error {
 	if err := rs.awaitDeparture(ctx, owner); err != nil {
 		return errors.New("its original departure did not finish: " + err.Error())
 	}

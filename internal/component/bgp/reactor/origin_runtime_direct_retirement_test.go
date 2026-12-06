@@ -33,14 +33,14 @@ type directRegistryExpiry struct {
 	release   sync.Once
 }
 
-func beginDirectRegistryExpiry(t *testing.T, f *originRuntimeSDKFixture, batch bgptypes.NLRIBatch) *directRegistryExpiry {
+func beginDirectRegistryExpiry(t *testing.T, f *originRuntimeSDKFixture, batch *bgptypes.NLRIBatch) *directRegistryExpiry {
 	t.Helper()
 	return beginDirectRegistryExpiryWithWithdrawal(t, f, batch, f.writer.api.WithdrawNLRIBatch)
 }
 
-func beginDirectRegistryExpiryWithWithdrawal(t *testing.T, f *originRuntimeSDKFixture, batch bgptypes.NLRIBatch, withdraw func(context.Context, *selector.Selector, bgptypes.NLRIBatch, plugin.Sender) error) *directRegistryExpiry {
+func beginDirectRegistryExpiryWithWithdrawal(t *testing.T, f *originRuntimeSDKFixture, batch *bgptypes.NLRIBatch, withdraw func(context.Context, *selector.Selector, bgptypes.NLRIBatch, plugin.Sender) error) *directRegistryExpiry {
 	t.Helper()
-	result, err := f.writer.api.AnnounceNLRIBatchResult(f.ctx, selector.ParseDefault(f.writer.peer.addrString), batch, f.sender)
+	result, err := f.writer.api.AnnounceNLRIBatchResult(f.ctx, selector.ParseDefault(f.writer.peer.addrString), *batch, f.sender)
 	require.NoError(t, err)
 	require.Equal(t, uint32(1), result.Announced)
 	require.Empty(t, result.Admissions, "a live explicitly legacy provider must use the actual direct rail")
@@ -68,7 +68,7 @@ func beginDirectRegistryExpiryWithWithdrawal(t *testing.T, f *originRuntimeSDKFi
 			t.Error("actual registry timer callback did not join")
 		}
 	})
-	_, err = registry.Announce("direct", "accepted", selector.ParseDefault(f.writer.peer.addrString), batch, "registry-test", f.sender, time.Nanosecond)
+	_, err = registry.Announce("direct", "accepted", selector.ParseDefault(f.writer.peer.addrString), *batch, "registry-test", f.sender, time.Nanosecond)
 	require.NoError(t, err)
 	select {
 	case <-entered:
@@ -156,10 +156,10 @@ func TestOriginRuntimeDirectRegistryCannotWithdrawSelectedLocal(t *testing.T) {
 							return target.sendBatchUpdatePreFiltered(ctx, update, nil, 4096, false, &batch, removals)
 						}
 					}
-					stale := beginDirectRegistryExpiryWithWithdrawal(t, f, f.batch, withdraw)
+					stale := beginDirectRegistryExpiryWithWithdrawal(t, f, &f.batch, withdraw)
 					sibling := f.batch
 					sibling.NLRIs = []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("198.18.9.0/24"), 0, false)}
-					useful := beginDirectRegistryExpiry(t, f, sibling)
+					useful := beginDirectRegistryExpiry(t, f, &sibling)
 					initial := updateBodies(t, f.writer.conn.written())
 					require.Len(t, initial, 2)
 					require.Equal(t, []netip.Prefix{netip.MustParsePrefix("198.18.7.0/24")}, updatePrefixes(t, initial[0], false))
@@ -184,7 +184,7 @@ func TestOriginRuntimeDirectRegistryCannotWithdrawSelectedLocal(t *testing.T) {
 					}
 					selected := f.batch
 					selected.NextHop = bgptypes.NewNextHopExplicit(netip.MustParseAddr("192.0.2.253"))
-					result, _ := originRegistryAnnounce(t, f, selected, plugin.SelectedOwner{})
+					result, _ := originRegistryAnnounce(t, f, &selected, plugin.SelectedOwner{})
 					require.Equal(t, rpc.RouteAdmissionSelected, result.Admissions[0].Disposition)
 					store := f.writer.api.r.originReceipts
 					store.mu.Lock()

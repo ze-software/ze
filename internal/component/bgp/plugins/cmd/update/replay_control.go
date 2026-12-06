@@ -390,7 +390,7 @@ func parseReplayStaleLevel(raw any) (uint8, bool) {
 }
 
 func isCanonicalLowerHex(s string) bool {
-	if len(s) == 0 {
+	if s == "" {
 		return false
 	}
 	if len(s)%2 != 0 {

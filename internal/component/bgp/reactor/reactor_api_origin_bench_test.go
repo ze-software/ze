@@ -54,7 +54,7 @@ func BenchmarkAPIOriginVsForward(b *testing.B) {
 		for range b.N {
 			// Two contributions over the three-attribute base: NEXT_HOP (3) and
 			// LOCAL_PREF (5), the iBGP announce shape.
-			if u, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+			if u, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 				announceFacts{nextHop: nextHop, isIBGP: true, asn4: true, prepend: localASOnly(65000)}); u == nil {
 				b.Fatal("announce build failed")
 			}
@@ -122,7 +122,7 @@ func BenchmarkAnnounceRails(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			if u, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+			if u, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 				announceFacts{nextHop: nextHop, isIBGP: true, asn4: true, prepend: localASOnly(65000)}); u == nil {
 				b.Fatal("batch build failed")
 			}
@@ -145,7 +145,7 @@ func BenchmarkAnnounceRails(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			if u, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+			if u, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 				announceFacts{nextHop: mpNextHop, isIBGP: true, asn4: true, prepend: localASOnly(65000)}); u == nil {
 				b.Fatal("batch mp build failed")
 			}

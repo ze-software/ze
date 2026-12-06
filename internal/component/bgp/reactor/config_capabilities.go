@@ -477,7 +477,7 @@ func addPathReceiveLimit(block map[string]any) (limit uint16, configured bool, e
 	if !isContainer {
 		return 0, false, fmt.Errorf("add-path limit is a container: write limit { receive VALUE; }")
 	}
-	receiveValue, present := limitBlock["receive"]
+	receiveValue, present := limitBlock[addPathReceiveDirection]
 	if !present {
 		return 0, false, nil
 	}
@@ -499,9 +499,9 @@ func addPathReceiveLimit(block map[string]any) (limit uint16, configured bool, e
 func parseAddPathDirection(dir string) capability.AddPathMode {
 	// enumeration: yang ze-bgp-conf/bgp/group/peer/session/capability/add-path/direction
 	switch dir {
-	case "send":
+	case addPathSendDirection:
 		return capability.AddPathSend
-	case "receive":
+	case addPathReceiveDirection:
 		return capability.AddPathReceive
 	case "send/receive":
 		return capability.AddPathBoth

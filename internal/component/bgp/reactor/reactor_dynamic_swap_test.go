@@ -40,7 +40,11 @@ const dynamicPeerRemoteAS uint16 = 65010
 // goroutine does, and wires a recorder in place of the event dispatcher.
 func establishDynamicPeer(t *testing.T, r *Reactor, peer *Peer) *bindRecorder {
 	t.Helper()
-	srv := &pluginserver.Server{}
+	// The server comes from its constructor, as every production server does:
+	// a zero-value Server has no dispatcher, a state no daemon holds, and the
+	// export reconcile a reload runs reads the dispatcher's registry.
+	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	require.NoError(t, err)
 	r.api = srv
 	rec := &bindRecorder{t: t, srv: srv, conn: &recordingConn{}}
 	r.bindEvents = rec

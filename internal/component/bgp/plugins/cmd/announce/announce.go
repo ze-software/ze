@@ -243,7 +243,7 @@ func prefixToFamily(prefix netip.Prefix) family.Family {
 	return family.IPv4Unicast
 }
 
-func announceAndTrack(ctx context.Context, reg *Registry, bgpReactor bgptypes.BGPReactor, sel *selector.Selector, batch bgptypes.NLRIBatch, opts announceOpts, source string, sender plugin.Sender) (*plugin.Response, error) {
+func announceAndTrack(ctx context.Context, reg *Registry, bgpReactor bgptypes.BGPReactor, sel *selector.Selector, batch bgptypes.NLRIBatch, opts announceOpts, source string, sender plugin.Sender) (*plugin.Response, error) { //nolint:gocritic // hugeParam: the batch is this call's own copy, rewritten below (OriginOwner); a pointer would hand the rewrite back to the caller.
 	if _, named := sender.Process(); named {
 		if owner, err := plugin.OriginProducerFromContext(ctx); err == nil && owner.Sender().SameIssuer(sender) {
 			batch.OriginOwner = owner

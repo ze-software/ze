@@ -37,7 +37,7 @@ func TestExitWithdrawRestoresConfiguredRoute(t *testing.T) {
 
 	// The script's route replaces the configured one on the wire: the same
 	// prefix from another local writer, with another next hop.
-	replaced := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{staticRouteAt("10.0.0.0/24", "10.8.8.8")}, false, 4096, false)
+	replaced := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{staticRouteAt("10.0.0.0/24", "10.8.8.8")}, false, 4096)
 	require.Len(t, replaced, 1, "the fixture must replace the configured route on the wire")
 	initial := len(conn.written())
 
@@ -110,7 +110,7 @@ func TestExitWithdrawRestoresConfiguredVPNAndLabeledRoutes(t *testing.T) {
 	scriptVPN, scriptLabeled := configuredVPN, configuredLabeled
 	scriptVPN.NextHop = bgptypes.NewNextHopExplicit(netip.MustParseAddr("10.8.8.8"))
 	scriptLabeled.NextHop = scriptVPN.NextHop
-	replaced := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{scriptVPN, scriptLabeled}, false, 4096, false)
+	replaced := peer.sendStaticRoutes(peer.currentSession(), []StaticRoute{scriptVPN, scriptLabeled}, false, 4096)
 	require.Len(t, replaced, 2, "the fixture must replace the configured routes on the wire")
 	initial := len(conn.written())
 

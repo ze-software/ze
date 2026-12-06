@@ -20,9 +20,9 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-func originRegistryAnnounce(t *testing.T, f *originRuntimeSDKFixture, batch bgptypes.NLRIBatch, owner plugin.SelectedOwner) (*rpc.UpdateRouteOutput, bgptypes.NLRIBatch) {
+func originRegistryAnnounce(t *testing.T, f *originRuntimeSDKFixture, batch *bgptypes.NLRIBatch, owner plugin.SelectedOwner) (*rpc.UpdateRouteOutput, bgptypes.NLRIBatch) {
 	t.Helper()
-	result, err := f.writer.api.AnnounceNLRIBatchResult(f.ctx, selector.ParseDefault(f.writer.peer.addrString), batch, f.sender)
+	result, err := f.writer.api.AnnounceNLRIBatchResult(f.ctx, selector.ParseDefault(f.writer.peer.addrString), *batch, f.sender)
 	require.NoError(t, err)
 	require.True(t, result.Retained())
 	require.Equal(t, uint32(1), result.Announced)
@@ -35,7 +35,7 @@ func originRegistryAnnounce(t *testing.T, f *originRuntimeSDKFixture, batch bgpt
 	retirement, err := plugin.CaptureOriginRetirement(f.sender, owner, result)
 	require.NoError(t, err)
 	batch.OriginRetirement = retirement
-	return result, batch
+	return result, *batch
 }
 
 // Arm the REAL Registry timer only after the prerequisite lifecycle state is
@@ -43,7 +43,7 @@ func originRegistryAnnounce(t *testing.T, f *originRuntimeSDKFixture, batch bgpt
 // provider Stop is needed. The companion announce-package test drives the real
 // handler's capture and getOrInitRegistry callback; this fixture adds the real
 // issuer/SDK/final wire and actual expiry scheduler to that same value path.
-func expireOriginRegistryEntry(t *testing.T, f *originRuntimeSDKFixture, batch bgptypes.NLRIBatch, sender plugin.Sender) error {
+func expireOriginRegistryEntry(t *testing.T, f *originRuntimeSDKFixture, batch *bgptypes.NLRIBatch, sender plugin.Sender) error {
 	t.Helper()
 	completed := make(chan error, 1)
 	registry := bgpannounce.NewRegistry(func(sel *selector.Selector, original bgptypes.NLRIBatch, captured plugin.Sender) error {
@@ -51,7 +51,7 @@ func expireOriginRegistryEntry(t *testing.T, f *originRuntimeSDKFixture, batch b
 		completed <- err
 		return err
 	})
-	_, err := registry.Announce("origin", "expiry", selector.ParseDefault(f.writer.peer.addrString), batch, "registry-test", sender, time.Nanosecond)
+	_, err := registry.Announce("origin", "expiry", selector.ParseDefault(f.writer.peer.addrString), *batch, "registry-test", sender, time.Nanosecond)
 	require.NoError(t, err)
 	select {
 	case err := <-completed:
@@ -70,17 +70,17 @@ func TestOriginRuntimeOperatorRegistryExpiryCannotResurrect(t *testing.T) {
 	for _, typed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "framed", true: "typed"}[typed], func(t *testing.T) {
 			f := newOriginRuntimeSDKFixture(t, typed)
-			first, tracked := originRegistryAnnounce(t, f, f.batch, plugin.SelectedOwner{})
+			first, tracked := originRegistryAnnounce(t, f, &f.batch, plugin.SelectedOwner{})
 			other := f.batch
 			other.NLRIs = []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("198.18.9.0/24"), 0, false)}
-			_, _ = originRegistryAnnounce(t, f, other, plugin.SelectedOwner{})
+			_, _ = originRegistryAnnounce(t, f, &other, plugin.SelectedOwner{})
 			require.Len(t, updateBodies(t, f.writer.conn.written()), 2, "both originals must have useful wire output")
 			provider := f.host.ProcessManager().GetProcess(f.name)
 			require.NotNil(t, provider)
 			provider.Stop()
 			require.NoError(t, provider.WaitRuntimeCleanupContext(f.ctx))
 			originRuntimeExpectCounts(t, f.writer.api.r.originReceipts, 2, 0, 0, 0)
-			require.Error(t, expireOriginRegistryEntry(t, f, tracked, f.sender), "unavailable remote cleanup is not acknowledged")
+			require.Error(t, expireOriginRegistryEntry(t, f, &tracked, f.sender), "unavailable remote cleanup is not acknowledged")
 			originRuntimeExpectCounts(t, f.writer.api.r.originReceipts, 1, 0, 0, 0)
 			beforeRestart := len(updateBodies(t, f.writer.conn.written()))
 			response, err := f.host.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: f.host}, "request plugin restart "+f.name)
@@ -101,10 +101,10 @@ func TestOriginRuntimeOperatorRegistryExpiryCannotResurrect(t *testing.T) {
 			bodies := updateBodies(t, f.writer.conn.written())
 			require.Len(t, bodies, beforeRestart+1)
 			require.Equal(t, []netip.Prefix{netip.MustParsePrefix("198.18.9.0/24")}, updatePrefixes(t, bodies[len(bodies)-1], false))
-			fresh, _ := originRegistryAnnounce(t, f, f.batch, plugin.SelectedOwner{})
+			fresh, _ := originRegistryAnnounce(t, f, &f.batch, plugin.SelectedOwner{})
 			require.Greater(t, fresh.Admissions[0].Generation, first.Admissions[0].Generation)
 			beforeStale := len(f.writer.conn.written())
-			require.NoError(t, expireOriginRegistryEntry(t, f, tracked, f.sender))
+			require.NoError(t, expireOriginRegistryEntry(t, f, &tracked, f.sender))
 			require.Len(t, f.writer.conn.written(), beforeStale)
 			originRuntimeExpectCounts(t, f.writer.api.r.originReceipts, 2, 2, 0, 0)
 		})
@@ -128,14 +128,14 @@ func TestOriginRuntimeRegistryTimerMatchesAcceptedLineage(t *testing.T) {
 			f.publishGraph(t)
 			peer.refreshForwardFacts()
 			f.sender, f.batch.OriginOwner = producer.Sender(), producer
-			first, timedA := originRegistryAnnounce(t, f, f.batch, producer)
+			first, timedA := originRegistryAnnounce(t, f, &f.batch, producer)
 			secondBatch := f.batch
 			secondBatch.NextHop = bgptypes.NewNextHopExplicit(netip.MustParseAddr("192.0.2.253"))
-			second, timedB := originRegistryAnnounce(t, f, secondBatch, producer)
+			second, timedB := originRegistryAnnounce(t, f, &secondBatch, producer)
 			require.Greater(t, second.Admissions[0].Generation, first.Admissions[0].Generation)
 			other := f.batch
 			other.NLRIs = []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("198.18.9.0/24"), 0, false)}
-			_, _ = originRegistryAnnounce(t, f, other, producer)
+			_, _ = originRegistryAnnounce(t, f, &other, producer)
 			stop()
 			require.Error(t, producer.Current())
 			require.NoError(t, f.writer.api.EndOriginOwnerWithPolicy(f.ctx, producer, true))
@@ -147,10 +147,10 @@ func TestOriginRuntimeRegistryTimerMatchesAcceptedLineage(t *testing.T) {
 				}
 			}
 			beforeStale := len(f.writer.conn.written())
-			require.NoError(t, expireOriginRegistryEntry(t, f, timedA, f.sender))
+			require.NoError(t, expireOriginRegistryEntry(t, f, &timedA, f.sender))
 			require.Len(t, f.writer.conn.written(), beforeStale, "A's old timer must neither withdraw nor resend B")
 			originRuntimeExpectCounts(t, f.writer.api.r.originReceipts, 2, 2, 0, 0)
-			require.NoError(t, expireOriginRegistryEntry(t, f, timedB, f.sender))
+			require.NoError(t, expireOriginRegistryEntry(t, f, &timedB, f.sender))
 			originRuntimeExpectCounts(t, f.writer.api.r.originReceipts, 1, 1, 0, 0)
 			bodies := updateBodies(t, f.writer.conn.written())
 			require.Equal(t, []netip.Prefix{netip.MustParsePrefix("198.18.7.0/24")}, updatePrefixes(t, bodies[len(bodies)-1], true))
@@ -202,7 +202,7 @@ func TestOriginRuntimeParticipantExitRetiresBeforeConfiguredRestore(t *testing.T
 			peer := f.writer.peer
 			configured := staticRouteAt("198.18.7.0/24", "192.0.2.252")
 			peer.settings.StaticRoutes = []StaticRoute{configured}
-			installed := peer.sendStaticRoutes(peer.session, peer.settings.StaticRoutes, false, 4096, false)
+			installed := peer.sendStaticRoutes(peer.session, peer.settings.StaticRoutes, false, 4096)
 			require.Len(t, installed, 1)
 			peer.staticWire = staticWireSet{session: peer.session, routes: installed}
 
@@ -213,7 +213,7 @@ func TestOriginRuntimeParticipantExitRetiresBeforeConfiguredRestore(t *testing.T
 			other := f.batch
 			other.OriginOwner = providerOwner
 			other.NLRIs = []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("198.18.9.0/24"), 0, false)}
-			_, _ = originRegistryAnnounce(t, f, other, providerOwner)
+			_, _ = originRegistryAnnounce(t, f, &other, providerOwner)
 
 			before := len(updateBodies(t, f.writer.conn.written()))
 			stopChild()
@@ -256,7 +256,7 @@ func TestOriginRuntimeParticipantExitRetiresBeforeConfiguredRestore(t *testing.T
 // authority over its useful direct announcement by falling through retirement.
 func TestOriginRuntimeRegistryDoesNotAdoptReplacementPeer(t *testing.T) {
 	f := newOriginRuntimeSDKFixture(t, true)
-	_, tracked := originRegistryAnnounce(t, f, f.batch, plugin.SelectedOwner{})
+	_, tracked := originRegistryAnnounce(t, f, &f.batch, plugin.SelectedOwner{})
 	original := f.writer.peer
 	require.NoError(t, f.writer.api.r.originReceipts.revokePeer(f.ctx, original))
 	replacement, wire := newGroupUpdatesPeer(t, original.addrString, "absent")
@@ -273,6 +273,6 @@ func TestOriginRuntimeRegistryDoesNotAdoptReplacementPeer(t *testing.T) {
 	before := updateBodies(t, wire.written())
 	require.Len(t, before, 1)
 	require.Equal(t, []netip.Prefix{netip.MustParsePrefix("198.18.7.0/24")}, updatePrefixes(t, before[0], false))
-	require.NoError(t, expireOriginRegistryEntry(t, f, tracked, f.sender))
+	require.NoError(t, expireOriginRegistryEntry(t, f, &tracked, f.sender))
 	require.Len(t, updateBodies(t, wire.written()), 1, "old ordinary timer must not withdraw the replacement's direct output")
 }

@@ -616,8 +616,7 @@ func recordBGPRollbackFailure(handle registry.BGPReactorHandle) {
 // wrapBGPVerifyErr passes an operator error from BGP config verification
 // through unchanged and wraps any plain validation error as an opererr.Error.
 func wrapBGPVerifyErr(err error) *opererr.Error {
-	var opErr *opererr.Error
-	if errors.As(err, &opErr) {
+	if opErr, ok := errors.AsType[*opererr.Error](err); ok {
 		return opErr
 	}
 	return opererr.Wrap(err, "BGP configuration verification failed",

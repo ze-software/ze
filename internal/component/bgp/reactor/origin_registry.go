@@ -20,7 +20,7 @@ func (record *originReceiptRecord) matchesRetirement(retirement *plugin.OriginRe
 // fallback or direct write. The original accepted Peer scopes are authoritative;
 // an absent/superseded lineage completes without touching a newer contribution.
 // Legacy direct scopes retain their existing wire path.
-func (a *reactorAPIAdapter) retireTrackedOriginBatch(ctx context.Context, batch bgptypes.NLRIBatch, sender plugin.Sender, peers []*Peer, retirement *plugin.OriginRetirement, output *rpc.UpdateRouteOutput) ([]*Peer, error) {
+func (a *reactorAPIAdapter) retireTrackedOriginBatch(ctx context.Context, batch *bgptypes.NLRIBatch, sender plugin.Sender, peers []*Peer, retirement *plugin.OriginRetirement, output *rpc.UpdateRouteOutput) ([]*Peer, error) {
 	var direct []*Peer
 	handled := false
 	for _, peer := range peers {

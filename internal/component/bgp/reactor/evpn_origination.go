@@ -11,10 +11,10 @@ import (
 // validateQueuedEVPNOrigin applies the wire-builder's sender checks before any
 // route enters a disconnected peer's queue. Attributes are already parsed for
 // queueing; only RT, ESI Label and ES-Import communities matter to these checks.
-func validateQueuedEVPNOrigin(batch bgptypes.NLRIBatch, attrs []attribute.Attribute) error {
+func validateQueuedEVPNOrigin(batch *bgptypes.NLRIBatch, attrs []attribute.Attribute) error {
 	var selected [24]byte
 	for _, attr := range attrs {
-		communities, ok := attr.(attribute.ExtendedCommunities)
+		communities, ok := attribute.Unwrap(attr).(attribute.ExtendedCommunities)
 		if !ok {
 			continue
 		}

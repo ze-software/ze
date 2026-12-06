@@ -123,7 +123,18 @@ func (r *Reactor) AddPeer(settings *PeerSettings) error {
 func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 	// Normalize peer Address for consistent lookup (handles IPv4-mapped IPv6)
 	// This ensures connections from 10.0.0.1 match peers configured as ::ffff:10.0.0.1
-	settings.Address = settings.Address.Unmap()
+	//
+	// The settings are written only when the normalization changes them. A
+	// caller may add again the very settings value an earlier, removed Peer
+	// was built on, and that Peer's link-scope publication can still read it
+	// from the table-watch worker, which holds no reactor lock
+	// (Peer.storeLinkScopeLocked). Settings that were added once are already
+	// normalized, so the second add writes nothing and that reader races no
+	// write. The reload and operation undo steps do not depend on this: they
+	// add a snapshot (Peer.settingsSnapshot, Peer.reloadSettingsSnapshot).
+	if address := settings.Address.Unmap(); address != settings.Address {
+		settings.Address = address
+	}
 
 	key := settings.PeerKey()
 	if _, exists := r.peers[key]; exists {
@@ -132,8 +143,11 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 
 	// Validate and normalize LocalAddress (only if set)
 	if settings.LocalAddress.IsValid() {
-		// Normalize IPv4-mapped IPv6 addresses (e.g., ::ffff:192.168.1.1 -> 192.168.1.1)
-		settings.LocalAddress = settings.LocalAddress.Unmap()
+		// Normalize IPv4-mapped IPv6 addresses (e.g., ::ffff:192.168.1.1 -> 192.168.1.1),
+		// written only when it changes, for the reason given for Address above.
+		if local := settings.LocalAddress.Unmap(); local != settings.LocalAddress {
+			settings.LocalAddress = local
+		}
 
 		// Check self-referential (Address == LocalAddress)
 		// Allow for loopback (127.0.0.0/8 or ::1) to support testing with next-hop self
@@ -313,8 +327,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 // RemovePeer removes a peer from the reactor.
 // Looks up by address, trying default port first then searching by IP.
 func (r *Reactor) RemovePeer(addr netip.Addr) error {
-	// RFC 4486 Section 4: subcode 3 "Peer De-configured".
-	removal, err := r.doRemovePeer(addr, message.NotifyCeasePeerDeconfigured)
+	removal, err := r.doRemovePeer(addr)
 	if err != nil {
 		return err
 	}
@@ -328,8 +341,9 @@ func (r *Reactor) RemovePeer(addr netip.Addr) error {
 
 // doRemovePeer performs the locked peer-removal work and returns its complete
 // terminal obligation, including the captured recipients. The caller MUST pass
-// it to completeRemovals exactly once after releasing r.mu.
-func (r *Reactor) doRemovePeer(addr netip.Addr, subcode uint8) (peerRemoval, error) {
+// it to completeRemovals exactly once after releasing r.mu. The removed peer
+// is sent a Cease with subcode Peer De-configured.
+func (r *Reactor) doRemovePeer(addr netip.Addr) (peerRemoval, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -340,7 +354,8 @@ func (r *Reactor) doRemovePeer(addr netip.Addr, subcode uint8) (peerRemoval, err
 	if !exists {
 		return peerRemoval{}, ErrPeerNotFound
 	}
-	return r.removePeerLocked(key, peer, subcode), nil
+	// RFC 4486 Section 4: subcode 3 "Peer De-configured".
+	return r.removePeerLocked(key, peer, message.NotifyCeasePeerDeconfigured), nil
 }
 
 // removePeerLocked removes the selected endpoint. The caller MUST hold r.mu

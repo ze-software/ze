@@ -130,7 +130,7 @@ func buildPreserveBatchRail(t *testing.T, c preserveCase) []byte {
 
 	adapter := &reactorAPIAdapter{r: &Reactor{config: &Config{LocalAS: 65000}}}
 	update, _ := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen),
-		batch, announceFacts{nextHop: netip.MustParseAddr(c.nextHop), isIBGP: c.isIBGP, asn4: true, prepend: localASOnly(65000)})
+		&batch, announceFacts{nextHop: netip.MustParseAddr(c.nextHop), isIBGP: c.isIBGP, asn4: true, prepend: localASOnly(65000)})
 	require.NotNil(t, update)
 	return update.PathAttributes
 }

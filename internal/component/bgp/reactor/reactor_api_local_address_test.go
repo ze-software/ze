@@ -308,7 +308,7 @@ func TestStaticSelfStaysOnCapturedSession(t *testing.T) {
 				})
 				want[string([]byte{24, 10, 20, i})] = true
 			}
-			peer.sendStaticRoutes(session, routes, grouped, 80, false)
+			peer.sendStaticRoutes(session, routes, grouped, 80)
 			require.True(t, replaced, "the first frame must trigger the session replacement")
 			session.closeConn()
 			replacement.closeConn()

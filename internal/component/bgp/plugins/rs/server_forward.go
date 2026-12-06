@@ -82,7 +82,9 @@ func compareForwardTarget(a, b rpc.ForwardTarget) int {
 	return 0
 }
 
-func (rs *routeServer) explainNoTarget(source workerKey, msgID uint64, families map[family.Family]bool) string {
+// explainNoTarget lists every recorded peer actor and its state: the evidence
+// for why a forward found no target.
+func (rs *routeServer) explainNoTarget() string {
 	var message textbuf.Buffer
 	for key, peer := range rs.peers {
 		message.Str(key.address.String()).Str(" owner=").Uint(key.owner).Str(" session=").Uint(peer.DestinationSession).Str(" up=")
@@ -109,7 +111,7 @@ func (rs *routeServer) batchForwardUpdateWithWithdraw(key workerKey, sourcePeer 
 	batch.targetBuf = rs.selectForwardTargets(batch.targetBuf, key, msgID, families)
 	var reason string
 	if len(batch.targetBuf) == 0 {
-		reason = rs.explainNoTarget(key, msgID, families)
+		reason = rs.explainNoTarget()
 	}
 	rs.mu.RUnlock()
 	if len(batch.targetBuf) == 0 {
@@ -164,7 +166,7 @@ func (rs *routeServer) fastPathOwedTarget(target rpc.ForwardTarget, source worke
 	return false
 }
 
-func (rs *routeServer) batchForwardUpdateSkipped(key workerKey, sourcePeer string, msgID uint64, families map[family.Family]bool, skipped []rpc.ForwardTarget) {
+func (rs *routeServer) batchForwardUpdateSkipped(key workerKey, msgID uint64, families map[family.Family]bool, skipped []rpc.ForwardTarget) {
 	batch := rs.workerBatch(key)
 	rs.mu.RLock()
 	if rs.peers[key].nonRSClient() {

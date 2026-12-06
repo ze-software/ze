@@ -228,7 +228,7 @@ func buildBatchRail(t *testing.T, c orderCase) []byte {
 	adapter := &reactorAPIAdapter{r: &Reactor{config: &Config{LocalAS: c.localAS}}}
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{nextHop: netip.MustParseAddr(c.nextHop), isIBGP: c.isIBGP, asn4: c.asn4, prepend: localASOnly(c.localAS)})
 	require.NotNil(t, update)
 	return update.PathAttributes
@@ -441,7 +441,7 @@ func TestBatchBuild_EmitsNoUnwrittenBufferBytes(t *testing.T) {
 			}
 
 			adapter := &reactorAPIAdapter{r: &Reactor{config: &Config{LocalAS: c.localAS}}}
-			update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+			update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 				announceFacts{nextHop: netip.MustParseAddr(c.nextHop), isIBGP: c.isIBGP, asn4: c.asn4, prepend: localASOnly(c.localAS)})
 			require.NotNil(t, update)
 

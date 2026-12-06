@@ -426,7 +426,7 @@ func TestBuildBatchAnnounceUpdate_WireMode_IPv4(t *testing.T) {
 	// Use nil context (default ASN4=true, no ADD-PATH)
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{nextHop: netip.MustParseAddr("10.0.0.1"), asn4: true, prepend: localASOnly(65000)})
 
 	require.NotNil(t, update)
@@ -462,7 +462,7 @@ func TestBuildBatchAnnounceUpdate_WireMode_IPv6(t *testing.T) {
 
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{nextHop: netip.MustParseAddr("2001:db8::1"), asn4: true, prepend: localASOnly(65000)})
 
 	require.NotNil(t, update)
@@ -492,7 +492,7 @@ func TestBuildBatchWithdrawUpdate_WireMode(t *testing.T) {
 
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update := adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, batch, announceFacts{})
+	update := adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, &batch, announceFacts{})
 
 	require.NotNil(t, update)
 	// IPv4 unicast: withdrawals go in WithdrawnRoutes field
@@ -524,7 +524,7 @@ func announceWithExplicitASPath(t *testing.T, userPath []uint32, isIBGP, rsClien
 	adapter := &reactorAPIAdapter{r: &Reactor{config: &Config{LocalAS: localAS}}}
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{nextHop: netip.MustParseAddr("10.0.0.1"), isIBGP: isIBGP, rsClient: rsClient, asn4: true, prepend: localASOnly(localAS)})
 	require.NotNil(t, update)
 

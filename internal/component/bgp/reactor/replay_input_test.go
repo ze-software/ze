@@ -53,7 +53,7 @@ func replayBatch(t *testing.T) bgptypes.NLRIBatch {
 
 // builtASPath builds batch toward an eBGP peer of local AS 65000 and answers
 // the AS_PATH value of the UPDATE the originate gate would be handed.
-func builtASPath(t *testing.T, batch bgptypes.NLRIBatch, asn4 bool) []byte {
+func builtASPath(t *testing.T, batch *bgptypes.NLRIBatch, asn4 bool) []byte {
 	t.Helper()
 	a := &reactorAPIAdapter{r: &Reactor{}}
 	facts := announceFacts{nextHop: netip.MustParseAddr("10.0.0.1"), prepend: localASPrepend{primary: 65000}, asn4: asn4}
@@ -101,7 +101,7 @@ func TestAnnounceReplayBuildsFromExportInput(t *testing.T) {
 			batch := replayBatch(t)
 			batch.PrePolicy = tc.input
 			batch.Stale = tc.stale
-			if got := builtASPath(t, batch, true); !bytes.Equal(got, tc.want) {
+			if got := builtASPath(t, &batch, true); !bytes.Equal(got, tc.want) {
 				t.Fatalf("AS_PATH % x, want % x", got, tc.want)
 			}
 		})
@@ -131,14 +131,14 @@ func TestAnnounceReplayReadsInputAtItsRecordedWidth(t *testing.T) {
 		t.Fatalf("input labeled with context %v, want a registered two-octet one", ctx)
 	}
 	want := []byte{0x02, 0x02, 0xfd, 0xe8, 0xfd, 0xe9}
-	if got := builtASPath(t, batch, false); !bytes.Equal(got, want) {
+	if got := builtASPath(t, &batch, false); !bytes.Equal(got, want) {
 		t.Fatalf("AS_PATH % x, want the two-octet [65000 65001] % x", got, want)
 	}
 }
 
 // builtPathAttributes builds batch toward an eBGP peer of local AS 65000 and
 // answers the path attribute section the originate gate would be handed.
-func builtPathAttributes(t *testing.T, batch bgptypes.NLRIBatch, asn4 bool) []byte {
+func builtPathAttributes(t *testing.T, batch *bgptypes.NLRIBatch, asn4 bool) []byte {
 	t.Helper()
 	a := &reactorAPIAdapter{r: &Reactor{}}
 	facts := announceFacts{nextHop: netip.MustParseAddr("10.0.0.1"), prepend: localASPrepend{primary: 65000}, asn4: asn4}
@@ -204,7 +204,7 @@ func TestAnnounceReplayEncodesForDestinationWidth(t *testing.T) {
 			batch := replayBatch(t)
 			batch.PrePolicy = wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: tc.recordedIn4,
 				AttributesDistinct: true, Attributes: tc.input}
-			attrs := builtPathAttributes(t, batch, tc.sentIn4)
+			attrs := builtPathAttributes(t, &batch, tc.sentIn4)
 			_, _, path, found := attribute.AttrFind(attrs, attribute.AttrASPath)
 			if !found {
 				t.Fatalf("built UPDATE carries no AS_PATH: % x", attrs)
@@ -377,7 +377,7 @@ func TestAnnounceReplayRestatesRawMPNextHop(t *testing.T) {
 				},
 			}
 			facts := announceFacts{nextHop: tc.factsHop, prepend: localASPrepend{primary: 65000}, asn4: true}
-			update, err := a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), batch, facts)
+			update, err := a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), &batch, facts)
 			if err != nil {
 				t.Fatalf("buildBatchAnnounceUpdate: %v", err)
 			}
@@ -431,7 +431,7 @@ func TestAnnounceReplayRestatesRawMPNextHop(t *testing.T) {
 					},
 				}
 				facts := announceFacts{nextHop: netip.MustParseAddr("2001:db8::ff"), prepend: localASPrepend{primary: 65000}, asn4: true}
-				_, buildErr := a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), batch, facts)
+				_, buildErr := a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), &batch, facts)
 				if !errors.Is(buildErr, errReplayInputNextHop) {
 					t.Fatalf("error = %v, want %v", buildErr, errReplayInputNextHop)
 				}

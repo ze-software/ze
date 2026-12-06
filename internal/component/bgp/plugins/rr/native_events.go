@@ -111,7 +111,7 @@ func (rr *routeReflector) textState(fields []string) error {
 		}
 		index = next
 	}
-	kind := rpc.SessionStateUnspecified
+	var kind rpc.SessionState
 	switch fields[6] {
 	case "up":
 		kind = rpc.SessionStateUp

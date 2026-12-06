@@ -78,7 +78,7 @@ func bgpRuntimeDiagnostics(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 // bgpRuntimeFindings judges one reactor's snapshot. Each problem class is one
 // block here over the state the snapshot carries for it.
 func bgpRuntimeFindings(snapshot *doctorSnapshot) []diagnostic.Diagnostic {
-	findings := append(snapshot.groups, snapshot.runtimeFindings...)
+	findings := slices.Concat(snapshot.groups, snapshot.runtimeFindings)
 	if snapshot.peerStart.refused {
 		start := &snapshot.peerStart
 		if len(start.heldPeers) == 0 {

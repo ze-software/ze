@@ -68,7 +68,8 @@ type readvertiseDiagState struct {
 func readvertiseDiagnostics() []diagnostic.Diagnostic {
 	warnings := report.Warnings()
 	var rows []diagnostic.Diagnostic
-	for _, w := range warnings {
+	for i := range warnings {
+		w := &warnings[i]
 		if w.Source != reportSourceBGP {
 			continue
 		}
@@ -98,10 +99,10 @@ func (p *Peer) raiseReadvertiseWarning(cause, fix string) {
 		subject = p.settings.Address.String()
 	}
 	if fix == "" {
-		if subject != "" {
-			fix = peerShowFix(subject)
-		} else {
+		if subject == "" {
 			fix = defaultReadvertiseDiagFix
+		} else {
+			fix = peerShowFix(subject)
 		}
 	}
 
@@ -148,8 +149,8 @@ func (p *Peer) clearReadvertiseWarning() {
 }
 
 // raiseReadvertiseWarning delegates to peer.raiseReadvertiseWarning.
-func (r *Reactor) raiseReadvertiseWarning(peer *Peer, cause, fix string) {
-	peer.raiseReadvertiseWarning(cause, fix)
+func (r *Reactor) raiseReadvertiseWarning(peer *Peer, cause string) {
+	peer.raiseReadvertiseWarning(cause, "")
 }
 
 // clearReadvertiseWarning delegates to peer.clearReadvertiseWarning.

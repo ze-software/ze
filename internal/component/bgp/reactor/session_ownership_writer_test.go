@@ -371,7 +371,7 @@ func TestFinalWriterInitialLocalReplay(t *testing.T) {
 			peer.testInitialSync().initialSyncEOROwed.Store(true)
 			target := announceTarget{peer: peer, session: peer.session}
 			batch := bgptypes.NLRIBatch{Replay: bgptypes.ReplayRefresh, SentOwnerMessage: receipt}
-			if err := target.sendBatchUpdate(context.Background(), update, message.MaxMsgLen, false, batch); err != nil {
+			if err := target.sendBatchUpdate(context.Background(), update, message.MaxMsgLen, false, &batch); err != nil {
 				t.Fatal(err)
 			}
 			if len(conn.written()) != 0 {
@@ -397,7 +397,7 @@ func TestFinalWriterInitialLocalReplay(t *testing.T) {
 			case "missing-origin":
 				batch.InitialLocal = false
 			}
-			err := target.sendBatchUpdate(context.Background(), update, message.MaxMsgLen, false, batch)
+			err := target.sendBatchUpdate(context.Background(), update, message.MaxMsgLen, false, &batch)
 			switch mode {
 			case "expired-phase", "expired-policy", "old-session", "missing-origin":
 				if err == nil {
@@ -419,7 +419,7 @@ func TestFinalWriterInitialLocalReplay(t *testing.T) {
 				// The old sent receipt is retained because replay feedback is
 				// not a new RIB projection entry. Refresh must still send it.
 				batch.InitialReplay = 0
-				if err := target.sendBatchUpdate(context.Background(), update, message.MaxMsgLen, false, batch); err != nil {
+				if err := target.sendBatchUpdate(context.Background(), update, message.MaxMsgLen, false, &batch); err != nil {
 					t.Fatal(err)
 				}
 				if got := parseWireUpdates(t, conn.written()); len(got) != 2 || !got[1].announces {

@@ -498,10 +498,6 @@ func (p *Peer) applyHotSwappableSettings(next *PeerSettings, copy settingsCopier
 	return p.applyHotSwappableSettingsTracked(next, copy, nil, "", false)
 }
 
-func (p *Peer) applyHotSwappableSettingsWithGraphDiff(next *PeerSettings, copy settingsCopier, effDiff *effectivePeerBusDiff) error {
-	return p.applyHotSwappableSettingsTracked(next, copy, effDiff, "", false)
-}
-
 func (p *Peer) applyHotSwappableSettingsTracked(next *PeerSettings, copy settingsCopier, effDiff *effectivePeerBusDiff, txID string, recordExportReconcile bool) error {
 	// Step 1, no write yet: the session the delivery is judged against, whether
 	// it is up, and which processes the copy attaches and detaches. The copy runs

@@ -237,7 +237,7 @@ func adjOutIPv6Signature(t *testing.T, prefixes []string) []byte {
 	defer putBuildBuf(attrHandle)
 	defer putBuildBuf(nlriHandle)
 
-	update, err := adapter.buildBatchAnnounceUpdate(attrHandle.Buf, nlriHandle.Buf, batch, facts)
+	update, err := adapter.buildBatchAnnounceUpdate(attrHandle.Buf, nlriHandle.Buf, &batch, facts)
 	require.NoError(t, err)
 	require.NotNil(t, update)
 

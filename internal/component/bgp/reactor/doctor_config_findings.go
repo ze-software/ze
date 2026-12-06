@@ -58,7 +58,7 @@ var configFindingCodes = []diagnostic.CodeMeta{
 		Description: "A configured peer lacks a setting every session needs (the remote AS, the remote address, the local AS) " +
 			"or names `ip dynamic`, which only a group may carry. Ze starts without the peer and refuses a reload " +
 			"that carries it. Remedy: set the missing value the finding names, or delete the entry.",
-		Examples: []string{"ze doctor --json", "ze show diagnostic " + CodeDoctorBGPPeerIncomplete},
+		Examples: []string{doctorJSONExample, "ze show diagnostic " + CodeDoctorBGPPeerIncomplete},
 	},
 	{
 		Code:  CodeDoctorBGPDynamicPeerRefused,
@@ -66,7 +66,7 @@ var configFindingCodes = []diagnostic.CodeMeta{
 		Description: "A dynamic group cannot build the sessions of the connections it accepts: no router-id is configured " +
 			"for its members, the group holds max-peers members already, or a member's settings do not build. " +
 			"Each refused connection is closed. Remedy: the command the finding names.",
-		Examples: []string{"ze doctor --json", "ze show diagnostic " + CodeDoctorBGPDynamicPeerRefused},
+		Examples: []string{doctorJSONExample, "ze show diagnostic " + CodeDoctorBGPDynamicPeerRefused},
 	},
 	{
 		Code:  CodeDoctorBGPBFDEBGPNoAuth,
@@ -74,7 +74,7 @@ var configFindingCodes = []diagnostic.CodeMeta{
 		Description: "BFD advises an EBGP session and its profile carries no authentication. RFC 5882 Section 10.2: " +
 			"\"BFD authentication SHOULD be used and is strongly encouraged.\" An unauthenticated BFD Down from a " +
 			"spoofed source tears the BGP session down. Remedy: add `auth` to the BFD profile the peer uses.",
-		Examples: []string{"ze doctor --json", "ze show diagnostic " + CodeDoctorBGPBFDEBGPNoAuth},
+		Examples: []string{doctorJSONExample, "ze show diagnostic " + CodeDoctorBGPBFDEBGPNoAuth},
 	},
 	{
 		Code:  CodeDoctorBGPRouteServerNotAttached,
@@ -82,7 +82,7 @@ var configFindingCodes = []diagnostic.CodeMeta{
 		Description: "A peer runs the route-server fast path (`behavior rs-fast-path`) and its bus block withholds a grant " +
 			"the route server needs: the peer's received UPDATEs reach no relay, or the relay may not send UPDATEs to it. " +
 			"The fast path then skips the peer without a word per UPDATE. Remedy: the bus grant the finding names.",
-		Examples: []string{"ze doctor --json", "ze show diagnostic " + CodeDoctorBGPRouteServerNotAttached},
+		Examples: []string{doctorJSONExample, "ze show diagnostic " + CodeDoctorBGPRouteServerNotAttached},
 	},
 }
 

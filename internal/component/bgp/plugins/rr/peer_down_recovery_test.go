@@ -177,11 +177,11 @@ func TestPeerDownSkipsRetainedFamilies(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rr, requests := newPeerDownReflector(t, rrOriginalFixture(t, "192.0.2.1", 701, 41))
-			rr.dispatchText("peer " + source + " remote as 65001 state up peer-owner 701 connection-id 41 session-generation 7 destination-session 141 reason attached is-ibgp true rr-client true")
-			rr.dispatchText("peer " + other + " remote as 65002 state up peer-owner 702 connection-id 42 session-generation 7 destination-session 142 reason attached is-ibgp true rr-client true")
+			mustDispatchText(t, rr, "peer "+source+" remote as 65001 state up peer-owner 701 connection-id 41 session-generation 7 destination-session 141 reason attached is-ibgp true rr-client true")
+			mustDispatchText(t, rr, "peer "+other+" remote as 65002 state up peer-owner 702 connection-id 42 session-generation 7 destination-session 142 reason attached is-ibgp true rr-client true")
 			// bgp-gr's verdict reaches bgp-rr as the bgp-gr/retention event,
 			// through the same event handler the DOWN arrives on, before it.
-			rr.dispatchText(retentionEvent(t, tt.retainedPeer, tt.retainedOwner, tt.retainedConnection, tt.retainedFam))
+			mustDispatchText(t, rr, retentionEvent(t, tt.retainedPeer, tt.retainedOwner, tt.retainedConnection, tt.retainedFam))
 			origin := []byte{0x40, 1, 1, 0}
 			rrOriginalWire(t, rr, rrOriginalFixture(t, source, 701, 41), 70, 80, rrAddPathUpdate(t, nil, origin, append(append([]byte{}, path11...), path12...)))
 			rrApplyVPN(t, rr, vpn.IPv4VPN, true, 14, append(append([]byte{}, vpn11...), vpn12...))
@@ -231,10 +231,10 @@ func TestRetentionVerdictConsumedPerDown(t *testing.T) {
 	origin := []byte{0x40, 1, 1, 0}
 
 	rr, requests := newPeerDownReflector(t, rrOriginalFixture(t, "192.0.2.1", 701, 41))
-	rr.dispatchText("peer " + source + " remote as 65001 state up peer-owner 701 connection-id 41 session-generation 7 destination-session 141 reason attached is-ibgp true rr-client true")
-	rr.dispatchText("peer " + other + " remote as 65002 state up peer-owner 702 connection-id 42 session-generation 7 destination-session 142 reason attached is-ibgp true rr-client true")
-	rr.dispatchText(retentionEvent(t, source, 701, 41, family.IPv4Unicast))
-	rr.dispatchText(retentionEvent(t, other, 702, 42, family.IPv4Unicast))
+	mustDispatchText(t, rr, "peer "+source+" remote as 65001 state up peer-owner 701 connection-id 41 session-generation 7 destination-session 141 reason attached is-ibgp true rr-client true")
+	mustDispatchText(t, rr, "peer "+other+" remote as 65002 state up peer-owner 702 connection-id 42 session-generation 7 destination-session 142 reason attached is-ibgp true rr-client true")
+	mustDispatchText(t, rr, retentionEvent(t, source, 701, 41, family.IPv4Unicast))
+	mustDispatchText(t, rr, retentionEvent(t, other, 702, 42, family.IPv4Unicast))
 	rrOriginalWire(t, rr, rrOriginalFixture(t, source, 701, 41), 70, 80, rrAddPathUpdate(t, nil, origin, path11))
 	rr.handleStateDown(rrOriginalFixture(t, source, 701, 41), 7)
 	rrFixtureStart(t, rr, rrOriginalFixture(t, source, 701, 44), 71, 8, 144)

@@ -196,7 +196,7 @@ func TestStaleAddPathDepartureSparesNewerSessionIdentifier(t *testing.T) {
 	departure.RecoveryGeneration = sessionOne
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	require.NoError(t, (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, departure,
+	require.NoError(t, (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, &departure,
 		[]*Peer{destination}, plugin.ProcessSender("bgp-rs")))
 
 	var got [][]byte

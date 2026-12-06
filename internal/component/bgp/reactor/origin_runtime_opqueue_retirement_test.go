@@ -74,7 +74,7 @@ func TestOriginRuntimeDirectRegistryOpQueueCannotWithdrawSelectedLocal(t *testin
 					require.NoError(t, err)
 					require.False(t, supported)
 					require.NoError(t, originalProvider.Current())
-					stale := beginDirectRegistryExpiry(t, f, f.batch)
+					stale := beginDirectRegistryExpiry(t, f, &f.batch)
 					oldWire := bytes.Clone(f.writer.conn.written())
 					bodies := updateBodies(t, oldWire)
 					require.Len(t, bodies, 1)
@@ -87,7 +87,7 @@ func TestOriginRuntimeDirectRegistryOpQueueCannotWithdrawSelectedLocal(t *testin
 					stale.finish(t, f.ctx)
 					direct := f.batch
 					direct.NLRIs = []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("198.18.9.0/24"), 0, false)}
-					useful := beginDirectRegistryExpiry(t, f, direct)
+					useful := beginDirectRegistryExpiry(t, f, &direct)
 					useful.finish(t, f.ctx)
 					peer.mu.RLock()
 					queued := len(peer.opQueue)
@@ -118,7 +118,7 @@ func TestOriginRuntimeDirectRegistryOpQueueCannotWithdrawSelectedLocal(t *testin
 					require.NoError(t, provider.Current())
 					selected := f.batch
 					selected.NextHop = bgptypes.NewNextHopExplicit(netip.MustParseAddr("192.0.2.253"))
-					result, _ := originRegistryAnnounce(t, f, selected, plugin.SelectedOwner{})
+					result, _ := originRegistryAnnounce(t, f, &selected, plugin.SelectedOwner{})
 					require.Equal(t, rpc.RouteAdmissionSelected, result.Admissions[0].Disposition)
 					store := f.writer.api.r.originReceipts
 					store.mu.Lock()

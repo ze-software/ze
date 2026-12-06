@@ -90,7 +90,7 @@ func recoveryDepart(t *testing.T, r *Reactor, destination *Peer, source netip.Ad
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	return (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, recoveryDepartureBatch(source, sourceOwner, prefixes...),
+	return (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, new(recoveryDepartureBatch(source, sourceOwner, prefixes...)),
 		[]*Peer{destination}, plugin.ProcessSender("bgp-rs"))
 }
 
@@ -514,7 +514,7 @@ func TestRecoveryParserRetainsNativeAddPathAndPrunesSent(t *testing.T) {
 	batch := bgptypes.NLRIBatch{Family: family.IPv4Unicast, NLRIs: parsed.Groups[0].Withdraw,
 		RecoverySource: source.peer.Settings().Address, RecoverySourceOwner: source.peer.sourceOwner, RecoveryGeneration: source.peer.forwardGeneration.Load()}
 	api := &reactorAPIAdapter{r: r}
-	require.NoError(t, api.recoverNLRIBatch(ctx, batch, []*Peer{destination.peer}, plugin.OperatorSender()))
+	require.NoError(t, api.recoverNLRIBatch(ctx, &batch, []*Peer{destination.peer}, plugin.OperatorSender()))
 	lowEventually(t, func() bool {
 		_, withdrawn := fatalLengthRecipientRoutes(t, destination)
 		return withdrawn == 3 // The helper returns a two-prefix bit mask, not a count.
@@ -552,7 +552,7 @@ func TestRecoveryHardFailureRetiresDestination(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	err = (&reactorAPIAdapter{r: source.peer.reactor}).recoverNLRIBatch(ctx,
-		bgptypes.NLRIBatch{Family: family.IPv4Unicast, NLRIs: parsed.Groups[0].Withdraw,
+		&bgptypes.NLRIBatch{Family: family.IPv4Unicast, NLRIs: parsed.Groups[0].Withdraw,
 			RecoverySource: source.peer.Settings().Address, RecoverySourceOwner: source.peer.sourceOwner, RecoveryGeneration: source.peer.forwardGeneration.Load()},
 		[]*Peer{destination.peer}, plugin.OperatorSender())
 	require.NoError(t, err, "the owed keys complete with the retired session")
@@ -816,7 +816,7 @@ func TestRecoveryWriterFailureOverridesPartialRetry(t *testing.T) {
 			departed := make(chan error, 1)
 			go func() {
 				departed <- (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx,
-					recoveryDepartureBatch(failed.Settings().Address, failed.sourceOwner, "192.0.2.0/24", "192.0.3.0/24", "192.0.4.0/24"),
+					new(recoveryDepartureBatch(failed.Settings().Address, failed.sourceOwner, "192.0.2.0/24", "192.0.3.0/24", "192.0.4.0/24")),
 					[]*Peer{destination}, plugin.ProcessSender("bgp-rs"))
 			}()
 			lowEventually(t, session.tearingDown.Load, "the failed write retires the destination session")
@@ -905,7 +905,7 @@ func TestRecoveryRetryOwnsReplacementSession(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx,
-			recoveryDepartureBatch(failed.Settings().Address, failed.sourceOwner, "192.0.2.0/24"),
+			new(recoveryDepartureBatch(failed.Settings().Address, failed.sourceOwner, "192.0.2.0/24")),
 			[]*Peer{destination}, plugin.ProcessSender("bgp-rs"))
 	}()
 	lowEventually(t, func() bool { return original.tearingDown.Load() },

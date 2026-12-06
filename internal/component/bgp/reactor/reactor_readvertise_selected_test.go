@@ -421,6 +421,8 @@ func parseV6BracketFrames(t *testing.T, frames [][]byte, addPathV6, requireBrack
 				if requireBracket {
 					inBracket = false
 				}
+			case message.RouteRefreshNormal:
+				// A plain refresh request is neither bracket marker.
 			default:
 			}
 		case msgtype.TypeUPDATE:
@@ -494,6 +496,8 @@ func parseV6BracketFrames(t *testing.T, frames [][]byte, addPathV6, requireBrack
 				return true
 			})
 			require.NoError(t, splitErr)
+		case msgtype.TypeOPEN, msgtype.TypeNOTIFICATION, msgtype.TypeKEEPALIVE:
+			// Session messages carry no refresh marker and no route to capture.
 		default:
 		}
 	}

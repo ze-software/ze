@@ -38,7 +38,7 @@ func TestRFC9552LinkStateWithdrawalLeavesInMPUnreach(t *testing.T) {
 	adapter := &reactorAPIAdapter{r: &Reactor{config: &Config{LocalAS: 65000}}}
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update := adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, batch, announceFacts{})
+	update := adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, &batch, announceFacts{})
 	require.NotNil(t, update)
 
 	assert.Empty(t, update.WithdrawnRoutes, "a Link-State NLRI is never an IPv4 withdrawn route")

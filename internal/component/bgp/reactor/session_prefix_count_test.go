@@ -419,7 +419,7 @@ func TestPrefixCountInstalledStopsGrowingAtTheMaximum(t *testing.T) {
 	sections := buf[:s.collectPrefixSections(testWireUpdate(announceBody(t, 0, 40)), &buf)]
 	require.Len(t, sections, 1)
 
-	maximum, over := s.applyInstalledPrefixSection(sections[0], true)
+	maximum, over, _ := s.applyInstalledPrefixSection(sections[0], true)
 	require.True(t, over, "40 prefixes must cross a maximum of 2")
 	assert.Equal(t, uint32(testCountMaximum), maximum)
 	assert.Len(t, s.prefixCounts.sets[ipv4UKey], testCountMaximum+1,

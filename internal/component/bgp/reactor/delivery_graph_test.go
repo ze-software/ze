@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -485,7 +484,7 @@ func TestRemovedPeerStaysInTheIndexUntilItsDownEvent(t *testing.T) {
 	r.mu.Unlock()
 
 	first := netip.MustParseAddr("192.0.2.1")
-	removal, err := r.doRemovePeer(first, message.NotifyCeasePeerDeconfigured)
+	removal, err := r.doRemovePeer(first)
 	require.NoError(t, err)
 	require.NotNil(t, removal.removed)
 	removal.stop.run()

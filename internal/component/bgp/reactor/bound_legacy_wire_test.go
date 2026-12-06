@@ -449,7 +449,7 @@ func TestBoundFinalWriterRefusesRetiredOpenSession(t *testing.T) {
 					peer.refreshForwardFacts()
 					require.False(t, original.tearingDown.Load(), "the final identity guard must work before the old socket closes")
 					if kind == "route" {
-						err = target.sendBatchUpdate(fixture.work, update, 4096, false, captured)
+						err = target.sendBatchUpdate(fixture.work, update, 4096, false, &captured)
 					} else {
 						owner, ownerErr := fixture.process.SelectedOwner()
 						require.NoError(t, ownerErr)

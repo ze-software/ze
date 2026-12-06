@@ -179,13 +179,13 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        CodeDoctorBGPRFC8212NoPolicy,
 		Title:       "An external BGP direction has no explicit policy",
 		Description: "RFC8212 Section3 prevents an external peer's unconfigured import direction from contributing learned routes or its unconfigured export direction from sending routes. Configure an explicit policy with the peer or group's editor command and commit it. An explicit rejecting final also resolves the absence. The doctor result describes its supplied saved configuration.",
-		Examples:    []string{"ze doctor --json", exampleShowBGPPeerList},
+		Examples:    []string{doctorJSONExample, exampleShowBGPPeerList},
 	},
 	{
 		Code:         CodeDoctorBGPCaptureDirectory,
 		Title:        "BGP capture directory not usable",
 		Description:  "A BGP peer sets capture{enabled true} but the configured capture directory cannot be created or written by the ze user. The session will still establish: protocol event capture is a diagnostic aid and never blocks BGP. It will simply record nothing, which is indistinguishable from a quiet peer unless doctor says so. Remedy: create the directory and give the ze user write access, name a writable path in the peer's capture{directory ...}, or set capture{enabled false}.",
-		Examples:     []string{"ze doctor --json", "ze show diagnostic doctor-bgp-capture-directory"},
+		Examples:     []string{doctorJSONExample, "ze show diagnostic doctor-bgp-capture-directory"},
 		RelatedCodes: []string{"doctor-write-destination"},
 	},
 	{
@@ -367,3 +367,11 @@ func registerDoctorCodes() {
 		}
 	}
 }
+
+// doctorJSONExample is the example command that prints every doctor finding
+// as JSON.
+const doctorJSONExample = "ze doctor --json"
+
+// showPluginListCommand is the command an operator runs to see which plugins
+// are running.
+const showPluginListCommand = "ze show plugin list"

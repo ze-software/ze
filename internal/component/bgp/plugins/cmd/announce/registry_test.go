@@ -28,7 +28,7 @@ type withdrawCall struct {
 	sender plugin.Sender
 }
 
-func (w *withdrawRecorder) record(sel *selector.Selector, batch types.NLRIBatch, sender plugin.Sender) error {
+func (w *withdrawRecorder) record(sel *selector.Selector, batch types.NLRIBatch, sender plugin.Sender) error { //nolint:gocritic // hugeParam: implements the by-value withdrawer type that receives the registry's stored batch.
 	w.mu.Lock()
 	w.calls = append(w.calls, withdrawCall{sel: sel, batch: batch, sender: sender})
 	w.mu.Unlock()

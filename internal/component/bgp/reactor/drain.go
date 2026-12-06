@@ -232,7 +232,7 @@ func (r *Reactor) RunStopDrain(ctx context.Context, generation uint64, waitDurat
 // the drain scope change has completed and enqueued its sent event.
 func (s *Session) drainWriteBarrier() {
 	s.writeMu.Lock()
-	s.writeMu.Unlock() //nolint:staticcheck // barrier: wait for any in-flight writeUpdateBody to finish
+	s.writeMu.Unlock() //nolint:staticcheck,gocritic // barrier, not a critical section: wait for any in-flight writeUpdateBody to finish
 }
 
 // snapshotPeersLockFree returns the current published peer slice without taking

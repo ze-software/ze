@@ -62,6 +62,8 @@ func newRSIntegrationWire(t *testing.T, host net.Conn) *rsIntegrationWire {
 					}
 				case rpc.SourceLeaseRelease:
 					acquired = false
+				case rpc.SourceLeaseUnspecified:
+					fallthrough
 				default:
 					t.Error("unexpected source lease action")
 					return

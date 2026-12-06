@@ -246,9 +246,9 @@ func pathsLimitApplies(limit uint16, mode, direction capability.AddPathMode) boo
 // so a receive warning is the second half of that pair: it names a limit that
 // reached negotiation by a path the builder did not check.
 func (s *Session) warnPathsLimitUnenforced(limits map[family.Family]uint16, modes map[family.Family]capability.AddPathMode, direction capability.AddPathMode) {
-	label := "receive"
+	label := addPathReceiveDirection
 	if direction == capability.AddPathSend {
-		label = "send"
+		label = addPathSendDirection
 	}
 	for fam, limit := range limits {
 		if !pathsLimitApplies(limit, modes[fam], direction) {

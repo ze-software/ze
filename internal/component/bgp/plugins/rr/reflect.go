@@ -136,7 +136,7 @@ func (rr *routeReflector) rejectCached(id uint64, cause error) error {
 	defer cancel()
 	if err := rr.plugin.ReleaseCached(ctx, []uint64{id}); err != nil {
 		rr.noteWorkFailure("rejected cache release", err)
-		return fmt.Errorf("%w; cache release: %v", cause, err)
+		return fmt.Errorf("%w; cache release: %w", cause, err)
 	}
 	return cause
 }

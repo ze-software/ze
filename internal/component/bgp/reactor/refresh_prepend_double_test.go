@@ -46,12 +46,12 @@ func TestOrdinaryRefreshDoesNotDoublePrepend(t *testing.T) {
 	send := func(batch bgptypes.NLRIBatch) []byte {
 		t.Helper()
 		facts := announceFactsFor(peer, batch.Family, nextHop, false, peer.negotiated.Load())
-		update, err := a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), batch, facts)
+		update, err := a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), &batch, facts)
 		if err != nil {
 			t.Fatal(err)
 		}
 		before := len(conn.written())
-		if err := target.sendBatchUpdate(t.Context(), update, 4096, false, batch); err != nil {
+		if err := target.sendBatchUpdate(t.Context(), update, 4096, false, &batch); err != nil {
 			t.Fatal(err)
 		}
 		bodies := updateBodies(t, conn.written()[before:])

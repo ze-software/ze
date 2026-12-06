@@ -137,7 +137,7 @@ func TestBGPAcceptedActualSDKRetainedResult(t *testing.T) {
 			mux := rpc.NewMuxConn(rpc.NewConn(server, server))
 			connection := ipc.NewMuxPluginConn(mux)
 			var bridge *rpc.DirectBridge
-			var clientConn net.Conn = client
+			var clientConn = client
 			if typed {
 				bridge = rpc.NewDirectBridge()
 				clientConn = rpc.NewBridgedConn(client, bridge)
@@ -262,7 +262,8 @@ func TestBGPAcceptedActualSDKRetainedResult(t *testing.T) {
 					t.Error("accepted adapter SDK did not join")
 				}
 				select {
-				case <-engineDone:
+				case err := <-engineDone:
+					t.Logf("engineDone delivered: %v", err)
 				case <-cleanup.Done():
 					t.Error("accepted adapter engine did not join")
 				}

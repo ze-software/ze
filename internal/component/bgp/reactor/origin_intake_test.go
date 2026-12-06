@@ -184,7 +184,7 @@ func TestOriginIntakeActualBatchEntryPoints(t *testing.T) {
 func TestOriginIntakeCapturePreservesAllBuilderContributions(t *testing.T) {
 	builder := attribute.NewBuilder().SetOrigin(0).SetLocalPref(147).SetMED(29).SetASPath([]uint32{70000, 80000}).SetAtomicAggregate()
 	batch := bgptypes.NLRIBatch{Family: family.IPv4Unicast, Attrs: builder, NextHop: bgptypes.NewNextHopSelf(), OriginAS: 64512}
-	value, err := captureOriginBuild(batch, nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("10.0.0.0/24"), 0, true))
+	value, err := captureOriginBuild(&batch, nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("10.0.0.0/24"), 0, true))
 	require.NoError(t, err)
 	require.Equal(t, builder.Build(), value.attributes)
 	require.Equal(t, bgpctx.APIContextID, value.attributeContext)
@@ -195,7 +195,7 @@ func TestOriginIntakeCapturePreservesAllBuilderContributions(t *testing.T) {
 
 func TestOriginIntakeMaintenanceMarkersStayOnExistingRails(t *testing.T) {
 	base := bgptypes.NLRIBatch{}
-	require.True(t, originBatchEligible(base))
+	require.True(t, originBatchEligible(&base))
 	for _, change := range []func(*bgptypes.NLRIBatch){
 		func(b *bgptypes.NLRIBatch) { b.SentOwnerMessage = 1 }, func(b *bgptypes.NLRIBatch) { b.InitialReplay = 1 },
 		func(b *bgptypes.NLRIBatch) { b.SourcePolicyEpoch = 1 }, func(b *bgptypes.NLRIBatch) { b.RecoverySource = netip.MustParseAddr("192.0.2.1") },
@@ -203,7 +203,7 @@ func TestOriginIntakeMaintenanceMarkersStayOnExistingRails(t *testing.T) {
 	} {
 		batch := base
 		change(&batch)
-		require.False(t, originBatchEligible(batch))
+		require.False(t, originBatchEligible(&batch))
 	}
 }
 

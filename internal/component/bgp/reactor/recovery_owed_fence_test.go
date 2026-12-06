@@ -73,7 +73,7 @@ func (rail *owedRail) departure(t *testing.T, source netip.Addr, owner uint64, p
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	go func() {
 		defer cancel()
-		done <- (&reactorAPIAdapter{r: rail.r}).recoverNLRIBatch(ctx, batch,
+		done <- (&reactorAPIAdapter{r: rail.r}).recoverNLRIBatch(ctx, &batch,
 			[]*Peer{rail.destination}, plugin.ProcessSender("bgp-rs"))
 	}()
 	return done

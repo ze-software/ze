@@ -20,17 +20,17 @@ func (p *Peer) updateGrantFix(settings *PeerSettings, process string) string {
 	sender := compiled.Filter(plugin.EndpointPath(process))
 	recipient := compiled.Filter(graph.ParticipantPathForAddr(p.addrString))
 	if sender == nil {
-		return "ze show plugin list"
+		return showPluginListCommand
 	}
 	if recipient == nil {
-		return "ze show plugin list"
+		return showPluginListCommand
 	}
 	send, receive := sender.SendRules[bgpUpdateBusMessage], recipient.ReceiveRules[bgpUpdateBusMessage]
 	if send == nil {
-		return "ze show plugin list"
+		return showPluginListCommand
 	}
 	if receive == nil {
-		return "ze show plugin list"
+		return showPluginListCommand
 	}
 	var edits []string
 	endpoint := "bus endpoint " + process

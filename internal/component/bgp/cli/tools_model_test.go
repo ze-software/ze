@@ -30,7 +30,9 @@ func toolsModelEnum(t *testing.T, path, leaf string) []string {
 	t.Helper()
 	loader, err := configyang.DefaultLoader()
 	require.NoError(t, err)
-	for _, argument := range configyang.PathToArgDefs(loader)[path] {
+	arguments := configyang.PathToArgDefs(loader)[path]
+	for i := range arguments {
+		argument := &arguments[i]
 		if argument.Name() == leaf {
 			return slices.Collect(argument.EnumValues())
 		}

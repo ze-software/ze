@@ -235,9 +235,9 @@ func TestOriginRuntimeRegistryRetirementCannotOriginate(t *testing.T) {
 	require.NoError(t, err)
 	work := plugin.WithOriginRetirement(t.Context(), originRuntimeAcceptedRetirement(t, owner, f.peer, value, route.OriginReceipt))
 	batch := bgpOriginRuntimeBatch(owner, value)
-	_, err = originBatchProducer(work, batch, owner.Sender())
+	_, err = originBatchProducer(work, &batch, owner.Sender())
 	require.Error(t, err, "retirement never authorizes Announce")
-	producer, err := originBatchProducerOperation(work, batch, owner.Sender(), rpc.OriginIntakeWithdraw)
+	producer, err := originBatchProducerOperation(work, &batch, owner.Sender(), rpc.OriginIntakeWithdraw)
 	require.NoError(t, err)
 	record, err := f.store.originWithdrawal(work, producer, f.source, value.originIdentity, f.peer, f.owner)
 	require.NoError(t, err)
@@ -483,7 +483,7 @@ func TestOriginRuntimeRevocationJoinsPostReplyCompensation(t *testing.T) {
 				return reply
 			}
 			offered := make(chan error, 1)
-			go func() { _, err := f.announce(t.Context(), originGapBatch()); offered <- err }()
+			go func() { _, err := f.announce(t.Context(), new(originGapBatch())); offered <- err }()
 			var cleanup rpc.OriginIntakeInput
 			select {
 			case cleanup = <-f.withdrawal:

@@ -127,14 +127,14 @@ func TestRetentionStructuredOwnershipLifetime(t *testing.T) {
 	const peer = "192.0.2.1"
 	for index, reason := range []string{rpc.ReasonNotification, rpc.ReasonPeerRemoved} {
 		connection := uint64(41 + index)
-		rr.handleStructuredState(&rpc.StructuredEvent{
+		mustHandleState(t, rr, &rpc.StructuredEvent{
 			PeerAddress: peer, PeerOwner: 701, ConnectionID: connection, SessionGeneration: 7, DestinationSession: 141 + uint64(index), State: rpc.SessionStateUp, Reason: rpc.ReasonAttached, IsIBGP: true, RouteReflectorClient: true,
 		})
 		rrFixtureStart(t, rr, rrOriginalFixture(t, peer, 701, connection), 70+uint64(index), 7, 141+uint64(index))
-		rr.dispatchText(retentionEvent(t, peer, 701, connection, family.IPv4Unicast))
+		mustDispatchText(t, rr, retentionEvent(t, peer, 701, connection, family.IPv4Unicast))
 		entries := map[withdrawalKey]withdrawalInfo{{owner: 701, connection: connection, route: "retained"}: {SourceOwner: 701, ConnectionID: connection, SourceReceipt: 70 + uint64(index), Family: family.IPv4Unicast}}
 		rr.withdrawals[peer] = entries
-		rr.handleStructuredState(&rpc.StructuredEvent{
+		mustHandleState(t, rr, &rpc.StructuredEvent{
 			PeerAddress: peer, PeerOwner: 701, ConnectionID: connection, State: rpc.SessionStateDown, Reason: reason,
 			SessionGeneration: 7,
 		})
@@ -146,7 +146,7 @@ func TestRetentionStructuredOwnershipLifetime(t *testing.T) {
 				t.Fatal("structured retained family became a departure")
 			}
 		}
-		rr.dispatchText(retentionEvent(t, peer, 701, connection, family.IPv4Unicast))
+		mustDispatchText(t, rr, retentionEvent(t, peer, 701, connection, family.IPv4Unicast))
 		if kept, err := rr.retained.Take(701, connection); err != nil || kept != nil {
 			t.Fatal("structured DOWN left admission open")
 		}
@@ -230,4 +230,22 @@ func retentionLifetimeProcess(t *testing.T, direct bool, apply func(string) erro
 		}
 	})
 	return proc
+}
+
+// mustDispatchText feeds one text event to the reflector and fails the test
+// when the reflector refuses it, so a refused setup event never passes silently.
+func mustDispatchText(t *testing.T, rr *routeReflector, text string) {
+	t.Helper()
+	if err := rr.dispatchText(text); err != nil {
+		t.Fatalf("event refused: %v\n%s", err, text)
+	}
+}
+
+// mustHandleState feeds one structured state event to the reflector and fails
+// the test when the reflector refuses it.
+func mustHandleState(t *testing.T, rr *routeReflector, se *rpc.StructuredEvent) {
+	t.Helper()
+	if err := rr.handleStructuredState(se); err != nil {
+		t.Fatalf("state event refused: %v", err)
+	}
 }

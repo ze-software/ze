@@ -167,7 +167,9 @@ func TestAddPeerMD5RebindRefusalLogsRetainedListenerFailure(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = occupied.Close() })
 	endpoint := occupied.Addr().String()
-	listenPort := occupied.Addr().(*net.TCPAddr).Port
+	tcpAddr, ok := occupied.Addr().(*net.TCPAddr)
+	require.True(t, ok, "the occupied listener's address is not TCP")
+	listenPort := tcpAddr.Port
 
 	r := newIfaceTestReactor(t)
 	r.SetListenerFactory(ephemeralListenerFactory{})

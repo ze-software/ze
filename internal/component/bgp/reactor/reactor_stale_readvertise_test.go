@@ -6,22 +6,21 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	// filter_community registers the code-8 (COMMUNITIES) AttrModHandler in its
+	// init(); linked here so the staleModify case's community add actually
+	// transforms the body (as it does in the full binary).
+	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_community"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-
-	// filter_community registers the code-8 (COMMUNITIES) AttrModHandler in its
-	// init(); linked here so the staleModify case's community add actually
-	// transforms the body (as it does in the full binary).
-	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_community"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // minimalAnnounceBody is a valid RFC 4271 §4.3 UPDATE body: withdrawn-len=0,
@@ -227,7 +226,7 @@ func TestStaleReadvertiseWireOutput(t *testing.T) {
 	// The announce body an LLGR-capable peer receives unchanged (the keep case).
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	announce, _ := a.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+	announce, _ := a.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{nextHop: netip.MustParseAddr("10.0.0.1"), isIBGP: true, prepend: localASOnly(65000)})
 	require.NotNil(t, announce)
 	announceBody := fwdPackUpdateBody(announce)
@@ -253,7 +252,7 @@ func TestStaleReadvertiseWireOutput(t *testing.T) {
 	t.Run("withdraw: non-LLGR eBGP peer gets a withdrawal", func(t *testing.T) {
 		wdAttr := make([]byte, message.MaxMsgLen)
 		wdNlri := make([]byte, message.MaxMsgLen)
-		wd := a.buildBatchWithdrawUpdate(wdAttr, wdNlri, batch, announceFacts{})
+		wd := a.buildBatchWithdrawUpdate(wdAttr, wdNlri, &batch, announceFacts{})
 		require.NotNil(t, wd)
 		wdBody := fwdPackUpdateBody(wd)
 		sec, err := wire.ParseUpdateSections(wdBody)

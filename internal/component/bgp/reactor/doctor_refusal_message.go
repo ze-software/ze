@@ -87,6 +87,9 @@ func (s *Session) recordMalformedAction(action message.RFC7606Action) {
 		reason = malformedTreatAsWithdraw
 	case message.RFC7606ActionSessionReset:
 		reason = malformedSessionReset
+	case message.RFC7606ActionNone:
+		// No disposition was taken, so nothing was refused.
+		return
 	default:
 		return
 	}

@@ -459,7 +459,10 @@ func storedInventory(route rpc.StoredRoute) (withdrawalKey, withdrawalInfo, ribe
 	case rpc.NLRIFramingPrefixOnly:
 	case rpc.NLRIFramingSourceWire:
 		return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, errors.New("bgp-rr: stored replay must carry explicit prefix-only framing")
+	case rpc.NLRIFramingUnrecorded:
+		fallthrough
 	default:
+		// The framing arrives over the plugin protocol, so the set is open.
 		return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, errors.New("bgp-rr: stored replay has no explicit NLRI framing")
 	}
 	split := nlrisplit.Get(fam)

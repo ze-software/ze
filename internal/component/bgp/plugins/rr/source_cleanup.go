@@ -5,6 +5,7 @@ package rr
 import (
 	"context"
 	"errors"
+	"maps"
 
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -80,9 +81,7 @@ func (rr *routeReflector) settleEvents(ctx context.Context) error {
 		}
 		rr.withdrawalMu.Lock()
 		pending := make(map[peerIdentity]uint64, len(rr.cleanupPending))
-		for source, version := range rr.cleanupPending {
-			pending[source] = version
-		}
+		maps.Copy(pending, rr.cleanupPending)
 		rr.withdrawalMu.Unlock()
 		if len(pending) == 0 {
 			return nil
@@ -152,12 +151,10 @@ func (rr *routeReflector) noteForwardFailure(work string, err error, original ..
 	if err == nil {
 		return
 	}
-	var joined *rpc.CachedWriteJoinedError
-	if errors.As(err, &joined) {
+	if _, ok := errors.AsType[*rpc.CachedWriteJoinedError](err); ok {
 		return
 	}
-	var notDispatched *rpc.CachedWriteNotDispatchedError
-	if errors.As(err, &notDispatched) {
+	if _, ok := errors.AsType[*rpc.CachedWriteNotDispatchedError](err); ok {
 		return
 	}
 	if len(original) > 0 {
@@ -313,7 +310,13 @@ func (rr *routeReflector) oweCleanupLocked(source peerIdentity) {
 // endOwner handles only the terminal peer-removed event. Connection zero is
 // never a physical wildcard; it closes this actual owner's known actors.
 func (rr *routeReflector) endOwner(owner uint64) {
-	rr.retained.End(owner)
+	// The ledger refuses only a zero owner, which names no Peer: closing
+	// actors for it would match none of an actual owner's rows.
+	if err := rr.retained.End(owner); err != nil {
+		logger().Warn("bgp-rr: terminal retention lifetime refused",
+			"code", codeDoctorBGPWithdrawalUntracked, "owner", owner, "error", err)
+		return
+	}
 	rr.mu.RLock()
 	actors := make([]peerIdentity, 0)
 	for source := range rr.peers {

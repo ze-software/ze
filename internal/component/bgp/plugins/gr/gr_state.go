@@ -138,18 +138,6 @@ func (m *grStateManager) retainedFamilies(source grSource) []family.Family {
 	return retained
 }
 
-// retainedSource returns the original retained cycle for this actual owner.
-// Safe for concurrent use. False means no retained cycle exists.
-func (m *grStateManager) retainedSource(source grSource) (grSource, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	state := m.peers[source.owner]
-	if state == nil {
-		return grSource{}, false
-	}
-	return state.source, true
-}
-
 // llgrFamilyActive answers whether the retained cycle addressed by this
 // original connection still runs fam's LLST timer. Safe for concurrent use.
 // Callers MUST check after each blocking entry RPC before dispatching the next

@@ -119,7 +119,7 @@ func (r *Reactor) pluginReadinessFindings() []diagnostic.Diagnostic {
 		}
 		receipt.mu.Unlock()
 	}
-	var rows []diagnostic.Diagnostic
+	rows := make([]diagnostic.Diagnostic, 0, len(affected))
 	for _, name := range slices.Sorted(maps.Keys(affected)) {
 		message := "Plugin " + name + " did not finish BGP startup or acknowledge a peer-up delivery."
 		peers := affected[name]

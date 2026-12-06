@@ -26,7 +26,7 @@ func buildRecoveryGrantTestGraph(
 	t *testing.T,
 	editor *cli.Editor,
 	peer *Peer,
-	endpoint pluginserver.BusParticipantInput,
+	endpoint *pluginserver.BusParticipantInput,
 ) *pluginserver.DeliveryGraph {
 	t.Helper()
 	root := editor.Tree().ToMap()
@@ -61,7 +61,7 @@ func buildRecoveryGrantTestGraph(
 		bgpevents.Namespace,
 		deliveryPeersFromSettings([]*PeerSettings{&settings, otherPeer}),
 		busCfg,
-		[]pluginserver.BusParticipantInput{endpoint, otherEndpoint},
+		[]pluginserver.BusParticipantInput{*endpoint, otherEndpoint},
 	)
 	require.NoError(t, err)
 	return graph
@@ -273,7 +273,7 @@ bus {
 			editor, err := cli.NewEditorFromContent([]byte(tc.seed), "-")
 			require.NoError(t, err)
 
-			before := buildRecoveryGrantTestGraph(t, editor, peer, endpoint)
+			before := buildRecoveryGrantTestGraph(t, editor, peer, &endpoint)
 			require.NotContains(t, before.Receivers(nsID, updateID, events.DirReceived, peerAddr), "rib",
 				"seed config must initially block received UPDATEs to rib")
 
@@ -282,12 +282,12 @@ bus {
 				assert.Contains(t, fix, want)
 			}
 
-			for _, line := range strings.Split(fix, "\n") {
+			for line := range strings.SplitSeq(fix, "\n") {
 				_, execErr := editor.ExecuteConfigCommand(contract.ConfigCommandRequest{Line: line})
 				require.NoError(t, execErr, "generated CLI edit failed YANG editor validation: %s", line)
 			}
 
-			after := buildRecoveryGrantTestGraph(t, editor, peer, endpoint)
+			after := buildRecoveryGrantTestGraph(t, editor, peer, &endpoint)
 			assert.Contains(t, after.Receivers(nsID, updateID, events.DirReceived, peerAddr), "rib",
 				"applying all generated CLI edits must restore received UPDATE delivery to rib")
 			if tc.wantHold != nil {

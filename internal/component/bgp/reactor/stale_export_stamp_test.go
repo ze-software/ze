@@ -28,7 +28,7 @@ import (
 func (f *staleChangeFixture) writePreFiltered(t *testing.T, generation uint64) uint64 {
 	t.Helper()
 	facts := announceFactsFor(f.peer, f.batch.Family, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
-	update, err := f.a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), f.batch, facts)
+	update, err := f.a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), &f.batch, facts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestStaleRailAnswerAfterExportChange(t *testing.T) {
 
 				before := len(f.conn.written())
 				sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-					f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+					&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 				f.callMu.Lock()
 				defer f.callMu.Unlock()
 				if !slices.Equal(f.calls, tc.wantCalls) {
@@ -189,7 +189,7 @@ func TestStaleRailWithdrawalOfAnEmptyKey(t *testing.T) {
 
 			before := len(f.conn.written())
 			sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-				f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+				&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 			f.callMu.Lock()
 			defer f.callMu.Unlock()
 			if !slices.Equal(f.calls, tc.wantCalls) {
@@ -936,7 +936,7 @@ func gateRails() []gateRail {
 		{name: "writeUpdateGated", write: func(t *testing.T, f *staleChangeFixture) {
 			t.Helper()
 			facts := announceFactsFor(f.peer, f.batch.Family, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
-			update, err := f.a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), f.batch, facts)
+			update, err := f.a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), &f.batch, facts)
 			if err != nil {
 				t.Fatal(err)
 			}

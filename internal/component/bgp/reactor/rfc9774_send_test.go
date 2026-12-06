@@ -268,7 +268,7 @@ func TestRFC9774SendGroupedStaticRoutesKeepCleanTwin(t *testing.T) {
 		{Prefix: netip.MustParsePrefix("10.97.75.0/24"), NextHop: nextHop},
 	}
 
-	peer.sendStaticRoutes(peer.currentSession(), routes, true, 4096, false)
+	peer.sendStaticRoutes(peer.currentSession(), routes, true, 4096)
 
 	setNLRI := []byte{24, 10, 97, 74}
 	cleanNLRI := []byte{24, 10, 97, 75}

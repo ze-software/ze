@@ -170,7 +170,6 @@ type routeReflector struct {
 	retained retention.Ledger
 	peers    map[peerIdentity]*peerState
 	mu       sync.RWMutex
-	buf      textbuf.Buffer
 	stopping atomic.Bool
 
 	// withdrawalMu protects the withdrawals map and its O(1) lookup indexes.
@@ -291,8 +290,7 @@ func serveRouteReflector(p *sdk.Plugin) int {
 					// trigger cache eviction which frees the pool buffer backing
 					// msg.WireUpdate. Reading WireUpdate after forward is use-after-free.
 					if err := rr.reflectWire(se, msg); err != nil {
-						var output *forwardOutputError
-						if !errors.As(err, &output) {
+						if _, ok := errors.AsType[*forwardOutputError](err); !ok {
 							failed = errors.Join(failed, err)
 						}
 					}
@@ -310,7 +308,7 @@ func serveRouteReflector(p *sdk.Plugin) int {
 			case rpc.EventKindUnspecified, rpc.EventKindNotification, rpc.EventKindKeepalive,
 				rpc.EventKindRefresh, rpc.EventKindEOR, rpc.EventKindBoRR, rpc.EventKindEoRR,
 				rpc.EventKindSent, rpc.EventKindNegotiated, rpc.EventKindUpdateFiltered,
-				rpc.EventKindCount:
+				rpc.EventKindUpdatePrePolicyOut, rpc.EventKindCount:
 				// These events do not trigger reflection.
 			default:
 				// The plugin event set is open; unknown events do not trigger reflection.
@@ -322,8 +320,7 @@ func serveRouteReflector(p *sdk.Plugin) int {
 	// Register text event handler for fork-mode delivery (fallback).
 	p.OnEvent(func(text string) error {
 		err := rr.dispatchText(text)
-		var output *forwardOutputError
-		if errors.As(err, &output) {
+		if _, ok := errors.AsType[*forwardOutputError](err); ok {
 			return nil
 		}
 		return err
@@ -449,28 +446,12 @@ func (rr *routeReflector) forwardCaptured(ctx context.Context, _ peerIdentity, m
 	// One request owns the cache consumer's single ACK, after every captured
 	// destination's final writer or joined cancellation has completed.
 	err := rr.plugin.ForwardCached(ctx, rpc.ForwardCachedInput{IDs: []uint64{msgID}, Targets: captured})
-	var notDispatched *rpc.CachedWriteNotDispatchedError
-	if errors.As(err, &notDispatched) {
+	if _, ok := errors.AsType[*rpc.CachedWriteNotDispatchedError](err); ok {
 		err = rr.rejectCached(msgID, err)
 	}
 	var command textbuf.Buffer
 	rr.reportUpdateFailure("*", command.Str("cached ").Uint(msgID).String(), err)
 	return err
-}
-
-// updateRoute sends a route update command to matching peers via the engine.
-func (rr *routeReflector) updateRoute(peerSelector, command string) {
-	rr.updateRouteWithMeta(peerSelector, command, nil)
-}
-
-// updateRouteWithMeta is updateRoute with route metadata for the engine's
-// command context (nil for none).
-func (rr *routeReflector) updateRouteWithMeta(peerSelector, command string, meta map[string]any) {
-	ctx, cancel := context.WithTimeout(context.Background(), updateRouteTimeout)
-	defer cancel()
-
-	_, _, err := rr.plugin.UpdateRouteWithMeta(ctx, peerSelector, command, meta)
-	rr.reportUpdateFailure(peerSelector, command, err)
 }
 
 func (rr *routeReflector) reportUpdateFailure(peerSelector, command string, err error) {
@@ -769,33 +750,6 @@ func (rr *routeReflector) handleStateDown(source peerIdentity, generation uint64
 	state.leaseMu.Unlock()
 }
 
-// takeWithdrawalEntriesLocked removes only the original RECEIVE owner's entries.
-// Caller MUST hold withdrawalMu. Zero is unrecorded, so it selects nothing.
-func (rr *routeReflector) takeWithdrawalEntriesLocked(source string, owner, connection uint64) map[withdrawalKey]withdrawalInfo {
-	if owner == 0 {
-		return nil
-	}
-	var taken map[withdrawalKey]withdrawalInfo
-	entries := rr.withdrawals[source]
-	for key, entry := range entries {
-		if entry.SourceOwner != owner {
-			continue
-		}
-		if key.connection != connection {
-			continue
-		}
-		if taken == nil {
-			taken = make(map[withdrawalKey]withdrawalInfo)
-		}
-		taken[key] = entry
-		rr.deleteWithdrawalLocked(source, key)
-	}
-	if len(entries) == 0 {
-		delete(rr.withdrawals, source)
-	}
-	return taken
-}
-
 // departureWorkers bounds how many sources' departures the route reflector
 // sends at once. The engine answers a departure request only once every owed
 // key is decided at every destination, so one source's full table, or one
@@ -921,10 +875,20 @@ func (rr *routeReflector) sendDepartureBatch(ctx context.Context, source peerIde
 				command = text.String()
 			}
 			for _, target := range work.targets {
-				if err := rr.recoverRouteSel(ctx, target, command, source, group.owner, group.generation); err != nil {
-					rr.noteTargetOutputFailure(target, "original source departure", err)
-					return err
+				err := rr.recoverRouteSel(ctx, target, command, source, group.owner, group.generation)
+				if err == nil {
+					continue
 				}
+				// The engine can retire the target session before this plugin
+				// sees its DOWN. Its typed refusal is a definite non-delivery:
+				// nothing reached the session and its Adj-RIB-Out ended with
+				// it, so this target is owed nothing and the others still get
+				// the departure.
+				if errors.Is(err, rpc.ErrTargetSessionRetired) {
+					continue
+				}
+				rr.noteTargetOutputFailure(target, "original source departure", err)
+				return err
 			}
 		}
 	}
@@ -1213,7 +1177,6 @@ func (rr *routeReflector) replayForPeer(parent context.Context, target peerTarge
 	if readFailure == nil {
 		for attempt := 0; attempt <= replayConvergenceMax; attempt++ {
 			relayFailure = nil
-			readFailure = nil
 			progress, err := ribevents.RelayReplay(ctx, rr.dispatchCommand, relay, destination, 0, "")
 			readFailure = err
 			replayed += progress.Replayed

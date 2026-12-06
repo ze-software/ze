@@ -132,8 +132,7 @@ func isJoinedDepartedSourceRelayError(err error) bool {
 	if err == nil {
 		return false
 	}
-	var joined *rpc.CachedWriteJoinedError
-	if !errors.As(err, &joined) {
+	if _, ok := errors.AsType[*rpc.CachedWriteJoinedError](err); !ok {
 		return false
 	}
 	msg := err.Error()

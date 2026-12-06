@@ -187,15 +187,15 @@ func announceFactCases() []announceFactCase {
 func TestAnnounceFactsPartitionUpdateGroups(t *testing.T) {
 	for _, c := range announceFactCases() {
 		t.Run(c.field, func(t *testing.T) {
-			alone := announceFactRun(t, c.batch(), c.left)[c.left.addr]
-			aloneRight := announceFactRun(t, c.batch(), c.right)[c.right.addr]
+			alone := announceFactRun(t, new(c.batch()), c.left)[c.left.addr]
+			aloneRight := announceFactRun(t, new(c.batch()), c.right)[c.right.addr]
 
 			require.NotEmpty(t, alone, "the left peer must be sent an UPDATE")
 			require.NotEmpty(t, aloneRight, "the right peer must be sent an UPDATE")
 			require.NotEqual(t, hex.EncodeToString(alone), hex.EncodeToString(aloneRight),
 				"this case proves nothing unless the field reaches the wire: "+c.why)
 
-			together := announceFactRun(t, c.batch(), c.left, c.right)
+			together := announceFactRun(t, new(c.batch()), c.left, c.right)
 			assert.Equal(t, hex.EncodeToString(alone), hex.EncodeToString(together[c.left.addr]),
 				"grouped with a peer differing only in "+c.field+", the left peer must still receive its own bytes")
 			assert.Equal(t, hex.EncodeToString(aloneRight), hex.EncodeToString(together[c.right.addr]),
@@ -206,7 +206,7 @@ func TestAnnounceFactsPartitionUpdateGroups(t *testing.T) {
 
 // announceFactRun originates one batch to the peers given, with update groups
 // ENABLED, and answers the bytes each peer's connection received, by address.
-func announceFactRun(t *testing.T, batch bgptypes.NLRIBatch, dests ...announceFactPeer) map[string][]byte {
+func announceFactRun(t *testing.T, batch *bgptypes.NLRIBatch, dests ...announceFactPeer) map[string][]byte {
 	t.Helper()
 
 	peers := make(map[netip.AddrPort]*Peer, len(dests))
@@ -223,7 +223,7 @@ func announceFactRun(t *testing.T, batch bgptypes.NLRIBatch, dests ...announceFa
 		attrModHandlers: attrModHandlersWithDefaults(),
 		updateGroups:    newUpdateGroupIndex(true),
 	}}
-	require.NoError(t, adapter.AnnounceNLRIBatch(t.Context(), selector.All(), batch, plugin.OperatorSender()))
+	require.NoError(t, adapter.AnnounceNLRIBatch(t.Context(), selector.All(), *batch, plugin.OperatorSender()))
 
 	got := make(map[string][]byte, len(dests))
 	for addr, conn := range conns {

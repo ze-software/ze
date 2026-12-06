@@ -48,7 +48,7 @@ func (b *redistributionNextHopBoundary) UpdateRoute(ctx context.Context, sel, co
 	if b.queued {
 		api := &reactorAPIAdapter{}
 		batch := bgptypes.NLRIBatch{Family: group.Family, NLRIs: group.Announce, NextHop: nextHop}
-		_, err = api.queueAnnounceForPeer(ctx, b.peer, batch, nil, nil, b.peer.IsIBGP())
+		_, err = api.queueAnnounceForPeer(ctx, b.peer, &batch, nil, nil, b.peer.IsIBGP())
 		if err != nil {
 			return 0, 0, err
 		}

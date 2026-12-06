@@ -181,7 +181,7 @@ func TestRefreshForwardedRouteDestinationMatrix(t *testing.T) {
 
 				batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
 				for refresh := range 2 {
-					require.NoError(t, replayForward(t, f, batch), "refresh %d", refresh)
+					require.NoError(t, replayForward(t, f, &batch), "refresh %d", refresh)
 					requireSameSend(t, first, awaitSentPrePolicy(t, records))
 				}
 			})
@@ -211,7 +211,7 @@ func TestRefreshForwardedRouteDestinationMatrix(t *testing.T) {
 
 				batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
 				for refresh := range 2 {
-					require.NoError(t, replayForward(t, f, batch), "refresh %d", refresh)
+					require.NoError(t, replayForward(t, f, &batch), "refresh %d", refresh)
 					again := awaitSentPrePolicy(t, records)
 					requireSameSend(t, first, again)
 					againPath, ok := matrixAttrValue(again.sentAttrs, attribute.AttrASPath)
@@ -244,7 +244,7 @@ func TestRefreshForwardedRouteDestinationMatrix(t *testing.T) {
 
 				batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
 				for refresh := range 2 {
-					require.NoError(t, replayForward(t, f, batch), "refresh %d", refresh)
+					require.NoError(t, replayForward(t, f, &batch), "refresh %d", refresh)
 					requireSameSend(t, first, awaitSentPrePolicy(t, records))
 				}
 			})
@@ -285,7 +285,7 @@ func TestRefreshForwardedRouteDestinationMatrix(t *testing.T) {
 
 				batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
 				for refresh := range 2 {
-					require.NoError(t, replayForward(t, f, batch), "refresh %d", refresh)
+					require.NoError(t, replayForward(t, f, &batch), "refresh %d", refresh)
 					requireSameSend(t, first, awaitSentPrePolicy(t, records))
 				}
 			})
@@ -315,7 +315,7 @@ func TestRefreshForwardedRouteDestinationMatrix(t *testing.T) {
 
 					batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
 					for refresh := range 2 {
-						require.NoError(t, replayForward(t, f, batch), "refresh %d", refresh)
+						require.NoError(t, replayForward(t, f, &batch), "refresh %d", refresh)
 						requireSameSend(t, first, awaitSentPrePolicy(t, records))
 					}
 				})
@@ -347,7 +347,7 @@ func TestRefreshForwardedRouteDestinationMatrix(t *testing.T) {
 
 					batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
 					for refresh := range 2 {
-						require.NoError(t, replayForward(t, f, batch), "refresh %d", refresh)
+						require.NoError(t, replayForward(t, f, &batch), "refresh %d", refresh)
 						requireSameSend(t, first, awaitSentPrePolicy(t, records))
 					}
 				})
@@ -376,7 +376,7 @@ func TestRefreshForwardedRouteDestinationMatrix(t *testing.T) {
 
 					batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
 					for refresh := range 2 {
-						require.NoError(t, replayForward(t, f, batch), "refresh %d", refresh)
+						require.NoError(t, replayForward(t, f, &batch), "refresh %d", refresh)
 						requireSameSend(t, first, awaitSentPrePolicy(t, records))
 					}
 				})
@@ -453,7 +453,7 @@ func TestRefreshReceivedProvenanceMatrix(t *testing.T) {
 				}
 
 				batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
-				require.NoError(t, replayForward(t, f, batch))
+				require.NoError(t, replayForward(t, f, &batch))
 				requireSameSend(t, first, awaitSentPrePolicy(t, records))
 			})
 		}
@@ -480,7 +480,7 @@ func TestRefreshReceivedProvenanceMatrix(t *testing.T) {
 		require.False(t, found, "RFC 4271 Section 5.1.5: eBGP must strip LOCAL_PREF even when policy sets it")
 
 		batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
-		require.NoError(t, replayForward(t, f, batch))
+		require.NoError(t, replayForward(t, f, &batch))
 		again := awaitSentPrePolicy(t, records)
 		requireSameSend(t, first, again)
 		_, found = matrixAttrValue(again.sentAttrs, attribute.AttrLocalPref)
@@ -518,7 +518,7 @@ func TestRefreshReceivedProvenanceMatrix(t *testing.T) {
 
 		batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
 		batch.PrePolicyMeta = map[string]any{matrixMetaRoleKey: matrixMetaCustomer}
-		require.NoError(t, replayForward(t, f, batch))
+		require.NoError(t, replayForward(t, f, &batch))
 		again := awaitSentPrePolicy(t, records)
 		requireSameSend(t, first, again)
 		require.Equal(t, matrixMetaCustomer, again.meta[matrixMetaRoleKey])
@@ -547,7 +547,7 @@ func TestRefreshReceivedProvenanceMatrix(t *testing.T) {
 			require.Equal(t, matrixSelfAddr4.AsSlice(), gotNH, "forwarded eBGP under trailing next-hop:auto rewrites to self")
 
 			batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
-			require.NoError(t, replayForward(t, f, batch))
+			require.NoError(t, replayForward(t, f, &batch))
 			requireSameSend(t, first, awaitSentPrePolicy(t, records))
 		})
 
@@ -567,7 +567,7 @@ func TestRefreshReceivedProvenanceMatrix(t *testing.T) {
 				NextHop: bgptypes.NewNextHopExplicit(matrixOriginNH4),
 				Wire:    attribute.NewAttributesWire(origAttrs, bgpctx.APIContextID),
 			}
-			require.NoError(t, replayForward(t, f, firstBatch))
+			require.NoError(t, replayForward(t, f, &firstBatch))
 			first := awaitSentPrePolicy(t, records)
 			require.Equal(t, wireu.PrePolicyRailAnnounce, first.input.Rail)
 			gotNH, found := matrixAttrValue(first.sentAttrs, attribute.AttrNextHop)
@@ -589,7 +589,7 @@ func TestRefreshReceivedProvenanceMatrix(t *testing.T) {
 				Replay:           bgptypes.ReplayRefresh,
 				SentOwnerMessage: receipt,
 			}
-			require.NoError(t, replayForward(t, f, refreshBatch))
+			require.NoError(t, replayForward(t, f, &refreshBatch))
 			again := awaitSentPrePolicy(t, records)
 			require.Equal(t, wireu.PrePolicyRailAnnounce, again.input.Rail)
 			require.Equal(t, first.sentAttrs, again.sentAttrs, "local refresh must preserve originated attributes and next hop")
@@ -626,7 +626,7 @@ func TestRefreshReceivedProvenanceMatrix(t *testing.T) {
 			require.Equal(t, matrixExplicit4.AsSlice(), gotNH, "changed raw override next hop must skip trailing auto")
 
 			batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
-			require.NoError(t, replayForward(t, f, batch))
+			require.NoError(t, replayForward(t, f, &batch))
 			requireSameSend(t, first, awaitSentPrePolicy(t, records))
 		})
 
@@ -656,7 +656,7 @@ func TestRefreshReceivedProvenanceMatrix(t *testing.T) {
 			require.Equal(t, []byte{0, 0, 0, 88}, gotMED)
 
 			batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
-			require.NoError(t, replayForward(t, f, batch))
+			require.NoError(t, replayForward(t, f, &batch))
 			requireSameSend(t, first, awaitSentPrePolicy(t, records))
 		})
 	})
@@ -710,7 +710,7 @@ func TestRefreshReceivedProvenanceMatrix(t *testing.T) {
 				require.Equal(t, tc.wantNH, gotNH)
 
 				batch := forwardReplayBatch(t, f, family.IPv4Unicast, raw, first)
-				require.NoError(t, replayForward(t, f, batch))
+				require.NoError(t, replayForward(t, f, &batch))
 				requireSameSend(t, first, awaitSentPrePolicy(t, records))
 			})
 		}
@@ -755,7 +755,7 @@ func TestRefreshReceivedProvenanceMatrix(t *testing.T) {
 				require.Equal(t, tc.nextHop, matrixMPReachNextHop(t, first.sentAttrs), "first send must emit the 8-octet RD plus address")
 
 				batch := forwardReplayBatch(t, f, tc.fam, raw, first)
-				require.NoError(t, replayForward(t, f, batch))
+				require.NoError(t, replayForward(t, f, &batch))
 				again := awaitSentPrePolicy(t, records)
 				requireSameSend(t, first, again)
 				require.Equal(t, field, again.input.MPNextHop)
@@ -914,7 +914,7 @@ func TestRefreshForwardBoundAndAddPath(t *testing.T) {
 				}
 
 				beforeRefresh := len(f.conn.written())
-				require.NoError(t, replayForward(t, f, batch))
+				require.NoError(t, replayForward(t, f, &batch))
 				requireSameSend(t, first, awaitSentPrePolicy(t, records))
 				f.flush(t)
 				refreshBodies := updateBodies(t, f.conn.written()[beforeRefresh:])
@@ -927,7 +927,7 @@ func TestRefreshForwardBoundAndAddPath(t *testing.T) {
 					unrecorded.ReplaySource.AddPath = false
 					unrecorded.ReplaySource.Path = 0
 					beforeUnrecorded := len(f.conn.written())
-					require.ErrorIs(t, replayForward(t, f, unrecorded), errRelayNLRIFraming)
+					require.ErrorIs(t, replayForward(t, f, &unrecorded), errRelayNLRIFraming)
 					f.flush(t)
 					require.Len(t, f.conn.written(), beforeUnrecorded, "unrecorded ADD-PATH replay must write nothing")
 				}
@@ -938,7 +938,7 @@ func TestRefreshForwardBoundAndAddPath(t *testing.T) {
 					mismatched := batch
 					mismatched.ReplaySource.Path = sourcePathID + 92
 					beforeMismatch := len(f.conn.written())
-					require.NoError(t, replayForward(t, f, mismatched))
+					require.NoError(t, replayForward(t, f, &mismatched))
 					f.markerWithContext(t, "cached", srcCtxID, 79)
 					f.flush(t)
 					require.Len(t, updateBodies(t, f.conn.written()[beforeMismatch:]), 1,

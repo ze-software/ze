@@ -594,7 +594,7 @@ func (rs *routeServer) handleStructuredEvent(se *rpc.StructuredEvent) {
 	case rpc.EventKindUnspecified, rpc.EventKindNotification, rpc.EventKindKeepalive,
 		rpc.EventKindEOR, rpc.EventKindBoRR, rpc.EventKindEoRR,
 		rpc.EventKindSent, rpc.EventKindNegotiated, rpc.EventKindUpdateFiltered,
-		rpc.EventKindCount:
+		rpc.EventKindUpdatePrePolicyOut, rpc.EventKindCount:
 		// These events do not change route-server state.
 	default:
 		// The plugin event set is open; unknown events leave route-server state unchanged.
@@ -702,8 +702,10 @@ func (rs *routeServer) sessionEnded(err error) bool {
 // logEngineCallFailure records a failed engine call named by failure ("<rpc>
 // failed"). A call that failed because the session ended is shutdown: debug,
 // since the plugin is going down with it and nothing is left to retry. A
-// closed peer connection is a WARN, anything else an ERROR. attrs are the
-// call's own key-value pairs; the error is appended to them.
+// closed peer connection is a WARN, anything else an ERROR. Both carry
+// doctor-bgp-forward-refused, the error, the fix and the report outcome, in
+// that order. attrs are the call's own key-value pairs and follow under the
+// "context" group, so the key "ids" reads context.ids=<n> in the text log.
 func (rs *routeServer) logEngineCallFailure(failure string, err error, attrs ...any) {
 	if rs.sessionEnded(err) {
 		logger().Debug(failure+" (shutting down)", "error", err, slog.Group("context", attrs...))

@@ -816,8 +816,8 @@ func TestBGPDrainTagEveryRail(t *testing.T) {
 			StaticRoutes: staticRoutes,
 		}, ctxID)
 
-		ebgpDst.sendStaticRoutes(ebgpSess, staticRoutes, false, message.MaxMsgLen, false)
-		ibgpDst.sendStaticRoutes(ibgpSess, staticRoutes, false, message.MaxMsgLen, false)
+		ebgpDst.sendStaticRoutes(ebgpSess, staticRoutes, false, message.MaxMsgLen)
+		ibgpDst.sendStaticRoutes(ibgpSess, staticRoutes, false, message.MaxMsgLen)
 
 		ebgpFrames := drainTestParseFrames(t, ebgpConn.written())
 		require.Len(t, ebgpFrames, 1)

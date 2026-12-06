@@ -544,7 +544,7 @@ func TestOriginParticipantExitDirectPath(t *testing.T) {
 		api, peer, conn := newDirectOriginPeerFixture(t, "script-override")
 		configured := staticRouteAt("198.18.7.0/24", "192.0.2.252")
 		peer.settings.StaticRoutes = []StaticRoute{configured}
-		installed := peer.sendStaticRoutes(peer.session, peer.settings.StaticRoutes, false, 4096, false)
+		installed := peer.sendStaticRoutes(peer.session, peer.settings.StaticRoutes, false, 4096)
 		require.Len(t, installed, 1)
 		peer.staticWire = staticWireSet{session: peer.session, routes: installed}
 

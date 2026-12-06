@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -45,7 +44,7 @@ func TestDoRemovePeerReturnsRemovedIdentity(t *testing.T) {
 	addr := netip.MustParseAddr("192.0.2.7")
 	insertTestPeer(r, addr)
 
-	removal, err := r.doRemovePeer(addr, message.NotifyCeasePeerDeconfigured)
+	removal, err := r.doRemovePeer(addr)
 	require.NoError(t, err)
 	removed := removal.removed
 	require.NotNil(t, removed)
@@ -83,7 +82,7 @@ func TestDoRemovePeerNamesTheSessionGeneration(t *testing.T) {
 	peer.advanceForwardGeneration()
 	generation := peer.forwardGeneration.Load()
 
-	removal, err := r.doRemovePeer(addr, message.NotifyCeasePeerDeconfigured)
+	removal, err := r.doRemovePeer(addr)
 	require.NoError(t, err)
 	removed := removal.removed
 	require.NotNil(t, removed)

@@ -49,9 +49,9 @@ func TestAnnounceBuildersTakePerPeerInputOnlyAsAnnounceFacts(t *testing.T) {
 // returns an announceFacts), so the same rule holds for its builder,
 // buildBatchWithdrawUpdate.
 func pinBuilderSignatures(t *testing.T,
-	announce func(*reactorAPIAdapter, []byte, []byte, bgptypes.NLRIBatch, announceFacts) (*message.Update, error),
+	announce func(*reactorAPIAdapter, []byte, []byte, *bgptypes.NLRIBatch, announceFacts) (*message.Update, error),
 	announceOutcome func(*reactorAPIAdapter, []byte, []byte, bgptypes.NLRIBatch, announceFacts) (*message.Update, bool, error),
-	withdraw func(*reactorAPIAdapter, []byte, []byte, bgptypes.NLRIBatch, announceFacts) *message.Update,
+	withdraw func(*reactorAPIAdapter, []byte, []byte, *bgptypes.NLRIBatch, announceFacts) *message.Update,
 ) {
 	t.Helper()
 	if announce == nil || announceOutcome == nil {

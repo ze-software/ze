@@ -205,11 +205,11 @@ func TestStaleWriterDoesNotReenterExport(t *testing.T) {
 				if verdict == "withdraw" {
 					peer.session.egressRouteFilter = nil
 					facts := announceFactsFor(peer, batch.Family, netip.MustParseAddr("10.0.0.1"), false, peer.negotiated.Load())
-					initial, err := a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), batch, facts)
+					initial, err := a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), &batch, facts)
 					if err != nil {
 						t.Fatal(err)
 					}
-					if err := target.sendBatchUpdate(t.Context(), initial, 4096, false, batch); err != nil {
+					if err := target.sendBatchUpdate(t.Context(), initial, 4096, false, &batch); err != nil {
 						t.Fatal(err)
 					}
 					peer.session.egressRouteFilter = func(body []byte) (bool, []byte, [][]byte) { return r.exportFilterForBody(peer, body) }
@@ -219,7 +219,7 @@ func TestStaleWriterDoesNotReenterExport(t *testing.T) {
 					}
 				}
 				before := len(conn.written())
-				sent, err := a.sendStaleReadvertise(t.Context(), target, batch, netip.MustParseAddr("10.0.0.1"), false, peer.negotiated.Load())
+				sent, err := a.sendStaleReadvertise(t.Context(), target, &batch, netip.MustParseAddr("10.0.0.1"), false, peer.negotiated.Load())
 				callsMu.Lock()
 				defer callsMu.Unlock()
 				if err != nil || sent != 1 {
@@ -319,7 +319,7 @@ func TestStaleWriterRetainsNextHopAdmission(t *testing.T) {
 				batch.NLRIs = []nlri.NLRI{nlri.NewINET(family.IPv6Unicast, netip.MustParsePrefix("2001:db8:7::/64"), 0, false)}
 				a := &reactorAPIAdapter{r: r}
 				_, err := a.sendStaleReadvertise(t.Context(), announceTarget{peer: peer, session: peer.session},
-					batch, netip.MustParseAddr("2001:db8:1::1"), false, peer.negotiated.Load())
+					&batch, netip.MustParseAddr("2001:db8:1::1"), false, peer.negotiated.Load())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -390,7 +390,7 @@ func TestStaleWriterShapesRawRewrite(t *testing.T) {
 			}
 			a := &reactorAPIAdapter{r: r}
 			_, err := a.sendStaleReadvertise(t.Context(), announceTarget{peer: peer, session: peer.session},
-				batch, netip.MustParseAddr("10.0.0.1"), false, peer.negotiated.Load())
+				&batch, netip.MustParseAddr("10.0.0.1"), false, peer.negotiated.Load())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -447,7 +447,7 @@ func TestStaleWriterQueuedOutput(t *testing.T) {
 				a := &reactorAPIAdapter{r: r}
 				batch := staleReadvertiseBatch(t)
 				facts := announceFactsFor(peer, batch.Family, netip.MustParseAddr("10.0.0.1"), false, peer.negotiated.Load())
-				seed, err := a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), batch, facts)
+				seed, err := a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), &batch, facts)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -481,7 +481,7 @@ func TestStaleWriterQueuedOutput(t *testing.T) {
 				})
 				before := len(conn.written())
 				sent, err := a.sendStaleReadvertise(t.Context(), announceTarget{peer: peer, session: peer.session},
-					batch, netip.MustParseAddr("10.0.0.1"), false, peer.negotiated.Load())
+					&batch, netip.MustParseAddr("10.0.0.1"), false, peer.negotiated.Load())
 				if err != nil || sent != 1 {
 					t.Fatalf("queued stale send=%d err=%v, want one accepted unit", sent, err)
 				}

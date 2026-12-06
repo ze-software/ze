@@ -316,7 +316,8 @@ func TestRSColdReplayRechecksOriginalProgressAcrossHeldQueryBothTransports(t *te
 				cancel()
 				if !relayJoined {
 					select {
-					case <-relayDone:
+					case err := <-relayDone:
+						t.Logf("relayDone delivered: %v", err)
 					case <-time.After(time.Second):
 						t.Error("owned cold replay did not join")
 					}

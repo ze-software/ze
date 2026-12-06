@@ -6,6 +6,7 @@ package reactor
 
 import (
 	"encoding/binary"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -78,7 +79,7 @@ func TestAttributeEditReportsRetainedSource(t *testing.T) {
 			}
 			rebuild(origin)
 			require.Empty(t, report.Errors(0), "absent source does not refuse the edit")
-			withSource := append(origin, upstream...)
+			withSource := slices.Concat(origin, upstream)
 			for range 2 {
 				_, got, ok := payloadAttrValue(t, rebuild(withSource), test.code)
 				require.True(t, ok)

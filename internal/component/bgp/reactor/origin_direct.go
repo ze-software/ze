@@ -400,7 +400,7 @@ func (t *directOriginTable) clear() {
 	t.mu.Unlock()
 }
 
-func directOriginOwner(ctx context.Context, batch bgptypes.NLRIBatch, sender plugin.Sender) (plugin.SelectedOwner, bool) {
+func directOriginOwner(ctx context.Context, batch *bgptypes.NLRIBatch, sender plugin.Sender) (plugin.SelectedOwner, bool) {
 	if sender.IsOperator() {
 		return plugin.SelectedOwner{}, false
 	}
@@ -433,7 +433,7 @@ func directOriginOwner(ctx context.Context, batch bgptypes.NLRIBatch, sender plu
 	return owner, true
 }
 
-func directOriginOwnerForWithdraw(ctx context.Context, batch bgptypes.NLRIBatch, sender plugin.Sender) (plugin.SelectedOwner, bool) {
+func directOriginOwnerForWithdraw(ctx context.Context, batch *bgptypes.NLRIBatch, sender plugin.Sender) (plugin.SelectedOwner, bool) {
 	if sender.IsOperator() {
 		return plugin.SelectedOwner{}, false
 	}
@@ -481,7 +481,7 @@ func directOriginOwnerForWithdraw(ctx context.Context, batch bgptypes.NLRIBatch,
 	return owner, true
 }
 
-func captureDirectOriginBuilds(batch bgptypes.NLRIBatch) []*originBuildValue {
+func captureDirectOriginBuilds(batch *bgptypes.NLRIBatch) []*originBuildValue {
 	builds := make([]*originBuildValue, len(batch.NLRIs))
 	for i, n := range batch.NLRIs {
 		build, err := captureOriginBuild(batch, n)
@@ -572,7 +572,7 @@ func (a *reactorAPIAdapter) withdrawDirectOrigin(ctx context.Context, peer *Peer
 		RestoreConfigured: true,
 	}
 	var output rpc.UpdateRouteOutput
-	err := a.writeWithdrawNLRIBatch(ctx, []*Peer{peer}, batch, plugin.OperatorSender(), &output)
+	err := a.writeWithdrawNLRIBatch(ctx, []*Peer{peer}, &batch, plugin.OperatorSender(), &output)
 	if errors.Is(err, route.ErrWithdrawWithheld) {
 		return nil
 	}
@@ -585,7 +585,7 @@ func (a *reactorAPIAdapter) withdrawDirectOrigin(ctx context.Context, peer *Peer
 // withdrawDirectWithOwnership updates directOrigins for direct-path withdrawals.
 // If another participant still owns a route on a peer, that survivor is
 // re-announced instead of withdrawing the route from the peer.
-func (a *reactorAPIAdapter) withdrawDirectWithOwnership(ctx context.Context, peers []*Peer, batch bgptypes.NLRIBatch, sender plugin.Sender, output *rpc.UpdateRouteOutput) error {
+func (a *reactorAPIAdapter) withdrawDirectWithOwnership(ctx context.Context, peers []*Peer, batch *bgptypes.NLRIBatch, sender plugin.Sender, output *rpc.UpdateRouteOutput) error {
 	if sender.IsOperator() {
 		for _, n := range batch.NLRIs {
 			if n == nil {
@@ -649,10 +649,10 @@ func (a *reactorAPIAdapter) withdrawDirectWithOwnership(ctx context.Context, pee
 			}
 		}
 		if len(plan.toWithdraw) > 0 {
-			peerBatch := batch
+			peerBatch := *batch
 			peerBatch.NLRIs = plan.toWithdraw
 			var subOut rpc.UpdateRouteOutput
-			if err := a.writeWithdrawNLRIBatch(ctx, []*Peer{plan.peer}, peerBatch, sender, &subOut); err != nil {
+			if err := a.writeWithdrawNLRIBatch(ctx, []*Peer{plan.peer}, &peerBatch, sender, &subOut); err != nil {
 				failures = append(failures, err)
 			}
 			output.Warnings = append(output.Warnings, subOut.Warnings...)

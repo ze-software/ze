@@ -535,12 +535,12 @@ func (rs *routeServer) reportInternalDefect(subject, msg string) error {
 // (AC-5, AC-8, AC-14, AC-18, AC-23). Safe for concurrent use; reads in-memory
 // state only and makes no engine RPCs.
 func (rs *routeServer) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
-	var findings []rpc.DoctorCheckDiagnostic
-	findings = append(findings, rs.nlriSplitDiagnostics()...)
-	findings = append(findings, rs.gateAndClaimDiagnostics()...)
-	findings = append(findings, rs.sessionReadyDiagnostics()...)
-	findings = append(findings, rs.sourcePausedDiagnostics()...)
-	return findings
+	return slices.Concat(
+		rs.nlriSplitDiagnostics(),
+		rs.gateAndClaimDiagnostics(),
+		rs.sessionReadyDiagnostics(),
+		rs.sourcePausedDiagnostics(),
+	)
 }
 
 func (rs *routeServer) nlriSplitDiagnostics() []rpc.DoctorCheckDiagnostic {

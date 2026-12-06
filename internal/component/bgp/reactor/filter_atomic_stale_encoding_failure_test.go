@@ -62,7 +62,7 @@ func TestAtomicRetirementStaleEncodingFailure(t *testing.T) {
 			batch.Replay = bgptypes.ReplayRefresh
 			adapter := &reactorAPIAdapter{r: f.r}
 			facts := announceFactsFor(f.destination, batch.Family, netip.MustParseAddr("10.0.0.1"), false, f.destination.negotiated.Load())
-			seed, err := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen), batch, facts)
+			seed, err := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen), &batch, facts)
 			require.NoError(t, err)
 			input := fwdPackUpdateBody(seed)
 			if tc.received {
@@ -122,7 +122,7 @@ func TestAtomicRetirementStaleEncodingFailure(t *testing.T) {
 				require.True(t, f.destination.withdrawBehindForwards(), "the stale send must take the queued branch")
 			}
 			sent, sendErr := adapter.sendStaleReadvertiseUnit(t.Context(), announceTarget{peer: f.destination, session: f.destination.session},
-				batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
+				&batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
 			if tc.queued {
 				require.Equal(t, before, len(aigpSocketBodies(t, f.conn)), "the accepted retirement must honor the existing replay fence")
 				f.destination.initialUpdateOwed.Store(false)

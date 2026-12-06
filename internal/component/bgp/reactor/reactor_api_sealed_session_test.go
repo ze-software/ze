@@ -99,7 +99,7 @@ func TestAnnounceSealedDuringPolicySplitReturnsPartialFailure(t *testing.T) {
 						targets := []announceTarget{{peer: peer, session: session},
 							{peer: healthy, session: healthySession}, {peer: closed, session: closedSession}}
 						var accepted int
-						accepted, err = adapter.announceBatchToPeers(t.Context(), targets, batch, facts, nil, nil)
+						accepted, err = adapter.announceBatchToPeers(t.Context(), targets, &batch, facts, nil, nil)
 						require.Equal(t, 1, accepted, "only the healthy peer accepted the complete original input")
 					} else {
 						err = adapter.AnnounceNLRIBatch(t.Context(), selector.All(), batch, plugin.OperatorSender())

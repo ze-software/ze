@@ -100,7 +100,7 @@ func TestProtocolRibDeclaresItsOwnSet(t *testing.T) {
 	for _, scope := range scopes {
 		assert.NotContains(t, protocol, scope, "%s declares the scope %s", cmdRibProtocol, scope)
 	}
-	bgpOnly := append(scopes, "detail", "totals", "community-list", "as-path-list")
+	bgpOnly := append(slices.Clone(scopes), "detail", "totals", "community-list", "as-path-list")
 	expected := slices.DeleteFunc(declaredNames(cmdRibShow), func(name string) bool {
 		return slices.Contains(bgpOnly, name)
 	})

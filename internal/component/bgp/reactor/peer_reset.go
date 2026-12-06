@@ -38,7 +38,7 @@ func (a *reactorAPIAdapter) ResetBGPSession(addr netip.Addr, sender plugin.Sende
 	a.r.mu.RUnlock()
 	// refuse-by-default: guards teardownOfResult -- captured session no longer matches so reset is skipped
 	if err != nil {
-		return plugin.BGPSessionResetSkipped, nil
+		return plugin.BGPSessionResetSkipped, nil //nolint:nilerr // matchCapturedDestination answers only errAdjOutSession: the captured session is gone, which is the Skipped result, not a failure.
 	}
 	notice := ceaseNotice(message.NotifyCeaseAdminReset, message.CeaseSubcodeString(message.NotifyCeaseAdminReset))
 	return peer.teardownOfResult(session, notice, false)

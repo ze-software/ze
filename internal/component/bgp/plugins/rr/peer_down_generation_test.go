@@ -19,10 +19,10 @@ func TestPeerDownEventGenerationReachesDeparture(t *testing.T) {
 	const source = "192.0.2.1"
 	deliveries := map[string]func(rr *routeReflector){
 		"text": func(rr *routeReflector) {
-			rr.dispatchText("peer " + source + " remote as 65001 state down peer-owner 701 connection-id 41 reason tcp-failure session-generation 9\n")
+			mustDispatchText(t, rr, "peer "+source+" remote as 65001 state down peer-owner 701 connection-id 41 reason tcp-failure session-generation 9\n")
 		},
 		"structured": func(rr *routeReflector) {
-			rr.handleStructuredState(&rpc.StructuredEvent{PeerAddress: source, PeerOwner: 701, ConnectionID: 41,
+			mustHandleState(t, rr, &rpc.StructuredEvent{PeerAddress: source, PeerOwner: 701, ConnectionID: 41,
 				State: rpc.SessionStateDown, SessionGeneration: 9})
 		},
 	}

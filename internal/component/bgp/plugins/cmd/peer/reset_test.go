@@ -55,13 +55,13 @@ func TestResetExternalUsesConfiguredFamily(t *testing.T) {
 	address := netip.MustParseAddr("192.0.2.1")
 	ipv4, ok := family.LookupFamily("ipv4/unicast")
 	require.True(t, ok)
-	reactor := &resetTestReactor{mockReactor: mockReactor{peers: []plugin.PeerInfo{
+	reactor := &resetTestReactor{peers: []plugin.PeerInfo{
 		{Name: "up", Address: address, PeerOwner: 3, DestinationSession: 8, PeerAS: rpc.RemoteASOf(65001),
 			State: plugin.PeerStateEstablished, ConfiguredFamilies: []family.Family{ipv4}},
 		{Name: "idle", Address: address.Next(), PeerAS: rpc.RemoteASOf(65002), ConfiguredFamilies: []family.Family{ipv4}},
 		{Name: "internal", Address: address.Next().Next(), IsIBGP: true, PeerAS: rpc.RemoteASOf(65003), ConfiguredFamilies: []family.Family{ipv4}},
 		{Name: "other-family", Address: address.Next().Next().Next(), PeerAS: rpc.RemoteASOf(65004)},
-	}}}
+	}}
 	ctx := newDispatchContext(reactor)
 	ctx.Sender = plugin.OperatorSender()
 	response, err := ctx.Dispatcher().Dispatch(ctx, resetPath+" external ipv4 unicast")
@@ -83,12 +83,12 @@ func TestResetPeerGroupSoftInBindsOriginalSession(t *testing.T) {
 	ipv4, ok := family.LookupFamily("ipv4/unicast")
 	require.True(t, ok)
 	configured := []family.Family{ipv4}
-	reactor := &resetTestReactor{mockReactor: mockReactor{peers: []plugin.PeerInfo{
+	reactor := &resetTestReactor{peers: []plugin.PeerInfo{
 		{Name: "first", GroupName: "transit", Address: address, PeerOwner: 7, DestinationSession: 10, State: plugin.PeerStateEstablished,
 			ConfiguredFamilies: configured, NegotiatedFamilies: configured, NegotiatedRouteRefresh: true},
 		{Name: "sibling", GroupName: "other", Address: address, PeerOwner: 9, DestinationSession: 11, State: plugin.PeerStateEstablished,
 			ConfiguredFamilies: configured, NegotiatedFamilies: configured, NegotiatedRouteRefresh: true},
-	}}}
+	}}
 	ctx := newDispatchContext(reactor)
 	ctx.Sender = plugin.OperatorSender()
 	response, err := ctx.Dispatcher().Dispatch(ctx, resetPath+" peer-group soft in transit ipv4 unicast")

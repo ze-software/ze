@@ -385,7 +385,8 @@ func TestSessionReadWaitLeavesExpiryToHoldTimer(t *testing.T) {
 			code, subcode, message.NotifyHoldTimerExpired)
 	}
 	select {
-	case <-result:
+	case err := <-result:
+		t.Logf("result delivered: %v", err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not return after the hold timer ended the session")
 	}

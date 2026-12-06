@@ -202,7 +202,7 @@ func TestSendStaticRoutesReportsUnresolvedNextHop(t *testing.T) {
 			peer, conn := newInitialSyncPeer(t, true, family.IPv4Unicast)
 			negotiateForwardTestFamilies(peer, family.IPv4Unicast)
 
-			sent := peer.sendStaticRoutes(peer.currentSession(), routes, tc.group, 4096, false)
+			sent := peer.sendStaticRoutes(peer.currentSession(), routes, tc.group, 4096)
 
 			assert.Empty(t, sent, "a static route with an unresolved next hop must not be recorded as sent")
 			assert.Empty(t, conn.written(), "a static route with an unresolved next hop must not reach the wire")

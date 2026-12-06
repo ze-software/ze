@@ -170,8 +170,8 @@ func (f *originCompensationFixture) snapshot() map[uint64]rpc.OriginIntakeInput 
 	}
 	return snapshot
 }
-func (f *originCompensationFixture) announce(ctx context.Context, batch bgptypes.NLRIBatch) (*rpc.UpdateRouteOutput, error) {
-	return f.writer.api.AnnounceNLRIBatchResult(ctx, selector.ParseDefault(f.writer.peer.addrString), batch, plugin.OperatorSender())
+func (f *originCompensationFixture) announce(ctx context.Context, batch *bgptypes.NLRIBatch) (*rpc.UpdateRouteOutput, error) {
+	return f.writer.api.AnnounceNLRIBatchResult(ctx, selector.ParseDefault(f.writer.peer.addrString), *batch, plugin.OperatorSender())
 }
 func originCompensationSurvivorBatch() bgptypes.NLRIBatch {
 	batch := originGapBatch()
@@ -186,7 +186,7 @@ func TestOriginIntakeFailureJoinsExactRetainedCandidateCleanup(t *testing.T) {
 		for _, failure := range []string{"revoked", "bad-reply", "canceled", "replaced"} {
 			t.Run(map[bool]string{false: "framed", true: "typed"}[typed]+"/"+failure, func(t *testing.T) {
 				f := newOriginCompensationFixture(t, typed)
-				survivor, err := f.announce(t.Context(), originCompensationSurvivorBatch())
+				survivor, err := f.announce(t.Context(), new(originCompensationSurvivorBatch()))
 				require.NoError(t, err)
 				require.True(t, survivor.Retained())
 				survivorID := survivor.Admissions[0].Generation
@@ -222,7 +222,7 @@ func TestOriginIntakeFailureJoinsExactRetainedCandidateCleanup(t *testing.T) {
 					err    error
 				}
 				done := make(chan result, 1)
-				go func() { out, err := f.announce(call, originGapBatch()); done <- result{out, err} }()
+				go func() { out, err := f.announce(call, new(originGapBatch())); done <- result{out, err} }()
 				var original rpc.OriginIntakeInput
 				select {
 				case original = <-retained:
@@ -275,7 +275,7 @@ func TestOriginIntakeFailureJoinsExactRetainedCandidateCleanup(t *testing.T) {
 				require.Empty(t, f.writer.conn.written())
 				if failure != "replaced" {
 					f.afterRetain = nil
-					fresh, err := f.announce(t.Context(), originGapBatch())
+					fresh, err := f.announce(t.Context(), new(originGapBatch()))
 					require.NoError(t, err)
 					require.True(t, fresh.Retained())
 					freshID := fresh.Admissions[0].Generation
@@ -303,7 +303,7 @@ func TestOriginIntakeCleanupRefusalRemainsExplicit(t *testing.T) {
 				answer.Admissions[0].PeerOwner++
 				return answer
 			}
-			output, err := f.announce(t.Context(), originGapBatch())
+			output, err := f.announce(t.Context(), new(originGapBatch()))
 			require.ErrorContains(t, err, "scope differs", "original reply failure remains visible")
 			require.ErrorContains(t, err, "provider cleanup deliberately refused", "unsettled provider retention cannot be acknowledged")
 			require.NotNil(t, output)
@@ -332,7 +332,7 @@ func TestOriginIntakeStoppedProviderDoesNotClaimCleanupAcknowledgment(t *testing
 				f.original.Stop()
 				return originCompensationReply(in)
 			}
-			output, err := f.announce(t.Context(), originGapBatch())
+			output, err := f.announce(t.Context(), new(originGapBatch()))
 			require.ErrorContains(t, err, "candidate cleanup did not settle")
 			require.NotNil(t, output)
 			require.NotEmpty(t, output.Failure)
@@ -373,7 +373,7 @@ func TestOriginIntakeCompensationJoinsOriginalWriterBeforeProviderRemoval(t *tes
 				return answer
 			}
 			done := make(chan error, 1)
-			go func() { _, err := f.announce(t.Context(), originGapBatch()); done <- err }()
+			go func() { _, err := f.announce(t.Context(), new(originGapBatch())); done <- err }()
 			var guard originWrite
 			select {
 			case guard = <-admitted:

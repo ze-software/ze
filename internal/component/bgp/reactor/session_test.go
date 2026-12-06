@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -22,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -2833,8 +2832,8 @@ func TestSessionTeardownStillWorks(t *testing.T) {
 	require.Eventually(t, func() bool {
 		runtime.Gosched()
 		select {
-		case <-resultCh:
-			t.Fatal("Run returned before Teardown — expected to block on ReadFull")
+		case err := <-resultCh:
+			t.Fatalf("Run returned before Teardown — expected to block on ReadFull: %v", err)
 		default:
 		}
 		return true
@@ -2914,7 +2913,8 @@ func TestSessionPauseBlocksRead(t *testing.T) {
 	cancel()
 
 	select {
-	case <-resultCh:
+	case err := <-resultCh:
+		t.Logf("resultCh delivered: %v", err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run did not return after cancel while paused")
 	}
@@ -2955,8 +2955,8 @@ func TestSessionResumeUnblocksRead(t *testing.T) {
 	require.Eventually(t, func() bool {
 		runtime.Gosched()
 		select {
-		case <-resultCh:
-			t.Fatal("Run returned before Resume — expected to block on pause gate")
+		case err := <-resultCh:
+			t.Fatalf("Run returned before Resume — expected to block on pause gate: %v", err)
 		default:
 		}
 		return true
@@ -2971,8 +2971,8 @@ func TestSessionResumeUnblocksRead(t *testing.T) {
 	require.Eventually(t, func() bool {
 		runtime.Gosched()
 		select {
-		case <-resultCh:
-			t.Fatal("Run returned before cancel — expected to block on ReadFull")
+		case err := <-resultCh:
+			t.Fatalf("Run returned before cancel — expected to block on ReadFull: %v", err)
 		default:
 		}
 		return true
@@ -2981,7 +2981,8 @@ func TestSessionResumeUnblocksRead(t *testing.T) {
 	cancel()
 
 	select {
-	case <-resultCh:
+	case err := <-resultCh:
+		t.Logf("resultCh delivered: %v", err)
 		// Run returned — resume unblocked the read loop.
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run did not return after Resume + cancel — resume not working")
@@ -3021,8 +3022,8 @@ func TestSessionPauseCancelContext(t *testing.T) {
 	require.Eventually(t, func() bool {
 		runtime.Gosched()
 		select {
-		case <-resultCh:
-			t.Fatal("Run returned before cancel — expected to block on pause gate")
+		case err := <-resultCh:
+			t.Fatalf("Run returned before cancel — expected to block on pause gate: %v", err)
 		default:
 		}
 		return true
@@ -3074,8 +3075,8 @@ func TestSessionPauseHoldTimerExpiry(t *testing.T) {
 	require.Eventually(t, func() bool {
 		runtime.Gosched()
 		select {
-		case <-resultCh:
-			t.Fatal("Run returned before errChan send — expected to block on pause gate")
+		case err := <-resultCh:
+			t.Fatalf("Run returned before errChan send — expected to block on pause gate: %v", err)
 		default:
 		}
 		return true

@@ -12,9 +12,12 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// A failure cannot erase earlier counts, warnings or admitted loser receipts.
-func updateRouteAdmissionFailure(announced, withdrawn int, warnings []string, admissions []rpc.RouteAdmission, cause error) (*plugin.Response, error) {
-	return updateRouteReplayFailure(announced, withdrawn, warnings, admissions, nil, cause)
+// updateRouteAdmissionFailure answers a command refused before any of its
+// routes was sent: no route was announced or withdrawn yet, so its counts are
+// zero, and the failure cannot erase the warnings or admitted loser receipts
+// gathered so far.
+func updateRouteAdmissionFailure(warnings []string, admissions []rpc.RouteAdmission, cause error) (*plugin.Response, error) {
+	return updateRouteReplayFailure(0, 0, warnings, admissions, nil, cause)
 }
 
 // updateRouteReplayFailure preserves partial counts, warnings, admissions, and
@@ -42,30 +45,30 @@ func mergeReplayResult(dst **rpc.ReplayResult, src *rpc.ReplayResult) error {
 	return nil
 }
 
-func announceBatchResult(ctx context.Context, reactor bgptypes.BGPReactor, sel *selector.Selector, batch bgptypes.NLRIBatch, sender plugin.Sender) (*rpc.UpdateRouteOutput, error) {
+func announceBatchResult(ctx context.Context, reactor bgptypes.BGPReactor, sel *selector.Selector, batch *bgptypes.NLRIBatch, sender plugin.Sender) (*rpc.UpdateRouteOutput, error) {
 	if complete, ok := reactor.(bgptypes.BatchResultReactor); ok {
-		output, err := complete.AnnounceNLRIBatchResult(ctx, sel, batch, sender)
+		output, err := complete.AnnounceNLRIBatchResult(ctx, sel, *batch, sender)
 		if output == nil && err == nil {
 			return nil, errors.New("announce batch returned no result")
 		}
 		return output, err
 	}
-	err := reactor.AnnounceNLRIBatch(ctx, sel, batch, sender)
+	err := reactor.AnnounceNLRIBatch(ctx, sel, *batch, sender)
 	if err != nil {
 		return nil, err
 	}
 	return &rpc.UpdateRouteOutput{Announced: uint32(len(batch.NLRIs))}, nil //nolint:gosec // bounded parsed native count
 }
 
-func withdrawBatchResult(ctx context.Context, reactor bgptypes.BGPReactor, sel *selector.Selector, batch bgptypes.NLRIBatch, sender plugin.Sender) (*rpc.UpdateRouteOutput, error) {
+func withdrawBatchResult(ctx context.Context, reactor bgptypes.BGPReactor, sel *selector.Selector, batch *bgptypes.NLRIBatch, sender plugin.Sender) (*rpc.UpdateRouteOutput, error) {
 	if complete, ok := reactor.(bgptypes.BatchResultReactor); ok {
-		output, err := complete.WithdrawNLRIBatchResult(ctx, sel, batch, sender)
+		output, err := complete.WithdrawNLRIBatchResult(ctx, sel, *batch, sender)
 		if output == nil && err == nil {
 			return nil, errors.New("withdraw batch returned no result")
 		}
 		return output, err
 	}
-	err := reactor.WithdrawNLRIBatch(ctx, sel, batch, sender)
+	err := reactor.WithdrawNLRIBatch(ctx, sel, *batch, sender)
 	if err != nil && !errors.Is(err, route.ErrWithdrawWithheld) {
 		return nil, err
 	}

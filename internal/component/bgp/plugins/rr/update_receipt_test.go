@@ -78,8 +78,11 @@ func TestRRUpdateReceiptDispatch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rr.dispatchText(string(encoded))
+			err = rr.dispatchText(string(encoded))
 			if test.mode == "" {
+				if err != nil {
+					t.Fatalf("matching receipt refused: %v", err)
+				}
 				if !slices.Equal(forwarded, []string{"cached 40"}) || len(released) != 0 {
 					t.Fatalf("matching receipt forwarded=%v released=%v, want one cached reflection", forwarded, released)
 				}
@@ -92,6 +95,9 @@ func TestRRUpdateReceiptDispatch(t *testing.T) {
 					}
 				}
 				return
+			}
+			if err == nil {
+				t.Fatalf("%s receipt accepted, want a refusal", test.name)
 			}
 			if len(forwarded) != 0 || len(rr.withdrawals) != 0 {
 				t.Fatalf("refused receipt forwarded=%v inventory=%v", forwarded, rr.withdrawals)

@@ -762,7 +762,7 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 	if src.info.peer != nil {
 		sourceOwner = src.info.peer.sourceOwner
 	}
-	rebuilt := &rebuiltReceivedUpdate{ReceivedUpdate: ReceivedUpdate{
+	rebuilt := &rebuiltReceivedUpdate{
 		SourceOwner:        sourceOwner,
 		poolBuf:            out,
 		SourcePeerIP:       src.addr,
@@ -801,7 +801,7 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 		// weaken the leak guard. Proven by
 		// TestOTCEgressSuppressProviderLearnedWithoutMeta.
 		Meta: metadata,
-	}}
+	}
 	ru := &rebuilt.ReceivedUpdate
 	// The stored bytes carry the four-octet AS path the ingest reconciliation
 	// produced, so the wire must carry the relabeled context resolveRelaySource
@@ -905,7 +905,7 @@ func (a *reactorAPIAdapter) buildRelayWithdrawal(route *rpc.StoredRoute, src *re
 	if src.info.peer != nil {
 		sourceOwner = src.info.peer.sourceOwner
 	}
-	rebuilt := &rebuiltReceivedUpdate{ReceivedUpdate: ReceivedUpdate{
+	rebuilt := &rebuiltReceivedUpdate{
 		SourceOwner:        sourceOwner,
 		poolBuf:            out,
 		SourcePeerIP:       src.addr,
@@ -917,7 +917,7 @@ func (a *reactorAPIAdapter) buildRelayWithdrawal(route *rpc.StoredRoute, src *re
 		ReceivedAt:         a.r.clock.Now(),
 		validationReplay:   true,
 		validationMsgID:    route.MsgID,
-	}}
+	}
 	update := &rebuilt.ReceivedUpdate
 	wireu.InitWireUpdate(&rebuilt.wire, buf, src.ctxID)
 	updateID := nextMsgID()

@@ -5,14 +5,14 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // countAttr counts how many times an attribute type code appears in a raw
@@ -78,7 +78,7 @@ func TestBuildBatchAnnounce_WireMode_IPv4_NoDuplicateNextHop(t *testing.T) {
 
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{nextHop: netip.MustParseAddr("10.0.0.9"), asn4: true, prepend: localASOnly(65000)})
 	require.NotNil(t, update)
 
@@ -124,7 +124,7 @@ func TestBuildBatchAnnounce_WireMode_IPv4_InvalidNextHopKeepsBlock(t *testing.T)
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
 	// isIBGP=false so no LOCAL_PREF is appended; an invalid (zero) resolved next-hop.
-	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{nextHop: netip.Addr{}, asn4: true, prepend: localASOnly(65000)})
 	require.NotNil(t, update)
 
@@ -158,7 +158,7 @@ func TestBuildBatchAnnounce_WireMode_IPv4_NextHopSelfReplaces(t *testing.T) {
 
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{nextHop: netip.MustParseAddr("192.0.2.1"), asn4: true, prepend: localASOnly(65000)})
 	require.NotNil(t, update)
 
@@ -201,7 +201,7 @@ func TestBuildBatchAnnounce_WireMode_IPv6_NoDuplicateMPReach(t *testing.T) {
 
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{nextHop: netip.MustParseAddr("2001:db8::1"), asn4: true, prepend: localASOnly(65000)})
 	require.NotNil(t, update)
 

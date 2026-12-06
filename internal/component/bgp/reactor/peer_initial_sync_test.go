@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
 )
@@ -415,7 +416,18 @@ func TestInitialSyncSuppressesAnotherProducersEORWhileItsOwnIsOwed(t *testing.T)
 	// depending on how long anything takes.
 	peer.testInitialSync().initialSyncEOROwed.Store(true)
 
-	api := newSendPermissionReactor(t, peer)
+	// The reactor this test means has no forward pool, so it is built here
+	// rather than by newSendPermissionReactor, whose reactor has one: there the
+	// caller's marker is queued and claims the family instead of standing down,
+	// which TestExplicitEndOfRIBDuringSyncFollowsQueuedRoutes proves.
+	r := &Reactor{
+		config: &Config{LocalAS: 65000},
+		clock:  clock.RealClock{},
+		peers:  map[netip.AddrPort]*Peer{peer.settings.PeerKey(): peer},
+	}
+	peer.reactor = r
+	publishTestBusGraph(t, r)
+	api := &reactorAPIAdapter{r: r}
 	require.NoError(t,
 		api.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast),
 			plugin.ProcessSender("caller")),
@@ -1065,6 +1077,11 @@ func (stubLibraryChain) Refused() uint64 { return 0 }
 func (stubLibraryChain) SameDecisions(other filterapi.LibraryChain) bool {
 	_, same := other.(stubLibraryChain)
 	return same
+}
+
+// SameMembers answers as SameDecisions: the stub runs no member and has no final.
+func (s stubLibraryChain) SameMembers(other filterapi.LibraryChain) bool {
+	return s.SameDecisions(other)
 }
 
 // NamesExternalFilter answers false: the stub runs no member.

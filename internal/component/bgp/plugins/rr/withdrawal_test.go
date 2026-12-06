@@ -14,7 +14,7 @@ import (
 
 // TestPrefixBytesToKey_IPv4 verifies IPv4 prefix conversion from wire bytes to string key.
 //
-// VALIDATES: walkUnicastNLRIs produces correct route keys for IPv4.
+// VALIDATES: prefixBytesToKey produces correct route keys for IPv4.
 // PREVENTS: Withdrawal map keyed on corrupted prefix strings.
 func TestPrefixBytesToKey_IPv4(t *testing.T) {
 	t.Parallel()
@@ -40,7 +40,7 @@ func TestPrefixBytesToKey_IPv4(t *testing.T) {
 
 // TestPrefixBytesToKey_IPv6 verifies IPv6 prefix conversion from wire bytes to string key.
 //
-// VALIDATES: walkUnicastNLRIs produces correct route keys for IPv6.
+// VALIDATES: prefixBytesToKey produces correct route keys for IPv6.
 // PREVENTS: IPv6 prefix bytes misinterpreted as IPv4.
 func TestPrefixBytesToKey_IPv6(t *testing.T) {
 	t.Parallel()

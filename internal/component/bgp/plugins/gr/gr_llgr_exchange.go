@@ -173,7 +173,14 @@ func (gp *grPlugin) handleSentOpenEvent(source grSource, payload map[string]any)
 		if !ok {
 			continue
 		}
-		code, _ := grCapabilityCode(capObj["code"])
+		code, ok := grCapabilityCode(capObj["code"])
+		if !ok {
+			// A capability whose code is not an octet names no capability this
+			// plugin reads; it is skipped, and said so, rather than read as code 0.
+			logger().Warn("bgp-gr: OPEN capability has an unreadable code, skipped",
+				"code", codeDoctorBGPGRCapabilityDecode, "cap-code", capObj["code"])
+			continue
+		}
 		if int(code) != llgrCapabilityCode {
 			continue
 		}

@@ -19,5 +19,5 @@ func reportEngineDefect(subject, message string) {
 // sender. A second invalid route request from that caller shares the incident.
 func reportPluginRequestRefusal(sender plugin.Sender, message string) {
 	report.RaiseErrorFixOnce(reportSourceBGP, diagnostic.CodeDoctorPluginRequestRefused,
-		fitSendRefusalSubject(sender.String()), message, "ze show plugin list", time.Minute)
+		fitSendRefusalSubject(sender.String()), message, showPluginListCommand, time.Minute)
 }

@@ -2,6 +2,7 @@ package reactor
 
 import (
 	"bufio"
+	"context"
 	"net/netip"
 	"testing"
 	"time"
@@ -83,6 +84,20 @@ func newSendPermissionReactor(t *testing.T, peers ...*Peer) *reactorAPIAdapter {
 	}
 	publishTestBusGraph(t, r)
 	return &reactorAPIAdapter{r: r}
+}
+
+// settleForwardPool returns once every forward worker of a's reactor has
+// handled what was queued before the call. newSendPermissionReactor gives its
+// reactor a forward pool, so an End-of-RIB that AnnounceEOR accepts joins the
+// peer's forward queue (queueEndOfRIB) and that peer's worker writes it. A test
+// MUST settle the pool before it reads a peer's connection: read on return,
+// the marker is not written yet, and a peer that was to receive nothing reads
+// as empty whether or not something is on its way.
+func settleForwardPool(t *testing.T, a *reactorAPIAdapter) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, a.r.fwdPool.Barrier(ctx), "the forward pool did not write what the command queued")
 }
 
 // sendUpdateOnly grants a program permission to originate routes (`bgp:update`)
@@ -187,6 +202,7 @@ func TestSendPermissionRefusesUnattachedPeer(t *testing.T) {
 	// AC-9. One command, every peer named, two different answers.
 	err := adapter.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("injector"))
 	require.NoError(t, err, "a selector that reaches one permitted peer is not an error")
+	settleForwardPool(t, adapter)
 
 	require.Equal(t, eorWire(family.IPv4Unicast), attachedConn.written(),
 		"the peer that attaches the process with send [ update ] must be served")
@@ -328,6 +344,7 @@ func TestSendPermissionGrantsTheWildcardAndNamesTheRightProcess(t *testing.T) {
 
 	require.NoError(t, adapter.AnnounceEOR(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("bridge")),
 		"send [ * ] must grant update")
+	settleForwardPool(t, adapter)
 	require.NotEmpty(t, conn.written())
 	require.NoError(t, adapter.SendRefresh(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("bridge")),
 		"send [ * ] must grant refresh too")
@@ -379,6 +396,7 @@ func TestSendPermissionDoesNotGateAnOperator(t *testing.T) {
 	all := selector.All()
 
 	require.NoError(t, adapter.AnnounceEOR(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.OperatorSender()))
+	settleForwardPool(t, adapter)
 	require.Equal(t, eorWire(family.IPv4Unicast), conn.written(),
 		"an operator command must reach a peer that attaches nothing")
 	require.NoError(t, adapter.SendRefresh(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.OperatorSender()))

@@ -412,7 +412,7 @@ func (gp *grPlugin) handleStructuredEvent(se *rpc.StructuredEvent) error {
 	case rpc.EventKindUnspecified, rpc.EventKindUpdate, rpc.EventKindNotification,
 		rpc.EventKindKeepalive, rpc.EventKindRefresh, rpc.EventKindEOR, rpc.EventKindBoRR,
 		rpc.EventKindEoRR, rpc.EventKindSent, rpc.EventKindNegotiated,
-		rpc.EventKindUpdateFiltered, rpc.EventKindCount:
+		rpc.EventKindUpdateFiltered, rpc.EventKindUpdatePrePolicyOut, rpc.EventKindCount:
 		// These events do not change this subscriber's GR state; EOR uses JSON.
 	default:
 		// The event kind is open; unrelated kinds leave GR state unchanged.
@@ -783,7 +783,14 @@ func (gp *grPlugin) handleOpenEvent(source grSource, payload map[string]any) {
 		if !ok {
 			continue
 		}
-		code, _ := grCapabilityCode(capObj["code"])
+		code, ok := grCapabilityCode(capObj["code"])
+		if !ok {
+			// A capability whose code is not an octet names no capability this
+			// plugin reads; it is skipped, and said so, rather than read as code 0.
+			logger().Warn("bgp-gr: OPEN capability has an unreadable code, skipped",
+				"code", codeDoctorBGPGRCapabilityDecode, "cap-code", capObj["code"])
+			continue
+		}
 		hexValue, _ := capObj["value"].(string)
 		if hexValue == "" {
 			continue

@@ -150,7 +150,7 @@ func TestAnnounceDropLoggersRecordTheCounter(t *testing.T) {
 	wn, err := nlri.NewWireNLRI(family.IPv4Unicast, []byte{0x18, 0x0a, 0x00, 0x00}, false)
 	require.NoError(t, err)
 
-	logAnnounceTooLarge(bgptypes.NLRIBatch{Family: family.IPv4Unicast}, 256, announceStageNLRI)
+	logAnnounceTooLarge(&bgptypes.NLRIBatch{Family: family.IPv4Unicast}, 256, announceStageNLRI)
 	logRIBRouteTooLarge(wn, 4096, announceStageAttributes)
 
 	require.NotNil(t, reg.vec, "a drop must reach the counter through its log function")

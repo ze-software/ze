@@ -407,7 +407,7 @@ func TestRFC8212RouteReflectorPhasesSettleWork(t *testing.T) {
 			return nil
 		},
 		"validation": func(t *testing.T, rr *routeReflector) error {
-			rr.dispatchText(validationEvent(t, ribevents.ValidationRoute{
+			mustDispatchText(t, rr, validationEvent(t, ribevents.ValidationRoute{
 				Peer: netip.MustParseAddr(spSource), PeerOwner: 1, ConnectionID: 41, Family: family.IPv4Unicast,
 				Prefix: netip.MustParsePrefix("10.1.0.0/24")}))
 			return nil

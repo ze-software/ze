@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/ze-software/ze/internal/component/bgp/message"
 )
 
 // The actual TCP session close carries the same immutable token as its UP.
@@ -34,7 +32,7 @@ func TestPhysicalConnectionRemovalCapturesOriginalBeforeReplacement(t *testing.T
 	peer := r.peers[peerKeyFromAddrPort(address, DefaultBGPPort)]
 	original := peer.newSession()
 	peer.session = original
-	removal, err := r.doRemovePeer(address, message.NotifyCeasePeerDeconfigured)
+	removal, err := r.doRemovePeer(address)
 	require.NoError(t, err)
 	require.Equal(t, original.connectionID, removal.removed.ConnectionID)
 	replacement := peer.newSession()

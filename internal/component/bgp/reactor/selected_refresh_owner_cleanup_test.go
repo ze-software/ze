@@ -632,7 +632,8 @@ func TestSelectedRefreshOwnerCleanupJoinsCanceledLocalWriter(t *testing.T) {
 				join, stop := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
 				defer stop()
 				select {
-				case <-localJoined:
+				case err := <-localJoined:
+					t.Logf("localJoined delivered: %v", err)
 				case <-join.Done():
 					t.Error("canceled local UPDATE did not join")
 				}
@@ -725,7 +726,8 @@ func TestSelectedRefreshPreexpiredCleanupJoinsLocalWriter(t *testing.T) {
 		join, stop := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
 		defer stop()
 		select {
-		case <-localJoined:
+		case err := <-localJoined:
+			t.Logf("localJoined delivered: %v", err)
 		case <-join.Done():
 			t.Error("preexpired cleanup's local writer did not join")
 		}

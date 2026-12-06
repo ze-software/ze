@@ -135,7 +135,7 @@ func TestRecoveryDepartureWithdrawsMultiLabelRouteWithCompatibility(t *testing.T
 					RecoveryGeneration:  adjOutEverySession}
 				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
-				require.NoError(t, (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, batch,
+				require.NoError(t, (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, &batch,
 					[]*Peer{destination}, plugin.ProcessSender("bgp-rr")))
 
 				updates := recoveryWrittenUpdates(t, conn.written()[setup:])

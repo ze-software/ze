@@ -79,7 +79,7 @@ func NewRegistry(withdraw withdrawer) *Registry {
 }
 
 // Announce registers a tagged announcement and returns its entry ID.
-func (r *Registry) Announce(key, value string, sel *selector.Selector, batch types.NLRIBatch, source string, sender plugin.Sender, duration time.Duration) (uint64, error) {
+func (r *Registry) Announce(key, value string, sel *selector.Selector, batch types.NLRIBatch, source string, sender plugin.Sender, duration time.Duration) (uint64, error) { //nolint:gocritic // hugeParam: the registry stores its own copy of the batch for the timed withdrawal, apart from the caller's.
 	id := r.nextID.Add(1) - 1
 
 	entry := &tagEntry{

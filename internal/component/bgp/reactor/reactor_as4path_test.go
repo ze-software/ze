@@ -79,7 +79,7 @@ func ipv4Batch(originAS uint32) bgptypes.NLRIBatch {
 
 // buildAnnounce drives buildBatchAnnounceUpdate with localAS == mappableAS (a
 // two-octet local AS), so the non-mappable AS under test is always the origin.
-func buildAnnounce(t *testing.T, batch bgptypes.NLRIBatch, isIBGP, asn4 bool) *message.Update {
+func buildAnnounce(t *testing.T, batch *bgptypes.NLRIBatch, isIBGP, asn4 bool) *message.Update {
 	t.Helper()
 	adapter := &reactorAPIAdapter{r: &Reactor{config: &Config{LocalAS: mappableAS}}}
 	attrBuf := make([]byte, message.MaxMsgLen)
@@ -197,7 +197,7 @@ func TestWriteAnnounceAS4Path_Cases(t *testing.T) {
 // origin-as toward an OLD eBGP peer emits AS_PATH with AS_TRANS AND a matching
 // AS4_PATH carrying the real four-octet sequence.
 func TestAnnounceAS4Path_OriginAS_OldPeer_eBGP(t *testing.T) {
-	update := buildAnnounce(t, ipv4Batch(nonMappableAS), false /*eBGP*/, false /*OLD*/)
+	update := buildAnnounce(t, new(ipv4Batch(nonMappableAS)), false /*eBGP*/, false /*OLD*/)
 
 	// AS_PATH (two-octet) ends with AS_TRANS for the non-mappable origin.
 	_, asPath, ok := findPathAttr(update.PathAttributes, byte(attribute.AttrASPath))
@@ -216,7 +216,7 @@ func TestAnnounceAS4Path_OriginAS_OldPeer_eBGP(t *testing.T) {
 // TestAnnounceAS4Path_OriginAS_NewPeer_NoAS4Path: to a 4-octet-capable peer the
 // real ASNs ride in AS_PATH and AS4_PATH MUST NOT be sent.
 func TestAnnounceAS4Path_OriginAS_NewPeer_NoAS4Path(t *testing.T) {
-	update := buildAnnounce(t, ipv4Batch(nonMappableAS), false, true /*NEW*/)
+	update := buildAnnounce(t, new(ipv4Batch(nonMappableAS)), false, true /*NEW*/)
 
 	_, _, ok := findPathAttr(update.PathAttributes, byte(attribute.AttrAS4Path))
 	assert.False(t, ok, "no AS4_PATH toward a NEW (4-octet) peer")
@@ -232,7 +232,7 @@ func TestAnnounceAS4Path_OriginAS_NewPeer_NoAS4Path(t *testing.T) {
 // TestAnnounceAS4Path_AllMappable_NoAS4Path: a two-octet origin (e.g. the AS112
 // default 112) needs no AS4_PATH even toward an OLD peer.
 func TestAnnounceAS4Path_AllMappable_NoAS4Path(t *testing.T) {
-	update := buildAnnounce(t, ipv4Batch(112), false, false)
+	update := buildAnnounce(t, new(ipv4Batch(112)), false, false)
 	_, _, ok := findPathAttr(update.PathAttributes, byte(attribute.AttrAS4Path))
 	assert.False(t, ok, "all-mappable path MUST NOT carry AS4_PATH")
 }
@@ -240,7 +240,7 @@ func TestAnnounceAS4Path_AllMappable_NoAS4Path(t *testing.T) {
 // TestAnnounceAS4Path_iBGP_OldPeer: iBGP origin-as toward an OLD peer emits
 // AS4_PATH [originAS] (no local-AS prepend on iBGP).
 func TestAnnounceAS4Path_iBGP_OldPeer(t *testing.T) {
-	update := buildAnnounce(t, ipv4Batch(nonMappableAS), true /*iBGP*/, false)
+	update := buildAnnounce(t, new(ipv4Batch(nonMappableAS)), true /*iBGP*/, false)
 	_, as4v, ok := findPathAttr(update.PathAttributes, byte(attribute.AttrAS4Path))
 	require.True(t, ok)
 	as4, err := attribute.ParseAS4Path(as4v)
@@ -257,7 +257,7 @@ func TestAnnounceAS4Path_VerbatimWire_NoSynthAS4Path(t *testing.T) {
 	batch := ipv4Batch(nonMappableAS) // OriginAS set but must be ignored: AS_PATH present
 	batch.Wire = attribute.NewAttributesWire(wireAttrs, 0)
 
-	update := buildAnnounce(t, batch, false, false)
+	update := buildAnnounce(t, &batch, false, false)
 	_, _, ok := findPathAttr(update.PathAttributes, byte(attribute.AttrAS4Path))
 	assert.False(t, ok, "verbatim AS_PATH must not trigger a synthesized AS4_PATH")
 }
@@ -276,7 +276,7 @@ func TestAnnounceAS4Path_IPv6_OldPeer(t *testing.T) {
 	adapter := &reactorAPIAdapter{r: &Reactor{config: &Config{LocalAS: mappableAS}}}
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+	update, _ := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{nextHop: netip.MustParseAddr("2001:db8::1"), prepend: localASOnly(mappableAS)})
 
 	_, as4v, ok := findPathAttr(update.PathAttributes, byte(attribute.AttrAS4Path))

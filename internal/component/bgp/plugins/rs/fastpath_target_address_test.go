@@ -41,7 +41,7 @@ func TestFastPathHandbackKeepsOriginalEndpoint(t *testing.T) {
 				require.Equal(t, []uint64{40}, ids)
 				forwarded = append(forwarded, targets...)
 			}
-			rs.batchForwardUpdateSkipped(source, source.address.String(), 40,
+			rs.batchForwardUpdateSkipped(source, 40,
 				map[family.Family]bool{family.IPv4Unicast: true}, []rpc.ForwardTarget{tc.target})
 			batch := rs.workerBatch(source)
 			if tc.forward {

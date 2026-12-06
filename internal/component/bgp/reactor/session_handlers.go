@@ -457,11 +457,14 @@ func (s *Session) logNotificationReceived(notif *message.Notification) {
 	} else if msg != "" {
 		log = log.With("message", msg)
 	}
+	// The attribute order is the line docs/guide/operations.md shows and
+	// test/plugin/open-refused-notification-warn.ci reads: the doctor code
+	// follows the NOTIFICATION code it names, before the subcode.
 	log.Warn("notification received",
 		"peer", s.settings.Address, "state", s.fsm.State().String(),
 		"notify-code", notif.ErrorCode.String(), "notify-code-number", uint8(notif.ErrorCode),
-		"subcode", notif.SubcodeString(), "subcode-number", notif.ErrorSubcode,
-		"code", codeDoctorBGPNotificationReceived)
+		"code", codeDoctorBGPNotificationReceived,
+		"subcode", notif.SubcodeString(), "subcode-number", notif.ErrorSubcode)
 }
 
 // notificationEvent names the FSM event a received NOTIFICATION stands for.

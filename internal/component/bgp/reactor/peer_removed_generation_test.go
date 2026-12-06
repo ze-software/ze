@@ -9,8 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/ze-software/ze/internal/component/bgp/message"
 )
 
 // TestDoRemovePeerIssuesGenerationAboveEveryOpen checks the order the removal
@@ -37,7 +35,7 @@ func TestDoRemovePeerIssuesGenerationAboveEveryOpen(t *testing.T) {
 	peer.advanceForwardGeneration()
 	oldOpen := forwardGenerationClock.Load()
 
-	removal, err := r.doRemovePeer(addr, message.NotifyCeasePeerDeconfigured)
+	removal, err := r.doRemovePeer(addr)
 	require.NoError(t, err)
 	removed := removal.removed
 	require.NotNil(t, removed)

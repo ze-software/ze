@@ -49,7 +49,7 @@ func TestBuildBatchAnnounceUpdate_RefusesANextHopWithNoWireForm(t *testing.T) {
 			NextHop: bgptypes.NewNextHopExplicit(nextHop),
 		}
 		return adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen),
-			batch, announceFacts{nextHop: nextHop, asn4: true, prepend: localASOnly(65000)})
+			&batch, announceFacts{nextHop: nextHop, asn4: true, prepend: localASOnly(65000)})
 	}
 
 	t.Run("ipv6 unicast is refused", func(t *testing.T) {

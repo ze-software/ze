@@ -626,10 +626,11 @@ func (inv *sourceInvalidation) finalizeOwners(ctx context.Context) error {
 	return nil
 }
 
-// release resumes admission once and forgets the invalidation. It reports
-// whether this call was the one that released. Safe for concurrent use.
-func (inv *sourceInvalidation) release() bool {
-	return inv.releaseWith(nil)
+// release resumes admission once and forgets the invalidation. A second call
+// does nothing; no caller needs to know which call released, so it reports
+// nothing (releaseWith does). Safe for concurrent use.
+func (inv *sourceInvalidation) release() {
+	inv.releaseWith(nil)
 }
 
 // releaseWith publishes the winning outcome before admitting another

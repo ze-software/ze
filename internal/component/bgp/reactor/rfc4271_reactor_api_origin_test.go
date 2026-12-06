@@ -112,7 +112,7 @@ func TestAnnounceOversizeDropsWithNamedLog(t *testing.T) {
 
 		adapter := &reactorAPIAdapter{r: &Reactor{config: &Config{LocalAS: 65000}}}
 		update, _ := adapter.buildBatchAnnounceUpdate(make([]byte, 256), make([]byte, message.MaxMsgLen),
-			bgptypes.NLRIBatch{
+			&bgptypes.NLRIBatch{
 				Family:  family.IPv4Unicast,
 				NLRIs:   []nlri.NLRI{wn},
 				NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("10.0.0.1")),
@@ -225,7 +225,7 @@ func TestAnnounceRejectsDuplicateBaseAttribute(t *testing.T) {
 
 	adapter := &reactorAPIAdapter{r: &Reactor{config: &Config{LocalAS: 65000}}}
 	update, _ := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen),
-		bgptypes.NLRIBatch{
+		&bgptypes.NLRIBatch{
 			Family:  family.IPv4Unicast,
 			NLRIs:   []nlri.NLRI{wn},
 			NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("10.0.0.1")),
@@ -261,7 +261,7 @@ func TestAnnounceBuilderModeIsEditSetOverEmptyBase(t *testing.T) {
 	adapter := &reactorAPIAdapter{r: &Reactor{config: &Config{LocalAS: 65000}}}
 	build := func(batch bgptypes.NLRIBatch) []byte {
 		update, _ := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen),
-			batch, announceFacts{nextHop: netip.MustParseAddr("10.0.0.1"), isIBGP: true, asn4: true, prepend: localASOnly(65000)})
+			&batch, announceFacts{nextHop: netip.MustParseAddr("10.0.0.1"), isIBGP: true, asn4: true, prepend: localASOnly(65000)})
 		require.NotNil(t, update)
 		return update.PathAttributes
 	}
@@ -322,7 +322,7 @@ func TestAnnounceStripsLocalPrefTowardExternalPeer(t *testing.T) {
 
 	batchRail := func(isIBGP bool) []byte {
 		update, _ := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen),
-			bgptypes.NLRIBatch{
+			&bgptypes.NLRIBatch{
 				Family:  family.IPv4Unicast,
 				NLRIs:   []nlri.NLRI{wn},
 				NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("10.0.0.1")),
@@ -379,7 +379,7 @@ func TestAnnounceStripsLocalPrefTowardExternalPeer(t *testing.T) {
 		b.SetLocalPref(300)
 		b.AddCommunity(65000, 100)
 		update, _ := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen),
-			bgptypes.NLRIBatch{
+			&bgptypes.NLRIBatch{
 				Family:  family.IPv4Unicast,
 				NLRIs:   []nlri.NLRI{wn},
 				NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("10.0.0.1")),

@@ -78,7 +78,9 @@ func TestRouteReflectorReadsExtendedOpen(t *testing.T) {
 			if extended := body[9] == 255 && body[10] == 255; extended != (tc.filler == 200) {
 				t.Fatalf("the test OPEN's framing is not the case's (extended=%v)", extended)
 			}
-			rr.handleStructuredOpen(&rpc.StructuredEvent{PeerAddress: openTestPeer, PeerOwner: 701, ConnectionID: 41}, &bgptypes.RawMessage{RawBytes: body})
+			if err := rr.handleStructuredOpen(&rpc.StructuredEvent{PeerAddress: openTestPeer, PeerOwner: 701, ConnectionID: 41}, &bgptypes.RawMessage{RawBytes: body}); err != nil {
+				t.Fatalf("a readable OPEN was refused: %v", err)
+			}
 			peer := rr.peers[rrOriginalFixture(t, openTestPeer, 701, 41)]
 			if peer == nil {
 				t.Fatal("no entry recorded")
@@ -105,7 +107,9 @@ func TestRouteReflectorReadsExtendedOpen(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			log := captureRRLog(t)
 			rr := &routeReflector{peers: map[peerIdentity]*peerState{}}
-			rr.handleStructuredOpen(&rpc.StructuredEvent{PeerAddress: openTestPeer, PeerOwner: 701, ConnectionID: 41}, &bgptypes.RawMessage{RawBytes: tc.body})
+			if err := rr.handleStructuredOpen(&rpc.StructuredEvent{PeerAddress: openTestPeer, PeerOwner: 701, ConnectionID: 41}, &bgptypes.RawMessage{RawBytes: tc.body}); err == nil {
+				t.Fatal("an unreadable OPEN was accepted")
+			}
 			if peer := rr.peers[rrOriginalFixture(t, openTestPeer, 701, 41)]; peer != nil {
 				t.Fatalf("an unreadable OPEN recorded %+v", peer)
 			}

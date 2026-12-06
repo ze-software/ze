@@ -163,57 +163,6 @@ func isUnicast(f family.Family) bool {
 	return f == family.IPv4Unicast || f == family.IPv6Unicast
 }
 
-// walkUnicastNLRIs walks NLRIs via iterator and updates the withdrawal map.
-// It builds one route-key string per NLRI from the raw prefix bytes, and an
-// announcement also allocates the stored withdrawal text.
-// addPath MUST be the ADD-PATH receive state of fam on the source session,
-// the same value the iterator was built with.
-//
-// RFC 7911 Section 5: "a new advertisement for a given address prefix and a
-// given Path Identifier replaces a previous advertisement for the same address
-// prefix and Path Identifier." Under ADD-PATH the identifier is part of the
-// route's identity, so it is part of the key, and the peer-down withdrawal goes
-// out as the native NLRI with its identifier, as the MPLS-label arm does.
-func (rr *routeReflector) walkUnicastNLRIs(sourcePeer string, fam family.Family, iter *nlri.NLRIIterator, addPath bool, action string, sourcePolicyEpoch, sourceReceipt, sourceOwner, connection, msgID uint64, noLLGR bool) {
-	famName := fam.String()
-	isV6 := fam.AFI == family.AFIIPv6
-	for {
-		prefix, pathID, ok := iter.Next()
-		if !ok {
-			break
-		}
-		key := prefixBytesToKey(prefix, isV6)
-		if key == "" {
-			continue
-		}
-		var tb textbuf.Buffer
-		tb.Str(famName).Byte('|').Str(key)
-		if addPath {
-			tb.Str("|addpath|").Uint32(pathID)
-		}
-		routeKey := tb.String()
-		switch action {
-		case actionAdd:
-			if rr.withdrawals[sourcePeer] == nil {
-				rr.withdrawals[sourcePeer] = make(map[withdrawalKey]withdrawalInfo)
-			}
-			if addPath {
-				rr.putWithdrawalLocked(sourcePeer, withdrawalKey{owner: sourceOwner, connection: connection, route: routeKey}, withdrawalInfo{
-					Family: fam, PathID: pathID, NativeHex: hex.EncodeToString(prefix), Prefix: addPathUnicastHex(pathID, prefix),
-					WireForm: true, AddPath: true,
-					SourceOwner: sourceOwner, SourceReceipt: sourceReceipt, ConnectionID: connection, MsgID: msgID, NoLLGR: noLLGR, SourcePolicyEpoch: sourcePolicyEpoch,
-				})
-				continue
-			}
-			rr.putWithdrawalLocked(sourcePeer, withdrawalKey{owner: sourceOwner, connection: connection, route: routeKey}, withdrawalInfo{Family: fam, PathID: pathID, NativeHex: hex.EncodeToString(prefix), Prefix: tb.Reset().Str("prefix ").Str(key).String(), SourceOwner: sourceOwner, SourceReceipt: sourceReceipt, ConnectionID: connection, MsgID: msgID, NoLLGR: noLLGR, SourcePolicyEpoch: sourcePolicyEpoch})
-		case actionDel:
-			if rr.withdrawals[sourcePeer] != nil {
-				rr.removeWithdrawalLocked(sourcePeer, withdrawalKey{owner: sourceOwner, connection: connection, route: routeKey}, msgID)
-			}
-		}
-	}
-}
-
 // addPathUnicastHex answers the hex of one ADD-PATH unicast NLRI: the Path
 // Identifier, then the length octet and prefix octets NLRIIterator.Next gave.
 //
@@ -255,67 +204,8 @@ func prefixBytesToKey(prefix []byte, isV6 bool) string {
 	return p.Masked().String()
 }
 
-// walkNLRIsAllocating updates the withdrawal map using parsed NLRI objects.
-// Used for non-unicast families where raw prefix bytes need family-specific decoding.
-func (rr *routeReflector) walkNLRIsAllocating(sourcePeer string, fam family.Family, nlris []nlri.NLRI, err error, action string, sourcePolicyEpoch, sourceReceipt, sourceOwner, connection, msgID uint64, noLLGR bool) {
-	if err != nil || len(nlris) == 0 {
-		return
-	}
-	if fam.SAFI == family.SAFIVPN {
-		// RFC 8277 Section 2.4: VPN identity excludes Compatibility.
-		rr.walkVPNNLRIs(sourcePeer, fam, nlris, action, sourcePolicyEpoch, sourceReceipt, sourceOwner, connection, msgID, noLLGR)
-		return
-	}
-	familyStr := fam.String()
-	switch action {
-	case actionAdd:
-		if rr.withdrawals[sourcePeer] == nil {
-			rr.withdrawals[sourcePeer] = make(map[withdrawalKey]withdrawalInfo)
-		}
-		var tb textbuf.Buffer
-		for _, n := range nlris {
-			s := n.String()
-			tb.Reset().Str(familyStr).Byte('|').Str(nlriKey(s))
-			info := withdrawalInfo{PathID: n.PathID(), Family: fam, Prefix: s, SourceOwner: sourceOwner, SourceReceipt: sourceReceipt, ConnectionID: connection, MsgID: msgID, NoLLGR: noLLGR, SourcePolicyEpoch: sourcePolicyEpoch}
-			if wire, ok := n.(*nlri.WireNLRI); ok {
-				_, native, splitErr := nlri.SplitPathID(wire.Bytes(), wire.HasAddPath())
-				if splitErr != nil {
-					continue
-				}
-				info.NativeHex = hex.EncodeToString(native)
-			}
-			if fam.SAFI == family.SAFIMPLSLabel {
-				if wire, ok := n.(*nlri.WireNLRI); ok && wire.HasAddPath() {
-					// The prefix alone does not identify a negotiated path.
-					// Keep the announcement for native peer-down withdrawal.
-					tb.Str("|addpath|").Uint32(wire.PathID())
-					var native textbuf.Buffer
-					info.Prefix = native.Hex(wire.Bytes()).String()
-					info.WireForm = true
-					info.AddPath = true
-				}
-			}
-			rr.putWithdrawalLocked(sourcePeer, withdrawalKey{owner: sourceOwner, connection: connection, route: tb.String()}, info)
-		}
-	case actionDel:
-		if rr.withdrawals[sourcePeer] != nil {
-			var tb textbuf.Buffer
-			for _, n := range nlris {
-				tb.Reset().Str(familyStr).Byte('|').Str(nlriKey(n.String()))
-				if fam.SAFI == family.SAFIMPLSLabel {
-					if aware, ok := n.(nlri.AddPathAware); ok && aware.HasAddPath() {
-						// Withdrawal INETs retain negotiation even for PathID zero.
-						tb.Str("|addpath|").Uint32(n.PathID())
-					}
-				}
-				rr.removeWithdrawalLocked(sourcePeer, withdrawalKey{owner: sourceOwner, connection: connection, route: tb.String()}, msgID)
-			}
-		}
-	}
-}
-
 // walkVPNNLRIs retains native bytes separately from the registered RD/prefix
-// identity. Callers MUST hold withdrawalMu, as for walkNLRIsAllocating.
+// identity. Callers MUST hold withdrawalMu, as for every withdrawal-map walk.
 // RFC 8277 Section 2.4: "Upon reception, the value of the Compatibility field
 // MUST be ignored." RFC 7911 identifiers, including zero, remain part of the key.
 func (rr *routeReflector) walkVPNNLRIs(sourcePeer string, fam family.Family, nlris []nlri.NLRI, action string, sourcePolicyEpoch, sourceReceipt, sourceOwner, connection, msgID uint64, noLLGR bool) {

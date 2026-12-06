@@ -38,7 +38,7 @@ func TestOriginIntakePreservesPortableOriginalAttributeEncoding(t *testing.T) {
 			} else {
 				batch.Wire = attribute.NewAttributesWire(attributes, test.context)
 			}
-			build, err := captureOriginBuild(batch, batch.NLRIs[0])
+			build, err := captureOriginBuild(&batch, batch.NLRIs[0])
 			require.NoError(t, err)
 			value := originIntakeValue(producer, source, build, f.peer, 13, rpc.OriginIntakeAnnounce)
 			data, err := json.Marshal(value)

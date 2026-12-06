@@ -59,7 +59,7 @@ func TestWithdrawCarriesTheAttributesTheCallerNamed(t *testing.T) {
 
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update := adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, batch,
+	update := adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{isIBGP: true, asn4: true, nextHop: netip.MustParseAddr("10.10.6.3")})
 	require.NotNil(t, update)
 
@@ -97,7 +97,7 @@ func TestWithdrawOfAUnicastPrefixCarriesNoAttributes(t *testing.T) {
 
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update := adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, batch,
+	update := adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{isIBGP: true, asn4: true})
 	require.NotNil(t, update)
 
@@ -119,7 +119,7 @@ func TestWithdrawOfAnIPv4UnicastPrefixCarriesNoAttributes(t *testing.T) {
 
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update := adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, batch,
+	update := adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{isIBGP: true, asn4: true, nextHop: netip.MustParseAddr("10.0.1.254")})
 	require.NotNil(t, update)
 
@@ -144,7 +144,7 @@ func TestWithdrawSkipsAnUnspecifiedNextHop(t *testing.T) {
 
 	attrBuf := make([]byte, message.MaxMsgLen)
 	nlriBuf := make([]byte, message.MaxMsgLen)
-	update := adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, batch,
+	update := adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, &batch,
 		announceFacts{isIBGP: true, asn4: true, nextHop: netip.MustParseAddr("0.0.0.0")})
 	require.NotNil(t, update)
 
@@ -182,7 +182,7 @@ func TestAnnounceWritesNoNextHopBesideMPReach(t *testing.T) {
 
 			attrBuf := make([]byte, message.MaxMsgLen)
 			nlriBuf := make([]byte, message.MaxMsgLen)
-			update, err := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch,
+			update, err := adapter.buildBatchAnnounceUpdate(attrBuf, nlriBuf, &batch,
 				announceFacts{isIBGP: true, asn4: true, nextHop: netip.MustParseAddr("10.10.6.3")})
 			require.NoError(t, err)
 			require.NotNil(t, update)

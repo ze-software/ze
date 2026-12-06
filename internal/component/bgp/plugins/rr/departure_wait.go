@@ -7,6 +7,7 @@ package rr
 import (
 	"context"
 	"errors"
+	"maps"
 )
 
 // departureWait is one source's departures queued or running: count of them,
@@ -60,9 +61,7 @@ func (rr *routeReflector) sendDeparture(source peerIdentity, work departureWork)
 				if state.departureOwed.entries == nil {
 					state.departureOwed.entries = make(map[withdrawalKey]withdrawalInfo)
 				}
-				for key, info := range work.entries {
-					state.departureOwed.entries[key] = info
-				}
+				maps.Copy(state.departureOwed.entries, work.entries)
 				state.departureOwed.batches = append(state.departureOwed.batches, work.batches...)
 			}
 			rr.mu.Unlock()

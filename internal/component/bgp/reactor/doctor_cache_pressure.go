@@ -49,10 +49,10 @@ func updateRecipientPage(page map[uint64]uint64, id uint64, present bool) {
 	key, mask := id>>6, uint64(1)<<(id&63)
 	if present {
 		page[key] |= mask
-	} else if word := page[key] &^ mask; word != 0 {
-		page[key] = word
-	} else {
+	} else if word := page[key] &^ mask; word == 0 {
 		delete(page, key)
+	} else {
+		page[key] = word
 	}
 }
 

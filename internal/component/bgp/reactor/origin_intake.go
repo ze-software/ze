@@ -51,7 +51,7 @@ func (a *reactorAPIAdapter) WithdrawNLRIBatchResult(ctx context.Context, sel *se
 // These markers belong to already-owned received, recovery or SENT work. They
 // never become new local candidates. Configured restoration stays on its own
 // existing rail until the configured-origin producer adopts exact source keys.
-func originBatchEligible(batch bgptypes.NLRIBatch) bool {
+func originBatchEligible(batch *bgptypes.NLRIBatch) bool {
 	if batch.SentOwnerMessage != 0 || batch.InitialReplay != 0 || batch.SourcePolicyEpoch != 0 {
 		return false
 	}
@@ -67,11 +67,11 @@ func originBatchEligible(batch bgptypes.NLRIBatch) bool {
 	return true
 }
 
-func originBatchProducer(ctx context.Context, batch bgptypes.NLRIBatch, sender plugin.Sender) (originProducer, error) {
+func originBatchProducer(ctx context.Context, batch *bgptypes.NLRIBatch, sender plugin.Sender) (originProducer, error) {
 	return originBatchProducerOperation(ctx, batch, sender, rpc.OriginIntakeAnnounce)
 }
 
-func originBatchProducerOperation(ctx context.Context, batch bgptypes.NLRIBatch, sender plugin.Sender, operation rpc.OriginIntakeOperation) (originProducer, error) {
+func originBatchProducerOperation(ctx context.Context, batch *bgptypes.NLRIBatch, sender plugin.Sender, operation rpc.OriginIntakeOperation) (originProducer, error) {
 	if sender.IsOperator() {
 		return operatorOriginProducer(), nil
 	}
@@ -112,7 +112,7 @@ func originNativeBytes(n nlri.NLRI) []byte {
 // captureOriginBuild owns the original API bytes once per admitted key. A wire
 // block keeps its original ContextID, including unknown zero. A Builder is
 // explicitly API ASN4; RawWire and every AppendAttributes contribution survive.
-func captureOriginBuild(batch bgptypes.NLRIBatch, n nlri.NLRI) (*originBuildValue, error) {
+func captureOriginBuild(batch *bgptypes.NLRIBatch, n nlri.NLRI) (*originBuildValue, error) {
 	if n == nil {
 		return nil, errors.New("origin native path is nil")
 	}
@@ -152,7 +152,7 @@ func captureOriginBuild(batch bgptypes.NLRIBatch, n nlri.NLRI) (*originBuildValu
 // configured owner opted into OriginIntake. Unknown configured capability
 // refuses before direct output. Known live legacy owners, explicit roles and
 // API-only/no-RIB peers preserve their rails. No daemon candidate election occurs.
-func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch bgptypes.NLRIBatch, sender plugin.Sender, peers []*Peer, operation rpc.OriginIntakeOperation, output *rpc.UpdateRouteOutput) ([]*Peer, error) {
+func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptypes.NLRIBatch, sender plugin.Sender, peers []*Peer, operation rpc.OriginIntakeOperation, output *rpc.UpdateRouteOutput) ([]*Peer, error) {
 	if operation == rpc.OriginIntakeWithdraw {
 		if retirement, tracked := plugin.OriginRetirementFromContext(ctx); tracked {
 			return a.retireTrackedOriginBatch(ctx, batch, sender, peers, retirement, output)

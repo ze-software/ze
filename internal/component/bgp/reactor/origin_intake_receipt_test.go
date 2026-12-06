@@ -29,10 +29,10 @@ func TestOriginIntakeStoredBatchKeepsOriginalProducerToken(t *testing.T) {
 	replacement, _ := originOwnerFixture(t, "same-producer")
 	batch := bgptypes.NLRIBatch{OriginOwner: original}
 	ctx := plugin.WithOriginProducerContext(context.Background(), replacement, nil)
-	producer, err := originBatchProducer(ctx, batch, plugin.ProcessSender("same-producer"))
+	producer, err := originBatchProducer(ctx, &batch, plugin.ProcessSender("same-producer"))
 	require.NoError(t, err)
 	require.True(t, producer.owner.SameIncarnation(original))
 	end()
-	_, err = originBatchProducer(ctx, batch, plugin.ProcessSender("same-producer"))
+	_, err = originBatchProducer(ctx, &batch, plugin.ProcessSender("same-producer"))
 	require.Error(t, err, "a stored ended token must not fall back to its same-name replacement")
 }

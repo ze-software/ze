@@ -21,6 +21,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	rawyang "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/raw/yang"
 	updateyang "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/update/yang"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
@@ -33,6 +34,9 @@ import (
 func testModules() map[string]string {
 	return map[string]string{
 		"ze-update-cmd.yang": updateyang.ZeUpdateCmd.SourceText(),
+		// ze-update-cmd imports ze-raw-cmd for the selector leaf its command
+		// inherits, so the closure holds both.
+		"ze-raw-cmd.yang": rawyang.ZeRawCmd.SourceText(),
 	}
 }
 
