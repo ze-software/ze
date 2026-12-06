@@ -3,9 +3,10 @@
 # `edge1` and `a` alone announces `198.51.100.0/24`, after `a` exits (default `on-exit withdraw`),
 # does `edge1` keep `203.0.113.0/24` from `b` while receiving a wire withdrawal for
 # `198.51.100.0/24`; when `a` runs with `external { on-exit keep; }` and exits, does `edge1`
-# keep `198.51.100.0/24` with no withdrawal; and does `ze exabgp migrate` write `on-exit keep;`
-# / `respawn false;` inside `external {}` (with API v4 defaulting unset `on-exit` to `keep`)
-# and never emit `--on-exit` or `--respawn` flags in `run`?
+# keep `198.51.100.0/24` with no withdrawal; and does `ze exabgp migrate` write explicit
+# `on-exit keep;` / `on-exit withdraw;` and `respawn false;` inside `external {}` (omitting
+# unset `on-exit` even under API v4 so the wrapper's runtime default applies) and never emit
+# `--on-exit` or `--respawn` flags in `run`?
 # A unit test cannot decide this because the path spans live external process exit,
 # `originReceiptStore.endOwnerWithPolicy`, live Loc-RIB re-evaluation across two owners,
 # real BGP UPDATE withdrawal / retention on the wire, and `ze exabgp migrate` CLI output.
@@ -43,10 +44,11 @@ expect=bgp:conn=1:seq=3:withdrawn=18C63364
 reject=bgp:conn=1:scope=withdrawn:pattern=18CB0071
 EOF_PEER1
 
-# Run 2 peer (on-exit keep): receives EOR (seq=1), 198.51.100.0/24 (seq=2),
-# rebind announce of 198.51.100.0/24 when a2 exits under on-exit keep (seq=3),
-# then sentinel 192.0.2.0/24 announced by b2 after a2 exits (seq=4, causal wire fence);
-# rejects any withdrawal of 198.51.100.0/24.
+# Run 2 peer (on-exit keep): receives EOR (seq=1), 198.51.100.0/24 (seq=2), then
+# sentinel 192.0.2.0/24 announced by b2 after a2 exits (seq=3, causal wire fence).
+# a2's exit under on-exit keep sends nothing: the rebind replay is an equal selection
+# the final writer keeps without an UPDATE (RFC 4271 Section 9.2), so any UPDATE before
+# the sentinel fails; rejects any withdrawal of 198.51.100.0/24.
 stdin=edge1-keep:terminator=EOF_PEER2
 option=tcp_connections:value=1
 option=asn:value=65002
@@ -55,8 +57,7 @@ option=linger:value=true
 option=established-file:path=edge1-r2.up
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 expect=bgp:conn=1:seq=2:announced=18C63364
-expect=bgp:conn=1:seq=3:announced=18C63364
-expect=bgp:conn=1:seq=4:announced=18C00002
+expect=bgp:conn=1:seq=3:announced=18C00002
 reject=bgp:conn=1:scope=withdrawn:pattern=18C63364
 EOF_PEER2
 
@@ -64,9 +65,9 @@ tmpfs=ep-a1.sh:mode=755:terminator=EOF_A1
 #!/bin/sh
 set -eu
 le test fixture plugin/bus-wait-file edge1-r1.up >/dev/null
-printf 'announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
+printf 'peer * announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
 IFS= read -r _
-printf 'announce route 198.51.100.0/24 next-hop 192.0.2.10\n'
+printf 'peer * announce route 198.51.100.0/24 next-hop 192.0.2.10\n'
 IFS= read -r _
 le test fixture plugin/bus-touch-file a1.ready >/dev/null
 le test fixture plugin/bus-wait-file a1.exit >/dev/null
@@ -77,7 +78,7 @@ tmpfs=ep-b1.sh:mode=755:terminator=EOF_B1
 #!/bin/sh
 set -eu
 le test fixture plugin/bus-wait-file a1.ready >/dev/null
-printf 'announce route 203.0.113.0/24 next-hop 192.0.2.20\n'
+printf 'peer * announce route 203.0.113.0/24 next-hop 192.0.2.20\n'
 IFS= read -r _
 le test fixture plugin/bus-touch-file b1.ready >/dev/null
 while IFS= read -r _; do
@@ -89,7 +90,7 @@ tmpfs=ep-a2.sh:mode=755:terminator=EOF_A2
 #!/bin/sh
 set -eu
 le test fixture plugin/bus-wait-file edge1-r2.up >/dev/null
-printf 'announce route 198.51.100.0/24 next-hop 192.0.2.10\n'
+printf 'peer * announce route 198.51.100.0/24 next-hop 192.0.2.10\n'
 IFS= read -r _
 le test fixture plugin/bus-touch-file a2.ready >/dev/null
 le test fixture plugin/bus-wait-file a2.exit >/dev/null
@@ -100,7 +101,7 @@ tmpfs=ep-b2.sh:mode=755:terminator=EOF_B2
 #!/bin/sh
 set -eu
 le test fixture plugin/bus-wait-file b2.go >/dev/null
-printf 'announce route 192.0.2.0/24 next-hop 192.0.2.20\n'
+printf 'peer * announce route 192.0.2.0/24 next-hop 192.0.2.20\n'
 IFS= read -r _
 le test fixture plugin/bus-touch-file b2.done >/dev/null
 while IFS= read -r _; do
@@ -281,8 +282,8 @@ def run_migrate(extra_env=None):
 default_out = run_migrate()
 if "on-exit keep" not in endpoint_block(default_out, "k"):
     raise SystemExit(f"default: endpoint k missing on-exit keep:\n{default_out}")
-if "on-exit" in endpoint_block(default_out, "w"):
-    raise SystemExit(f"default: endpoint w should omit default on-exit withdraw:\n{default_out}")
+if "on-exit withdraw" not in endpoint_block(default_out, "w"):
+    raise SystemExit(f"default: endpoint w missing explicit on-exit withdraw:\n{default_out}")
 if "on-exit" in endpoint_block(default_out, "v4"):
     raise SystemExit(f"default: endpoint v4 should omit on-exit under default API version:\n{default_out}")
 if "respawn false" not in endpoint_block(default_out, "r"):
@@ -291,10 +292,10 @@ if "respawn false" not in endpoint_block(default_out, "r"):
 v4_out = run_migrate({"exabgp_api_version": "4"})
 if "on-exit keep" not in endpoint_block(v4_out, "k"):
     raise SystemExit(f"v4: endpoint k missing on-exit keep:\n{v4_out}")
-if "on-exit keep" not in endpoint_block(v4_out, "v4"):
-    raise SystemExit(f"v4: endpoint v4 missing on-exit keep under API v4:\n{v4_out}")
-if "on-exit" in endpoint_block(v4_out, "w"):
-    raise SystemExit(f"v4: endpoint w should omit explicit on-exit withdraw:\n{v4_out}")
+if "on-exit" in endpoint_block(v4_out, "v4"):
+    raise SystemExit(f"v4: endpoint v4 should omit unset on-exit even under API v4:\n{v4_out}")
+if "on-exit withdraw" not in endpoint_block(v4_out, "w"):
+    raise SystemExit(f"v4: endpoint w missing explicit on-exit withdraw:\n{v4_out}")
 if "respawn false" not in endpoint_block(v4_out, "r"):
     raise SystemExit(f"v4: endpoint r missing respawn false:\n{v4_out}")
 

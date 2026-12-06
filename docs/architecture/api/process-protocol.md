@@ -3679,13 +3679,19 @@ output around the provider (direct output around a peer's ordinary owner occurs
 only for a sender whose compiled bus filter sets `rib to disable`).
 
 What happens to the routes an external endpoint originated when its process
-exits is the endpoint's `on-exit` leaf: `withdraw`, the default, or `keep`. The
-leaf is read from the process's configuration at exit, by the reactor's
-cleanup of that process (`sourceGenerationCleanup`) and by the participant-exit
-notice (`emitParticipantExit`). The ExaBGP wrapper keeps no ledger of its
-script's routes and decides nothing at exit: it ends with its script, and the
-leaf decides. `ze exabgp migrate` writes `on-exit keep` for an ExaBGP process
-that wrote it, and for one it finds held to API 4 (`resolveEndpointOnExit`).
+exits is decided by `Process.EffectiveOnExit` (`Process.KeepsOnExit`), read at
+exit by the reactor's cleanup of that process (`sourceGenerationCleanup`) and by
+the participant-exit notice (`emitParticipantExit`): an operator-written
+`on-exit` leaf (`keep` or `withdraw`) always wins; otherwise the incarnation's
+latest runtime `ze-plugin-engine:set-exit-disposition` statement applies; when
+neither is set, the default is `withdraw`. The ExaBGP wrapper keeps no ledger of
+its script's routes and decides nothing at exit: when it adopts an ExaBGP API
+version (`keep` for API 4, `withdraw` for API 6), it states that incarnation's
+runtime exit disposition through `set-exit-disposition` before dispatching the
+script's first route, then ends with its script and lets the engine apply
+`EffectiveOnExit`. `ze exabgp migrate` copies `on-exit` verbatim (`keep` and
+`withdraw` alike) and omits the leaf when unset (`resolveEndpointOnExit`).
+<!-- source: internal/component/plugin/process/exit_disposition.go -- Process.EffectiveOnExit, Process.KeepsOnExit -->
 <!-- source: internal/component/bgp/reactor/register_source_lease.go -- sourceGenerationCleanup -->
 <!-- source: internal/component/plugin/server/dispatch.go -- emitParticipantExit -->
 <!-- source: internal/exabgp/migration/migrate_bus.go -- resolveEndpointOnExit -->

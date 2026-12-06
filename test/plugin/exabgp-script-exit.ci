@@ -57,8 +57,10 @@ expect=bgp:conn=1:seq=3:withdrawn=18CB0071
 EOF_PEER2
 
 # Run 3 peer (on-exit keep): EOR (seq=1) -> announce 203.0.113.0/24 (seq=2) ->
-# retained origin receipt rebind replay of 203.0.113.0/24 on s1 exit (seq=3, no withdrawal) ->
-# sentinel 192.0.2.0/24 after s1 stops (seq=4, causal wire fence); rejects withdrawal of 203.0.113.0/24.
+# sentinel 192.0.2.0/24 after s1 stops (seq=3, causal wire fence). s1's exit sends
+# nothing: the retained origin's rebind replay is an equal selection the final writer
+# keeps without an UPDATE (RFC 4271 Section 9.2), so any UPDATE before the sentinel
+# fails, and the reject below forbids a withdrawal of 203.0.113.0/24 for the whole run.
 stdin=edge1-r3:terminator=EOF_PEER3
 option=tcp_connections:value=1
 option=asn:value=65002
@@ -68,8 +70,7 @@ option=linger:value=true
 option=established-file:path=edge1-r3.up
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 expect=bgp:conn=1:seq=2:announced=18CB0071
-expect=bgp:conn=1:seq=3:announced=18CB0071
-expect=bgp:conn=1:seq=4:announced=18C00002
+expect=bgp:conn=1:seq=3:announced=18C00002
 reject=bgp:conn=1:scope=withdrawn:pattern=18CB0071
 EOF_PEER3
 
@@ -80,7 +81,7 @@ tmpfs=s1-respawn.sh:mode=755:terminator=EOF_S1_R1
 set -eu
 printf '%s\n' "$PPID" >> respawn.pids
 le test fixture plugin/bus-wait-file edge1-r1.up >/dev/null
-printf 'announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
+printf 'peer * announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
 IFS= read -r _
 if [ ! -f r1.gen1 ]; then
 	le test fixture plugin/bus-touch-file r1.gen1 >/dev/null
@@ -99,7 +100,7 @@ tmpfs=s1-norespawn.sh:mode=755:terminator=EOF_S1_R2
 set -eu
 printf '%s\n' "$PPID" >> norespawn.pids
 le test fixture plugin/bus-wait-file edge1-r2.up >/dev/null
-printf 'announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
+printf 'peer * announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
 IFS= read -r _
 le test fixture plugin/bus-touch-file r2.gen1 >/dev/null
 le test fixture plugin/bus-wait-file exit2.go >/dev/null
@@ -111,7 +112,7 @@ tmpfs=s1-keep.sh:mode=755:terminator=EOF_S1_R3
 #!/bin/sh
 set -eu
 le test fixture plugin/bus-wait-file edge1-r3.up >/dev/null
-printf 'announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
+printf 'peer * announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
 IFS= read -r _
 le test fixture plugin/bus-touch-file r3.gen1 >/dev/null
 le test fixture plugin/bus-wait-file exit3.go >/dev/null
@@ -123,7 +124,7 @@ tmpfs=fence-r3.sh:mode=755:terminator=EOF_FENCE3
 #!/bin/sh
 set -eu
 le test fixture plugin/bus-wait-file fence3.go >/dev/null
-printf 'announce route 192.0.2.0/24 next-hop 192.0.2.20\n'
+printf 'peer * announce route 192.0.2.0/24 next-hop 192.0.2.20\n'
 IFS= read -r _
 le test fixture plugin/bus-touch-file fence3.done >/dev/null
 while IFS= read -r _; do

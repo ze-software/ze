@@ -28,6 +28,8 @@
 # U2/U3: U1 plus MULTI_EXIT_DISC 80040400000002 / 80040400000003
 # F: U1 without COMMUNITY, NLRI 180A0001
 
+# Linux-only: static `next { interface lo { } }` resolves loopback `lo` via netlink so bgp-rib resolves NEXT_HOP 1.1.1.1 per RFC 4271 Section 9.1.2.1.
+option=needs-linux
 option=timeout:value=60s
 
 # A's End-of-RIB is required before the stages route: the stages script waits
