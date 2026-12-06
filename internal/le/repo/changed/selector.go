@@ -220,10 +220,17 @@ type packageGraph struct {
 	dirOf map[string]string
 	// pathOf maps a repo-relative directory to its import path.
 	pathOf map[string]string
-	// importers maps an import path to the packages importing it, the imports of
-	// their test files included. A test-only importer is a package whose tests
-	// exercise the changed code, which is what a retest set exists to find.
+	// importers maps an import path to the packages whose compiled (non-test)
+	// files import it. A change reaches every package that links the importer,
+	// so the reverse walk continues from each one.
 	importers map[string][]string
+	// testImporters maps an import path to the packages whose test files
+	// (TestImports, XTestImports) import it. A test-only importer is a package
+	// whose tests exercise the changed code, which is what a retest set exists
+	// to find. The walk selects it and stops there: a package that imports it
+	// links its compiled files and never its test files, so the change does not
+	// reach that package through this edge.
+	testImporters map[string][]string
 }
 
 // changeSet is the selector's answer.
@@ -774,11 +781,13 @@ type packageError struct {
 // With -e, a successful command may still report only a pattern and its error.
 func parsePackageGraph(root, listing string) (*packageGraph, error) {
 	graph := &packageGraph{
-		dirOf:     map[string]string{},
-		pathOf:    map[string]string{},
-		importers: map[string][]string{},
+		dirOf:         map[string]string{},
+		pathOf:        map[string]string{},
+		importers:     map[string][]string{},
+		testImporters: map[string][]string{},
 	}
 	imports := map[string][]string{}
+	testImports := map[string][]string{}
 	decoder := json.NewDecoder(strings.NewReader(listing))
 	for {
 		var record packageRecord
@@ -824,25 +833,32 @@ func parsePackageGraph(root, listing string) (*packageGraph, error) {
 		}
 		graph.dirOf[importPath] = rel
 		graph.pathOf[rel] = importPath
-		dependencies := slices.Grow(record.Imports, len(record.TestImports)+len(record.XTestImports))
-		dependencies = append(dependencies, record.TestImports...)
-		imports[importPath] = append(dependencies, record.XTestImports...)
+		imports[importPath] = record.Imports
+		testDependencies := slices.Grow(record.TestImports, len(record.XTestImports))
+		testImports[importPath] = append(testDependencies, record.XTestImports...)
 	}
 	if len(graph.dirOf) == 0 {
 		return nil, errors.New("go list reported no package at all")
 	}
 
-	// An import naming no listed package is standard library or vendored
-	// third-party code, and neither has first-party importers to retest.
+	invertImports(graph, imports, graph.importers)
+	invertImports(graph, testImports, graph.testImporters)
+	return graph, nil
+}
+
+// invertImports records, for each first-party package an entry of imports
+// names, the package that imports it, into importers. An import naming no
+// listed package is standard library or vendored third-party code, and neither
+// has first-party importers to retest.
+func invertImports(graph *packageGraph, imports, importers map[string][]string) {
 	for importPath, imported := range imports {
 		for _, dependency := range imported {
 			if _, ok := graph.dirOf[dependency]; !ok {
 				continue
 			}
-			graph.importers[dependency] = append(graph.importers[dependency], importPath)
+			importers[dependency] = append(importers[dependency], importPath)
 		}
 	}
-	return graph, nil
 }
 
 // uncompiledTreeReaders answers virtual package roots whose Go files no unit
@@ -923,26 +939,35 @@ func expandPackages(graph *packageGraph, seeds []string, opts selectorOptions) [
 
 // reverseWalk returns every package reachable from the seeds by following
 // importers, up to depth levels. Depth 1 is the seeds plus their direct
-// importers. The walk is bounded by depth AND by the visited set, so a cycle in
-// the graph cannot extend it.
+// importers. A compiled importer is selected and walked on from; a test
+// importer is selected and never walked on from (packageGraph.testImporters).
+// The walk is bounded by depth AND by the expanded set, so a cycle in the
+// graph cannot extend it. A package first met as a test importer is still
+// walked on from when a later level meets it as a compiled importer.
 func reverseWalk(graph *packageGraph, seeds []string, depth int) map[string]bool {
-	visited := map[string]bool{}
+	selected := map[string]bool{}
+	expanded := map[string]bool{}
 	frontier := make([]string, 0, len(seeds))
 	for _, seed := range seeds {
-		if visited[seed] {
+		if expanded[seed] {
 			continue
 		}
-		visited[seed] = true
+		expanded[seed] = true
+		selected[seed] = true
 		frontier = append(frontier, seed)
 	}
 	for range depth {
 		var next []string
 		for _, importPath := range frontier {
+			for _, importer := range graph.testImporters[importPath] {
+				selected[importer] = true
+			}
 			for _, importer := range graph.importers[importPath] {
-				if visited[importer] {
+				if expanded[importer] {
 					continue
 				}
-				visited[importer] = true
+				expanded[importer] = true
+				selected[importer] = true
 				next = append(next, importer)
 			}
 		}
@@ -951,7 +976,7 @@ func reverseWalk(graph *packageGraph, seeds []string, depth int) map[string]bool
 		}
 		frontier = next
 	}
-	return visited
+	return selected
 }
 
 // difference returns the members of wide that narrow does not hold, sorted.

@@ -104,13 +104,15 @@ func TestPackageGraphOwnsItsModuleEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load isolated graph: %v", err)
 	}
-	for dependency, importer := range map[string]string{
-		"example.com/fixture/core": "example.com/fixture/mid",
-		"example.com/fixture/ssh":  "example.com/fixture/mid",
-		"example.com/fixture/bgp":  "example.com/fixture/mid",
-	} {
-		if !slices.Contains(graph.importers[dependency], importer) {
-			t.Errorf("lost direct or test edge %s <- %s: %v", dependency, importer, graph.importers[dependency])
+	if !slices.Contains(graph.importers["example.com/fixture/core"], "example.com/fixture/mid") {
+		t.Errorf("lost direct edge core <- mid: %v", graph.importers["example.com/fixture/core"])
+	}
+	for _, dependency := range []string{"example.com/fixture/ssh", "example.com/fixture/bgp"} {
+		if !slices.Contains(graph.testImporters[dependency], "example.com/fixture/mid") {
+			t.Errorf("lost test edge %s <- mid: %v", dependency, graph.testImporters[dependency])
+		}
+		if slices.Contains(graph.importers[dependency], "example.com/fixture/mid") {
+			t.Errorf("test-only edge %s <- mid recorded as a compiled import", dependency)
 		}
 	}
 	if !slices.Contains(graph.importers["example.com/fixture/ssh"], "example.com/fixture/hub") {
