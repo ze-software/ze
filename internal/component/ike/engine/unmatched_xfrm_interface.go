@@ -148,12 +148,20 @@ func xfrmInterfaceExemptions(facts xfrmInterfaceFacts) []dataplane.SPParams {
 // SPD needs its own entry: the if_id 0 catch-all is never consulted for a packet
 // looked up at the interface's if_id.
 //
-// It discards under both values of `unmatched`. A BYPASS at an interface if_id
+// Every entry it builds discards, under both values of `unmatched`. A BYPASS at an interface if_id
 // carries no cleartext: xfrmi_xmit drops a packet whose lookup returns no state, and
 // __xfrm_policy_check rejects a tunnel-mode packet a template-free entry matched, so a
 // bypass entry would be listed as bypass while the kernel drops what it matches.
 // Ranked at dataplane.PriorityUnmatched, it sits below every Child SA policy of the
 // interface (dataplane.PriorityChildSA), which the kernel searches first.
+//
+// The fwd entries are built here but not installed when the backend carries a
+// namespace FWD default (interfaceForwardDefault; the XFRM backend always does):
+// an explicit fwd entry at the interface's if_id would stop the kernel looking up the
+// payload of a forwarded ICMP error before the default applies. The fwd verdict at the
+// interface is then the namespace default's, which ApplyForwardDefault sets from
+// `unmatched`: block under discard, accept under bypass. Only in and out discard
+// under both values there.
 func interfaceSPDCatchAll(ifID uint32) []dataplane.SPParams {
 	out := make([]dataplane.SPParams, 0, len(spdFamilies)*len(unmatchedDirections))
 	for _, family := range spdFamilies {

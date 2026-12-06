@@ -43,6 +43,12 @@ const (
 	spdExemptionPriority = "4294967294"
 	// xfrmActionBlock is iproute2's word for XFRM_POLICY_BLOCK after "action".
 	xfrmActionBlock = "block"
+	// xfrmDefaultFwdLabel is the label of the FWD line `ip xfrm policy getdefault`
+	// prints (" fwd: %s\n", xfrm_policy_default_print, ip/xfrm_policy.c).
+	xfrmDefaultFwdLabel = "fwd:"
+	// xfrmDefaultBlock is iproute2's word for XFRM_USERPOLICY_BLOCK on that line
+	// (xfrm_policy_to_str, ip/xfrm_policy.c).
+	xfrmDefaultBlock = "block"
 	// xfrmStatOutPolBlock is the /proc/net/xfrm_stat counter xfrm_lookup_with_ifid
 	// raises when a BLOCK policy decides an outbound packet.
 	xfrmStatOutPolBlock = "XfrmOutPolBlock"
@@ -63,7 +69,14 @@ const (
 //     it to vti0's SPD, where the Child SA policy protects it. A Ze built without them
 //     loses every Ze-initiated packet here.
 //  2. vti0's SPD at if_id 0x7 holds its own final entry: a BLOCK at the last priority
-//     in, out and fwd for both families.
+//     in and out for both families, and no fwd entry there. The fwd final disposition
+//     is the namespace FWD default, which Ze sets to block under `unmatched discard`
+//     (interfaceForwardDefault and ApplyForwardDefault, internal/component/ike): an
+//     explicit fwd entry at the if_id would decide a forwarded ICMP error before
+//     xfrm_in_fwd_icmp reads its payload, and the default covers every if_id's fwd
+//     lookup (docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md, the forwarded ICMP
+//     errors section). So the checker requires `ip xfrm policy getdefault` to read
+//     fwd block.
 //  3. A packet routed into vti0 outside every selector is dropped inside vti0's SPD:
 //     every echo is lost, vti0's tx_errors rises (xfrmi_xmit counts a failed
 //     xfrm_lookup_with_ifid, net/xfrm/xfrm_interface_core.c) and XfrmOutPolBlock rises
@@ -108,6 +121,13 @@ func checkVTIUnmatchedDiscardInterfaceSPD(ctx context.Context, lab *scenarioLab)
 	}
 	if err := requireInterfaceSPDCatchAll(parseXFRMBlocks(policies), vtiIPv6IfID); err != nil {
 		return fmt.Errorf("ze: %w; ip xfrm policy:\n%s", err, interoplab.OutputExcerpt(policies))
+	}
+	defaults, err := lab.exec(ctx, zePeer, "ip", xfrmCommand, "policy", "getdefault")
+	if err != nil {
+		return fmt.Errorf("ze: read the namespace XFRM default policies with `ip xfrm policy getdefault`: %w", err)
+	}
+	if err := requireForwardDefaultBlock(defaults); err != nil {
+		return fmt.Errorf("ze: %w; ip xfrm policy getdefault:\n%s", err, interoplab.OutputExcerpt(defaults))
 	}
 	return lab.spdDropsOutsideSelectors(ctx)
 }
@@ -240,12 +260,15 @@ func parseXFRMStat(output, name string) (uint64, error) {
 }
 
 // requireInterfaceSPDCatchAll refuses unless the SPD at ifID holds its final entry: a
-// BLOCK at the last priority for each of in, out and fwd, from and to the wildcard of
-// each family.
+// BLOCK at the last priority for each of in and out, from and to the wildcard of each
+// family, exactly once. A final entry in fwd is refused: Ze closes fwd with the
+// namespace FWD default instead (interfaceForwardDefault,
+// internal/component/ike/engine/unmatched_xfrm_interface.go), which
+// requireForwardDefaultBlock judges.
 func requireInterfaceSPDCatchAll(blocks []xfrmBlock, ifID string) error {
 	want := map[string]int{}
 	for _, wildcard := range []string{"0.0.0.0/0", vtiIPv6Wildcard} {
-		for _, direction := range []string{xfrmDirIn, xfrmDirOut, xfrmDirFwd} {
+		for _, direction := range []string{xfrmDirIn, xfrmDirOut} {
 			want[wildcard+" "+direction] = 0
 		}
 	}
@@ -270,6 +293,11 @@ func requireInterfaceSPDCatchAll(blocks []xfrmBlock, ifID string) error {
 		if block.source != block.target {
 			return fmt.Errorf("the final %s entry of the SPD at if_id %s selects src %s dst %s, want one wildcard", direction, ifID, block.source, block.target)
 		}
+		if direction == xfrmDirFwd {
+			return fmt.Errorf("the SPD at if_id %s holds a final fwd entry %s; Ze closes fwd with the namespace FWD default "+
+				"(interfaceForwardDefault), and an explicit entry here would decide a forwarded ICMP error before its payload lookup",
+				ifID, block.source)
+		}
 		key := block.source + " " + direction
 		if _, known := want[key]; !known {
 			return fmt.Errorf("the SPD at if_id %s holds an unexpected final entry %s", ifID, key)
@@ -280,6 +308,35 @@ func requireInterfaceSPDCatchAll(blocks []xfrmBlock, ifID string) error {
 		if count != 1 {
 			return fmt.Errorf("the SPD at if_id %s holds %d final entries %s, want 1", ifID, count, key)
 		}
+	}
+	return nil
+}
+
+// requireForwardDefaultBlock refuses unless an `ip xfrm policy getdefault` dump holds
+// exactly one fwd line and it reads block: the namespace FWD default, which closes the
+// fwd lookup of every SPD, the interface SPD at its if_id included (the kernel reads
+// policy_default only after every lookup found no policy). Ze sets it under
+// `unmatched discard` (ApplyForwardDefault, internal/component/ike/dataplane).
+func requireForwardDefaultBlock(output string) error {
+	var values []string
+	for line := range strings.SplitSeq(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if fields[0] != xfrmDefaultFwdLabel {
+			continue
+		}
+		if len(fields) != 2 {
+			return fmt.Errorf("the namespace FWD default line %q is not `fwd: <action>`", line)
+		}
+		values = append(values, fields[1])
+	}
+	if len(values) != 1 {
+		return fmt.Errorf("ip xfrm policy getdefault printed %d fwd lines, want 1", len(values))
+	}
+	if values[0] != xfrmDefaultBlock {
+		return fmt.Errorf("the namespace FWD default is %q, want %s under `unmatched discard`", values[0], xfrmDefaultBlock)
 	}
 	return nil
 }

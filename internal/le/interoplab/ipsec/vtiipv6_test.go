@@ -69,23 +69,18 @@ func TestRequireIPv6PoliciesOnIfID(t *testing.T) {
 	}
 }
 
-// vtiInterfaceCatchAllDump is the final entry Ze installs at vti0's if_id since the SPD
-// selection work, as iproute2 printed it in the lab: a BLOCK at the last priority for
-// in, out and fwd, in both families.
+// vtiInterfaceCatchAllDump is the final entry Ze installs at vti0's if_id, in the shape
+// iproute2 prints it: a BLOCK at the last priority for in and out, in both families.
+// fwd has no entry at the if_id: the XFRM backend closes it with the namespace FWD
+// default (interfaceForwardDefault, internal/component/ike/engine).
 const vtiInterfaceCatchAllDump = `src 0.0.0.0/0 dst 0.0.0.0/0
 	dir in action block priority 4294967295
-	if_id 0x7
-src 0.0.0.0/0 dst 0.0.0.0/0
-	dir fwd action block priority 4294967295
 	if_id 0x7
 src 0.0.0.0/0 dst 0.0.0.0/0
 	dir out action block priority 4294967295
 	if_id 0x7
 src ::/0 dst ::/0
 	dir in action block priority 4294967295
-	if_id 0x7
-src ::/0 dst ::/0
-	dir fwd action block priority 4294967295
 	if_id 0x7
 src ::/0 dst ::/0
 	dir out action block priority 4294967295

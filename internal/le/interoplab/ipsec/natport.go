@@ -122,10 +122,13 @@ func checkRealNATPortTranslatedEAPZeResponder(ctx context.Context, lab *scenario
 // responderEAPTLS12RefusalFacts are the parts of ze's refusal line
 // (eapTLS12ExportRefused, internal/core/eap/eap_tls.go) the scenario requires: the
 // refused export, the peer, the version, the missing extension and crypto/tls's own
-// sentence, so a different failure cannot pass as this refusal.
+// sentence, so a different failure cannot pass as this refusal. The peer is named by
+// its RFC 5216 Section 5.2 Peer-Id (certificatePrimaryID): the client certificate
+// (pki/server.pem) carries subjectAltName DNS:swan-eap-client, so the SAN, never the
+// Subject DN, is the name.
 var responderEAPTLS12RefusalFacts = [...]string{
 	"cannot export the RFC 5216 Section 2.3 MSK",
-	"for peer CN=swan-eap-client",
+	"for peer swan-eap-client",
 	"on TLS 1.2",
 	"RFC 7627 extended master secret",
 	"crypto/tls: ExportKeyingMaterial is unavailable",

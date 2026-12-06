@@ -3622,8 +3622,13 @@ to fd00:db8:2::/64 to `vti0` (if_id 7); strongSwan's child names the same pairs,
 IPv4 and IPv6 to cross the tunnel both ways, each Ze-initiated round trip counted
 by all four simplex SAs: Linux looks Ze's packet up at if_id 0 first, where the
 DISCARD catch-all would drop it, so only the selection entries hand it to `vti0`'s
-SPD. It requires `vti0`'s SPD to hold a BLOCK at priority 4294967295 in, out and
-fwd for both families. Last it pings 10.255.9.1 and fd00:db8:9::1, which ze.conf
+SPD. It requires `vti0`'s SPD to hold exactly one BLOCK at priority 4294967295 in
+and out for each family, and no fwd entry at its if_id: the XFRM backend closes fwd
+with the namespace FWD default instead (`interfaceForwardDefault`), because an
+explicit fwd entry there would decide a forwarded ICMP error before
+`xfrm_in_fwd_icmp` reads its payload, and the default covers every if_id's fwd
+lookup. So it also requires `ip xfrm policy getdefault` to print one `fwd: block`
+line. Last it pings 10.255.9.1 and fd00:db8:9::1, which ze.conf
 routes into `vti0` outside every selector: every echo must be lost, `vti0`'s
 `tx_errors` must rise (`xfrmi_xmit` counts the failed lookup), and
 `XfrmOutPolBlock` must rise, so the drop happened inside `vti0`'s SPD rather than
@@ -3656,7 +3661,7 @@ fail at the zero count. Removing the guard alone is not that break: the source
 exemption waits for its guard, so the leak path itself would be missing and the run
 would stop at the leak-path check instead.
 
-<!-- source: internal/le/interoplab/ipsec/vtispd.go -- checkVTIUnmatchedDiscardInterfaceSPD, spdDropsOutsideSelectors, requireInterfaceSPDCatchAll, checkVTIIPv6TunnelSourceNoCleartextLeak, leakWANPath, leakPathExists, wanCounter -->
+<!-- source: internal/le/interoplab/ipsec/vtispd.go -- checkVTIUnmatchedDiscardInterfaceSPD, spdDropsOutsideSelectors, requireInterfaceSPDCatchAll, requireForwardDefaultBlock, checkVTIIPv6TunnelSourceNoCleartextLeak, leakWANPath, leakPathExists, wanCounter -->
 <!-- source: internal/le/interoplab/ipsec/checkers.go -- networkIPv6 -->
 <!-- source: internal/le/interoplab/ipsec/vtispd.go -- leakWANLink -->
 <!-- source: test/interop-ipsec/scenarios/vti-unmatched-discard-interface-spd/ze.conf -- unmatched discard, routes outside the selectors -->
