@@ -633,7 +633,10 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 				if entry == nil {
 					return false, nil
 				}
-				if !item.selected.owns(entry.selection) {
+				if !entry.hasSelection() {
+					return false, nil
+				}
+				if !item.selected.owns(*entry.selection) {
 					return false, nil
 				}
 				if entry.selection.revision > item.selected.output.revision {
@@ -670,7 +673,7 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 		// output also has no received source. The actual selection owner is
 		// recorded under this same final socket/table lock. Manual API writes
 		// carry no registry restriction and keep their existing semantics.
-		if item != nil && item.registryRetirement && entry != nil && entry.selection.owner.Done() != nil {
+		if item != nil && item.registryRetirement && entry.hasSelection() {
 			return false, nil
 		}
 		own := item != nil && item.ownRouteWithdrawal
@@ -680,7 +683,7 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 		if own && entry.owner.source != nil {
 			return false, nil // Another source's route, which this request does not name.
 		}
-		if own && entry.selection.owner.Done() != nil {
+		if own && entry.hasSelection() {
 			return false, nil // RIB-selected local output, which a non-stale unowned removal does not name.
 		}
 		if w.owesWithdrawal(key, entry) {
@@ -692,7 +695,7 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 	}
 	if readable && w.holdsLocal(key, entry, raw, sig) {
 		if selected := w.selectedRepeat; selected != nil {
-			if selected.owns(entry.selection) {
+			if entry.hasSelection() && selected.owns(*entry.selection) {
 				if entry.selection.revision > selected.output.revision {
 					return false, errSelectedRevision
 				}
@@ -1350,6 +1353,7 @@ func (w *adjOutWrite) record(body []byte) error {
 			}
 		}
 	}
+	w.table.maybeReclaimLocked()
 	return nil
 }
 
@@ -1395,7 +1399,7 @@ func (w *adjOutWrite) recordDeletion(key adjOutKey) {
 	delete(w.table.routes, key)
 	if entry != nil {
 		w.table.outputCut++
-		if entry.selection.owner.Done() != nil {
+		if entry.hasSelection() {
 			w.table.dropSelected(key, entry.selection.key)
 		}
 		// The entry's last read is above: keepReleased and releasePath copy

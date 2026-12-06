@@ -103,7 +103,7 @@ func (a *reactorAPIAdapter) withdrawPeerAdvertised(ctx context.Context, peer *Pe
 	for i := range batches {
 		if onlyUnselected {
 			var output rpc.UpdateRouteOutput
-			err = a.writeWithdrawNLRIBatch(ctx, []*Peer{peer}, batches[i], sender, &output)
+			err = a.writeWithdrawNLRIBatch(ctx, []*Peer{peer}, &batches[i], sender, &output)
 		} else {
 			err = a.WithdrawNLRIBatch(ctx, target, batches[i], sender)
 		}
@@ -136,7 +136,7 @@ func (a *adjRIBOut) snapshotWithdrawalBatches(session *Session, only family.Fami
 	byFamily := make(map[family.Family]int)
 	var batches []bgptypes.NLRIBatch
 	for key, entry := range a.routes {
-		if onlyUnselected && entry.selection.owner.Done() != nil {
+		if onlyUnselected && entry.hasSelection() {
 			continue
 		}
 		fam := key.path.family

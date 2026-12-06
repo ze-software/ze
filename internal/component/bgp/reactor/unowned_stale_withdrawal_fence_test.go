@@ -53,7 +53,7 @@ func snapshotAdjOutRoute(t *testing.T, table *adjRIBOut, fam family.Family, raw 
 		present:      true,
 		revision:     entry.revision,
 		hasSource:    entry.owner.source != nil,
-		selectedLive: entry.selection.owner.Done() != nil,
+		selectedLive: entry.hasSelection(),
 	}
 }
 
@@ -71,7 +71,7 @@ func markAdjOutRouteSelected(t *testing.T, table *adjRIBOut, fam family.Family, 
 	table.setSelected(key, entry, selectedOutput{owner: owner, key: key.path, revision: 1})
 }
 
-func seedDirectLocalBatch(t *testing.T, f *staleChangeFixture, batch bgptypes.NLRIBatch) uint64 {
+func seedDirectLocalBatch(t *testing.T, f *staleChangeFixture, batch *bgptypes.NLRIBatch) uint64 {
 	t.Helper()
 	facts := announceFactsFor(f.peer, batch.Family, netip.MustParseAddr(unownedFenceNextHopV4), false, f.peer.negotiated.Load())
 	seed, err := f.a.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen), batch, facts)
@@ -118,7 +118,7 @@ func TestUnownedStaleWithdrawalSparesFresherOriginatedRoute(t *testing.T) {
 		// Replace A (10.0.0.0/24) with fresher locally originated route B (MED=200).
 		batchB := staleReadvertiseBatch(t)
 		batchB.Attrs.SetMED(200)
-		revB := seedDirectLocalBatch(t, f, batchB)
+		revB := seedDirectLocalBatch(t, f, &batchB)
 		require.Greater(t, revB, revA)
 
 		if selectedLocal {
@@ -147,7 +147,7 @@ func TestUnownedStaleWithdrawalSparesFresherOriginatedRoute(t *testing.T) {
 
 		before := len(f.conn.written())
 		sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			unownedBatch, netip.MustParseAddr(unownedFenceNextHopV4), false, f.peer.negotiated.Load())
+			&unownedBatch, netip.MustParseAddr(unownedFenceNextHopV4), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Zero(t, sent, "unowned stale withdrawal must fail closed without emitting")
 		require.Equal(t, before, len(f.conn.written()), "unowned stale withdrawal must emit zero wire bytes")
@@ -162,7 +162,7 @@ func TestUnownedStaleWithdrawalSparesFresherOriginatedRoute(t *testing.T) {
 		ownedBatch.SentOwnerMessage = revB
 		beforeOwned := len(f.conn.written())
 		sent, err = f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			ownedBatch, netip.MustParseAddr(unownedFenceNextHopV4), false, f.peer.negotiated.Load())
+			&ownedBatch, netip.MustParseAddr(unownedFenceNextHopV4), false, f.peer.negotiated.Load())
 		require.NoError(t, err)
 		require.Equal(t, 1, sent, "owned stale withdrawal with exact receipt revB must withdraw B")
 		bodies := updateBodies(t, f.conn.written()[beforeOwned:])
@@ -270,7 +270,7 @@ func TestUnownedStalePolicyRemovalSparesFresherOriginatedRoute(t *testing.T) {
 			// 1) Unowned stale batch (SentOwnerMessage == 0) must emit zero withdrawal for A.
 			before := len(aigpSocketBodies(t, f.conn))
 			sent, err := adapter.sendStaleReadvertiseUnit(t.Context(), announceTarget{peer: f.destination, session: f.destination.session},
-				batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
+				&batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
 			written := aigpSocketBodies(t, f.conn)[before:]
 
 			if tc.failNormalization {
@@ -300,7 +300,7 @@ func TestUnownedStalePolicyRemovalSparesFresherOriginatedRoute(t *testing.T) {
 			owned.SentOwnerMessage = revB
 			beforeOwned := len(aigpSocketBodies(t, f.conn))
 			sent, err = adapter.sendStaleReadvertiseUnit(t.Context(), announceTarget{peer: f.destination, session: f.destination.session},
-				owned, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
+				&owned, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
 			if tc.failNormalization {
 				require.False(t, sent)
 				require.ErrorIs(t, err, errStaleReadvertiseBuildFailed)
@@ -357,7 +357,7 @@ func TestOwnRoutePolicyRemovalSparesSelectedLocal(t *testing.T) {
 		batch := staleReadvertiseBatch(t)
 		batch.Stale = 0
 		batch.NLRIs = []nlri.NLRI{wn}
-		return seedDirectLocalBatch(t, f, batch)
+		return seedDirectLocalBatch(t, f, &batch)
 	}
 
 	revSelected := seedPrefix(selectedWire)
@@ -455,7 +455,7 @@ func TestUnownedStaleExplicitWithdrawalInModifyBodySparesRoutes(t *testing.T) {
 		facts := announceFactsFor(f.destination, batch.Family, netip.MustParseAddr(unownedFenceNextHopV4), false, f.destination.negotiated.Load())
 		before := len(aigpSocketBodies(t, f.conn))
 		sent, sendErr := adapter.sendStaleReadvertiseUnit(t.Context(), announceTarget{peer: f.destination, session: f.destination.session},
-			batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
+			&batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
 		require.NoError(t, sendErr)
 		require.True(t, sent)
 
@@ -518,7 +518,7 @@ func TestUnownedStaleExplicitWithdrawalInModifyBodySparesRoutes(t *testing.T) {
 		facts := announceFactsFor(f.destination, batch.Family, global, false, f.destination.negotiated.Load())
 		before := len(aigpSocketBodies(t, f.conn))
 		sent, sendErr := adapter.sendStaleReadvertiseUnit(t.Context(), announceTarget{peer: f.destination, session: f.destination.session},
-			batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
+			&batch, facts, message.MaxMsgLen, make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen))
 		require.NoError(t, sendErr)
 		require.True(t, sent)
 

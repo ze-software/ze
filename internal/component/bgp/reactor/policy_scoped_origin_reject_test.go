@@ -162,7 +162,7 @@ func announceDirectScopeControl(t *testing.T, recipient *lowLivePeer, prefix net
 	table.mu.Lock()
 	entry := table.routes[adjOutKey{path: path}]
 	recorded := table.session == session && entry != nil
-	selected := entry != nil && entry.selection.owner.Done() != nil
+	selected := entry.hasSelection()
 	table.mu.Unlock()
 	require.True(t, recorded, "the real writer must record the direct route on the recipient session")
 	require.False(t, selected, "this route must exercise the unselected withdrawal path")

@@ -30,10 +30,10 @@ type selectedSlots struct {
 // be returned to the table's slot pool. A nonselected replacement drops its
 // predecessor's index membership in the same final writer transaction.
 func (table *adjRIBOut) setSelected(key adjOutKey, entry *adjRIBOutRoute, next selectedOutput) {
-	if entry.selection.owner.Done() != nil {
+	if entry.hasSelection() {
 		table.dropSelected(key, entry.selection.key)
 	}
-	entry.selection = next
+	entry.setSelection(next)
 	if next.owner.Done() == nil {
 		return
 	}
@@ -110,7 +110,10 @@ func (table *adjRIBOut) checkSelectedRevision(session *Session, work *selectedWr
 		if entry == nil {
 			return errAdjOutProvenance
 		}
-		if work.owns(entry.selection) {
+		if !entry.hasSelection() {
+			continue
+		}
+		if work.owns(*entry.selection) {
 			if entry.selection.revision > work.output.revision {
 				return errSelectedRevision
 			}

@@ -26,6 +26,9 @@ func (p *Peer) retireOrdinaryLearned(ctx context.Context, session *Session) erro
 	}
 	var owners []plugin.SelectedOwner
 	for _, entry := range p.adjOut.routes {
+		if !entry.hasSelection() {
+			continue
+		}
 		if entry.selection.kind != filterapi.ExportOrdinaryLearned {
 			continue
 		}

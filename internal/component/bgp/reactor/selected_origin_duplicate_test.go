@@ -51,10 +51,11 @@ func selectedOriginInstalledAttempt(t *testing.T, f *selectedOriginFixture, rout
 	entry := f.peer.adjOut.routes[slots.first]
 	require.NotNil(t, entry)
 	require.Nil(t, entry.owner.source, "this advertisement is locally originated")
-	require.True(t, f.owner.SameIncarnation(entry.selection.owner))
-	require.Equal(t, key, entry.selection.key)
-	require.Equal(t, revision, entry.selection.revision)
-	return entry.selection.attempt
+	sel := entry.selectionValue()
+	require.True(t, f.owner.SameIncarnation(sel.owner))
+	require.Equal(t, key, sel.key)
+	require.Equal(t, revision, sel.revision)
+	return sel.attempt
 }
 
 // A basic-only peer requests and receives the installed route on its original

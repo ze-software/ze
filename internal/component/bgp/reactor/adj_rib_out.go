@@ -70,7 +70,14 @@ type adjRIBOut struct {
 	// owed/contested/tombstone/released/PATHS-LIMIT changes). Never wraps or
 	// resets on a live session; invalidates when the session retires.
 	outputCut uint64
-	pending   bool
+	// peakRoutes, peakTombstones and peakOwed record high-water map sizes since
+	// the last empty-table reclaim or session reset so maybeReclaimLocked can
+	// free oversized Go map bucket arrays once a table drains after a mass
+	// withdrawal without thrashing small steady-state cycles.
+	peakRoutes     int
+	peakTombstones int
+	peakOwed       int
+	pending        bool
 	// suppressed counts the routes this peer was NOT sent because it already
 	// held them. A suppression and a drop are different outcomes and an operator
 	// must be able to tell them apart (ai/rules/principles.md), so the count is
@@ -208,6 +215,9 @@ func (a *adjRIBOut) owe(key adjOutKey, session *Session, fam family.Family, raw 
 	record := &adjOutOwed{session: session, family: fam, nlri: append([]byte(nil), raw...),
 		done: make(chan struct{})}
 	a.owed[key] = record
+	if len(a.owed) > a.peakOwed {
+		a.peakOwed = len(a.owed)
+	}
 	a.outputCut++
 	return record
 }
@@ -350,6 +360,10 @@ func (a *adjRIBOut) removeOwed(key adjOutKey, record *adjOutOwed) {
 		return
 	}
 	delete(a.owed, key)
+	if len(a.owed) == 0 && a.peakOwed >= adjRIBOutReclaimThreshold {
+		a.owed = nil
+		a.peakOwed = 0
+	}
 	a.outputCut++
 	close(record.done)
 }
@@ -365,6 +379,7 @@ func (a *adjRIBOut) dropOwed() {
 		close(record.done)
 	}
 	a.owed = nil
+	a.peakOwed = 0
 }
 
 // adjOutKey adds presence to fwdPathKey: identifier zero is a valid identifier.
@@ -425,12 +440,17 @@ func (a *adjRIBOut) releasePath(key *adjOutKey, entry *adjRIBOutRoute) {
 // digest as evidence for a live copy of the same original UPDATE. Local,
 // selected and initial advertisements keep exact NLRI when the semantic key
 // loses wire information (labels, framing, or noncanonical prefix bits).
+//
+// selection is a pointer rather than an inline 144-byte selectedOutput so
+// RS-forwarded and local-unselected routes keep selection nil with zero
+// allocation, halving per-route memory footprint. Pointer-bearing fields sit
+// first to minimize GC ptrdata scanning.
 type adjRIBOutRoute struct {
-	owner        adjOutPath
-	selection    selectedOutput
-	revision     uint64
 	signature    []byte
 	exactNLRI    []byte
+	selection    *selectedOutput
+	owner        adjOutPath
+	revision     uint64
 	initialRelay bool
 	// contested is sticky: some candidate other than this owner reached the
 	// writer for the key since the entry was installed (another source's
@@ -440,12 +460,53 @@ type adjRIBOutRoute struct {
 	contested bool
 }
 
+// hasSelection reports whether this route slot carries a RIB-selected output.
+func (r *adjRIBOutRoute) hasSelection() bool {
+	return r != nil && r.selection != nil && r.selection.owner.Done() != nil
+}
+
+// selectionValue returns the slot's selectedOutput, or the zero value when the
+// route was written by a non-selected rail.
+func (r *adjRIBOutRoute) selectionValue() selectedOutput {
+	if r == nil {
+		return selectedOutput{}
+	}
+	if r.selection == nil {
+		return selectedOutput{}
+	}
+	return *r.selection
+}
+
+// setSelection stores next on the slot, allocating a selectedOutput only when
+// next carries a selecting owner and releasing the pointer otherwise.
+func (r *adjRIBOutRoute) setSelection(next selectedOutput) {
+	if next.owner.Done() == nil {
+		r.clearSelection()
+		return
+	}
+	if r.selection == nil {
+		r.selection = new(selectedOutput)
+	}
+	*r.selection = next
+}
+
+// clearSelection drops any selectedOutput attached to the slot.
+func (r *adjRIBOutRoute) clearSelection() {
+	if r == nil {
+		return
+	}
+	r.selection = nil
+}
+
 // tombstone notes a deleted source-owned key. MUST be called with mu held.
 func (a *adjRIBOut) tombstone(key adjOutKey) {
 	if a.tombstones == nil {
 		a.tombstones = make(map[adjOutKey]struct{})
 	}
 	a.tombstones[key] = struct{}{}
+	if len(a.tombstones) > a.peakTombstones {
+		a.peakTombstones = len(a.tombstones)
+	}
 	a.outputCut++
 }
 
@@ -488,9 +549,85 @@ func (a *adjRIBOut) clearRoutes() {
 	a.entries.clear()
 	a.tombstones = nil
 	a.released = nil
+	a.peakRoutes = 0
+	a.peakTombstones = 0
 	a.dropOwed()
 	a.outputCut++
 	a.pending = false
+}
+
+// maybeReclaimLocked releases unused entry chunks and oversized Go map bucket
+// arrays after mass withdrawals once freed slots (or peak table population on
+// an empty table) reach adjRIBOutReclaimThreshold. Small steady-state cycles
+// stay below the threshold and keep reusing slots and buckets with zero
+// allocations. Live tombstones are never discarded prematurely; only an empty
+// oversized tombstones map is reset to nil. MUST be called with mu held.
+func (a *adjRIBOut) maybeReclaimLocked() {
+	if len(a.tombstones) == 0 && a.peakTombstones >= adjRIBOutReclaimThreshold {
+		a.tombstones = nil
+		a.peakTombstones = 0
+	}
+	if len(a.routes) == 0 {
+		if a.peakRoutes < adjRIBOutReclaimThreshold {
+			return
+		}
+		a.entries.clear()
+		a.routes = nil
+		if len(a.sourcePaths) == 0 {
+			a.sourcePaths = nil
+		}
+		if len(a.selectedPaths) == 0 {
+			a.selectedPaths = nil
+		}
+		a.peakRoutes = 0
+		return
+	}
+	if len(a.entries.freed) < adjRIBOutReclaimThreshold {
+		return
+	}
+	if len(a.entries.freed) < 4*len(a.routes) {
+		return
+	}
+	a.compactLocked()
+}
+
+// compactLocked repacks surviving entries into a fresh entry store and
+// right-sized maps so dead chunks and oversized Go map bucket arrays can be
+// garbage-collected. Every *adjRIBOutRoute pointer is confined to a.routes
+// under a.mu (with writers also serialized by Session.writeMu), and old slots
+// are left untouched for GC rather than zeroed in place. MUST be called with
+// mu held.
+func (a *adjRIBOut) compactLocked() {
+	var freshEntries adjRIBOutEntries
+	freshRoutes := make(map[adjOutKey]*adjRIBOutRoute, len(a.routes))
+	for key, old := range a.routes {
+		if old == nil {
+			continue
+		}
+		slot := freshEntries.take()
+		*slot = *old
+		freshRoutes[key] = slot
+	}
+	a.entries = freshEntries
+	a.routes = freshRoutes
+	if len(a.sourcePaths) == 0 {
+		a.sourcePaths = nil
+	} else {
+		freshSource := make(map[adjOutSourceKey]uint32, len(a.sourcePaths))
+		for key, id := range a.sourcePaths {
+			freshSource[key] = id
+		}
+		a.sourcePaths = freshSource
+	}
+	if len(a.selectedPaths) == 0 {
+		a.selectedPaths = nil
+	} else {
+		freshSelected := make(map[fwdPathKey]selectedSlots, len(a.selectedPaths))
+		for key, slots := range a.selectedPaths {
+			freshSelected[key] = slots
+		}
+		a.selectedPaths = freshSelected
+	}
 }
 
 // currentOutputCut returns the monotonic output cut bound to session, or false

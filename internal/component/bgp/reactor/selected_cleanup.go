@@ -75,6 +75,9 @@ func (table *adjRIBOut) hasSelectedOwner(session *Session, owner plugin.Selected
 		return false
 	}
 	for _, entry := range table.routes {
+		if !entry.hasSelection() {
+			continue
+		}
 		if !owner.SameIncarnation(entry.selection.owner) {
 			continue
 		}

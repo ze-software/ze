@@ -309,7 +309,7 @@ func TestRFC2545SentReceiptSelectedAndExpectedRevision(t *testing.T) {
 		for k, entry := range f.peer.adjOut.routes {
 			installedKey = k
 			assert.Equal(t, selectedReceipt, entry.revision)
-			assert.NotNil(t, entry.selection.owner.Done())
+			assert.True(t, entry.hasSelection())
 		}
 		f.peer.adjOut.mu.Unlock()
 
@@ -847,7 +847,7 @@ func TestRFC2545StaleScopeWriteStartsPass(t *testing.T) {
 
 		// 4. API rail (announceTarget carrying stale stamp) -> signals.
 		target := announceTarget{peer: peer, session: peer.session, scopeGeneration: staleGen}
-		require.NoError(t, target.sendBatchUpdate(t.Context(), buildAnnounce("2001:db8:13::/48", 4), message.MaxMsgLen, false, bgptypes.NLRIBatch{Family: family.IPv6Unicast}))
+		require.NoError(t, target.sendBatchUpdate(t.Context(), buildAnnounce("2001:db8:13::/48", 4), message.MaxMsgLen, false, &bgptypes.NLRIBatch{Family: family.IPv6Unicast}))
 		assert.Equal(t, int32(4), signals.Load(), "stale API batch write must signal")
 
 		// Negative control A: pure withdrawal with stale stamp -> ZERO signals.
@@ -1199,7 +1199,7 @@ func TestRFC2545ReadvertiseDiagnosticRaiseAndClear(t *testing.T) {
 	}
 
 	// 2. First raise -> 1 active warning + 1 coded Warn log with fix.
-	r.raiseReadvertiseWarning(peer, "receive store unavailable", "")
+	r.raiseReadvertiseWarning(peer, "receive store unavailable")
 	rows := foundCheck.Check(diagnostic.DoctorCheckContext{})
 	require.Len(t, rows, 1)
 	assert.Equal(t, CodeDoctorBGPNextHopReadvertise, rows[0].Code)
@@ -1210,12 +1210,12 @@ func TestRFC2545ReadvertiseDiagnosticRaiseAndClear(t *testing.T) {
 	assert.Contains(t, sink.String(), "fix=")
 
 	// 3. Repeat with same cause -> still 1 active warning and 1 Warn log.
-	r.raiseReadvertiseWarning(peer, "receive store unavailable", "")
+	r.raiseReadvertiseWarning(peer, "receive store unavailable")
 	assert.Len(t, foundCheck.Check(diagnostic.DoctorCheckContext{}), 1)
 	assert.Equal(t, 1, countWarnLines(), "identical cause must not emit duplicate Warn logs")
 
 	// 4. Cause changes -> still 1 active warning with updated message, and re-logged Warn.
-	r.raiseReadvertiseWarning(peer, "applied-event barrier timed out", "")
+	r.raiseReadvertiseWarning(peer, "applied-event barrier timed out")
 	rows = foundCheck.Check(diagnostic.DoctorCheckContext{})
 	require.Len(t, rows, 1)
 	assert.Contains(t, rows[0].Message, "applied-event barrier timed out")
@@ -1226,13 +1226,13 @@ func TestRFC2545ReadvertiseDiagnosticRaiseAndClear(t *testing.T) {
 	assert.Empty(t, foundCheck.Check(diagnostic.DoctorCheckContext{}))
 
 	// 6. Clear on session reset (clearEncodingContexts).
-	r.raiseReadvertiseWarning(peer, "refeed-local command failed", "")
+	r.raiseReadvertiseWarning(peer, "refeed-local command failed")
 	require.Len(t, foundCheck.Check(diagnostic.DoctorCheckContext{}), 1)
 	peer.clearEncodingContexts()
 	assert.Empty(t, foundCheck.Check(diagnostic.DoctorCheckContext{}), "session reset must clear active readvertise warning")
 
 	// 7. Clear on reactor stop (cleanup).
-	r.raiseReadvertiseWarning(peer, "refresh-selected failed", "")
+	r.raiseReadvertiseWarning(peer, "refresh-selected failed")
 	require.Len(t, foundCheck.Check(diagnostic.DoctorCheckContext{}), 1)
 	r.cleanup()
 	assert.Empty(t, foundCheck.Check(diagnostic.DoctorCheckContext{}), "reactor stop must clear active readvertise warning")

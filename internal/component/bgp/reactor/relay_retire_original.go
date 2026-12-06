@@ -139,7 +139,7 @@ func (s *Session) originalStoredRetirement(route *rpc.StoredRoute, native fwdPat
 		if entry.owner.source == nil {
 			continue
 		}
-		if entry.selection.owner.Done() != nil {
+		if entry.hasSelection() {
 			continue
 		} // A selected stream has its own exact deciding owner.
 		if entry.owner.source.sourceOwner != route.SourceOwner {

@@ -77,11 +77,12 @@ func (a *reactorAPIAdapter) writeSelected(ctx context.Context, peer *Peer, work 
 		return rpc.SelectedRouteResult{}, err
 	}
 	outcome := rpc.SelectedSuppressed
-	if work.absent {
+	switch {
+	case work.absent:
 		outcome = rpc.SelectedAbsent
-	} else if counts.announcedRoutes != 0 {
+	case counts.announcedRoutes != 0:
 		outcome = rpc.SelectedWritten
-	} else if len(work.retained) != 0 {
+	case len(work.retained) != 0:
 		outcome = rpc.SelectedUnchanged
 	}
 	return rpc.SelectedRouteResult{Family: work.route.Family, KeyNLRI: work.route.KeyNLRI,
@@ -133,7 +134,10 @@ func (a *reactorAPIAdapter) settleRetained(ctx context.Context, work *selectedWr
 			delete(work.retained, key)
 			continue
 		}
-		if !work.owns(entry.selection) {
+		if !entry.hasSelection() {
+			return errAdjOutProvenance
+		}
+		if !work.owns(*entry.selection) {
 			return errAdjOutProvenance
 		}
 		if entry.selection.revision > work.output.revision {
@@ -145,7 +149,7 @@ func (a *reactorAPIAdapter) settleRetained(ctx context.Context, work *selectedWr
 	}
 	for key := range work.retained {
 		entry := s.adjOut.routes[key]
-		entry.selection = work.output
+		entry.setSelection(work.output)
 		s.adjOut.removeOwed(key, s.adjOut.owed[key])
 	}
 	return nil
@@ -253,7 +257,10 @@ func (s *Session) selectedRetirement(work *selectedWrite) (adjOutKey, adjOutPath
 		if entry == nil {
 			return key, adjOutPath{}, nil, false, errAdjOutProvenance
 		}
-		if !work.owns(entry.selection) {
+		if !entry.hasSelection() {
+			continue
+		}
+		if !work.owns(*entry.selection) {
 			continue
 		}
 		if work.cleanup != nil {

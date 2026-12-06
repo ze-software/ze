@@ -204,6 +204,9 @@ func (w *adjOutWrite) recordNLRI(raw []byte) bool {
 	if entry == nil {
 		entry = w.table.entries.take()
 		w.table.routes[key] = entry
+		if len(w.table.routes) > w.table.peakRoutes {
+			w.table.peakRoutes = len(w.table.routes)
+		}
 		if taken, held := w.table.takeReleased(key, owner); held {
 			// The released receipt's slot, its identifier reservation
 			// and ingress binding, passes to the entry; setOwner below
@@ -224,9 +227,11 @@ func (w *adjOutWrite) recordNLRI(raw []byte) bool {
 		w.table.setSelected(key, entry, item.selected.output)
 		w.table.removeOwed(key, w.table.owed[key])
 	} else if item == nil || item.authority != adjOutExpected {
-		w.table.setSelected(key, entry, selectedOutput{})
+		if entry.selection != nil {
+			w.table.setSelected(key, entry, selectedOutput{})
+		}
 	}
-	if entry.selection.owner.Done() != nil {
+	if entry.hasSelection() {
 		w.selected = true
 	}
 	if _, contested := w.contested[key]; contested {
@@ -284,7 +289,7 @@ func (w *adjOutWrite) recordNLRI(raw []byte) bool {
 	// current slot, without asking its source or re-reading a possibly replaced
 	// candidate. Retain framing the semantic key intentionally discards for
 	// these outputs as well as for local duplicate evidence.
-	keepNative := entry.initialRelay || entry.selection.owner.Done() != nil
+	keepNative := entry.initialRelay || entry.hasSelection()
 	if owner.source == nil {
 		keepNative = keepNative || walk.readable
 	} else if !keepNative {

@@ -62,8 +62,9 @@ func TestSelectedOriginDuplicateFinalPolicySlots(t *testing.T) {
 	require.Len(t, slots.rest, 1)
 	for _, slot := range []adjOutKey{slots.first, slots.rest[0]} {
 		entry := f.peer.adjOut.routes[slot]
-		require.Equal(t, replacement.Revision, entry.selection.revision)
-		require.Equal(t, session.selectedAttempt, entry.selection.attempt)
+		sel := entry.selectionValue()
+		require.Equal(t, replacement.Revision, sel.revision)
+		require.Equal(t, session.selectedAttempt, sel.attempt)
 	}
 
 	sibling = nil

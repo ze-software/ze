@@ -33,6 +33,8 @@ func (s *Session) transmittedASZeroAttribute(body []byte) (uint8, bool) {
 	asn4 := false
 	if s.negotiated != nil {
 		asn4 = s.negotiated.ASN4
+	} else if ctx := bgpctx.Registry.Get(s.sendCtxID); ctx != nil {
+		asn4 = ctx.ASN4()
 	}
 	attrs := attribute.NewAttrIterator(sections.Attrs(body))
 	for {
