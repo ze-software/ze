@@ -207,6 +207,10 @@ rule: it goes in the spec or commit it applies to.
 
 - Run the `./le` commands needed for authorized work without asking Thomas
   for permission again.
+- Agent memory is public: it is linked into the repository. Private work
+  (anything under `plan/private/`, or anything Thomas says is not public) is
+  never named or described in a memory entry, a tracked file, a commit message
+  or any other public surface. Its notes live only under `plan/private/`.
 - An agent never runs a command on a production network device. When it needs
   information from one, it gives Thomas the exact command to run there and
   says what the output will settle; he runs it and returns the output.
