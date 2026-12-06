@@ -892,10 +892,22 @@ func (s *Session) writeRawUpdateBody(body []byte) error {
 // that share common path attributes to a peer, or to withdraw multiple
 // unfeasible routes from service (see 3.1)".
 func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result error) {
-	return s.writeUpdateBodyWithDrain(body, raw, drainWriteNormal, nil)
+	return s.writeUpdateBodyWithOptions(body, raw, false, drainWriteNormal, nil)
+}
+
+// writeUpdateBodyAllowASSet is writeUpdateBody with an explicit allowASSet flag
+// for routes originated under a verified `ze exabgp plugin` bridge grant
+// (RFC 9774 Section 3 operator transition exemption). Every non-bridge caller
+// MUST use writeUpdateBody so allowASSet stays false.
+func (s *Session) writeUpdateBodyAllowASSet(body []byte, raw, allowASSet bool) (opaque bool, result error) {
+	return s.writeUpdateBodyWithOptions(body, raw, allowASSet, drainWriteNormal, nil)
 }
 
 func (s *Session) writeUpdateBodyWithDrain(body []byte, raw bool, mode drainWriteMode, refusalErr error) (opaque bool, result error) {
+	return s.writeUpdateBodyWithOptions(body, raw, false, mode, refusalErr)
+}
+
+func (s *Session) writeUpdateBodyWithOptions(body []byte, raw, allowASSet bool, mode drainWriteMode, refusalErr error) (opaque bool, result error) {
 	if s.writeFailed != nil {
 		return false, s.writeFailed
 	}
@@ -918,10 +930,23 @@ func (s *Session) writeUpdateBodyWithDrain(body []byte, raw bool, mode drainWrit
 	if code, found := s.transmittedASZeroAttribute(body); found {
 		return false, s.writeASZeroAsWithdrawal(body, code, raw)
 	}
-	// RFC 9774 Section 3. Ahead of the AIGP guard: the withdrawal carries no AIGP.
-	// Raw injection is exempt (owner, Q-4 (b), 2026-10-18): it is the operator override
-	// Section 3 names, and the only way to put a set on the wire to test a peer.
-	if !raw && s.transmittedPathHoldsSet(body) {
+	// RFC 9774 Section 3: "Unless explicitly configured by a network operator to do
+	// otherwise (e.g., during a transition phase), BGP speakers: MUST NOT advertise
+	// BGP UPDATE messages containing AS_SETs or AS_CONFED_SETs."
+	// Ahead of the AIGP guard: the withdrawal carries no AIGP.
+	// Two narrow owner-approved exemptions exist:
+	//   - raw injection (owner, Q-4 (b), 2026-10-18): test instrument for operator bytes;
+	//   - bridgeOriginASSet (owner, 2026-10-22, 2026-10-24): routes originated by a
+	//     verified `ze exabgp plugin` process under the daemon-side process grant.
+	// Every other non-raw UPDATE (relayed, static, non-bridge API/plugin, RIB replay)
+	// leaves bridgeOriginASSet false and is written as its withdrawal.
+	bridgeOriginASSet := allowASSet
+	if !bridgeOriginASSet {
+		if s.sentForward != nil && s.sentForward.originated && s.sentForward.allowASSet {
+			bridgeOriginASSet = true
+		}
+	}
+	if !raw && !bridgeOriginASSet && s.transmittedPathHoldsSet(body) {
 		return false, s.writeUpdateAsWithdrawal(body)
 	}
 	// RFC 7311 Section 3.3: "An AIGP attribute MUST NOT be sent on any BGP

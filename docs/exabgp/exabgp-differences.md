@@ -46,7 +46,7 @@ Upstream (exa-networks/exabgp at f9bfb853b): `src/exabgp/reactor/api/__init__.py
 
 The bridge answers ExaBGP 6.0's refusals and keep-first rules as ExaBGP does
 (`docs/architecture/exabgp-bridge.md`, "What the bridge refuses, and what it
-keeps"). Five differences remain.
+keeps"). Four differences remain.
 
 - **OPERATIONAL is not sent.** ExaBGP sends `announce operational <kind> ...`
   for a known kind (draft-ietf-idr-operational-message). Ze does not originate
@@ -78,15 +78,6 @@ keeps"). Five differences remain.
   `next-hop` on a mup or mcast-vpn route, as on 5.0 and 6.0. ExaBGP 4.2 merged no
   list and 5.0 merged only the extended communities; the bridge follows 6.0, so
   a 4.2 or 5.0 script meets on Ze what it would meet on upgrading ExaBGP.
-- **A script cannot send an AS_PATH holding an AS_SET.** `as-path [ 65001 ] (
-  65002 65003 )` is sent by ExaBGP 4.2, 5.0 and 6.0 and refused by Ze: the
-  bridge refuses `as-path ( 3 4 )` and passes the `(` of `[ 1 ( 2 3 ) ]` to
-  `update text`, which has no spelling for a set and refuses it. RFC 9774
-  Section 3 lets an operator configure otherwise than "MUST NOT advertise BGP
-  UPDATE messages containing AS_SETs or AS_CONFED_SETs", and the owner decided
-  that only a route an ExaBGP script sends through the bridge may carry one.
-  Until that lands, this is the remaining AS_SET difference, owned by
-  `plan/release/fixes/spec-exabgp-bridge-refuses-untranslated.md`.
 - **A generic attribute must carry flags RFC 4271 allows.** `attribute [ 0x99
   0x60 0x... ]` sends an attribute Ze knows no type for as a well-known one,
   and flags 0x60 or 0x70 on a well-known or optional non-transitive code set
@@ -97,13 +88,18 @@ keeps"). Five differences remain.
   well-known attributes and for optional non-transitive attributes, the
   Partial bit MUST be set to 0."
 
-A received AS_SET is kept where ExaBGP keeps it, so it is no longer a
-difference. Both treat a route whose AS_PATH or AS4_PATH holds a set as
-withdrawn by default (RFC 9774 Section 3). ExaBGP's neighbor leaf `as-set
-accept` keeps it (`as_set`, `src/exabgp/bgp/neighbor/settings.py`), and so does
-Ze's peer leaf `session as-set accept`, which `ze exabgp migrate` writes for
-that leaf. An AS_SET inside an ATTR_SET (RFC 6368) is not in the UPDATE's own
-paths, so Ze keeps that route on every peer, as FRR and BIRD do.
+A received AS_SET is kept where ExaBGP keeps it, and an ExaBGP script can send
+an AS_SET through `ze exabgp plugin`, so neither half is a difference for
+migrated ExaBGP scripts. On receive, both treat a route whose AS_PATH or
+AS4_PATH holds a set as withdrawn by default (RFC 9774 Section 3); ExaBGP's
+neighbor leaf `as-set accept` keeps it (`as_set`,
+`src/exabgp/bgp/neighbor/settings.py`), and so does Ze's peer leaf `session
+as-set accept`, which `ze exabgp migrate` writes for that leaf. An AS_SET
+inside an ATTR_SET (RFC 6368) is not in the UPDATE's own paths, so Ze keeps
+that route on every peer, as FRR and BIRD do. On send, a verified `ze exabgp
+plugin` endpoint translates `as-path ( ... )` and `as-path [ ... ] ( ... )`
+under a daemon-side process grant (RFC 9774 Section 3 operator transition
+exemption), while Ze's own CLI, API, config, and other plugins remain refused.
 
 A value-less attribute (`path-information` alone) and a mask that is no number
 (`10.0.0.0/x`) are refused by both. ExaBGP 5.0 ignored the first and took the

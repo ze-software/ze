@@ -1,0 +1,9 @@
+# Question: does a migrated ExaBGP neighbor with `auto-flush false` emit its
+# helper script's route announcement immediately without waiting for `flush`?
+# Unit tests check migration drops the leaf; this proves the end-to-end bridge
+# and wire behavior matches ExaBGP (since 4.0.4).
+option=file:api-auto-flush.conf
+1:cmd:announce route 1.1.0.0/24 next-hop 101.1.101.1 origin igp local-preference 100
+1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0030:02:0000001540010100400200400304650165014005040000006418010100
+1:cmd:announce eor ipv4 unicast
+1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0017:02:00000000

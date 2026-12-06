@@ -119,7 +119,7 @@ func captureOriginBuild(batch *bgptypes.NLRIBatch, n nlri.NLRI) (*originBuildVal
 	if n.Family() != batch.Family {
 		return nil, errors.New("origin native path family differs from its batch")
 	}
-	input := originBuildInput{family: batch.Family, native: originNativeBytes(n), pathID: n.PathID(), hasPathID: nlri.HasPathID(n), nextHop: batch.NextHop, originAS: batch.OriginAS}
+	input := originBuildInput{family: batch.Family, native: originNativeBytes(n), pathID: n.PathID(), hasPathID: nlri.HasPathID(n), nextHop: batch.NextHop, originAS: batch.OriginAS, allowASSet: batch.AllowASSet}
 	switch {
 	case batch.Wire != nil:
 		input.attributes = batch.Wire.Packed()

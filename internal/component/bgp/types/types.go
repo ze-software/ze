@@ -249,6 +249,10 @@ type NLRIGroup struct {
 	// RestoreConfigured is the `restore-configured` update-text keyword, carried
 	// onto the withdrawal batch (NLRIBatch.RestoreConfigured).
 	RestoreConfigured bool
+	// AllowASSet marks an announcement whose AS_PATH carries an AS_SET segment
+	// originated by a verified `ze exabgp plugin` process under RFC 9774 Section 3.
+	// Internal-only; never decoded from operator or external-plugin wire metadata.
+	AllowASSet bool
 }
 
 // UpdateTextResult is the parsed result of an update text command.
@@ -589,6 +593,10 @@ type NLRIBatch struct {
 	RestoreConfigured    bool
 	InitialLocal         bool
 	InitialSourceAddPath bool
+	// AllowASSet exempts this batch's wire write from the RFC 9774 Section 3
+	// AS_SET send guard. Set only from a verified `ze exabgp plugin` origination;
+	// internal authority, never decoded from API metadata or wire input.
+	AllowASSet bool `json:"-"`
 	// Reconcile marks a held local Adj-RIB-Out replay issued for committed
 	// export-policy reconciliation (meta["reconcile"] == true alongside
 	// ReplayRefresh and SentOwnerMessage). Unlike an RFC 2918 refresh that

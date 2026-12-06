@@ -760,15 +760,15 @@ func takeASPathSegments(parts []string, start int) ([]string, int, error) {
 
 	for {
 		var cur string
-		if pending != "" {
-			cur = pending
-			pending = ""
-		} else {
+		if pending == "" {
 			if !startsASPathGroup(parts, i) {
 				break
 			}
 			cur = parts[i]
 			i++
+		} else {
+			cur = pending
+			pending = ""
 		}
 
 		open := cur[0]

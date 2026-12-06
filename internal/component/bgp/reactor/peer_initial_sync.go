@@ -280,7 +280,7 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 			update := buildRIBRouteUpdateWithRedirect(attrHandle.Buf, op.Route, nextHop, p.settings.LocalAS, p.settings.IsIBGP(), p.asn4(), addPath, p.settings.FlowSpecRedirectNextHop)
 			p.mu.Unlock()
 			queueLocked = false
-			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf}
+			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf, allowASSet: op.AllowASSet}
 			sendErr := session.sendUpdateOwnedWithSplit(context.Background(), update, opMaxMsgSize, addPath, op.Replay, &owner, (*Session).writeUpdate)
 			putBuildBuf(attrHandle)
 			if sendErr != nil {
@@ -637,7 +637,7 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 			update := buildRIBRouteUpdateWithRedirect(attrHandle.Buf, op.Route, nextHop, p.settings.LocalAS, p.settings.IsIBGP(), p.asn4(), addPath, p.settings.FlowSpecRedirectNextHop)
 			p.mu.Unlock()
 			queueLocked = false
-			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf}
+			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf, allowASSet: op.AllowASSet}
 			sendErr := session.sendUpdateOwnedWithSplit(context.Background(), update, opMaxMsgSize, addPath, op.Replay, &owner, (*Session).writeUpdate)
 			putBuildBuf(attrHandle)
 			if sendErr != nil {

@@ -163,6 +163,11 @@ type fwdItem struct {
 	// through the peer's export chain, so the worker writes it through
 	// writeUpdate, which runs that chain, and not writeUpdatePreFiltered.
 	originated bool
+	// allowASSet exempts an originated route built under a verified
+	// `ze exabgp plugin` bridge grant from the RFC 9774 Section 3 AS_SET send
+	// guard in Session.writeUpdateBodyWithOptions. Ignored unless originated is
+	// also true.
+	allowASSet bool
 	// configStatic and nextHopSelf carry send-scoped attribution into
 	// Session.sentConfigStatic and Session.sentNextHopSelf under writeMu.
 	configStatic bool

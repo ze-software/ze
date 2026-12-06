@@ -48,10 +48,11 @@ type directOriginContribution struct {
 
 func (c *directOriginContribution) announceBatch() bgptypes.NLRIBatch {
 	batch := bgptypes.NLRIBatch{
-		Family:   c.build.family,
-		NLRIs:    []nlri.NLRI{c.nlriItem},
-		NextHop:  c.build.nextHop,
-		OriginAS: c.build.originAS,
+		Family:     c.build.family,
+		NLRIs:      []nlri.NLRI{c.nlriItem},
+		NextHop:    c.build.nextHop,
+		OriginAS:   c.build.originAS,
+		AllowASSet: c.build.allowASSet,
 	}
 	if c.build.wire != nil {
 		batch.Wire = c.build.wire

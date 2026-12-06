@@ -13,6 +13,7 @@
 // RFC: standards/rfc/short/rfc7607.md -- AS 0 is refused in the AGGREGATOR (parseAggregatorText)
 // RFC: standards/rfc/short/rfc7311.md -- the AIGP metric (parseCommonAttributeText)
 // RFC: standards/rfc/short/rfc9252.md -- the SRv6 Service TLV of BGP Prefix-SID (parseCommonAttributeText)
+// RFC: standards/rfc/short/rfc9774.md -- AS_SET refusal for non-bridge callers (parseCommonAttributeText)
 //
 // update_text.go provides the update text parser for the "update text" command format.
 //
@@ -59,6 +60,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	pluginprocess "github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/family"
@@ -197,6 +199,8 @@ type parsedAttrs struct {
 	LocalPreference     *uint32
 	MED                 *uint32
 	ASPath              []uint32
+	ASPathAttr          *attribute.ASPath
+	AllowASSet          bool
 	OriginAS            uint32
 	Communities         []uint32
 	LargeCommunities    []bgptypes.LargeCommunity
@@ -321,7 +325,9 @@ func (a *parsedAttrs) snapshot() (*attribute.AttributesWire, bgptypes.RouteNextH
 	if a.Origin != nil {
 		b.SetOrigin(*a.Origin)
 	}
-	if len(a.ASPath) > 0 {
+	if a.ASPathAttr != nil && len(a.ASPathAttr.Segments) > 0 {
+		b.SetASPathAttr(a.ASPathAttr)
+	} else if len(a.ASPath) > 0 {
 		b.SetASPath(a.ASPath)
 	}
 	if a.LocalPreference != nil {
@@ -387,11 +393,54 @@ const (
 	updateCursorCommand = "update cursor"
 )
 
+// asPathArgsContainSet reports whether the as-path value starting at args[0]
+// carries a parenthesized AS_SET delimiter ('(' or ')'). Bracketed lists stop
+// at their closing ']', so a later parenthesized attribute (such as
+// bgp-prefix-sid-srv6) is never inspected.
+func asPathArgsContainSet(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if strings.ContainsAny(args[0], "()") {
+		return true
+	}
+	tokens, _ := parseBracketedListText(args)
+	for _, tok := range tokens {
+		if strings.ContainsAny(tok, "()") {
+			return true
+		}
+	}
+	return false
+}
+
+// errASSetNotAllowed refuses parenthesized AS_SET segments on callers without
+// the daemon-minted ExaBGP bridge grant.
+//
+// RFC 9774 Section 3: "Unless explicitly configured by a network operator to do
+// otherwise (e.g., during a transition phase), BGP speakers: MUST NOT advertise
+// BGP UPDATE messages containing AS_SETs or AS_CONFED_SETs."
+func errASSetNotAllowed() error {
+	return opererr.New(
+		"AS_SET segments in as-path are prohibited by RFC 9774 Section 3",
+		"RFC 9774 Section 3 forbids originating AS_SET or AS_CONFED_SET segments; only ExaBGP compatibility scripts running via ze exabgp plugin may originate them.",
+		"remove the parenthesized AS_SET segment from as-path (write a flat AS_SEQUENCE such as as-path [ 65001 65002 ]), or run the ExaBGP script through a ze exabgp plugin endpoint",
+	)
+}
+
 // parseCommonAttributeText parses a common BGP attribute by keyword into parsedAttrs.
 // Returns the number of args consumed (0 if keyword not handled), or error.
 // invoked is the command args were typed after (updateTextCommand,
-// updateCursorCommand), which a value refusal names.
+// updateCursorCommand), which a value refusal names. Refuses parenthesized
+// AS_SET segments (RFC 9774 Section 3); authorized ExaBGP bridge callers enter
+// through parseCommonAttributeTextWithASSet.
 func parseCommonAttributeText(invoked, key string, args []string, idx int, attrs *parsedAttrs) (int, error) {
+	return parseCommonAttributeTextWithASSet(invoked, key, args, idx, attrs, false)
+}
+
+// parseCommonAttributeTextWithASSet is parseCommonAttributeText with an
+// explicit allowASSet flag set only when the daemon verified the calling
+// process is a `ze exabgp plugin` endpoint.
+func parseCommonAttributeTextWithASSet(invoked, key string, args []string, idx int, attrs *parsedAttrs, allowASSet bool) (int, error) {
 	switch key {
 	case kwOrigin:
 		if idx+1 >= len(args) {
@@ -446,9 +495,23 @@ func parseCommonAttributeText(invoked, key string, args []string, idx int, attrs
 		attrs.MED = &medVal
 		return 1, nil
 
-	case "as-path":
+	case kwASPath:
 		if idx+1 >= len(args) {
 			return 0, errMissingAsPathValue
+		}
+		if asPathArgsContainSet(args[idx+1:]) {
+			// RFC 9774 Section 3
+			if !allowASSet {
+				return 0, errASSetNotAllowed()
+			}
+			parsed, consumed, err := attribute.ParseASPathArgsWithSets(args[idx+1:])
+			if err != nil {
+				return 0, err
+			}
+			attrs.ASPath = nil
+			attrs.ASPathAttr = parsed
+			attrs.AllowASSet = attribute.ContainsASSet(parsed)
+			return consumed, nil
 		}
 		tokens, consumed := parseBracketedListText(args[idx+1:])
 		asPath := make([]uint32, 0, len(tokens))
@@ -462,6 +525,8 @@ func parseCommonAttributeText(invoked, key string, args []string, idx int, attrs
 			asPath = append(asPath, number)
 		}
 		attrs.ASPath = asPath
+		attrs.ASPathAttr = nil
+		attrs.AllowASSet = false
 		return consumed, nil
 
 	case kwOriginAS:
@@ -885,7 +950,13 @@ func resolveAliases(args []string) []string {
 // Flat grammar: attributes are keyword-value pairs (no set/add/del).
 // Attributes must all precede the NLRI sections (nlri and mp).
 // All keyword aliases are resolved before parsing (next→next-hop, pref→local-preference, etc.).
+// Refuses parenthesized AS_SET segments (RFC 9774 Section 3); authorized
+// ExaBGP bridge calls enter through handleUpdateText.
 func ParseUpdateText(args []string) (*bgptypes.UpdateTextResult, error) {
+	return parseUpdateText(args, false)
+}
+
+func parseUpdateText(args []string, allowASSet bool) (*bgptypes.UpdateTextResult, error) {
 	args = resolveAliases(args)
 
 	var attrs parsedAttrs
@@ -955,6 +1026,7 @@ func ParseUpdateText(args []string) (*bgptypes.UpdateTextResult, error) {
 					OriginAS:     attrs.OriginAS,
 
 					RestoreConfigured: restoreConfigured,
+					AllowASSet:        attrs.AllowASSet,
 				})
 				if result.Watchdog != "" {
 					watchdog = result.Watchdog
@@ -1037,7 +1109,7 @@ func ParseUpdateText(args []string) (*bgptypes.UpdateTextResult, error) {
 					return nil, fmt.Errorf("%s keyword removed for attributes; use: %s <value>", args[i+1], token)
 				}
 				// Flat attribute parsing: keyword + value(s).
-				extra, err := parseCommonAttributeText(updateTextCommand, token, args, i, &attrs)
+				extra, err := parseCommonAttributeTextWithASSet(updateTextCommand, token, args, i, &attrs, allowASSet)
 				if err != nil {
 					return nil, err
 				}
@@ -1265,7 +1337,19 @@ var errUpdateTextWatchdog = errors.New("an update command cannot place a route u
 // a route. A caller that judges what the daemon would send MUST use it rather
 // than ParseUpdateText, which accepts words the handler refuses.
 func ParseSendableUpdateText(args []string) (*bgptypes.UpdateTextResult, error) {
-	result, err := ParseUpdateText(args)
+	return parseSendableUpdateText(args, false)
+}
+
+// ParseSendableUpdateTextWithProcess is ParseSendableUpdateText scoped to one
+// plugin process. Only a process carrying the daemon-minted `ze exabgp plugin`
+// grant (AllowsASSetOrigination) may originate parenthesized AS_SET segments;
+// a nil or ungranted process stays refused naming RFC 9774 Section 3.
+func ParseSendableUpdateTextWithProcess(proc *pluginprocess.Process, args []string) (*bgptypes.UpdateTextResult, error) {
+	return parseSendableUpdateText(args, proc != nil && proc.AllowsASSetOrigination())
+}
+
+func parseSendableUpdateText(args []string, allowASSet bool) (*bgptypes.UpdateTextResult, error) {
+	result, err := parseUpdateText(args, allowASSet)
 	if err != nil {
 		return nil, err
 	}
@@ -1279,8 +1363,13 @@ func ParseSendableUpdateText(args []string) (*bgptypes.UpdateTextResult, error) 
 // Parses the update text format and dispatches to reactor batch methods.
 // RFC 4271 Section 4.3: UPDATE Message Format.
 // RFC 4724 Section 2: End-of-RIB marker.
+// RFC 9774 Section 3: AS_SET origination restricted to verified ze exabgp plugin processes.
 func handleUpdateText(ctx *pluginserver.CommandContext, args []string) (*plugin.Response, error) {
-	result, err := ParseSendableUpdateText(args)
+	var proc *pluginprocess.Process
+	if ctx != nil {
+		proc = ctx.Process
+	}
+	result, err := ParseSendableUpdateTextWithProcess(proc, args)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err
 	}
@@ -1515,6 +1604,7 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 				InitialSourcePath:    initial.InitialSourcePath,
 				InitialSourceAddPath: initial.InitialSourceAddPath,
 				InitialSourceMessage: initial.InitialSourceMessage,
+				AllowASSet:           group.AllowASSet,
 			}
 			output, announceErr := announceBatchResult(originCtx, bgpReactor, sel, &batch, ctx.Sender)
 			if output != nil {

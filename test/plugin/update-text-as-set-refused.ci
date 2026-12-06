@@ -1,0 +1,72 @@
+# Test: `send bgp ... update text` refuses parenthesized AS_SET segments from
+#       Ze's own API and non-bridge external plugins, naming RFC 9774 Section 3
+#       and the operator fix.
+#
+# QUESTION: does a non-bridge caller typing `send bgp * update text ... as-path
+# [ 65001 ( 65002 65003 ) ] nlri add ...` get an explicit refusal naming RFC
+# 9774 Section 3 and the fix, while a plain flat `as-path [ 65001 65002 ]`
+# succeeds on the same dispatcher?
+# VALIDATES: AC-11 non-bridge refusal in handleUpdateText /
+#            parseCommonAttributeText (internal/component/bgp/plugins/cmd/update/update_text.go).
+# PREVENTS:  Ze's CLI, API, or non-bridge plugins originating AS_SET segments
+#            that RFC 9774 Section 3 prohibits.
+
+stdin=config:terminator=EOF_CONFIG
+bus {
+	endpoint engine-steps {
+		external {
+			run "le mock engine-steps ./engine-steps.json";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65001
+				remote 65002
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+	}
+}
+EOF_CONFIG
+
+cmd=foreground:seq=1:exec=ze -:stdin=config:timeout=30s
+
+# Control: a flat AS_SEQUENCE without parentheses is accepted.
+command=send bgp * update text origin igp next-hop 10.0.0.1 as-path [ 65001 65002 ] nlri add 10.0.0.0/24
+
+# Bracketed sequence + AS_SET from a non-bridge endpoint is refused naming RFC 9774 Section 3.
+command=send bgp * update text origin igp next-hop 10.0.0.1 as-path [ 65001 ( 65002 65003 ) ] nlri add 10.0.1.0/24
+expect=command-error:contains=RFC 9774 Section 3
+
+# Bracketed set alone is refused and names the bridge-only policy.
+command=send bgp * update text origin igp next-hop 10.0.0.1 as-path [ ( 3 4 ) ] nlri add 10.0.2.0/24
+expect=command-error:contains=ze exabgp plugin
+
+# Bare parenthesized set is refused with an actionable fix line.
+command=send bgp * update text origin igp next-hop 10.0.0.1 as-path ( 3 4 ) nlri add 10.0.3.0/24
+expect=command-error:contains=fix:
+
+expect=exit:code=0
+expect=stderr:contains=engine-steps: all steps passed
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error

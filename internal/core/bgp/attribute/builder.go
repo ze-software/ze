@@ -111,6 +111,24 @@ func (b *Builder) SetASPath(asns []uint32) *Builder {
 	return b
 }
 
+// SetASPathAttr sets the AS_PATH from an already-constructed multi-segment
+// ASPath, preserving every segment type (including AS_SET segments originated
+// under an authorized ExaBGP bridge grant). Passing nil or an empty path clears
+// AS_PATH.
+func (b *Builder) SetASPathAttr(path *ASPath) *Builder {
+	b.asPathASNs = nil
+	if path == nil {
+		b.asPath = nil
+		return b
+	}
+	if len(path.Segments) == 0 {
+		b.asPath = nil
+		return b
+	}
+	b.asPath = path
+	return b
+}
+
 // AddCommunity adds a standard community (RFC 1997).
 func (b *Builder) AddCommunity(high, low uint16) *Builder {
 	b.communities = append(b.communities, Community(uint32(high)<<16|uint32(low)))

@@ -185,6 +185,15 @@ func deepCopyAttrs(src *parsedAttrs) *parsedAttrs {
 		dst.ASPath = make([]uint32, len(src.ASPath))
 		copy(dst.ASPath, src.ASPath)
 	}
+	if src.ASPathAttr != nil {
+		segs := make([]attribute.ASPathSegment, len(src.ASPathAttr.Segments))
+		for i, seg := range src.ASPathAttr.Segments {
+			asns := make([]uint32, len(seg.ASNs))
+			copy(asns, seg.ASNs)
+			segs[i] = attribute.ASPathSegment{Type: seg.Type, ASNs: asns}
+		}
+		dst.ASPathAttr = &attribute.ASPath{Segments: segs}
+	}
 	if src.Communities != nil {
 		dst.Communities = make([]uint32, len(src.Communities))
 		copy(dst.Communities, src.Communities)
@@ -222,6 +231,8 @@ func clearAttr(attrs *parsedAttrs, keyword string) {
 		attrs.LocalPreference = nil
 	case kwASPath:
 		attrs.ASPath = nil
+		attrs.ASPathAttr = nil
+		attrs.AllowASSet = false
 	case kwCommunity:
 		attrs.Communities = nil
 	case kwLargeCommunity:

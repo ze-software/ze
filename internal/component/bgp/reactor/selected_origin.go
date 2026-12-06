@@ -58,7 +58,7 @@ func (a *reactorAPIAdapter) selectOrigin(ctx context.Context, peer *Peer, work *
 			return rpc.SelectedRouteResult{}, err
 		}
 	}
-	batch := bgptypes.NLRIBatch{Family: fam, NLRIs: []nlri.NLRI{value.originIdentity}, NextHop: value.nextHop, OriginAS: value.originAS}
+	batch := bgptypes.NLRIBatch{Family: fam, NLRIs: []nlri.NLRI{value.originIdentity}, NextHop: value.nextHop, OriginAS: value.originAS, AllowASSet: value.allowASSet}
 	if value.attributesExplicit {
 		batch.Wire = value.wire
 	}
@@ -81,7 +81,7 @@ func (a *reactorAPIAdapter) selectOrigin(ctx context.Context, peer *Peer, work *
 	// passing this destination-shaped result through receive forwarding would
 	// prepend again and invent a received source for an originated route.
 	items := [1]fwdItem{{peer: peer, session: work.session, authority: adjOutSelected, selected: work,
-		originated: true, scopeGeneration: scopeGen, updates: []*message.Update{update}}}
+		originated: true, allowASSet: value.allowASSet, scopeGeneration: scopeGen, updates: []*message.Update{update}}}
 	return a.writeSelected(ctx, peer, work, items[:])
 }
 

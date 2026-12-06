@@ -71,6 +71,7 @@ type originBuildInput struct {
 	originAS           uint32
 	pathID             uint32
 	hasPathID          bool
+	allowASSet         bool
 }
 
 // originBuildValue retains the original local build choices. It holds no peer,
@@ -84,9 +85,10 @@ type originBuildValue struct {
 	attributeContext   bgpctx.ContextID // Original Wire.SourceContext; zero/unknown stays unknown.
 	// wire indexes this value's owned immutable attributes once at admission.
 	// It borrows that same slice and never outlives its owning origin value.
-	wire     *attribute.AttributesWire
-	nextHop  bgptypes.RouteNextHop
-	originAS uint32
+	wire       *attribute.AttributesWire
+	nextHop    bgptypes.RouteNextHop
+	originAS   uint32
+	allowASSet bool
 }
 
 func newOriginBuildValue(input originBuildInput) (*originBuildValue, error) {
@@ -127,5 +129,5 @@ func newOriginBuildValue(input originBuildInput) (*originBuildValue, error) {
 		return nil, errors.New("origin next-hop policy is unknown")
 	}
 	return &originBuildValue{originIdentity: identity, attributes: attributes,
-		attributesExplicit: input.attributesExplicit, attributeContext: input.attributeContext, wire: wire, nextHop: input.nextHop, originAS: input.originAS}, nil
+		attributesExplicit: input.attributesExplicit, attributeContext: input.attributeContext, wire: wire, nextHop: input.nextHop, originAS: input.originAS, allowASSet: input.allowASSet}, nil
 }

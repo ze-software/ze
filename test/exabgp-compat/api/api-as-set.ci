@@ -1,0 +1,12 @@
+# Question: do both ExaBGP AS_SET forms (`as-path [ 65001 ] ( 65002 65003 )`
+# and `as-path ( 3 4 )`) originated by a migrated script through `ze exabgp
+# plugin` reach the BGP peer on the wire with their AS_SET segments intact?
+# Unit tests check the parser and send guard separately; this proves the
+# full daemon process grant -> update text -> reactor writeUpdateBody path.
+option=file:api-as-set.conf
+1:cmd:announce route 10.0.0.0/24 next-hop 1.2.3.4 origin igp as-path [ 65001 ] ( 65002 65003 ) local-preference 100
+1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0040:02:000000254001010040021002010000FDE901020000FDEA0000FDEB4003040102030440050400000064180A0000
+1:cmd:announce route 10.0.1.0/24 next-hop 1.2.3.4 origin igp as-path ( 3 4 ) local-preference 100
+1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:003A:02:0000001F4001010040020A010200000003000000044003040102030440050400000064180A0001
+1:cmd:announce eor ipv4 unicast
+1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0017:02:00000000

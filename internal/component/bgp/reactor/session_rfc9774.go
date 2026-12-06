@@ -5,7 +5,9 @@
 //
 // The send half of RFC 9774 Section 3. Every UPDATE a producer hands the session
 // (relay, API batch, static route, plugin raw wire, RIB replay) reaches writeUpdateBody,
-// so one guard there covers all of them and no list of producers is written.
+// so one guard there covers all of them and no list of producers is written. Only
+// explicit raw injection and routes originated under a verified `ze exabgp plugin`
+// bridge grant (fwdItem.originated && fwdItem.allowASSet) are exempt.
 
 package reactor
 

@@ -856,7 +856,8 @@ module ze-bgp-conf {
                     accept is that operator configuration: the operator sets it on a peer that must keep such
                     routes, and ze exabgp migrate writes it for a neighbor whose ExaBGP config said as-set
                     accept. Every other check of the path still runs, and Ze still never advertises a set to
-                    this peer.";
+                    this peer except for routes originated by a migrated ExaBGP script running through
+                    ze exabgp plugin.";
                 ze:help "Received AS_SET handling; accept keeps such a route, as the operator configured.";
             }
 

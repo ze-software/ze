@@ -324,7 +324,7 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 	if target.queueExpectedBatch(batch.InitialReplay, batch.SentOwnerMessage) {
 		// RFC 8212 Section 3 (sentOwnerCurrent): the queued item
 		// carries the request's epoch to the same final writer.
-		return target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay, batch.Reconcile)(ctx, update, maxSize, addPath)
+		return target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay, batch.Reconcile, batch.AllowASSet)(ctx, update, maxSize, addPath)
 	}
 	var owner fwdItem
 	if err := target.initBatchOwner(ctx, &owner, batch); err != nil {
@@ -342,7 +342,7 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 // originated ownership or waive initial-replay admission.
 func (target announceTarget) initBatchOwner(ctx context.Context, owner *fwdItem, batch *bgptypes.NLRIBatch) error {
 	_, retirement := plugin.OriginRetirementFromContext(ctx)
-	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, nextHopSelf: target.nextHopSelf || batch.NextHop.IsSelf(), reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, scopeGeneration: target.scopeGeneration, registryRetirement: retirement, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, allowASSet: batch.AllowASSet, nextHopSelf: target.nextHopSelf || batch.NextHop.IsSelf(), reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, scopeGeneration: target.scopeGeneration, registryRetirement: retirement, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
 	if batch.SentOwnerMessage != 0 {
 		owner.authority = adjOutExpected
 		owner.expectedMessage = batch.SentOwnerMessage
@@ -667,14 +667,11 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 			}
 		}
 	case batch.Attrs != nil:
-		// Use Builder for new routes
+		// Use Builder for new routes. ToASPath preserves multi-segment paths
+		// (including bridge-originated AS_SET segments) as well as flat sequences.
 		attrs = batch.Attrs.ToAttributes()
-		if asns := batch.Attrs.ASPathSlice(); len(asns) > 0 {
-			// The Builder models an AS_PATH as one flat AS_SEQUENCE, so there is
-			// nothing to lose here; wrapping it keeps one shape for both sources.
-			userASPath = &attribute.ASPath{
-				Segments: []attribute.ASPathSegment{{Type: attribute.ASSequence, ASNs: asns}},
-			}
+		if asp := batch.Attrs.ToASPath(); asp != nil && len(asp.Segments) > 0 {
+			userASPath = asp
 		}
 	default: // no attributes provided — use defaults
 		attrs = append(attrs, attribute.OriginIGP)
@@ -1168,7 +1165,7 @@ func (a *reactorAPIAdapter) withdrawBatchFromPeers(ctx context.Context, peers []
 				behind = target.queueExpectedWrite()
 			}
 			if behind {
-				sendErr = target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay, batch.Reconcile)(ctx, update, maxMsgSize, facts.addPath)
+				sendErr = target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay, batch.Reconcile, false)(ctx, update, maxMsgSize, facts.addPath)
 			} else {
 				sendErr = target.sendBatchUpdate(ctx, update, maxMsgSize, facts.addPath, batch)
 			}
@@ -1205,14 +1202,14 @@ var errForwardPoolStopped = errors.New("forward pool stopped: update not queued"
 //
 // The write happens later on the worker, which logs a failure: a nil answer
 // means queued, as a forwarded UPDATE's does.
-func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEpoch uint64, replay bgptypes.ReplayKind, reconcile bool) func(context.Context, *message.Update, int, bool) error {
+func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEpoch uint64, replay bgptypes.ReplayKind, reconcile, allowASSet bool) func(context.Context, *message.Update, int, bool) error {
 	return func(ctx context.Context, update *message.Update, maxMsgSize int, addPath bool) error {
 		_, retirement := plugin.OriginRetirementFromContext(ctx)
 		key := fwdKey{peerAddr: target.peer.settings.PeerKey()}
 		s := message.GetSplitter()
 		defer message.PutSplitter(s)
 		return s.Split(update, maxMsgSize, func(family.Family) bool { return addPath }, func(chunk *message.Update) error {
-			item := fwdItem{updates: []*message.Update{chunk}, peer: target.peer, session: target.session, originated: true, nextHopSelf: target.nextHopSelf, scopeGeneration: target.scopeGeneration, reconcile: reconcile, registryRetirement: retirement, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+			item := fwdItem{updates: []*message.Update{chunk}, peer: target.peer, session: target.session, originated: true, allowASSet: allowASSet, nextHopSelf: target.nextHopSelf, scopeGeneration: target.scopeGeneration, reconcile: reconcile, registryRetirement: retirement, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
 			if expectedMessage != 0 {
 				item.authority = adjOutExpected
 				item.expectedMessage = expectedMessage
@@ -1322,7 +1319,7 @@ func (a *reactorAPIAdapter) queueAnnounceForPeer(ctx context.Context, peer *Peer
 		ribRoute := rib.NewRouteWithASPath(n, nextHop, attrs, asPath)
 		// The accepted ID travels with the queued original, so its queued
 		// withdrawal can retire it (Peer.retireQueuedAcceptedLocked).
-		if err := peer.queueAnnounce(ribRoute, batch.NextHop.Policy, batch.Replay, batch.OriginAdmissionID); err != nil {
+		if err := peer.queueAnnounce(ribRoute, batch.NextHop.Policy, batch.Replay, batch.OriginAdmissionID, batch.AllowASSet); err != nil {
 			return i, err
 		}
 	}

@@ -49,6 +49,8 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/nlri/vpls"     // blank import: as above
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/nlri/vpn"      // blank import: as above
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/plugin"
+	pluginprocess "github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -173,8 +175,9 @@ func loadOldCommands(t *testing.T, release string) map[string]oldRecorded {
 // decode, as the pin's judge reads each message both ways (content,
 // test_old_commands).
 type oldJudge struct {
-	plain   SessionFacts
-	addPath SessionFacts
+	plain      SessionFacts
+	addPath    SessionFacts
+	bridgeProc *pluginprocess.Process
 }
 
 func newOldJudge(t *testing.T) *oldJudge {
@@ -192,7 +195,13 @@ func newOldJudge(t *testing.T) *oldJudge {
 	}
 	withPaths := plain
 	withPaths.Encoding = caps
-	return &oldJudge{plain: plain, addPath: withPaths}
+	// The ExaBGP bridge always runs as an external `ze exabgp plugin` process,
+	// which carries the daemon-minted AS_SET origination grant (AC-11).
+	bridgeProc := pluginprocess.NewProcess(plugin.PluginConfig{
+		Name: "exabgp-old-judge",
+		Run:  "ze exabgp plugin --family ipv4/unicast /script.py",
+	})
+	return &oldJudge{plain: plain, addPath: withPaths, bridgeProc: bridgeProc}
 }
 
 func (j *oldJudge) judge(command string, recorded oldRecorded) (oldVerdict, string) {
@@ -478,7 +487,7 @@ func (j *oldJudge) zeRoutes(command string) ([]string, string) {
 			rows = append(rows, sent...)
 			continue
 		}
-		result, err := update.ParseSendableUpdateText(strings.Fields(args))
+		result, err := update.ParseSendableUpdateTextWithProcess(j.bridgeProc, strings.Fields(args))
 		if err != nil {
 			return nil, "update text: " + err.Error()
 		}

@@ -37,9 +37,9 @@ also remains for operators testing a script by hand.
 | ExaBGP 6.0 create neighbor and peer create take the api word any number of times, each followed by a process name, and record those names as the api processes of the neighbor they create. | https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/reactor/api/command/peer.py _parse_neighbor_params _build_neighbor neighbor_create | verified: read the api branch of _parse_neighbor_params collecting each name, the assignment of that list to the neighbor's api processes in _build_neighbor, and neighbor_create passing one to the other, at the 6.0 compatibility pin | 2026-12-04 |
 | ExaBGP sends an End-of-RIB marker for every explicit `announce eor` command from a helper script, including after the session's initial-sync marker. | https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/reactor/api/command/announce.py announce_eor | unverified: cited by reactor_api_forward.go AnnounceEOR comment; reading announce_eor at the 6.0 compatibility pin settles whether any per-session dedup exists | 2026-12-06 |
 | ExaBGP neighbor `family` configuration defaults to all known families when omitted or written as `family { all; }`, and restricts announced families to those explicitly listed otherwise. | https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/configuration/neighbor/family.py | unverified: inferred from test/exabgp-compat/etc corpus and migrate_bus.go; reading neighbor/family.py at the 6.0 compatibility pin settles the exact default family set | 2026-12-06 |
-| ExaBGP ignores `auto-flush false` since 4.0.4 (commit d337e1519 deleted the only reader of `neighbor.flush` in `peer.py`) and sends every announced route at once; 4.2.25, 5.0.1 and 6.0 only parse, compare and print `auto-flush`, and `flush adj-rib out` resends the outgoing RIB without releasing held routes. | https://github.com/Exa-Networks/exabgp d337e1519 lib/exabgp/reactor/peer.py, https://github.com/Exa-Networks/exabgp ee02a9e87d3e0a10d33231bf9b67bc4c3a0e496b lib/exabgp/reactor/peer.py, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/reactor/peer/peer.py | verified: checked commit d337e1519 and searched 4.2.25, 5.0.1 and 6.0 pin for neighbor.flush readers on 2026-10-23 (recorded in spec-exabgp-bridge-refuses-untranslated.md A-3) | 2026-10-23 |
+| ExaBGP ignores `auto-flush false` since 4.0.4 (commit d337e1519 deleted the only reader of `neighbor.flush` in `peer.py`) and sends every announced route at once; 4.2.25, 5.0.1 and 6.0 only parse, compare and print `auto-flush`, and `flush adj-rib out` resends the outgoing RIB without releasing held routes. | https://github.com/Exa-Networks/exabgp d337e1519 lib/exabgp/reactor/peer.py, https://github.com/Exa-Networks/exabgp ee02a9e87d3e0a10d33231bf9b67bc4c3a0e496b lib/exabgp/reactor/peer.py, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/reactor/peer/peer.py | verified: checked commit d337e1519 and searched 4.2.25, 5.0.1 and 6.0 pin for neighbor.flush readers on 2026-10-23 (recorded in spec-exabgp-bridge-refuses-untranslated A-3) | 2026-10-23 |
 | ExaBGP 4.2, 5.0 and 6.0 parse parenthesized ASN lists such as `as-path ( 3 4 )` and `as-path [ 65001 ] ( 65002 65003 )` into BGP AS_SET segments in route announcements. | https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/configuration/static/parser.py as_path | unverified: observed in ExaBGP API syntax and old_allowed_test.go; reading static/parser.py as_path at the 4.2, 5.0 and 6.0 pins settles every accepted bracket/parenthesis form | 2026-12-06 |
-| ExaBGP 4.2, 5.0 and 6.0 accept nameless `l2vpn { vpls { ... } }` blocks (each appending a separate route), repeated `flow { route <name> { ... } }` blocks (each appending a separate route), and recursive `inherit` merging of neighbor and template sections; on scalar conflicts 4.2 and 5.0 `Scope.transfer` let the template win whereas 6.0 `resolve.py` keeps the neighbor's value. | https://github.com/Exa-Networks/exabgp b70054ffdf210e3a6001e1dd282d08309d4552dd src/exabgp/configuration/l2vpn/vpls.py ParseVPLS.pre, https://github.com/Exa-Networks/exabgp b70054ffdf210e3a6001e1dd282d08309d4552dd src/exabgp/configuration/flow/route.py ParseFlowRoute.pre, https://github.com/Exa-Networks/exabgp b70054ffdf210e3a6001e1dd282d08309d4552dd src/exabgp/configuration/core/scope.py Scope.transfer, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/configuration/grammar/tree/l2vpn.py VPLS_BLOCK, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/configuration/grammar/tree/flow.py ROUTE_BLOCK, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/configuration/grammar/tree/resolve.py | verified: read during the 2026-12-05 migration survey cited by spec-exabgp-bridge-refuses-untranslated.md | 2026-12-05 |
+| ExaBGP 4.2, 5.0 and 6.0 accept nameless `l2vpn { vpls { ... } }` blocks (each appending a separate route), repeated `flow { route <name> { ... } }` blocks (each appending a separate route), and recursive `inherit` merging of neighbor and template sections; on scalar conflicts 4.2 and 5.0 `Scope.transfer` let the template win whereas 6.0 `resolve.py` keeps the neighbor's value. | https://github.com/Exa-Networks/exabgp b70054ffdf210e3a6001e1dd282d08309d4552dd src/exabgp/configuration/l2vpn/vpls.py ParseVPLS.pre, https://github.com/Exa-Networks/exabgp b70054ffdf210e3a6001e1dd282d08309d4552dd src/exabgp/configuration/flow/route.py ParseFlowRoute.pre, https://github.com/Exa-Networks/exabgp b70054ffdf210e3a6001e1dd282d08309d4552dd src/exabgp/configuration/core/scope.py Scope.transfer, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/configuration/grammar/tree/l2vpn.py VPLS_BLOCK, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/configuration/grammar/tree/flow.py ROUTE_BLOCK, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/configuration/grammar/tree/resolve.py | verified: read during the 2026-12-05 migration survey cited by spec-exabgp-bridge-refuses-untranslated | 2026-12-05 |
 
 ## The bridge translates in two directions
 
@@ -1086,6 +1086,39 @@ IPV6_EXTENDED_COMMUNITIES.
 `copy <ipv4>`, `redirect [<ipv6>]` and `redirect-simpson <ipv4>` to the octets
 the ExaBGP pin sends.
 <!-- source: internal/exabgp/bridge/bridge_flow.go -- readRedirect, readIETFRedirect, readSimpson -->
+
+## `as-path` AS_SET send translation and launch-verified grant
+
+ExaBGP 4.2, 5.0 and 6.0 allow helper scripts to originate `AS_SET` segments in
+`as-path` using parenthesized ASN groups such as `as-path ( 3 4 )`,
+`as-path [ 65001 ] ( 65002 65003 )`, or `as-path [ 65001 ( 65002 65003 ) ]`.
+The bridge's `arityASPath` attribute reader (`takeASPathValue`,
+`takeASPathSegments`, `takeASPathDelimited` in `bridge_attribute.go`) parses
+every bracketed and parenthesized segment group and normalizes them into
+bracketed `update text` syntax (`as-path [ 65001 ( 65002 65003 ) ]` or
+`as-path [ ( 3 4 ) ]`).
+
+RFC 9774 Section 3 prohibits advertising BGP UPDATEs containing `AS_SET` or
+`AS_CONFED_SET` unless explicitly configured by a network operator for a
+transition phase. To limit that transition exemption strictly to migrated
+ExaBGP scripts (never Ze's CLI, config, or arbitrary external plugins), the
+daemon's process manager mints an internal, immutable, non-wire grant on
+`process.Process` (`AllowsASSetOrigination`) only when launching an external
+endpoint whose verified command is a direct `ze exabgp plugin` invocation
+(`docs/architecture/api/process-protocol.md`). `handleUpdateText` checks
+`ctx.Process.AllowsASSetOrigination()` before accepting parenthesized `as-path`
+tokens via `attribute.ParseASPathArgsWithSets`, preserving the full
+multi-segment `*attribute.ASPath` and marking only batches carrying an `AS_SET`
+with internal-only `AllowASSet`. Non-bridge callers are refused naming RFC 9774
+Section 3. In the reactor, `Session.writeUpdateBody`
+(`writeUpdateBodyWithOptions`) exempts only originated bridge routes carrying
+that grant, keeping every relayed, static, non-bridge API/plugin, and RIB
+replay `AS_SET` withdrawn (`standards/rfc/short/rfc9774.md`).
+
+<!-- source: internal/exabgp/bridge/bridge_attribute.go -- takeASPathValue, takeASPathSegments, takeASPathDelimited -->
+<!-- source: internal/component/plugin/process/process.go -- Process.AllowsASSetOrigination, isVerifiedExaBGPPluginCommand -->
+<!-- source: internal/component/bgp/plugins/cmd/update/update_text.go -- handleUpdateText, parseCommonAttributeText, errASSetNotAllowed -->
+<!-- source: internal/component/bgp/reactor/session_write.go -- Session.writeUpdateBody, Session.writeUpdateBodyAllowASSet, Session.writeUpdateBodyWithOptions -->
 
 ## What the bridge refuses, and what it keeps
 

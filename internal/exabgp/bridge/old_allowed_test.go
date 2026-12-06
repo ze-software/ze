@@ -78,8 +78,6 @@ var oldAllowed = []oldAllowedRow{
 		"a generic attribute of the unknown code 0x99 sent with the Optional bit clear, as a well-known attribute, and flags 0x60 or 0x70 setting the Partial bit too: RFC 4271 Section 4.3, \"For well-known attributes and for optional non-transitive attributes, the Partial bit MUST be set to 0.\" 4.2 and 5.0 sent it, this tree refuses it (textparse.CheckRawAttributeFlags)"),
 	oldAllow("4.2", `^(announce|withdraw) flow route .*\b(source|destination)(-ipv6)? [0-9A-Fa-f:]*:[0-9A-Fa-f:]*/\d+/0*[1-9]\d*\b`, "",
 		"an IPv6 flow prefix with a non-zero offset: 4.2 wrote the whole 16-octet address as its pattern (`source ::1/128/120` went out as 02 80 78 and 16 octets), which no decoder reads back; RFC 8956 Section 3.1, \"The encoded pattern contains enough octets for the bits used in matching (length minus offset bits).\" 5.0 and this tree send the one octet"),
-	oldAllow("4.2 5.0", `\bas-path \[[^\]]*(\] *)?\(`, "",
-		"an AS_PATH carrying an AS_SET, written `( ... )`: RFC 9774 Section 3, BGP speakers \"MUST NOT advertise BGP UPDATE messages containing AS_SETs or AS_CONFED_SETs\". 4.2 and 5.0 sent the set, this tree refuses the line"),
 	oldAllow("4.2 5.0", `^announce operational `, "",
 		"an OPERATIONAL message (draft-ietf-idr-operational-message): 5.0 sent it, Ze does not support OPERATIONAL and the bridge refuses the line with its reason (ai/META-DECISIONS.md)"),
 }
