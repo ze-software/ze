@@ -2,8 +2,11 @@
 # VALIDATES: Hold-time 0 is valid (disable keepalives)
 # VALIDATES: Hold-time 1-2 is invalid
 # VALIDATES: Hold-time >= 3 is valid
+# The file parser refuses an out-of-range value, so the committed file stays
+# valid and the fixture seeds the candidate through the real API writer, which
+# leaves the value to commit-time validation.
 
-tmpfs=invalid.conf:terminator=EOF_INVALID
+tmpfs=test.conf:terminator=EOF_CONF
 bgp {
   router-id 1.2.3.4;
   peer peer1 {
@@ -17,13 +20,19 @@ bgp {
   			remote 65001
   		}
   	}
-    timer { receive-hold-time 2; }
+    timer { receive-hold-time 90; }
   }
 }
-EOF_INVALID
+EOF_CONF
 
-option=file:path=invalid.conf
+option=file:path=test.conf
 option=timeout:value=10s
+
+fixture=api-set:path=bgp peer peer1 timer receive-hold-time:value=2
+
+# A fixture bypasses the model, so show | errors refreshes the cached list.
+input=type:text=show | errors
+input=enter
 
 # Hold-time 2 should trigger error
 expect=errors:count=1

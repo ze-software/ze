@@ -1,6 +1,9 @@
 # Test: Commit blocked when validation errors exist
 # VALIDATES: Commit fails with validation errors
 # VALIDATES: Error message mentions validation
+# The file parser refuses an out-of-range value, so the committed file stays
+# valid and the fixture seeds the candidate through the real API writer, which
+# leaves the value to commit-time validation.
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
@@ -16,7 +19,7 @@ bgp {
   			remote 65001
   		}
   	}
-    timer { receive-hold-time 1; }
+    timer { receive-hold-time 90; }
   }
 }
 EOF_CONF
@@ -24,8 +27,8 @@ EOF_CONF
 option=file:path=test.conf
 option=timeout:value=10s
 
-# Config has validation error (receive-hold-time 1 is invalid per RFC 4271)
-expect=errors:count=1
+# Candidate has validation error (receive-hold-time 1 is invalid per RFC 4271)
+fixture=api-set:path=bgp peer peer1 timer receive-hold-time:value=1
 
 # Commit is blocked by validation errors
 input=type:text=commit now
@@ -36,3 +39,4 @@ expect=status:contains=blocked
 input=type:text=show | errors
 input=enter
 expect=viewport:contains=receive-hold-time
+expect=errors:count=1

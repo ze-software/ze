@@ -2,6 +2,9 @@
 # VALIDATES: receive-hold-time 65536 is invalid (exceeds uint16)
 # BOUNDARY: First invalid value above valid range
 # RFC 4271: Hold Time is a 2-octet unsigned integer (max 65535)
+# The file parser refuses an out-of-range value, so the committed file stays
+# valid and the fixture seeds the candidate through the real API writer, which
+# leaves the value to commit-time validation.
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
@@ -17,13 +20,19 @@ bgp {
   			remote 65001
   		}
   	}
-    timer { receive-hold-time 65536; }
+    timer { receive-hold-time 90; }
   }
 }
 EOF_CONF
 
 option=file:path=test.conf
 option=timeout:value=10s
+
+fixture=api-set:path=bgp peer peer1 timer receive-hold-time:value=65536
+
+# A fixture bypasses the model, so show | errors refreshes the cached list.
+input=type:text=show | errors
+input=enter
 
 # Hold-time 65536 should be invalid (exceeds uint16 max)
 expect=errors:count=1

@@ -1,17 +1,22 @@
 # Test: Errors command with syntax error
 # VALIDATES: Errors displays syntax errors
 # PREVENTS: Syntax errors not visible to user
+# The file parser refuses an invalid router-id, so the committed file stays
+# valid and the fixture seeds the candidate through the real API writer, which
+# leaves the value to commit-time validation.
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
-  router-id invalid-value;
+  router-id 1.2.3.4;
 }
 EOF_CONF
 
 option=file:path=test.conf
 option=timeout:value=10s
 
-# Check errors - should have validation errors from load
+fixture=api-set:path=bgp router-id:value=invalid-value
+
+# Check errors - should have validation errors from the candidate
 input=type:text=show | errors
 input=enter
 

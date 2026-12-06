@@ -1,8 +1,11 @@
 # Test: Hold-time 1 is invalid per RFC 4271
 # VALIDATES: receive-hold-time 1 triggers validation error
 # RFC 4271 Section 4.2: Values 1-2 are invalid
+# The file parser refuses an out-of-range value, so the committed file stays
+# valid and the fixture seeds the candidate through the real API writer, which
+# leaves the value to commit-time validation.
 
-tmpfs=invalid-one.conf:terminator=EOF_ONE
+tmpfs=test.conf:terminator=EOF_CONF
 bgp {
   router-id 1.2.3.4;
   peer peer1 {
@@ -16,13 +19,19 @@ bgp {
   			remote 65001
   		}
   	}
-    timer { receive-hold-time 1; }
+    timer { receive-hold-time 90; }
   }
 }
-EOF_ONE
+EOF_CONF
 
-option=file:path=invalid-one.conf
+option=file:path=test.conf
 option=timeout:value=10s
+
+fixture=api-set:path=bgp peer peer1 timer receive-hold-time:value=1
+
+# A fixture bypasses the model, so show | errors refreshes the cached list.
+input=type:text=show | errors
+input=enter
 
 # Hold-time 1 should be invalid
 expect=errors:count=1
