@@ -58,7 +58,7 @@ var heavyCensus = []censusArea{
 	{area: "build installer", every: true},
 	{area: "build preview", heavy: []string{"run"}},
 	{area: "chaos selftest", every: true},
-	{area: "perf", heavy: []string{"run", "filter", "send"}},
+	{area: "perf", heavy: []string{"run", "filter", "samples", "send"}},
 	{area: "doc yang-contract", heavy: []string{"doc-drift"}},
 	{area: "feature", heavy: []string{"run"}},
 	{area: "site", heavy: []string{"build", "config-tree", "record", "talk"}},

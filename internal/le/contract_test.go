@@ -340,6 +340,49 @@ func isContribNotifierScript(path string) bool {
 	return slices.Contains(contribNotifierScripts, path)
 }
 
+// releaseScriptsDir holds the POSIX maintainer scripts embedded into shipped
+// DEB and RPM packages.
+const releaseScriptsDir = "internal/le/build/release/scripts/"
+
+// installLayoutDir holds the embedded POSIX launcher shipped as <prefix>/bin/ze
+// in release tarballs, DEB, RPM, and Homebrew packages.
+const installLayoutDir = "internal/core/installlayout/"
+
+// shippedReleaseScripts is the closed list of POSIX shell scripts embedded into
+// shipped Ze install artifacts that TestNoPythonLeRemains does not refuse. They
+// are product payloads required by dpkg, rpm, and POSIX hosts rather than le
+// development tooling. Adding another script is a deliberate edit of this list,
+// in a reviewed commit.
+var shippedReleaseScripts = []string{
+	installLayoutDir + "launcher.sh",
+	releaseScriptsDir + "preinstall.sh",
+	releaseScriptsDir + "postinstall.sh",
+	releaseScriptsDir + "preremove.sh",
+	releaseScriptsDir + "postremove.sh",
+}
+
+// isShippedReleaseScript reports whether path is exactly one of the files in
+// shippedReleaseScripts. It matches nothing else.
+func isShippedReleaseScript(path string) bool {
+	return slices.Contains(shippedReleaseScripts, path)
+}
+
+// websiteCompanionScripts is the closed list of website helper scripts that
+// TestNoPythonLeRemains does not refuse: the downloadable browser-lab helper
+// published under website/assets/ and the standalone HTTPS preview launcher
+// documented in website/AI.md. Adding another script is a deliberate edit of
+// this list, in a reviewed commit.
+var websiteCompanionScripts = []string{
+	"website/assets/ze-lab-ports.py",
+	"serve-website.sh",
+}
+
+// isWebsiteCompanionScript reports whether path is exactly one of the files in
+// websiteCompanionScripts. It matches nothing else.
+func isWebsiteCompanionScript(path string) bool {
+	return slices.Contains(websiteCompanionScripts, path)
+}
+
 // isDisallowedScriptSource reports whether path is subject to
 // TestNoPythonLeRemains's ban on tracked interpreted and Make sources.
 func isDisallowedScriptSource(path string) bool {
@@ -352,7 +395,124 @@ func isDisallowedScriptSource(path string) bool {
 	if isContribNotifierScript(path) {
 		return false
 	}
+	if isShippedReleaseScript(path) {
+		return false
+	}
+	if isWebsiteCompanionScript(path) {
+		return false
+	}
 	return true
+}
+
+// TestShippedReleaseScriptsRemainPackagedSubjects pins the exemption
+// TestNoPythonLeRemains gives the shipped POSIX install launcher and DEB/RPM
+// maintainer scripts.
+//
+// VALIDATES: the exemption is exactly the five listed files (siblings, nested
+// scripts, Python files, and Makefiles in those directories are not exempt);
+// all five listed files remain tracked; and neither directory holds any other
+// `.py`, `.pyc`, `.sh`, `.bash`, `.mk`, or Makefile.
+// PREVENTS: interpreted development tooling creeping into installlayout/ or
+// build/release/scripts/ or the exemption widening without editing the list.
+func TestShippedReleaseScriptsRemainPackagedSubjects(t *testing.T) {
+	for path, want := range map[string]bool{
+		installLayoutDir + "launcher.sh":     true,
+		releaseScriptsDir + "preinstall.sh":  true,
+		releaseScriptsDir + "postinstall.sh": true,
+		releaseScriptsDir + "preremove.sh":   true,
+		releaseScriptsDir + "postremove.sh":  true,
+		installLayoutDir + "other.sh":        false,
+		installLayoutDir + "sub/launcher.sh": false,
+		releaseScriptsDir + "other.sh":       false,
+		releaseScriptsDir + "sub/post.sh":    false,
+		releaseScriptsDir + "helper.py":      false,
+		releaseScriptsDir + "Makefile":       false,
+		"internal/le/build/release/run.sh":   false,
+		"scripts/postinstall.sh":             false,
+	} {
+		if got := isShippedReleaseScript(path); got != want {
+			t.Errorf("isShippedReleaseScript(%q) = %v, want %v", path, got, want)
+		}
+	}
+
+	root := checkoutRoot(t)
+	tracked := trackedExistingFiles(t, root)
+	for _, listed := range shippedReleaseScripts {
+		if !slices.Contains(tracked, filepath.FromSlash(listed)) {
+			t.Errorf("%s is listed in shippedReleaseScripts and is not a tracked file: remove it from the list", listed)
+		}
+	}
+
+	for _, rel := range tracked {
+		slash := filepath.ToSlash(rel)
+		inInstall := strings.HasPrefix(slash, installLayoutDir)
+		inRelease := strings.HasPrefix(slash, releaseScriptsDir)
+		if !inInstall && !inRelease {
+			continue
+		}
+		if isShippedReleaseScript(slash) {
+			continue
+		}
+		switch filepath.Ext(slash) {
+		case ".py", ".pyc", ".sh", ".bash", ".mk":
+			t.Errorf("%s is interpreted or Make source in shipped release directories and is not in shippedReleaseScripts", slash)
+		}
+		if filepath.Base(slash) == "Makefile" {
+			t.Errorf("%s is a Makefile in shipped release directories", slash)
+		}
+	}
+}
+
+// TestWebsiteCompanionScriptsRemainPinned pins the exemption
+// TestNoPythonLeRemains gives the browser-lab download helper and standalone
+// HTTPS preview launcher.
+//
+// VALIDATES: the exemption is exactly the two listed files (no sibling script
+// in website/ or at the repository root is exempt); both listed files remain
+// tracked; and website/ holds no other `.py`, `.pyc`, `.sh`, `.bash`, `.mk`,
+// or Makefile.
+// PREVENTS: interpreted build scripts returning under website/ or the repo
+// root without an explicit edit of websiteCompanionScripts.
+func TestWebsiteCompanionScriptsRemainPinned(t *testing.T) {
+	for path, want := range map[string]bool{
+		"website/assets/ze-lab-ports.py": true,
+		"serve-website.sh":               true,
+		"website/assets/other.py":        false,
+		"website/tools/build.py":         false,
+		"website/serve-website.sh":       false,
+		"other.sh":                       false,
+		"scripts/serve-website.sh":       false,
+		"website/Makefile":               false,
+	} {
+		if got := isWebsiteCompanionScript(path); got != want {
+			t.Errorf("isWebsiteCompanionScript(%q) = %v, want %v", path, got, want)
+		}
+	}
+
+	root := checkoutRoot(t)
+	tracked := trackedExistingFiles(t, root)
+	for _, listed := range websiteCompanionScripts {
+		if !slices.Contains(tracked, filepath.FromSlash(listed)) {
+			t.Errorf("%s is listed in websiteCompanionScripts and is not a tracked file: remove it from the list", listed)
+		}
+	}
+
+	for _, rel := range tracked {
+		slash := filepath.ToSlash(rel)
+		if !strings.HasPrefix(slash, "website/") {
+			continue
+		}
+		if isWebsiteCompanionScript(slash) {
+			continue
+		}
+		switch filepath.Ext(slash) {
+		case ".py", ".pyc", ".sh", ".bash", ".mk":
+			t.Errorf("%s is interpreted or Make source in website/ and is not in websiteCompanionScripts", slash)
+		}
+		if filepath.Base(slash) == "Makefile" {
+			t.Errorf("%s is a Makefile in website/", slash)
+		}
+	}
 }
 
 // TestContribNotifierScriptsRemainHostInstallerSubjects pins the exemption

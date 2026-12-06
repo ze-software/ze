@@ -12,7 +12,8 @@ import (
 )
 
 // VALIDATES: the published selected-route RPC accepts the SDK's optional
-// refresh flag and declares every numeric outcome, including unchanged.
+// refresh flag and declares every numeric outcome, including unchanged and
+// held-back.
 func TestSelectedRoutesSchemaMatchesPublicValues(t *testing.T) {
 	statements, err := goyang.Parse(ZePluginEngine.SourceText(), "ze-plugin-engine.yang")
 	require.NoError(t, err)
@@ -29,5 +30,7 @@ func TestSelectedRoutesSchemaMatchesPublicValues(t *testing.T) {
 	require.ElementsMatch(t, originSchemaJSONFields(reflect.TypeFor[rpc.SelectedRouteResult]()), originSchemaFields(t, results))
 	outcome := identitySchemaChild(t, results.SubStatements(), "leaf", "outcome")
 	kind := identitySchemaChild(t, outcome.SubStatements(), "type", "uint8")
-	identitySchemaChild(t, kind.SubStatements(), "range", "1..5")
+	require.Equal(t, rpc.SelectedRouteOutcome(1), rpc.SelectedWritten)
+	require.Equal(t, rpc.SelectedRouteOutcome(6), rpc.SelectedHeldBack)
+	identitySchemaChild(t, kind.SubStatements(), "range", "1..6")
 }
