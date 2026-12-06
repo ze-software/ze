@@ -540,15 +540,26 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	logger().DebugContext(ctx, "config reload diff",
 		"added", len(diff.Added), "removed", len(diff.Removed), "changed", len(diff.Changed))
 
-	if err := s.reactor.VerifyConfig(newTree); err != nil {
-		return fmt.Errorf("reactor config verify: %w", err)
-	}
 	busCfg, busCfgErr := plugin.ExtractBusConfigFromMap(newTree)
 	if busCfgErr != nil {
 		return fmt.Errorf("bus config verify: %w", busCfgErr)
 	}
 	if err := s.RefuseChangedEndpointRIBTo(busCfg); err != nil {
 		return err
+	}
+	// Expose candidate bus config and tree during reactor.VerifyConfig so
+	// dissemination and RIB-policy verification reads the candidate bus rules
+	// rather than the stale running bus config, then restore immediately until
+	// the apply phase installs them.
+	prevVerifyBusCfg := s.BusConfig()
+	prevVerifyBusTree := s.currentBusConfigTree()
+	s.SetBusConfig(busCfg)
+	s.SetBusConfigTree(newTree)
+	verifyErr := s.reactor.VerifyConfig(newTree)
+	s.SetBusConfig(prevVerifyBusCfg)
+	s.SetBusConfigTree(prevVerifyBusTree)
+	if verifyErr != nil {
+		return fmt.Errorf("reactor config verify: %w", verifyErr)
 	}
 
 	// Collect added and removed config keys for writer judgement, auto-load,
@@ -708,8 +719,20 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	// closed connections into verify-failed / apply-failed / rollback-ok
 	// (CodeBroken) acks; the orchestrator reacts to those acks via the
 	// same state machine it uses for real plugin-reported failures.
+	// Install the candidate bus config and tree BEFORE runTxCoordinator so
+	// plugin verify/apply operations (in particular BGP peer reconciliation
+	// resolving dissemination owners and compiled RIB policy) read the
+	// candidate bus rules instead of the stale running bus config. Any failure
+	// restores prevBusCfg/prevBusTree (and records them in reload compensation
+	// for post-commit abort).
+	prevBusCfg := s.BusConfig()
+	prevBusTree := s.currentBusConfigTree()
+	s.SetBusConfig(busCfg)
+	s.SetBusConfigTree(newTree)
 	logger().InfoContext(ctx, "config reload: verify+apply phase", "plugins", len(affected))
 	if err := s.runTxCoordinator(ctx, affected, pluginDiff, running, newTree, inputOperations...); err != nil {
+		s.SetBusConfig(prevBusCfg)
+		s.SetBusConfigTree(prevBusTree)
 		if errors.Is(err, transaction.ErrShutdown) {
 			// Not a failure: Stop stood this transaction down. A WARN here
 			// would say the reload was refused when it was interrupted.
@@ -717,6 +740,9 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			// cleanup is about to kill those processes.
 			logger().InfoContext(ctx, "config reload: canceled by shutdown", "error", err)
 			return err
+		}
+		if s.deliveryGraph.Load() != nil {
+			s.RefreshDeliveryGraph()
 		}
 		// The transaction's error cannot tell a plugin's verify refusal from
 		// a plugin that did not answer, a planning refusal or an apply that
@@ -735,31 +761,37 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			reloadRefusalFix(err))
 		return err
 	}
-	recordReloadCompensation(ctx, running, newTree, affected, created)
+	recordReloadCompensationWithBus(ctx, running, newTree, affected, created, prevBusCfg, prevBusTree)
 
 	// Transaction committed. Recompute against the post-auto-load process set
 	// so new dependents keep shared dependencies alive.
 	if err := s.stopCollectedProcesses(s.collectReloadStopProcesses(running, newTree, addedKeys, removedKeys, candidateSelection, hasSelection)); err != nil {
+		s.SetBusConfig(prevBusCfg)
+		s.SetBusConfigTree(prevBusTree)
+		if s.deliveryGraph.Load() != nil {
+			s.RefreshDeliveryGraph()
+		}
 		return errors.Join(err, s.compensateReload(ctx))
 	}
 	s.reattributeAutoLoadReasons(newTree)
 	if len(deferredAutoLoad) > 0 {
 		s.recordAutoLoadReasons(deferredAutoLoad)
 		if _, err := s.startAutoLoaded(ctx, autoLoadedConfigs(deferredAutoLoad), newTree, false); err != nil {
+			s.SetBusConfig(prevBusCfg)
+			s.SetBusConfigTree(prevBusTree)
+			if s.deliveryGraph.Load() != nil {
+				s.RefreshDeliveryGraph()
+			}
 			return errors.Join(err, s.compensateReload(ctx))
 		}
 	}
 
-	prevBusCfg := s.BusConfig()
-	var prevBusTree map[string]any
-	if p := s.busConfigTree.Load(); p != nil {
-		prevBusTree = *p
-	}
-	s.SetBusConfig(busCfg)
-	s.SetBusConfigTree(newTree)
 	if err := s.reactor.ApplyConfigDiff(newTree); err != nil {
 		s.SetBusConfig(prevBusCfg)
 		s.SetBusConfigTree(prevBusTree)
+		if s.deliveryGraph.Load() != nil {
+			s.RefreshDeliveryGraph()
+		}
 		return errors.Join(fmt.Errorf("reactor config apply: %w", err), s.compensateReload(ctx))
 	}
 	// Update running config tree after the orchestrator commits. Plugins

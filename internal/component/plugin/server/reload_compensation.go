@@ -73,6 +73,21 @@ func recordReloadCompensation(ctx context.Context, before, after map[string]any,
 	if pending == nil {
 		return
 	}
+	recordReloadCompensationWithBus(ctx, before, after, affected, created, pending.server.BusConfig(), pending.server.currentBusConfigTree())
+}
+
+func recordReloadCompensationWithBus(
+	ctx context.Context,
+	before, after map[string]any,
+	affected []affectedPlugin,
+	created map[netip.Addr]string,
+	beforeBusConfig plugin.BusConfig,
+	beforeBusTree map[string]any,
+) {
+	pending, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)
+	if pending == nil {
+		return
+	}
 	pending.server.claimReloadOwnership(pending)
 	pending.mu.Lock()
 	defer pending.mu.Unlock()
@@ -83,8 +98,8 @@ func recordReloadCompensation(ctx context.Context, before, after map[string]any,
 			beforeTransactions: maps.Clone(pending.server.txLock.configTransactions),
 			beforeSelection:    beforeSelection,
 			hasBeforeSelection: hasBeforeSelection,
-			beforeBusConfig:    pending.server.BusConfig(),
-			beforeBusTree:      pending.server.currentBusConfigTree(),
+			beforeBusConfig:    beforeBusConfig,
+			beforeBusTree:      beforeBusTree,
 			created:            created,
 			affected:           make(map[string]affectedPlugin),
 			inverses:           make(map[inverseKey]inverseOutcome),
@@ -156,6 +171,7 @@ func (s *Server) compensateReload(ctx context.Context) error {
 
 func (s *Server) retryReloadCompensation() error {
 	pending := s.txLock.pendingCompensation
+	// refuse-by-default: guards reloadConfig -- no failed reload compensation is pending when pendingCompensation is nil
 	if pending == nil {
 		return nil
 	}
@@ -246,6 +262,11 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 			participant.sections = sections
 			affected = append(affected, participant)
 		}
+		// Restore the pre-reload bus config and tree before running reverse
+		// transactions and reactor reconciliation so peer dissemination owners
+		// and RIB policies are evaluated against the restored bus rules.
+		s.SetBusConfig(undo.beforeBusConfig)
+		s.SetBusConfigTree(undo.beforeBusTree)
 		restoreCtx = context.WithValue(restoreCtx, retainedOperationRootsKey{}, retainedRoots)
 		if err := s.runTxCoordinator(restoreCtx, affected, pluginDiff, undo.after, undo.before); err != nil {
 			return errors.Join(err, restoring.finishWithLock(false, false))
