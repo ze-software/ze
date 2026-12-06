@@ -49,9 +49,11 @@ linters:
           rules: '${config-path}/.golangci/ruleguard/modern.go'
 `
 
+// fixtureChain gives lint a worker count apart from the test core share, so
+// the "-j 8" every expected pass carries proves the pass reads LintJobs.
 func fixtureChain(root string) gotoolchain.Toolchain {
 	return gotoolchain.Toolchain{
-		Root: root, GoToolchain: "go1.26.6", Procs: 8, LintMemLimit: "9GiB",
+		Root: root, GoToolchain: "go1.26.6", Procs: 2, LintJobs: 8, LintMemLimit: "9GiB",
 	}
 }
 

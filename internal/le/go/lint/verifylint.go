@@ -772,7 +772,7 @@ func (r *Runner) passPlan(flavor Flavor, scope []string, skipped bool) PassPlan 
 			plan.Packages[index] = packageText.Reset().Str("./").Str(name).String()
 		}
 	}
-	plan.Command = []string{lintProgram, "run", "-j", strconv.Itoa(r.toolchain.Procs), allowSerial}
+	plan.Command = []string{lintProgram, "run", "-j", strconv.Itoa(r.toolchain.LintJobs), allowSerial}
 	if len(flavor.Without) != 0 {
 		plan.Command = append(plan.Command, "-c", "")
 	}

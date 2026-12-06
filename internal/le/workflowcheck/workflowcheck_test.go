@@ -675,6 +675,73 @@ func TestVerifyKeepsLeBuildCachesBetweenRuns(t *testing.T) {
 			}
 		}
 	}
+	// An entry an overlapping run already deleted is answered 404, which is the
+	// end the delete exists to reach; any other refusal still fails the step.
+	prune := verifyStepBlock(t, source, "name: Remove this shard's previous build cache entry")
+	for _, required := range []string{`*"(HTTP 404)"*)`, "exit 1"} {
+		if !strings.Contains(prune, required) {
+			t.Errorf("verify.yml's previous-entry delete lacks %q: a 404 must pass and any other refusal must fail", required)
+		}
+	}
+}
+
+// verifyStepBlock answers one step of verify.yml, from its name to the next
+// step, or fails the test when the step is gone.
+func verifyStepBlock(t *testing.T, source, step string) string {
+	t.Helper()
+	start := strings.Index(source, step)
+	if start < 0 {
+		t.Fatalf("verify.yml lacks %q", step)
+	}
+	block := source[start:]
+	if next := strings.Index(block[1:], "- name:"); next >= 0 {
+		block = block[:next+1]
+	}
+	return block
+}
+
+// TestVerifyStageLoopEndsInsideTheJobAndLintsOnEveryCore pins the two
+// conditions under which shard 1 can finish `go lint run` and keep its caches.
+// VALIDATES: the stage loop has a bound of its own below the job's, so a
+// shard that overruns fails that step and its `!cancelled()` cache steps still
+// run; and the loop exports ZE_LINT_JOBS and ZE_LINT_MEMLIMIT from the runner,
+// so golangci-lint, which sets GOMAXPROCS to its -j, gets every core.
+// PREVENTS: shard 1 of verify run 47314763648, which linted on one core of
+// four for 80 minutes a pass, was cancelled at the job bound, saved nothing,
+// and so started every run cold.
+// METHOD: read verify.yml with its comments stripped and compare the bounds.
+func TestVerifyStageLoopEndsInsideTheJobAndLintsOnEveryCore(t *testing.T) {
+	source := stripComments(workflowSource(t, "verify.yml"))
+	bound := regexp.MustCompile(`timeout-minutes: (\d+)`)
+	jobStart := strings.Index(source, "\n  verify:")
+	if jobStart < 0 {
+		t.Fatal("verify.yml has no verify job")
+	}
+	job := bound.FindStringSubmatch(source[jobStart:])
+	if job == nil {
+		t.Fatal("the verify job declares no timeout-minutes")
+	}
+	loop := verifyStepBlock(t, source, "name: Run this shard's native verify actions")
+	step := bound.FindStringSubmatch(loop)
+	if step == nil {
+		t.Fatal("the stage loop declares no timeout-minutes, so a shard that overruns is cancelled and saves no cache")
+	}
+	jobMinutes, err := strconv.Atoi(job[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	stepMinutes, err := strconv.Atoi(step[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stepMinutes >= jobMinutes {
+		t.Errorf("the stage loop's bound (%d minutes) must end inside the job's (%d) so the cache steps after it run", stepMinutes, jobMinutes)
+	}
+	for _, required := range []string{`ZE_LINT_JOBS="$(nproc)"`, "ZE_LINT_MEMLIMIT=", "export ZE_LINT_JOBS ZE_LINT_MEMLIMIT"} {
+		if !strings.Contains(loop, required) {
+			t.Errorf("the stage loop lacks %q", required)
+		}
+	}
 }
 
 func TestVerifyInstallsPinnedNativeTools(t *testing.T) {

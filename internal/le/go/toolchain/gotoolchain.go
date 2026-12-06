@@ -69,6 +69,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -100,6 +101,8 @@ const (
 	TimeoutKey = "ze.go.test.timeout"
 	// MemLimitKey is the linter's soft heap ceiling.
 	MemLimitKey = "ze.lint.memlimit"
+	// LintJobsKey is the linter's worker count, its -j.
+	LintJobsKey = "ze.lint.jobs"
 )
 
 // memLimitFloorGiB defines the minimum soft heap ceiling for a lint run. It
@@ -150,6 +153,21 @@ var memLimitEntry = env.MustRegister(env.EnvEntry{
 	Private:     true,
 })
 
+// lintJobsEntry overrides the one-job core share for golangci-lint alone.
+// golangci-lint sets GOMAXPROCS to its -j, so on a 4-core GitHub runner the
+// share (one core) ran the whole host pass single-threaded: 80 minutes, then
+// "Timeout exceeded" (verify run 47314763648). A verify shard runs its stages
+// one after another and shares the runner with nothing, so the workflow names
+// the runner's cores here; a shared development machine leaves it unset.
+var lintJobsEntry = env.MustRegister(env.EnvEntry{
+	Key:         LintJobsKey,
+	Type:        typeString,
+	Default:     "",
+	Description: "the worker count (-j) a golangci-lint run gets; one job's core share when unset",
+	Aliases:     []string{"ZE_LINT_JOBS"},
+	Private:     true,
+})
+
 // Toolchain is the environment and the command prefixes derived from one
 // checkout. Every field is data a test can set, so a test drives the same code
 // the command runs rather than a copy of it.
@@ -174,6 +192,9 @@ type Toolchain struct {
 	BuildDate string
 	// LintMemLimit is the soft heap ceiling a golangci-lint run gets.
 	LintMemLimit string
+	// LintJobs is the worker count, -j, a golangci-lint run gets. golangci-lint
+	// also sets its own GOMAXPROCS to it.
+	LintJobs int
 	// ExtraTags is what ZE_TAGS added.
 	ExtraTags []string
 }
@@ -215,6 +236,11 @@ func New(root string) (Toolchain, error) {
 		return Toolchain{}, err
 	}
 
+	lintJobs, err := lintJobsFrom(env.Get(lintJobsEntry.Aliases[0]))
+	if err != nil {
+		return Toolchain{}, err
+	}
+
 	now := time.Now()
 	return Toolchain{
 		Root:         root,
@@ -225,8 +251,37 @@ func New(root string) (Toolchain, error) {
 		Version:      "dev-" + now.Format("06.01.02"),
 		BuildDate:    now.UTC().Format("2006-01-02T15:04:05Z"),
 		LintMemLimit: lintMemLimit(),
+		LintJobs:     lintJobs,
 		ExtraTags:    extraTags(),
 	}, nil
+}
+
+// lintJobsFrom answers the -j a golangci-lint run gets: the value
+// ZE_LINT_JOBS named, or one job's core share when it named none. A value
+// that is not a positive whole number is refused rather than replaced by the
+// share, because the caller asked for a count and would not learn it was
+// ignored.
+func lintJobsFrom(named string) (int, error) {
+	trimmed := strings.TrimSpace(named)
+	if trimmed == "" {
+		return testProcs(), nil
+	}
+	jobs, err := strconv.Atoi(trimmed)
+	if err != nil {
+		return 0, lintJobsRefused(named)
+	}
+	if jobs < 1 {
+		return 0, lintJobsRefused(named)
+	}
+	return jobs, nil
+}
+
+func lintJobsRefused(named string) error {
+	var tb textbuf.Buffer
+	return opererr.New(
+		tb.Str("ZE_LINT_JOBS is ").Quoted(named).Str(", which is not a worker count").String(),
+		"golangci-lint takes -j as a positive whole number of workers",
+		"unset ZE_LINT_JOBS to use one job's core share, or set it to a number such as ZE_LINT_JOBS=4")
 }
 
 // NewRelease returns a Toolchain configured for a reproducible release build

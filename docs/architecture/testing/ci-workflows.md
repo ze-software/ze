@@ -221,15 +221,46 @@ the first run after a key change, which starts cold, can finish and save.
 | Mark unused | Every restored entry is set two hours back, then a stamp is taken. Go and golangci-lint refresh an entry's mtime when they use one an hour old or more, so at the end an entry newer than the stamp is one the run wrote or used |
 | Drop unused | After the stage loop, every entry no newer than the stamp is deleted, so the entry saved holds what this shard's stages used and nothing older |
 | Measure | The two directories are compressed with zstd, as the cache action does, and compared with `GO_CACHE_SAVE_LIMIT_MIB` (1024). A shard past it saves nothing and says so |
-| Replace | A push to the default branch deletes the shard's previous entry, then saves the new one. Any other run restores the default branch's entries and saves none |
+| Replace | A push to the default branch deletes the shard's previous entry, then saves the new one. An entry the API answers 404 for is already gone, which is the end the delete exists to reach, so the save goes ahead; any other refusal fails the step and nothing is saved. Any other run restores the default branch's entries and saves none |
 
-One entry per shard at the limit is 6 GiB, which leaves room in the
-repository's 10 GB of Actions cache for the Staticcheck pieces and the nightly
-kernel and CodeQL caches, so a save does not evict the runtime kernel the QEMU
-nightly takes about 30 minutes to rebuild. The trim is shell in the workflow,
+Two runs of one shard overlap when pushes land close together. Both restore the
+same entry, the first to finish deletes it, and the second is answered 404
+(shards 4, 5 and 6 of run 47314763648, which then saved nothing until the 404
+counted as done). Both runs then hold an entry for that shard until its next
+run deletes the newer, and GitHub evicts the older after seven days unread.
+
+The limit is not raised. One entry per shard at the limit is 6 GiB, one set of
+the six Staticcheck pieces about 3.2 GB (484 to 595 MB each in run
+47314763648), and the nightly kernel and CodeQL caches about 0.8 GB: about
+10.4 GB against the repository's 10 GB, before the Staticcheck set each run
+saves under its own commit. A shard past the limit, shard 3 at 1311 MiB in that
+run, saves nothing and restores another shard's entry; it finished in 88
+minutes, so it is slowed, not starved. The trim is shell in the workflow,
 not `./le scratch clean`: verify.yml runs no native action but `verify list`
 (`TestVerifyWorkflowIsTheFastMergeGate`).
-<!-- source: .github/workflows/verify.yml -- Restore le's Go build and lint caches -->
+<!-- source: .github/workflows/verify.yml -- Restore le's Go build and lint caches, Remove this shard's previous build cache entry -->
+
+### The stage loop stops inside the job bound
+
+A job that reaches its 180-minute bound is cancelled, and a cancelled job runs
+none of the `!cancelled()` cache steps. Shard 1 runs `go lint run`; it never
+finished, so it never saved, so every run restored another shard's entry,
+which holds no lint results (each shard keeps only what its own stages used),
+and was cancelled again. The stage loop therefore carries its own 160-minute
+bound: a step that reaches it fails rather than cancels, and the cache steps
+after it still run in the 20 minutes left.
+
+golangci-lint sets its `GOMAXPROCS` to its `-j`, which le derives as one job's
+share of a machine several sessions use: a quarter of the cores
+(`gotoolchain.CoresPerJob`), one core on the 4-core hosted runner. The host
+pass of run 47314763648 linted single-threaded for 80 minutes and ended in
+`Timeout exceeded`, and the `linux-integration` pass did the same in 72. A
+shard runs its stages one after another and shares the runner with nothing, so
+the stage loop exports `ZE_LINT_JOBS` as the runner's cores and
+`ZE_LINT_MEMLIMIT` as three quarters of its memory (`gotoolchain.LintJobs`,
+`LintMemLimit`). A development machine leaves both unset.
+<!-- source: .github/workflows/verify.yml -- Run this shard's native verify actions -->
+<!-- source: internal/le/go/toolchain/gotoolchain.go -- lintJobsFrom, lintJobsEntry -->
 
 A Docker lab prints one progress line as each scenario starts and ends
 (`Suite.Progress`), and under `docker-lab` the host le running the lab streams it as it
@@ -306,7 +337,9 @@ name on spaces and slashes into exactly the command words and arguments the
 stage declares (a multi-word command such as `go lint` handed over as one word
 is an unknown command to le), that every verify shard lifts the
 user-namespace restriction and loads the L2TP modules before its first stage,
-that a shard keeps le's build caches as described above, that every workflow
+that a shard keeps le's build caches as described above (a 404 on the delete
+of its previous entry passing, any other refusal failing), that the stage loop
+ends inside the job bound and lints on every core of the runner, that every workflow
 file parses as YAML,
 that each nightly is scheduled-only with every job advisory, that each nightly
 invokes the native actions it is supposed to, that a Dependabot Go branch gets
@@ -322,5 +355,5 @@ in the Go action tables, and that a capability-gated `.ci` test has a VM home.
 <!-- source: internal/le/test/qemu/dockerlab.go -- runDockerLabHere -->
 <!-- source: internal/le/rfc/carriers.go -- nativeActionsIn, actionsInCommand, nestedLeWords -->
 <!-- source: .github/workflows/qemu-nightly.yml -- needs-linux, protocol-labs, runtime-kernel-labs -->
-<!-- source: internal/le/workflowcheck/workflowcheck_test.go -- TestVerifyWorkflowIsTheFastMergeGate, TestVerifyPreparesTheRunnerKernelBeforeReadingStages, TestVerifyInstallsPinnedNativeTools, TestEvidenceNightlyScheduleActionsAndPrivileges, TestQEMUNightlyScheduleActionsCachesAndBudgets, TestEveryWorkflowNativeActionExists, TestCapabilityGatedTestsHaveANativeVMHome, TestDependabotBranchesGetTheVendorPatches, TestVerifyKeepsLeBuildCachesBetweenRuns, TestEveryWorkflowParsesAsYAML -->
+<!-- source: internal/le/workflowcheck/workflowcheck_test.go -- TestVerifyWorkflowIsTheFastMergeGate, TestVerifyPreparesTheRunnerKernelBeforeReadingStages, TestVerifyInstallsPinnedNativeTools, TestEvidenceNightlyScheduleActionsAndPrivileges, TestQEMUNightlyScheduleActionsCachesAndBudgets, TestEveryWorkflowNativeActionExists, TestCapabilityGatedTestsHaveANativeVMHome, TestDependabotBranchesGetTheVendorPatches, TestVerifyKeepsLeBuildCachesBetweenRuns, TestVerifyStageLoopEndsInsideTheJobAndLintsOnEveryCore, TestEveryWorkflowParsesAsYAML -->
 <!-- source: .github/workflows/dependabot-vendor-patches.yml -- apply -->

@@ -392,6 +392,36 @@ func TestProcsIsAtLeastOne(t *testing.T) {
 	}
 }
 
+// TestLintJobsTakeTheNamedCountOrTheShare pins golangci-lint's -j.
+// VALIDATES: an unset ZE_LINT_JOBS gives one job's core share, a positive
+// count is taken as named, and anything else is refused.
+// PREVENTS: a verify shard linting at the shared-machine share of a runner it
+// has to itself (one core of four, 80 minutes per pass in verify run
+// 47314763648), and a mistyped count silently falling back to that share.
+func TestLintJobsTakeTheNamedCountOrTheShare(t *testing.T) {
+	for _, unset := range []string{"", "  "} {
+		jobs, err := lintJobsFrom(unset)
+		if err != nil {
+			t.Fatalf("lintJobsFrom(%q): %v", unset, err)
+		}
+		if jobs != testProcs() {
+			t.Errorf("lintJobsFrom(%q) = %d, want the core share %d", unset, jobs, testProcs())
+		}
+	}
+	jobs, err := lintJobsFrom("4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jobs != 4 {
+		t.Errorf("lintJobsFrom(\"4\") = %d, want 4", jobs)
+	}
+	for _, bad := range []string{"0", "-2", "four", "4.5"} {
+		if jobs, err := lintJobsFrom(bad); err == nil {
+			t.Errorf("lintJobsFrom(%q) = %d, want a refusal", bad, jobs)
+		}
+	}
+}
+
 // TestTheMemoryFloorHoldsWhenTheMachineDoesNotAnswer is why a 0 from
 // totalMemoryGiB is not a fail-open: the floor turns it into a usable ceiling.
 func TestTheMemoryFloorHoldsWhenTheMachineDoesNotAnswer(t *testing.T) {

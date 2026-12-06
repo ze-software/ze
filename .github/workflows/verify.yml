@@ -100,11 +100,13 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     env:
       # The largest compressed size one shard's Go build and lint cache entry
-      # may be saved at. The repository holds 10 GB of Actions cache; one entry
-      # per shard (6 GiB at this limit), the Staticcheck pieces (about 0.6 GB)
-      # and the nightly kernel and CodeQL caches (about 0.8 GB) stay inside it,
-      # so a save never evicts the runtime kernel the QEMU nightly rebuilds in
-      # about 30 minutes.
+      # may be saved at. The repository holds 10 GB of Actions cache. One entry
+      # per shard is 6 GiB at this limit; one set of the six Staticcheck pieces
+      # is about 3.2 GB (484 to 595 MB each, verify run 47314763648); the
+      # nightly kernel and CodeQL caches are about 0.8 GB. That is already
+      # about 10.4 GB, and every run saves a new Staticcheck set under its
+      # commit, so the limit is not raised: shard 3 measured 1311 MiB in that
+      # run and saved nothing, restoring another shard's entry instead.
       GO_CACHE_SAVE_LIMIT_MIB: "1024"
       SHARD_INDEX: ${{ matrix.shard }}
       SHARD_TOTAL: ${{ strategy.job-total }}
@@ -341,15 +343,35 @@ jobs:
       - name: Prepare compiled YANG
         run: CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
 
+      # The stage loop stops 20 minutes inside the job bound. A job that reaches
+      # its own bound is cancelled, and a cancelled job runs none of the
+      # `!cancelled()` steps below, so a shard that overran never saved its
+      # caches and started its next run cold again: shard 1 of verify run
+      # 47314763648 restored shard 4's entry, which holds no lint results, and
+      # was cancelled inside `go lint run`. A step that reaches its own bound
+      # fails rather than cancels, so the cache steps still run and the next
+      # run starts from what this one built.
       - name: Run this shard's native verify actions
+        timeout-minutes: 160
         env:
           # Native verification exports this for every action. The functional
           # runner uses it to turn an environment skip into a hard failure.
           ZE_VERIFY_MODE: "1"
           STAGE_LIST: ${{ runner.temp }}/verify-stages.txt
           SHARD_LIST: ${{ runner.temp }}/verify-shard-stages.txt
+        # golangci-lint sets its GOMAXPROCS to its -j, which le derives as one
+        # job's share of a machine several sessions use: a quarter of the cores,
+        # one core on this 4-core runner. The host pass of verify run
+        # 47314763648 linted single-threaded for 80 minutes and ended in
+        # "Timeout exceeded". This runner runs one stage at a time and nothing
+        # else, so lint gets every core and three quarters of the memory
+        # (ZE_LINT_JOBS and ZE_LINT_MEMLIMIT, internal/le/go/toolchain).
         run: |
           set -uo pipefail
+          ZE_LINT_JOBS="$(nproc)"
+          ZE_LINT_MEMLIMIT="$(( $(awk '$1 == "MemTotal:" {print $2}' /proc/meminfo) * 3 / 4 / 1048576 ))GiB"
+          export ZE_LINT_JOBS ZE_LINT_MEMLIMIT
+          echo "golangci-lint runs with -j $ZE_LINT_JOBS and a $ZE_LINT_MEMLIMIT soft heap ceiling"
           ./le verify list full | tee "$STAGE_LIST" || exit $?
           test -s "$STAGE_LIST" || exit 1
           awk -v i="$SHARD_INDEX" -v n="$SHARD_TOTAL" 'NR % n == i % n' "$STAGE_LIST" > "$SHARD_LIST"
@@ -426,9 +448,15 @@ jobs:
           fi
 
       # The restore matched this shard's entry from an earlier push; the new
-      # one replaces it, so it is deleted first and the repository never holds
-      # two per shard. An entry restored from another shard or an older go.sum
-      # is not this shard's to delete.
+      # one replaces it, so it is deleted first. An entry restored from another
+      # shard or an older go.sum is not this shard's to delete. Two runs of
+      # the same shard can overlap when pushes land close together: both
+      # restore the same entry, the first to finish deletes it, and the second
+      # is answered 404 (shards 4, 5 and 6 of verify run 47314763648). An entry
+      # already gone is what this step exists to reach, so a 404 passes and the
+      # save goes ahead; any other answer fails the step and nothing is saved.
+      # Both runs then hold an entry for the shard until the next run of it
+      # deletes the newer, and GitHub evicts the older after seven days unread.
       - name: Remove this shard's previous build cache entry
         id: go-cache-prune
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && steps.go-cache-size.outputs.fits == 'yes' && steps.go-cache.outputs.cache-hit != 'true' }}
@@ -441,8 +469,20 @@ jobs:
           prefix="${PRIMARY%-*}-"
           case "$MATCHED" in
             "$prefix"*)
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$MATCHED&ref=$GITHUB_REF" >/dev/null
-              echo "deleted the previous entry $MATCHED"
+              if answer="$(gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$MATCHED&ref=$GITHUB_REF" 2>&1 >/dev/null)"; then
+                echo "deleted the previous entry $MATCHED"
+              else
+                case "$answer" in
+                  *"(HTTP 404)"*)
+                    echo "the previous entry $MATCHED is already gone, deleted by an overlapping run of this shard; nothing to delete"
+                    ;;
+                  *)
+                    echo "$answer" >&2
+                    echo "::error::GitHub refused to delete this shard's previous build cache entry $MATCHED, so this run saves none rather than hold two. Fix: read the gh error above; a 403 means the job lacks actions: write." >&2
+                    exit 1
+                    ;;
+                esac
+              fi
               ;;
             *)
               echo "no earlier entry of this shard to replace (restored: ${MATCHED:-nothing})"
