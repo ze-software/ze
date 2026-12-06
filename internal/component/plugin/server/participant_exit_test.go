@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md -- bus:participant-exit lifecycle emission on process exit.
-// Related: dispatch.go -- cleanupProcess emits bus:participant-exit unless on-exit keep is configured.
+// Related: dispatch.go -- emitParticipantExit sends bus:participant-exit unless on-exit keep is configured or the daemon is tearing down.
 
 package server
 
@@ -162,5 +162,38 @@ func TestCleanupProcessEmitsParticipantExitUnlessKeep(t *testing.T) {
 	case unexpected := <-batches:
 		t.Fatalf("unexpected socket bus:participant-exit for on-exit keep: %v", unexpected)
 	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// VALIDATES: a process the whole-daemon teardown closes announces no
+// bus:participant-exit, and a process that ends outside the teardown still
+// does. The second cleanup is the fence: delivery to one subscriber is in
+// emission order, so the first event received names the process that exited,
+// which proves the teardown one emitted nothing without waiting on a timer.
+// PREVENTS: every daemon stop telling subscribers that each endpoint died, so
+// bgp-watchdog withdraws the routes an endpoint gave it just before the
+// sessions end.
+func TestCleanupProcessDuringTeardownEmitsNoParticipantExit(t *testing.T) {
+	s := newSubscriptionServer()
+	s.dispatcher = NewDispatcher()
+	exits := make(chan events.ParticipantExitEvent, 2)
+	unsub := events.BusParticipantExit.Subscribe(s, func(ev events.ParticipantExitEvent) {
+		exits <- ev
+	})
+	defer unsub()
+
+	s.stopping.Store(true)
+	require.True(t, s.TearingDown())
+	s.cleanupProcess(process.NewProcess(plugin.PluginConfig{Name: "script-closed-by-stop"}))
+
+	s.stopping.Store(false)
+	require.False(t, s.TearingDown())
+	s.cleanupProcess(process.NewProcess(plugin.PluginConfig{Name: "script-exited"}))
+
+	select {
+	case got := <-exits:
+		assert.Equal(t, "script-exited", got.Endpoint, "the teardown cleanup must emit nothing before the real exit")
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for bus:participant-exit of the process that exited outside the teardown")
 	}
 }

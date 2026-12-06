@@ -139,16 +139,10 @@ func (s *Server) unregisterSupportModules(unregs []func()) {
 // honoring opts.SinceTime when non-zero.
 func (s *Server) collectSupportEventRing(opts *supportreg.CollectOptions) (any, error) {
 	if s == nil {
-		return map[string]any{
-			"available": false,
-			"reason":    "event bus not active",
-		}, nil
+		return supportUnavailable("event bus not active"), nil
 	}
 	if s.eventRing == nil {
-		return map[string]any{
-			"available": false,
-			"reason":    "event bus not active",
-		}, nil
+		return supportUnavailable("event bus not active"), nil
 	}
 
 	var since time.Time
@@ -194,17 +188,11 @@ func (s *Server) collectSupportEventRing(opts *supportreg.CollectOptions) (any, 
 // last error from ProcessManager under read-only locks, bounded to 256 entries.
 func (s *Server) collectSupportPlugins(_ *supportreg.CollectOptions) (any, error) {
 	if s == nil {
-		return map[string]any{
-			"available": false,
-			"reason":    "plugin manager not active",
-		}, nil
+		return supportUnavailable("plugin manager not active"), nil
 	}
 	pm := s.procManager.Load()
 	if pm == nil {
-		return map[string]any{
-			"available": false,
-			"reason":    "plugin manager not active",
-		}, nil
+		return supportUnavailable("plugin manager not active"), nil
 	}
 
 	namesSet := make(map[string]struct{})
@@ -307,10 +295,7 @@ func buildSupportPluginEntry(pm *process.ProcessManager, name string) supportPlu
 // from Server.ReloadHistory without acquiring Server.txLock.
 func (s *Server) collectSupportReloadHistory(opts *supportreg.CollectOptions) (any, error) {
 	if s == nil {
-		return map[string]any{
-			"available": false,
-			"reason":    "plugin server not active",
-		}, nil
+		return supportUnavailable("plugin server not active"), nil
 	}
 
 	var since time.Time
@@ -345,4 +330,10 @@ func (s *Server) collectSupportReloadHistory(opts *supportreg.CollectOptions) (a
 		TotalCount:      len(all),
 		Entries:         entries,
 	}, nil
+}
+
+// supportUnavailable is the answer of a support module whose source is not
+// active, with the reason it is not.
+func supportUnavailable(reason string) map[string]any {
+	return map[string]any{"available": false, "reason": reason}
 }

@@ -196,7 +196,7 @@ func (s *Server) AutoLoadedEndpoints() []config.ImpliedEndpoint {
 }
 
 func firstMatchingConfigRoot(pluginName string, pathSet map[string]bool) string {
-	reg := registry.Lookup(pluginName)
+	reg := registry.LookupWithoutYANG(pluginName)
 	if reg == nil {
 		return ""
 	}
@@ -253,7 +253,7 @@ func attributeResolvedReasons(
 	// Bounded by len(resolved): each resolved plugin enters queue at most once.
 	for head := 0; head < len(queue); head++ {
 		owner := queue[head]
-		reg := registry.Lookup(owner)
+		reg := registry.LookupWithoutYANG(owner)
 		if reg == nil {
 			continue
 		}
@@ -345,7 +345,7 @@ func enrichDormantReason(msg, baseReason string) string {
 
 func compiledSendersForMessage(msg string) []string {
 	var senders []string
-	for _, reg := range registry.All() {
+	for _, reg := range registry.AllWithoutYANG() {
 		for i := range reg.Sends {
 			if reg.Sends[i].Message == msg {
 				senders = append(senders, reg.Name)
@@ -428,7 +428,7 @@ func EvaluateImpliedEndpoints(tree *config.Tree) []config.ImpliedEndpoint {
 	// Rule 4a: Held ConfigNeeds of explicitly written compiled endpoints.
 	if needHolds != nil {
 		for _, expName := range slices.Sorted(maps.Keys(explicitCompiled)) {
-			reg := registry.Lookup(expName)
+			reg := registry.LookupWithoutYANG(expName)
 			if reg == nil {
 				continue
 			}
@@ -440,7 +440,7 @@ func EvaluateImpliedEndpoints(tree *config.Tree) []config.ImpliedEndpoint {
 					continue
 				}
 				for _, provider := range need.Providers {
-					if registry.Lookup(provider) == nil {
+					if !registry.Has(provider) {
 						continue
 					}
 					addNeeded(provider, configNeedAutoLoadReason(reg.Name, need))
@@ -538,17 +538,17 @@ func appendOfflineDataPlaneWriter(
 	producer := producers[producerIndex]
 
 	for _, name := range *needed {
-		if reg := registry.Lookup(name); reg != nil && reg.ProgramsFIB {
+		if registry.ProgramsFIB(name) {
 			return
 		}
 	}
 	for name := range explicitNames {
-		if reg := registry.Lookup(name); reg != nil && reg.ProgramsFIB {
+		if registry.ProgramsFIB(name) {
 			return
 		}
 	}
 	for name := range explicitCompiled {
-		if reg := registry.Lookup(name); reg != nil && reg.ProgramsFIB {
+		if registry.ProgramsFIB(name) {
 			return
 		}
 	}
@@ -1268,7 +1268,7 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 		var receives []rpc.MessageReceiveDecl
 		if ep.IsCompiled() {
 			kind = ep.CompiledIdentity()
-			if reg := registry.Lookup(kind); reg != nil {
+			if reg := registry.LookupWithoutYANG(kind); reg != nil {
 				sends = reg.Sends
 				receives = reg.Receives
 			}
@@ -1309,7 +1309,7 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 		if regName == "" {
 			regName = imp.Name
 		}
-		reg := registry.Lookup(regName)
+		reg := registry.LookupWithoutYANG(regName)
 		if reg == nil {
 			continue
 		}
@@ -1392,7 +1392,7 @@ func collectOfflineNodeTemplates() []offlineNodeTemplate {
 			})
 		}
 	}
-	for _, reg := range registry.All() {
+	for _, reg := range registry.AllWithoutYANG() {
 		addNodes(reg.Name, reg.ParticipantNodes, reg.Sends, reg.Receives)
 	}
 	for _, ext := range config.ExternalBusDeclarations() {

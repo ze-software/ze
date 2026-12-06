@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -210,6 +213,179 @@ func TestParticipantFilterMissingScopedProjection(t *testing.T) {
 		p.requireQuiet(t)
 		require.Equal(t, process.PostStartupUndelivered, p.proc.DoctorRecord(time.Now()).PostStartup)
 	})
+}
+
+// VALIDATES: a plugin whose registration declares several participant nodes
+// hosts them and holds no bus projection of its own, both in the graph compiled
+// before its namespace is published and in the graph it then publishes.
+// PREVENTS: Stage 2 recording a scope from the namespace-less graph, which the
+// host's own first publication lacks, so that its post-startup callback is
+// refused as a lost projection on every boot.
+func TestParticipantFilterParticipantHostHasNoProjection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		snap := registry.Snapshot()
+		registry.Reset()
+		t.Cleanup(func() { registry.Restore(snap) })
+		sends := []rpc.MessageSendDecl{{Message: graphMsg(graphUpdate)}}
+		require.NoError(t, registry.Register(registry.Registration{
+			Name:        graphNS,
+			Description: "participant host test plugin",
+			ParticipantNodes: []rpc.ParticipantNodeDecl{
+				{SchemaPath: "/" + graphNS + "/group"},
+				{SchemaPath: "/" + graphNS + "/entry"},
+			},
+			Sends:      sends,
+			RunEngine:  func(net.Conn) int { return 0 },
+			CLIHandler: func([]string) int { return 0 },
+		}))
+
+		s := newFilterAdmissionServer(t)
+		conn, mux := newDriverPipe(t)
+		proc := process.NewProcess(plugin.PluginConfig{Name: graphNS, CompiledPlugin: graphNS})
+		require.Equal(t, graphNS, proc.RegistrationName(), "the process must run the registered host")
+		proc.SetStage(plugin.StageConfig)
+		proc.SetRunning(true)
+		proc.SetConn(conn)
+		proc.SetRegistration(&plugin.PluginRegistration{Done: true, Sends: sends})
+		require.NoError(t, s.procManager.Load().AddProcess(graphNS, proc))
+		p := &controlledFilterPeer{proc: proc, mux: mux}
+
+		// Stage 2 runs before the host publishes, so the graph has no namespace.
+		require.Empty(t, s.DeliveryGraph().namespace)
+		configured := make(chan error, 1)
+		go func() { configured <- s.deliverConfigRPC(s.ctx, p.proc) }()
+		configure := p.take(t, "ze-plugin-callback:configure")
+		var input rpc.ConfigureInput
+		require.NoError(t, json.Unmarshal(configure.params, &input))
+		require.Nil(t, input.ParticipantFilter, "a participant host is no endpoint, so Stage 2 hands it no scope")
+		configure.answer(nil)
+		require.NoError(t, <-configured)
+
+		// The host's own configure publishes the first graph of its namespace.
+		require.NoError(t, s.SetDeliveryGraph(graphNS, []DeliveryPeer{
+			{Path: filterPeerPath, Name: "granted", Addr: "192.0.2.1"},
+		}))
+		require.Nil(t, s.DeliveryGraph().Stage2FilterFor(graphNS))
+
+		p.proc.SetStage(plugin.StageRunning)
+		s.sendPostStartupTo(p.proc)
+		p.take(t, filterPostStartup).answer(nil)
+		s.wg.Wait()
+		require.Equal(t, process.PostStartupDelivered, p.proc.DoctorRecord(time.Now()).PostStartup)
+	})
+}
+
+// VALIDATES: an external plugin whose Stage 1 registration declares several
+// participant nodes hosts them as a compiled-in one does: no projection of its
+// own in the graph compiled before its namespace is published, and none in the
+// graph it then publishes.
+// PREVENTS: an external participant host compiled as /bus/endpoint/<name>
+// before its first publication, so that Stage 2 records a scope the published
+// graph lacks and its post-startup callback is refused as a lost projection.
+//
+// MUTATION: drop the live-registration arm of the host check in
+// busEndpointInputs. Stage 2 then hands the host a participant filter.
+func TestParticipantFilterExternalParticipantHostHasNoProjection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newFilterAdmissionServer(t)
+		conn, mux := newDriverPipe(t)
+		proc := process.NewProcess(plugin.PluginConfig{Name: graphNS})
+		require.Empty(t, proc.RegistrationName(), "the process must run an external program")
+		proc.SetStage(plugin.StageConfig)
+		proc.SetRunning(true)
+		proc.SetConn(conn)
+		proc.SetRegistration(&plugin.PluginRegistration{
+			Done:  true,
+			Sends: []rpc.MessageSendDecl{{Message: graphMsg(graphUpdate)}},
+			ParticipantNodes: []rpc.ParticipantNodeDecl{
+				{SchemaPath: "/" + graphNS + "/group"},
+				{SchemaPath: "/" + graphNS + "/entry"},
+			},
+		})
+		require.NoError(t, s.procManager.Load().AddProcess(graphNS, proc))
+		p := &controlledFilterPeer{proc: proc, mux: mux}
+
+		// Stage 2 runs before the host publishes, so the graph has no namespace.
+		require.Empty(t, s.DeliveryGraph().namespace)
+		configured := make(chan error, 1)
+		go func() { configured <- s.deliverConfigRPC(s.ctx, p.proc) }()
+		configure := p.take(t, "ze-plugin-callback:configure")
+		var input rpc.ConfigureInput
+		require.NoError(t, json.Unmarshal(configure.params, &input))
+		require.Nil(t, input.ParticipantFilter, "a participant host is no endpoint, so Stage 2 hands it no scope")
+		configure.answer(nil)
+		require.NoError(t, <-configured)
+
+		// The host's own configure publishes the first graph of its namespace.
+		require.NoError(t, s.SetDeliveryGraph(graphNS, []DeliveryPeer{
+			{Path: filterPeerPath, Name: "granted", Addr: "192.0.2.1"},
+		}))
+		require.Nil(t, s.DeliveryGraph().Stage2FilterFor(graphNS))
+
+		p.proc.SetStage(plugin.StageRunning)
+		s.sendPostStartupTo(p.proc)
+		p.take(t, filterPostStartup).answer(nil)
+		s.wg.Wait()
+		require.Equal(t, process.PostStartupDelivered, p.proc.DoctorRecord(time.Now()).PostStartup)
+	})
+}
+
+// VALIDATES: before a participant host's first publication, a reception of a
+// message only the host's participants send compiles dormant, naming "no
+// sender registered for message", as it does while the host has no
+// participant configured; the host's first publication supplies the sender,
+// and an edge from its participant then serves the reception.
+// PREVENTS: a phantom /bus/endpoint/<host> sender that the published graph no
+// longer holds, and a reception left dormant after the host publishes.
+//
+// MUTATION: drop the compiled-host arm of the host check in busEndpointInputs.
+// The host is then the endpoint /bus/endpoint/<host>, a sender before its
+// first publication, and the reception is not dormant.
+func TestParticipantHostReceptionWaitsForItsFirstPublication(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+	msg := graphMsg(graphUpdate)
+	sends := []rpc.MessageSendDecl{{Message: msg}}
+	require.NoError(t, registry.Register(registry.Registration{
+		Name:        graphNS,
+		Description: "participant host test plugin",
+		ParticipantNodes: []rpc.ParticipantNodeDecl{
+			{SchemaPath: "/" + graphNS + "/group"},
+			{SchemaPath: "/" + graphNS + "/entry"},
+		},
+		Sends:      sends,
+		RunEngine:  func(net.Conn) int { return 0 },
+		CLIHandler: func([]string) int { return 0 },
+	}))
+
+	s := newFilterAdmissionServer(t)
+	host := process.NewProcess(plugin.PluginConfig{Name: graphNS, CompiledPlugin: graphNS})
+	host.SetRegistration(&plugin.PluginRegistration{Done: true, Sends: sends})
+	require.NoError(t, s.procManager.Load().AddProcess(graphNS, host))
+	const receiver = "host-receiver"
+	recv := process.NewProcess(plugin.PluginConfig{Name: receiver})
+	recv.SetRegistration(&plugin.PluginRegistration{Done: true, Receives: []rpc.MessageReceiveDecl{{Message: msg}}})
+	require.NoError(t, s.procManager.Load().AddProcess(receiver, recv))
+	receiverPath := plugin.EndpointPath(receiver)
+
+	s.RefreshDeliveryGraph()
+	require.Empty(t, s.DeliveryGraph().namespace)
+	before := s.DeliveryGraph().Compiled().Filter(receiverPath)
+	require.NotNil(t, before, "the receiver must be compiled as an endpoint")
+	require.True(t, slices.ContainsFunc(before.DormantReceptions, func(r BusDormantReception) bool {
+		return r.Message == msg && r.Reason == "no sender registered for message"
+	}), "before the host publishes, its participants are absent: %+v", before.DormantReceptions)
+
+	require.NoError(t, s.SetDeliveryGraph(graphNS, []DeliveryPeer{
+		{Path: filterPeerPath, Name: "granted", Addr: "192.0.2.1"},
+	}))
+	after := s.DeliveryGraph().Compiled()
+	require.NotNil(t, after.Filter(receiverPath), "the receiver must stay compiled as an endpoint")
+	require.Empty(t, after.Filter(receiverPath).DormantReceptions)
+	require.True(t, slices.ContainsFunc(after.Edges(), func(e BusCompiledEdge) bool {
+		return e.SenderPath == filterPeerPath && e.ReceiverPath == receiverPath && e.Message == msg
+	}), "the published participant must serve the reception: %+v", after.Edges())
 }
 
 // Hold first configure's connection admission after its initial graph check.

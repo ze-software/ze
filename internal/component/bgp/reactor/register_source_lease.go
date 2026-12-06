@@ -44,10 +44,22 @@ func init() {
 // sourceGenerationCleanup joins source writes before retiring the ended
 // incarnation's output. The server is captured by dispatch teardown, and its
 // reactor attachment cannot detach until that reactor's sessions Stop/Wait.
+//
+// During the whole-daemon teardown (Server.TearingDown) the incarnation did
+// not exit: the daemon closed it, and the reactor ends every session itself
+// when its own plugin stops, after its dependents. The cleanup then seals and
+// joins the owner's origin work and writes nothing to a peer, whatever on-exit
+// says: no origin is withdrawn and no selected output is retired. A peer sees
+// the session's own end (the Cease of Reactor.Stop, or the silence of
+// StopForRestart) and never a withdrawal just before it.
 func sourceGenerationCleanup(server *pluginserver.Server, proc *process.Process) {
 	sourceLeaseCleanup(proc)
 	owner, captured := proc.SelectedOwnerForCleanup()
 	if !captured {
+		return
+	}
+	if server.TearingDown() {
+		sealOriginOwnerAtDaemonStop(server, proc, owner)
 		return
 	}
 	keep := proc.Config().OnExit == plugin.OnExitKeep
@@ -83,6 +95,25 @@ func sourceGenerationCleanup(server *pluginserver.Server, proc *process.Process)
 		message := report.FitMessage("Selected output for stopped process " + proc.Name() + " could not be withdrawn; affected destination sessions were retired: " + err.Error())
 		report.RaiseErrorFix(reportSourceBGP, codeSourceLeaseCleanup, proc.Name(), message, "ze show bgp peers")
 		peerLogger().Error(message, "code", codeSourceLeaseCleanup, "plugin", proc.Name(), "fix", "ze show bgp peers")
+	}
+}
+
+// sealOriginOwnerAtDaemonStop is sourceGenerationCleanup's origin step for a
+// process the daemon's own stop closed. A reactor that holds no origin tables
+// has nothing to seal.
+func sealOriginOwnerAtDaemonStop(server *pluginserver.Server, proc *process.Process, owner plugin.SelectedOwner) {
+	origins, supported := server.Reactor().(interface {
+		SealOriginOwner(context.Context, plugin.SelectedOwner) error
+	})
+	if !supported {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), rpc.CancellableRequestTimeout+rpc.RequestCancelTimeout)
+	defer cancel()
+	if err := origins.SealOriginOwner(ctx, owner); err != nil {
+		message := report.FitMessage("Origin work of process " + proc.Name() + " did not finish before ze stopped it: " + err.Error())
+		report.RaiseErrorFix(reportSourceBGP, codeSourceLeaseCleanup, proc.Name(), message, "ze doctor")
+		peerLogger().Error(message, "code", codeSourceLeaseCleanup, "plugin", proc.Name(), "fix", "ze doctor")
 	}
 }
 

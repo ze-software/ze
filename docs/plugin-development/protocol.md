@@ -205,7 +205,7 @@ Plugin sends `ze-plugin-engine:declare-registration` with a `DeclareRegistration
 | `receives` | `[]MessageReceiveDecl` | Bus messages (`<namespace>:<name>`) this participant is willing to receive, with default senders and registered tag filters |
 | `dissemination` | `[]DisseminationDecl` | Peer-output roles and the explicit source/destination grants each needs; declaring a role grants no permission |
 | `failure-policy` | `string` | What ze does when this plugin fails: `restart`, `ignore` or `fatal`. Omitting it means `ignore` |
-| `drain-budget` | `int` | The longest time, in seconds, the plugin's drain handler takes to answer the stop drain. Declared only with `drain-handler`; a budget above the ceiling `rpc.DrainCeilingSeconds`, or one with no handler, fails Stage 1 |
+| `drain-budget` | `int` | The longest time, in seconds, the plugin's drain handler takes to answer the stop drain. The engine stops waiting for this plugin's answer at that budget, counted from the start of the drain, or at the daemon's drain deadline when that is earlier; the drain request's `deadline` carries the moment that applies. Declared only with `drain-handler`; a budget above the ceiling `rpc.DrainCeilingSeconds`, or one with no handler, fails Stage 1 |
 | `drain-handler` | `bool` | Whether the plugin answers the stop drain. The Go SDK sets it from `OnDrain` |
 | `started-handler` | `bool` | You initialize local resources after ready; answer runtime-ready only after that initialization succeeds. The Go SDK derives it from OnStarted |
 | `signals-session-ready` | `bool` | Your routes belong to a peer's initial routing update, and you report `plugin session ready` once they are out ("The session-ready report") |
@@ -313,8 +313,8 @@ Only an Internal runner can use its compiled defaults.
 
 
 Each `CommandDecl` has these fields:
-<!-- source: pkg/plugin/rpc/types.go -- CommandDecl, CommandFailureDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateHelpDecls, validateFailureDecls, registerPluginShapes, registerPluginFailures -->
+<!-- source: pkg/plugin/rpc/types.go -- CommandDecl, CommandFailureDecl, CommandTimeoutCeilingSeconds -->
+<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateHelpDecls, validateFailureDecls, validateTimeoutDecls, registerPluginShapes, registerPluginFailures -->
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -329,9 +329,10 @@ Each `CommandDecl` has these fields:
 | `columns` | `[]string` | The answer's keys, in the order a person reads them. Needs a `shape` that has rows. Maximum 64 |
 | `address-fields` | `[]string` | The keys whose value holds an IP address or a prefix. Needs a `shape`. Maximum 16 |
 | `failures` | `[]CommandFailureDecl` | Optional operational failure modes (`omitempty`). Each entry carries required `message`, optional `why` (`omitempty`), and required `fix` (the exact command or action alone, without a leading `fix: ` prefix). Maximum 64 entries per command, 1 to 512 bytes per field, one line with no control character, no duplicates. Pure value emitted in `ZE_PLUGIN_MODE=declare` |
+| `timeout` | `int` | The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the `command-timeouts` check) and is never clamped. A long bound is no licence to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end |
 
-The last four (`shape`, `columns`, `address-fields`, and `failures`) are
-optional and additive. A plugin that sends none keeps the behavior it had before
+The last five (`shape`, `columns`, `address-fields`, `failures` and
+`timeout`) are optional and additive. A plugin that sends none keeps the behavior it had before
 they existed. A plugin that sends one the engine refuses fails Stage 1 and does
 not start.
 

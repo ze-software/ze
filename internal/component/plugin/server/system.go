@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"iter"
 	"log/slog"
 	"runtime"
@@ -51,7 +50,16 @@ func init() {
 		RPCRegistration{WireMethod: "ze-plugin:system-command-complete", Handler: handleSystemCommandComplete},
 		RPCRegistration{WireMethod: "ze-plugin:system-dispatch", Handler: handleSystemDispatch},
 	)
+	// The help answer is one record about one command. Its lists
+	// (pipe-operations, column-orders, address-fields, failures) vary with
+	// the command asked about, so the shape derived from the answer would
+	// read a record holding one list as that list's rows, and `| count`
+	// would count pipe operations. The declaration states it is a document.
+	command.RegisterShape([]string{cmdSystemCommandHelp}, command.ShapeDoc)
 }
+
+// cmdSystemCommandHelp is the command path of ze-plugin:system-command-help.
+const cmdSystemCommandHelp = "system command help"
 
 // handleSystemDispatch dispatches a text command through the standard command dispatcher.
 // This enables API socket clients to invoke any command reachable through the text
@@ -589,8 +597,17 @@ func CommandHelpResponse(ctx *CommandContext, validated command.ValidatedArgs) (
 	return lookupCommandHelp(ctx, textbuf.Join(args, " "), fieldCommand)
 }
 
+// cmdSystemCommandList is the command that prints every name lookupCommandHelp
+// accepts. It is the fix line of the refusal for a name no registry holds.
+const cmdSystemCommandList = "system command list"
+
 // lookupCommandHelp looks up a command by name in builtins then plugins.
 // The kind parameter is used in error messages (e.g., "command", "bgp rib command").
+//
+// A name neither registry holds answers an operator error. Its first line stays
+// "unknown <kind>: <name>", the text ze-system-cmd.yang states for the help
+// command, and its fix line is the command that lists the names it accepts
+// (ai/rules/user-facing-errors.md).
 func lookupCommandHelp(ctx *CommandContext, name, kind string) (*plugin.Response, error) {
 	if ctx != nil {
 		if d := ctx.Dispatcher(); d != nil {
@@ -616,10 +633,12 @@ func lookupCommandHelp(ctx *CommandContext, name, kind string) (*plugin.Response
 		}
 	}
 
-	return &plugin.Response{
-		Status: plugin.StatusError,
-		Error:  func() string { var tb textbuf.Buffer; return tb.Str("unknown ").Str(kind).Str(": ").Str(name).String() }(),
-	}, fmt.Errorf("unknown %s: %s", kind, name)
+	var problem textbuf.Buffer
+	problem.Str("unknown ").Str(kind).Str(": ").Str(name)
+	refusal := opererr.New(problem.String(),
+		"No built-in command and no plugin command has this name, so the daemon has no help to show for it.",
+		cmdSystemCommandList)
+	return plugin.OperatorErrorResponse(refusal), refusal
 }
 
 // handleSystemCommandComplete returns completions for partial input.

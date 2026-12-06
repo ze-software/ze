@@ -39,7 +39,7 @@ func handleOutgoingCall(ctx *pluginserver.CommandContext, _ command.ValidatedArg
 
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 
 	result, err := svc.PlaceOutgoingCall(remote, called)

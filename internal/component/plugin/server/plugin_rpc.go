@@ -5,11 +5,16 @@ package server
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/ze-software/ze/internal/component/command"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// cmdPluginCommandList is the command that lists every plugin command, the fix
+// an unknown plugin command name points the operator at.
+const cmdPluginCommandList = "plugin command list"
 
 var (
 	errMissingCommandName  = errors.New("missing command name")
@@ -116,10 +121,12 @@ func handlePluginCommandHelp(ctx *CommandContext, validated command.ValidatedArg
 		}
 	}
 
-	return &plugin.Response{
-		Status: plugin.StatusError,
-		Error:  "unknown plugin command: " + name,
-	}, fmt.Errorf("unknown plugin command: %s", name)
+	var problem textbuf.Buffer
+	problem.Str("unknown plugin command: ").Str(name)
+	refusal := opererr.New(problem.String(),
+		"No plugin registered a command with this name, so the daemon has no help to show for it.",
+		cmdPluginCommandList)
+	return plugin.OperatorErrorResponse(refusal), refusal
 }
 
 // handlePluginCommandComplete returns completions for plugin commands.

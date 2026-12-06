@@ -17,10 +17,10 @@ func init() {
 	)
 }
 
-func handleShowL2TPHealth(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowL2TPHealth(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := LookupService()
 	if svc == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: "l2tp subsystem not running"}, nil
+		return ServiceUnavailableResponse(ctx), nil
 	}
 	summaries := svc.LoginSummaries()
 	if summaries == nil {

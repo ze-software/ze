@@ -106,10 +106,12 @@ The first four rows judge the declare-mode run itself:
 The next rows are the daemon's own Stage 1 checks, run over the declaration the
 program wrote. The checker and the daemon read one table, so a row that fails
 here is a declaration the daemon refuses, with the daemon's own reason. These
-rows carry stage `1`: `protocol-version`, `dissemination`,
+rows carry stage `1`: `protocol-version`, `replay-fence`, `dissemination`,
 `filter-declarations`, `filter-insertions`, `filter-insertion-paths`, `drain`,
-`resolver-caches`, `doctor-checks`, `enrichers`, `pipe-aliases`,
-`answer-shapes`, `help-texts` and `command-nodes-served`. The row
+`resolver-caches`, `doctor-checks`, `drift-subsystems`, `enrichers`,
+`pipe-aliases`, `answer-shapes`, `help-texts`, `command-failures`,
+`command-timeouts`, `participant-nodes`, `bus-sends`, `bus-receives` and
+`command-nodes-served`. The row
 `command-names` carries stage `5`. The daemon applies that rule at Stage 5,
 where a bad name refuses the command and keeps the plugin.
 
@@ -181,6 +183,7 @@ exits-clean                  declare    pass
 declaration-line             declare    pass
 declaration-decodes          declare    pass
 protocol-version             1          pass
+replay-fence                 1          pass
 dissemination                1          pass
 filter-declarations          1          pass
 filter-insertions            1          pass
@@ -188,14 +191,23 @@ filter-insertion-paths       1          pass
 drain                        1          pass
 resolver-caches              1          pass
 doctor-checks                1          pass
+drift-subsystems             1          pass
 enrichers                    1          pass
 pipe-aliases                 1          pass
 answer-shapes                1          pass
 help-texts                   1          pass
+command-failures             1          pass
+command-timeouts             1          pass
+participant-nodes            1          pass
+bus-sends                    1          pass
+bus-receives                 1          pass
 command-nodes-served         1          pass
 command-names                5          pass
 ambiguous-registration       1          not-judged
+terminal-cleanup-agreement   1          not-judged
+drained-by                   1          not-judged
 doctor-check-declared-twice  1          not-judged
+bus-declaration-agreement    1          not-judged
 respawn-agreement            1          not-judged
 schema-unchanged             1          not-judged
 dependencies                 1          not-judged
@@ -211,6 +223,7 @@ bye-and-exit                 shutdown   not-judged
 schema                       schema     not-judged
 ```
 <!-- source: internal/component/plugin/conformance/register.go -- init, the check order and the column order -->
+<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, JudgeDeclaration, the Stage 1 rows and their order -->
 
 `| json` gives the same rows under the key `checks`. The `le` command answers
 one document that holds `plugin`, `run`, `verdict` and `checks`.

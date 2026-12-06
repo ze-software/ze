@@ -1148,19 +1148,7 @@ func (s *Server) cleanupProcess(proc *process.Process) {
 		report.ClearSource(proc.Name())
 		s.forgetPluginReports(proc.Name())
 
-		// Notify bus subscribers that this participant exited unless the
-		// endpoint keeps its originated state across exit (on-exit keep).
-		if proc.Config().OnExit != plugin.OnExitKeep {
-			if name := proc.Name(); name != "" {
-				if _, err := s.EmitEngineEvent(events.NamespaceBus, events.EventParticipantExit, events.ParticipantExitEvent{
-					Type:        events.MessageParticipantExit,
-					Endpoint:    name,
-					Participant: plugin.EndpointPath(name),
-				}); err != nil {
-					logger().Warn("participant-exit lifecycle event failed", "endpoint", name, "error", err, "code", CodeDoctorPluginDeliveryDisagreement)
-				}
-			}
-		}
+		s.emitParticipantExit(proc)
 
 		s.runProcessGenerationCleanups(proc)
 		runProcessCleanupHooks(proc.Name())
@@ -1170,6 +1158,33 @@ func (s *Server) cleanupProcess(proc *process.Process) {
 	// name and refreshes doctor-plugin-stopped on the bus immediately, with no
 	// extra goroutine.
 	s.lateCleanupOwed(proc.Name())
+}
+
+// emitParticipantExit tells bus subscribers that proc's endpoint exited, so
+// each releases what it holds for that endpoint (bgp-watchdog withdraws the
+// routes the endpoint gave it). Two ends are not an exit and send nothing: an
+// endpoint that keeps its originated state across exit (on-exit keep), and the
+// whole-daemon teardown, where the daemon closes every plugin and the routing
+// protocols end their own sessions. A subscriber told then would withdraw
+// routes from peers that are about to receive the session's own end.
+func (s *Server) emitParticipantExit(proc *process.Process) {
+	if proc.Config().OnExit == plugin.OnExitKeep {
+		return
+	}
+	if s.TearingDown() {
+		return
+	}
+	name := proc.Name()
+	if name == "" {
+		return
+	}
+	if _, err := s.EmitEngineEvent(events.NamespaceBus, events.EventParticipantExit, events.ParticipantExitEvent{
+		Type:        events.MessageParticipantExit,
+		Endpoint:    name,
+		Participant: plugin.EndpointPath(name),
+	}); err != nil {
+		logger().Warn("participant-exit lifecycle event failed", "endpoint", name, "error", err, "code", CodeDoctorPluginDeliveryDisagreement)
+	}
 }
 
 // HasEventSubscribers reports whether any plugin subscription or in-process

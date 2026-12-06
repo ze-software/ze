@@ -675,11 +675,12 @@ func cliMessagesForCommandArgs(command string, args []string) (matchMsg, reportM
 func extractClaimedSenderFromJSON(payload any) (string, error) {
 	raw, ok := payload.(string)
 	if !ok {
-		if rm, isRaw := payload.(json.RawMessage); isRaw {
-			raw = string(rm)
-		} else {
+		rm, isRaw := payload.(json.RawMessage)
+		// refuse-by-default: guards deliverEventCaptured -- a payload that is neither text nor raw JSON is not a JSON object, so it claims no sender, as the doc comment says
+		if !isRaw {
 			return "", nil
 		}
+		raw = string(rm)
 	}
 	trimmed := strings.TrimSpace(raw)
 	if len(trimmed) == 0 {

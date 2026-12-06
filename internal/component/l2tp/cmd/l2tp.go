@@ -65,12 +65,6 @@ const (
 	keyTunnelID     = "tunnel-id"
 )
 
-// errSubsystemUnavailable is returned when any show/teardown command
-// runs while the L2TP subsystem has not been started (or has been
-// stopped). The handler converts it into a plugin.StatusError response
-// so the CLI prints a clear message.
-var errSubsystemUnavailable = errors.New("l2tp: subsystem not running")
-
 func init() {
 	registerFleetSourceL2TP()
 	pluginserver.RegisterRPCs(
@@ -104,10 +98,10 @@ func init() {
 // -----------------------------------------------------------------
 
 // handleSummary returns aggregate counters.
-func handleSummary(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleSummary(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	snap := svc.Snapshot()
 	listeners := svc.Listeners()
@@ -121,10 +115,10 @@ func handleSummary(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*pl
 }
 
 // handleTunnels returns the tunnel table.
-func handleTunnels(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleTunnels(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	snap := svc.Snapshot()
 	out := make([]map[string]any, 0, len(snap.Tunnels))
@@ -155,7 +149,7 @@ func handleTunnel(ctx *pluginserver.CommandContext, validated command.ValidatedA
 	}
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	ts, ok := svc.LookupTunnel(tid)
 	if !ok {
@@ -165,10 +159,10 @@ func handleTunnel(ctx *pluginserver.CommandContext, validated command.ValidatedA
 }
 
 // handleSessions returns the session table (flattened across tunnels).
-func handleSessions(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleSessions(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	snap := svc.Snapshot()
 	out := make([]map[string]any, 0, snap.SessionCount)
@@ -184,7 +178,7 @@ func handleSessions(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*p
 func handleSession(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	captured, _, refusal := captureSessionRead(svc, idSelectorArgs(ctx, validated.Tokens()))
 	if refusal != nil {
@@ -200,10 +194,10 @@ func handleSession(ctx *pluginserver.CommandContext, validated command.Validated
 // handleStatistics returns protocol counters. spec-l2tp-10 will add
 // per-message counters; spec-l2tp-7 returns the basic aggregates
 // already available.
-func handleStatistics(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleStatistics(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	snap := svc.Snapshot()
 	payload := map[string]any{
@@ -214,10 +208,10 @@ func handleStatistics(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (
 }
 
 // handleListeners returns original names and bound UDP endpoints.
-func handleListeners(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleListeners(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	lns := svc.Listeners()
 	out := make([]map[string]any, 0, len(lns))
@@ -235,10 +229,10 @@ func handleListeners(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*
 }
 
 // handleConfig returns the effective runtime configuration.
-func handleConfig(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleConfig(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	cs := svc.EffectiveConfig()
 	listenAddrs := make([]string, 0, len(cs.ListenAddrs))
@@ -269,7 +263,7 @@ func handleObserver(ctx *pluginserver.CommandContext, validated command.Validate
 	args := idSelectorArgs(ctx, validated.Tokens())
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	arg := firstPositionalArg(args)
 	if arg == argAll || arg == "" {
@@ -345,11 +339,11 @@ func handleObserver(ctx *pluginserver.CommandContext, validated command.Validate
 	})
 }
 
-func handleCQM(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleCQM(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	arg := firstPositionalArg(args)
 	if arg == argAll || arg == "summary" || arg == "" {
@@ -396,11 +390,11 @@ func handleCQM(_ *pluginserver.CommandContext, validated command.ValidatedArgs) 
 	})
 }
 
-func handleEcho(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleEcho(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	login := firstPositionalArg(args)
 	if login == "" {
@@ -424,7 +418,7 @@ func handleEcho(_ *pluginserver.CommandContext, validated command.ValidatedArgs)
 	return jsonResponse("l2tp echo", m)
 }
 
-func handleReliable(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleReliable(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	tid, err := parseIDArg(args, argTunnelID)
 	if err != nil {
@@ -432,7 +426,7 @@ func handleReliable(_ *pluginserver.CommandContext, validated command.ValidatedA
 	}
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	stats := svc.ReliableStats(tid)
 	if stats == nil {
@@ -465,7 +459,7 @@ func firstPositionalArg(args []string) string {
 // FSM history handlers (spec-diag-2)
 // -----------------------------------------------------------------
 
-func handleTunnelHistory(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleTunnelHistory(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	tid, err := parseIDArg(args, argTunnelID)
 	if err != nil {
@@ -473,7 +467,7 @@ func handleTunnelHistory(_ *pluginserver.CommandContext, validated command.Valid
 	}
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	history := svc.TunnelFSMHistory(tid)
 	if history == nil {
@@ -485,7 +479,7 @@ func handleTunnelHistory(_ *pluginserver.CommandContext, validated command.Valid
 func handleSessionHistory(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	captured, _, refusal := captureSessionRead(svc, idSelectorArgs(ctx, validated.Tokens()))
 	if refusal != nil {
@@ -532,7 +526,7 @@ func fsmTransitionsJSON(transitions []l2tp.FSMTransition) map[string]any {
 // Destructive handlers
 // -----------------------------------------------------------------
 
-func handleTunnelTeardown(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleTunnelTeardown(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	tid, err := parseIDArg(args, argTunnelID)
 	if err != nil {
@@ -540,7 +534,7 @@ func handleTunnelTeardown(_ *pluginserver.CommandContext, validated command.Vali
 	}
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	if err := svc.TeardownTunnel(tid); err != nil {
 		return errResponse(err), nil
@@ -552,10 +546,10 @@ func handleTunnelTeardown(_ *pluginserver.CommandContext, validated command.Vali
 	})
 }
 
-func handleTunnelTeardownAll(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleTunnelTeardownAll(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	n := svc.TeardownAllTunnels()
 	return jsonResponse("l2tp tunnel teardown-all", map[string]any{
@@ -571,7 +565,7 @@ func handleSessionTeardown(ctx *pluginserver.CommandContext, validated command.V
 	}
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return sessionTeardownFailure(request.selector.SID, errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	selector, refusal := request.resolveSelector(svc)
 	if refusal != nil {
@@ -596,10 +590,10 @@ func handleSessionTeardown(ctx *pluginserver.CommandContext, validated command.V
 	return jsonResponse("l2tp session teardown", sessionTeardownResult(selector.SID, request.disconnectAudit))
 }
 
-func handleSessionTeardownAll(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleSessionTeardownAll(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	n := svc.TeardownAllSessions()
 	return jsonResponse("l2tp session teardown-all", map[string]any{
@@ -820,7 +814,7 @@ func handleSessionTraffic(ctx *pluginserver.CommandContext, validated command.Va
 	args := idSelectorArgs(ctx, validated.Tokens())
 	svc := l2tp.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 
 	arg := firstPositionalArg(args)

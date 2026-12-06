@@ -213,8 +213,10 @@ func runStartupHandshake(ctx context.Context, sink startupSink) error {
 		return errStartupBarrierAborted
 	}
 
-	// Stage 3: declare-capabilities (plugin-initiated).
-	req, err = readStartupStage(ctx, sink, conn, plugin.StageCapability)
+	// Stage 3: declare-capabilities (plugin-initiated). From here to the ready
+	// request, an engine call the plugin makes is answered by the sink's
+	// startup policy and the read goes on (readStartupStageServing).
+	req, err = readStartupStageServing(ctx, sink, conn, plugin.StageCapability)
 	if err != nil {
 		return fmt.Errorf("stage 3 read: %w", err)
 	}
@@ -250,8 +252,10 @@ func runStartupHandshake(ctx context.Context, sink startupSink) error {
 		return errStartupBarrierAborted
 	}
 
-	// Stage 5: ready (plugin-initiated).
-	req, err = readStartupStage(ctx, sink, conn, plugin.StageReady)
+	// Stage 5: ready (plugin-initiated). An engine call made while Stage 4 or a
+	// barrier held the plugin waits on the connection and is answered here,
+	// before the ready request behind it.
+	req, err = readStartupStageServing(ctx, sink, conn, plugin.StageReady)
 	if err != nil {
 		return fmt.Errorf("stage 5 read: %w", err)
 	}

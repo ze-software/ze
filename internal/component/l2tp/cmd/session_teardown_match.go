@@ -141,7 +141,7 @@ func (request sessionMatchRequest) withAudit(args []string) (sessionMatchRequest
 func teardownMatchedSession(ctx *pluginserver.CommandContext, request sessionMatchRequest) (*plugin.Response, error) {
 	service := l2tp.LookupService()
 	if service == nil {
-		return sessionMatchFailure(request, errSubsystemUnavailable), nil
+		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
 	snapshot := service.Snapshot()
 	matched := l2tp.MatchSessions(&snapshot, request.match)
@@ -175,13 +175,6 @@ func sessionMatchInputError(cause error, problem string) *opererr.Error {
 	return opererr.Wrap(cause, problem,
 		"The request must name one live subscriber session before it can be cleared",
 		"show l2tp sessions")
-}
-
-func sessionMatchFailure(request sessionMatchRequest, cause error) *plugin.Response {
-	return plugin.OperatorErrorResponse(opererr.Wrap(cause,
-		"No L2TP session matching "+request.subject+" was cleared",
-		"The L2TP subsystem is not running, so no session can be selected",
-		"show l2tp sessions"))
 }
 
 func sessionMatchNotFound(request sessionMatchRequest) *plugin.Response {

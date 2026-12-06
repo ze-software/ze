@@ -140,7 +140,7 @@ func TestManagedCertificateRefusedByClientRecorded(t *testing.T) {
 			RootCAs:    x509.NewCertPool(),
 			MinVersion: tls.VersionTLS13,
 		})
-		require.Error(t, tlsConn.Handshake())
+		require.Error(t, tlsConn.HandshakeContext(t.Context()))
 		_ = tlsConn.Close()
 
 		require.Eventually(t, func() bool {
@@ -191,7 +191,7 @@ func TestManagedNonCertificateHandshakeFailureReportedAsClientRejected(t *testin
 		MinVersion:         tls.VersionTLS12,
 		MaxVersion:         tls.VersionTLS12,
 	})
-	require.Error(t, tls12.Handshake())
+	require.Error(t, tls12.HandshakeContext(t.Context()))
 	_ = tls12.Close()
 
 	// 3. Non-TLS bytes and plain TCP close.

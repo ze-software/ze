@@ -1360,14 +1360,14 @@ func TestReloadPullsTheProviderOfARunningOwnersNewNeed(t *testing.T) {
 		"reload-any":  map[string]any{"on": "true"},
 	}
 
-	assert.Empty(t, appendHeldNeedProviders(nil, map[string]bool{}, config.ConfigNeedHolds(before), running),
+	assert.Empty(t, appendHeldNeedProviders(map[string]bool{}, config.ConfigNeedHolds(before), running),
 		"the old tree holds no need, so nothing is pulled")
 
-	needed := appendHeldNeedProviders(nil, map[string]bool{}, config.ConfigNeedHolds(after), running)
+	needed := appendHeldNeedProviders(map[string]bool{}, config.ConfigNeedHolds(after), running)
 	require.Equal(t, []string{"reload-provider"}, needed,
 		"the running owner's held need pulls its provider; the owner itself, the idle owner, the plain plugin and the any-of owner's alternatives are not added")
 	require.Empty(t,
-		appendHeldNeedProviders(nil, map[string]bool{"reload-provider": true}, config.ConfigNeedHolds(after), running),
+		appendHeldNeedProviders(map[string]bool{"reload-provider": true}, config.ConfigNeedHolds(after), running),
 		"a provider already in the set is not added twice")
 
 	resolved, err := registry.ResolveDependencies(needed, nil, config.ConfigNeedHolds(after))

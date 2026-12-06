@@ -138,7 +138,7 @@ func TestRegistryOnlyActiveClientConfigKeysInvalidateVersions(t *testing.T) {
 func TestRegistryMalformedHistoryNameDoesNotHideOtherDevices(t *testing.T) {
 	s := registryTestServer(t)
 	const badName = "x..y"
-	s.devices[badName] = &managedDevice{ManagedDeviceRecord: ManagedDeviceRecord{Name: badName}, unreadable: true}
+	s.devices[badName] = &managedDevice{Name: badName, unreadable: true}
 	s.svc.readConfig = func(name string) ([]byte, error) {
 		require.NotEqual(t, badName, name, "a malformed name has no config file")
 		return []byte(name), nil
@@ -243,10 +243,10 @@ func TestMalformedConfigAckDoesNotCorruptHistory(t *testing.T) {
 	require.NoError(t, s.recordAck(testClientName, conn, fleet.ConfigAck{Version: "v1", OK: true}, ManagedAckApplied))
 
 	clientPipe, serverPipe := net.Pipe()
-	defer clientPipe.Close()
-	defer serverPipe.Close()
+	defer func() { _ = clientPipe.Close() }()
+	defer func() { _ = serverPipe.Close() }()
 	serverEnd := rpc.NewMuxConn(rpc.NewConn(serverPipe, serverPipe))
-	defer serverEnd.Close()
+	defer func() { _ = serverEnd.Close() }()
 	var session managedSession
 	go s.handleRequest(testClientName, serverEnd, &rpc.Request{ID: 7, Method: fleet.VerbConfigAck, Params: []byte("{bad")}, &session)
 	raw, err := bufio.NewReader(clientPipe).ReadString('\n')

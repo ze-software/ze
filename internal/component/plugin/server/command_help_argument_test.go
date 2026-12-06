@@ -1,6 +1,8 @@
 package server
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestCommandHelpAndCompleteDeclareTheirArgument verifies that the four
@@ -118,8 +121,14 @@ func TestCommandHelpAnswersTheKeywordForm(t *testing.T) {
 	t.Run("plugin help keyword", func(t *testing.T) {
 		resp, err := d.Dispatch(ctx, `plugin command help name nothing`)
 		require.Error(t, err)
-		assert.Equal(t, "unknown plugin command: nothing", resp.Error,
+		assert.Equal(t, "unknown plugin command: nothing", strings.SplitN(resp.Error, "\n", 2)[0],
 			"the value after the keyword is the command looked up")
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "an unknown plugin command is an operator error: %v", err)
+		assert.Equal(t, "unknown plugin command: nothing", refusal.Problem())
+		assert.Equal(t, cmdPluginCommandList, refusal.Fix())
+		assert.Equal(t, plugin.StatusError, resp.Status)
+		assert.Equal(t, refusal.Error(), resp.Error, "the answer carries what, why and fix")
 	})
 
 	t.Run("plugin complete keyword", func(t *testing.T) {

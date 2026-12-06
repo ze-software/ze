@@ -1430,6 +1430,19 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		logStartupFailure("preparing plugin startup", refusal)
 		return 1
 	}
+	// A subsystem registers its commands at init and answers them only once it
+	// has started, which is after the plugin startup above. The plugins are
+	// therefore told that everything is ready (OnAllPluginsReady) only when
+	// Engine.Start has started its last subsystem: the server holds that
+	// callback and the Engine releases it.
+	if err := announceReadyAfterSubsystems(apiServer, eng); err != nil {
+		refusal := opererr.Wrap(err, "the plugins' ready callback could not be bound to the end of startup",
+			"it must be held once before plugins start and released once by the engine; inspect the recorded cause before retrying startup",
+			"ze doctor")
+		fmt.Fprintln(os.Stderr, "startup failed:", refusal)
+		logStartupFailure("preparing plugin startup", refusal)
+		return 1
+	}
 	if err := eng.Start(startCtx); err != nil {
 		if localCAIssuerRefused(err) {
 			return refuseBootLocalCA(err)

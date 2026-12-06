@@ -25,7 +25,21 @@ var (
 	errPppoeInvalidSessionId0Reserved = errors.New("pppoe: invalid session-id 0 (reserved by RFC 2516)")
 )
 
-var errSubsystemUnavailable = errors.New("pppoe: subsystem not running")
+// serviceAbsence explains a PPPoE command that found pppoe.LookupService nil.
+// The hub always registers the subsystem, and a disabled one, or one naming
+// no access interface, starts idle and publishes nothing; a commit that
+// enables it starts discovery with no restart (pppoe.Subsystem startLocked,
+// docs/guide/pppoe.md).
+var serviceAbsence = pluginserver.SubsystemAbsence{
+	Problem:       "pppoe: subsystem not running",
+	Subject:       "PPPoE",
+	StatusCommand: "show pppoe",
+	NotRunningWhy: "PPPoE discovery runs only while pppoe enabled is true and the pppoe block names " +
+		"at least one access interface. ze may also have refused the pppoe block (ze doctor names why), " +
+		"or be stopping. Commit the change below; discovery starts without a restart",
+	NotRunningFix: "set pppoe enabled true",
+	Published:     func() bool { return pppoe.LookupService() != nil },
+}
 
 func init() {
 	registerFleetSourcePPPoE()
@@ -38,10 +52,10 @@ func init() {
 	)
 }
 
-func handleSummary(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleSummary(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := pppoe.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return serviceAbsence.Response(ctx), nil
 	}
 	snap := svc.Snapshot()
 	payload := map[string]any{
@@ -52,10 +66,10 @@ func handleSummary(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*pl
 	return jsonResponse("pppoe summary", payload)
 }
 
-func handleSessions(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleSessions(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := pppoe.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return serviceAbsence.Response(ctx), nil
 	}
 	snap := svc.Snapshot()
 	out := make([]map[string]any, 0, len(snap.Sessions))
@@ -65,7 +79,7 @@ func handleSessions(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*p
 	return jsonResponse("pppoe sessions", out)
 }
 
-func handleSession(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSession(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	sid, err := parseIDArg(args)
 	if err != nil {
@@ -73,7 +87,7 @@ func handleSession(_ *pluginserver.CommandContext, validated command.ValidatedAr
 	}
 	svc := pppoe.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return serviceAbsence.Response(ctx), nil
 	}
 	ss, ok := svc.LookupSession(sid)
 	if !ok {
@@ -82,10 +96,10 @@ func handleSession(_ *pluginserver.CommandContext, validated command.ValidatedAr
 	return jsonResponse("pppoe session", sessionJSON(&ss))
 }
 
-func handleStatistics(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleStatistics(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := pppoe.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return serviceAbsence.Response(ctx), nil
 	}
 	snap := svc.Snapshot()
 	ifaces := make([]map[string]any, 0, len(snap.Interfaces))
@@ -103,10 +117,10 @@ func handleStatistics(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (
 	return jsonResponse("pppoe statistics", payload)
 }
 
-func handleInterfaces(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleInterfaces(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := pppoe.LookupService()
 	if svc == nil {
-		return errResponse(errSubsystemUnavailable), nil
+		return serviceAbsence.Response(ctx), nil
 	}
 	snap := svc.Snapshot()
 	out := make([]map[string]any, 0, len(snap.Interfaces))

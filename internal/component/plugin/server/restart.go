@@ -559,6 +559,11 @@ func (s *Server) admitPeerDeclarationReplacement(ctx context.Context, proc *proc
 	// (poststartup.go). A plugin's own exit reaches this path from
 	// applyFailurePolicy, whose supervisors start at the end of each
 	// runPluginPhase, so the window is real rather than theoretical.
+	//
+	// In the daemon the fan-out is held until the engine's subsystems started
+	// (HoldPostStartup), so startup can be complete with the fan-out still
+	// ahead. sendPostStartupTo makes no delivery in that window: the release
+	// reaches the replacement with every other plugin, as during startup.
 	if s.startupComplete() {
 		s.sendPostStartupTo(proc)
 		return nil

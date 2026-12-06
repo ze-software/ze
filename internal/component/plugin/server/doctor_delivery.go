@@ -96,6 +96,9 @@ func registerProcessCommands(r *CommandRegistry, model commandModelHelp, proc *p
 			Description: description,
 			Hidden:      reg.CommandHidden[name],
 			Completable: reg.CommandCompletable[name],
+			// Absent from the map is zero: the plugin declared no bound, and
+			// Register applies DefaultCommandTimeout.
+			Timeout: reg.CommandTimeout[name],
 		}
 	}
 	for _, result := range r.Register(proc, defs) {

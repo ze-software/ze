@@ -90,8 +90,8 @@ func stage1Cases() map[string]stage1Case {
 				}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return mustFail(t, config.CheckFilterInsertionPaths(stage1Subject,
-					registry.OwnedYANG(stage1Subject), in.FilterInsertions))
+				module, owned := registry.OwnedYANGModule(stage1Subject)
+				return mustFail(t, config.CheckFilterInsertionPaths(stage1Subject, module, owned, in.FilterInsertions))
 			},
 		},
 		"drain": {
@@ -176,6 +176,15 @@ func stage1Cases() map[string]stage1Case {
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
 				return "invalid command failures: " + stage1Subject + ": " + mustFail(t, validateFailureDecls(in.Commands))
+			},
+		},
+		"command-timeouts": {
+			failing: &rpc.DeclareRegistrationInput{
+				ProtocolVersion: rpc.ProtocolVersion,
+				Commands:        []rpc.CommandDecl{{Name: "show query answer", Timeout: rpc.CommandTimeoutCeilingSeconds + 1}},
+			},
+			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
+				return "invalid command timeout: " + stage1Subject + ": " + mustFail(t, validateTimeoutDecls(in.Commands))
 			},
 		},
 		"participant-nodes": {
@@ -367,7 +376,7 @@ func TestTheServerFillsTheDeclarationJudgeSeam(t *testing.T) {
 // PREVENTS: the table changing what a plugin reads when the daemon refuses it.
 func TestOnRegistrationRefusesWithTheSameText(t *testing.T) {
 	cases := stage1Cases()
-	sinkChecks := []string{"drain", "resolver-caches", "doctor-checks", "drift-subsystems", "enrichers", "pipe-aliases", "answer-shapes", "help-texts", "command-failures", "participant-nodes", "bus-sends", "bus-receives"}
+	sinkChecks := []string{"drain", "resolver-caches", "doctor-checks", "drift-subsystems", "enrichers", "pipe-aliases", "answer-shapes", "help-texts", "command-failures", "command-timeouts", "participant-nodes", "bus-sends", "bus-receives"}
 
 	s, _ := newLifecycleStartupServer(t)
 	newSink := func() *engineStartupSink {

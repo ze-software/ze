@@ -239,6 +239,53 @@ runner. Cancellation still ends its manager lifetime.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: internal/component/plugin/manager/startup_runner.go -- startAll -->
 
+The boot order is:
+
+1. Every plugin phase runs, the registries freeze, and the reactor starts its
+   peers. The plugin startup is then complete, and `StartAll` returns.
+2. The engine starts each registered subsystem, in registration order.
+3. The plugins are told that the daemon started: the `post-startup` callback,
+   which a plugin handles in `OnAllPluginsReady`.
+
+Step 3 comes last because a subsystem registers its commands when the binary
+loads and answers them only once it has started. A plugin told that everything
+is ready before step 2 could dispatch such a command and be refused with
+"subsystem not running". The hub therefore holds the callback in the plugin
+server before the plugins start (`HoldPostStartup`) and binds its release to
+`Engine.OnStarted`, which `Engine.Start` runs after its last subsystem
+started. A start that fails never releases it, so a daemon that is rolling
+its start back tells no plugin that it is ready. The engine names no subsystem
+and no plugin for this: it runs one callback.
+<!-- source: cmd/ze/hub/ready_announcement.go -- announceReadyAfterSubsystems -->
+<!-- source: internal/component/engine/engine.go -- Start, OnStarted -->
+<!-- source: internal/component/plugin/server/poststartup.go -- HoldPostStartup, releasePostStartup -->
+<!-- test: internal/component/engine/started_callback_test.go TestStartRunsStartedCallbackAfterEverySubsystem -->
+<!-- test: internal/component/plugin/server/poststartup_hold_test.go TestHeldPostStartupWaitsForItsRelease -->
+
+The hold does not gate an operator. The CLI, SSH, the web UI and the API
+dispatch as soon as the plugin startup completes, so an operator command can
+still reach a subsystem in step 2. The held fan-out is the one fact true in
+that window, and `Server.SubsystemsStarting` reports it. A subsystem command
+that finds no service answers through `SubsystemAbsence`, an operator error
+whose first line stays `<subsystem>: subsystem not running`:
+
+| Phase | Why | Fix |
+|-------|-----|-----|
+| Step 2 still running | ze is still starting its subsystems; a configured subsystem answers once started, so run the command again | The subsystem's status command (`show l2tp`, `show pppoe`) |
+| Every subsystem started | The subsystem's own reason: not configured, idle, its block refused at start (`ze doctor` names why), or ze stopping | The config that enables it (`set l2tp enabled true`, then a restart; `set pppoe enabled true`) |
+| No server to ask | ze cannot tell the two apart, then the subsystem's reason | The config that enables it |
+
+Each subsystem declares its own reason and fix, because only it knows how it
+is enabled. The engine publishes a service before it releases the hold, so a
+handler can read no service just before the publish and the phase just after
+the release. The answer therefore reads the service again once the phase says
+started, and a service found then is answered as a start still settling.
+<!-- source: internal/component/plugin/server/subsystem_absence.go -- SubsystemsStarting, SubsystemPhaseOf, SubsystemAbsence -->
+<!-- source: internal/component/l2tp/service_absence.go -- serviceAbsence, ServiceUnavailableResponse -->
+<!-- source: internal/component/l2tp/pppoe/cmd/pppoe.go -- serviceAbsence -->
+<!-- test: internal/component/plugin/server/subsystem_absence_test.go TestSubsystemAbsenceWhileStartingNamesTheStatusCommand -->
+<!-- test: internal/component/l2tp/cmd/l2tp_unavailable_test.go TestL2TPCommandWhileStartingNamesTheStatusCommand -->
+
 ### Store ownership and configuration authority
 
 The daemon owns one writable tree at `<config-folder>/database/` until exit.
@@ -416,9 +463,9 @@ owners finish before the hub returns its store to the launcher.
 Once the reload gate is closed, and before gNMI, the API servers or any plugin
 is stopped, the hub runs the drain phase: the plugin server sends one `drain`
 RPC, in parallel, to every plugin that declared a drain budget, and the hub
-waits for the answers until a deadline counted from the start of the stop
-(at most 60 s). Management, the reactor and every plugin connection are still
-up while it waits. The hub names no protocol: it drains whoever registered,
+waits for each answer until that plugin's own budget has passed, never past a
+deadline counted from the start of the stop (at most 60 s). Management, the
+reactor and every plugin connection are still up while it waits. The hub names no protocol: it drains whoever registered,
 and with none registered the stop is as fast as before. The RPC, the budget
 and the deadline are in `docs/architecture/api/process-protocol.md`, "The stop
 drain".

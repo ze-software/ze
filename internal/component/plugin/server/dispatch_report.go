@@ -68,9 +68,11 @@ func (s *Server) opReportIssue(_ context.Context, proc *process.Process, params 
 	if len(source) > report.SourceMax {
 		return nil, fmt.Errorf("report-issue from plugin %s: the name is %d octets and the report bus holds %d; configure the plugin under a shorter name", source, len(source), report.SourceMax)
 	}
-	// The startup coordinator answers only stage methods until the handshake
-	// ends; this refuses the same request on a path that reaches the entry
-	// earlier, so neither transport raises for a plugin that has not started.
+	// Until ready is accepted the startup reader refuses this builtin, which
+	// is not configure-safe (serveStartupEngineOp), and the plugin's startup
+	// goes on; the SDK holds a raise made then and sends it after ready. This
+	// refuses the same request on a path that reaches the entry earlier, so
+	// neither transport raises for a plugin that has not started.
 	if stage := proc.Stage(); stage != plugin.StageRunning {
 		return nil, fmt.Errorf("report-issue from plugin %s arrived at startup stage %s, before its startup handshake ended: raise from OnStarted or a later callback", source, stage)
 	}

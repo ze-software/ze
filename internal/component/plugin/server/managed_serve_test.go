@@ -688,7 +688,7 @@ func TestHandshakeCapHoldsUnauthenticated(t *testing.T) {
 		}
 	})
 	for range managedMaxHandshakes {
-		c, err := net.DialTimeout("tcp", addr, 2*time.Second)
+		c, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(t.Context(), "tcp", addr)
 		require.NoError(t, err)
 		held = append(held, c)
 	}

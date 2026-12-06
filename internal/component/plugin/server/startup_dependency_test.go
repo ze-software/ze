@@ -48,7 +48,7 @@ func registerStage1DependencyPlugins(t *testing.T, provider, dependent string) {
 // `plugin "bgp-gr" requires "bgp-rib"`: bgp-gr and bgp-rib are both
 // auto-loaded for `bgp { }`, and the Stage 1 check read only the operator's
 // plugin list.
-// Method: one startup phase holding both plugins, as resolveAutoLoad builds
+// Method: one startup phase holding both plugins, as resolveAutoLoadWithReasons builds
 // it, over a server whose config names no plugin.
 func TestStage1DependencyAcceptsAutoLoadedProvider(t *testing.T) {
 	snap := registry.Snapshot()

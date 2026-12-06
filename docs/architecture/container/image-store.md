@@ -320,11 +320,12 @@ refused with the command that supplies it, and the store's operation is not
 called.
 
 A fetch and an update run for minutes, and a plugin command is cut at 30
-seconds unless it declares its own bound. The Stage 1 command declaration has
-no field for a bound, so the two commands declare none today:
-`TestFetchCommandDeclaresItsBound` is red until the plugin protocol carries
-one. Until then the fetch command answers within 20 seconds and the fetch
+seconds unless it declares its own bound. The two commands declare one hour,
+the ceiling the plugin protocol allows (`timeout` in the Stage 1 command
+declaration, `fetchCommandTimeoutSeconds`), and `TestFetchCommandDeclaresItsBound`
+proves it. The fetch command still answers within 20 seconds and the fetch
 goes on in the store's worker (the section "The fetch").
+<!-- source: internal/plugins/container/image_cmd.go -- fetchCommandTimeoutSeconds, imageCommandDecls -->
 
 ## The fetch
 
@@ -345,13 +346,16 @@ at a time, and ends when none waits.
 | Publish | `publish`, then the image's blobs are removed |
 | Bind | The binding of the whole reference is written to the digest, also when the digest was already in the store, so a re-fetch of a tag that moved rebinds it. Then the runtime is told the reference is present; the answer names the containers it started |
 
-The fetch command waits at most 20 seconds for its fetch, because a plugin
-command is cut at 30 seconds. A fetch that runs longer is answered with an
+The fetch command waits at most 20 seconds for its fetch, though it declares a
+bound of one hour: a forked plugin's SDK answers `execute-command` on its
+socket loop, so a handler that waited for the whole fetch would hold every
+other callback of the plugin. A fetch that runs longer is answered with an
 operator error saying it is still running, whose fix is the listing; the
-fetch goes on to its end, so the cut costs the caller the wait and never the
-image. The fetch runs under the command's context, which for a plugin
+fetch goes on to its end, so the early answer costs the caller the wait and
+never the image. The fetch runs under the command's context, which for a plugin
 command is the plugin's run context: it stops when the plugin stops, and a
 caller that goes away does not stop it.
+<!-- source: internal/plugins/container/imagestore/fetch.go -- fetchAnswerWaitDefault, Store.FetchImage -->
 
 The listing adds to the published images one row for each fetch in flight,
 `fetching` with the bytes it received, and one row for the last failed fetch

@@ -1,0 +1,123 @@
+// Design: docs/architecture/hub-architecture.md -- the answer of a subsystem command reached before its subsystem started
+// Related: subsystem_absence.go -- SubsystemPhaseOf, SubsystemAbsence
+
+package server
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/plugin"
+)
+
+var testAbsence = SubsystemAbsence{
+	Problem:       "demo: subsystem not running",
+	Subject:       "Demo",
+	StatusCommand: "show demo",
+	NotRunningWhy: "the demo block is not configured",
+	NotRunningFix: "set demo enabled true",
+	Published:     func() bool { return false },
+}
+
+// VALIDATES: a service published after the handler read none, and before the
+// engine released the hold, is answered as a start still settling, with the
+// status command, not as a subsystem that is not configured.
+// PREVENTS: "set demo enabled true, then restart" told to an operator whose
+// subsystem started while the command ran.
+// MUTATION: dropping the Published re-read from SubsystemAbsence.phase turns
+// this red.
+func TestSubsystemAbsencePublishedAtTheReleaseIsStarting(t *testing.T) {
+	s, err := NewServer(&ServerConfig{}, nil)
+	require.NoError(t, err)
+	release, err := s.HoldPostStartup()
+	require.NoError(t, err)
+	release()
+
+	published := testAbsence
+	published.Published = func() bool { return true }
+
+	lines := absenceLines(t, published.Response(&CommandContext{Server: s}))
+	require.Equal(t, "demo: subsystem not running", lines[0])
+	require.Contains(t, lines[1], "still starting")
+	require.Equal(t, "fix: show demo", lines[2])
+}
+
+// absenceLines splits an operator error answer into its three lines:
+// problem, why, fix.
+func absenceLines(t *testing.T, resp *plugin.Response) []string {
+	t.Helper()
+	require.Equal(t, plugin.StatusError, resp.Status)
+	lines := strings.Split(resp.Error, "\n")
+	require.Len(t, lines, 3, "an operator error is problem, why and fix: %q", resp.Error)
+	return lines
+}
+
+// VALIDATES: while the engine holds the post-startup fan-out, a subsystem
+// command with no service answers that ze is still starting and names the
+// subsystem's status command, not its enable config.
+// PREVENTS: an operator told to enable a configured subsystem that is only
+// still starting.
+// MUTATION: making SubsystemsStarting answer false turns this red.
+func TestSubsystemAbsenceWhileStartingNamesTheStatusCommand(t *testing.T) {
+	s, err := NewServer(&ServerConfig{}, nil)
+	require.NoError(t, err)
+	release, err := s.HoldPostStartup()
+	require.NoError(t, err)
+	t.Cleanup(release)
+
+	require.True(t, s.SubsystemsStarting())
+	require.Equal(t, SubsystemPhaseStarting, SubsystemPhaseOf(&CommandContext{Server: s}))
+
+	lines := absenceLines(t, testAbsence.Response(&CommandContext{Server: s}))
+	require.Equal(t, "demo: subsystem not running", lines[0])
+	require.Contains(t, lines[1], "still starting")
+	require.Contains(t, lines[1], "Demo")
+	require.Equal(t, "fix: show demo", lines[2])
+}
+
+// VALIDATES: once the engine released the fan-out, the same command answers
+// with the subsystem's own why and its enable fix.
+// PREVENTS: a daemon that started without the subsystem reporting that it is
+// still starting forever.
+func TestSubsystemAbsenceAfterStartNamesTheEnableFix(t *testing.T) {
+	s, err := NewServer(&ServerConfig{}, nil)
+	require.NoError(t, err)
+	release, err := s.HoldPostStartup()
+	require.NoError(t, err)
+	release()
+
+	require.False(t, s.SubsystemsStarting())
+	require.Equal(t, SubsystemPhaseStarted, SubsystemPhaseOf(&CommandContext{Server: s}))
+
+	lines := absenceLines(t, testAbsence.Response(&CommandContext{Server: s}))
+	require.Equal(t, "demo: subsystem not running", lines[0])
+	require.Equal(t, "the demo block is not configured", lines[1])
+	require.Equal(t, "fix: set demo enabled true", lines[2])
+}
+
+// VALIDATES: a server whose owner never armed the hold starts no subsystem
+// after its plugins, so a missing service there is not a start in progress.
+func TestSubsystemAbsenceWithoutHoldIsStarted(t *testing.T) {
+	s, err := NewServer(&ServerConfig{}, nil)
+	require.NoError(t, err)
+
+	require.False(t, s.SubsystemsStarting())
+	require.Equal(t, SubsystemPhaseStarted, SubsystemPhaseOf(&CommandContext{Server: s}))
+}
+
+// VALIDATES: with no server to ask, the answer says it cannot tell a start in
+// progress from a subsystem that is not configured, and still names the fix.
+// PREVENTS: a nil context read as "started", which would claim the subsystem
+// is not configured when it may only be starting.
+func TestSubsystemAbsenceWithoutServerIsUnknown(t *testing.T) {
+	require.Equal(t, SubsystemPhaseUnknown, SubsystemPhaseOf(nil))
+	require.Equal(t, SubsystemPhaseUnknown, SubsystemPhaseOf(&CommandContext{}))
+
+	lines := absenceLines(t, testAbsence.Response(nil))
+	require.Equal(t, "demo: subsystem not running", lines[0])
+	require.Contains(t, lines[1], "cannot tell whether Demo is still starting")
+	require.Contains(t, lines[1], "the demo block is not configured")
+	require.Equal(t, "fix: set demo enabled true", lines[2])
+}

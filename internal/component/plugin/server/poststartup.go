@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md — the post-startup callback
-// Overview: startup.go — signalStartupComplete, the once-per-daemon fan-out
+// Overview: startup.go — signalStartupComplete, which makes the once-per-daemon fan-out or leaves it owed to a hold
 // Related: startup_claims.go — the DECLARATIVE channel this callback must not replace
 // Related: startup_autoload.go — autoLoadForNewConfigPaths, the mid-life fan-out
 
@@ -30,7 +30,7 @@ const postStartupTimeout = 10 * time.Second
 // It deliberately does NOT wait. Waiting was tried (2026-07-25) to make
 // OnAllPluginsReady handlers ordered before peer startup, so that a handler
 // configuring how peer-up is processed could not lose a race against session
-// establishment. It DEADLOCKS: this function is called immediately before
+// establishment. It DEADLOCKS: this function was then called immediately before
 // SignalPluginStartupComplete -> StartPeers, and a handler that waits on peer
 // activity (a test observer waiting for routes to reach Adj-RIB-In, for
 // instance) then blocks the very peers it is waiting for, until the
@@ -56,13 +56,117 @@ func (s *Server) sendPostStartupToAll() {
 	}
 }
 
+// HoldPostStartup makes the daemon-wide post-startup fan-out, and every single
+// delivery, wait for the release it returns. It exists for the daemon whose
+// engine starts subsystems after the plugins: a subsystem registers its
+// commands at init and answers them only once it has started, so a plugin told
+// that all plugins are ready before then dispatches a command that refuses.
+//
+// The caller MUST arm the hold before the fan-out begins, which in the daemon
+// is before StartWithContext, and MUST call the release once what it waited for
+// has started. startupDone and WaitForStartupComplete do not wait for the
+// release: the engine joins them before it starts its subsystems. A hold that
+// is never released delivers no post-startup callback, which is right for a
+// start that failed and is being rolled back.
+//
+// The release is safe for concurrent use, and a second call does nothing. A
+// hold armed while another is armed, or after the fan-out began, is refused.
+func (s *Server) HoldPostStartup() (func(), error) {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if s.postStartupStarted.Load() {
+		return nil, errors.New("the post-startup fan-out has already begun")
+	}
+	if s.postStartupHeld.Load() {
+		return nil, errors.New("the post-startup fan-out is already held")
+	}
+	s.postStartupHeld.Store(true)
+	return s.releasePostStartup, nil
+}
+
+// owePostStartup reports whether the fan-out is held, and records that the
+// release now owes it. signalStartupComplete calls it where it would fan out.
+// The record and the release share lifecycleMu, so exactly one of the two makes
+// the fan-out: a release that came first lifted the hold and this answers false.
+func (s *Server) owePostStartup() bool {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	held := s.postStartupHeld.Load()
+	if held {
+		s.postStartupOwed = true
+	}
+	return held
+}
+
+// releasePostStartup ends the hold and makes the fan-out a completed startup
+// left owed. A release that comes before startup completes only lifts the
+// hold, and signalStartupComplete then fans out itself.
+//
+// The release runs on its caller's goroutine, which s.wg does not count, so it
+// holds one count of s.wg for as long as it starts deliveries: Wait cannot
+// return between two of them and leave a delivery running behind it. The
+// fan-out itself runs without lifecycleMu, as every other fan-out does.
+//
+// The hold is cleared before the process list is read. A plugin that becomes
+// deliverable after that read finds no hold in sendPostStartupTo and is
+// delivered there, so no plugin falls between the two.
+func (s *Server) releasePostStartup() {
+	if !s.admitReleasedPostStartup() {
+		return
+	}
+	defer s.wg.Done()
+	s.sendPostStartupToAll()
+}
+
+// admitReleasedPostStartup ends the hold and reports whether the release owes
+// the fan-out. On true it has added one count to s.wg, which the caller MUST
+// release with Done once the fan-out returned. The count is taken under
+// lifecycleMu with Stop not entered: Stop takes that lock to enter, so the
+// count is in place before Stop can cancel the server and let Wait drain.
+func (s *Server) admitReleasedPostStartup() bool {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if !s.postStartupHeld.Swap(false) {
+		return false
+	}
+	if !s.postStartupOwed {
+		return false
+	}
+	s.postStartupOwed = false
+	if !s.postStartupAdmittedLocked() {
+		return false
+	}
+	s.wg.Add(1)
+	return true
+}
+
+// postStartupAdmittedLocked reports whether a released fan-out may still be
+// made: startup succeeded, Stop has not entered and the server context has not
+// ended. The caller MUST hold lifecycleMu. A server that was never started
+// carries no context and nothing has ended it.
+func (s *Server) postStartupAdmittedLocked() bool {
+	if s.stopEntered.Load() {
+		return false
+	}
+	if s.startupErr != nil {
+		return false
+	}
+	if s.ctx == nil {
+		return true
+	}
+	return context.Cause(s.ctx) == nil
+}
+
 // sendPostStartupToNames delivers the post-startup callback to the named
 // plugins and to nobody else.
 //
 // It exists for the plugins a config reload starts MID-LIFE
 // (autoLoadForNewConfigPaths). Those plugins reach no other post-startup
-// delivery: sendPostStartupToAll runs once, from signalStartupComplete, and a
-// later phase does not call it. Their OnAllPluginsReady handlers therefore never
+// delivery: sendPostStartupToAll runs once, from signalStartupComplete or from
+// the release of a held fan-out, and a later phase does not call it. A reload
+// that lands while the fan-out is still held is the exception: nothing is
+// delivered here, and the release reaches its plugins (sendPostStartupTo).
+// Without this delivery their OnAllPluginsReady handlers therefore never
 // ran, and the handler is where a plugin that takes an exclusive role over from
 // another one tells the plugin that already holds it (bgp-rs
 // claimReplayOwnership, bgp/plugins/rs/server_handlers.go). The declarative
@@ -96,8 +200,16 @@ func (s *Server) sendPostStartupToNames(names []string) {
 // handlers. Nothing here waits for it, so the fan-out stays unordered against
 // peer startup. A delivery that outlived Wait would still read the server and
 // the package logger after the daemon believes the plugin server is gone.
+//
+// While the daemon-wide fan-out is held (HoldPostStartup) no delivery is made
+// here either, whoever asks: a restarted plugin, one a reload started, one
+// whose peer declarations were just admitted. The release fans out to every
+// running plugin, so it reaches that plugin too, and no earlier than the rest.
 func (s *Server) sendPostStartupTo(proc *process.Process) {
 	if proc == nil || !proc.Running() {
+		return
+	}
+	if s.postStartupHeld.Load() {
 		return
 	}
 	if err := proc.RequirePeerDeclarations(); err != nil {

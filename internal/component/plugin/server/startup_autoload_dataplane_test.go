@@ -226,7 +226,6 @@ func newReloadWriterTestServer(
 	t *testing.T,
 	bootPlugins []plugin.PluginConfig,
 	runningSelection []plugin.PluginConfig,
-	hasRunningSelection bool,
 	runningProcs ...plugin.PluginConfig,
 ) *Server {
 	t.Helper()
@@ -234,12 +233,12 @@ func newReloadWriterTestServer(
 		config: &ServerConfig{
 			Plugins:               bootPlugins,
 			CandidateSelection:    runningSelection,
-			HasCandidateSelection: hasRunningSelection,
+			HasCandidateSelection: true,
 		},
 		registry:            plugin.NewPluginRegistry(),
 		loadedPlugins:       make(map[string]bool),
 		runningSelection:    slices.Clone(runningSelection),
-		hasRunningSelection: hasRunningSelection,
+		hasRunningSelection: true,
 	}
 	pm := process.NewProcessManager(nil)
 	for _, cfg := range runningProcs {
@@ -267,7 +266,7 @@ func autoLoadedNames(entries []AutoLoadedEndpoint) []string {
 // newly chosen FIB plugin running together.
 func TestReloadStopsEngineAddedWriter(t *testing.T) {
 	f := registerReloadWriterFixtures(t)
-	s := newReloadWriterTestServer(t, nil, nil, true,
+	s := newReloadWriterTestServer(t, nil, nil,
 		plugin.PluginConfig{Name: f.producerA, CompiledPlugin: f.producerA, Internal: true},
 		plugin.PluginConfig{Name: f.writerA, CompiledPlugin: f.writerA, Internal: true},
 	)
@@ -299,7 +298,7 @@ func TestReloadStopsEngineAddedWriter(t *testing.T) {
 // PREVENTS: removing a chosen FIB block leaving live routes with no writer.
 func TestReloadStartsWriterWhenChoiceRemoved(t *testing.T) {
 	f := registerReloadWriterFixtures(t)
-	s := newReloadWriterTestServer(t, nil, nil, true,
+	s := newReloadWriterTestServer(t, nil, nil,
 		plugin.PluginConfig{Name: f.producerA, CompiledPlugin: f.producerA, Internal: true},
 		plugin.PluginConfig{Name: f.noPlaneFIB, CompiledPlugin: f.noPlaneFIB, Internal: true},
 	)
@@ -334,7 +333,7 @@ func TestReloadKeepsChosenWriter(t *testing.T) {
 	f := registerReloadWriterFixtures(t)
 
 	t.Run("engine-added writer stays up", func(t *testing.T) {
-		s := newReloadWriterTestServer(t, nil, nil, true,
+		s := newReloadWriterTestServer(t, nil, nil,
 			plugin.PluginConfig{Name: f.producerA, CompiledPlugin: f.producerA, Internal: true},
 			plugin.PluginConfig{Name: f.writerA, CompiledPlugin: f.writerA, Internal: true},
 		)
@@ -355,7 +354,7 @@ func TestReloadKeepsChosenWriter(t *testing.T) {
 	})
 
 	t.Run("chosen FIB plugin stays up", func(t *testing.T) {
-		s := newReloadWriterTestServer(t, nil, nil, true,
+		s := newReloadWriterTestServer(t, nil, nil,
 			plugin.PluginConfig{Name: f.producerA, CompiledPlugin: f.producerA, Internal: true},
 			plugin.PluginConfig{Name: f.noPlaneFIB, CompiledPlugin: f.noPlaneFIB, Internal: true},
 		)
@@ -394,7 +393,7 @@ func TestReloadKeepsCommandLineFIBPlugin(t *testing.T) {
 	}
 
 	t.Run("candidate selection keeps command-line FIB plugin", func(t *testing.T) {
-		s := newReloadWriterTestServer(t, nil, cliChoice, true,
+		s := newReloadWriterTestServer(t, nil, cliChoice,
 			plugin.PluginConfig{Name: f.producerA, CompiledPlugin: f.producerA, Internal: true},
 			plugin.PluginConfig{Name: f.noPlaneFIB, CompiledPlugin: f.noPlaneFIB, Internal: true},
 		)
@@ -430,7 +429,7 @@ func TestReloadKeepsCommandLineFIBPlugin(t *testing.T) {
 	t.Run("boot s.config.Plugins gives no chosen answer when omitted from candidate selection", func(t *testing.T) {
 		// Server booted with noPlaneFIB in s.config.Plugins, but candidate
 		// selection is empty: judgement must NOT treat noPlaneFIB as chosen.
-		s := newReloadWriterTestServer(t, cliChoice, cliChoice, true,
+		s := newReloadWriterTestServer(t, cliChoice, cliChoice,
 			plugin.PluginConfig{Name: f.producerA, CompiledPlugin: f.producerA, Internal: true},
 			plugin.PluginConfig{Name: f.noPlaneFIB, CompiledPlugin: f.noPlaneFIB, Internal: true},
 		)
@@ -465,7 +464,7 @@ func TestReloadStopsWriterWhenLastProducerRemoved(t *testing.T) {
 	f := registerReloadWriterFixtures(t)
 	producerCfg := plugin.PluginConfig{Name: f.producerA, CompiledPlugin: f.producerA, Internal: true}
 	writerCfg := plugin.PluginConfig{Name: f.writerA, CompiledPlugin: f.writerA, Internal: true}
-	s := newReloadWriterTestServer(t, nil, nil, true, producerCfg, writerCfg)
+	s := newReloadWriterTestServer(t, nil, nil, producerCfg, writerCfg)
 
 	runningTree := map[string]any{
 		f.producerARoot: map[string]any{},
@@ -508,7 +507,7 @@ func TestReloadKeepsEngineAddedWriterAcrossBackendChange(t *testing.T) {
 	f := registerReloadWriterFixtures(t)
 
 	t.Run("running engine-added writer is kept when backend changes", func(t *testing.T) {
-		s := newReloadWriterTestServer(t, nil, nil, true,
+		s := newReloadWriterTestServer(t, nil, nil,
 			plugin.PluginConfig{Name: f.producerA, CompiledPlugin: f.producerA, Internal: true},
 			plugin.PluginConfig{Name: f.writerA, CompiledPlugin: f.writerA, Internal: true},
 		)
@@ -531,7 +530,7 @@ func TestReloadKeepsEngineAddedWriterAcrossBackendChange(t *testing.T) {
 	})
 
 	t.Run("no running writer starts the second plane writer", func(t *testing.T) {
-		s := newReloadWriterTestServer(t, nil, nil, true)
+		s := newReloadWriterTestServer(t, nil, nil)
 		runningTree := map[string]any{
 			"interface": map[string]any{"backend": f.planeA},
 		}
@@ -576,7 +575,7 @@ func TestReloadStopsWriterOfChangedFIBEndpoint(t *testing.T) {
 				Internal:        !separate,
 				SeparateProcess: separate,
 			}
-			s := newReloadWriterTestServer(t, nil, []plugin.PluginConfig{epA}, true,
+			s := newReloadWriterTestServer(t, nil, []plugin.PluginConfig{epA},
 				plugin.PluginConfig{Name: f.producerA, CompiledPlugin: f.producerA, Internal: true},
 				epA,
 			)
@@ -633,7 +632,7 @@ func TestReloadStopsWriterOfChangedFIBEndpoint(t *testing.T) {
 // running alongside the engine-added writer.
 func TestReloadStartsChosenFIBEndpoint(t *testing.T) {
 	f := registerReloadWriterFixtures(t)
-	s := newReloadWriterTestServer(t, nil, nil, true,
+	s := newReloadWriterTestServer(t, nil, nil,
 		plugin.PluginConfig{Name: f.producerA, CompiledPlugin: f.producerA, Internal: true},
 		plugin.PluginConfig{Name: f.writerA, CompiledPlugin: f.writerA, Internal: true},
 	)
@@ -670,7 +669,7 @@ func TestReloadLeavesNonFIBEndpointAlone(t *testing.T) {
 	f := registerReloadWriterFixtures(t)
 	obsA := plugin.PluginConfig{Name: "obs", CompiledPlugin: f.observerA, Internal: true}
 	obsB := plugin.PluginConfig{Name: "obs", CompiledPlugin: f.observerB, Internal: true}
-	s := newReloadWriterTestServer(t, nil, []plugin.PluginConfig{obsA}, true,
+	s := newReloadWriterTestServer(t, nil, []plugin.PluginConfig{obsA},
 		plugin.PluginConfig{Name: f.producerA, CompiledPlugin: f.producerA, Internal: true},
 		plugin.PluginConfig{Name: f.writerA, CompiledPlugin: f.writerA, Internal: true},
 		obsA,

@@ -14,9 +14,8 @@ import (
 )
 
 // runReadyHandshake runs the engine's own startup handshake for a plugin named
-// name whose ready parameters are params, and answers its process and the
-// server that ran it, as TestReadyParamsRefusedRecordsDrop does.
-func runReadyHandshake(t *testing.T, name string, params json.RawMessage) (*Server, *process.Process) {
+// name whose ready parameters are params, and answers its process, as TestReadyParamsRefusedRecordsDrop does.
+func runReadyHandshake(t *testing.T, name string, params json.RawMessage) *process.Process {
 	t.Helper()
 	engineConn, pluginMux := newDriverPipe(t)
 	proc := process.NewProcess(plugin.PluginConfig{Name: name, Internal: true, Encoder: "json"})
@@ -38,7 +37,7 @@ func runReadyHandshake(t *testing.T, name string, params json.RawMessage) (*Serv
 	}()
 	s.handleProcessStartupRPC(proc)
 	<-pluginDone
-	return s, proc
+	return proc
 }
 
 // TestReadyParamsPartlyParsedSubscribeNothing sends a ready object whose
@@ -60,7 +59,7 @@ func TestReadyParamsPartlyParsedSubscribeNothing(t *testing.T) {
 	deliveryOpts := `"format":"full","encoding":"text","envelope":true`
 
 	t.Run("control", func(t *testing.T) {
-		_, proc := runReadyHandshake(t, "ready-whole", json.RawMessage(`{`+deliveryOpts+`}`))
+		proc := runReadyHandshake(t, "ready-whole", json.RawMessage(`{`+deliveryOpts+`}`))
 		require.Equal(t, plugin.StageRunning, proc.Stage())
 		require.Equal(t, plugin.FormatFull, proc.Format(), "a valid ready payload did not apply format")
 		require.Equal(t, plugin.EncodingText, proc.Encoding(), "a valid ready payload did not apply encoding")
@@ -69,7 +68,7 @@ func TestReadyParamsPartlyParsedSubscribeNothing(t *testing.T) {
 	})
 
 	t.Run("wrong-type field", func(t *testing.T) {
-		_, proc := runReadyHandshake(t, "ready-partial", json.RawMessage(`{`+deliveryOpts+`,"transport":1}`))
+		proc := runReadyHandshake(t, "ready-partial", json.RawMessage(`{`+deliveryOpts+`,"transport":1}`))
 		require.Equal(t, plugin.StageRunning, proc.Stage(), "unparsable ready parameters stopped the startup")
 		require.Equal(t, plugin.FormatParsed, proc.Format(),
 			"a refused ready object still applied the format that decoded")

@@ -356,6 +356,32 @@ func (a *reactorAPIAdapter) EndOriginOwner(ctx context.Context, owner plugin.Sel
 	return a.EndOriginOwnerWithPolicy(ctx, owner, false)
 }
 
+// SealOriginOwner ends owner's origin authority for a whole-daemon stop. It
+// seals and joins owner's intakes, callbacks and final writes on both paths, as
+// EndOriginOwnerWithPolicy does, and writes nothing to a peer: no candidate is
+// retired, no configured origin is restored and nothing is replayed to another
+// provider. The daemon closed this process, it did not exit, so its routes stay
+// advertised until the reactor ends the sessions itself (Reactor.Stop sends the
+// Cease; StopForRestart closes in silence so a peer may retain them).
+//
+// Both tables take keep because that is the state they then hold: the route is
+// still advertised and its owner is gone.
+func (a *reactorAPIAdapter) SealOriginOwner(ctx context.Context, owner plugin.SelectedOwner) error {
+	a.r.directOrigins.endOwner(owner, true)
+	store := a.r.originReceipts
+	if store == nil {
+		// refuse-by-default: guards sealOriginOwnerAtDaemonStop -- a reactor with no deciding provider holds no receipt store, so the direct table above was all of owner's origin work
+		return nil
+	}
+	if _, err := store.endOwnerWithPolicy(ctx, owner, true); err != nil {
+		// As in EndOriginOwnerWithPolicy: the cleanup callback has no error
+		// channel to defer its barrier, so the join continues past ctx.
+		_, joined := store.endOwnerWithPolicy(context.Background(), owner, true)
+		return errors.Join(err, joined)
+	}
+	return nil
+}
+
 // EndOriginOwnerWithPolicy cleans up originated routes owned by an exited
 // process incarnation on both the direct (no-bgp-rib) path and the selected-RIB
 // (originReceiptStore) path. When keep is false (default), routes originated by
@@ -414,6 +440,7 @@ func (a *reactorAPIAdapter) ReplayOriginOwner(ctx context.Context, owner plugin.
 		return err
 	}
 	store := a.r.originReceipts
+	// refuse-by-default: guards originGenerationReady -- a reactor with no deciding provider holds no receipt store, so no origin receipt awaits replay
 	if store == nil {
 		return nil
 	}

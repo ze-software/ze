@@ -17,11 +17,23 @@ import (
 
 // A process sink supplies its existing stage policy. Minimal, unconfigured
 // sinks use the normal stage allowance and explicitly refuse nested engine RPCs.
+// serveInitializingRPC answers an engine call that arrives after ready, while
+// the plugin's initializer runs.
 type startupWireOwner interface {
 	runStartupWire(context.Context, plugin.PluginStage, int, func(context.Context) error) error
 	serveInitializingRPC(context.Context, *pluginipc.PluginConn, *rpc.Request) error
 }
 
+// startupCallServer is the policy of a sink that answers an engine call
+// arriving before ready is accepted. It returns an error only when its answer
+// could not be sent. A sink without one refuses every such call.
+type startupCallServer interface {
+	serveStartupRPC(context.Context, *pluginipc.PluginConn, *rpc.Request) error
+}
+
+// readStartupStage reads the plugin's Stage 1 request. Nothing precedes it:
+// a plugin that is not registered has no admitted engine call, so the driver
+// judges whatever arrives first.
 func readStartupStage(ctx context.Context, sink startupSink, connection *pluginipc.PluginConn, stage plugin.PluginStage) (*rpc.Request, error) {
 	var request *rpc.Request
 	err := runStartupWire(ctx, sink, stage, 0, func(startup context.Context) error {
@@ -30,6 +42,59 @@ func readStartupStage(ctx context.Context, sink startupSink, connection *plugini
 		return err
 	})
 	return request, err
+}
+
+// readStartupStageServing reads the plugin's next stage request at Stage 3 or
+// Stage 5. A request naming no stage method is an engine call the plugin made
+// before its ready was accepted, typically from a worker its configure started
+// (a problem raised on the report bus, a dispatch, a resolve): the sink answers
+// it, served or refused, and the read goes on, as Stage 2 does for a nested
+// call. A stage method, expected or not, is returned for the driver to judge.
+// The loop reads the plugin's own requests and is bounded by the one stage
+// window: every iteration shares it, so a plugin's calls never renew its bound.
+func readStartupStageServing(ctx context.Context, sink startupSink, connection *pluginipc.PluginConn, stage plugin.PluginStage) (*rpc.Request, error) {
+	var request *rpc.Request
+	err := runStartupWire(ctx, sink, stage, 0, func(startup context.Context) error {
+		for {
+			next, err := connection.ReadRequest(startup)
+			if err != nil {
+				return err
+			}
+			if isStartupStageMethod(next.Method) {
+				request = next
+				return nil
+			}
+			if err := serveStartupRequest(startup, sink, connection, next); err != nil {
+				return err
+			}
+		}
+	})
+	return request, err
+}
+
+// isStartupStageMethod reports whether method is one of the three
+// plugin-initiated stage methods of the handshake.
+func isStartupStageMethod(method string) bool {
+	switch method {
+	case rpc.MethodDeclareRegistration, methodDeclareCapabilities, methodReady:
+		return true
+	}
+	return false
+}
+
+// serveStartupRequest answers one engine call that arrived before ready was
+// accepted, through the sink's own policy. A sink with none refuses it.
+func serveStartupRequest(ctx context.Context, sink startupSink, connection *pluginipc.PluginConn, request *rpc.Request) error {
+	if server, ok := sink.(startupCallServer); ok {
+		return server.serveStartupRPC(ctx, connection, request)
+	}
+	return refuseStartupHostRPC(ctx, connection, request)
+}
+
+// refuseStartupHostRPC answers an engine call on a startup host that serves
+// none: the plugin learns why, and its startup goes on.
+func refuseStartupHostRPC(ctx context.Context, connection *pluginipc.PluginConn, request *rpc.Request) error {
+	return connection.SendError(ctx, request.ID, "method "+request.Method+" is unavailable from this startup host")
 }
 
 func runStartupWire(ctx context.Context, sink startupSink, stage plugin.PluginStage, allowance int, operation func(context.Context) error) error {
@@ -118,6 +183,19 @@ func (hs *hubStartupSink) runStartupWire(ctx context.Context, stage plugin.Plugi
 	return operation(stageCtx)
 }
 
+// Both production sinks answer an engine call made before ready by their own
+// policy; only a test stand-in falls back to the startup host's refusal.
+var (
+	_ startupCallServer = (*engineStartupSink)(nil)
+	_ startupCallServer = (*hubStartupSink)(nil)
+)
+
+// serveStartupRPC applies the admission of an engine call made before ready:
+// configure-safe owner operations are served, every other call is refused.
+func (e *engineStartupSink) serveStartupRPC(ctx context.Context, connection *pluginipc.PluginConn, request *rpc.Request) error {
+	return e.s.serveStartupEngineOp(ctx, e.proc, connection, request)
+}
+
 func (e *engineStartupSink) serveInitializingRPC(ctx context.Context, connection *pluginipc.PluginConn, request *rpc.Request) (err error) {
 	defer engineOpPanics().request.Contain(
 		func() taskguard.Context {
@@ -137,6 +215,12 @@ func (e *engineStartupSink) serveInitializingRPC(ctx context.Context, connection
 	return connection.SendError(ctx, request.ID, "unknown method: "+request.Method)
 }
 
+// serveStartupRPC refuses every engine call: a subsystem host serves none,
+// before ready or after it.
+func (hs *hubStartupSink) serveStartupRPC(ctx context.Context, connection *pluginipc.PluginConn, request *rpc.Request) error {
+	return hs.serveInitializingRPC(ctx, connection, request)
+}
+
 func (hs *hubStartupSink) serveInitializingRPC(ctx context.Context, connection *pluginipc.PluginConn, request *rpc.Request) error {
 	return connection.SendError(ctx, request.ID, "method "+request.Method+" is unavailable from this subsystem host")
 }
@@ -147,7 +231,7 @@ func joinStartupInitialization(ctx context.Context, sink startupSink, connection
 			if owner, ok := sink.(startupWireOwner); ok {
 				return owner.serveInitializingRPC(startup, connection, request)
 			}
-			return connection.SendError(startup, request.ID, "method "+request.Method+" is unavailable from this startup host")
+			return refuseStartupHostRPC(startup, connection, request)
 		})
 	})
 }

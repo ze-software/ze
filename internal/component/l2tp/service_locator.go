@@ -66,7 +66,8 @@ func PublishService(svc Service) {
 
 // LookupService returns the currently-published L2TP service, or nil
 // when the subsystem has not yet started (or has already stopped).
-// CLI handlers MUST handle nil by returning a clear error.
+// A CLI handler MUST answer nil with ServiceUnavailableResponse, which tells
+// a daemon still starting its subsystems from one that runs without L2TP.
 //
 // Safe for concurrent use.
 func LookupService() Service {

@@ -124,6 +124,143 @@ func TestDrainCollectDeadlineNamesLatePlugin(t *testing.T) {
 	}
 }
 
+// silentCall never answers its drain: it returns only when its caller's
+// generation ends.
+func silentCall(ctx context.Context, _ *rpc.DrainInput) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// TestDrainLatePluginCutAtItsOwnBudget proves AC-3 on a daemon running BGP:
+// with a 60 s plugin that answers at once (BGP's budget, which sets the round's
+// deadline at 60 s) and a 2 s plugin that never answers, the round ends about
+// 2 s after it started, not at the 60 s round deadline, and names the silent
+// plugin late.
+// PREVENTS: one plugin's long budget holding the stop for a plugin that never
+// answers (drain-plugin-never-replies.ci timing out at 60 s).
+func TestDrainLatePluginCutAtItsOwnBudget(t *testing.T) {
+	bgp, _ := startTestCaller(t, "bgp", 60*time.Second, holdCall(0))
+	silent, _ := startTestCaller(t, "silent", 2*time.Second, silentCall)
+	round := &DrainRound{callers: []*drainCaller{bgp, silent}}
+
+	deadline := time.Now().Add(60 * time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+
+	start := time.Now()
+	result := round.Run(ctx, stopInput(deadline))
+	elapsed := time.Since(start)
+
+	if elapsed < 2*time.Second {
+		t.Fatalf("the round ended after %v, before the silent plugin's 2 s budget", elapsed)
+	}
+	if elapsed >= 3*time.Second {
+		t.Fatalf("the round took %v: the silent plugin was not cut at its 2 s budget", elapsed)
+	}
+	if result.Aborted {
+		t.Fatal("a plugin deadline was reported as an abort")
+	}
+	if !slices.Equal(result.Late, []string{"silent"}) {
+		t.Fatalf("late %v, want silent", result.Late)
+	}
+	if !slices.Equal(result.Answered, []string{"bgp"}) {
+		t.Fatalf("answered %v, want bgp", result.Answered)
+	}
+}
+
+// TestDrainSlowPluginWithinItsBudgetNotCut proves the other half of AC-3: a
+// plugin still draining within its own budget is waited for, although a
+// plugin with a shorter budget was already cut, and a quick plugin read after
+// it is still counted as answered.
+// PREVENTS: one deadline for the whole round, taken from the shortest budget.
+func TestDrainSlowPluginWithinItsBudgetNotCut(t *testing.T) {
+	slow, _ := startTestCaller(t, "a-slow", 2*time.Second, holdCall(600*time.Millisecond))
+	quick, _ := startTestCaller(t, "b-quick", 200*time.Millisecond, holdCall(0))
+	silent, _ := startTestCaller(t, "c-silent", 300*time.Millisecond, silentCall)
+	round := &DrainRound{callers: []*drainCaller{slow, quick, silent}}
+
+	deadline := time.Now().Add(5 * time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+
+	start := time.Now()
+	result := round.Run(ctx, stopInput(deadline))
+	elapsed := time.Since(start)
+
+	if !slices.Equal(result.Answered, []string{"a-slow", "b-quick"}) {
+		t.Fatalf("answered %v, want a-slow and b-quick", result.Answered)
+	}
+	if !slices.Equal(result.Late, []string{"c-silent"}) {
+		t.Fatalf("late %v, want c-silent", result.Late)
+	}
+	if elapsed < 600*time.Millisecond {
+		t.Fatalf("the round ended after %v, before the slow plugin answered", elapsed)
+	}
+	if elapsed >= 2*time.Second {
+		t.Fatalf("the round took %v, past the slow plugin's answer", elapsed)
+	}
+}
+
+// TestDrainAnswerAfterItsDeadlineIsLate proves AC-3's late reply: a plugin that
+// answers after its own deadline, while the round still waits for a plugin
+// with a longer budget, is named late and not counted as an answer.
+// PREVENTS: judging an answer by the moment the round reads it: after the
+// longer wait the late answer is waiting in its channel and would count as in
+// time.
+func TestDrainAnswerAfterItsDeadlineIsLate(t *testing.T) {
+	slow, _ := startTestCaller(t, "a-slow", 2*time.Second, holdCall(800*time.Millisecond))
+	tardy, _ := startTestCaller(t, "b-tardy", 200*time.Millisecond, holdCall(400*time.Millisecond))
+	round := &DrainRound{callers: []*drainCaller{slow, tardy}}
+
+	deadline := time.Now().Add(5 * time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+
+	result := round.Run(ctx, stopInput(deadline))
+	if !slices.Equal(result.Answered, []string{"a-slow"}) {
+		t.Fatalf("answered %v, want a-slow alone", result.Answered)
+	}
+	if !slices.Equal(result.Late, []string{"b-tardy"}) {
+		t.Fatalf("late %v, want b-tardy", result.Late)
+	}
+}
+
+// TestDrainRequestCarriesPluginDeadline proves each plugin's request carries
+// its own deadline: its budget counted from the drain start, never later than
+// the round's deadline.
+func TestDrainRequestCarriesPluginDeadline(t *testing.T) {
+	recordDeadline := func(got chan<- time.Time) drainCallFunc {
+		return func(_ context.Context, input *rpc.DrainInput) error {
+			got <- input.Deadline
+			return nil
+		}
+	}
+	shortGot := make(chan time.Time, 1)
+	longGot := make(chan time.Time, 1)
+	short, _ := startTestCaller(t, "short", 300*time.Millisecond, recordDeadline(shortGot))
+	long, _ := startTestCaller(t, "long", 10*time.Second, recordDeadline(longGot))
+	round := &DrainRound{callers: []*drainCaller{long, short}}
+
+	deadline := time.Now().Add(time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+
+	before := time.Now()
+	round.Run(ctx, stopInput(deadline))
+	after := time.Now()
+
+	shortDeadline := <-shortGot
+	if earliest := before.Add(300 * time.Millisecond); shortDeadline.Before(earliest) {
+		t.Fatalf("short plugin's deadline %v is before its 300 ms budget from the drain start, %v", shortDeadline, earliest)
+	}
+	if latest := after.Add(300 * time.Millisecond); shortDeadline.After(latest) {
+		t.Fatalf("short plugin's deadline %v is after its 300 ms budget from the drain start, %v", shortDeadline, latest)
+	}
+	if longDeadline := <-longGot; !longDeadline.Equal(deadline) {
+		t.Fatalf("long plugin's deadline %v, want the round's deadline %v", longDeadline, deadline)
+	}
+}
+
 // TestDrainCallerCallOutlivesDeadline proves Data Flow step 4.2: the call
 // runs under the caller's context, so it is still running after the drain
 // deadline passed and is not canceled by it.

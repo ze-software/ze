@@ -218,8 +218,9 @@ func unknownPluginInspectError(name string) *opererr.Error {
 }
 
 func shouldFallbackToHostInspect(err error, reason string) bool {
-	var callErr *rpc.RPCCallError
-	if !errors.As(err, &callErr) {
+	_, isCall := errors.AsType[*rpc.RPCCallError](err)
+	// refuse-by-default: guards InspectPlugin -- an error that is not the plugin's RPC answer (transport, timeout) leaves the host inspect as the only answer
+	if !isCall {
 		return true
 	}
 	if reason == fallbackReasonUnsupported {

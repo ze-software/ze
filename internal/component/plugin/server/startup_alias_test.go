@@ -222,7 +222,7 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 			CompiledPlugin:  ownerReg,
 			SeparateProcess: true,
 		})))
-		needed := appendHeldNeedProviders(nil, map[string]bool{}, needHolds, func(name string) bool {
+		needed := appendHeldNeedProviders(map[string]bool{}, needHolds, func(name string) bool {
 			return sAliased.isRegistrationRunning(pmAliased, name)
 		})
 		assert.Equal(t, []string{providerReg}, needed,
@@ -235,7 +235,7 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 			Name: ownerReg,
 			Run:  "/usr/local/bin/foreign-owner",
 		})))
-		neededForeign := appendHeldNeedProviders(nil, map[string]bool{}, needHolds, func(name string) bool {
+		neededForeign := appendHeldNeedProviders(map[string]bool{}, needHolds, func(name string) bool {
 			return sForeign.isRegistrationRunning(pmForeign, name)
 		})
 		assert.Empty(t, neededForeign,

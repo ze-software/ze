@@ -165,10 +165,7 @@ func (s *Server) applyFailurePolicy(proc *process.Process) {
 	// context still serves their dependencies. The config fence and drain are
 	// distinct: genuine exits during them retain their crash report and policy
 	// log line, while stopUnderWay suppresses retirement and fatal stops.
-	if s.stopping.Load() {
-		return
-	}
-	if s.ctx.Err() != nil {
+	if s.TearingDown() {
 		return
 	}
 	if s.applyRemovalFailurePolicy(proc) {

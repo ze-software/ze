@@ -187,8 +187,8 @@ var stage1Checks = []stage1Check{
 		name: "filter-insertion-paths", section: sectionStage1, phase: stage1PhaseDriver,
 		byRegistration: true,
 		isolated: func(plugin string, input *rpc.DeclareRegistrationInput, _ stage1Site) error {
-			return config.CheckFilterInsertionPaths(plugin, registry.OwnedYANG(plugin),
-				input.FilterInsertions)
+			module, owned := registry.OwnedYANGModule(plugin)
+			return config.CheckFilterInsertionPaths(plugin, module, owned, input.FilterInsertions)
 		},
 	},
 	{
@@ -323,6 +323,19 @@ var stage1Checks = []stage1Check{
 			return fmt.Errorf("invalid command failures: %s: %w", plugin, err)
 		},
 		refusalLog: "plugin command failures refused",
+	},
+	{
+		// A command's declared bound is how long the engine waits for its
+		// answer, so a negative bound and one above the ceiling are refused
+		// before the registry stores it, never clamped.
+		name: "command-timeouts", section: sectionStage1, phase: stage1PhaseSink,
+		isolated: func(_ string, input *rpc.DeclareRegistrationInput, _ stage1Site) error {
+			return validateTimeoutDecls(input.Commands)
+		},
+		wrap: func(plugin string, err error) error {
+			return fmt.Errorf("invalid command timeout: %s: %w", plugin, err)
+		},
+		refusalLog: "plugin command timeout refused",
 	},
 	{
 		// Participant node declarations name YANG schema paths augmented with

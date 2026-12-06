@@ -7,6 +7,7 @@ package server
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -521,9 +522,7 @@ func bootDropReloadCases() []bootDropReloadCase {
 // withRoot answers a copy of running that also holds root.
 func withRoot(running map[string]any, root string) map[string]any {
 	tree := map[string]any{root: map[string]any{"enabled": true}}
-	for k, v := range running {
-		tree[k] = v
-	}
+	maps.Copy(tree, running)
 	return tree
 }
 

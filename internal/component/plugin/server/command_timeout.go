@@ -168,6 +168,35 @@ func (s *Server) registerWatchdogProbes() []func() {
 	}
 }
 
+// proxyDeadlineMargin is how much longer a builtin proxy runs than the bound
+// of the plugin command it forwards to, so the plugin call's own deadline,
+// which routeToProcess sets, ends the call first and its answer is the one the
+// operator reads.
+const proxyDeadlineMargin = 5 * time.Second
+
+// proxyHandlerTimeout answers the Command.ProxyTimeout of a builtin RPC: for a
+// proxy to a plugin command (RPCRegistration.PluginCommand), the bound that
+// plugin declared for the command (CommandDecl.Timeout, read from the
+// registry at each dispatch because the plugin registers after the builtins
+// load) plus proxyDeadlineMargin. resolveHandlerTimeout raises the operator
+// default of an operator dispatch to that budget when it is longer, so the
+// default does not cut the declared bound short. A builtin that proxies to
+// nothing gets nil.
+func (d *Dispatcher) proxyHandlerTimeout(reg *RPCRegistration) func() time.Duration {
+	if reg.PluginCommand == "" {
+		return nil
+	}
+	pluginCommand := reg.PluginCommand
+	return func() time.Duration {
+		registered := d.registry.Lookup(pluginCommand)
+		if registered == nil {
+			// refuse-by-default: guards operatorHandlerTimeout -- zero leaves the operator default unraised, and ForwardToPlugin refuses the unregistered command at once.
+			return 0
+		}
+		return registered.Timeout + proxyDeadlineMargin
+	}
+}
+
 func (d *Dispatcher) setHandlerTimeout(timeout time.Duration) {
 	d.handlerTimeoutMu.Lock()
 	d.handlerTimeout = timeout
@@ -185,10 +214,13 @@ func (d *Dispatcher) effectiveHandlerTimeout() time.Duration {
 }
 
 // resolveHandlerTimeout determines the execution deadline for one builtin
-// command dispatch. defaultHandlerTimeout applies only to operator/external
-// dispatches (ctx == nil || ctx.Process == nil); plugin-originated internal
-// RPC dispatches (ctx.Process != nil) run under their caller/plugin lifecycle
-// context unless the command explicitly registers a HandlerTimeout hook.
+// command dispatch. A HandlerTimeout hook that answers a budget binds every
+// dispatch. Otherwise the operator default, raised for a plugin proxy
+// (operatorHandlerTimeout), applies only to operator/external dispatches
+// (ctx == nil || ctx.Process == nil); plugin-originated internal RPC
+// dispatches (ctx.Process != nil) run under their caller/plugin lifecycle
+// context alone, a plugin proxy included: routeToProcess already bounds the
+// forwarded call by the bound the plugin declared.
 func (d *Dispatcher) resolveHandlerTimeout(ctx *CommandContext, cmd *Command, validated command.ValidatedArgs) time.Duration {
 	if cmd.HandlerTimeout != nil {
 		if budget := cmd.HandlerTimeout(validated); budget > 0 {
@@ -196,12 +228,23 @@ func (d *Dispatcher) resolveHandlerTimeout(ctx *CommandContext, cmd *Command, va
 		}
 	}
 	if ctx == nil {
-		return d.effectiveHandlerTimeout()
+		return d.operatorHandlerTimeout(cmd)
 	}
 	if ctx.Process == nil {
-		return d.effectiveHandlerTimeout()
+		return d.operatorHandlerTimeout(cmd)
 	}
 	return 0
+}
+
+// operatorHandlerTimeout answers the budget of an operator or external
+// dispatch of cmd: the operator default, or the budget the plugin command a
+// proxy forwards to needs (Command.ProxyTimeout) when that is longer.
+func (d *Dispatcher) operatorHandlerTimeout(cmd *Command) time.Duration {
+	budget := d.effectiveHandlerTimeout()
+	if cmd.ProxyTimeout == nil {
+		return budget
+	}
+	return max(budget, cmd.ProxyTimeout())
 }
 
 type handlerCallResult struct {
