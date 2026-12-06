@@ -58,15 +58,14 @@ func (p *Process) CheckTerminalCleanupDeclaration(declared bool) error {
 	if !p.config.IsCompiled() {
 		return nil
 	}
-	compiled := registry.Lookup(p.registryName)
-	if compiled == nil {
+	if !registry.Has(p.registryName) {
 		if !declared {
 			return nil // An ordinary process makes no cleanup promise.
 		}
 		return opererr.New("Plugin "+p.config.Name+" has no compiled cleanup declaration",
 			"Ze cannot verify what its terminal exit confirms", "ze show warnings")
 	}
-	if compiled.ExitConfirmsCleanup != declared {
+	if registry.ExitConfirmsCleanup(p.registryName) != declared {
 		return opererr.New("Plugin "+p.config.Name+" disagrees with its compiled cleanup declaration",
 			"Ze cannot accept this process's resource cleanup promise", "ze show warnings")
 	}

@@ -783,11 +783,8 @@ func (p *Process) startInternal() error {
 	if runner == nil {
 		return fmt.Errorf("unknown internal plugin: %s", name)
 	}
-	compiled := registry.Lookup(name)
-	if compiled != nil {
-		if err := p.AdmitTerminalCleanup(compiled.ExitConfirmsCleanup); err != nil {
-			return err
-		}
+	if err := p.AdmitTerminalCleanup(registry.ExitConfirmsCleanup(name)); err != nil {
+		return err
 	}
 
 	// Create single bidirectional pipe for IPC.
@@ -902,15 +899,15 @@ func (p *Process) buildSeparateProcessCmd(ctx context.Context) (*exec.Cmd, error
 			"Set internal <registration> on endpoint "+p.config.Name,
 		)
 	}
-	reg := registry.Lookup(p.registryName)
-	if reg == nil {
+	inProcessOnly, registered := registry.RunsInProcessOnly(p.registryName)
+	if !registered {
 		return nil, opererr.New(
 			"Unknown compiled plugin "+p.registryName+" for separate process "+p.config.Name,
 			"This binary carries no compiled plugin registered under "+p.registryName,
 			"ze show plugin list",
 		)
 	}
-	if reg.RunsInProcessOnly {
+	if inProcessOnly {
 		return nil, opererr.New(
 			"Plugin "+p.registryName+" cannot run as a separate process",
 			"Registration "+p.registryName+" sets RunsInProcessOnly and runs in-daemon only",

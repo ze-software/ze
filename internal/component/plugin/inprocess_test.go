@@ -1,12 +1,14 @@
 package plugin
 
 import (
+	"net"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
 
@@ -212,4 +214,52 @@ func TestGetRequiredPlugins(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// TestInternalRunnerAndCleanupDoNotCloneYANG verifies that resolving an
+// internal plugin's runner, config roots, and cleanup flag does not trigger
+// full-YANG registry.Lookup/All clones.
+//
+// VALIDATES: GetInternalPluginRunner, GetInternalPluginWantsConfig, and
+// registry.ExitConfirmsCleanup cause zero increments to registry.FullHandouts.
+// PREVENTS: Boot-time reflection cloning storms when starting internal plugins.
+func TestInternalRunnerAndCleanupDoNotCloneYANG(t *testing.T) {
+	saved := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(saved) })
+	registry.Reset()
+
+	const pluginName = "test-narrow-runner"
+	var gotLogger string
+	var ran bool
+	err := registry.Register(registry.Registration{
+		Name:                pluginName,
+		Description:         "test runner without YANG cloning",
+		YANG:                &model.Module{Name: "ze-test-narrow-runner"},
+		ConfigRoots:         []string{"narrow"},
+		ConfigReads:         []string{"pki"},
+		ExitConfirmsCleanup: true,
+		ConfigureEngineLogger: func(name string) {
+			gotLogger = name
+		},
+		RunEngine: func(net.Conn) int {
+			ran = true
+			return 0
+		},
+		CLIHandler: func([]string) int { return 0 },
+	})
+	require.NoError(t, err)
+
+	before := registry.FullHandouts()
+
+	runner := GetInternalPluginRunner(pluginName)
+	require.NotNil(t, runner)
+	assert.Equal(t, 0, runner(nil))
+	assert.True(t, ran)
+	assert.Equal(t, "test.narrow.runner", gotLogger)
+	assert.True(t, registry.ExitConfirmsCleanup(pluginName))
+	assert.Equal(t, []string{"narrow", "pki"}, GetInternalPluginWantsConfig(pluginName))
+
+	after := registry.FullHandouts()
+	assert.Equal(t, before, after,
+		"GetInternalPluginRunner, GetInternalPluginWantsConfig, and ExitConfirmsCleanup must not increment FullHandouts")
 }

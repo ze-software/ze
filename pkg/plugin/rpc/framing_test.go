@@ -329,3 +329,35 @@ func TestFrameReaderMaxRefusesLongerAtEOF(t *testing.T) {
 	_, err := NewFrameReaderMax(iotest.DataErrReader(strings.NewReader(line)), maxSize).Read()
 	require.ErrorIs(t, err, ErrMessageTooLong)
 }
+
+// TestFrameReaderMaxGrowsPastInitialBufSize verifies that lowering
+// initialBufSize to 4 KB does not cap readable wire lines: bufio.Scanner grows
+// its buffer up to maxSize while still rejecting lines past maxSize with
+// ErrMessageTooLong.
+//
+// VALIDATES: NewFrameReaderMax reads lines larger than initialBufSize (100 KB)
+// up to maxSize intact, and rejects a line of maxSize+1 with ErrMessageTooLong.
+// PREVENTS: Shrinking initialBufSize from breaking large RPC frames or losing
+// the maxSize ceiling.
+func TestFrameReaderMaxGrowsPastInitialBufSize(t *testing.T) {
+	t.Parallel()
+
+	const maxSize = 128 * 1024
+	const lineSize = 100 * 1024
+	require.Greater(t, lineSize, initialBufSize, "test line must exceed initialBufSize to exercise buffer growth")
+
+	line := strings.Repeat("b", lineSize)
+	got, err := NewFrameReaderMax(strings.NewReader(line+"\n"), maxSize).Read()
+	require.NoError(t, err)
+	require.Equal(t, lineSize, len(got))
+	require.Equal(t, line, string(got))
+
+	exact := strings.Repeat("c", maxSize)
+	gotExact, err := NewFrameReaderMax(strings.NewReader(exact+"\n"), maxSize).Read()
+	require.NoError(t, err)
+	require.Equal(t, maxSize, len(gotExact))
+
+	tooLong := strings.Repeat("d", maxSize+1)
+	_, err = NewFrameReaderMax(strings.NewReader(tooLong+"\n"), maxSize).Read()
+	require.ErrorIs(t, err, ErrMessageTooLong)
+}

@@ -252,14 +252,16 @@ func (c *Conn) startReader() {
 
 // readLoop is the persistent reader goroutine. It reads frames from the
 // connection and pushes successful frames to frameCh. On error (EOF, broken
-// pipe, close), it stores the error atomically and exits. The deferred
-// close(readerDone) fires after readerErr is stored.
+// pipe, close), it stores the error atomically, releases the FrameReader
+// scanner buffer, and exits. The deferred close(readerDone) fires after
+// readerErr is stored and releaseReader has dropped c.reader.
 //
 // The task's panic boundary is deferred last so it runs first: a contained
 // panic stores itself as readerErr and closes the connection before
-// readerDone closes.
+// releaseReader drops the scanner buffer and readerDone closes.
 func (c *Conn) readLoop() {
 	defer close(c.readerDone)
+	defer c.releaseReader()
 	defer readerPanics().read.Contain(c.describeConn, c.endAfterPanic)
 	for {
 		data, err := c.reader.Read()
@@ -268,6 +270,17 @@ func (c *Conn) readLoop() {
 			return
 		}
 		c.frameCh <- data
+	}
+}
+
+// releaseReader drops the FrameReader and its bufio.Scanner backing buffer once
+// readLoop has stopped reading from it. MUST only be called from readLoop's
+// exit path before readerDone is closed, so every goroutine synchronizing on
+// readerDone or MuxConn.Done sees the released state without a data race.
+func (c *Conn) releaseReader() {
+	if c.reader != nil {
+		c.reader.release()
+		c.reader = nil
 	}
 }
 

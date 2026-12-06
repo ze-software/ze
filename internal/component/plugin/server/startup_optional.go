@@ -72,11 +72,14 @@ func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected co
 	required := requiredClosure(s.requiredRoots(plugins), s.config.ConfigNeedHolds)
 	optional := make(map[string]bool)
 	for _, cfg := range plugins {
-		reg := registryRow(cfg)
-		if reg == nil {
+		if !cfg.IsCompiled() {
 			continue
 		}
-		if required[reg.Name] {
+		id := cfg.CompiledIdentity()
+		if !registry.Has(id) {
+			continue
+		}
+		if required[id] {
 			continue
 		}
 		optional[cfg.Name] = true
@@ -142,17 +145,17 @@ func requiredClosure(roots []string, needHolds registry.NeedHolds) map[string]bo
 			continue
 		}
 		required[name] = true
-		reg := registry.Lookup(name)
-		if reg == nil {
+		deps, ok := registry.StartupDepsOf(name)
+		if !ok {
 			continue
 		}
-		queue = append(queue, reg.Dependencies...)
-		for _, need := range reg.ConfigNeeds {
+		queue = append(queue, deps.Dependencies...)
+		for _, need := range deps.ConfigNeeds {
 			if !need.PullsProvider() {
 				continue
 			}
 			if needHolds != nil {
-				if !needHolds(reg.Name, need) {
+				if !needHolds(deps.Name, need) {
 					continue
 				}
 			}
@@ -178,11 +181,16 @@ func splitOptionalStartups(procs []*process.Process, optionalOnly map[string]boo
 // droppedHardDependency answers the first hard dependency of proc that the
 // phase left out (dropped holds registration names), or "" when none.
 func droppedHardDependency(proc *process.Process, dropped map[string]bool) string {
-	reg := registryRow(proc.Config())
-	if reg == nil {
+	cfg := proc.Config()
+	if !cfg.IsCompiled() {
 		return ""
 	}
-	for _, dep := range reg.Dependencies {
+	deps, ok := registry.StartupDepsOf(cfg.CompiledIdentity())
+	// refuse-by-default: guards dropOrphanedOptionalStartups -- an unregistered plugin declares no compiled hard dependency
+	if !ok {
+		return ""
+	}
+	for _, dep := range deps.Dependencies {
 		if dropped[dep] {
 			return dep
 		}
@@ -198,8 +206,10 @@ func startupRegistrationName(proc *process.Process) string {
 
 // startupRegistrationNameFor is startupRegistrationName for a config.
 func startupRegistrationNameFor(cfg plugin.PluginConfig) string {
-	if reg := registryRow(cfg); reg != nil {
-		return reg.Name
+	if cfg.IsCompiled() {
+		if id := cfg.CompiledIdentity(); registry.Has(id) {
+			return id
+		}
 	}
 	return cfg.Name
 }

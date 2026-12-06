@@ -219,7 +219,7 @@ func (s *Server) getConfigPathAutoLoaded() ([]AutoLoadedEndpoint, error) {
 	return s.resolveAutoLoadWithReasons(needed, seedReasons, s.config.ConfigNeedHolds, AutoLoadReasonConfigPath)
 }
 
-// appendDataPlaneWriter returns needed plus the plugin that programs the
+// appendDataPlaneWriterWithReason returns needed plus the plugin that programs the
 // configured data plane, when some plugin in needed declares that its routes
 // reach forwarding only through one (Registration.NeedsDataPlane) and no
 // data-plane writer is in the set already.
@@ -233,10 +233,7 @@ func (s *Server) getConfigPathAutoLoaded() ([]AutoLoadedEndpoint, error) {
 // config path, so it is already in needed and bootChosenFIB finds it.
 // An unresolvable data plane refuses the entire selection before any route
 // producer starts. Both boot and reload MUST propagate that refusal.
-func (s *Server) appendDataPlaneWriter(needed []string, dataPlane string) ([]string, error) {
-	return s.appendDataPlaneWriterWithReason(needed, dataPlane, nil)
-}
-
+// reasons, when not nil, records why each added writer was loaded.
 func (s *Server) appendDataPlaneWriterWithReason(needed []string, dataPlane string, reasons map[string]AutoLoadReason) ([]string, error) {
 	chosenFIB := s.bootChosenFIB(needed)
 	// The judgement boot, reload, and `ze doctor` share.
@@ -265,12 +262,20 @@ func (s *Server) appendDataPlaneWriterWithReason(needed []string, dataPlane stri
 // present in needed, loaded/running, or configured at boot.
 func (s *Server) bootChosenFIB(needed []string) []string {
 	var chosen []string
-	for _, reg := range registry.All() {
-		if !reg.ProgramsFIB {
+	for _, name := range registry.Names() {
+		if !registry.ProgramsFIB(name) {
 			continue
 		}
-		if slices.Contains(needed, reg.Name) || s.isPluginLoaded(reg.Name) || s.hasConfiguredPlugin(reg.Name) {
-			chosen = append(chosen, reg.Name)
+		if slices.Contains(needed, name) {
+			chosen = append(chosen, name)
+			continue
+		}
+		if s.isPluginLoaded(name) {
+			chosen = append(chosen, name)
+			continue
+		}
+		if s.hasConfiguredPlugin(name) {
+			chosen = append(chosen, name)
 		}
 	}
 	return chosen
@@ -393,8 +398,10 @@ func (s *Server) startAutoLoaded(ctx context.Context, plugins []plugin.PluginCon
 
 	// Deliver the post-startup callback to the plugins this phase started, and
 	// to nobody else (poststartup.go). Nothing else delivers it to them: the
-	// daemon-wide fan-out runs once, from signalStartupComplete, and it has
-	// already happened by the time a reload can add a config root. A plugin that
+	// daemon-wide fan-out runs once, and it has already happened by the time a
+	// reload can add a config root, except in the window where the daemon still
+	// holds it for its subsystems (HoldPostStartup). There this call delivers
+	// nothing, and the release reaches these plugins with the rest. A plugin that
 	// takes an exclusive role over from a plugin already running announces it
 	// from its OnAllPluginsReady handler, which is what this callback runs, and
 	// the Stage-2 declaration cannot reach the running plugin because Stage 2
@@ -543,8 +550,8 @@ func (s *Server) stopCollectedProcessesMode(stopped map[string]bool, provisional
 			}
 			logger().Info("config reload: stopping plugin", "plugin", name)
 			declared := !declaredPeerMetadata(proc).empty()
-			reg := registryRow(proc.Config())
-			isFIB := reg != nil && reg.ProgramsFIB
+			cfg := proc.Config()
+			isFIB := cfg.IsCompiled() && registry.ProgramsFIB(cfg.CompiledIdentity())
 			if err := s.stopProcessRemoval(proc, provisional); err != nil {
 				return fmt.Errorf("config reload: remove plugin %q: %w", name, err)
 			}
@@ -645,7 +652,7 @@ func (s *Server) collectOrphanedDependencies(pm *process.ProcessManager, stopped
 			return registryRow(proc.Config())
 		}
 		if regName := pm.RegistrationFor(name); regName != "" {
-			return registry.Lookup(regName)
+			return registry.LookupWithoutYANG(regName)
 		}
 		if s.config != nil {
 			for _, cfg := range s.config.Plugins {
@@ -654,7 +661,7 @@ func (s *Server) collectOrphanedDependencies(pm *process.ProcessManager, stopped
 				}
 			}
 		}
-		return registry.Lookup(name)
+		return registry.LookupWithoutYANG(name)
 	}
 
 	for {
@@ -746,27 +753,6 @@ func parentRemoved(path string, removed map[string]bool) bool {
 		}
 	}
 	return false
-}
-
-// resolveAutoLoad expands needed with its dependencies for the boot config and
-// answers the configs of the plugins to start: every resolved name that is not
-// loaded, configured or running. kind names the trigger in log lines.
-//
-// nil external: every configured name was excluded before this point. A
-// failed resolution refuses, never starts the plugins without their
-// dependency. refuseUnresolvableDeferredAutoLoad already ran this resolution
-// before the first plugin started; this one covers the set as it stands now.
-func (s *Server) resolveAutoLoad(needed []string, kind string) ([]plugin.PluginConfig, error) {
-	seedReasons := make(map[string]AutoLoadReason, len(needed))
-	for _, name := range needed {
-		seedReasons[name] = AutoLoadReason{Kind: kind}
-	}
-	entries, err := s.resolveAutoLoadWithReasons(needed, seedReasons, s.config.ConfigNeedHolds, kind)
-	if err != nil {
-		return nil, err
-	}
-	s.recordAutoLoadReasons(entries)
-	return autoLoadedConfigs(entries), nil
 }
 
 // resolveAutoLoadWithReasons resolves dependencies for needed and pairs every
@@ -876,7 +862,7 @@ func (s *Server) isRegistrationRunning(pm *process.ProcessManager, registration 
 	return len(pm.BlocksServing(registration)) > 0
 }
 
-// appendHeldNeedProviders adds to needed each registered provider of a
+// appendHeldNeedProviders answers each registered provider of a
 // ConfigNeed that pulls its provider (registry.ConfigNeed.PullsProvider: a
 // need of alternatives pulls none) and that needHolds answers true for,
 // declared by a plugin running
@@ -888,10 +874,10 @@ func (s *Server) isRegistrationRunning(pm *process.ProcessManager, registration 
 // running, which reload never asked for. A provider this build does not
 // register adds nothing, because the refusal at verify
 // (config.refuseAbsentOptionalProviders) already refused a config holding a
-// need with no registered provider. seen holds the names already in needed.
+// need with no registered provider. seen holds the names the caller already holds.
 // needHolds MUST NOT be nil.
-func appendHeldNeedProviders(needed []string, seen map[string]bool, needHolds registry.NeedHolds, running func(string) bool) []string {
-	return appendHeldNeedProvidersWithReasons(needed, seen, needHolds, running, nil)
+func appendHeldNeedProviders(seen map[string]bool, needHolds registry.NeedHolds, running func(string) bool) []string {
+	return appendHeldNeedProvidersWithReasons(nil, seen, needHolds, running, nil)
 }
 
 func appendHeldNeedProvidersWithReasons(
@@ -901,30 +887,34 @@ func appendHeldNeedProvidersWithReasons(
 	running func(string) bool,
 	reasons map[string]AutoLoadReason,
 ) []string {
-	for _, reg := range registry.All() {
-		if len(reg.ConfigNeeds) == 0 {
+	for _, name := range registry.Names() {
+		deps, ok := registry.StartupDepsOf(name)
+		if !ok {
 			continue
 		}
-		if !running(reg.Name) {
+		if len(deps.ConfigNeeds) == 0 {
 			continue
 		}
-		for _, need := range reg.ConfigNeeds {
+		if !running(deps.Name) {
+			continue
+		}
+		for _, need := range deps.ConfigNeeds {
 			if !need.PullsProvider() {
 				continue
 			}
-			if !needHolds(reg.Name, need) {
+			if !needHolds(deps.Name, need) {
 				continue
 			}
 			for _, provider := range need.Providers {
 				if seen[provider] {
 					continue
 				}
-				if registry.Lookup(provider) == nil {
+				if !registry.Has(provider) {
 					continue
 				}
 				seen[provider] = true
 				if reasons != nil {
-					reasons[provider] = configNeedAutoLoadReason(reg.Name, need)
+					reasons[provider] = configNeedAutoLoadReason(deps.Name, need)
 				}
 				needed = append(needed, provider)
 			}

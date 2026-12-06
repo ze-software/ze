@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/family"
@@ -928,7 +929,23 @@ func GetNTPSyncInfo(query CommandQuery) (map[string]any, *opererr.Error) {
 // through an accessor that answers a value (StartOrderEdges,
 // RegisteredSessionReady) rather than paying for the clone.
 func Lookup(name string) *Registration {
+	fullHandouts.Add(1)
 	return lookupRegistration(name, cloneRegistration)
+}
+
+// fullHandouts counts the calls of Lookup and All, the two accessors whose
+// clone copies each registration's compiled YANG declaration with the rest of
+// it. FullHandouts reads it.
+var fullHandouts atomic.Uint64
+
+// FullHandouts answers how many times Lookup or All has run in this process.
+// A test reads it before and after a path to prove the path reads
+// registration metadata through AllWithoutYANG, LookupWithoutYANG or a value
+// accessor, and never pays for copying the compiled YANG: config validation
+// builds its peer populations more than once per config, and that copy was a
+// third of its CPU time. Safe for concurrent use.
+func FullHandouts() uint64 {
+	return fullHandouts.Load()
 }
 
 // LookupWithoutYANG returns a detached copy of a named registration with its
@@ -950,6 +967,7 @@ func lookupRegistration(name string, clone func(*Registration) *Registration) *R
 // All returns a clone of every registration, sorted by name. Like Lookup, it
 // shares nothing with the registry.
 func All() []*Registration {
+	fullHandouts.Add(1)
 	return listRegistrations(cloneRegistration)
 }
 
@@ -1255,6 +1273,46 @@ func AddConfigRead(name, root string) error {
 // plugin is needed.
 func (r *Registration) ConfigSectionRoots() []string {
 	return slices.Concat(r.ConfigRoots, r.ConfigReads)
+}
+
+// ConfigReadsOf returns a copy of Registration.ConfigReads for name, or nil
+// when name is not registered or declares none. Safe for concurrent use.
+func ConfigReadsOf(name string) []string {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	reg := plugins[name]
+	if reg == nil {
+		return nil
+	}
+	return slices.Clone(reg.ConfigReads)
+}
+
+// ConfigRootsOf returns a copy of Registration.ConfigRoots for name, or nil
+// when name is not registered or declares none. Safe for concurrent use.
+func ConfigRootsOf(name string) []string {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	reg := plugins[name]
+	if reg == nil {
+		return nil
+	}
+	return slices.Clone(reg.ConfigRoots)
+}
+
+// ConfigSectionRootsOf returns a fresh slice of every config root name receives
+// (ConfigRoots followed by ConfigReads), or nil when name is not registered or
+// declares none. Safe for concurrent use.
+func ConfigSectionRootsOf(name string) []string {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	reg := plugins[name]
+	if reg == nil {
+		return nil
+	}
+	return reg.ConfigSectionRoots()
 }
 
 // ConfigRootsMap returns a map from plugin name to config roots.
@@ -1618,6 +1676,106 @@ func NeedsDataPlane(name string) bool {
 
 	reg, ok := plugins[name]
 	return ok && reg.NeedsDataPlane
+}
+
+// ExitConfirmsCleanup reports whether the named plugin declares
+// Registration.ExitConfirmsCleanup. An unregistered name answers false.
+// Safe for concurrent use.
+func ExitConfirmsCleanup(name string) bool {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	reg, ok := plugins[name]
+	return ok && reg.ExitConfirmsCleanup
+}
+
+// RunsInProcessOnly reports whether the named plugin declares
+// Registration.RunsInProcessOnly, and whether name is registered.
+// Safe for concurrent use.
+func RunsInProcessOnly(name string) (inProcessOnly, registered bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	reg, ok := plugins[name]
+	if !ok {
+		return false, false
+	}
+	return reg.RunsInProcessOnly, true
+}
+
+// RunnerHooks holds the immutable function callbacks needed to launch an
+// internal plugin in-process. Function values cannot be mutated through a copy,
+// so InternalRunnerHooks returns them directly without reflection or YANG cloning.
+type RunnerHooks struct {
+	RunEngine             func(conn net.Conn) int
+	ConfigureEngineLogger func(loggerName string)
+	ConfigureMetrics      func(reg metrics.Registry)
+	ConfigureEventBus     func(eventBus ze.EventBus)
+	ConfigurePluginServer func(server PluginServerAccessor)
+}
+
+// InternalRunnerHooks returns the runner and configuration callbacks registered
+// under name, and whether name is registered. Safe for concurrent use.
+func InternalRunnerHooks(name string) (RunnerHooks, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	reg, ok := plugins[name]
+	if !ok {
+		return RunnerHooks{}, false
+	}
+	return RunnerHooks{
+		RunEngine:             reg.RunEngine,
+		ConfigureEngineLogger: reg.ConfigureEngineLogger,
+		ConfigureMetrics:      reg.ConfigureMetrics,
+		ConfigureEventBus:     reg.ConfigureEventBus,
+		ConfigurePluginServer: reg.ConfigurePluginServer,
+	}, true
+}
+
+// StartupDeps holds detached copies of the dependency, ordering, and
+// config-need metadata a registration declares for startup graph walks.
+type StartupDeps struct {
+	Name                 string
+	Dependencies         []string
+	OptionalDependencies []string
+	StartAfter           []string
+	ConfigNeeds          []ConfigNeed
+}
+
+// StartupDepsOf returns detached copies of the dependency, ordering, and
+// config-need declarations registered under name, and whether name is
+// registered. Safe for concurrent use.
+func StartupDepsOf(name string) (StartupDeps, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	reg, ok := plugins[name]
+	if !ok {
+		return StartupDeps{}, false
+	}
+	return StartupDeps{
+		Name:                 reg.Name,
+		Dependencies:         slices.Clone(reg.Dependencies),
+		OptionalDependencies: slices.Clone(reg.OptionalDependencies),
+		StartAfter:           slices.Clone(reg.StartAfter),
+		ConfigNeeds:          cloneConfigNeeds(reg.ConfigNeeds),
+	}, true
+}
+
+func cloneConfigNeeds(src []ConfigNeed) []ConfigNeed {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]ConfigNeed, len(src))
+	for i := range src {
+		out[i] = ConfigNeed{
+			Path:      slices.Clone(src[i].Path),
+			Value:     src[i].Value,
+			Providers: slices.Clone(src[i].Providers),
+		}
+	}
+	return out
 }
 
 // RequiredPlugins returns deduplicated plugin names needed for the given families.

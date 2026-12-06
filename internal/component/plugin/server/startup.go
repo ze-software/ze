@@ -271,30 +271,28 @@ func (s *Server) refuseStartupOnLoadedChain(err error) {
 
 // selectedPluginGraph resolves registration edges (implementation names) to
 // selected process labels. Every alias of a prerequisite must finish before
-// its consumers. registryRow uses the engine's RegistryName producer and gives
-// external programs no compiled-in edges, even beside a same-named internal
-// implementation. The original execution configs are never rewritten.
+// its consumers. Compiled plugins resolve via cfg.CompiledIdentity(), giving
+// foreign external programs no compiled-in edges even beside a same-named
+// internal implementation. The original execution configs are never rewritten.
 func selectedPluginGraph(groups ...[]plugin.PluginConfig) map[string][]string {
 	graph := make(map[string][]string)
-	rows := make(map[string]*registry.Registration)
+	rows := make(map[string]registry.StartupDeps)
 	instances := make(map[string][]string)
 	for _, group := range groups {
 		for _, cfg := range group {
 			graph[cfg.Name] = nil
-			reg := registryRow(cfg)
-			rows[cfg.Name] = reg
 			implementation := cfg.Name
-			if reg != nil {
-				implementation = reg.Name
+			if cfg.IsCompiled() {
+				if deps, ok := registry.StartupDepsOf(cfg.CompiledIdentity()); ok {
+					rows[cfg.Name] = deps
+					implementation = deps.Name
+				}
 			}
 			instances[implementation] = append(instances[implementation], cfg.Name)
 		}
 	}
-	for name, reg := range rows {
-		if reg == nil {
-			continue
-		}
-		for _, edges := range [3][]string{reg.Dependencies, reg.OptionalDependencies, reg.StartAfter} {
+	for name, deps := range rows {
+		for _, edges := range [3][]string{deps.Dependencies, deps.OptionalDependencies, deps.StartAfter} {
 			for _, dependency := range edges {
 				for _, target := range instances[dependency] {
 					if !slices.Contains(graph[name], target) {
@@ -420,10 +418,19 @@ func (s *Server) signalStartupComplete() {
 	// every registered command from every startup phase, and peers are already
 	// rebuilt and started. Best-effort.
 	//
+	// A command can be registered and still be unanswerable: an engine
+	// subsystem registers its commands at init and serves them only once it has
+	// started, which is after this function returns. The daemon therefore holds
+	// this fan-out (HoldPostStartup) and releases it after its last subsystem
+	// started. A server nobody holds has nothing to wait for and fans out here.
+	//
 	// Nothing that must be in place before the first peer-up may be decided
 	// here: this fan-out runs after StartPeers. Such state is declared instead
 	// and delivered on the Stage-2 configure callback -- see
 	// sendPostStartupToAll's doc comment and startup_claims.go.
+	if s.owePostStartup() {
+		return
+	}
 	s.sendPostStartupToAll()
 	if s.startupCompletionStopped() {
 		return
@@ -518,7 +525,9 @@ func (s *Server) WaitForStartupComplete(ctx context.Context) error {
 // startupComplete reports whether signalStartupComplete has run, without
 // waiting for it. It answers false while any startup phase is still to come,
 // which is what tells a caller that the once-per-daemon post-startup fan-out is
-// still ahead of it (restartHandshake, restart.go).
+// still ahead of it (restartHandshake, restart.go). It also answers true while
+// that fan-out is held (HoldPostStartup) and so still ahead: sendPostStartupTo
+// makes no single delivery then, and the release reaches that plugin.
 //
 // A Server built without NewServer carries no channel, and a receive on a nil
 // channel is never ready, so it answers false. That is the safe direction: the
@@ -1474,38 +1483,38 @@ func registerPluginFamilies(families []rpc.FamilyDecl) ([]family.FamilyRegistrat
 	return added, nil
 }
 
-// registryRow answers the registry row of the compiled implementation a
-// process runs, or nil for a foreign external program. An aliased compiled
-// plugin resolves via cfg.CompiledIdentity() regardless of endpoint name or
-// transport, and a foreign external program never borrows a compiled row even
-// when its endpoint shares a compiled registration name.
+// registryRow answers the registry row (without its compiled YANG declaration)
+// of the compiled implementation a process runs, or nil for a foreign external
+// program. An aliased compiled plugin resolves via cfg.CompiledIdentity()
+// regardless of endpoint name or transport, and a foreign external program
+// never borrows a compiled row even when its endpoint shares a compiled
+// registration name.
 func registryRow(cfg plugin.PluginConfig) *registry.Registration {
 	if !cfg.IsCompiled() {
 		return nil
 	}
-	return registry.Lookup(cfg.CompiledIdentity())
+	return registry.LookupWithoutYANG(cfg.CompiledIdentity())
 }
 
-// registryConfigReads answers the roots registryRow's row declares the process
-// reads, so bgp-rpki under a renamed block keeps its pki section. A process
-// with no row reads nothing through the registry, and nil is its answer.
+// registryConfigReads answers the roots the compiled registration declares the
+// process reads, so bgp-rpki under a renamed block keeps its pki section. A
+// foreign external program or unregistered name reads nothing through the
+// registry, and nil is its answer.
 func registryConfigReads(cfg plugin.PluginConfig) []string {
-	registered := registryRow(cfg)
-	if registered == nil {
+	if !cfg.IsCompiled() {
 		return nil
 	}
-	return registered.ConfigReads
+	return registry.ConfigReadsOf(cfg.CompiledIdentity())
 }
 
-// registryConfigRoots answers the roots registryRow's row declares the process
-// owns. A process with no row owns nothing through the registry, and nil is
-// its answer.
+// registryConfigRoots answers the roots the compiled registration declares the
+// process owns. A foreign external program or unregistered name owns nothing
+// through the registry, and nil is its answer.
 func registryConfigRoots(cfg plugin.PluginConfig) []string {
-	registered := registryRow(cfg)
-	if registered == nil {
+	if !cfg.IsCompiled() {
 		return nil
 	}
-	return registered.ConfigRoots
+	return registry.ConfigRootsOf(cfg.CompiledIdentity())
 }
 
 // joinConfigReads adds the roots a plugin's registry Registration reads
@@ -1617,6 +1626,15 @@ func registrationFromRPC(input *rpc.DeclareRegistrationInput) *plugin.PluginRegi
 				reg.CommandCompletable = make(map[string]bool, len(input.Commands))
 			}
 			reg.CommandCompletable[cmd.Name] = true
+		}
+		// The command-timeouts Stage 1 check refused a negative bound and one
+		// above the ceiling before the sink saw it, so a positive value here is
+		// a bound the engine honors as declared.
+		if cmd.Timeout > 0 {
+			if reg.CommandTimeout == nil {
+				reg.CommandTimeout = make(map[string]time.Duration, len(input.Commands))
+			}
+			reg.CommandTimeout[cmd.Name] = time.Duration(cmd.Timeout) * time.Second
 		}
 		if len(cmd.DeprecatedNames) > 0 {
 			if reg.CommandDeprecatedNames == nil {
@@ -2097,6 +2115,25 @@ func validateHelpDecls(commands []rpc.CommandDecl) error {
 		}
 		if err := validateDeclaredText(c.Description, maxDescriptionLen, textParagraph); err != nil {
 			return fmt.Errorf("command %q declares an invalid description: %w", clampDeclared(c.Name), err)
+		}
+	}
+	return nil
+}
+
+// validateTimeoutDecls refuses a command bound the engine cannot honor as
+// declared: a negative one, and one above rpc.CommandTimeoutCeilingSeconds.
+// It never clamps, so a plugin never runs under a bound it did not declare.
+// Each refusal names the command, the bound and the ceiling.
+func validateTimeoutDecls(commands []rpc.CommandDecl) error {
+	for i := range commands {
+		c := &commands[i]
+		if c.Timeout < 0 {
+			return fmt.Errorf("command %q declares timeout %d s: a bound is 1 to %d s, or absent for the default of %s",
+				clampDeclared(c.Name), c.Timeout, rpc.CommandTimeoutCeilingSeconds, DefaultCommandTimeout)
+		}
+		if c.Timeout > rpc.CommandTimeoutCeilingSeconds {
+			return fmt.Errorf("command %q declares timeout %d s, above the ceiling of %d s",
+				clampDeclared(c.Name), c.Timeout, rpc.CommandTimeoutCeilingSeconds)
 		}
 	}
 	return nil

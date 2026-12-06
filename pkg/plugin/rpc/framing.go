@@ -138,8 +138,10 @@ const MaxMessageSize = 16 * 1024 * 1024
 // the reader's configured maximum size.
 var ErrMessageTooLong = errors.New("message exceeds maximum size")
 
-// initialBufSize is the initial read buffer size (64 KB).
-const initialBufSize = 64 * 1024
+// initialBufSize is the initial read buffer size (4 KB), matching
+// frameBufInitial. bufio.Scanner grows this buffer automatically up to
+// maxSize+1 (default MaxMessageSize = 16 MiB) when a larger wire line arrives.
+const initialBufSize = 4 * 1024
 
 // FrameReader reads one wire line at a time from an io.Reader.
 //
@@ -294,6 +296,13 @@ func (fr *FrameReader) Read() ([]byte, error) {
 		return nil, err
 	}
 	return nil, io.EOF
+}
+
+// release drops the underlying bufio.Scanner and its backing read buffer once
+// the reader will never be read again. The caller MUST own exclusive access to
+// the FrameReader with no concurrent or subsequent Read calls.
+func (fr *FrameReader) release() {
+	fr.scanner = nil
 }
 
 // FrameWriter writes newline-terminated messages to an io.Writer.

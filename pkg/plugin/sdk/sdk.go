@@ -68,6 +68,10 @@ type Plugin struct {
 	// runner hands one over (ConnWithMetrics) or MetricsRegistry creates it.
 	metrics *MetricsPublisher
 
+	// reports holds the problems the plugin reports while Run drives its
+	// startup handshake, until the engine accepts ready (report.go).
+	reports reportHold
+
 	// Runtime callback registry: method name -> handler.
 	// On* methods register typed wrappers here. Both event loops dispatch
 	// through this map -- no switch statements, no transport-specific handlers.
@@ -590,6 +594,11 @@ func (p *Plugin) Run(ctx context.Context, declaration *Registration) (runErr err
 		return startupFailure(1, "declare-registration", errNilRegistration)
 	}
 	reg := *declaration
+	// The engine takes report-issue only once it has accepted ready, so a
+	// problem the plugin reports before then is held, and sent after ready by
+	// startHeldReports; a report still held when Run returns gets an error.
+	p.reports.start()
+	defer p.dropHeldReports()
 	if p.bridge != nil {
 		defer func() {
 			p.bridge.CloseCallbacks()
@@ -766,6 +775,10 @@ func (p *Plugin) Run(ctx context.Context, declaration *Registration) (runErr err
 	// interval, and stops before Run returns.
 	stopMetrics := p.startMetrics(ctx)
 	defer stopMetrics()
+	// The problems reported during the handshake are sent the same way, in
+	// the order the plugin reported them.
+	stopHeldReports := p.startHeldReports(ctx)
+	defer stopHeldReports()
 
 	// Post-startup: safe to make engine calls.
 	// The engine's runtime handler starts reading after all plugins
@@ -782,8 +795,10 @@ func (p *Plugin) Run(ctx context.Context, declaration *Registration) (runErr err
 
 	// Enter event loop.
 	if p.bridge != nil {
-		// Bridge mode: close the pipe (MuxConn readLoop exits), run bridge-only loop.
-		// All engine->plugin callbacks arrive via bridge.CallbackCh().
+		// Bridge mode: close the pipe so both sides' Conn/MuxConn read loops
+		// exit and release their FrameReader scanner buffers, then run the
+		// bridge-only loop where engine->plugin callbacks arrive via
+		// bridge.CallbackCh().
 		_ = p.engineMux.Close()
 		return p.bridgeEventLoop(ctx)
 	}

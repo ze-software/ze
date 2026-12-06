@@ -37,11 +37,7 @@ type InternalPluginRunner func(conn net.Conn) int
 // receives: the roots it owns and the roots it only reads.
 // Returns nil if the plugin doesn't declare any config roots.
 func GetInternalPluginWantsConfig(name string) []string {
-	reg := registry.Lookup(name)
-	if reg == nil {
-		return nil
-	}
-	return reg.ConfigSectionRoots()
+	return registry.ConfigSectionRootsOf(name)
 }
 
 // GetInternalPluginYANG returns the compiled YANG declared by an internal
@@ -71,20 +67,21 @@ func GetAllInternalPluginYANG() map[string]*model.Module {
 // Returns nil if the plugin is not found.
 // The returned runner configures the plugin's engine logger before running.
 func GetInternalPluginRunner(name string) InternalPluginRunner {
-	reg := registry.Lookup(name)
-	if reg == nil {
+	hooks, ok := registry.InternalRunnerHooks(name)
+	// refuse-by-default: guards InternalPluginRunner -- nil is the documented not-found return callers check before spawning
+	if !ok {
 		return nil
 	}
 	return func(conn net.Conn) int {
-		if reg.ConfigureEngineLogger != nil {
+		if hooks.ConfigureEngineLogger != nil {
 			// Pass the canonical dot-separated subsystem name so the
 			// plugin's engine logger matches the rest of the slogutil
 			// hierarchy (bgp.gr, bgp.filter.community, etc.) and the
 			// config file key `bgp.gr debug` routes here via
 			// ApplyLogConfig -> ze.log.bgp.gr -> getLogEnv("bgp.gr").
-			reg.ConfigureEngineLogger(CanonicalSubsystemName(name))
+			hooks.ConfigureEngineLogger(CanonicalSubsystemName(name))
 		}
-		if reg.ConfigureMetrics != nil {
+		if hooks.ConfigureMetrics != nil {
 			// Deferred, not conditional: at spawn time the metrics registry does
 			// not exist yet (runPluginPhase spawns every process before the tier
 			// handshake, and the registry is built inside the bgp plugin's
@@ -92,19 +89,19 @@ func GetInternalPluginRunner(name string) InternalPluginRunner {
 			// every internal plugin and their counters never appeared in
 			// `show metrics values`. InjectPluginMetrics runs it now if a registry
 			// is already there, otherwise as soon as one is set.
-			registry.InjectPluginMetrics(name, reg.ConfigureMetrics)
+			registry.InjectPluginMetrics(name, hooks.ConfigureMetrics)
 		}
-		if reg.ConfigureEventBus != nil {
+		if hooks.ConfigureEventBus != nil {
 			if eb := registry.GetEventBus(); eb != nil {
-				reg.ConfigureEventBus(eb)
+				hooks.ConfigureEventBus(eb)
 			}
 		}
-		if reg.ConfigurePluginServer != nil {
+		if hooks.ConfigurePluginServer != nil {
 			if s := registry.GetPluginServer(); s != nil {
-				reg.ConfigurePluginServer(s)
+				hooks.ConfigurePluginServer(s)
 			}
 		}
-		return reg.RunEngine(conn)
+		return hooks.RunEngine(conn)
 	}
 }
 
