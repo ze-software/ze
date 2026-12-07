@@ -1,0 +1,125 @@
+# Handover: bring every P1 release fix spec to a design ready for implementation
+
+Started 2026-12-07 by Thomas's request (voice-transcribed): "please make sure all P0 and P1 fixes spec are ready for implementation".
+This handover holds only the orchestration, which no single spec owns. Each spec's own state is in the spec.
+
+## Scope
+
+- No P0 spec exists in `plan/release/fixes/`. 82 P1 specs do.
+- Out of scope, because they are implemented and blocked at closure, not at design:
+  `spec-config-restore-filter-inputs`, `spec-config-yang-one-definer-per-node`, `spec-crash-capture`.
+- The other 79 are in scope (plus children created by splits).
+
+## What "ready" means, and who does each step
+
+1. A fresh agent researches or repairs the spec until `./le spec design check spec <path>` prints only the missing-judge line, and commits it.
+   - The spec carries `## Subsystems changed` (narrowest directories), never `## Files to Modify` / `## Files to Create` (ai/META-DECISIONS.md: a spec does not name the files its implementation changes).
+   - One spec per agent: the write hooks make each spec cost a full read of its doors, producers and every derived page's Design decisions section. Batches of four or five exhausted every agent after one spec.
+2. An independent `ze-design-judge` agent (never the author) records APPROVE or REFUSE. A REFUSE goes back to a fresh author agent with the findings, then to a fresh judge.
+3. The main session presents each approved design to Thomas. He approves from his terminal: `./le spec design approve spec <path> words "<what he said>"`.
+4. The main session sets Status `ready`.
+
+Briefs used for every agent (untracked, still on disk under `tmp/session/2026-12-07-222501/scratch/`): `brief-p1-design.md` (author rules) and `brief-convert.md` (file-list conversion). Each `judge-refuse-*.md` there holds a judge's findings. Each `draft-spec-*.md` there is a design written but not yet landed in its spec.
+
+## Find the current state
+
+Run this over every P1 fix spec. A spec whose last line is `ready to present` is judged and waits for Thomas.
+
+```
+./le spec status report '|' json   # filter bucket=fixes, priority=P1
+./le spec design check spec <path> # per spec
+grep -c '^## Files to' <path>      # must be 0
+```
+
+## State when this session handed off (2026-12-07 late)
+
+Many agents were still running. Their results land as commits, or as uncommitted spec edits when the auto-mode classifier refused their commit. Trust the check above, not this table.
+
+| Spec (plan/release/fixes/) | State at handoff |
+|---|---|
+| editor-refusal-names-the-active-entry | second REFUSE (digest 19dfbda830ee): AC-13 undefined when an incoming inline route matches more than one held route; AC-13's departure from the syntax.md merge sentence (~627-630, added by 8ce298401d) not presented. Needs a fresh reviser |
+| show-bgp-one-name-for-the-peer-address | REFUSE (route-server text event has no peer name; census missed the ExaBGP bridge reader); reviser running |
+| show-bgp-operators-over-identity-keyed-rows | designed a253249f71; judge running |
+| show-bgp-rib-best-row-top-level-fields | designed e5d7bc3ebc; judge running |
+| network-services-one-off-defects | REFUSE (RFC 6891 OPT echo, no rfc6891 summary, doctor codes that do not exist); reviser running |
+| network-services-1-iface-dataplane-defects | REFUSE (link deletion and rename readers); reviser running |
+| rfc4861-ze-owned-must-gaps | REFUSE (VRRP refusal at boot exits ze; two RS rows unowned); reviser running |
+| config-yang-list-key-leaf-list | REFUSE (6 defects); reviser running |
+| plugin-event-bus-across-the-process-boundary | REFUSE (ready carries no subscriptions; JSON envelope not byte-identical); reviser running |
+| bmp-sflow-export-rfc-defects | REFUSE (mirroring ungated vs RFC 7854 4.7; conflicts with late-attach; Event 18 misused); reviser running |
+| bmp-late-attach-and-forked | 1ddc4ff8d1; stale-row cleanup running, then judge |
+| gnu-option-syntax-across-every-program | REFUSE (digest aed17123fd0f): the seam breaks the documented `ze signal stop --port 7022` (options after the command word, tested by `TestSignalFlagsAfterCommand`); no disposition for `tools/kernel-builder` (`ze-kernel-builder`), `cmdStart`'s own option loop (drops unknown options; `--mcp-token -x`), `help_ai.go` `hasSection` (one-dash match), the `./le` launcher's `--name`; census is 115 calls in 108 files, not 121/111; Go `flag` behaviour and the GNU option contract have no Facts row or standards summary. Needs a fresh reviser |
+| software-version-mode-implements-two-of-four | converted 484ba25373; judge NOT yet launched (its Architectural Verification table answers "No" in every Holds cell while the evidence argues it holds: fix before judging) |
+| config-bound-authority | cdec009461; file-list conversion running (adds a choice for Thomas) |
+| update-block-name-is-the-list-key | 9e015522c8; judge running |
+| bgp-graceful-restart-rfc-defects | REFUSE (digest 1c8be5df9e99): `attach-no-export` becomes settable by any external export filter (`exportSettable` / `treatmentsSettable` check no owner; attribute numbers already owner-scope in `attributeNumbersSettable`): give treatments an owner and add a negative test; AC-8 FRR scenario ungrounded (no peer-source reading, session types unstated, can pass vacuously); owner decisions Q-3 and Q-7 recorded only in the spec; AC ranges and D9 wiring rows stale. Needs a fresh reviser |
+| daemon-runtime-one-off-defects-6-provision-ipxe | converted f991215225; judge NOT yet launched |
+| bgp-add-peer-listener-defects | 8ec17f2228; judge running |
+| bgp-received-update-counter-counts-wire-messages | f6f317460e; judge running |
+| bgp-validation-change-nlri-keyed-consumers | 0e52627e11; judge NOT yet launched |
+| typed-identity-keys | converted, uncommitted (classifier); judge running |
+| yang-command-arguments-by-leaf-name | 1738f87c85; judge running |
+| config-verify-rejects-unknown-keys | bb925fa78e; judge running |
+| config-yang-when-unique-choice | designed, uncommitted (classifier); judge NOT yet launched |
+| bgp-rs-replay-reaches-the-cut | converted 76d86302e5; judge NOT yet launched |
+| tombstone-forwarding-policy | converted 45f90c481c; judge NOT yet launched (check its exabgp-bridge 2026-12-04/05 and interface-event-reactions 2026-11-30 verdicts first) |
+| bgp-rib-state-subtree-has-no-producer | converted 85509419fe; judge NOT yet launched (weakest point: depends on skeleton improve-2-gnmi-state) |
+| single-owner-reload-reconcile (+ -1, -2, -4), review-sdk-boundary-versioning | file-list conversion running (child 2 also moves its VPP ACs post-release) |
+| daemon-runtime-one-off-defects (+ -1..-5) | file-list conversion running (child 3 also moves plugin panic recovery post-release) |
+| validation-walks-every-schema-section | conversion running |
+| yang-defaults-applied-once | converted and fixed 22c15fc8bc (AC-7 HoldsBoot refusal, AC-3 third copy of listener defaults); judge NOT yet launched |
+| review-typed-config-decode, yang-single-source-of-truth | continuation running |
+| yang-feature-opt-in-missing-build-refusal | designed 589f86f738; judge NOT yet launched; Choices C-1 (stay a release fix: rec yes), C-2 (no retired-keyword rows: rec none) |
+| config-yang-rpc-mandatory-defaults (told to take rpc-input `must` evaluation from when-unique-choice), config-yang-accepted-input-correctness, declared-commands-without-leaves | design running |
+| bgp-graceful-restart-rfc-defects-1-deferral-forwarding, bgp-link-local-only-next-hop | redesign running |
+| reactor-tuning-leaves-reach-no-reader, bgp-otc-internet-facing-edge, peer-leaves-the-peer-parser-never-reads, peer-deactivate-and-bulk-route-purge | landing scratch drafts, running |
+| startup-deferred-reapply-idempotency, redistribution-producer-exit-withdrawal | design running |
+| bgp-withdraw-only-exported-routes | SUPERSEDED by 010e649057 (recorded 75589eba57); decision below |
+| srv6-evpn-label-width | redesigned 8cdbe60dd5 (EVPN RT5 reads the wrong Service TLV); judge NOT yet launched; weak points A-3 (GoBGP gRPC in the lab), A-1; may be post-release if SRv6 service SIDs count as Experimental |
+| pki-certificate-issuance-rfc5280 | designed 49ecb8e4f0; judge NOT yet launched; one choice for Thomas (ratchet ruling, below) |
+| declared-commands-without-leaves | designed ce7efeb505; judge NOT yet launched; Choices C-1 (`system dispatch` leaf name `command`), C-2 (refuse upper-case plugin encoding values) |
+| one-owner-per-domain-fact | REWORK recorded (uncommitted); split into BGP, non-BGP and post-release tooling children running |
+| rpki-invalid-accepted-and-state-policy | redesigned in `tmp/session/2026-12-07-222501/scratch/draft-spec-rpki-invalid-accepted-and-state-policy.md` with `handoff-rpki-state-policy-ab89e045.md`; NOT landed: launch a lander |
+| plugin-startup-stall-covers-stage-work | SUPERSEDED by d12b6159a4 (recorded 01f6388101); decision below |
+| wire-or-delete-unreached-code | REWORK recorded (uncommitted, classifier): too big; re-cut owed per its `## Disposition` "Re-cut" table: six release child specs (DecodeNLRI, L3VPNRoute PathID, builtinReadOnlyProfile, Peer.SendAnnounce, plugin pipe aliases in `ze cli`, installerKernelBuildMatches), the check itself and the 11 dead-code rows to post-release engineering (amend spec-gates-share-one-semantic-population if it fits), rows moved to spec-fixit-unexport-package-private-symbols, spec-l2tp-ipv6-subscriber, spec-anomaly-7-as-entities-cohorts and a post-release VPP spec; close the fixed journal rows. A META-decided split, not a question |
+| Not started (wave 3): web-field-save-loses-typed-value, improve-2-gnmi-state, plugin-declaration-names-a-path-it-serves, every-binder-root-stops-and-starts-around-an-address-move, iface-resolution-across-the-plugin-boundary, iface-route-arbitration, interface-monitor-container-names-no-behavior, iface-ethernet-speed-duplex, iface-offload-failure-surfaced, iface-apply-on-device-appear, iface-restore-permanent-mac, iface-tunnel-identity-collision, netlink-receive-buffer-ceiling, bridge-member-removal-never-detaches-port, iface-delete-parent-before-vlan-rolls-back | one fresh strongest-tier agent each. Overlaps already found: iface-apply-on-device-appear's mirror case and iface-resolution-across-the-plugin-boundary's AC-8 are owned by network-services-1 (its AC-10, AC-3); iface-route-arbitration must stay disjoint from network-services-1 AC-1; netlink-receive-buffer-ceiling complements network-services-1 AC-8 |
+
+## Waiting on Thomas
+
+| Decision | Where |
+|---|---|
+| The auto-mode classifier refused several agents' spec-only `./le commit create` ("Undermining Oversight"). Those specs sit uncommitted. The main session did not commit them on the agents' behalf. Commit them himself, or tell the main session to | `git status plan/` |
+| OTC: keep the landed withhold, or rewrite/strip as he ruled on 2026-11-24 (RFC 9234 says preserve unchanged; FRR and BIRD neither rewrite nor strip) | spec-bgp-otc-internet-facing-edge, Choices for Thomas |
+| Does the 2026-12-06 interface ruling also remove the offline `ze interface up/down/mtu/mac` commands | spec-config-bound-authority, Choices for Thomas |
+| Remove the superseded startup-stall spec (drops its never-built functional fixture test) and mark journal row `plugin-startup-barrier-deadlock` 2026-10-27 fixed | spec-plugin-startup-stall-covers-stage-work, Disposition |
+| Remove the superseded withdraw-only-exported spec (010e649057 landed it; its LLGR, RFC 7313 and memory-bound ACs were never traced to a test); roadmap.md and release-user-defects-by-impact.md still list it open | spec-bgp-withdraw-only-exported-routes, Disposition |
+| PKI self-signed certificates get subject `CN=Ze Self-Signed Certificate`: this removes the positive proof of RFC5280-4.1.2.6-3, 4.2.1.6-3 and 4.2-5, which the coverage ratchet accepts only on his ruling (rec: rule the loss; 4.1.2.4 is unconditional) | spec-pki-certificate-issuance-rfc5280, Choices for Thomas |
+| The reload umbrella's AC-1 waits on two post-release children, so it cannot close before the release | spec-single-owner-reload-reconcile, Choices for Thomas |
+| BMP late attach: what a `rib to disable` peer's dump sends (recommended: Peer Up, empty End-of-RIB, warning) | spec-bmp-late-attach-and-forked C-1 |
+| BFD/LDP opt-in spec: stays a release fix? (rec yes); retired-keyword hint rows? (rec none) | spec-yang-feature-opt-in-missing-build-refusal C-1, C-2 |
+| The 2026-11-24 show-bgp rulings, the 2026-10-12 client-setting rule and the two 2026-11-24 YANG feature rulings live only in specs, not as Design decisions rows of their pages (api/commands.md, config/yang-config-design.md) | the show-bgp specs, spec-yang-feature-opt-in-missing-build-refusal |
+| Each approved design, from his terminal | per spec, as judges approve |
+
+## Defects met that no spec owns yet
+
+| Defect | Evidence |
+|---|---|
+| `process separate` cannot start 13 compiled plugins: their `CLIHandler` is a stub returning 1, and none sets `RunsInProcessOnly` | internal/component/plugin/cli/main.go `Run`; ddos-*, anomaly-*, as112, mrt registrations |
+| In-daemon bus `Emit`/`Subscribe` bypass the `Sends`/`Receives` gate that a forked plugin passes; plugin-system.md calls such a difference a defect | internal/component/plugin/server/engine_event.go |
+| Bash hook falsely refuses a reader line with `sed -n` beside a shell variable, or `awk`, naming tmp/spec-design/ | record in plan/learned/HOOK-FRICTION.md |
+| Commit 6b2738d041 (RFC 9234 work) carries `Spec-work: pppoe-vpp-dataplane` | git log |
+| `migrate_serialize.go` has a dead branch writing an `adj { }` block | internal/exabgp/migration |
+| `readAndProcessCoalesced` labels `wireReadErrors` with a fresh address string instead of the cached `s.addrLabel` | bgp reactor session_coalesce.go |
+| A subsystem bullet is recursive (`SpecSubsystemSources`): naming `internal/component/plugin` or `internal/component/config` derives 18 to 150 unrelated pages per spec; a non-recursive bullet form would cut that cost | internal/le/spec/citation/subsystems.go |
+| `spec-fixit-unexport-package-private-symbols` cites `internal/le/repository/wiring.go`, now `internal/le/repo/wiring.go`; eight copies of test helper `yangEnumValues` in bgp/config and bgp/plugins/* | grep |
+| Only `firewall` declares `HoldsBoot`; interface, FIB, RIB, IGPs, BGP, static and BGP filters do not, although the core-design decision of 2026-11-29 says they hold the boot. No spec owns the declarations (declaring them also turns data-plane start exclusions under `interface` into refusals) | `internal/component/firewall/register.go` registration |
+| docs/features/srv6.md claims EVPN transposition works; false today | carried by spec-srv6-evpn-label-width |
+| EVPN SRv6 SIDs with an Argument (per-ES A-D, End.DT2M) are ineligible in bgp-rib (`parseSIDStructure` refuses non-zero Argument Length) | gap RFC9252-3.2-6 |
+| Web admin form has no pipe input, so `| limit` display commands cannot be narrowed from /admin | internal/component/web/handler_admin.go |
+| `usage-contract` gate misses "Grammar:" sentences | internal/le/doc/yangcontract/usage.go |
+| `configRefusalIsFatal` is fatal only for registrations with `FatalOnConfigError` (five BGP ones) | post-release plugin-failure area |
+| gokrazy update path: device-specific update endpoints write unsigned firmware; signed update writes the root partition before checking its digest (flagged by the security review; another session's change) | third_party/gokrazy/modcache/.../update.go, signed_update.go |
+
+## Next step
+
+A fresh session reads this file, runs the state check above, collects what the running agents landed, launches judges for every spec at the judge line, revisers for every REFUSE, landers for drafts, and wave 3. It then presents the approved designs to Thomas.
