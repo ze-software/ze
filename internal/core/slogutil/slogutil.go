@@ -240,7 +240,7 @@ func PluginLogger(subsystem, cliLevel string) *slog.Logger {
 	if cliLevel != "" && cliLevel != levelDisabled {
 		lvl, ok := parseLevel(cliLevel)
 		if ok {
-			handler := newConsoleHandler(os.Stderr, &slog.HandlerOptions{Level: lvl})
+			handler := newBackoffHandler(newConsoleHandler(os.Stderr, &slog.HandlerOptions{Level: lvl}))
 			return slog.New(handler).With(subsystemAttrKey, subsystem)
 		}
 	}
@@ -248,14 +248,14 @@ func PluginLogger(subsystem, cliLevel string) *slog.Logger {
 	// Fall back to hierarchical env var lookup
 	v := getLogEnv(subsystem)
 	if v == "" {
-		handler := newConsoleHandler(os.Stderr, &slog.HandlerOptions{Level: DefaultLevel})
+		handler := newBackoffHandler(newConsoleHandler(os.Stderr, &slog.HandlerOptions{Level: DefaultLevel}))
 		return slog.New(handler).With(subsystemAttrKey, subsystem)
 	}
 	lvl, ok := parseLevel(v)
 	if !ok {
 		return slog.New(discardHandler{})
 	}
-	handler := newConsoleHandler(os.Stderr, &slog.HandlerOptions{Level: lvl})
+	handler := newBackoffHandler(newConsoleHandler(os.Stderr, &slog.HandlerOptions{Level: lvl}))
 	return slog.New(handler).With(subsystemAttrKey, subsystem)
 }
 
@@ -296,7 +296,7 @@ func createHandler(level slog.Leveler, subsystem string) slog.Handler {
 
 	// Single syslog backend (not composable with io.Writer).
 	if len(parts) == 1 && strings.TrimSpace(parts[0]) == backendSyslog {
-		return newRingHandler(newSyslogHandler(opts, subsystem), globalLogRing)
+		return newBackoffHandler(newRingHandler(newSyslogHandler(opts, subsystem), globalLogRing))
 	}
 
 	writers := make([]io.Writer, 0, count)
@@ -319,9 +319,9 @@ func createHandler(level slog.Leveler, subsystem string) slog.Handler {
 		}
 	}
 	if len(handlers) == 1 {
-		return newRingHandler(handlers[0], globalLogRing)
+		return newBackoffHandler(newRingHandler(handlers[0], globalLogRing))
 	}
-	return newRingHandler(slog.NewMultiHandler(handlers...), globalLogRing)
+	return newBackoffHandler(newRingHandler(slog.NewMultiHandler(handlers...), globalLogRing))
 }
 
 // writerForBackend returns an io.Writer for a backend name, or nil if unknown/empty.
@@ -603,7 +603,7 @@ func SetLevel(subsystem, level string) error {
 	if !ok {
 		return fmt.Errorf("unknown subsystem: %s", subsystem)
 	}
-	lv.Set(lvl)
+	setSubsystemLevel(subsystem, lv, lvl)
 	return nil
 }
 

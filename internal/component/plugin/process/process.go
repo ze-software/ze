@@ -1541,7 +1541,11 @@ func (p *Process) relayStderrFrom(stderr io.Reader) {
 		if len(attrs) > 0 {
 			args = append(args, slog.Group("original", attrs...))
 		}
-		stderrLogger().Log(context.Background(), level, msg, args...)
+		ctx := context.Background()
+		if inPanic {
+			ctx = slogutil.WithoutBackoff(ctx)
+		}
+		stderrLogger().Log(ctx, level, msg, args...)
 	}
 
 	// Scan returns false on EOF, on a read error, and on a line above

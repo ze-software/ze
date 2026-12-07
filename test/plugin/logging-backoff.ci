@@ -1,0 +1,30 @@
+# Test: repeated identical WARN records from a running daemon back off
+#       exponentially and report the suppressed repeat count on re-emission.
+#
+# Question: does a live Ze daemon running the NTP plugin suppress repeated
+#           1-second warnings and emit suppressed=<N> on the backoff boundary?
+#           A unit test exercises backoffHandler in isolation, not the full
+#           daemon -> plugin -> slogutil.Logger("ntp") -> stderr path.
+# VALIDATES: slogutil.Logger wires backoffHandler into the running daemon's
+#            NTP plugin logger, emitting the first warning immediately and
+#            reporting suppressed=<N> on the next emission after backoff.
+# PREVENTS:  backoffHandler sitting unwired or bypassed on the production
+#            daemon logging path.
+# DISCRIMINATION: red (2026-12-07) with newBackoffHandler bypassed in
+#                 slogutil.createHandler: NTP emitted 13 consecutive 1-second
+#                 warnings with no suppressed= attribute and await timed out.
+
+option=env:var=ze.log.ntp:value=warn
+
+stdin=ze-bgp:terminator=EOF_CONF
+environment {
+	ntp {
+		enabled true;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=15s
+await=stderr:contains=suppressed=:then=stop
+expect=stderr:pattern=(?m)level=WARN msg="ntp: no servers configured" subsystem=ntp$
+expect=stderr:pattern=(?m)level=WARN msg="ntp: no servers configured" subsystem=ntp suppressed=[1-9]

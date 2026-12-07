@@ -14,7 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 // TestStderrRelayKeepsTheLineWrittenJustBeforeExit drives the same three
@@ -624,4 +626,48 @@ func TestStderrDrainUnboundedLogsWarnAndRaisesDoctorCode(t *testing.T) {
 		require.Contains(t, events[0].Message, closeCause)
 		require.NotEmpty(t, events[0].Fix)
 	})
+}
+
+// TestRelayStderrPreservesRepeatedPanicStackLines verifies that identical stack
+// frames inside a relayed Go panic block bypass repeated-message backoff.
+//
+// VALIDATES: relayStderrFrom passes slogutil.WithoutBackoff for panic-block lines.
+// PREVENTS: backoffHandler dropping repeated recursive stack frames during a plugin crash.
+func TestRelayStderrPreservesRepeatedPanicStackLines(t *testing.T) {
+	t.Cleanup(env.ResetCache)
+	t.Setenv("ze.log.plugin.relay.panic", "warn")
+	t.Setenv("ze.log.relay", "warn")
+	env.ResetCache()
+
+	orig := stderrLogger
+	relayLog := slogutil.Logger("plugin.relay.panic")
+	stderrLogger = func() *slog.Logger { return relayLog }
+	t.Cleanup(func() { stderrLogger = orig })
+
+	const frame = "\t/pkg/worker.go:42 +0x123"
+	countFrames := func() int {
+		snap, err := slogutil.GlobalLogRing().Snapshot(0, "error", "plugin.relay.panic")
+		require.NoError(t, err)
+		n := 0
+		for _, entry := range snap {
+			if entry.Message == frame {
+				n++
+			}
+		}
+		return n
+	}
+	before := countFrames()
+
+	panicDump := strings.Join([]string{
+		"panic: stack overflow",
+		"goroutine 1 [running]:",
+		frame,
+		frame,
+		frame,
+	}, "\n") + "\n"
+
+	p := &Process{config: plugin.PluginConfig{Name: "panic-plugin"}}
+	p.relayStderrFrom(strings.NewReader(panicDump))
+
+	require.Equal(t, 3, countFrames()-before, "all 3 identical panic stack frames must survive backoffHandler")
 }
