@@ -434,7 +434,7 @@ func TestWorktreeCopyPassesTheWorkOfASessionInsideAWorktree(t *testing.T) {
 		"grep -rn foo internal > /tmp/h",
 		`./le commit create subject "s" file internal/x.go`,
 		"cat > internal/x.go <<'EOF'\nx\nEOF",
-		"./le job run label le-test quiet command ./le test unit pkg path ./internal/le/hookruntime/",
+		"./le job run label unit-pkg quiet command ./le test unit pkg path ./internal/le/hookruntime/",
 		"git status",
 		"git worktree add --detach .claude/worktrees/y FETCH_HEAD",
 	)
@@ -513,7 +513,7 @@ func TestWorktreeCopyJudgesTheCommandAnLeCarrierRuns(t *testing.T) {
 		)
 		expectWorktreeCopyPassed(t, root, worktree, "the carried command writes in the worktree, or copies nothing",
 			"./le job run label t quiet command sh -c 'go test ./... > tmp/x.log'",
-			"./le job run label le-test quiet command ./le test unit pkg path ./internal/le/hookruntime/",
+			"./le job run label unit-pkg quiet command ./le test unit pkg path ./internal/le/hookruntime/",
 		)
 	}
 	expectWorktreeCopyRefused(t, main, main, "the carried cp copies a worktree file into the main tree",

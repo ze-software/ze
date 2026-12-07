@@ -12,5 +12,5 @@ import (
 // hostCPUIdentity answers that this system's CPU identity is not read, so a
 // host-CPU-specific image is built rather than loaded from the cache.
 func hostCPUIdentity() (string, error) {
-	return "", errors.New("le reads no CPU identity on " + runtime.GOOS)
+	return "", errors.New("host CPU identity is not read on " + runtime.GOOS)
 }

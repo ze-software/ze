@@ -292,6 +292,9 @@ func citationsOf(rel, line string) [][]string {
 			words = argvWords(line[span[1]-1:])
 		case opener >= 0:
 			words = spanWords(line[span[1]:], line[span[0]+opener])
+			if isPrefixLengthSpan(line[span[0]+opener+1:span[1]], words) {
+				continue
+			}
 		case strings.HasSuffix(rel, ".go"):
 			continue
 		case !opensLine(line[:span[0]]):
@@ -375,6 +378,36 @@ func spanWords(text string, closer byte) []string {
 		placeholder = true
 	}
 	return words
+}
+
+// isPrefixLengthSpan reports whether words in a bare quoted or backtick `le`
+// span are a prefix-length comparison (such as `le 128` or `le 32` in BGP
+// prefix-lists and FlowSpec) rather than an le command: a single all-digit
+// word directly after bare `le` (never `ze le`).
+func isPrefixLengthSpan(program string, words []string) bool {
+	if !strings.HasPrefix(program, "le") {
+		return false
+	}
+	if len(words) != 1 {
+		return false
+	}
+	return isAllDigits(words[0])
+}
+
+// isAllDigits reports whether word is a non-empty string of ASCII digits.
+func isAllDigits(word string) bool {
+	if word == "" {
+		return false
+	}
+	for index := range len(word) {
+		if word[index] < '0' {
+			return false
+		}
+		if word[index] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // citationFiller reports whether a token of a code span stands for words

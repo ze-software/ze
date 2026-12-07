@@ -192,7 +192,7 @@ func TestQueryEnvironmentCoversCLIAndSignal(t *testing.T) {
 	}{
 		{name: "ze cli", peer: "ze", command: []string{"ze", zeCLICommand, "show ospf"}, wantEnv: true},
 		{name: "ze signal", peer: "ze", command: []string{"ze", zeSignalCommand, "--user", "interop", "restart"}, wantEnv: true},
-		{name: "ze-peer signal", peer: peerZePeer, command: []string{"ze", zeSignalCommand, "--user", "interop", "restart"}, wantEnv: true},
+		{name: "signal on ze-peer", peer: peerZePeer, command: []string{"ze", zeSignalCommand, "--user", "interop", "restart"}, wantEnv: true},
 		{name: "ze other subcommand", peer: "ze", command: []string{"ze", "status"}, wantEnv: false},
 		{name: "frr vtysh", peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPFNeighbor}, wantEnv: false},
 		{name: "short command", peer: "ze", command: []string{"ze"}, wantEnv: false},

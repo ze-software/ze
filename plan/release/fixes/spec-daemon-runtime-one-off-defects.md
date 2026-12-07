@@ -66,7 +66,7 @@ All 46 original rows of `## Owned journal rows` re-verified against HEAD on 2026
 | 17 | `lifetime-ends-before-its-last-reader` | 2026-10-11 | `defaultHTTPGet` | Retired (already fixed at HEAD: `8e3f2e8e80`) | fixed |
 | 18 | `material-expires-with-no-renewal-path` | 2026-09-03 | `(*Root).IssueLeaf` | Retired (already fixed at HEAD: `8788a29f8b`) | open |
 | 19 | `nil-nil-return` | 2026-09-08 | `handshakeAt` | Retired (already fixed at HEAD: `7889671486`) | open |
-| 20 | `output-lost-to-an-exit-past-the-flush` | 2026-09-06 | `ze-test <mock>` help | Child 7 | fixed |
+| 20 | `output-lost-to-an-exit-past-the-flush` | 2026-09-06 | Mock and test command help | Child 7 | fixed |
 | 21 | `output-not-byte-stable` | 2026-08-10 | mcp tools list | Child 5 | open |
 | 22 | `placeholder-shipped-as-the-real-artifact` | 2026-08-28 | `tools/ipxe-binaries/ipxe.efi` | Child 6 | open |
 | 23 | `pointer-shared-across-the-names-it-indexes` | 2026-09-02 | storage active pointer | Retired (already fixed at HEAD: `ba67a8b89c`) | open |

@@ -146,3 +146,37 @@ func TestUnheldCitationIsNotJudgedInTestCodeOrSpecs(t *testing.T) {
 		t.Errorf("a retired spelling in a _test.go is not reported:\n%s", swept.Text())
 	}
 }
+
+// TestBareNumericLeSpanIsNotACitation proves a bare quoted or backtick `le <N>`
+// span (BGP prefix-list / FlowSpec prefix-length comparison such as `le 128`)
+// cites no le command, while explicit `ze le 128`, `./le 128`, Go argv
+// `"le", "128"`, and multi-word `le 128 foo` remain judged as unheld.
+//
+// VALIDATES: bare `le <digits>` in backticks or quotes is not read as an le
+// command citation, while explicit program forms and multi-word spans still are.
+// PREVENTS: BGP prefix-list comments (`le 128`) failing retired-commands, or a
+// numeric exemption hiding genuine unheld le invocations.
+func TestBareNumericLeSpanIsNotACitation(t *testing.T) {
+	for _, sample := range []string{
+		"# (`le 128`). Its `default deny` refuses every other prefix (ze.conf).",
+		"The entry matches with `le 32`.",
+		`note := "prefix-list operator 'le 64' limits prefix length"`,
+	} {
+		if got := unheldCitations("test/interop/scenarios/x/inject.msg", 1, sample); len(got) != 0 {
+			t.Errorf("prefix-length comparison %q was judged as unheld: %+v", sample, got)
+		}
+	}
+	for _, sample := range []struct {
+		file string
+		line string
+	}{
+		{"docs/x.md", "Run `ze le 128` here."},
+		{"docs/x.md", "./le 128"},
+		{"docs/x.md", "Run `le 128 foo` here."},
+		{"internal/x/x.go", `cmd := exec.Command("le", "128")`},
+	} {
+		if got := unheldCitations(sample.file, 1, sample.line); len(got) != 1 {
+			t.Errorf("%s %q yielded %+v, want one unheld finding", sample.file, sample.line, got)
+		}
+	}
+}

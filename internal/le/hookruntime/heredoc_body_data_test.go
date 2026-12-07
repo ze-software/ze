@@ -146,7 +146,7 @@ func TestHereDocumentBodyIsData(t *testing.T) {
 			"cd /home/agent/ze/main && s=tmp/session/2026-12-04-220043/scratch; f=internal/exabgp/migration/migrate.go; " +
 				"cp $f $s/migrate.go.bak; ln=$(grep -n 'for _, name := range over.ContainerNames() {' $f | cut -d: -f1); " +
 				`sed -i '' "${ln}s/^\(\t*\)for _, name := range over.ContainerNames() {\$/&\n\1\tif name == \"flow\" || name == \"l2vpn\" {\n\1\t\tcontinue\n\1\t}/" $f; ` +
-				"git diff --stat $f; ./le job run label le-test quiet command ./le --name session test bgp parse --draft " +
+				"git diff --stat $f; ./le job run label bgp-parse quiet command ./le --name session test bgp parse --draft " +
 				"--pattern cli-exabgp-migrate-repeated-blocks 2>&1 | tail -1; cp $s/migrate.go.bak $f; cmp $f $s/migrate.go.bak && echo restored"},
 		{"sed inserting a block after a parameter, beside cp",
 			`cp a b; sed -i '' "${n}s/x {\$/&\n\tif y {\n\t}/" f`},

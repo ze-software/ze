@@ -400,6 +400,7 @@ func TestRetiredEveryDeclaredExceptionIsFileScoped(t *testing.T) {
 		"le spec session":             "./le spec session",
 		"le spec session claim":       "./le spec session claim spec x",
 		"le rollback newest":          "./le rollback newest",
+		"le test-unit":                "./le test-unit all",
 	}
 	for _, exception := range retiredExceptions {
 		sample, known := samples[exception.old]
@@ -471,6 +472,7 @@ func TestRetiredExceptionCoversOnlyItsLines(t *testing.T) {
 		"le rollback newest":     "./le rollback newest",
 		"le spec session":        "./le spec session",
 		"le spec session claim":  "./le spec session claim spec x",
+		"le test-unit":           "./le test-unit all",
 	}
 	for _, exception := range retiredExceptions {
 		sample, known := samples[exception.old]

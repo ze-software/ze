@@ -418,7 +418,7 @@ none
 - [ ] AC-1..AC-5 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] Targeted tests pass, run in the main checkout by the main thread: `./le test unit pkg path ./internal/component/config/`, `./le test unit pkg path ./internal/component/config/infra/`, `./le test unit pkg path ./internal/component/cli/`, `./le test functional parse`, `./le test functional reload`, `./le test functional ui`, `./le test functional editor`, `./le test functional install`, `./le test functional plugin`, `./le doc check all`, and the suites `./le repo changed scope print both` reaches
+- [ ] Targeted tests pass, run in the main checkout by the main thread: `./le test unit pkg path ./internal/component/config/`, `./le test unit pkg path ./internal/component/config/infra/`, `./le test unit pkg path ./internal/component/cli/`, `./le test functional parse`, `./le test functional reload`, `./le test functional ui`, `./le test functional editor`, `./le test functional installer`, `./le test functional plugin`, `./le doc check all`, and the suites `./le repo changed scope print both` reaches
 - [ ] Every A-N confirmed or broken, none `unvalidated`
 - [ ] Every item this spec did not do is a spec of its own, named here
 

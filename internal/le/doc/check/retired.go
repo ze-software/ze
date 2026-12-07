@@ -273,6 +273,21 @@ var retiredExceptions = [...]retiredException{
 		why:   "the nftables table named ze_test, not the build tag",
 	},
 	{
+		file:  "internal/le/doc/check/retired_selector.go",
+		old:   retiredZeTestTag,
+		lines: []string{"add table ip ze_test` in an isolated namespace |"},
+		why:   "retired-selector exception quoting the nftables table named ze_test, not the build tag",
+	},
+	{
+		file: "internal/le/doc/check/retired_selector.go",
+		old:  "le test-unit",
+		lines: []string{
+			`bothBody     = "./le test-unit all\n`,
+			`\"status\": \"./le test-unit all and backend`,
+		},
+		why: "retired-selector exception quoting retired_test.go manifest-pin fixtures",
+	},
+	{
 		file:  "internal/component/bgp/reactor/filter_flowspec.go",
 		old:   "le rules",
 		lines: []string{"// prefix/ge/le rules without discarding the rest of an accepted FlowSpec NLRI."},

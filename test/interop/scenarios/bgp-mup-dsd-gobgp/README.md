@@ -11,7 +11,7 @@ Interop scenario for `draft-ietf-bess-mup-safi` Section 3.3.6 against GoBGP v4.1
 
 ## Scope boundary (what GoBGP cannot synthesize)
 
-GoBGP's CLI (`gobgp global rib add -a ipv4-mup dsd ...`) always requires an SRv6 Prefix-SID (`prefix`, `locator-node-length`, `function-length`, `behavior`) and cannot synthesize a DSD UPDATE with an absent Prefix-SID, nor does GoBGP run an IGP speaker to originate a disagreeing SRv6 locator for a proven-mismatch check. Those negative paths are proven by the `ze-peer` functional tests:
+GoBGP's CLI (`gobgp global rib add -a ipv4-mup dsd ...`) always requires an SRv6 Prefix-SID (`prefix`, `locator-node-length`, `function-length`, `behavior`) and cannot synthesize a DSD UPDATE with an absent Prefix-SID, nor does GoBGP run an IGP speaker to originate a disagreeing SRv6 locator for a proven-mismatch check. Those negative paths are proven by the `le test peer` functional tests:
 
 - `test/plugin/mup-dsd-without-prefix-sid-withdraw.ci` (DSD without Prefix-SID -> treat-as-withdraw)
 - `test/plugin/mup-dsd-ebgp-prefix-sid-discarded-withdraw.ci` (eBGP Prefix-SID discarded under RFC 8669 Section 4 -> DSD treat-as-withdraw)
