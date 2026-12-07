@@ -416,6 +416,7 @@ none
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `guard-added-to-one-half-of-a-pair` | 2026-08-10 | iface netlink routes |
+| `guard-added-to-one-half-of-a-pair` | 2026-08-18 | resolver `onLinkEvent` keeps the old drop shape and calls `GetInterface` on the monitor's read loop (AC-2; moved 2026-12-07 from `spec-one-owner-per-domain-fact.md`) |
 | `identity-default-hides-a-mapping` | 2026-08-22 | iface owned registries |
 | `identity-default-hides-a-mapping` | 2026-08-23 | iface/ra doctor |
 | `identity-default-hides-a-mapping` | 2026-08-23 | traffic tc backend |
