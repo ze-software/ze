@@ -35,7 +35,7 @@ func seedAgedBestRoute(t *testing.T) *RIBManager {
 	hand := startRouteAgeClock(r)
 	injectRouteAgeRoute(t, r)
 	hand.advance(30 * time.Second)
-	require.Equal(t, float64(30), receivedRouteRow(t, r, "10.0.0.0/24")[rowKeyAge],
+	require.Equal(t, float64(30), receivedRouteRow(t, r)[rowKeyAge],
 		"the stored route holds a time, so its received row carries the age")
 	return r
 }

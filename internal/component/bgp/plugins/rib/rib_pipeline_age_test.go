@@ -38,9 +38,11 @@ func startRouteAgeClock(r *RIBManager) *routeAgeClock {
 	return hand
 }
 
-// receivedRouteRow answers the received row `show bgp rib` writes for prefix.
-func receivedRouteRow(t *testing.T, r *RIBManager, prefix string) map[string]any {
+// receivedRouteRow answers the received row `show bgp rib` writes for the test
+// prefix 10.0.0.0/24.
+func receivedRouteRow(t *testing.T, r *RIBManager) map[string]any {
 	t.Helper()
+	const prefix = "10.0.0.0/24"
 	var answer map[string]any
 	require.NoError(t, json.Unmarshal([]byte(dataStr(t, r.showPipeline("*", ribPipe("received")))), &answer))
 	rows, ok := answer["routes"].([]any)
@@ -80,7 +82,7 @@ func TestRowCarriesAge(t *testing.T) {
 	injectRouteAgeRoute(t, r)
 	hand.advance(30 * time.Second)
 
-	row := receivedRouteRow(t, r, "10.0.0.0/24")
+	row := receivedRouteRow(t, r)
 	assert.Equal(t, float64(30), row[rowKeyAge], "the age is thirty, so its unit is the second")
 }
 
@@ -99,11 +101,11 @@ func TestInjectedRouteAgeKeptOnEqualInject(t *testing.T) {
 	hand.advance(30 * time.Second)
 	injectRouteAgeRoute(t, r)
 	hand.advance(15 * time.Second)
-	assert.Equal(t, float64(45), receivedRouteRow(t, r, "10.0.0.0/24")[rowKeyAge], "an equal injection keeps the age growing")
+	assert.Equal(t, float64(45), receivedRouteRow(t, r)[rowKeyAge], "an equal injection keeps the age growing")
 
 	injectRouteAgeRoute(t, r, "nexthop", "10.0.0.9")
 	hand.advance(5 * time.Second)
-	assert.Equal(t, float64(5), receivedRouteRow(t, r, "10.0.0.0/24")[rowKeyAge], "a changed next hop restarts the age")
+	assert.Equal(t, float64(5), receivedRouteRow(t, r)[rowKeyAge], "a changed next hop restarts the age")
 }
 
 // TestReceivedUpdateStampsItsRoutes drives the received-UPDATE entry point
