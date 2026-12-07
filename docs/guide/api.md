@@ -195,7 +195,7 @@ refresh row gives the required generic Execute command instead.
 | Method | Path | Maps to |
 |--------|------|---------|
 | `GET` | `/api/v1/peers` | `show bgp` |
-| `GET` | `/api/v1/peers/{name}` | `show bgp peer {name} detail` |
+| `GET` | `/api/v1/peers/{name}` | `show bgp peer \| limit peer {name} \| extensive` |
 | `DELETE` | `/api/v1/peers/{name}` | `request peer {name} teardown` |
 | `POST` | `/api/v1/peers/{name}/refresh` | Use `/api/v1/execute` with `request peer {name} refresh {family}` |
 | `GET` | `/api/v1/rib/{family}` | `show bgp rib \| family {family}` |

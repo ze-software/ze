@@ -193,10 +193,10 @@ success. This confirms acceptance; completion still follows clean teardown.
 ### Connection
 
 ```bash
-ze cli                         # interactive CLI
-ze cli -c "show bgp peer list"  # single command
-ze show bgp peer list                # read-only shorthand
-ze cli -c "request peer transit teardown 2" # one-shot command
+ze cli                                       # interactive CLI
+ze cli -c "show bgp peer"                    # single command
+ze show bgp peer                             # read-only shorthand
+ze cli -c "request peer transit teardown 2"  # one-shot command
 ```
 <!-- source: internal/component/cli/client/main.go -- Run -->
 
@@ -417,7 +417,7 @@ fi
 ### Peer Health
 
 ```bash
-ze cli -c "show bgp peer list"  # brief peer list with state
+ze cli -c "show bgp peer"       # brief peer list with state
 ze cli -c "show bgp"            # summary table with uptime and prefix counts
 ```
 
@@ -931,7 +931,7 @@ For bug reports, collect:
 ze --version                   # ze version
 ze config validate config.conf        # config validity
 ze status                      # daemon state
-ze cli -c "show bgp peer list"  # peer states
+ze cli -c "show bgp peer"       # peer states
 ze cli -c "show bgp"            # session summary
 ze env list -v                 # effective configuration
 ze signal quit                 # goroutine dump (kills daemon!)

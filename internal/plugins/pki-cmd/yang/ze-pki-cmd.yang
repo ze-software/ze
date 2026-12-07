@@ -53,7 +53,7 @@ is a command of its own.";
                     config false;
                     ze:command "ze-pki:show-certificate-pem";
                     description "Use this form with '| limit name <name>' to give the certificate to another system.";
-                    ze:help "Export the certificate, and any intermediate it carries, as PEM (narrow with | limit name <name>).";
+                    ze:help "Export a certificate and its intermediates as PEM (use | limit name <name>).";
                 }
 
                 container bundle {
@@ -66,7 +66,7 @@ is a command of its own.";
                         config false;
                         ze:command "ze-pki:show-certificate-bundle-pem";
                         description "Device certificates only, selected with '| limit name <name>': a CA certificate in the store holds no private key.";
-                        ze:help "Export the certificate, its intermediates and its private key as one PEM stream (narrow with | limit name <name>).";
+                        ze:help "Export certificate, intermediates and private key as PEM (use | limit name <name>).";
                         leaf confirm {
                             type empty;
                             mandatory true;
@@ -80,7 +80,7 @@ is a command of its own.";
                     config false;
                     ze:command "ze-pki:show-certificate-fingerprint";
                     description "Select one certificate with '| limit name <name>'. Without an algorithm, SHA-256.";
-                    ze:help "Show the hash of the certificate, to verify its identity against the one another system reports (narrow with | limit name <name>).";
+                    ze:help "Show a certificate's hash to verify its identity (use | limit name <name>).";
 
                     container algorithm {
                         config false;

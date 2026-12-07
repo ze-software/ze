@@ -56,8 +56,8 @@ func TestAnnounceRetiredQueueRefusalExplainsRecovery(t *testing.T) {
 			require.ErrorAs(t, err, &failure)
 			require.NotEmpty(t, failure.Problem())
 			require.Contains(t, failure.Why(), "Some routes")
-			require.Equal(t, "show bgp peer list", failure.Fix())
-			require.Contains(t, failure.Error(), "\nfix: show bgp peer list")
+			require.Equal(t, "show bgp peer", failure.Fix())
+			require.Contains(t, failure.Error(), "\nfix: show bgp peer")
 		})
 	}
 }

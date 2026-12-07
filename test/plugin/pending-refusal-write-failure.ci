@@ -57,6 +57,6 @@ EOF_CONF
 cmd=foreground:seq=1:exec=le test fixture plugin/pending-refusal-write-failure 127.0.0.1:$PORT:exit=0
 expect=stderr:contains=OK: pending refusal filtered=true
 expect=stderr:contains=OK: pending refusal filtered=false
-expect=stderr:pattern=WARN.*BGP rejection delivery failed.*code=doctor-bgp-pending-refusal-undelivered.*peer=127\.0\.0\.2:[0-9]+.*operation="write NOTIFICATION".*input/output error.*fix="ze show bgp peer list"
+expect=stderr:pattern=WARN.*BGP rejection delivery failed.*code=doctor-bgp-pending-refusal-undelivered.*peer=127\.0\.0\.2:[0-9]+.*operation="write NOTIFICATION".*input/output error.*fix="ze show bgp peer"
 reject=stderr:contains=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic

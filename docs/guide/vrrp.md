@@ -429,7 +429,7 @@ A few consequences of this mechanism are worth knowing:
 | Command | Shows |
 |---------|-------|
 | `show vrrp` | Every group: state, priority, vrid, virtual addresses. |
-| `show vrrp interface name eth0` | Only the groups on one interface. |
+| `show vrrp interface \| limit name eth0` | Only the groups on one interface. |
 | `show vrrp statistics` | Per-group counters, including rejected packets and why. |
 | `clear vrrp statistics all` | Resets every group's counters. `clear vrrp statistics` alone is refused. |
 

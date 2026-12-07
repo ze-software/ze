@@ -180,8 +180,11 @@ the rpki subtree to the parent overview handler.
 registered command. It asks all three registries the dispatcher resolves from: the
 builtin keys, the plugin registry, and the subsystem handlers. The test is a
 registered PATH, never the presence of leftover tokens, because leftovers are how
-every argument-taking command works. `show bgp family ipv4 unicast` reaches
-the registered family command with the two values after its path.
+every argument-taking command works. `show bgp family ipv4 unicast` reaches the registered family command with the
+two values after its path; by owner decision (`plan/records/ruling-bgp-family-keyword.md`),
+this family view places its required `<afi>` and `<safi>` selector pair after
+the `family` keyword while summary, capabilities, and statistics projections
+(`| summary`, `| capabilities`, `| statistics`) remain pipe operations.
 
 A command whose required leaves carry `ze:positional-only` consumes them
 in command-model order after the last path keyword. The CLI takes bare values
@@ -430,8 +433,8 @@ that `command.RegisterLocalData` builds from the same data handler and registers
 in the local-handler registry. The judgment happens before that handler runs:
 `command.InvokeLocal`, which every `ze <verb>` route calls with the path it
 matched, runs `command.ValidateModelArgs` and hands the plain handler the value
-it got, which passes it to the data handler, so `ze show env get <key>` and
-`ze cli -c "show env get <key>"` refuse the same values with the same message.
+it got, which passes it to the data handler, so `ze show env get | limit name <key>` and
+`ze cli -c "show env get | limit name <key>"` refuse the same values with the same message.
 <!-- source: internal/component/command/local_data.go -- RegisterLocalData, plainLocalData, ValidateModelArgs -->
 <!-- source: internal/component/command/local.go -- InvokeLocal -->
 
@@ -477,7 +480,7 @@ invalid byte and the caller could not recover the file; `command.DecodeBlob`
 reverses either form and refuses an encoding it does not know. The text
 renderer registered under `blob` prints the content, and a chain naming no
 format renders a `blob` command as text whatever the configured default is, so
-`ze cli -c "show data cat <key>"` prints the file and `| json` prints the
+`ze cli -c "show data cat | limit key <key>"` prints the file and `| json` prints the
 envelope. The global operators act on a blob as on any answer. Every data
 operator is refused by name before the command runs, because bytes have no
 rows or fields: `match cannot apply here: this command answers text or bytes,
@@ -676,7 +679,7 @@ inside them that is one of the configuration store's own entries (the live
 tree under `database/`, its lock, a replaced tree or blob, a stage) is refused
 too, with the reason: those files carry every stored value, the HTTPS private
 key and the password hashes included, and a remote caller reads a stored value
-only with `show data cat <key>`, which is edit-authorized. The registration
+only with `show data cat | limit key <key>`, which is edit-authorized. The registration
 names that test (`callerPathWithheld`, which asks
 `storage.StoreOwnedPath`), so the command layer still knows no location. The
 commands that read through it are `show config dump`, `validation`, `diff`,
@@ -761,7 +764,7 @@ no answer. It registers no RPC, so it holds no `wire-methods.snapshot` row.
 <!-- source: internal/component/managed/register.go -- show fleet status registration -->
 <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container fleet -->
 
-`show fleet divergence list` and `show fleet divergence name <client>`
+`show fleet divergence list` and `show fleet divergence | limit name <client>`
 (`internal/component/managed`) answer the same way, for the copies a hub keeps
 of the configurations its holding clients run
 (`meta/config/client-<name>.conf/held`, `pluginserver.ReadHeldRecord`). Every
@@ -776,11 +779,11 @@ no configuration text; a configuration the hub cannot parse leaves the diff
 unavailable with the reason, and the rest of the answer holds. The list is a
 plain local-data command and registers no RPC. The show is also registered as
 the builtin `ze-managed:fleet-divergence-show` over the same handler
-(`pluginserver.AnswerLocalData`), as `show doctor` is, so that it declares the
-completer of its client name (`completeDivergenceClients`); that RPC holds a
+(`pluginserver.AnswerLocalData`), as `show doctor` is, with the declared `limit`
+pipe operation (`Keys: []string{"name"}`); that RPC holds a
 `wire-methods.snapshot` row.
-<!-- source: internal/component/managed/cmd_divergence_show.go -- answerDivergenceListWith, answerDivergenceShowWith, storeDivergence, storedServedClients, daemonServedClients, decodeDivergence, handleDivergenceShow, completeDivergenceClients -->
-<!-- source: internal/component/managed/register.go -- show fleet divergence list and show fleet divergence name registration -->
+<!-- source: internal/component/managed/cmd_divergence_show.go -- answerDivergenceListWith, answerDivergenceShowWith, divergenceShowLimitName, storeDivergence, storedServedClients, daemonServedClients, decodeDivergence, handleDivergenceShow -->
+<!-- source: internal/component/managed/register.go -- show fleet divergence list and show fleet divergence registration -->
 
 `update fleet divergence name <client> adopt version <hash>` changes what the
 hub serves, so its daemon form is the RPC `ze-managed:fleet-divergence-adopt`
@@ -4974,22 +4977,22 @@ unreadable chain never reads as an empty answer.
 ## Managed Config RPCs
 
 The hub's device registry, fleet reporting, metric history, and alarm surface
-expose ten builtin RPCs on every command surface: `ze-managed:fleet-devices` serves
+expose eleven builtin RPCs on every command surface: `ze-managed:fleet-devices` serves
 `show fleet devices` as a table; `ze-managed:fleet-device` serves
-`show fleet device name <name>` as a document;
+`show fleet device | limit name <name>` as a document;
 `ze-managed:fleet-device-inventory` serves
-`show fleet device inventory name <name>` as a document;
-`ze-managed:fleet-device-health` serves `show fleet device health name <name>`
+`show fleet device inventory | limit name <name>` as a document;
+`ze-managed:fleet-device-health` serves `show fleet device health | limit name <name>`
 as a document; `ze-managed:fleet-health` serves `show fleet health` as a
 document; `ze-managed:show-fleet-sample-latest` serves `show fleet sample latest` as
 a table; `ze-managed:show-fleet-sample-series` serves `show fleet sample series` as a
 table; `ze-managed:show-fleet-sample-storage` serves `show fleet sample storage`
 as a document; `ze-managed:show-fleet-alarm` serves `show fleet alarm` as a
-tabulated envelope; and `ze-managed:show-fleet-alarm-history` serves
-`show fleet alarm history device <name>` as a tabulated envelope.
+tabulated envelope; `ze-managed:show-fleet-alarm-history` serves
+`show fleet alarm history | limit name <name>` as a tabulated envelope; and
 `ze-managed:show-fleet-audit` serves `show fleet audit` as a table
-(`ShapeTab`). Name
-completion reads the hub's registry in memory for all four per-device commands. The device table declares the `label` pipe operation with a
+(`ShapeTab`). Each per-device display command registers the `limit` pipe
+operation (`Keys: []string{"name"}`) so Tab after `| limit ` offers `name`. The device table declares the `label` pipe operation with a
 `key=value` argument; multiple label operations select rows matching every pair.
 The per-device inventory and health commands return explicit `reported`,
 `status` (`reported` or `not-reported`, or the device's health status),
@@ -5013,9 +5016,9 @@ budgeting, and ranking are registered as command-specific pipe operations via
 | `show fleet sample latest` | table | `device <name>`, `label <key=value>`, `figure <name>`, `reduce`, `rank <figure>` | Authorized device scope is projected locally before filtering, ranking, or reducing. `rank` drops rows missing the named figure and sorts descending then by device name (combine with generic `first N` for top-N). `device`/`label` after `reduce` is refused. |
 | `show fleet sample series` | table | `device <name>`, `label <key=value>`, `figure <name>`, `from <RFC3339>`, `until <RFC3339>`, `reduce`, `points <1..2112>` | Half-open UTC range `[from, until)` crossing 1m fine (1d) and 15m coarse (up to 7d) resolutions with explicit gaps (`gap: true`) and aligned coarse set maxima. Bounded to 4,096 rows and 4 MiB serialized output per answer. |
 | `show fleet sample storage` | document | (generic pipes only) | Authorizes the exact storage path before exposing hub-wide capacity, retention, and checkpoint health; filters per-device `devices` rows through the caller's local device scope. |
-| `show fleet alarm` | tab (`ShapeTab`) | `severity <level>`, `kind <kind>`, `device <name>`, `hidden <true\|false>`, `cursor <token>`, `limit <1..1024>` | Authorizes caller device scope before deriving same-device `hidden-behind` causes, filtering, counting, sorting, or issuing a snapshot-bound continuation cursor. Unfiltered returns all open alarms with `hidden-behind` on hidden rows (omitted on shown rows); `hidden true` selects hidden rows, `hidden false` selects shown rows, and other values are refused. Returns bounded pages (up to 1,024 rows) plus complete authorized `total` and severity/visibility `counts` (`visible`, `hidden`) across all pages. |
-| `show fleet alarm history device <name>` | tab (`ShapeTab`) | `cursor <token>`, `limit <1..512>` | Returns newest-first bounded pages (up to 512 events) of one authorized device's open and closed alarm episodes with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and snapshot-bound continuation cursor; refuses unauthorized or unknown devices uniformly. |
-| `show fleet audit` | tab (`ShapeTab`) | `device <name>`, `type <event-type>`, `since <RFC3339>`, `until <RFC3339>` | Scans one pinned published hub audit generation newest-first (`seq` descending). Authorizes each device through the caller's per-device scope (`show fleet device name <device>`) first, then applies exact `device`/`type` and inclusive `since`/`until` selectors. <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit --> |
+| `show fleet alarm` | tab (`ShapeTab`) | `severity <level>`, `kind <kind>`, `device <name>`, `hidden <true\|false>`, `cursor <token>`, `first <1..1024>` | Authorizes caller device scope before deriving same-device `hidden-behind` causes, filtering, counting, sorting, or issuing a snapshot-bound continuation cursor. Unfiltered returns all open alarms with `hidden-behind` on hidden rows (omitted on shown rows); `hidden true` selects hidden rows, `hidden false` selects shown rows, and other values are refused. Returns bounded pages (up to 1,024 rows) plus complete authorized `total` and severity/visibility `counts` (`visible`, `hidden`) across all pages. |
+| `show fleet alarm history` | tab (`ShapeTab`) | `limit name <name>`, `cursor <token>`, `first <1..512>` | Returns newest-first bounded pages (up to 512 events) of one authorized device's open and closed alarm episodes with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and snapshot-bound continuation cursor; refuses unauthorized or unknown devices uniformly. |
+| `show fleet audit` | tab (`ShapeTab`) | `device <name>`, `type <event-type>`, `since <RFC3339>`, `until <RFC3339>` | Scans one pinned published hub audit generation newest-first (`seq` descending). Authorizes each device through the caller's per-device scope (`show fleet device \| limit name <device>`) first, then applies exact `device`/`type` and inclusive `since`/`until` selectors. <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit --> |
 
 On managed devices, each feature that contributes metric readings registers a
 hidden read-only command under `show fleet source <owner>` (`host`, `iface`,
@@ -5027,7 +5030,7 @@ completion across all surfaces while allowing the managed session's
 and dispatch each read-only snapshot across either an in-process handler or a
 forked plugin's `PluginConn`.
 <!-- source: internal/component/managed/register.go -- init -->
-<!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice, completeFleetDevices -->
+<!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice, requireFleetDeviceLimit -->
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 <!-- source: internal/component/managed/cmd_history.go -- registerHistoryCommands, handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
 <!-- source: internal/component/managed/cmd_alarms.go -- registerAlarmCommands, handleFleetAlarm, handleFleetAlarmHistory -->

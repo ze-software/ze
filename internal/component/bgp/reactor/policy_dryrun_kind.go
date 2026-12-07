@@ -26,7 +26,7 @@ func dryRunExportKind(value string) (filterapi.ExportKind, error) {
 		return filterapi.ExportUnknown, opererr.New(
 			"policy test route-kind "+strconv.Quote(value)+" is unknown",
 			"Choose learned or local to select a read-only export prediction.",
-			"ze help show policy test peer")
+			"ze help show policy test")
 	}
 }
 
@@ -38,7 +38,7 @@ func dryRunSimulationKind(direction, value string) (filterapi.ExportKind, error)
 			return filterapi.ExportUnknown, opererr.New(
 				"policy test import does not accept route-kind "+strconv.Quote(value),
 				"Route-kind selects an export prediction; import has one policy answer.",
-				"ze help show policy test peer")
+				"ze help show policy test")
 		}
 		return filterapi.ExportUnknown, nil
 	}

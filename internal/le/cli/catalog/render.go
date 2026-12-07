@@ -341,7 +341,20 @@ func renderPipes(out *bytes.Buffer, entry *Entry) error {
 		for _, pipe := range own {
 			out.WriteString("- ")
 			writeCodeSpan(out, pipe.Name)
-			if pipe.Argument != command.ArgNone.String() {
+			switch len(pipe.Keys) {
+			case 0:
+				if pipe.Argument != command.ArgNone.String() {
+					out.WriteByte(' ')
+					writeCodeSpan(out, "<value>")
+				}
+			case 1:
+				out.WriteByte(' ')
+				writeCodeSpan(out, pipe.Keys[0])
+				out.WriteByte(' ')
+				writeCodeSpan(out, "<value>")
+			default:
+				out.WriteByte(' ')
+				writeCodeSpan(out, "<"+strings.Join(pipe.Keys, "|")+">")
 				out.WriteByte(' ')
 				writeCodeSpan(out, "<value>")
 			}

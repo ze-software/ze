@@ -456,3 +456,49 @@ func TestRenderPrimaryMarkdownEscapesAliasExpansionTablePipe(t *testing.T) {
 		t.Fatalf("unescaped alias table pipe passed validation:\n%s", unescaped)
 	}
 }
+
+// VALIDATES: keyed pipe-operations.keys decode strictly from JSON and round-trip
+// through primary HTML/Markdown and equivalent HTML/Markdown rendering and
+// drift validation for both single-key and multi-key operations.
+// PREVENTS: strict JSON decode rejecting "keys" or pipe key placeholders
+// drifting between renderers and drift validators.
+func TestKeyedPipeOperationsDecodeAndRoundTrip(t *testing.T) {
+	const raw = `[{
+		"path": "show demo",
+		"mode": "read-only",
+		"pipe-operations": [
+			{"name": "limit", "source": "command", "argument": "text", "keys": ["name", "type"], "available": "always", "description": "Narrow by key"},
+			{"name": "scope", "source": "command", "argument": "text", "keys": ["peer"], "available": "always", "description": "Narrow by peer"}
+		]
+	}]`
+	commands, err := parseCommandCatalog("test", []byte(raw))
+	if err != nil {
+		t.Fatalf("parseCommandCatalog rejected keys: %v", err)
+	}
+	if len(commands) != 1 {
+		t.Fatalf("command count = %d, want 1", len(commands))
+	}
+	command := &commands[0]
+	primaryMD := string(renderPrimaryCommandMarkdown(commands))
+	row, count, malformed := commandSurfaceMarkdownRow(primaryMD, command.Path)
+	if count != 1 || malformed {
+		t.Fatalf("primary row count = %d, malformed = %t:\n%s", count, malformed, primaryMD)
+	}
+	if issues := validatePrimaryMarkdownContract("index.md", row, command); len(issues) != 0 {
+		t.Fatalf("primary Markdown keyed pipes did not round-trip: %#v\n%s", issues, primaryMD)
+	}
+	equivMD := string(renderEquivalentMarkdown(command))
+	if !strings.Contains(equivMD, "`limit <name|type> <value>`: Narrow by key") {
+		t.Fatalf("equivalent Markdown missing multi-key form:\n%s", equivMD)
+	}
+	if !strings.Contains(equivMD, "`scope peer <value>`: Narrow by peer") {
+		t.Fatalf("equivalent Markdown missing single-key form:\n%s", equivMD)
+	}
+	if issues := validateEquivalentMarkdownContract("index.md", equivMD, command); len(issues) != 0 {
+		t.Fatalf("equivalent Markdown keyed pipes did not round-trip: %#v\n%s", issues, equivMD)
+	}
+	equivDoc := parseRenderedHTML(string(renderEquivalentHTML(command)))
+	if issues := validateEquivalentCommandContract("index.html", equivDoc, command); len(issues) != 0 {
+		t.Fatalf("equivalent HTML keyed pipes did not round-trip: %#v", issues)
+	}
+}

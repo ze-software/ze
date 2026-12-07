@@ -224,7 +224,7 @@ environment {
 
 ```bash
 export XDG_RUNTIME_DIR=/run/ze
-/usr/local/bin/ze cli -c "show bgp peer list"
+/usr/local/bin/ze cli -c "show bgp peer"
 /usr/local/bin/ze show warnings
 journalctl -u ze.service -n 100 --no-pager
 ```

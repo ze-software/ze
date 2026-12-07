@@ -61,106 +61,80 @@ ze data list
 
 ### Online Commands (daemon)
 
-The grammar has several classes. The YANG tree defines the dispatch path.
-Selector values should usually be introduced by selector keywords such as
-`name`, `id`, `index`, `address`, or `type`.
+The YANG tree defines the dispatch path. Display commands and action commands follow two distinct selector rules, enforced by static grammar rules `R10` and `R11` (`./le cli grammar`):
 
-**Peer commands are the explicit exception.** Their public syntax keeps the
-peer selector immediately after `peer`:
+- **Display commands (`show`, `monitor`):** Stop at the subject with no item selector before the pipe. Bare `show <noun>` enumerates all items in lightweight form (`show bgp peer`, `show interface`, `show l2tp session`). Single-item narrowing uses a command-declared server-side pipe operation `| limit <key> <val>` naming its registered YANG key(s) (`PipeFilter.Keys`, autocompleted on Tab after `| limit `). Full detail uses declared server-side `| extensive` (`ArgNone`), never a `detail` subcommand. Static rule `R10` forbids mandatory item-selector leaves on visible `show`/`monitor` commands (exempting Class A computation inputs like `show route lookup <ip>` and `ze:modifier` groups).
+- **Action commands (`request`, `create`, `delete`, `update`, `clear`, `send`, `set`, `debug`):** Keep their mandatory selector before the pipe, because an action has no answer to narrow and an omitted pipe must never turn a mutation into a wildcard. Typed-member actions introduce the selector with a keyword (`clear interface name <n> counters`, `request plugin restart name <n>`). Peer actions keep the peer selector positionally immediately after `peer` or `send bgp` (`request peer <sel> teardown`, `delete bgp peer <sel>`, `update bgp peer <sel> prefix`, `send bgp <sel> ...`). Action commands never declare `limit` or `extensive`.
 
-- `show bgp peer <name|address> detail`
-- `show bgp peer <name|address> rib`
+Do not expose a user-facing `selector` keyword on any command.
 
-Do not write mutating peer examples in this pattern unless the exact grammar
-was explicitly agreed in source or by the user.
-Do not expose a user-facing `selector` keyword for peer commands.
+#### Peer Selector Mechanism
 
-#### Peer Selector Mechanism (current implementation, provisional)
-
-The current dispatcher special-cases `peer <value>`.
-
-`peer` is a selector slot in the public grammar, and the current
-implementation extracts that raw selector value from the token stream,
-removes it, and matches the remaining tokens against the YANG path.
+- **Display peer commands** (`show bgp peer`, `show bgp peer history`, `show bgp peer rib`, `show bgp rib`, `show policy chain`, `show policy test`) take no selector on the command path. They declare `limit` with `Keys: []string{"peer"}` via `command.RegisterPipeFilters`; `partitionPipeChain` delivers `PipeOperation{Name: "limit", Args: ["peer", "<sel>"]}` in `ValidatedArgs.PipeOperations()` (and `rpc.ExecuteCommandInput.Pipe` for plugins), and handlers pass `<sel>` to `peersel.ParseDefault`.
+- **Action peer commands** (`request peer <sel> ...`, `delete bgp peer <sel>`, `update bgp peer <sel> ...`, `clear bgp rib ... <sel>`, `send bgp <sel> ...`) declare or inherit a mandatory YANG `leaf selector` and set `RequiresSelector: true` on `RPCRegistration` so the dispatcher rejects any invocation without an explicit peer selector before the handler runs.
 
 ```
-show bgp peer 192.168.1.1
-  tokens:  ["show", "bgp", "peer", "192.168.1.1"]
-  extract: peer selector = "192.168.1.1" (removed from tokens)
-  match:   "show bgp peer" -> YANG path -> handler(ctx.Peer="192.168.1.1")
+# Display commands (selector narrows through a pipe):
+show bgp peer                                       # lightweight overview of every peer
+show bgp peer | limit peer edge1 | extensive        # full detail for edge1, gathered server-side
+show bgp peer | limit peer edge1 | capabilities     # negotiated capabilities for edge1
+show bgp peer history | limit peer edge1            # FSM transition history for edge1
+show bgp rib | limit peer 10.0.0.1                  # RIB routes for 10.0.0.1
 
-show bgp peer 10.0.0.1 rib
-  tokens:  ["show", "bgp", "peer", "10.0.0.1", "rib"]
-  extract: peer selector = "10.0.0.1" (removed)
-  match:   "show bgp peer rib" -> handler(ctx.Peer="10.0.0.1")
-
-show bgp peer edge1 detail
-  tokens:  ["show", "bgp", "peer", "edge1", "detail"]
-  extract: peer selector = "edge1" (removed)
-  match:   "show bgp peer detail" -> handler(ctx.Peer="edge1")
+# Action commands (mandatory positional selector before the pipe):
+request peer 192.168.1.1 teardown 2
+delete bgp peer edge1
+send bgp 10.0.0.1 unicast 192.0.2.0/24 next-hop 10.0.0.2
 ```
 
-This is an implementation detail of the current codepath, not a license to
-introduce `selector` into the public grammar.
-
-Current selector values accepted by the dispatcher: `*` (all), `192.168.1.1`
-(IPv4), `10.0.0.*` (glob), `2001:db8::1` (IPv6), `10.0.0.1,10.0.0.2`
-(comma-separated), `as65001` (ASN), or a named peer (validated against the
-reactor peer list).
-
-Commands with `RequiresSelector: true` reject invocation without an explicit selector.
+Accepted peer selector values (`peersel.ParseDefault`): `*` (all), `192.168.1.1` (IPv4), `10.0.0.*` (glob), `2001:db8::1` (IPv6), `10.0.0.1,10.0.0.2` (comma-separated), `!edge1` (exclusion), `as65001` (ASN), or a named peer.
 
 #### Command Classes
 
 | Class | Pattern | Examples |
 |-------|---------|----------|
-| **Simple query** | `VERB COMPONENT RESOURCE [ARGS]` | `show version`, `show env list`, `show data list` |
-| **Typed selector** | `VERB COMPONENT RESOURCE SELECTOR-KIND <value> [VIEW] [ARGS]` | `show interface type dummy`, `show interface name eth0 detail`, `show sysctl key net.ipv4.ip_forward` |
-| **Peer-scoped** | `VERB bgp peer <name|address> <view> [ARGS]` | `show bgp peer 192.0.2.1 detail`, `show bgp peer edge1 rib` |
-| **Named-resource** | `RESOURCE ACTION <id> [ARGS]` | `cache forward 123 *`, `commit start tx1`, `commit withdraw tx1 route 10.0.0.0/24` |
-| **Subscription** | `VERB [ARGS]` | `subscribe update`, `unsubscribe` |
-| **Meta** | `RESOURCE ACTION [ARGS]` | `command list`, `help`, `plugin encoding` |
+| **Display query** | `show\|monitor <subject> [\| limit <key> <val>] [\| extensive]` | `show version`, `show bgp peer`, `show bgp peer \| limit peer edge1 \| extensive`, `show interface \| limit name eth0 \| extensive`, `show interface \| limit type dummy`, `show l2tp session \| limit id 42` |
+| **Display Class A (subject input)** | `show\|monitor <subject> <input-args>` | `show route lookup <ip>`, `show tcp-check <host> <port>`, `show bfd session address <addr>`, `show bgp family <afi> <safi>` |
+| **Typed-selector action** | `ACTION <subject> <selector-kind> <val> [ARGS]` | `create interface dummy name d0`, `clear interface name eth0 counters`, `request plugin restart name bgp-rs`, `update fleet divergence name edge-01 adopt version <hash>` |
+| **Peer-scoped action** | `ACTION peer <sel> <verb> [ARGS]` / `send bgp <sel> <form>` | `request peer 192.0.2.1 teardown`, `delete bgp peer edge1`, `update bgp peer * prefix`, `send bgp * unicast <prefix>` |
+| **System / meta** | `system\|request <action> [ARGS]` | `system command list`, `system command help <cmd>`, `request subscribe <type>`, `request log level <logger> <level>` |
 
-#### Full Command Inventory
+#### Full Command Inventory (Examples)
 
-**show (read-only):**
+**show (read-only display — bare enumeration + `| limit <key> <val>` / `| extensive`):**
 ```
 show version
-show bgp peer <name|address> detail
-show bgp peer <name|address> rib
-show bgp warnings
-show bgp decode                  show bgp encode
-show env list                    show env get <key>           show env registered
+show bgp                         show bgp | summary
+show bgp family <afi> <safi>     show bgp peer
+show bgp peer | limit peer <sel> | extensive
+show bgp peer | limit peer <sel> | capabilities
+show bgp peer | limit peer <sel> | statistics
+show bgp peer history | limit peer <sel>
+show bgp peer rib | limit peer <sel>
+show bgp rib | limit peer <sel>
+show policy chain [import|export] | limit peer <sel>
+show policy test <import|export> update <hex> | limit peer <sel>
+show bgp warnings                show bgp decode              show bgp encode
+show env list                    show env get | limit name <key>    show env registered
 show schema list                 show schema methods          show schema events
 show schema handlers             show schema protocol
-show yang tree [module]          show yang completion          show yang doc
-show data list                   show data cat <key>          show data registered
+show yang tree [module]          show yang completion         show yang doc
+show data list                   show data cat | limit key <key>    show data registered
 show config dump                 show config diff             show config history
-show config list                 show config cat              show config fmt
-show interface type <type>       show interface name <name> detail
-show interface name <name> counters
+show config list                 show config cat | limit id <id>    show config fmt
+show interface                   show interface | limit name <name> | extensive
+show interface | limit type <type>
+show interface counters | limit name <name>
 ```
 
-Do not add mutating peer examples here until the exact grammar is agreed.
+**action / meta:**
 ```
-
-**cache/commit (named-resource, action before ID):**
-```
-cache list                       cache retain <id>            cache release <id>
-cache expire <id>                cache forward <id> <sel>
-commit list                      commit start <name>          commit end <name>
-commit eor <name>                commit rollback <name>       commit show <name>
-commit withdraw <name> route <prefix>
-```
-
-**meta/subscription:**
-```
-help                             command list                 command help <cmd>
-command complete <prefix>        event list
-plugin encoding                  plugin format                plugin ack
-log levels                       log set <logger> <level>
-metrics values                   metrics list
-subscribe <type>                 unsubscribe
+request peer <sel> teardown      request peer <sel> flush     request peer <sel> disable
+delete bgp peer <sel>            update bgp peer <sel> prefix send bgp <sel> unicast ...
+request cache retain <id>        request cache release <id>   request cache expire <id>
+request commit                   request log level <logger> <level>
+request subscribe <type>         request unsubscribe
+system command list              system command help <cmd>
 ```
 
 ## Offline Command: File Structure
@@ -261,13 +235,41 @@ moving a handler to its owner moves its prefix with it.
 
 ### RPC Registration
 
+For a **display command** (`show`/`monitor`), stop the YANG path at the subject and declare `limit` (with its registered YANG `Keys`) and optional `extensive` via `command.RegisterPipeFilters`. `partitionPipeChain` validates `<key> <val>`, autocompletes registered keys after `| limit `, and delivers declared operations in `validated.PipeOperations()` (and `rpc.ExecuteCommandInput.Pipe` for external plugins). Do NOT set `RequiresSelector: true` on display commands.
+
 ```go
 func init() {
     pluginserver.RegisterRPCs(
         pluginserver.RPCRegistration{
-            WireMethod:       "ze-<owner>:<noun>-<action>",  // kebab-case; <owner> from this package's directory
-            Handler:          handler.HandleMyCommand,
-            RequiresSelector: true,  // needs IP/glob selector
+            WireMethod: "ze-<owner>:<noun>", // kebab-case; <owner> from this package's directory
+            Handler:    handleShowNoun,
+        },
+    )
+    command.RegisterPipeFilters("show <noun>",
+        command.PipeFilter{
+            Name:        "limit",
+            Description: "Narrow to items matching <key> <value>",
+            Argument:    command.ArgText,
+            Keys:        []string{"name"}, // registered YANG key(s), offered on Tab after `| limit `
+        },
+        command.PipeFilter{
+            Name:        "extensive",
+            Description: "Include full detail fields",
+            Argument:    command.ArgNone,
+        },
+    )
+}
+```
+
+For an **action command** (`request`, `create`, `delete`, `update`, `clear`, `send`), keep the mandatory selector in YANG (`leaf selector { mandatory true; }` for peer actions, or a mandatory typed leaf such as `leaf name { mandatory true; }`) and set `RequiresSelector: true` on peer actions:
+
+```go
+func init() {
+    pluginserver.RegisterRPCs(
+        pluginserver.RPCRegistration{
+            WireMethod:       "ze-<owner>:<noun>-<action>", // kebab-case; <owner> from this package's directory
+            Handler:          handler.HandleMyAction,
+            RequiresSelector: true, // mandatory peer selector on action commands only
         },
     )
 }
@@ -307,7 +309,7 @@ registers its YANG module. The command-contract gate
 
 | WireMethod | YANG path | Selector? |
 |------------|-----------|-----------|
-| `ze-bgp:peer-list` | `show bgp peer list` | No |
+| `ze-bgp:peer-list` | `show bgp peer` | No (narrows via `\| limit peer <sel>`, full detail via `\| extensive`) |
 | `ze-bgp:peer-teardown` | `request peer teardown` | Yes (`RequiresSelector: true`) |
 | `ze-cmd:show-version` | `show version` | No |
 | `ze-cmd:show-warnings` | `show warnings` | No |
@@ -457,7 +459,7 @@ See `ai/patterns/registration.md` "Binary Personality Registration" section.
 | Root `ze <name> ...` (no-owner) | `ze start`, `ze version` | `RegisterRoot("start", Meta)` from `cmd/ze`; dispatched by `main.go` static switch (allowlisted) |
 | `show X` offline shortcut | `ze show bgp decode` | `MustRegisterLocal("show bgp decode", wrapper)` in the owner package; reached via YANG tree or `LookupLocal` |
 | `show X` offline shortcut answering DATA | `ze show plugin list` | `MustRegisterLocalData("show plugin list", handler, Meta{Mode: "offline"}, command.RenderLocalAnswer)`, plus `command.RegisterShape` and `command.RegisterColumns`, in the owner package. Template: `internal/component/plugin/register.go` |
-| Online RPC | `show interface name <name> detail` | `pluginserver.RegisterRPCs(...)` in the plugin's `init()` (see Online Command section). Independent of the command registry |
+| Online RPC | `show interface \| limit name <name> \| extensive` | `pluginserver.RegisterRPCs(...)` + `command.RegisterPipeFilters(...)` in the owner's `init()` (see Online Command section). Independent of the command registry |
 
 ### Local-data commands: what the route owes
 
@@ -554,9 +556,9 @@ there. `le completion words` answers from the same tables
 [ ] Owner init() linked: run `./le repo update`, which writes the blank import into internal/component/plugin/all
 [ ] If storage-dependent: open the store in the command (storage.OpenReadOnly for a read, resolve.StorageFor for a write) and close it there; never from init()
 [ ] No-owner / process-global only: stays in cmd/ze with RegisterRoot + main.go switch (allowlist)
-[ ] If online: YANG tree with ze:command extension
+[ ] If online display (`show`/`monitor`): no mandatory item selector in YANG (passes `R10` in `./le cli grammar`); register `limit` (`PipeFilter.Keys`) and optional `extensive` via `command.RegisterPipeFilters`
+[ ] If online action (`request`/`delete`/`update`/`clear`/`send`): YANG tree with `ze:command`, mandatory selector leaf, `RequiresSelector: true` on peer actions (never `limit`/`extensive`)
 [ ] If online: WireMethod in kebab-case matching YANG
-[ ] If online: RequiresSelector set correctly
 [ ] Functional tests (test/parse/ for offline, test/plugin/ for online)
 [ ] If local-data: MustRegisterLocalData + RegisterShape + RegisterColumns
 [ ] If local-data: an Evidence row and a walk assertion in internal/test/localdatacoverage,

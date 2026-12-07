@@ -44,7 +44,7 @@ func TestBGPRuntimeForwardSuppressed(t *testing.T) {
 	require.True(t, found)
 	assert.Contains(t, row.Message, modifyLabelHandlerFault)
 	assert.Regexp(t, `\b1\b`, row.Message)
-	assert.Equal(t, "ze show bgp peer 10.0.0.2 detail", row.Fix)
+	assert.Equal(t, "ze show bgp peer | limit peer 10.0.0.2 | extensive", row.Fix)
 }
 
 // AC-38. Both a retained receipt whose original session is gone and an
@@ -88,7 +88,7 @@ func TestBGPRuntimeASPathEditSkipped(t *testing.T) {
 	require.True(t, found)
 	assert.Contains(t, strings.ToLower(row.Message), "prepend")
 	assert.Regexp(t, `\b1\b`, row.Message)
-	assert.Equal(t, "ze show bgp peer 192.0.2.80 detail", row.Fix)
+	assert.Equal(t, "ze show bgp peer | limit peer 192.0.2.80 | extensive", row.Fix)
 }
 
 // VALIDATES: AC-6. Two independent classes each retain their own latest
@@ -183,7 +183,7 @@ func TestBGPRuntimePeerCongested(t *testing.T) {
 	row, found := findingNaming(rows, code, peer.addrString)
 	require.True(t, found, "the destination has seven queued items")
 	assert.Regexp(t, `\b7\b`, row.Message)
-	assert.Equal(t, "ze show bgp peer 192.0.2.41 detail", row.Fix)
+	assert.Equal(t, "ze show bgp peer | limit peer 192.0.2.41 | extensive", row.Fix)
 	_, found = findingNaming(rows, code, clean.addrString)
 	assert.False(t, found)
 }
@@ -194,7 +194,7 @@ func TestBGPRuntimePeerCongested(t *testing.T) {
 // PREVENTS: throttling counts along with alerts, or silencing a replacement
 // session behind the preceding session's rate limiter.
 func TestBGPRuntimeMalformedFromPeer(t *testing.T) {
-	const wantFix = "ze show bgp peer 192.0.2.29 detail"
+	const wantFix = "ze show bgp peer | limit peer 192.0.2.29 | extensive"
 	resetSendPermissionReports(t)
 	settings := NewPeerSettings(netip.MustParseAddr("192.0.2.29"), 65001, 65002, 0x01020301)
 	peer := NewPeer(settings)
@@ -354,7 +354,7 @@ func TestBGPRuntimeASSetWithdrawn(t *testing.T) {
 	row, found := refusalFinding(peer, code)
 	require.True(t, found, "the AS_SET write guard withheld both routes for this peer")
 	assert.Regexp(t, `(^|[^.\d])2([^\d.]|$)`, row.Message)
-	assert.Equal(t, "ze show bgp peer 192.0.2.9 detail", row.Fix)
+	assert.Equal(t, "ze show bgp peer | limit peer 192.0.2.9 | extensive", row.Fix)
 	_, found = refusalFinding(clean, code)
 	assert.False(t, found)
 }

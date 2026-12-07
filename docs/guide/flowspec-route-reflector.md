@@ -109,7 +109,7 @@ The plugin dependency `bgp-adj-rib-in` is added by the plugin dependency resolve
 
 ```bash
 export XDG_RUNTIME_DIR=/run/ze
-/usr/local/bin/ze cli -c "show bgp peer list"
+/usr/local/bin/ze cli -c "show bgp peer"
 /usr/local/bin/ze cli -c "show rr status"
 /usr/local/bin/ze cli -c "show rr peers"
 ```

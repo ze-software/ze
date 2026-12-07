@@ -257,7 +257,7 @@ PPPoE Disconnect-Request, and the walk over the L2TP sessions (`findSessions`
 through `issuedIDMatches`) for a request with no Acct-Session-Id and every
 L2TP Disconnect-Request. The canonical subscriber ID keys the records and is
 never an Acct-Session-Id: a request naming it, an unknown id or a retired one
-selects nothing and draws NAK 503. `show subscriber id <id> detail` prints the
+selects nothing and draws NAK 503. `show subscriber | limit id <id> | extensive` prints the
 entry's id as `acct-session-id`. An L2TP entry carries no access interface, so
 a CoA-Request asking it for a CoS profile is refused with NAK 506 on either
 route, and a rate change alone is applied.

@@ -141,13 +141,16 @@ type catalogPipeOperation struct {
 	// Source is one of the pipeSource values: where the word comes from.
 	Source string `json:"source"`
 	// Argument is the argument kind the operation takes, "none" for none.
-	Argument    string `json:"argument"`
-	Available   string `json:"available"`
-	Class       string `json:"class,omitempty"`
-	Overridable bool   `json:"overridable,omitempty"`
-	LocalOnly   bool   `json:"local-only,omitempty"`
-	Description string `json:"description"`
-	Expansion   string `json:"expansion,omitempty"`
+	Argument string `json:"argument"`
+	// Keys names the YANG key tokens accepted as the first argument of a keyed
+	// command operation (`| <op> <key> <value>`), omitted when not keyed.
+	Keys        []string `json:"keys,omitempty"`
+	Available   string   `json:"available"`
+	Class       string   `json:"class,omitempty"`
+	Overridable bool     `json:"overridable,omitempty"`
+	LocalOnly   bool     `json:"local-only,omitempty"`
+	Description string   `json:"description"`
+	Expansion   string   `json:"expansion,omitempty"`
 }
 
 // The sources a pipe operation names (internal/component/command, PipeSource).
@@ -169,6 +172,7 @@ type catalogPipe struct {
 	Name        string
 	Description string
 	Argument    string
+	Keys        []string
 }
 
 // catalogOperator is a catalog operator the command answers to: a generic, or
@@ -221,7 +225,7 @@ func (command *catalogCommand) Pipes() []catalogPipe {
 		switch operation.Source {
 		case pipeSourceOverride, pipeSourceCommand:
 			pipes = append(pipes, catalogPipe{
-				Name: operation.Name, Description: operation.Description, Argument: operation.Argument,
+				Name: operation.Name, Description: operation.Description, Argument: operation.Argument, Keys: operation.Keys,
 			})
 		default:
 			// A generic and an alias run nothing in the command's handler.
@@ -462,12 +466,19 @@ func argumentRequiredLabel(argument catalogArg) string {
 }
 
 // pipeDisplayName answers how a command pipe is written for a reader: its name,
-// and a value placeholder when the pipe takes one.
+// any declared selector keys, and a value placeholder when the pipe takes one.
 func pipeDisplayName(pipe catalogPipe) string {
-	if pipe.Argument != pipeArgumentNone {
-		return pipe.Name + " <value>"
+	switch len(pipe.Keys) {
+	case 0:
+		if pipe.Argument != pipeArgumentNone {
+			return pipe.Name + " <value>"
+		}
+		return pipe.Name
+	case 1:
+		return pipe.Name + " " + pipe.Keys[0] + " <value>"
+	default:
+		return pipe.Name + " <" + strings.Join(pipe.Keys, "|") + "> <value>"
 	}
-	return pipe.Name
 }
 
 // operatorsByAvailability groups one command's operators, in availabilityOrder.

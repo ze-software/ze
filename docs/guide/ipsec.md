@@ -14,7 +14,7 @@ protected-host ping distinguish installed forwarding from negotiated state.
 <!-- source: internal/le/site/terminaldemo/validate_topic_ipsec.go -- proveTopicIPsecTraffic, requireTopicIPsecKernel -->
 
 The failure changes only ESP to a cipher the responder does not offer.
-`show vpn ipsec peer name responder` can still report established IKE with no
+`show vpn ipsec peer | limit name responder` can still report established IKE with no
 Child SA. `show log recent level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml`
 shows the latest refusal with `notify: NO_PROPOSAL_CHOSEN` and `peer: responder`
 in the same entry's structured attributes, without unrelated warnings scrolling
@@ -2246,7 +2246,7 @@ warning naming the interface and the reason. That warning's fix is a step on the
 peer, so its message carries it (on strongSwan, set `encap = yes` in the
 connection and run `swanctl --load-conns`), or routing the traffic over an
 interface of a type the fast path serves. Its fix line is the command that shows
-the interface, `ze show interface name <interface> detail`, or `ze show interface`
+the interface, `ze cli -c "show interface | limit name <interface> | extensive"`, or `ze show interface`
 when the interface's name cannot be typed as one command word. A fast path
 whose state Ze could not read is the same warning, with the command that lists
 the warnings naming the cause.
@@ -2390,7 +2390,7 @@ site's table, and its fix depends on that:
   for long. The warning names the plugin and what decides its rules, and the fix
   is the command that shows that state: `show bgp rib best | family ipv4/flow`
   for the flowspec-firewall plugin's `ze_flowspec`, or
-  `show firewall ruleset ipsec_source_guard` for the IKE engine's tunnel-source
+  `show firewall ruleset | limit name ipsec_source_guard` for the IKE engine's tunnel-source
   guard. The rule changes only with that state.
 - A `ze_` table that no plugin reserved and whose table or chain name the
   configuration cannot hold is neither, and the fix is `show firewall ruleset`.
@@ -3160,7 +3160,7 @@ interface ID. Extra kernel SAs are permitted during rekey. RFC 7296 Section 2.8
 permits the old and new Child SAs to coexist until cleanup.
 <!-- source: internal/component/ike/engine/health_drift.go -- driftingPeersFrom -->
 
-`show vpn ipsec sa` and `show vpn ipsec peer name <name>` carry the kernel counters in each
+`show vpn ipsec sa` and `show vpn ipsec peer | limit name <name>` carry the kernel counters in each
 child SA object: `bytes-in`, `packets-in`, `bytes-out`, and `packets-out`. They come from
 the kernel because the IKE engine never sees ESP payload. A failed or changing
 observation sets `counters-known: false` and all counters to null. A stable SAD
@@ -3205,7 +3205,7 @@ and carries no traffic.
 |---|---|
 | `show vpn ipsec status` | Tunnel and peer status summary |
 | `show vpn ipsec sa` | Active IKE and Child SAs, including algorithms, kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role |
-| `show vpn ipsec peer name <name>` | Detail for one configured peer |
+| `show vpn ipsec peer \| limit name <name>` | Detail for one configured peer |
 | `show vpn ipsec dataplane sa [spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane |
 | `show vpn ipsec dataplane policy` | The policies the kernel holds |
 | `show vpn ipsec dataplane drift` | Child SAs the engine expects that the kernel does not hold. Exits non-zero on drift |
@@ -3222,7 +3222,7 @@ object whose value is an array:
 | `show vpn ipsec sa` | Array of SA records; `[]` when none exist |
 | `show vpn ipsec dataplane sa` | Array of kernel SA records; `[]` when none exist |
 | `show vpn ipsec dataplane drift` | `[]` when there is no drift; drift is a command error |
-| `show vpn ipsec peer name <name>` | Object with `peer-name` and the `ike-sas` array |
+| `show vpn ipsec peer \| limit name <name>` | Object with `peer-name` and the `ike-sas` array |
 | `show log recent level warn` | Object with `count` and the `entries` array, including each entry's structured `attributes` |
 | `clear vpn ipsec sa peer <name>` | Object with `action: "clear-peer"` and `peer` |
 

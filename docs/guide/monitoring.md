@@ -586,7 +586,7 @@ It is a GAUGE, not a counter. Those operator resets make the value go down, and
 a Prometheus counter that goes down reads as a counter reset to `rate()`. Use
 the value directly, not a rate: it already IS a count.
 
-Read the same number per peer with `show bgp peer <address> detail`, field
+Read the same number per peer with `show bgp peer | limit peer <address> | extensive`, field
 `connect-retry-counter`.
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics -->
 <!-- source: internal/component/bgp/reactor/session_handlers.go -- handleOpen -->

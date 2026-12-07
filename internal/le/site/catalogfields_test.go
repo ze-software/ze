@@ -48,6 +48,8 @@ const enrichedCommandCatalog = `[{
  "pipe-operations": [
   {"name": "match", "source": "generic", "argument": "text", "available": "with-rows", "class": "data",
    "overridable": true, "local-only": true, "description": "Keep the rows holding this text"},
+  {"name": "limit", "source": "command", "argument": "text", "keys": ["name", "type"], "available": "always",
+   "description": "Narrow by key"},
   {"name": "peer", "source": "command", "argument": "text", "available": "always",
    "description": "Filter by peer"},
   {"name": "summary", "source": "alias", "argument": "none", "available": "always",
@@ -182,8 +184,8 @@ var catalogFieldRenderings = map[string]catalogFieldRendering{
 	},
 	"pipe-operations.name": {
 		Reason:    "a pipe operation is a word this command answers to after a bar.",
-		Reference: []string{"match", "peer", "summary"},
-		Detail:    []string{"match", "peer", "summary"},
+		Reference: []string{"match", "limit", "peer", "summary"},
+		Detail:    []string{"match", "limit", "peer", "summary"},
 	},
 	"pipe-operations.source": {
 		Reason: "the source decides which list publishes the entry: the command's own pipes, " +
@@ -195,6 +197,11 @@ var catalogFieldRenderings = map[string]catalogFieldRendering{
 		Reason:    "an operation that takes a value is written with the placeholder the operator fills.",
 		Reference: []string{"<value>"},
 		Detail:    []string{"<value>"},
+	},
+	"pipe-operations.keys": {
+		Reason:    "the keys name the YANG selector keys a keyed command pipe accepts before the value.",
+		Reference: []string{"limit <name|type> <value>"},
+		Detail:    []string{"limit <name|type> <value>"},
 	},
 	"pipe-operations.available": {
 		Reason:    "availability says what an answer must hold before the operator applies.",
@@ -314,6 +321,15 @@ func TestEveryPublishedCatalogFieldReachesAReader(t *testing.T) {
 		assertEvidence(t, field, "the detail page", rendering.Detail, detail)
 		assertEvidence(t, field, "the detail mirror", rendering.Detail, detailMirror)
 		assertEvidence(t, field, "llms.txt", rendering.LLMS, llmsText)
+	}
+	if got := pipeDisplayName(catalogPipe{Name: "limit", Argument: "text", Keys: []string{"peer"}}); got != "limit peer <value>" {
+		t.Errorf("single-key pipeDisplayName = %q, want %q", got, "limit peer <value>")
+	}
+	if got := pipeDisplayName(catalogPipe{Name: "limit", Argument: "text", Keys: []string{"name", "type"}}); got != "limit <name|type> <value>" {
+		t.Errorf("multi-key pipeDisplayName = %q, want %q", got, "limit <name|type> <value>")
+	}
+	if got := pipeDisplayName(catalogPipe{Name: "extensive", Argument: pipeArgumentNone}); got != "extensive" {
+		t.Errorf("no-arg pipeDisplayName = %q, want %q", got, "extensive")
 	}
 }
 

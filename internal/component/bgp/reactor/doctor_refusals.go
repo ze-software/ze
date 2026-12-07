@@ -207,11 +207,11 @@ func (p *Peer) refusalFindings(settings *PeerSettings, rows []diagnostic.Diagnos
 			if settings.Name != "" {
 				selector = settings.Name
 			}
-			fix = "show policy test peer " + selector + " " + last.detail.direction
+			fix = "show policy test " + last.detail.direction
 			if last.detail.subject != "" && !last.detail.wholeChain {
 				fix += " filter " + last.detail.subject
 			}
-			fix += " update <HEX>"
+			fix += " update <HEX> | limit peer " + selector
 		}
 		if class == refusedBusSend {
 			fix = p.updateGrantFix(settings, last.detail.subject)

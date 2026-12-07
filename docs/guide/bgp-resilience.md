@@ -11,7 +11,7 @@ ze cli -c "request peer transit-a refresh ipv4/unicast"
 ze cli -c "request peer transit-a clear soft"
 ```
 
-Enhanced Route Refresh adds Begin-of-RR and End-of-RR markers so stale routes can be removed after the replacement stream completes. Verify the negotiated capability with `show bgp peer transit-a detail | capabilities` before relying on it.
+Enhanced Route Refresh adds Begin-of-RR and End-of-RR markers so stale routes can be removed after the replacement stream completes. Verify the negotiated capability with `show bgp peer | limit peer transit-a | capabilities` before relying on it.
 
 ## Graceful Restart
 

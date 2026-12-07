@@ -371,9 +371,10 @@ An action that requires a peer identifies its target in two places.
 
 The flag keeps a handler from treating an omitted peer as a wildcard.
 A command can inherit the leaf from its parent, as `request peer teardown`
-inherits it from `request peer`. Each command sets the flag according to
-whether it requires a peer. A read can inherit the same leaf and leave the
-flag off.
+inherits it from `request peer`. Each action command sets the flag according to
+whether it requires a peer. Display commands (`show`, `monitor`) carry no
+mandatory selector leaf in the path (`R10`); they narrow after the pipe with
+`| limit <key> <val>`.
 <!-- source: internal/component/config/yang/command.go -- inheritArgDefs -->
 
 `RequiresSelector` is the guard of the leaf named `selector` and of no other:
@@ -502,32 +503,43 @@ A command that cannot support an operator MUST refuse it BY NAME. Silence tells
 the operator their intent was honored.
 
 A command can also own operations of its own. An owned operation runs in the
-handler rather than over the answer: `show bgp rib | peer 10.0.0.1` reaches the
-handler as the command `show bgp rib` with the declared operation `peer
-10.0.0.1`, and the line is never rewritten. A command takes an owned operation
-only while no generic one precedes it, and declares a generic's name only where
-the catalog lets it override that operator: every data operator, and never a
-format, paging, `save` or `log`, which are the answer's data format or its
-display. An override keeps the generic's argument contract and answer shape; an operation that
-means something else takes a name of its own. The daemon does the selecting, and only the
-matching rows cross the wire. What a command takes after the pipe, generic,
-override, own operation or alias, is one derivation (`PipeOperationsForCommand`):
-`show command help`, `ze help command --json` and Tab completion after `|` all
-read it, and a word it holds is refused when typed as an argument.
+handler rather than over the answer: `show bgp rib | limit peer 10.0.0.1`
+reaches the handler as the command `show bgp rib` with the declared operation
+`limit peer 10.0.0.1`, and the line is never rewritten. A command takes an owned
+operation only while no generic one precedes it, and declares a generic's name
+only where the catalog lets it override that operator: every data operator, and
+never a format, paging, `save` or `log`, which are the answer's data format or
+its display. An override keeps the generic's argument contract and answer shape;
+an operation that means something else takes a name of its own. The daemon does
+the selecting, and only the matching rows cross the wire. What a command takes
+after the pipe, generic, override, own operation or alias, is one derivation
+(`PipeOperationsForCommand`): `show command help`, `ze help command --json` and
+Tab completion after `|` all read it, and a word it holds is refused when typed
+as an argument.
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, CheckOverrideAnswer -->
 <!-- source: internal/component/command/pipe_filter.go -- PipeFilter, RegisterPipeFilters -->
 <!-- source: internal/component/command/pipe_operations.go -- PipeOperationsForCommand -->
 
-**An owned filter takes the name of the field it selects on.** `show bgp rib`
-owns `peer`, `family`, `prefix`, `path` and `community`, and each word names the
-thing the operator is choosing by. A generic word for "select one of these"
-teaches the operator a second name for a concept the field already names. L-6
-below records the one place this rule is under review.
+**Display narrowing uses the uniform keyed operator `| limit <key> <val>`, and
+full detail uses server-side `| extensive`.** Bare display commands (`show bgp
+peer`, `show interface`, `show l2tp session`) stop at the subject and enumerate
+all items in lightweight form, with no item selector before the pipe (`R10`).
+Each narrowing command declares `limit` with its registered YANG key names
+(`PipeFilter.Keys`, offered on Tab after `| limit `), so single-item and
+keyed selection takes one shape everywhere: `show bgp peer | limit peer edge1`,
+`show bgp rib | limit peer 10.0.0.1`, `show interface | limit name eth0`,
+`show interface | limit type bridge`, `show l2tp session | limit id 42`. Where
+a subject offers a richer detail view, the command declares `| extensive`
+(`ArgNone`) so the daemon gathers full fields only when asked (`show bgp peer |
+limit peer edge1 | extensive`, `show interface | limit name eth0 | extensive`)
+rather than using a `detail` subcommand. Domain-specific RIB attribute filters
+(`family`, `prefix`, `path`, `community`, `covering`, `exact`) remain owned
+filters beside `| limit peer <sel>`. L-6 records this settled ruling.
 
 **Each RIB reader declares its own set.** `show bgp rib` and
-`show bgp peer <selector> rib` declare one set, the scope words `received`,
-`advertised`, `sent` and `sent-received` included, because both read the same
-plugin command; the scope is a pipe operation, never a model leaf.
+`show bgp peer rib` declare one set (including `limit` with key `peer` and the
+scope words `received`, `advertised`, `sent` and `sent-received`), because both
+read the same plugin command; the scope is a pipe operation, never a model leaf.
 `show bgp rib protocol <protocol>` declares the same set without a scope,
 because a protocol's tables hold received routes only, so
 `show bgp rib protocol bmp | advertised` is refused with its valid set.
@@ -571,20 +583,28 @@ Answer these in order. Each one has a single correct answer from this page.
 1. Pick the verb from "Choosing the verb". Stop at the first Yes.
 2. Root the command at the object, which is the component or plugin that owns
    it (`command-namespacing.md`).
-3. Decide whether the command is a view or an action. A pipe can narrow the
-   answer to a view. An action names its target in the command itself, where
-   the model declares that argument.
+3. Decide whether the command is a view or an action. A view (`show`, `monitor`)
+   stops at the subject with no item selector in the path (`R10`), enumerates
+   all items bare in lightweight form, and declares `| limit <key> <val>` (with
+   registered `PipeFilter.Keys`) and optional `| extensive` via
+   `command.RegisterPipeFilters`. An action names its target in the command
+   itself, where the model declares that argument.
 4. For an action that requires a peer, register the handler with
    `RequiresSelector: true`. Declare the mandatory `selector` leaf where the
    operator types the peer, so every path and alias declares or inherits it.
    For an action on a member identified by `name`, `id` or another typed
-   keyword, make that leaf mandatory and leave the peer guard off.
+   keyword, make that leaf mandatory and leave the peer guard off. Never declare
+   `limit` or `extensive` on an action command.
 5. Declare every argument the handler reads as a YANG leaf.
 6. Answer with structured data satisfying `ResponseData`, never with formatted
    text, and refuse by name every operator the shape cannot support.
-7. Where the command enumerates the members of a set, spell that action `list`,
-   and place it where no operator-supplied value can occupy the same slot.
-8. Run `./le cli grammar`. Seven feeders check the result.
+7. Prefer bare `show <noun>` to enumerate all members of a subject in
+   lightweight form (never a `list` or `detail` subcommand beside an item
+   selector). Only where sibling verbs genuinely require an explicit enumeration
+   subcommand (`show env list`, `show data list`, `show fleet divergence list`),
+   spell that action `list`, and place it where no operator-supplied value can
+   occupy the same slot (`R11`).
+8. Run `./le cli grammar`. Seven feeders (R1-R11) check the result.
 
 ## Least surprise: what an operator already knows
 
@@ -644,8 +664,8 @@ system, and the 13 rows below hold them. The other 237 keep the promise.
 Three commands look like changers and are not. `show bgp irr check` reads the
 stored IRR state and refetching is `update irr asn`. `show system update`
 reads a stored status and the fetch is `update system firmware check`. `show
-policy test peer` runs the peer's filter chain over an operator-supplied UPDATE
-and installs nothing.
+policy test` runs the peer's filter chain (selected via `| limit peer <sel>`)
+over an operator-supplied UPDATE and installs nothing.
 <!-- source: internal/component/bgp/plugins/filter_irr/command.go -- showIRRCheck -->
 <!-- source: internal/plugins/update-cmd/cmd/show.go -- handleShowSystemUpdate -->
 <!-- source: internal/component/bgp/reactor/policy_dryrun.go -- PolicyDryRun -->
@@ -657,7 +677,7 @@ The read-verb rows are in the section above.
 
 | # | Command or symbol | The rule it breaks | Evidence |
 |---|-------------------|--------------------|----------|
-| T-3 | `show bgp peer list` | No slot accepts both a fixed keyword and an operator-supplied value. `container peer` declares a mandatory selector and `list` is a sibling container carrying `ze:inherit "none"`, so a peer named `list` is unreachable | `internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang`. Fix: `plan/release/fixes/spec-fixit-selector-narrows-through-a-pipe.md` |
+| T-3 | `show bgp peer list` (closed) | Resolved: `show bgp peer` is now the bare lightweight overview with no `leaf selector`, no `list`/`detail` subcommands, and zero `ze:inherit "none"` nodes in the merged YANG tree. Single-peer narrowing uses `\| limit peer <sel>`, full detail uses `\| extensive`, and `R10`/`R11` enforce the rule across all display commands | `internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang`, `internal/component/command/grammar/checker.go` (`R10`), `internal/component/command/grammar/positions.go` (`R11`) |
 | T-4 | `peer raw`, `peer update`, `peer announce`, `peer withdraw` | One object has one action root. These four sit at the top-level `peer` root while every other peer action sits under `request peer` | `internal/component/bgp/plugins/cmd/raw/yang/ze-raw-cmd.yang`. Fix: the same spec moves all four to `request peer <sel> <verb>` |
 | T-5 | `peer raw` arguments | Every argument a handler reads MUST be declared. The schema declares `selector` alone, and the handler reads a message type, an encoding and the data | `internal/component/bgp/plugins/cmd/raw/raw.go` `handleRaw` |
 | T-6 | `request peer <sel> clear soft` | One concept carries one name. It sends ROUTE-REFRESH for every negotiated family. `request peer <sel> refresh <family>` sends it for one. The word `clear` is also a root verb, used here as a leaf word | `internal/component/bgp/plugins/route_refresh/handler/clear_soft.go` `handleBgpPeerClearSoft`, beside `refresh.go` `handleRefresh` |
@@ -682,11 +702,11 @@ changed, and it is not a bug list.
 | # | Position | The surprise | Defense |
 |---|----------|--------------|---------|
 | L-1 | `resolve ping` and `resolve traceroute` | Every reference CLI has `ping` bare or under a diagnostics verb. No CLI uses `resolve` as a root verb, and `docs/guide/command-catalogue.md` states that Ze keeps universal diagnostics bare | Undefended, and half of it is now settled. Both commands emit packets, so the axis rules them out of a read verb and T-32 records that. What stays open is the ROOT they take: a bare diagnostic root matches every reference CLI, and `request` is what the residual test gives them |
-| L-2 | The peer selector carries no kind keyword | Every other Ze noun types its selector: `show interface name <n> detail`, `show l2tp session id <id>` | Earned. The bare form is the ExaBGP order an operator already types, and it is the order FRR publishes. Its cost is T-3, and the cost falls on enumerating actions alone |
+| L-2 | The action peer selector carries no kind keyword | Every other Ze action noun types its selector: `clear interface name <n> counters`, `request plugin restart name <n>` | Earned. The bare form is the ExaBGP order an operator already types, and it is the order FRR publishes. Display peer commands moved to `\| limit peer <sel>` (closing T-3), so the bare selector lives only on action commands (`request peer <sel> teardown`, `delete bgp peer <sel>`, `send bgp <sel> ...`) where every branch requires a peer |
 | L-3 | `delete` carries three roles | It removes a config tree node, a live kernel resource, AND a runtime-state key of the daemon's store (`delete data key`), so one word means three things | Earned, and stated in `verbs.go`. `create` has no config sense, so pairing it with a second deletion verb would add a word to carry no new meaning. The store key passes the same test: it existed and stops existing, so it takes `delete` before the residual `request` |
 | L-4 | `clear` never resets a session | All five reference CLIs reset a BGP session with `clear` or `reset` | Earned AS A RULE and NOT TRUE TODAY, and the two must not be read together. The rule keeps one meaning for `clear`. The cost is that an operator's first guess fails, and the error message has to carry them to `request peer <sel> teardown`. The tree breaks it in nine places, listed at T-21. So the first guess currently SUCCEEDS everywhere except BGP. That is worse than either answer alone, because the word means one thing in one protocol and another everywhere else. Until T-21 is closed this row states a target, not behavior |
 | L-5 | Rendering has no flag | Operators arriving from any of the five reach for a flag or a per-command keyword | Earned. Rendering belongs to the pipe layer on every command, so one operator set serves 363 commands and only the operator composes (`command-namespacing.md`) |
-| L-6 | The name of the narrowing operator is OPEN | `plan/release/fixes/spec-fixit-selector-narrows-through-a-pipe.md` proposes one operator named `limit` for every display command, which would replace the field-named `\| peer <sel>` on `show bgp rib`. That reading of `limit` disagrees with the rule above, and it disagrees with the word's other uses | Undecided, and Thomas decides. `limit` already means a numeric row cap in three Ze surfaces, in FRR (`bgp listen limit`, `prefix-limit`) and in BIRD (`babel limit`, merge-paths `limit`). Ze also ships `\| first <n>` and `\| last <n>` beside it |
+| L-6 | The narrowing operator is `\| limit <key> <val>` (settled 2026-11-24) | Replaces field-named `\| peer <sel>` on `show bgp rib` and path selectors across all Class S and Class K display commands with one uniform keyed operator `\| limit <key> <val>` naming the registered YANG key (`PipeFilter.Keys`, autocompleted on Tab after `\| limit `) | Settled by Thomas on 2026-11-24 (Q2, Q3, Q4) and 2026-12-06 (Q11): display commands stop at the subject, enumerate bare, narrow via `\| limit <key> <val>`, and request full detail via `\| extensive`; fleet-alarm page sizing uses `\| first <N>` so `limit` has one uniform meaning across every command |
 | L-7 | `request interface <name> up` and `down` (settled 2026-12-06) | The admin flag was ambiguous between `update` and `request` | Settled by Thomas on 2026-12-06 (`plan/records/ruling-no-request-interface-mutations.md`): interface admin state (`up`/`down`), MTU, MAC, and migration MUST be changed by editing configuration and committing, never via `request interface` commands. All five `request interface` commands are removed |
 | L-8 | `send` is a root verb | It is a thirteenth canonical verb, where every other change class sits under one of twelve | Settled by Thomas on 2026-09-05, in two words: "send bgp". The axis decides it. `request` changes the system, and `send` puts a message outside it, so a send is not a request. The price is one entry in `command.Verbs` and one row in its golden test. Authorization costs nothing. `IsReadOnlyPath` allowlists the read verbs and answers false for every verb it does not name, so a new root verb counts as writing by default. A profile then denies it through its `Edit` section default. That default is the ZERO value, because `Deny` is `Action = iota`. So a profile that declares a `run` block and no `edit` block refuses `send`, with no entry naming it. `builtinReadOnlyProfile` is not the mechanism, because it has no non-test caller: the one shipped path that builds a profile reads operator config YANG. `ping` and `traceroute` are root verbs in every reference CLI, and `send` sits beside them |
 

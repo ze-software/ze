@@ -24,9 +24,9 @@ $ ze-demo card topic-traffic failure
 $ ze-demo run showcase-lab control traffic burst
 $ ze cli -c 'show traffic usage name traffic0 | no-more'
 $ ze cli -c 'show traffic usage name traffic0 | no-more'
-$ ze cli -c 'show metrics name ze_traffic_usage_ingress_bytes_total label interface traffic0 label src_ip 10.77.0.2 | no-more'
-$ ze cli -c 'show metrics name ze_traffic_usage_ingress_port_bytes_total label interface traffic0 label dst_port 8080 label protocol tcp
-$ ze cli -c 'show metrics name ze_traffic_usage_ingress_port_bytes_total label interface traffic0 label dst_port 0 label protocol icmp
+$ ze cli -c 'show metrics label interface traffic0 label src_ip 10.77.0.2 | limit name ze_traffic_usage_ingress_bytes_total | no-more'
+$ ze cli -c 'show metrics label interface traffic0 label dst_port 8080 label protocol tcp | limit name ze_traffic_usage_ingress_port
+$ ze cli -c 'show metrics label interface traffic0 label dst_port 0 label protocol icmp | limit name ze_traffic_usage_ingress_port
 
 Fix: stop the senders and require cumulative totals to settle for two seconds within ten seconds, without resetting counters or replacing Ze.
 $ ze-demo card topic-traffic fix

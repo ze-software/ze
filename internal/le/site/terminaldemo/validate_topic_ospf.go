@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const ospfHelloDrops = "show metrics name ze_ospf_packets_dropped_total label interface frr0 label reason hello-interval"
+const ospfHelloDrops = "show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total"
 
 type networkOSPFDatabase struct {
 	Areas []struct {

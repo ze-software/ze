@@ -38,7 +38,7 @@ followed by one block per stored intermediate, plus the PKCS#8 private key.
 The block order is load-bearing. `tls.X509KeyPair` parses every CERTIFICATE
 block into `tls.Certificate.Certificate`, and TLS requires the sender's own
 certificate at index 0. The same shape is what
-`show pki certificate name <n> bundle pem` prints, so the served chain and the
+`show pki certificate bundle pem confirm | limit name <n>` prints, so the served chain and the
 displayed chain cannot disagree.
 
 ## Decision: a named certificate fails closed

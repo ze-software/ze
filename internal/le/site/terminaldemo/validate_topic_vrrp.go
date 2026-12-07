@@ -107,7 +107,7 @@ func observeTopicVRRPTracking(stage string) error {
 	default:
 		return fmt.Errorf("unknown VRRP stage %q", stage)
 	}
-	answer, err := networkJSON[[]networkVRRPInstance]("show vrrp interface name zeptrk0")
+	answer, err := networkJSON[[]networkVRRPInstance]("show vrrp interface | limit name zeptrk0")
 	if err != nil {
 		return err
 	}

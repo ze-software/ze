@@ -113,15 +113,16 @@ type publishedCommandArg struct {
 // publishedPipeOperation mirrors one entry of a catalog row's
 // `pipe-operations` list (internal/component/command, PipeOperationEntry).
 type publishedPipeOperation struct {
-	Name        string `json:"name"`
-	Source      string `json:"source"`
-	Argument    string `json:"argument"`
-	Available   string `json:"available"`
-	Class       string `json:"class,omitempty"`
-	Overridable bool   `json:"overridable,omitempty"`
-	LocalOnly   bool   `json:"local-only,omitempty"`
-	Description string `json:"description"`
-	Expansion   string `json:"expansion,omitempty"`
+	Name        string   `json:"name"`
+	Source      string   `json:"source"`
+	Argument    string   `json:"argument"`
+	Keys        []string `json:"keys,omitempty"`
+	Available   string   `json:"available"`
+	Class       string   `json:"class,omitempty"`
+	Overridable bool     `json:"overridable,omitempty"`
+	LocalOnly   bool     `json:"local-only,omitempty"`
+	Description string   `json:"description"`
+	Expansion   string   `json:"expansion,omitempty"`
 }
 
 // The sources a published pipe operation names.
@@ -133,9 +134,10 @@ const (
 )
 
 type publishedCommandPipe struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	TakesArg    bool   `json:"takes-arg,omitempty"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Keys        []string `json:"keys,omitempty"`
+	TakesArg    bool     `json:"takes-arg,omitempty"`
 }
 
 type publishedCommandOperator struct {
@@ -283,7 +285,7 @@ func (c *publishedCommand) Pipes() []publishedCommandPipe {
 		switch op.Source {
 		case pipeSourceOverride, pipeSourceCommand:
 			out = append(out, publishedCommandPipe{
-				Name: op.Name, Description: op.Description, TakesArg: op.Argument != "none",
+				Name: op.Name, Description: op.Description, Keys: op.Keys, TakesArg: op.Argument != "none",
 			})
 		default:
 			// A generic and an alias run nothing in the command's handler.
@@ -1097,8 +1099,17 @@ func validateGeneratedWikiCommandSurface(
 		expectedFilters := make([]string, 0, len(command.Pipes()))
 		for _, filter := range command.Pipes() {
 			rendered.Reset().Str("- ").Str(markdownCodeLiteral(filter.Name))
-			if filter.TakesArg {
-				rendered.Byte(' ').Str(markdownCodeLiteral("<value>"))
+			switch len(filter.Keys) {
+			case 0:
+				if filter.TakesArg {
+					rendered.Byte(' ').Str(markdownCodeLiteral("<value>"))
+				}
+			case 1:
+				rendered.Byte(' ').Str(markdownCodeLiteral(filter.Keys[0])).
+					Byte(' ').Str(markdownCodeLiteral("<value>"))
+			default:
+				rendered.Byte(' ').Str(markdownCodeLiteral("<" + strings.Join(filter.Keys, "|") + ">")).
+					Byte(' ').Str(markdownCodeLiteral("<value>"))
 			}
 			rendered.Str(" -- ").Str(markdownLiteralProse(filter.Description))
 			expectedFilters = append(expectedFilters, rendered.String())
@@ -3795,7 +3806,6 @@ func validatePrimaryCommandContract(
 		))
 	}
 
-	var marker textbuf.Buffer
 	issues = append(issues, compareHTMLLabeledValue(
 		path,
 		command.Path,
@@ -3827,12 +3837,8 @@ func validatePrimaryCommandContract(
 
 	expectedFilters := make([]renderedCommandFilterDetail, 0, len(command.Pipes()))
 	for _, filter := range command.Pipes() {
-		marker.Reset().Str(filter.Name)
-		if filter.TakesArg {
-			marker.Str(" <value>")
-		}
 		expectedFilters = append(expectedFilters, renderedCommandFilterDetail{
-			identity:    normalizeRenderedHTMLText(marker.String()),
+			identity:    normalizeRenderedHTMLText(commandPipeDisplayName(filter)),
 			description: normalizeRenderedHTMLText(filter.Description),
 		})
 	}
@@ -4188,7 +4194,6 @@ func validatePrimaryMarkdownContract(
 		))
 	}
 
-	var marker textbuf.Buffer
 	issues = append(issues, compareCommandNamedGroups(
 		path, command.Path, "answer shape", splitNonEmpty(command.AnswerShape, "\x00"),
 		commandMarkdownGroups(row, "Answer shape"),
@@ -4216,12 +4221,8 @@ func validatePrimaryMarkdownContract(
 	// commandMirrorPipes), so they are read with the detail mirror's parsers.
 	expectedFilters := make([]renderedCommandFilterDetail, 0, len(command.Pipes()))
 	for _, filter := range command.Pipes() {
-		marker.Reset().Str(filter.Name)
-		if filter.TakesArg {
-			marker.Str(" <value>")
-		}
 		expectedFilters = append(expectedFilters, renderedCommandFilterDetail{
-			identity:    normalizeMarkdownCodeSpan(marker.String()),
+			identity:    normalizeMarkdownCodeSpan(commandPipeDisplayName(filter)),
 			description: normalizedCommandMarkdownDetailValue(filter.Description),
 		})
 	}
@@ -5407,7 +5408,6 @@ func validateEquivalentCommandContract(
 	}
 	issues = append(issues,
 		validateEquivalentHTMLPipeTerms(path, commandNode, command)...)
-	var marker textbuf.Buffer
 	issues = append(issues, compareHTMLLabeledValue(
 		path,
 		command.Path,
@@ -5439,12 +5439,8 @@ func validateEquivalentCommandContract(
 	}
 	expectedFilters := make([]renderedCommandFilterDetail, 0, len(command.Pipes()))
 	for _, filter := range command.Pipes() {
-		marker.Reset().Str(filter.Name)
-		if filter.TakesArg {
-			marker.Str(" <value>")
-		}
 		expectedFilters = append(expectedFilters, renderedCommandFilterDetail{
-			identity:    normalizeRenderedHTMLText(marker.String()),
+			identity:    normalizeRenderedHTMLText(commandPipeDisplayName(filter)),
 			description: normalizeRenderedHTMLText(filter.Description),
 		})
 	}
@@ -5768,7 +5764,6 @@ func validateEquivalentMarkdownContract(
 		return issues
 	}
 	content = commandContent
-	var marker textbuf.Buffer
 	issues = append(issues, compareCommandNamedGroups(
 		path, command.Path, "registry path", []string{command.Path},
 		equivalentMarkdownVisibleGroups(content, "Registry path"),
@@ -5804,12 +5799,8 @@ func validateEquivalentMarkdownContract(
 	}
 	expectedFilters := make([]renderedCommandFilterDetail, 0, len(command.Pipes()))
 	for _, filter := range command.Pipes() {
-		marker.Reset().Str(filter.Name)
-		if filter.TakesArg {
-			marker.Str(" <value>")
-		}
 		expectedFilters = append(expectedFilters, renderedCommandFilterDetail{
-			identity:    normalizeMarkdownCodeSpan(marker.String()),
+			identity:    normalizeMarkdownCodeSpan(commandPipeDisplayName(filter)),
 			description: normalizedCommandMarkdownDetailValue(filter.Description),
 		})
 	}

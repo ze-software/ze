@@ -27,7 +27,7 @@ ze# show | compare
 ze# commit now
 $ ze cli -c 'show ospf neighbor detail | no-more'
 $ ze cli -c 'show ospf interface detail | no-more'
-$ ze cli -c 'show metrics name ze_ospf_packets_dropped_total label interface frr0 label reason hello-interval | no-more'
+$ ze cli -c 'show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more'
 $ ze cli -c 'show ospf route | no-more'
 
 Fix: commit interval 10, require all three protocol observations again, and print the unchanged shown PID.

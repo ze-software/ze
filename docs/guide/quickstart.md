@@ -206,7 +206,7 @@ Run these commands in the same shell. If a listener is still starting, inspect
 the log files and retry the command after it is ready.
 
 ```bash
-ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer list"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer"
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp rib | received"
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show bgp rib | received"
 ```
@@ -456,10 +456,10 @@ In another terminal:
 ./ze status
 
 # List peers
-./ze cli -c "show bgp peer list"
+./ze cli -c "show bgp peer"
 
 # Show peer details
-./ze cli -c "show bgp peer test-peer detail"
+./ze cli -c "show bgp peer | limit peer test-peer | extensive"
 
 # Watch live events (streams until Ctrl-C)
 ./ze cli -c "monitor event"

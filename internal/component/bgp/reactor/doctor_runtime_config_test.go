@@ -60,7 +60,7 @@ func TestBGPRuntimeDefaultOriginateRefusal(t *testing.T) {
 	assert.Equal(t, CodeDoctorBGPDefaultOriginateNotSent, rows[0].Code)
 	assert.Contains(t, rows[0].Message, "10.0.0.2")
 	assert.Contains(t, rows[0].Message, "ipv4/unicast")
-	assert.Equal(t, "ze show bgp peer 10.0.0.2 detail", rows[0].Fix)
+	assert.Equal(t, "ze show bgp peer | limit peer 10.0.0.2 | extensive", rows[0].Fix)
 	assert.Empty(t, conn.written())
 
 	peer.settings.LocalAddress = netip.MustParseAddr("10.0.0.1")
@@ -103,7 +103,7 @@ func TestBGPRuntimeKeepsDifferentDefaultOriginateCause(t *testing.T) {
 	peer.settings.LocalAddress = netip.MustParseAddr("2001:db8::1")
 	rows := read()
 	require.Len(t, rows, 1)
-	assert.Equal(t, "ze show bgp peer 10.0.0.2 detail", rows[0].Fix)
+	assert.Equal(t, "ze show bgp peer | limit peer 10.0.0.2 | extensive", rows[0].Fix)
 	peer.settings.LocalAddress = netip.MustParseAddr("10.0.0.1")
 	assert.Empty(t, read())
 	peer.settings.DefaultOriginateFilter["ipv4/unicast"] = "different"

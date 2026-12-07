@@ -290,9 +290,9 @@ whatever route supplied the declaration.
 
 A value leaf is offered by its keyword, except when the keyword repeats the
 command's own last path word. The dispatcher binds the word typed after that
-path word to the leaf of the same name, so after `show vpn ipsec peer name `
-Tab offers the peer names and never a second `name`. Offering it built
-`show vpn ipsec peer name name`, which ran with the keyword as the peer name.
+path word to the leaf of the same name, so after `clear interface name `
+Tab offers the interface names and never a second `name`. Offering it built
+`clear interface name name`, which ran with the keyword as the interface name.
 A flag and a positional-only leaf are not bound by the path word, and keep
 their keyword.
 <!-- source: internal/component/command/completer.go -- matchChildren, valueFollowsPathWord -->

@@ -162,7 +162,7 @@ every AS number as `X.Y`.
 The leaf reaches every surface an operator reads an AS number on:
 
 - the route rows of `show bgp rib`
-- the peer rows of `show bgp` and `show bgp peer detail`
+- the peer rows of `show bgp`, `show bgp peer`, and `show bgp peer | extensive`
 - the ROA and ASPA rows of `show bgp rpki`
 - the `show bgp irr` rows
 - the CLI dashboard

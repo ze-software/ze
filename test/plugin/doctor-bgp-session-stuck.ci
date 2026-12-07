@@ -4,7 +4,7 @@
 # Exercises: the reactor dials 127.0.0.1 on a port nothing listens on, so the
 # session stays outside Established -> sessionHealth's stuck timer (shortened to
 # 2s by ze.test.bgp.session-stuck-timeout) -> report.RaiseWarningFix under
-# doctor-bgp-session-stuck with fix `ze show bgp peer 127.0.0.1 detail` -> recent-events
+# doctor-bgp-session-stuck with fix `ze show bgp peer | limit peer 127.0.0.1 | extensive` -> recent-events
 # (the code is a registered event code) -> show doctor via dispatch-command.
 # The compiled test plugin polls `show doctor` until the row is there, then
 # asserts its subject and its fix.

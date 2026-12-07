@@ -178,9 +178,9 @@ func checkTopicTrafficUsage() error {
 		return err
 	}
 	for _, command := range []string{
-		"show metrics name ze_traffic_usage_ingress_bytes_total label interface traffic0 label src_ip 10.77.0.2",
-		"show metrics name ze_traffic_usage_ingress_port_bytes_total label interface traffic0 label dst_port 8080 label protocol tcp",
-		"show metrics name ze_traffic_usage_ingress_port_bytes_total label interface traffic0 label dst_port 0 label protocol icmp",
+		"show metrics label interface traffic0 label src_ip 10.77.0.2 | limit name ze_traffic_usage_ingress_bytes_total",
+		"show metrics label interface traffic0 label dst_port 8080 label protocol tcp | limit name ze_traffic_usage_ingress_port_bytes_total",
+		"show metrics label interface traffic0 label dst_port 0 label protocol icmp | limit name ze_traffic_usage_ingress_port_bytes_total",
 	} {
 		if err := awaitNetworkObservation("traffic exported metric", 5*time.Second, func() error {
 			value, err := networkMetric(command)

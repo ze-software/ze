@@ -471,7 +471,7 @@ Ze's runtime kernel. The stock Alpine kernel has no `CONFIG_PPPOE`.
 |---------|-------------|
 | `show pppoe` | Subsystem summary |
 | `show pppoe sessions` | List active sessions |
-| `show pppoe session <sid>` | Show one session |
+| `show pppoe session \| limit id <sid>` | Show one session |
 | `show pppoe statistics` | Per-interface counters |
 | `show pppoe interfaces` | Configured access interfaces |
 

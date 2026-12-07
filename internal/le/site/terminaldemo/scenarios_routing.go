@@ -148,7 +148,7 @@ func policyTransitConnections() (uint32, error) {
 	if err := requireTransitConnectionLog(); err != nil {
 		return 0, err
 	}
-	document, err := showcaseCLI("show bgp peer detail transit | json | no-more")
+	document, err := showcaseCLI("show bgp peer | limit peer transit | extensive | json | no-more")
 	if err != nil {
 		return 0, err
 	}
@@ -250,7 +250,7 @@ func awaitTopicIRR(stage string) error {
 }
 
 func requireIRRState(asSet string, accepted bool) error {
-	peers, err := showcaseCLI("show bgp peer list | json | no-more")
+	peers, err := showcaseCLI("show bgp peer | json | no-more")
 	if err != nil {
 		return err
 	}

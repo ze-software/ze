@@ -16,7 +16,7 @@ AS_PATH carries one of them is dropped and the session stays up.
 <!-- source: internal/component/bgp/plugins/filter_path_asn/yang/ze-filter-path-asn.yang -- the config schema -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/curated.go -- curatedNetwork, curatedTransitFree, curatedLookup -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/register_completion.go -- curatedASNValues, curatedASNHelp -->
-<!-- source: internal/component/bgp/plugins/filter_path_asn/command.go -- handleCommand, showRejectASN, showRejectASNName, showKnownTransitFree, countAttachments, statementLists -->
+<!-- source: internal/component/bgp/plugins/filter_path_asn/command.go -- handleCommand, showRejectASN, limitNameFromPipe, showKnownTransitFree, countAttachments, statementLists -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/register_command.go -- the wire methods, the forwarders and the pipe shapes -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- rejectCounter, rejectSlot -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/yang/ze-filter-path-asn-cmd.yang -- the command tree -->

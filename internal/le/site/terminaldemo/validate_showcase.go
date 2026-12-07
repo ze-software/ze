@@ -73,7 +73,7 @@ func validateShowcaseLab() (err error) {
 func awaitShowcasePeers(environ []string, names ...string) error {
 	var last error
 	for range 300 {
-		answer, err := cli(environ, "show bgp peer list | json | no-more")
+		answer, err := cli(environ, "show bgp peer | json | no-more")
 		if err == nil {
 			err = requireShowcasePeers(answer, names)
 		}

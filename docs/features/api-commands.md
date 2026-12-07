@@ -6,16 +6,16 @@ Commands sent through `ze cli`, `ze cli -c`, `ze show`, or process stdin.
 
 | Command | Description |
 |---------|-------------|
-| `show bgp peer list` | List peers (brief) |
-| `show bgp peer <sel> detail` | Show peer details and statistics |
+| `show bgp peer` | List peers (brief; narrow with `\| limit peer <sel>`) |
+| `show bgp peer \| extensive` | Show peer details and statistics (narrow with `\| limit peer <sel>`) |
 | `request peer <addr> teardown <code>` | Graceful session closure with NOTIFICATION |
 | `create bgp peer <addr> asn <asn>` | Add a peer to the running daemon |
 | `delete bgp peer <name>` | Remove peer |
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <addr> pause` | Pause reading from peer (flow control) |
 | `request peer <addr> resume` | Resume reading from peer |
-| `show bgp peer <addr> detail \| capabilities` | Show negotiated capabilities (also `show bgp \| capabilities`) |
-| `show bgp peer <addr> detail \| statistics` | Show per-peer update statistics with rates (also `show bgp \| statistics`) |
+| `show bgp peer \| limit peer <addr> \| capabilities` | Show negotiated capabilities (also `show bgp \| capabilities`) |
+| `show bgp peer \| limit peer <addr> \| statistics` | Show per-peer update statistics with rates (also `show bgp \| statistics`) |
 | `show bgp` | BGP summary table with statistics |
 
 Read commands can select peers by IP, name, ASN (`as65001`), glob (`192.168.*.*`), exclusion (`!addr`, `!as65001`), or `*` for all peers. Teardown, pause, resume and deletion take one peer. They refuse `*`, exclusions and selectors that match multiple peers. Tab completion for peer selectors is available in `ze show` and `ze cli` when the daemon is running.
@@ -39,8 +39,8 @@ NLRI operations: `add`, `del`, `eor` per address family.
 
 | Command | Description |
 |---------|-------------|
-| `show bgp rib \| received [\| peer <selector>] [\| family <family>]` | Show Adj-RIB-In |
-| `show bgp rib \| sent [\| peer <selector>] [\| family <family>]` | Show Adj-RIB-Out |
+| `show bgp rib \| received [\| limit peer <selector>] [\| family <family>]` | Show Adj-RIB-In |
+| `show bgp rib \| sent [\| limit peer <selector>] [\| family <family>]` | Show Adj-RIB-Out |
 | `clear bgp rib in <selector>` | Clear Adj-RIB-In (`*` for all peers) |
 | `clear bgp rib out <selector> [family <family>]` | Resend Adj-RIB-Out (`*` for all peers) |
 | `request bgp rib inject <peer> <family> <prefix> [attrs...]` | Insert route into Adj-RIB-In (no live session needed) |

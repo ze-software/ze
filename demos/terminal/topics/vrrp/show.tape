@@ -8,7 +8,7 @@ Show
 Type "ze-demo card topic-vrrp proof"
 Enter
 Sleep 3s
-Type "ze cli -c 'show vrrp interface name zeptrk0 | no-more'"
+Type "ze cli -c 'show vrrp interface | limit name zeptrk0 | no-more'"
 Enter
 Sleep 2s
 Type "ip -br address show"
@@ -29,7 +29,7 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show vrrp interface name zeptrk0 | no-more'"
+Type "ze cli -c 'show vrrp interface | limit name zeptrk0 | no-more'"
 Enter
 Sleep 2s
 Type "ip link show zetrk1"
@@ -53,7 +53,7 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show vrrp interface name zeptrk0 | no-more'"
+Type "ze cli -c 'show vrrp interface | limit name zeptrk0 | no-more'"
 Enter
 Sleep 2s
 Type "ip -br address show"
@@ -77,7 +77,7 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show vrrp interface name zeptrk0 | no-more'"
+Type "ze cli -c 'show vrrp interface | limit name zeptrk0 | no-more'"
 Enter
 Sleep 2s
 Type "ip -n showcase-vrrp -br address show"
@@ -92,7 +92,7 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show vrrp interface name zeptrk0 | no-more'"
+Type "ze cli -c 'show vrrp interface | limit name zeptrk0 | no-more'"
 Enter
 Sleep 2s
 Type "ze cli -c 'show vrrp statistics | no-more'"

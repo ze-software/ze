@@ -44,7 +44,7 @@ ze# exit
 ze> exit
 
 $ ze-demo card topic-ipsec diagnosis
-$ ze cli -c 'show vpn ipsec peer name responder | no-more'
+$ ze cli -c 'show vpn ipsec peer | limit name responder | no-more'
 $ ze cli -c 'show log recent level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more'
 $ ze cli -c 'show vpn ipsec dataplane sa | yaml | no-more'
 $ ze cli -c 'show vpn ipsec dataplane drift | yaml | no-more'

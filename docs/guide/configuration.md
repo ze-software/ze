@@ -787,7 +787,7 @@ The leaf changes the text alone. The wire value is the same 4-octet number
 The notation reaches every AS number an operator reads:
 
 - `show bgp rib`
-- `show bgp` and `show bgp peer detail`
+- `show bgp`, `show bgp peer`, and `show bgp peer | extensive`
 - `show bgp rpki roa` and `show bgp rpki aspa`
 - `show bgp irr`
 - the CLI dashboard

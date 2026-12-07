@@ -57,7 +57,7 @@ Sleep 2s
 Type "ze cli -c 'show ospf interface detail | no-more'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show metrics name ze_ospf_packets_dropped_total label interface frr0 label reason hello-interval | no-more'"
+Type "ze cli -c 'show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more'"
 Enter
 Sleep 2s
 Type "ze cli -c 'show ospf route | no-more'"

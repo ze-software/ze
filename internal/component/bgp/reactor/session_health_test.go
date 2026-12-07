@@ -415,7 +415,7 @@ func TestBGPRaiseCarriesFix(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 	const addr = "192.0.2.1"
-	const peerFix = "ze show bgp peer " + addr + " detail"
+	const peerFix = "ze show bgp peer | limit peer " + addr + " | extensive"
 	const maximumFix = "set bgp peer peer1 session family ipv4/unicast prefix maximum <n>"
 
 	clk := newTestClock()

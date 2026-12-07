@@ -105,7 +105,7 @@ type topicIPsecPeer struct {
 }
 
 func readTopicIPsecPeer() (topicIPsecPeer, error) {
-	answer, err := showcaseCLI("show vpn ipsec peer name responder | json | no-more")
+	answer, err := showcaseCLI("show vpn ipsec peer | limit name responder | json | no-more")
 	if err != nil {
 		return topicIPsecPeer{}, err
 	}

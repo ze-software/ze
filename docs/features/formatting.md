@@ -51,10 +51,10 @@ also be set permanently through YANG config.
 Append `| <operator>` to a command that answers with data, shell-like:
 
 ```
-show bgp peer list | table
-show bgp peer list | json compact
+show bgp peer | table
+show bgp peer | json compact
 show bgp rib | match established
-show bgp peer list | first 5
+show bgp peer | first 5
 ```
 
 A chain takes one format operator: `json`, `ndjson`, `table`, `text`, `yaml`
@@ -104,7 +104,7 @@ still apply `resolve` and `origin` to their legend addresses through the shared
 ### Scripting against the daemon: `| raw`
 
 The SSH exec channel is two surfaces at once. An operator running
-`ssh <host> 'show bgp peer list'` gets the format `environment cli format
+`ssh <host> 'show bgp peer'` gets the format `environment cli format
 default` names. A program that parses the answer wants the data behind that
 rendering, and it must not change the day an operator changes the default.
 
@@ -112,7 +112,7 @@ rendering, and it must not change the day an operator changes the default.
 byte for byte, so it is the stable contract for a script:
 
 ```
-ssh ze-host 'show bgp peer list | raw'
+ssh ze-host 'show bgp peer | raw'
 ```
 
 `| json` is a renderer, not this. It unwraps a single-key object holding an
@@ -146,10 +146,10 @@ operators to any captured JSON via `ze pipe`:
 
 ```
 ze show host cpu | ze pipe table
-ze show bgp peer list | ze pipe match established
-ze show bgp peer list | ze pipe count
-ze show bgp peer list | ze pipe yaml
-ze show bgp peer list | ze pipe first 5
+ze show bgp peer | ze pipe match established
+ze show bgp peer | ze pipe count
+ze show bgp peer | ze pipe yaml
+ze show bgp peer | ze pipe first 5
 ```
 
 `ze pipe` reads stdin (up to 256 MB), applies the pipe chain given as
@@ -284,7 +284,7 @@ A nineteen-column table answers many questions at once. `| display` cuts it to
 the question you asked:
 
 ```
-show bgp peer list | display state name
+show bgp peer | display state name
 ```
 
 Those two columns render, in that order, and no other column does. Press Tab
@@ -293,9 +293,9 @@ after `| display` and the CLI offers the field names the command declared.
 `| fill` brings the rest back, behind what you displayed:
 
 ```
-show bgp peer list | display state | fill          # then the command's own order
-show bgp peer list | display state | fill alpha    # then by field name
-show bgp peer list | fill alpha reverse            # every column, reverse by name
+show bgp peer | display state | fill          # then the command's own order
+show bgp peer | display state | fill alpha    # then by field name
+show bgp peer | fill alpha reverse            # every column, reverse by name
 ```
 
 | Written | The remaining columns come back |
@@ -328,7 +328,7 @@ the answer you asked for. The sequence of JSON keys carries no meaning for a
 program, so it stays alphabetical.
 
 ```
-show bgp peer list | display state name | json     # two fields per peer
+show bgp peer | display state name | json     # two fields per peer
 ```
 
 <!-- source: internal/component/command/pipe_columns.go -- parseDisplay, parseFill, applyDisplaySelect -->
@@ -393,7 +393,7 @@ rib`, for example, adds:
 |--------|-------------|
 | `received` / `advertised` (`sent` is another spelling) / `sent-received` | Select the Adj-RIB-In side, the Adj-RIB-Out side, or both (the default) |
 | `candidates` | Select accepted BGP paths and local origination contributions. A local row identifies the destination to which its origination applies |
-| `peer <selector>` | Filter by peer |
+| `limit peer <selector>` | Narrow to routes for matching peer(s) |
 | `family <afi/safi>` | Filter by address family |
 | `prefix <pattern>` | Filter by prefix |
 | `covering <address>` / `exact <prefix>` | Received routes whose prefix contains the address, or of exactly that prefix |
@@ -415,9 +415,9 @@ the command as its declared operations before it runs, rather than filtering
 output afterward. The command line is never rewritten: typing one as an
 argument (`show bgp rib received count`) is refused with the pipe form as the
 fix. A command filter comes before the first generic operator:
-`show bgp rib | table | peer 10.0.0.1` is refused with the reordered line, and
+`show bgp rib | table | limit peer 10.0.0.1` is refused with the reordered line, and
 `count`, `first`, `last` or `match` typed after a generic operator runs as the
-generic over the answer in hand. `show bgp rib | peer 10.0.0.1 | count` counts only that peer's
+generic over the answer in hand. `show bgp rib | limit peer 10.0.0.1 | count` counts only that peer's
 routes in the RIB iterator. It does not serialize every route and count the
 answer. Both kinds run in the daemon. A generic pipe filters what the command
 already produced. A command filter stops it being produced. The `path`

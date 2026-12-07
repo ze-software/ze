@@ -9,11 +9,11 @@ Ze provides an interactive CLI and single-command execution for runtime queries 
 ## Usage
 
 ```bash
-ze cli                              # Interactive CLI with tab completion
-ze cli -c "show bgp peer list"              # Execute single command and exit
-ze show bgp peer upstream1 detail           # Read-only query (safe for scripts)
-ze cli -c "request peer upstream1 teardown 2" # One-shot command (full access)
-ze start --cli                              # Start the daemon and attach a console
+ze cli                                                          # Interactive CLI with tab completion
+ze cli -c "show bgp peer"                                       # Execute single command and exit
+ze cli -c "show bgp peer | limit peer upstream1 | extensive"    # Read-only query (safe for scripts)
+ze cli -c "request peer upstream1 teardown 2"                   # One-shot command (full access)
+ze start --cli                                                  # Start the daemon and attach a console
 ```
 
 ### Modes
@@ -90,15 +90,15 @@ what `show | blame` reports for the changes the console commits.
 
 | Command | Description |
 |---------|-------------|
-| `show bgp peer list` | List all peers (brief) |
-| `show bgp peer <sel> detail` | Show peer details and statistics |
+| `show bgp peer` | List all peers (brief; narrow with `\| limit peer <sel>`) |
+| `show bgp peer \| extensive` | Show peer details and statistics (narrow with `\| limit peer <sel>`) |
 | `request peer <sel> teardown <code>` | Graceful session closure with NOTIFICATION |
 | `delete bgp peer <name>` | Remove peer |
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <sel> pause` | Pause reading from peer (flow control) |
 | `request peer <sel> resume` | Resume reading from peer |
-| `show bgp peer <sel> detail \| capabilities` | Show negotiated capabilities (also `show bgp \| capabilities`) |
-| `show bgp peer <sel> detail \| statistics` | Show per-peer update statistics with rates (also `show bgp \| statistics`) |
+| `show bgp peer \| limit peer <sel> \| capabilities` | Show negotiated capabilities (also `show bgp \| capabilities`) |
+| `show bgp peer \| limit peer <sel> \| statistics` | Show per-peer update statistics with rates (also `show bgp \| statistics`) |
 | `show bgp` | BGP summary table |
 
 **Peer selector:** `*` (all), exact IP, glob patterns (`192.168.*.*`), exclusion (`!addr`), or peer name.
@@ -110,8 +110,8 @@ what `show | blame` reports for the changes the console commits.
 |---------|-------------|
 | `send bgp <sel> update text <attrs> (nlri | mp <family>) <op> <prefix>` | Text-format UPDATE |
 | `send bgp <sel> update hex <hex>` | Hex-format UPDATE |
-| `show bgp rib \| received [\| peer <selector>] [\| family <family>]` | Show Adj-RIB-In |
-| `show bgp rib \| advertised [\| peer <selector>] [\| family <family>]` | Show Adj-RIB-Out |
+| `show bgp rib \| received [\| limit peer <selector>] [\| family <family>]` | Show Adj-RIB-In |
+| `show bgp rib \| advertised [\| limit peer <selector>] [\| family <family>]` | Show Adj-RIB-Out |
 | `show bgp rib \| received \| covering <address>` | Show every received route whose prefix contains the address, most specific first within each peer (IPv4 and IPv6 prefix families) |
 | `show bgp rib \| received \| exact <prefix>` | Show the received routes of exactly that prefix, every ADD-PATH path of it, from every selected peer (IPv4 and IPv6 prefix families) |
 | `show bgp rib \| path <pattern>` | Show the routes whose AS path matches the pattern: AS numbers joined by commas, with `^` first to tie them to the start of the path and `$` last to tie them to its end |

@@ -179,7 +179,7 @@ func requireIRRRoutes(document string, accepted bool) error {
 // The control calls this while the previous fixture is stopped, before starting
 // its successor. A cleared RIB and departed session fence retained control routes.
 func requireIRRCustomerCleared() error {
-	document, err := showcaseCLI("show bgp peer detail customer | json | no-more")
+	document, err := showcaseCLI("show bgp peer | limit peer customer | extensive | json | no-more")
 	if err != nil {
 		return err
 	}
@@ -250,7 +250,7 @@ func requireIRRCustomerStarted() error {
 	if err := requireAll(string(data), "sending route 10.0.1.0/24 origin-as=65001", "sending route 192.0.2.0/24 origin-as=65001"); err != nil {
 		return err
 	}
-	peers, err := showcaseCLI("show bgp peer list | json | no-more")
+	peers, err := showcaseCLI("show bgp peer | json | no-more")
 	if err != nil {
 		return err
 	}

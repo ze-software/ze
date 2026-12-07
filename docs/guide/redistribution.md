@@ -707,7 +707,7 @@ ze doctor
 If BGP cannot announce or withdraw a redistributed route, the log and the
 orchestrator's report bus record `doctor-bgp-redistribution`. `ze show errors`
 and the recent-events doctor check retain the failed operation, exact route,
-peer selector and original cause. Run `ze show bgp peer list`, restore the named
+peer selector and original cause. Run `ze show bgp peer`, restore the named
 session, negotiated family or `send [ update ]` grant, then retry the source
 change or its replay. These are bounded incident records; later success does
 not rewrite an earlier failed operation. When an announcement reaches no peer

@@ -71,7 +71,7 @@ func TestPolicyDryRunSimulationRefusals(t *testing.T) {
 		require.Error(t, err, "%+v", test)
 		require.Nil(t, result)
 		require.Contains(t, err.Error(), "route-kind")
-		require.Contains(t, err.Error(), "fix: ze help show policy test peer")
+		require.Contains(t, err.Error(), "fix: ze help show policy test")
 	}
 	result, err := api.PolicyDryRun(peer.sourceOwner, directionImport, "", dryRunUpdateBody(t), true, "")
 	require.NoError(t, err)

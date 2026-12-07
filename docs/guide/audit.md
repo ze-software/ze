@@ -13,7 +13,7 @@ Ze keeps a local structured audit log for operator actions that change state or 
 | `daemon-reload` | SIGHUP, and `request reload` through the daemon on any surface |
 | `data-key-change` | `delete data key` and `update data key` through the daemon on any surface, which `ze data rm` and `ze data write` also send while ze runs |
 | `data-config-import` | `update data config` through the daemon on any surface, which `ze data import` also sends while ze runs. The detail holds the name and the placeholder in place of the content |
-| `pki-private-key-export` | `show pki certificate name <name> bundle pem confirm` through the daemon on any surface. Records `success`, `denied` (authorization refusal or missing `confirm`), and `error` outcomes with redacted command detail and zero private-key bytes |
+| `pki-private-key-export` | `show pki certificate bundle pem confirm \| limit name <name>` through the daemon on any surface. Records `success`, `denied` (authorization refusal or missing `confirm`), and `error` outcomes with redacted command detail and zero private-key bytes |
 | `auth-fail` | SSH, web, REST, gRPC, gNMI (`gnmi`), looking glass (`looking-glass`), MCP. Records the attempted username for named-user logins and an empty actor for shared-secret refusals; password and secret bytes are never written to the audit log |
 
 Each entry has `timestamp`, `actor`, `remote-addr`, `surface`, `action`, `detail`, and `outcome` fields. `detail` carries the config diff for commit and discard records when Ze has one.
@@ -153,7 +153,7 @@ ze show fleet audit | device edge-01 | json compact
 ### Per-Device Authorization
 
 To read fleet audit rows, a user profile must allow both `show fleet audit` and
-`show fleet device name <device>` for each device the user can inspect. Ze
+`show fleet device | limit name <device>` for each device the user can inspect. Ze
 enforces per-device authorization before it applies pipe filters or counts. A
 restricted user never sees rows for unauthorized devices or hub-wide events.
 Filtering by a denied device returns the same empty result as an unknown device.

@@ -439,7 +439,7 @@ type pendingRefusalReport struct {
 }
 
 func (row pendingRefusalReport) check(command, endpoint string) error {
-	if row.Fix != "ze show bgp peer list" {
+	if row.Fix != "ze show bgp peer" {
 		return fmt.Errorf("%s refusal has wrong fix: %+v", command, row)
 	}
 	for _, text := range []string{"write NOTIFICATION", "input/output error"} {

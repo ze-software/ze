@@ -478,8 +478,15 @@ func renderCommandLLMS(commands []publishedCommand) []byte {
 }
 
 func commandPipeDisplayName(pipe publishedCommandPipe) string {
-	if pipe.TakesArg {
-		return pipe.Name + " <value>"
+	switch len(pipe.Keys) {
+	case 0:
+		if pipe.TakesArg {
+			return pipe.Name + " <value>"
+		}
+		return pipe.Name
+	case 1:
+		return pipe.Name + " " + pipe.Keys[0] + " <value>"
+	default:
+		return pipe.Name + " <" + strings.Join(pipe.Keys, "|") + "> <value>"
 	}
-	return pipe.Name
 }

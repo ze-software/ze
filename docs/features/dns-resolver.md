@@ -371,7 +371,7 @@ The DNS cache can be inspected and managed at runtime via CLI commands.
 ```
 show dns cache stats                            # Hit/miss/eviction counters + rates
 show dns cache list                             # All non-expired entries (sorted by TTL)
-show dns cache record example.com               # Entries for a specific name
+show dns cache record | limit name example.com  # Entries for a specific name
 ```
 
 **Clearing:**

@@ -813,7 +813,7 @@ It follows the FRR neighbor to Full, finds that router's Router-LSA, and
 checks the route to `10.255.1.2/32`. A live change to Hello interval 20
 deliberately disagrees with FRR's interval 10. Inspect the current timers
 with `show ospf interface detail` and the actual rejection reason with
-`show metrics name ze_ospf_packets_dropped_total label interface frr0 label reason hello-interval`.
+`show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total`.
 Restoring interval 10 must restore the adjacency and route in the same process.
 <!-- source: internal/le/site/terminaldemo/validate_topic_ospf.go -- checkTopicOSPF -->
 

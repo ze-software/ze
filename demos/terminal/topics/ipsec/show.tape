@@ -64,7 +64,7 @@ Type "ze-demo card topic-ipsec diagnosis"
 Enter
 Wait+Screen /====/
 Sleep 2500ms
-Type "ze cli -c 'show vpn ipsec peer name responder | no-more'"
+Type "ze cli -c 'show vpn ipsec peer | limit name responder | no-more'"
 Enter
 Wait+Screen /established/
 Sleep 1500ms

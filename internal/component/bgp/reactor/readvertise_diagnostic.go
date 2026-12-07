@@ -15,7 +15,7 @@ const (
 	// CodeDoctorBGPNextHopReadvertise identifies a failed RFC 2545 / RFC 4659
 	// IPv6 next-hop condition-flip re-advertisement pass on a destination peer.
 	CodeDoctorBGPNextHopReadvertise = "doctor-bgp-next-hop-readvertise"
-	defaultReadvertiseDiagFix       = "ze show bgp peer detail"
+	defaultReadvertiseDiagFix       = "ze show bgp peer | extensive"
 )
 
 // registerReadvertiseDiagnostic registers CodeDoctorBGPNextHopReadvertise and

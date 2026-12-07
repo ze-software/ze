@@ -87,7 +87,7 @@ ze# show | compare
 ze# commit now
 $ ze cli -c 'show bfd session address 172.29.0.2 | no-more'
 $ ze-demo run showcase-lab control frr down
-$ ze cli -c 'show bgp peer 172.29.0.2 history | no-more'
+$ ze cli -c 'show bgp peer history | limit peer 172.29.0.2 | no-more'
 $ ze-demo run showcase-lab control frr up
 $ ze cli -c 'show bfd session address 172.29.0.2 | no-more'
 
@@ -101,7 +101,7 @@ $ ze cli -c 'show ospf neighbor detail | no-more'
 $ ze cli -c 'show ospf route | no-more'
 ze# load file absolute merge topics/ospf/3-mismatch.conf
 ze# commit now
-$ ze cli -c 'show metrics name ze_ospf_packets_dropped_total label interface frr0 label reason hello-interval | no-more'
+$ ze cli -c 'show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more'
 ze# load file absolute merge topics/ospf/4-recovery.conf
 ze# commit now
 $ ze cli -c 'show ospf neighbor detail | no-more'
@@ -119,7 +119,7 @@ $ ze cli -c 'show vpn ipsec dataplane sa | no-more'
 $ ze-demo run showcase-lab control vpn ping
 ze# load file absolute merge topics/ipsec/5-mismatch.conf
 ze# commit now
-$ ze cli -c 'show vpn ipsec peer name responder | no-more'
+$ ze cli -c 'show vpn ipsec peer | limit name responder | no-more'
 $ ze cli -c 'show log recent level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more'
 $ ze cli -c 'show vpn ipsec dataplane sa | yaml | no-more'
 $ ze cli -c 'show vpn ipsec dataplane drift | yaml | no-more'
@@ -135,11 +135,11 @@ ze# load file absolute merge topics/vrrp/1-group.conf
 ze# load file absolute merge topics/vrrp/2-tracking.conf
 ze# show | compare
 ze# commit now
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp interface | limit name zeptrk0 | no-more'
 $ ze-demo run showcase-lab control tracked-uplink down
 $ ip link show zetrk1
 $ ze-demo run showcase-lab control keepalived stop
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp interface | limit name zeptrk0 | no-more'
 $ ze-demo run showcase-lab control keepalived start
 $ ze-demo run showcase-lab control tracked-uplink up
 $ ze cli -c 'show vrrp statistics | no-more'
@@ -153,7 +153,7 @@ ze# commit now
 $ ip netns exec traffic-peer ping -c 3 -W 2 10.77.0.1
 $ ze cli -c 'show traffic usage name traffic0 | no-more'
 $ ze-demo run showcase-lab control traffic burst
-$ ze cli -c 'show metrics name ze_traffic_usage_ingress_bytes_total label interface traffic0 label src_ip 10.77.0.2 | no-more'
+$ ze cli -c 'show metrics label interface traffic0 label src_ip 10.77.0.2 | limit name ze_traffic_usage_ingress_bytes_total | no-more'
 $ ze-demo run showcase-lab control traffic stop
 $ ze cli -c 'show traffic usage name traffic0 | no-more'
 

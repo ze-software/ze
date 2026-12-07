@@ -181,7 +181,7 @@ firewall {
 
 A `ze_` table is not always one the `firewall { }` section declared. A feature
 that needs kernel state of its own publishes a table through the same backend,
-so it appears beside yours in `show firewall ruleset <name>` and is withdrawn
+so it appears beside yours in `show firewall ruleset | limit name <name>` and is withdrawn
 with the configuration that asked for it.
 
 `system conntrack module <helper>` is another: each listed helper publishes
@@ -222,7 +222,7 @@ ranges are the same prefix.
 <!-- source: internal/component/bgp/reactor/gtsm.go -- gtsmRanges -->
 
 Every term carries a packet counter (the kernel firewall backend adds one to each rule),
-so `show firewall ruleset gtsm` shows how many below-floor SYNs each
+so `show firewall ruleset | limit name gtsm` shows how many below-floor SYNs each
 `dangerous-...-listen` term dropped.
 <!-- source: internal/plugins/firewall/nft/backend_linux.go -- addChainRules -->
 <!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallRuleset -->
@@ -232,7 +232,7 @@ The ICMP terms name the session by the header the error quotes (the peer as
 the quoted destination, and the BGP port), whoever sent the error. They
 therefore read the quoted header as a raw payload compare
 (`@th,192,32 0xc0000202` is 192.0.2.2) and carry no `ip saddr`.
-`show firewall ruleset gtsm` lists the table, and removing the peer's `ttl`
+`show firewall ruleset | limit name gtsm` lists the table, and removing the peer's `ttl`
 block removes its terms; the table goes with the last GTSM peer. The full list of table owners is in
 [table ownership](../architecture/firewall/table-ownership-and-shutdown-flush.md).
 <!-- source: internal/component/gtsm/gtsm.go -- FilterTables, peerTerms -->
@@ -1209,12 +1209,12 @@ term.
 
 | Command | Description |
 |---------|-------------|
-| `show firewall ruleset <name>` | Display the live firewall ruleset and per-term packet and byte counters for a table (`kernel` backend) |
+| `show firewall ruleset \| limit name <name>` | Display the live firewall ruleset and per-term packet and byte counters for a table (`kernel` backend) |
 | `show firewall group [<name>]` | List applied named sets or show the elements of one set (`kernel` backend) |
 | `show firewall trace table <name> ...` | Evaluate a synthetic packet read-only against applied firewall rules (`kernel` and `vpp` backends) |
 | `show system conntrack` | Show the kernel connection tracking table (`kernel` backend) |
 | `show firewall irr` | Show the IRR list the firewall enforces for each reference |
-| `show firewall irr prefix <name>` | List the prefixes enforced for an ASN or AS-SET |
+| `show firewall irr prefix \| limit name <name>` | List the prefixes enforced for an ASN or AS-SET |
 | `update irr asn <N>` | Fetch and store the IRR prefix list of an ASN (the `irr` plugin) |
 | `update irr as-set <name>` | Fetch and store the IRR prefix list of an AS-SET |
 | `update irr all` | Fetch every referenced list again now |

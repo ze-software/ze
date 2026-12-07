@@ -346,7 +346,7 @@ Three carry a command answer, and each of those receives a sequence of lines:
 The command dispatcher is a payload protocol inside plugin RPC:
 
 ```
-#1 ze-plugin-engine:dispatch-command {"command":"show bgp peer * detail"}
+#1 ze-plugin-engine:dispatch-command {"command":"show bgp peer | extensive"}
 ```
 
 The request line is the plugin RPC frame, and the `command` member inside it
@@ -1074,7 +1074,7 @@ Selector patterns: `*` (all), `<ip>` (specific), `!<ip>` (all except)
 | `rib command help "<cmd>"` | Command details |
 | `rib command complete "<partial>"` | Completion |
 | `rib event list` | List available RIB event types |
-| `show bgp rib \| received [\| peer <selector>]` | Show Adj-RIB-In |
+| `show bgp rib \| received [\| limit peer <selector>]` | Show Adj-RIB-In |
 | `clear bgp rib in <selector>` | Clear Adj-RIB-In (`*` for all peers) |
 
 **Future (BGP cache in bgp subsystem):**

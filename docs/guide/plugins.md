@@ -1294,7 +1294,7 @@ what it says. `show bgp reject-asn known transit-free` prints the well-known
 transit-free ASNs as a `indirect [ ... ];` block to paste, with the sources and the
 curated date as comments, and after the paste the config holds the numbers.
 `show bgp reject-asn` lists what each list holds, and
-`show bgp reject-asn name <name>` answers for one of them.
+`show bgp reject-asn | limit name <name>` answers for one of them.
 
 <!-- source: internal/component/bgp/plugins/filter_path_asn/condition.go -- compileBGPCondition, conditionCheck -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/command.go -- showRejectASN, showKnownTransitFree -->
@@ -1416,7 +1416,7 @@ an internal peer, so the route leaves with its AS_PATH unchanged.
 To test what a filter would do without sending traffic, use `show policy test`:
 
 ```
-ze show policy test peer upstream1 export filter STRIP update <BGP-UPDATE-HEX>
+ze cli -c "show policy test export filter STRIP update <BGP-UPDATE-HEX> | limit peer upstream1"
 ```
 
 This returns per-filter trace output showing accept/reject/modify decisions and
