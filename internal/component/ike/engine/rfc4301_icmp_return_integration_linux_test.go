@@ -1,4 +1,4 @@
-//go:build linux
+//go:build integration && linux
 
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- ICMP error messages carried by a Child SA.
 // Related: rfc4301_forward_icmp_integration_linux_test.go -- real Child creator and namespace lab.

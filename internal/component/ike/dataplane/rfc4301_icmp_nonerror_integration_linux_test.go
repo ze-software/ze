@@ -22,7 +22,7 @@
 // docs/architecture/linux-limitations.md), ICMPv6, and the engine path that builds
 // these SPParams from config (the catch-all's role is set by engine/unmatched.go).
 
-//go:build linux
+//go:build integration && linux
 
 package dataplane
 

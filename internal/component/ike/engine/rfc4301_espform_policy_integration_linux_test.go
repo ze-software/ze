@@ -73,7 +73,7 @@
 // namespaces are bound to that thread. The ESP datagrams are built here with the key read back
 // from the installed inbound state, so the kernel decrypts them as it would the peer's.
 
-//go:build linux
+//go:build integration && linux
 
 package engine
 

@@ -18,7 +18,7 @@
 // so the cache hit of step 3a and the SPD search of step 3b are the same kernel lookup,
 // and the probe proves the external behavior both steps describe.
 
-//go:build linux
+//go:build integration && linux
 
 package engine
 

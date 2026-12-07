@@ -1,4 +1,4 @@
-//go:build linux
+//go:build integration && linux
 
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- explicit test fragment permission.
 // Related: child_scope.go -- production does not grant unnegotiated permission.

@@ -10,17 +10,15 @@
 // secpath passes the kernel's inbound policy check, so without the state selector a peer
 // could send any port or protocol over the SA and have it delivered.
 //
-// The probe needs no privilege. It re-executes itself in a new user and network namespace,
-// where it is root over a namespace of its own, and it skips only when the kernel refuses
-// that namespace. The build tag is bare linux, not integration, because the units carry an
-// RFC requirement tag and `./le rfc record` runs them with no build tag
-// (docs/architecture/testing/qemu-integration.md, "Build Tags").
+// The probe re-executes itself in a new user and network namespace and requires
+// Ze's runtime kernel (XFRMA_ZE_CAPS receipt), so it carries the `integration && linux`
+// build tag and runs in QEMU (`docs/architecture/testing/qemu-integration.md`).
 //
 // The instrument is a UDP listener and /proc/thread-self/net/xfrm_stat.
 // ESP datagrams are built here with the key read back from the installed kernel
 // state, so the kernel decrypts them exactly as it would decrypt the peer's.
 
-//go:build linux
+//go:build integration && linux
 
 package engine
 

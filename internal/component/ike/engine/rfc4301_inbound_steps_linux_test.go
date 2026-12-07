@@ -18,7 +18,7 @@
 // No privilege is needed: sadSelOwnNamespace re-runs the unit in a user and network
 // namespace of its own, as its sibling file explains.
 
-//go:build linux
+//go:build integration && linux
 
 package engine
 

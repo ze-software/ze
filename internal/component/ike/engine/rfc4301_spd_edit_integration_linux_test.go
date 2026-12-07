@@ -1,4 +1,4 @@
-//go:build linux
+//go:build integration && linux
 
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SPD dispositions
 // Related: spd_policy.go -- reconcileSPDPolicies, whose write sequence this probes

@@ -1,4 +1,4 @@
-//go:build linux
+//go:build integration && linux
 
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SPD dispositions, transit traffic
 // Related: spd_policy.go -- spdTransitPolicies, the producer of the gate, and reconcileSPDPolicies

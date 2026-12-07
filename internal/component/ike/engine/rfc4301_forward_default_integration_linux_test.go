@@ -1,4 +1,4 @@
-//go:build linux
+//go:build integration && linux
 
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- ICMP error messages carried by a Child SA.
 // Related: unmatched.go -- the actual node-wide final-disposition installer and release.

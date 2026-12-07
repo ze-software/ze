@@ -1,4 +1,4 @@
-//go:build linux
+//go:build integration && linux
 
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- inbound SA scope and fragment classification.
 // Related: rfc4301_fragment_boundary_integration_linux_test.go -- real Child installation and ordinary UDP senders.

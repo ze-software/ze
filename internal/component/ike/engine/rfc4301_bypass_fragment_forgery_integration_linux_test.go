@@ -1,4 +1,4 @@
-//go:build linux
+//go:build integration && linux
 
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- protected-host forwarding, operator bypass projection and fragments.
 // Related: rfc4301_fragment_forward_integration_linux_test.go -- the three-namespace forwarding lab, sender, capture and the forward-gate check reused here.

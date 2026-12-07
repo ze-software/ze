@@ -1,4 +1,4 @@
-//go:build linux
+//go:build integration && linux
 
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- exact negotiated selectors.
 // Related: rfc4301_espform_policy_integration_linux_test.go -- private Ze/peer namespaces and authenticated ESP sender.

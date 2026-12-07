@@ -11,6 +11,15 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 )
 
+type forwardKernelRefusalDP struct{ dataplane.Dataplane }
+
+func (d *forwardKernelRefusalDP) InstallPolicy(policy dataplane.SPParams) error {
+	if policy.Dir == dataplane.SADirOut {
+		return errForwardPolicyInstall
+	}
+	return d.Dataplane.InstallPolicy(policy)
+}
+
 // InboundStateSelectorSupported forwards the wrapped backend's optional contract.
 // Embedding Dataplane alone exposes only mandatory interface methods.
 func (d *forwardKernelRefusalDP) InboundStateSelectorSupported() bool {

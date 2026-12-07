@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- authenticated endpoint mobility
 // Related: mobike_route_linux.go -- routeSourceTo
-// Related: rfc4301_sad_selector_linux_test.go -- sadSelOwnNamespace, the private namespace
+// Related: internal/test/userns/userns_linux.go -- userns.Enter, the private namespace
 // Related: unmatched.go -- installUnmatched, the catch-all this lookup must not cross
 //
 // VALIDATES: the source address MOBIKE moves to (RFC 4555 Section 3.5) is found while
@@ -27,6 +27,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/test/userns"
 )
 
 const (
@@ -65,7 +66,7 @@ func mobikeRouteNetns(t *testing.T) {
 }
 
 func TestMOBIKERouteSourceUnderTheCatchAllDiscard(t *testing.T) {
-	if !sadSelOwnNamespace(t) {
+	if !userns.Enter(t) {
 		return
 	}
 	mobikeRouteNetns(t)

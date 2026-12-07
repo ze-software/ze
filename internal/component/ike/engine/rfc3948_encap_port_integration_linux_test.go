@@ -10,7 +10,7 @@
 // userns.Enter gives the probe its own process and user namespace, as for the
 // sibling Child SA policy probe; delNetns builds its isolated egress topology.
 
-//go:build linux
+//go:build integration && linux
 
 package engine
 

@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- protected-host forwarding.
 // Related: rfc4301_sad_selector_linux_test.go -- isolated namespace and authenticated ESP sender.
 //
-//go:build linux
+//go:build integration && linux
 
 package engine
 
@@ -127,15 +127,6 @@ func TestChildTunnelForwardsProtectedHostTraffic(t *testing.T) {
 	}
 	t.Logf("protected egress packets: %d -> %d; missing-policy drops: %d -> %d",
 		before, forwardKernelPackets(t), noPolicy, sadSelStat(t, sadSelStatNoPols))
-}
-
-type forwardKernelRefusalDP struct{ dataplane.Dataplane }
-
-func (d *forwardKernelRefusalDP) InstallPolicy(policy dataplane.SPParams) error {
-	if policy.Dir == dataplane.SADirOut {
-		return errForwardPolicyInstall
-	}
-	return d.Dataplane.InstallPolicy(policy)
 }
 
 func forwardKernelChild(t *testing.T) *ChildSA {

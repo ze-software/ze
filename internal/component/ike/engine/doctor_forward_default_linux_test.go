@@ -6,6 +6,7 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,12 +14,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // VALIDATES: the engine declares ipsec-forward-default as a runtime doctor check with an
@@ -193,18 +196,76 @@ type forwardDefaultCloseDP struct {
 
 func (d *forwardDefaultCloseDP) Close() error { return d.close() }
 
+// driveEnginePeerThroughConfigure drives the daemon side of a plugin pipe through
+// Stage 1 (declare-registration) and Stage 2 (empty configure, so runEngine initializes
+// and loads its dataplane), then closes the connection when Stage 3
+// (declare-capabilities) arrives so runEngine exits along its initialized teardown path.
+func driveEnginePeerThroughConfigure(ctx context.Context, peer net.Conn) error {
+	peerMux := rpc.NewMuxConn(rpc.NewConn(peer, peer))
+	defer func() {
+		peerMux.Close() //nolint:errcheck // test peer teardown after handshake
+		peer.Close()    //nolint:errcheck // test peer teardown after handshake
+	}()
+
+	select {
+	case req, ok := <-peerMux.Requests():
+		if !ok {
+			return errors.New("peer closed before Stage 1 declare-registration")
+		}
+		if req.Method != rpc.MethodDeclareRegistration {
+			return fmt.Errorf("stage 1 method = %q, want %q", req.Method, rpc.MethodDeclareRegistration)
+		}
+		reply := &rpc.DeclareRegistrationOutput{ProtocolVersion: rpc.ProtocolVersion}
+		if err := peerMux.SendResult(ctx, req.ID, reply); err != nil {
+			return fmt.Errorf("stage 1 reply: %w", err)
+		}
+	case <-ctx.Done():
+		return fmt.Errorf("stage 1 wait: %w", ctx.Err())
+	}
+
+	configureInput := struct {
+		Sections []sdk.ConfigSection `json:"sections"`
+	}{}
+	if _, err := peerMux.CallRPC(ctx, "ze-plugin-callback:configure", configureInput); err != nil {
+		return fmt.Errorf("stage 2 configure: %w", err)
+	}
+
+	select {
+	case req, ok := <-peerMux.Requests():
+		if !ok {
+			return errors.New("peer closed before Stage 3 declare-capabilities")
+		}
+		const wantStage3 = "ze-plugin-engine:declare-capabilities"
+		if req.Method != wantStage3 {
+			return fmt.Errorf("stage 3 method = %q, want %q", req.Method, wantStage3)
+		}
+	case <-ctx.Done():
+		return fmt.Errorf("stage 3 wait: %w", ctx.Err())
+	}
+
+	if err := peerMux.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		return fmt.Errorf("stage 3 close mux: %w", err)
+	}
+	if err := peer.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		return fmt.Errorf("stage 3 close peer: %w", err)
+	}
+	return nil
+}
+
 // VALIDATES: the actual runEngine error exit releases dataplane state before it closes
 // its SDK connection. A broken peer cannot receive a report, but must not change this
 // ownership order; the connected clean exit then retains its reporting opportunity.
-// METHOD: run the engine over a registered backend whose Close records whether the SDK
-// connection was already closed, with the SDK's far end closed so the run exits.
+// METHOD: drive the SDK's far end through Stage 1 (declare-registration) and Stage 2
+// (empty configure) so runEngine initializes and loads a registered backend whose Close
+// records whether the SDK connection was already closed, then close the far end at Stage
+// 3 (declare-capabilities) so runEngine exits along its teardown path.
 // PREVENTS: an SDK closed before the dataplane release, so a release failure can no
 // longer be reported.
 func TestForwardDefaultEngineCleanupKeepsSDKUntilDataplaneRelease(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
 	ours, theirs := net.Pipe()
-	if err := theirs.Close(); err != nil {
-		t.Fatal(err)
-	}
 	conn := &forwardDefaultCloseConn{Conn: ours}
 	backendClosed, earlySDKClose := false, false
 	dp := &forwardDefaultCloseDP{spdDP: newSPDDP(), close: func() error { backendClosed = true; earlySDKClose = conn.closed.Load(); return nil }}
@@ -216,6 +277,8 @@ func TestForwardDefaultEngineCleanupKeepsSDKUntilDataplaneRelease(t *testing.T) 
 	ikeDataplaneFn = func() string { return name }
 	setLogger(slogutil.DiscardLogger())
 	t.Cleanup(func() {
+		cancel()
+		theirs.Close() //nolint:errcheck // unblock peer goroutine if test exited early
 		ikeDataplaneFn = origName
 		loggerPtr.Store(origLog)
 		activeTablePtr.Store(nil)
@@ -223,8 +286,15 @@ func TestForwardDefaultEngineCleanupKeepsSDKUntilDataplaneRelease(t *testing.T) 
 		reEstablishFn.Store(nil)
 		_ = dataplane.CloseBackend()
 	})
+	peerDone := make(chan error, 1)
+	go func() {
+		peerDone <- driveEnginePeerThroughConfigure(ctx, theirs)
+	}()
 	if code := runEngine(conn); code != 1 {
 		t.Fatalf("broken SDK startup exit=%d, want1", code)
+	}
+	if err := <-peerDone; err != nil {
+		t.Fatalf("peer handshake: %v", err)
 	}
 	if !backendClosed || earlySDKClose || !conn.closed.Load() {
 		t.Fatalf("cleanup order: backendClosed=%v SDKClosedBeforeBackend=%v SDKClosedAtEnd=%v", backendClosed, earlySDKClose, conn.closed.Load())
