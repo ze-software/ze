@@ -32,7 +32,7 @@ RUN gcc -O3 -Wall -o rawInt.bin iface/rawInt.c -lpthread && strip rawInt.bin
 
 FROM golang:1.27-alpine AS fixture-builder
 WORKDIR /src
-COPY tools/freertr-entrypoint/main.go .
+COPY test/interop/freertr-entrypoint/main.go .
 RUN CGO_ENABLED=0 go build -o /freertr-entrypoint main.go
 
 FROM eclipse-temurin:27-jre-alpine

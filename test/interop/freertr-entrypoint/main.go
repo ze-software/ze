@@ -32,7 +32,7 @@ type child struct {
 func main() {
 	code, err := run()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "freertr-entrypoint: %v\n", err)
+		_, _ = os.Stderr.WriteString("freertr-entrypoint: " + err.Error() + "\n")
 	}
 	if code != 0 {
 		os.Exit(code)
@@ -95,10 +95,12 @@ func startChild(program string, args ...string) (child, error) {
 		return child{}, err
 	}
 	done := make(chan error, 1)
-	go func() {
-		done <- cmd.Wait()
-	}()
+	go waitChildProcess(cmd, done)
 	return child{cmd: cmd, done: done}, nil
+}
+
+func waitChildProcess(cmd *exec.Cmd, done chan<- error) {
+	done <- cmd.Wait()
 }
 
 // waitForTCP blocks until the freeRtr console accepts a TCP connection on
@@ -168,7 +170,10 @@ func stopAndWait(process child, sig os.Signal) {
 }
 
 func waitOrKill(process child) {
-	if process.cmd == nil || process.cmd.Process == nil {
+	if process.cmd == nil {
+		return
+	}
+	if process.cmd.Process == nil {
 		return
 	}
 	select {
