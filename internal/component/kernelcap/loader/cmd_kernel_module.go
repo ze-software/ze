@@ -314,9 +314,17 @@ func loadKernelModuleConfigTree(configPath string) (*config.Tree, error) {
 	}
 
 	storeDir := resolve.StoreDir("")
+	data, configName, err := readStoredActiveConfig(storeDir)
+	if err != nil {
+		return nil, err
+	}
+	return parseKernelModuleConfig(data, configName)
+}
+
+func readStoredActiveConfigDirect(storeDir string) ([]byte, string, error) {
 	store, err := storage.OpenReadOnly(storeDir, storeDir)
 	if err != nil {
-		return nil, opererr.Wrap(err,
+		return nil, "", opererr.Wrap(err,
 			"cannot open configuration store at "+storeDir,
 			"ze kernel module load reads the stored active configuration when --config is omitted",
 			"ze init",
@@ -333,7 +341,7 @@ func loadKernelModuleConfigTree(configPath string) (*config.Tree, error) {
 
 	configName, err := resolve.DefaultConfig(store)
 	if err != nil {
-		return nil, opererr.Wrap(err,
+		return nil, "", opererr.Wrap(err,
 			"cannot resolve default configuration name",
 			"ze kernel module load needs the active configuration in the store",
 			"ze init",
@@ -346,13 +354,13 @@ func loadKernelModuleConfigTree(configPath string) (*config.Tree, error) {
 		data, err = store.ReadFile(configName)
 	}
 	if err != nil {
-		return nil, opererr.Wrap(err,
+		return nil, "", opererr.Wrap(err,
 			"cannot read stored configuration "+configName,
 			"ze kernel module load needs the active configuration to determine required kernel modules",
 			"ze config edit",
 		)
 	}
-	return parseKernelModuleConfig(data, configName)
+	return data, configName, nil
 }
 
 func parseKernelModuleConfig(data []byte, configName string) (*config.Tree, error) {
