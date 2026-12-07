@@ -92,11 +92,9 @@ Many agents were still running. Their results land as commits, or as uncommitted
 | Decision | Where |
 |---|---|
 | The auto-mode classifier refused several agents' spec-only `./le commit create` ("Undermining Oversight"). Those specs sit uncommitted. The main session did not commit them on the agents' behalf. Commit them himself, or tell the main session to | `git status plan/` |
-| OTC: keep the landed withhold, or rewrite/strip as he ruled on 2026-11-24 (RFC 9234 says preserve unchanged; FRR and BIRD neither rewrite nor strip) | spec-bgp-otc-internet-facing-edge, Choices for Thomas |
 | Does the 2026-12-06 interface ruling also remove the offline `ze interface up/down/mtu/mac` commands | spec-config-bound-authority, Choices for Thomas |
 | Remove the superseded startup-stall spec (drops its never-built functional fixture test) and mark journal row `plugin-startup-barrier-deadlock` 2026-10-27 fixed | spec-plugin-startup-stall-covers-stage-work, Disposition |
 | Remove the superseded withdraw-only-exported spec (010e649057 landed it; its LLGR, RFC 7313 and memory-bound ACs were never traced to a test); roadmap.md and release-user-defects-by-impact.md still list it open | spec-bgp-withdraw-only-exported-routes, Disposition |
-| PKI self-signed certificates get subject `CN=Ze Self-Signed Certificate`: this removes the positive proof of RFC5280-4.1.2.6-3, 4.2.1.6-3 and 4.2-5, which the coverage ratchet accepts only on his ruling (rec: rule the loss; 4.1.2.4 is unconditional) | spec-pki-certificate-issuance-rfc5280, Choices for Thomas |
 | Two of his rulings conflict for the peer leaves `auto-commit-delay` and `max-batch-size`: the 2026-11-24 ruling names them under the peer's `rib out`, and the 2026-12-04 api/architecture row forbids a RIB or distribution setting on a BGP peer. Keep `set bgp peer <name> rib out auto-commit-delay 300` (rec) or move them to `behavior` beside `op-queue-size` | spec-peer-leaves-the-peer-parser-never-reads C-1 (designed 9388cd1455) |
 | The reload umbrella's AC-1 waits on two post-release children, so it cannot close before the release | spec-single-owner-reload-reconcile, Choices for Thomas |
 | BMP late attach: what a `rib to disable` peer's dump sends (recommended: Peer Up, empty End-of-RIB, warning) | spec-bmp-late-attach-and-forked C-1 |
@@ -126,6 +124,8 @@ Many agents were still running. Their results land as commits, or as uncommitted
 | gokrazy update path: device-specific update endpoints write unsigned firmware; signed update writes the root partition before checking its digest (flagged by the security review; another session's change) | third_party/gokrazy/modcache/.../update.go, signed_update.go |
 
 ## Owed by the next session, not a question
+
+- **New owner rule (ai/META-DECISIONS.md, "Goal and scope", 2026-12-07): RFC compliance is the line.** A ruling, spec decision or design that breaks an RFC with no stated strong reason is a misunderstanding: follow the RFC, correct the record, never ask Thomas. Applied: OTC keeps the withhold (role.md decision row, record plan/records/ruling-otc-private-asn-follows-rfc-9234.md; an agent is aligning the spec). PKI: follow RFC 5280 Section 4.1.2.4 (self-signed certificates get a subject; the three rows lose their positive proof, which the RFC decides, so record it in the spec and the ratchet's owner-ruling route with this rule as the reason). Re-read every remaining "Choices for Thomas" through this rule before asking him anything.
 
 - Thomas's rulings that live only in specs are written as `## Design decisions` rows of their pages (ai/rules/documentation.md: an agent writes a stated decision; only changing or removing a row needs him), then each spec citing them gains its `agrees` row: the 2026-11-24 show-bgp rulings (docs/architecture/api/commands.md), the 2026-10-12 client-setting rule and the two 2026-11-24 YANG feature rulings (config/yang-config-design.md), the GR owner decisions Q-3 and Q-7 (guide/graceful-restart.md or core-design.md).
 - Journal row `declared-format-contradicts-payload.md` 2026-10-13 flips to `fixed: 037d7adeec`; docs/architecture/web-interface.md "YANG Schema Integration" gains `TypeUint64`.
