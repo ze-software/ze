@@ -332,10 +332,16 @@ var digestRoots = []string{
 	"internal/le/build/gokrazy",
 }
 
-// sourceDigest digests every file under digestRoots (the extra files tar
-// excepted, being an output, and test files and testdata, which no image
-// carries), the arch's busybox tar, the builder recipe and the image size, so
-// a change to any of them gives a new image key.
+// derivedZeBuildDirGoSum is the gitignored ze-module go.sum that gok
+// regenerates from the root go.sum during an image build. Skipping it keeps a
+// clean checkout or detached worktree on the same image key as a checkout
+// where gok has already run.
+const derivedZeBuildDirGoSum = "gokrazy/docker-host/builddir/github.com/ze-software/ze/go.sum"
+
+// sourceDigest digests every file under digestRoots (the extra files tar and
+// derivedZeBuildDirGoSum excepted, being build-time outputs, and test files
+// and testdata, which no image carries), the arch's busybox tar, the builder
+// recipe and the image size, so a change to any of them gives a new image key.
 func sourceDigest(repo, arch string, sizeGiB int) (string, error) {
 	var files []string
 	for _, root := range digestRoots {
@@ -353,6 +359,13 @@ func sourceDigest(repo, arch string, sizeGiB int) (string, error) {
 				return nil
 			}
 			if strings.HasPrefix(entry.Name(), "extrafiles_") {
+				return nil
+			}
+			relative, err := filepath.Rel(repo, path)
+			if err != nil {
+				return err
+			}
+			if filepath.ToSlash(relative) == derivedZeBuildDirGoSum {
 				return nil
 			}
 			files = append(files, path)

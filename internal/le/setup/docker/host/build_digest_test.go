@@ -70,3 +70,71 @@ func TestSourceDigestCoversEveryPathThatShapesTheImage(t *testing.T) {
 		write(dir+"/testdata/fixture", "fixture\n")
 	}
 }
+
+// TestSourceDigestIgnoresDerivedZeBuildDirGoSum verifies that sourceDigest
+// ignores the gitignored ze-module go.sum regenerated during a gok build while
+// continuing to hash tracked builddir go.sum files.
+//
+// VALIDATES: adding or modifying
+// gokrazy/docker-host/builddir/github.com/ze-software/ze/go.sum keeps the
+// source digest identical, while modifying a tracked builddir go.sum such as
+// gokrazy/docker-host/builddir/github.com/gokrazy/gokrazy/go.sum changes it.
+// PREVENTS: a clean checkout or detached worktree missing the cached
+// docker-host.img because gok has not generated the derived ze go.sum there,
+// or a tracked builddir go.sum change silently reusing a stale image.
+func TestSourceDigestIgnoresDerivedZeBuildDirGoSum(t *testing.T) {
+	const (
+		arch         = "arm64"
+		zeGoSum      = "gokrazy/docker-host/builddir/github.com/ze-software/ze/go.sum"
+		trackedGoSum = "gokrazy/docker-host/builddir/github.com/gokrazy/gokrazy/go.sum"
+	)
+
+	repo := t.TempDir()
+	write := func(relative, content string) {
+		t.Helper()
+		path := filepath.Join(repo, relative)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range digestRoots {
+		write(dir+"/source.go", "package x\n")
+	}
+	write("cmd/ze-serial-shell/_gokrazy/extrafiles_arm64.tar", "busybox\n")
+	write(trackedGoSum, "github.com/gokrazy/gokrazy v0.0.0 h1:initial=\n")
+
+	base, err := sourceDigest(repo, arch, 8)
+	if err != nil {
+		t.Fatalf("sourceDigest baseline: %v", err)
+	}
+
+	write(zeGoSum, "github.com/ze-software/ze v0.0.0 h1:generated=\n")
+	afterAdd, err := sourceDigest(repo, arch, 8)
+	if err != nil {
+		t.Fatalf("sourceDigest after adding derived ze go.sum: %v", err)
+	}
+	if afterAdd != base {
+		t.Errorf("adding %s changed the digest: got %s, want %s", zeGoSum, afterAdd, base)
+	}
+
+	write(zeGoSum, "github.com/ze-software/ze v0.0.0 h1:modified=\n")
+	afterModify, err := sourceDigest(repo, arch, 8)
+	if err != nil {
+		t.Fatalf("sourceDigest after modifying derived ze go.sum: %v", err)
+	}
+	if afterModify != base {
+		t.Errorf("modifying %s changed the digest: got %s, want %s", zeGoSum, afterModify, base)
+	}
+
+	write(trackedGoSum, "github.com/gokrazy/gokrazy v0.0.0 h1:updated=\n")
+	afterTracked, err := sourceDigest(repo, arch, 8)
+	if err != nil {
+		t.Fatalf("sourceDigest after modifying tracked go.sum: %v", err)
+	}
+	if afterTracked == base {
+		t.Errorf("modifying tracked %s kept the digest %s", trackedGoSum, base)
+	}
+}

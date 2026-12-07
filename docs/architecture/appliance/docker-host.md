@@ -217,7 +217,7 @@ The key is `ImageKey` over the pins, the SHA-256 of the runtime kernel's
 a rebuilt entry keeps its name and changes its bytes, and `docker-lab command`
 refuses an image embedding any other kernel) and
 a source digest of `cmd/ze-docker-host`, `internal/appliance/dockerhost`,
-`gokrazy/docker-host` (the extra files tar excepted), `internal/le/setup/docker/host`,
+`gokrazy/docker-host` (generated instance artifacts excepted), `internal/le/setup/docker/host`,
 `internal/appliance/instance` and `internal/le/build/gokrazy` (test files and
 `testdata` excepted, `digestRoots`), the arch's busybox tar,
 the builder recipe and the size. When the entry holds the image, the build
@@ -272,6 +272,10 @@ it does not rediscover a different checkout from the invocation directory.
 `build`, `start` and `stop` take an exclusive lock on
 `~/.cache/ze/docker-host/setup.lock`; a second run refuses at once naming the
 holder's pid.
+
+The image key skips generated instance artifacts (`extrafiles_<arch>.tar` and
+the derived `builddir/github.com/ze-software/ze/go.sum`), so clean worktrees
+share the cached image with the main checkout.
 
 <!-- source: internal/le/setup/docker/host/build.go -- builder.build, sourceDigest -->
 <!-- source: internal/le/setup/docker/host/static.go -- staticRecipe, runBuilderContainer -->
