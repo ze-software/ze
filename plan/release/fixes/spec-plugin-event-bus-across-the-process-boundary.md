@@ -29,9 +29,13 @@ either. A forked plugin therefore holds a nil bus:
   which refuses with "ddos-detect: event bus not configured", so plugin startup
   fails at stage Config.
 - The other plugins that fill a package pointer from `ConfigureEventBus`
-  (ddos-*, anomaly-*, kernel, connected, redistribute, fib-*, ldp, rsvpte,
-  isis, mrt, vrrp, flowexport, cos) each need their nil branch read: refuse,
-  skip silently, or panic.
+  (ddos-flowtriq, ddos-local, ddos-observe, anomaly-*, kernel, connected,
+  redistribute, fib-*, ldp, rsvpte, isis, mrt, vrrp, flowexport, cos) each
+  need their nil branch read: refuse, skip silently, or panic. ddos-flowspec
+  is no longer one of them: its registration carries no `ConfigureEventBus`,
+  and it takes the detector's events over the plugin protocol on both
+  transports (`internal/plugins/ddos/flowspec/register.go`
+  `ddosFlowspecReceives`, `deliverDDoSEvent`).
 
 `test/plugin/ddos-detect-external-warns.ci` masks the ddos-detect failure: it
 tears down after the start warning `warnIfExternal` logs, before Config.
