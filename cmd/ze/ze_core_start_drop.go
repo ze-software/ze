@@ -66,10 +66,8 @@ func shouldDeferCrashlogForRootStart(binary string, args []string, uid int) bool
 			"--plugin", "--pprof", "--chaos-seed", "--chaos-rate",
 			flagStartMCP, flagStartMCPToken, flagStartWeb:
 			i++
-		case "-d", "--debug", flagStartInsecureWeb, flagStartWebOnly, "--color", "--no-color":
+		case "-d", "--debug", flagStartInsecureWeb, flagStartWebOnly, flagColor, flagNoColor:
 			// Value-less global flags preceding the subcommand.
-		case "--version", "-V", flagExtendedVersion, "--help", "-h":
-			return false
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return false

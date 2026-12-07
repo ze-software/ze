@@ -77,7 +77,11 @@ var (
 
 // cmdHelp is the root "help" command name, used both when normalizing the
 // -h/--help flags to the help verb and when registering the handler.
-const cmdHelp = "help"
+const (
+	cmdHelp     = "help"
+	flagColor   = "--color"
+	flagNoColor = "--no-color"
+)
 
 var (
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.managed.server", Type: typeNameString, Description: "Override hub address (host:port) for managed mode"})
@@ -268,10 +272,10 @@ func zeParseGlobalFlags(args []string) ([]string, int) {
 		case flagStartWebOnly:
 			zeFlags.webOnly = true
 			args = args[1:]
-		case "--color":
+		case flagColor:
 			_ = env.Set("ze.log.color", booleanTextTrue)
 			args = args[1:]
-		case "--no-color":
+		case flagNoColor:
 			_ = env.Set("ze.log.color", "false")
 			args = args[1:]
 		case "--version", "-V":
