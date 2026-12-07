@@ -607,7 +607,7 @@ entry in five cases:
 | A list its schema declares a sequence with `ze:ordered` | two `route r1 { }` blocks in the `flow` block of an ExaBGP config, which ExaBGP reads as two routes |
 | A keyless list with a display key | two `update { }` blocks under one peer |
 | A list whose only child is its `content` leaf | two `ipv4/unicast add ...` lines in one `nlri` block |
-| An inline list with `path-information`, when the two entries differ in it | two ADD-PATH routes under one prefix |
+| An inline list, when the two entries both carry `path-information` and differ in it, or both carry a route distinguisher (`rd`, `route-distinguisher`) and differ in it | two ADD-PATH routes under one prefix, or two VPN routes under one prefix with `rd 65001:1` and `rd 65001:2` |
 
 The tree keeps both entries, in the order written, and keeps two facts about
 each apart: the key the operator wrote, and the storage key that addresses the
@@ -620,10 +620,15 @@ beside `x` is two keys, and a repeat of `x` is stored under a key neither of
 them holds.
 
 `ze:ordered` is the schema's own declaration that a list is a sequence, so no
-parser names such a list. The set parser admits the same repeat, and a
+parser names such a list. An inline list (`ze:syntax "inline-list"`) takes
+the declaration as a list does. The set parser admits the same repeat, and a
 container written in two blocks keeps the entries of both when its list is a
 sequence, where any other list keeps the second block's entry under a key
-both use. A flex container (`ze:syntax "flex"`) takes the declaration too.
+both use. An inline list is the one exception to that last rule: when the
+second block's entry differs in `path-information` or in its route
+distinguisher from the entry the first block stores under the key, the merge
+keeps both, as the parser does in one block. A flex container
+(`ze:syntax "flex"`) takes the declaration too.
 Its named blocks (`vpls site5 { }`) are always entries. A nameless block
 (`vpls { }`) merges into one container, the later statement winning, unless
 the container is a sequence: then each nameless block is an entry of its own,
