@@ -48,9 +48,8 @@ fail closed even when the peer advertised it.
 capability boundary:
 
 1. Add an optional `mode` field (`CapMode`: `enable`, `require`, `refuse`;
-   omitted means `enable`) to `rpc.CapabilityDecl` (`pkg/plugin/rpc/types.go`,
-   aliased as `sdk.CapabilityDecl`) and `plugin.InjectedCapability`
-   (`internal/component/plugin/registration.go`).
+   omitted means `enable`) to `rpc.CapabilityDecl` (aliased as
+   `sdk.CapabilityDecl`) and `plugin.InjectedCapability`.
 2. Carry `mode` through `capabilitiesFromRPC` and `CapabilityInjector`
    (refusing conflicting modes on the same code and scope; allowing omitted
    encoding/payload when `mode` is `refuse`, since refused capabilities are not
@@ -60,11 +59,10 @@ capability boundary:
    (`validateCapabilityModes`), and include enforcement mode in
    `pluginDeclarationIndex` / `pluginDeclarationsKept` so live config reloads
    that tighten enforcement against a running session restart it cleanly.
-4. In `Negotiated.CheckRequiredCodes` (`internal/core/bgp/capability/negotiated.go`),
-   check core capabilities through their existing capability-specific negotiation
+4. In `Negotiated.CheckRequiredCodes`, check core capabilities through their existing capability-specific negotiation
    rules and evaluate any non-core (plugin-owned) required code via
    `n.PeerAdvertised(code)`, without hardcoding code 75 in core.
-5. Update `bgp-softver` (`softver.go` and `ze-softver.yang`) to parse all four
+5. Update `bgp-softver` (its capability extractor and its YANG module) to parse all four
    modes (refusing unknown values), emit `CapModeRequire` with payload for
    `require` and `CapModeRefuse` without payload for `refuse`, and update the
    YANG `mode` description to state the enforced behavior.
@@ -142,55 +140,18 @@ row.
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | Ze is a platform, and other people's code runs against it | the door every change reads | "A change under `pkg/` is a change to a published contract. A type, a field, a callback name and the bytes on the wire all count. The SDK stays generic and carries no plugin-specific code" | agrees | Adding optional `Mode` (`omitempty`) to `rpc.CapabilityDecl` is generic across all plugins, carries no softver-specific logic, and updates `docs/plugin-development/protocol.md` and `docs/architecture/api/process-protocol.md` in the same change |
-| `docs/architecture/api/ipc_protocol.md` | One encoding, both directions | the // Design: page of `pkg/plugin/rpc/types.go` and `pkg/plugin/rpc/enums.go` | "Stage 3 `declare-capabilities` carries the BGP capabilities a plugin injects into OPEN and names no wire shape" | agrees | Optional `mode` on `CapabilityDecl` preserves the Stage 3 framing and command-answer encoding unchanged |
-| `docs/architecture/api/commands.md` | Overview | the // Design: page of `pkg/plugin/rpc/types.go` and `internal/component/plugin/server/startup.go` | - | silent | Covers CLI/API command dispatch and pipes; this spec changes no CLI or API command |
-| `docs/architecture/api/architecture.md` | Implementation Status | anchored to `pkg/plugin/rpc/types.go`, `pkg/plugin/rpc/enums.go`, `internal/component/bgp/reactor/peer.go` | - | silent | Covers bus participant filtering and API architecture; this spec changes no bus filter or event schema |
-| `docs/architecture/api/process-protocol.md` | 5-Stage Startup Protocol | the // Design: page of `pkg/plugin/sdk/sdk_types.go`, `internal/component/plugin/registration.go`, `internal/component/plugin/server/startup.go`; a page this spec modifies | "A reload replaces the Stage 3 declaration through the config-verify answer." | agrees | Extends `CapabilityDecl` with optional `mode` (`omitempty`) on both Stage 3 `declare-capabilities` and reload `config-verify` answers, updating this page's Stage 3 `DeclareCapabilitiesInput` prose (while `docs/plugin-development/protocol.md` updates the `CapabilityDecl` field table) |
-| `docs/architecture/api/wire-format.md` | Transport | anchored to `pkg/plugin/rpc/types.go` | - | silent | Covers binary wire serialization formats; `CapabilityDecl` uses existing JSON framing |
-| `docs/architecture/config/apply-ordering.md` | The requirement | anchored to `pkg/plugin/rpc/types.go` | - | silent | Covers config apply ordering across plugins; capability staging order is unchanged |
-| `docs/architecture/config/transaction-protocol.md` | 1. Design Principles | anchored to `pkg/plugin/rpc/types.go` and `internal/component/plugin/server/startup.go` | - | silent | Covers verify/apply/rollback transaction states; reload capability replacement already uses this protocol unchanged |
-| `docs/architecture/core-design.md` | 18a. BGP Peer Reload: Swap or Restart | the // Design: page of `peer.go`, `session_negotiate.go`, `session_handlers.go`, `peer_settings_negotiation.go`, `softver.go`, `grmarker.go`; a page this spec modifies | "The Session's admitted remote OPEN is visible to this check before negotiation advances; a changed capability the remote did not advertise can remain." | departs | AC-4 tightens the reload rule: a changed capability whose mode becomes `require` when the remote did not advertise that code cannot remain and must restart the session so `validateCapabilityModes` rejects it with NOTIFICATION 2/7; this spec updates section 18a in the same change |
-| `docs/architecture/doctor-and-health-checks.md` | BGP policy absences in the supplied configuration | anchored to `pkg/plugin/rpc/types.go` and `internal/component/plugin/server/startup.go` | - | silent | Covers `ze doctor` checks; this spec adds no doctor check or diagnostic code |
-| `docs/architecture/firewall/firewall-irr.md` | Decisions | anchored to `pkg/plugin/rpc/types.go` | - | silent | Covers firewall IRR prefix sets; unrelated to BGP capability enforcement |
-| `docs/architecture/forked-route-install.md` | The wire carries a name, the engine resolves it | anchored to `pkg/plugin/rpc/types.go` | - | silent | Covers `route-install` RPC for forked protocol plugins; unrelated to OPEN capabilities |
-| `docs/architecture/plugin-manager-wiring.md` | Problem | anchored to `pkg/plugin/rpc/types.go` | - | silent | Covers process spawn and handshake wiring; Stage 3 sequencing is unchanged |
-| `docs/architecture/plugin/plugin-system.md` | Where each layer lives | anchored to `pkg/plugin/rpc/types.go`, `internal/component/plugin/server/startup.go`, `internal/component/bgp/reactor/peer.go` | - | silent | Covers plugin registration lifecycle; `bgp-softver` registration and process boundary stay unchanged |
-| `docs/architecture/system-architecture.md` | System RIB process boundary | anchored to `pkg/plugin/rpc/types.go` | - | silent | High-level system architecture; no component boundary changes |
-| `docs/architecture/update-cache.md` | Purpose | anchored to `pkg/plugin/rpc/types.go` | - | silent | Covers BGP UPDATE cache retention/release; unrelated to OPEN capabilities |
-| `docs/architecture/wire/nlri.md` | TL;DR (Read This First) | anchored to `pkg/plugin/rpc/types.go` | - | silent | Covers NLRI wire encoding; this spec changes no NLRI codec |
+| `docs/architecture/api/ipc_protocol.md` | One encoding, both directions | the // Design: page of files under `pkg/plugin/rpc/` | "Stage 3 `declare-capabilities` carries the BGP capabilities a plugin injects into OPEN and names no wire shape" | agrees | Optional `mode` on `CapabilityDecl` preserves the Stage 3 framing and command-answer encoding unchanged |
+| `docs/architecture/api/process-protocol.md` | 5-Stage Startup Protocol | the // Design: page of files under `pkg/plugin/rpc/`, `pkg/plugin/sdk/`, `internal/component/plugin/` and `internal/component/plugin/server/`; a page the Documentation Update Checklist updates | "A reload replaces the Stage 3 declaration through the config-verify answer." | agrees | Extends `CapabilityDecl` with optional `mode` (`omitempty`) on both Stage 3 `declare-capabilities` and reload `config-verify` answers, updating this page's Stage 3 `DeclareCapabilitiesInput` prose (while `docs/plugin-development/protocol.md` updates the `CapabilityDecl` field table) |
+| `docs/architecture/core-design.md` | 18a. BGP Peer Reload: Swap or Restart | the // Design: page of files under `internal/component/bgp/reactor/`, `internal/component/bgp/plugins/softver/` and `internal/component/bgp/grmarker/`; a page the Documentation Update Checklist updates | "The Session's admitted remote OPEN is visible to this check before negotiation advances; a changed capability the remote did not advertise can remain." | departs | AC-4 tightens the reload rule: a changed capability whose mode becomes `require` when the remote did not advertise that code cannot remain and must restart the session so `validateCapabilityModes` rejects it with NOTIFICATION 2/7; this spec updates section 18a in the same change |
 | `ai/doors/plugin-infra.md` | Who depends on it from outside | the door covering `pkg/plugin/rpc/`, `pkg/plugin/sdk/`, `internal/component/plugin/` | "A field or method name in `rpc` is wire, not Go: renaming a JSON tag breaks every plugin written in another language." | agrees | Preserves all existing `CapabilityDecl` JSON fields and adds `"mode"` as optional with `omitempty` so existing plugins in any language continue working unchanged |
-| `docs/architecture/plugin/rib-storage-design.md` | Overview | anchored to `pkg/plugin/rpc/enums.go` and `internal/component/bgp/reactor/peer.go` | - | silent | Covers RIB storage and best-path selection; unrelated to OPEN capability modes |
-| `docs/architecture/hub-architecture.md` | Vision | anchored to `internal/component/plugin/registration.go` and `internal/component/plugin/server/startup.go` | - | silent | Covers daemon startup and orchestration; unchanged by capability mode enforcement |
-| `docs/architecture/cli/command-completion.md` | The producers | anchored to `internal/component/plugin/server/startup.go` | - | silent | Covers CLI tab completion; `ze-softver.yang` already declares all four `mode` enum values |
-| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Rule 1: the backend loads on demand | anchored to `internal/component/plugin/server/startup.go` | - | silent | Covers nftables ownership and flush; unrelated to BGP capability modes |
-| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Decisions | anchored to `internal/component/plugin/server/startup.go` | - | silent | Covers IKEv2 engine; unrelated to BGP capability modes |
-| `docs/architecture/l2tp/cpe-1-pppoe-client.md` | RFC obligations carried by this code | anchored to `internal/component/plugin/server/startup.go` | - | silent | Covers PPPoE client; unrelated to BGP capability modes |
-| `docs/architecture/wire/capabilities.md` | Capability Defaults | the // Design: page of `internal/core/bgp/capability/negotiated.go` | ""Absent" means the capability is not advertised and has no enforcement — it's as if it doesn't exist. Setting it to `enable`, `require`, or `refuse` activates it." | agrees | Brings Software Version (code 75) into compliance with this documented contract so `require` and `refuse` enforce session outcomes while absent stays disabled |
-| `docs/architecture/api/json-format.md` | Overview | anchored to `internal/core/bgp/capability/negotiated.go` and `internal/component/bgp/reactor/peer.go` | - | silent | Covers BGP JSON event format; no event fields change |
-| `docs/architecture/edge-cases/addpath.md` | Overview | anchored to `internal/core/bgp/capability/negotiated.go` | - | silent | Covers ADD-PATH edge cases; `CodeAddPath` retains its existing entry in `CheckRequiredCodes` |
-| `docs/architecture/edge-cases/as4.md` | Overview | anchored to `internal/core/bgp/capability/negotiated.go` | - | silent | Covers 4-octet ASN edge cases; `CodeASN4` retains its existing entry in `CheckRequiredCodes` |
-| `docs/architecture/edge-cases/extended-message.md` | TL;DR | anchored to `internal/core/bgp/capability/negotiated.go` and `internal/component/bgp/reactor/session_negotiate.go` | - | silent | Covers RFC 8654 Extended Message; `CodeExtendedMessage` retains its asymmetric receive-permission check in `CheckRequiredCodes` |
-| `docs/architecture/testing/interop.md` | The suites, one per protocol area | anchored to `internal/core/bgp/capability/negotiated.go` | - | silent | Covers Docker interop suite discovery; `frr-software-version` scenario is preserved |
-| `ai/doors/bgp-engine.md` | Boundaries | the door covering `internal/core/bgp/capability/` and `internal/component/bgp/reactor/` | "Never name a plugin package from the reactor." | agrees | Reactor reads generic `InjectedCapability.Mode` from the capability injector and `capability.CheckRequiredCodes` evaluates non-core codes generically with zero reference to `softver` or code 75 |
-| `docs/architecture/behavior/peer-lifecycle.md` | One immutable proposal for each OPEN | the // Design: page of `internal/component/bgp/reactor/session_plugin_capabilities.go` and `internal/component/bgp/reactor/session_open_proposal.go`; a page this spec modifies | "Successful semantic admission retains the immutable remote OPEN under the Session lock before negotiation advances. Reload therefore judges a pending connection against its own accepted capabilities, including the rule that a changed declaration may remain when the peer did not advertise that code." | departs | Extends `pluginCapabilitySnapshot` and `preparedOpen` immutably, but AC-4 changes the unconditional rule that a changed declaration may remain when the peer did not advertise that code: reloading from `enable` to `require` when the peer omitted the code must restart the session; this spec updates this section in the same change |
-| `docs/architecture/api/capability-contract.md` | Implementation Status | anchored to `internal/component/bgp/reactor/peer.go` | - | silent | Covers API-dependent GR/RR cache control; unchanged |
-| `docs/architecture/api/update-syntax.md` | Status | anchored to `internal/component/bgp/reactor/peer.go` | - | silent | Covers `send bgp ... update text` grammar; unrelated to OPEN capability modes |
-| `docs/architecture/behavior/fsm-open-sent.md` | What `handleOpen` actually validates before firing `EventBGPOpen` | anchored to `peer.go`, `session_negotiate.go`, `session_handlers.go` | "`validateCapabilityModes(...)` enforces `RequiredCapabilities` and `RefusedCapabilities`." | agrees | Feeds plugin-declared required and refused codes directly into `validateCapabilityModes` at this exact validation step |
-| `docs/architecture/behavior/fsm.md` | TL;DR (Read This First) | anchored to `peer.go` and `session_handlers.go` | - | silent | Covers FSM state transition table; `validateCapabilityModes` fires the existing `EventBGPOpenMsgErr` transition |
-| `docs/architecture/bgp/structural-forwarding.md` | Four costs, and what replaced them | anchored to `internal/component/bgp/reactor/peer.go` | - | silent | Covers UPDATE forwarding pipeline; untouched |
-| `docs/architecture/config/syntax.md` | Capability Section | anchored to `internal/component/bgp/reactor/peer.go` | "All capabilities support a four-mode vocabulary, declared once as the `capability-mode` typedef and reused by every mode leaf under `capability`" | agrees | Implements the documented four-mode `capability-mode` enforcement table (`enable`, `disable`, `require`, `refuse`, lines 1473–1478) for `software-version/mode` and honors the unknown-word refusal rule (lines 1550–1552: refusing any mode word outside that vocabulary rather than defaulting to `enable`) |
-| `docs/architecture/encoding-context.md` | TL;DR (Read This First) | anchored to `internal/component/bgp/reactor/peer.go` | - | silent | Covers `EncodingContext` and `ContextID`; code 75 does not affect UPDATE wire encoding |
-| `docs/architecture/forward-congestion-pool.md` | Invariant | anchored to `internal/component/bgp/reactor/peer.go` | - | silent | Covers forward pool backpressure; untouched |
-| `docs/architecture/meta/role.md` | Keys Set | anchored to `internal/component/bgp/reactor/peer.go` | - | silent | Covers RFC 9234 role metadata; untouched |
-| `docs/architecture/testing/ci-format.md` | Syntax Overview | anchored to `internal/component/bgp/reactor/peer.go` | - | silent | Covers `.ci` test file format; new functional test follows it |
-| `docs/architecture/update-building.md` | TL;DR (Read This First) | anchored to `internal/component/bgp/reactor/peer.go` | - | silent | Covers UPDATE message construction; untouched |
-| `docs/architecture/bgp/protocol-event-capture.md` | Enabling it | anchored to `internal/component/bgp/reactor/session_negotiate.go` | - | silent | Covers protocol message capture; untouched |
-| `docs/architecture/behavior/fsm-established.md` | TL;DR | anchored to `internal/component/bgp/reactor/session_handlers.go` | - | silent | Covers Established state handling; capability enforcement happens during OPEN processing before Established |
-| `docs/architecture/behavior/fsm-open-confirm.md` | TL;DR | anchored to `internal/component/bgp/reactor/session_handlers.go` | - | silent | Covers OpenConfirm state handling; capability enforcement happens before advancing to OpenConfirm |
-| `docs/architecture/wire/messages.md` | TL;DR (Read This First) | anchored to `internal/component/bgp/reactor/session_handlers.go` | - | silent | Covers BGP message header and framing; NOTIFICATION 2/7 uses existing `logNotifyErr` framing |
+| `docs/architecture/wire/capabilities.md` | Capability Defaults | the // Design: page of files under `internal/core/bgp/capability/` | ""Absent" means the capability is not advertised and has no enforcement — it's as if it doesn't exist. Setting it to `enable`, `require`, or `refuse` activates it." | agrees | Brings Software Version (code 75) into compliance with this documented contract so `require` and `refuse` enforce session outcomes while absent stays disabled |
+| `ai/doors/bgp-engine.md` | Boundaries | the door covering `internal/core/bgp/capability/`, `internal/component/bgp/reactor/` and `internal/component/bgp/grmarker/` | "Never name a plugin package from the reactor." | agrees | Reactor reads generic `InjectedCapability.Mode` from the capability injector and `capability.CheckRequiredCodes` evaluates non-core codes generically with zero reference to `softver` or code 75 |
+| `docs/architecture/behavior/peer-lifecycle.md` | One immutable proposal for each OPEN | the // Design: page of files under `internal/component/bgp/reactor/`; a page the Documentation Update Checklist updates | "Successful semantic admission retains the immutable remote OPEN under the Session lock before negotiation advances. Reload therefore judges a pending connection against its own accepted capabilities, including the rule that a changed declaration may remain when the peer did not advertise that code." | departs | Extends `pluginCapabilitySnapshot` and `preparedOpen` immutably, but AC-4 changes the unconditional rule that a changed declaration may remain when the peer did not advertise that code: reloading from `enable` to `require` when the peer omitted the code must restart the session; this spec updates this section in the same change |
+| `docs/architecture/behavior/fsm-open-sent.md` | What `handleOpen` actually validates before firing `EventBGPOpen` | the // Design: page of files under `internal/component/bgp/reactor/` | "`validateCapabilityModes(...)` enforces `RequiredCapabilities` and `RefusedCapabilities`." | agrees | Feeds plugin-declared required and refused codes directly into `validateCapabilityModes` at this exact validation step |
+| `docs/architecture/config/syntax.md` | Capability Section | anchored to files under `internal/component/bgp/reactor/` and `internal/component/plugin/` | "All capabilities support a four-mode vocabulary, declared once as the `capability-mode` typedef and reused by every mode leaf under `capability`" | agrees | Implements the documented four-mode `capability-mode` enforcement table (`enable`, `disable`, `require`, `refuse`, lines 1473–1478) for `software-version/mode` and honors the unknown-word refusal rule (lines 1550–1552: refusing any mode word outside that vocabulary rather than defaulting to `enable`) |
 | `ai/doors/bgp-plugins.md` | Where it sits | the door covering `internal/component/bgp/plugins/softver/` | "The in-tree plugins hold no privilege over a third-party one" | agrees | `bgp-softver` declares `require` and `refuse` through the exact same `CapabilityDecl.Mode` wire field available to every third-party plugin |
-| `ai/doors/le-tooling.md` | Boundaries | the door covering `test/plugin/softver-capability-mode.ci` | "Run one package through `./le test unit pkg path <dir>/ [run <regex>] [vet]`, which takes the tags from the toolchain." | agrees | Goal Gates and Deliverables use `./le test unit pkg path` and `./le test functional plugin` with no `./le verify` command |
-| `docs/plugin-development/protocol.md` | Stage 3: Capabilities (Plugin to Engine) | a page this spec modifies | "Plugin sends `ze-plugin-engine:declare-capabilities` with a `DeclareCapabilitiesInput`" | agrees | Updates the `CapabilityDecl` field table in this section to document optional `"mode"` (`enable`, `require`, `refuse`; default `enable`) |
+| `ai/doors/le-tooling.md` | Boundaries | the door covering `test/plugin/` | "Run one package through `./le test unit pkg path <dir>/ [run <regex>] [vet]`, which takes the tags from the toolchain." | agrees | Goal Gates and Deliverables use `./le test unit pkg path` and `./le test functional plugin` with no `./le verify` command |
+| `docs/plugin-development/protocol.md` | Stage 3: Capabilities (Plugin to Engine) | a page the Documentation Update Checklist updates | "Plugin sends `ze-plugin-engine:declare-capabilities` with a `DeclareCapabilitiesInput`" | agrees | Updates the `CapabilityDecl` field table in this section to document optional `"mode"` (`enable`, `require`, `refuse`; default `enable`) |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 | "The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it, selector words included" | agrees | Does not add or alter any CLI command or pipe operation |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-30 | "A pipe operation works on the answer of the command before it" | agrees | Does not alter pipe operations, command replacements of them, or any command answer shape |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "When `\| implied` modifies an existing config line (such as inserting automatic members into a `filters [ ... ];` list), it keeps the line intact and places an inline `# implied: ...` comment on the same line after the statement naming what was added and why, rather than placing a comment only above the line or splitting the list across multiple lines. In Thomas's words (2026-11-23): "No, it should be on the same line and say what was added"." | agrees | Does not touch `\| implied` rendering |
@@ -243,12 +204,55 @@ row.
 | `docs/architecture/plugin/rib-storage-design.md` | Design decisions | decision of 2026-12-04 | "The RIB owes no order between different prefixes it sends together" | agrees | Touches no RIB output |
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal" | agrees | Touches no ExaBGP api-flow comparison; the `frr-software-version` scenario this spec relies on is a separate scenario |
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "Repair the scoped VPN helper startup race in spec #4" | agrees | Touches no VPN interop helper |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "An install of Ze that is not a package lives under /usr/local" | agrees | The page is derived through `pkg/plugin/sdk/` and `internal/component/plugin/`; the change adds a capability mode and touches no install layout, launcher or program placement |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The launcher runs the latest installed version" | agrees | Changes no launcher and records no selected version |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The systemd unit that ze install systemd writes runs the launcher" | agrees | Changes no systemd unit |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "Old versions are kept: installing a version removes no other" | agrees | Changes no install or uninstall behavior |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The version commands take the spelling the CLI grammar requires" | agrees | Adds and renames no command |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "There is no install.sh" | agrees | Adds no installer script and changes no tarball layout |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "Ze does not require root to run" | agrees | Needs no privilege: the enforcement runs inside the BGP session that already exists |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "A first-release version directory holds ze alone" | agrees | Adds nothing to a version directory |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-12-06 | "the generated ze.service unit emits the root-privileged kernel-module loading pre-step" | agrees | Changes no generated unit and loads no kernel module |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 | "A reload that changes the certificate a serving hub's managed listener presents installs it on the running listener" | agrees | The page is derived through `internal/component/plugin/` subpackages; the change touches no managed listener and no certificate |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 | "An authorized operator can commit the first or a later version of a declared device" | agrees | Touches no fleet web editing |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "we should use/store the hash of the yang we pre-compiled" | agrees | The `mode` description edit in the `bgp-softver` YANG module changes a YANG input, so the precompiled schema hash no longer matches and the build regenerates it; the change adds no path that reuses a stale cache |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "A fresh download generates the built-in YANG cache on its first build" | agrees | Commits no generated YANG Go file and no cache manifest |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | "The interactive CLI and config editor follow shell key conventions" | agrees | Changes no editor key handling |
+| `docs/architecture/fleet-alarms.md` | Design decisions | decision of 2026-11-25 | "Waiting for the first authenticated connection before starting the timer" | agrees | Touches no fleet alarm timer |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-04 | "A peer with `rib from disable` answers a route refresh the way ExaBGP does" | agrees | Changes no route-refresh answer |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-03 | "Use the 5.0 format for API 4 neighbor inspection." | agrees | Changes no neighbor inspection format |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-23 | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | The ExaBGP wrapper writes `CapabilityDecl` without `mode`, which keeps the meaning `enable`, so its OPEN injection is unchanged and it gains no second runner |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-05 | "The routes of a migrated ExaBGP script skip the RIB" | agrees | Changes no RIB or distribution switch |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-27 | "ExaBGP wrapper endpoints request `base64`" | agrees | Changes no UPDATE delivery format |
+| `docs/architecture/route-selection.md` | Design decisions | decision of 2026-11-28 | "The BGP RIB resolves next hops against directly connected networks" | agrees | Touches no next-hop resolution |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "No default: refuse to start Looking Glass unless auth-mode" | agrees | The page is derived through `internal/component/plugin/` subpackages; the change touches no looking glass |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Login form + session cookie (matching the web UI)" | agrees | Touches no web login |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | Touches no looking-glass API authentication |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Enforce each authenticated user's RBAC profile" | agrees | Touches no RBAC dispatch |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "is sent to the login page and returned to the page it asked for after login" | agrees | Touches no browser redirect |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The shared-secret authentication mode, and the leaf that holds its value, are both named `secret`" | agrees | Adds no `auth-mode` value or leaf |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The looking glass is a public service that needs neither TLS nor authentication." | agrees | Changes no looking-glass transport rule |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | Changes no RFC 8522 API transport rule |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init` claims every discovered device by default" | agrees | Touches no `ze init` device discovery |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init --confirm` takes only an explicit answer" | agrees | Touches no `ze init --confirm` prompt |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-12-06 | "or `MigrateInterface` RPC exists" | agrees | Adds no interface mutation command or RPC |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "BGP family selection uses `show bgp family <afi> <safi>`" | agrees | Adds no command token |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "configuration paths are `bgp epe` and `bgp ls-export`" | agrees | Adds no configuration block; `software-version` keeps its path under `session/capability` |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 | "The looking glass may serve plain HTTP, because what it publishes is public" | agrees | The page is derived through `internal/component/plugin/` subpackages; the change touches no listener |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 | "The web and looking glass use the shared `listenerTLSMaterial` precedence." | agrees | Touches no certificate selection |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-26 | "A certificate that cannot be presented never stops ze from starting." | agrees | Adds no start refusal; a `require` or `refuse` mismatch closes one BGP session only |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-30 | "In `open` mode the RFC 8522 API under `/.well-known/looking-glass/` answers on every listener" | agrees | Changes no RFC 8522 API listener |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-02 | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support." | agrees | Adds no route suppression |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-22 | "Interface and neighbor change re-advertisement runs the first flip immediately" | agrees | The reactor changes sit on the OPEN proposal, OPEN validation and reload comparison paths, not on re-advertisement |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "The unit of an interface or neighbor change re-advertisement is the candidate family" | agrees | Changes no re-advertisement unit |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "A peer's link scope is published by the watch fan-out" | agrees | Changes no link-scope publication |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-11-22 | "Graceful Restart and Long-Lived Graceful Restart use symmetric `short-lived` and `long-lived` containers" | agrees | Changes no GR configuration; the `SetRBit` change keeps the R-bit rewrite on code 64 as it is and only stops it dropping `Mode` |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
 - Operator configuration at `bgp > peer|group > session > capability > software-version > mode` (load, commit, or SIGHUP reload), delivered to `bgp-softver` as Stage 2 config or reload `config-verify` JSON.
-- Peer BGP OPEN message arriving at `Session` (`internal/component/bgp/reactor/session_handlers.go`).
+- Peer BGP OPEN message arriving at the reactor's `Session` OPEN handler.
 
 ### Transformation Path
 1. `bgp-softver` (`parseSoftverSetting`, `extractSoftverCapabilities`) parses `mode` (`enable`, `disable`, `require`, `refuse`) and `encoding` (`draft`, `legacy`), returning `[]sdk.CapabilityDecl` with `Mode` set for `require` (with payload) and `refuse` (without payload).
@@ -256,7 +260,7 @@ row.
 3. `plugin/server` (`capabilitiesFromRPC`) maps `CapabilityDecl` into `plugin.PluginCapabilities`, and `CapabilityInjector` (`AddPluginCapabilities` / `ReplacePluginCapabilities`) validates mode and payload conflicts per scope (`global` or peer selector).
 4. `Peer.pluginCapabilitySnapshot` extracts `declarations` (including enforcement mode), `required` codes (`CapModeRequire`), and `refused` codes (`CapModeRefuse`) before `restartFlagsFor`, preserves `Mode` inside `grmarker.SetRBit` (matching `SetFBit`), and builds wire `capabilities` from non-`refuse` entries.
 5. `prepareOpen` freezes the snapshot on `preparedOpen`; `buildOpenFromSnapshot` puts only non-`refuse` wire capabilities into Ze's OPEN.
-6. On peer OPEN receipt, `session_handlers.go` merges `proposal.pluginRequired`/`pluginRefused` with `proposal.settings.RequiredCapabilities`/`RefusedCapabilities` and runs `validateCapabilityModes`, which checks `neg.CheckRequiredCodes` (evaluating non-core codes via `n.PeerAdvertised`) and `neg.CheckRefusedCodes`, sending RFC 5492 NOTIFICATION 2/7 and closing the session on violation.
+6. On peer OPEN receipt, the `Session` OPEN handler merges `proposal.pluginRequired`/`pluginRefused` with `proposal.settings.RequiredCapabilities`/`RefusedCapabilities` and runs `validateCapabilityModes`, which checks `neg.CheckRequiredCodes` (evaluating non-core codes via `n.PeerAdvertised`) and `neg.CheckRefusedCodes`, sending RFC 5492 NOTIFICATION 2/7 and closing the session on violation.
 7. On live reload, `pluginCapabilitiesKept` checks whether any changed enforcement mode violates the live session's `peerCaps` (new `require` where peer lacks the code, or new `refuse` where peer advertised it) and restarts the session if so.
 
 ### Boundaries Crossed
@@ -272,14 +276,14 @@ row.
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| Plugin IPC `CapabilityDecl` (`ze-plugin-engine:declare-capabilities` and `config-verify` capability output) | writer | `pkg/plugin/rpc/types.go` (`CapabilityDecl`), `internal/component/bgp/plugins/softver/softver.go` (`extractSoftverCapabilities`), other in-tree capability plugins (`gr`, `hostname`, `role`, `exabgp`), and third-party external plugins | `git grep CapabilityDecl` found all in-tree writers and `docs/plugin-development/protocol.md` | Additive optional field `"mode"` (`omitempty`); `softver` writes `"require"` or `"refuse"`; all other in-tree and third-party writers omitting `"mode"` keep identical bytes meaning `"enable"` |
-| Plugin IPC `CapabilityDecl` (`ze-plugin-engine:declare-capabilities` and `config-verify` capability output) | reader | `internal/component/plugin/server/startup.go` (`capabilitiesFromRPC`), `internal/component/plugin/server/config_tx_capabilities.go`, `internal/component/plugin/registration.go` (`CapabilityInjector.planLocked`), `internal/component/bgp/reactor/peer.go` (`Peer.pluginCapabilitySnapshot`) | `git grep capabilitiesFromRPC` and `git grep AddPluginCapabilities` confirmed all readers go through `capabilitiesFromRPC` into `CapabilityInjector` | Updated to validate `"mode"` (`""`/`"enable"`/`"require"`/`"refuse"`), refuse unknown or conflicting modes, allow empty payload for `"refuse"`, and propagate `required`/`refused` codes to the reactor |
+| Plugin IPC `CapabilityDecl` (`ze-plugin-engine:declare-capabilities` and `config-verify` capability output) | writer | `rpc.CapabilityDecl` (`pkg/plugin/rpc/`), `extractSoftverCapabilities` (`bgp-softver`), other in-tree capability plugins (`gr`, `hostname`, `role`, `exabgp`), and third-party external plugins | `git grep CapabilityDecl` found all in-tree writers and `docs/plugin-development/protocol.md` | Additive optional field `"mode"` (`omitempty`); `softver` writes `"require"` or `"refuse"`; all other in-tree and third-party writers omitting `"mode"` keep identical bytes meaning `"enable"` |
+| Plugin IPC `CapabilityDecl` (`ze-plugin-engine:declare-capabilities` and `config-verify` capability output) | reader | `capabilitiesFromRPC` and the reload capability transaction (`internal/component/plugin/server/`), `CapabilityInjector.planLocked` (`internal/component/plugin/`), `Peer.pluginCapabilitySnapshot` (`internal/component/bgp/reactor/`) | `git grep capabilitiesFromRPC` and `git grep AddPluginCapabilities` confirmed all readers go through `capabilitiesFromRPC` into `CapabilityInjector` | Updated to validate `"mode"` (`""`/`"enable"`/`"require"`/`"refuse"`), refuse unknown or conflicting modes, allow empty payload for `"refuse"`, and propagate `required`/`refused` codes to the reactor |
 
 ### Integration Points
-- `pkg/plugin/rpc/types.go` `CapabilityDecl` and `pkg/plugin/sdk/sdk_types.go` - public wire and SDK type.
-- `internal/component/plugin/registration.go` `CapabilityInjector` - stores, conflict-checks, and atomically replaces plugin capabilities on startup and reload.
-- `internal/component/bgp/reactor/session_handlers.go` `validateCapabilityModes` - single enforcement site for required/refused capabilities.
-- `internal/core/bgp/capability/negotiated.go` `CheckRequiredCodes` - single negotiation check for required capability codes.
+- `rpc.CapabilityDecl` and its `sdk` alias - public wire and SDK type.
+- `plugin.CapabilityInjector` - stores, conflict-checks, and atomically replaces plugin capabilities on startup and reload.
+- `Session.validateCapabilityModes` (reactor) - single enforcement site for required/refused capabilities.
+- `capability.Negotiated.CheckRequiredCodes` - single negotiation check for required capability codes.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -312,7 +316,7 @@ row.
 |----------|--------|
 | What breaks if this is wrong? | Sessions with `software-version { mode require; }` or `refuse` fail to establish when valid or fail to drop when violating; a bug in `CapabilityDecl` unmarshaling breaks Stage 3 for capability plugins |
 | How is it reverted? | Single commit revert |
-| Who else touches this path? | The `gr`, `hostname`, `role`, and `exabgp` plugins use `CapabilityDecl`. Once this spec implements all four modes, map the mode switch in `softver.go` to the `software-version/mode` leaf for `./le arch enumeration check`. |
+| Who else touches this path? | The `gr`, `hostname`, `role`, and `exabgp` plugins use `CapabilityDecl`. Once this spec implements all four modes, map the mode switch in `bgp-softver` to the `software-version/mode` leaf for `./le arch enumeration check`. |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -367,36 +371,25 @@ row.
 ### Interop Tests (Scope: protocol)
 N-A: OPEN wire format for code 75 is already proven against FRR in `test/interop/scenarios/frr-software-version`, and RFC 5492 Section 3/5 NOTIFICATION 2/7 framing uses the shared `validateCapabilityModes` / `buildUnsupportedCapabilityDataCodes` producer already covered by unit and functional tests against `internal/test/peer`.
 
-## Files to Modify
-- `pkg/plugin/rpc/types.go` - add optional `Mode CapMode` (`json:"mode,omitempty"`) to `CapabilityDecl`
-- `pkg/plugin/rpc/enums.go` - define `CapMode` (`CapModeEnable`, `CapModeRequire`, `CapModeRefuse`) and validation
-- `pkg/plugin/sdk/sdk_types.go` - alias `CapMode` and export mode constants
-- `internal/component/plugin/registration.go` - carry `Mode` on `InjectedCapability`, check mode conflicts in `CapabilityInjector.planLocked`, allow empty payload on `CapModeRefuse`
-- `internal/component/plugin/server/startup.go` - map `CapabilityDecl.Mode` in `capabilitiesFromRPC`
-- `internal/core/bgp/capability/negotiated.go` - evaluate non-core required codes in `CheckRequiredCodes` via `n.PeerAdvertised(code)`
-- `internal/component/bgp/grmarker/grmarker.go` - copy full `plugin.InjectedCapability` (preserving `Mode`) in `SetRBit` to match `SetFBit`
-- `internal/component/bgp/reactor/session_plugin_capabilities.go` - add `required` and `refused` slices to `pluginCapabilitySnapshot`
-- `internal/component/bgp/reactor/session_open_proposal.go` - add `pluginRequired` and `pluginRefused` slices to `preparedOpen`
-- `internal/component/bgp/reactor/peer.go` - extract `required`/`refused` before `restartFlagsFor` and build wire caps (skipping `refuse`) in `Peer.pluginCapabilitySnapshot`
-- `internal/component/bgp/reactor/session_negotiate.go` - populate `pluginRequired` and `pluginRefused` on `preparedOpen` in `prepareOpen`
-- `internal/component/bgp/reactor/session_handlers.go` - pass union of settings and plugin required/refused codes to `validateCapabilityModes`
-- `internal/component/bgp/reactor/peer_settings_negotiation.go` - include mode changes in `pluginDeclarationsKept`
-- `internal/component/bgp/plugins/softver/softver.go` - parse all four modes and emit `CapModeRequire` / `CapModeRefuse` and map the mode switch to the YANG leaf with `// enumeration: yang <module>/<leaf-path>`
-- `internal/component/bgp/plugins/softver/yang/ze-softver.yang` - update `mode` leaf description to document enforced `require` and `refuse`
-- `docs/architecture/api/process-protocol.md` - document optional `mode` field on `CapabilityDecl` in Stage 3 `DeclareCapabilitiesInput` prose
-- `docs/architecture/behavior/peer-lifecycle.md` - update `One immutable proposal for each OPEN` to state that reloading to `require` restarts a session whose peer omitted that code
-- `docs/architecture/core-design.md` - update `18a. BGP Peer Reload: Swap or Restart` to state that reloading to `require` restarts a session whose remote OPEN omitted that capability
-- `docs/plugin-development/protocol.md` - document optional `mode` field in the `CapabilityDecl` field table
-- `standards/rfc/short/draft-abraitis-bgp-version-capability.md` - update Ze Implementation notes for `require` and `refuse`
+## Subsystems changed
 
-## Files to Create
-- `internal/component/bgp/plugins/softver/mode_test.go` - unit tests for `parseSoftverSetting` and `extractSoftverCapabilities` across all four modes
-- `test/plugin/softver-capability-mode.ci` - functional test covering `require`, `refuse`, and reload enforcement
+- `pkg/plugin/rpc/` - the `CapMode` type (`enable`, `require`, `refuse`) with its validation, and the optional `mode` member (`omitempty`) of `CapabilityDecl`; an omitted or empty `mode` means `enable`.
+- `pkg/plugin/sdk/` - aliases of `CapMode` and its three constants beside the existing `CapabilityDecl` alias.
+- `internal/component/plugin/` - `Mode` on `InjectedCapability`; `CapabilityInjector` refuses an unknown mode and two modes for one code in one scope, and accepts an empty payload for `refuse`.
+- `internal/component/plugin/server/` - `capabilitiesFromRPC` carries `CapabilityDecl.Mode` into `PluginCapabilities`, on the Stage 3 and the reload `config-verify` paths.
+- `internal/core/bgp/capability/` - `Negotiated.CheckRequiredCodes` keeps its rule for each core code and judges any other code by `PeerAdvertised`.
+- `internal/component/bgp/grmarker/` - `SetRBit` copies the whole `InjectedCapability`, as `SetFBit` does, so `Mode` survives the restart-flag rewrite.
+- `internal/component/bgp/reactor/` - required and refused plugin codes on `pluginCapabilitySnapshot` and `preparedOpen`; no `refuse` entry in Ze's OPEN; the union of settings and plugin codes handed to `validateCapabilityModes`; the enforcement mode in the reload comparison (`pluginDeclarationsKept`).
+- `internal/component/bgp/plugins/softver/` - `parseSoftverSetting` maps all four modes and refuses an unknown one; `extractSoftverCapabilities` declares `require` with its payload and `refuse` without one; the mode switch carries its `// enumeration: yang` mapping to the `software-version/mode` leaf.
+- `internal/component/bgp/plugins/softver/yang/` - the `mode` leaf description states the enforced `require` and `refuse`.
+- `test/plugin/` - the `softver-capability-mode` functional test named in the TDD Test Plan.
+
+The pages this change updates are named in the Documentation Update Checklist.
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | `internal/component/bgp/plugins/softver/yang/ze-softver.yang` (`mode` description updated; enum already declares all four values) |
+| YANG schema (new RPCs/config) | Yes | The `bgp-softver` YANG module (`internal/component/bgp/plugins/softver/yang/`): `mode` description updated; the enum already declares all four values |
 | YANG validation constraints | No | Existing `bgp:capability-mode` enumeration already constrains the leaf |
 | YANG custom validators | No | None |
 | CLI commands/flags | No | None |
@@ -479,9 +472,9 @@ none
 ## Implementation Steps
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- add `Mode` to `rpc.CapabilityDecl`, `plugin.InjectedCapability`, and `pluginCapabilitySnapshot`; write failing unit tests and failing `test/plugin/softver-capability-mode.ci`.
-2. **Phase: Plugin IPC and CapabilityInjector** -- implement `CapMode` JSON marshaling/validation, conflict checks, and non-advertised `CapModeRefuse` storage in `pkg/plugin/rpc`, `pkg/plugin/sdk`, `internal/component/plugin/registration.go`, and `internal/component/plugin/server/startup.go`.
-3. **Phase: Reactor and Core Capability Enforcement** -- update `capability.CheckRequiredCodes`, `grmarker.SetRBit`, `Peer.pluginCapabilitySnapshot`, `session_open_proposal.go` (`preparedOpen`), `session_negotiate.go`, `session_handlers.go`, and `peer_settings_negotiation.go` for initial OPEN and live reload enforcement.
-4. **Phase: Softver Plugin and Docs** -- update `softver.go` and `ze-softver.yang`, update `docs/architecture/api/process-protocol.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/core-design.md`, `docs/plugin-development/protocol.md`, and `standards/rfc/short/draft-abraitis-bgp-version-capability.md`, verify all unit and functional tests pass.
+2. **Phase: Plugin IPC and CapabilityInjector** -- implement `CapMode` JSON marshaling/validation, conflict checks, and non-advertised `CapModeRefuse` storage in `pkg/plugin/rpc/`, `pkg/plugin/sdk/`, `internal/component/plugin/` (`CapabilityInjector`) and `internal/component/plugin/server/` (`capabilitiesFromRPC`).
+3. **Phase: Reactor and Core Capability Enforcement** -- in `internal/core/bgp/capability/`, `internal/component/bgp/grmarker/` and `internal/component/bgp/reactor/`, update `Negotiated.CheckRequiredCodes`, `SetRBit`, `Peer.pluginCapabilitySnapshot`, `preparedOpen` and `prepareOpen`, the OPEN handler's call of `validateCapabilityModes`, and `pluginDeclarationsKept` for initial OPEN and live reload enforcement.
+4. **Phase: Softver Plugin and Docs** -- update `parseSoftverSetting`, `extractSoftverCapabilities` and the `mode` description in `internal/component/bgp/plugins/softver/` and its `yang/` directory, update each page the Documentation Update Checklist names, verify all unit and functional tests pass.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
@@ -588,7 +581,7 @@ behavior this spec specifies.
 - [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
+- [ ] Subsystems changed names the directories of the feature code, not only test trees, and no file
 - [ ] Current Behavior and Data Flow sections completed
 - [ ] AC-N rows carry testable assertions
 - [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
