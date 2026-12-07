@@ -112,15 +112,29 @@ prune:
 
 ## Co-existence with per-feature disable
 
-Some YANG nodes carry a real `enabled` / `admin-state` leaf the
-protocol respects (a peer's admin-down, BFD enable, etc.). Those are
-operationally distinct: the protocol knows the node exists and treats
-it as administratively down (BGP peer in `Idle (Admin)` for example).
+Some features carry their own administrative switch, which the
+protocol respects. A BGP peer has the `shutdown` container:
+`set bgp peer <name> shutdown` and a commit hold the peer
+administratively down. The protocol knows the peer exists: it stays in
+`show bgp peer`, its `administrative-down` field reads `true`, and an
+Established session is closed with a Cease NOTIFICATION, subcode 2
+(Administrative Shutdown).
+
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- container shutdown -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- administrative-down -->
 
 `deactivate` is the orthogonal generic mechanism: at apply time the
-node is *absent*, not *present-but-disabled*. Pick the right tool:
+node is *absent*, not *present-but-disabled*. A deactivated BGP peer is
+removed like a deleted one: its neighbour receives a Cease
+NOTIFICATION, subcode 3 (Peer De-configured), its routes are
+withdrawn, and it leaves `show bgp peer`. Activating it and committing
+brings it back as a new session.
 
-- "I want the peer to show up in oper state as Idle (Admin)" -- use
-  the protocol's own admin-state leaf.
-- "I want this block of config parked for a week, but the runtime
-  shouldn't know about it" -- use `deactivate`.
+<!-- source: internal/component/bgp/reactor/reactor_peers.go -- doRemovePeer -->
+
+Pick the right tool:
+
+- "I want the peer to stay in `show bgp peer`, held administratively
+  down" -- use `set bgp peer <name> shutdown`.
+- "I want this block of config parked for a week, and the runtime
+  should not know about it" -- use `deactivate`.
