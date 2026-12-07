@@ -258,7 +258,7 @@ func TestOriginalSupportDoctorRegisteredRunner(t *testing.T) {
 				t.Fatal("universal firmware repair")
 			}
 			if test.status == originalAttachmentUnavailable {
-				wantFix := "./le build host-driver\n./ze-host appliance kernel --target runtime --arch " + runtime.GOARCH
+				wantFix := "./le build host-driver\n./bin/ze-host appliance kernel --target runtime --arch " + runtime.GOARCH
 				if rows[0].Fix != wantFix {
 					t.Fatalf("unavailable kernel fix=%q, want %q", rows[0].Fix, wantFix)
 				}

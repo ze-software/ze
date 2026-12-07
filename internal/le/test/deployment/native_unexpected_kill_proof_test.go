@@ -93,6 +93,9 @@ func TestNativeBuildHostRejectsKilledCompilerWithStaleOutput(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			tree, _ := stageRootedBuildTree(t)
 			output := filepath.Join(tree, buildcompile.HostBinary)
+			if err := os.MkdirAll(filepath.Dir(output), 0o750); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.WriteFile(output, []byte("stale-build"), 0o700); err != nil {
 				t.Fatal(err)
 			}

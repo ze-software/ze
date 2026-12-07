@@ -3415,7 +3415,7 @@ The build-host binary builds or resolves Ze's installer or runtime kernel.
 Builds run only on a host of the target architecture.
 
 ```sh
-ze-host appliance kernel --target runtime --arch amd64 --builder docker --jobs 4
+./bin/ze-host appliance kernel --target runtime --arch amd64 --builder docker --jobs 4
 ```
 
 `--jobs <count>` limits parallel kernel compilation to a positive integer.
@@ -3430,10 +3430,10 @@ compilation. See [the appliance guide](appliance.md) for the build-host setup.
 Manage per-appliance `ssh-ed25519` image signing keys on the build host.
 
 ```sh
-ze-host appliance key show <name>
-ze-host appliance key generate <name>
-ze-host appliance key generate --rotate <name>
-ze-host appliance key generate --agent-key "ssh-ed25519 AAAA..." <name>
+./bin/ze-host appliance key show <name>
+./bin/ze-host appliance key generate <name>
+./bin/ze-host appliance key generate --rotate <name>
+./bin/ze-host appliance key generate --agent-key "ssh-ed25519 AAAA..." <name>
 ```
 
 | Action / Flag | Purpose |
@@ -3450,8 +3450,8 @@ Create OpenSSH Ed25519 SSHSIG statements for standalone Ze daemon binaries or
 appliance disk images.
 
 ```sh
-ze-host appliance sign binary <path> version <v> [os <os>] [arch <arch>] [flavor <flavor>] [minimum-version <mv>] [key <keyfile>] [agent <pubkey-or-fingerprint>]
-ze-host appliance sign image <name> <image-path> [version <v>]
+./bin/ze-host appliance sign binary <path> version <v> [os <os>] [arch <arch>] [flavor <flavor>] [minimum-version <mv>] [key <keyfile>] [agent <pubkey-or-fingerprint>]
+./bin/ze-host appliance sign image <name> <image-path> [version <v>]
 ```
 
 | Target / Keyword | Purpose |

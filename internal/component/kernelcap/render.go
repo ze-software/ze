@@ -35,7 +35,7 @@ type refusalFailure struct {
 }
 
 func zeKernelRebuildFix() string {
-	return "./ze-host appliance kernel --target runtime --arch " + runtime.GOARCH
+	return "./bin/ze-host appliance kernel --target runtime --arch " + runtime.GOARCH
 }
 
 // renderAbsentDiagnostic renders an absent-capability diagnostic, folding in

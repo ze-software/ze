@@ -16,7 +16,7 @@ import (
 )
 
 // VALIDATES: the program every appliance instruction names is the binary this
-// command writes at the checkout root.
+// command writes at bin/ze-host.
 // PREVENTS: kernelbuilder.HostDriver, a copy ze-setup needs because it links
 // no internal/le package, drifting from buildcompile.HostBinary, so that every
 // appliance usage line, refusal and repair names a program that is not there.

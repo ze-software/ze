@@ -114,8 +114,8 @@ shell variable for the command, not a Ze environment setting. For example:
 
 ```bash
 GRUB_MKSTANDALONE=/opt/grub/bin/grub-mkstandalone
-./ze-host appliance iso --check --builder "$GRUB_MKSTANDALONE" lab
-./ze-host appliance iso --builder "$GRUB_MKSTANDALONE" lab
+./bin/ze-host appliance iso --check --builder "$GRUB_MKSTANDALONE" lab
+./bin/ze-host appliance iso --builder "$GRUB_MKSTANDALONE" lab
 ```
 <!-- source: internal/appliance/cmd_iso.go -- runIso, resolveISOInput -->
 

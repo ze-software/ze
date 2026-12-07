@@ -184,7 +184,7 @@ func originalAttachmentUnavailableRefusal(cause error) error {
 // The command builds for this running Ze binary's architecture. Installation
 // and boot belong to the actual platform image owner, not firmware Apply.
 func originalAttachmentFix() string {
-	return "./le build host-driver\n./ze-host appliance kernel --target runtime --arch " + runtime.GOARCH
+	return "./le build host-driver\n./bin/ze-host appliance kernel --target runtime --arch " + runtime.GOARCH
 }
 
 func originalAttachmentKernel() (string, error) {

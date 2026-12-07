@@ -175,7 +175,7 @@ func TestDockerKernelReleaseNeedsTheZeSuffix(t *testing.T) {
 			t.Errorf("%s: release %q accepted", name, entry.release)
 			continue
 		}
-		for _, want := range []string{"CONFIG_LOCALVERSION", "gokrazy/kernel/runtime.config", "\n  ./le build host-driver\n  ./ze-host appliance kernel --target runtime"} {
+		for _, want := range []string{"CONFIG_LOCALVERSION", "gokrazy/kernel/runtime.config", "\n  ./le build host-driver\n  ./bin/ze-host appliance kernel --target runtime"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: refusal does not name %q: %v", name, want, err)
 			}
@@ -253,7 +253,7 @@ func TestDockerKernelReleaseIsThePinnedVersion(t *testing.T) {
 	if err == nil {
 		t.Fatal("an entry built for another kernel version answered a release")
 	}
-	for _, want := range []string{"0.0.1-ze", pinnedRelease(t) + "-ze", testdeployment.KernelVersionFile, "./ze-host appliance kernel --target runtime"} {
+	for _, want := range []string{"0.0.1-ze", pinnedRelease(t) + "-ze", testdeployment.KernelVersionFile, "./bin/ze-host appliance kernel --target runtime"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal does not name %q: %v", want, err)
 		}

@@ -2,8 +2,8 @@
 // Related: ../compile/build.go -- the plan, runner and report this command uses
 //
 // Package buildhostdriver is the `le build host-driver` command. It builds
-// ze-host, the `ze appliance ...` driver that runs on the BUILD machine, at the
-// checkout root. The command owns the kernel cache key, so every QEMU target
+// ze-host, the `ze appliance ...` driver that runs on the BUILD machine, at
+// bin/ze-host. The command owns the kernel cache key, so every QEMU target
 // declares it as a prerequisite before taking the staged-kernel guard.
 
 package buildhostdriver
@@ -42,7 +42,7 @@ func Answer(args []string) (any, int) {
 	return table.Answer(args)
 }
 
-// answerRun builds ze-host at the checkout root.
+// answerRun builds ze-host at bin/ze-host.
 func answerRun() (any, int) {
 	return buildcompile.Host()
 }

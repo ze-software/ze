@@ -100,8 +100,8 @@ func TestISOCheckCustomBuilderRequiresExecutable(t *testing.T) {
 				if !strings.Contains(output, builder) {
 					t.Errorf("custom builder refusal lost its path %q:\n%s", builder, output)
 				}
-				selection := "./ze-host appliance --dir " + shellArg(baseDir) + " iso --check --builder "
-				override := strings.TrimPrefix(isoGRUBOverride, "./ze-host appliance iso --check --builder ")
+				selection := "./bin/ze-host appliance --dir " + shellArg(baseDir) + " iso --check --builder "
+				override := strings.TrimPrefix(isoGRUBOverride, "./bin/ze-host appliance iso --check --builder ")
 				if want := "fix: " + selection + override + " " + isoTestApplianceName + "\n"; !strings.Contains(output, want) {
 					t.Errorf("custom builder repair lost named appliance or directory; want %q in:\n%s", want, output)
 				}

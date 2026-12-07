@@ -20,8 +20,8 @@ func TestISOCheckNameRefusalsGiveHostDriverRepair(t *testing.T) {
 		problem string
 		fix     string
 	}{
-		{"extra-name", []string{"--check", "lab", "extra"}, "one appliance name", "./ze-host appliance iso --help"},
-		{"invalid-name", []string{"--check", "../lab"}, "../lab", "./ze-host appliance --dir " + shellArg(getBaseDir()) + " list"},
+		{"extra-name", []string{"--check", "lab", "extra"}, "one appliance name", "./bin/ze-host appliance iso --help"},
+		{"invalid-name", []string{"--check", "../lab"}, "../lab", "./bin/ze-host appliance --dir " + shellArg(getBaseDir()) + " list"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			code := exitOK
@@ -43,7 +43,7 @@ func TestISOCheckMissingConfigPreservesCauseAndRepair(t *testing.T) {
 	if code != exitError {
 		t.Fatalf("missing named configuration returned %d", code)
 	}
-	assertISOOperatorRepair(t, output, "missing", "./ze-host appliance --dir "+shellArg(baseDir)+" list")
+	assertISOOperatorRepair(t, output, "missing", "./bin/ze-host appliance --dir "+shellArg(baseDir)+" list")
 	if !strings.Contains(output, ConfigPath(baseDir, "missing")) {
 		t.Errorf("named configuration failure lost its underlying path: %s", output)
 	}
@@ -69,7 +69,7 @@ func TestISOInvalidNameRepairRetainsSelectedDirectory(t *testing.T) {
 			if code != exitError {
 				t.Fatalf("invalid appliance name returned %d", code)
 			}
-			assertISOOperatorRepair(t, output, "../bad", "./ze-host appliance --dir "+shellArg(baseDir)+" list")
+			assertISOOperatorRepair(t, output, "../bad", "./bin/ze-host appliance --dir "+shellArg(baseDir)+" list")
 		})
 	}
 }
@@ -123,7 +123,7 @@ func TestISOBuildFailureGivesSelectedPrerequisiteCheck(t *testing.T) {
 		t.Fatalf("unexpected builder failure returned %d", code)
 	}
 	assertISOOperatorRepair(t, output, "cannot build installer ISO",
-		"./ze-host appliance --dir "+shellArg(baseDir)+" iso --check "+shellArg(isoTestApplianceName))
+		"./bin/ze-host appliance --dir "+shellArg(baseDir)+" iso --check "+shellArg(isoTestApplianceName))
 	if !strings.Contains(output, cause.Error()) {
 		t.Errorf("ISO refusal lost its underlying builder cause: %s", output)
 	}

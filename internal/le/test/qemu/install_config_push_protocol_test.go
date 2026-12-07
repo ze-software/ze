@@ -505,7 +505,7 @@ func (fixture *configPushProtocolFixture) productPush(ctx context.Context, appDi
 		fixture.mu.Unlock()
 		if refused > 0 {
 			return commandResult{Code: 1, Stderr: failure + "device refused the configuration upload subsystem\n" +
-				"The connected daemon does not provide this operation\nfix: ./ze-host appliance push <name>\n"}, nil
+				"The connected daemon does not provide this operation\nfix: ./bin/ze-host appliance push <name>\n"}, nil
 		}
 		return commandResult{}, err
 	}

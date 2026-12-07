@@ -232,7 +232,7 @@ func TestIssueWebLeafRefusesTheAuthorityName(t *testing.T) {
 	if !errors.Is(err, zepki.ErrIssueLeafNamesTheRoot) {
 		t.Fatalf("writeTLSSecrets returned %v, want ErrIssueLeafNamesTheRoot", err)
 	}
-	for _, want := range []string{"identity.hostname", `"ze LOCAL  ca"`, "./ze-host appliance replace-cert caname", ConfigPath(dir, name)} {
+	for _, want := range []string{"identity.hostname", `"ze LOCAL  ca"`, "./bin/ze-host appliance replace-cert caname", ConfigPath(dir, name)} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal %q does not name %q", err, want)
 		}

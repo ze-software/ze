@@ -61,8 +61,8 @@ func TestISOCompleteBuilderRepairRetainsNamedForeignTargetAndDirectory(t *testin
 				if checked != target {
 					t.Fatalf("module check selected %q, want non-host target %q", checked, target)
 				}
-				selection := "./ze-host appliance --dir " + shellArg(baseDir) + " iso --check --builder "
-				builder := strings.TrimPrefix(isoGRUBOverride, "./ze-host appliance iso --check --builder ")
+				selection := "./bin/ze-host appliance --dir " + shellArg(baseDir) + " iso --check --builder "
+				builder := strings.TrimPrefix(isoGRUBOverride, "./bin/ze-host appliance iso --check --builder ")
 				want := "fix: " + selection + builder + " " + isoTestApplianceName + "\n"
 				if !strings.Contains(output, want) {
 					t.Errorf("complete-builder repair lost the selected appliance or quoted directory; want %q in:\n%s", want, output)

@@ -527,28 +527,28 @@ describe each piece.
 ### 1. Build the disk image
 
 Use the structured appliance builder (full reference:
-[appliance guide](appliance.md), "./ze-host appliance"):
+[appliance guide](appliance.md), "./bin/ze-host appliance"):
 
 ```bash
 ./le build host-driver
 GOROOT="$(./le go stdpatch goroot)"
 export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
-./ze-host appliance init prod
+./bin/ze-host appliance init prod
 # For real hardware: set image.kernel-profile to "hardware" and
 # image.arch to match the target CPU in appliance.json before build.
 # The build runs under Ze's patched Go tree (see below).
-./ze-host appliance build prod
+./bin/ze-host appliance build prod
 ```
 
 Run these build-host commands from the source checkout after installing Go and
-Git. `./ze-host` contains `appliance` and `install remote`; the normal `./ze`
+Git. `./bin/ze-host` contains `appliance` and `install remote`; the normal `./ze`
 launcher builds the daemon and does not contain the appliance builder. Keep the
 patched environment above for the remaining image-build steps.
 <!-- source: internal/le/build/compile/build.go -- HostTags, HostBinary, hostPlan -->
 <!-- source: cmd/ze/setup_features_setup.go -- appliance and provisioning imports -->
 
 The image's ze compiles only against Ze's patched standard library, so
-`./ze-host appliance build` refuses unless its environment selects the patched
+`./bin/ze-host appliance build` refuses unless its environment selects the patched
 GOROOT: the line before it sets `GOROOT`, `GOTOOLCHAIN=local` and the tree's
 `bin` first on `PATH`. Why, and every other build route:
 [patching the standard library](../contributing/patching-the-standard-library.md).
@@ -563,16 +563,16 @@ The target PXE-boots a kernel + initrd, *not* the disk image. Build both for the
 target architecture:
 
 ```bash
-./ze-host appliance kernel prod                     # reads arch + profile from appliance.json
-./ze-host appliance initrd                          # build/initrd/initrd.img.gz (pure Go)
+./bin/ze-host appliance kernel prod                     # reads arch + profile from appliance.json
+./bin/ze-host appliance initrd                          # build/initrd/initrd.img.gz (pure Go)
 ```
 
 Choose the profile and architecture through the native command:
 
 ```bash
-./ze-host appliance kernel --profile hardware --arch amd64 prod
-./ze-host appliance kernel --profile hardware --arch arm64 prod
-./ze-host appliance initrd
+./bin/ze-host appliance kernel --profile hardware --arch amd64 prod
+./bin/ze-host appliance kernel --profile hardware --arch arm64 prod
+./bin/ze-host appliance initrd
 ```
 
 The installer `PROFILE` selects added driver requests: `qemu` (default, virtio) or
@@ -594,7 +594,7 @@ On a ze device on the (isolated) provisioning network:
 <!-- source: internal/plugins/provision/main.go -- Run -->
 
 ```bash
-sudo ./ze-host install remote \
+sudo ./bin/ze-host install remote \
   --interface eth0 \
   --network 192.168.50.0/24 \
   --image ~/.config/ze/appliances/prod/ze-<timestamp>.img \
@@ -675,7 +675,7 @@ commit; the committed config replaces the bootstrap config on the next restart.
 
 ## Appliance ISO Install
 
-For appliances built with `./ze-host appliance build`, ISO media is an offline
+For appliances built with `./bin/ze-host appliance build`, ISO media is an offline
 install transport for the gokrazy image. The image is gzip-compressed inside the
 ISO; the installer initrd decompresses it during installation. Create it with:
 <!-- source: internal/appliance/cmd_iso.go -- runIso -->
@@ -683,13 +683,13 @@ ISO; the installer initrd decompresses it during installation. Create it with:
 ```bash
 ./le build host-driver
 GOROOT="$(./le go stdpatch goroot)" && export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
-./ze-host appliance build prod                       # under the patched Go tree, see "Build the disk image"
-./ze-host appliance kernel --profile hardware prod   # download or build installer kernel (reads arch from config)
-./ze-host appliance initrd                           # download or build installer initrd
-./ze-host appliance iso prod
+./bin/ze-host appliance build prod                       # under the patched Go tree, see "Build the disk image"
+./bin/ze-host appliance kernel --profile hardware prod   # download or build installer kernel (reads arch from config)
+./bin/ze-host appliance initrd                           # download or build installer initrd
+./bin/ze-host appliance iso prod
 ```
 
-Use `./ze-host appliance iso --check prod` to check the named appliance's prerequisites
+Use `./bin/ze-host appliance iso --check prod` to check the named appliance's prerequisites
 before building. This checks the GRUB EFI modules for its target architecture,
 as well as the executable, kernel, initrd and xorriso. Omitting the name checks
 the host architecture. On Debian or Ubuntu, install `grub-efi-amd64-bin` for
@@ -715,8 +715,8 @@ in the named appliance's config first. The kernel version is single-sourced in
 kernel >= 7:
 
 ```bash
-./ze-host appliance kernel --profile hardware --arch arm64 prod
-./ze-host appliance iso --kernel build/kernel/Image prod
+./bin/ze-host appliance kernel --profile hardware --arch arm64 prod
+./bin/ze-host appliance iso --kernel build/kernel/Image prod
 ```
 
 The ISO installer decompresses and writes the embedded image to the target disk.
@@ -740,7 +740,7 @@ builder-generated media id match before it trusts a mounted installer volume.
 <!-- source: internal/install/disk/detect.go -- findTargetDisk; internal/install/disk/iso.go -- find ISO media -->
 
 ```bash
-./ze-host appliance iso --target /dev/vda prod
+./bin/ze-host appliance iso --target /dev/vda prod
 ```
 
 The generated ISO includes the installer kernel, initrd, the selected image,
@@ -763,11 +763,11 @@ present.
 
 ## Remote Provisioning (PXE)
 
-`./ze-host install remote` is a one-command provisioning server that PXE-boots
+`./bin/ze-host install remote` is a one-command provisioning server that PXE-boots
 target machines with a gokrazy image containing ze.
 
 > **Warning: the provisioning network MUST be isolated.** Run
-> `./ze-host install remote` only on a dedicated segment with no other DHCP server. On a shared
+> `./bin/ze-host install remote` only on a dedicated segment with no other DHCP server. On a shared
 > network a foreign DHCP server (for example a corporate one) can win the
 > boot-time race and hand the target a lease with no route back to `ze.server`;
 > the installer then probes an unreachable server until `ze.wait` expires and
@@ -778,7 +778,7 @@ target machines with a gokrazy image containing ze.
 
 ### How It Works
 
-1. The operator runs `sudo ./ze-host install remote` on a Linux provisioning
+1. The operator runs `sudo ./bin/ze-host install remote` on a Linux provisioning
    host connected to the provisioning network.
 2. Ze generates a config enabling DHCP (with PXE extensions), TFTP, and
    an HTTP image server, then forks itself (`ze -`) with the config piped
@@ -794,7 +794,7 @@ target machines with a gokrazy image containing ze.
 ### Quick Start
 
 ```bash
-sudo ./ze-host install remote \
+sudo ./bin/ze-host install remote \
   --interface eth0 \
   --network 192.168.1.0/24 \
   --image /path/to/gokrazy.img \
@@ -868,10 +868,10 @@ takes precedence over dynamic generation for operator customization.
 Bootfiles are served from `build/pxe/tftp/` via TFTP.
 The installer kernel and initrd are served from `build/pxe/boot/`
 via HTTP. Stock iPXE binaries are bundled in `third_party/ipxe/` and
-staged automatically by `./ze-host install remote`.
+staged automatically by `./bin/ze-host install remote`.
 
 The default `--pxe-dir build/pxe` is relative to the working directory. Run
-`./ze-host install remote` from the repository root, or pass an absolute
+`./bin/ze-host install remote` from the repository root, or pass an absolute
 `--pxe-dir`. The command stages bundled iPXE files and the explicit
 `--kernel` and `--initrd` artifacts under that root.
 
@@ -880,11 +880,11 @@ The default `--pxe-dir build/pxe` is relative to the working directory. Run
 The `--ssh-password` is bcrypt-hashed (cost 10) before being embedded
 in the generated config as `ssh-password-hash`. The plaintext password
 is never written to disk or config. It is visible in the process listing
-(`ps aux`) while `./ze-host install remote` is running.
+(`ps aux`) while `./bin/ze-host install remote` is running.
 
 ### Generated Config
 
-`./ze-host install remote` generates a standard ze config in brace format and
+`./bin/ze-host install remote` generates a standard ze config in brace format and
 pipes it to a child `ze` process. The generated config enables three
 plugins:
 
@@ -897,7 +897,7 @@ manually and running `ze <config-file>`.
 
 ### Watching Provisioning Activity
 
-`./ze-host install remote` runs the install servers at `info` log level by default, so the
+`./bin/ze-host install remote` runs the install servers at `info` log level by default, so the
 terminal shows the live boot sequence with no extra flags:
 
 - **dhcpserver** logs each lease: `dhcpserver: lease request=DISCOVER reply=OFFER mac=… ip=… bootfile=…`
@@ -919,7 +919,7 @@ network) and the install did not complete.
 
 A failed PXE install never writes the disk, so the target reboots into whatever was on
 it before (for example a previous ISO install) and can look unchanged. To confirm the
-build actually running, `./ze-host appliance build` bakes a manifest into the image at
+build actually running, `./bin/ze-host appliance build` bakes a manifest into the image at
 `/perm/ze/build.json`, which `ze version` reports:
 
 ```
@@ -951,7 +951,7 @@ the latest image installed.
 
 ### Shutdown
 
-SIGTERM or SIGINT sent to `./ze-host install remote` is forwarded to the child
+SIGTERM or SIGINT sent to `./bin/ze-host install remote` is forwarded to the child
 ze process. The child shuts down cleanly (closes listeners, drains
 connections). Closing the parent also sends EOF on the stdin pipe,
 which ze treats as a shutdown signal.
@@ -973,7 +973,7 @@ after the first boot imports it into `/perm/ze/database/`.
 
 ### Operator Workflow
 
-1. SSH into the device using the credentials pre-provisioned by `./ze-host install remote`.
+1. SSH into the device using the credentials pre-provisioned by `./bin/ze-host install remote`.
 2. Configure ze via the CLI (`ze config edit`, then commit).
 3. The committed config replaces the bootstrap config. On the next restart,
    ze starts in normal mode.
@@ -1027,7 +1027,7 @@ Prerequisites: the Go toolchain only. The initrd is built in pure Go, so no
 `busybox`, `cpio`, or `gzip` host tools are required.
 
 ```bash
-./ze-host appliance initrd
+./bin/ze-host appliance initrd
 ```
 
 This cross-compiles `cmd/ze-installer` for the target architecture and packs the
@@ -1087,7 +1087,7 @@ console=ttyS0`, while arm64 also keeps `console=ttyAMA0` (the ARM PL011 UART,
 which never registers on x86 and can dead-end `/dev/console` if left on an x86
 cmdline).
 <!-- source: internal/install/disk/console_linux.go -- setupConsoles; internal/plugins/imageserver/handler.go -- serveBootIPXE -->
-Existing `./ze-host install remote` deployments need no `ze.source` change because the
+Existing `./bin/ze-host install remote` deployments need no `ze.source` change because the
 default source is `http`.
 <!-- source: internal/install/disk/cmdline.go -- parseCmdline -->
 
@@ -1193,16 +1193,16 @@ the result. These installer profiles do not select a smaller runtime kernel.
 <!-- source: internal/appliance/cmd_kernel.go -- runKernel -->
 
 ```bash
-./ze-host appliance kernel prod
-./ze-host appliance kernel --profile hardware --arch amd64
-./ze-host appliance kernel --builder qemu --arch arm64 prod
+./bin/ze-host appliance kernel prod
+./bin/ze-host appliance kernel --profile hardware --arch amd64
+./bin/ze-host appliance kernel --builder qemu --arch arm64 prod
 ```
 
 Set `image.kernel-profile` to `"hardware"` in `appliance.json` so
-`./ze-host appliance kernel <name>` picks it up automatically. The CLI selects Docker
+`./bin/ze-host appliance kernel <name>` picks it up automatically. The CLI selects Docker
 first, then the shared QEMU backend, unless `--builder` forces one path.
 
-`./ze-host appliance kernel` resolves the open profile registry in Go and passes the
+`./bin/ze-host appliance kernel` resolves the open profile registry in Go and passes the
 fragments to `internal/appliance/kernelbuilder`. The worker merges and checks
 the config, then rejects any required symbol that is not built in. Docker and
 QEMU are native backends of the same Go driver. Output is cached by target,
@@ -1247,7 +1247,7 @@ ZE_INSTALL_KERNEL=$PWD/build/kernel/Image ./le --name storage-proof test qemu in
 ```
 
 `./le test qemu installer-iso` exercises the ISO transport. It creates an ISO
-through `./ze-host appliance iso`, boots it, verifies the embedded image is written
+through `./bin/ze-host appliance iso`, boots it, verifies the embedded image is written
 without the PXE-only branch, checks safe poweroff and the GPT layout, then logs
 in with the embedded ZeFS credentials.
 <!-- source: internal/le/test/qemu/actions.go -- Actions -->
@@ -1285,4 +1285,4 @@ ze.port=<ephemeral>`) rather than a `guestfwd` forward. A `guestfwd` services
 only the first guest connection, which stalls the installer's second and third
 downloads (image, zefs); the gateway handles the sequential connections the
 installer makes. This is only a test-harness concern; real PXE installs use a
-real network and `./ze-host install remote` on port 80.
+real network and `./bin/ze-host install remote` on port 80.

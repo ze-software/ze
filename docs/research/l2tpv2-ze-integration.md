@@ -1429,7 +1429,7 @@ there is no numeric attachment fallback and unit input remains disabled.
 
 An unavailable dependency names the native runtime kernel build commands:
 `./le build host-driver`, then
-`./ze-host appliance kernel --target runtime --arch <Ze binary architecture>`.
+`./bin/ze-host appliance kernel --target runtime --arch <Ze binary architecture>`.
 Those commands do not install or boot the image. This platform's kernel image
 owner must install and boot the matching image; a firmware binary self-update
 does not replace the kernel. Unknown instead directs the operator to

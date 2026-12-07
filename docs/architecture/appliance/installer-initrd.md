@@ -70,7 +70,7 @@ the build host. `ai/rules/platform-linux.md` holds the rule: never cross-compile
 
 **Never cross-compile a host binary.** A native build or test action that must RUN
 `ze appliance ...` on the build host compiles `cmd/ze` for the host and names
-the result `ze-host`. Give that build a target `GOARCH` and it cannot exec:
+the result `bin/ze-host`. Give that build a target `GOARCH` and it cannot exec:
 the failure is "exec format error", and it looks like a broken build rather
 than a wrong tag. Apply `GOARCH=<target>` only to the build of a target binary,
 or to the `ze appliance initrd` invocation that cross-compiles one internally.

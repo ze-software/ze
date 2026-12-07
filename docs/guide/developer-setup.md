@@ -388,7 +388,7 @@ kernel that lacks one.
   labs from the host le against the guest's dockerd through a forwarded
   socket. Build the kernel
   cache entry once with `./le build host-driver` and then
-  `./ze-host appliance kernel --target runtime --arch arm64` (the `./ze`
+  `./bin/ze-host appliance kernel --target runtime --arch arm64` (the `./ze`
   wrapper builds without `appliance`), then run a lab as
   `./le test qemu docker-lab lab "test integration interop-ipsec"`. With no
   `lab` the action stops after the guest's Docker kernel check.

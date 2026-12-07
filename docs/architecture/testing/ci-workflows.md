@@ -281,7 +281,7 @@ A Docker lab runs Ze in containers, so the kernel under test is the Docker
 host's. Ze enrolls features the hosted runner's kernel lacks, so the five Docker
 lab jobs (`interop`, `ipsec-interop`, `radius-interop`, `l2tp-interop`,
 `pppoe-interop`) do not run on it. Each restores the amd64 runtime kernel cache entry under the key
-`qemu-nightly.yml` uses, builds the entry on a miss with `./ze-host appliance
+`qemu-nightly.yml` uses, builds the entry on a miss with `./bin/ze-host appliance
 kernel --target runtime --arch amd64`, and saves it. It then runs its lab as
 `./le test qemu docker-lab lab "<le words>"`: Ze's docker-host image for amd64,
 built from that kernel on a miss of its own cache, boots under KVM, never TCG;

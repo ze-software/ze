@@ -119,7 +119,7 @@ func TestDoctorKernelMissing(t *testing.T) {
 	if diags[0].Severity != diagnostic.SeverityWarning {
 		t.Errorf("severity = %q, want warning", diags[0].Severity)
 	}
-	wantFix := "./ze-host appliance kernel --target installer --arch " + runtime.GOARCH
+	wantFix := "./bin/ze-host appliance kernel --target installer --arch " + runtime.GOARCH
 	if diags[0].Fix != wantFix {
 		t.Errorf("fix = %q, want the command that builds this host's installer kernel: %q", diags[0].Fix, wantFix)
 	}
@@ -176,8 +176,8 @@ func TestDoctorInitrdMissing(t *testing.T) {
 	if diags[0].Severity != diagnostic.SeverityWarning {
 		t.Errorf("severity = %q, want warning", diags[0].Severity)
 	}
-	if diags[0].Fix != "./ze-host appliance initrd" {
-		t.Errorf("fix = %q, want ./ze-host appliance initrd", diags[0].Fix)
+	if diags[0].Fix != "./bin/ze-host appliance initrd" {
+		t.Errorf("fix = %q, want ./bin/ze-host appliance initrd", diags[0].Fix)
 	}
 }
 
@@ -215,7 +215,7 @@ func TestDoctorGrubMissing(t *testing.T) {
 	if diags[0].Severity != diagnostic.SeverityWarning {
 		t.Errorf("severity = %v, want warning", diags[0].Severity)
 	}
-	wantFix := `PATH="${GRUB_BIN_DIR:?set GRUB_BIN_DIR to the absolute bin directory of a complete GRUB installation}:$PATH" ./ze-host doctor`
+	wantFix := `PATH="${GRUB_BIN_DIR:?set GRUB_BIN_DIR to the absolute bin directory of a complete GRUB installation}:$PATH" ./bin/ze-host doctor`
 	if diags[0].Fix != wantFix {
 		t.Errorf("fix = %q, want the complete GRUB installation exposed to doctor: %q", diags[0].Fix, wantFix)
 	}
@@ -329,10 +329,10 @@ func TestDoctorRuntimeKernelMissing(t *testing.T) {
 	}
 	for _, want := range []string{
 		cached,
-		"./ze-host appliance build",
+		"./bin/ze-host appliance build",
 		"install Docker, or QEMU and Go",
 		"no builder available",
-		"./ze-host appliance kernel --target runtime --arch " + runtime.GOARCH,
+		"./bin/ze-host appliance kernel --target runtime --arch " + runtime.GOARCH,
 	} {
 		if !strings.Contains(diags[0].Message, want) {
 			t.Errorf("message does not name %q:\n%s", want, diags[0].Message)

@@ -95,7 +95,7 @@ var forwardedPages = []forwardedPage{
 }
 
 // fixPushImage is the command that changes the software on the device.
-const fixPushImage = "./ze-host appliance push <name>"
+const fixPushImage = "./bin/ze-host appliance push <name>"
 
 var refusedPages = []refusedPage{
 	{

@@ -446,7 +446,7 @@ func RuntimeKernelCacheDir(ctx context.Context, tree, arch, builder string, prog
 	}
 	if last == "" {
 		return "", errors.New("could not resolve the runtime kernel cache dir: " +
-			"ze-host appliance kernel --print-cache-dir produced no output. Build the kernel with:\n" +
+			"./bin/ze-host appliance kernel --print-cache-dir produced no output. Build the kernel with:\n" +
 			buildhostdriver.RuntimeKernelBuild(arch, builder))
 	}
 	return last, nil

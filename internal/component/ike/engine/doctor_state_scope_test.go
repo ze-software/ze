@@ -39,7 +39,7 @@ func doctorStateScopeFailure(cause error) *opererr.Error {
 	return opererr.Wrap(errors.Join(dataplane.ErrSAOptionRefused, cause),
 		"Ze cannot verify kernel support for the IPsec SA's complete traffic selector scope",
 		"the SA needs verified state, ICMP quote, ICMP reverse and fragment checks before any state can be installed; rebuild and boot Ze's native runtime kernel",
-		"  ./le build host-driver\n  ./ze-host appliance kernel --target runtime --arch "+runtime.GOARCH)
+		"  ./le build host-driver\n  ./bin/ze-host appliance kernel --target runtime --arch "+runtime.GOARCH)
 }
 
 // doctorStateScopeEngine holds the applied configuration with no running peers,

@@ -38,8 +38,8 @@ const (
 	// HostTags is ze-host's tag set: ze_setup carries `ze appliance`, which the
 	// repository's ./ze wrapper (ze_core, ze_distro) does not.
 	HostTags = "ze_core ze_setup"
-	// HostBinary is the file `le build host-driver` writes at the checkout root.
-	HostBinary = "ze-host"
+	// HostBinary is the file `le build host-driver` writes at bin/ze-host.
+	HostBinary = "bin/ze-host"
 
 	installerTags = "ze_installer"
 
@@ -74,7 +74,7 @@ type buildPlan struct {
 
 type buildRunner func(action string, argv []string, dir string, environ []string) int
 
-// Host builds ze-host at the checkout root. It is the whole of `le build
+// Host builds ze-host at bin/ze-host. It is the whole of `le build
 // host-driver`.
 func Host() (any, int) {
 	return runAtRoot(hostPlan)

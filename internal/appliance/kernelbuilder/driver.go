@@ -21,14 +21,14 @@ import (
 )
 
 // HostDriver is the program every instruction the appliance packages print
-// names, as docs/guide/appliance.md spells it: ze-host at the checkout root,
+// names, as docs/guide/appliance.md spells it: bin/ze-host,
 // which `./le build host-driver` writes. The ./ze launcher has no ze_setup,
 // so `./ze appliance` answers "unknown command". ze-setup links no
 // internal/le package, so this copies buildcompile.HostBinary
 // (internal/le/build/compile), and TestHostDriverNamesTheHostBinary
 // (internal/le/build/hostdriver) compares the two. It lives here because
 // kernelbuilder prints instructions too and appliance and instance import it.
-const HostDriver = "./ze-host"
+const HostDriver = "./bin/ze-host"
 
 const (
 	ownershipRepairTimeout = 2 * time.Minute

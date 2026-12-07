@@ -30,7 +30,7 @@ func TestDockerLabReportNamesTheKernelBuilder(t *testing.T) {
 		{name: "qemu", record: "builder=qemu\n", want: "qemu"},
 		{name: "bogus", record: "builder=bogus\n", holds: []string{
 			`"bogus"`, "rm -rf ", runtimeKernelBuildCommand(goarch),
-			"ze-host appliance kernel --target runtime --arch " + goarch,
+			"./bin/ze-host appliance kernel --target runtime --arch " + goarch,
 		}},
 		{name: "no record", holds: []string{"read which backend built the runtime kernel", kernelbuilder.ProvenanceName}},
 	}

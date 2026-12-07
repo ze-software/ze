@@ -34,5 +34,5 @@ type ForwardFragmentGatherer interface {
 // le's build tooling to format the repair, so this is a copy, and
 // TestRuntimeKernelBuildFixMatchesHostDriver compares it with that source.
 func RuntimeKernelBuildFix() string {
-	return "  ./le build host-driver\n  ./ze-host appliance kernel --target runtime --arch " + runtime.GOARCH
+	return "  ./le build host-driver\n  ./bin/ze-host appliance kernel --target runtime --arch " + runtime.GOARCH
 }

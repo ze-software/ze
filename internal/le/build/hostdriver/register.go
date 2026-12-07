@@ -15,7 +15,7 @@ import (
 
 // areaDescription is what the build makes. The area's long help and the action's Why both
 // read it, so the two cannot drift.
-const areaDescription = "build ze-host, the `ze appliance ...` driver that runs on the build machine, at the checkout root"
+const areaDescription = "build ze-host, the `ze appliance ...` driver that runs on the build machine, at bin/ze-host"
 
 // runVerb names the build, which is also what the bare command line runs.
 const runVerb = "run"

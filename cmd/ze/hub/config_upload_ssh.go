@@ -30,7 +30,7 @@ func registerSSHConfigUpload(server *zessh.Server, owner *configMutationOwner, r
 		}
 		content, err := configupload.Read(channel)
 		if err != nil {
-			return opererr.New("configuration upload frame is incomplete or invalid", "The daemon requires a nonempty configuration of at most four MiB followed by SSH EOF; no replacement was applied", "./ze-host appliance config-push <name>")
+			return opererr.New("configuration upload frame is incomplete or invalid", "The daemon requires a nonempty configuration of at most four MiB followed by SSH EOF; no replacement was applied", "./bin/ze-host appliance config-push <name>")
 		}
 		if err := ctx.Err(); err != nil {
 			return err

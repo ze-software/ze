@@ -15,13 +15,13 @@ for the native validation and its limits.
 ```bash
 # Build the host driver, then the amd64 runtime kernel with Docker.
 ./le build host-driver
-./ze-host appliance kernel --target runtime --arch amd64 --builder docker
+./bin/ze-host appliance kernel --target runtime --arch amd64 --builder docker
 
 ```
 
 The kernel builder prints its output directory. This example targets an amd64
 guest. Use the matching architecture for other
-guests. `build host-driver` builds only `ze-host`; it does not stage a kernel.
+guests. `build host-driver` builds only `bin/ze-host`; it does not stage a kernel.
 
 Run the guest commands below through the command branch described in
 "One command in Ze's own system", with its `harness` switch: it builds the guest
@@ -785,7 +785,7 @@ config-push proofs), `Hugepages.buildImage`, `CrashCapture.buildImage` and
 checkout resolves for the image's arch, and on a cold cache refuses before
 its first `ze appliance` spawn. The installer proofs ask before they build the
 host ze; the hugepages family has built it by then. The refusal names the entry's path and ends with
-`./le build host-driver` and `./ze-host appliance kernel --target runtime --arch
+`./le build host-driver` and `./bin/ze-host appliance kernel --target runtime --arch
 <arch>`, run once on their own. A run given `ZE_INSTALL_IMAGE` builds no image
 and asks nothing. The image itself is built in the run, from the cached kernel,
 because it carries the run's seed, credentials and boot settings and no other

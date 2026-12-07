@@ -94,7 +94,7 @@ fills that host's cache, never this one. `ze appliance build` refuses it
 before it writes anything (`runtimeKernelReachable`): the error names the cache
 path, the two moves that work, building the image on a host of that
 architecture or setting `image.arch` to the host's in the appliance's own
-config file, and ends with the `./ze-host appliance --dir <dir> build <name>` command
+config file, and ends with the `./bin/ze-host appliance --dir <dir> build <name>` command
 on its own line. `./le build gokrazy` asks the same question before it
 resolves the kernel (`GokrazyRuntimeKernelReachable`), and its refusal ends
 with `GOARCH=<host> ./le build gokrazy <args>`, with each argument quoted for
@@ -103,7 +103,7 @@ architecture ends with the kernel command to run on a host of it. An
 architecture Ze builds no kernel for at all (`kernelbuilder.SupportedArches`,
 the arches the Docker backend names a platform for) never reaches a host's
 cache or builder. `ze appliance kernel --arch` refuses it first, ending with
-`./ze-host appliance kernel --target <target> --arch <host>`; the appliance config's
+`./bin/ze-host appliance kernel --target <target> --arch <host>`; the appliance config's
 `image.arch` is refused when the config is validated, which
 `ze appliance build <name>`, `ze appliance kernel <name>`,
 `ze appliance iso <name>` and `ze appliance init <name> --config <file>` do
@@ -188,7 +188,7 @@ build a missing kernel. Each asks the cache first through
 before its first `ze appliance` spawn (the installer proofs before their host
 ze build too), and on a cold cache refuses with
 the entry's path and `buildhostdriver.RuntimeKernelBuild`'s command:
-`./le build host-driver`, then `./ze-host appliance kernel --target runtime
+`./le build host-driver`, then `./bin/ze-host appliance kernel --target runtime
 --arch <arch>`. The appliance image those proofs boot is still built in the
 run: it carries the run's own seed, credentials and boot settings (a hugepage
 reservation, a crash reservation, an MPLS or hostname seed), so it is the run's

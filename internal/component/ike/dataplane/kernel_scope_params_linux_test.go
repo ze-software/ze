@@ -168,7 +168,7 @@ func TestXFRMStateScopeInstallRequiresCompleteReceipt(t *testing.T) {
 			if !errors.As(err, &refusal) {
 				t.Fatalf("refusal is not an operator error: %v", err)
 			}
-			if refusal.Fix() != "  ./le build host-driver\n  ./ze-host appliance kernel --target runtime --arch "+runtime.GOARCH {
+			if refusal.Fix() != "  ./le build host-driver\n  ./bin/ze-host appliance kernel --target runtime --arch "+runtime.GOARCH {
 				t.Fatalf("refusal omits the native rebuild command: %v", err)
 			}
 		}
@@ -190,7 +190,7 @@ func TestXFRMStateScopeInstallRefusesUnreadableReceipt(t *testing.T) {
 		if !errors.Is(err, ErrSAOptionRefused) || !errors.Is(err, cause) || errors.Is(err, ErrNotSupported) || writes != 0 {
 			t.Fatalf("capability error %v lost its refusal or caused a write: %v, writes %d", cause, err, writes)
 		}
-		if !strings.Contains(err.Error(), "./ze-host appliance kernel --target runtime --arch "+runtime.GOARCH) {
+		if !strings.Contains(err.Error(), "./bin/ze-host appliance kernel --target runtime --arch "+runtime.GOARCH) {
 			t.Fatalf("unreadable receipt has no native remedy: %v", err)
 		}
 	}

@@ -19,7 +19,7 @@ gokrazy appliance:
   that tag carries it: ze-setup, and ze-host (`ze_core ze_setup`, the `host`
   row of `internal/le/repo/compiles/matrix.go`). `ze_appliance` is reserved for on-device runtime features
   (`cmd/ze/setup_features_appliance.go`, its header).
-- **Two kinds of binary.** A host binary runs on the build machine: `ze-host`,
+- **Two kinds of binary.** A host binary runs on the build machine: `bin/ze-host`,
   built by `./le build host-driver`. A target binary runs on the appliance:
   `cmd/ze-installer` (the initrd PID 1) and `cmd/ze-serial-shell`
   (`ai/rules/platform-linux.md`, `docs/architecture/appliance/installer-initrd.md`).

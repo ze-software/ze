@@ -71,7 +71,7 @@ func TestInstallerPlansPreserveBothArchitectureBuilds(t *testing.T) {
 func TestHostPlanUsesExactTagsVersionFlagsAndRootOutput(t *testing.T) {
 	root := filepath.Join(string(filepath.Separator), "checkout")
 	toolchain := parityToolchain(root)
-	output := filepath.Join(root, "ze-host")
+	output := filepath.Join(root, "bin", "ze-host")
 	want := []string{
 		"go", "build",
 		"-tags", "ze_core ze_setup",

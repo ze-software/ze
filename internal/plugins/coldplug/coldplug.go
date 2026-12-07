@@ -70,7 +70,7 @@ const fixKernelLog = "read the module's own reason in the kernel log: show syste
 // rebuildCommands are the two commands that replace the image on a device, as
 // an operator types them on the build machine (docs/guide/appliance.md). The
 // device's own ze does not carry `appliance`.
-const rebuildCommands = "./ze-host appliance build <name> then ./ze-host appliance push <name>"
+const rebuildCommands = "./bin/ze-host appliance build <name> then ./bin/ze-host appliance push <name>"
 
 // fixRebuild is the fix an index fault names: the image's module tree is not
 // the one its kernel build wrote.

@@ -152,7 +152,7 @@ func TestGokBuildFailureHidesUpdaterPassword(t *testing.T) {
 			if !strings.Contains(output, test.cause) {
 				t.Fatalf("build diagnostic lost the failure cause %q: %s", test.cause, output)
 			}
-			if !strings.HasSuffix(strings.TrimSpace(output), "fix: ./ze-host appliance --dir "+shellArg(filepath.Dir(root))+" build "+shellArg(filepath.Base(root))) {
+			if !strings.HasSuffix(strings.TrimSpace(output), "fix: ./bin/ze-host appliance --dir "+shellArg(filepath.Dir(root))+" build "+shellArg(filepath.Base(root))) {
 				t.Fatalf("build diagnostic lost the command to retry this appliance: %s", output)
 			}
 		})

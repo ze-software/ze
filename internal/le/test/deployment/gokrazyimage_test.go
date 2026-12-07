@@ -20,7 +20,7 @@ import (
 func TestColdCacheErrorNamesTheEntryAndTheRemedy(t *testing.T) {
 	absent := filepath.Join(t.TempDir(), "7.2.9-runtime-amd64")
 	err := coldCacheError(absent, ArchAMD64, []string{"no vmlinuz at " + absent})
-	for _, want := range []string{absent, "no vmlinuz at", "Build it once", "\n  ./le build host-driver\n  ./ze-host appliance kernel --target runtime --arch amd64"} {
+	for _, want := range []string{absent, "no vmlinuz at", "Build it once", "\n  ./le build host-driver\n  ./bin/ze-host appliance kernel --target runtime --arch amd64"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("absent-entry refusal lacks %q:\n%v", want, err)
 		}
