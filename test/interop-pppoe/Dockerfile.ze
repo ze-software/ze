@@ -2,7 +2,7 @@
 # The container holds NET_ADMIN and the host's /dev/ppp, and shares the host
 # kernel's PPPoE (pppox) support, which the host provides.
 #
-# It expects a pre-built linux binary at test/interop-pppoe/ze-linux, which
+# It expects a pre-built linux binary at bin/interop-pppoe/ze-linux, which
 # `./le test integration interop-pppoe` cross-compiles before it builds this image
 # (internal/le/interoplab/zebuild.go, StageBinaries, declared by
 # internal/le/interoplab/pppoe/pppoe.go, LabBinaries). A bare
@@ -27,6 +27,6 @@ FROM alpine:3.24.3
 # counter from the kernel ruleset with `nft list chain`.
 RUN apk add --no-cache tini iproute2 ppp iputils curl tcpdump nftables
 
-COPY test/interop-pppoe/ze-linux /usr/local/bin/ze
+COPY bin/interop-pppoe/ze-linux /usr/local/bin/ze
 
 ENTRYPOINT ["tini", "--", "ze"]

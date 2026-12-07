@@ -59,11 +59,12 @@ to the separate `command` mode and are refused with `lab`.
 
 ```
 test/interop-pppoe/
-  Dockerfile.ze        Ze image used in both roles (copies the ze-linux the
-                       suite preflight cross-compiles)
-  ze-linux             the staged daemon, git-ignored and rewritten each run
+  Dockerfile.ze        Ze image used in both roles (copies bin/interop-pppoe/ze-linux
+                       that the suite preflight cross-compiles)
   Dockerfile.accel     accel-ppp access-concentrator image
   Dockerfile.client    pppd and rp-pppoe client image
+bin/interop-pppoe/
+  ze-linux             the staged daemon, git-ignored and rewritten each run
   scenarios/
     01-pppoe-chap-ipv4/         Ze client, accel-ppp concentrator
     02-ze-ac-pppd-client/       Ze concentrator, pppd client

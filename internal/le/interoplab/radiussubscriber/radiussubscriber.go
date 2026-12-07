@@ -315,7 +315,7 @@ func preflightRefusal(checks map[string]string) error {
 // context, which is what test/interop-radius-subscriber/Dockerfile.ze copies in.
 func LabBinaries() []interoplab.LabBinary {
 	return []interoplab.LabBinary{
-		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: filepath.Join(labDirectory, "ze-linux")},
+		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "bin/interop-radius-subscriber/ze-linux"},
 	}
 }
 

@@ -283,10 +283,10 @@ func TestSuiteWithoutStagedZeRefuses(t *testing.T) {
 // PREVENTS: a lab whose StagedZe points at a path its Preflight never writes.
 func TestStagedZePathIsTheZeOutput(t *testing.T) {
 	binaries := []LabBinary{
-		{Name: "le", Base: "ze_le", Output: "test/interop/le-linux"},
-		{Name: "ze", Base: "ze_core", Output: "test/interop/ze-linux"},
+		{Name: "le", Base: "ze_le", Output: "bin/interop/le-linux"},
+		{Name: "ze", Base: "ze_core", Output: "bin/interop/ze-linux"},
 	}
-	if got, want := StagedZePath("/checkout", binaries), "/checkout/test/interop/ze-linux"; got != want {
+	if got, want := StagedZePath("/checkout", binaries), "/checkout/bin/interop/ze-linux"; got != want {
 		t.Errorf("StagedZePath = %q, want %q", got, want)
 	}
 	if got := StagedZePath("/checkout", binaries[:1]); got != "" {

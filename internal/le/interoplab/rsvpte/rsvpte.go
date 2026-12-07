@@ -178,7 +178,7 @@ func suiteFor(root string, environment interoplab.Environment, docker *interopla
 // context, which is what test/interop-rsvpte/Dockerfile.ze copies in.
 func LabBinaries() []interoplab.LabBinary {
 	return []interoplab.LabBinary{
-		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: filepath.Join(labDirectory, "ze-linux")},
+		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "bin/interop-rsvpte/ze-linux"},
 	}
 }
 

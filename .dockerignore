@@ -18,22 +18,22 @@ gokrazy/
 ai/
 test/
 !test/perf/configs/
-# Every interop lab cross-compiles its ze on the host and copies it into the
-# image, so each staged binary has to survive the test/ exclusion above. The
-# paths are the Output values the labs declare through interoplab.LabBinary, and
-# TestDockerIgnoreAdmitsEveryStagedLabBinary derives this list from those
-# declarations rather than from a second hand-written record.
-!test/interop/ze-linux
-!test/interop/le-linux
-!test/interop/ze-le-linux
-!test/interop-ipsec/ze-linux
-!test/interop-ipsec/ipsec-peerform-linux
-!test/interop-l2tp/ze-linux
-!test/interop-l2tp/le-linux
-!test/interop-l2tp/ze-scale-linux
-!test/interop-l2tp/avp-relay-linux
-!test/interop-pppoe/ze-linux
-!test/interop-radius/ze-linux
-!test/interop-radius-subscriber/ze-linux
-!test/interop-rsvpte/ze-linux
+# Every interop lab cross-compiles its binaries on the host into bin/ and copies
+# them into the image, so each staged binary has to survive the bin/ exclusion
+# above. The paths are the Output values the labs declare through
+# interoplab.LabBinary, and TestDockerIgnoreAdmitsEveryStagedLabBinary derives
+# this list from those declarations rather than from a second hand-written record.
+!bin/interop/ze-linux
+!bin/interop/le-linux
+!bin/interop/ze-le-linux
+!bin/interop-ipsec/ze-linux
+!bin/interop-ipsec/ipsec-peerform-linux
+!bin/interop-l2tp/ze-linux
+!bin/interop-l2tp/le-linux
+!bin/interop-l2tp/ze-scale-linux
+!bin/interop-l2tp/avp-relay-linux
+!bin/interop-pppoe/ze-linux
+!bin/interop-radius/ze-linux
+!bin/interop-radius-subscriber/ze-linux
+!bin/interop-rsvpte/ze-linux
 *.md

@@ -75,9 +75,9 @@ type LabBinary struct {
 	// such as repofeaturetags.DaemonBase for a daemon and linuxle.Base for le. The gates themselves are read from feature-gates.txt, so a
 	// lab cannot declare a feature set that differs from the shipped one.
 	Base string
-	// Output is the staging path, relative to the checkout root. It sits inside
-	// the lab's Docker build context, .dockerignore admits it by negation, and
-	// .gitignore holds it because every run rewrites it.
+	// Output is the staging path, relative to the checkout root. It sits under
+	// bin/ inside the checkout Docker build context, .dockerignore admits it by
+	// negation, and /bin/ in .gitignore ignores it because every run rewrites it.
 	Output string
 	// PrepareOverlay optionally stages a source overlay for this binary. Nil
 	// means the inherited build inputs are used unchanged. A successful

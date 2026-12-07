@@ -14,7 +14,7 @@ const (
 
 func init() {
 	ze := l2tpImage(imageZeScale, "test/interop-l2tp", "Dockerfile.ze-scale", false)
-	ze.Binaries = []interoplab.LabBinary{{Name: "ze-scale", Base: imageBaseZe, Output: "test/interop-l2tp/ze-scale-linux", PrepareOverlay: prepareScaleAllocatorOverlay}}
+	ze.Binaries = []interoplab.LabBinary{{Name: "ze-scale", Base: imageBaseZe, Output: "bin/interop-l2tp/ze-scale-linux", PrepareOverlay: prepareScaleAllocatorOverlay}}
 	interoplab.RegisterImage(ze)
 	interoplab.RegisterImage(l2tpImage(imageKL2TP, "test/interop-l2tp", "Dockerfile.kl2tpd", true))
 	templates := scalePeerTemplates("", "", "")

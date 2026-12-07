@@ -1,5 +1,5 @@
 # Ze IKE image for IPsec interop lab.
-# Expects a pre-built linux binary at test/interop-ipsec/ze-linux, which
+# Expects a pre-built linux binary at bin/interop-ipsec/ze-linux, which
 # `./le test integration interop-ipsec` cross-compiles before it builds this image
 # (internal/le/interoplab/zebuild.go, StageBinaries).
 
@@ -9,6 +9,6 @@ FROM alpine:3.24.3
 # Fragment (`ping -M do -s`), which busybox ping cannot express.
 RUN apk add --no-cache tini iproute2 python3 iputils
 
-COPY test/interop-ipsec/ze-linux /usr/local/bin/ze
+COPY bin/interop-ipsec/ze-linux /usr/local/bin/ze
 
 ENTRYPOINT ["tini", "--", "ze"]

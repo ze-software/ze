@@ -15,15 +15,14 @@ route redistribution from a live PPP session.
 
 ```
 test/interop-l2tp/
-  Dockerfile.ze        Ze LNS image (Alpine + tini + iproute2 + ppp; copies the
-                       ze-linux the suite preflight cross-compiles)
-  ze-linux             the staged daemon, git-ignored and rewritten each run
+  Dockerfile.ze        Ze LNS image (Alpine + tini + iproute2 + ppp; copies
+                       bin/interop-l2tp/ze-linux and le-linux that preflight cross-compiles)
   Dockerfile.ze-scale  maintained Ze runtime with the scale-only staged daemon
-  ze-scale-linux       isolated allocator build, git-ignored
-  avp-relay-linux      host-staged relay package, git-ignored
   Dockerfile.lac       LAC image (Alpine + xl2tpd + ppp + iproute2)
   daemons              FRR daemons config (zebra + bgpd)
   vtysh.conf           FRR vtysh config
+bin/interop-l2tp/      git-ignored staged binaries, rewritten each run:
+                       ze-linux, le-linux, ze-scale-linux, avp-relay-linux
   scenarios/
     01-ppp-ipv4/       PPP IPv4 dataplane proof
     02-ppp-bgp-redistribute-frr/   BGP route redistribution proof

@@ -1,6 +1,6 @@
 # Ze LNS image for the FreeRADIUS subscriber interop lab.
 #
-# It expects a pre-built linux binary at test/interop-radius-subscriber/ze-linux,
+# It expects a pre-built linux binary at bin/interop-radius-subscriber/ze-linux,
 # which `./le test integration interop-radius-subscriber` cross-compiles before
 # it builds this image (internal/le/interoplab/radiussubscriber, LabBinaries).
 # tcpdump is the checker's view of the CoA datagrams ze receives.
@@ -9,6 +9,6 @@ FROM alpine:3.24.3
 
 RUN apk add --no-cache tini iproute2 iproute2-tc ppp tcpdump
 
-COPY test/interop-radius-subscriber/ze-linux /usr/local/bin/ze
+COPY bin/interop-radius-subscriber/ze-linux /usr/local/bin/ze
 
 ENTRYPOINT ["tini", "--", "ze"]

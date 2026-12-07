@@ -86,7 +86,7 @@ func startProbeArgv(binary LabBinary) string {
 }
 
 // startProbeLab answers the lab selector a refusal's fix names. A lab stages
-// its binaries into its own Docker build context, test/<lab>/, and that
+// its binaries into its own staging directory, bin/<lab>/, and that
 // directory's name is what `./le test integration` takes.
 func startProbeLab(binary LabBinary) string {
 	return path.Base(path.Dir(filepath.ToSlash(binary.Output)))

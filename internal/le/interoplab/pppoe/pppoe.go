@@ -197,7 +197,7 @@ func ScenarioNames() []string {
 // harness that le carries. The producer adds every gate feature-gates.txt declares.
 func LabBinaries() []interoplab.LabBinary {
 	return []interoplab.LabBinary{
-		{Name: "ze", Base: "ze_core", Output: "test/interop-pppoe/ze-linux"},
+		{Name: "ze", Base: "ze_core", Output: "bin/interop-pppoe/ze-linux"},
 	}
 }
 

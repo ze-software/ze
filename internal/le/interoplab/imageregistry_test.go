@@ -11,7 +11,7 @@ func fixtureImage(name, owner string) RegisteredImage {
 		Build: func(context ImageContext) ImageBuild {
 			return ImageBuild{Name: name, Tag: name + "-tag", Dockerfile: context.Root + "/Dockerfile." + name}
 		},
-		Binaries: []LabBinary{{Name: "ze", Output: "test/" + owner + "/ze-linux"}}}
+		Binaries: []LabBinary{{Name: "ze", Output: "bin/" + owner + "/ze-linux"}}}
 }
 
 // VALIDATES: two suites registering one image name panic at init, naming

@@ -1,6 +1,6 @@
 # Ze transit image for the rsvpte interop suite.
 #
-# It expects a pre-built linux binary at test/interop-rsvpte/ze-linux, which
+# It expects a pre-built linux binary at bin/interop-rsvpte/ze-linux, which
 # `./le test integration interop-rsvpte` cross-compiles before it builds this
 # image (internal/le/interoplab/zebuild.go, StageBinaries, declared by
 # internal/le/interoplab/rsvpte/rsvpte.go, LabBinaries). The producer derives
@@ -15,6 +15,6 @@ FROM alpine:3.24.3
 
 RUN apk add --no-cache tini iproute2 tcpdump
 
-COPY test/interop-rsvpte/ze-linux /usr/local/bin/ze
+COPY bin/interop-rsvpte/ze-linux /usr/local/bin/ze
 
 ENTRYPOINT ["tini", "--"]

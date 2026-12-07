@@ -1,0 +1,5 @@
+**
+!test/interop-ipsec/Dockerfile.strongswan
+!test/interop-ipsec/Dockerfile.strongswan.dockerignore
+!test/interop-ipsec/rawprobe.c
+!bin/interop-ipsec/ipsec-peerform-linux

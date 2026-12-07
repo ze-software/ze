@@ -295,6 +295,41 @@ func TestBuildRefusesADockerfileOutsideTheContext(t *testing.T) {
 	}
 }
 
+// VALIDATES: a negated path under an ignored bin/ directory (`bin/` followed
+// by `!bin/interop/ze-linux`) reaches the tar archive while every other file
+// under bin/ stays excluded.
+// PREVENTS: skipExcluded skipping bin/ before descending to a staged lab
+// binary, or letting unrelated host binaries in bin/ leak into the context.
+func TestBuildAdmitsNegatedStagedBinaryUnderIgnoredBin(t *testing.T) {
+	root := t.TempDir()
+	dockerfile := filepath.Join(root, "test", "interop", "Dockerfile.ze")
+	writeContextFile(t, dockerfile, "FROM scratch\nCOPY bin/interop/ze-linux /usr/local/bin/ze\n", 0o644)
+	writeContextFile(t, filepath.Join(root, ".dockerignore"), "bin/\ntest/\n!bin/interop/ze-linux\n", 0o644)
+	writeContextFile(t, filepath.Join(root, "bin", "interop", "ze-linux"), "staged-ze\n", 0o755)
+	writeContextFile(t, filepath.Join(root, "bin", "ze"), "host-ze\n", 0o755)
+	writeContextFile(t, filepath.Join(root, "bin", "other", "tool"), "other-tool\n", 0o755)
+
+	recorded := &buildContextRunner{}
+	if _, err := newDocker(recorded.runner()).Build(t.Context(), ImageBuild{
+		Name: "ze", Tag: "ze:latest", Dockerfile: dockerfile, Context: root,
+	}); err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	entries := recorded.entries(t)
+	staged, ok := entries["bin/interop/ze-linux"]
+	if !ok {
+		t.Fatalf("the archive lacks bin/interop/ze-linux: %v", entryNames(entries))
+	}
+	if staged.body != "staged-ze\n" {
+		t.Errorf("bin/interop/ze-linux carries %q, want %q", staged.body, "staged-ze\n")
+	}
+	for _, excluded := range []string{"bin/ze", "bin/other/tool"} {
+		if _, found := entries[excluded]; found {
+			t.Errorf("the archive carries %s, which bin/ excludes", excluded)
+		}
+	}
+}
+
 func entryNames(entries map[string]contextEntry) []string {
 	names := make([]string, 0, len(entries))
 	for name := range entries {

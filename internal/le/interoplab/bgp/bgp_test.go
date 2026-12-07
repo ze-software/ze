@@ -62,10 +62,10 @@ func TestBGPPreflightDeclaresBothPersonalities(t *testing.T) {
 	}
 
 	want := map[string]struct{ base, output string }{
-		"ze": {base: repofeaturetags.DaemonBase, output: "test/interop/ze-linux"},
-		"le": {base: linuxle.Base, output: "test/interop/le-linux"},
+		"ze": {base: repofeaturetags.DaemonBase, output: "bin/interop/ze-linux"},
+		"le": {base: linuxle.Base, output: "bin/interop/le-linux"},
 		// The ze_le daemon only a scenario holding zeLeDaemonFile runs.
-		"ze with ze_le": {base: repofeaturetags.DaemonBase + " " + repofeaturetags.LEBase, output: "test/interop/ze-le-linux"},
+		"ze with ze_le": {base: repofeaturetags.DaemonBase + " " + repofeaturetags.LEBase, output: "bin/interop/ze-le-linux"},
 	}
 	for _, binary := range declared {
 		expected, named := want[binary.Name]
@@ -101,7 +101,7 @@ func TestBGPPreflightDeclaresBothPersonalities(t *testing.T) {
 	}
 	// The file inside the image MUST be named le, because cmd/ze selects its
 	// personality from that name.
-	if !strings.Contains(string(body), "COPY test/interop/le-linux /usr/local/bin/le\n") {
+	if !strings.Contains(string(body), "COPY bin/interop/le-linux /usr/local/bin/le\n") {
 		t.Error("test/interop/Dockerfile.ze does not install the le build as /usr/local/bin/le")
 	}
 	// Every scenario config execs the harness as `le test <name>`, so the image

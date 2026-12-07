@@ -59,7 +59,7 @@ RUN case "$(uname -m)" in x86_64|i?86) aesni=--enable-aesni ;; *) aesni= ;; esac
     && make -j"$(nproc)" \
     && make install DESTDIR=/out
 
-COPY rawprobe.c /src/rawprobe/rawprobe.c
+COPY test/interop-ipsec/rawprobe.c /src/rawprobe/rawprobe.c
 RUN gcc -O2 -Wall -Wextra -Werror -o /out/usr/bin/rawprobe /src/rawprobe/rawprobe.c
 
 FROM alpine:3.24.3
@@ -74,6 +74,6 @@ RUN apk add --no-cache gmp iproute2 iptables ip6tables libcurl nftables openssl 
 COPY --from=build /out/ /
 
 # The lab preflight cross-compiles this peer-local helper on the host.
-COPY ipsec-peerform-linux /usr/bin/ipsec-peerform
+COPY bin/interop-ipsec/ipsec-peerform-linux /usr/bin/ipsec-peerform
 
 ENTRYPOINT ["tini", "--", "/usr/lib/strongswan/charon"]

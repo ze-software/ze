@@ -335,7 +335,7 @@ func zePeerConfig(source interoplab.ScenarioSource, container string) interoplab
 // scenario cannot fail on a feature that was compiled out.
 func LabBinaries() []interoplab.LabBinary {
 	return []interoplab.LabBinary{
-		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: filepath.Join(labDirectory, "ze-linux")},
+		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "bin/interop-radius/ze-linux"},
 	}
 }
 

@@ -76,8 +76,8 @@ func TestPreflightBuildsEveryDeclaredBinary(t *testing.T) {
 		t.Fatalf("resolve the checkout root: %v", err)
 	}
 	declared := []LabBinary{
-		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "test/interop/ze-linux"},
-		{Name: "le", Base: "ze_le", Output: "test/interop/le-linux"},
+		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "bin/interop/ze-linux"},
+		{Name: "le", Base: "ze_le", Output: "bin/interop/le-linux"},
 	}
 
 	runner := newBuildRunner("amd64")
@@ -136,7 +136,7 @@ func TestLabCrossBuildIsStaticLinuxAtTheDaemonArch(t *testing.T) {
 	const daemonArchitecture = "arm64"
 
 	runner := newBuildRunner(daemonArchitecture)
-	binary := LabBinary{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "test/interop/ze-linux"}
+	binary := LabBinary{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "bin/interop/ze-linux"}
 	if err := StageBinaries(root, false, binary)(context.Background(), newDocker(runner)); err != nil {
 		t.Fatalf("StageBinaries returned an error: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestPreflightRefusesAnUnreadableDaemonArchitecture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve the checkout root: %v", err)
 	}
-	binary := LabBinary{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "test/interop/ze-linux"}
+	binary := LabBinary{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "bin/interop/ze-linux"}
 
 	cases := []struct {
 		name   string
@@ -217,7 +217,7 @@ func TestPreflightRefusesAnUnreadableDaemonArchitecture(t *testing.T) {
 // PREVENTS: a run that reuses yesterday's images paying for a cross-compile it will not use.
 func TestPreflightSkippedUnderNoBuild(t *testing.T) {
 	runner := newBuildRunner("amd64")
-	binary := LabBinary{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "test/interop/ze-linux"}
+	binary := LabBinary{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "bin/interop/ze-linux"}
 	if err := StageBinaries("/nowhere", true, binary)(context.Background(), newDocker(runner)); err != nil {
 		t.Fatalf("StageBinaries returned an error under NO_BUILD: %v", err)
 	}
@@ -234,9 +234,9 @@ func TestStagingRefusesAnIncompleteDeclarationAndANonPositiveBound(t *testing.T)
 		t.Fatalf("resolve the checkout root: %v", err)
 	}
 	incomplete := []LabBinary{
-		{Name: "ze", Output: "test/interop/ze-linux"},
+		{Name: "ze", Output: "bin/interop/ze-linux"},
 		{Name: "ze", Base: repofeaturetags.DaemonBase},
-		{Base: repofeaturetags.DaemonBase, Output: "test/interop/ze-linux"},
+		{Base: repofeaturetags.DaemonBase, Output: "bin/interop/ze-linux"},
 	}
 	for _, binary := range incomplete {
 		runner := newBuildRunner("amd64")
@@ -297,14 +297,14 @@ func TestStageBinaryTimeoutNamesTheBoundAndTheFix(t *testing.T) {
 		}
 		return ProcessResult{ExitCode: timeoutExitCode}, context.DeadlineExceeded
 	}
-	binary := LabBinary{Name: "le", Base: "ze_le", Output: "test/interop/le-linux"}
+	binary := LabBinary{Name: "le", Base: "ze_le", Output: "bin/interop/le-linux"}
 	err = StageBinaries(root, false, binary)(context.Background(), newDocker(runner))
 	if err == nil {
 		t.Fatal("a cross-compile its bound ended was accepted")
 	}
 	message := err.Error()
 	for _, want := range []string{
-		"cross-compile le into test/interop/le-linux did not finish within " + labBuildTimeout.String(),
+		"cross-compile le into bin/interop/le-linux did not finish within " + labBuildTimeout.String(),
 		"context deadline exceeded",
 		"Why: a cold Go build cache",
 		"Fix: rerun the same command",
@@ -326,7 +326,7 @@ func TestStageBinariesEnsuresYANGCacheBeforeBuild(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve the checkout root: %v", err)
 	}
-	binary := LabBinary{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "test/interop/ze-linux"}
+	binary := LabBinary{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "bin/interop/ze-linux"}
 
 	var calledRoot string
 	old := ensureLabYANGCacheFn

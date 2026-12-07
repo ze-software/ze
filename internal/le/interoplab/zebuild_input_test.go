@@ -35,7 +35,7 @@ func TestLabBinaryPackageAndOverlay(t *testing.T) {
 	environment := []string{"GOFLAGS=-trimpath -mod=vendor -overlay=" + ambient, "CGO_ENABLED=0"}
 	before := append([]string(nil), environment...)
 	cleanups := 0
-	binary := LabBinary{Name: "avp-relay", Base: "ze_core", Output: "test/interop-l2tp/avp-relay-linux"}
+	binary := LabBinary{Name: "avp-relay", Base: "ze_core", Output: "bin/interop-l2tp/avp-relay-linux"}
 	binary.Package = "./internal/le/interoplab/l2tp/avprelay"
 	binary.PrepareOverlay = func(string) (string, func() error, error) {
 		return declared, func() error { cleanups++; return nil }, nil
@@ -93,7 +93,7 @@ func TestLabBinaryOverlayCleanup(t *testing.T) {
 	directory := t.TempDir()
 	declared := writeLabTestOverlay(t, directory, "declared.json", map[string]string{})
 	cleanups := 0
-	binary := LabBinary{Name: "scale", Base: "ze_core", Output: "test/interop-l2tp/ze-scale-linux"}
+	binary := LabBinary{Name: "scale", Base: "ze_core", Output: "bin/interop-l2tp/ze-scale-linux"}
 	binary.PrepareOverlay = func(string) (string, func() error, error) {
 		return declared, func() error { cleanups++; return nil }, nil
 	}
@@ -123,7 +123,7 @@ func TestLabBinaryOverlayConflict(t *testing.T) {
 	// the same file the inherited overlay names with an absolute path.
 	declared := writeLabTestOverlay(t, directory, "declared.json", map[string]string{"internal/component/l2tp/session.go": filepath.Join(directory, "scale.go")})
 	cleanups := 0
-	binary := LabBinary{Name: "scale", Base: "ze_core", Output: "test/interop-l2tp/ze-scale-linux"}
+	binary := LabBinary{Name: "scale", Base: "ze_core", Output: "bin/interop-l2tp/ze-scale-linux"}
 	binary.PrepareOverlay = func(string) (string, func() error, error) {
 		return declared, func() error { cleanups++; return nil }, nil
 	}
@@ -150,7 +150,7 @@ func TestLabBinaryDefaultInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary := LabBinary{Name: "ze", Base: "ze_core", Output: "test/interop-l2tp/ze-linux"}
+	binary := LabBinary{Name: "ze", Base: "ze_core", Output: "bin/interop-l2tp/ze-linux"}
 	runner := newBuildRunner("arm64")
 	environment := []string{"GOFLAGS=-trimpath -overlay=/recorded/overlay.json"}
 	if err := stageBinary(context.Background(), runner, root, environment, binary); err != nil {
@@ -177,7 +177,7 @@ func TestLabBinaryOverlayPreparationFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleanups := 0
-	binary := LabBinary{Name: "scale", Base: "ze_core", Output: "test/interop-l2tp/ze-scale-linux"}
+	binary := LabBinary{Name: "scale", Base: "ze_core", Output: "bin/interop-l2tp/ze-scale-linux"}
 	binary.PrepareOverlay = func(string) (string, func() error, error) {
 		return "", func() error { cleanups++; return nil }, errors.New("source shape changed")
 	}
@@ -206,7 +206,7 @@ func TestLabBinaryOverlayCleanupFailure(t *testing.T) {
 	}
 	directory := t.TempDir()
 	declared := writeLabTestOverlay(t, directory, "declared.json", map[string]string{})
-	binary := LabBinary{Name: "scale", Base: "ze_core", Output: "test/interop-l2tp/ze-scale-linux"}
+	binary := LabBinary{Name: "scale", Base: "ze_core", Output: "bin/interop-l2tp/ze-scale-linux"}
 	binary.PrepareOverlay = func(string) (string, func() error, error) {
 		return declared, func() error { return errors.New("overlay remains") }, nil
 	}
@@ -237,7 +237,7 @@ func TestLabBinaryOverlayDeclarationRefused(t *testing.T) {
 		{name: "no cleanup", path: declared},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			binary := LabBinary{Name: "scale", Base: "ze_core", Output: "test/interop-l2tp/ze-scale-linux"}
+			binary := LabBinary{Name: "scale", Base: "ze_core", Output: "bin/interop-l2tp/ze-scale-linux"}
 			binary.PrepareOverlay = func(string) (string, func() error, error) {
 				return test.path, test.cleanup, nil
 			}

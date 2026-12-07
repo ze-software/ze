@@ -84,7 +84,7 @@ func TestZeDockerfilesCarryNoCompiler(t *testing.T) {
 }
 
 // VALIDATES: .dockerignore admits every staging path the labs declare, and the file's negations name nothing the labs do not.
-// PREVENTS: R-3, a `docker build` that fails at the COPY with "file not found" because test/ is excluded and the negation was never written.
+// PREVENTS: R-3, a `docker build` that fails at the COPY with "file not found" because bin/ is excluded and the negation was never written.
 func TestDockerIgnoreAdmitsEveryStagedLabBinary(t *testing.T) {
 	root, err := lepath.Root()
 	if err != nil {
@@ -117,7 +117,7 @@ func TestDockerIgnoreAdmitsEveryStagedLabBinary(t *testing.T) {
 	// The other direction: a negation for a lab path no lab declares is a
 	// staging path that moved and left its admission behind.
 	for _, admitted := range negated {
-		if !strings.HasPrefix(admitted, "test/interop") {
+		if !strings.HasPrefix(admitted, "bin/interop") && !strings.HasPrefix(admitted, "test/interop") {
 			continue
 		}
 		if path.Ext(admitted) != "" || strings.HasSuffix(admitted, "/") {
@@ -127,6 +127,22 @@ func TestDockerIgnoreAdmitsEveryStagedLabBinary(t *testing.T) {
 			continue
 		}
 		t.Errorf(".dockerignore admits %s, which no lab declares as a staging path", admitted)
+	}
+}
+
+// VALIDATES: every interop lab stages its cross-compiled binaries under bin/.
+// PREVENTS: a lab staging a build artifact under test/ or another source tree,
+// which requires per-binary .gitignore entries and pollutes tracked directories.
+func TestEveryStagedLabBinaryLandsUnderBin(t *testing.T) {
+	declared := declaredBinaries()
+	if len(declared) == 0 {
+		t.Fatal("the interop labs declare no staged binary at all")
+	}
+	for _, binary := range declared {
+		clean := path.Clean(filepath.ToSlash(binary.Output))
+		if !strings.HasPrefix(clean, "bin/") {
+			t.Errorf("lab binary %q stages at %q, want a path under bin/", binary.Name, binary.Output)
+		}
 	}
 }
 
@@ -145,7 +161,7 @@ func TestEveryLabStagesTheZeTheKernelCheckRuns(t *testing.T) {
 		"rsvpte":            rsvpte.LabBinaries(),
 	} {
 		staged := interoplab.StagedZePath("/checkout", binaries)
-		if !strings.HasPrefix(staged, "/checkout/test/interop") {
+		if !strings.HasPrefix(staged, "/checkout/bin/interop") {
 			t.Errorf("lab %s stages no ze for the kernel check: %q", name, staged)
 		}
 	}

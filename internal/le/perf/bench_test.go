@@ -449,7 +449,7 @@ func TestRunReportRendersEveryStepItPerformed(t *testing.T) {
 }
 
 // VALIDATES: a run that starts the ze DUT checks the Docker daemon's kernel
-// with the ze the DUT image carries (test/interop/ze-linux) before the DUT
+// with the ze the DUT image carries (bin/interop/ze-linux) before the DUT
 // starts, and a refusal stops the run before any measurement. A run that
 // starts no ze, a build alone or other DUTs only, does not check.
 // PREVENTS: a benchmark of Ze on a Docker kernel lacking a feature Ze enrolls
@@ -476,7 +476,7 @@ func TestRunChecksTheDockerKernelBeforeTheZeDUT(t *testing.T) {
 				}
 				return
 			}
-			want := filepath.Join(bench.Root, "test", "interop", "ze-linux")
+			want := filepath.Join(bench.Root, "bin", "interop", "ze-linux")
 			if len(rec.kernelZe) != 1 || rec.kernelZe[0] != want {
 				t.Fatalf("kernel checks = %v, want one with %s", rec.kernelZe, want)
 			}
@@ -508,7 +508,7 @@ func TestRunChecksTheDockerKernelBeforeTheZeDUT(t *testing.T) {
 // linux ze the DUT image carries before the kernel check probes with it, at the
 // path the BGP lab declares for that binary, and a failed build stops the run
 // before the check and the measurement. A run selecting no ze builds nothing.
-// PREVENTS: the kernel check probing test/interop/ze-linux on a checkout where
+// PREVENTS: the kernel check probing bin/interop/ze-linux on a checkout where
 // nothing produced it, so Docker bind-mounts a missing path and creates a
 // root-owned directory in its place.
 func TestRunStagesTheZeTheKernelCheckProbes(t *testing.T) {

@@ -3,8 +3,6 @@
 
 # Build artifacts
 /bin/
-/ze-*
-/functional
 # cache/ and tmp/ become checkout-specific symlinks through
 # `./le scratch ensure`; Go skips those directory symlinks.
 # See plan/spec-relocate-scratch-and-cache.md.
@@ -139,22 +137,6 @@ coverage.html
 .claude/agents/
 
 test/perf/results/
-# Cross-compiled lab binaries staged into an interop Docker build context by
-# `StageBinaries` in `internal/le/interoplab/zebuild.go`, which every one of the
-# five labs calls; regenerated on each run that is not NO_BUILD.
-test/interop/ze-linux
-test/interop/le-linux
-test/interop/ze-le-linux
-test/interop-ipsec/ze-linux
-test/interop-ipsec/ipsec-peerform-linux
-test/interop-l2tp/ze-linux
-test/interop-l2tp/le-linux
-test/interop-l2tp/ze-scale-linux
-test/interop-l2tp/avp-relay-linux
-test/interop-pppoe/ze-linux
-test/interop-radius/ze-linux
-test/interop-radius-subscriber/ze-linux
-test/interop-rsvpte/ze-linux
 
 # Runtime / scratch artifacts that leak into the working tree from running ze
 /stderr

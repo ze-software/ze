@@ -48,10 +48,10 @@ const defaultPMACCTImage = "pmacct/pmbmpd:v1.8.0"
 // verdict comes from a binary that differs from what ships.
 func LabBinaries() []interoplab.LabBinary {
 	return []interoplab.LabBinary{
-		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "test/interop/ze-linux"},
-		{Name: linuxle.Name, Base: linuxle.Base, Output: "test/interop/le-linux", StartProbe: linuxle.StartProbe()},
+		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "bin/interop/ze-linux"},
+		{Name: linuxle.Name, Base: linuxle.Base, Output: "bin/interop/le-linux", StartProbe: linuxle.StartProbe()},
 		{Name: "ze with ze_le", Base: repofeaturetags.DaemonBase + " " + repofeaturetags.LEBase,
-			Output: "test/interop/ze-le-linux"},
+			Output: "bin/interop/ze-le-linux"},
 	}
 }
 

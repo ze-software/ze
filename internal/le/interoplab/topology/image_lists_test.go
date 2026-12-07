@@ -97,7 +97,7 @@ func TestSuiteImageListsUnchanged(t *testing.T) {
 		{"interop-ipsec", []buildShape{
 			{"ze-ipsec-dns", filepath.Join(ipsec, "Dockerfile.dns"), ipsec, true, false},
 			{"ze-ipsec-interop", filepath.Join(ipsec, "Dockerfile.ze"), root, true, false},
-			{"ze-ipsec-strongswan", filepath.Join(ipsec, "Dockerfile.strongswan"), ipsec, true, false},
+			{"ze-ipsec-strongswan", filepath.Join(ipsec, "Dockerfile.strongswan"), root, true, false},
 			{"ze-ipsec-nat", filepath.Join(ipsec, "Dockerfile.nat"), ipsec, true, false},
 		}},
 		{"interop-rsvpte", []buildShape{

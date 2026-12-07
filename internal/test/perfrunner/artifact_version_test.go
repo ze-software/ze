@@ -25,7 +25,11 @@ func TestZePassVersionsNameTheMeasuredBinary(t *testing.T) {
 			runner.NoBuild = reuse
 			// The staging path is deliberately a different artifact. It cannot
 			// establish what a reused image actually executes.
-			if err := os.WriteFile(filepath.Join(runner.interopDir, "ze-linux"), []byte("different staged executable"), 0o600); err != nil {
+			staged := filepath.Join(runner.Root, "bin", "interop", "ze-linux")
+			if err := os.MkdirAll(filepath.Dir(staged), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(staged, []byte("different staged executable"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			for _, pass := range []perf.Pass{perf.PassLiveForwarding, perf.PassRIBPropagation} {

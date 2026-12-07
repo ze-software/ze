@@ -1632,7 +1632,7 @@ It refuses when:
 | Answer | Refusal names |
 |--------|---------------|
 | a row is `unknown` | the probe failure, every non-present row by subsystem, `CONFIG_` symbol, state and reason, and the daemon's kernel release. Unknown does not establish a missing kernel feature and never prescribes an install, kernel rebuild or reboot. Resolve the reported probe failure and rerun the same `/ze doctor --json kernel-capabilities` probe through `./le setup docker kernel check ze '<staged-ze>'`, with the actual supplied executable shell-quoted in the refusal so the retry does not cross-build a different capability population |
-| no row is `unknown` and a row is `absent` or `denied` | every such row by subsystem, `CONFIG_` symbol, state and reason, the daemon's kernel release, and the next step for the platform (`DockerKernelRoute`, owner D-6), its command on a line of its own: on Linux a kernel with every feature or `./le setup docker kernel install` and a reboot; on a daemon whose kernel release already ends in `-ze` (Ze's `CONFIG_LOCALVERSION`: the QEMU guest of `./le test qemu docker-lab`, or a host after the install), on any client system but macOS, Ze's runtime kernel's own fix instead (`dockerKernelRouteFor`: add the options to `gokrazy/kernel/runtime.config` and `runtime.require`, then rebuild the kernel cache entry with `./le build host-driver` and `./ze-host appliance kernel --target runtime --arch <arch>`); on macOS the `ze` Colima profile, which boots Ze's docker-host image on Ze's runtime kernel: unset a DOCKER_HOST that names another daemon, or add the options to `gokrazy/kernel/runtime.config` and `runtime.require` and rebuild the image with `./le setup docker host build`, then `./le setup docker host start`; on any other system the refused run's own le words against the Docker daemon of the Ze-kernel QEMU guest, `./le test qemu docker-lab lab '<the words>'` printed with the words filled in, followed by `env '<NAME=value>'` with each scenario selector variable the suite declared to `ReadEnvironment` and the run set (`IPSEC_INTEROP_SCENARIO=mobike-responder`, for example), so the guest reruns the one scenario rather than the whole suite; or `./le test qemu docker-lab` (boot and check only) when the process is not le or a word or an assignment holds white space or a quote. A `denied` row adds, on a daemon applying AppArmor, `./le setup docker kernel apparmor confirm ze-kernel-probe`; on any other daemon it says the policy the row names must grant the probe its steps, and under SELinux names `sudo ausearch -m avc -ts recent` to read the denial |
+| no row is `unknown` and a row is `absent` or `denied` | every such row by subsystem, `CONFIG_` symbol, state and reason, the daemon's kernel release, and the next step for the platform (`DockerKernelRoute`, owner D-6), its command on a line of its own: on Linux a kernel with every feature or `./le setup docker kernel install` and a reboot; on a daemon whose kernel release already ends in `-ze` (Ze's `CONFIG_LOCALVERSION`: the QEMU guest of `./le test qemu docker-lab`, or a host after the install), on any client system but macOS, Ze's runtime kernel's own fix instead (`dockerKernelRouteFor`: add the options to `gokrazy/kernel/runtime.config` and `runtime.require`, then rebuild the kernel cache entry with `./le build host-driver` and `./bin/ze-host appliance kernel --target runtime --arch <arch>`); on macOS the `ze` Colima profile, which boots Ze's docker-host image on Ze's runtime kernel: unset a DOCKER_HOST that names another daemon, or add the options to `gokrazy/kernel/runtime.config` and `runtime.require` and rebuild the image with `./le setup docker host build`, then `./le setup docker host start`; on any other system the refused run's own le words against the Docker daemon of the Ze-kernel QEMU guest, `./le test qemu docker-lab lab '<the words>'` printed with the words filled in, followed by `env '<NAME=value>'` with each scenario selector variable the suite declared to `ReadEnvironment` and the run set (`IPSEC_INTEROP_SCENARIO=mobike-responder`, for example), so the guest reruns the one scenario rather than the whole suite; or `./le test qemu docker-lab` (boot and check only) when the process is not le or a word or an assignment holds white space or a quote. A `denied` row adds, on a daemon applying AppArmor, `./le setup docker kernel apparmor confirm ze-kernel-probe`; on any other daemon it says the policy the row names must grant the probe its steps, and under SELinux names `sudo ausearch -m avc -ts recent` to read the denial |
 | the container fails, or prints no JSON | the command it ran, its exit code, stdout and stderr |
 | the answer holds no row | the command it ran |
 | every row is `present` but the probe exits non-zero or answers `ready` false | the command it ran, its exit code and the `ready` it read: the producer's verdict and its rows disagree, so the answer is unread, never a pass |
@@ -1677,7 +1677,7 @@ through the BGP lab's own staging whenever the selected build or test includes
 Ze (every DUT, or `ze` named). That staging cross-compiles the same three
 binaries `test/interop/Dockerfile.ze` consumes: `ze-linux`, `le-linux` and
 `ze-le-linux`. A test then makes the same kernel check with the staged
-`test/interop/ze-linux` before the benchmark starts. A build-only invocation
+`bin/interop/ze-linux` before the benchmark starts. A build-only invocation
 stages before image construction, but starts no Ze and does not probe the
 runtime kernel. Selecting only other DUTs neither stages Ze nor probes for it.
 
@@ -5616,9 +5616,9 @@ written into the build context (`internal/le/interoplab/zebuild.go`,
 `StageBinaries`). Each lab declares the binaries it needs beside the images it
 needs, and the bgp lab declares three. Its scenarios also run the harness
 from inside the container: a linux `le` built by `internal/le/linuxle`
-(`linuxle.Base`), staged at `test/interop/le-linux` and copied to
+(`linuxle.Base`), staged at `bin/interop/le-linux` and copied to
 `/usr/local/bin/le`. The third is the daemon built with `ze_le` added to
-`DaemonBase`, staged at `test/interop/ze-le-linux` and copied to
+`DaemonBase`, staged at `bin/interop/ze-le-linux` and copied to
 `/usr/local/lib/ze-le/ze`, outside `PATH`: only a scenario holding a
 `ze-le-daemon` file runs it (see "Optional sidecars"). Harness peers start with entrypoint `le` and a command that
 begins `test` (`le test interop-bgp speaker ...`). The image holds no program
@@ -5635,7 +5635,7 @@ staged binaries from the selected images' registrations. Its full
 The IPsec suite also gets its staged binaries from the image registrations.
 Its strongSwan image declares `ipsec-peerform`, built from
 `./internal/le/interoplab/ipsec/peerform` at
-`test/interop-ipsec/ipsec-peerform-linux`. The image copies that staged binary
+`bin/interop-ipsec/ipsec-peerform-linux`. The image copies that staged binary
 to `/usr/bin/ipsec-peerform`.
 <!-- source: internal/le/interoplab/ipsec/ipsec.go -- LabBinaries -->
 <!-- source: internal/le/interoplab/ipsec/register_images.go -- init -->

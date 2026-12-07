@@ -100,13 +100,13 @@ func TestStageBinaryCutShortNamesTheCallersDeadline(t *testing.T) {
 		}
 		return ProcessResult{ExitCode: timeoutExitCode}, &callerDeadlineError{Elapsed: 2 * time.Second}
 	}
-	binary := LabBinary{Name: "le", Base: "ze_le", Output: "test/interop/le-linux"}
+	binary := LabBinary{Name: "le", Base: "ze_le", Output: "bin/interop/le-linux"}
 	err = StageBinaries(root, false, binary)(context.Background(), newDocker(runner))
 	if err == nil {
 		t.Fatal("a cross-compile its caller's deadline ended was accepted")
 	}
 	message := err.Error()
-	want := "cross-compile le into test/interop/le-linux was cut short by its caller's deadline after 2s, before its own " +
+	want := "cross-compile le into bin/interop/le-linux was cut short by its caller's deadline after 2s, before its own " +
 		labBuildTimeout.String() + " bound"
 	if !strings.Contains(message, want) {
 		t.Errorf("the refusal does not say %q:\n%s", want, message)

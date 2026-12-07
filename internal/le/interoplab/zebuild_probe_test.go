@@ -62,8 +62,8 @@ func TestStageBinariesRefusesABinaryThatCannotStart(t *testing.T) {
 		return ProcessResult{ExitCode: 2, Stderr: startPanic + "\n\ngoroutine 1 [running]:\nmain.main()\n"}, nil
 	})
 	declared := []LabBinary{
-		{Name: "le", Base: "ze_le", Output: "test/interop/le-linux", StartProbe: []string{"help"}},
-		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "test/interop/ze-linux"},
+		{Name: "le", Base: "ze_le", Output: "bin/interop/le-linux", StartProbe: []string{"help"}},
+		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "bin/interop/ze-linux"},
 	}
 
 	err = StageBinaries(root, false, declared...)(context.Background(), newDocker(runner))
@@ -73,7 +73,7 @@ func TestStageBinariesRefusesABinaryThatCannotStart(t *testing.T) {
 	message := err.Error()
 	for _, want := range []string{
 		"lab binary le",
-		"test/interop/le-linux",
+		"bin/interop/le-linux",
 		"`le help`",
 		"exited 2",
 		startPanic,
@@ -123,8 +123,8 @@ func TestStageBinariesProbesOnlyDeclaredBinaries(t *testing.T) {
 		return ProcessResult{Stdout: "le help page\n"}, nil
 	})
 	declared := []LabBinary{
-		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "test/interop/ze-linux"},
-		{Name: "le", Base: "ze_le", Output: "test/interop/le-linux", StartProbe: []string{"help"}},
+		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "bin/interop/ze-linux"},
+		{Name: "le", Base: "ze_le", Output: "bin/interop/le-linux", StartProbe: []string{"help"}},
 	}
 
 	var progress bytes.Buffer
@@ -166,7 +166,7 @@ func TestStageBinariesRefusesAProbeThatDidNotRun(t *testing.T) {
 	runner := newProbeRunner("amd64", func(ProcessCommand) (ProcessResult, error) {
 		return ProcessResult{}, errors.New("the docker client was stopped")
 	})
-	declared := []LabBinary{{Name: "le", Base: "ze_le", Output: "test/interop/le-linux", StartProbe: []string{"help"}}}
+	declared := []LabBinary{{Name: "le", Base: "ze_le", Output: "bin/interop/le-linux", StartProbe: []string{"help"}}}
 
 	var progress bytes.Buffer
 	err = stageBinaries(context.Background(), newDocker(runner), root, "amd64", declared, &progress)

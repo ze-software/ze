@@ -49,17 +49,17 @@ func TestIPsecPeerFormWiring(t *testing.T) {
 		requireIPsecPeerFormBinary(t, declared)
 	})
 	t.Run("strongSwan copies the staged executable", func(t *testing.T) {
-		if want := filepath.Join(root, "test", "interop-ipsec"); builds[0].Context != want {
-			t.Fatalf("strongSwan context = %q, want %q", builds[0].Context, want)
+		if builds[0].Context != root {
+			t.Fatalf("strongSwan context = %q, want %q", builds[0].Context, root)
 		}
-		if want := filepath.Join(builds[0].Context, "Dockerfile.strongswan"); builds[0].Dockerfile != want {
+		if want := filepath.Join(root, "test", "interop-ipsec", "Dockerfile.strongswan"); builds[0].Dockerfile != want {
 			t.Fatalf("strongSwan Dockerfile = %q, want %q", builds[0].Dockerfile, want)
 		}
 		body, err := os.ReadFile(builds[0].Dockerfile)
 		if err != nil {
 			t.Fatal(err)
 		}
-		const instruction = "COPY ipsec-peerform-linux /usr/bin/ipsec-peerform"
+		const instruction = "COPY bin/interop-ipsec/ipsec-peerform-linux /usr/bin/ipsec-peerform"
 		copies := 0
 		for line := range strings.SplitSeq(string(body), "\n") {
 			if strings.TrimSpace(line) == instruction {
@@ -87,7 +87,7 @@ func requireIPsecPeerFormBinary(t *testing.T, binaries []interoplab.LabBinary) {
 		if binary.Base != "ze_core" {
 			t.Errorf("peer helper tag base = %q, want ze_core", binary.Base)
 		}
-		if binary.Output != "test/interop-ipsec/ipsec-peerform-linux" {
+		if binary.Output != "bin/interop-ipsec/ipsec-peerform-linux" {
 			t.Errorf("peer helper staged path = %q", binary.Output)
 		}
 	}

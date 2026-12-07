@@ -44,14 +44,14 @@ func l2tpImage(name, under, dockerfile string, labContext bool) interoplab.Regis
 func init() {
 	ze := l2tpImage(imageZe, "test/interop-l2tp", "Dockerfile.ze", false)
 	ze.Binaries = []interoplab.LabBinary{
-		{Name: "ze", Base: imageBaseZe, Output: "test/interop-l2tp/ze-linux"},
-		{Name: linuxle.Name, Base: linuxle.Base, Output: "test/interop-l2tp/le-linux", StartProbe: linuxle.StartProbe()},
+		{Name: "ze", Base: imageBaseZe, Output: "bin/interop-l2tp/ze-linux"},
+		{Name: linuxle.Name, Base: linuxle.Base, Output: "bin/interop-l2tp/le-linux", StartProbe: linuxle.StartProbe()},
 	}
 	interoplab.RegisterImage(ze)
 	interoplab.RegisterImage(l2tpImage(imageLAC, "test/interop-l2tp", "Dockerfile.lac", true))
 	interoplab.RegisterImage(l2tpImage(imageRadius, "internal/le/interoplab/l2tp/radiusmock", "Dockerfile", false))
 	relay := l2tpImage(imageAVPRelay, "internal/le/interoplab/l2tp/avprelay", "Dockerfile", false)
-	relay.Binaries = []interoplab.LabBinary{{Name: "avp-relay", Package: "./internal/le/interoplab/l2tp/avprelay", Base: imageBaseZe, Output: "test/interop-l2tp/avp-relay-linux"}}
+	relay.Binaries = []interoplab.LabBinary{{Name: "avp-relay", Package: "./internal/le/interoplab/l2tp/avprelay", Base: imageBaseZe, Output: "bin/interop-l2tp/avp-relay-linux"}}
 	interoplab.RegisterImage(relay)
 	interoplab.RegisterImage(l2tpImage(imageKnot, "test/interop", "Dockerfile.knot", true))
 }

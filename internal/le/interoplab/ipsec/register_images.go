@@ -14,7 +14,8 @@ const imageOwner = "interop-ipsec"
 
 // ipsecImage registers one image this suite builds, named by its tag, which
 // no other suite shares. labContext builds from test/interop-ipsec rather
-// than the checkout (the ze image copies the staged binary from the checkout).
+// than the checkout (the ze and strongSwan images copy staged binaries from
+// the checkout).
 func ipsecImage(tag, dockerfile string, labContext bool) interoplab.RegisteredImage {
 	return interoplab.RegisteredImage{Name: tag, Owner: imageOwner,
 		Build: func(context interoplab.ImageContext) interoplab.ImageBuild {
@@ -33,12 +34,12 @@ func ipsecImage(tag, dockerfile string, labContext bool) interoplab.RegisteredIm
 func init() {
 	ze := ipsecImage(zeImage, "Dockerfile.ze", false)
 	ze.Binaries = []interoplab.LabBinary{
-		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "test/interop-ipsec/ze-linux"},
+		{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "bin/interop-ipsec/ze-linux"},
 	}
 	interoplab.RegisterImage(ze)
-	swan := ipsecImage(swanImage, "Dockerfile.strongswan", true)
+	swan := ipsecImage(swanImage, "Dockerfile.strongswan", false)
 	swan.Binaries = []interoplab.LabBinary{
-		{Name: "ipsec-peerform", Package: "./internal/le/interoplab/ipsec/peerform", Base: "ze_core", Output: "test/interop-ipsec/ipsec-peerform-linux"},
+		{Name: "ipsec-peerform", Package: "./internal/le/interoplab/ipsec/peerform", Base: "ze_core", Output: "bin/interop-ipsec/ipsec-peerform-linux"},
 	}
 	interoplab.RegisterImage(swan)
 	interoplab.RegisterImage(ipsecImage(natImage, "Dockerfile.nat", true))

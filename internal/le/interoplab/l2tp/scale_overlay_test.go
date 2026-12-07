@@ -24,7 +24,7 @@ func TestScaleBuildInputs(t *testing.T) {
 		t.Fatal("normal Ze declares scale instrumentation")
 	}
 	relay := declaredScaleBinary(t, ordinary, "avp-relay")
-	if relay.Package != "./internal/le/interoplab/l2tp/avprelay" || relay.Output != "test/interop-l2tp/avp-relay-linux" || relay.PrepareOverlay != nil {
+	if relay.Package != "./internal/le/interoplab/l2tp/avprelay" || relay.Output != "bin/interop-l2tp/avp-relay-linux" || relay.PrepareOverlay != nil {
 		t.Fatalf("relay is not host-staged from its package: %+v", relay)
 	}
 	_, scale, err := interoplab.ResolveImages(interoplab.ImageContext{}, []string{imageZeScale})
@@ -32,7 +32,7 @@ func TestScaleBuildInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	instrumented := declaredScaleBinary(t, scale, "ze-scale")
-	if instrumented.PrepareOverlay == nil || instrumented.Output != "test/interop-l2tp/ze-scale-linux" || instrumented.Base != ze.Base {
+	if instrumented.PrepareOverlay == nil || instrumented.Output != "bin/interop-l2tp/ze-scale-linux" || instrumented.Base != ze.Base {
 		t.Fatalf("scale Ze lacks isolated instrumentation: %+v", instrumented)
 	}
 	if slices.ContainsFunc(ordinary, func(binary interoplab.LabBinary) bool { return binary.Output == instrumented.Output }) {
