@@ -2,8 +2,8 @@
   "note": "Re-audited against RFC 8522 Section 3.3 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522MandatoryCommands proves both polarities: positive routers, routers/0, and cmd (verifying command, href, description, arguments on every entry plus mandatory ping and show route) return HTTP 200 JSend success; negative /v1/routers/1, /v1/routers/abc, /v1/routers/0/extra, and /v1/cmd/extra return HTTP 400 JSend error.",
   "requirement_sha": "1d598576bade34cf",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "4883f3c118b5e409",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "4883f3c118b5e409"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "1fa7cf97cc76844e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "1fa7cf97cc76844e"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "058b28250ca158f4",

@@ -2,7 +2,7 @@
   "note": "Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts extra fields (min, avg, max, rate, routers, id, name) reside inside data and never leak to top level, and assertJSendKeys enforces exactly two top-level keys (status, data) on success and fail. {single-polarity: positive} holds against writeRFC8522Success and writeRFC8522Fail.",
   "requirement_sha": "2ede2194d0cbc386",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "4883f3c118b5e409"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "1fa7cf97cc76844e"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf"

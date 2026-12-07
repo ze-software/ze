@@ -8,7 +8,7 @@
   "tests": {
     "internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateAppendsLinkLocalWhenSection3Holds": "ea966303694dd8ae",
     "internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink": "ea966303694dd8ae",
-    "internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip": "f4c410156d785452",
+    "internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip": "2df90da3d7f67848",
     "internal/component/bgp/reactor/rfc2545_forward_owned_policy_test.go::TestRFC2545ForwardPolicyOwnGlobalJointSubnet": "39ff3221ff3d3236",
     "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545ReceivedPairSubnetConditions": "db78cb8fb1fc668a",
     "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545ReceivedPairSubnetConditions#2": "db78cb8fb1fc668a",

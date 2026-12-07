@@ -2,8 +2,8 @@
   "note": "Both polarities are proven on the assessed default configuration path with {single-polarity} removed from standards/rfc/short/rfc8522.md: Positive (TestRFC8522ServesHTTPSAndConfiguredPlaintext) parses a default looking-glass config (tls leaf omitted) through zeconfig.YANGSchema, ResolveEffectiveLG, and PlanLGEndpoints (with LGStorePresent), asserts len(plan.Bindings) == 1 && plan.Bindings[0].TLS == true, starts a live LGServer from that planned binding, and asserts live HTTPS GET /.well-known/looking-glass/v1/routers returns HTTP 200 JSend success. Negative sends a live plaintext HTTP GET /.well-known/looking-glass/v1/routers to that same default TLS listener (tlsSrv.Address()) and asserts it is rejected by transportListener (transport error or HTTP 400 TLS mismatch, never HTTP 200 JSend). Operator-selected AC-31 plaintext HTTP modes (open and loopback secret) are verified separately in the same test.",
   "requirement_sha": "ebaa99c41bdfd370",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522ServesHTTPSAndConfiguredPlaintext": "4883f3c118b5e409",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522ServesHTTPSAndConfiguredPlaintext#2": "4883f3c118b5e409"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522ServesHTTPSAndConfiguredPlaintext": "1fa7cf97cc76844e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522ServesHTTPSAndConfiguredPlaintext#2": "1fa7cf97cc76844e"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522ServesHTTPSAndConfiguredPlaintext": "7324539cd1bd3304",

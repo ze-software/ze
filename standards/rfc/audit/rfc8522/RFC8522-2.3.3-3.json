@@ -1,15 +1,15 @@
 {
-  "note": "Re-audited against RFC 8522 Section 2.3.3 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. On the assessed default path (auth-mode open), client errors return HTTP 400 (with opt-in auth-mode 401/403/429 documented in standards/rfc/short/rfc8522.md). Positive TestRFC8522JSendEnvelopeAndTiming asserts HTTP 400 on invalid ping host, 500 on writeRFC8522JSON marshal failure, and 502 on router dispatch failure; TestRFC8522RateLimiting asserts HTTP 400 JSend error on per-IP rate limit exceeded. Negative TestRFC8522JSendEnvelopeAndTiming asserts HTTP 200 on successful commands.",
+  "note": "Re-judged against RFC 8522 Section 2.3.3 ('The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router.') after commit 571440bec9 removed the always-true useTLS bool parameter from helper rfc8522RequestFrom and its three call sites in TestRFC8522RateLimiting (pure unparam lint fix; req.TLS remains unconditionally populated with TLS 1.3). Read standards/rfc/full/rfc8522.txt Section 2.3.3, standards/rfc/short/rfc8522.md, handler_rfc8522.go, and TestRFC8522RateLimiting. On the assessed default path (auth-mode open), TestRFC8522JSendEnvelopeAndTiming (unchanged) asserts HTTP 400/500/502 on errors and 200 on success, and TestRFC8522RateLimiting asserts HTTP 400 JSend error on per-IP rate limit exceeded.",
   "requirement_sha": "65d42c67413f0b9d",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "4883f3c118b5e409",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "4883f3c118b5e409",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "4883f3c118b5e409"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "1fa7cf97cc76844e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "1fa7cf97cc76844e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "1fa7cf97cc76844e"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf",
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "175fec212960bbaf",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "b4dd468fdbc1712d"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "101e668a8aed6568"
   },
   "verdict": "enforced"
 }

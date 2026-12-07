@@ -2,8 +2,8 @@
   "note": "Re-audited against RFC 8522 Section 2.3.3 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 504 with JSend error and \"timed out\" message on command timeout (runtime=0.02). Negative non-timeout router dispatch error (recRouter) asserts exact HTTP 502 rather than 504.",
   "requirement_sha": "2eedc2112680dad8",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "4883f3c118b5e409",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "4883f3c118b5e409"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "1fa7cf97cc76844e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "1fa7cf97cc76844e"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf",

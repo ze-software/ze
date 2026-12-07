@@ -9,9 +9,9 @@
     "internal/component/ike/engine/rfc4301_icmp_overlap_test.go::TestICMPOverlapBypassCatchAll": "8ff79a7586d44d4d",
     "internal/component/ike/engine/rfc4301_icmp_overlap_test.go::TestICMPOverlapBypassEntryAccepted": "8ff79a7586d44d4d",
     "internal/component/ike/engine/rfc4301_icmp_overlap_test.go::TestICMPOverlapBypassEntryRefused": "8ff79a7586d44d4d",
-    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorsMapUnderDiscard": "5effacf0d4c28b10",
-    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorsMapUnderDiscard#2": "5effacf0d4c28b10",
-    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301LocalGeneratedICMPUsesReturnSA": "5effacf0d4c28b10"
+    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorsMapUnderDiscard": "b2031b3a13f43366",
+    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorsMapUnderDiscard#2": "b2031b3a13f43366",
+    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301LocalGeneratedICMPUsesReturnSA": "b2031b3a13f43366"
   },
   "units": {
     "internal/component/ike/engine/rfc4301_icmp_overlap_gate_test.go::TestICMPOverlapBypassTransitGate": "f523cda4126e4069",

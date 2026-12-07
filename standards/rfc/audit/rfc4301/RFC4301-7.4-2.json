@@ -3,9 +3,9 @@
   "requirement_sha": "64572a56cf85efc8",
   "tests": {
     "internal/component/ike/dataplane/rfc4301_fragment_integration_linux_test.go::TestXFRMPortScopedBypassIsNeverStoredOnTheForwardPath": "6113cf017d11ba5e",
-    "internal/component/ike/engine/rfc4301_fragment_boundary_integration_linux_test.go::TestRFC4301CleartextFragmentsRespectOperatorDisposition": "3a6d9cabafed5b39",
-    "internal/component/ike/engine/rfc4301_fragment_forward_integration_linux_test.go::TestRFC4301ForwardedFragmentsRespectOperatorDisposition": "7432581f34d6b5da",
-    "internal/component/ike/engine/rfc4301_fragment_forward_integration_linux_test.go::TestRFC4301ForwardedIPv6FragmentsFollowAPortScopedBypass": "7432581f34d6b5da",
+    "internal/component/ike/engine/rfc4301_fragment_boundary_integration_linux_test.go::TestRFC4301CleartextFragmentsRespectOperatorDisposition": "ceebe66482409956",
+    "internal/component/ike/engine/rfc4301_fragment_forward_integration_linux_test.go::TestRFC4301ForwardedFragmentsRespectOperatorDisposition": "bbb93d2d8b9981f2",
+    "internal/component/ike/engine/rfc4301_fragment_forward_integration_linux_test.go::TestRFC4301ForwardedIPv6FragmentsFollowAPortScopedBypass": "bbb93d2d8b9981f2",
     "internal/component/ike/engine/rfc4301_fragment_test.go::TestPortScopedBypassNeverReachesTheForwardPath": "6d7bf912e4b3bb91",
     "internal/component/ike/engine/rfc4301_spd_forward_bypass_test.go::TestPortScopedBypassForwardPathFollowsFragmentGathering": "8cbf0ca0390b6ebd",
     "internal/component/ike/engine/rfc4301_spd_transit_test.go::TestAnyPortBypassReachesTheForwardPath": "af8393ec56d27294"

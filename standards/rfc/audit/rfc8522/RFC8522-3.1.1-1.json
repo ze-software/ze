@@ -2,8 +2,8 @@
   "note": "Re-audited against RFC 8522 Section 3.1.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522MandatoryCommands proves both polarities: positive pingCases executes IPv4, IPv6 (protocol=2,1), and DNS hostname targets asserting HTTP 200, jsendSuccess, exact min/avg/max, rate 100, and non-empty output; negative badPing rejects protocol mismatch and invalid host with HTTP 400 JSend error.",
   "requirement_sha": "82a78e98d1a60496",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "4883f3c118b5e409",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "4883f3c118b5e409"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "1fa7cf97cc76844e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "1fa7cf97cc76844e"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "058b28250ca158f4",

@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC8522RateLimiting proves per-IP abuse mitigation in both polarities: positive requests within the per-minute limit from client A and a request from a distinct client IP (client B) while client A is throttled return HTTP 200 JSend success; negative 3rd request from client A (from a different ephemeral port) returns HTTP 400 JSend error naming rate limit.",
+  "note": "Re-judged against RFC 8522 Section 6.1 ('It is recommended that implementers of the Looking Glass API take steps to mitigate the above described abuse.') after commit 571440bec9 removed the always-true useTLS bool parameter from helper rfc8522RequestFrom and its three call sites in TestRFC8522RateLimiting (pure unparam lint fix; req.TLS remains unconditionally populated with TLS 1.3). Read standards/rfc/full/rfc8522.txt Section 6.1, standards/rfc/short/rfc8522.md, handler_rfc8522.go (rfc8522RateLimiter.allow), and TestRFC8522RateLimiting. All assertions are unchanged: requests within the per-minute limit from client A and a request from distinct client B while client A is throttled return HTTP 200 JSend success (positive); the 3rd request from client A (different ephemeral port) returns HTTP 400 JSend error naming rate limit (negative).",
   "requirement_sha": "cef09e2b8a37d204",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "4883f3c118b5e409",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2": "4883f3c118b5e409"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "1fa7cf97cc76844e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2": "1fa7cf97cc76844e"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "b4dd468fdbc1712d",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2": "b4dd468fdbc1712d"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "101e668a8aed6568",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2": "101e668a8aed6568"
   },
   "verdict": "enforced"
 }

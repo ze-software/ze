@@ -2,7 +2,7 @@
   "note": "Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts a non-null JSON data object via assertJSendKeys on recOK, recRouteOK, recRouters, and recDetails, and checks performed_at, runtime, router, format, and non-empty output inside data. {single-polarity: positive} holds because writeRFC8522Success and rfc8522BaseData unconditionally emit a non-nil data object.",
   "requirement_sha": "89b9c95dc2120d03",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "4883f3c118b5e409"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "1fa7cf97cc76844e"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf"

@@ -5,8 +5,8 @@
   "note": "Re-judged independently against RFC 4301 Section 6 paragraphs 1 and 2 after the row corrected the paragraph reference. Tested: \"MUST be explicitly accounted for using SPD entries\"; Gap: \"Disposition of non-error, ICMP messages\" (split by case: transit ICMPv6 non-error messages, owned by plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md). Producer: internal/component/ike/engine/spd_policy.go::spdTransitPolicies (projects operator SPD entries onto FWD decisions and transit gates). Both tagged tests enforce the declared ICMPv4 scope: TestRFC4301OperatorBypassForwardsTransitEchoInClear proves unmatched transit Echo Requests are dropped in both directions under unmatched discard and forwarded in clear once an operator ICMP BYPASS is verified and installed; TestRFC4301ForwardedICMPErrorUnderOperatorDiscardMapsToReturnSA proves an operator out DISCARD drops a forwarded Echo Request (XfrmOutPolBlock +1) without mapping it to the Child SA.",
   "requirement_sha": "b41b07fd0dbfe83c",
   "tests": {
-    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorUnderOperatorDiscardMapsToReturnSA": "5effacf0d4c28b10",
-    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301OperatorBypassForwardsTransitEchoInClear": "5effacf0d4c28b10"
+    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorUnderOperatorDiscardMapsToReturnSA": "b2031b3a13f43366",
+    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301OperatorBypassForwardsTransitEchoInClear": "b2031b3a13f43366"
   },
   "units": {
     "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorUnderOperatorDiscardMapsToReturnSA": "2dffbafa1e6da3f4",

@@ -2,8 +2,8 @@
   "note": "Re-judged 2026-11-23 by an independent agent after rfc4301_outbound_steps_linux_test.go changed. RFC 4301 Section 5.1 step 3a: \"If there is a match, then process the packet as specified by the matching cache entry, i.e., BYPASS, DISCARD, or PROTECT using AH or ESP.\" TestRFC4301OutboundPacketTakesTheDispositionOfTheEntryItMatches asserts PROTECT (ESP arriving at remote endpoint carrying child.OutboundSPI, XfrmOutNoStates unchanged) and BYPASS (clear delivery, no ESP on raw socket). TestRFC4301OutboundPacketIsDiscardedByTheEntryItMatches asserts operator DISCARD (EPERM, XfrmOutPolBlock +1, not delivered) and catch-all DISCARD on an unmatched port. Verdict stands.",
   "requirement_sha": "3e509f5a715e6822",
   "tests": {
-    "internal/component/ike/engine/rfc4301_outbound_steps_linux_test.go::TestRFC4301OutboundPacketIsDiscardedByTheEntryItMatches": "f407c8bf8d2c61f7",
-    "internal/component/ike/engine/rfc4301_outbound_steps_linux_test.go::TestRFC4301OutboundPacketTakesTheDispositionOfTheEntryItMatches": "f407c8bf8d2c61f7"
+    "internal/component/ike/engine/rfc4301_outbound_steps_linux_test.go::TestRFC4301OutboundPacketIsDiscardedByTheEntryItMatches": "10d4473c0943f84d",
+    "internal/component/ike/engine/rfc4301_outbound_steps_linux_test.go::TestRFC4301OutboundPacketTakesTheDispositionOfTheEntryItMatches": "10d4473c0943f84d"
   },
   "units": {
     "internal/component/ike/engine/rfc4301_outbound_steps_linux_test.go::TestRFC4301OutboundPacketIsDiscardedByTheEntryItMatches": "3dd4e913175fac34",

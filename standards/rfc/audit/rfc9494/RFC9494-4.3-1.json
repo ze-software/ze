@@ -7,10 +7,10 @@
     "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunityCommand": "e26d44e3674174c3",
     "internal/component/bgp/plugins/rib/rib_structured.go::receivedLLGRStaleFromMeta": "644fbb441941e7fd",
     "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyMessageReceiverFrom": "fa937fb23e43c13d",
-    "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyOneMessage": "0d82d39e412135b0",
+    "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyOneMessage": "281b26b6ad7e1e91",
     "internal/component/bgp/reactor/session_negotiate.go::negotiateWith": "e57fad37a400239c"
   },
-  "note": "Independent re-judgment against RFC 9494 Sections 4.3-4.4 (treating received or self-attached LLGR_STALE routes as least preferred in route selection). Read standards/rfc/full/rfc9494.txt Sections 4.3-4.4, standards/rfc/short/rfc9494.md, tagged tests (16 entries), and Reactor.notifyOneMessage (reactor_notify.go). The sole change in notifyOneMessage (selectedDestinationForSession -> selectedDestinationStateForSession to populate RIBFromDisable/RIBToDisable) runs only inside `if msgType == msgtype.TypeROUTEREFRESH` and never runs on UPDATE messages; localLLGR loading, ingress filter evaluation, and msg.Meta propagation for received UPDATEs are untouched. All 16 tagged entries remain unchanged and enforce received and self-attached LLGR_STALE least-preferred selection.",
+  "note": "Independent re-judgment against RFC 9494 Sections 4.3-4.4 (treating received or self-attached LLGR_STALE routes as least preferred in route selection) after commit e253ef741d. Read standards/rfc/full/rfc9494.txt Sections 4.3-4.4, standards/rfc/short/rfc9494.md, standards/rfc/requirements/rfc9494.md, and Reactor.notifyOneMessage (reactor_notify.go). Commit e253ef741d added a single line `msg.DirectOrigin = origin.DirectOrigin` inside the non-UPDATE/DirectionSent branch of notifyOneMessage; the DirectionReceived UPDATE branch (lines 787-816), localLLGR loading, ingress filter evaluation, msg.Meta propagation, and bestpath selection are completely untouched. All 16 tagged test entries remain unchanged and enforce received and self-attached LLGR_STALE least-preferred selection.",
   "requirement_sha": "1168b7e095abe221",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_gr_ingress_test.go::TestLLGRIngressFilter_MarksReceivedStale": "ea2f659586e8319e",

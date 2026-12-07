@@ -2,7 +2,7 @@
   "code": {
     "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "fb4fc74c3ace9c70",
     "internal/component/bgp/plugins/gr/gr_egress.go::advertisedStaleLevel": "f48c33921f971a97",
-    "internal/component/bgp/plugins/rib/rib_replay.go::collectGroupedRibOutRoutesFiltered": "99ff6196aa34da96",
+    "internal/component/bgp/plugins/rib/rib_replay.go::collectGroupedRibOutRoutesFiltered": "09bb8dfb36e173fc",
     "internal/component/bgp/plugins/rib/ribout_entry.go::collectRibOutRoutes": "069694b6b628a035",
     "internal/component/bgp/plugins/rib/sent_owner.go::replayStaleLevel": "861840e5733f2e21",
     "internal/component/bgp/plugins/rib/storage/routeentry.go::AdvertisedStaleLevel": "e13ee1d346e05a13",
@@ -10,9 +10,9 @@
     "internal/component/bgp/reactor/reactor_api_relay.go::buildRelayUpdate": "a1153de09505f448",
     "internal/component/bgp/reactor/reactor_api_relay.go::resolveRelaySource": "3e5d2e3c728ee2d6",
     "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyMessageReceiverFrom": "fa937fb23e43c13d",
-    "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyOneMessage": "0d82d39e412135b0"
+    "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyOneMessage": "281b26b6ad7e1e91"
   },
-  "note": "Independent re-judgment against RFC 9494 Sections 4.3 and 4.6 (withholding LLGR_STALE routes from neighbors that did not advertise LLGR, subject to Section 4.6). Read standards/rfc/full/rfc9494.txt Sections 4.3/4.6, standards/rfc/short/rfc9494.md, tagged tests (17 entries), and changed producers. In reactor_notify.go::notifyOneMessage, the sole change is inside `if msgType == msgtype.TypeROUTEREFRESH` and never affects UPDATE delivery. In rib_replay.go::collectGroupedRibOutRoutesFiltered, skipping `peerUp && entry.LocalOrigin && !entry.Selected` excludes only direct locally originated rows on peer-up replay (replayed by the reactor from directOriginTable; legacy refresh keeps them); direct local-origin routes are never received from a BGP neighbor with LLGR_STALE, and all received/forwarded/selected routes still execute sentSourceState and storage.AdvertisedStaleLevel. In forward_rs.go::reactorForwardRSSectionResult, switching peer.Settings().IsIBGP() to peer.isIBGPLockFree() is a lock-free read refactor with zero semantic change. All 17 tagged entries remain unchanged and enforce RFC 9494 Sections 4.3 and 4.6.",
+  "note": "Independent re-judgment against RFC 9494 Sections 4.3 and 4.6 (withholding LLGR_STALE routes from neighbors that did not advertise LLGR, subject to Section 4.6) after commit e253ef741d. Read standards/rfc/full/rfc9494.txt Sections 4.3/4.6, standards/rfc/short/rfc9494.md, standards/rfc/requirements/rfc9494.md, Reactor.notifyOneMessage (reactor_notify.go), collectGroupedRibOutRoutesFiltered (rib_replay.go), and all DirectOrigin write sites. In notifyOneMessage, adding `msg.DirectOrigin = origin.DirectOrigin` in the sent branch propagates direct-origin provenance only without affecting SourceOwner, SourceMessageID, StaleLevel, or egress filtering. In collectGroupedRibOutRoutesFiltered, changing the peer-up skip predicate from `peerUp && entry.LocalOrigin && !entry.Selected` to `peerUp && entry.DirectOrigin` skips only reactor-tracked directOriginTable rows (which are locally originated and never received from a BGP neighbor with LLGR_STALE) while keeping untracked operator local-origin rows in RIB peer-up replay; all received, forwarded, selected, and kept local-origin rows still run sentSourceState, storage.AdvertisedStaleLevel, and LLGREgressFilter. All 17 tagged test entries remain unchanged and enforce RFC 9494 Sections 4.3 and 4.6.",
   "requirement_sha": "76231582d0f155d2",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_GRStaleLevelOnePassesThrough": "c2e41bfa33ad3682",

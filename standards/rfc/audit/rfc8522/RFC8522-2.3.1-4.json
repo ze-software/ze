@@ -2,7 +2,7 @@
   "note": "Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming verifies numeric data.runtime >= 0 and bounds wallclock seconds in [0.01, measured+1ms] on a 15ms dispatch and [0.015, measured+1ms] on a 20ms timeout. {single-polarity: positive} holds against rfc8522BaseData unconditionally computing now.Sub(start).Seconds().",
   "requirement_sha": "a0d2a8cea1d16fab",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "4883f3c118b5e409"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "1fa7cf97cc76844e"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf"

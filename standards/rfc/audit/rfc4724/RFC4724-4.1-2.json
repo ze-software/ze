@@ -3,15 +3,15 @@
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "c58269e528b87b32",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "d8b9088538d543c1"
   },
-  "note": "Re-judged against RFC 4724 Section 4.1 ('When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale.') after link-flap recovery (9792828dc3, ebb7407544) and spec-fib-kernel-label-ownership Phase 4 (bfed5941ca). fibKernel.processEvent only added forwardingEpoch updates on VerbRemove and still clears staleTables/retained on refresh via programRouteLocked -> recordInstalledLocked while never marking newly installed prefixes stale; fibKernel.startupSweep still records every listed Ze IP route in retained and staleTables with 0 deletes before calling startupMPLSSweep (which touches only staleMPLS/labelStore). Unchanged TestRFC4724RestartingSpeakerForwardingState asserts both surviving routes are retained and marked in fib.retained and fib.staleTables with 0 deletes (positive), refreshed 198.51.100.0/24 clears staleTables and fresh 198.18.0.0/24 stays unmarked (negative), and post-selection sweep removes only unrefreshed 203.0.113.0/24.",
+  "note": "Re-judged against RFC 4724 Section 4.1 ('When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale.') after commit e861e1c4a9 replaced context.WithCancel(context.Background()) + defer cancel() with t.Context() for sweepCtx in TestRFC4724RestartingSpeakerForwardingState (modernize/testingcontext lint fix). Read standards/rfc/full/rfc4724.txt Section 4.1, standards/rfc/short/rfc4724.md, and TestRFC4724RestartingSpeakerForwardingState in full. All assertions are unchanged: startupSweep records both surviving routes in fib.retained and fib.staleTables with zero deletes (positive), refreshing 198.51.100.0/24 via processEvent clears its staleTables mark and newly installed 198.18.0.0/24 is never marked stale (negative), and post-selection sweep removes only unrefreshed 203.0.113.0/24.",
   "requirement_sha": "b6752ce2c70f05c9",
   "tests": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "d8244b578fb327c2",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "d8244b578fb327c2"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "47545d7bd6c0edc6",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "47545d7bd6c0edc6"
   },
   "units": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "16a11e28acc2223f",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "16a11e28acc2223f"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "abec863e96585f3b",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "abec863e96585f3b"
   },
   "verdict": "enforced"
 }
