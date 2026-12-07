@@ -36,7 +36,7 @@ Linux service or immutable appliance. No stable release yet.
 
 Start lab runs Ze1 and Ze2 as separate processes in one VM and opens Ze1’s CLI. Choose Linux shell to use the guest during startup, or follow the commands in Startup log.
 
-About 50.63 MB to download
+About 51.93 MB to download
 
 1 vCPU · 384 MiB guest RAM
 
@@ -44,11 +44,11 @@ About 50.63 MB to download
 
 ### Download
 
- VM image subtotal47.74 MB Kernel + Wasm wrapper9.38 MB Guest filesystem (gzip)38.36 MB Browser SDK + terminal2.89 MB
+ VM image subtotal49.04 MB Kernel + Wasm wrapper9.38 MB Guest filesystem (gzip)39.66 MB Browser SDK + terminal2.89 MB
 
 ### Inside the guest, unpacked
 
- Ze binary111.3 MB Base tools (BusyBox, strace, free, top)2 MB Ze configurations2.6 kB
+ Ze binary114.2 MB Base tools (BusyBox, strace, free, top)2 MB Ze configurations2.6 kB
 
 Thanks to [unkernel.dev](https://unkernel.dev/) for the browser VM that powers this lab.
 
@@ -160567,10 +160567,10 @@ The interactive graph is available on the [RFC map page](./).
 
 ## Recorded inputs
 
-RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `0ec3af1634c860bd4bcf77efda479944e090abce`. These inputs do not certify one release candidate.
+RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `ab1b1789a4c5407911863004f13d2ef0cf594a87`. These inputs do not certify one release candidate.
 
 - RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `0c87c13cc23fa7c014908671652a500a17b9dc08fe21b38e7de6d8d1b5b2dfc9`
-- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `cb8ee70ae43156d211c78111418931522bca9ff31f6d8df78c49de63635b7f8e`, revision `0ec3af1634c860bd4bcf77efda479944e090abce`
+- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `62e08d9ef546b06e9c3aa0b6a51d7f3c8e1393323e39dbf1d4b0c3d216bd09da`, revision `ab1b1789a4c5407911863004f13d2ef0cf594a87`
 - Proposed release layers: `website/data/rfc-release-layers.json`, SHA-256 `4718bc1578afc15183efee2fcbadd9f52ed5434b4fb57eeb61b980dbd928ac68`
 
 ## Proposed release layers

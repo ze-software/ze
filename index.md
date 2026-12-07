@@ -21,7 +21,7 @@ Linux service or immutable appliance. No stable release yet.
 
 Start lab runs Ze1 and Ze2 as separate processes in one VM and opens Ze1’s CLI. Choose Linux shell to use the guest during startup, or follow the commands in Startup log.
 
-About 50.63 MB to download
+About 51.93 MB to download
 
 1 vCPU · 384 MiB guest RAM
 
@@ -29,11 +29,11 @@ About 50.63 MB to download
 
 ### Download
 
- VM image subtotal47.74 MB Kernel + Wasm wrapper9.38 MB Guest filesystem (gzip)38.36 MB Browser SDK + terminal2.89 MB
+ VM image subtotal49.04 MB Kernel + Wasm wrapper9.38 MB Guest filesystem (gzip)39.66 MB Browser SDK + terminal2.89 MB
 
 ### Inside the guest, unpacked
 
- Ze binary111.3 MB Base tools (BusyBox, strace, free, top)2 MB Ze configurations2.6 kB
+ Ze binary114.2 MB Base tools (BusyBox, strace, free, top)2 MB Ze configurations2.6 kB
 
 Thanks to [unkernel.dev](https://unkernel.dev/) for the browser VM that powers this lab.
 

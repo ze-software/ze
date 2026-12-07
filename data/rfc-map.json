@@ -9,8 +9,8 @@
     {
       "label": "Committed spec roadmap",
       "path": "data/release-roadmap.json",
-      "sha256": "cb8ee70ae43156d211c78111418931522bca9ff31f6d8df78c49de63635b7f8e",
-      "revision": "0ec3af1634c860bd4bcf77efda479944e090abce"
+      "sha256": "62e08d9ef546b06e9c3aa0b6a51d7f3c8e1393323e39dbf1d4b0c3d216bd09da",
+      "revision": "ab1b1789a4c5407911863004f13d2ef0cf594a87"
     },
     {
       "label": "Proposed release layers",
@@ -89954,5 +89954,5 @@
     }
   ],
   "default-layer": "base-ipv4-bgp",
-  "roadmap-revision": "0ec3af1634c860bd4bcf77efda479944e090abce"
+  "roadmap-revision": "ab1b1789a4c5407911863004f13d2ef0cf594a87"
 }
