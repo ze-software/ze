@@ -176,6 +176,55 @@ Meanwhile, `Session.observeReceivedFrame` (`internal/component/bgp/reactor/sessi
 | `docs/architecture/bgp/structural-forwarding.md` | Design decisions | decision of 2026-12-01 | "Record the exact count, latest reason and time for each peer and route refusal class." | agrees | The refusal record is untouched; an UPDATE later refused by `ignore-families`, the receive ceiling or a prefix limit is counted once as received on the wire and keeps its own refusal record |
 | `docs/architecture/plugin/rib-storage-design.md` | Design decisions | decision of 2026-12-04 | "The RIB owes no order between different prefixes it sends together" | agrees | Touches no RIB output order; the functional test asserts counts, never a wire order between prefixes |
 | `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-30 | "A condition-flip rebuild of a direct row (`refeed-local`) is a same-session write" | agrees | Touches no rebuild or replay; sent counters are unchanged |
+| `docs/architecture/route-selection.md` | Design decisions | decision of 2026-11-28 | "The BGP RIB resolves next hops against directly connected networks" | agrees | Touches no next-hop resolution and no implied load of the connected source; the counter moves before any RIB step |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 | "The pipe wins" | agrees | Adds no command, subcommand or pipe; `show bgp peer` keeps its path and only reads a corrected value |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-30 | "A pipe operation works on the answer of the command before it" | agrees | Changes no pipe operation; every pipe works on the same answer shape, now carrying the wire count |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-01 | "reserve storage for its restart marker before it is needed" | agrees | Touches no graceful-restart marker or restore path |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "a list holding a single object renders vertically as key-value rows" | agrees | Changes no text or table rendering; `updates-received` keeps its key and type |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "declared command-owned pipe operations" | agrees | Adds no subcommand; the `\| statistics` view keeps its declaration and shows the corrected `updates-received` |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "no `request interface` command" | agrees | Adds no interface command |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "The short form at the edge of the tree is a screen display only." | agrees | Touches no config printer or parser |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups into one multi-entry block" | agrees | Touches no config printer; no config syntax changes |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line is the line that opens a context" | agrees | Touches no editor validation view |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A deactivated list entry never shares its key with another entry of the same list." | agrees | Touches no config list or key handling |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "store the hash of the yang we pre-compiled" | agrees | Changes no YANG module and no precompiled schema cache |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "A fresh download generates the built-in YANG cache on its first build." | agrees | Adds no generated YANG file |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | "follow shell key conventions" | agrees | Touches no interactive CLI or editor key handling |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-01 | "starts each declared external program in query mode" | agrees | Touches no config parsing or external program start; the counter lives in the engine |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-02 | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support." | agrees | Adds no flap history or suppression; the counter only counts frames |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-22 | "runs the first flip immediately" | agrees | Touches no interface or neighbor re-advertisement timing |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "is the candidate family toward the peer whose answer changed" | agrees | Touches no re-advertisement unit; those are sends, and sent counters are unchanged |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "A peer's link scope is published by the watch fan-out" | agrees | Touches no link-scope publication |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-11-22 | "symmetric `short-lived` and `long-lived` containers" | agrees | Touches no graceful-restart config; End-of-RIB counting and its hooks stay in `Reactor.notifyOneMessage` |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "checks only the kernel capabilities it actually requires" | agrees | Adds no interop scenario or kernel capability check (Interop Tests row is N-A) |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "End the historical 4.2 api-flow comparison" | agrees | Touches no ExaBGP api-flow comparison |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "Repair the scoped VPN helper startup race in spec #4." | agrees | Touches no VPN interop helper |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "refuse to start Looking Glass unless auth-mode" | agrees | Touches no looking-glass configuration or start |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Login form + session cookie (matching the web UI)" | agrees | Touches no web or looking-glass authentication |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | Adds no looking-glass route |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Enforce each authenticated user's RBAC profile" | agrees | Touches no looking-glass dispatch or authorization; a peer view it serves reads the corrected value through the same command |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "is sent to the login page and returned to the page it asked for after login" | agrees | Touches no web login flow |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "are both named `secret` on every surface with an `auth-mode` leaf" | agrees | Touches no `auth-mode` leaf or field name |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The looking glass is a public service that needs neither TLS nor authentication." | agrees | Touches no looking-glass transport |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | Touches no RFC 8522 API transport |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 | "The looking glass may serve plain HTTP, because what it publishes is public" | agrees | Touches no listener or `tls` leaf |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 | "use the shared `listenerTLSMaterial` precedence" | agrees | Touches no certificate selection |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-26 | "A certificate that cannot be presented never stops ze from starting." | agrees | Touches no certificate handling or start verdict |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-30 | "under `/.well-known/looking-glass/` answers on every listener" | agrees | Touches no RFC 8522 API listener |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 | "A reload that changes the certificate a serving hub's managed listener presents" | agrees | Touches no managed listener or reload |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 | "An authorized operator can commit the first or a later version of a declared device" | agrees | Touches no fleet configuration surface |
+| `docs/architecture/fleet-alarms.md` | Design decisions | decision of 2026-11-25 | "After the configured offline grace period from declaration" | agrees | Touches no fleet alarm timer |
+| `docs/architecture/config/system-update.md` | Design decisions | decision of 2026-11-28 | "named by calendar version with a two-digit year" | agrees | Touches no release naming |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "D-1, a VPP API loss with the process alive, is resolved by the VPP lifecycle rules" | agrees | Touches no VPP or PPPoE lifecycle |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "When Ze adopts the VPP, retained owners are read back" | agrees | Touches no VPP adoption |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "Option C readback after the timer expired" | agrees | Touches no VPP loss timer or PPPoE session teardown |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "resolves on the VPP lifecycle's two recovery forms" | agrees | Touches no VPP recovery form |
+| `docs/architecture/appliance/self-update.md` | Design decisions | decision of 2026-11-28 | "The automatic update is for Linux only." | agrees | Touches no update path |
+| `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "Configuration restore uses the active saved filter records in an existing backup." | agrees | Touches no configuration restore |
+| `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "During a live configuration restore, stage the selected configuration with its filter inputs." | agrees | Touches no live restore or held BGP evaluation |
+| `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "Keep the BGP graceful-restart marker beside the database" | agrees | Touches no graceful-restart marker; the counter is in memory and `ClearStats` keeps resetting it |
+| `docs/contributing/running-commands.md` | Design decisions | decision of 2026-12-07 | "keeps its temp dirs in one directory on the drive that holds the per-user cache" | agrees | The owed commands run through `./le` as they are; the spec sets no temp directory |
+| `docs/contributing/running-commands.md` | Design decisions | decision of 2026-12-07 | "never remove a build cache entry, whatever the budget, is 90 minutes" | agrees | Touches no cache trim or `./le scratch clean` |
 
 ## Data Flow
 
@@ -295,20 +344,12 @@ No wire format, RPC payload, JSON event schema, CLI/API response schema, or Prom
 |----------|-----------|-------------|----------------|--------|
 | N-A (no wire-visible protocol behavior changes; omitted per `ai/rules/interop-and-goal-validation.md`: "pure internal refactor with no wire-visible change") | - | - | Counter placement is strictly local operational telemetry on Ze's receive path; zero outbound or negotiated wire bytes change, and `test/plugin/bgp-coalesced-updates-received-count.ci` deterministically exercises the coalesced TCP burst that an external daemon's TCP segmentation cannot guarantee | |
 
-## Files to Modify
-- `internal/component/bgp/reactor/session.go` - add `onUpdateRecv func()` callback field on `Session` beside `onOpenRecv` / `onRefreshRecv`
-- `internal/component/bgp/reactor/session_read.go` - invoke `s.onUpdateRecv()` inside `Session.observeReceivedFrame` when `kind == msgtype.TypeUPDATE`
-- `internal/component/bgp/reactor/session_coalesce.go` - no edit owed: `Session.readAndProcessCoalesced` already calls `Session.observeReceivedFrame` (commit `cf5795bee0`)
-- `internal/component/bgp/reactor/session_open_publication.go` - add `selected atomic.Bool` on `privateNegotiationEpoch`, set in `selectMessages()`, with a lock-free `isSelected() bool` accessor
-- `internal/component/bgp/reactor/peer_stats.go` - install `session.onUpdateRecv` in `Peer.attachStatsCallbacks` (direct `p.incrUpdatesReceived` for selected sessions; `if private.isSelected() { p.incrUpdatesReceived() }` for `privateNegotiationEpoch` candidates)
-- `internal/component/bgp/reactor/reactor_notify.go` - remove `peer.incrUpdatesReceived()` from `Reactor.notifyOneMessage` (`case msgtype.TypeUPDATE:`), keeping `incrEORReceived()` and all EOR hooks unchanged
-- `internal/component/bgp/reactor/filter_atomic_retirement_pipeline_test.go` - update `TestAtomicRetirementImportPublication` expectation from `before.UpdatesReceived+1` to `before.UpdatesReceived` (with independent `ze-test-judge` approval) since `notifyMessageReceiver` is no longer the wire UPDATE counter producer
-- `internal/component/bgp/reactor/session_coalesce_test.go` - add unit tests for AC-1 through AC-5
-- `internal/test/fixture/plugin_fixture_09_bgp.go` - register and implement `plugin/bgp-coalesced-updates-received-count` observer driver
-- `docs/architecture/core-design.md` - document in `### Receive UPDATE coalescing` that per-peer received UPDATE counting runs per complete wire frame in `Session.observeReceivedFrame` before coalescing while EOR counting stays on semantic dispatch
+## Subsystems changed
 
-## Files to Create
-- `test/plugin/bgp-coalesced-updates-received-count.ci` - functional test sending a single-burst coalesced pair of IPv4 unicast UPDATEs plus EOR and verifying `show bgp peer`, Prometheus metrics, and RIB state
+- `internal/component/bgp/reactor/` - the received UPDATE counter moves to the wire: `Session` gains an `onUpdateRecv` stats callback beside `onOpenRecv` and `onRefreshRecv`, invoked by `Session.observeReceivedFrame` for a `TypeUPDATE` frame only (both readers already call it, commit `cf5795bee0`, so no reader changes); `privateNegotiationEpoch` gains a lock-free selected flag set by `selectMessages()`; `Peer.attachStatsCallbacks` installs `onUpdateRecv` as `Peer.incrUpdatesReceived`, gated on that flag for an incoming candidate; `Reactor.notifyOneMessage` stops calling `incrUpdatesReceived` and keeps `incrEORReceived` and every EOR hook. The planned unit tests land here, and `TestAtomicRetirementImportPublication` changes its `UpdatesReceived` expectation from `+1` to unchanged with independent `ze-test-judge` approval, because `notifyMessageReceiver` is no longer the producer.
+- `internal/test/fixture/` - the `plugin/bgp-coalesced-updates-received-count` observer driver that the planned functional test `test/plugin/bgp-coalesced-updates-received-count.ci` runs, returning an error on any failed assertion.
+
+The page edit this change owes is `docs/architecture/core-design.md`, `### Receive UPDATE coalescing`: received UPDATE counting runs per complete wire frame in `Session.observeReceivedFrame` before coalescing, while EOR counting stays on semantic dispatch (Documentation Update Checklist row 12).
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -385,16 +426,16 @@ none
 1. **Phase 1: Wiring and failing tests (MANDATORY FIRST)**
    - Add `TestCoalescedUpdatesReceivedCountsWireMessages`, `TestStandardPathUpdatesReceivedCountsWireMessages`, `TestUpdatesReceivedCountsOnePerWireMessageOnSyntheticSplits`, and `TestIncomingCandidatePreOpenUpdateDoesNotMutateIncumbentStats` in `internal/component/bgp/reactor/session_coalesce_test.go`.
    - Verify `TestCoalescedUpdatesReceivedCountsWireMessages` and `TestUpdatesReceivedCountsOnePerWireMessageOnSyntheticSplits` FAIL against HEAD (proving coalesced 2-UPDATE burst reports 1 instead of 2 and multi-body treat-as-withdraw over-counts).
-2. **Phase 2: Wire-boundary counter producer**
-   - Add `onUpdateRecv func()` on `Session` (`session.go`) and invoke it in `Session.observeReceivedFrame` (`session_read.go`) when `kind == msgtype.TypeUPDATE`.
+2. **Phase 2: Wire-boundary counter producer** (`internal/component/bgp/reactor/`)
+   - Add an `onUpdateRecv` callback on `Session` and invoke it in `Session.observeReceivedFrame` when the frame kind is `TypeUPDATE`.
    - Confirm, with no edit, that `Session.readAndProcessCoalesced` still calls `Session.observeReceivedFrame` for each complete frame (landed in commit `cf5795bee0`).
-   - Add `selected atomic.Bool` and `isSelected()` on `privateNegotiationEpoch` (`session_open_publication.go`), set in `selectMessages()`.
-   - Wire `session.onUpdateRecv` in `Peer.attachStatsCallbacks` (`peer_stats.go`), direct for selected sessions and gated on `private.isSelected()` for `privateNegotiationEpoch` candidates.
-   - Remove `peer.incrUpdatesReceived()` from `Reactor.notifyOneMessage` (`reactor_notify.go`), keeping EOR counting and hooks untouched.
-   - Update `TestAtomicRetirementImportPublication` (`filter_atomic_retirement_pipeline_test.go:196`) with independent `ze-test-judge` approval.
+   - Add a lock-free selected flag and its accessor on `privateNegotiationEpoch`, set in `selectMessages()`.
+   - Wire `session.onUpdateRecv` in `Peer.attachStatsCallbacks`, direct for selected sessions and gated on the selected flag for `privateNegotiationEpoch` candidates.
+   - Remove `peer.incrUpdatesReceived()` from `Reactor.notifyOneMessage`, keeping EOR counting and hooks untouched.
+   - Update `TestAtomicRetirementImportPublication` (`filter_atomic_retirement_pipeline_test.go`) with independent `ze-test-judge` approval.
    - Verify all unit tests in `internal/component/bgp/reactor/` pass under `-tags ze_bgp`.
 3. **Phase 3: Functional test and documentation**
-   - Add `plugin/bgp-coalesced-updates-received-count` driver in `internal/test/fixture/plugin_fixture_09_bgp.go` and `test/plugin/bgp-coalesced-updates-received-count.ci`.
+   - Add the `plugin/bgp-coalesced-updates-received-count` observer driver under `internal/test/fixture/` and the functional test `test/plugin/bgp-coalesced-updates-received-count.ci`.
    - Update `docs/architecture/core-design.md` (`### Receive UPDATE coalescing`).
    - Run the functional test (plus vacuity check by temporarily reverting the producer change to confirm red, then restoring to confirm green) and scoped lint/doc checks in the main thread.
 
@@ -474,7 +515,7 @@ No new RFC MUST/MUST NOT wire enforcement is added or altered by this fix; exist
 - [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
+- [ ] Subsystems changed names feature code, not only tests
 - [ ] Current Behavior and Data Flow sections completed
 - [ ] AC-N rows carry testable assertions with positive Expected Behavior and Permitted Survivors
 - [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
