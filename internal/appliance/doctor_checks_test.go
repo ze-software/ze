@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/pkg/updatesig"
@@ -106,6 +107,7 @@ func TestDoctorKernelRejectsVariantWithoutImage(t *testing.T) {
 func TestDoctorKernelMissing(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Chdir(t.TempDir())
+	writeInstallerKernelRegistry(t)
 
 	diags := checkKernelArtifact(diagnostic.DoctorCheckContext{})
 	if len(diags) != 1 {
@@ -120,6 +122,39 @@ func TestDoctorKernelMissing(t *testing.T) {
 	wantFix := "./ze-host appliance kernel --target installer --arch " + runtime.GOARCH
 	if diags[0].Fix != wantFix {
 		t.Errorf("fix = %q, want the command that builds this host's installer kernel: %q", diags[0].Fix, wantFix)
+	}
+}
+
+// TestDoctorKernelUnreadableProfiles verifies that a host whose kernel profile
+// registry cannot be read is told so, with the read error, rather than told
+// the kernel is missing.
+// VALIDATES: the appliance-kernel check reports an unreadable profile registry
+// as its own cause, with a fix that does not send the operator to a build.
+// PREVENTS: a dropped registry read error turning into "installer kernel not
+// found" and a kernel build that fails on the same missing registry.
+func TestDoctorKernelUnreadableProfiles(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+
+	diags := checkKernelArtifact(diagnostic.DoctorCheckContext{})
+	if len(diags) != 1 {
+		t.Fatalf("expected 1 diagnostic, got %d", len(diags))
+	}
+	if diags[0].Code != "doctor-appliance-kernel" {
+		t.Errorf("code = %q, want doctor-appliance-kernel", diags[0].Code)
+	}
+	if diags[0].Message == "installer kernel not found" {
+		t.Fatalf("message = %q, an unreadable profile registry was reported as a missing kernel", diags[0].Message)
+	}
+	if diags[0].Severity != diagnostic.SeverityWarning {
+		t.Errorf("severity = %q, want warning", diags[0].Severity)
+	}
+	if !strings.Contains(diags[0].Message, "scan kernel profile registry "+kernelInstallerConfigDir) {
+		t.Errorf("message = %q, want the registry read error naming %s", diags[0].Message, kernelInstallerConfigDir)
+	}
+	wantFix := "cd to the root of the Ze source checkout, then run " + kernelbuilder.HostDriver + " doctor again"
+	if diags[0].Fix != wantFix {
+		t.Errorf("fix = %q, want %q, not a kernel build that reads the same registry", diags[0].Fix, wantFix)
 	}
 }
 

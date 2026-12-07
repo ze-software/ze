@@ -131,24 +131,34 @@ const doctorKernelCode = "doctor-appliance-kernel"
 
 func checkKernelArtifact(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	profiles, err := registeredKernelProfiles(kernelInstallerConfigDir)
-	if err == nil {
-		for _, arch := range []string{archAMD64, archARM64} {
-			for _, profile := range profiles {
-				p, err := isoKernelCachePath(arch, profile)
-				if err != nil {
-					return []diagnostic.Diagnostic{{
-						Code:     doctorKernelCode,
-						Severity: diagnostic.SeverityWarning,
-						Message:  "cannot check the installer kernel: " + err.Error(),
-					}}
-				}
-				if p != "" {
-					return nil
-				}
+	if err != nil {
+		// Without the profile list there is nothing to search for, so the
+		// kernel is neither found nor missing: say which input is unreadable
+		// rather than advise a kernel build that would fail on the same read.
+		return []diagnostic.Diagnostic{{
+			Code:     doctorKernelCode,
+			Severity: diagnostic.SeverityWarning,
+			Message:  "cannot check the installer kernel: " + err.Error(),
+			Help:     "the installer kernel profiles live in " + kernelInstallerConfigDir + " of the Ze source checkout, read relative to the working directory",
+			Fix:      "cd to the root of the Ze source checkout, then run " + kernelbuilder.HostDriver + " doctor again",
+		}}
+	}
+	for _, arch := range []string{archAMD64, archARM64} {
+		for _, profile := range profiles {
+			p, err := isoKernelCachePath(arch, profile)
+			if err != nil {
+				return []diagnostic.Diagnostic{{
+					Code:     doctorKernelCode,
+					Severity: diagnostic.SeverityWarning,
+					Message:  "cannot check the installer kernel: " + err.Error(),
+				}}
 			}
-			if installerKernelFallbackPath(arch, profiles) != "" {
+			if p != "" {
 				return nil
 			}
+		}
+		if installerKernelFallbackPath(arch, profiles) != "" {
+			return nil
 		}
 	}
 	return []diagnostic.Diagnostic{{

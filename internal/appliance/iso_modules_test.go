@@ -43,7 +43,9 @@ func TestISOCheckRejectsMissingSelectedGRUBModules(t *testing.T) {
 		return "", errors.New("selected modules missing")
 	}
 	t.Cleanup(func() { isoModuleCheckFn, isoLookPathFn = oldModules, oldLookPath })
-	if code := checkISOPrerequisites(isoOptions{arch: archARM64}); code != exitError {
+	// An explicit kernel path keeps the check off the default kernel lookup,
+	// whose profile registry this package directory does not hold.
+	if code := checkISOPrerequisites(isoOptions{arch: archARM64, kernelPath: "/nonexistent/kernel"}); code != exitError {
 		t.Errorf("missing target module set accepted: %d", code)
 	}
 	if checked != isoGRUBTargetARM64 {

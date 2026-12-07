@@ -521,11 +521,13 @@ func installerKernelFallbackPath(arch string, profiles []string) string {
 }
 
 // defaultISOKernelPath answers the installer kernel for this host's arch (the
-// one arch a kernel build here produces), or "" when none is cached or built.
+// one arch a kernel build here produces), or "" when none is cached or built,
+// and an error when the kernel profile registry cannot be read.
 func defaultISOKernelPath() (string, error) {
 	profiles, err := registeredKernelProfiles(kernelInstallerConfigDir)
 	if err != nil {
-		return "", nil //nolint:nilerr // no registry here: no kernel to find, and the caller reports it missing
+		// Not a missing kernel: the advised kernel build reads the same directory.
+		return "", fmt.Errorf("%w (run it from the root of the Ze source checkout)", err)
 	}
 	arch := kernelbuilder.HostArch()
 	for _, profile := range profiles {
