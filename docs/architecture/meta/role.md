@@ -382,3 +382,10 @@ by ending a sequence of separate lookups early.
 <!-- source: internal/component/bgp/reactor/peer.go -- pluginCapabilitySnapshot, capabilitySelectors -->
 <!-- source: internal/component/bgp/config/resolve.go -- resolveDynamicGroup -->
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| FRR never changes or removes an OTC Attribute that a route already carries, and has no Private Use test on its value: on egress, when the attribute exists it only decides suppression (local role customer, rs-client or peer withholds the route), and it adds OTC equal to the local AS only when the attribute is absent and the local role is provider, peer or rs-server. | https://github.com/FRRouting/frr f1ebf4328a bgpd/bgp_route.c bgp_otc_egress | verified: read the function at that revision (2026-11-11), and searched bgpd for every `bgp_attr_set_otc` call: the only other one is the ingress stamp in `bgp_otc_filter`, also guarded by the attribute's absence | 2026-12-07 |
+| BIRD never changes or removes an OTC Attribute that a route already carries, and has no Private Use test on its value: its export check only withholds a route carrying OTC from a session whose local role is customer, peer or rs_client, and it sets OTC to `public_as` only when the attribute is absent and the local role is provider, peer or rs_server. | https://github.com/CZ-NIC/bird 4d2e0fa1 proto/bgp/attrs.c bgp_preexport, https://github.com/CZ-NIC/bird 4d2e0fa1 proto/bgp/attrs.c bgp_update_attrs | verified: read both functions at that revision (2026-03-14), and searched attrs.c for every write of `BA_ONLY_TO_CUSTOMER`: the others are the wire decode (`bgp_decode_otc`) and the ingress stamp in `bgp_finish_attrs`, guarded by the attribute's absence | 2026-12-07 |
+

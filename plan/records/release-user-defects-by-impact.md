@@ -35,7 +35,7 @@ Excludes non-runtime release work: 3 parent umbrellas (`spec-bgp-one-off-defects
 | # | Spec | Priority | Status | User impact |
 | ---: | --- | --- | --- | --- |
 | 10 | [spec-rpki-invalid-accepted-and-state-policy](../release/fixes/spec-rpki-invalid-accepted-and-state-policy.md) | P1 | design | RPKI origin validation does not enforce explicit policy or RFC-required invalid-route handling. |
-| 11 | [spec-bgp-otc-internet-facing-edge](../release/fixes/spec-bgp-otc-internet-facing-edge.md) | P1 | skeleton | RFC 9234 Only-to-Customer (OTC) route-leak prevention is missing for Internet-facing edge and route-server roles. |
+| 11 | [spec-bgp-otc-internet-facing-edge](../release/fixes/spec-bgp-otc-internet-facing-edge.md) | P1 | design | Fixed in code since 2026-11-19: a route carrying a Private Use OTC is withheld at the Internet-facing edge (RFC9234-5-9 audited `enforced`). Open: its functional and FRR interop proof, and Thomas's choice between that withhold and the rewrite or strip of his 2026-11-24 ruling. |
 | 12 | `spec-fib-kernel-label-ownership` | P1 | closed | Competing IP-table writers clobber better BGP-LU/IP routes on MPLS push, delete live routes on withdraw, and leak MPLS labels across restart/stop. |
 | 13 | [spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding](../release/fixes/spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md) | P1 | design | During BGP Graceful Restart deferral, competing IGP routes overwrite retained BGP routes in the kernel, causing traffic blackholes. |
 | 14 | [spec-bgp-graceful-restart-rfc-defects](../release/fixes/spec-bgp-graceful-restart-rfc-defects.md) | P1 | design | GR/LLGR drops RFC 9494 communities or depreferences non-LLGR communities wrongly. |
