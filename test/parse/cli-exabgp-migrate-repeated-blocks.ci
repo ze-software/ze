@@ -24,8 +24,11 @@ template {
 }
 neighbor 10.0.0.1 {
 	inherit base;
+	router-id 192.0.2.1;
+	local-address 10.0.0.2;
 	l2vpn {
 		vpls {
+			rd 65001:1;
 			endpoint 5;
 			base 10702;
 			offset 1;
@@ -33,6 +36,7 @@ neighbor 10.0.0.1 {
 			next-hop 192.0.2.1;
 		}
 		vpls {
+			rd 65001:1;
 			endpoint 6;
 			base 10702;
 			offset 1;
@@ -64,5 +68,5 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze exabgp migrate exabgp.conf
 expect=exit:code=0
 expect=stdout:pattern=(?s)ipv4/flow add destination-ipv4 198\.51\.100\.1/32.*ipv4/flow add destination-ipv4 198\.51\.100\.2/32.*ipv4/flow add destination-ipv4 198\.51\.100\.3/32
-expect=stdout:pattern=(?s)l2vpn/vpls add endpoint 5 base 10702 offset 1 size 8.*l2vpn/vpls add endpoint 6 base 10702 offset 1 size 8
+expect=stdout:pattern=(?s)l2vpn/vpls rd 65001:1 add endpoint 5 base 10702 offset 1 size 8.*l2vpn/vpls rd 65001:1 add endpoint 6 base 10702 offset 1 size 8
 reject=stdout:contains=r1#1

@@ -45,6 +45,10 @@ bgp {
 				graceful-restart disable
 			}
 		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
 	}
 }
 EOF_CONFIG

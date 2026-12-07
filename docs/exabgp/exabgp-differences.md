@@ -543,6 +543,27 @@ than inside a shared in-daemon fleet. The differences from ExaBGP are:
   `show neighbor configuration`, or on bare `peer show` / `status` seeing
   peers outside their bus grant, see only their authorized non-secret view.
 
+---
+
+## An SRv6 SID Structure whose field lengths do not cover its transposed bits
+
+ExaBGP accepts and encodes an SRv6 SID Structure `[LBL,LNL,FL,AL,T.Len,T.Off]`
+even when `LBL+LNL+FL+AL < T.Off+T.Len` (for example, `[48,16,0,0,16,64]`, where
+the field lengths total 64 bits while the transposed bits span bits 64 to 80).
+Ze rejects such a structure on local configuration and origination, and ignores
+a received SRv6 SID that carries one. RFC 9252 Section 3.2.1 (verified erratum
+7817): "As defined in [RFC8986], the sum of the Locator Block Length (LBL),
+Locator Node Length (LNL), Function Length (FL), and Argument Length (AL)
+fields MUST be less than or equal to 128 and greater than or equal to the sum
+of Transposition Offset and Transposition Length." The RFC outranks ExaBGP's
+behavior, so an ExaBGP configuration migrated to Ze must give a field length
+sum that covers the transposed bits (such as `[48,16,16,0,16,64]`).
+
+<!-- source: internal/core/bgp/attribute/prefixsid.go -- validateSRv6OriginStructure -->
+<!-- source: internal/component/bgp/plugins/rib/pool/srv6sid.go -- parseSIDStructure -->
+
+---
+
 ## Template for Future Differences
 
 ### Feature Name
