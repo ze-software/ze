@@ -38,7 +38,7 @@ func (lab *combinedWithdrawAnnounceTestLab) Query(_ context.Context, peer string
 	if peer == peerSpeaker2 && strings.Contains(query, "jsonl") {
 		return lab.capture, nil
 	}
-	if strings.Contains(query, "show bgp peer list") {
+	if strings.Contains(query, "show bgp peer") {
 		return fmt.Sprintf(`{"peers":{%q:{"state":"established","peer-state":"established"},%q:{"state":"established","peer-state":"established"}}}`,
 			lab.injectorAddr, lab.speaker2Addr), nil
 	}

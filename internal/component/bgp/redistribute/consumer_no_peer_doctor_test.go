@@ -23,7 +23,7 @@ func TestBGPConsumerNoPeerRaisesRedistribution(t *testing.T) {
 	issue := dispatcher.issues[0]
 	require.Equal(t, rpc.ReportError, issue.Severity)
 	require.Equal(t, codeBGPRedistributionFailure, issue.Code)
-	require.Equal(t, "ze show bgp peer list", issue.Fix)
+	require.Equal(t, "ze show bgp peer", issue.Fix)
 	for _, fact := range []string{"announce", "ipv4/unicast", entry.Prefix, entry.Peer, "no BGP peer", "family not negotiated"} {
 		require.Contains(t, issue.Message, fact)
 	}

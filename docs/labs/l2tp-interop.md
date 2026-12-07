@@ -589,14 +589,14 @@ The client does not set an MTU cap. In pppd 2.5.5, `lcp_addci` omits the MRU
 option at the default 1500, but emits an explicit 1493. `lcp_nakci` accepts
 Ze's suggestion of 1492. This input makes the promised Nak observable.
 The client's receive MRU and Ze's receive MRU remain distinct facts. In particular,
-`show l2tp session id <id>` reports the **peer receive MRU**, which is
+`show l2tp session | limit id <id>` reports the **peer receive MRU**, which is
 separate from the local transmit cap and configured local receive request.
 The checker reaches the running daemon through the token-guarded REST
 command dispatcher and requires:
 
 - `show l2tp config`: `mru` 1492 and `authentication-allow` `[chap-md5]`.
 - `show l2tp sessions`: exactly one live session with a nonzero ID.
-- `show l2tp session id <id>`: the same session, username `alice`, assigned
+- `show l2tp session | limit id <id>`: the same session, username `alice`, assigned
   address `10.100.0.2`, actual negotiated `mru` 1492 and `auth-method`
   `chap-md5`. Missing or unknown negotiation state fails the assertion.
 
@@ -670,7 +670,7 @@ credential request, and traffic through the session. It measures Ze's own
 <!-- source: internal/le/interoplab/l2tp/lns_negotiated_mru.go -- checkLNSNegotiatedMRU, lnsDistinctMRUEvidence -->
 
 The daemon's effective configuration must still report 1492. Both
-`show l2tp sessions` and the selected `show l2tp session id <id>` must report
+`show l2tp sessions` and the selected `show l2tp session | limit id <id>` must report
 the negotiated peer receive MRU of 1400 and `chap-md5`. Returning the
 configured 1492 in either session view fails this proof, even when traffic
 succeeds. The different values make a configuration copy distinguishable

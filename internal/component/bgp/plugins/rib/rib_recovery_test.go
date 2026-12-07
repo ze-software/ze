@@ -930,7 +930,7 @@ func TestRecoveryAddPathUntrackedDestinationWarnsAndRaisesIssue(t *testing.T) {
 	require.Len(t, raised, 1)
 	require.Equal(t, codeDoctorBGPRecoveryDestinationUntracked, raised[0].Code)
 	require.Equal(t, "192.0.2.30/ipv4/unicast", raised[0].Subject)
-	require.Equal(t, "ze show bgp peer 192.0.2.30 detail", raised[0].Fix)
+	require.Equal(t, "ze show bgp peer | limit peer 192.0.2.30 | extensive", raised[0].Fix)
 	require.Contains(t, raised[0].Message, "192.0.2.30")
 	require.Contains(t, logBuf.String(), "level=WARN")
 	require.Contains(t, logBuf.String(), "code="+codeDoctorBGPRecoveryDestinationUntracked)

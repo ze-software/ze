@@ -1,4 +1,4 @@
-//go:build ze_vrrp
+//go:build ze_container
 
 // VALIDATES: AC-3 for a plugin command the YANG model DOES describe. Such a
 // command carries no wire method, so it reaches the catalog through
@@ -9,12 +9,11 @@
 // usage line from command.Usage, which answers nil for a node with no wire
 // method and so replaced a good invocation form with "". The third is the usage
 // line itself: the declaration named no argument, so the catalog published
-// `show vrrp interface` as a complete command while handleCommand
-// (internal/plugins/vrrp/cmd_show.go) answers errNoInterfaceSelector without
-// the selector.
+// `request container restart` as a complete command while handleCommand
+// (internal/plugins/container/container.go) requires the selector.
 //
-// Tagged ze_vrrp because `show vrrp interface` is behind that gate. The normal
-// unit run carries every feature tag (internal/le/go/toolchain,
+// Tagged ze_container because `request container restart` is behind that gate.
+// The normal unit run carries every feature tag (internal/le/go/toolchain,
 // Toolchain.TestTags).
 
 package help_test
@@ -37,13 +36,13 @@ func TestHelpCommandKeepsTheModelHelpOfAPluginCommand(t *testing.T) {
 	var entries []help.CommandEntry
 	require.NoError(t, json.Unmarshal(out.Bytes(), &entries))
 
-	const path = "show vrrp interface"
+	const path = "request container restart"
 	for _, entry := range entries {
 		if entry.Path != path {
 			continue
 		}
 		assert.NotEmpty(t, entry.Description, "%q lost the long help its node declares", path)
-		assert.Equal(t, "show vrrp interface name <interface>", entry.Usage,
+		assert.Equal(t, "request container restart name <container>", entry.Usage,
 			"%q published a usage line the command does not answer to", path)
 		return
 	}

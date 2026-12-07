@@ -186,7 +186,7 @@ the selected session's last-notification record or reporting that peer down.
 Notification delivery is separate: the cause remains recorded even when the
 notification cannot be delivered. For OPEN refusals, compare the event's values
 with both routers' AS and BGP Identifier settings, correct the mismatch, and
-check `ze show bgp peer list`. For a strict-mode expiry, run
+check `ze show bgp peer`. For a strict-mode expiry, run
 `ze show bfd sessions`, then check BFD reachability and whether the hold-down
 interval can finish before the BGP hold timer expires.
 

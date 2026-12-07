@@ -31,7 +31,7 @@ func (lab *mixedDiscardBoundaryLab) Query(_ context.Context, peer string, comman
 	if peer == peerSpeaker2 && strings.Contains(query, "jsonl") {
 		return lab.capture, nil
 	}
-	if strings.Contains(query, "show bgp peer list") {
+	if strings.Contains(query, "show bgp peer") {
 		return `{"peers":{"172.30.0.9":{"state":"established","peer-state":"established"},"172.30.0.11":{"state":"established","peer-state":"established"}}}`, nil
 	}
 	if strings.Contains(query, "show bgp neighbor") {

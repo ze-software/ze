@@ -558,7 +558,7 @@ func (request *ownerExcludedResend) buildFailureError(r *RIBManager, failures []
 		fix = fb.String()
 	default:
 		var fb textbuf.Buffer
-		fb.Str("ze show bgp peer ").Str(failures[0].peer.String()).Str(" detail")
+		fb.Str(fixShowBGPPeerPrefix).Str(failures[0].peer.String()).Str(fixShowBGPPeerDetailSuffix)
 		fix = fb.String()
 	}
 

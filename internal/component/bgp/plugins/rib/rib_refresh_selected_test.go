@@ -1529,7 +1529,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				require.Equal(t, statusError, st)
 				rendered, parseErr := opererr.FromRendered(cmdErr.Error())
 				require.NoError(t, parseErr)
-				assert.Equal(t, "ze show bgp peer 192.0.2.79 detail", rendered.Fix())
+				assert.Equal(t, "ze show bgp peer | limit peer 192.0.2.79 | extensive", rendered.Fix())
 				return cmdErr
 			}},
 			// Group (4): auxiliary-destination failures + precedence rungs ii, iii, iv.
@@ -1552,7 +1552,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				assert.Equal(t, map[string]any{"refreshed-destinations": 0, "refused-destinations": 2}, data)
 				rendered, parseErr := opererr.FromRendered(cmdErr.Error())
 				require.NoError(t, parseErr)
-				assert.Equal(t, "ze show bgp peer 192.0.2.70 detail", rendered.Fix())
+				assert.Equal(t, "ze show bgp peer | limit peer 192.0.2.70 | extensive", rendered.Fix())
 				return cmdErr
 			}},
 			{name: "g4_rung_ii_aux_request_error_alone", run: func(t *testing.T) error {

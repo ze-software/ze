@@ -243,7 +243,7 @@ func TestDoctorRouteServerNLRISplitFailed(t *testing.T) {
 	assert.Contains(t, rows[0].Message, "192.0.2.11")
 	assert.Contains(t, rows[0].Message, "2 received NLRIs")
 	assert.Contains(t, rows[0].Message, "truncated opaque NLRI")
-	assert.Equal(t, "ze show bgp peer 192.0.2.11 detail", rows[0].Fix)
+	assert.Equal(t, "ze show bgp peer | limit peer 192.0.2.11 | extensive", rows[0].Fix)
 
 	// Rate-limited within window: one transient event raised for the same peer+family.
 	issues := pub.snapshot()
@@ -362,7 +362,7 @@ func TestDoctorRouteServerReplayAndSessionReady(t *testing.T) {
 	assert.Contains(t, runtimeRows[0].Message, "192.0.2.21")
 	assert.Contains(t, runtimeRows[0].Message, "delayed behind the replay fence")
 	assert.Contains(t, runtimeRows[0].Message, "End-of-RIB is not held")
-	assert.Equal(t, "ze show bgp peer 192.0.2.21 detail", runtimeRows[0].Fix)
+	assert.Equal(t, "ze show bgp peer | limit peer 192.0.2.21 | extensive", runtimeRows[0].Fix)
 
 	issues := pub.snapshot()
 	require.Len(t, issues, 2)

@@ -4,8 +4,11 @@
 package bgp
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -287,7 +290,7 @@ func TestGRRetentionBIRDReplaysTheLabRecording(t *testing.T) {
 	if len(recordings) != 1 {
 		t.Fatalf("%s holds %d recordings, want exactly one passing lab recording", directory, len(recordings))
 	}
-	result, err := interoplab.ReplayScenario(t.Context(), checkout, recordings[0])
+	result, err := interoplab.ReplayScenario(t.Context(), checkout, projectGRRetentionPeerDetail(t, recordings[0]))
 	if err != nil {
 		t.Fatalf("replay of %s: %v", recordings[0], err)
 	}
@@ -297,4 +300,61 @@ func TestGRRetentionBIRDReplaysTheLabRecording(t *testing.T) {
 	if result.Replay != result.Lab {
 		t.Errorf("replayed verdict %#v differs from the recorded lab verdict %#v", result.Replay, result.Lab)
 	}
+}
+
+// projectGRRetentionPeerDetail maps the pre-migration `show bgp peer <bird> detail`
+// argv recorded in the committed BIRD lab capture onto the converted
+// `show bgp peer | limit peer <bird> | extensive` argv while leaving every
+// recorded stdout payload and verdict unchanged.
+func projectGRRetentionPeerDetail(t *testing.T, recording string) string {
+	t.Helper()
+	raw, err := os.ReadFile(recording)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldArgv := zeCommand("show bgp peer " + grRetentionTestBIRDAddr + " detail")
+	newArgv, err := json.Marshal(zeCommand("show bgp peer | limit peer " + grRetentionTestBIRDAddr + " | extensive"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var projected bytes.Buffer
+	queries := 0
+	for line := range bytes.Lines(raw) {
+		var call struct {
+			Method string   `json:"method"`
+			Peer   string   `json:"peer"`
+			Argv   []string `json:"argv"`
+		}
+		if err := json.Unmarshal(line, &call); err != nil {
+			t.Fatal(err)
+		}
+		if call.Method == "query" && call.Peer == "ze" && slices.Equal(call.Argv, oldArgv) {
+			var record map[string]json.RawMessage
+			if err := json.Unmarshal(line, &record); err != nil {
+				t.Fatal(err)
+			}
+			record["argv"] = newArgv
+			encoded, err := json.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			projected.Write(encoded)
+			projected.WriteByte('\n')
+			queries++
+		} else {
+			projected.Write(line)
+		}
+	}
+	if queries != 3 {
+		t.Fatalf("projected %d Ze peer-detail queries, want all 3 recorded queries", queries)
+	}
+	path := filepath.Join(t.TempDir(), filepath.Base(recording))
+	staging := path + ".tmp"
+	if err := os.WriteFile(staging, projected.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(staging, path); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

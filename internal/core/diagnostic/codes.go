@@ -76,7 +76,7 @@ var builtinCodes = append([]CodeMeta{
 		Code:        CodeDoctorBGPLearnedExportNoPolicy,
 		Title:       "An internal BGP destination has no learned-route export policy",
 		Description: "An internal peer has an eligible ordinary selecting owner and no explicit export policy. Ze withholds routes learned from other peers while local announcements remain permitted. The finding names the peer and its editor command. Configure the intended export policy and commit it; an explicit rejecting policy also clears this absence. The config-phase doctor result describes its supplied saved configuration, not live OPEN or external declaration state.",
-		Examples:    []string{exampleDoctorJSON, "ze show bgp peer list"},
+		Examples:    []string{exampleDoctorJSON, "ze show bgp peer"},
 	},
 	{
 		Code:        "config-parse",

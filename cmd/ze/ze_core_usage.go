@@ -83,7 +83,7 @@ func zeUsage() error {
 			"ze help ai                           AI reference (commands, RPCs, MCP tools)",
 			"ze help ai api                       Daemon API endpoints (ze-bgp:*, ...)",
 			"ze cli                               Interactive CLI",
-			"ze show bgp peer list                Show peer list",
+			"ze show bgp peer                     Show peer list",
 			"ze show help                         List available show commands",
 			"ze delete bgp peer 10.0.0.1        Remove a peer",
 			"ze bgp decode <hex>                  Decode BGP message",

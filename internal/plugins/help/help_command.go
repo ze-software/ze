@@ -349,7 +349,7 @@ func collectCommands() ([]commandEntry, error) {
 // publishing one here would be the only surface offering it.
 //
 // The YANG node wins wherever one exists. A plugin command can be modeled and
-// still carry no wire method, `show vrrp interface` among them, so it reaches
+// still carry no wire method, `request container restart` among them, so it reaches
 // this function with an authored summary, long help and grammar already
 // written. Taking the declaration's texts over those would publish the
 // plugin's one-line summary in place of the model's, and drop the grammar.

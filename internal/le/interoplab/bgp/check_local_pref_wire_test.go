@@ -201,7 +201,7 @@ func (lab *localPrefWireLab) Exec(_ context.Context, peer string, command []stri
 
 func (lab *localPrefWireLab) Query(_ context.Context, peer string, command []string, _ []interoplab.EnvironmentVariable) (string, error) {
 	if peer == "ze" {
-		if !slices.Equal(command, zeCommand("show bgp peer list")) {
+		if !slices.Equal(command, zeCommand("show bgp peer")) {
 			return "", fmt.Errorf("unexpected ze query %q", command)
 		}
 		states := map[string]string{"172.30.0.3": peerStateEstablished, "172.30.0.10": peerStateEstablished}
@@ -294,10 +294,11 @@ func TestLocalPrefStripReplaysTheLabRecording(t *testing.T) {
 	}
 }
 
-// projectLocalPrefPeerList moves the recorded lifecycle value to peer-state in
-// the two Ze peer-list answers from the pre-migration run. That run did not
-// report the FSM state, so the projection supplies none. The checked-in lab
-// recording, all other answers, and the recorded verdict are unchanged.
+// projectLocalPrefPeerList moves the recorded lifecycle value to peer-state and
+// maps the retired `show bgp peer list` argv onto `show bgp peer` in the two Ze
+// peer-list answers from the pre-migration run. That run did not report the FSM
+// state, so the projection supplies none. The checked-in lab recording, all
+// other answers, and the recorded verdict are unchanged.
 func projectLocalPrefPeerList(t *testing.T, recording string) string {
 	t.Helper()
 	contents, err := os.ReadFile(recording)
@@ -365,6 +366,10 @@ func projectLocalPrefPeerListAnswer(t *testing.T, line []byte) []byte {
 		delete(row, fieldState)
 	}
 	encoded, err := json.Marshal(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record["argv"], err = json.Marshal(zeCommand("show bgp peer"))
 	if err != nil {
 		t.Fatal(err)
 	}

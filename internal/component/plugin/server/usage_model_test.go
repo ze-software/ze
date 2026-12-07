@@ -46,90 +46,109 @@ func commandNode(t *testing.T, path string) *command.Node {
 	return node
 }
 
+const pipeOpLimit = "limit"
+
+// requireLimitPipeKeys checks that command.PipeOperationsForCommand(path)
+// publishes a `limit` operation whose declared keys match wantKeys.
+func requireLimitPipeKeys(t *testing.T, path string, wantKeys []string) {
+	t.Helper()
+	for _, op := range command.PipeOperationsForCommand(path) {
+		if op.Name == pipeOpLimit {
+			assert.Equal(t, wantKeys, op.Keys, "limit pipe keys for %q", path)
+			return
+		}
+	}
+	require.Failf(t, "missing limit pipe operation", "PipeOperationsForCommand(%q) did not publish %q", path, pipeOpLimit)
+}
+
 // TestUsageRendersTheDeclaredValues pins the generated invocation form of every
 // command this spec taught to declare its own values.
 //
 // VALIDATES: the value a description used to spell in prose is now a leaf the
-// renderer reads, with the leaf's own name and type.
+// renderer reads, with the leaf's own name and type; display commands whose
+// selector moved to `| limit <key> <val>` render without positional selectors
+// and publish their `limit` keys through PipeOperationsForCommand.
 // PREVENTS: a leaf declared with a name or a mandatory flag that renders a line
 // no operator could type, which the gate's difference count alone would not
 // distinguish from a line nobody generated at all.
 func TestUsageRendersTheDeclaredValues(t *testing.T) {
 	cases := []struct {
-		path string
-		want string
+		path      string
+		want      string
+		limitKeys []string
 	}{
-		{"create interface address", "create interface address <name> <prefix>"},
-		{"create interface bridge name address", "create interface bridge name <name> address <prefix>"},
-		{"create interface bridge name unit", "create interface bridge name <name> unit <vid>"},
-		{"create interface dummy name address", "create interface dummy name <name> address <prefix>"},
-		{"create interface dummy name unit", "create interface dummy name <name> unit <vid>"},
-		{"create interface unit", "create interface unit <name> <vid>"},
-		{"create interface veth name", "create interface veth name <name> <peer>"},
-		{"delete interface name address", "delete interface name <name> address <prefix>"},
-		{"resolve cymru asn-name", "resolve cymru asn-name <asn>"},
-		{"resolve dns a", "resolve dns a <hostname>"},
-		{"resolve dns aaaa", "resolve dns aaaa <hostname>"},
-		{"resolve dns ptr", "resolve dns ptr <ip-address>"},
-		{"resolve dns txt", "resolve dns txt <hostname>"},
-		{"resolve peeringdb as-set", "resolve peeringdb as-set <asn>"},
-		{"resolve peeringdb max-prefix", "resolve peeringdb max-prefix <asn>"},
-		{"resolve ping", "resolve ping <target> [source <source>] [count <count>] [size <size>] [do-not-fragment <honor-cache|bypass-cache>]"},
-		{"resolve traceroute", "resolve traceroute <target> [source <source>] [max-hops <max-hops>] [timeout <timeout>] [probes <probes>] [do-not-fragment <honor-cache|bypass-cache>]"},
-		{"show config cat", "show config cat <id>"},
-		{"show data cat", "show data cat <key>"},
-		{"show env get", "show env get <name>"},
-		{"show firewall ruleset", "show firewall ruleset <name>"},
-		{"show interface type", "show interface type <type>"},
-		{"show route lookup", "show route lookup <ip>"},
+		{path: "create interface address", want: "create interface address <name> <prefix>"},
+		{path: "create interface bridge name address", want: "create interface bridge name <name> address <prefix>"},
+		{path: "create interface bridge name unit", want: "create interface bridge name <name> unit <vid>"},
+		{path: "create interface dummy name address", want: "create interface dummy name <name> address <prefix>"},
+		{path: "create interface dummy name unit", want: "create interface dummy name <name> unit <vid>"},
+		{path: "create interface unit", want: "create interface unit <name> <vid>"},
+		{path: "create interface veth name", want: "create interface veth name <name> <peer>"},
+		{path: "delete interface name address", want: "delete interface name <name> address <prefix>"},
+		{path: "resolve cymru asn-name", want: "resolve cymru asn-name <asn>"},
+		{path: "resolve dns a", want: "resolve dns a <hostname>"},
+		{path: "resolve dns aaaa", want: "resolve dns aaaa <hostname>"},
+		{path: "resolve dns ptr", want: "resolve dns ptr <ip-address>"},
+		{path: "resolve dns txt", want: "resolve dns txt <hostname>"},
+		{path: "resolve peeringdb as-set", want: "resolve peeringdb as-set <asn>"},
+		{path: "resolve peeringdb max-prefix", want: "resolve peeringdb max-prefix <asn>"},
+		{path: "resolve ping", want: "resolve ping <target> [source <source>] [count <count>] [size <size>] [do-not-fragment <honor-cache|bypass-cache>]"},
+		{path: "resolve traceroute", want: "resolve traceroute <target> [source <source>] [max-hops <max-hops>] [timeout <timeout>] [probes <probes>] [do-not-fragment <honor-cache|bypass-cache>]"},
+		{path: "show config cat", want: "show config cat", limitKeys: []string{"id"}},
+		{path: "show data cat", want: "show data cat", limitKeys: []string{"key"}},
+		{path: "show env get", want: "show env get", limitKeys: []string{"name"}},
+		{path: "show firewall ruleset", want: "show firewall ruleset", limitKeys: []string{"name"}},
+		{path: "show interface", want: "show interface", limitKeys: []string{"name", "type"}},
+		{path: "show interface counters", want: "show interface counters", limitKeys: []string{"name"}},
+		{path: "show route lookup", want: "show route lookup <ip>"},
 		// The three origination forms are three commands, one line each, since
 		// 2026-08-30. Each answers under `send bgp <selector>`, and the selector
 		// sits in the line because the model declares it on the bgp container.
-		{"send bgp unicast", "send bgp <selector> unicast <prefix> [next-hop <address>] [community <value> ...] [tag <key> <value>] [for <duration>]"},
-		{"send bgp blackhole", "send bgp <selector> blackhole <prefix> [tag <key> <value>] [for <duration>]"},
-		{"show announcements", "show announcements [tag <tag>] [selector <selector>] [family <family>]"},
+		{path: "send bgp unicast", want: "send bgp <selector> unicast <prefix> [next-hop <address>] [community <value> ...] [tag <key> <value>] [for <duration>]"},
+		{path: "send bgp blackhole", want: "send bgp <selector> blackhole <prefix> [tag <key> <value>] [for <duration>]"},
+		{path: "show announcements", want: "show announcements [tag <tag>] [selector <selector>] [family <family>]"},
 		// The value set reads in the order ze-log-cmd.yang declares it, which
 		// for a severity is the progression an operator expects. enumNames
 		// (internal/component/config/yang/command.go) sorted it by name until
 		// the bare-alternation rule needed the module's own order.
-		{"request log level", "request log level <logger> <disabled|debug|info|warn|err>"},
-		{"request peer teardown", "request peer <selector> teardown <cease-subcode>"},
+		{path: "request log level", want: "request log level <logger> <disabled|debug|info|warn|err>"},
+		{path: "request peer teardown", want: "request peer <selector> teardown <cease-subcode>"},
 		// `filter` and `update` each declare a leaf of their own name, so the
 		// line reads the leaf rather than the container, and `update` states
 		// its value with no brackets because the group is required.
-		{"show policy test", "show policy test <import|export> [filter <name>] update <hex> [route-kind <learned|local>] [source-asn4 <true|false>]"},
-		{"show metrics name", "show metrics name <name> [label <key> <value> ...]"},
+		{path: "show policy test", want: "show policy test <import|export> [filter <name>] update <hex> [route-kind <learned|local>] [source-asn4 <true|false>]"},
+		{path: "show metrics", want: "show metrics [label <key> <value> ...]", limitKeys: []string{"name"}},
 
 		// The four rendering rules this phase added, on the commands that
 		// needed them. A required group renders its keyword and its values with
 		// no brackets; a group with no leaf renders as a flag; a choice group
 		// renders the words its leaf declares and never its own name.
 		{
-			"debug ip ospf inject opaque",
-			"debug ip ospf inject opaque scope <link|area|as> id <opaque-id> " +
+			path: "debug ip ospf inject opaque",
+			want: "debug ip ospf inject opaque scope <link|area|as> id <opaque-id> " +
 				"[type <type>] [hex <body> ...] [tlv <type> <value-hex> ...] [withdraw]",
 		},
 		{
-			"debug ipv6 ospf inject lsa",
-			"debug ipv6 ospf inject lsa type <ls-type> id <link-state-id> " +
+			path: "debug ipv6 ospf inject lsa",
+			want: "debug ipv6 ospf inject lsa type <ls-type> id <link-state-id> " +
 				"[scope <link|area|as>] [hex <body> ...] [withdraw] " +
 				"[address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]",
 		},
-		{"show policy chain", "show policy chain [import|export]"},
+		{path: "show policy chain", want: "show policy chain [import|export]", limitKeys: []string{"peer"}},
 		// The direction and peer filter are pipe operations of the command, not modifier
 		// groups of the model, so the usage line stops at the subject (D-9).
-		{"show bgp peer rib", "show bgp peer rib"},
+		{path: "show bgp peer rib", want: "show bgp peer rib"},
 		// Whole-form alternation: each output form is its own command, so the
 		// line an operator reads names the form rather than an alternation the
 		// parent's description used to spell. The algorithm is a closed set the
 		// operator types one word of, which is a choice group and never a
 		// keyword-introduced value.
-		{"show pki certificate", "show pki certificate"},
-		{"show pki certificate pem", "show pki certificate pem"},
-		{"show pki certificate bundle pem", "show pki certificate bundle pem confirm"},
+		{path: "show pki certificate", want: "show pki certificate"},
+		{path: "show pki certificate pem", want: "show pki certificate pem"},
+		{path: "show pki certificate bundle pem", want: "show pki certificate bundle pem confirm"},
 		{
-			"show pki certificate fingerprint",
-			"show pki certificate fingerprint [sha256|sha384|sha512]",
+			path: "show pki certificate fingerprint",
+			want: "show pki certificate fingerprint [sha256|sha384|sha512]",
 		},
 	}
 
@@ -138,19 +157,27 @@ func TestUsageRendersTheDeclaredValues(t *testing.T) {
 			node := commandNode(t, c.path)
 			got := command.UsageLine(command.Usage(strings.Fields(c.path), node))
 			assert.Equal(t, c.want, got)
+			if len(c.limitKeys) > 0 {
+				requireLimitPipeKeys(t, c.path, c.limitKeys)
+			}
 		})
 	}
 }
 
 // TestDeclaredValuesKeepAcceptedInvocations dispatches the invocation each
 // command accepted BEFORE its value was declared, through the argument
-// definitions the model now produces.
+// definitions the model now produces, and verifies display commands whose
+// selector moved to `| limit <key> <val>` publish and dispatch their pipe
+// operations cleanly.
 //
 // VALIDATES: R-5. Declaring a leaf narrows what the dispatcher admits, so every
-// form an operator already typed is re-run against the new definitions.
-// PREVENTS: a leaf whose type refuses a value its handler accepts, and a leaf
+// form an operator already typed is re-run against the new definitions, and
+// every converted display command's `| limit <key> <val>` form partitions and
+// dispatches to its handler.
+// PREVENTS: a leaf whose type refuses a value its handler accepts, a leaf
 // whose name makes the dispatcher lift the value out of the argument list the
-// handler reads.
+// handler reads, or a converted display command whose `limit` key fails
+// PipeOperationsForCommand or ReadDispatchLine.
 func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 	cases := []struct {
 		path  string
@@ -164,6 +191,10 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 		peer      string
 		args      []string
 		selectors map[string]string
+		// limitKeys and pipeOps are set for display commands whose selector
+		// moved out of the command path into `| limit <key> <val>`.
+		limitKeys []string
+		pipeOps   []command.PipeOperation
 	}{
 		{
 			path:      "create interface address",
@@ -172,7 +203,7 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			selectors: map[string]string{"name": "eth0"},
 		},
 		{
-			// The documented form of `show policy test peer`, which 5f5b73261
+			// The documented form of `show policy test`, which 5f5b73261
 			// refused: it declared selector, filter, update and source-asn4 and
 			// no direction, so the bare `export` token reached the filter leaf
 			// and the enum that should have claimed it did not exist. The
@@ -261,32 +292,39 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			args:  []string{"example.com", "source", "10.0.0.1", "max-hops", "30", "timeout", "2s", "probes", "3"},
 		},
 		{
-			path:  "show config cat",
-			input: "show config cat 42",
-			args:  []string{"42"},
-		},
-		{
-			path:  "show data cat",
-			input: "show data cat file/active/etc/ze/router.conf",
-			args:  []string{"file/active/etc/ze/router.conf"},
-		},
-		{
-			path:  "show env get",
-			input: "show env get ze.cli.format",
-			args:  []string{"ze.cli.format"},
-		},
-		{
-			path:  "show firewall ruleset",
-			input: "show firewall ruleset filter",
-			args:  []string{"filter"},
-		},
-		{
-			path:  "show interface type",
-			input: "show interface type ethernet",
-			// The leaf and its container are both called `type`, so the value
-			// is lifted into the selectors and the tail is empty.
+			path:      "show config cat",
+			input:     "show config cat | limit id 42",
 			args:      []string{},
-			selectors: map[string]string{"type": "ethernet"},
+			limitKeys: []string{"id"},
+			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"id", "42"}}},
+		},
+		{
+			path:      "show data cat",
+			input:     "show data cat | limit key file/active/etc/ze/router.conf",
+			args:      []string{},
+			limitKeys: []string{"key"},
+			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"key", "file/active/etc/ze/router.conf"}}},
+		},
+		{
+			path:      "show env get",
+			input:     "show env get | limit name ze.cli.format",
+			args:      []string{},
+			limitKeys: []string{"name"},
+			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"name", "ze.cli.format"}}},
+		},
+		{
+			path:      "show firewall ruleset",
+			input:     "show firewall ruleset | limit name filter",
+			args:      []string{},
+			limitKeys: []string{"name"},
+			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"name", "filter"}}},
+		},
+		{
+			path:      "show interface",
+			input:     "show interface | limit type ethernet",
+			args:      []string{},
+			limitKeys: []string{"name", "type"},
+			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"type", "ethernet"}}},
 		},
 		{
 			path:  "show route lookup",
@@ -325,19 +363,21 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			selectors:        map[string]string{"selector": "edge1"},
 		},
 		{
-			path:  "show policy chain",
-			input: "show policy chain import",
-			args:  []string{"import"},
+			path:      "show policy chain",
+			input:     "show policy chain import | limit peer edge1",
+			args:      []string{"import"},
+			limitKeys: []string{"peer"},
+			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"peer", "edge1"}}},
 		},
 		{
 			path:  "show policy test",
 			input: "show policy test import filter my-filter update ffffffffffffffffffffffffffffffff00132 source-asn4 false",
 			args:  []string{"import", "filter", "my-filter", "update", "ffffffffffffffffffffffffffffffff00132", "source-asn4", "false"},
 		},
-		// The seventeen commands whose value the operator types between the
-		// container that names the object and the action. The leaf moved onto
-		// that container, so the model now states the position; each case
-		// re-runs the invocation the dispatcher accepted before the move.
+		// The commands whose value the operator types between the container
+		// that names the object and the action. The leaf moved onto that
+		// container, so the model now states the position; each case re-runs
+		// the invocation the dispatcher accepted before the move.
 		{
 			path:             "request peer flush",
 			input:            "request peer edge1 flush",
@@ -397,14 +437,18 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			selectors: map[string]string{"selector": "edge1"},
 		},
 		{
-			path:  "show bgp peer",
-			input: "show bgp peer",
-			args:  []string{},
+			path:      "show bgp peer",
+			input:     "show bgp peer | limit peer edge1",
+			args:      []string{},
+			limitKeys: []string{"peer"},
+			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"peer", "edge1"}}},
 		},
 		{
-			path:  "show bgp peer history",
-			input: "show bgp peer history",
-			args:  []string{},
+			path:      "show bgp peer history",
+			input:     "show bgp peer history | limit peer edge1",
+			args:      []string{},
+			limitKeys: []string{"peer"},
+			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"peer", "edge1"}}},
 		},
 		{
 			path:             "update bgp peer prefix",
@@ -414,13 +458,11 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			selectors:        map[string]string{"selector": "edge1"},
 		},
 		{
-			path:  "show metrics name",
-			input: "show metrics name ze_bgp_updates_total label peer edge1",
-			// The leaf and its container are both called `name`, so the metric
-			// name is lifted and only the label groups remain, in the
-			// `label <key> <value>` form metricLabelFilters accepts.
+			path:      "show metrics",
+			input:     "show metrics label peer edge1 | limit name ze_bgp_updates_total",
 			args:      []string{"label", "peer", "edge1"},
-			selectors: map[string]string{"name": "ze_bgp_updates_total"},
+			limitKeys: []string{"name"},
+			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"name", "ze_bgp_updates_total"}}},
 		},
 	}
 
@@ -431,14 +473,25 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.input, func(t *testing.T) {
 			defs := argDefs[c.path]
-			require.NotEmpty(t, defs, "the model declares no argument for %q", c.path)
+			if len(c.limitKeys) > 0 {
+				assert.Empty(t, defs, "converted display command %q declares no positional selector leaf", c.path)
+				requireLimitPipeKeys(t, c.path, c.limitKeys)
+				line, readErr := command.ReadDispatchLine(c.input)
+				require.NoError(t, readErr)
+				require.NoError(t, line.ResidualRefusal())
+				assert.Equal(t, c.pipeOps, line.DeclaredOperations())
+			} else {
+				require.NotEmpty(t, defs, "the model declares no argument for %q", c.path)
+			}
 
 			var gotArgs []string
 			var gotSelectors map[string]string
+			var gotPipeOps []command.PipeOperation
 			handler := func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				args := validated.Tokens()
 				gotArgs = args
 				gotSelectors = ctx.Selectors
+				gotPipeOps = validated.PipeOperations()
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}
 
@@ -457,6 +510,9 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			assert.Equal(t, "done", resp.Status)
 			assert.Equal(t, c.args, gotArgs, "the handler still reads the tail it read before")
 			assert.Equal(t, c.selectors, gotSelectors)
+			if len(c.pipeOps) > 0 {
+				assert.Equal(t, c.pipeOps, gotPipeOps)
+			}
 		})
 	}
 }

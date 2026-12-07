@@ -377,7 +377,7 @@ func TestDoctorRuntimeRoleRoutesDroppedWindow(t *testing.T) {
 		assert.NotNil(t, diagnostic.Lookup(d.Code), "code must be registered")
 		assert.Equal(t, string(diagnostic.SeverityWarning), d.Severity)
 		assert.Contains(t, d.Message, "192.0.2.10")
-		assert.Equal(t, "ze show bgp peer 192.0.2.10 detail", d.Fix)
+		assert.Equal(t, "ze show bgp peer | limit peer 192.0.2.10 | extensive", d.Fix)
 		assert.NotContains(t, d.Fix, "\n")
 	}
 	assert.Contains(t, diags[0].Message, reasonLabelLeak)

@@ -328,7 +328,7 @@ func (r *readmitter) readmit(pf peerFamily, keys []heldKey) {
 			"code", codeIRRReadmitConfirmFailed,
 			"peer", pf.peer, "family", pf.family, "error", err,
 			"effect", "the filter tries again every minute",
-			"fix", "ze show bgp peer "+pf.peer.String()+" detail")
+			"fix", fixShowBGPPeerDetail(pf.peer.String()))
 		return
 	}
 	if !sess.established {
@@ -372,7 +372,7 @@ func (r *readmitter) readmit(pf peerFamily, keys []heldKey) {
 			"code", codeIRRNoRefresh,
 			"peer", pf.peer, "family", pf.family, "prefixes", len(keys), "error", err,
 			"effect", "the filter asks again on the next pass, at most a minute later",
-			"fix", "ze show bgp peer "+pf.peer.String()+" detail")
+			"fix", fixShowBGPPeerDetail(pf.peer.String()))
 		return
 	}
 	// The engine answers success for a peer it skipped because the session went
@@ -559,8 +559,7 @@ func (r *readmitter) reportReadmitConfirmFailed(pf peerFamily, prefixCount int, 
 		return
 	}
 	peer := pf.peer.String()
-	var fixBuf textbuf.Buffer
-	fix := fixBuf.Str("ze show bgp peer ").Str(peer).Str(" detail").String()
+	fix := fixShowBGPPeerDetail(peer)
 	var msgBuf textbuf.Buffer
 	msg := fitReportText(
 		msgBuf.Str("irr: asked peer ").Str(peer).Str(" to re-send ").Str(pf.family).Str(" routes now authorized by IRR, but confirming peer session state failed: ").Err(err).Str("; held prefixes of other families were kept and any still-rejected prefix will be held again").String(),
@@ -582,6 +581,12 @@ func (r *readmitter) reportReadmitConfirmFailed(pf peerFamily, prefixCount int, 
 		"prefixes", prefixCount,
 		"error", err,
 		issuequeue.Outcome(reportErr))
+}
+
+// fixShowBGPPeerDetail returns the exact per-peer detail command alone on one line.
+func fixShowBGPPeerDetail(peer string) string {
+	var tb textbuf.Buffer
+	return tb.Str("ze show bgp peer | limit peer ").Str(peer).Str(" | extensive").String()
 }
 
 // isStopped reports whether stop has closed, without blocking.

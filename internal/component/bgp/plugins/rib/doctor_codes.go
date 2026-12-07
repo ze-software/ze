@@ -112,7 +112,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Received BGP NLRI section could not be split for storage",
 		Description: "A BGP route store could not split a received NLRI section into individual routes for a peer and address " +
 			"family, so those routes were not stored or replayed. Remedy: inspect the peer session and stored routes with " +
-			"`ze show bgp peer <peer> detail` and reset the peer if routes are missing.",
+			"`ze show bgp peer | limit peer <peer> | extensive` and reset the peer if routes are missing.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPNLRIUnsplittable},
 	},
 	{
@@ -152,7 +152,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorBGPInjectNoSession,
 		Title: "BGP route injected for a peer with no active session or encoding context",
 		Description: "A route was injected for a peer that currently has no active session or negotiated encoding context, so " +
-			"the extended-next-hop check was skipped. Remedy: inspect the peer state with `ze show bgp peer <peer> detail`.",
+			"the extended-next-hop check was skipped. Remedy: inspect the peer state with `ze show bgp peer | limit peer <peer> | extensive`.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPInjectNoSession},
 	},
 	{
@@ -160,7 +160,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BGP session-ready report or peer-up receipt was not delivered",
 		Description: "A BGP plugin could not deliver its session-ready report or did not receive a peer-up receipt, so live " +
 			"forwards for that peer stay fenced behind replay until cleared. Session-ready is timing only and does not hold " +
-			"End-of-RIB. Remedy: inspect peer and plugin state with `ze show bgp peer <peer> detail` and reset the peer if " +
+			"End-of-RIB. Remedy: inspect peer and plugin state with `ze show bgp peer | limit peer <peer> | extensive` and reset the peer if " +
 			"live forwards stay delayed.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPSessionReadyFailed},
 	},

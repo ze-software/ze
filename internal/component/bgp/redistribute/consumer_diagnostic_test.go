@@ -68,7 +68,7 @@ func TestBGPConsumerFailureReachesOwningReportBus(t *testing.T) {
 			if !strings.Contains(issue.Message, cause.Error()) || !strings.Contains(issue.Message, "10.0.0.0/24") || !strings.Contains(issue.Message, "ipv4/unicast") {
 				t.Fatalf("route or actual cause lost: %+v", issue)
 			}
-			if issue.Fix != "ze show bgp peer list" {
+			if issue.Fix != "ze show bgp peer" {
 				t.Fatalf("missing actionable peer inspection: %+v", issue)
 			}
 		})
@@ -188,7 +188,7 @@ func TestBGPConsumerDiagnosticUsesActualSDKConnection(t *testing.T) {
 			}
 			select {
 			case issue := <-reported:
-				if issue.Action != rpc.ReportRaise || issue.Severity != rpc.ReportError || issue.Code != "doctor-bgp-redistribution" || !strings.Contains(issue.Message, cause.Error()) || issue.Fix != "ze show bgp peer list" {
+				if issue.Action != rpc.ReportRaise || issue.Severity != rpc.ReportError || issue.Code != "doctor-bgp-redistribution" || !strings.Contains(issue.Message, cause.Error()) || issue.Fix != "ze show bgp peer" {
 					t.Fatalf("SDK lost original failure report: %+v", issue)
 				}
 			default:

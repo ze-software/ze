@@ -958,7 +958,7 @@ func waitZePeerState(ctx context.Context, lab interoplab.CheckerLab, address str
 // zePeerState reads the peer lifecycle. Established in the session FSM can
 // precede publication of the peer's encoding contexts and forwarding facts.
 func zePeerState(ctx context.Context, lab interoplab.CheckerLab, address string) (string, error) {
-	command := zeCommand("show bgp peer list")
+	command := zeCommand("show bgp peer")
 	output, err := lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return "", err
@@ -969,14 +969,14 @@ func zePeerState(ctx context.Context, lab interoplab.CheckerLab, address string)
 		} `json:"peers"`
 	}
 	if err := json.Unmarshal([]byte(output), &document); err != nil {
-		return "", fmt.Errorf("show bgp peer list did not answer JSON: %w", err)
+		return "", fmt.Errorf("show bgp peer did not answer JSON: %w", err)
 	}
 	peer, ok := document.Peers[address]
 	if !ok {
 		return "absent", nil
 	}
 	if peer.PeerState == "" {
-		return "", fmt.Errorf("show bgp peer list has no peer-state for %s", address)
+		return "", fmt.Errorf("show bgp peer has no peer-state for %s", address)
 	}
 	return peer.PeerState, nil
 }

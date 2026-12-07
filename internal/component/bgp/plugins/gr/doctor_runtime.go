@@ -25,8 +25,8 @@ const (
 	// Operator fixing commands rendered alone on their own line in doctor output.
 	fixShowDoctor              = "ze show doctor"
 	fixShowErrors              = "ze show errors"
-	fixShowBGPPeerPrefix       = "ze show bgp peer "
-	fixShowBGPPeerDetailSuffix = " detail"
+	fixShowBGPPeerPrefix       = "ze show bgp peer | limit peer "
+	fixShowBGPPeerDetailSuffix = " | extensive"
 )
 
 // grCapabilityOmission records one configured GR or LLGR address family that

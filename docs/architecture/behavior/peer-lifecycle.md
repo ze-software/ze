@@ -411,7 +411,7 @@ authority and never becomes a new local announcement for a later session.
 A queue refusal is reported as that refusal, rather than as a warning about
 a family that is negotiated. A refusal while retaining the unsent suffix
 keeps its original error identity and explains that some routes can already
-be queued. It tells the operator to inspect `show bgp peer list` before
+be queued. It tells the operator to inspect `show bgp peer` before
 repeating the original announcement after reconnect.
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- announceBatchToPeers, AnnounceNLRIBatch -->
 <!-- source: internal/component/bgp/reactor/reactor_api_retired.go -- queueRetiredAnnounce -->
@@ -876,7 +876,7 @@ write fails, Ze still closes only the pending connection. A preparation failure
 does not prevent the subsequent rejection attempt. One warning and a
 `doctor-bgp-pending-refusal-undelivered` event name the endpoint, failed
 operation and cause. The daemon's `show doctor` and `show errors` retain the
-event; `ze show bgp peer list` is the next inspection step. A rejection whose
+event; `ze show bgp peer` is the next inspection step. A rejection whose
 preparation and write both succeed raises no delivery-failure event.
 <!-- source: internal/component/bgp/reactor/pending_refusal_diagnostic.go -- reportPendingRefusalFailure -->
 <!-- source: internal/component/bgp/reactor/register_diagnostic.go -- init -->

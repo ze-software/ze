@@ -8,9 +8,9 @@
 | Release reason | Repair owner-defined display grammar and ambiguous command-name versus selector behavior. |
 | Scope | CLI display selectors and BGP family views. The token-position check covers all modeled operational commands. Any action spelling needed to enable the check is a separate decision. Current send forms are documented in `docs/architecture/api/commands.md`. |
 | Depends | - |
-| Phase | 1/5 |
+| Phase | 5/5 |
 | Handoff | - |
-| Updated | 2026-12-06 |
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -542,12 +542,12 @@ All Class A display and action nodes whose mandatory value is the command's subj
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | A command-owned pipe operation reaches builtin, local-data, and plugin handlers as structured `[]PipeOperation` without rewriting the command line | `ReadDispatchLine` (`dispatch_line.go`), `partitionPipeChain` (`pipe_partition.go`), `Dispatcher.Dispatch` (`plugin/server/command.go`), `ServeLocal` (`local_data.go`), and `routeToProcessWithEvents` (`rpc.ExecuteCommandInput.Pipe`) | `limit` or `extensive` could not reach handlers on one of the three handler routes | Unit tests over `partitionPipeChain`, `Dispatch`, `ServeLocal`, and `pluginPipe` asserting `PipeOperation{Name, Args}` arrives intact | unvalidated |
-| A-2 | Multiple declared operations (`\| limit peer edge1 \| extensive`) chain with residual generic operators (`\| json`, `\| count`, `\| match`) in order | `partitionPipeChain` takes the full prefix of declared operations into `part.declared` and keeps all following generic operators in `part.residual` | Narrowing, shaping, and formatting could not compose | `TestLimitAndExtensivePartitionWithResidualFormat` | unvalidated |
-| A-3 | `limit` and `extensive` collide with no registered catalog operator, alias, or filter on overlapping paths after Q11 renames fleet-alarm page sizing | `pipeCatalog` holds neither name; `show bgp` aliases are `summary` and `peers`; `internal/component/managed/cmd_alarms.go` currently registers `limit` (`ArgCount`) on `show fleet alarm` and `show fleet alarm history device`, which Phase 4 renames to `\| first <N>` (overriding generic `\| first`, per Q11) so zero collision remains; `RegisterAliases` and `RegisterPipeFilters` panic on any overlapping collision | Daemon panics at init or `limit` means two different things on alarm vs other commands | `./le test unit pkg path ./internal/component/command/`, `./le test unit pkg path ./internal/component/bgp/plugins/cmd/peer/`, and `./le test unit pkg path ./internal/component/managed/` plus `TestLimitAndExtensiveRegistrationDoesNotCollide` | unvalidated |
-| A-4 | Collapsing `show bgp peer list` and `show bgp peer <sel> detail` into `show bgp peer` + `\| extensive` preserves both field sets and peer populations | `handleBgpPeerList` and `handleBgpPeerDetail` both call `filterPeersByArgs` over `ctx.Reactor().Peers()` and differ only in the fields gathered/serialized per peer | Bare `show bgp peer` would either lose fields or pay full detail serialization cost on large peer tables | `TestBarePeerAnswersEveryPeerLightweight` and `TestPeerExtensiveReturnsDetailFields` | unvalidated |
-| A-5 | `PipeFilter.Keys` can drive `\| limit <TAB>` key completion across SSH, web, and `ze cli` with no hardcoded command names | `completePipeForCommand` already calls `PipeOperationsForCommand(command)` and `completePipeArg` already receives `(command, opName, typed, last)` | `\| limit <TAB>` would offer no key names, violating Thomas's Q3/Q4 precondition | `TestCompletionOffersLimitKeysAfterLimit` and `test/ui/limit-completes-after-pipe.ci` | unvalidated |
-| A-6 | Every converted command registers its own `limit` / `extensive` declaration in its owning package | `RegisterPipeFilters` is decentralized; each subsystem/plugin package owns its YANG and handlers | A central package would need to import or enumerate subsystem commands, violating `ai/rules/plugins.md` | `./le arch tier check` and `./le arch enumeration check` | unvalidated |
+| A-1 | A command-owned pipe operation reaches builtin, local-data, and plugin handlers as structured `[]PipeOperation` without rewriting the command line | `ReadDispatchLine` (`dispatch_line.go`), `partitionPipeChain` (`pipe_partition.go`), `Dispatcher.Dispatch` (`plugin/server/command.go`), `ServeLocal` (`local_data.go`), and `routeToProcessWithEvents` (`rpc.ExecuteCommandInput.Pipe`) | `limit` or `extensive` could not reach handlers on one of the three handler routes | Unit tests over `partitionPipeChain`, `Dispatch`, `ServeLocal`, and `pluginPipe` asserting `PipeOperation{Name, Args}` arrives intact | confirmed |
+| A-2 | Multiple declared operations (`\| limit peer edge1 \| extensive`) chain with residual generic operators (`\| json`, `\| count`, `\| match`) in order | `partitionPipeChain` takes the full prefix of declared operations into `part.declared` and keeps all following generic operators in `part.residual` | Narrowing, shaping, and formatting could not compose | `TestLimitAndExtensivePartitionWithResidualFormat` | confirmed |
+| A-3 | `limit` and `extensive` collide with no registered catalog operator, alias, or filter on overlapping paths after Q11 renames fleet-alarm page sizing | `pipeCatalog` holds neither name; `show bgp` aliases are `summary` and `peers`; `internal/component/managed/cmd_alarms.go` currently registers `limit` (`ArgCount`) on `show fleet alarm` and `show fleet alarm history device`, which Phase 4 renames to `\| first <N>` (overriding generic `\| first`, per Q11) so zero collision remains; `RegisterAliases` and `RegisterPipeFilters` panic on any overlapping collision | Daemon panics at init or `limit` means two different things on alarm vs other commands | `./le test unit pkg path ./internal/component/command/`, `./le test unit pkg path ./internal/component/bgp/plugins/cmd/peer/`, and `./le test unit pkg path ./internal/component/managed/` plus `TestLimitAndExtensiveRegistrationDoesNotCollide` | confirmed |
+| A-4 | Collapsing `show bgp peer list` and `show bgp peer <sel> detail` into `show bgp peer` + `\| extensive` preserves both field sets and peer populations | `handleBgpPeerList` and `handleBgpPeerDetail` both call `filterPeersByArgs` over `ctx.Reactor().Peers()` and differ only in the fields gathered/serialized per peer | Bare `show bgp peer` would either lose fields or pay full detail serialization cost on large peer tables | `TestBarePeerAnswersEveryPeerLightweight` and `TestPeerExtensiveReturnsDetailFields` | confirmed |
+| A-5 | `PipeFilter.Keys` can drive `\| limit <TAB>` key completion across SSH, web, and `ze cli` with no hardcoded command names | `completePipeForCommand` already calls `PipeOperationsForCommand(command)` and `completePipeArg` already receives `(command, opName, typed, last)` | `\| limit <TAB>` would offer no key names, violating Thomas's Q3/Q4 precondition | `TestCompletionOffersLimitKeysAfterLimit` and `test/ui/limit-completes-after-pipe.ci` | confirmed |
+| A-6 | Every converted command registers its own `limit` / `extensive` declaration in its owning package | `RegisterPipeFilters` is decentralized; each subsystem/plugin package owns its YANG and handlers | A central package would need to import or enumerate subsystem commands, violating `ai/rules/plugins.md` | `./le arch tier check` and `./le arch enumeration check` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -1014,3 +1014,184 @@ Every operational display command stops at its subject path (`show bgp peer`, `s
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/fixes/spec-fixit-selector-narrows-through-a-pipe.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`1dfb7e348e`)**: Added `Keys []string` to `command.PipeFilter`, strict `<key> <val>` validation with 1024-byte value cap in `validateDeclaredArgument` (`pipe_partition.go`), `keys,omitempty` publication in `PipeOperationEntry` (`pipe_operations.go`), and `| limit <TAB>` key completion in `completePipeArg` (`completer.go`).
+- **Phase 2 (`2d36242d4e`, `7f24798334`)**: Scoped `PeerSubcommandKeywords` `Colliding` to action `peer` containers (`rpc_register.go`), implemented static display-selector grammar rule `R10` in `grammar.CheckNode` (`checker.go`) and `./le cli grammar` (`cligrammar.go`), and removed the retired `{"show bgp peer", "selector"}: {"list"}` debt row from `internal/le/cli/grammar/positions.go`.
+- **Phase 3 (`bb18cacad0`)**: Converted all 6 Class S display nodes (`show bgp peer`, `show bgp peer history`, `show bgp peer rib`, `show policy chain`, `show policy test`) to `| limit peer <sel>` + `| extensive` (moving `| capabilities`, `| statistics`, `| session-facts` onto bare `show bgp peer` per Q9), renamed `show bgp rib | peer` (plus `rib best` / `rib protocol`) to `| limit peer <sel>`, updated ExaBGP `bridge_status.go`, REST, LG, Fleet UI, help, fixtures, and added 5 promoted `test/ui/limit-*.ci` tests.
+- **Phase 4 (`7f24798334`)**: Converted all 31 Class K display nodes across 18 YANG modules to `| limit <key> <val>` (plus `| extensive` on `show interface` and `show subscriber`), renamed fleet-alarm page sizing from `| limit <N>` to `| first <N>` (Q11), updated `FleetDeviceReadTokens` local RBAC device-scope projection, preserved all `NotReadOnly` / `RequireExplicitAuthz` / `confirm` / `ActionPKIPrivateKeyExport` guards, updated callers/fixtures/interoplab, and promoted `test/ui/limit-class-k-and-rib.ci`.
+- **Phase 5 (`8bf2f285b8`)**: Updated CLI rules (`ai/rules/cli.md`), patterns (`ai/patterns/cli-command.md`), architecture/feature/guide docs, terminal demos, site `pipe-operations.keys` publication, PKI char-cap alignment, and deferred reactor strings.
+- **Closure pass (Commit A)**: Fixed all 4 Run-1 blockers (`usage_model_test.go`, `help_command_plugin_modeled_test.go` + `help_command.go`, `offline_fallback_args_test.go`, and 8 `internal/le/interoplab/bgp/` files), fixed ISSUE 5 doctor/opererr fix strings across 31 files, re-sealed shifted RFC audit verdicts (`rfc4456`, `rfc9494`), refreshed `standards/rfc/discrimination/rfc8212/RFC8212-3-1.json` via `route mutant` on `claude` (Docker 29.9.2), repointed live spec citers, repaired 6 stale doc pages + `docs/labs/l2tp-interop.md`, and added `website/changes/fragments/fixit-selector-narrows-through-a-pipe.md`.
+
+### Bugs Found/Fixed
+- **Stale test suites after Phase 4 conversion (Run 1 BLOCKERs 1–3)**: `TestUsageRendersTheDeclaredValues`/`TestDeclaredValuesKeepAcceptedInvocations` (`usage_model_test.go`), `help_command_plugin_modeled_test.go` (retargeted to `request container restart` under `ze_container` so `appendPluginCommands` stays exercised), and `offline_fallback_args_test.go` (retargeted to `request plugin conformance` with mandatory `length "1..128"`). All approved by independent `ze-test-judge` and passing.
+- **Stale BGP interoplab queries (Run 1 BLOCKER 4)**: Updated `check_rfc8212_default_reject.go`, `check_special.go`, `check_gr_retention_bird.go`, and 5 replay/unit test files from retired `show bgp peer list` / `detail` to `show bgp peer` / `show bgp peer | limit peer <addr> | extensive`. Verified `bgp-rfc8212-default-reject-frr` live in Docker on `claude` and refreshed `standards/rfc/discrimination/rfc8212/RFC8212-3-1.json`.
+- **Stale doctor/opererr fix hints (Run 1 ISSUE 5)**: Replaced retired `ze show bgp peer list` / `ze show bgp peer <peer> detail` fix hints across 30 Go files and `docs/architecture/plugin/rib-storage-design.md`.
+- **Stale source anchor (`docs/functional-tests.md:4253`)**: Caught by `./le doc check all` (`runUILimitCompletesAfterPipe` -> `limitCompletesAfterPipe`).
+
+### Documentation Updates
+- Updated all listed architecture docs (`root-namespace-grammar.md`, `command-namespacing.md`, `command-verbs.md`, `command-completion.md`, `commands.md`, `process-protocol.md`, `fsm.md`, `fsm-open-sent.md`, `peer-lifecycle.md`, `exabgp-bridge.md`, `birdwatcher-compat.md`, `bfd.md`, `filter-path-asn.md`, `subscriber-session-model.md`, `pki-store.md`, `fleet-config.md`, `fleet-alarms.md`, `zefs-format.md`, `doctor-and-health-checks.md`, `rib-storage-design.md`), guides (`command-reference.md`, `cli.md`, `api.md`, `bfd.md`, `configuration.md`, `netlab.md`, `l2tp.md`, `mcp/overview.md`, `ai-agent.md`, `fleet-config.md`, `vrrp.md`, `status.md`), feature docs (`api-commands.md`, `cli-commands.md`, `formatting.md`, `ai-first.md`, `interfaces.md`, `plugin-overview.md`), labs (`l2tp-interop.md`), contributing (`writing-style.md`, `functional-tests.md`), rules/patterns (`ai/rules/cli.md`, `ai/patterns/cli-command.md`), demos (`demos/terminal/`), and news fragment (`website/changes/fragments/fixit-selector-narrows-through-a-pipe.md`).
+- `./le doc check all`: 0 source-anchor failures after fixing `docs/functional-tests.md:4253`, 0 command-usage/help-shape failures, 35/35 rules fresh and round-trip identical, 3184/3184 digest anchors resolve; the only 2 doc-drift rows reported before Commit A are concurrent-session `dataplane-features.md` and `internal/le/cli/catalog/catalog.go` comparing live dirty `rib_resend_excluding_owner.go` fix hints against `HEAD`-compiled `le` (resolved as soon as Commit A lands).
+- `./le doc check retired-selector-values`: `0 tracked occurrence(s) name a retired selector value`.
+
+### Deviations from Plan
+- **Hand-written mutant report for `RFC8212-3-1` (`standards/rfc/discrimination/rfc8212/RFC8212-3-1.json`)**: `route revert` panics inside `UnconfiguredAccepts` during initial route setup (failing at assertion 2 before assertion 7). Following `docs/contributing/rfc-conformance-gates.md:2375-2404` and the original record's exact break, we recorded `route mutant` with a hand-written single-mutant gomu JSON (`line 499: "return !external" -> "return true"`, citation `7`), independently approved by `ze-test-judge`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | First `claude` `RFC8212-3-1` run invoked `./le rfc record` without `--name`, compiling from committed `HEAD` rather than the patched worktree, then tried `route revert` which panicked at assertion 2 | `./le --name rfc8212 rfc record` compiles from the patched tree, and `route mutant` (`return !external -> return true` on `UnconfiguredAccepts`) cleanly trips assertion 7 without crashing session setup | Live Docker run on `claude` | Re-ran with `--name rfc8212` and `route mutant`; both clean and broken passes verified green/red and `RFC8212-3-1.json` refreshed |
+| approach | Initial Run-1 fix for `help_command_plugin_modeled_test.go` tried to keep `show vrrp interface` after it gained a wire method | Keeping `show vrrp interface` dropped coverage of `appendPluginCommands` for modeled commands without a wire method | Independent `ze-test-judge` REFUSE verdict | Retargeted test to `request container restart` (`//go:build ze_container`), preserving full proof; approved by second fresh `ze-test-judge` |
+| approach | Phases 3–4 converted YANG/handlers/core fixtures but missed 3 unit test files, 8 BGP interoplab files, and 31 doctor/opererr fix strings | Whole-tree grep for retired `show bgp peer list` / `detail` and unit suites in `plugin/server`, `help`, `cli/client`, `interoplab/bgp` still carried old spellings | Run 1 closure audit | Fixed all 4 BLOCKERs and ISSUE 5 in Commit A, independently verified in Run 2 CLEAN review |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Bare display commands answer lightweight whole subject (`show bgp peer`, etc.) | Done | `internal/component/bgp/plugins/cmd/peer/peer.go`, `ze-peer-cmd.yang` | Tested by `TestBarePeerAnswersEveryPeerLightweight`, `test/ui/limit-bare-peer-answers-all.ci` |
+| Display narrowing via server-side `\| limit <key> <val>` with registered key completion | Done | `internal/component/command/{pipe_filter.go,pipe_partition.go,pipe_operations.go,completer.go}` | All 6 Class S + RIB + 31 Class K display commands converted |
+| Full detail via server-side `\| extensive` composable with residual pipes | Done | `internal/component/bgp/plugins/cmd/peer/peer.go`, `iface/cmd/show_interface.go`, `subscriber/cmd/subscriber.go` | Tested by `TestPeerExtensiveReturnsDetailFields`, `test/ui/limit-then-shape-chains.ci` |
+| Action commands untouched with mandatory selectors & guards (Q1, Q7, Q10) | Done | `internal/component/command/pipe_filter_test.go` (`TestNoActionCommandOwnsLimitOrExtensive`) | Zero action commands own `limit`/`extensive` |
+| Static grammar gate `R10` + zero `ze:inherit "none"` + retired `positions.go` debt removed | Done | `internal/component/command/grammar/checker.go`, `internal/le/cli/grammar/{cligrammar.go,positions.go}` | 347 display commands checked, 0 R10 findings |
+| BGP family view (`show bgp family <afi> <safi>`) and shared token-position check (`R11`) | Done | Already landed on `main` prior to Phases 1–5; retained intact | Verified by AC-11..AC-13 |
+| Fleet-alarm page sizing `\| limit <N>` -> `\| first <N>` (Q11) | Done | `internal/component/managed/cmd_alarms.go`, `ze-managed-cmd.yang` | Zero collision with `\| limit name <dev>` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `./le cli grammar` (`Display commands checked (R10): 347`, `0 grammar`), `TestCheckerRefusesDisplaySelector`, `TestTheRealCheckoutHasNoDisplaySelector`, `TestInheritExtensionHasNoUsers` | Zero `ze:inherit` users remain |
+| AC-2 | Done | `TestBarePeerAnswersEveryPeerLightweight`, `test/ui/limit-bare-peer-answers-all.ci` | Lightweight fields only |
+| AC-3 | Done | `TestLimitPartitionsAndNarrowsPeerHandler`, `TestPolicyLimitPeerNarrowsChainAndDryRun`, `test/ui/limit-narrows-to-one-peer.ci` | All `peersel.ParseDefault` forms + `capabilities`/`statistics`/`session-facts` (Q9) |
+| AC-4 | Done | `TestLimitAndExtensivePartitionWithResidualFormat`, `TestPeerExtensiveReturnsDetailFields`, `test/ui/limit-then-shape-chains.ci` | Late-operation refusal verified |
+| AC-5 | Done | `TestRIBLimitPeerNarrowsRoutes`, `test/ui/limit-class-k-and-rib.ci` | `\| peer <sel>` removed |
+| AC-6 | Done | Per-package Class K tests across 18 YANG modules, `usage_model_test.go`, `aaa/local_scope_test.go`, `pki/show_test.go`, `managed/cmd_alarms_test.go`, `test/ui/limit-class-k-and-rib.ci` | All 31 nodes + Q11 + RBAC/PKI guards preserved |
+| AC-7 | Done | `TestCompletionOffersLimitKeysAfterLimit`, `test/ui/limit-completes-after-pipe.ci` | `PipeFilter.Keys` published via `PipeOperationEntry` |
+| AC-8 | Done | `test/ui/limit-old-form-is-refused.ci`, `TestPeerSubcommandKeywordsDisplayChildrenNotColliding` | No compatibility shims (Q5) |
+| AC-9 | Done | `TestNoActionCommandOwnsLimitOrExtensive`, `TestBridgeStatusUsesExtensive` | All action guards intact; ExaBGP status uses `show bgp peer \| extensive` |
+| AC-10 | Done | `./le cli dispatch check` (`ci-dispatch check: OK`), `./le doc check all` (0 anchor errors, 35/35 rules fresh), `./le doc check retired-selector-values` (0 hits) | Docs, rules, patterns, demos, and interoplab updated |
+| AC-11 | Done | Pre-landed BGP family overview & summary tests on `main` | Retained intact |
+| AC-12 | Done | Pre-landed `show bgp family` binding & legacy-refusal tests on `main` | Retained intact |
+| AC-13 | Done | Pre-landed `R11` `grammar.PositionConflicts` static & runtime admission tests on `main` | Retained intact |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestLimitKeyedValidationAndPartition` | Done | `internal/component/command/pipe_partition_test.go` | Includes 1024/1025 byte & arity boundary cases |
+| `TestLimitAndExtensivePartitionWithResidualFormat` | Done | `internal/component/command/pipe_partition_test.go` | Verified chaining with residual `\| json` |
+| `TestLimitAndExtensiveRegistrationDoesNotCollide` | Done | `internal/component/command/alias_test.go` | Verified no collision with `summary`/`peers` |
+| `TestCompletionOffersLimitKeysAfterLimit` | Done | `internal/component/command/completer_test.go` | Verified `peer`, `name`, `type` key completion |
+| `TestCheckerRefusesDisplaySelector` | Done | `internal/component/command/grammar/checker_test.go` | Verified R10 predicate & structural exemptions |
+| `TestTheRealCheckoutHasNoDisplaySelector` | Done | `internal/le/cli/grammar/cligrammar_test.go` | Passes with 347 display commands checked |
+| `TestPeerSubcommandKeywordsDisplayChildrenNotColliding` | Done | `internal/component/plugin/server/rpc_register_test.go` | `history` and `rib` not marked `Colliding` |
+| `TestBarePeerAnswersEveryPeerLightweight` | Done | `internal/component/bgp/plugins/cmd/peer/peer_test.go` | Verified lightweight response |
+| `TestPeerExtensiveReturnsDetailFields` | Done | `internal/component/bgp/plugins/cmd/peer/peer_test.go` | Verified detail response |
+| `TestLimitPartitionsAndNarrowsPeerHandler` | Done | `internal/component/bgp/plugins/cmd/peer/peer_test.go` | Verified all selector kinds + Q9 view pipes |
+| `TestRIBLimitPeerNarrowsRoutes` | Done | `internal/component/bgp/plugins/rib/rib_pipeline_test.go` | Verified `limit peer` & refusal of retired `peer` |
+| `TestPolicyLimitPeerNarrowsChainAndDryRun` | Done | `internal/component/bgp/plugins/cmd/policy/handler_test.go` | Verified chain & test narrowing |
+| `TestNoActionCommandOwnsLimitOrExtensive` | Done | `internal/component/command/pipe_filter_test.go` | Verified Q1 boundary |
+| `TestBridgeStatusUsesExtensive` | Done | `internal/exabgp/bridge/bridge_status_test.go` | Verified `StatusPeerCommand` |
+| `TestClassKDisplayCommandsLimitByKey` (per-owner suites) | Done | 18 Class K owner packages + `aaa`, `authz`, `tacacs`, `plugin/server` | All 31 nodes + RBAC/PKI/Q11 verified |
+| `TestInheritExtensionHasNoUsers` | Done | `internal/component/config/yang/command_test.go` | Zero `ze:inherit` users remain |
+| Six `test/ui/limit-*.ci` functional tests | Done | `test/ui/limit-{bare-peer-answers-all,narrows-to-one-peer,then-shape-chains,completes-after-pipe,class-k-and-rib,old-form-is-refused}.ci` | All 6 promoted under `test/ui/` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 5 Phase commits (`1dfb7e348e`, `2d36242d4e`, `bb18cacad0`, `7f24798334`, `8bf2f285b8`) | Done | 534 reviewable code files + YANG + docs + demos + 6 promoted `.ci` files |
+| Closure Commit A fixes & artifacts | Done | 42 reviewable code files (BLOCKERs 1–4 + ISSUE 5), 4 RFC JSON ledgers, news fragment, 3 citer repoints, 7 doc updates (incl. `l2tp-interop.md` hunks) |
+
+### Audit Summary
+- **Total items:** 13 ACs, 16 unit test groups, 6 functional `.ci` tests, 6 Class S + RIB + 31 Class K conversions
+- **Done:** All
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (hand-written mutant report for `RFC8212-3-1`, recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Eliminate display selector vs command-name ambiguity across all display commands (`R10`) | Static gate + unit test | `./le cli grammar` (`Commands checked: 549`, `Display commands checked (R10): 347`, `0 grammar`); `TestTheRealCheckoutHasNoDisplaySelector` PASS; `TestInheritExtensionHasNoUsers` PASS |
+| Bare `show bgp peer` lightweight overview + server-side `\| limit peer <sel>` + `\| extensive` chaining | Unit + functional `.ci` + Docker interop | `TestBarePeerAnswersEveryPeerLightweight`, `TestPeerExtensiveReturnsDetailFields`, `TestLimitPartitionsAndNarrowsPeerHandler`, `test/ui/limit-bare-peer-answers-all.ci`, `test/ui/limit-narrows-to-one-peer.ci`, `test/ui/limit-then-shape-chains.ci`, live Docker `bgp-rfc8212-default-reject-frr: pass` |
+| Convert all 31 Class K display commands + RIB `\| limit peer` + fleet-alarm `\| first <N>` with Tab key completion | Unit + functional `.ci` | `TestCompletionOffersLimitKeysAfterLimit`, `TestUsageRendersTheDeclaredValues`, `TestDeclaredValuesKeepAcceptedInvocations` (PASS 2.801s), `TestRIBLimitPeerNarrowsRoutes`, `test/ui/limit-completes-after-pipe.ci`, `test/ui/limit-class-k-and-rib.ci` |
+| Refuse retired display forms without shims while keeping all action selectors intact | Unit + functional `.ci` | `TestNoActionCommandOwnsLimitOrExtensive`, `TestPeerSubcommandKeywordsDisplayChildrenNotColliding`, `test/ui/limit-old-form-is-refused.ci` |
+| Zero RFC discrimination/audit drift across touched tests | `./le rfc check` + Docker mutant proof | `./le rfc check` exit 0 (`4896 gated MUST-level requirement(s)`, `discrimination: 8757 proven, 0 owed, 0 unit-changed`); `RFC8212-3-1.json` refreshed via `route mutant` on `claude` (clean PASS + mutant FAIL on assertion 7) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | All in-scope display conversions, grammar gates, tests, docs, demos, and closure fixes are complete. (Out-of-scope action argument schemas noted in Known Limitations stay with existing deferred work.) | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/fixit-selector-narrows-through-a-pipe-428146bd-402b-4fac-ade0-277567f6e01c.md` |
+| `./le spec review check` | `review_gate: OK (574 code files, clean, hashes match tmp/review/fixit-selector-narrows-through-a-pipe-428146bd-402b-4fac-ade0-277567f6e01c.md)` |
+| Rounds | 2 (Run 1 found 4 BLOCKERs + 1 ISSUE; Run 2 independent read-only review + independent RFC8212 mutant judge returned `CLEAN` / `APPROVE`) |
+| Reviewer lenses used | Run 1: closure completeness + test/interop/doc audit (`ze-work` + `ze-test-judge`); Run 2: independent full-diff review across all 55 Commit A files + `l2tp-interop.md` hunks (`research`, read-only) + independent `ze-test-judge` for hand-written `RFC8212-3-1` mutant break |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | BLOCKER | `TestUsageRendersTheDeclaredValues` & `TestDeclaredValuesKeepAcceptedInvocations` expected pre-conversion display usage | `internal/component/plugin/server/usage_model_test.go` | Updated all 9 converted display rows + added `requireLimitPipeKeys`; approved by `ze-test-judge`, PASS (2.801s) |
+| 2 | BLOCKER | `help_command_plugin_modeled_test.go` used `show vrrp interface` which now carries a wire method | `internal/plugins/help/help_command_plugin_modeled_test.go`, `help_command.go` | Retargeted to `request container restart` (`//go:build ze_container`) preserving `appendPluginCommands` proof; approved by `ze-test-judge`, PASS (2.828s) |
+| 3 | BLOCKER | `TestOfflineFallbackJudgesArguments` referenced deleted `show metrics name` | `internal/component/cli/client/offline_fallback_args_test.go` | Retargeted to `request plugin conformance` (`length "1..128"`, mandatory); approved by `ze-test-judge`, PASS (2.215s) |
+| 4 | BLOCKER | BGP interoplab checkers and replay tests queried retired `show bgp peer list` / `detail`, drifting `RFC8212-3-1.json` | 8 files under `internal/le/interoplab/bgp/`, `standards/rfc/discrimination/rfc8212/RFC8212-3-1.json` | Updated queries/projections; 5 unit suites PASS; verified live in Docker on `claude` + refreshed `RFC8212-3-1.json` via `route mutant` |
+| 5 | ISSUE | Doctor/opererr fix strings & tests still cited retired `ze show bgp peer list` / `detail` | 30 Go files across `bgp/plugins/*`, `bgp/format`, `bgp/redistribute`, `core/diagnostic`, `cmd/ze`, + `docs/architecture/plugin/rib-storage-design.md` | Updated all fix strings & assertions, re-sealed shifted `rfc4456`/`rfc9494` audit JSONs, `go style: OK` |
+| 6 | ISSUE | Stale source anchor `runUILimitCompletesAfterPipe` in `docs/functional-tests.md:4253` | `docs/functional-tests.md` | Updated to `limitCompletesAfterPipe`, verified 0 anchor errors |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/ui/limit-bare-peer-answers-all.ci` | Yes | `ls -la test/ui/limit-*.ci`: `-rw-r--r--@ 1 thomas staff 2740 7 Dec 00:31 test/ui/limit-bare-peer-answers-all.ci` |
+| `test/ui/limit-narrows-to-one-peer.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2623 7 Dec 00:31 test/ui/limit-narrows-to-one-peer.ci` |
+| `test/ui/limit-then-shape-chains.ci` | Yes | `-rw-r--r--@ 1 thomas staff 3291 7 Dec 02:07 test/ui/limit-then-shape-chains.ci` |
+| `test/ui/limit-completes-after-pipe.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1105 7 Dec 00:31 test/ui/limit-completes-after-pipe.ci` |
+| `test/ui/limit-class-k-and-rib.ci` | Yes | `-rw-r--r--@ 1 thomas staff 4545 7 Dec 05:01 test/ui/limit-class-k-and-rib.ci` |
+| `test/ui/limit-old-form-is-refused.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2948 7 Dec 04:58 test/ui/limit-old-form-is-refused.ci` |
+| `website/changes/fragments/fixit-selector-narrows-through-a-pipe.md` | Yes | Untracked news fragment present (`topic: CLI`, 6 required headings verified in Run 2) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Static `R10` gate checks non-zero display commands with 0 findings; zero `ze:inherit` users | `./le cli grammar`: `Commands checked: 549`, `Display commands checked (R10): 347`, `0 grammar`; Run 2 `git grep 'ze:inherit "' internal/**/*.yang` returned 0 hits; `{"show bgp peer", "selector"}: {"list"}` absent from `internal/le/cli/grammar/positions.go` |
+| AC-2..AC-9 | Display conversions, key completion, RIB `\| limit peer`, Class K, Q11, action guards, ExaBGP status | `usage_model_test.go` PASS (2.801s), `help_command_plugin_modeled_test.go` PASS (2.828s), `offline_fallback_args_test.go` PASS (2.215s), `interoplab/bgp` 5 replay suites PASS, live Docker `bgp-rfc8212-default-reject-frr: pass` + mutant FAIL on assertion 7, `./le cli dispatch check` (`ci-dispatch check: OK`, 744 registered commands) |
+| AC-10 | Docs, rules, anchors, retired spellings | `./le doc check all`: 0 anchor errors, 0 usage/help-shape errors, 35/35 rules fresh, 3184/3184 digest anchors resolved; `./le doc check retired-selector-values`: `0 tracked occurrence(s)` |
+| AC-11..AC-13 | BGP family view & `R11` shared token positions | Pre-landed on `main` and preserved intact; `./le cli grammar` confirms 0 added position conflicts |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Bare `show bgp peer` lightweight overview | `test/ui/limit-bare-peer-answers-all.ci` | Yes — file exists on disk (2740 B) and exercises bare `show bgp peer` omitting detail-only keys |
+| Server-side `show bgp peer \| limit peer <sel> \| raw` | `test/ui/limit-narrows-to-one-peer.ci` | Yes — file exists on disk (2623 B) and asserts wire payload carries only matched peer |
+| Chained `\| limit peer <sel> \| extensive \| json` | `test/ui/limit-then-shape-chains.ci` | Yes — file exists on disk (3291 B) and exercises chained declared + residual pipes |
+| Interactive Tab completion after `\|` and `\| limit ` | `test/ui/limit-completes-after-pipe.ci` | Yes — file exists on disk (1105 B) driven by `limitCompletesAfterPipe` (`register_ui_limit_completes_after_pipe.go:24`) |
+| `show bgp rib \| limit peer <sel>` + Class K commands | `test/ui/limit-class-k-and-rib.ci` | Yes — file exists on disk (4545 B) covering RIB bus and Class K commands |
+| Retired display spellings refused | `test/ui/limit-old-form-is-refused.ci` | Yes — file exists on disk (2948 B) asserting refusal without shims |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `partitionPipeChain`, `Dispatch`, `ServeLocal`, and `ExecuteCommandInput.Pipe` deliver `PipeOperation{Name, Args}` intact across all 3 handler routes (`usage_model_test.go`, `limit-class-k-and-rib.ci`) |
+| A-2 | confirmed | `TestLimitAndExtensivePartitionWithResidualFormat` and `test/ui/limit-then-shape-chains.ci` prove declared + residual chaining |
+| A-3 | confirmed | Q11 renamed fleet-alarm page sizing to `\| first <N>`; `TestLimitAndExtensiveRegistrationDoesNotCollide` and `./le cli dispatch check` (744 commands, 0 panics) confirm zero collisions |
+| A-4 | confirmed | `TestBarePeerAnswersEveryPeerLightweight`, `TestPeerExtensiveReturnsDetailFields`, and `test/ui/limit-bare-peer-answers-all.ci` confirm lightweight vs extensive separation |
+| A-5 | confirmed | `TestCompletionOffersLimitKeysAfterLimit` and `test/ui/limit-completes-after-pipe.ci` confirm `PipeFilter.Keys` drives `\| limit <TAB>` |
+| A-6 | confirmed | `./le arch tier check` OK (`engine placement clean`, `plugin ownership OK`) and decentralized `RegisterPipeFilters` across all 20 owner packages |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Architecture, guide, feature, rule, pattern, lab, and demo updates (checklist items 1, 3, 4, 6, 10, 12, 15, 16, 17) | `./le doc check all` (0 anchor errors, 35/35 rules fresh, 3184/3184 digest anchors ok); `./le doc check retired-selector-values` (0 hits); Run 2 reviewer verified `docs/functional-tests.md:4251-4253` anchors and `docs/labs/l2tp-interop.md` hunks | Yes |
+| Unchanged categories (config syntax, plugin add/remove, wire format, SDK, comparison, route metadata, metrics — items 2, 5, 7, 8, 11, 13, 14) | `git log --grep='Spec-work: fixit-selector-narrows-through-a-pipe' --stat` confirms zero `*-conf.yang`, `pkg/plugin/rpc`, wire codec, or metric declarations changed | Yes |
+| RFC ledger integrity (item 9 — interop query update only) | `./le rfc check` exit 0 (`4896 gated MUST-level requirement(s)`, `0 owed`, `0 unit-changed`); `rfc4456`, `rfc9494` resealed; `RFC8212-3-1.json` refreshed on `claude` and approved by independent `ze-test-judge` | Yes |

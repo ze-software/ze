@@ -568,7 +568,7 @@ func TestRIBOwnerExcludedResendRetriesOvertakenReplay(t *testing.T) {
 				rendered, parseErr := opererr.FromRendered(err.Error())
 				require.NoError(t, parseErr)
 				require.Contains(t, rendered.Why(), "new session's initial advertisement")
-				require.Equal(t, "ze show bgp peer 192.0.2.70 detail", rendered.Fix())
+				require.Equal(t, "ze show bgp peer | limit peer 192.0.2.70 | extensive", rendered.Fix())
 			})
 		})
 	})
@@ -749,7 +749,7 @@ func TestRIBOwnerExcludedResendRetriesOvertakenReplay(t *testing.T) {
 				rendered, parseErr := opererr.FromRendered(err.Error())
 				require.NoError(t, parseErr)
 				require.Contains(t, rendered.Why(), "new session's initial advertisement")
-				require.Equal(t, "ze show bgp peer 192.0.2.70 detail", rendered.Fix())
+				require.Equal(t, "ze show bgp peer | limit peer 192.0.2.70 | extensive", rendered.Fix())
 			})
 		})
 	})
@@ -912,7 +912,7 @@ func TestOwnerExcludedResendOperatorErrorPrecedence(t *testing.T) {
 		require.Contains(t, whyLines[0], "new session's initial advertisement")
 		require.Contains(t, whyLines[1], "192.0.2.71")
 		require.Contains(t, whyLines[1], "new session's initial advertisement")
-		require.Equal(t, "ze show bgp peer 192.0.2.70 detail", rendered.Fix())
+		require.Equal(t, "ze show bgp peer | limit peer 192.0.2.70 | extensive", rendered.Fix())
 	})
 
 	t.Run("group_2_capture_refusal_preserves_rib_status_fix", func(t *testing.T) {
