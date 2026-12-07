@@ -210,7 +210,7 @@ func wantAcctLogFields(t *testing.T, lines []map[string]any, code, acctSessID st
 }
 
 // TestAccountingFindingNamesPPPoESession names each accounting finding of a
-// PPPoE session the way `show pppoe session id` takes it (AC-28).
+// PPPoE session the way `show pppoe session | limit id <sid>` takes it (AC-28).
 //
 // VALIDATES: a PPPoE session (eth3, PPPoE session 7) whose counter baseline
 // PPP could not read, accounted against a server that never answers, draws a

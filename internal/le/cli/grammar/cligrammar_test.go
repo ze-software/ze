@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command/grammar"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
@@ -66,6 +67,42 @@ func TestTheRealCheckoutPassesAndWasRead(t *testing.T) {
 	if result.Checked == 0 || result.RootsChecked == 0 || result.DemoScripts == 0 {
 		t.Errorf("the gate checked %d commands, %d roots and %d demo scripts; a zero is a population it never read",
 			result.Checked, result.RootsChecked, result.DemoScripts)
+	}
+}
+
+// VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-1 -- the real
+// checkout carries zero R10 display-selector findings across a non-zero
+// display-command population.
+// PREVENTS: display commands reintroducing mandatory path selectors instead of
+// `| limit <key> <value>`, or R10 silently passing over a zero population.
+func TestTheRealCheckoutHasNoDisplaySelector(t *testing.T) {
+	tree, err := lepath.Root()
+	if err != nil {
+		t.Fatalf("resolve the repository root: %v", err)
+	}
+
+	result, err := Check(tree, DefaultFloor, leProbeRoots())
+	if err != nil {
+		t.Fatalf("the gate could not read this checkout: %v", err)
+	}
+	if result.DisplayCommandsChecked == 0 {
+		t.Fatalf("R10 checked 0 display commands; a zero population proves nothing")
+	}
+
+	var r10 []grammar.Finding
+	for _, finding := range result.Findings {
+		if finding.Rule == grammar.RuleDisplaySelector {
+			r10 = append(r10, finding)
+		}
+	}
+	if len(r10) > 0 {
+		var tb textbuf.Buffer
+		tb.Str("checkout has ").Int(int64(len(r10))).Str(" R10 display-selector finding(s) across ").
+			Int(int64(result.DisplayCommandsChecked)).Str(" checked display commands:\n")
+		for _, finding := range r10 {
+			tb.Str("  ").Str(finding.Command).Str(": ").Str(finding.Message).Byte('\n')
+		}
+		t.Error(tb.String())
 	}
 }
 
@@ -181,7 +218,7 @@ func TestResultIsStructuredData(t *testing.T) {
 	}
 	for _, key := range []string{
 		`"findings"`, `"flag-in-yang"`, `"demo-launch"`, `"exempt-by-category"`,
-		`"commands-checked"`, `"demo-scripts-checked"`, `"roots-checked"`,
+		`"commands-checked"`, `"display-commands-checked"`, `"demo-scripts-checked"`, `"roots-checked"`,
 		`"root-namespace-exempt"`, `"tree-namespace-exempt"`,
 		`"pending-namespace-split"`, `"valid"`,
 		`"flag-findings"`, `"flag-debt"`, `"flag-sets-read"`, `"flag"`, `"rule"`,
@@ -199,9 +236,12 @@ func TestResultIsStructuredData(t *testing.T) {
 // PREVENTS: a failing gate whose page still reads OK, which is what a reader
 // acts on.
 func TestThePageCarriesEachSectionAndItsVerdict(t *testing.T) {
-	clean := Result{Checked: 5, RootsChecked: 2, Exempt: map[string]int{"bridge": 1}, Valid: true}.Text()
+	clean := Result{Checked: 5, DisplayCommandsChecked: 3, RootsChecked: 2, Exempt: map[string]int{"bridge": 1}, Valid: true}.Text()
 	if !strings.Contains(clean, "cli-grammar: OK") {
 		t.Errorf("the clean page does not carry its verdict:\n%s", clean)
+	}
+	if !strings.Contains(clean, "Display commands checked (R10): 3") {
+		t.Errorf("the clean page does not carry its display-command count:\n%s", clean)
 	}
 	if !strings.Contains(clean, "Exempt (bridge): 1") {
 		t.Errorf("the clean page does not carry its exemptions:\n%s", clean)

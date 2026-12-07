@@ -49,12 +49,12 @@ func (l *legacyOnlyAuthorizer) Authorize(string, string, string, bool) bool {
 }
 
 // VALIDATES: FleetDeviceReadTokens builds canonical show-fleet-device tokens.
-// PREVENTS: device-scope projection drifting from the show fleet device name grammar.
+// PREVENTS: device-scope projection drifting from the show fleet device | limit name grammar.
 func TestFleetDeviceReadTokens(t *testing.T) {
 	cmd, args := FleetDeviceReadTokens("edge-01")
 	assert.Equal(t, FleetDeviceReadCommand, cmd)
-	assert.Equal(t, []string{FleetDeviceNameArg, "edge-01"}, args)
-	assert.Equal(t, "show fleet device name edge-01", CanonicalCommand(cmd, args, ""))
+	assert.Equal(t, []string{FleetDevicePipeToken, FleetDeviceLimitOp, FleetDeviceNameArg, "edge-01"}, args)
+	assert.Equal(t, "show fleet device | limit name edge-01", CanonicalCommand(cmd, args, ""))
 }
 
 // VALIDATES: AuthorizeLocalScope reports unsupported and never falls back to Authorize.

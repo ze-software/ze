@@ -399,7 +399,7 @@ func TestControlSendFailureIsRaisedWithItsFixAndClearedWhenASendLands(t *testing
 	clk.now = clk.now.Add(10 * time.Second)
 	send()
 
-	wantFix := "ze show interface name " + req.Interface + " detail"
+	wantFix := "ze show interface | limit name " + req.Interface + " | extensive"
 	if got := strings.Count(log.String(), "level=WARN"); got != 1 {
 		t.Fatalf("%d Warn lines for two refused sends in one window, want 1:\n%s", got, log.String())
 	}

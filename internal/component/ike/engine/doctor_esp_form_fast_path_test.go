@@ -133,7 +133,7 @@ func TestDoctorESPFormFastPath(t *testing.T) {
 				append([]string{"does not serve link wg0 (" + refusedWG.Reason + ")", "Ze's own receiver for bare ESP", bound, "ze-espform, not wg0",
 					"shows the link's type and state"}, peerStep...),
 			},
-			fix: []string{"ze show interface name ppp0 detail", "ze show interface name wg0 detail"},
+			fix: []string{"ze show interface | limit name ppp0 | extensive", "ze show interface | limit name wg0 | extensive"},
 		},
 		{
 			name: "attached, a refused link whose name cannot be pasted",
@@ -159,7 +159,7 @@ func TestDoctorESPFormFastPath(t *testing.T) {
 				{"stopped following new links (the link subscription ended)", "on the 2 links it is attached to"},
 				{"does not serve link ppp0"},
 			},
-			fix: []string{dataplane.ESPFormFixRestart(), "ze show interface name ppp0 detail"},
+			fix: []string{dataplane.ESPFormFixRestart(), "ze show interface | limit name ppp0 | extensive"},
 		},
 		{
 			name: "attached, the firewall could drop ESP",
@@ -919,7 +919,7 @@ func TestESPFormOwnedTableAccept(t *testing.T) {
 				rewritten, "The rule changes only with that state, which the command below shows.",
 			},
 			lacks: []string{"set firewall", "sudo nft", "accept-esp"},
-			fix:   "show firewall ruleset ipsec_source_guard",
+			fix:   "show firewall ruleset | limit name ipsec_source_guard",
 		},
 		{
 			name:  "the firewall component's conntrack helpers",
@@ -930,7 +930,7 @@ func TestESPFormOwnedTableAccept(t *testing.T) {
 				rewritten,
 			},
 			lacks: []string{"set firewall", "sudo nft", "accept-esp"},
-			fix:   "show firewall ruleset conntrack_helpers",
+			fix:   "show firewall ruleset | limit name conntrack_helpers",
 		},
 		{
 			name:  "a table name the config cannot hold",

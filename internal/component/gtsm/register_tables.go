@@ -15,6 +15,6 @@ func init() {
 	firewall.MustReserveTableNames(filterOwner, firewall.TableControl{
 		Plugin:  "gtsm component",
 		Decides: "the BGP peers whose configuration sets the TTL security check (RFC 5082)",
-		Command: "show firewall ruleset gtsm",
+		Command: "show firewall ruleset | limit name gtsm",
 	}, filterTableName)
 }

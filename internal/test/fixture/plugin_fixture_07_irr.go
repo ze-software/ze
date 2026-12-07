@@ -288,18 +288,18 @@ func updateASSet07(ctx context.Context, p *sdk.Plugin, name string) (map[string]
 }
 
 func firewallIRRColdCache07(ctx context.Context, p *sdk.Plugin) error {
-	lan := until07(ctx, p, "show firewall ruleset lan", 50, 100*time.Millisecond, func(r commandResult07) bool { return r.status == statusDone })
+	lan := until07(ctx, p, "show firewall ruleset | limit name lan", 50, 100*time.Millisecond, func(r commandResult07) bool { return r.status == statusDone })
 	if lan.status != statusDone {
 		return fmt.Errorf("lan was not programmed while wan waited: status=%s", lan.status)
 	}
-	if wan := done07(ctx, p, "show firewall ruleset wan"); wan.status == statusDone {
+	if wan := done07(ctx, p, "show firewall ruleset | limit name wan"); wan.status == statusDone {
 		return errors.New("wan was programmed with an unregistered IRR set")
 	}
 	data, err := updateASSet07(ctx, p, "AS-TEST")
 	if err != nil || number07(data["ipv4-count"]) < 1 {
 		return fmt.Errorf("no prefixes cached for AS-TEST: data=%s error=%w", text07(data), err)
 	}
-	wan := until07(ctx, p, "show firewall ruleset wan", 50, 100*time.Millisecond, func(r commandResult07) bool {
+	wan := until07(ctx, p, "show firewall ruleset | limit name wan", 50, 100*time.Millisecond, func(r commandResult07) bool {
 		return r.status == statusDone && strings.Contains(text07(r.data), "from-as-test")
 	})
 	dumped := text07(wan.data)
@@ -393,7 +393,7 @@ func firewallIRRIfaceNoBlackhole07(ctx context.Context, p *sdk.Plugin) error {
 	if err := updateEmptyAnswer07(ctx, p, "AS-TEST"); err != nil {
 		return err
 	}
-	result := done07(ctx, p, "show firewall ruleset irr_iface")
+	result := done07(ctx, p, "show firewall ruleset | limit name irr_iface")
 	if result.status != statusDone || !strings.Contains(text07(result.data), "iface_eth1_v4") {
 		return fmt.Errorf("eth1 lost its accept rule: status=%s data=%s", result.status, text07(result.data))
 	}
@@ -440,7 +440,7 @@ func firewallIRRShow07(ctx context.Context, p *sdk.Plugin) error {
 	if number07(entry["ipv4-count"]) < 1 {
 		return fmt.Errorf("show firewall irr entry AS-TEST lists no ipv4 prefixes: %s", text07(entry))
 	}
-	prefixes := done07(ctx, p, "show firewall irr prefix AS-TEST")
+	prefixes := done07(ctx, p, "show firewall irr prefix | limit name AS-TEST")
 	ipv4 := array07(object07(prefixes.data)["ipv4"])
 	if prefixes.status != statusDone || len(ipv4) < 1 {
 		return fmt.Errorf("show firewall irr prefix missing ipv4: status=%s data=%s", prefixes.status, text07(prefixes.data))
@@ -463,7 +463,7 @@ func firewallIRRTableTermCommit07(ctx context.Context, p *sdk.Plugin) error {
 	if !Poll(ctx, 200, 100*time.Millisecond, func() bool { _, err := os.Stat("reload.done"); return err == nil }) {
 		return errors.New("reload trigger never created reload.done marker")
 	}
-	result := until07(ctx, p, "show firewall ruleset wan", 100, 100*time.Millisecond, func(r commandResult07) bool {
+	result := until07(ctx, p, "show firewall ruleset | limit name wan", 100, 100*time.Millisecond, func(r commandResult07) bool {
 		return r.status == statusDone && strings.Contains(text07(r.data), "from-v4only_v6")
 	})
 	dumped := text07(result.data)

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,7 +12,24 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
+
+type dataCatAuthPolicy struct{ edit bool }
+
+func (p dataCatAuthPolicy) Authorize(_, _, _ string, readOnly bool) bool {
+	if readOnly {
+		return true
+	}
+	return p.edit
+}
+
+func dataCatPipeArgs(key string, extra ...string) command.ValidatedArgs {
+	return commandtest.Args(extra...).WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{keywordKey, key}},
+	})
+}
 
 // captureCatStdio runs fn with stdout and stderr redirected to pipes and
 // answers its exit code and what it wrote to each. Not safe for parallel tests.
@@ -70,7 +88,7 @@ func TestShowDataCatAnswersTheStoredBytes(t *testing.T) {
 
 	var answer command.LocalAnswer
 	_, stdout, stderr := captureCatStdio(t, func() int {
-		answer = dataCat(commandtest.Args("--path", path, "meta/blob"))
+		answer = dataCat(dataCatPipeArgs("meta/blob", "--path", path))
 		return 0
 	})
 	if stdout != "" || stderr != "" {
@@ -87,10 +105,15 @@ func TestShowDataCatAnswersTheStoredBytes(t *testing.T) {
 	}
 
 	usage := dataCat(commandtest.Args("--path", path))
-	if usage.Payload != nil || usage.Code != 1 || usage.Diagnostic != "usage: ze data cat <key>\n" {
-		t.Errorf("cat with no key = %+v; want the usage line and code 1", usage)
+	if usage.Payload != nil || usage.Code != 1 || !strings.Contains(usage.Diagnostic, showDataCatFix) {
+		t.Errorf("cat with no key = %+v; want refusal naming %q and code 1", usage, showDataCatFix)
 	}
-	missing := dataCat(commandtest.Args("--path", path, "meta/absent"))
+	oldForm := dataCat(commandtest.Args("--path", path, "meta/blob"))
+	if oldForm.Payload != nil || oldForm.Code != 1 || !strings.Contains(oldForm.Diagnostic, "unexpected argument") ||
+		!strings.Contains(oldForm.Diagnostic, showDataCatFix) {
+		t.Errorf("old positional form = %+v; want refusal naming %q and code 1", oldForm, showDataCatFix)
+	}
+	missing := dataCat(dataCatPipeArgs("meta/absent", "--path", path))
 	if missing.Payload != nil || missing.Code != 2 || len(missing.Diagnostic) < len("error: ") ||
 		missing.Diagnostic[:len("error: ")] != "error: " {
 		t.Errorf("cat of a missing key = %+v; want an error line and code 2", missing)
@@ -120,7 +143,7 @@ func TestShowDataCatBoundedOnDaemonRoute(t *testing.T) {
 	}
 	path := filepath.Join(dir, "database")
 
-	remote := command.AnswerRemote(dataCat, commandtest.Args("--path", path, "meta/large"))
+	remote := command.AnswerRemote(dataCat, dataCatPipeArgs("meta/large", "--path", path))
 	if remote.Payload != nil || remote.Code == 0 {
 		t.Fatalf("daemon route answered code %d with a payload %T, want a refusal", remote.Code, remote.Payload)
 	}
@@ -130,9 +153,57 @@ func TestShowDataCatBoundedOnDaemonRoute(t *testing.T) {
 		}
 	}
 
-	local := command.AnswerLocal(dataCat, commandtest.Args("--path", path, "meta/large"))
+	local := command.AnswerLocal(dataCat, dataCatPipeArgs("meta/large", "--path", path))
 	blob, isBlob := local.Payload.(command.Blob)
 	if !isBlob || len(blob) != len(large) || local.Code != 0 {
 		t.Errorf("local route answered code %d and %d bytes, want the whole value", local.Code, len(blob))
+	}
+}
+
+// TestShowDataCatPipeRegistrationAndNotReadOnly proves `show data cat`
+// declares `| limit key <key>`, refuses conflicting keys and unknown pipe ops,
+// and preserves NotReadOnly edit authorization on the daemon dispatcher.
+func TestShowDataCatPipeRegistrationAndNotReadOnly(t *testing.T) {
+	filters := command.PipeFiltersForCommand(cmdShowDataCat)
+	if len(filters) != 1 || filters[0].Name != pipeOpLimit || filters[0].Argument != command.ArgText ||
+		len(filters[0].Keys) != 1 || filters[0].Keys[0] != keywordKey {
+		t.Fatalf("PipeFiltersForCommand(%q) = %+v; want single limit filter with key %q", cmdShowDataCat, filters, keywordKey)
+	}
+
+	conflict := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{keywordKey, "meta/a"}},
+		{Name: pipeOpLimit, Args: []string{keywordKey, "meta/b"}},
+	})
+	conflictAns := dataCat(conflict)
+	if conflictAns.Payload != nil || conflictAns.Code != 1 || !strings.Contains(conflictAns.Diagnostic, "conflicting storage keys") {
+		t.Errorf("conflicting keys = %+v; want conflict refusal", conflictAns)
+	}
+
+	badOp := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: "other", Args: []string{"x"}}})
+	badOpAns := dataCat(badOp)
+	if badOpAns.Payload != nil || badOpAns.Code != 1 || !strings.Contains(badOpAns.Diagnostic, "unknown pipe operation other") {
+		t.Errorf("unknown pipe op = %+v; want unknown op refusal", badOpAns)
+	}
+
+	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Stop)
+
+	deniedResp, deniedErr := srv.Dispatcher().Dispatch(&pluginserver.CommandContext{
+		Server: srv, Username: "reader", Authorizer: dataCatAuthPolicy{edit: false},
+		RequestContext: t.Context(), Sender: plugin.OperatorSender(),
+	}, "show data cat | limit key meta/blob")
+	if deniedErr == nil || deniedResp == nil || deniedResp.Status != plugin.StatusError || deniedResp.Data != nil {
+		t.Fatalf("read-only dispatch = (%+v, %v); want ErrUnauthorized with no data", deniedResp, deniedErr)
+	}
+
+	editResp, editErr := srv.Dispatcher().Dispatch(&pluginserver.CommandContext{
+		Server: srv, Username: "editor", Authorizer: dataCatAuthPolicy{edit: true},
+		RequestContext: t.Context(), Sender: plugin.OperatorSender(),
+	}, "show data cat")
+	if errors.Is(editErr, pluginserver.ErrUnauthorized) || editResp == nil || editResp.Status != plugin.StatusError || !strings.Contains(editResp.Error, showDataCatFix) {
+		t.Fatalf("edit-authorized bare dispatch = (%+v, %v); want handler refusal naming %q", editResp, editErr, showDataCatFix)
 	}
 }

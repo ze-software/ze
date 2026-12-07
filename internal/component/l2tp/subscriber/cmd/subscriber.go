@@ -5,42 +5,86 @@ package cmd
 import (
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	_ "github.com/ze-software/ze/internal/component/l2tp/subscriber/cmd/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/show"
-
-	"github.com/ze-software/ze/internal/component/command"
-	_ "github.com/ze-software/ze/internal/component/l2tp/subscriber/cmd/yang"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-var errRegistryUnavailable = errors.New("subscriber: registry not available")
+const (
+	pipeOpLimit     = "limit"
+	pipeOpExtensive = "extensive"
+	limitKeyID      = "id"
+
+	cmdShowSubscriber      = "show subscriber"
+	enrichSubscriberDetail = "show subscriber detail"
+	fixShowSubscriber      = "show subscriber | limit id <id> | extensive"
+)
 
 func init() {
+	command.RegisterPipeFilters(
+		[]string{cmdShowSubscriber},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Narrow subscriber sessions by subscriber ID",
+			Argument:    command.ArgText,
+			Keys:        []string{limitKeyID},
+		},
+		command.PipeFilter{
+			Name:        pipeOpExtensive,
+			Description: "Show full detail for subscriber sessions",
+			Argument:    command.ArgNone,
+		},
+	)
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:subscriber-summary", Handler: handleSummary},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:subscriber-detail", Handler: handleDetail},
 	)
 }
 
-func handleSummary(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleSummary(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"unexpected positional arguments for show subscriber",
+			"narrow by session ID with | limit id <id> and request full detail with | extensive",
+			fixShowSubscriber,
+		)), nil
+	}
 	svc := subscriber.LookupService()
 	if svc == nil {
-		return errResponse(errRegistryUnavailable), nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"subscriber: registry not available",
+			"the subscriber subsystem is not running in this daemon",
+			"show status",
+		)), nil
 	}
+
+	ops := validated.PipeOperations()
+	extensive := command.HasPipeOperation(ops, pipeOpExtensive)
+	ids := command.PipeKeyValues(ops, pipeOpLimit, limitKeyID)
+	if len(ids) > 1 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"subscriber: multiple session IDs supplied",
+			"show subscriber | limit id narrows to one subscriber session at a time",
+			"show subscriber | limit id <id>",
+		)), nil
+	}
+	if len(ids) == 1 {
+		return subscriberByID(svc, ids[0], extensive)
+	}
+
 	counts := svc.Registry.Count()
 	sessions := svc.Registry.All()
 
 	out := make([]map[string]any, 0, len(sessions))
 	for i := range sessions {
-		m := sessionBrief(&sessions[i])
-		show.EnrichBrief("show subscriber", m)
-		out = append(out, m)
+		out = append(out, renderSubscriber(&sessions[i], extensive))
 	}
 
 	payload := map[string]any{
@@ -52,29 +96,28 @@ func handleSummary(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*pl
 	return jsonResponse("subscriber summary", payload)
 }
 
-func handleDetail(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	svc := subscriber.LookupService()
-	if svc == nil {
-		return errResponse(errRegistryUnavailable), nil
-	}
-	id := ""
-	if ctx != nil {
-		id = ctx.Selector("id")
-	}
-	if id == "" && len(args) > 0 {
-		id = args[0]
-	}
-	if id == "" {
-		return errResponse(errors.New("usage: show subscriber id <id> detail")), nil
-	}
+func subscriberByID(svc *subscriber.Service, id string, extensive bool) (*plugin.Response, error) {
 	sess, ok := svc.Registry.Get(id)
 	if !ok {
-		return errResponse(fmt.Errorf("subscriber: session %q not found", id)), nil
+		var tb textbuf.Buffer
+		return plugin.OperatorErrorResponse(opererr.New(
+			tb.Str("subscriber: session ").Quoted(id).Str(" not found").String(),
+			"no active subscriber session matches this ID",
+			cmdShowSubscriber,
+		)), nil
 	}
-	detail := sessionFull(&sess)
-	show.Enrich("show subscriber detail", detail)
-	return jsonResponse("subscriber detail", detail)
+	return jsonResponse("subscriber detail", renderSubscriber(&sess, extensive))
+}
+
+func renderSubscriber(s *subscriber.Session, extensive bool) map[string]any {
+	if extensive {
+		detail := sessionFull(s)
+		show.Enrich(enrichSubscriberDetail, detail)
+		return detail
+	}
+	brief := sessionBrief(s)
+	show.EnrichBrief(cmdShowSubscriber, brief)
+	return brief
 }
 
 func sessionBrief(s *subscriber.Session) map[string]any {
@@ -180,8 +223,4 @@ func jsonResponse(_ string, payload any) (*plugin.Response, error) {
 		return nil, err
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.RawJSON(data)}, nil
-}
-
-func errResponse(err error) *plugin.Response {
-	return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}
 }

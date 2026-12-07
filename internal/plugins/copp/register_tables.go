@@ -15,6 +15,6 @@ func init() {
 	firewall.MustReserveTableNames("copp", firewall.TableControl{
 		Plugin:  "copp plugin",
 		Decides: "the control-plane-protection section of the configuration",
-		Command: "show firewall ruleset copp",
+		Command: "show firewall ruleset | limit name copp",
 	}, coppTableName)
 }

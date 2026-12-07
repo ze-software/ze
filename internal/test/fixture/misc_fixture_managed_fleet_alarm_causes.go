@@ -25,7 +25,7 @@ const (
 )
 
 // alarmCauseHistoryEvent decodes the CLI JSON contract of one event row from
-// `show fleet alarm history device <name> | json compact`, including the
+// `show fleet alarm history | limit name <name> | json compact`, including the
 // derived cause-overlap fields.
 type alarmCauseHistoryEvent struct {
 	ID            string    `json:"id"`
@@ -41,7 +41,7 @@ type alarmCauseHistoryEvent struct {
 }
 
 // alarmCauseHistoryPage decodes the CLI JSON envelope returned by
-// `show fleet alarm history device <name> | json compact`.
+// `show fleet alarm history | limit name <name> | json compact`.
 type alarmCauseHistoryPage struct {
 	Device string                   `json:"device"`
 	Events []alarmCauseHistoryEvent `json:"events"`

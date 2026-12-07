@@ -1,5 +1,5 @@
 // Design: docs/architecture/fleet-config.md -- the hub's resolution of a managed client that holds
-// Design: docs/architecture/api/commands.md -- show fleet divergence name, update fleet divergence name adopt, request fleet divergence name revert
+// Design: docs/architecture/api/commands.md -- show fleet divergence, update fleet divergence name adopt, request fleet divergence name revert
 // Related: register.go -- registers the four commands, their shapes and column order
 // Related: cmd_fleet.go -- FleetTarget, the device-side target this one copies
 // Related: cmd_divergence_show.go -- the two shows: the held copies, both hashes and the masked diff
@@ -7,7 +7,7 @@
 // The four fleet divergence commands run on a hub. A managed client that holds
 // uploads the configuration it runs, and the hub keeps it as that client's held
 // copy under meta/config/client-<name>.conf/held. `show fleet divergence list`
-// and `show fleet divergence name <client>` read those copies from the store,
+// and `show fleet divergence | limit name <client>` read those copies from the store,
 // so any `ze` process answers them, and the daemon serves the same handlers
 // under the same paths, asked first by the local route because only the
 // daemon knows which clients its server serves. `update fleet divergence name <client> adopt version
@@ -51,13 +51,13 @@ import (
 )
 
 // The four commands as they are registered: the paths they are registered and
-// answered under. The client is named by its selector keyword before the
-// action (`... divergence name <client> adopt`), so each path but the list's
-// carries the keyword name, and no path but the list's is a command an
-// operator types: a refusal names the command as typed (divergenceCommandOf).
+// answered under. Adopt and revert are action commands that keep the client's
+// selector keyword before the action (`... divergence name <client> adopt`),
+// so a refusal names the action as typed (divergenceCommandOf). The display
+// show narrows via `| limit name <client>` (divergenceShowCommand).
 const (
 	pathDivergenceList   = "show fleet divergence list"
-	pathDivergenceShow   = "show fleet divergence name"
+	pathDivergenceShow   = "show fleet divergence"
 	pathDivergenceAdopt  = "update fleet divergence name adopt"
 	pathDivergenceRevert = "request fleet divergence name revert"
 )
@@ -687,21 +687,27 @@ func adoptProblem(client string) string {
 // divergenceShowCommand is the show of client, as an operator types it: the
 // fix of a refusal whose answer that show gives.
 func divergenceShowCommand(client string) string {
-	return divergenceCommandOf(pathDivergenceShow, client)
+	var line textbuf.Buffer
+	line.Str(pathDivergenceShow).Str(" | ").Str(pipeOpLimit).Byte(' ').Str(leafDivergenceName).Byte(' ')
+	if client == "" {
+		line.Str(placeholderClient)
+	} else {
+		command.WriteInvocationValue(&line, client)
+	}
+	return line.String()
 }
 
 // placeholderClient stands for the client in a command written for a line
 // that named none.
 const placeholderClient = "<client>"
 
-// divergenceCommandOf is a divergence command of client as an operator types
-// it, without its hashes: path, the registered path of the show, the adopt or
-// the revert, with the client written after its name keyword, as `request
-// fleet divergence name edge-01 revert`. It is the one writer of the problem
-// line of every refusal of those commands, and of the line the local route
-// sends the daemon. An empty client is written as placeholderClient, for the
-// refusal of a line that named none. path MUST hold the name keyword, as the
-// three paths do.
+// divergenceCommandOf is an action divergence command of client as an operator
+// types it, without its hashes: path, the registered path of adopt or revert,
+// with the client written after its name keyword, as `request fleet divergence
+// name edge-01 revert`. It is the one writer of the problem line of every
+// refusal of those commands, and of the line the local route sends the daemon.
+// An empty client is written as placeholderClient, for the refusal of a line
+// that named none. path MUST hold the name keyword, as adopt and revert do.
 func divergenceCommandOf(path, client string) string {
 	selector, action, _ := strings.Cut(path, " "+leafDivergenceName)
 	var line textbuf.Buffer

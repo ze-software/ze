@@ -101,25 +101,12 @@ is not drift.";
 
                 container peer {
                     config false;
-                    description "This is the IKE layer, so it reports the negotiation and the authentication rather
-                                 than the traffic selectors the kernel enforces.";
-                    ze:help "IPsec peer detail.";
-
-                    container name {
-                        config false;
-                        ze:command "ze-ike:show-vpn-ipsec-peer";
-                        description "Returns IKE SA state, all child SAs with
-traffic selectors, and byte counts.";
-                        ze:help "Show full detail for one IPsec peer.";
-                        leaf name {
-                            type string;
-                            mandatory true;
-                            description "The value is the key of a site-to-site peer entry, at most 255
-characters. Ze returns every IKE SA that peer holds, and answers 'peer not found' when
-none is up.";
-                            ze:help "Configured IPsec peer name.";
-                        }
-                    }
+                    ze:command "ze-ike:show-vpn-ipsec-peer";
+                    description "This is the IKE layer, so it reports the negotiation and the
+authentication rather than the traffic selectors the kernel enforces. Without a pipe
+filter, lists every active IPsec peer with its IKE SAs and child SAs. Narrow to one
+peer with 'show vpn ipsec peer | limit name <name>'.";
+                    ze:help "Show IPsec peer detail.";
                 }
             }
         }

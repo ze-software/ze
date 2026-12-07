@@ -412,7 +412,7 @@ func (r *raSendReporter) failed(ctx context.Context, err error) {
 		return
 	}
 	r.lastErr = reason
-	fix := "ze show interface name " + r.ifaceName + " detail; ze show doctor"
+	fix := "ze show interface | limit name " + r.ifaceName + " | extensive; ze show doctor"
 	r.log.Warn("iface-ra: could not send Router Advertisement; hosts on the link may miss SLAAC or default-router updates",
 		"iface", r.ifaceName, "error", err, "fix", fix, "code", codeDoctorIfaceRASend)
 	report.RaiseErrorFixOnce(reportSourceIface, codeDoctorIfaceRASend, r.ifaceName,

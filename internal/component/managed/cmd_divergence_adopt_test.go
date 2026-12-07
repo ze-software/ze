@@ -197,7 +197,7 @@ func TestAdoptRefusesStaleHash(t *testing.T) {
 	_, refusal := adoptHeld(store, servesDivergenceClient, divergenceClient, seen)
 	require.NotNil(t, refusal, "an adopt of version %s was accepted", seen)
 	assert.Contains(t, refusal.Why(), fleet.VersionHash([]byte(adoptHeldConfig)), "the refusal names the copy's hash")
-	assert.Equal(t, "show fleet divergence name "+divergenceClient, refusal.Fix())
+	assert.Equal(t, divergenceShowCommand(divergenceClient), refusal.Fix())
 	requireAdoptUnchanged(t, store)
 }
 

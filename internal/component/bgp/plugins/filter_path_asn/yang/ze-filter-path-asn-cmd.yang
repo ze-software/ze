@@ -22,23 +22,9 @@ module ze-filter-path-asn-cmd {
                 description "Lists each configured reject-asn list with every ASN it holds, the
 effective position set for that ASN, the network the curated table
 names for it, and how many peers name the list on import and on
-export. An ASN the curated table does not know prints with no
-annotation.";
-                ze:help "Show every reject-asn list.";
-
-                container name {
-                    config false;
-                    ze:command "ze-bgp:show-reject-asn-name";
-                    description "The same answer for a single list, for a config that holds many.";
-                    ze:help "Show one reject-asn list.";
-                    leaf name {
-                        type string;
-                        mandatory true;
-                        description "The name of one configured reject-asn list. A name no list carries is
-refused, and the answer names the missing list.";
-                        ze:help "Reject-ASN list name";
-                    }
-                }
+export. Narrow to one list with 'show bgp reject-asn | limit name <name>'.
+An ASN the curated table does not know prints with no annotation.";
+                ze:help "Show reject-asn lists.";
 
                 container known {
                     config false;

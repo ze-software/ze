@@ -41,7 +41,7 @@ func mcpText(t *testing.T, result map[string]any) string {
 //
 // VALIDATES: AC-15, goal 4. `request support archive module version` through
 // the MCP tool path is answered by the daemon: the archive goes into the
-// daemon's store and the answer names its key and size; `show data cat <key>`
+// daemon's store and the answer names its key and size; `show data cat | limit key <key>`
 // through the same MCP caller answers exactly the stored bytes (a tar.gz,
 // carried base64 because it is not UTF-8). `--output` through MCP is refused
 // and names --output.
@@ -98,7 +98,7 @@ func TestMCPSupportArchiveRoundTrip(t *testing.T) {
 		t.Fatalf("store holds nothing under %q: found=%v err=%v", manifest.ArchiveKey, found, err)
 	}
 
-	catted := mcpText(t, runner.run("show data cat "+manifest.ArchiveKey))
+	catted := mcpText(t, runner.run("show data cat | limit key "+manifest.ArchiveKey))
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(catted), &envelope); err != nil {
 		t.Fatalf("show data cat answer is not JSON: %v\n%.200s", err, catted)

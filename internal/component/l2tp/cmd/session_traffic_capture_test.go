@@ -48,7 +48,7 @@ func TestSessionTrafficPreservesCounterAvailability(t *testing.T) {
 			}}
 			service := &cqmCommandService{fakeService: &fakeService{}, captured: capture}
 			publishFake(t, service)
-			response, err := handleSessionTraffic(nil, commandtest.Args("7"))
+			response, err := handleSessionTraffic(nil, limitIDArgs("7"))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, response.Status, response.Error)
 			require.Equal(t, 1, capture.counterReads)
@@ -102,7 +102,7 @@ func TestSessionTrafficInventoryKeepsOriginalCapturesAndSurvivors(t *testing.T) 
 	}
 	service.snapshot = l2tp.Snapshot{SessionCount: 2, Tunnels: []l2tp.TunnelSnapshot{{LocalTID: 17, Sessions: rows}}}
 	publishFake(t, service)
-	response, err := handleSessionTraffic(nil, commandtest.Args("all"))
+	response, err := handleSessionTraffic(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.Equal(t, []l2tp.SessionSelector{
 		{SID: 7, TID: 17, Listener: rows[0].Listener, Birth: rows[0].Birth},

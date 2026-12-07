@@ -3,11 +3,13 @@
 package firewallnft
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -33,14 +35,18 @@ func TestShowFirewall_RegisteredWireMethods(t *testing.T) {
 	}
 }
 
-// VALIDATES: show firewall ruleset without a name is a usage error, not a silent full dump.
+// VALIDATES: show firewall ruleset refuses missing limit value and retired positional arguments.
 func TestHandleShowFirewallRuleset_MissingArg(t *testing.T) {
-	resp, err := handleShowFirewallRuleset(nil, commandtest.Args())
+	line, err := command.ReadDispatchLine("show firewall ruleset | limit name")
+	require.NoError(t, err)
+	require.Error(t, line.ResidualRefusal())
+	assert.Contains(t, line.ResidualRefusal().Error(), "limit")
+
+	resp, err := handleShowFirewallRuleset(nil, commandtest.Args("wan"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
-	msg := resp.Error
-	assert.Contains(t, msg, "usage")
+	assert.Contains(t, resp.Error, "| limit name")
 }
 
 // VALIDATES: reject clearly under exact-or-reject when the firewall plugin is idle.
@@ -51,12 +57,92 @@ func TestHandleShowFirewallRuleset_NoBackend(t *testing.T) {
 			t.Fatalf("close previous backend: %v", err)
 		}
 	}
-	resp, err := handleShowFirewallRuleset(nil, commandtest.Args("wan"))
+	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{keyName, "wan"}},
+	})
+	resp, err := handleShowFirewallRuleset(nil, args)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	msg := resp.Error
 	assert.Contains(t, msg, "no backend")
+}
+
+type stubRulesetBackend struct {
+	firewall.Backend
+	counters map[string][]firewall.ChainCounters
+}
+
+func (s *stubRulesetBackend) GetCounters(tableName string) ([]firewall.ChainCounters, error) {
+	return s.counters[tableName], nil
+}
+
+// VALIDATES: `show firewall ruleset` registers `| limit name <name>`, answers
+// every applied table when bare, narrows server-side to one table on `| limit name`,
+// and refuses unknown keys, unknown tables, and retired positional forms.
+// PREVENTS: Class K display-selector regressions on firewall rulesets.
+func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+	filters := command.PipeFiltersForCommand(showFirewallRulesetCommand)
+	require.Len(t, filters, 1)
+	assert.Equal(t, pipeOpLimit, filters[0].Name)
+	assert.Equal(t, command.ArgText, filters[0].Argument)
+	assert.Equal(t, []string{keyName}, filters[0].Keys)
+
+	line, err := command.ReadDispatchLine("show firewall ruleset | limit name wan")
+	require.NoError(t, err)
+	require.Len(t, line.DeclaredOperations(), 1)
+	assert.True(t, slices.Equal(line.DeclaredOperations()[0].Args, []string{keyName, "wan"}))
+
+	badLine, err := command.ReadDispatchLine("show firewall ruleset | limit bogus wan")
+	require.NoError(t, err)
+	require.Error(t, badLine.ResidualRefusal())
+
+	stub := &stubRulesetBackend{
+		counters: map[string][]firewall.ChainCounters{
+			"ze_wan": {{Chain: "in", Terms: []firewall.TermCounter{{Name: "allow", Packets: 7, Bytes: 420}}}},
+			"ze_lan": {{Chain: "in", Terms: []firewall.TermCounter{{Name: "drop", Packets: 2, Bytes: 120}}}},
+		},
+	}
+	prevBackendFn := rulesetBackend
+	rulesetBackend = func() (firewall.Backend, string) { return stub, backendName }
+	t.Cleanup(func() { rulesetBackend = prevBackendFn })
+
+	firewall.StoreLastApplied([]firewall.Table{
+		{Name: "ze_wan", Family: firewall.FamilyInet, Chains: []firewall.Chain{{Name: "in", IsBase: true, Terms: []firewall.Term{{Name: "allow"}}}}},
+		{Name: "ze_lan", Family: firewall.FamilyInet, Chains: []firewall.Chain{{Name: "in", IsBase: true, Terms: []firewall.Term{{Name: "drop"}}}}},
+	})
+	t.Cleanup(func() { firewall.StoreLastApplied(nil) })
+
+	// Bare returns all applied tables in deterministic order.
+	bareResp, err := handleShowFirewallRuleset(nil, commandtest.Args())
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, bareResp.Status)
+	bareMap, ok := bareResp.Data.(plugin.Map)
+	require.True(t, ok)
+	tables, ok := bareMap["tables"].([]map[string]any)
+	require.True(t, ok)
+	require.Len(t, tables, 2)
+	assert.Equal(t, "lan", tables[0]["table"])
+	assert.Equal(t, "wan", tables[1]["table"])
+
+	// Narrowed returns single table object with counters.
+	narrowResp, err := handleShowFirewallRuleset(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{keyName, "wan"}},
+	}))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, narrowResp.Status)
+	narrowMap, ok := narrowResp.Data.(plugin.Map)
+	require.True(t, ok)
+	assert.Equal(t, "wan", narrowMap["table"])
+
+	// Unknown table name refuses with valid tables listed.
+	missingResp, err := handleShowFirewallRuleset(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{keyName, "nope"}},
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, missingResp.Status)
+	assert.Contains(t, missingResp.Error, "nope")
+	assert.Contains(t, missingResp.Error, "wan")
 }
 
 // VALIDATES: consistent `groups: []` envelope when the daemon is idle.

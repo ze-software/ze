@@ -16,12 +16,19 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/zefs"
 )
+
+func limitCertNameArgs(name string, tokens ...string) command.ValidatedArgs {
+	return commandtest.Args(tokens...).WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, name}},
+	})
+}
 
 // exportedRoot runs the export handler and returns the payload it answered,
 // failing the test on any status other than done.
@@ -233,7 +240,7 @@ func TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput(t *testing.T) {
 	})
 
 	t.Run("missing confirm refuses with zero private-key bytes", func(t *testing.T) {
-		resp, err := handleShowPKICertificateBundlePEM(nil, commandtest.Args("dev-1"))
+		resp, err := handleShowPKICertificateBundlePEM(nil, limitCertNameArgs("dev-1"))
 		if err != nil {
 			t.Fatalf("handleShowPKICertificateBundlePEM returned unexpected error: %v", err)
 		}
@@ -246,6 +253,9 @@ func TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput(t *testing.T) {
 		if !strings.Contains(strings.ToLower(resp.Error), "confirm") {
 			t.Errorf("refusal error %q does not name confirm", resp.Error)
 		}
+		if !strings.Contains(resp.Error, "fix: show pki certificate bundle pem confirm | limit name dev-1") {
+			t.Errorf("refusal error %q does not give updated pipe limit fix", resp.Error)
+		}
 		if strings.Contains(resp.Error, pemBlockPrivateKey) {
 			t.Errorf("refusal error leaked private-key marker: %q", resp.Error)
 		}
@@ -253,15 +263,16 @@ func TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput(t *testing.T) {
 
 	t.Run("confirmed call returns certificate before PKCS#8 private key", func(t *testing.T) {
 		defs := []command.ArgDef{
-			commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true})),
 			commandtest.Must(command.NewFlagArg("confirm", command.ArgOptions{Mandatory: true})),
 		}
-		validated, valErr := command.ValidateArgs([]string{"confirm"}, defs, map[string]string{"name": "dev-1"})
+		validated, valErr := command.ValidateArgs([]string{"confirm"}, defs, nil)
 		if valErr != nil {
 			t.Fatalf("ValidateArgs: %v", valErr)
 		}
-		ctx := &pluginserver.CommandContext{Selectors: map[string]string{"name": "dev-1"}}
-		resp, err := handleShowPKICertificateBundlePEM(ctx, validated)
+		validated = validated.WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyName, "dev-1"}},
+		})
+		resp, err := handleShowPKICertificateBundlePEM(nil, validated)
 		if err != nil {
 			t.Fatalf("handleShowPKICertificateBundlePEM: %v", err)
 		}
@@ -290,7 +301,7 @@ func TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput(t *testing.T) {
 	})
 
 	t.Run("certificate-only pem remains unguarded and omits private key", func(t *testing.T) {
-		resp, err := handleShowPKICertificatePEM(nil, commandtest.Args("dev-1"))
+		resp, err := handleShowPKICertificatePEM(nil, limitCertNameArgs("dev-1"))
 		if err != nil {
 			t.Fatalf("handleShowPKICertificatePEM: %v", err)
 		}
@@ -307,6 +318,149 @@ func TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput(t *testing.T) {
 		}
 		if strings.Contains(pemText, pemBlockPrivateKey) {
 			t.Error("cert-only pem must never contain a private key")
+		}
+	})
+}
+
+// TestClassKDisplayCommandsLimitByKey proves the four PKI certificate display
+// commands declare `| limit name <name>`, keep mandatory `confirm` and explicit
+// authorization metadata on bundle export, require `| limit name <name>`, and
+// refuse retired `show pki certificate name <n>` path forms.
+//
+// VALIDATES: Class K nodes #7-#10 (`show pki certificate`, `pem`,
+// `bundle pem confirm`, `fingerprint`).
+// PREVENTS: losing the `confirm` / `NotReadOnly` / `RequireExplicitAuthz` /
+// `ActionPKIPrivateKeyExport` security boundary, leaking `limit` onto sibling
+// PKI commands, or accepting retired `name <n>` path tokens.
+func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+	converted := []string{
+		cmdPKICertificate,
+		cmdPKICertificatePEM,
+		cmdPKICertificateBundlePEM,
+		cmdPKICertificateFingerprint,
+	}
+	for _, path := range converted {
+		filters := command.PipeFiltersForCommand(path)
+		if len(filters) != 1 || filters[0].Name != pipeOpLimit || filters[0].Argument != command.ArgText || len(filters[0].Keys) != 1 || filters[0].Keys[0] != limitKeyName {
+			t.Fatalf("PipeFiltersForCommand(%q) = %+v, want single limit(name) filter", path, filters)
+		}
+	}
+	for _, sibling := range []string{"show pki certificates", "show pki local-ca pem"} {
+		if filters := command.PipeFiltersForCommand(sibling); len(filters) != 0 {
+			t.Fatalf("PipeFiltersForCommand(%q) = %+v, want none", sibling, filters)
+		}
+	}
+
+	t.Run("YANG command tree removes name container and preserves confirm on bundle pem", func(t *testing.T) {
+		schema, err := configyang.DefaultLoader()
+		if err != nil {
+			t.Fatalf("DefaultLoader: %v", err)
+		}
+		tree := configyang.BuildCommandTree(schema)
+		if retired := command.FindNode(tree, []string{"show", "pki", "certificate", "name"}); retired != nil {
+			t.Fatalf("retired show pki certificate name node still exists: %+v", retired)
+		}
+		for _, tc := range []struct {
+			path     []string
+			wire     string
+			wantDefs int
+		}{
+			{[]string{"show", "pki", "certificate"}, "ze-pki:show-certificate", 0},
+			{[]string{"show", "pki", "certificate", "pem"}, "ze-pki:show-certificate-pem", 0},
+			{[]string{"show", "pki", "certificate", "bundle", "pem"}, "ze-pki:show-certificate-bundle-pem", 1},
+			{[]string{"show", "pki", "certificate", "fingerprint"}, "ze-pki:show-certificate-fingerprint", 0},
+		} {
+			node := command.FindNode(tree, tc.path)
+			if node == nil {
+				t.Fatalf("missing command node %v", tc.path)
+			}
+			if node.WireMethod != tc.wire {
+				t.Errorf("%v WireMethod = %q, want %q", tc.path, node.WireMethod, tc.wire)
+			}
+			if len(node.ArgDefs) != tc.wantDefs {
+				t.Errorf("%v ArgDefs len = %d, want %d", tc.path, len(node.ArgDefs), tc.wantDefs)
+			}
+		}
+		bundleNode := command.FindNode(tree, []string{"show", "pki", "certificate", "bundle", "pem"})
+		if bundleNode.ArgDefs[0].Name() != flagConfirm || !bundleNode.ArgDefs[0].Mandatory() || bundleNode.ArgDefs[0].Kind() != command.ArgFlag {
+			t.Fatalf("bundle pem ArgDefs[0] = %+v, want mandatory confirm flag", bundleNode.ArgDefs[0])
+		}
+	})
+
+	cfg := testPKIConfig(t)
+	if err := Load(cfg); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	t.Run("bare calls refuse with limit name fix", func(t *testing.T) {
+		confirmDefs := []command.ArgDef{
+			commandtest.Must(command.NewFlagArg(flagConfirm, command.ArgOptions{Mandatory: true})),
+		}
+		confirmedBare, err := command.ValidateArgs([]string{flagConfirm}, confirmDefs, nil)
+		if err != nil {
+			t.Fatalf("ValidateArgs(confirm): %v", err)
+		}
+
+		for _, tc := range []struct {
+			name    string
+			handler pluginserver.Handler
+			args    command.ValidatedArgs
+			wantFix string
+		}{
+			{"detail", handleShowPKICertificate, commandtest.Args(), fixPKICertificate},
+			{"pem", handleShowPKICertificatePEM, commandtest.Args(), fixPKICertificatePEM},
+			{"bundle-pem-confirmed", handleShowPKICertificateBundlePEM, confirmedBare, fixPKICertificateBundlePEM},
+			{"fingerprint", handleShowPKICertificateFingerprint, commandtest.Args(), fixPKICertificateFingerprint},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				resp, callErr := tc.handler(nil, tc.args)
+				if callErr != nil {
+					t.Fatalf("handler error: %v", callErr)
+				}
+				if resp.Status != plugin.StatusError {
+					t.Fatalf("status = %v, want error", resp.Status)
+				}
+				if !strings.Contains(resp.Error, "fix: "+tc.wantFix) {
+					t.Errorf("error %q missing fix %q", resp.Error, tc.wantFix)
+				}
+			})
+		}
+	})
+
+	t.Run("retired name positional tokens are refused", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			handler pluginserver.Handler
+			tokens  []string
+		}{
+			{"detail", handleShowPKICertificate, []string{"name", "dev-1"}},
+			{"pem", handleShowPKICertificatePEM, []string{"name", "dev-1"}},
+			{"bundle-pem", handleShowPKICertificateBundlePEM, []string{"name", "dev-1"}},
+			{"fingerprint", handleShowPKICertificateFingerprint, []string{"name", "dev-1"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				resp, callErr := tc.handler(nil, commandtest.Args(tc.tokens...))
+				if callErr != nil {
+					t.Fatalf("handler error: %v", callErr)
+				}
+				if resp.Status != plugin.StatusError {
+					t.Fatalf("status = %v, want error for retired path tokens", resp.Status)
+				}
+			})
+		}
+	})
+
+	t.Run("multiple limit name values are refused", func(t *testing.T) {
+		multi := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyName, "dev-1"}},
+			{Name: pipeOpLimit, Args: []string{limitKeyName, "test-ca"}},
+		})
+		resp, callErr := handleShowPKICertificate(nil, multi)
+		if callErr != nil {
+			t.Fatalf("handler error: %v", callErr)
+		}
+		if resp.Status != plugin.StatusError || !strings.Contains(resp.Error, "multiple certificate names") {
+			t.Fatalf("multi limit response = %+v", resp)
 		}
 	})
 }

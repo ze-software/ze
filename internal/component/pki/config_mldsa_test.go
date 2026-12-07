@@ -187,7 +187,7 @@ func TestPKIAcceptsMLDSACertificatesAndShowOutput(t *testing.T) {
 		}
 	}
 
-	// Install into live store and verify `show pki certificates` and `show pki certificate name <n>`.
+	// Install into live store and verify `show pki certificates` and `show pki certificate | limit name <n>`.
 	prev := current.Load()
 	t.Cleanup(func() { current.Store(prev) })
 	if err := Load(parsed); err != nil {
@@ -223,7 +223,7 @@ func TestPKIAcceptsMLDSACertificatesAndShowOutput(t *testing.T) {
 			t.Errorf("summary[%s].KeyAlgo = %q, want %q", tc.name, summary.KeyAlgo, tc.wantAlgo)
 		}
 
-		detailResp, err := handleShowPKICertificate(nil, commandtest.Args(tc.name))
+		detailResp, err := handleShowPKICertificate(nil, limitCertNameArgs(tc.name))
 		if err != nil {
 			t.Fatalf("handleShowPKICertificate(%s): %v", tc.name, err)
 		}

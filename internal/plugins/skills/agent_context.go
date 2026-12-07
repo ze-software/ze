@@ -39,7 +39,7 @@ const dialBound = time.Second
 // The guide both routes point the agent at.
 const (
 	guideSkill   = "ze"
-	guideCommand = "ze show skill ze"
+	guideCommand = "ze cli -c 'show skill | limit name ze'"
 )
 
 // daemonReached is the daemon command's daemon line: the answer itself came

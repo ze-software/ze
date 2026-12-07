@@ -88,7 +88,13 @@ const (
 	// FleetDeviceReadCommand is the canonical read command evaluated locally to
 	// project per-device fleet visibility.
 	FleetDeviceReadCommand = "show fleet device"
-	// FleetDeviceNameArg is the canonical argument keyword naming a device in
+	// FleetDevicePipeToken is the pipe separator preceding the limit selector
+	// in FleetDeviceReadCommand.
+	FleetDevicePipeToken = "|"
+	// FleetDeviceLimitOp is the pipe filter operator narrowing
+	// FleetDeviceReadCommand to one device.
+	FleetDeviceLimitOp = "limit"
+	// FleetDeviceNameArg is the canonical limit key naming a device in
 	// FleetDeviceReadCommand.
 	FleetDeviceNameArg = "name"
 )
@@ -96,7 +102,7 @@ const (
 // FleetDeviceReadTokens returns the canonical command and argument tokens
 // evaluated locally when projecting fleet visibility for deviceName.
 func FleetDeviceReadTokens(deviceName string) (command string, args []string) {
-	return FleetDeviceReadCommand, []string{FleetDeviceNameArg, deviceName}
+	return FleetDeviceReadCommand, []string{FleetDevicePipeToken, FleetDeviceLimitOp, FleetDeviceNameArg, deviceName}
 }
 
 // CanonicalCommandTokens returns the authorization token stream for a typed

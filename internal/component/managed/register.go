@@ -36,36 +36,40 @@ func init() {
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-devices", Handler: handleFleetDevices},
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-device", Handler: handleFleetDevice, Complete: completeFleetDevices},
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-device-inventory", Handler: handleFleetDeviceInventory, Complete: completeFleetDevices},
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-device-health", Handler: handleFleetDeviceHealth, Complete: completeFleetDevices},
+		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-device", Handler: handleFleetDevice},
+		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-device-inventory", Handler: handleFleetDeviceInventory},
+		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-device-health", Handler: handleFleetDeviceHealth},
 		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-health", Handler: handleFleetHealth},
 	)
+	command.RegisterChildBoundary(fleetDevicePath, nil)
 	command.RegisterShape([]string{fleetDevicesPath}, command.ShapeTab)
-	command.RegisterShape([]string{"show fleet device name"}, command.ShapeDoc)
-	command.RegisterShape([]string{"show fleet device inventory name"}, command.ShapeDoc)
-	command.RegisterShape([]string{"show fleet device health name"}, command.ShapeDoc)
-	command.RegisterShape([]string{"show fleet health"}, command.ShapeDoc)
+	command.RegisterShape([]string{fleetDevicePath}, command.ShapeDoc)
+	command.RegisterShape([]string{fleetDeviceInventoryPath}, command.ShapeDoc)
+	command.RegisterShape([]string{fleetDeviceHealthPath}, command.ShapeDoc)
+	command.RegisterShape([]string{fleetHealthPath}, command.ShapeDoc)
 	rowColumns := make(command.ColumnOrder, 0, 23)
 	rowColumns = append(rowColumns,
 		"name", connectionUp, "config-state", colLabels, "hub-version", "device-version", "last-fetch", "last-fetch-result",
 		"connected-since", "last-seen", "source-address", "ever-connected", colDiverged, "removed",
 	)
 	command.RegisterColumns([]string{fleetDevicesPath}, rowColumns)
-	command.RegisterColumns([]string{"show fleet device name"}, append(rowColumns,
+	command.RegisterColumns([]string{fleetDevicePath}, append(rowColumns,
 		"first-connected", "last-ack", "ack-version", "ack-result", "ack-error", "last-fetch-error", "persisted", "unreadable", "removed-at"))
-	command.RegisterColumns([]string{"show fleet device inventory name"}, command.ColumnOrder{
+	command.RegisterColumns([]string{fleetDeviceInventoryPath}, command.ColumnOrder{
 		"name", connectionUp, "reported", colStatus, colReceivedAt, "collected-at",
 		"software-version", "model", "serial", "cpu", "nic", "memory", "storage", "dmi",
 	})
-	command.RegisterColumns([]string{"show fleet device health name"}, command.ColumnOrder{
+	command.RegisterColumns([]string{fleetDeviceHealthPath}, command.ColumnOrder{
 		"name", connectionUp, "reported", colStatus, colReceivedAt, "checked-at", "components",
 	})
-	command.RegisterColumns([]string{"show fleet health"}, command.ColumnOrder{
+	command.RegisterColumns([]string{fleetHealthPath}, command.ColumnOrder{
 		"total", "healthy", "degraded", "down", "unreported", "devices",
 	})
 	command.RegisterPipeFilters([]string{fleetDevicesPath}, command.PipeFilter{
 		Name: "label", Description: "Select devices with this key=value label", Argument: command.ArgText,
+	})
+	command.RegisterPipeFilters([]string{fleetDevicePath, fleetDeviceInventoryPath, fleetDeviceHealthPath}, command.PipeFilter{
+		Name: pipeOpLimit, Description: "Select one managed device by name", Argument: command.ArgText, Keys: []string{fleetDeviceNameLeaf},
 	})
 	registerHistoryCommands()
 	registerAlarmCommands()
@@ -131,21 +135,23 @@ func init() {
 		ShortHelp: "The managed clients that hold, and what the hub keeps for each.",
 		Mode:      commandModeOffline,
 	}, command.RenderLocalAnswer)
-	command.MustRegisterLocalData("show fleet divergence name", answerDivergenceShow, registry.Meta{
+	command.MustRegisterLocalData("show fleet divergence", answerDivergenceShow, registry.Meta{
 		ShortHelp: "What differs for a managed client that holds.",
 		Mode:      commandModeOffline,
 	}, command.RenderLocalAnswer)
+	command.RegisterChildBoundary("show fleet divergence", nil)
 	command.RegisterShape([]string{"show fleet divergence list"}, command.ShapeTab)
-	command.RegisterShape([]string{"show fleet divergence name"}, command.ShapeDoc)
+	command.RegisterShape([]string{"show fleet divergence"}, command.ShapeDoc)
 	command.RegisterColumns([]string{"show fleet divergence list"}, command.ColumnOrder{
 		"client", "declared", "device-version", "hub-version", "edited-at", colReceivedAt, "revert", "unreadable",
 	})
+	command.RegisterPipeFilters([]string{"show fleet divergence"}, command.PipeFilter{
+		Name: pipeOpLimit, Description: "Select one managed client by name", Argument: command.ArgText, Keys: []string{leafDivergenceName},
+	})
 	// The daemon serves the show of one client as a builtin over the same
-	// handler, as `show doctor` serves `ze doctor`, so that the show declares
-	// the completer of its client name: the clients whose held copy the
-	// daemon's store keeps. A local-data path declares no completer.
+	// handler, as `show doctor` serves `ze doctor`.
 	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-divergence-show", Handler: handleDivergenceShow, Complete: completeDivergenceClients},
+		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-divergence-show", Handler: handleDivergenceShow},
 	)
 
 	// Adopt changes what the hub serves a client and revert what it offers

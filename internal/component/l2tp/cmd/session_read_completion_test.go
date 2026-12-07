@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -39,18 +38,18 @@ func TestSessionReadCompletionKeepsListenerNamesMatchingAuditKeywords(t *testing
 			require.NotNil(t, registered)
 			require.NotNil(t, registered.Complete, "read completion must reach the real registered command")
 			var names []string
-			for _, candidate := range registered.Complete(nil, []string{"7", "listener"}) {
+			for _, candidate := range registered.Complete(nil, []string{"listener"}) {
 				names = append(names, candidate.Value)
 			}
 			require.ElementsMatch(t, []string{"edge", "reason", "actor", "cause", "listener", "tunnel-id", "expected-id"}, names)
 			var keywords []string
-			for _, candidate := range registered.Complete(nil, []string{"7"}) {
+			for _, candidate := range registered.Complete(nil, nil) {
 				keywords = append(keywords, candidate.Value)
 			}
 			require.ElementsMatch(t, []string{"expected-id", "tunnel-id", "listener"}, keywords)
 			for _, name := range names {
 				var remaining []string
-				for _, candidate := range registered.Complete(nil, []string{"7", "listener", name}) {
+				for _, candidate := range registered.Complete(nil, []string{"listener", name}) {
 					remaining = append(remaining, candidate.Value)
 				}
 				require.ElementsMatch(t, []string{"expected-id", "tunnel-id"}, remaining, "completion after listener value %q must use its position, not its text", name)
@@ -68,7 +67,7 @@ func TestSessionReadListenerNamesCanMatchAuditKeywords(t *testing.T) {
 			service := newSessionReadService(t)
 			service.listeners[0].Name = name
 			publishFake(t, service)
-			response, err := handleSession(nil, commandtest.Args("7", "listener", name))
+			response, err := handleSession(nil, limitIDArgs("7", "listener", name))
 			require.NoError(t, err)
 			require.Equal(t, []l2tp.SessionSelector{{SID: 7, Listener: service.listeners[0].Addr}}, service.selectors)
 			require.Equal(t, plugin.StatusDone, response.Status, response.Error)

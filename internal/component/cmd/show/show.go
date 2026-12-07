@@ -167,6 +167,16 @@ func init() {
 		[]string{"show system bad-packets"},
 		protocolPipeFilter,
 	)
+	command.RegisterChildBoundary(cmdShowMetrics, nil)
+	command.RegisterPipeFilters(
+		[]string{cmdShowMetrics, cmdShowMetricsLabel},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Filter Prometheus metrics to one metric by name",
+			Argument:    command.ArgText,
+			Keys:        []string{limitKeyName},
+		},
+	)
 	registerShowVersionList()
 }
 
@@ -291,15 +301,18 @@ func filterIssuesByOpID(issues []report.Issue, opID string) []report.Issue {
 	return filtered
 }
 
-// The label filter grammar of `show metrics name`. One filter is three tokens,
+// The label filter grammar of `show metrics`. One filter is three tokens,
 // so the keyword that introduces the value comes from a closed set and the
 // label name it selects on comes from the operator (ai/rules/cli.md).
 const (
-	argLabel = "label"
-	// metricsQueryForm is the line an operator types, and the model generates
-	// the same one from internal/component/cmd/show/yang/ze-cli-show-cmd.yang.
-	// Every error below states it, so the reader sees what to type next.
-	metricsQueryForm = "show metrics name <name> [label <key> <value> ...]"
+	cmdShowMetrics      = "show metrics"
+	cmdShowMetricsLabel = "show metrics label"
+	pipeOpLimit         = "limit"
+	limitKeyName        = "name"
+	argLabel            = "label"
+	// metricsQueryForm is the line an operator types, and every error below
+	// states it, so the reader sees what to type next.
+	metricsQueryForm = "show metrics [label <key> <value> ...] | limit name <name>"
 	// labelGroupTokens is the keyword, the key, and the value.
 	labelGroupTokens = 3
 )
@@ -308,44 +321,94 @@ const (
 // three ways to write one are the same mistake, so they read the same message.
 var errLabelIncomplete = errors.New(argLabel + " needs a key and a value: " + metricsQueryForm)
 
-// handleShowMetricsQuery answers `show metrics name <name> [label <key> <value> ...]`.
+// handleShowMetricsQuery answers `show metrics [label <key> <value> ...] [| limit name <name>]`.
 //
-// The metric name arrives as a SELECTOR rather than in args: the container and
-// its leaf are both called `name`, so matchCommandTokens
-// (internal/component/plugin/server/command.go) matches the keyword against the
-// leaf of the same name and lifts the value out of the argument list. What
-// remains in args is label filters and nothing else.
-func handleShowMetricsQuery(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+// Metric name narrowing arrives via the `limit` pipe filter (`| limit name <name>`).
+// Without `| limit name`, all registered Prometheus series matching any given
+// `label <key> <value>` filters are returned.
+func handleShowMetricsQuery(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	reg := registry.GetMetricsRegistry()
 	if reg == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: "metrics not available"}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"metrics not available",
+			"the daemon metrics registry is not initialized",
+			"verify the daemon is running and metrics are enabled",
+		)), nil
 	}
 	promReg, ok := reg.(*metrics.PrometheusRegistry)
 	if !ok {
-		return &plugin.Response{Status: plugin.StatusError, Error: "metrics not available"}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"metrics not available",
+			"the active metrics registry does not expose Prometheus text series",
+			"verify the daemon Prometheus metrics registry is configured",
+		)), nil
 	}
-	metricName := ctx.Selector("name")
-	if metricName == "" {
-		return &plugin.Response{Status: plugin.StatusError, Error: "usage: " + metricsQueryForm}, nil
+	metricName, refusal := extractMetricsLimitName(validated.PipeOperations())
+	if refusal != nil {
+		return refusal, nil
 	}
 	labelFilters, err := metricLabelFilters(args)
 	if err != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operator error in Response
+		return plugin.OperatorErrorResponse(opererr.New(
+			err.Error(),
+			"each label filter requires three tokens: label <key> <value>",
+			metricsQueryForm,
+		)), nil
 	}
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/metrics", http.NoBody)
 	if err != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
+		return plugin.OperatorErrorResponse(opererr.Wrap(err,
+			"failed to build internal metrics scrape request",
+			"internal HTTP request construction failed",
+			"retry show metrics",
+		)), nil
 	}
 	rec := httptest.NewRecorder()
 	promReg.Handler().ServeHTTP(rec, req)
 	text := rec.Body.String()
 
 	matched := filterMetricLines(text, metricName, labelFilters)
+	data := plugin.Map{"series": matched, keyCount: len(matched)}
+	if metricName != "" {
+		data["metric"] = metricName
+	}
 	return &plugin.Response{
 		Status: plugin.StatusDone,
-		Data:   plugin.Map{"metric": metricName, "series": matched, keyCount: len(matched)},
+		Data:   data,
 	}, nil
+}
+
+// extractMetricsLimitName reads the optional `| limit name <name>` metric
+// selector from ops and refuses unknown pipe operations or conflicting names.
+func extractMetricsLimitName(ops []command.PipeOperation) (string, *plugin.Response) {
+	for _, op := range ops {
+		if strings.EqualFold(op.Name, pipeOpLimit) {
+			continue
+		}
+		return "", plugin.OperatorErrorResponse(opererr.New(
+			cmdShowMetrics+": unknown pipe operation "+op.Name,
+			"show metrics supports only the limit pipe filter",
+			metricsQueryForm,
+		))
+	}
+	names := command.PipeKeyValues(ops, pipeOpLimit, limitKeyName)
+	if len(names) == 0 {
+		return "", nil
+	}
+	selected := names[0]
+	for _, candidate := range names[1:] {
+		if candidate != selected {
+			var what textbuf.Buffer
+			what.Str(cmdShowMetrics).Str(": conflicting metric names ").Str(selected).Str(" and ").Str(candidate)
+			return "", plugin.OperatorErrorResponse(opererr.New(
+				what.String(),
+				"show metrics narrows to one metric name per query",
+				cmdShowMetrics+" | "+pipeOpLimit+" "+limitKeyName+" "+candidate,
+			))
+		}
+	}
+	return selected, nil
 }
 
 // metricLabelFilters reads the label filters that follow the metric name. Each
@@ -387,8 +450,9 @@ func metricLabelFilters(args []string) ([]string, error) {
 	return filters, nil
 }
 
-// filterMetricLines returns each sample line of the named metric that carries
-// every label filter. labelFilters holds the `key="value"` text of each one.
+// filterMetricLines returns each sample line matching name (or all metrics when
+// name is empty) that carries every label filter. labelFilters holds the
+// `key="value"` text of each one.
 func filterMetricLines(text, name string, labelFilters []string) []map[string]any {
 	// The reader is a strings.Reader over this process's own Prometheus text,
 	// so Read returns only io.EOF and every sample line is short. There is no
@@ -400,12 +464,14 @@ func filterMetricLines(text, name string, labelFilters []string) []map[string]an
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if !strings.HasPrefix(line, name) {
-			continue
-		}
-		rest := line[len(name):]
-		if rest != "" && rest[0] != '{' && rest[0] != ' ' {
-			continue
+		if name != "" {
+			if !strings.HasPrefix(line, name) {
+				continue
+			}
+			rest := line[len(name):]
+			if rest != "" && rest[0] != '{' && rest[0] != ' ' {
+				continue
+			}
 		}
 		if !hasEveryLabel(line, labelFilters) {
 			continue

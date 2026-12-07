@@ -547,7 +547,7 @@ func TestResyncFailedAlarmHiddenBehindOffline(t *testing.T) {
 	clearedPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath)
 	assert.Zero(t, clearedPage.Total)
 
-	histPage := decodePipeData[pluginserver.AlarmHistoryPage](t, server, ctx, fleetAlarmHistoryPath+" "+resyncTestDeviceEdge1)
+	histPage := decodePipeData[pluginserver.AlarmHistoryPage](t, server, ctx, fleetAlarmHistoryPath+" | limit name "+resyncTestDeviceEdge1)
 	require.Equal(t, 2, histPage.Total)
 	var sawOffline, sawResync bool
 	for _, ev := range histPage.Events {

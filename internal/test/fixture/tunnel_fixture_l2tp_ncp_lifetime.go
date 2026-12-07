@@ -54,7 +54,7 @@ const ncpLifetimeTerminateID = 0x5a
 // daemon shows the IPv4 family in the subscriber registry and on the session's
 // pppN, then closes IPCP with a Terminate-Request after session-up. It checks
 // the Terminate-Ack carries the request's Identifier, that the address leaves
-// pppN, and that `show subscriber id <id> detail` stops printing `ipv4` while
+// pppN, and that `show subscriber | limit id <id> | extensive` stops printing `ipv4` while
 // the entry stays active. Then it opens IPCP again with the held address and
 // checks both come back. Last it keeps the session past the no-NCP bound, armed
 // when IPCP left Opened: an LCP Terminate-Request, a CDN or a StopCCN in that
@@ -238,13 +238,13 @@ func (peer *tunnelAccountingPeer) awaitActiveSubscriber(ctx context.Context, add
 	return subscriberID, pppName, nil
 }
 
-// awaitDetailIPv4 waits until `show subscriber id <id> detail` prints the
+// awaitDetailIPv4 waits until `show subscriber | limit id <id> | extensive` prints the
 // subscriber active with `ipv4` set to address (present) or with no `ipv4`
 // field at all (absent). The entry staying active while `ipv4` leaves is what
 // tells a family release from a session-down. when names the moment, for the
 // success line.
 func (peer *tunnelAccountingPeer) awaitDetailIPv4(ctx context.Context, subscriberID string, address netip.Addr, present bool, when string) error {
-	command := "show subscriber id " + subscriberID + " detail | json"
+	command := "show subscriber | limit id " + subscriberID + " | extensive | json"
 	what := "`" + command + "` printing ipv4 " + address.String()
 	if !present {
 		what = "`" + command + "` printing the subscriber active with no ipv4"

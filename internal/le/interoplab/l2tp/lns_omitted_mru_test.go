@@ -65,7 +65,7 @@ func (l *lnsOmittedMRULab) Exec(ctx context.Context, peer string, args []string,
 	case strings.Contains(command, "/api/v1/execute") && strings.Contains(command, "show l2tp sessions"):
 		l.calls = append(l.calls, recordedCall{operation: "exec", peer: peer, arguments: args})
 		return interoplab.CommandResult{Stdout: fmt.Sprintf(`{"status":"done","data":[{"local-sid":7,"username":"alice","assigned-addr":"10.100.0.2","mru":%d,"auth-method":"chap-md5"}]}`, l.sessionMRU)}, nil
-	case strings.Contains(command, "/api/v1/execute") && strings.Contains(command, "show l2tp session id 7"):
+	case strings.Contains(command, "/api/v1/execute") && strings.Contains(command, "show l2tp session | limit id 7"):
 		l.calls = append(l.calls, recordedCall{operation: "exec", peer: peer, arguments: args})
 		return interoplab.CommandResult{Stdout: fmt.Sprintf(`{"status":"done","data":{"local-sid":7,"username":"alice","assigned-addr":"10.100.0.2","mru":%d,"auth-method":"chap-md5"}}`, l.sessionMRU)}, nil
 	}

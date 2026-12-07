@@ -15,14 +15,22 @@
 package cli
 
 import (
+	"strings"
+
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// answerVanishedEntries is the `show data check` answer key counting the keys
-// a writer removed while the check ran (storeVerdict.removedKeys).
-const answerVanishedEntries = "vanished-entries"
+const (
+	// answerVanishedEntries is the `show data check` answer key counting the keys
+	// a writer removed while the check ran (storeVerdict.removedKeys).
+	answerVanishedEntries = "vanished-entries"
+	cmdShowDataCat        = "show data cat"
+	pipeOpLimit           = "limit"
+	showDataCatFix        = "show data cat | limit key <key>"
+)
 
 // storageRefusal is the answer when the store could not be opened or read. It
 // carries the line the printers write for the same failure, so both spellings
@@ -165,15 +173,56 @@ func catAnswer(storePath string, args []string) command.LocalAnswer {
 	return command.LocalAnswer{Payload: command.Blob(data), Code: 0}
 }
 
-// dataCat answers `show data cat`. The store path may be given as --path
-// anywhere among the words, as `ze data --path <store> cat <key>` takes it.
+// dataCat answers `show data cat | limit key <key>`. The store path may be
+// given as --path anywhere among the words, as `ze data --path <store> cat
+// <key>` takes it.
 //
 // On the daemon route the answer is bounded (command.BlobRemoteOctetsMax): a
 // value larger than one response carries is refused with its size and the
 // local command that reads it on the host holding the store.
 func dataCat(validated command.ValidatedArgs) command.LocalAnswer {
 	storePath, remaining := extractPathFlag(validated.Tokens())
-	answer := catAnswer(storePath, remaining)
+	if len(remaining) > 0 {
+		var what textbuf.Buffer
+		what.Str(cmdShowDataCat).Str(": unexpected argument ").Quoted(textbuf.Join(remaining, " "))
+		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			what.String(),
+			"select a storage key through the limit pipe filter, not a positional argument",
+			showDataCatFix,
+		)))
+	}
+	ops := validated.PipeOperations()
+	for _, op := range ops {
+		if strings.EqualFold(op.Name, pipeOpLimit) {
+			continue
+		}
+		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			cmdShowDataCat+": unknown pipe operation "+op.Name,
+			"the command supports only | limit key <key>",
+			showDataCatFix,
+		)))
+	}
+	keys := command.PipeKeyValues(ops, pipeOpLimit, keywordKey)
+	if len(keys) == 0 {
+		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			cmdShowDataCat+": a storage key is required",
+			"show data cat prints one stored value; run show data list to list available keys",
+			showDataCatFix,
+		)))
+	}
+	key := keys[0]
+	for _, candidate := range keys[1:] {
+		if candidate != key {
+			var what textbuf.Buffer
+			what.Str(cmdShowDataCat).Str(": conflicting storage keys ").Str(key).Str(" and ").Str(candidate)
+			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+				what.String(),
+				"show data cat prints one stored value",
+				cmdShowDataCat+" | "+pipeOpLimit+" "+keywordKey+" "+candidate,
+			)))
+		}
+	}
+	answer := catAnswer(storePath, []string{key})
 	if validated.Route().CallerLocal() {
 		return answer
 	}
@@ -184,10 +233,10 @@ func dataCat(validated command.ValidatedArgs) command.LocalAnswer {
 	if len(blob) <= command.BlobRemoteOctetsMax {
 		return answer
 	}
-	var tb textbuf.Buffer
-	tb.Str("error: ").Str(remaining[0]).Str(" holds ").Int(int64(len(blob))).
-		Str(" bytes, more than the ").Int(command.BlobRemoteOctetsMax).
-		Str(" a remote answer carries; run 'ze data cat ").Str(remaining[0]).
-		Str("' on the host that holds the store\n")
-	return command.LocalRefusal(1, tb.String())
+	var what, why, fix textbuf.Buffer
+	what.Str(key).Str(" holds ").Int(int64(len(blob))).Str(" bytes, more than the ").
+		Int(command.BlobRemoteOctetsMax).Str(" a remote answer carries")
+	why.Str("remote command responses bound raw blob payloads")
+	fix.Str("run 'ze data cat ").Str(key).Str("' on the host that holds the store")
+	return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(what.String(), why.String(), fix.String())))
 }

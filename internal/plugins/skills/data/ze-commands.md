@@ -15,7 +15,7 @@ ze bgp decode|encode <args>
 ze yang tree|completion|doc [module]
 ze schema list|methods|events
 ze show diagnostic [--json] <code>
-ze show skills, ze show skill <name>
+ze show skills, ze cli -c "show skill | limit name <name>"
 ze help ai [--json]
 ```
 

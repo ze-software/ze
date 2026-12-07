@@ -261,7 +261,7 @@ var builtinCodes = append([]CodeMeta{
 			"or its stored intermediate does not build a chain to a configured ca certificate. " +
 			"The listener does not start; ze never substitutes a self-signed certificate for a name the operator configured. " +
 			"Fix the name, add private { key ... } to the pki entry, or correct the intermediate.",
-		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-tls-reference", "show pki certificate name <name>"},
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-tls-reference", "show pki certificate | limit name <name>"},
 	},
 	{
 		Code:        CodeDoctorRecentEvents,

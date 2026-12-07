@@ -23,7 +23,7 @@ import (
 	_ "github.com/ze-software/ze/internal/plugins/pki-cmd/yang"
 )
 
-const fingerprintAlgorithmLeaf = "show/pki/certificate/name/fingerprint/algorithm/algorithm"
+const fingerprintAlgorithmLeaf = "show/pki/certificate/fingerprint/algorithm/algorithm"
 
 // TestFingerprintAlgorithmsMatchTheModel holds certFingerprint's words to the
 // model in both directions.

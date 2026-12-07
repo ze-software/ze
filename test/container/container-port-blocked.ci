@@ -202,7 +202,7 @@ expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
 reject=stdout:contains=probe: FAIL
 
 # The port is translated: the plugin's table holds its term.
-cmd=foreground:seq=10:exec=ze cli -c "show firewall ruleset container":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
 expect=stdout:contains=port_serving_web
 
 # The policy blocks it: the client beyond the router gets no answer.

@@ -280,7 +280,7 @@ func waitLogin(ctx context.Context, check *interoplab.CheckContext, user string)
 }
 
 // l2tpSession is one session of `show l2tp sessions` and `show l2tp session
-// id <id>`: mru and auth-method are null before LCP opens.
+// | limit id <id>`: mru and auth-method are null before LCP opens.
 type l2tpSession struct {
 	LocalSID int     `json:"local-sid"`
 	Username string  `json:"username"`
@@ -313,7 +313,7 @@ func lnsSessionOf(ctx context.Context, check *interoplab.CheckContext, user stri
 // LNS's own LCP Configure-Request on the core link carried MRU 1492.
 func checkNegotiated(ctx context.Context, check *interoplab.CheckContext, session l2tpSession) error {
 	var detail l2tpSession
-	if err := restExecute(ctx, check, nodeLNS, "show l2tp session id "+strconv.Itoa(session.LocalSID), &detail); err != nil {
+	if err := restExecute(ctx, check, nodeLNS, "show l2tp session | limit id "+strconv.Itoa(session.LocalSID), &detail); err != nil {
 		return err
 	}
 	if detail.MRU == nil {

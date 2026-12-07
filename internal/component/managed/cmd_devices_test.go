@@ -132,7 +132,7 @@ func TestShowFleetDeviceAnswersDetail(t *testing.T) {
 	startRegistryForCommand(t)
 	server := registryDispatcher(t)
 	var detail map[string]any
-	registryAnswer(t, server, fleetDevicePath+" edge-02", &detail)
+	registryAnswer(t, server, fleetDevicePath+" | limit name edge-02", &detail)
 	var rows []map[string]any
 	registryAnswer(t, server, fleetDevicesPath, &rows)
 	for key, value := range rows[1] {
@@ -141,15 +141,27 @@ func TestShowFleetDeviceAnswersDetail(t *testing.T) {
 	}
 	require.Equal(t, map[string]any{"first-connected": "", "last-ack": "", "ack-version": "",
 		"ack-result": "", "ack-error": "", "last-fetch-error": "", "persisted": false,
-		"unreadable": false, "removed-at": ""}, detail)
+		"unreadable": false, "removed-at": "",
+		"pipe": []any{map[string]any{"op": "limit", "arg": "name edge-02"}}}, detail)
 }
 
 func TestShowFleetDeviceUnknownName(t *testing.T) {
 	startRegistryForCommand(t)
-	resp := dispatchRegistry(t, registryDispatcher(t), fleetDevicePath+" absent")
+	server := registryDispatcher(t)
+	resp := dispatchRegistry(t, server, fleetDevicePath+" | limit name absent")
 	require.Equal(t, plugin.StatusError, resp.Status)
 	require.Contains(t, resp.Error, "absent: unknown device")
 	require.Contains(t, resp.Error, fleetDevicesPath)
+
+	bareResp := dispatchRegistry(t, server, fleetDevicePath)
+	require.Equal(t, plugin.StatusError, bareResp.Status)
+	require.Contains(t, bareResp.Error, "a device name is required")
+	require.Contains(t, bareResp.Error, fleetDevicePath+" | limit name <name>")
+
+	oldFormResp := dispatchRegistry(t, server, fleetDevicePath+" name edge-01")
+	require.Equal(t, plugin.StatusError, oldFormResp.Status)
+	require.Contains(t, oldFormResp.Error, "unexpected positional arguments")
+	require.Contains(t, oldFormResp.Error, fleetDevicePath+" | limit name <name>")
 }
 
 func TestShowFleetDeviceReadsOnlyRequestedConfig(t *testing.T) {
@@ -162,16 +174,14 @@ func TestShowFleetDeviceReadsOnlyRequestedConfig(t *testing.T) {
 		return nil, errors.New("cannot read unrelated configuration")
 	})
 	server := registryDispatcher(t)
-	require.Len(t, completeFleetDevices(server, []string{"name"}), 3)
-	require.Empty(t, reads)
-	resp := dispatchRegistry(t, server, fleetDevicePath+" absent")
+	resp := dispatchRegistry(t, server, fleetDevicePath+" | limit name absent")
 	require.Contains(t, resp.Error, "absent: unknown device")
 	require.Empty(t, reads)
 	var detail fleetDeviceDetail
-	registryAnswer(t, server, fleetDevicePath+" edge-02", &detail)
+	registryAnswer(t, server, fleetDevicePath+" | limit name edge-02", &detail)
 	require.Equal(t, fleet.VersionHash([]byte("target config")), detail.HubVersion)
 	require.Equal(t, []string{"edge-02"}, reads)
-	resp = dispatchRegistry(t, server, fleetDevicePath+" edge-01")
+	resp = dispatchRegistry(t, server, fleetDevicePath+" | limit name edge-01")
 	require.Contains(t, resp.Error, "cannot read unrelated configuration")
 }
 
@@ -220,13 +230,6 @@ func TestShowFleetDevicesEverConnectedAfterForgettingHistory(t *testing.T) {
 
 func TestShowFleetDeviceCompletion(t *testing.T) {
 	startRegistryForCommand(t)
-	names := completeFleetDevices(nil, []string{"name"})
-	var got []string
-	for _, name := range names {
-		got = append(got, name.Value)
-	}
-	require.Equal(t, []string{"edge-01", "edge-02", "edge-03"}, got)
-
 	schema, err := configyang.DefaultLoader()
 	require.NoError(t, err)
 	completer := command.NewTreeCompleter(configyang.BuildCommandTree(schema))
@@ -236,7 +239,9 @@ func TestShowFleetDeviceCompletion(t *testing.T) {
 	}{
 		{fleetDevicesPath + " | lab", []string{"label"}},
 		{fleetDevicesPath + " | display hub-", []string{"hub-version"}},
-		{fleetDevicePath + " edge-01 | display ack-v", []string{"ack-version"}},
+		{fleetDevicePath + " | lim", []string{"limit"}},
+		{fleetDevicePath + " | limit ", []string{"name"}},
+		{fleetDevicePath + " | limit name edge-01 | display ack-v", []string{"ack-version"}},
 	} {
 		var fields []string
 		for _, suggestion := range completer.Complete(tc.line) {

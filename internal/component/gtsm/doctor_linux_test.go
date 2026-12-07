@@ -239,8 +239,8 @@ func TestGTSMDoctorReportsAnUnreadableFirewallOnce(t *testing.T) {
 	if len(diags) != 1 || !strings.Contains(diags[0].Message, "netlink error: refused") {
 		t.Fatalf("diagnostics = %+v, want one naming the read failure", diags)
 	}
-	if diags[0].Fix != "ze show firewall ruleset gtsm" {
-		t.Errorf("fix = %q, want %q", diags[0].Fix, "ze show firewall ruleset gtsm")
+	if diags[0].Fix != "ze show firewall ruleset | limit name gtsm" {
+		t.Errorf("fix = %q, want %q", diags[0].Fix, "ze show firewall ruleset | limit name gtsm")
 	}
 }
 

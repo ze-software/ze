@@ -54,7 +54,7 @@ func TestInterfaceInventoryDoctorOnlyLiveIPv4(t *testing.T) {
 		if got[0].Severity != "warning" {
 			t.Errorf("doctor severity = %q, want warning", got[0].Severity)
 		}
-		if got[0].Fix != "ze show interface name lan0 detail" {
+		if got[0].Fix != "ze show interface | limit name lan0 | extensive" {
 			t.Errorf("doctor fix = %q", got[0].Fix)
 		}
 		if !strings.Contains(got[0].Message, "test interface lan0 address inventory unavailable") {

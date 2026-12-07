@@ -82,20 +82,54 @@ func TestSkillsListJSON(t *testing.T) {
 	assert.Equal(t, "ze", entries[0].Name)
 }
 
+// runQuietSkill runs showSkill with `| limit name <name>` and optional tokens,
+// failing the test if the handler writes directly to stdout or stderr.
+func runQuietSkill(t *testing.T, name string, args ...string) command.LocalAnswer {
+	t.Helper()
+	validated := commandtest.Args(args...)
+	if name != "" {
+		validated = validated.WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{leafName, name}},
+		})
+	}
+	var result command.LocalAnswer
+	written := captureOutput(t, func() { result = showSkill(validated) })
+	assert.Empty(t, written, "handler wrote to stdout or stderr")
+	return result
+}
+
+// localSkill answers what the plain local route prints for showSkill with
+// `| limit name <name>` and optional tokens.
+func localSkill(t *testing.T, name string, args ...string) string {
+	t.Helper()
+	result := runQuietSkill(t, name, args...)
+	require.Equal(t, 0, result.Code, "diagnostic: %s", result.Diagnostic)
+	require.NotNil(t, result.Payload)
+	var code int
+	out := captureOutput(t, func() { code = render(cmdShowSkill, result.Payload) })
+	assert.Equal(t, 0, code)
+	return out
+}
+
 // TestSkillsGetCompact checks one skill prints as its bundled Markdown, byte
 // for byte.
 func TestSkillsGetCompact(t *testing.T) {
-	out := local(t, showSkill, "show skill", "ze")
+	out := localSkill(t, "ze")
 	content, err := skillFS.ReadFile("data/ze.md")
 	require.NoError(t, err)
 	assert.Equal(t, string(content), out)
 	assert.Contains(t, out, "name: ze")
 	assert.Contains(t, out, "Agent Entry Points")
+
+	servedOut, code, served := command.ServeLocal(cmdShowSkill+" | limit name ze", "")
+	require.True(t, served)
+	assert.Equal(t, 0, code)
+	assert.Equal(t, string(content), servedOut)
 }
 
 func TestSkillsGetFull(t *testing.T) {
-	compact := local(t, showSkill, "show skill", "ze")
-	full := local(t, showSkill, "show skill", "ze", "--full")
+	compact := localSkill(t, "ze")
+	full := localSkill(t, "ze", "--full")
 	assert.Contains(t, full, "Diagnostic Loop")
 	assert.True(t, len(full) > len(compact), "full should be longer than compact")
 }
@@ -103,15 +137,16 @@ func TestSkillsGetFull(t *testing.T) {
 // TestTheZeGuideNamesTheSetupCommand proves the `ze` guide tells its reader how
 // to set an agent up.
 //
-// Goal: an agent or an operator who reads `show skill ze`, compact or
-// expanded, learns that `ze create agent skill` sets an agent up, so the guide
-// and the setup commands do not live apart. Method: each spelling goes through
-// command.ValidateModelArgs, as a route does, then through the real showSkill
-// handler, and the guide content it answers must name the command.
+// Goal: an agent or an operator who reads `show skill [full] | limit name ze`,
+// compact or expanded, learns that `ze create agent skill` sets an agent up, so
+// the guide and the setup commands do not live apart. Method: each spelling
+// goes through command.ValidateModelArgs, as a route does, then through the
+// real showSkill handler, and the guide content it answers must name the command.
 func TestTheZeGuideNamesTheSetupCommand(t *testing.T) {
-	for _, tokens := range [][]string{{"ze"}, {"ze", "full"}} {
-		validated, err := command.ValidateModelArgs("show skill", tokens, nil)
+	for _, tokens := range [][]string{nil, {"full"}} {
+		validated, err := command.ValidateModelArgs(cmdShowSkill, tokens, nil)
 		require.NoError(t, err, "the model refused show skill %q", tokens)
+		validated = validated.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, "ze"}}})
 		var result command.LocalAnswer
 		written := captureOutput(t, func() { result = showSkill(validated) })
 		assert.Empty(t, written, "handler wrote to stdout or stderr for %q", tokens)
@@ -123,7 +158,7 @@ func TestTheZeGuideNamesTheSetupCommand(t *testing.T) {
 }
 
 func TestSkillsGetInnerSkill(t *testing.T) {
-	out := local(t, showSkill, "show skill", "ze-diagnostics")
+	out := localSkill(t, "ze-diagnostics")
 	assert.Contains(t, out, "ze-diagnostics")
 	assert.Contains(t, out, "Diagnostic Shape")
 }
@@ -131,7 +166,7 @@ func TestSkillsGetInnerSkill(t *testing.T) {
 // TestSkillsGetJSON checks `--json` stays a local rendering flag: the local
 // route prints the indented document, and the data carries no trace of it.
 func TestSkillsGetJSON(t *testing.T) {
-	out := local(t, showSkill, "show skill", "ze", "--json")
+	out := localSkill(t, "ze", "--json")
 	var result struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
@@ -141,7 +176,7 @@ func TestSkillsGetJSON(t *testing.T) {
 	assert.Equal(t, "ze", result.Name)
 	assert.NotEmpty(t, result.Content)
 
-	encoded, err := json.Marshal(runQuiet(t, showSkill, "ze", "--json").Payload)
+	encoded, err := json.Marshal(runQuietSkill(t, "ze", "--json").Payload)
 	require.NoError(t, err)
 	var envelope map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(encoded, &envelope))
@@ -152,20 +187,42 @@ func TestSkillsGetJSON(t *testing.T) {
 // TestSkillsGetUnknown checks an unknown name is refused as a value naming
 // the skills that exist.
 func TestSkillsGetUnknown(t *testing.T) {
-	result := runQuiet(t, showSkill, "nonexistent")
+	result := runQuietSkill(t, "nonexistent")
 	assert.Equal(t, 1, result.Code)
 	assert.Nil(t, result.Payload)
-	assert.Equal(t, "error: unknown skill: nonexistent\navailable: "+skillNames()+"\n", result.Diagnostic)
+	assert.Contains(t, result.Diagnostic, "unknown skill: nonexistent")
+	assert.Contains(t, result.Diagnostic, "available: "+skillNames())
 }
 
 // TestSkillsNoArgs proves the skills package refuses an invocation that names
-// nothing to fetch: `show skill` with no name exits 1 rather than printing an
-// empty skill, and the refusal is returned, not written.
+// nothing to fetch, refuses old positional forms, and refuses conflicting names
+// and unknown pipe operations.
 func TestSkillsNoArgs(t *testing.T) {
 	result := runQuiet(t, showSkill)
 	assert.Equal(t, 1, result.Code)
 	assert.Nil(t, result.Payload)
-	assert.Equal(t, "error: missing skill name\navailable: "+skillNames()+"\n", result.Diagnostic)
+	assert.Contains(t, result.Diagnostic, "missing skill name")
+	assert.Contains(t, result.Diagnostic, "available: "+skillNames())
+	assert.Contains(t, result.Diagnostic, showSkillFix)
+
+	oldForm := runQuiet(t, showSkill, "ze")
+	assert.Equal(t, 1, oldForm.Code)
+	assert.Nil(t, oldForm.Payload)
+	assert.Contains(t, oldForm.Diagnostic, "unexpected argument")
+	assert.Contains(t, oldForm.Diagnostic, showSkillFix)
+
+	conflict := showSkill(commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{leafName, "ze"}},
+		{Name: pipeOpLimit, Args: []string{leafName, "ze-config"}},
+	}))
+	assert.Equal(t, 1, conflict.Code)
+	assert.Contains(t, conflict.Diagnostic, "conflicting skill names")
+
+	badOp := showSkill(commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: "other", Args: []string{"x"}},
+	}))
+	assert.Equal(t, 1, badOp.Code)
+	assert.Contains(t, badOp.Diagnostic, "unknown pipe operation other")
 }
 
 // TestSkillsHelpIsReturned checks --help answers the usage page as a value
@@ -175,7 +232,7 @@ func TestSkillsHelpIsReturned(t *testing.T) {
 		result := runQuiet(t, handler, "--help")
 		assert.Equal(t, 0, result.Code)
 		assert.Nil(t, result.Payload)
-		assert.Contains(t, result.Diagnostic, "ze show skill <name> [--full] [--json]")
+		assert.Contains(t, result.Diagnostic, "ze cli -c 'show skill [full] | limit name <name>'")
 	}
 }
 
@@ -197,12 +254,13 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 
 	cases := []struct {
 		name     string
+		skill    string
 		tokens   []string
 		required []string
 	}{
 		{
-			name:   "ze-diagnostics",
-			tokens: []string{"ze-diagnostics"},
+			name:  "ze-diagnostics",
+			skill: "ze-diagnostics",
 			required: []string{
 				cmdShowSystemTriage,
 				"## Live Runtime Triage",
@@ -229,12 +287,12 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 			},
 		},
 		{
-			name:   "ze",
-			tokens: []string{"ze"},
+			name:  "ze",
+			skill: "ze",
 			required: []string{
 				"## Agent Entry Points",
 				cmdShowSystemTriage,
-				"ze show skill ze-diagnostics",
+				"ze cli -c 'show skill | limit name ze-diagnostics'",
 				cmdShowConfigValidation,
 				"show diagnostic",
 				"ze config fix",
@@ -243,7 +301,8 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 		},
 		{
 			name:   "ze full",
-			tokens: []string{"ze", "full"},
+			skill:  "ze",
+			tokens: []string{"full"},
 			required: []string{
 				"## Diagnostic Loop",
 				"## Live Runtime Triage Loop",
@@ -260,8 +319,9 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			validated, err := command.ValidateModelArgs("show skill", tc.tokens, nil)
+			validated, err := command.ValidateModelArgs(cmdShowSkill, tc.tokens, nil)
 			require.NoError(t, err, "model refused show skill %q", tc.tokens)
+			validated = validated.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, tc.skill}}})
 
 			var result command.LocalAnswer
 			written := captureOutput(t, func() { result = showSkill(validated) })
@@ -285,12 +345,13 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 // contention profiling, flight-recorder trace capture commands, the dedicated
 // fault log ring, and enriched event history fields.
 //
-// VALIDATES: AC-7 -- show skill ze-diagnostics documents | summary, mutex,
-// block, show system trace, and request system trace snapshot.
+// VALIDATES: AC-7 -- show skill | limit name ze-diagnostics documents | summary,
+// mutex, block, show system trace, and request system trace snapshot.
 // PREVENTS: bundled runtime triage skill omitting Part 2 diagnostic commands.
 func TestSkillsDiagnosticsIncludesPart2Commands(t *testing.T) {
-	validated, err := command.ValidateModelArgs("show skill", []string{"ze-diagnostics"}, nil)
+	validated, err := command.ValidateModelArgs(cmdShowSkill, nil, nil)
 	require.NoError(t, err)
+	validated = validated.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, "ze-diagnostics"}}})
 
 	var result command.LocalAnswer
 	written := captureOutput(t, func() { result = showSkill(validated) })
@@ -333,10 +394,10 @@ func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 	assert.Contains(t, listOut, "ze-diagnostics — ")
 	assert.Contains(t, strings.ToLower(listOut), "live runtime")
 
-	for _, tokens := range [][]string{{"ze"}, {"ze", "full"}} {
-		validated, err := command.ValidateModelArgs("show skill", tokens, nil)
+	for _, tokens := range [][]string{nil, {"full"}} {
+		validated, err := command.ValidateModelArgs(cmdShowSkill, tokens, nil)
 		require.NoError(t, err)
-		result := runQuiet(t, showSkill, tokens...)
+		result := runQuietSkill(t, "ze", tokens...)
 		require.Equal(t, 0, result.Code, "diagnostic: %s", result.Diagnostic)
 		answer, ok := result.Payload.(skillAnswer)
 		require.True(t, ok)
@@ -345,7 +406,7 @@ func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 		_ = validated
 	}
 
-	fullRes := runQuiet(t, showSkill, "ze", "--full")
+	fullRes := runQuietSkill(t, "ze", "--full")
 	require.Equal(t, 0, fullRes.Code)
 	fullDoc := fullRes.Payload.(skillAnswer).Skill.Content
 	for _, want := range []string{
@@ -359,7 +420,7 @@ func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 		assert.Contains(t, fullDoc, want)
 	}
 
-	diagRes := runQuiet(t, showSkill, "ze-diagnostics")
+	diagRes := runQuietSkill(t, "ze-diagnostics")
 	require.Equal(t, 0, diagRes.Code)
 	diagDoc := diagRes.Payload.(skillAnswer).Skill.Content
 	for _, want := range []string{

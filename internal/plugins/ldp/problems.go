@@ -67,7 +67,7 @@ var ldpDiagnosticCodes = []diagnostic.CodeMeta{
 			"there stop hearing this router and each adjacency on the interface expires once its hold time passes. " +
 			"The usual causes are an interface that is down or has no IPv4 address. The warning clears at the next " +
 			"Hello that sends, and ze_ldp_hello_send_errors_total counts every failed send. Remedy: check the " +
-			"interface with ze show interface name <interface> detail.",
+			"interface with ze show interface | limit name <interface> | extensive.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ldp-hello-send-failed"},
 	},
 	{
@@ -187,7 +187,7 @@ func (h *helloSendHealth) problem(err error) *opererr.Error {
 		"The neighbors on this interface stop hearing this router, and each adjacency there expires once its "+
 			"hold time passes; ze_ldp_hello_send_errors_total counts each failed send, and the next Hello that "+
 			"sends clears this warning",
-		"ze show interface name "+h.ifName+" detail")
+		"ze show interface | limit name "+h.ifName+" | extensive")
 }
 
 // raiseWarning queues the run's warning and records the raise in the run, so a
@@ -213,7 +213,7 @@ func (h *helloSendHealth) warnUnlisted(log *slog.Logger, err error) {
 	log.Warn("ldp: the hello send warning could not be raised, so show warnings does not list it; "+
 		"it is raised again while the Hellos keep failing",
 		"code", codeLDPHelloSendFailed, "interface", h.ifName, "error", err,
-		"fix", "ze show interface name "+h.ifName+" detail")
+		"fix", "ze show interface | limit name "+h.ifName+" | extensive")
 }
 
 func (h *helloSendHealth) recovered(log *slog.Logger) {

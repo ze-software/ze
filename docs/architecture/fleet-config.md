@@ -152,7 +152,7 @@ The managed server keeps one record per device name across its serving
 blocks. An authenticated session supplies its start time and source address.
 The hub records the end of the session and the latest config fetch and
 acknowledgement. The `show fleet devices` table and the
-`show fleet device name <name>` document join these facts with the current
+`show fleet device | limit name <name>` document join these facts with the current
 client declaration, including a declared device before its first connection.
 Removing a declaration before the device has any history drops its row.
 Devices with retained history remain available by name. Removing or restoring
@@ -178,11 +178,11 @@ validated report with the hub's UTC receipt timestamp. Both snapshots survive
 disconnect and hub restart, remain absent (`nil`) for older records or devices
 that have never reported, and are deep-cloned on snapshot so callers cannot
 mutate live or writer-retained state. Three read-only commands expose them on
-every command surface: `show fleet device inventory name <name>`, `show fleet
-device health name <name>`, and `show fleet health`. Both per-device commands
+every command surface: `show fleet device inventory | limit name <name>`, `show fleet
+device health | limit name <name>`, and `show fleet health`. Both per-device commands
 report explicit `reported` and `status` fields alongside `connected` and
-`received-at`: `show fleet device inventory name <name>` sets `status` to
-`reported` or `not-reported`, whereas `show fleet device health name <name>`
+`received-at`: `show fleet device inventory | limit name <name>` sets `status` to
+`reported` or `not-reported`, whereas `show fleet device health | limit name <name>`
 sets `status` to `not-reported`, `healthy`, `degraded`, or `down`. The estate
 summary classifies each
 declared device once into `healthy`, `degraded`, `down`, or `unreported`,
@@ -713,7 +713,7 @@ the hub holds.
 **Adopt: the hub keeps the client's change.** `update fleet divergence name
 <client> adopt version <hash>` makes the copy the configuration the hub
 serves that client. `<hash>` is the copy's device hash the operator saw in
-`show fleet divergence name <client>`. Under one writer lock of `client-<name>.conf`, the
+`show fleet divergence | limit name <client>`. Under one writer lock of `client-<name>.conf`, the
 lock the `config-held` arm takes to write a copy, the hub:
 
 1. refuses a client no server block declares, with the refusal every hub
@@ -796,7 +796,7 @@ The two bindings make a stale decision inert on both sides:
 
 | What changed after the decision | Effect |
 |---------------------------------|--------|
-| The client's operator edited again (active D2) | The client fetches with D2, so the hub offers nothing; the client holds and sends D2, whose record replaces the one the decision was on. `show fleet divergence name` reports `revert` `none` |
+| The client's operator edited again (active D2) | The client fetches with D2, so the hub offers nothing; the client holds and sends D2, whose record replaces the one the decision was on. `show fleet divergence | limit name <client>` reports `revert` `none` |
 | The hub's configuration for the client was written again (V2) | The hub offers nothing, the client holds, and the show reports `revert` `void`, with the revert to decide again as the fix of `revert-void` |
 | The client names another hash than its own in `discard-version` | It holds, and `show fleet status` on it reports `revert-offered` `stale` |
 
@@ -1209,7 +1209,7 @@ The daemon authorizes the submitted history command once through its normal
 authorizer (including TACACS+), then resolves a request-bound
 `FleetDeviceScope` via `aaa.AuthorizeLocalScope` before computing totals,
 rankings, or per-device rows. Each candidate device is checked strictly locally
-against canonical `show fleet device name <value>` read tokens using the
+against canonical `show fleet device | limit name <value>` read tokens using the
 authenticated session's accepted local generation or bound remote profile
 mapping — never issuing per-device remote TACACS+ calls. A retired or absent
 AAA bundle, an authorization generation change, an unsupported provider, or a
@@ -1470,7 +1470,7 @@ REST, gRPC, MCP, and the web command line. It supports command-specific pipe
 filters `device`, `type`, `since`, and `until`, where `since` and `until` are
 inclusive RFC 3339 bounds on `event-time`. Fleet UI-6 consumes this same
 authorized query contract. Every query resolves a request-bound
-`FleetDeviceScope` against `show fleet device name <device>` before it applies
+`FleetDeviceScope` against `show fleet device | limit name <device>` before it applies
 caller predicates. Restricted callers see only authorized devices and cannot
 distinguish denied devices from absent ones.
 <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit, fleetAuditRow -->

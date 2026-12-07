@@ -21,8 +21,8 @@ const (
 	fleetReportHealthDegraded    = "degraded"
 	fleetReportHealthDown        = "down"
 	fleetReportFixListDevices    = "show fleet devices"
-	fleetInventoryQueryPrefix    = "show fleet device inventory name "
-	fleetHealthQueryPrefix       = "show fleet device health name "
+	fleetInventoryQueryPrefix    = "show fleet device inventory | limit name "
+	fleetHealthQueryPrefix       = "show fleet device health | limit name "
 	fleetSummaryQueryCmd         = "show fleet health | json compact"
 	fleetJSONCompactSuffix       = " | json compact"
 )

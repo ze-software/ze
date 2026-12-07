@@ -101,7 +101,7 @@ func managedFleetDevicesReloadRemoveDriver(ctx context.Context, args []string) e
 			if err := fleetHoldImportBeside(ctx, s.hubImporter, s.hub, caTrustHubName+".conf", []byte(reloaded)); err != nil {
 				return fmt.Errorf("reload hub removing %s: %w", caTrustClientName, err)
 			}
-			const detailCmd = "show fleet device name " + caTrustClientName + " | json compact"
+			const detailCmd = "show fleet device | limit name " + caTrustClientName + " | json compact"
 			var detailAnswer string
 			removed := cachedBootWait(ctx, daemon, fleetHoldDoctorAttempts, func() bool {
 				var reqErr error

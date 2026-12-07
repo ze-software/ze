@@ -140,7 +140,7 @@ func (s *fleetHoldScenario) requireStaleAdoptRefused(ctx context.Context, daemon
 		return fmt.Errorf("the refusal of ze %s does not name the copy's version %s:\n%s",
 			fleetDivergenceAdoptCommand(stale), device, answer)
 	}
-	if !strings.Contains(answer, "show fleet divergence name "+caTrustClientName) {
+	if !strings.Contains(answer, "show fleet divergence | limit name "+caTrustClientName) {
 		return fmt.Errorf("the refusal of ze %s does not name the show as its fix:\n%s", fleetDivergenceAdoptCommand(stale), answer)
 	}
 	_, err = s.requireDivergenceRow(ctx, daemon, device, stale, "after the refused adopt")

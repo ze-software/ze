@@ -18,7 +18,7 @@ option=env:var=XDG_CONFIG_HOME:value=.config
 cmd=foreground:seq=1:exec=ze create agent skill agent claude:exit=0
 expect=exit:code=0
 reject=stderr:contains=not implemented
-expect=file:glob=.claude/skills/ze/SKILL.md:contains=ze show skill ze
+expect=file:glob=.claude/skills/ze/SKILL.md:contains=ze cli -c 'show skill | limit name ze'
 expect=file:glob=.claude/settings.json:contains=show agent context
 
 cmd=foreground:seq=2:exec=ze show agent skill:exit=0

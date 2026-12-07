@@ -701,7 +701,7 @@ func managedFleetHistoryCapDriver(ctx context.Context, args []string) error {
 			// Wait until the device record is persisted on disk so the subsequent
 			// delete data key call targets the real persisted registry record.
 			recordPersisted := Poll(ctx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
-				raw, reqErr := storageLiveRequest(ctx, s.hubOperator, "show fleet device name "+caTrustClientName+fleetJSONCompactSuffix)
+				raw, reqErr := storageLiveRequest(ctx, s.hubOperator, "show fleet device | limit name "+caTrustClientName+fleetJSONCompactSuffix)
 				if reqErr != nil {
 					return false
 				}

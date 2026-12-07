@@ -1453,8 +1453,8 @@ func TestAlarmResourceHighMissingFiguresAndExactThreshold(t *testing.T) {
 // VALIDATES: AC-13 hub-scoped alarm authorization — a device-restricted caller
 // is denied hub-scoped alarms (history-full) even when the fleet is empty
 // (len(s.devices) == 0), whereas an unrestricted fleet alarm operator
-// authorized for "show fleet alarm" and "show fleet device name *" (without
-// "show fleet sample storage") is allowed hub-scoped alarms.
+// authorized for "show fleet alarm" and "show fleet device | limit name *"
+// (without "show fleet sample storage") is allowed hub-scoped alarms.
 // PREVENTS: allowsHubScopeLocked failing open on an empty fleet or falsely
 // denying unrestricted alarm operators who lack sample-storage permissions.
 func TestAlarmHubScopeEmptyFleetAndUnrestrictedAlarmOperator(t *testing.T) {
@@ -1468,7 +1468,7 @@ func TestAlarmHubScopeEmptyFleetAndUnrestrictedAlarmOperator(t *testing.T) {
 			Default: authz.Deny,
 			Entries: []authz.Entry{
 				{Number: 10, Action: authz.Allow, Match: "^show fleet alarm($| \\|.*)$", Regex: true},
-				{Number: 20, Action: authz.Allow, Match: "^show fleet device name edge-.*$", Regex: true},
+				{Number: 20, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
 			},
 		},
 	})
@@ -1478,7 +1478,7 @@ func TestAlarmHubScopeEmptyFleetAndUnrestrictedAlarmOperator(t *testing.T) {
 			Default: authz.Deny,
 			Entries: []authz.Entry{
 				{Number: 10, Action: authz.Allow, Match: "^show fleet alarm($| \\|.*)$", Regex: true},
-				{Number: 20, Action: authz.Allow, Match: "^show fleet device name .*$", Regex: true},
+				{Number: 20, Action: authz.Allow, Match: "^show fleet device \\| limit name .*$", Regex: true},
 			},
 		},
 	})
@@ -1487,9 +1487,9 @@ func TestAlarmHubScopeEmptyFleetAndUnrestrictedAlarmOperator(t *testing.T) {
 		Run: authz.Section{
 			Default: authz.Deny,
 			Entries: []authz.Entry{
-				{Number: 10, Action: authz.Deny, Match: "^show fleet device name core-01$", Regex: true},
+				{Number: 10, Action: authz.Deny, Match: "^show fleet device \\| limit name core-01$", Regex: true},
 				{Number: 20, Action: authz.Allow, Match: "^show fleet alarm($| \\|.*)$", Regex: true},
-				{Number: 30, Action: authz.Allow, Match: "^show fleet device name .*$", Regex: true},
+				{Number: 30, Action: authz.Allow, Match: "^show fleet device \\| limit name .*$", Regex: true},
 			},
 		},
 	})

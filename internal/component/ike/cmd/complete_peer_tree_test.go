@@ -4,6 +4,7 @@
 package cmd_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -65,9 +66,7 @@ func TestPeerNameTabReachesLiveState(t *testing.T) {
 		line string
 		want []string
 	}{
-		{"show vpn ipsec peer name ", []string{"east", "west"}},
-		{"show vpn ipsec peer name we", []string{"west"}},
-		{"show vpn ipsec peer name name ", []string{"east", "west"}},
+		{"show vpn ipsec peer | limit ", []string{"name"}},
 		{"clear vpn ipsec sa peer ", []string{"name", "east", "north", "west"}},
 		{"clear vpn ipsec sa peer name ", []string{"east", "north", "west"}},
 		{"clear vpn ipsec sa peer no", []string{"north"}},
@@ -82,16 +81,13 @@ func TestPeerNameTabReachesLiveState(t *testing.T) {
 	}
 }
 
-// TestShowIPsecPeerBothSpellings proves the show peer command answers the peer
-// whether the operator types `name` once, as the path word, or twice, as the
-// path word and then the leaf keyword Tab offers. Method: dispatch each
-// spelling through the daemon's builtins with one SA in the table and prove
-// the answer names that peer, then prove a word after the peer is refused.
+// TestShowIPsecPeerBothSpellings proves `show vpn ipsec peer` answers all peers
+// bare and narrows to one peer with `| limit name <name>`, while refusing
+// retired positional `show vpn ipsec peer name east` spellings.
 //
-// VALIDATES: `show vpn ipsec peer name east` and
-// `show vpn ipsec peer name name east` both answer for east.
-// PREVENTS: the doubled keyword being read as a peer called `name`, which
-// answered "peer not found: name" for a line Tab built.
+// VALIDATES: `show vpn ipsec peer` (bare) and `show vpn ipsec peer | limit name east`
+// both answer for east, and retired positional words are refused.
+// PREVENTS: retired positional selectors continuing to dispatch or bypassing `| limit`.
 func TestShowIPsecPeerBothSpellings(t *testing.T) {
 	table := engine.NewSATable()
 	sa := &engine.SA{PeerName: "east", State: engine.StateEstablished}
@@ -101,24 +97,36 @@ func TestShowIPsecPeerBothSpellings(t *testing.T) {
 	t.Cleanup(func() { engine.SetActiveTableForTest(nil) })
 
 	d := ipsecDispatcher(t)
-	for _, line := range []string{
-		"show vpn ipsec peer name east",
-		"show vpn ipsec peer name name east",
-	} {
-		t.Run(line, func(t *testing.T) {
-			resp, err := d.Dispatch(&pluginserver.CommandContext{}, line)
-			require.NoError(t, err)
-			require.NotNil(t, resp)
-			require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
-			data, ok := resp.Data.(plugin.Map)
-			require.True(t, ok)
-			require.Equal(t, "east", data["peer-name"])
-		})
-	}
 
-	resp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec peer name east extra")
+	bareResp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec peer")
+	require.NoError(t, err)
+	require.NotNil(t, bareResp)
+	require.Equal(t, plugin.StatusDone, bareResp.Status, bareResp.Error)
+	bareData, ok := bareResp.Data.(plugin.Map)
+	require.True(t, ok)
+	peers, ok := bareData["peers"].([]map[string]any)
+	require.True(t, ok)
+	require.Len(t, peers, 1)
+	require.Equal(t, "east", peers[0]["peer-name"])
+
+	narrowResp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec peer | limit name east")
+	require.NoError(t, err)
+	require.NotNil(t, narrowResp)
+	require.Equal(t, plugin.StatusDone, narrowResp.Status, narrowResp.Error)
+	var data map[string]any
+	switch v := narrowResp.Data.(type) {
+	case plugin.Map:
+		data = v
+	case plugin.RawJSON:
+		require.NoError(t, json.Unmarshal([]byte(v), &data))
+	default:
+		t.Fatalf("unexpected narrowResp.Data type %T", narrowResp.Data)
+	}
+	require.Equal(t, "east", data["peer-name"])
+
+	resp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec peer name east")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	require.Equal(t, plugin.StatusError, resp.Status)
-	require.Contains(t, resp.Error, "unexpected words after the peer name")
+	require.Contains(t, resp.Error, "| limit name")
 }

@@ -190,7 +190,7 @@ environment {
 		{name: "json", command: cmdShowVersion + " | json", wantedExit: 0, wantJSON: true},
 		{name: "streamed", command: "system command list | ndjson", wantedExit: 0, unorderedRows: true},
 		{name: valueUnknown, command: "shwo bgp peers", wantedExit: 1, plainErrSubstr: "unknown command"},
-		{name: outcomeFailed, command: "show pki certificate name Жé", wantedExit: 1, plainErrSubstr: "pki: certificate Жé not found"},
+		{name: outcomeFailed, command: "show pki certificate | limit name Жé", wantedExit: 1, plainErrSubstr: "pki: certificate Жé not found"},
 	}
 	for _, tc := range cases {
 		plainBody, plainStderr, _, _, err := fixture06RunSSHExec(ctx, sshPort, tc.name+"-plain", tc.command, tc.wantedExit, false)

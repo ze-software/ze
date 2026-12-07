@@ -56,7 +56,7 @@ func ddosFlowspecDisconnect(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("read the stopped finding on the original SSH client: %w", err)
 	}
-	record, err := lsRunSSHCommand(client, "show data cat "+ddosFlowspecExitRecord)
+	record, err := lsRunSSHCommand(client, "show data cat | limit key "+ddosFlowspecExitRecord)
 	if err != nil {
 		return fmt.Errorf("read the stored victim on the original SSH client: %w", err)
 	}

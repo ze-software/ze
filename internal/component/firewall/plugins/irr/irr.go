@@ -139,8 +139,8 @@ func runFirewallIRR(conn net.Conn) int {
 		return plug.reader.passNow(context.Background())
 	})
 
-	p.OnExecuteCommand(func(serial, command string, args []string, peer string, _ []sdk.PipeOperation) (string, any, error) {
-		return plug.handleCommand(command, args)
+	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
+		return plug.handleCommand(command, args, pipe)
 	})
 	p.OnDoctorCheck(plug.answerDoctorCheck)
 	plug.registerRestore(p)
@@ -570,6 +570,6 @@ func buildIfaceBindingShapeTables(tree *config.Tree) ([]firewall.Table, error) {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{Name: cmdShowIRR, ShortHelp: "Show the IRR lists the firewall enforces"},
-		{Name: cmdShowIRRPrefix, ShortHelp: "Show the prefixes the firewall enforces for an ASN or AS-SET", Args: []string{"<asn-or-as-set>"}},
+		{Name: cmdShowIRRPrefix, ShortHelp: "Show the prefixes the firewall enforces for configured references"},
 	}
 }

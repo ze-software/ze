@@ -30,8 +30,8 @@ func acctHealthDeclaration() rpc.DoctorCheckDecl {
 // is what the operator's billing system holds, and it is unique per session,
 // so two sessions sharing reused wire labels never share a finding. The prefix
 // names the session the way the operator's show command takes it: an L2TP
-// session by its tunnel and session IDs (`show l2tp session id`), a PPPoE one
-// by its access interface and PPPoE session ID (`show pppoe session id`).
+// session by its tunnel and session IDs (`show l2tp session | limit id <id>`), a PPPoE one
+// by its access interface and PPPoE session ID (`show pppoe session | limit id <sid>`).
 func acctHealthSubject(sess *acctSession) string {
 	var subject textbuf.Buffer
 	if sess.subscriber.AccessType == subscriber.AccessPPPoE {

@@ -406,7 +406,7 @@ func checkLNSPolicyOutputForMRU(ctx context.Context, lab labOperations, peerMRU 
 		return errors.New("daemon session lacks a nonzero local-sid")
 	}
 	var command textbuf.Buffer
-	data, err = lnsPolicyCommand(ctx, lab, command.Str("show l2tp session id ").Str(strconv.Itoa(int(sessions[0].ID))).String())
+	data, err = lnsPolicyCommand(ctx, lab, command.Str("show l2tp session | limit id ").Str(strconv.Itoa(int(sessions[0].ID))).String())
 	if err != nil {
 		return err
 	}

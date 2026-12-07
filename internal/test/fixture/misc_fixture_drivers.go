@@ -335,7 +335,7 @@ func pipeLocalCommandDriver(ctx context.Context, args []string) error {
 	}) {
 		return fmt.Errorf("env list lost ze.cli.format: %v: %w", value, err)
 	}
-	value, err = localJSON("show env get ze.cli.format | json compact", "show env get")
+	value, err = localJSON("show env get | limit name ze.cli.format | json compact", "show env get")
 	selected := rows(value, "variables")
 	if err != nil || len(selected) != 1 || asMap(selected[0])["key"] != envCLIFormat {
 		return fmt.Errorf("env get returned wrong row: %v: %w", value, err)
@@ -351,7 +351,7 @@ func pipeLocalCommandDriver(ctx context.Context, args []string) error {
 		return fmt.Errorf("env registered leaked or lost declaration: %v: %w", value, err)
 	}
 	savePath := filepath.Join(work, "local-save.ndjson")
-	shown, err := run("ze", "cli", "-c", "show env get ze.cli.format | ndjson | save "+savePath)
+	shown, err := run("ze", "cli", "-c", "show env get | limit name ze.cli.format | ndjson | save "+savePath)
 	if err != nil {
 		return err
 	}

@@ -435,7 +435,7 @@ func domainGroupShow(ctx context.Context, args []string) error {
 		return errors.New("the group's addresses never reached the kernel, so the rendered answer would not describe a live filter")
 	}
 
-	answer, err := session.cli(ctx, "show firewall ruleset "+domainGroupTableShow+" | json")
+	answer, err := session.cli(ctx, "show firewall ruleset | limit name "+domainGroupTableShow+" | json")
 	if err != nil {
 		return err
 	}

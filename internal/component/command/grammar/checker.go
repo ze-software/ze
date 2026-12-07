@@ -6,9 +6,10 @@
 // SAME rules from one place.
 //
 // The authoritative prose is ai/rules/cli.md. Path-level rules (R1, R2, R3,
-// R7) need only the command name; structural rules (R5, R6, R8) need the command.Node
-// with its ArgDefs; the sibling rule (R9) needs the sibling token names at one tree
-// level, so only the static gate (which walks the tree) can run it.
+// R7) need only the command name; structural rules (R5, R6, R8, R10) need the
+// command.Node with its ArgDefs; the sibling rule (R9) needs the sibling token
+// names at one tree level, so only the static gate (which walks the tree) can
+// run it.
 package grammar
 
 import (
@@ -18,10 +19,20 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// RuleDisplaySelector is R10: a display command (show or monitor) carrying a
+// mandatory selector leaf or selector-named path container instead of narrowing
+// through `| limit <key> <value>`.
+const RuleDisplaySelector = "R10"
+
+// displayPeerSelectorLeaf names the inherited or direct peer-selector leaf
+// that action commands keep in the path and display commands move to
+// `| limit peer <selector>`.
+const displayPeerSelectorLeaf = "selector"
+
 // Finding is one grammar violation on one command.
 type Finding struct {
-	Command string // the full command path, e.g. "show interface name detail"
-	Rule    string // "R1".."R8"
+	Command string // the full command path, e.g. "clear interface name counters"
+	Rule    string // "R1".."R11"
 	Message string // human-readable reason naming the fix
 }
 
@@ -38,9 +49,11 @@ var mutationTokens = map[string]bool{
 }
 
 // selectorKinds are the typed selector keywords that address one member of a set
-// (ai/rules/cli.md "Typed Selectors"). A value captured on one of these
-// nodes is already keyword-typed, so it may legitimately precede a sub-action
-// (`... name <n> unit ...`), the correct `show interface name <name> detail` shape.
+// (ai/rules/cli.md "Typed Selectors"). For action commands, a value captured on
+// one of these nodes is already keyword-typed, so it may legitimately precede a
+// sub-action (`... name <n> unit ...`, e.g. `create interface dummy name <n>
+// unit ...`). Display commands do not use selector path nodes; R10 requires
+// display narrowing to go through `| limit <key> <value>`.
 var selectorKinds = map[string]bool{
 	"name":    true,
 	"id":      true,
@@ -48,6 +61,15 @@ var selectorKinds = map[string]bool{
 	"address": true,
 	"type":    true,
 	"key":     true,
+}
+
+// displayKeySelectors are the set-member selector names forbidden as mandatory
+// path leaves or selector-named command containers on display commands (R10).
+var displayKeySelectors = map[string]bool{
+	"name": true,
+	"id":   true,
+	"type": true,
+	"key":  true,
 }
 
 // CheckName applies the path-level rules (R1 verb-first, R2 token form, R3 no flag,
@@ -90,9 +112,10 @@ func CheckName(name string) []Finding {
 }
 
 // CheckNode applies the structural rules (R5 keyword-before-value, R6 value-before-
-// keyword ordering, R8 string identifiers) to one executable command node, reading
-// its typed value slots (ArgDefs) and keyword children. Only meaningful for
-// YANG-backed commands, where the structure exists.
+// keyword ordering, R8 string identifiers, R10 no display-command selectors) to
+// one executable command node, reading its typed value slots (ArgDefs) and
+// keyword children. Only meaningful for YANG-backed commands, where the
+// structure exists.
 func CheckNode(path string, node *command.Node) []Finding {
 	if node == nil {
 		return nil
@@ -127,17 +150,109 @@ func CheckNode(path string, node *command.Node) []Finding {
 	// <action>`); the action keyword must precede the identifier. Three things are
 	// NOT violations: an OPTIONAL value coexisting with subcommands (e.g. `show route
 	// [<cidr>]` alongside `show route lookup`, an object-rooted fork), a value
-	// captured on a typed SELECTOR node (`... name <n> unit ...`), where the value is
-	// already keyword-typed by the selector -- exactly the correct `show interface
-	// name <name> detail` shape -- and a child that is a MODIFIER GROUP rather than a
-	// subcommand. A group is a trailing argument of THIS command, so it names no
-	// action that could move in front of the identifier: `show policy chain peer
-	// <selector> [import|export]` states a filter on the answer, not a second command.
+	// captured on a typed SELECTOR node on an action command (`... name <n> unit
+	// ...`, e.g. `create interface dummy name <n> unit ...`), where the value is
+	// already keyword-typed by the selector, and a child that is a MODIFIER GROUP
+	// rather than a subcommand. A group is a trailing argument of THIS command, so
+	// it names no action that could move in front of the identifier.
 	if mandatoryFreeform && hasSubcommand(node) && !selectorKinds[node.Name] {
 		out = append(out, Finding{path, "R6", "mandatory free-form value on a non-selector node precedes keyword children -- type the value with a selector keyword (name/id/...) or move the action keyword before the identifier"})
 	}
 
+	// R10: display commands (show, monitor) narrow through `| limit <key> <value>`
+	// and never carry mandatory selector leaves or selector-named path containers.
+	if finding, bad := checkDisplaySelector(path, node); bad {
+		out = append(out, finding)
+	}
+
 	return out
+}
+
+// IsCheckedDisplayNode reports whether path and node belong to the visible
+// executable display-command population judged by R10. Both CheckNode and the
+// static grammar gate call this predicate so the reported population count
+// matches the exact set of nodes R10 inspects.
+func IsCheckedDisplayNode(path string, node *command.Node) bool {
+	if node == nil {
+		return false
+	}
+	if node.WireMethod == "" {
+		return false
+	}
+	if node.Modifier != command.ModifierNone {
+		return false
+	}
+	if node.Hidden {
+		return false
+	}
+	return isDisplayCommandPath(path)
+}
+
+// isDisplayCommandPath reports whether path is rooted at a display verb (show
+// or monitor). Action verbs keep mandatory selectors in the command path.
+func isDisplayCommandPath(path string) bool {
+	return strings.HasPrefix(path, command.VerbShow+" ") ||
+		strings.HasPrefix(path, command.VerbMonitor+" ")
+}
+
+// checkDisplaySelector applies R10 to one node, returning at most one finding.
+func checkDisplaySelector(path string, node *command.Node) (Finding, bool) {
+	if !IsCheckedDisplayNode(path, node) {
+		return Finding{}, false
+	}
+
+	var mandatoryKeyLeaf string
+	hasMandatorySubjectLeaf := false
+	for i := range node.ArgDefs {
+		def := &node.ArgDefs[i]
+		if !def.Mandatory() {
+			continue
+		}
+		name := def.Name()
+		if name == displayPeerSelectorLeaf {
+			return Finding{
+				Command: path,
+				Rule:    RuleDisplaySelector,
+				Message: msg("display command carries mandatory selector leaf ", name,
+					" -- move display narrowing to `| limit peer <selector>` (and `| extensive` for full detail)"),
+			}, true
+		}
+		if displayKeySelectors[name] {
+			if mandatoryKeyLeaf == "" {
+				mandatoryKeyLeaf = name
+			}
+			continue
+		}
+		// A mandatory non-flag leaf outside {selector, name, id, type, key}
+		// identifies a multi-input computation subject (such as `artifact` on
+		// detached-workspace `show config artifact history/diff/source`).
+		// Confirmation flags (`type empty`, Kind == ArgFlag, such as `confirm`
+		// on `show pki certificate name <n> bundle pem`) are not computation
+		// subjects.
+		if def.Kind() != command.ArgFlag {
+			hasMandatorySubjectLeaf = true
+		}
+	}
+
+	if mandatoryKeyLeaf != "" && !hasMandatorySubjectLeaf {
+		return Finding{
+			Command: path,
+			Rule:    RuleDisplaySelector,
+			Message: msg("display command carries mandatory selector leaf ", mandatoryKeyLeaf,
+				" -- move display narrowing to `| limit ", mandatoryKeyLeaf, " <value>` (and `| extensive` for full detail)"),
+		}, true
+	}
+
+	if displayKeySelectors[node.Name] && len(node.ArgDefs) > 0 {
+		return Finding{
+			Command: path,
+			Rule:    RuleDisplaySelector,
+			Message: msg("display command uses selector container ", node.Name,
+				" -- remove the selector path segment and move display narrowing to `| limit ", node.Name, " <value>` (and `| extensive` for full detail)"),
+		}, true
+	}
+
+	return Finding{}, false
 }
 
 // hasSubcommand reports whether the node has a child that is a command of its

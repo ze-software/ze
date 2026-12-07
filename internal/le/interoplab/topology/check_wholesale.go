@@ -117,7 +117,7 @@ func pppdPing(ctx context.Context, check *interoplab.CheckContext, target string
 // checkRenegotiated reads the LNS session detail and judges it.
 func checkRenegotiated(ctx context.Context, check *interoplab.CheckContext, session l2tpSession) error {
 	var detail proxyLCPDetail
-	if err := restExecute(ctx, check, nodeLNS, "show l2tp session id "+strconv.Itoa(session.LocalSID), &detail); err != nil {
+	if err := restExecute(ctx, check, nodeLNS, "show l2tp session | limit id "+strconv.Itoa(session.LocalSID), &detail); err != nil {
 		return err
 	}
 	return renegotiatedVerdict(detail)

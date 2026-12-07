@@ -91,4 +91,8 @@ cmd=foreground:seq=7:exec=ze cli -c "show policy chain peer edge1":exit=1
 expect=stderr:contains=peer
 reject=stdout:contains="import"
 
-cmd=stop:seq=8:name=daemon:signal=term
+# 6. Retired `show interface name eth0 detail` is refused.
+cmd=foreground:seq=8:exec=ze cli -c "show interface name eth0 detail":exit=1
+expect=stderr:contains=| limit name
+
+cmd=stop:seq=9:name=daemon:signal=term

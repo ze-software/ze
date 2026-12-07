@@ -127,7 +127,7 @@ func TestTheStubCarriesTheZeGuidesNameAndDescriptionAndTheMarker(t *testing.T) {
 	assert.Contains(t, string(block), "description: "+guide.Description+"\n")
 	first, body, _ := strings.Cut(string(rest), "\n")
 	assert.Equal(t, stubMarker, first, "the marker is not the first line after the frontmatter")
-	assert.Contains(t, body, "ze show skill ze")
+	assert.Contains(t, body, "ze cli -c 'show skill | limit name ze'")
 }
 
 // TestASecondCreateLeavesABackdatedStubUntouched proves AC-2.
@@ -510,9 +510,9 @@ func TestTheRemoteStubSendsTheAgentToTheRouterAndTheRemotePlanHasNoHook(t *testi
 
 	for _, item := range remote {
 		assert.NotEqual(t, itemHook, item.item, "the remote plan holds a hook for %s", item.harness.name)
-		assert.NotContains(t, item.content, "ze show skill", "the remote stub orders a local ze command")
+		assert.NotContains(t, item.content, "ze cli -c", "the remote stub orders a local ze command")
 		assert.NotContains(t, item.content, "`ze ", "the remote stub names a local ze command")
-		assert.Contains(t, item.content, "show skill ze")
+		assert.Contains(t, item.content, "show skill | limit name ze")
 	}
 	hooks := 0
 	for _, item := range local {
@@ -520,7 +520,7 @@ func TestTheRemoteStubSendsTheAgentToTheRouterAndTheRemotePlanHasNoHook(t *testi
 			hooks++
 			continue
 		}
-		assert.Contains(t, item.content, "ze show skill ze")
+		assert.Contains(t, item.content, "ze cli -c 'show skill | limit name ze'")
 	}
 	assert.Equal(t, len(harnesses), hooks, "the local plan has no hook item for some harness")
 }

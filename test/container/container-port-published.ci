@@ -108,7 +108,7 @@ reject=stdout:contains=probe: FAIL
 
 # The applied ruleset holds the port's term in the plugin's table, at both
 # hooks.
-cmd=foreground:seq=10:exec=ze cli -c "show firewall ruleset container":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
 expect=stdout:contains=port_serving_web
 expect=stdout:contains=prerouting
 expect=stdout:contains=output

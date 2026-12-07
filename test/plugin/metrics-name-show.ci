@@ -1,16 +1,17 @@
-# Test: show metrics name <name> dispatches to the metrics-query handler, and
-# the bare form is refused for the name the model requires
+# Test: show metrics | limit name <name> dispatches to the metrics-query handler, and
+# `show metrics | limit name` with no value is refused before reaching the handler
 # Exercises: dispatch-command -> ze-cmd:show-metrics-query -> handleShowMetricsQuery
-# Verifies the R9 rename `show metrics name <name>` (was `show metrics-query`)
-# resolves to its handler end-to-end. The plugin harness has no Prometheus
-# registry, so the handler returns "metrics not available"; with a registry the
-# named form returns {metric, series, count} status=done. Either outcome proves
-# the renamed command reaches its handler -- a broken rename would 404 / reach
-# no handler. The happy-path metric filtering is unit-tested separately. Native.
+# Verifies `show metrics | limit name <name>` resolves to its handler end-to-end.
+# The plugin harness has no Prometheus registry, so the handler returns
+# "metrics not available"; with a registry the named form returns
+# {metric, series, count} status=done. Either outcome proves the command reaches
+# its handler -- a broken route would 404 / reach no handler. The happy-path
+# metric filtering is unit-tested separately. Native.
 #
-# VALIDATES: `leaf name ... mandatory true` (ze-cli-show-cmd.yang) is what the
-# daemon enforces, so `show metrics name` with no name is refused by the
-# dispatcher and never reaches the handler.
+# VALIDATES: keyed `| limit name <name>` pipe validation
+# (validateKeyedDeclaredArgument, internal/component/command/pipe_partition.go)
+# is enforced by the daemon dispatcher, so `show metrics | limit name` with no
+# value is refused before reaching the handler.
 # PREVENTS: the fixture asserting that the bare form reaches the handler, which
 # is the opposite of what the command model declares.
 #
@@ -84,5 +85,5 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=15s
 expect=exit:code=0
-expect=stderr:pattern=required argument missing: name
+expect=stderr:pattern=pipe filter limit requires a value after key name
 reject=stderr:pattern=ZE-OBSERVER-FAIL

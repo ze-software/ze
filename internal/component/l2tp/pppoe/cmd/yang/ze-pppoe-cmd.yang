@@ -36,25 +36,13 @@ login, uptime, and assigned addresses.";
 
             container session {
                 config false;
-                description "It takes a single session and prints everything the daemon holds for it. The list
-                             of sessions is show pppoe session with no identifier.";
-                ze:help "Show full detail for one PPPoE session.";
-
-                container id {
-                    config false;
-                    ze:command "ze-l2tp:pppoe-session";
-                    ze:rpc "ze-pppoe-api:session";
-                    description "Pass the session ID. Returns discovery tags,
-LCP/NCP state, assigned addresses, and traffic counters.";
-                    ze:help "Show full detail for one PPPoE session.";
-                    leaf id {
-                        type string;
-                        mandatory true;
-                        description "The decimal sid column of the show pppoe session table. Zero is refused
-because RFC 2516 reserves it, and an unknown id is refused with 'no session with sid'.";
-                        ze:help "PPPoE session ID.";
-                    }
-                }
+                ze:command "ze-l2tp:pppoe-session";
+                ze:rpc "ze-pppoe-api:session";
+                description "Narrow by local session ID with '| limit id <id>'. Returns
+discovery tags, LCP/NCP state, assigned addresses, and traffic counters. Zero is
+refused because RFC 2516 reserves it, and an unknown id is refused with 'no
+session with sid'. List all sessions with show pppoe sessions.";
+                ze:help "Show full detail for one PPPoE session (narrow with | limit id <id>).";
             }
 
             container statistics {

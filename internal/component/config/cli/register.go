@@ -189,9 +189,7 @@ func init() {
 	command.RegisterColumns([]string{"show config history"},
 		command.ColumnOrder{keyRevision, "timestamp", keyPath, "state"})
 	command.RegisterColumns([]string{"show config list"}, command.ColumnOrder{keySource, keyPath})
-	command.MustRegisterLocalData("show config cat", func(validated command.ValidatedArgs) command.LocalAnswer {
-		return catAnswer(nil, validated.Tokens())
-	}, registry.Meta{
+	command.MustRegisterLocalData("show config cat", dataCat, registry.Meta{
 		ShortHelp: "Print the full configuration text for a stored snapshot.",
 		// The name may be any store key (meta/web/key included), and a config
 		// file carries its secrets, so on the daemon the answer is authorized
@@ -203,8 +201,14 @@ func init() {
 	// file, a formatted config, the graph's indented JSON), so each answers a
 	// command.Blob, prints unchanged, and refuses the row operators by name.
 	command.RegisterShape([]string{
-		"show config cat", "show config fmt", "show config graph",
+		cmdShowConfigCat, "show config fmt", "show config graph",
 	}, command.ShapeBlob)
+	command.RegisterPipeFilters([]string{cmdShowConfigCat}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Select one stored configuration snapshot by id",
+		Argument:    command.ArgText,
+		Keys:        []string{limitKeyID},
+	})
 	command.RegisterPipeFilters([]string{"show config source", "show config dump"}, command.PipeFilter{
 		Name:        pipeOpImplied,
 		Description: impliedFilterDesc,

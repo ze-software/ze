@@ -10,7 +10,7 @@ import (
 
 // The command answers data, so the daemon serves the same handler under its
 // YANG node for every remote surface: there the archive is kept in the
-// daemon's store and read back with `show data cat <key>` (impl.Answer).
+// daemon's store and read back with `show data cat | limit key <key>` (impl.Answer).
 // Collecting runs programs and reads system state, so it is not read-only.
 func init() {
 	command.MustRegisterLocalData("request support archive", impl.Answer, registry.Meta{

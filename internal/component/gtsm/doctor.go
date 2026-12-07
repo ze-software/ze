@@ -173,7 +173,7 @@ func installedStateDiagnostics(peers []Peer, ranges []Range) []diagnostic.Diagno
 				Code:     CodeDoctorKernelState,
 				Severity: diagnostic.SeverityWarning,
 				Message:  "gtsm: the kernel firewall tables could not be read: " + err.Error(),
-				Fix:      "ze show firewall ruleset gtsm",
+				Fix:      "ze show firewall ruleset | limit name gtsm",
 			})
 		} else {
 			termsKnown = true

@@ -20,6 +20,7 @@ type l2tpUnavailableCase struct {
 	name    string
 	handler pluginserver.Handler
 	args    []string
+	limitID string
 }
 
 // l2tpUnavailableCases covers every shape of handler that looks the service
@@ -28,7 +29,7 @@ type l2tpUnavailableCase struct {
 var l2tpUnavailableCases = []l2tpUnavailableCase{
 	{name: "summary", handler: handleSummary},
 	{name: "tunnels", handler: handleTunnels},
-	{name: "tunnel", handler: handleTunnel, args: []string{"100"}},
+	{name: "tunnel", handler: handleTunnel, limitID: "100"},
 	{name: "sessions", handler: handleSessions},
 	{name: "statistics", handler: handleStatistics},
 	{name: "listeners", handler: handleListeners},
@@ -66,7 +67,11 @@ func runUnavailable(t *testing.T, server *pluginserver.Server, test l2tpUnavaila
 		RequestContext: t.Context(),
 		Selectors:      map[string]string{"remote": "lns1", "called": "5551234"},
 	}
-	resp, err := test.handler(ctx, commandtest.Args(test.args...))
+	validated := commandtest.Args(test.args...)
+	if test.limitID != "" {
+		validated = limitIDArgs(test.limitID, test.args...)
+	}
+	resp, err := test.handler(ctx, validated)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
 	lines := strings.Split(resp.Error, "\n")

@@ -81,21 +81,21 @@ func Evidence() []Invocation {
 		{Command: "show data check --path %s | json compact", Evidence: "show data check"},
 		{Command: "show fleet status | json compact", Evidence: "show fleet status"},
 		{Command: "show fleet divergence list | json compact", Evidence: "show fleet divergence list"},
-		{Command: "show fleet divergence name " + coverageHeldClient + " | json compact", Evidence: "show fleet divergence name"},
+		{Command: "show fleet divergence | limit name " + coverageHeldClient + " | json compact", Evidence: "show fleet divergence"},
 		{Command: "show yang tree --commands | json compact", Evidence: "show yang tree"},
 		{Command: "show yang tree --config | json compact", Evidence: "show yang tree"},
 		{Command: "show yang completion --min-prefix 2 | json compact", Evidence: "show yang completion"},
 		{Command: "show env list | json compact", Evidence: "show env list"},
-		{Command: "show env get ze.cli.format | json compact", Evidence: "show env get"},
+		{Command: "show env get | limit name ze.cli.format | json compact", Evidence: "show env get"},
 		{Command: "show env registered | json compact", Evidence: "show env registered"},
 		{Command: "show plugin list | json compact", Evidence: "show plugin list"},
 		{Command: "show plugin declarations | json compact", Evidence: "show plugin declarations"},
 		{Command: "show plugin declarations config %s | json compact", Evidence: "show plugin declarations config"},
 		{Command: "show plugin conformance run cat<%s | json compact", Evidence: "show plugin conformance run"},
-		{Command: "show config cat pipe-local.conf | json compact", Evidence: "show config cat"},
+		{Command: "show config cat | limit id pipe-local.conf | json compact", Evidence: "show config cat"},
 		{Command: "show config fmt %s | json compact", Evidence: "show config fmt"},
 		{Command: "show config graph %s | json compact", Evidence: "show config graph"},
-		{Command: "show data cat --path %s meta/instance/name | json compact", Evidence: "show data cat"},
+		{Command: "show data cat --path %s | limit key meta/instance/name | json compact", Evidence: "show data cat"},
 		{Command: "show yang doc --list | json compact", Evidence: "show yang doc"},
 		{Command: "help command peer | json compact", Evidence: "help command"},
 		{Command: "help ai cli | json compact", Evidence: "help ai"},
@@ -110,7 +110,7 @@ func Evidence() []Invocation {
 		{Command: "clear debug | json compact", Evidence: "clear debug"},
 		{Command: "show diagnostic config-parse | json compact", Evidence: "show diagnostic"},
 		{Command: "show skills | json compact", Evidence: "show skills"},
-		{Command: "show skill ze | json compact", Evidence: "show skill"},
+		{Command: "show skill | limit name ze | json compact", Evidence: "show skill"},
 		{Command: "request wireguard keypair | json compact", Evidence: "request wireguard keypair"},
 		{Command: "request support archive module version --output %s | json compact", Evidence: "request support archive"},
 		{Command: "show bgp encode route 10.0.0.0/24 next-hop 192.168.1.1 | json compact", Evidence: "show bgp encode"},
@@ -542,7 +542,8 @@ func runBlobCommands(output io.Writer, configPath, blobPath string) error {
 	if err != nil {
 		return err
 	}
-	content, err := blobContent("show config cat pipe-local.conf | json compact", "show config cat", output)
+	content, err := pipedBlobContent("show config cat | limit id pipe-local.conf | json compact",
+		"show config cat", "limit", "id pipe-local.conf", output)
 	if err != nil {
 		return err
 	}
@@ -568,8 +569,9 @@ func runBlobCommands(output io.Writer, configPath, blobPath string) error {
 		return fmt.Errorf("show config graph content is not a JSON object: %w: %q", err, content)
 	}
 
-	content, err = blobContent(
-		fmt.Sprintf("show data cat --path %s meta/instance/name | json compact", blobPath), "show data cat", output)
+	content, err = pipedBlobContent(
+		"show data cat --path "+blobPath+" | limit key meta/instance/name | json compact",
+		"show data cat", "limit", "key meta/instance/name", output)
 	if err != nil {
 		return err
 	}
@@ -943,7 +945,7 @@ func runScenario(output io.Writer, work string) error {
 	}, "env list lost ze.cli.format effective data"); err != nil {
 		return err
 	}
-	payload, err = localJSON("show env get ze.cli.format | json compact", "show env get", output)
+	payload, err = localJSON("show env get | limit name ze.cli.format | json compact", "show env get", output)
 	if err != nil {
 		return err
 	}
@@ -1146,7 +1148,7 @@ func runScenario(output io.Writer, work string) error {
 	}
 
 	savePath := filepath.Join(work, "local-save.ndjson")
-	result, err := run("ze", "cli", "-c", "show env get ze.cli.format | ndjson | save "+savePath)
+	result, err := run("ze", "cli", "-c", "show env get | limit name ze.cli.format | ndjson | save "+savePath)
 	if err != nil {
 		return fmt.Errorf("local save: %w: %s%s", err, result.stdout, result.stderr)
 	}
@@ -1252,8 +1254,8 @@ func runDivergenceCommands(output io.Writer, work string) error {
 		return err
 	}
 
-	command := "show fleet divergence name " + coverageHeldClient + " | json compact"
-	payload, err = localJSON(command, "show fleet divergence name", output)
+	command := "show fleet divergence | limit name " + coverageHeldClient + " | json compact"
+	payload, err = localJSON(command, "show fleet divergence", output)
 	if err != nil {
 		return err
 	}

@@ -61,7 +61,7 @@ func init() { //nolint:gochecknoinits // plugin registration
 	MustReserveTableNames(conntrackHelperOwner, TableControl{
 		Plugin:  "firewall component's conntrack helpers",
 		Decides: "the helper modules of the system conntrack configuration",
-		Command: "show firewall ruleset conntrack_helpers",
+		Command: "show firewall ruleset | limit name conntrack_helpers",
 	}, conntrackHelperTableInet, conntrackHelperTableIP)
 
 	reg := registry.Registration{

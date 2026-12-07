@@ -96,14 +96,14 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeDoctorIfaceStateUnread,
 		Title:       "Interface state not read before its configuration was applied",
-		Description: "Before it writes a link setting (MTU, admin state, bridge STP, bridge membership, VLAN QoS maps) or the keys and peers of a WireGuard device it did not just create, ze reads the device's current state and writes only what differs. For this interface the read failed, so ze wrote the configured values without knowing whether they were already in place. The warning names the interface (`<interface> wireguard` for a WireGuard read) and the backend's answer, which is the cause; on Linux a WireGuard read without CAP_NET_ADMIN is refused, as the write is. The apply itself reports any write that fails, so a configuration that applied is in place. Run `ze show interface name <interface> detail` to read the device's state again; the warning clears when a later apply reads that interface's state, and at the next ze start. A backend that is not ready yet, or a device the read does not find by its name, raises no warning.",
-		Examples:    []string{exampleShowDoctor, exampleShowWarnings, "ze show interface name eth0 detail", "ze show diagnostic doctor-iface-state-unread"},
+		Description: "Before it writes a link setting (MTU, admin state, bridge STP, bridge membership, VLAN QoS maps) or the keys and peers of a WireGuard device it did not just create, ze reads the device's current state and writes only what differs. For this interface the read failed, so ze wrote the configured values without knowing whether they were already in place. The warning names the interface (`<interface> wireguard` for a WireGuard read) and the backend's answer, which is the cause; on Linux a WireGuard read without CAP_NET_ADMIN is refused, as the write is. The apply itself reports any write that fails, so a configuration that applied is in place. Run `ze show interface | limit name <interface> | extensive` to read the device's state again; the warning clears when a later apply reads that interface's state, and at the next ze start. A backend that is not ready yet, or a device the read does not find by its name, raises no warning.",
+		Examples:    []string{exampleShowDoctor, exampleShowWarnings, "ze show interface | limit name eth0 | extensive", "ze show diagnostic doctor-iface-state-unread"},
 	},
 	{
 		Code:        codeDoctorIfaceAddressAdd,
 		Title:       "Configured interface address could not be restored",
-		Description: "Interface reconciliation could not install a configured address. This can happen while the backend is still connecting or when Linux drops a configured IPv6 address during an administrative down/up cycle. The event names the interface, address and backend error. Inspect the interface with `ze show interface name <interface> detail`. Ze retries missing static IPv6 addresses while the device is up.",
-		Examples:    []string{exampleShowDoctor, exampleShowErrors, "ze show interface name eth0 detail", "ze show diagnostic " + codeDoctorIfaceAddressAdd},
+		Description: "Interface reconciliation could not install a configured address. This can happen while the backend is still connecting or when Linux drops a configured IPv6 address during an administrative down/up cycle. The event names the interface, address and backend error. Inspect the interface with `ze show interface | limit name <interface> | extensive`. Ze retries missing static IPv6 addresses while the device is up.",
+		Examples:    []string{exampleShowDoctor, exampleShowErrors, "ze show interface | limit name eth0 | extensive", "ze show diagnostic " + codeDoctorIfaceAddressAdd},
 	},
 	{
 		Code:        codeDoctorIfaceSysctlEmit,

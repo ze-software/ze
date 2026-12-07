@@ -86,7 +86,7 @@ Pick the drill-down matching what `show system triage` (or the operator's sympto
 - **Always pass structured `pipe` arrays over MCP**: never embed `"| summary"` or `"| plugin bgp"` inside a command argument string. Pass `pipe: [{"name": "summary"}]` (no `"args"` key when argumentless) or `pipe: [{"name": "plugin", "args": ["bgp"]}]` (exact `"args"` string array for value pipes). Multiple pipes compose in order in the same array.
 - **Trust honesty flags before concluding**: check `available: false` (unreachable source — not an empty healthy list), `truncated: true` (more records exist — narrow or raise `count`), `incomplete: true` / `unevaluated: true` on `show firewall trace` (kernel-only predicate could not be decided offline), and `fallback: true` on `| plugin <name>` (forked plugin did not answer RPC; inspect `fallback-reason`, `host`, and `stderr-tail`).
 - **Diagnostic reads survive reload wedges**: `show system triage`, `show system watchdog`, `show system reload status`, and `show system reload history` read only leaf locks/atomics without taking `Server.txLock` — run them even when config reloads or other commands time out.
-- **Remote `request support archive` saves to the daemon store**: over MCP/SSH/REST/gRPC, never pass `--output`; read the returned `archive-key` with `show data cat <key>`.
+- **Remote `request support archive` saves to the daemon store**: over MCP/SSH/REST/gRPC, never pass `--output`; read the returned `archive-key` with `show data cat | limit key <key>`.
 
 ### 2. Drill Down Based on What Triage Flags
 
@@ -130,7 +130,7 @@ Pick the drill-down matching what `show system triage` (or the operator's sympto
   - Fetch frames newest-first with `show system bad-packets [count <N>]` (`count` `1..16`, default `16`) or filter by protocol with `show system bad-packets | protocol bgp` (over MCP: `pipe: [{"name": "protocol", "args": ["bgp"]}]`). Each entry returns `id`, `captured-at`, `protocol`, `peer`, `message-type`, `action`, `reason`, `length`, `truncated`, and lowercase `hex` payload suitable for test reproducers.
 - **Live support bundle modules (`request support archive`)**: alongside the 20 static modules, collect bounded live daemon runtime modules in one archive:
   - `request support archive module log-ring,report,health,watchdog,bad-packets,drift,goroutines,event-ring,plugins,reload-history`
-  - Over the daemon route (CLI/SSH/MCP/REST/gRPC), the archive is saved under `support/archive/<name>` and retrieved with `show data cat <key>`.
+  - Over the daemon route (CLI/SSH/MCP/REST/gRPC), the archive is saved under `support/archive/<name>` and retrieved with `show data cat | limit key <key>`.
 
 ### 3. Bug Report Essentials
 

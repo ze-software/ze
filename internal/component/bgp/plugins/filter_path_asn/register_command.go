@@ -1,8 +1,8 @@
 // Design: docs/architecture/bgp/filter-path-asn.md -- YANG command forwarding for the reject-asn filter
-// Detail: command.go -- the answers these three commands forward to
+// Detail: command.go -- the answers these two commands forward to
 // Related: yang/ze-filter-path-asn-cmd.yang -- the command nodes these wire methods serve
 //
-// The three `show bgp reject-asn` command nodes, owned by this plugin so
+// The two `show bgp reject-asn` command nodes, owned by this plugin so
 // removing it removes the commands with the handlers and the config schema.
 //
 // The spec calls this file cmd_path_asn.go. It is named register_command.go
@@ -16,15 +16,19 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
 	columnASN  = "asn"
 	columnName = "name"
+
+	pipeOpLimit = "limit"
 )
 
 func init() {
 	registerRejectASNShapes()
+	registerRejectASNPipeFilters()
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -33,16 +37,25 @@ func init() {
 			PluginCommand: cmdShowRejectASN,
 		},
 		pluginserver.RPCRegistration{
-			WireMethod:    "ze-bgp:show-reject-asn-name",
-			Handler:       forwardShowRejectASNName,
-			PluginCommand: cmdShowRejectASNName,
-		},
-		pluginserver.RPCRegistration{
 			WireMethod:    "ze-bgp:show-reject-asn-known-transit-free",
 			Handler:       forwardShowRejectASNTransitFree,
 			PluginCommand: cmdShowRejectASNTransitFree,
 		},
 	)
+}
+
+// registerRejectASNPipeFilters registers `| limit name <name>` on
+// `show bgp reject-asn` and installs an empty filter floor on
+// `show bgp reject-asn known transit-free` so longest-prefix inheritance does
+// not offer `| limit` on the curated-table command.
+func registerRejectASNPipeFilters() {
+	command.RegisterPipeFilters([]string{cmdShowRejectASN}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Narrow reject-asn listing by list name",
+		Argument:    command.ArgText,
+		Keys:        []string{columnName},
+	})
+	command.RegisterPipeFilters([]string{cmdShowRejectASNTransitFree})
 }
 
 // registerRejectASNShapes declares what each answer holds, so the pipe
@@ -55,7 +68,8 @@ func init() {
 // route for the same reason).
 func registerRejectASNShapes() {
 	// `show bgp reject-asn` answers one row per configured list, under "lists"
-	// (showRejectASN, command.go). Each row carries its own nested entry rows,
+	// (showRejectASN, command.go), or a single list record when narrowed with
+	// `| limit name <name>`. Each row carries its own nested entry rows,
 	// so two column orders are declared and the renderer applies the one naming
 	// the most keys of the record in hand (bestColumnOrder,
 	// internal/component/command/pipe_table.go).
@@ -72,16 +86,6 @@ func registerRejectASNShapes() {
 		command.ColumnOrder{columnASN, "positions", "network"},
 	)
 
-	// `show bgp reject-asn name <name>` answers ONE list rather than a set of
-	// them (showRejectASNName, command.go), so every row operator is refused by
-	// name: `| first 1` over a single list would answer its first key and drop
-	// the rest of what the operator asked for.
-	command.RegisterShape([]string{cmdShowRejectASNName}, command.ShapeDoc)
-	command.RegisterColumns([]string{cmdShowRejectASNName},
-		command.ColumnOrder{columnName, "import-peers", "export-peers", "entries", "patterns"},
-		command.ColumnOrder{columnASN, "positions", "network"},
-	)
-
 	// `show bgp reject-asn known transit-free` answers one document: the curated
 	// provenance, the networks, and the block to paste (showKnownTransitFree,
 	// command.go). "block" is an array of config LINES and "sources" an array of
@@ -95,34 +99,27 @@ func registerRejectASNShapes() {
 		command.ColumnOrder{columnASN, columnName, "contested"},
 	)
 
-	// None of the three carries an address field. `| resolve` and `| origin`
+	// Neither command carries an address field. `| resolve` and `| origin`
 	// decorate a map value that parses as an address (pipe_resolve.go,
 	// pipe_origin.go), and every value here is an ASN, a network name, a
 	// position word or a config line. Declaring one would publish two operators
 	// on an answer neither can change.
-	command.RegisterAddressFields([]string{cmdShowRejectASN, cmdShowRejectASNName, cmdShowRejectASNTransitFree})
+	command.RegisterAddressFields([]string{cmdShowRejectASN, cmdShowRejectASNTransitFree})
 }
 
+// forwardShowRejectASN forwards `show bgp reject-asn` and any declared
+// `| limit name <name>` pipe operation (carried automatically by
+// ForwardToPlugin from ctx.PipeOperations()). Stray positional arguments are
+// refused with the pipe form as the fix.
 func forwardShowRejectASN(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowRejectASN, args, ctx.PeerSelector())
-}
-
-// forwardShowRejectASNName carries the list name to the plugin as its first
-// argument.
-//
-// The name arrives as a SELECTOR rather than a positional. `name` is the last
-// token of the command path AND the name of the leaf under it, so
-// matchCommandTokens binds the value that follows it to that leaf and hands the
-// handler an empty args slice (internal/component/plugin/server/command.go,
-// "Explicit typed selectors"). That binding is what the keyword-before-value
-// grammar buys, and reading args alone would send the plugin no name at all.
-func forwardShowRejectASNName(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if name := ctx.Selector(columnName); name != "" {
-		args = []string{name}
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show bgp reject-asn: unexpected positional argument",
+			"narrow reject-asn lists through the limit pipe operation",
+			fixShowRejectASNPipe,
+		)), nil
 	}
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowRejectASNName, args, ctx.PeerSelector())
+	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowRejectASN, nil, ctx.PeerSelector())
 }
 
 func forwardShowRejectASNTransitFree(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {

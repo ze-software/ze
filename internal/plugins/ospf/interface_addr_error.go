@@ -30,7 +30,7 @@ func interfaceAddressInventoryError(name string, cause error) *opererr.Error {
 	problem.Str("OSPF cannot read the IPv4 addresses of interface ").Str(name)
 	fix := textbuf.New()
 	defer fix.Release()
-	fix.Str("ze show interface name ").Str(name).Str(" detail")
+	fix.Str("ze show interface | limit name ").Str(name).Str(" | extensive")
 	return opererr.Wrap(cause, problem.String(),
 		"OSPF retains the area's last complete Router and Network LSAs and retries; inspect the interface's address-read error",
 		fix.String())

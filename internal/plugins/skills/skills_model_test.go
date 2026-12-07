@@ -154,15 +154,19 @@ func TestCreateAndShowRefuseAgentAll(t *testing.T) {
 	}
 }
 
-// TestShowSkillFullSpellingsThroughTheModel proves the full flag leaf.
+// TestShowSkillFullSpellingsThroughTheModel proves the full flag leaf and
+// `| limit name <name>` pipe filter registration.
 //
-// Goal: every spelling of `show skill` the local grammar accepted still passes
-// the validator every route runs, and the spellings the model's leaves add (the
-// flag `full`, the keyed `name`) answer the same document as the local ones.
-// Method: each token list goes through command.ValidateModelArgs, exactly as a
-// route does before it calls the handler, and the handler's answer is compared
-// with the compact and the expanded document of the `ze` skill.
+// Goal: `show skill`, `show skill full`, and `show skill --full` pass the model
+// validator and, narrowed with `| limit name ze`, answer the compact and
+// expanded document of the `ze` skill.
 func TestShowSkillFullSpellingsThroughTheModel(t *testing.T) {
+	filters := command.PipeFiltersForCommand(cmdShowSkill)
+	require.Len(t, filters, 1)
+	assert.Equal(t, pipeOpLimit, filters[0].Name)
+	assert.Equal(t, command.ArgText, filters[0].Argument)
+	assert.Equal(t, []string{leafName}, filters[0].Keys)
+
 	compact, err := skillFS.ReadFile("data/ze.md")
 	require.NoError(t, err)
 	expanded, err := skillFS.ReadFile("data/ze-full.md")
@@ -173,18 +177,14 @@ func TestShowSkillFullSpellingsThroughTheModel(t *testing.T) {
 		tokens []string
 		want   []byte
 	}{
-		{[]string{"ze"}, compact},
-		{[]string{"name", "ze"}, compact},
-		{[]string{"ze", "--full"}, expanded},
-		{[]string{"--full", "ze"}, expanded},
-		{[]string{"ze", "full"}, expanded},
-		{[]string{"full", "ze"}, expanded},
-		{[]string{"name", "ze", "full"}, expanded},
-		{[]string{"full", "name", "ze"}, expanded},
+		{nil, compact},
+		{[]string{"--full"}, expanded},
+		{[]string{"full"}, expanded},
 	}
 	for _, tc := range cases {
-		validated, err := command.ValidateModelArgs("show skill", tc.tokens, nil)
+		validated, err := command.ValidateModelArgs(cmdShowSkill, tc.tokens, nil)
 		require.NoError(t, err, "the model refused show skill %q", tc.tokens)
+		validated = validated.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, "ze"}}})
 		var result command.LocalAnswer
 		written := captureOutput(t, func() { result = showSkill(validated) })
 		assert.Empty(t, written, "handler wrote to stdout or stderr for %q", tc.tokens)
@@ -197,11 +197,22 @@ func TestShowSkillFullSpellingsThroughTheModel(t *testing.T) {
 }
 
 // TestShowSkillFullFlagTakesNoValue proves the model judges `full` as a flag:
-// a second skill name after it is not swallowed as the flag's value, and a
-// missing name is still refused.
+// repeated `full` is refused by the model, `full` without `| limit name <name>`
+// is refused by the handler, and a positional skill name after `full` is refused.
 func TestShowSkillFullFlagTakesNoValue(t *testing.T) {
-	_, err := command.ValidateModelArgs("show skill", []string{"full"}, nil)
-	require.Error(t, err, "full alone leaves the mandatory name unfilled")
-	_, err = command.ValidateModelArgs("show skill", []string{"full", "full"}, nil)
+	validatedFull, err := command.ValidateModelArgs(cmdShowSkill, []string{"full"}, nil)
+	require.NoError(t, err)
+	missing := showSkill(validatedFull)
+	assert.Equal(t, 1, missing.Code)
+	assert.Contains(t, missing.Diagnostic, "missing skill name")
+	assert.Contains(t, missing.Diagnostic, showSkillFix)
+
+	validatedExtra, err := command.ValidateModelArgs(cmdShowSkill, []string{"full", "ze"}, nil)
+	require.NoError(t, err)
+	extra := showSkill(validatedExtra)
+	assert.Equal(t, 1, extra.Code)
+	assert.Contains(t, extra.Diagnostic, "unexpected argument")
+
+	_, err = command.ValidateModelArgs(cmdShowSkill, []string{"full", "full"}, nil)
 	require.Error(t, err, "a flag is typed once")
 }

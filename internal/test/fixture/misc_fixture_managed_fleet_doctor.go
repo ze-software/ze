@@ -35,7 +35,7 @@ const (
 	// by the client's name, adopt and revert then by "version <hash>", and
 	// revert last by "hub-version <hub-version>" (E-13). The judge requires
 	// the whole fix, so these are its three parts in the producer's order.
-	fleetDoctorFixShow    = "on the hub, see what differs: show fleet divergence name "
+	fleetDoctorFixShow    = "on the hub, see what differs: show fleet divergence | limit name "
 	fleetDoctorFixKeep    = "to keep this device's configuration: update fleet divergence name "
 	fleetDoctorFixDiscard = "to discard it: request fleet divergence name "
 	// The manual routes, the fix only of a configuration larger than a copy

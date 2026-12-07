@@ -21,8 +21,38 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+const (
+	pipeOpLimit  = "limit"
+	limitKeyName = "name"
+
+	cmdPKICertificate            = "show pki certificate"
+	cmdPKICertificatePEM         = "show pki certificate pem"
+	cmdPKICertificateBundlePEM   = "show pki certificate bundle pem"
+	cmdPKICertificateFingerprint = "show pki certificate fingerprint"
+
+	fixPKICertificate            = "show pki certificate | limit name <name>"
+	fixPKICertificatePEM         = "show pki certificate pem | limit name <name>"
+	fixPKICertificateBundlePEM   = "show pki certificate bundle pem confirm | limit name <name>"
+	fixPKICertificateFingerprint = "show pki certificate fingerprint | limit name <name>"
+)
+
 func init() {
 	registerHealth()
+
+	command.RegisterPipeFilters(
+		[]string{
+			cmdPKICertificate,
+			cmdPKICertificatePEM,
+			cmdPKICertificateBundlePEM,
+			cmdPKICertificateFingerprint,
+		},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Select one certificate by configured store name",
+			Argument:    command.ArgText,
+			Keys:        []string{limitKeyName},
+		},
+	)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -70,7 +100,7 @@ const afterLocalCAPEM = "the local certificate authority export"
 // and reading either out of the PEM needs a second tool.
 func handleShowPKILocalCAPEM(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	if extra := unexpectedAfter(args, afterLocalCAPEM); extra != nil {
+	if extra := unexpectedAfter(args, afterLocalCAPEM, "show pki local-ca pem"); extra != nil {
 		return extra, nil
 	}
 
@@ -125,56 +155,40 @@ func handleShowPKICertificates(_ *pluginserver.CommandContext, _ command.Validat
 	}, nil
 }
 
-// selectorName is the keyword that carries the certificate name in
-// `show pki certificate name <name> ...`. An operator types it, so it is
-// separate from the payload keys in types.go.
-const selectorName = "name"
-
-// certSelected answers the certificate the operator named, and the arguments
-// left after the name.
-//
-// The name arrives as the typed `name <name>` selector, which the dispatcher
-// extracts before the handler runs. A caller holding no command context reaches
-// the same handler with the name as its first argument.
-func certSelected(ctx *pluginserver.CommandContext, args []string) (string, []string) {
-	if ctx != nil {
-		if name := ctx.Selector(selectorName); name != "" {
-			return name, args
-		}
-	}
-	if len(args) == 0 {
-		return "", nil
-	}
-	return args[0], args[1:]
-}
-
 // selectedCert is what one output form acts on: the certificate the operator
-// named, the store entry it resolved to, and the arguments left after the name.
-// Exactly one of ca and entry is set, because a name reaches one store or the
-// other.
+// named and the store entry it resolved to. Exactly one of ca and entry is set,
+// because a name reaches one store or the other.
 type selectedCert struct {
 	name  string
 	ca    *CACertEntry
 	entry *CertificateEntry
-	rest  []string
 }
 
-// certNamed resolves the certificate the operator named. It answers the error
-// response for a missing name and for a name the store does not hold, so each
-// form handler starts from a certificate or from an answer to give back.
-func certNamed(ctx *pluginserver.CommandContext, args []string) (selectedCert, *plugin.Response) {
-	certName, rest := certSelected(ctx, args)
-	if certName == "" {
-		return selectedCert{}, &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "pki: no certificate named, supply one as name <name>",
-		}
+// certNamed resolves the certificate selected by `| limit name <name>`. It
+// answers an operator error for a missing name, multiple names, or a name the
+// store does not hold, so each form handler starts from one resolved
+// certificate or from an answer to give back.
+func certNamed(validated command.ValidatedArgs, fix string) (selectedCert, *plugin.Response) {
+	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
+	if len(names) == 0 {
+		return selectedCert{}, plugin.OperatorErrorResponse(opererr.New(
+			"pki: certificate name is required",
+			"narrow this command with | limit name <name>, or list loaded certificates with show pki certificates",
+			fix,
+		))
 	}
-	name, ca, entry, errResp := lookupCert(certName)
+	if len(names) > 1 {
+		return selectedCert{}, plugin.OperatorErrorResponse(opererr.New(
+			"pki: multiple certificate names supplied",
+			"narrow to one certificate per invocation",
+			fix,
+		))
+	}
+	name, ca, entry, errResp := lookupCert(names[0])
 	if errResp != nil {
 		return selectedCert{}, errResp
 	}
-	return selectedCert{name: name, ca: ca, entry: entry, rest: rest}, nil
+	return selectedCert{name: name, ca: ca, entry: entry}, nil
 }
 
 // unexpectedAfter refuses a token the form declares no value for, naming what
@@ -182,52 +196,49 @@ func certNamed(ctx *pluginserver.CommandContext, args []string) (selectedCert, *
 //
 // The dispatcher passes an unmatched token through to the handler once every
 // declared argument is filled, so a tail nobody declared reaches here. Answering
-// it is what keeps `show pki certificate name dev-1 garbage` from reading as the
-// detail of dev-1 (ai/rules/evidence.md: fail closed).
-func unexpectedAfter(rest []string, after string) *plugin.Response {
+// it is what keeps `show pki certificate garbage | limit name dev-1` or retired
+// `show pki certificate name dev-1` from reading as the detail of dev-1
+// (ai/rules/evidence.md: fail closed).
+func unexpectedAfter(rest []string, after, fix string) *plugin.Response {
 	if len(rest) == 0 {
 		return nil
 	}
 	var tb textbuf.Buffer
-	return &plugin.Response{
-		Status: plugin.StatusError,
-		Error:  tb.Str("pki: unexpected argument ").Quoted(rest[0]).Str(" after ").Str(after).String(),
-	}
+	return plugin.OperatorErrorResponse(opererr.New(
+		tb.Str("pki: unexpected argument ").Quoted(rest[0]).Str(" after ").Str(after).String(),
+		"this command accepts no additional positional arguments here",
+		fix,
+	))
 }
 
-// afterCertName names the certificate name in an unexpected-argument answer.
-const afterCertName = "the certificate name"
-
 // handleShowPKICertificate answers the detail form: everything the store knows
-// about one certificate.
-func handleShowPKICertificate(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	cert, errResp := certNamed(ctx, args)
+// about one certificate selected with `| limit name <name>`.
+func handleShowPKICertificate(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if extra := unexpectedAfter(validated.Tokens(), cmdPKICertificate, fixPKICertificate); extra != nil {
+		return extra, nil
+	}
+	cert, errResp := certNamed(validated, fixPKICertificate)
 	if errResp != nil {
 		return errResp, nil
-	}
-	if extra := unexpectedAfter(cert.rest, afterCertName); extra != nil {
-		return extra, nil
 	}
 	return certDetail(cert.name, cert.ca, cert.entry)
 }
 
 // handleShowPKICertificatePEM answers the `pem` form: the certificate and its
 // intermediates, and never a private key.
-func handleShowPKICertificatePEM(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	cert, errResp := certNamed(ctx, args)
+func handleShowPKICertificatePEM(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if extra := unexpectedAfter(validated.Tokens(), cmdPKICertificatePEM, fixPKICertificatePEM); extra != nil {
+		return extra, nil
+	}
+	cert, errResp := certNamed(validated, fixPKICertificatePEM)
 	if errResp != nil {
 		return errResp, nil
-	}
-	if extra := unexpectedAfter(cert.rest, afterCertName); extra != nil {
-		return extra, nil
 	}
 	return certPEM(cert.ca, cert.entry)
 }
 
 // flagConfirm is the mandatory confirmation keyword declared on
-// `show pki certificate name <name> bundle pem confirm`.
+// `show pki certificate bundle pem confirm | limit name <name>`.
 const flagConfirm = "confirm"
 
 // handleShowPKICertificateBundlePEM answers the `bundle pem` form: the
@@ -235,23 +246,17 @@ const flagConfirm = "confirm"
 // behind the YANG mandatory confirm leaf and dispatcher explicit-authz gate,
 // it refuses any call that lacks the validated confirm flag before touching
 // private-key material.
-func handleShowPKICertificateBundlePEM(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	posArgs := validated.PositionalTokens()
+func handleShowPKICertificateBundlePEM(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	if !validated.Flag(flagConfirm) {
-		certName, _ := certSelected(ctx, posArgs)
-		if certName == "" {
-			if name, ok := validated.Value(selectorName); ok {
-				certName = name
+		names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
+		certName := "<name>"
+		if len(names) == 1 {
+			if names[0] != "" {
+				certName = names[0]
 			}
 		}
 		var fix textbuf.Buffer
-		fix.Str("show pki certificate name ")
-		if certName == "" {
-			fix.Str("<name>")
-		} else {
-			fix.Str(certName)
-		}
-		fix.Str(" bundle pem confirm")
+		fix.Str("show pki certificate bundle pem confirm | limit name ").Str(certName)
 		refusal := opererr.New(
 			"required argument missing: confirm",
 			"exporting a certificate bundle outputs the private key in cleartext and requires explicit confirmation",
@@ -259,26 +264,12 @@ func handleShowPKICertificateBundlePEM(ctx *pluginserver.CommandContext, validat
 		)
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
-	var cert selectedCert
-	var errResp *plugin.Response
-	if (ctx == nil || ctx.Selector(selectorName) == "") && len(posArgs) == 0 {
-		if name, ok := validated.Value(selectorName); ok && name != "" {
-			resolved, ca, entry, lookupErr := lookupCert(name)
-			if lookupErr != nil {
-				return lookupErr, nil
-			}
-			cert = selectedCert{name: resolved, ca: ca, entry: entry}
-		} else {
-			cert, errResp = certNamed(ctx, posArgs)
-		}
-	} else {
-		cert, errResp = certNamed(ctx, posArgs)
+	if extra := unexpectedAfter(validated.PositionalTokens(), cmdPKICertificateBundlePEM, fixPKICertificateBundlePEM); extra != nil {
+		return extra, nil
 	}
+	cert, errResp := certNamed(validated, fixPKICertificateBundlePEM)
 	if errResp != nil {
 		return errResp, nil
-	}
-	if extra := unexpectedAfter(cert.rest, afterCertName); extra != nil {
-		return extra, nil
 	}
 	return certBundlePEM(cert.entry)
 }
@@ -286,18 +277,18 @@ func handleShowPKICertificateBundlePEM(ctx *pluginserver.CommandContext, validat
 // handleShowPKICertificateFingerprint answers the `fingerprint` form. The
 // algorithm is the one word the model offers after the keyword, and SHA-256
 // when the operator types none.
-func handleShowPKICertificateFingerprint(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowPKICertificateFingerprint(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	cert, errResp := certNamed(ctx, args)
+	if len(args) > 1 {
+		return unexpectedAfter(args[1:], "the hash algorithm", fixPKICertificateFingerprint), nil
+	}
+	cert, errResp := certNamed(validated, fixPKICertificateFingerprint)
 	if errResp != nil {
 		return errResp, nil
 	}
-	if len(cert.rest) > 1 {
-		return unexpectedAfter(cert.rest[1:], "the hash algorithm"), nil
-	}
 	algo := algoSHA256
-	if len(cert.rest) > 0 {
-		algo = strings.ToLower(cert.rest[0])
+	if len(args) > 0 {
+		algo = strings.ToLower(args[0])
 	}
 	return certFingerprint(cert.name, cert.ca, cert.entry, algo)
 }
@@ -322,16 +313,15 @@ func lookupCert(name string) (string, *CACertEntry, *CertificateEntry, *plugin.R
 	slices.Sort(names)
 
 	var tb textbuf.Buffer
+	tb.Str("pki: certificate ").Str(name).Str(" not found")
 	if len(names) > 0 {
-		return "", nil, nil, &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  tb.Str("pki: certificate ").Str(name).Str(" not found (available: ").Join(names, ", ").Byte(')').String(),
-		}
+		tb.Str(" (available: ").Join(names, ", ").Byte(')')
 	}
-	return "", nil, nil, &plugin.Response{
-		Status: plugin.StatusError,
-		Error:  tb.Str("pki: certificate ").Str(name).Str(" not found").String(),
-	}
+	return "", nil, nil, plugin.OperatorErrorResponse(opererr.New(
+		tb.String(),
+		"the configured PKI store holds no CA or device certificate with that name",
+		"show pki certificates",
+	))
 }
 
 func certRawDER(ca *CACertEntry, entry *CertificateEntry) []byte {
@@ -375,17 +365,19 @@ func certPEM(ca *CACertEntry, entry *CertificateEntry) (*plugin.Response, error)
 
 func certBundlePEM(entry *CertificateEntry) (*plugin.Response, error) {
 	if entry == nil {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "pki: bundle is only available for device certificates",
-		}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"pki: bundle is only available for device certificates",
+			"CA certificates in the store carry no private key",
+			fixPKICertificatePEM,
+		)), nil
 	}
 	if entry.PrivateKey == nil {
 		var tb textbuf.Buffer
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  tb.Str("pki: certificate ").Str(entry.Name).Str(" has no private key").String(),
-		}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			tb.Str("pki: certificate ").Str(entry.Name).Str(" has no private key").String(),
+			"bundle export requires both a device certificate and its private key",
+			fixPKICertificatePEM,
+		)), nil
 	}
 
 	out := pem.EncodeToMemory(&pem.Block{Type: pemBlockCertificate, Bytes: entry.Raw})
@@ -427,10 +419,11 @@ func certFingerprint(name string, ca *CACertEntry, entry *CertificateEntry, algo
 		fp = hex.EncodeToString(sum[:])
 	default:
 		var tb textbuf.Buffer
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  tb.Str("pki: unsupported hash algorithm ").Str(algo).Str(" (use sha256, sha384, sha512)").String(),
-		}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			tb.Str("pki: unsupported hash algorithm ").Str(algo).Str(" (use sha256, sha384, sha512)").String(),
+			"certificate fingerprints support only sha256, sha384 and sha512",
+			fixPKICertificateFingerprint,
+		)), nil
 	}
 
 	return &plugin.Response{
@@ -446,11 +439,12 @@ func certFingerprint(name string, ca *CACertEntry, entry *CertificateEntry, algo
 func marshalPrivateKeyPEM(key any) ([]byte, *plugin.Response) {
 	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
-		var tb textbuf.Buffer
-		return nil, &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  tb.Str("pki: marshal private key: ").Err(err).String(),
-		}
+		return nil, plugin.OperatorErrorResponse(opererr.Wrap(
+			err,
+			"pki: failed to marshal private key",
+			"the stored private key could not be encoded as PKCS#8",
+			"show pki certificates",
+		))
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: pemBlockPrivateKey, Bytes: keyDER}), nil
 }

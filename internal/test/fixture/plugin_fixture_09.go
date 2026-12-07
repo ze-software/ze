@@ -226,7 +226,7 @@ func interfaceTypeShow09(ctx context.Context, _ []string) error {
 			}
 		}
 		slices.Sort(expected)
-		filtered := dispatch09(ctx, p, "show interface type "+wanted)
+		filtered := dispatch09(ctx, p, "show interface | limit type "+wanted)
 		wrapper := map09(filtered.data)
 		filteredRows, ok := wrapper["interfaces"].([]any)
 		if !done09(filtered) || !ok {
@@ -247,7 +247,7 @@ func interfaceTypeShow09(ctx context.Context, _ []string) error {
 			return fmt.Errorf("interface-type %s: filtered set %v != expected %v", wanted, got, expected)
 		}
 		unknown := "zz-not-an-interface-type"
-		rejected := dispatch09(ctx, p, "show interface type "+unknown)
+		rejected := dispatch09(ctx, p, "show interface | limit type "+unknown)
 		if rejected.status != statusError || rejected.err == nil {
 			return fmt.Errorf("interface-type %s: expected error, status=%s data=%s", unknown, rejected.status, rejected.text)
 		}

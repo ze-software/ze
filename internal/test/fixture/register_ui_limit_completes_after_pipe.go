@@ -172,6 +172,17 @@ system {
 		return fmt.Errorf("tab after `show bgp rib | limit ` did not offer %q:\n%s", fieldPeer, afterRIBLimit)
 	}
 
+	ifaceKeys := []string{"name", "type"}
+	afterIfaceLimit, err := displayFillTabAfter(ctx, cliEnv, "show interface | limit ", ifaceKeys...)
+	if err != nil {
+		return err
+	}
+	for _, key := range ifaceKeys {
+		if !strings.Contains(afterIfaceLimit, key) {
+			return fmt.Errorf("tab after `show interface | limit ` did not offer %q:\n%s", key, afterIfaceLimit)
+		}
+	}
+
 	fmt.Println("OK")
 	return nil
 }

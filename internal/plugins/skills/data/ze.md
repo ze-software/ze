@@ -16,10 +16,10 @@ ze show diagnostic [--json] <diagnostic-code>
 ze config fix --plan <file>
 ze help ai --json
 ze show skills
-ze show skill <name> [--full]
+ze cli -c "show skill [full] | limit name <name>"
 ```
 
-Start live runtime bug triage with `show system triage` (over CLI, MCP `ze_show_system` action `triage`, or MCP resource `ze://triage`), then load `ze show skill ze-diagnostics` for the full runtime debugging playbook (crashes, hangs, reload history, plugin introspection, dataplane drift, firewall/BGP trace, bad packets, and live support bundles).
+Start live runtime bug triage with `show system triage` (over CLI, MCP `ze_show_system` action `triage`, or MCP resource `ze://triage`), then load `ze cli -c 'show skill | limit name ze-diagnostics'` for the full runtime debugging playbook (crashes, hangs, reload history, plugin introspection, dataplane drift, firewall/BGP trace, bad packets, and live support bundles).
 
 Driving ze over MCP instead of the CLI? Call the `ze_reference` tool (it appears
 in `tools/list` on connect) for the same `ze help ai --json` reference. <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
@@ -27,7 +27,7 @@ in `tools/list` on connect) for the same `ze help ai --json` reference. <!-- doc
 ## Version-Matched Skills
 
 Use `ze show skills` to discover skills bundled with this binary.
-Use `ze show skill <name>` to load the one relevant to your task.
+Use `ze cli -c 'show skill | limit name <name>'` to load the one relevant to your task.
 
 ## Agent Setup
 

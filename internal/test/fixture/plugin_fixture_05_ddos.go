@@ -435,12 +435,12 @@ func p05DDoSFirewallConcurrency(ctx context.Context, args []string) error {
 			if _, _, err := watch.dispatch(ctx, plugin, "show ddos incidents"); err != nil {
 				return local, nil, err
 			}
-			status, rulesetValue, err := watch.dispatch(ctx, plugin, "show firewall ruleset fwconc")
+			status, rulesetValue, err := watch.dispatch(ctx, plugin, "show firewall ruleset | limit name fwconc")
 			if err != nil {
 				return local, nil, err
 			}
 			if status != statusDone {
-				return local, nil, fmt.Errorf("show firewall ruleset fwconc: status=%s data=%v", status, rulesetValue)
+				return local, nil, fmt.Errorf("show firewall ruleset | limit name fwconc: status=%s data=%v", status, rulesetValue)
 			}
 			return local, p05Map(rulesetValue), nil
 		}

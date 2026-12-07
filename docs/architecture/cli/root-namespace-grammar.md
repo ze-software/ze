@@ -16,6 +16,17 @@ The load-bearing deliverable was the **gate**, not the renames.
 
 ## The command shape, and what each feeder checks
 
+Display commands (`show`, `monitor`) stop at the subject and narrow or extend
+through the pipe layer:
+
+```
+<verb> <noun> [| limit <key> <value>] [| extensive]
+```
+
+Action commands (`request`, `create`, `delete`, `update`, `clear`, `send`,
+`set`, `debug`) have no answer to narrow, so they keep their selector in the
+command path:
+
 ```
 <verb> <noun> <action> [<args>]
 <verb> <noun> <selector-kind> <selector-value> <action> [<args>]
@@ -23,10 +34,11 @@ The load-bearing deliverable was the **gate**, not the renames.
 
 | Incorrect | Correct | Why |
 |-----------|---------|-----|
-| `show interface <name>` | `show interface name <name> detail` | `<name>` is untyped and could collide with a keyword (`brief`, `errors`) |
-| `show interface <name> counters` | `show interface name <name> counters` | The selector value appears before its kind |
-| `show l2tp session <id>` | `show l2tp session id <id> detail` | The id is typed before use |
-| `show vpn ipsec peer <name>` | `show vpn ipsec peer name <name> detail` | A named lookup needs an explicit selector kind |
+| `show interface <name>` or `show interface name <name> detail` | `show interface \| limit name <name> \| extensive` | Display commands stop at the subject; narrowing and detail belong after the pipe (R10) |
+| `show interface <name> counters` or `show interface name <name> counters` | `show interface counters \| limit name <name>` | Display narrowing names its YANG key after `\| limit` (R10) |
+| `show l2tp session <id>` or `show l2tp session id <id> detail` | `show l2tp session \| limit id <id>` | Display narrowing uses `\| limit id <id>`, never a path selector (R10) |
+| `show vpn ipsec peer <name>` or `show vpn ipsec peer name <name> detail` | `show vpn ipsec peer \| limit name <name>` | Display narrowing uses `\| limit name <name>`, never a path selector (R10) |
+| `clear interface <name> counters` | `clear interface name <name> counters` | Action commands keep their typed selector in the path before the action |
 | `cache <id> retain` | `cache retain <id>` | Id before action |
 | `commit <name> start` | `commit start <name>` | Name before action |
 
@@ -34,7 +46,7 @@ Seven feeders enforce this, and `./le cli grammar` runs them.
 
 | Feeder | What it checks | Run |
 |--------|----------------|-----|
-| Static gate | Built-in YANG command grammar, including R9 namespace collisions and R11 shared keyword/value positions, plus no `--flag` in any `.yang` | `./le cli grammar`. It reaches CI through `TestTheRealCheckoutPassesAndWasRead` in `internal/le/cli/grammar/cligrammar_test.go` |
+| Static gate | Built-in YANG command grammar, including R9 namespace collisions, R10 display-selector ban (printing the checked display-command population), and R11 shared keyword/value positions, plus no `--flag` in any `.yang` | `./le cli grammar`. It reaches CI through `TestTheRealCheckoutPassesAndWasRead` and `TestTheRealCheckoutHasNoDisplaySelector` in `internal/le/cli/grammar/cligrammar_test.go` |
 | Registration | Every plugin `CommandDecl` at registration (`validateCommandName`) | plugin startup in the functional and exabgp suites |
 | Runtime guard | The runtime built-in assembly (`AllBuiltinRPCs` by `WireMethodToPaths`) re-checked with `ExemptCategory` by wire method, command names checked at registration, and newly mixed positions refused when joining external YANG | `TestRuntimeBuiltinSurfaceGrammar`, `TestRegistrationRejectsBadGrammar`, `TestJoinExternalModulesRefusesMixedCommandPosition` (unit) |
 | Root namespace | Every registered root command against R9 across surfaces (`grammar.CheckRootNamespace`): a hyphenated root whose left segment names a YANG verb or container is a namespace member masquerading as a compound root. Root handlers never pass through the YANG-tree static gate, so this is the only feeder that governs them | `./le cli grammar`; `TestRootNamespaceGrammar` (unit) |
@@ -57,6 +69,31 @@ construction. A boot-and-dump audit would add no catch value, and it would depen
 an all-plugins config that cannot exist, because startup is config-path-gated. The
 guard instead locks the two runtime sources against regression cheaply and
 deterministically.
+
+## Display command selectors (R10)
+
+Rule `R10` enforces the display/action split over every visible executable
+display command (`show` or `monitor`, with `WireMethod != ""`,
+`Modifier == ModifierNone`, and `!Hidden`). It flags a node if any of three
+structural conditions holds:
+
+1. Any mandatory `ArgDef` is named `selector`.
+2. Any mandatory `ArgDef` is named `name`, `id`, `type`, or `key`, unless the
+   node also carries another mandatory non-flag (`Kind != ArgFlag`) computation
+   subject leaf (such as `artifact` on detached-workspace `show config artifact
+   history/diff/source`; a `type empty` confirmation flag such as `confirm` is
+   not a computation subject).
+3. The executable node's own name is `name`, `id`, `type`, or `key` and it
+   carries at least one `ArgDef`.
+
+Action commands, `ze:hidden` internal/test nodes, `ze:modifier` child argument
+groups, and single- or multi-input Class A computation commands pass
+structurally without per-command allowlists. The static gate counts the exact
+`grammar.IsCheckedDisplayNode` population, prints it in the report, and refuses
+a zero population as a failed read.
+
+<!-- source: internal/component/command/grammar/checker.go -- CheckNode, IsCheckedDisplayNode -->
+<!-- source: internal/le/cli/grammar/cligrammar.go -- walk -->
 
 ## Shared command positions
 

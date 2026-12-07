@@ -85,7 +85,7 @@ func TestObserverDetailUsesOneCapturedOriginalHistory(t *testing.T) {
 	}
 	service := &cqmCommandService{fakeService: &fakeService{}, captured: capture}
 	publishFake(t, service)
-	response, err := handleObserver(nil, commandtest.Args("7"))
+	response, err := handleObserver(nil, limitIDArgs("7"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status)
 	require.Equal(t, []l2tp.SessionSelector{{SID: 7}}, service.selectors)
@@ -117,7 +117,7 @@ func TestObserverDetailRefusesAmbiguousOrStaleCapture(t *testing.T) {
 			capture := &cqmCommandCapture{historyErr: refusal.historyErr}
 			service := &cqmCommandService{fakeService: &fakeService{}, captured: capture, captureErr: refusal.captureErr}
 			publishFake(t, service)
-			response, err := handleObserver(nil, commandtest.Args("7"))
+			response, err := handleObserver(nil, limitIDArgs("7"))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusError, response.Status)
 			require.Contains(t, response.Error, "show l2tp sessions")
@@ -132,21 +132,19 @@ func TestObserverDetailRefusesAmbiguousOrStaleCapture(t *testing.T) {
 	}
 }
 
-// MUTATION: conflating aggregate summary with detail capture changes bare/all
+// MUTATION: conflating aggregate summary with detail capture changes bare
 // behavior or omits the full identity and tunnel coordinate from summary JSON.
 func TestObserverSummaryKeepsBareAndAllWithExplicitIdentity(t *testing.T) {
 	birth, err := subscriberid.NewL2TPBirth()
 	require.NoError(t, err)
 	service := &cqmCommandService{fakeService: &fakeService{}, summaries: []l2tp.SessionSummary{{Birth: birth, TunnelID: 17, SessionID: 7, EventCount: 1, LastEventType: "session-up", LastEventTime: time.Unix(1000, 0)}}}
 	publishFake(t, service)
-	for _, arguments := range [][]string{nil, {"all"}} {
-		response, callErr := handleObserver(nil, commandtest.Args(arguments...))
-		require.NoError(t, callErr)
-		require.Equal(t, plugin.StatusDone, response.Status)
-		encoded := responseString(t, response)
-		require.Contains(t, encoded, `"subscriber-id":"`+birth.String()+`"`)
-		require.Contains(t, encoded, `"tunnel-id":17`)
-	}
+	response, callErr := handleObserver(nil, commandtest.Args())
+	require.NoError(t, callErr)
+	require.Equal(t, plugin.StatusDone, response.Status)
+	encoded := responseString(t, response)
+	require.Contains(t, encoded, `"subscriber-id":"`+birth.String()+`"`)
+	require.Contains(t, encoded, `"tunnel-id":17`)
 	require.Empty(t, service.selectors)
 	require.Zero(t, service.unsafeReads)
 }

@@ -130,7 +130,7 @@ module ze-pki-conf {
                 type string;
                 description "The name is the list key, so one name holds one certificate entry. Another block names this
                     entry to present it: an ipsec peer in certificate, and a managed-client listener in certificate.
-                    'show pki certificate name <name> pem' prints the entry under this name. Ze takes letters,
+                    'show pki certificate pem | limit name <name>' prints the entry under this name. Ze takes letters,
                     digits, dash, underscore and dot, up to 255 characters, and refuses a config that holds any
                     other character.";
                 ze:help "Certificate name (referenced by consumers).";

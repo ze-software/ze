@@ -86,9 +86,12 @@ type Result struct {
 	DemoLaunch   []DemoLaunchHit            `json:"demo-launch"`
 	Exempt       map[string]int             `json:"exempt-by-category"`
 	Checked      int                        `json:"commands-checked"`
-	DemoScripts  int                        `json:"demo-scripts-checked"`
-	RootsChecked int                        `json:"roots-checked"`
-	RootExempt   int                        `json:"root-namespace-exempt"`
+	// DisplayCommandsChecked is how many visible executable display commands
+	// (show, monitor) R10 inspected.
+	DisplayCommandsChecked int `json:"display-commands-checked"`
+	DemoScripts            int `json:"demo-scripts-checked"`
+	RootsChecked           int `json:"roots-checked"`
+	RootExempt             int `json:"root-namespace-exempt"`
 	// LeRootsChecked is how many le commands feeder 6 read.
 	LeRootsChecked int `json:"le-roots-checked"`
 	// LeExempt counts le commands an exemption spared.
@@ -131,6 +134,7 @@ func (r Result) Text() string {
 	var tb textbuf.Buffer
 	tb.Str("# CLI Grammar Gate\n\n")
 	tb.Str("Commands checked: ").Int(int64(r.Checked)).Byte('\n')
+	tb.Str("Display commands checked (R10): ").Int(int64(r.DisplayCommandsChecked)).Byte('\n')
 	tb.Str("Roots checked: ").Int(int64(r.RootsChecked)).Byte('\n')
 	tb.Str("le commands checked: ").Int(int64(r.LeRootsChecked)).Byte('\n')
 	if r.LeExempt > 0 {

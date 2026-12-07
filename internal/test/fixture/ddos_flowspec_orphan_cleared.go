@@ -54,7 +54,7 @@ func ddosFlowspecOrphanCleared(ctx context.Context, args []string) error {
 	}
 	environment := os.Environ()
 	doctorCommand := "show doctor | json"
-	recordCommand := "show data cat " + ddosFlowspecExitRecord
+	recordCommand := "show data cat | limit key " + ddosFlowspecExitRecord
 	var doctor, record awaitAnswerRun
 	cleared := Poll(ctx, 120, 250*time.Millisecond, func() bool {
 		doctor.code, doctor.stdout, doctor.stderr, doctor.err = runCaptured(ctx, environment, "", "ze", "cli", "-c", doctorCommand)

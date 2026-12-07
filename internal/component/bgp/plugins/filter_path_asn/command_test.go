@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/policy"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -116,8 +117,14 @@ func deliverShowConfig(t *testing.T) {
 // answerOf runs one command and decodes its JSON answer.
 func answerOf(t *testing.T, command string, args ...string) map[string]any {
 	t.Helper()
+	return answerOfWithPipe(t, command, args, nil)
+}
 
-	status, payload, err := handleCommand(command, args)
+// answerOfWithPipe runs one command with declared pipe operations and decodes its JSON answer.
+func answerOfWithPipe(t *testing.T, command string, args []string, pipe []sdk.PipeOperation) map[string]any {
+	t.Helper()
+
+	status, payload, err := handleCommand(command, args, pipe)
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 
@@ -241,28 +248,69 @@ func TestShowCountsPeersPerDirection(t *testing.T) {
 	assert.Contains(t, entriesOf(t, unused), float64(6939), "an unattached list is still printed in full")
 }
 
-// TestShowByNameAnswersOneList covers the second form of the listing, and the
+// TestShowByNameAnswersOneList covers the narrowed form of the listing, and the
 // answer an operator gets for a name that is not there.
 //
-// VALIDATES: `show bgp reject-asn name <name>` answers that list alone, and an
-// unknown name is an ERROR rather than an empty list.
+// VALIDATES: `show bgp reject-asn | limit name <name>` answers that list alone,
+// and an unknown name is an ERROR rather than an empty list.
 // PREVENTS: a mistyped name answering an empty entry set, which reads as a list
 // that holds no ASN rather than as a list that does not exist
 // (ai/rules/principles.md).
 func TestShowByNameAnswersOneList(t *testing.T) {
 	deliverShowConfig(t)
 
-	answer := answerOf(t, cmdShowRejectASNName, "NO-TRANSIT")
+	answer := answerOfWithPipe(t, cmdShowRejectASN, nil, []sdk.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{columnName, "NO-TRANSIT"}},
+	})
 	assert.Equal(t, "NO-TRANSIT", answer["name"])
 	assert.Len(t, entriesOf(t, answer), 3)
 	assert.Equal(t, []any{"^65001 174 "}, answer["patterns"], "the regex arm is part of the list")
 
-	_, _, err := handleCommand(cmdShowRejectASNName, []string{"NO-SUCH-LIST"})
+	_, _, err := handleCommand(cmdShowRejectASN, nil, []sdk.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{columnName, "NO-SUCH-LIST"}},
+	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "NO-SUCH-LIST")
 
-	_, _, err = handleCommand(cmdShowRejectASNName, nil)
-	require.Error(t, err, "the name is the whole question, so no name is a usage error")
+	_, _, err = handleCommand(cmdShowRejectASN, []string{"NO-TRANSIT"}, nil)
+	require.Error(t, err, "retired positional name argument must be refused")
+	assert.Contains(t, err.Error(), "| limit name")
+}
+
+// TestClassKDisplayCommandsLimitByKey proves `show bgp reject-asn` declares
+// `| limit name <name>`, isolates `show bgp reject-asn known transit-free`
+// from inheriting it, answers all lists bare, narrows via `| limit name`,
+// and refuses unknown keys and retired positional forms.
+//
+// VALIDATES: Class K node #12 (`show bgp reject-asn`).
+// PREVENTS: `limit` leaking onto `known transit-free` or retired positional selectors returning.
+func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+	filters := command.PipeFiltersForCommand(cmdShowRejectASN)
+	require.Len(t, filters, 1)
+	assert.Equal(t, pipeOpLimit, filters[0].Name)
+	assert.Equal(t, command.ArgText, filters[0].Argument)
+	assert.Equal(t, []string{columnName}, filters[0].Keys)
+
+	assert.Empty(t, command.PipeFiltersForCommand(cmdShowRejectASNTransitFree),
+		"known transit-free must not inherit limit from show bgp reject-asn")
+
+	line, err := command.ReadDispatchLine("show bgp reject-asn | limit name NO-TRANSIT")
+	require.NoError(t, err)
+	require.Len(t, line.DeclaredOperations(), 1)
+	assert.Equal(t, []string{columnName, "NO-TRANSIT"}, line.DeclaredOperations()[0].Args)
+
+	badKeyLine, err := command.ReadDispatchLine("show bgp reject-asn | limit bogus NO-TRANSIT")
+	require.NoError(t, err)
+	require.Error(t, badKeyLine.ResidualRefusal())
+	badChildLine, err := command.ReadDispatchLine("show bgp reject-asn known transit-free | limit name NO-TRANSIT")
+	require.NoError(t, err)
+	require.Error(t, badChildLine.ResidualRefusal())
+
+	deliverShowConfig(t)
+	all := answerOf(t, cmdShowRejectASN)
+	lists, ok := all["lists"].([]any)
+	require.True(t, ok)
+	assert.Len(t, lists, 2)
 }
 
 // TestKnownTransitFreePrintsPasteableBlock is the authoring aid held to its one

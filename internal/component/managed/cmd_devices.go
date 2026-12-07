@@ -1,6 +1,6 @@
 // Design: docs/architecture/fleet-config.md -- managed device registry on the hub
-// Design: docs/architecture/api/commands.md -- show fleet devices and show fleet device name
-// Related: register.go -- RPC registration, response shapes and device-name completion
+// Design: docs/architecture/api/commands.md -- show fleet devices and show fleet device
+// Related: register.go -- RPC registration, response shapes and pipe filters
 
 package managed
 
@@ -13,11 +13,12 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
 	fleetDevicesPath = "show fleet devices"
-	fleetDevicePath  = "show fleet device name"
+	fleetDevicePath  = "show fleet device"
 )
 
 // fleetDeviceRow is the public table contract. Absent times and addresses are
@@ -147,11 +148,66 @@ func handleFleetDevices(ctx *pluginserver.CommandContext, validated command.Vali
 	return plugin.NewResponse(plugin.StatusDone, rows), nil
 }
 
+func fleetDeviceLimitFix(path, example string) string {
+	var tb textbuf.Buffer
+	return tb.Str(path).Str(" | ").Str(pipeOpLimit).Byte(' ').Str(fleetDeviceNameLeaf).Byte(' ').Str(example).String()
+}
+
+// requireFleetDeviceLimit extracts the single required device name from
+// `| limit name <name>` and refuses positional arguments, unknown pipe
+// operations, missing names, or conflicting device names.
+func requireFleetDeviceLimit(path, purpose string, validated command.ValidatedArgs) (string, *plugin.Response) {
+	if args := validated.Tokens(); len(args) > 0 {
+		var what textbuf.Buffer
+		what.Str(path).Str(": unexpected positional arguments")
+		return "", plugin.OperatorErrorResponse(opererr.New(
+			what.String(),
+			path+" takes no positional arguments; narrow to one device with | limit name <name>",
+			fleetDeviceLimitFix(path, "<name>"),
+		))
+	}
+	ops := validated.PipeOperations()
+	for _, op := range ops {
+		if strings.EqualFold(op.Name, pipeOpLimit) {
+			continue
+		}
+		return "", plugin.OperatorErrorResponse(opererr.New(
+			"unknown pipe operation "+op.Name+" on "+path,
+			path+" supports only | limit name <name>",
+			fleetDeviceLimitFix(path, "<name>"),
+		))
+	}
+	names := command.PipeKeyValues(ops, pipeOpLimit, fleetDeviceNameLeaf)
+	if len(names) == 0 {
+		return "", plugin.OperatorErrorResponse(opererr.New(
+			path+": a device name is required",
+			purpose+"; run "+fleetDevicesPath+" to list managed devices",
+			fleetDeviceLimitFix(path, "<name>"),
+		))
+	}
+	selected := names[0]
+	for _, candidate := range names[1:] {
+		if candidate != selected {
+			var what textbuf.Buffer
+			what.Str(path).Str(": conflicting device names ").Str(selected).Str(" and ").Str(candidate)
+			return "", plugin.OperatorErrorResponse(opererr.New(
+				what.String(),
+				purpose,
+				fleetDeviceLimitFix(path, candidate),
+			))
+		}
+	}
+	return selected, nil
+}
+
 func handleFleetDevice(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	name, ok := validated.Value("name")
-	if !ok {
-		return plugin.OperatorErrorResponse(opererr.New(fleetDevicePath+": a device name is required",
-			"the command reads the history of one managed device", fleetDevicesPath)), nil
+	name, refusal := requireFleetDeviceLimit(
+		fleetDevicePath,
+		"the command reads the history of one managed device",
+		validated,
+	)
+	if refusal != nil {
+		return refusal, nil
 	}
 	if !pluginserver.ResolveFleetDeviceScope(ctx).AllowsDevice(name) {
 		return unknownFleetDeviceRefusal(fleetDevicePath, name), nil
@@ -175,24 +231,4 @@ func handleFleetDevice(ctx *pluginserver.CommandContext, validated command.Valid
 func registryReadRefusal(path string, cause error) *plugin.Response {
 	return plugin.OperatorErrorResponse(opererr.Wrap(cause, path+": unable to read the device registry",
 		"the hub could not supply its managed device records", "ze show doctor"))
-}
-
-// completeFleetDevices offers every managed device name when completing the
-// single name argument, either directly after the command path (`completed`
-// empty) or after an explicit `name` keyword (`completed` = ["name"]).
-func completeFleetDevices(_ *pluginserver.Server, completed []string) []pluginserver.Completion {
-	if len(completed) > 0 {
-		if len(completed) != 1 {
-			return nil
-		}
-		if completed[0] != fleetDeviceNameLeaf {
-			return nil
-		}
-	}
-	devices := pluginserver.ManagedDeviceNames()
-	names := make([]pluginserver.Completion, 0, len(devices))
-	for _, name := range devices {
-		names = append(names, pluginserver.Completion{Value: name, ShortHelp: "Managed device"})
-	}
-	return names
 }

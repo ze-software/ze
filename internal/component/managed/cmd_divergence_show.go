@@ -1,9 +1,9 @@
 // Design: docs/architecture/fleet-config.md -- the hub's copy of the configuration a holding client runs
-// Design: docs/architecture/api/commands.md -- show fleet divergence list and show fleet divergence name
+// Design: docs/architecture/api/commands.md -- show fleet divergence list and show fleet divergence
 // Related: cmd_divergence.go -- the divergence target and the adopt and revert commands
-// Related: register.go -- registers the two shows, their shapes, columns and the completer
+// Related: register.go -- registers the two shows, their shapes, columns and pipe filters
 
-// `show fleet divergence list` and `show fleet divergence name <client>` read
+// `show fleet divergence list` and `show fleet divergence | limit name <client>` read
 // the copies a hub keeps of the configurations its holding clients run
 // (pluginserver.ReadHeldRecord). Every fact they answer is in the hub's store
 // except one: whether a server block declares the client, which the running
@@ -34,15 +34,14 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
-	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
-// leafDivergenceName is the leaf of `show fleet divergence name <client>`.
+// leafDivergenceName is the key of `show fleet divergence | limit name <client>`
+// and the leaf of the divergence adopt and revert actions.
 const leafDivergenceName = "name"
 
 // The revert field of a held copy (pluginserver.RevertDecision): none while
@@ -100,7 +99,7 @@ type divergenceList struct {
 	Clients []divergenceRow `json:"clients"`
 }
 
-// divergenceDetail is the answer of `show fleet divergence name <client>`.
+// divergenceDetail is the answer of `show fleet divergence | limit name <client>`.
 // With DiffAvailable, ChangeCount and Changes are the diff from the hub's
 // configuration to the client's; without it, DiffUnavailable is the operator
 // error that says why, and neither is answered: a count of zero would read as
@@ -162,8 +161,8 @@ func answerDivergenceListWith(validated command.ValidatedArgs, ask divergenceAsk
 	return storeDivergence(pathDivergenceList, nil, readDivergenceList)
 }
 
-// answerDivergenceShow answers `show fleet divergence name <client>` on both
-// routes.
+// answerDivergenceShow answers `show fleet divergence | limit name <client>` on
+// both routes.
 func answerDivergenceShow(validated command.ValidatedArgs) command.LocalAnswer {
 	return answerDivergenceShowWith(validated, askDivergenceOverSSH)
 }
@@ -171,16 +170,9 @@ func answerDivergenceShow(validated command.ValidatedArgs) command.LocalAnswer {
 // answerDivergenceShowWith is the show handler over one ask, routed as
 // answerDivergenceListWith routes the list.
 func answerDivergenceShowWith(validated command.ValidatedArgs, ask divergenceAsk) command.LocalAnswer {
-	name, named, refusal := divergenceClientArg(pathDivergenceShow, validated)
+	name, refusal := divergenceShowLimitName(validated)
 	if refusal != nil {
 		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
-	}
-	if !named {
-		// The YANG leaf is mandatory, so the validator refused this before.
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
-			divergenceShowCommand("")+": no client was named",
-			"the command shows the held configuration of one managed client",
-			pathDivergenceList)))
 	}
 	read := func(store storage.Storage, serves func(string) bool) (any, error) {
 		return readDivergenceDetail(store, name, serves)
@@ -192,6 +184,58 @@ func answerDivergenceShowWith(validated command.ValidatedArgs, ask divergenceAsk
 		return command.LocalAnswer{Payload: detail}
 	}
 	return storeDivergence(divergenceShowCommand(name), nil, read)
+}
+
+// divergenceShowLimitName extracts the single required client name from
+// `show fleet divergence | limit name <client>` and refuses unexpected
+// positional words, unknown pipe operations, missing names, or conflicting
+// client names.
+func divergenceShowLimitName(validated command.ValidatedArgs) (string, *opererr.Error) {
+	ops := validated.PipeOperations()
+	names := command.PipeKeyValues(ops, pipeOpLimit, leafDivergenceName)
+	var firstClient string
+	if len(names) > 0 {
+		firstClient = names[0]
+	}
+	if spare := validated.Tokens(); len(spare) > 0 {
+		var problem textbuf.Buffer
+		problem.Str(divergenceShowCommand(firstClient)).Str(": unexpected ")
+		if len(spare) == 1 {
+			problem.Str("word ")
+		} else {
+			problem.Str("words ")
+		}
+		problem.Quoted(textbuf.Join(spare, " "))
+		return "", opererr.New(problem.String(),
+			"the command takes no positional arguments; narrow to one client with "+divergenceShowCommand(""),
+			divergenceShowCommand(firstClient))
+	}
+	for _, op := range ops {
+		if strings.EqualFold(op.Name, pipeOpLimit) {
+			continue
+		}
+		return "", opererr.New(
+			pathDivergenceShow+": unknown pipe operation "+op.Name,
+			"the command supports only | limit name <client>",
+			divergenceShowCommand(""))
+	}
+	if len(names) == 0 {
+		return "", opererr.New(
+			divergenceShowCommand("")+": no client was named",
+			"the command shows the held configuration of one managed client; narrow with "+divergenceShowCommand(""),
+			pathDivergenceList)
+	}
+	selected := names[0]
+	for _, candidate := range names[1:] {
+		if candidate != selected {
+			var problem textbuf.Buffer
+			problem.Str(pathDivergenceShow).Str(": conflicting client names ").Str(selected).Str(" and ").Str(candidate)
+			return "", opererr.New(problem.String(),
+				"the command shows the held configuration of one managed client",
+				divergenceShowCommand(candidate))
+		}
+	}
+	return selected, nil
 }
 
 // divergenceClientArg answers the client a divergence command names, for the
@@ -231,9 +275,8 @@ func divergenceClientArg(path string, validated command.ValidatedArgs) (client s
 }
 
 // handleDivergenceShow is the builtin RPC ze-managed:fleet-divergence-show: the
-// daemon form of the show, registered as a builtin so that it can declare the
-// completer of its client name (completeDivergenceClients). It runs the same
-// handler on the daemon route, as the local-data bridge would.
+// daemon form of the show. It runs the same handler on the daemon route, as
+// the local-data bridge would.
 func handleDivergenceShow(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return pluginserver.AnswerLocalData(pathDivergenceShow, answerDivergenceShow, validated)
 }
@@ -641,33 +684,4 @@ func decodeDivergence(output string, into any) error {
 	decoder := json.NewDecoder(strings.NewReader(output))
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(into)
-}
-
-// completeDivergenceClients completes the client name of the show from the
-// held copies in the daemon's store. The name is the one value, after its
-// keyword.
-func completeDivergenceClients(_ *pluginserver.Server, completed []string) []pluginserver.Completion {
-	if len(completed) != 1 {
-		return nil
-	}
-	if completed[0] != leafDivergenceName {
-		return nil
-	}
-	store := statestore.Store()
-	if store == nil {
-		return nil // A daemon with no store keeps no held copy.
-	}
-	names, err := heldClientNames(store)
-	if err != nil {
-		// Going on is correct: completion has no error answer, and the show
-		// itself refuses with the same failure when it runs.
-		logger().Warn("the held configurations could not be listed for completion",
-			"code", diagnostic.CodeDoctorStoreIntegrity, "error", err)
-		return nil
-	}
-	candidates := make([]pluginserver.Completion, 0, len(names))
-	for _, name := range names {
-		candidates = append(candidates, pluginserver.Completion{Value: name, ShortHelp: "Managed client whose held configuration this hub keeps"})
-	}
-	return candidates
 }

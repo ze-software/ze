@@ -5,6 +5,7 @@ module ze-config-cli-cmd {
     // These handlers inspect, compare, and format configuration files through
     // the config backend. See ai/rules/plugin-self-containment.md.
     description "The show config command tree, owned by the config CLI.";
+    revision 2026-12-06 { description "Select the stored snapshot of show config cat through | limit id <id>."; }
     revision 2026-11-17 { description "Expose supplied conversion, repair plans and masked source inspection through shared producers."; }
     revision 2026-11-16 { description "Add bounded caller-supplied configuration inspection and comparison through the same command handlers on every surface."; }
     revision 2026-11-02 { description "Declare strip-private on show config dump, and check and diff on show config fmt, so every surface can make those choices."; }
@@ -381,15 +382,9 @@ diff' to review changes before rolling back.";
             container cat {
                 config false;
                 ze:command "ze-config-cli:show-config-cat";
-                description "Outputs the config as-is.";
-                ze:help "Print the full text of a stored configuration snapshot.";
-                leaf id {
-                    type string { length "1..128"; }
-                    mandatory true;
-                    description "The value is a key that show config list prints. Ze reads that file from
-the configuration store and writes its bytes unchanged.";
-                    ze:help "Stored configuration snapshot id.";
-                }
+                description "Outputs a stored configuration snapshot as-is. Narrow to one snapshot key
+printed by show config list using | limit id <id>.";
+                ze:help "Print the full text of one stored configuration snapshot.";
             }
 
             container fmt {

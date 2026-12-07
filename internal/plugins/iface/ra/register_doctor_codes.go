@@ -17,7 +17,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeDoctorIfaceRASend,
 		Title:       "Router Advertisement packet could not be sent",
-		Description: "Writing an IPv6 Router Advertisement packet to the ICMPv6 socket on a configured interface failed. Hosts on the link did not receive the periodic or solicited advertisement, which can delay SLAAC addressing, default-router discovery, or RDNSS updates. Check interface link state with `ze show interface name <interface> detail` and inspect errors with `ze show doctor`.",
+		Description: "Writing an IPv6 Router Advertisement packet to the ICMPv6 socket on a configured interface failed. Hosts on the link did not receive the periodic or solicited advertisement, which can delay SLAAC addressing, default-router discovery, or RDNSS updates. Check interface link state with `ze show interface | limit name <interface> | extensive` and inspect errors with `ze show doctor`.",
 		Examples:    []string{"ze show doctor", "ze show errors", "ze show interface", "ze show diagnostic " + codeDoctorIfaceRASend},
 	},
 }

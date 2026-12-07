@@ -1069,7 +1069,7 @@ func espFormLinkRefused(refusal *dataplane.ESPFormLinkRefusal) rpc.DoctorCheckDi
 }
 
 // espFormLinkFix answers the command that shows link, whose type or attach the
-// refusal names: `ze show interface name <link> detail`, and true. The kernel takes
+// refusal names: `ze show interface | limit name <link> | extensive`, and true. The kernel takes
 // any byte in a link name but '/', ':' and white space (dev_valid_name,
 // net/core/dev.c), so a quote, a pipe or a control character can reach here. A name
 // holding anything but ASCII letters, digits, '.', '-' and '_' is not pasted into a
@@ -1079,7 +1079,7 @@ func espFormLinkFix(link string) (fix string, pastable bool) {
 		return espFormFastPathFixLinks, false
 	}
 	var tb textbuf.Buffer
-	tb.Str("ze show interface name ").Str(link).Str(" detail")
+	tb.Str("ze show interface | limit name ").Str(link).Str(" | extensive")
 	return tb.String(), true
 }
 

@@ -23,16 +23,10 @@ module ze-firewall-cmd {
                 ze:command "ze-firewall:show-ruleset";
                 ze:backend "kernel";
                 description "Joins applied desired state with kernel counters from
-the kernel backend.";
-                ze:help "Show the live firewall ruleset with per-term counters.";
-                leaf name {
-                    type string { length "1..64"; }
-                    mandatory true;
-                    description "The table name as the configuration spells it, without the
-ze prefix the backend adds. A name no applied table carries is an error that lists the
-tables applied.";
-                    ze:help "Firewall table name";
-                }
+the kernel backend. Without a pipe filter, returns every applied table. Narrow
+to one table with 'show firewall ruleset | limit name <name>' (the bare table
+name without the ze_ backend prefix).";
+                ze:help "Show live firewall rulesets with per-term counters.";
             }
             container group {
                 config false;

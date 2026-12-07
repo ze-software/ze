@@ -251,7 +251,7 @@ func heldTimePhrase(at time.Time) string {
 // the record's version and hubVersion, the hash of what the hub serves it
 // (empty when it serves none). hub words that configuration.
 func diagnoseHeldClient(name string, record pluginserver.HeldRecord, hub, hubVersion string) diagnostic.Diagnostic {
-	help := "show fleet divergence name " + name + " lists what differs; adopt makes the client's configuration the hub's, revert makes the client take the hub's"
+	help := divergenceShowCommand(name) + " lists what differs; adopt makes the client's configuration the hub's, revert makes the client take the hub's"
 	if unchecked := record.UncheckedPlugins(); len(unchecked) > 0 {
 		help = "the copy holds sections of external plugins this hub did not start (" + strings.Join(unchecked, ", ") +
 			"), so the difference cannot be shown; adopt and revert still work"
@@ -314,7 +314,7 @@ const placeholderHubVersion = "<hub-version>"
 // device and on the hub alike: the three hub commands over client, the copy's
 // version and hubVersion, the hash of the configuration the hub serves client.
 func divergenceCommandsFix(client, version, hubVersion string) string {
-	return "on the hub, see what differs: show fleet divergence name " + client +
+	return "on the hub, see what differs: " + divergenceShowCommand(client) +
 		"; to keep this device's configuration: update fleet divergence name " + client + " adopt version " + version +
 		"; to discard it: request fleet divergence name " + client + " revert version " + version + " hub-version " + hubVersion
 }

@@ -15,10 +15,12 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -27,12 +29,15 @@ import (
 const flagJSON = "--json"
 
 // The spellings show skill reads. flagFull is the local grammar's flag;
-// leafFull and leafName are the leaves ze-skills-cmd.yang declares, which a
-// remote caller types.
+// leafFull is the flag leaf ze-skills-cmd.yang declares; leafName is the key
+// of the `| limit name <name>` pipe filter.
 const (
-	flagFull = "--full"
-	leafFull = "full"
-	leafName = "name"
+	cmdShowSkill = "show skill"
+	pipeOpLimit  = "limit"
+	showSkillFix = "show skill | limit name <name>"
+	flagFull     = "--full"
+	leafFull     = "full"
+	leafName     = "name"
 )
 
 // The envelope keys of the two answers, each with a registered drawing.
@@ -92,38 +97,66 @@ func showSkills(validated command.ValidatedArgs) command.LocalAnswer {
 	return command.LocalAnswer{Payload: listAnswer{Skills: entries, asJSON: hasFlag(args, flagJSON)}}
 }
 
-// showSkill answers `show skill <name> [--full]`: one bundled skill.
+// showSkill answers `show skill [full] | limit name <name>`: one bundled skill.
 //
-// The model declares `name` and the flag leaf `full`, so a remote caller
-// spells the flag `full` and may key the name (`name ze full`); the local
-// grammar spells it `--full`. Both spellings mean the same, so both are read.
+// The model declares the flag leaf `full` (local spelling `--full`), and the
+// skill name arrives through the `limit` pipe filter (`| limit name <name>`).
 func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if wantsHelp(args) {
 		return command.LocalRefusal(0, usage())
 	}
 	full := false
-	var name string
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
+	var spare []string
+	for _, tok := range args {
+		switch tok {
 		case flagJSON:
 			// A rendering flag, read by hasFlag below: never a skill name.
 		case flagFull, leafFull:
 			full = true
-		case leafName:
-			// The keyed spelling: the next token is the value, whatever it
-			// reads as. The validator refused a keyword with no value.
-			if i+1 < len(args) {
-				i++
-				name = args[i]
-			}
 		default:
-			name = args[i]
+			spare = append(spare, tok)
 		}
 	}
-
-	if name == "" {
-		return command.LocalRefusal(1, "error: missing skill name\navailable: "+skillNames()+"\n")
+	if len(spare) > 0 {
+		var what textbuf.Buffer
+		what.Str(cmdShowSkill).Str(": unexpected argument ").Quoted(textbuf.Join(spare, " "))
+		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			what.String(),
+			"select a bundled skill through the limit pipe filter, not a positional argument",
+			showSkillFix,
+		)))
+	}
+	ops := validated.PipeOperations()
+	for _, op := range ops {
+		if strings.EqualFold(op.Name, pipeOpLimit) {
+			continue
+		}
+		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			cmdShowSkill+": unknown pipe operation "+op.Name,
+			"the command supports only | limit name <name>",
+			showSkillFix,
+		)))
+	}
+	names := command.PipeKeyValues(ops, pipeOpLimit, leafName)
+	if len(names) == 0 {
+		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			cmdShowSkill+": missing skill name",
+			"available: "+skillNames()+"; run show skills to list bundled skills",
+			showSkillFix,
+		)))
+	}
+	name := names[0]
+	for _, candidate := range names[1:] {
+		if candidate != name {
+			var what textbuf.Buffer
+			what.Str(cmdShowSkill).Str(": conflicting skill names ").Str(name).Str(" and ").Str(candidate)
+			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+				what.String(),
+				"show skill fetches one bundled skill at a time",
+				cmdShowSkill+" | "+pipeOpLimit+" "+leafName+" "+candidate,
+			)))
+		}
 	}
 
 	var found *skill
@@ -134,9 +167,11 @@ func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 		}
 	}
 	if found == nil {
-		var tb textbuf.Buffer
-		tb.Str("error: unknown skill: ").Str(name).Str("\navailable: ").Str(skillNames()).Byte('\n')
-		return command.LocalRefusal(1, tb.String())
+		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			"unknown skill: "+name,
+			"available: "+skillNames(),
+			"run show skills to list bundled skills",
+		)))
 	}
 
 	file := found.File
@@ -146,8 +181,11 @@ func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 
 	content, err := skillFS.ReadFile(file)
 	if err != nil {
-		var tb textbuf.Buffer
-		return command.LocalRefusal(1, tb.Str("error: reading skill: ").Err(err).Byte('\n').String())
+		return command.LocalRefusal(1, command.LocalErrorLine(opererr.Wrap(err,
+			"reading skill "+found.Name+" failed",
+			"the embedded skill document could not be read",
+			"reinstall or rebuild the ze binary",
+		)))
 	}
 	return command.LocalAnswer{Payload: skillAnswer{
 		Skill:  skillDocument{Name: found.Name, Description: found.Description, Content: string(content)},
@@ -234,7 +272,7 @@ func usage() string {
 		ShortHelp: "List and retrieve version-matched Ze skills for agents, and set an agent up to use them",
 		Usage: []string{
 			"ze show skills [--json]",
-			"ze show skill <name> [--full] [--json]",
+			"ze cli -c 'show skill [full] | limit name <name>'",
 			"ze create agent skill [agent <name>]",
 			"ze show agent skill [agent <name>]",
 			"ze delete agent skill [agent <name|all>]",
@@ -243,7 +281,7 @@ func usage() string {
 		Sections: []helpfmt.HelpSection{
 			{Title: "Commands", Entries: []helpfmt.HelpEntry{
 				{Name: "show skills", Desc: "List all bundled skills"},
-				{Name: "show skill <name>", Desc: "Retrieve skill content by name"},
+				{Name: "show skill [full] | limit name <name>", Desc: "Retrieve skill content by name"},
 				{Name: "create agent skill", Desc: "Install the ze skill in each agent harness found, and a session-start hook where the harness has one"},
 				{Name: "show agent skill", Desc: "Report what is installed in each agent harness, changing nothing"},
 				{Name: "delete agent skill", Desc: "Remove what Ze installed from each agent harness found, or from the one named"},
@@ -256,8 +294,8 @@ func usage() string {
 		},
 		Examples: []string{
 			"ze show skills",
-			"ze show skill ze",
-			"ze show skill ze-diagnostics --full",
+			"ze cli -c 'show skill | limit name ze'",
+			"ze cli -c 'show skill full | limit name ze-diagnostics'",
 			"ze show skills --json",
 			"ze create agent skill",
 			"ze delete agent skill",

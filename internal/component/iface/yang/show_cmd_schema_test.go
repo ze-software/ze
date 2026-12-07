@@ -53,12 +53,10 @@ func TestIfaceInterfaceCmdSchemaOwnsInterface(t *testing.T) {
 	for _, want := range []string{
 		`ze:command "ze-iface:show-interface"`,
 		`ze:command "ze-iface:show-interface-brief"`,
-		`ze:command "ze-iface:show-interface-type"`,
 		`ze:command "ze-iface:show-interface-errors"`,
 		`ze:command "ze-iface:show-interface-rate"`,
 		`ze:command "ze-iface:show-interface-scan"`,
 		`ze:command "ze-iface:show-interface-delegated-prefix"`,
-		`ze:command "ze-iface:show-interface-detail"`,
 		`ze:command "ze-iface:show-interface-counters"`,
 		`ze:command "ze-iface:monitor-interface-rate"`,
 		`ze:command "ze-iface:clear-interface-counters"`,

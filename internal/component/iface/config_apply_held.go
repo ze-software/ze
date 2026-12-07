@@ -84,7 +84,7 @@ func stateUnreadMessage(device string, err error) string {
 
 // stateUnreadFix is the command that reads device's state again.
 func stateUnreadFix(device string) string {
-	return "ze show interface name " + device + " detail"
+	return "ze show interface | limit name " + device + " | extensive"
 }
 
 // adminUpHeld reports whether device was read to be administratively up. An

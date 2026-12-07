@@ -210,7 +210,7 @@ func TestSenderSendPacketReportsFailureRateLimitedAndResetsOnRecovery(t *testing
 	require.Equal(t, 1, strings.Count(logged, "code="+codeDoctorIfaceRASend),
 		"repeated RA send failures must log one WARN:\n%s", logged)
 	require.Contains(t, logged, "iface=lan0")
-	require.Contains(t, logged, "ze show interface name lan0 detail")
+	require.Contains(t, logged, "ze show interface | limit name lan0 | extensive")
 
 	var issues int
 	for _, issue := range report.Errors(0) {

@@ -150,14 +150,14 @@ const (
 
 func ifaceEnsureRollback08(ctx context.Context, p *sdk.Plugin) error {
 	present := func(name, why string) error {
-		status, message := pollStatus08(ctx, p, "show interface name "+name+" detail", "done")
+		status, message := pollStatus08(ctx, p, "show interface | limit name "+name+" | extensive", "done")
 		if status != statusDone {
 			return fmt.Errorf("%s: expected %s to exist: status=%s %s", why, name, status, message)
 		}
 		return nil
 	}
 	absent := func(name, why string) error {
-		status, message := pollStatus08(ctx, p, "show interface name "+name+" detail", "error")
+		status, message := pollStatus08(ctx, p, "show interface | limit name "+name+" | extensive", "error")
 		if status != statusError {
 			return fmt.Errorf("%s: expected %s absent: status=%s %s", why, name, status, message)
 		}
@@ -524,7 +524,7 @@ func ifaceVerbs08(ctx context.Context, p *sdk.Plugin) error {
 	}
 	var info map[string]any
 	if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
-		raw, err := requireDone08(ctx, p, "show interface name zetest0 detail")
+		raw, err := requireDone08(ctx, p, "show interface | limit name zetest0 | extensive")
 		if err != nil {
 			return false
 		}
@@ -557,7 +557,7 @@ func ifaceVerbs08(ctx context.Context, p *sdk.Plugin) error {
 			return err
 		}
 	}
-	status, _ := pollStatus08(ctx, p, "show interface name zetest0 detail", "error")
+	status, _ := pollStatus08(ctx, p, "show interface | limit name zetest0 | extensive", "error")
 	if status != statusError {
 		return fmt.Errorf("delete: zetest0 still present")
 	}

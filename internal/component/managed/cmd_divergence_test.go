@@ -15,9 +15,9 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -78,15 +78,13 @@ func divergenceHeldRecord(t *testing.T, content string) string {
 	return string(encoded)
 }
 
-// divergenceArgs answers the validated arguments of a show that names
-// divergenceClient.
+// divergenceArgs answers the validated arguments of a show that narrows to
+// divergenceClient via | limit name <client>.
 func divergenceArgs(t *testing.T) command.ValidatedArgs {
 	t.Helper()
-	name, err := command.NewStringArg(leafDivergenceName, nil, nil, command.ArgOptions{})
+	validated, err := command.ValidateArgs(nil, nil, nil)
 	require.NoError(t, err)
-	validated, err := command.ValidateArgs([]string{leafDivergenceName, divergenceClient}, []command.ArgDef{name}, nil)
-	require.NoError(t, err)
-	return validated
+	return validated.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafDivergenceName, divergenceClient}}})
 }
 
 // installServing installs a divergence target whose server serves the named
@@ -356,52 +354,53 @@ func TestDivergenceLocalRouteDrawsDaemonAnswer(t *testing.T) {
 	_, answered := daemonDivergenceList(func(string) (string, error) { return `{"managed":true}`, nil })
 	assert.False(t, answered, "another document was read as the list")
 	_, answered = daemonDivergenceDetail(func(line string) (string, error) {
-		assert.Equal(t, "show fleet divergence name other-01", line)
+		assert.Equal(t, "show fleet divergence | limit name other-01", line)
 		return `{"client":"edge-01"}`, nil
 	}, "other-01")
 	assert.False(t, answered, "the show of another client was drawn")
 }
 
-// TestCompleteDivergenceClients proves the client name of the show completes
-// from the held copies in the daemon's store, after the name keyword only.
+// TestCompleteDivergenceClients proves `show fleet divergence` advertises
+// `| limit name` through pipe filter registration and Tab completion without
+// leaking `limit` onto sibling `show fleet divergence list`.
 //
-// VALIDATES: the Integration Checklist completion row of spec-fleet-7.
-// PREVENTS: a completion offering clients with no copy, or offered at a
-// position that takes no client name.
+// VALIDATES: the Integration Checklist completion row of spec-fleet-7 and
+// pipe-filter child boundary isolation.
+// PREVENTS: missing | limit name completion or filter leakage onto the list.
 func TestCompleteDivergenceClients(t *testing.T) {
-	store, err := storage.Create(t.TempDir())
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, store.Close()) })
-	held := divergenceClientConfig("10.0.0.2", divergenceHeldSecret)
-	require.NoError(t, store.WriteKey(divergenceHeldKey("edge-02"), []byte(divergenceHeldRecord(t, held))))
-	require.NoError(t, store.WriteKey(divergenceHeldKey(divergenceClient), []byte(divergenceHeldRecord(t, held))))
-	require.NoError(t, store.WriteFile(pluginserver.ClientConfigKey("edge-03"), []byte(held), 0))
-	statestore.SetStore(store)
-	t.Cleanup(func() { statestore.SetStore(nil) })
+	filters := command.PipeFiltersForCommand(pathDivergenceShow)
+	require.Len(t, filters, 1)
+	assert.Equal(t, pipeOpLimit, filters[0].Name)
+	assert.Equal(t, command.ArgText, filters[0].Argument)
+	assert.Equal(t, []string{leafDivergenceName}, filters[0].Keys)
+	assert.Empty(t, command.PipeFiltersForCommand(pathDivergenceList))
 
-	var values []string
-	for _, candidate := range completeDivergenceClients(nil, []string{leafDivergenceName}) {
-		values = append(values, candidate.Value)
+	schema, err := configyang.DefaultLoader()
+	require.NoError(t, err)
+	completer := command.NewTreeCompleter(configyang.BuildCommandTree(schema))
+
+	completeTexts := func(line string) []string {
+		var values []string
+		for _, suggestion := range completer.Complete(line) {
+			values = append(values, suggestion.Text)
+		}
+		return values
 	}
-	assert.Equal(t, []string{divergenceClient, "edge-02"}, values)
-	assert.Empty(t, completeDivergenceClients(nil, nil))
-	assert.Empty(t, completeDivergenceClients(nil, []string{leafDivergenceName, divergenceClient}))
+	assert.Equal(t, []string{pipeOpLimit}, completeTexts(pathDivergenceShow+" | lim"))
+	assert.Equal(t, []string{leafDivergenceName}, completeTexts(pathDivergenceShow+" | limit "))
+	assert.Empty(t, completeTexts(pathDivergenceList+" | lim"))
 }
 
 // TestDivergenceRefusalNamesTypedCommand proves every problem line of the
 // show, the adopt and the revert names the command as an operator types it,
-// with the client after its name keyword, and the placeholder when the line
-// named none: never the registered path, which no operator types.
+// and the placeholder when the line named no client.
 //
-// Method: the problem lines divergenceCommandOf writes, and the refusal of
-// revertArgs and adoptArgs for a line that named no client.
 // VALIDATES: review round 2 finding 2 (ai/rules/user-facing-errors.md: the
 // message names what the operator typed).
 // PREVENTS: a refusal that names `request fleet divergence name revert`.
-// MUTATION: write pathDivergenceRevert in revertProblem, or drop the
-// placeholder for an empty client, and this fails.
 func TestDivergenceRefusalNamesTypedCommand(t *testing.T) {
-	assert.Equal(t, "show fleet divergence name edge-01", divergenceShowCommand(divergenceClient))
+	assert.Equal(t, "show fleet divergence | limit name edge-01", divergenceShowCommand(divergenceClient))
+	assert.Equal(t, "show fleet divergence | limit name <client>", divergenceShowCommand(""))
 	assert.Equal(t, "request fleet divergence name edge-01 revert: the held configuration of edge-01 was not reverted",
 		revertProblem(divergenceClient))
 	assert.Equal(t, "update fleet divergence name edge-01 adopt: the held configuration of edge-01 was not adopted",
@@ -409,6 +408,10 @@ func TestDivergenceRefusalNamesTypedCommand(t *testing.T) {
 
 	unnamed, err := command.ValidateArgs(nil, nil, nil)
 	require.NoError(t, err)
+	_, showRefusal := divergenceShowLimitName(unnamed)
+	require.NotNil(t, showRefusal)
+	assert.Equal(t, "show fleet divergence | limit name <client>: no client was named", showRefusal.Problem())
+	assert.Equal(t, pathDivergenceList, showRefusal.Fix())
 	_, _, _, revertRefusal := revertArgs(unnamed)
 	require.NotNil(t, revertRefusal)
 	assert.Equal(t, "request fleet divergence name <client> revert: no client was named", revertRefusal.Problem())
@@ -421,57 +424,63 @@ func TestDivergenceRefusalNamesTypedCommand(t *testing.T) {
 // with a word it does not declare is refused the same way on both routes,
 // naming the client and the word.
 //
-// Method: the show validated as each route validates it. The local route
-// consumes the path with its name keyword, so the client and the extra word
-// are two spare tokens; the daemon dispatcher binds the client as the name
-// selector, so the extra word is the one spare token. Adopt and revert are
-// judged on the local shape, where the client is a spare token beside the
-// keyed hashes.
-// VALIDATES: TestLocalCommandDaemonMatchesLocal/show_fleet_divergence_name
-// (cmd/ze/hub), where the local route answered "no client was named" and the
-// daemon route read the store for the client.
-// PREVENTS: the extra word making the client unread on the local route, or
-// being ignored on the daemon route.
-// MUTATION: read the client with validated.Value, or drop the spare-word
-// refusal of divergenceClientArg, and this fails.
+// VALIDATES: TestLocalCommandDaemonMatchesLocal/show_fleet_divergence
+// (cmd/ze/hub), and extra-word refusal on adopt/revert.
+// PREVENTS: an extra positional word being ignored on either route.
 func TestDivergenceExtraWordRefusedOnBothRoutes(t *testing.T) {
 	const extra = "ze-match-no-such-word"
-	name, err := command.NewStringArg(leafDivergenceName, nil, nil, command.ArgOptions{})
-	require.NoError(t, err)
-	defs := []command.ArgDef{name}
 	noDaemon := func(string) (string, error) {
 		t.Fatal("a refused line must not reach the daemon")
 		return "", nil
 	}
 
-	local, err := command.ValidateArgs([]string{divergenceClient, extra}, defs, nil)
-	require.NoError(t, err)
-	daemon, err := command.ValidateArgs([]string{extra}, defs, map[string]string{leafDivergenceName: divergenceClient})
-	require.NoError(t, err)
+	limitOp := []command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafDivergenceName, divergenceClient}}}
+	local := mustValidate(t, []string{extra}, nil, nil).WithPipeOperations(limitOp)
+	daemon := mustValidate(t, []string{extra}, nil, nil).WithPipeOperations(limitOp)
 
-	want := `show fleet divergence name edge-01: unexpected word "ze-match-no-such-word"`
+	want := `show fleet divergence | limit name edge-01: unexpected word "ze-match-no-such-word"`
 	localAnswer := answerDivergenceShowWith(local, noDaemon)
 	daemonAnswer := answerDivergenceShowWith(daemon, noDaemon)
 	assert.Equal(t, 1, localAnswer.Code)
 	assert.Contains(t, localAnswer.Diagnostic, want)
 	assert.Equal(t, localAnswer, daemonAnswer, "both routes must refuse the extra word in the same words")
-	_, _, refusal := divergenceClientArg(pathDivergenceShow, local)
-	require.NotNil(t, refusal)
-	assert.Equal(t, want, refusal.Problem())
-	assert.Equal(t, "show fleet divergence name edge-01", refusal.Fix())
+	_, showRefusal := divergenceShowLimitName(local)
+	require.NotNil(t, showRefusal)
+	assert.Equal(t, want, showRefusal.Problem())
+	assert.Equal(t, "show fleet divergence | limit name edge-01", showRefusal.Fix())
 
-	// A line that names the client alone is read the same way on both routes.
-	for _, validated := range []command.ValidatedArgs{
-		divergenceArgs(t),
-		mustValidate(t, []string{divergenceClient}, defs, nil),
-		mustValidate(t, nil, defs, map[string]string{leafDivergenceName: divergenceClient}),
-	} {
-		client, named, refusal := divergenceClientArg(pathDivergenceShow, validated)
-		assert.Nil(t, refusal)
-		assert.True(t, named)
-		assert.Equal(t, divergenceClient, client)
-	}
+	// Old positional form `show fleet divergence name edge-01` is refused cleanly.
+	oldForm := mustValidate(t, []string{leafDivergenceName, divergenceClient}, nil, nil)
+	_, oldRefusal := divergenceShowLimitName(oldForm)
+	require.NotNil(t, oldRefusal)
+	assert.Contains(t, oldRefusal.Problem(), "unexpected words")
+	assert.Equal(t, "show fleet divergence | limit name <client>", oldRefusal.Fix())
 
+	// Conflicting | limit name values and unknown pipe ops are refused cleanly.
+	conflict := mustValidate(t, nil, nil, nil).WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{leafDivergenceName, divergenceClient}},
+		{Name: pipeOpLimit, Args: []string{leafDivergenceName, "edge-02"}},
+	})
+	_, conflictRefusal := divergenceShowLimitName(conflict)
+	require.NotNil(t, conflictRefusal)
+	assert.Contains(t, conflictRefusal.Problem(), "conflicting client names")
+	assert.Equal(t, "show fleet divergence | limit name edge-02", conflictRefusal.Fix())
+
+	unknownOp := mustValidate(t, nil, nil, nil).WithPipeOperations([]command.PipeOperation{
+		{Name: "other", Args: []string{"x"}},
+	})
+	_, unknownOpRefusal := divergenceShowLimitName(unknownOp)
+	require.NotNil(t, unknownOpRefusal)
+	assert.Contains(t, unknownOpRefusal.Problem(), "unknown pipe operation other")
+	assert.Equal(t, "show fleet divergence | limit name <client>", unknownOpRefusal.Fix())
+
+	// A valid | limit name selector is read cleanly.
+	client, validRefusal := divergenceShowLimitName(divergenceArgs(t))
+	assert.Nil(t, validRefusal)
+	assert.Equal(t, divergenceClient, client)
+
+	name, err := command.NewStringArg(leafDivergenceName, nil, nil, command.ArgOptions{})
+	require.NoError(t, err)
 	hash, err := command.NewStringArg(leafDivergenceVersion, nil, nil, command.ArgOptions{})
 	require.NoError(t, err)
 	hub, err := command.NewStringArg(leafDivergenceHubVersion, nil, nil, command.ArgOptions{})
@@ -504,7 +513,7 @@ func mustValidate(t *testing.T, args []string, defs []command.ArgDef, preMatched
 // VALIDATES: every divergence view refusal carries a fix (ai/rules/user-facing-errors.md).
 // PREVENTS: a bare storage error reaching the operator with no fix.
 func TestDivergenceReadRefusalKeepsAFixAndNamesOne(t *testing.T) {
-	native := opererr.New("show fleet divergence name edge-01: no held copy", "the hub keeps none", "show fleet divergence list")
+	native := opererr.New("show fleet divergence | limit name edge-01: no held copy", "the hub keeps none", "show fleet divergence list")
 	assert.Same(t, native, divergenceReadRefusal(pathDivergenceList, fmt.Errorf("reading: %w", native)))
 
 	cause := errors.New("blob: read failed")

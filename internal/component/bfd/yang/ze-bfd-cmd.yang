@@ -55,23 +55,8 @@ does not parse fails with bfd: invalid peer address before any lookup.";
                 ze:rpc "ze-bfd-api:show-profile";
                 description "Returns min-tx, min-rx, and detect-multiplier after
 inheritance. Use 'show bfd profile' for every profile or 'show bfd profile
-name <name>' for one profile.";
+| limit name <name>' for one profile.";
                 ze:help "Show BFD timer profiles with effective values.";
-
-                container name {
-                    config false;
-                    ze:command "ze-bfd:show-profile";
-                    ze:rpc "ze-bfd-api:show-profile";
-                    description "Give the profile name after the name keyword. The answer is one profile object, not a list. An unknown name fails with 'bfd: no profile named <name>'.";
-                    ze:help "Show one BFD profile by name.";
-                    leaf name {
-                        type string;
-                        mandatory true;
-                        description "The name a bfd profile block declares in the configuration.
-The match is exact, and the values answered are the ones in effect after inheritance.";
-                        ze:help "Profile name";
-                    }
-                }
             }
         }
     }

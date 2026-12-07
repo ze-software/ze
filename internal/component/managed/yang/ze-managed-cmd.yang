@@ -3,6 +3,7 @@ module ze-managed-cmd {
     prefix managedcmd;
     import ze-extensions { prefix ze; }
     description "Fleet commands of a managed device. Owned by the managed component, which reads the managed flag, the hub block and the baseline these commands report. See ai/rules/plugins.md.";
+    revision 2026-12-06 { description "Move display narrowing on show fleet device, inventory, health, divergence, and alarm history to | limit name <name>, and rename fleet-alarm page sizing from | limit <N> to | first <N>."; }
     revision 2026-11-28 { description "Added show fleet audit command for querying centralized hub-side fleet audit log entries with command-specific pipe filters."; }
     revision 2026-11-27 { description "Added show fleet alarm and show fleet alarm history device commands for hub-derived open fleet alarms and bounded per-device alarm history."; }
     revision 2026-11-26 { description "Added show fleet device inventory name, show fleet device health name, show fleet health, and show fleet sample latest, series, and storage commands for managed device inventory, component health, and hub metric history."; }
@@ -69,7 +70,7 @@ module ze-managed-cmd {
                         description "Decides that the client drops the configuration it holds and takes
                                      the configuration this hub serves it, then tells the client. The
                                      decision is bound to the two hashes given here, the client's and the
-                                     hub's, both as show fleet divergence name answered them: a revert
+                                     hub's, both as show fleet divergence | limit name <client> answered them: a revert
                                      whose hashes no longer match is refused, and a later edit on the
                                      client, or a later write of the client's configuration on the hub,
                                      voids a stored decision. A client that is not connected takes it at
@@ -86,7 +87,7 @@ module ze-managed-cmd {
                             type string { length "16"; pattern "[0-9a-f]{16}"; }
                             mandatory true;
                             description "The version hash of the client's configuration, as show fleet
-                                         divergence name answers it. A held copy with another hash is
+                                         divergence | limit name <client> answers it. A held copy with another hash is
                                          refused, so a decision is made only on the copy the operator saw.";
                             ze:help "Device configuration hash";
                         }
@@ -94,7 +95,7 @@ module ze-managed-cmd {
                             type string { length "16"; pattern "[0-9a-f]{16}"; }
                             mandatory true;
                             description "The version hash of the configuration this hub serves the client,
-                                         as show fleet divergence name answers it. A hub configuration
+                                         as show fleet divergence | limit name <client> answers it. A hub configuration
                                          written since hashes otherwise and is refused, so the client is
                                          reverted only to the configuration the operator saw.";
                             ze:help "Hub configuration hash";
@@ -153,7 +154,7 @@ module ze-managed-cmd {
                             type string { length "16"; pattern "[0-9a-f]{16}"; }
                             mandatory true;
                             description "The version hash of the client's configuration, as show fleet
-                                         divergence name answers it. A held copy with another hash is
+                                         divergence | limit name <client> answers it. A held copy with another hash is
                                          refused, so a decision is made only on the copy the operator saw.";
                             ze:help "Device configuration hash";
                         }
@@ -181,55 +182,22 @@ module ze-managed-cmd {
 
             container device {
                 config false;
-                description "Inspect the facts a hub holds for one device.";
-                ze:help "Inspect one managed device.";
-                container name {
-                    config false;
-                    ze:command "ze-managed:fleet-device";
-                    description "Show the named device's connection and configuration history.";
-                    ze:help "Show one managed device by name.";
-                    leaf name {
-                        type string { length "1..64"; }
-                        mandatory true;
-                        description "The device name declared or recorded on this hub.";
-                        ze:help "Managed device name";
-                    }
-                }
+                ze:command "ze-managed:fleet-device";
+                description "Show one managed device's connection and configuration history on this hub. Narrow to a device with | limit name <name>.";
+                ze:help "Show one managed device by name (use | limit name <name>).";
 
                 container inventory {
                     config false;
-                    description "Inspect a managed device's reported hardware and software inventory.";
-                    ze:help "Inspect a managed device's hardware and software inventory.";
-                    container name {
-                        config false;
-                        ze:command "ze-managed:fleet-device-inventory";
-                        description "Show the named managed device's latest reported hardware and software inventory, or report that none has been received.";
-                        ze:help "Show one managed device's reported inventory.";
-                        leaf name {
-                            type string { length "1..64"; }
-                            mandatory true;
-                            description "The device name declared or recorded on this hub.";
-                            ze:help "Managed device name";
-                        }
-                    }
+                    ze:command "ze-managed:fleet-device-inventory";
+                    description "Show one managed device's latest reported hardware and software inventory, or report that none has been received. Narrow to a device with | limit name <name>.";
+                    ze:help "Show one managed device's reported inventory (use | limit name <name>).";
                 }
 
                 container health {
                     config false;
-                    description "Inspect a managed device's reported component health.";
-                    ze:help "Inspect a managed device's component health.";
-                    container name {
-                        config false;
-                        ze:command "ze-managed:fleet-device-health";
-                        description "Show the named managed device's latest reported component health status and per-component results, or report that none has been received.";
-                        ze:help "Show one managed device's reported component health.";
-                        leaf name {
-                            type string { length "1..64"; }
-                            mandatory true;
-                            description "The device name declared or recorded on this hub.";
-                            ze:help "Managed device name";
-                        }
-                    }
+                    ze:command "ze-managed:fleet-device-health";
+                    description "Show one managed device's latest reported component health status and per-component results, or report that none has been received. Narrow to a device with | limit name <name>.";
+                    ze:help "Show one managed device's reported component health (use | limit name <name>).";
                 }
             }
 
@@ -270,27 +238,14 @@ module ze-managed-cmd {
             container alarm {
                 config false;
                 ze:command "ze-managed:show-fleet-alarm";
-                description "Show open hub-derived fleet alarms across authorized managed devices, including occurrence identity, severity, subject, opening time, authorized totals, and continuation paging.";
+                description "Show open hub-derived fleet alarms across authorized managed devices, including occurrence identity, severity, subject, opening time, authorized totals, and continuation paging. Narrow or page with | severity, | kind, | device, | hidden, | cursor, and | first <N>.";
                 ze:help "Show open hub-derived fleet alarms.";
 
                 container history {
                     config false;
-                    description "Inspect retained fleet alarm opening and clearing history on this hub.";
-                    ze:help "Inspect retained fleet alarm history.";
-
-                    container device {
-                        config false;
-                        ze:command "ze-managed:show-fleet-alarm-history";
-                        description "Show one managed device's retained alarm openings and clearings over the hub retention period, with earliest retained time, truncation status, and continuation paging.";
-                        ze:help "Show retained alarm history for one managed device.";
-
-                        leaf name {
-                            type string { length "1..64"; }
-                            mandatory true;
-                            description "The managed device name declared or recorded on this hub.";
-                            ze:help "Managed device name.";
-                        }
-                    }
+                    ze:command "ze-managed:show-fleet-alarm-history";
+                    description "Show one managed device's retained alarm openings and clearings over the hub retention period, with earliest retained time, truncation status, and continuation paging. Select the device with | limit name <name> and page with | first <N> and | cursor <token>.";
+                    ze:help "Show retained alarm history for one managed device (use | limit name <name>).";
                 }
             }
 
@@ -315,26 +270,14 @@ module ze-managed-cmd {
 
             container divergence {
                 config false;
-                description "On a hub: the managed clients that hold, and what differs for one.";
-                ze:help "Managed clients that hold.";
-
-                container name {
-                    config false;
-                    ze:command "ze-managed:fleet-divergence-show";
-                    description "On a hub: what differs between the configuration this hub serves a
-                                 managed client and the one the client holds, as a list of changes
-                                 with every secret masked, their count, both hashes, when the
-                                 client's configuration became active and when the hub received it,
-                                 and any revert decision. It answers no configuration text.";
-                    ze:help "What differs for a managed client that holds.";
-                    leaf name {
-                        type string { length "1..64"; }
-                        mandatory true;
-                        description "The name of a managed client, as the client entry of a hub server
-                                     block names it. The hub keeps one held copy for each client.";
-                        ze:help "Managed client name";
-                    }
-                }
+                ze:command "ze-managed:fleet-divergence-show";
+                description "On a hub: what differs between the configuration this hub serves a
+                             managed client and the one the client holds, as a list of changes
+                             with every secret masked, their count, both hashes, when the
+                             client's configuration became active and when the hub received it,
+                             and any revert decision. Select the client with | limit name <client>.
+                             It answers no configuration text.";
+                ze:help "What differs for a managed client that holds (use | limit name <client>).";
 
                 container list {
                     config false;

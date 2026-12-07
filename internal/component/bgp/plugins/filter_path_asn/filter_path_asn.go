@@ -80,8 +80,8 @@ func runFilterPathASN(conn net.Conn) int {
 
 	newRejectASNConfigTx().Register(p)
 
-	p.OnExecuteCommand(func(_, command string, args []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-		return handleCommand(command, args)
+	p.OnExecuteCommand(func(_, command string, args []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
+		return handleCommand(command, args, pipe)
 	})
 
 	ctx, cancel := sdk.SignalContext()
@@ -138,8 +138,7 @@ func installRejectASN(cfg *rejectASNConfig) error {
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: cmdShowRejectASN, ShortHelp: "Show every reject-asn list with its ASNs, positions and attached peers"},
-		{Name: cmdShowRejectASNName, ShortHelp: "Show one reject-asn list by name", Args: []string{"<name>"}},
+		{Name: cmdShowRejectASN, ShortHelp: "Show reject-asn lists with their ASNs, positions and attached peers"},
 		// The description says "well-known" rather than naming the table
 		// this command reads: TestCuratedTableDecidesNothing asserts that
 		// no file deciding anything mentions it, and this file decides.

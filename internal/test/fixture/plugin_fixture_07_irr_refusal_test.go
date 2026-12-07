@@ -88,7 +88,7 @@ exit %d
 			}
 			return refused, nil
 		}
-		if command != "show firewall ruleset "+probe.table {
+		if command != "show firewall ruleset | limit name "+probe.table {
 			return nil, fmt.Errorf("unexpected observer command %q", command)
 		}
 		return probe.response, probe.commandErr

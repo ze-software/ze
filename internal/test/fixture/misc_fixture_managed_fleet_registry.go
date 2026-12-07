@@ -94,7 +94,7 @@ func managedFleetDevicesConnectDriver(ctx context.Context, args []string) error 
 func managedFleetDeviceDetailDriver(ctx context.Context, args []string) error {
 	return fleetHoldRun(ctx, "managed/fleet-device-detail", args, false, func(ctx context.Context, s *fleetHoldScenario) error {
 		return s.withDevice(ctx, func(daemon *cachedBootDaemon) error {
-			const cmd = "show fleet device name " + caTrustClientName + " | json compact"
+			const cmd = "show fleet device | limit name " + caTrustClientName + " | json compact"
 			var answer string
 			found := cachedBootWait(ctx, daemon, fleetHoldDoctorAttempts, func() bool {
 				var err error
@@ -123,7 +123,7 @@ func managedFleetDeviceDetailDriver(ctx context.Context, args []string) error {
 			if !found {
 				return fmt.Errorf("%s did not show the connected device's first session and applied configuration: %s", cmd, answer)
 			}
-			if err := storageLiveRefused(ctx, s.hubOperator, "show fleet device name nobody", "show fleet devices"); err != nil {
+			if err := storageLiveRefused(ctx, s.hubOperator, "show fleet device | limit name nobody", "show fleet devices"); err != nil {
 				return err
 			}
 			return storageLiveOK("fleet device detail reported the named session")

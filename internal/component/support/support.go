@@ -29,6 +29,7 @@ import (
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -49,7 +50,7 @@ const (
 // A local archive names the file it was written to (ArchivePath). An archive
 // the daemon collected for a caller in another process names the store key it
 // was kept under (ArchiveKey) and, in the answer, its size (ArchiveOctets),
-// so the caller reads it back with `show data cat <key>`.
+// so the caller reads it back with `show data cat | limit key <key>`.
 type SupportManifest struct {
 	SchemaVersion int                     `json:"schema-version"`
 	Hostname      string                  `json:"hostname"`
@@ -117,7 +118,7 @@ func Run(validated command.ValidatedArgs) int {
 // caller's host is not the daemon's, so no directory of the caller's can be
 // named: the daemon keeps the archive in its store under a registered key
 // (zefs.KeySupportArchive), answers the manifest naming that key, and the
-// caller reads the bytes with `show data cat <key>`. --output is refused
+// caller reads the bytes with `show data cat | limit key <key>`. --output is refused
 // there by name.
 func Answer(validated command.ValidatedArgs) command.LocalAnswer {
 	route := validated.Route()
@@ -132,9 +133,11 @@ func Answer(validated command.ValidatedArgs) command.LocalAnswer {
 		return command.LocalAnswer{Payload: command.Blob(textbuf.Join(ModuleNames(), "\n") + "\n")}
 	}
 	if req.outputDir != "" && !route.CallerLocal() {
-		return command.LocalRefusal(1, "error: --output names a directory on the caller's host, which the daemon cannot write; "+
-			"the daemon keeps the archive in its store and answers the key 'show data cat <key>' reads, "+
-			"or run 'ze request support archive --output <dir>' on the host that should hold the file\n")
+		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			"--output names a directory on the caller's host, which the daemon cannot write",
+			"the daemon keeps the archive in its store and answers the key 'show data cat | limit key <key>' reads",
+			"omit --output, or run 'ze request support archive --output <dir>' on the host that should hold the file",
+		)))
 	}
 	if req.includeStr != "" && req.excludeStr != "" {
 		return command.LocalRefusal(1, "error: --module and --exclude are mutually exclusive\n")

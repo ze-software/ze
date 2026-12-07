@@ -1,7 +1,7 @@
 // Design: docs/architecture/fleet-config.md -- managed device inventory and health reporting
 // Design: docs/architecture/api/commands.md -- show fleet device inventory, health, and estate summary
-// Related: register.go -- RPC registration, response shapes, and device-name completion
-// Related: cmd_devices.go -- shared deviceTime, registryReadRefusal, and completeFleetDevices helpers
+// Related: register.go -- RPC registration, response shapes, and pipe filters
+// Related: cmd_devices.go -- shared deviceTime, registryReadRefusal, and requireFleetDeviceLimit helpers
 
 package managed
 
@@ -11,13 +11,12 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
 const (
-	fleetDeviceInventoryPath     = "show fleet device inventory name"
-	fleetDeviceHealthPath        = "show fleet device health name"
+	fleetDeviceInventoryPath     = "show fleet device inventory"
+	fleetDeviceHealthPath        = "show fleet device health"
 	fleetHealthPath              = "show fleet health"
 	fleetDeviceNameLeaf          = "name"
 	fleetReportStatusReported    = "reported"
@@ -25,7 +24,7 @@ const (
 )
 
 // fleetDeviceInventoryDoc is the structured document answered by
-// `show fleet device inventory name <name>`.
+// `show fleet device inventory | limit name <name>`.
 type fleetDeviceInventoryDoc struct {
 	plugin.DataMarker
 	Name            string                  `json:"name"`
@@ -45,7 +44,7 @@ type fleetDeviceInventoryDoc struct {
 }
 
 // fleetDeviceHealthDoc is the structured document answered by
-// `show fleet device health name <name>`.
+// `show fleet device health | limit name <name>`.
 type fleetDeviceHealthDoc struct {
 	plugin.DataMarker
 	Name       string                  `json:"name"`
@@ -85,10 +84,9 @@ func lookupManagedDevice(
 	path, purpose string,
 	validated command.ValidatedArgs,
 ) (pluginserver.ManagedDevice, *plugin.Response) {
-	name, ok := validated.Value(fleetDeviceNameLeaf)
-	if !ok {
-		return pluginserver.ManagedDevice{}, plugin.OperatorErrorResponse(opererr.New(
-			path+": a device name is required", purpose, fleetDevicesPath))
+	name, refusal := requireFleetDeviceLimit(path, purpose, validated)
+	if refusal != nil {
+		return pluginserver.ManagedDevice{}, refusal
 	}
 	if !pluginserver.ResolveFleetDeviceScope(ctx).AllowsDevice(name) {
 		return pluginserver.ManagedDevice{}, unknownFleetDeviceRefusal(path, name)

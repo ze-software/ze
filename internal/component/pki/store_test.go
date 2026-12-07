@@ -529,7 +529,7 @@ func TestShowPKICertificateByName(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificate(nil, commandtest.Args("dev-1"))
+	resp, err := handleShowPKICertificate(nil, limitCertNameArgs("dev-1"))
 	if err != nil {
 		t.Fatalf("handleShowPKICertificate: %v", err)
 	}
@@ -551,7 +551,7 @@ func TestShowPKICertificateNotFound(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificate(nil, commandtest.Args("nonexistent"))
+	resp, err := handleShowPKICertificate(nil, limitCertNameArgs("nonexistent"))
 	if err != nil {
 		t.Fatalf("handleShowPKICertificate: %v", err)
 	}
@@ -576,9 +576,9 @@ func TestShowPKICertPEM(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificatePEM(nil, commandtest.Args("dev-1"))
+	resp, err := handleShowPKICertificatePEM(nil, limitCertNameArgs("dev-1"))
 	if err != nil {
-		t.Fatalf("show pki certificate name dev-1 pem: %v", err)
+		t.Fatalf("show pki certificate pem | limit name dev-1: %v", err)
 	}
 	data, ok := resp.Data.(plugin.Map)
 	if !ok {
@@ -602,9 +602,9 @@ func TestShowPKICertPEMCA(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificatePEM(nil, commandtest.Args("test-ca"))
+	resp, err := handleShowPKICertificatePEM(nil, limitCertNameArgs("test-ca"))
 	if err != nil {
-		t.Fatalf("show pki certificate name test-ca pem: %v", err)
+		t.Fatalf("show pki certificate pem | limit name test-ca: %v", err)
 	}
 	data, ok := resp.Data.(plugin.Map)
 	if !ok {
@@ -625,9 +625,9 @@ func TestShowPKICertPEMNotFound(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificatePEM(nil, commandtest.Args("nonexistent"))
+	resp, err := handleShowPKICertificatePEM(nil, limitCertNameArgs("nonexistent"))
 	if err != nil {
-		t.Fatalf("show pki certificate name nonexistent pem: %v", err)
+		t.Fatalf("show pki certificate pem | limit name nonexistent: %v", err)
 	}
 	if resp.Status != "error" {
 		t.Errorf("expected error status, got %q", resp.Status)
@@ -637,14 +637,15 @@ func TestShowPKICertPEMNotFound(t *testing.T) {
 func confirmedBundleArgs(t *testing.T, name string) command.ValidatedArgs {
 	t.Helper()
 	defs := []command.ArgDef{
-		commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true})),
 		commandtest.Must(command.NewFlagArg("confirm", command.ArgOptions{Mandatory: true})),
 	}
-	validated, err := command.ValidateArgs([]string{name, "confirm"}, defs, nil)
+	validated, err := command.ValidateArgs([]string{"confirm"}, defs, nil)
 	if err != nil {
-		t.Fatalf("ValidateArgs(%q, confirm): %v", name, err)
+		t.Fatalf("ValidateArgs(confirm): %v", err)
 	}
-	return validated
+	return validated.WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, name}},
+	})
 }
 
 func TestShowPKICertBundlePEM(t *testing.T) {
@@ -653,7 +654,7 @@ func TestShowPKICertBundlePEM(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	unconfirmed, err := handleShowPKICertificateBundlePEM(nil, commandtest.Args("dev-1"))
+	unconfirmed, err := handleShowPKICertificateBundlePEM(nil, limitCertNameArgs("dev-1"))
 	if err != nil {
 		t.Fatalf("unconfirmed bundle pem returned unexpected error: %v", err)
 	}
@@ -669,7 +670,7 @@ func TestShowPKICertBundlePEM(t *testing.T) {
 
 	resp, err := handleShowPKICertificateBundlePEM(nil, confirmedBundleArgs(t, "dev-1"))
 	if err != nil {
-		t.Fatalf("show pki certificate name dev-1 bundle pem confirm: %v", err)
+		t.Fatalf("show pki certificate bundle pem confirm | limit name dev-1: %v", err)
 	}
 	data, ok := resp.Data.(plugin.Map)
 	if !ok {
@@ -700,7 +701,7 @@ func TestShowPKICertBundlePEMRejectsCA(t *testing.T) {
 
 	resp, err := handleShowPKICertificateBundlePEM(nil, confirmedBundleArgs(t, "test-ca"))
 	if err != nil {
-		t.Fatalf("show pki certificate name test-ca bundle pem confirm: %v", err)
+		t.Fatalf("show pki certificate bundle pem confirm | limit name test-ca: %v", err)
 	}
 	if resp.Status != "error" {
 		t.Errorf("expected error for CA cert, got %q", resp.Status)
@@ -736,7 +737,7 @@ func TestShowPKICertBundlePEMNoKey(t *testing.T) {
 
 	resp, rErr := handleShowPKICertificateBundlePEM(nil, confirmedBundleArgs(t, "no-key"))
 	if rErr != nil {
-		t.Fatalf("show pki certificate name no-key bundle pem confirm: %v", rErr)
+		t.Fatalf("show pki certificate bundle pem confirm | limit name no-key: %v", rErr)
 	}
 	if resp.Status != "error" {
 		t.Errorf("expected error for cert without key, got %q", resp.Status)
@@ -752,9 +753,9 @@ func TestShowPKICertFingerprint(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificateFingerprint(nil, commandtest.Args("dev-1"))
+	resp, err := handleShowPKICertificateFingerprint(nil, limitCertNameArgs("dev-1"))
 	if err != nil {
-		t.Fatalf("show pki certificate name dev-1 fingerprint: %v", err)
+		t.Fatalf("show pki certificate fingerprint | limit name dev-1: %v", err)
 	}
 	data, ok := resp.Data.(plugin.Map)
 	if !ok {
@@ -781,9 +782,9 @@ func TestShowPKICertFingerprintSHA512(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificateFingerprint(nil, commandtest.Args("dev-1", "sha512"))
+	resp, err := handleShowPKICertificateFingerprint(nil, limitCertNameArgs("dev-1", "sha512"))
 	if err != nil {
-		t.Fatalf("show pki certificate name dev-1 fingerprint sha512: %v", err)
+		t.Fatalf("show pki certificate fingerprint sha512 | limit name dev-1: %v", err)
 	}
 	data, ok := resp.Data.(plugin.Map)
 	if !ok {
@@ -808,9 +809,9 @@ func TestShowPKICertFingerprintBadAlgo(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificateFingerprint(nil, commandtest.Args("dev-1", "md5"))
+	resp, err := handleShowPKICertificateFingerprint(nil, limitCertNameArgs("dev-1", "md5"))
 	if err != nil {
-		t.Fatalf("show pki certificate name dev-1 fingerprint md5: %v", err)
+		t.Fatalf("show pki certificate fingerprint md5 | limit name dev-1: %v", err)
 	}
 	if resp.Status != "error" {
 		t.Errorf("expected error for md5, got %q", resp.Status)
@@ -823,9 +824,9 @@ func TestShowPKICertFingerprintNotFound(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificateFingerprint(nil, commandtest.Args("nonexistent"))
+	resp, err := handleShowPKICertificateFingerprint(nil, limitCertNameArgs("nonexistent"))
 	if err != nil {
-		t.Fatalf("show pki certificate name nonexistent fingerprint: %v", err)
+		t.Fatalf("show pki certificate fingerprint | limit name nonexistent: %v", err)
 	}
 	if resp.Status != "error" {
 		t.Errorf("expected error status, got %q", resp.Status)
@@ -841,9 +842,9 @@ func TestShowPKICertFingerprintRejectsExtraArgument(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificateFingerprint(nil, commandtest.Args("dev-1", "sha512", "extra"))
+	resp, err := handleShowPKICertificateFingerprint(nil, limitCertNameArgs("dev-1", "sha512", "extra"))
 	if err != nil {
-		t.Fatalf("show pki certificate name dev-1 fingerprint sha512 extra: %v", err)
+		t.Fatalf("show pki certificate fingerprint sha512 extra | limit name dev-1: %v", err)
 	}
 	if resp.Status != "error" {
 		t.Errorf("expected error for a second algorithm token, got %q", resp.Status)
@@ -859,9 +860,9 @@ func TestShowPKICertRejectsUnexpectedArgument(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificate(nil, commandtest.Args("dev-1", "garbage"))
+	resp, err := handleShowPKICertificate(nil, limitCertNameArgs("dev-1", "garbage"))
 	if err != nil {
-		t.Fatalf("show pki certificate name dev-1 garbage: %v", err)
+		t.Fatalf("show pki certificate garbage | limit name dev-1: %v", err)
 	}
 	if resp.Status != "error" {
 		t.Errorf("expected error for an unexpected argument, got %q", resp.Status)

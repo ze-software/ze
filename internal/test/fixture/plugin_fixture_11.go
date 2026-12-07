@@ -370,7 +370,7 @@ func metricsRegistered(ctx context.Context, _ []string) error {
 		for _, name := range []string{"ze_role_route_rejects_total", "ze_role_route_suppressions_total"} {
 			var count int
 			ok := Poll(ctx, 40, 250*time.Millisecond, func() bool {
-				status, data, err := dispatchMap11(ctx, p, "show metrics name "+name)
+				status, data, err := dispatchMap11(ctx, p, "show metrics | limit name "+name)
 				count = metricSeriesCount(data)
 				return err == nil && status == statusDone && count > 0
 			})
@@ -379,7 +379,7 @@ func metricsRegistered(ctx context.Context, _ []string) error {
 			}
 			fmt.Fprintf(os.Stderr, "OK: %s has %d series\n", name, count)
 		}
-		status, data, err := dispatchMap11(ctx, p, "show metrics name ze_peers_configured")
+		status, data, err := dispatchMap11(ctx, p, "show metrics | limit name ze_peers_configured")
 		if err != nil || status != statusDone || metricSeriesCount(data) == 0 {
 			return errors.New("reactor metrics missing too; telemetry is not enabled in this test")
 		}
@@ -387,7 +387,7 @@ func metricsRegistered(ctx context.Context, _ []string) error {
 	})
 }
 
-// metricsLabelFilter11 checks the two-token label filter of `show metrics name`
+// metricsLabelFilter11 checks the two-token label filter of `show metrics`
 // against a running daemon: a complete group filters, and a group that stops
 // short of its value is refused.
 //
@@ -396,7 +396,7 @@ func metricsRegistered(ctx context.Context, _ []string) error {
 // which is what the retired `label=value` packing did to any token it could not
 // split (spec-generated-command-usage).
 func metricsLabelFilter11(ctx context.Context, p *sdk.Plugin, metric string) error {
-	status, data, err := dispatchMap11(ctx, p, "show metrics name "+metric+" label nosuchlabel nosuchvalue")
+	status, data, err := dispatchMap11(ctx, p, "show metrics label nosuchlabel nosuchvalue | limit name "+metric)
 	if err != nil || status != statusDone {
 		return fmt.Errorf("label filter on %s: status=%s: %w", metric, status, err)
 	}
@@ -407,7 +407,7 @@ func metricsLabelFilter11(ctx context.Context, p *sdk.Plugin, metric string) err
 
 	// A handler error arrives as a Go error beside the status, never in the
 	// data (dispatchCommandResult, pkg/plugin/sdk/sdk_engine.go).
-	status, _, err = p.DispatchCommand(ctx, "show metrics name "+metric+" label nosuchlabel")
+	status, _, err = p.DispatchCommand(ctx, "show metrics label nosuchlabel | limit name "+metric)
 	if err == nil {
 		return fmt.Errorf("label with no value on %s: status=%s, want an error", metric, status)
 	}

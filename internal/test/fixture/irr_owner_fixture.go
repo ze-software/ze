@@ -267,7 +267,7 @@ func irrUpdateThenFirewallCommit(ctx context.Context, p *sdk.Plugin) error {
 	if !Poll(ctx, 200, 100*time.Millisecond, func() bool { _, err := os.Stat("reload.done"); return err == nil }) {
 		return errors.New("reload trigger never created reload.done marker")
 	}
-	wan := until07(ctx, p, "show firewall ruleset wan", 50, 100*time.Millisecond, func(r commandResult07) bool { return r.status == statusDone })
+	wan := until07(ctx, p, "show firewall ruleset | limit name wan", 50, 100*time.Millisecond, func(r commandResult07) bool { return r.status == statusDone })
 	if wan.status != statusDone {
 		return fmt.Errorf("the commit naming %s after update irr did not program wan: status=%s error=%w", irrTestASSet, wan.status, wan.err)
 	}

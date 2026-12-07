@@ -143,17 +143,32 @@ func runToolCommands(output io.Writer, work string) error {
 		"show skills did not list the ze skill: %#v", payload); err != nil {
 		return err
 	}
-	payload, err = localJSON("show skill ze | json compact", "show skill", output)
+	payload, err = localJSON("show skill | limit name ze | json compact", "show skill", output)
 	if err != nil {
 		return err
 	}
-	document, err = exactObject(payload, "show skill", "skill")
+	document, err = exactObject(payload, "show skill", "skill", "pipe")
 	if err != nil {
+		return err
+	}
+	pipeSteps, isList := document["pipe"].([]any)
+	if !isList {
+		return fmt.Errorf("show skill pipe is not a list: %#v", document["pipe"])
+	}
+	if len(pipeSteps) != 1 {
+		return fmt.Errorf("show skill pipe is not a one-step array: %#v", document["pipe"])
+	}
+	step, err := exactObject(pipeSteps[0], "show skill pipe step", "op", "arg")
+	if err != nil {
+		return err
+	}
+	if err := require(step["op"] == "limit" && step["arg"] == "name ze",
+		"show skill pipe step = %#v, want op \"limit\" with arg \"name ze\"", step); err != nil {
 		return err
 	}
 	skill, _ := object(document["skill"])
 	content, _ := skill["content"].(string)
-	if err := require(skill["name"] == "ze" && content != "", "show skill ze answered %#v", payload); err != nil {
+	if err := require(skill["name"] == "ze" && content != "", "show skill | limit name ze answered %#v", payload); err != nil {
 		return err
 	}
 

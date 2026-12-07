@@ -146,8 +146,8 @@ func buildFleetScopeTestStore() *authz.Store {
 			Entries: []authz.Entry{
 				{Number: 10, Action: authz.Allow, Match: "^show fleet sample (latest|series|storage).*$", Regex: true},
 				{Number: 20, Action: authz.Allow, Match: "^show fleet (devices|health).*$", Regex: true},
-				{Number: 30, Action: authz.Allow, Match: "^show fleet device name edge-.*$", Regex: true},
-				{Number: 40, Action: authz.Allow, Match: "^show fleet device (inventory|health) name edge-.*$", Regex: true},
+				{Number: 30, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
+				{Number: 40, Action: authz.Allow, Match: "^show fleet device (inventory|health) \\| limit name edge-.*$", Regex: true},
 			},
 		},
 	})
@@ -540,10 +540,12 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 		// Dispatch directly to handler with westCtx (bypassing command-level
 		// authz refusal for core-01) so we verify the handler's own scope check
 		// produces the same unknown-device refusal as an absent device.
-		validatedDenied, vErr := command.ValidateModelArgs(path, []string{"core-01"}, nil)
+		validatedDenied, vErr := command.ValidateModelArgs(path, nil, nil)
 		require.NoError(t, vErr, path)
-		validatedAbsent, vErr := command.ValidateModelArgs(path, []string{"nonexistent"}, nil)
+		validatedDenied = validatedDenied.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{fleetDeviceNameLeaf, "core-01"}}})
+		validatedAbsent, vErr := command.ValidateModelArgs(path, nil, nil)
 		require.NoError(t, vErr, path)
+		validatedAbsent = validatedAbsent.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{fleetDeviceNameLeaf, "nonexistent"}}})
 
 		var handler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 		switch path {
@@ -591,8 +593,9 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 		{fleetDeviceInventoryPath, handleFleetDeviceInventory},
 		{fleetDeviceHealthPath, handleFleetDeviceHealth},
 	} {
-		validated, vErr := command.ValidateModelArgs(tc.path, []string{"edge-01"}, nil)
+		validated, vErr := command.ValidateModelArgs(tc.path, nil, nil)
 		require.NoError(t, vErr, tc.path)
+		validated = validated.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{fleetDeviceNameLeaf, "edge-01"}}})
 		resp, hErr := tc.handler(nil, validated)
 		require.NoError(t, hErr, tc.path)
 		require.Equal(t, plugin.StatusError, resp.Status, tc.path)

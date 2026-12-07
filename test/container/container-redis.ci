@@ -315,7 +315,7 @@ expect=stdout:pattern=probe: container redis is listed running after .* with dig
 reject=stdout:contains=probe: FAIL
 
 # The port is translated: the plugin's table holds its term.
-cmd=foreground:seq=16:exec=ze cli -c "show firewall ruleset container":exit=0
+cmd=foreground:seq=16:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
 expect=stdout:contains=port_redis_redis
 
 # X-1 step 4: the policy allows the port, so doctor has no finding for it.

@@ -28,7 +28,7 @@ func init() {
 		Mode:      modeOffline,
 	}, command.RenderLocalAnswer)
 	command.MustRegisterLocalData("show env get", dataGet, registry.Meta{
-		ShortHelp: "One environment variable, by key.",
+		ShortHelp: "One environment variable, narrowed with | limit name <name>.",
 		Mode:      modeOffline,
 	}, command.RenderLocalAnswer)
 	command.MustRegisterLocalData("show env registered", dataRegistered, registry.Meta{
@@ -39,8 +39,14 @@ func init() {
 	// The rows are a list read against declared column names, so every row
 	// operator applies and the published page can say so before the command
 	// runs.
-	command.RegisterShape([]string{"show env list", "show env get", "show env registered"}, command.ShapeTab)
-	command.RegisterColumns([]string{"show env list", "show env get", "show env registered"},
+	command.RegisterShape([]string{"show env list", cmdShowEnvGet, "show env registered"}, command.ShapeTab)
+	command.RegisterColumns([]string{"show env list", cmdShowEnvGet, "show env registered"},
 		command.ColumnOrder{"key", "type", "default", "current", "description"},
 	)
+	command.RegisterPipeFilters([]string{cmdShowEnvGet}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Select one registered environment variable by name",
+		Argument:    command.ArgText,
+		Keys:        []string{limitKeyName},
+	})
 }

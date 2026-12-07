@@ -42,98 +42,63 @@ Check here to find certificates approaching expiration.";
 
             container certificate {
                 config false;
-                description "The detail view decodes the certificate for a reader. An export form writes it in
-                             a shape another program consumes, and the two answer the same certificate.";
-                ze:help "Inspect a specific certificate in detail or export forms.";
-                container name {
+                ze:command "ze-pki:show-certificate";
+                ze:rpc "ze-pki-api:certificate";
+                description "The detail view decodes one certificate narrowed with '| limit name <name>'.
+An export form writes it in a shape another program consumes, and each export form
+is a command of its own.";
+                ze:help "Inspect a specific certificate in detail or export forms (narrow with | limit name <name>).";
+
+                container pem {
                     config false;
-                    ze:command "ze-pki:show-certificate";
-                    ze:rpc "ze-pki-api:certificate";
-                    description "Each export form is a command of its own.";
-                    ze:help "Inspect a specific certificate in detail.";
-                    leaf name {
-                        type string;
-                        mandatory true;
-                        description "The name of a CA or device certificate in the store. An unknown
-                                     name is refused, and the refusal lists the names the store holds.";
-                        ze:help "Certificate name";
-                    }
+                    ze:command "ze-pki:show-certificate-pem";
+                    description "Use this form with '| limit name <name>' to give the certificate to another system.";
+                    ze:help "Export the certificate, and any intermediate it carries, as PEM (narrow with | limit name <name>).";
+                }
+
+                container bundle {
+                    config false;
+                    description "A bundle carries the chain, so it holds the issuers a verifier needs and not the
+                                 leaf alone. Use the plain PEM export when only the certificate is wanted.";
+                    ze:help "Export forms that carry more than the certificate.";
 
                     container pem {
                         config false;
-                        ze:command "ze-pki:show-certificate-pem";
-                        description "Use this form to give the certificate to another system.";
-                        ze:help "Export the certificate, and any intermediate it carries, as PEM.";
-                        leaf name {
-                            type string;
+                        ze:command "ze-pki:show-certificate-bundle-pem";
+                        description "Device certificates only, selected with '| limit name <name>': a CA certificate in the store holds no private key.";
+                        ze:help "Export the certificate, its intermediates and its private key as one PEM stream (narrow with | limit name <name>).";
+                        leaf confirm {
+                            type empty;
                             mandatory true;
-                            description "The name of a CA or device certificate in the store. An
-                                         unknown name is refused, and the refusal lists the names the
-                                         store holds.";
-                            ze:help "Certificate name";
+                            description "Confirm exporting the private key in cleartext; also requires an explicit RBAC grant.";
+                            ze:help "Confirm cleartext private-key export.";
                         }
                     }
+                }
 
-                    container bundle {
+                container fingerprint {
+                    config false;
+                    ze:command "ze-pki:show-certificate-fingerprint";
+                    description "Select one certificate with '| limit name <name>'. Without an algorithm, SHA-256.";
+                    ze:help "Show the hash of the certificate, to verify its identity against the one another system reports (narrow with | limit name <name>).";
+
+                    container algorithm {
                         config false;
-                        description "A bundle carries the chain, so it holds the issuers a verifier needs and not the
-                                     leaf alone. Use the plain PEM export when only the certificate is wanted.";
-                        ze:help "Export forms that carry more than the certificate.";
-
-                        container pem {
-                            config false;
-                            ze:command "ze-pki:show-certificate-bundle-pem";
-                            description "Device certificates only: a CA certificate in the store holds no private key.";
-                            ze:help "Export the certificate, its intermediates and its private key as one PEM stream.";
-                            leaf name {
-                                type string;
-                                mandatory true;
-                                description "The name of a device certificate in the store. A CA name
-                                             and a device certificate with no private key are each
-                                             refused.";
-                                ze:help "Certificate name";
-                            }
-                            leaf confirm {
-                                type empty;
-                                mandatory true;
-                                description "Confirm exporting the private key in cleartext; also requires an explicit RBAC grant.";
-                                ze:help "Confirm cleartext private-key export.";
-                            }
-                        }
-                    }
-
-                    container fingerprint {
-                        config false;
-                        ze:command "ze-pki:show-certificate-fingerprint";
-                        description "Without an algorithm, SHA-256.";
-                        ze:help "Show the hash of the certificate, to verify its identity against the one another system reports.";
-                        leaf name {
-                            type string;
-                            mandatory true;
-                            description "The name of a CA or device certificate in the store. The hash
-                                         is taken over its DER bytes. An unknown name is refused, and
-                                         the refusal lists the names the store holds.";
-                            ze:help "Certificate name";
-                        }
-
-                        container algorithm {
-                            config false;
-                            ze:modifier "choice";
-                            description "The keyword takes one word, sha256, sha384 or sha512, and the
+                        ze:modifier "choice";
+                        description "The keyword takes one word, sha256, sha384 or sha512, and the
 word is case-insensitive. Any other word fails with the message 'pki:
 unsupported hash algorithm'. A second word after the algorithm is refused.";
-                            ze:help "Which hash to take of the certificate.";
-                            leaf algorithm {
-                                type enumeration {
-                                    enum sha256 { ze:help "Hash the certificate with SHA-256, a 32-byte digest."; }
-                                    enum sha384 { ze:help "Hash the certificate with SHA-384, a 48-byte digest."; }
-                                    enum sha512 { ze:help "Hash the certificate with SHA-512, a 64-byte digest."; }
-                                }
-                                description "The digest is printed as hex bytes separated by colons, beside
-                                             the algorithm name. The word is lowered before it is matched,
-                                             and a word outside the three is refused.";
-                                ze:help "Hash algorithm. Without one, sha256.";
+                        ze:help "Which hash to take of the certificate.";
+                        leaf algorithm {
+                            type enumeration {
+                                enum sha256 { ze:help "Hash the certificate with SHA-256, a 32-byte digest."; }
+                                enum sha384 { ze:help "Hash the certificate with SHA-384, a 48-byte digest."; }
+                                enum sha512 { ze:help "Hash the certificate with SHA-512, a 64-byte digest."; }
                             }
+                            description "The digest is printed as hex bytes separated by colons, beside
+                                         the algorithm name. The word is lowered before it is matched,
+                                         and a word outside the three is refused.";
+                            ze:help "Hash algorithm. Without one, sha256.";
                         }
                     }
                 }

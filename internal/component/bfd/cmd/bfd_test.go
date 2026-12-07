@@ -1,10 +1,12 @@
 package cmd
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
@@ -121,9 +123,9 @@ func TestHandleShowSession_InvalidPeer(t *testing.T) {
 	}
 }
 
-// VALIDATES: handleShowProfile returns the full list when no name is
-// supplied, and the single matching profile when a name is given.
-// Mismatched names return a StatusError.
+// VALIDATES: handleShowProfile returns the full list when no limit pipe is
+// supplied, and the single matching profile when `| limit name <name>` is given.
+// Mismatched names and retired positional arguments return a StatusError.
 // PREVENTS: AC-4 / AC-5 regressions in the profile handler.
 func TestHandleShowProfile(t *testing.T) {
 	svc := &stubService{profiles: []bfdapi.ProfileState{
@@ -132,7 +134,7 @@ func TestHandleShowProfile(t *testing.T) {
 	}}
 	withStubService(t, svc)
 
-	// AC-5: empty args returns every profile.
+	// AC-5: bare command returns every profile.
 	resp, err := handleShowProfile(nil, commandtest.Args())
 	if err != nil {
 		t.Fatalf("handleShowProfile empty: %v", err)
@@ -148,8 +150,11 @@ func TestHandleShowProfile(t *testing.T) {
 		t.Fatalf("all len = %d", len(all))
 	}
 
-	// AC-4: specific profile returns single object.
-	resp, err = handleShowProfile(nil, commandtest.Args("fast"))
+	// AC-4: `| limit name fast` returns single object.
+	limitFast := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, "fast"}},
+	})
+	resp, err = handleShowProfile(nil, limitFast)
 	if err != nil {
 		t.Fatalf("handleShowProfile fast: %v", err)
 	}
@@ -165,11 +170,61 @@ func TestHandleShowProfile(t *testing.T) {
 	}
 
 	// Unknown name: error.
-	resp, err = handleShowProfile(nil, commandtest.Args("nope"))
+	limitNope := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, "nope"}},
+	})
+	resp, err = handleShowProfile(nil, limitNope)
 	if err != nil {
 		t.Fatalf("handleShowProfile nope: %v", err)
 	}
 	if resp.Status != plugin.StatusError {
 		t.Fatalf("nope status = %q, want %q", resp.Status, plugin.StatusError)
+	}
+	if !strings.Contains(resp.Error, "no profile named nope") {
+		t.Fatalf("nope error = %q", resp.Error)
+	}
+}
+
+// VALIDATES: `show bfd profile` declares `| limit name <n>` through
+// RegisterPipeFilters, partitions valid keyed pipes through ReadDispatchLine,
+// refuses unknown keys, and rejects retired positional arguments.
+// PREVENTS: Class K display-selector regressions on BFD profiles.
+func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+	filters := command.PipeFiltersForCommand(cmdShowBFDProfile)
+	if len(filters) != 1 || filters[0].Name != pipeOpLimit || filters[0].Argument != command.ArgText || !slices.Equal(filters[0].Keys, []string{limitKeyName}) {
+		t.Fatalf("PipeFiltersForCommand(%q) = %+v, want single limit filter with key name", cmdShowBFDProfile, filters)
+	}
+
+	line, err := command.ReadDispatchLine("show bfd profile | limit name fast")
+	if err != nil {
+		t.Fatalf("ReadDispatchLine valid limit: %v", err)
+	}
+	declared := line.DeclaredOperations()
+	if len(declared) != 1 || declared[0].Name != pipeOpLimit || !slices.Equal(declared[0].Args, []string{limitKeyName, "fast"}) {
+		t.Fatalf("declared operations = %+v", declared)
+	}
+
+	badLine, err := command.ReadDispatchLine("show bfd profile | limit bogus fast")
+	if err != nil {
+		t.Fatalf("ReadDispatchLine unknown limit key: %v", err)
+	}
+	if badLine.ResidualRefusal() == nil {
+		t.Fatal("ReadDispatchLine accepted unknown limit key bogus")
+	}
+
+	svc := &stubService{profiles: []bfdapi.ProfileState{
+		{Name: "fast", DetectMult: 3, DesiredMinTxUs: 50_000, RequiredMinRxUs: 50_000},
+	}}
+	withStubService(t, svc)
+
+	resp, err := handleShowProfile(nil, commandtest.Args("name", "fast"))
+	if err != nil {
+		t.Fatalf("handleShowProfile retired positional: %v", err)
+	}
+	if resp.Status != plugin.StatusError {
+		t.Fatalf("retired positional status = %q, want %q", resp.Status, plugin.StatusError)
+	}
+	if !strings.Contains(resp.Error, "| limit name") {
+		t.Fatalf("retired positional error = %q, want | limit name fix", resp.Error)
 	}
 }

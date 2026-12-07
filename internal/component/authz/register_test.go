@@ -98,7 +98,7 @@ func TestStoreAuthorizerAuthorizeLocalScope(t *testing.T) {
 		Run: Section{
 			Default: Deny,
 			Entries: []Entry{
-				{Number: 10, Action: Allow, Match: "^show fleet device name edge-.*$", Regex: true},
+				{Number: 10, Action: Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
 			},
 		},
 	})
@@ -131,7 +131,7 @@ func TestBoundStoreAuthorizerAuthorizeLocalScope(t *testing.T) {
 		Run: Section{
 			Default: Deny,
 			Entries: []Entry{
-				{Number: 10, Action: Allow, Match: "^show fleet device name edge-.*$", Regex: true},
+				{Number: 10, Action: Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
 			},
 		},
 	})

@@ -34,7 +34,7 @@ const (
 // The observer IS the forked plugin: ze runs it from `bus { endpoint ... { external { ... } } }`
 // as its own process, so the counter lives in that process and reaches the
 // daemon only over ze-plugin-engine:metrics-publish. Three states are read from
-// `show metrics name`, which the daemon answers from its own registry: the
+// `show metrics | limit name`, which the daemon answers from its own registry: the
 // declaration at zero (sent at once, before any update), the value after an
 // increment the plugin's interval alone carries, and the value after a second
 // increment FlushMetrics carries. The last read is one dispatch with no poll,
@@ -97,16 +97,16 @@ func waitForkedMetric(ctx context.Context, p *sdk.Plugin, value int) error {
 // forkedMetricSeries answers the exposition lines the daemon holds for the
 // forked counter.
 func forkedMetricSeries(ctx context.Context, p *sdk.Plugin) ([]string, error) {
-	status, data, err := dispatchMap11(ctx, p, "show metrics name "+forkedMetricName)
+	status, data, err := dispatchMap11(ctx, p, "show metrics | limit name "+forkedMetricName)
 	if err != nil {
 		return nil, err
 	}
 	if status != statusDone {
-		return nil, fmt.Errorf("show metrics name %s: status=%s", forkedMetricName, status)
+		return nil, fmt.Errorf("show metrics | limit name %s: status=%s", forkedMetricName, status)
 	}
 	raw, ok := data["series"].([]any)
 	if !ok {
-		return nil, fmt.Errorf("show metrics name %s: series is %T, want a list", forkedMetricName, data["series"])
+		return nil, fmt.Errorf("show metrics | limit name %s: series is %T, want a list", forkedMetricName, data["series"])
 	}
 	series := make([]string, 0, len(raw))
 	// Each item is one exposition line, {"line": "<name>{labels} <value>"}
@@ -114,11 +114,11 @@ func forkedMetricSeries(ctx context.Context, p *sdk.Plugin) ([]string, error) {
 	for _, item := range raw {
 		entry, isObject := item.(map[string]any)
 		if !isObject {
-			return nil, fmt.Errorf("show metrics name %s: series item is %T, want an object", forkedMetricName, item)
+			return nil, fmt.Errorf("show metrics | limit name %s: series item is %T, want an object", forkedMetricName, item)
 		}
 		line, isText := entry["line"].(string)
 		if !isText {
-			return nil, fmt.Errorf("show metrics name %s: series item %v has no line", forkedMetricName, entry)
+			return nil, fmt.Errorf("show metrics | limit name %s: series item %v has no line", forkedMetricName, entry)
 		}
 		series = append(series, line)
 	}

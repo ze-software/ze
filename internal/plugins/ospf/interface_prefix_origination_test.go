@@ -671,7 +671,7 @@ func TestInterfaceInventoryReportsThroughSDKBridge(t *testing.T) {
 		assertNoInventoryReport(t, requests)
 		inventoryMaintenanceTick()
 		const code = "doctor-ospf-interface-addresses-unavailable"
-		const fix = "ze show interface name lan0 detail"
+		const fix = "ze show interface | limit name lan0 | extensive"
 		var raised rpc.ReportIssueInput
 		select {
 		case raised = <-requests:

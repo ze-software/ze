@@ -44,7 +44,7 @@ func sysribHealthDriver(ctx context.Context, args []string) error {
 func sysribHealthReady(ctx context.Context, p *sdk.Plugin) error {
 	var last string
 	if !Poll(ctx, 60, 100*time.Millisecond, func() bool {
-		data, err := requireDone02(ctx, p, "show metrics name ze_rib_view_ready")
+		data, err := requireDone02(ctx, p, "show metrics | limit name ze_rib_view_ready")
 		if err != nil {
 			last = err.Error()
 			return false

@@ -150,3 +150,22 @@ func TestPrivateConfigFilePolicyKeepsCallerBytesAndMaskedSourceReadable(t *testi
 	require.NotContains(t, string(masked), diffStoredPassword)
 	require.NotContains(t, string(masked), "$9$")
 }
+
+// TestShowConfigCatRequiresEditAuthorization proves `show config cat | limit id <id>`
+// preserves NotReadOnly edit authorization through the daemon dispatcher.
+func TestShowConfigCatRequiresEditAuthorization(t *testing.T) {
+	server := privateConfigServer(t)
+	response, err := privateConfigDispatch(t, server, "show config cat | limit id active.conf", false)
+	require.ErrorIs(t, err, pluginserver.ErrUnauthorized)
+	require.NotNil(t, response)
+	require.Equal(t, plugin.StatusError, response.Status)
+	require.Nil(t, response.Data, "a refused show config cat must return no bytes")
+
+	// An edit-authorized caller reaches the handler (which rejects bare calls with
+	// an actionable refusal naming | limit id <id>, not ErrUnauthorized).
+	bareResp, bareErr := privateConfigDispatch(t, server, "show config cat", true)
+	require.NotErrorIs(t, bareErr, pluginserver.ErrUnauthorized)
+	require.NotNil(t, bareResp)
+	require.Equal(t, plugin.StatusError, bareResp.Status)
+	require.Contains(t, bareResp.Error, showConfigCatFix)
+}

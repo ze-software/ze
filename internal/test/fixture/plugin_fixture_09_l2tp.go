@@ -313,9 +313,9 @@ func l2tpEmptyShow09(ctx context.Context, _ []string) error {
 		if !done09(config) || (secret != valueRedacted && secret != "<unset>") {
 			return fmt.Errorf("show l2tp config shared-secret leaked: %v", secret)
 		}
-		missing := dispatch09(ctx, p, "show l2tp tunnel id 999")
+		missing := dispatch09(ctx, p, "show l2tp tunnel | limit id 999")
 		if missing.status != statusError || !strings.Contains(missing.text, "999") {
-			return fmt.Errorf("show l2tp tunnel id 999: expected named error, status=%s data=%s", missing.status, missing.text)
+			return fmt.Errorf("show l2tp tunnel | limit id 999: expected named error, status=%s data=%s", missing.status, missing.text)
 		}
 		return nil
 	})
@@ -434,7 +434,7 @@ func l2tpTunnelDetailShow09(ctx context.Context, _ []string) error {
 			return err
 		}
 		localTID := number09(map09(rows[0])["local-tid"])
-		r := dispatch09(ctx, p, fmt.Sprintf("show l2tp tunnel id %d", localTID))
+		r := dispatch09(ctx, p, "show l2tp tunnel | limit id "+strconv.Itoa(localTID))
 		t := map09(r.data)
 		if !done09(r) {
 			return fmt.Errorf("show l2tp tunnel %d: %s", localTID, r.text)
@@ -491,7 +491,7 @@ func l2tpSessionDetailShow09(ctx context.Context, _ []string) error {
 			return err
 		}
 		localSID := number09(map09(rows[0])["local-sid"])
-		r := dispatch09(ctx, p, fmt.Sprintf("show l2tp session id %d", localSID))
+		r := dispatch09(ctx, p, "show l2tp session | limit id "+strconv.Itoa(localSID))
 		s := map09(r.data)
 		if !done09(r) {
 			return fmt.Errorf("show l2tp session %d: %s", localSID, r.text)
@@ -546,7 +546,7 @@ func l2tpHistoryShow09(ctx context.Context, _ []string) error {
 		}
 		localSID := number09(map09(sessions[0])["local-sid"])
 		localTID := number09(map09(tunnels[0])["local-tid"])
-		sh := dispatch09(ctx, p, fmt.Sprintf("show l2tp session history id %d", localSID))
+		sh := dispatch09(ctx, p, "show l2tp session history | limit id "+strconv.Itoa(localSID))
 		if !done09(sh) {
 			return fmt.Errorf("session history: %s", sh.text)
 		}
@@ -554,7 +554,7 @@ func l2tpHistoryShow09(ctx context.Context, _ []string) error {
 		if !ok {
 			return fmt.Errorf("session history missing transitions: %s", sh.text)
 		}
-		traffic := dispatch09(ctx, p, fmt.Sprintf("show l2tp session traffic id %d", localSID))
+		traffic := dispatch09(ctx, p, "show l2tp session traffic | limit id "+strconv.Itoa(localSID))
 		if !done09(traffic) && !strings.Contains(traffic.text, "PPP interface") {
 			return fmt.Errorf("session traffic did not reach handler: %s", traffic.text)
 		}

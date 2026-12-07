@@ -114,18 +114,16 @@ cipher file was deleted when `String()` landed.
 reconcile closure, so clearing bounces the tunnel instead of requiring a config
 reload.
 
-**Tab after the two peer commands offers live peer names, each from the state
-its handler reads.** `show vpn ipsec peer name <Tab>` offers the distinct peer
-names of the SAs in `ActiveTable()`, because the handler answers only a peer
-that holds an IKE SA. `clear vpn ipsec sa peer <Tab>` offers the keys of
-`ActivePeers()`, every configured peer whose session started, because
-`TerminatePeerSA` acts on a session with or without an SA. Both also answer
-after the leaf keyword `name`. For show that keyword repeats the command's last
-path word, which the dispatcher binds as the peer selector, so the handler reads
-`show vpn ipsec peer name name <peer>` as `<peer>` and refuses any word after
-the peer.
+**Tab after `clear vpn ipsec sa peer` offers live configured peer names, while
+`show vpn ipsec peer` narrows through `| limit name <name>`.**
+`clear vpn ipsec sa peer <Tab>` offers the keys of `ActivePeers()`, every
+configured peer whose session started, because `TerminatePeerSA` acts on a
+session with or without an SA, and also answers after the leaf keyword `name`.
+`show vpn ipsec peer` takes no positional selector: bare `show vpn ipsec peer`
+lists every active peer, and `show vpn ipsec peer | limit <Tab>` completes its
+registered `name` key from `PipeFilter.Keys`.
 
-<!-- source: internal/component/ike/cmd/complete_peer.go -- completePeersWithSA, completeConfiguredPeers, atPeerNameSlot -->
+<!-- source: internal/component/ike/cmd/complete_peer.go -- completeConfiguredPeers, atPeerNameSlot -->
 <!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsecPeer -->
 
 **Metrics update on a 5-second ticker.** SA state changes such as establishment

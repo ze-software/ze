@@ -1,11 +1,11 @@
-# Functional test: show vpn ipsec peer name <name> (per-peer IKE + child SA detail)
+# Functional test: show vpn ipsec peer | limit name <name> (per-peer IKE + child SA detail)
 # Spec: plan/spec-ipsec-10-cli-diag.md (AC-4); wired by spec-test-coverage-gaps
 # (AC-3).
 #
 # Two unprivileged ze instances negotiate IKEv2 over loopback (responder binds
 # 127.0.0.2, initiator 127.0.0.1, sharing ze.test.ike.port). Once the SA is
 # established the initiator's engine-steps executor asserts that
-# `show vpn ipsec peer name peer-1` renders the per-peer detail view: the
+# `show vpn ipsec peer | limit name peer-1` renders the per-peer detail view: the
 # `ike-sas` list with the negotiated algorithm (aes-cbc) and the nested
 # `child-sa` block (inbound/outbound ESP SPIs) that the flat `show vpn ipsec sa`
 # table does not carry -- proof of the peer-detail surface through the CLI.
@@ -157,13 +157,13 @@ cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=35s
 # The engine announces establishment before any show command can report it.
 expect=event:namespace=vpn-ipsec:name=sa-up:timeout=25
 
-# `show vpn ipsec peer name peer-1` renders the per-peer detail. Poll its `| json`
+# `show vpn ipsec peer | limit name peer-1` renders the per-peer detail. Poll its `| json`
 # for the negotiated aes-cbc, which only populates after IKE_AUTH completes -- a
 # precise "established" wait. Then assert the peer-detail shape: the `ike-sas`
 # list and the nested `child-sa` block with inbound/outbound ESP SPIs (installed
 # by the noop dataplane on establishment), neither of which the flat SA table
 # carries.
-command=show vpn ipsec peer name peer-1 | json
+command=show vpn ipsec peer | limit name peer-1 | json
 expect=output:contains=aes-cbc:timeout=25
 expect=output:contains=ike-sas:timeout=3
 expect=output:contains=child-sa:timeout=3

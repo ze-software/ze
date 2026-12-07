@@ -9,12 +9,17 @@ import (
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/show"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // keyName is the response payload key carrying a table, chain, set or group name.
-const keyName = "name"
+const (
+	keyName            = "name"
+	pipeOpLimit        = "limit"
+	fixShowRulesetPipe = "show firewall ruleset | limit name <name>"
+)
 
 // showFirewallRulesetCommand is the enricher registry key for this handler's
 // output. A plugin that wants to add to it declares an enricher naming this
@@ -22,7 +27,21 @@ const keyName = "name"
 // and TestShowRulesetEnricherCommandIsStable pins it.
 const showFirewallRulesetCommand = "show firewall ruleset"
 
+// rulesetBackend returns the active firewall backend and its registered name.
+// Swappable in tests so handler narrowing can be verified without mutating the
+// process-wide kernel backend registration.
+var rulesetBackend = func() (firewall.Backend, string) {
+	return firewall.GetBackend(), firewall.ActiveBackendName()
+}
+
 func init() {
+	command.RegisterPipeFilters([]string{showFirewallRulesetCommand}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Narrow firewall rulesets by table name",
+		Argument:    command.ArgText,
+		Keys:        []string{keyName},
+	})
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-firewall:show-ruleset",
@@ -36,33 +55,84 @@ func init() {
 }
 
 func handleShowFirewallRuleset(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) < 1 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: show firewall ruleset <name>",
-		}, nil
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show firewall ruleset: unexpected positional argument",
+			"narrow firewall rulesets through the limit pipe operation",
+			fixShowRulesetPipe,
+		)), nil
 	}
-	wanted := args[0]
+	wantedNames := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, keyName)
+	if len(wantedNames) > 1 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show firewall ruleset: multiple limit name filters are not supported",
+			"show firewall ruleset narrows to one table name at a time",
+			fixShowRulesetPipe,
+		)), nil
+	}
 
-	b := firewall.GetBackend()
+	b, activeBackend := rulesetBackend()
 	if b == nil {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "firewall: no backend configured; firewall section absent from config",
-		}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"firewall: no backend configured",
+			"firewall section absent from config",
+			"configure a firewall block and commit",
+		)), nil
 	}
-	activeBackend := firewall.ActiveBackendName()
-	if activeBackend != "" && activeBackend != backendName {
-		var buf textbuf.Buffer
-		buf.Str("firewall: backend \"").Str(activeBackend).Str("\" does not support ruleset readback; only ").Str(backendName).Str(" is supported")
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  buf.String(),
-		}, nil
+	if activeBackend != "" {
+		if activeBackend != backendName {
+			var buf textbuf.Buffer
+			buf.Str("firewall: backend \"").Str(activeBackend).Str("\" does not support ruleset readback")
+			return plugin.OperatorErrorResponse(opererr.New(
+				buf.String(),
+				"only "+backendName+" supports live nftables ruleset readback",
+				"show firewall group",
+			)), nil
+		}
 	}
 
 	applied := firewall.LastApplied()
+	if len(wantedNames) == 0 {
+		type namedTable struct {
+			bare  string
+			table *firewall.Table
+		}
+		ordered := make([]namedTable, 0, len(applied))
+		for i := range applied {
+			ordered = append(ordered, namedTable{
+				bare:  firewall.StripZeTablePrefix(applied[i].Name),
+				table: &applied[i],
+			})
+		}
+		slices.SortFunc(ordered, func(a, b namedTable) int {
+			if a.bare < b.bare {
+				return -1
+			}
+			if a.bare > b.bare {
+				return 1
+			}
+			return 0
+		})
+		tables := make([]map[string]any, 0, len(ordered))
+		for _, entry := range ordered {
+			data, err := buildRulesetTable(b, entry.table, entry.bare)
+			if err != nil {
+				return plugin.OperatorErrorResponse(opererr.Wrap(
+					err,
+					"firewall: could not read counters for table "+entry.bare,
+					"the firewall backend returned an error",
+					"ze show doctor",
+				)), nil //nolint:nilerr // operational error via Response
+			}
+			tables = append(tables, data)
+		}
+		return &plugin.Response{
+			Status: plugin.StatusDone,
+			Data:   plugin.Map{"tables": tables},
+		}, nil
+	}
+
+	wanted := wantedNames[0]
 	var target *firewall.Table
 	names := make([]string, 0, len(applied))
 	for i := range applied {
@@ -74,19 +144,41 @@ func handleShowFirewallRuleset(_ *pluginserver.CommandContext, validated command
 	}
 	if target == nil {
 		slices.Sort(names)
-		var buf textbuf.Buffer
-		buf.Str("firewall: table \"").Str(wanted).Str("\" not found")
+		var why textbuf.Buffer
 		if len(names) == 0 {
-			buf.Str("; no firewall tables have been applied")
+			why.Str("no firewall tables have been applied")
 		} else {
-			buf.Str("; valid: ").Str(textbuf.Join(names, ", "))
+			why.Str("valid tables: ").Str(textbuf.Join(names, ", "))
 		}
-		return &plugin.Response{Status: plugin.StatusError, Error: buf.String()}, nil
+		var what textbuf.Buffer
+		what.Str("firewall: table \"").Str(wanted).Str("\" not found")
+		return plugin.OperatorErrorResponse(opererr.New(
+			what.String(),
+			why.String(),
+			showFirewallRulesetCommand,
+		)), nil
 	}
 
+	data, err := buildRulesetTable(b, target, wanted)
+	if err != nil {
+		return plugin.OperatorErrorResponse(opererr.Wrap(
+			err,
+			"firewall: could not read counters for table "+wanted,
+			"the firewall backend returned an error",
+			"ze show doctor",
+		)), nil //nolint:nilerr // operational error via Response
+	}
+
+	return &plugin.Response{
+		Status: plugin.StatusDone,
+		Data:   plugin.Map(data),
+	}, nil
+}
+
+func buildRulesetTable(b firewall.Backend, target *firewall.Table, bareName string) (map[string]any, error) {
 	counters, err := b.GetCounters(target.Name)
 	if err != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error via Response
+		return nil, err
 	}
 
 	byChain := make(map[string]map[string]firewall.TermCounter, len(counters))
@@ -155,7 +247,7 @@ func handleShowFirewallRuleset(_ *pluginserver.CommandContext, validated command
 	}
 
 	data := map[string]any{
-		"table":  wanted,
+		"table":  bareName,
 		"family": target.Family.String(),
 		"chains": chainRows,
 		"sets":   setRows,
@@ -166,11 +258,7 @@ func handleShowFirewallRuleset(_ *pluginserver.CommandContext, validated command
 	// An owner with nothing to add returns nothing and the payload is
 	// unchanged, so a node running neither plugin renders exactly as before.
 	show.Enrich(showFirewallRulesetCommand, data)
-
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data:   plugin.Map(data),
-	}, nil
+	return data, nil
 }
 
 func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {

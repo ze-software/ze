@@ -28,7 +28,7 @@ func fleetVisibilityStoreForTest() *authz.Store {
 		Run: authz.Section{
 			Default: authz.Deny,
 			Entries: []authz.Entry{
-				{Number: 10, Action: authz.Allow, Match: "^show fleet device name edge-.*$", Regex: true},
+				{Number: 10, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
 			},
 		},
 	})
@@ -37,7 +37,7 @@ func fleetVisibilityStoreForTest() *authz.Store {
 		Run: authz.Section{
 			Default: authz.Deny,
 			Entries: []authz.Entry{
-				{Number: 10, Action: authz.Allow, Match: "^show fleet device name core-.*$", Regex: true},
+				{Number: 10, Action: authz.Allow, Match: "^show fleet device \\| limit name core-.*$", Regex: true},
 			},
 		},
 	})

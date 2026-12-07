@@ -1,7 +1,7 @@
 # Test: show command help and the published catalog answer one pipe-operations list
 #
 # The one question: for a command that declares and overrides operations
-# (`show bgp rib`), one that declares none (`show interface`) and one with
+# (`show bgp rib`), one that declares none (`show interface brief`) and one with
 # aliases (`show bgp`), do `show command help <name> | json` on a running
 # daemon and the offline `ze help command --json` both answer one
 # `pipe-operations` list from the one introspection function, with the old
@@ -84,8 +84,8 @@ expect=stdout:contains=Count matching routes without serializing rows
 reject=stdout:contains="pipe-filters"
 reject=stdout:contains="pipe-aliases"
 
-# show interface declares nothing: the generics that apply to its answer.
-cmd=foreground:seq=4:exec=ze cli -c 'show command help "show interface" | json':exit=0
+# show interface brief declares nothing: the generics that apply to its answer.
+cmd=foreground:seq=4:exec=ze cli -c 'show command help "show interface brief" | json':exit=0
 expect=stdout:contains="pipe-operations"
 expect=stdout:pattern="source": ?"generic"
 reject=stdout:pattern="source": ?"(override|command)"

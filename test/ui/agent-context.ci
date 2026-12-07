@@ -20,4 +20,4 @@ expect=exit:code=0
 reject=stderr:contains=not implemented
 expect=stdout:contains=(built
 expect=stdout:contains=not answering
-expect=stdout:contains=ze show skill ze
+expect=stdout:contains=ze cli -c 'show skill | limit name ze'

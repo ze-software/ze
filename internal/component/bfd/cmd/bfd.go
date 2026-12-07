@@ -18,26 +18,40 @@
 package cmd
 
 import (
-	"errors"
 	"net/netip"
 	"strings"
 
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
-	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-
 	_ "github.com/ze-software/ze/internal/component/bfd/yang" // register ze-bfd-cmd.yang + ze-bfd-api.yang
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// errBFDServiceUnavailable is returned when a show command runs while
-// the BFD plugin has not published its Service (plugin not loaded, or
-// shutting down). The handler converts it into a plugin.StatusError
-// response so the CLI prints a clear message instead of a generic
-// failure.
-var errBFDServiceUnavailable = errors.New("bfd: plugin not loaded")
+const (
+	cmdShowBFDProfile = "show bfd profile"
+	pipeOpLimit       = "limit"
+	limitKeyName      = "name"
+	fixShowBFDProfile = "show bfd profile | limit name <name>"
+)
+
+func bfdServiceUnavailableResponse() *plugin.Response {
+	return plugin.OperatorErrorResponse(opererr.New(
+		"bfd: plugin not loaded",
+		"the BFD service has not published its runtime API",
+		"ze show doctor",
+	))
+}
 
 func init() {
+	command.RegisterPipeFilters([]string{cmdShowBFDProfile}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Narrow BFD profiles by profile name",
+		Argument:    command.ArgText,
+		Keys:        []string{limitKeyName},
+	})
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-bfd:show-sessions",
@@ -60,7 +74,7 @@ func init() {
 func handleShowSessions(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := bfdapi.GetService()
 	if svc == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: errBFDServiceUnavailable.Error()}, nil
+		return bfdServiceUnavailableResponse(), nil
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Slice[bfdapi.SessionState](svc.Snapshot())}, nil
 }
@@ -75,7 +89,10 @@ func handleShowSession(ctx *pluginserver.CommandContext, validated command.Valid
 	}
 	if peer == "" {
 		for _, a := range args {
-			if a == "" || strings.HasPrefix(a, "-") {
+			if a == "" {
+				continue
+			}
+			if strings.HasPrefix(a, "-") {
 				continue
 			}
 			peer = a
@@ -83,53 +100,71 @@ func handleShowSession(ctx *pluginserver.CommandContext, validated command.Valid
 		}
 	}
 	if peer == "" {
-		return &plugin.Response{Status: plugin.StatusError, Error: "usage: show bfd session address <peer>"}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"bfd: missing peer address",
+			"show bfd session requires the peer IP address",
+			"show bfd session address <peer>",
+		)), nil
 	}
 	if _, err := netip.ParseAddr(peer); err != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: "bfd: invalid peer address " + peer + ": " + err.Error()}, nil //nolint:nilerr // operational error in Response
+		return plugin.OperatorErrorResponse(opererr.New(
+			"bfd: invalid peer address "+peer+": "+err.Error(),
+			"peer must be a valid IPv4 or IPv6 address",
+			"show bfd session address <peer>",
+		)), nil //nolint:nilerr // operational error in Response
 	}
 	svc := bfdapi.GetService()
 	if svc == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: errBFDServiceUnavailable.Error()}, nil
+		return bfdServiceUnavailableResponse(), nil
 	}
 	session, ok := svc.SessionDetail(peer)
 	if !ok {
-		return &plugin.Response{Status: plugin.StatusError, Error: "bfd: no session for peer " + peer}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"bfd: no session for peer "+peer,
+			"no active BFD session matches that peer address",
+			"show bfd sessions",
+		)), nil
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: session}, nil
 }
 
-// handleShowProfile returns the set of configured profiles. An empty
-// argument list returns every profile; `show bfd profile name <name>`
+// handleShowProfile returns the set of configured profiles. Bare
+// `show bfd profile` returns every profile; `show bfd profile | limit name <name>`
 // filters to one entry. An unknown profile returns an error so operators see
 // a clear "not found" message.
-func handleShowProfile(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+func handleShowProfile(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"bfd: unexpected argument on show bfd profile",
+			"narrow BFD profiles through the limit pipe operation",
+			fixShowBFDProfile,
+		)), nil
+	}
+	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
+	if len(names) > 1 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"bfd: multiple limit name filters are not supported",
+			"show bfd profile narrows to one profile name at a time",
+			fixShowBFDProfile,
+		)), nil
+	}
 	svc := bfdapi.GetService()
 	if svc == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: errBFDServiceUnavailable.Error()}, nil
+		return bfdServiceUnavailableResponse(), nil
 	}
 	profiles := svc.Profiles()
-	wanted := ""
-	if ctx != nil {
-		wanted = ctx.Selector("name")
-	}
-	if wanted == "" {
-		for _, a := range args {
-			if a == "" || strings.HasPrefix(a, "-") {
-				continue
-			}
-			wanted = a
-			break
-		}
-	}
-	if wanted != "" {
+	if len(names) == 1 {
+		wanted := names[0]
 		for i := range profiles {
 			if profiles[i].Name == wanted {
 				return &plugin.Response{Status: plugin.StatusDone, Data: profiles[i]}, nil
 			}
 		}
-		return &plugin.Response{Status: plugin.StatusError, Error: "bfd: no profile named " + wanted}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"bfd: no profile named "+wanted,
+			"no configured BFD profile carries that name",
+			cmdShowBFDProfile,
+		)), nil
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Slice[bfdapi.ProfileState](profiles)}, nil
 }

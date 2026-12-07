@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -19,12 +20,13 @@ type pppoeUnavailableCase struct {
 	name    string
 	handler pluginserver.Handler
 	args    []string
+	limitID string
 }
 
 var pppoeUnavailableCases = []pppoeUnavailableCase{
 	{name: "summary", handler: handleSummary},
 	{name: "sessions", handler: handleSessions},
-	{name: "session", handler: handleSession, args: []string{"5"}},
+	{name: "session", handler: handleSession, limitID: "5"},
 	{name: "statistics", handler: handleStatistics},
 	{name: "interfaces", handler: handleInterfaces},
 }
@@ -49,7 +51,13 @@ func pppoeUnavailableServer(t *testing.T, starting bool) *pluginserver.Server {
 func runPPPoEUnavailable(t *testing.T, server *pluginserver.Server, test pppoeUnavailableCase) []string {
 	t.Helper()
 	pppoe.PublishService(nil)
-	resp, err := test.handler(&pluginserver.CommandContext{Server: server}, commandtest.Args(test.args...))
+	validated := commandtest.Args(test.args...)
+	if test.limitID != "" {
+		validated = validated.WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyID, test.limitID}},
+		})
+	}
+	resp, err := test.handler(&pluginserver.CommandContext{Server: server}, validated)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
 	lines := strings.Split(resp.Error, "\n")

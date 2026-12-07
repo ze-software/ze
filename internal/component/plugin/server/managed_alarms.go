@@ -1815,7 +1815,7 @@ func (s *ManagedAlarmStore) QueryHistory(scope FleetDeviceScope, query AlarmHist
 		return AlarmHistoryPage{}, opererr.New(
 			"device name is required for alarm history",
 			"alarm history queries target one managed device",
-			"specify a device name: show fleet alarm history device <name>")
+			"specify a device name: show fleet alarm history | limit name <name>")
 	}
 	if !scope.AllowsDevice(query.Device) {
 		var tb textbuf.Buffer
@@ -1827,9 +1827,9 @@ func (s *ManagedAlarmStore) QueryHistory(scope FleetDeviceScope, query AlarmHist
 	}
 	if query.Limit < 0 {
 		return AlarmHistoryPage{}, opererr.New(
-			"alarm history limit cannot be negative",
-			"page limit must be between 1 and 512",
-			"omit limit or set a positive page limit up to 512")
+			"alarm history page size cannot be negative",
+			"page size must be between 1 and 512",
+			"omit | first or set a positive page size up to 512")
 	}
 	limit := query.Limit
 	if limit == 0 || limit > AlarmHistoryPageMax {

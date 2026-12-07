@@ -1,6 +1,6 @@
 # Fleet alarm conditions
 
-The first-release alarm design covers the conditions a fleet hub derives from device declarations, managed sessions, health reports, configuration state, inventory versions, metric samples, and history capacity. The hub alarm list, durable episode history, same-device alarm cause hierarchy, and read-only commands (`show fleet alarm`, `show fleet alarm history device <name>`) are implemented (`spec-fleet-ui-5-alarm-list`, closed 2026-11-27; `spec-fleet-ui-8-alarm-causes`, closed 2026-11-27).
+The first-release alarm design covers the conditions a fleet hub derives from device declarations, managed sessions, health reports, configuration state, inventory versions, metric samples, and history capacity. The hub alarm list, durable episode history, same-device alarm cause hierarchy, and read-only commands (`show fleet alarm`, `show fleet alarm history | limit name <name>`) are implemented (`spec-fleet-ui-5-alarm-list`, closed 2026-11-27; `spec-fleet-ui-8-alarm-causes`, closed 2026-11-27).
 
 ## Design decisions
 
@@ -68,7 +68,7 @@ Hiding is computed per query from the authorized open alarms on the same device 
 `show fleet alarm` accepts the command-owned pipe filter `| hidden true|false`: unfiltered returns every authorized open alarm (with `hidden-behind` populated on hidden rows and omitted on shown rows), `| hidden true` selects rows carrying `hidden-behind`, `| hidden false` selects rows without `hidden-behind`, and missing or unsupported values return an operator refusal naming `true` and `false`.
 <!-- source: internal/component/managed/cmd_alarms.go -- registerAlarmCommands, handleFleetAlarm, parseAlarmListPipeQuery -->
 
-Alarm history stores no separate hidden flag. On `show fleet alarm history device <name>`, `QueryHistory` projects each row's active interval against open and retained closed episodes of its declared cause kinds on the same device. Rows whose active interval overlapped a cause carry `hidden: true` and `hidden-behind` naming the selected cause identifier; when retention expiry or episode-cap truncation (`retained-since`) prevents proving whether a cause overlapped an older row, the row reports `hidden-unknown: true` instead of defaulting to unhidden.
+Alarm history stores no separate hidden flag. On `show fleet alarm history | limit name <name>`, `QueryHistory` projects each row's active interval against open and retained closed episodes of its declared cause kinds on the same device. Rows whose active interval overlapped a cause carry `hidden: true` and `hidden-behind` naming the selected cause identifier; when retention expiry or episode-cap truncation (`retained-since`) prevents proving whether a cause overlapped an older row, the row reports `hidden-unknown: true` instead of defaulting to unhidden.
 <!-- source: internal/component/plugin/server/managed_alarms.go -- AlarmHistoryEvent, ManagedAlarmStore.QueryHistory -->
 
 ## Device offline
@@ -108,8 +108,8 @@ Two read-only daemon commands publish the alarm model uniformly on CLI, SSH, RES
 
 | Command | Wire command | Contract |
 |---------|--------------|----------|
-| `show fleet alarm` | `ze-managed:show-fleet-alarm` | Returns bounded pages (up to 1,024 rows) of open alarms with stable occurrence IDs, derived `hidden-behind` cause IDs on hidden rows, `\| hidden true\|false` filtering, full authorized totals and severity/visibility counts, and a snapshot-bound continuation cursor |
-| `show fleet alarm history device <name>` | `ze-managed:show-fleet-alarm-history` | Returns bounded pages (up to 512 rows) of one authorized device's alarm openings and clearings with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), earliest retained time, truncation flag, and continuation cursor |
+| `show fleet alarm` | `ze-managed:show-fleet-alarm` | Returns bounded pages (up to 1,024 rows, sized with `\| first <N>`) of open alarms with stable occurrence IDs, derived `hidden-behind` cause IDs on hidden rows, `\| hidden true\|false` filtering, full authorized totals and severity/visibility counts, and a snapshot-bound continuation cursor |
+| `show fleet alarm history \| limit name <name>` | `ze-managed:show-fleet-alarm-history` | Returns bounded pages (up to 512 rows, sized with `\| first <N>`) of one authorized device's alarm openings and clearings with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), earliest retained time, truncation flag, and continuation cursor |
 <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container alarm -->
 <!-- source: internal/component/managed/cmd_alarms.go -- registerAlarmCommands, handleFleetAlarm, handleFleetAlarmHistory -->
 <!-- source: internal/component/plugin/server/managed_alarms.go -- ManagedAlarmStore.QueryOpen, ManagedAlarmStore.QueryHistory -->

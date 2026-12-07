@@ -140,9 +140,9 @@ func TestIsQuickExitZeCommand(t *testing.T) {
 		// `ze cli -c` sends one command over SSH, prints the answer and exits.
 		// Classed as a daemon it is never awaited, and teardown kills the
 		// daemon it is talking to before the answer lands.
-		{"cli", "-c", "show firewall ruleset pr | json"},
+		{"cli", "-c", "show firewall ruleset | limit name pr | json"},
 		{"cli", "-c", "show config dump - | json"},
-		{"cli", "-c=show bgp peer list"}, // inline flag spelling, still one command
+		{"cli", "-c=show bgp peer"}, // inline flag spelling, still one command
 	}
 	for _, a := range quick {
 		if !isQuickExitZeCommand(a) {

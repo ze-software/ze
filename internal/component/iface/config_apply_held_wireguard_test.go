@@ -202,7 +202,7 @@ func TestApplyWritesAWireguardDeviceItCannotRead(t *testing.T) {
 	warnings := stateUnreadWarnings()
 	require.Len(t, warnings, 1)
 	assert.Equal(t, "wg0 wireguard", warnings[0].Subject)
-	assert.Equal(t, "ze show interface name wg0 detail", warnings[0].Fix)
+	assert.Equal(t, "ze show interface | limit name wg0 | extensive", warnings[0].Fix)
 	assert.Contains(t, warnings[0].Message, "wireguard read failed", "the backend's answer is the cause")
 	spec := wireguardTestSpec()
 	for _, key := range []WireguardKey{spec.PrivateKey, spec.Peers[0].PresharedKey} {

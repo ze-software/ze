@@ -18,8 +18,6 @@ package filter_path_asn
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -27,7 +25,9 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 const (
@@ -35,8 +35,8 @@ const (
 	statusError = "error"
 
 	cmdShowRejectASN            = "show bgp reject-asn"
-	cmdShowRejectASNName        = "show bgp reject-asn name"
 	cmdShowRejectASNTransitFree = "show bgp reject-asn known transit-free"
+	fixShowRejectASNPipe        = "show bgp reject-asn | limit name <name>"
 )
 
 // attachment counts the peers whose effective filter chain names one list, per
@@ -183,27 +183,66 @@ func instanceName(ref string) string {
 
 // handleCommand answers one command RPC. The command string is the full path the
 // YANG node declares, so the switch reads like the command tree.
-func handleCommand(command string, args []string) (string, any, error) {
+func handleCommand(command string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
 	switch command {
 	case cmdShowRejectASN:
-		return showRejectASN()
-	case cmdShowRejectASNName:
-		return showRejectASNName(args)
+		return showRejectASN(args, pipe)
 	case cmdShowRejectASNTransitFree:
 		return showKnownTransitFree()
 	}
-	return statusError, nil, fmt.Errorf("unknown command %q", command)
+	var tb textbuf.Buffer
+	tb.Str("unknown command ").Quoted(command)
+	return statusError, nil, opererr.New(
+		tb.String(),
+		"bgp-filter-path-asn does not implement that command",
+		cmdShowRejectASN,
+	)
 }
 
-// showRejectASN answers every configured list, sorted by name.
-func showRejectASN() (string, any, error) {
+// showRejectASN answers every configured list (sorted by name) when called bare,
+// or one list record when narrowed with `| limit name <name>`.
+//
+// An unknown name is an error rather than an empty answer: an operator who
+// mistyped a list name is asking about something that is not there, and an empty
+// entry list would read as a list that holds no ASN.
+func showRejectASN(args []string, pipe []sdk.PipeOperation) (string, any, error) {
+	if len(args) > 0 {
+		return statusError, nil, opererr.New(
+			"show bgp reject-asn: unexpected positional argument",
+			"narrow reject-asn lists through the limit pipe operation",
+			fixShowRejectASNPipe,
+		)
+	}
+	wanted, hasName, err := limitNameFromPipe(pipe)
+	if err != nil {
+		return statusError, nil, err
+	}
 	held := installedRejectASN.Load()
 	if held == nil {
-		return statusError, nil, errors.New("no config delivery has reached the reject-asn filter yet")
+		return statusError, nil, opererr.New(
+			"no config delivery has reached the reject-asn filter yet",
+			"the plugin has not received its initial configuration",
+			"ze show doctor",
+		)
 	}
 
 	b := textbuf.Get()
 	defer b.Release()
+
+	if hasName {
+		list, ok := held.lists[wanted]
+		if !ok {
+			var tb textbuf.Buffer
+			tb.Str("no reject-asn list named ").Quoted(wanted)
+			return statusError, nil, opererr.New(
+				tb.String(),
+				"no configured reject-asn list carries that name",
+				cmdShowRejectASN,
+			)
+		}
+		appendList(b, list, held.attachments[list.name])
+		return statusDone, json.RawMessage(b.String()), nil
+	}
 
 	b.Str(`{"lists":[`)
 	for i, name := range slices.Sorted(maps.Keys(held.lists)) {
@@ -216,29 +255,51 @@ func showRejectASN() (string, any, error) {
 	return statusDone, json.RawMessage(b.String()), nil
 }
 
-// showRejectASNName answers one list by name.
-//
-// An unknown name is an error rather than an empty answer: an operator who
-// mistyped a list name is asking about something that is not there, and an empty
-// entry list would read as a list that holds no ASN.
-func showRejectASNName(args []string) (string, any, error) {
-	if len(args) == 0 || args[0] == "" {
-		return statusError, nil, errors.New("usage: show bgp reject-asn name <name>")
+// limitNameFromPipe extracts a single `| limit name <name>` filter from pipe,
+// refusing unknown operations, unknown keys, empty values, or repeated filters.
+func limitNameFromPipe(pipe []sdk.PipeOperation) (string, bool, error) {
+	var wanted string
+	var found bool
+	for _, op := range pipe {
+		if !strings.EqualFold(op.Name, pipeOpLimit) {
+			return "", false, opererr.New(
+				"show bgp reject-asn: unsupported pipe operation "+op.Name,
+				"only limit name is supported on show bgp reject-asn",
+				fixShowRejectASNPipe,
+			)
+		}
+		if len(op.Args) != 2 {
+			return "", false, opererr.New(
+				"show bgp reject-asn: limit requires key and value",
+				"provide limit name followed by a reject-asn list name",
+				fixShowRejectASNPipe,
+			)
+		}
+		if !strings.EqualFold(op.Args[0], columnName) {
+			return "", false, opererr.New(
+				"show bgp reject-asn: unknown limit key "+op.Args[0],
+				"valid limit keys for show bgp reject-asn: name",
+				fixShowRejectASNPipe,
+			)
+		}
+		if op.Args[1] == "" {
+			return "", false, opererr.New(
+				"show bgp reject-asn: empty limit name value",
+				"provide a non-empty reject-asn list name",
+				fixShowRejectASNPipe,
+			)
+		}
+		if found {
+			return "", false, opererr.New(
+				"show bgp reject-asn: multiple limit name filters are not supported",
+				"show bgp reject-asn narrows to one list name at a time",
+				fixShowRejectASNPipe,
+			)
+		}
+		wanted = op.Args[1]
+		found = true
 	}
-	held := installedRejectASN.Load()
-	if held == nil {
-		return statusError, nil, errors.New("no config delivery has reached the reject-asn filter yet")
-	}
-	list, ok := held.lists[args[0]]
-	if !ok {
-		return statusError, nil, fmt.Errorf("no reject-asn list named %q", args[0])
-	}
-
-	b := textbuf.Get()
-	defer b.Release()
-
-	appendList(b, list, held.attachments[list.name])
-	return statusDone, json.RawMessage(b.String()), nil
+	return wanted, found, nil
 }
 
 // appendList writes one list record.

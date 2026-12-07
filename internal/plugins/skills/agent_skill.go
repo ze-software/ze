@@ -142,7 +142,7 @@ type planForm int
 const (
 	formUnspecified planForm = iota
 	// formLocal is for the machine the command runs on: the stub orders
-	// `ze show skill ze`, and each harness has a hook item.
+	// `ze cli -c 'show skill | limit name ze'`, and each harness has a hook item.
 	formLocal
 	// formRemote is for an agent connected to this Ze from a machine that may
 	// hold no ze: the stub sends it back over its connection, and the plan
@@ -228,10 +228,10 @@ func stubText(form planForm) string {
 	tb.Str(stubMarker).Byte('\n')
 	switch form {
 	case formLocal:
-		tb.Str("Run `ze show skill ze` and follow the guide it prints: it matches the ze installed here.\n")
+		tb.Str("Run `ze cli -c 'show skill | limit name ze'` and follow the guide it prints: it matches the ze installed here.\n")
 		tb.Str("If that command fails, run `ze help`.\n")
 	case formRemote:
-		tb.Str("Ask the Ze system you are connected to for `show skill ze`, over the connection you ")
+		tb.Str("Ask the Ze system you are connected to for `show skill | limit name ze`, over the connection you ")
 		tb.Str("already use (its MCP tool, its API or SSH), and follow the guide it answers.\n")
 		tb.Str("If that fails, ask it for `help`.\n")
 	case formUnspecified:

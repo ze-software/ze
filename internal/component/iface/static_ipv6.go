@@ -152,7 +152,7 @@ func restoreIPv6Prefixes(b Backend, sample *InterfaceInfo, missing []netip.Prefi
 
 func reportIPv6RestoreFailure(name string, prefix netip.Prefix, err error) {
 	cidr := prefix.String()
-	fix := "ze show interface name " + name + " detail"
+	fix := "ze show interface | limit name " + name + " | extensive"
 	message := "Could not restore configured IPv6 address " + cidr + " on " + name + ": " + err.Error()
 	if report.RaiseErrorFixOnce(reportSourceIface, codeDoctorIfaceAddressAdd, name+" "+cidr, report.FitMessage(message), fix, time.Minute) {
 		loggerPtr.Load().Warn("interface: a configured IPv6 address is missing and could not be restored",

@@ -1,13 +1,15 @@
-// VALIDATES: the reverse-engineered CLI grammar rules R1-R9 (ai/rules/cli.md)
+// VALIDATES: the reverse-engineered CLI grammar rules R1-R10 (ai/rules/cli.md)
 // as pure functions over command paths and command.Node structure.
 // PREVENTS: grammar drift -- a new command that is noun-first, uses a --flag,
 // carries an untyped value slot, mis-orders value-before-keyword, uses a config
-// mutation verb, types an identifier numerically, or hyphenates a namespace member
-// as a fake compound (R9) must be caught here.
+// mutation verb, types an identifier numerically, hyphenates a namespace member
+// as a fake compound (R9), or places a mandatory selector in a display command
+// path instead of `| limit <key> <value>` (R10) must be caught here.
 
 package grammar
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -306,5 +308,321 @@ func TestExemptCategory(t *testing.T) {
 		if _, ok := ExemptCategory(retired); ok {
 			t.Errorf("%s is retired and must carry no exemption", retired)
 		}
+	}
+}
+
+// VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-1 -- rule R10
+// rejects mandatory selector leaves and selector-named path containers on
+// visible executable display commands (show, monitor), emitting at most one
+// R10 finding per node, while passing action commands, ze:hidden fixtures,
+// ze:modifier child groups, and Class A computation-input commands structurally.
+// PREVENTS: a display command reintroducing a positional/typed selector in the
+// path, R10 missing a multi-leaf display node whose extra leaf is only a
+// confirmation flag (`confirm`), or R10 falsely flagging action commands or
+// multi-input detached artifact commands.
+func TestCheckerRefusesDisplaySelector(t *testing.T) { // R10
+	mustStr := func(name string, opts command.ArgOptions) command.ArgDef {
+		return commandtest.Must(command.NewStringArg(name, nil, nil, opts))
+	}
+	mustEnum := func(name string, vals []string, opts command.ArgOptions) command.ArgDef {
+		return commandtest.Must(command.NewEnumArg(name, vals, opts))
+	}
+	mustFlag := func(name string, opts command.ArgOptions) command.ArgDef {
+		return commandtest.Must(command.NewFlagArg(name, opts))
+	}
+
+	positive := []struct {
+		name        string
+		path        string
+		node        *command.Node
+		wantMention string
+	}{
+		{
+			name: "Class S inherited selector on show bgp peer detail",
+			path: "show bgp peer detail",
+			node: &command.Node{
+				Name:       "detail",
+				WireMethod: "ze-bgp:peer-detail",
+				ArgDefs: []command.ArgDef{
+					mustStr("selector", command.ArgOptions{Mandatory: true, Anchor: "peer"}),
+				},
+			},
+			wantMention: "| limit peer <selector>",
+		},
+		{
+			name: "Class S selector alongside mandatory direction on show policy test peer",
+			path: "show policy test peer",
+			node: &command.Node{
+				Name:       "peer",
+				WireMethod: "ze-bgp:show-policy-test",
+				ArgDefs: []command.ArgDef{
+					mustStr("selector", command.ArgOptions{Mandatory: true}),
+					mustEnum("direction", []string{"import", "export"}, command.ArgOptions{Mandatory: true}),
+				},
+			},
+			wantMention: "| limit peer <selector>",
+		},
+		{
+			name: "Class K condition 2 mandatory id on show config cat",
+			path: "show config cat",
+			node: &command.Node{
+				Name:       "cat",
+				WireMethod: "ze-config-cli:show-config-cat",
+				ArgDefs: []command.ArgDef{
+					mustStr("id", command.ArgOptions{Mandatory: true}),
+				},
+			},
+			wantMention: "| limit id <value>",
+		},
+		{
+			name: "Class K condition 2 mandatory name plus ArgFlag confirm on show pki certificate name bundle pem",
+			path: "show pki certificate name bundle pem",
+			node: &command.Node{
+				Name:       "pem",
+				WireMethod: "ze-pki:show-certificate-bundle-pem",
+				ArgDefs: []command.ArgDef{
+					mustStr("name", command.ArgOptions{Mandatory: true}),
+					mustFlag("confirm", command.ArgOptions{Mandatory: true}),
+				},
+			},
+			wantMention: "| limit name <value>",
+		},
+		{
+			name: "Class K condition 2 mandatory name on show fleet alarm history device",
+			path: "show fleet alarm history device",
+			node: &command.Node{
+				Name:       "device",
+				WireMethod: "ze-managed:show-fleet-alarm-history",
+				ArgDefs: []command.ArgDef{
+					mustStr("name", command.ArgOptions{Mandatory: true}),
+				},
+			},
+			wantMention: "| limit name <value>",
+		},
+		{
+			name: "Class K condition 2 and 3 overlap emits one R10 finding",
+			path: "show interface name",
+			node: &command.Node{
+				Name:       "name",
+				WireMethod: "ze-iface:show-interface-name",
+				ArgDefs: []command.ArgDef{
+					mustStr("name", command.ArgOptions{Mandatory: true}),
+				},
+			},
+			wantMention: "| limit name <value>",
+		},
+		{
+			name: "Class K condition 3 selector container with optional leaf on show vrrp interface name",
+			path: "show vrrp interface name",
+			node: &command.Node{
+				Name:       "name",
+				WireMethod: "ze-vrrp:show-interface",
+				ArgDefs: []command.ArgDef{
+					mustStr("value", command.ArgOptions{Mandatory: false}),
+				},
+			},
+			wantMention: "| limit name <value>",
+		},
+		{
+			name: "monitor display verb with mandatory name",
+			path: "monitor interface name",
+			node: &command.Node{
+				Name:       "name",
+				WireMethod: "ze-iface:monitor-interface",
+				ArgDefs: []command.ArgDef{
+					mustStr("name", command.ArgOptions{Mandatory: true}),
+				},
+			},
+			wantMention: "| limit name <value>",
+		},
+	}
+
+	for _, tc := range positive {
+		t.Run("refuses/"+tc.name, func(t *testing.T) {
+			if !IsCheckedDisplayNode(tc.path, tc.node) {
+				t.Fatalf("IsCheckedDisplayNode(%q) = false, want true", tc.path)
+			}
+			findings := CheckNode(tc.path, tc.node)
+			var r10 []Finding
+			for _, f := range findings {
+				if f.Rule == RuleDisplaySelector {
+					r10 = append(r10, f)
+				}
+			}
+			if len(r10) != 1 {
+				t.Fatalf("CheckNode(%q) produced %d R10 findings, want 1: %v", tc.path, len(r10), findings)
+			}
+			if !strings.Contains(r10[0].Message, tc.wantMention) {
+				t.Errorf("R10 message %q does not name fix %q", r10[0].Message, tc.wantMention)
+			}
+		})
+	}
+
+	negative := []struct {
+		name        string
+		path        string
+		node        *command.Node
+		wantChecked bool
+	}{
+		{
+			name: "action request peer teardown keeps mandatory selector",
+			path: "request peer teardown",
+			node: &command.Node{
+				Name:       "teardown",
+				WireMethod: "ze-bgp:peer-teardown",
+				ArgDefs: []command.ArgDef{
+					mustStr("selector", command.ArgOptions{Mandatory: true, Anchor: "peer"}),
+				},
+			},
+		},
+		{
+			name: "action clear interface name counters keeps mandatory name",
+			path: "clear interface name counters",
+			node: &command.Node{
+				Name:       "counters",
+				WireMethod: "ze-iface:clear-counters",
+				ArgDefs: []command.ArgDef{
+					mustStr("name", command.ArgOptions{Mandatory: true, Anchor: "name"}),
+				},
+			},
+		},
+		{
+			name: "action delete bgp peer keeps mandatory selector",
+			path: "delete bgp peer",
+			node: &command.Node{
+				Name:       "peer",
+				WireMethod: "ze-bgp:peer-delete",
+				ArgDefs: []command.ArgDef{
+					mustStr("selector", command.ArgOptions{Mandatory: true}),
+				},
+			},
+		},
+		{
+			name: "action send bgp withdraw id keeps mandatory id",
+			path: "send bgp withdraw id",
+			node: &command.Node{
+				Name:       "id",
+				WireMethod: "ze-bgp:withdraw-id",
+				ArgDefs: []command.ArgDef{
+					mustStr("id", command.ArgOptions{Mandatory: true}),
+				},
+			},
+		},
+		{
+			name: "ze:hidden fixture show record-plugin argument is skipped",
+			path: "show record-plugin argument",
+			node: &command.Node{
+				Name:       "argument",
+				WireMethod: "ze-test-record:argument",
+				Hidden:     true,
+				ArgDefs: []command.ArgDef{
+					mustStr("id", command.ArgOptions{Mandatory: true}),
+				},
+			},
+		},
+		{
+			name: "ze:modifier repeat group label is skipped",
+			path: "show metrics label",
+			node: &command.Node{
+				Name:       "label",
+				WireMethod: "ze-show:metrics-label",
+				Modifier:   command.ModifierRepeat,
+				ArgDefs: []command.ArgDef{
+					mustStr("key", command.ArgOptions{Mandatory: true}),
+					mustStr("value", command.ArgOptions{Mandatory: true}),
+				},
+			},
+		},
+		{
+			name: "ze:modifier once group filter is skipped",
+			path: "show policy test filter",
+			node: &command.Node{
+				Name:       "filter",
+				WireMethod: "ze-bgp:show-policy-test",
+				Modifier:   command.ModifierOnce,
+				ArgDefs: []command.ArgDef{
+					mustStr("name", command.ArgOptions{Mandatory: true}),
+				},
+			},
+		},
+		{
+			name: "Class A show route lookup with mandatory ip",
+			path: "show route lookup",
+			node: &command.Node{
+				Name:       "lookup",
+				WireMethod: "ze-iface:show-route-lookup",
+				ArgDefs: []command.ArgDef{
+					mustStr("ip", command.ArgOptions{Mandatory: true}),
+				},
+			},
+			wantChecked: true,
+		},
+		{
+			name: "Class A show bfd session address with mandatory address",
+			path: "show bfd session address",
+			node: &command.Node{
+				Name:       "address",
+				WireMethod: "ze-bfd:show-session",
+				ArgDefs: []command.ArgDef{
+					mustStr("address", command.ArgOptions{Mandatory: true}),
+				},
+			},
+			wantChecked: true,
+		},
+		{
+			name: "Class A multi-input show config artifact diff with mandatory artifact and name",
+			path: "show config artifact diff",
+			node: &command.Node{
+				Name:       "diff",
+				WireMethod: "ze-config:artifact-diff",
+				ArgDefs: []command.ArgDef{
+					mustStr("artifact", command.ArgOptions{Mandatory: true}),
+					mustStr("name", command.ArgOptions{Mandatory: true}),
+				},
+			},
+			wantChecked: true,
+		},
+		{
+			name: "converted bare display command show bgp peer",
+			path: "show bgp peer",
+			node: &command.Node{
+				Name:       "peer",
+				WireMethod: "ze-bgp:peer-list",
+			},
+			wantChecked: true,
+		},
+		{
+			name: "optional key leaf on non-selector container show firewall domain-group",
+			path: "show firewall domain-group",
+			node: &command.Node{
+				Name:       "domain-group",
+				WireMethod: "ze-firewall:show-domain-group",
+				ArgDefs: []command.ArgDef{
+					mustStr("name", command.ArgOptions{Mandatory: false}),
+				},
+			},
+			wantChecked: true,
+		},
+		{
+			name: "non-executable grouping container is skipped",
+			path: "show interface name",
+			node: &command.Node{
+				Name: "name",
+				ArgDefs: []command.ArgDef{
+					mustStr("name", command.ArgOptions{Mandatory: true}),
+				},
+			},
+		},
+	}
+
+	for _, tc := range negative {
+		t.Run("accepts/"+tc.name, func(t *testing.T) {
+			if got := IsCheckedDisplayNode(tc.path, tc.node); got != tc.wantChecked {
+				t.Errorf("IsCheckedDisplayNode(%q) = %v, want %v", tc.path, got, tc.wantChecked)
+			}
+			if findings := CheckNode(tc.path, tc.node); hasRule(findings, RuleDisplaySelector) {
+				t.Errorf("CheckNode(%q) wrongly flagged R10: %v", tc.path, findings)
+			}
+		})
 	}
 }

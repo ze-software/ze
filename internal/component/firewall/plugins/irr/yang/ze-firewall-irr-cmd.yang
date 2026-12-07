@@ -37,17 +37,10 @@ are stored and current before committing firewall config.";
                 container prefix {
                     config false;
                     ze:command "ze-firewall:show-irr-prefix";
-                    description "Lists all IPv4 and IPv6 prefixes the firewall
-enforces for the given ASN or AS-SET.";
-                    ze:help "Show the prefixes the firewall enforces for a reference.";
-                    leaf name {
-                        type string;
-                        mandatory true;
-                        description "The reference as the firewall config names it: an ASN
-in the form AS64500, or an AS-SET name. A name no rule references, or one with
-nothing stored, is an error.";
-                        ze:help "ASN or AS-SET name";
-                    }
+                    description "Without a pipe filter, lists all IPv4 and IPv6 prefixes the
+firewall enforces for every configured reference. Narrow to one ASN or AS-SET with
+'show firewall irr prefix | limit name <asn-or-as-set>'.";
+                    ze:help "Show the prefixes the firewall enforces for configured references.";
                 }
             }
         }

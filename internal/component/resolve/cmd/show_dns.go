@@ -19,13 +19,14 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/resolve/dns"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
 	defaultDNSLookupTimeout = 5 * time.Second
-	dnsCacheActionStats     = "stats"
-	dnsCacheActionList      = "list"
-	dnsCacheActionRecord    = "record"
+	cmdShowDNSCacheRecord   = "show dns cache record"
+	pipeOpLimit             = "limit"
+	fixShowDNSCacheRecord   = "show dns cache record | limit name <name>"
 )
 
 // dnsLookups is the one place Go names the record types `show dns lookup`
@@ -138,6 +139,13 @@ func lookupPTR(ctx context.Context, resolver *net.Resolver, name string) ([]stri
 }
 
 func init() {
+	command.RegisterPipeFilters([]string{cmdShowDNSCacheRecord}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Select one DNS cache record by exact cache key name",
+		Argument:    command.ArgText,
+		Keys:        []string{keyName},
+	})
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-resolve:show-dns-lookup", Handler: handleDNSLookup},
 		pluginserver.RPCRegistration{WireMethod: "ze-resolve:show-dns-cache-stats", Handler: handleDNSCacheStats},
@@ -147,27 +155,58 @@ func init() {
 }
 
 func handleDNSCacheStats(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) != 0 {
-		return &plugin.Response{Status: plugin.StatusError, Error: "dns cache stats: unexpected arguments"}, nil
+	if len(validated.Tokens()) != 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"dns cache stats: unexpected arguments",
+			"show dns cache stats takes no arguments",
+			"show dns cache stats",
+		)), nil
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(getDNSCacheStats())}, nil
 }
 
 func handleDNSCacheList(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) != 0 {
-		return &plugin.Response{Status: plugin.StatusError, Error: "dns cache list: unexpected arguments"}, nil
+	if len(validated.Tokens()) != 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"dns cache list: unexpected arguments",
+			"show dns cache list takes no arguments",
+			"show dns cache list",
+		)), nil
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(getDNSCacheEntries(""))}, nil
 }
 
 func handleDNSCacheRecord(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) != 1 || args[0] == "" {
-		return &plugin.Response{Status: plugin.StatusError, Error: "dns cache record: missing name"}, nil
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"dns cache record: unexpected positional argument",
+			"select a record name through the limit pipe operation",
+			fixShowDNSCacheRecord,
+		)), nil
 	}
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(getDNSCacheEntries(args[0]))}, nil
+	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, keyName)
+	if len(names) == 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"dns cache record: missing record name",
+			"show dns cache record inspects one cache key; use show dns cache list for all entries",
+			fixShowDNSCacheRecord,
+		)), nil
+	}
+	if len(names) > 1 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"dns cache record: multiple limit name filters are not supported",
+			"show dns cache record inspects one record name at a time",
+			fixShowDNSCacheRecord,
+		)), nil
+	}
+	if names[0] == "" {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"dns cache record: missing record name",
+			"provide a non-empty cache key name",
+			fixShowDNSCacheRecord,
+		)), nil
+	}
+	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(getDNSCacheEntries(names[0]))}, nil
 }
 
 func handleDNSLookup(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {

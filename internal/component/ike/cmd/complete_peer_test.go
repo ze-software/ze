@@ -9,7 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/ike/engine"
+	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -48,41 +51,48 @@ func useActivePeers(t *testing.T, names ...string) {
 	t.Cleanup(func() { engine.SetActivePeersForTest(nil) })
 }
 
-// TestCompletePeersWithSA proves `show vpn ipsec peer name <Tab>` offers the
-// peers the show handler can answer for. Method: fill the SA table with two
-// SAs of one peer and one of another, fill the peer map with a peer holding no
-// SA, and read the producer at each position.
+// TestCompletePeersWithSA proves `show vpn ipsec peer` publishes `limit` with
+// registered key `name` (completing `name` after `| limit `) and answers only
+// peers holding an IKE SA when narrowed.
 //
-// VALIDATES: the candidates are the distinct SA peer names, sorted, straight
-// after the command path and after the leaf keyword.
-// PREVENTS: Tab offering only the leaf keyword, which completed the line to
-// `show vpn ipsec peer name name` and answered "peer not found: name".
+// VALIDATES: `show vpn ipsec peer` registers `limit` with key `name` and answers
+// active-SA peers while rejecting a configured peer with no SA.
+// PREVENTS: `show vpn ipsec peer` losing its pipe-key declaration or inventing
+// entries for peers that hold no IKE SA.
 func TestCompletePeersWithSA(t *testing.T) {
 	useActiveTable(t, "west", "east", "west")
 	useActivePeers(t, "east", "north", "west")
 
-	want := []string{"east", "west"}
-	candidates := completePeersWithSA(nil, nil)
-	assert.Equal(t, want, completionValues(candidates))
-	for _, candidate := range candidates {
-		assert.Equal(t, "IPsec peer with an IKE SA", candidate.ShortHelp)
-	}
-	assert.Equal(t, want, completionValues(completePeersWithSA(nil, []string{peerNameLeaf})))
+	filters := command.PipeFiltersForCommand(cmdShowVPNIPsecPeer)
+	require.Len(t, filters, 1)
+	assert.Equal(t, pipeOpLimit, filters[0].Name)
+	assert.Equal(t, []string{peerNameLeaf}, filters[0].Keys)
 
-	// A peer already typed, or the keyword followed by a value, leaves no slot.
-	assert.Empty(t, completePeersWithSA(nil, []string{"east"}))
-	assert.Empty(t, completePeersWithSA(nil, []string{peerNameLeaf, "east"}))
+	eastResp, err := handleShowVPNIPsecPeer(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{peerNameLeaf, "east"}},
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusDone, eastResp.Status)
+
+	northResp, err := handleShowVPNIPsecPeer(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{peerNameLeaf, "north"}},
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, northResp.Status)
+	assert.Contains(t, northResp.Error, "peer not found")
 }
 
-// TestCompletePeersWithSANoEngine proves no candidate is invented when the IKE
-// engine holds no SA table. Method: clear the table and read the producer.
+// TestCompletePeersWithSANoEngine proves bare `show vpn ipsec peer` refuses
+// cleanly when the IKE engine holds no SA table.
 //
-// VALIDATES: a stopped engine offers no peer.
-// PREVENTS: a nil table dereference on Tab.
+// VALIDATES: a stopped engine returns an actionable error rather than panicking.
+// PREVENTS: a nil table dereference on `show vpn ipsec peer`.
 func TestCompletePeersWithSANoEngine(t *testing.T) {
 	engine.SetActiveTableForTest(nil)
-	assert.Empty(t, completePeersWithSA(nil, nil))
-	assert.Empty(t, completePeersWithSA(nil, []string{peerNameLeaf}))
+	resp, err := handleShowVPNIPsecPeer(nil, commandtest.Args())
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "ipsec engine not running")
 }
 
 // TestCompleteConfiguredPeers proves `clear vpn ipsec sa peer <Tab>` offers the

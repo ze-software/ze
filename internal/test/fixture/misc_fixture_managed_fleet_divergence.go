@@ -21,7 +21,7 @@ import (
 // register.go).
 const (
 	fleetDivergenceListCommand = "show fleet divergence list | json compact"
-	fleetDivergenceShowCommand = "show fleet divergence name " + caTrustClientName + " | json compact"
+	fleetDivergenceShowCommand = "show fleet divergence | limit name " + caTrustClientName + " | json compact"
 )
 
 // fleetDivergenceToken is a secret leaf the device's edit adds outside its
@@ -60,7 +60,7 @@ func (l *fleetDivergenceList) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(trimmed, &l.Clients)
 }
 
-// fleetDivergenceDetail is the part of `show fleet divergence name <client>`
+// fleetDivergenceDetail is the part of `show fleet divergence | limit name <client>`
 // the verdicts read.
 type fleetDivergenceDetail struct {
 	Client        string                  `json:"client"`
@@ -94,7 +94,7 @@ func (s *fleetHoldScenario) divergedConfig(routerID string) string {
 // configuration, is given another one with its daemon stopped, and is started
 // again: it holds. `show fleet divergence list` on the hub MUST list the
 // client with the hash of the device's configuration and the hash of the
-// hub's, `show fleet divergence name <client>` MUST answer the same hashes and
+// hub's, `show fleet divergence | limit name <client>` MUST answer the same hashes and
 // at least one change, carry no configuration text (the client's secret
 // appears in neither answer), report the secret the device's edit added outside
 // its hub block masked, and the hub's `show doctor` MUST NOT list the
@@ -206,7 +206,7 @@ func (s *fleetHoldScenario) requireDivergenceRow(ctx context.Context, daemon *ca
 	return row, nil
 }
 
-// requireDivergenceDetail requires `show fleet divergence name <client>` on
+// requireDivergenceDetail requires `show fleet divergence | limit name <client>` on
 // the hub to answer both hashes and at least one change, and no configuration
 // text: neither the client's secret nor the device's router-id line.
 func (s *fleetHoldScenario) requireDivergenceDetail(ctx context.Context, deviceVersion, hubVersion string) error {

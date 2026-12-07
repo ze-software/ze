@@ -42,12 +42,12 @@ so a leafref from each would tie it to the pki module; one source declares
 each reference once.
 <!-- source: internal/component/pki/pkiref/reference.go -- certificateReference, caReference -->
 
-**Each output form of `show pki certificate name` is its own command.** The
+**Each output form of `show pki certificate` is its own command.** The
 detail, `pem`, `bundle pem` and `fingerprint` forms take structurally different
 tails, so one command reading them from its arguments states its grammar in a
 handler switch where no operator and no catalog can read it. Four sibling
 containers, each with its own `ze:command` and its own handler, put the grammar
-in the model instead.
+in the model instead, and each narrows to one entry through `| limit name <name>`.
 
 **Private-key export requires an explicit RBAC grant and `confirm`.**
 `ze-pki:show-certificate-bundle-pem` registers `NotReadOnly`,
@@ -59,7 +59,7 @@ when RBAC is unconfigured or a profile sets `default-action allow`.
 The handler checks `validated.Flag("confirm")` again before it reads or
 marshals any key. Both allowed exports and refused attempts write a redacted
 `pki-private-key-export` audit entry with zero private-key bytes.
-Certificate-only `show pki certificate name <name> pem` stays unguarded.
+Certificate-only `show pki certificate pem | limit name <name>` stays unguarded.
 <!-- source: internal/plugins/pki-cmd/yang/ze-pki-cmd.yang -- confirm leaf on bundle pem -->
 <!-- source: internal/core/audit/action_pki_private_key.go -- ActionPKIPrivateKeyExport -->
 

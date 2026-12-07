@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // Plugin command names -- shared with the plugin-side CommandDecl/handleCommand
@@ -22,9 +23,19 @@ import (
 const (
 	cmdShowIRR       = "show firewall irr"
 	cmdShowIRRPrefix = "show firewall irr prefix"
+
+	pipeOpLimit  = "limit"
+	limitKeyName = "name"
 )
 
 func init() {
+	command.RegisterPipeFilters([]string{cmdShowIRRPrefix}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Narrow enforced prefixes by ASN or AS-SET name",
+		Argument:    command.ArgText,
+		Keys:        []string{limitKeyName},
+	})
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod:    "ze-firewall:show-irr-status",
@@ -44,9 +55,17 @@ func forwardShowIRR(ctx *pluginserver.CommandContext, validated command.Validate
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRR, args, ctx.PeerSelector())
 }
 
-// forwardShowIRRPrefix forwards `show firewall irr prefix <name>`; its leaf is
-// `name`, which no key token spells, so the value stays in args.
+// forwardShowIRRPrefix forwards `show firewall irr prefix` and any declared
+// `| limit name <name>` pipe operation (carried automatically by
+// ForwardToPlugin from ctx.PipeOperations()). Stray positional arguments are
+// refused with the pipe form as the fix.
 func forwardShowIRRPrefix(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRRPrefix, args, ctx.PeerSelector())
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show firewall irr prefix: unexpected positional argument",
+			"narrow enforced prefixes through the limit pipe operation",
+			fixShowIRRPrefixPipe,
+		)), nil
+	}
+	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRRPrefix, nil, ctx.PeerSelector())
 }

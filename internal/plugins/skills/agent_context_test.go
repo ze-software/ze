@@ -85,7 +85,7 @@ func TestAgentContextNamesTheVersionTheDaemonAndTheConfigDirectory(t *testing.T)
 	assert.Contains(t, out, version.Short()+"\n")
 	assert.Contains(t, out, "daemon: answering at "+address+"\n")
 	assert.Contains(t, out, "config directory: "+configDirectory+"\n")
-	assert.Contains(t, out, "guide: the ze skill, read it with ze show skill ze\n")
+	assert.Contains(t, out, "guide: the ze skill, read it with ze cli -c 'show skill | limit name ze'\n")
 }
 
 // TestAgentContextWithNoDaemonAnswersWithinItsBoundAndSucceeds checks the

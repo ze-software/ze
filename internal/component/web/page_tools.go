@@ -188,7 +188,7 @@ func handleToolMetricsPage(renderer *Renderer, r *http.Request, dispatch Command
 	return renderer.renderComponent("tool_metrics", toolMetrics(data))
 }
 
-// metricsLabelKeyword introduces one label filter of `show metrics name`. The
+// metricsLabelKeyword introduces one label filter of `show metrics`. The
 // form takes the pair as `key=value` in one field and the command takes it as
 // two tokens, so the split happens here rather than in the command grammar
 // (internal/component/cmd/show/yang/ze-cli-show-cmd.yang).
@@ -216,7 +216,7 @@ func handleMetricsSubmit(r *http.Request, dispatch CommandDispatcher) toolPageDa
 
 	label := strings.TrimSpace(r.PostFormValue("label"))
 	var tb textbuf.Buffer
-	tb.Str("show metrics name ").Str(name)
+	tb.Str("show metrics")
 	if label != "" {
 		key, value, paired := strings.Cut(label, "=")
 		if !paired || key == "" || value == "" || strings.ContainsAny(label, " \t") {
@@ -224,6 +224,7 @@ func handleMetricsSubmit(r *http.Request, dispatch CommandDispatcher) toolPageDa
 		}
 		tb.Byte(' ').Str(metricsLabelKeyword).Byte(' ').Str(key).Byte(' ').Str(value)
 	}
+	tb.Str(" | limit name ").Str(name)
 	cmd := tb.String()
 
 	return dispatchToolCommand(r, dispatch, cmd)

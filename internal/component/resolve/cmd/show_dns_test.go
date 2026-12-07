@@ -1,11 +1,13 @@
 package cmd
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
@@ -121,7 +123,10 @@ func TestDNSCacheList_RejectsActionLikeArgs(t *testing.T) {
 
 func TestDNSCacheRecords_FilterByName(t *testing.T) {
 	withTestResolver(t, func() {
-		resp, err := handleDNSCacheRecord(nil, commandtest.Args("example.com"))
+		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{keyName, "example.com"}},
+		})
+		resp, err := handleDNSCacheRecord(nil, args)
 		require.NoError(t, err)
 		assert.Equal(t, plugin.StatusDone, resp.Status)
 		data := dnsCacheMap(t, resp)
@@ -132,10 +137,34 @@ func TestDNSCacheRecords_FilterByName(t *testing.T) {
 
 func TestDNSCacheRecords_MissingName(t *testing.T) {
 	resp, err := handleDNSCacheRecord(nil, commandtest.Args())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.Status != "error" {
-		t.Errorf("status = %v, want error for missing name", resp.Status)
-	}
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "| limit name <name>")
+}
+
+// VALIDATES: `show dns cache record` registers `| limit name <name>`, requires
+// `| limit name` on bare invocation with the pipe fix, narrows via `| limit name`,
+// and refuses unknown keys and retired positional arguments.
+// PREVENTS: Class K display-selector regressions on DNS cache record inspection.
+func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+	filters := command.PipeFiltersForCommand(cmdShowDNSCacheRecord)
+	require.Len(t, filters, 1)
+	assert.Equal(t, pipeOpLimit, filters[0].Name)
+	assert.Equal(t, command.ArgText, filters[0].Argument)
+	assert.Equal(t, []string{keyName}, filters[0].Keys)
+
+	line, err := command.ReadDispatchLine("show dns cache record | limit name example.com")
+	require.NoError(t, err)
+	require.Len(t, line.DeclaredOperations(), 1)
+	assert.True(t, slices.Equal(line.DeclaredOperations()[0].Args, []string{keyName, "example.com"}))
+
+	badLine, err := command.ReadDispatchLine("show dns cache record | limit bogus example.com")
+	require.NoError(t, err)
+	require.Error(t, badLine.ResidualRefusal())
+
+	// Retired positional form is refused.
+	posResp, err := handleDNSCacheRecord(nil, commandtest.Args("example.com"))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, posResp.Status)
+	assert.Contains(t, posResp.Error, "| limit name <name>")
 }

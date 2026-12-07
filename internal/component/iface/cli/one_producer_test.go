@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	ifacepkg "github.com/ze-software/ze/internal/component/iface"
 	_ "github.com/ze-software/ze/internal/component/iface/cmd" // registers the daemon RPCs compared here
@@ -40,8 +41,8 @@ func (b *showBackend) Close() error { return nil }
 
 // TestShowInterfaceOneProducer proves AC-14 for show interface: the no-daemon
 // route (cmdShow, which `ze show interface` reaches through Run) and the
-// daemon RPCs (ze-iface:show-interface, ze-iface:show-interface-detail) answer
-// from one producer, iface.ListInterfaces and iface.GetInterface.
+// daemon RPC (ze-iface:show-interface, bare and with `| limit name <n> | extensive`)
+// answer from one producer, iface.ListInterfaces and iface.GetInterface.
 //
 // Method: load a backend holding interfaces no host has, then compare the
 // local --json output with the daemon payload, for the list and for one
@@ -74,13 +75,16 @@ func TestShowInterfaceOneProducer(t *testing.T) {
 		}
 	})
 
-	daemonList := callShowInterfaceRPC(t, "ze-iface:show-interface")
+	daemonList := callShowInterfaceRPC(t, "ze-iface:show-interface", nil)
 	localList := captureShow(t, "--json")
 	if daemonList != localList {
 		t.Errorf("show interface differs:\ndaemon %s\nlocal  %s", daemonList, localList)
 	}
 
-	daemonOne := callShowInterfaceRPC(t, "ze-iface:show-interface-detail", "one-producer-a")
+	daemonOne := callShowInterfaceRPC(t, "ze-iface:show-interface", []command.PipeOperation{
+		{Name: "limit", Args: []string{"name", "one-producer-a"}},
+		{Name: "extensive"},
+	})
 	localOne := captureShow(t, "--json", "one-producer-a")
 	if daemonOne != localOne {
 		t.Errorf("show interface one-producer-a differs:\ndaemon %s\nlocal  %s", daemonOne, localOne)
@@ -89,13 +93,13 @@ func TestShowInterfaceOneProducer(t *testing.T) {
 
 // callShowInterfaceRPC runs the registered daemon handler of wire and answers
 // its payload re-encoded as compact JSON.
-func callShowInterfaceRPC(t *testing.T, wire string, words ...string) string {
+func callShowInterfaceRPC(t *testing.T, wire string, pipes []command.PipeOperation, words ...string) string {
 	t.Helper()
 	for _, rpc := range pluginserver.AllBuiltinRPCs() {
 		if rpc.WireMethod != wire {
 			continue
 		}
-		resp, err := rpc.Handler(nil, commandtest.Args(words...))
+		resp, err := rpc.Handler(nil, commandtest.Args(words...).WithPipeOperations(pipes))
 		if err != nil {
 			t.Fatalf("%s: %v", wire, err)
 		}

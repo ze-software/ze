@@ -2392,7 +2392,7 @@ func addDesiredAddresses(cfg *ifaceConfig, b Backend, devices map[string]string)
 				if isDeferredAddressAddBenign(err) {
 					continue
 				}
-				fix := "ze show interface name " + osName + " detail; ze request reload"
+				fix := "ze show interface | limit name " + osName + " | extensive; ze request reload"
 				log.Warn("iface config: failed to add configured address during deferred reconcile; address is absent until a later apply succeeds",
 					"iface", osName, "addr", addr, "err", err, "fix", fix, "code", codeDoctorIfaceAddressAdd)
 				report.RaiseErrorFix(reportSourceIface, codeDoctorIfaceAddressAdd, osName+" "+addr,

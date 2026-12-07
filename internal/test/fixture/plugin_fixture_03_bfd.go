@@ -25,7 +25,7 @@ func bfdEchoConfig03(ctx context.Context, p *sdk.Plugin) error {
 	if !waitPeersEOR03(ctx, p, 1) {
 		return fmt.Errorf("initial-sync EOR never reached the wire")
 	}
-	value, err := done03(ctx, p, "show bfd profile name fast-echo")
+	value, err := done03(ctx, p, "show bfd profile | limit name fast-echo")
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func bfdProfileShow03(ctx context.Context, p *sdk.Plugin) error {
 			return fmt.Errorf("missing profile %s", want)
 		}
 	}
-	value, err = done03(ctx, p, "show bfd profile name fast")
+	value, err = done03(ctx, p, "show bfd profile | limit name fast")
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func bfdProfileShow03(ctx context.Context, p *sdk.Plugin) error {
 	if !ok || fast["name"] != profileFast || number03(fast["desired-min-tx-us"]) != 50000 {
 		return fmt.Errorf("fast profile: %v", value)
 	}
-	status, _, err := dispatchAny03(ctx, p, "show bfd profile name nope")
+	status, _, err := dispatchAny03(ctx, p, "show bfd profile | limit name nope")
 	if err != nil {
 		return err
 	}

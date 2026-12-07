@@ -7,8 +7,16 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	_ "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/env"
+	_ "github.com/ze-software/ze/internal/plugins/env/yang"
 )
+
+func envGetPipeArgs(key string) command.ValidatedArgs {
+	return commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, key}},
+	})
+}
 
 // TestShowEnvMasksASecretInTheProducer proves `show env get` and
 // `show env list` mask a secret variable inside the handler, so every route
@@ -25,9 +33,9 @@ func TestShowEnvMasksASecretInTheProducer(t *testing.T) {
 		t.Fatalf("set %s: %v", key, err)
 	}
 
-	answer := dataGet(commandtest.Args(key))
+	answer := dataGet(envGetPipeArgs(key))
 	if answer.Code != 0 || answer.Diagnostic != "" {
-		t.Fatalf("show env get %s = code %d, diagnostic %q", key, answer.Code, answer.Diagnostic)
+		t.Fatalf("show env get | limit name %s = code %d, diagnostic %q", key, answer.Code, answer.Diagnostic)
 	}
 	payload, ok := answer.Payload.(map[string]any)
 	if !ok {
@@ -41,8 +49,14 @@ func TestShowEnvMasksASecretInTheProducer(t *testing.T) {
 		t.Errorf("secret current value = %q, want ****", rows[0].Current)
 	}
 
-	for name, handler := range map[string]command.LocalDataHandler{"get": dataGet, "list": dataList} {
-		encoded, err := json.Marshal(handler(commandtest.Args(key)).Payload)
+	for name, tc := range map[string]struct {
+		handler command.LocalDataHandler
+		args    command.ValidatedArgs
+	}{
+		"get":  {dataGet, envGetPipeArgs(key)},
+		"list": {dataList, commandtest.Args()},
+	} {
+		encoded, err := json.Marshal(tc.handler(tc.args).Payload)
 		if err != nil {
 			t.Fatalf("show env %s: encode: %v", name, err)
 		}
@@ -50,26 +64,72 @@ func TestShowEnvMasksASecretInTheProducer(t *testing.T) {
 			t.Errorf("show env %s carries the secret value: %s", name, encoded)
 		}
 	}
+
+	rendered, code, served := command.ServeLocal(cmdShowEnvGet+" | limit name "+key+" | json", "")
+	if !served || code != 0 {
+		t.Fatalf("ServeLocal(show env get | limit name %s) = (code=%d, served=%v, out=%q)", key, code, served, rendered)
+	}
+	if strings.Contains(rendered, value) || !strings.Contains(rendered, "****") {
+		t.Errorf("ServeLocal rendered %q; want masked secret without plaintext", rendered)
+	}
 }
 
 // TestShowEnvGetRefusalsAreReturned proves each refusal of `show env get`
-// comes back in the answer, with the exact line the operator reads, rather
-// than being written by the handler.
-// Method: the two refusals, compared whole.
+// comes back in the answer as an operator error, and verifies the `| limit name`
+// pipe filter registration.
 func TestShowEnvGetRefusalsAreReturned(t *testing.T) {
+	filters := command.PipeFiltersForCommand(cmdShowEnvGet)
+	if len(filters) != 1 || filters[0].Name != pipeOpLimit || filters[0].Argument != command.ArgText ||
+		len(filters[0].Keys) != 1 || filters[0].Keys[0] != limitKeyName {
+		t.Fatalf("PipeFiltersForCommand(%q) = %+v; want single limit filter with key %q", cmdShowEnvGet, filters, limitKeyName)
+	}
+
 	tests := []struct {
-		name   string
-		args   []string
-		reason string
+		name         string
+		args         command.ValidatedArgs
+		wantContains []string
 	}{
-		{name: "no key", reason: "error: show env get requires a key\n"},
-		{name: "unknown key", args: []string{"ze.test.environ.absent"}, reason: "error: no environment variable named ze.test.environ.absent\n"},
+		{
+			name:         "bare command",
+			args:         commandtest.Args(),
+			wantContains: []string{"an environment variable name is required", showEnvGetFix},
+		},
+		{
+			name:         "old positional form",
+			args:         commandtest.Args("ze.test.environ.token"),
+			wantContains: []string{"unexpected argument", showEnvGetFix},
+		},
+		{
+			name:         "unknown key",
+			args:         envGetPipeArgs("ze.test.environ.absent"),
+			wantContains: []string{"no environment variable named ze.test.environ.absent", "show env list"},
+		},
+		{
+			name: "conflicting keys",
+			args: commandtest.Args().WithPipeOperations([]command.PipeOperation{
+				{Name: pipeOpLimit, Args: []string{limitKeyName, "ze.a"}},
+				{Name: pipeOpLimit, Args: []string{limitKeyName, "ze.b"}},
+			}),
+			wantContains: []string{"conflicting variable names ze.a and ze.b"},
+		},
+		{
+			name: "unknown pipe op",
+			args: commandtest.Args().WithPipeOperations([]command.PipeOperation{
+				{Name: "other", Args: []string{"x"}},
+			}),
+			wantContains: []string{"unknown pipe operation other", showEnvGetFix},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			answer := dataGet(commandtest.Args(tt.args...))
-			if answer.Payload != nil || answer.Code != 1 || answer.Diagnostic != tt.reason {
-				t.Errorf("answer = %+v, want nil payload, code 1, %q", answer, tt.reason)
+			answer := dataGet(tt.args)
+			if answer.Payload != nil || answer.Code != 1 {
+				t.Errorf("answer = %+v, want nil payload and code 1", answer)
+			}
+			for _, want := range tt.wantContains {
+				if !strings.Contains(answer.Diagnostic, want) {
+					t.Errorf("diagnostic %q does not contain %q", answer.Diagnostic, want)
+				}
 			}
 		})
 	}

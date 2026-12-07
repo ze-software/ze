@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var scaleSubscriberReference = regexp.MustCompile(`^l2tp-[0-9a-f]{32}$`)
@@ -101,6 +103,15 @@ func scaleSelectorArguments(session scaleSelectorSession, listeners map[string]s
 	return fmt.Sprintf("id %d tunnel-id %d listener %s", session.Local, session.Tunnel, strconv.Quote(name)), nil
 }
 
+func scaleShowSelectorArguments(session scaleSelectorSession, listeners map[string]string) (string, error) {
+	name := listeners[session.Listener]
+	if name == "" {
+		return "", errors.New("session's original listener has no runtime name")
+	}
+	var tb textbuf.Buffer
+	return tb.Str("tunnel-id ").Uint16(session.Tunnel).Str(" listener ").Quoted(name).Str(" | limit id ").Uint16(session.Local).String(), nil
+}
+
 // checkScaleReadableSelection uses the real authenticated REST dispatcher.
 // Its rejected actions MUST leave all 48 original references, interfaces,
 // routes, histories and accounting owners intact before the existing tail.
@@ -130,7 +141,8 @@ func checkScaleReadableSelection(ctx context.Context, lab labOperations, before 
 			return err
 		}
 	}
-	if err := scaleSelectorRefusal(ctx, lab, fmt.Sprintf("show l2tp session id %d", a.Local), "ambiguous"); err != nil {
+	var ambiguousShow textbuf.Buffer
+	if err := scaleSelectorRefusal(ctx, lab, ambiguousShow.Str("show l2tp session | limit id ").Uint16(a.Local).String(), "ambiguous"); err != nil {
 		return err
 	}
 	if err := scaleSelectorRefusal(ctx, lab, fmt.Sprintf("clear l2tp session id %d reason %s", a.Local, strconv.Quote("selector ambiguity proof")), "ambiguous"); err != nil {
@@ -216,7 +228,7 @@ func scaleSelectedScope(raw []byte, session scaleSelectorSession) (map[string]js
 }
 
 func scaleSelectedViews(ctx context.Context, lab labOperations, session scaleSelectorSession, listeners map[string]string) error {
-	arguments, err := scaleSelectorArguments(session, listeners)
+	arguments, err := scaleShowSelectorArguments(session, listeners)
 	if err != nil {
 		return err
 	}
@@ -273,7 +285,7 @@ func scaleSelectedViews(ctx context.Context, lab labOperations, session scaleSel
 }
 
 func scaleSelectedObserver(ctx context.Context, lab labOperations, session scaleSelectorSession, listeners map[string]string) error {
-	arguments, err := scaleSelectorArguments(session, listeners)
+	arguments, err := scaleShowSelectorArguments(session, listeners)
 	if err != nil {
 		return err
 	}

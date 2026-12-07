@@ -8,11 +8,20 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+const (
+	cmdShowConfigCat = "show config cat"
+	pipeOpLimit      = "limit"
+	limitKeyID       = "id"
+	showConfigCatFix = "show config cat | limit id <id>"
 )
 
 // cmdListWithStorage lists stored configurations and explicit loose files.
@@ -119,10 +128,63 @@ func xdgConfigDir() string {
 
 // cmdCatWithStorage prints the content of a stored key.
 func cmdCatWithStorage(store storage.Storage, args []string) int {
-	return command.PrintLocalAnswer("show config cat", catAnswer(store, args))
+	return command.PrintLocalAnswer(cmdShowConfigCat, catAnswer(store, args))
 }
 
-// catAnswer answers `show config cat <key>`: the stored file's bytes as a
+// dataCat answers `show config cat | limit id <id>` on both local and daemon
+// routes by extracting the snapshot id from the declared `limit` pipe filter.
+func dataCat(validated command.ValidatedArgs) command.LocalAnswer {
+	return dataCatWithStore(nil, validated)
+}
+
+// dataCatWithStore validates the `| limit id <id>` pipe selection for
+// `show config cat` and reads the selected snapshot from store (or the default
+// store when store is nil).
+func dataCatWithStore(store storage.Storage, validated command.ValidatedArgs) command.LocalAnswer {
+	if spare := validated.Tokens(); len(spare) > 0 {
+		var what textbuf.Buffer
+		what.Str(cmdShowConfigCat).Str(": unexpected argument ").Quoted(textbuf.Join(spare, " "))
+		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
+			what.String(),
+			"select a stored configuration snapshot through the limit pipe filter, not a positional argument",
+			showConfigCatFix,
+		)))
+	}
+	ops := validated.PipeOperations()
+	for _, op := range ops {
+		if strings.EqualFold(op.Name, pipeOpLimit) {
+			continue
+		}
+		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
+			cmdShowConfigCat+": unknown pipe operation "+op.Name,
+			"the command supports only | limit id <id>",
+			showConfigCatFix,
+		)))
+	}
+	ids := command.PipeKeyValues(ops, pipeOpLimit, limitKeyID)
+	if len(ids) == 0 {
+		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
+			cmdShowConfigCat+": a snapshot id is required",
+			"show config cat prints one stored configuration snapshot; run show config list to list available ids",
+			showConfigCatFix,
+		)))
+	}
+	selected := ids[0]
+	for _, candidate := range ids[1:] {
+		if candidate != selected {
+			var what textbuf.Buffer
+			what.Str(cmdShowConfigCat).Str(": conflicting snapshot ids ").Str(selected).Str(" and ").Str(candidate)
+			return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
+				what.String(),
+				"show config cat prints one stored configuration snapshot",
+				cmdShowConfigCat+" | "+pipeOpLimit+" "+limitKeyID+" "+candidate,
+			)))
+		}
+	}
+	return catAnswer(store, []string{selected})
+}
+
+// catAnswer answers `ze config cat <key>`: the stored file's bytes as a
 // Blob, or the refusal in Diagnostic. A nil store opens the default store
 // read-only. It writes nothing itself (command.LocalDataHandler).
 func catAnswer(store storage.Storage, args []string) command.LocalAnswer {

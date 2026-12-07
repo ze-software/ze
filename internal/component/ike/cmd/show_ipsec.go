@@ -11,10 +11,11 @@
 package cmd
 
 import (
+	"maps"
 	"net"
 	"net/netip"
+	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -25,7 +26,21 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
+const (
+	cmdShowVPNIPsecPeer = "show vpn ipsec peer"
+	pipeOpLimit         = "limit"
+	fixShowVPNIPsecPeer = "show vpn ipsec peer | limit name <name>"
+	jsonKeyPeerName     = "peer-name"
+)
+
 func init() {
+	command.RegisterPipeFilters([]string{cmdShowVPNIPsecPeer}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Narrow IPsec peer display by peer name",
+		Argument:    command.ArgText,
+		Keys:        []string{peerNameLeaf},
+	})
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-ike:show-vpn-ipsec-sa",
@@ -38,7 +53,6 @@ func init() {
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-ike:show-vpn-ipsec-peer",
 			Handler:    handleShowVPNIPsecPeer,
-			Complete:   completePeersWithSA,
 		},
 	)
 }
@@ -96,42 +110,68 @@ func handleShowVPNIPsecStatus(_ *pluginserver.CommandContext, _ command.Validate
 	}, nil
 }
 
-func handleShowVPNIPsecPeer(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	// The command's last path word `name` is the leaf keyword, so the
-	// dispatcher binds the word after it as the peer selector and
-	// `show vpn ipsec peer name <name>` arrives with no token. With the keyword
-	// typed twice, `show vpn ipsec peer name name <name>` (the line Tab builds
-	// when the operator picks the keyword first), the selector holds the
-	// keyword and the peer arrives as the one token. A bare positional with no
-	// selector is accepted for programmatic callers.
-	args := validated.Tokens()
-	peerName := ctx.Selector(peerNameLeaf)
-	if len(args) > 0 {
-		if peerName != "" {
-			if !strings.EqualFold(peerName, peerNameLeaf) {
-				return showPeerExtraWords(), nil
-			}
-		}
-		if len(args) > 1 {
-			return showPeerExtraWords(), nil
-		}
-		peerName = args[0]
+func handleShowVPNIPsecPeer(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if len(validated.Tokens()) > 0 {
+		return showPeerExtraWords(), nil
 	}
-	if peerName == "" {
-		return &plugin.Response{Status: plugin.StatusError, Error: "usage: show vpn ipsec peer name <name>"}, nil
-	}
-	if len(peerName) > 255 {
-		return &plugin.Response{Status: plugin.StatusError, Error: "peer name must be 1-255 characters"}, nil
+	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, peerNameLeaf)
+	if len(names) > 1 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show vpn ipsec peer: multiple limit name filters are not supported",
+			"show vpn ipsec peer narrows to one peer name at a time",
+			fixShowVPNIPsecPeer,
+		)), nil
 	}
 
 	table := engine.ActiveTable()
 	if table == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: "ipsec engine not running"}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"ipsec engine not running",
+			"the IKE engine has not published an active SA table",
+			"show vpn ipsec status",
+		)), nil
 	}
 
 	allSAs := table.All()
 	peerInfos, kernel := readSADCounters()
 	now := time.Now()
+
+	if len(names) == 0 {
+		byPeer := make(map[string][]map[string]any)
+		for _, sa := range allSAs {
+			byPeer[sa.PeerName] = append(byPeer[sa.PeerName], saToMap(sa, now, peerInfos, kernel))
+		}
+		peers := make([]map[string]any, 0, len(byPeer))
+		for _, name := range slices.Sorted(maps.Keys(byPeer)) {
+			peers = append(peers, map[string]any{
+				jsonKeyPeerName: name,
+				"ike-sas":       byPeer[name],
+			})
+		}
+		return &plugin.Response{
+			Status: plugin.StatusDone,
+			Data: plugin.Map{
+				"peers": peers,
+			},
+		}, nil
+	}
+
+	peerName := names[0]
+	if peerName == "" {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show vpn ipsec peer: empty peer name",
+			"provide a non-empty IPsec peer name",
+			fixShowVPNIPsecPeer,
+		)), nil
+	}
+	if len(peerName) > 255 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"peer name must be 1-255 characters",
+			"configured IPsec peer names are at most 255 bytes",
+			fixShowVPNIPsecPeer,
+		)), nil
+	}
+
 	var matched []map[string]any
 	for _, sa := range allSAs {
 		if sa.PeerName == peerName {
@@ -140,25 +180,29 @@ func handleShowVPNIPsecPeer(ctx *pluginserver.CommandContext, validated command.
 	}
 
 	if len(matched) == 0 {
-		return &plugin.Response{Status: plugin.StatusError, Error: "peer not found: " + peerName}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"peer not found: "+peerName,
+			"no active IKE SA exists for that peer",
+			cmdShowVPNIPsecPeer,
+		)), nil
 	}
 
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			"peer-name": peerName,
-			"ike-sas":   matched,
+			jsonKeyPeerName: peerName,
+			"ike-sas":       matched,
 		},
 	}, nil
 }
 
-// showPeerExtraWords is the refusal for a word after the peer name: the
-// command shows one peer and takes nothing else.
+// showPeerExtraWords is the refusal for any positional argument on
+// `show vpn ipsec peer`: narrowing flows through `| limit name <name>`.
 func showPeerExtraWords() *plugin.Response {
 	return plugin.OperatorErrorResponse(opererr.New(
-		"show vpn ipsec peer: unexpected words after the peer name",
-		"the command shows one peer and takes no other argument",
-		"show vpn ipsec peer name <name>, with a peer name that show vpn ipsec sa lists"))
+		"show vpn ipsec peer: unexpected positional argument",
+		"narrow IPsec peers through the limit pipe operation",
+		fixShowVPNIPsecPeer))
 }
 
 // sadCounters is the kernel SAD, indexed by full identity, for one observation.
@@ -208,7 +252,7 @@ func saToMap(sa *engine.SA, now time.Time, peerInfos map[string]engine.PeerInfo,
 	}
 
 	m := map[string]any{
-		"peer-name":      sa.PeerName,
+		jsonKeyPeerName:  sa.PeerName,
 		"state":          sa.State.String(),
 		"initiator-spi":  engine.SPIHex(sa.InitiatorSPI),
 		"responder-spi":  engine.SPIHex(sa.ResponderSPI),

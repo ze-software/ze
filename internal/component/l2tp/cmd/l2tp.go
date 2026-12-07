@@ -22,18 +22,31 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/l2tp"
+	_ "github.com/ze-software/ze/internal/component/l2tp/yang" // register ze-l2tp-api.yang
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-
-	"github.com/ze-software/ze/internal/component/command"
-	_ "github.com/ze-software/ze/internal/component/l2tp/yang" // register ze-l2tp-api.yang
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var (
-	errL2tpObserverNotEnabledCqmDisabled = errors.New("l2tp: observer not enabled (CQM disabled)")
-	errL2tpMissingLoginArgument          = errors.New("l2tp: missing login argument")
+	errL2tpMissingLoginArgument = errors.New("l2tp: missing login argument")
+)
+
+// Display command paths and pipe narrowing declarations owned by this package.
+const (
+	pipeOpLimit = "limit"
+	limitKeyID  = "id"
+
+	cmdShowL2TPTunnel         = "show l2tp tunnel"
+	cmdShowL2TPTunnelHistory  = "show l2tp tunnel history"
+	cmdShowL2TPSession        = "show l2tp session"
+	cmdShowL2TPSessionHistory = "show l2tp session history"
+	cmdShowL2TPSessionTraffic = "show l2tp session traffic"
+	cmdShowL2TPObserver       = "show l2tp observer"
+	cmdShowL2TPObserverAll    = "show l2tp observer all"
 )
 
 // The CLI argument keywords these handlers read.
@@ -67,6 +80,25 @@ const (
 
 func init() {
 	registerFleetSourceL2TP()
+	command.RegisterPipeFilters(
+		[]string{
+			cmdShowL2TPTunnel,
+			cmdShowL2TPSession,
+			cmdShowL2TPSessionHistory,
+			cmdShowL2TPSessionTraffic,
+			cmdShowL2TPObserver,
+		},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Narrow L2TP display output by local tunnel or session ID",
+			Argument:    command.ArgText,
+			Keys:        []string{limitKeyID},
+		},
+	)
+	command.RegisterPipeFilters([]string{
+		cmdShowL2TPTunnelHistory,
+		cmdShowL2TPObserverAll,
+	})
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:summary", Handler: handleSummary},
 		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:tunnels", Handler: handleTunnels},
@@ -128,32 +160,91 @@ func handleTunnels(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*
 	return jsonResponse("l2tp tunnels", out)
 }
 
-// idSelectorArgs returns the typed `id` selector value (from
-// `show l2tp tunnel id <n>` / `show l2tp session id <n>`) followed by any
-// positional args, so parseIDArg accepts both the typed and bare forms.
-func idSelectorArgs(ctx *pluginserver.CommandContext, args []string) []string {
-	if ctx != nil {
-		if id := ctx.Selector("id"); id != "" {
-			return append([]string{id}, args...)
-		}
+const (
+	fixShowL2TPTunnel         = "show l2tp tunnel | limit id <id>"
+	fixShowL2TPSession        = "show l2tp session | limit id <id>"
+	fixShowL2TPSessionHistory = "show l2tp session history | limit id <id>"
+	fixShowL2TPSessionTraffic = "show l2tp session traffic | limit id <id>"
+	fixShowL2TPObserver       = "show l2tp observer | limit id <id>"
+)
+
+func requireSingleLimitID(validated command.ValidatedArgs, what, why, fix string) (string, *plugin.Response) {
+	ids := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyID)
+	if len(ids) == 0 {
+		return "", plugin.OperatorErrorResponse(opererr.New(what, why, fix))
 	}
-	return args
+	if len(ids) > 1 {
+		return "", plugin.OperatorErrorResponse(opererr.New(
+			"multiple L2TP IDs supplied",
+			"narrow to one ID per invocation",
+			fix,
+		))
+	}
+	return ids[0], nil
 }
 
-// handleTunnel returns one tunnel by ID.
-func handleTunnel(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	tid, err := parseIDArg(idSelectorArgs(ctx, args), argTunnelID)
-	if err != nil {
-		return errResponse(err), nil
+func optionalSingleLimitID(validated command.ValidatedArgs, fix string) (string, bool, *plugin.Response) {
+	ids := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyID)
+	if len(ids) == 0 {
+		return "", false, nil
 	}
+	if len(ids) > 1 {
+		return "", false, plugin.OperatorErrorResponse(opererr.New(
+			"multiple L2TP IDs supplied",
+			"narrow to one ID per invocation",
+			fix,
+		))
+	}
+	return ids[0], true, nil
+}
+
+func observerNotEnabledResponse() *plugin.Response {
+	return plugin.OperatorErrorResponse(opererr.New(
+		"l2tp: observer not enabled (CQM disabled)",
+		"observer and CQM views require CQM tracking to be enabled",
+		"show l2tp config",
+	))
+}
+
+// handleTunnel returns one tunnel by ID narrowed through `| limit id <id>`.
+func handleTunnel(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"unexpected positional arguments for show l2tp tunnel",
+			"narrow by local tunnel ID with | limit id <id>",
+			fixShowL2TPTunnel,
+		)), nil
+	}
+	rawID, errResp := requireSingleLimitID(
+		validated,
+		"L2TP tunnel ID is required",
+		"specify a tunnel ID with | limit id <id>, or list all tunnels with show l2tp tunnels",
+		fixShowL2TPTunnel,
+	)
+	if errResp != nil {
+		return errResp, nil
+	}
+	tid, err := parseIDArg([]string{rawID}, argTunnelID)
+	if err != nil {
+		return plugin.OperatorErrorResponse(opererr.Wrap(
+			err,
+			"L2TP tunnel ID is invalid",
+			"supply a decimal local tunnel ID between 1 and 65535",
+			fixShowL2TPTunnel,
+		)), nil
+	}
 	ts, ok := svc.LookupTunnel(tid)
 	if !ok {
-		return errResponse(fmt.Errorf("l2tp: no tunnel with local-tid=%d", tid)), nil
+		var tb textbuf.Buffer
+		return plugin.OperatorErrorResponse(opererr.New(
+			tb.Str("l2tp: no tunnel with local-tid=").Uint16(tid).String(),
+			"no active L2TP tunnel matches this local tunnel ID",
+			"show l2tp tunnels",
+		)), nil
 	}
 	return jsonResponse("l2tp tunnel", tunnelJSON(&ts, true))
 }
@@ -174,13 +265,22 @@ func handleSessions(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (
 	return jsonResponse("l2tp sessions", out)
 }
 
-// handleSession returns one session by ID.
+// handleSession returns one session by ID narrowed through `| limit id <id>`.
 func handleSession(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
-	captured, _, refusal := captureSessionRead(svc, idSelectorArgs(ctx, validated.Tokens()))
+	rawID, errResp := requireSingleLimitID(
+		validated,
+		"L2TP session ID is required",
+		"specify a session ID with | limit id <id>, or list all sessions with show l2tp sessions",
+		fixShowL2TPSession,
+	)
+	if errResp != nil {
+		return errResp, nil
+	}
+	captured, _, refusal := captureSessionRead(svc, append([]string{rawID}, validated.Tokens()...))
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
@@ -260,19 +360,26 @@ func handleConfig(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*p
 // -----------------------------------------------------------------
 
 func handleObserver(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := idSelectorArgs(ctx, validated.Tokens())
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
-	arg := firstPositionalArg(args)
-	if arg == argAll || arg == "" {
-		if len(args) > 1 {
-			return plugin.OperatorErrorResponse(sessionReadError(nil, "L2TP observer summary accepts no session qualifiers")), nil
+	rawID, hasID, errResp := optionalSingleLimitID(validated, fixShowL2TPObserver)
+	if errResp != nil {
+		return errResp, nil
+	}
+	tokens := validated.Tokens()
+	if !hasID {
+		if len(tokens) > 0 {
+			return plugin.OperatorErrorResponse(opererr.New(
+				"L2TP observer summary accepts no session qualifiers",
+				"supply a session ID with | limit id <id> when qualifying a session",
+				fixShowL2TPObserver,
+			)), nil
 		}
 		summaries := svc.SessionSummaries()
 		if summaries == nil {
-			return errResponse(errL2tpObserverNotEnabledCqmDisabled), nil
+			return observerNotEnabledResponse(), nil
 		}
 		out := make([]map[string]any, 0, len(summaries))
 		for i := range summaries {
@@ -294,7 +401,7 @@ func handleObserver(ctx *pluginserver.CommandContext, validated command.Validate
 			keyCount:   len(out),
 		})
 	}
-	captured, sid, refusal := captureSessionRead(svc, args)
+	captured, sid, refusal := captureSessionRead(svc, append([]string{rawID}, tokens...))
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
@@ -349,7 +456,7 @@ func handleCQM(ctx *pluginserver.CommandContext, validated command.ValidatedArgs
 	if arg == argAll || arg == "summary" || arg == "" {
 		summaries := svc.LoginSummaries()
 		if summaries == nil {
-			return errResponse(errL2tpObserverNotEnabledCqmDisabled), nil
+			return observerNotEnabledResponse(), nil
 		}
 		out := make([]map[string]any, 0, len(summaries))
 		for i := range summaries {
@@ -481,7 +588,16 @@ func handleSessionHistory(ctx *pluginserver.CommandContext, validated command.Va
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
-	captured, _, refusal := captureSessionRead(svc, idSelectorArgs(ctx, validated.Tokens()))
+	rawID, errResp := requireSingleLimitID(
+		validated,
+		"L2TP session ID is required",
+		"specify a session ID with | limit id <id>",
+		fixShowL2TPSessionHistory,
+	)
+	if errResp != nil {
+		return errResp, nil
+	}
+	captured, _, refusal := captureSessionRead(svc, append([]string{rawID}, validated.Tokens()...))
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
@@ -811,21 +927,27 @@ func parseKeywordArgs(args []string) (actor, reason string, cause uint32, err er
 // -----------------------------------------------------------------
 
 func handleSessionTraffic(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := idSelectorArgs(ctx, validated.Tokens())
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
-
-	arg := firstPositionalArg(args)
-	if arg == "" || arg == argAll {
-		if len(args) > 1 {
-			return plugin.OperatorErrorResponse(sessionReadError(nil, "L2TP traffic summary accepts no session qualifiers")), nil
+	rawID, hasID, errResp := optionalSingleLimitID(validated, fixShowL2TPSessionTraffic)
+	if errResp != nil {
+		return errResp, nil
+	}
+	tokens := validated.Tokens()
+	if !hasID {
+		if len(tokens) > 0 {
+			return plugin.OperatorErrorResponse(opererr.New(
+				"L2TP traffic summary accepts no session qualifiers",
+				"supply a session ID with | limit id <id> when qualifying a session",
+				fixShowL2TPSessionTraffic,
+			)), nil
 		}
 		return sessionTrafficAll(svc)
 	}
 
-	captured, _, refusal := captureSessionRead(svc, args)
+	captured, _, refusal := captureSessionRead(svc, append([]string{rawID}, tokens...))
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}

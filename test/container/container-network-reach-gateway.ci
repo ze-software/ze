@@ -133,7 +133,7 @@ expect=stdout:contains=ze:owned:container
 
 # The applied ruleset holds the network's outbound table. The operator names
 # it without the ze_ prefix its kernel name carries.
-cmd=foreground:seq=9:exec=ze cli -c "show firewall ruleset container":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
 expect=stdout:contains=network-lan
 expect=stdout:contains=outbound-lan
 expect=stdout:contains=masquerade

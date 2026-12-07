@@ -252,7 +252,7 @@ whitespace, a realm longer than 253 octets, and two bindings that differ only
 in case, each with the change that fixes it. A reload applies to the next
 authentication.
 
-`show l2tp session id <id>` on the LAC adds `relay-realm`, `relay-remote`,
+`show l2tp session | limit id <id>` on the LAC adds `relay-realm`, `relay-remote`,
 `proxy-lcp-sent` and `proxy-auth-sent` to a realm-relayed session, and
 `proxy-auth-reason` (`no-shared-secret`, `no-authentication`,
 `proxy-data-too-large`) when proxy authentication was not sent.
@@ -342,13 +342,13 @@ datagram whose message type is not SCCRQ keeps its silent drop.
 |---------|--------|
 | `show l2tp` | Aggregate counters: tunnel count, session count, listener count |
 | `show l2tp tunnels` | Array of tunnel summaries |
-| `show l2tp tunnel <id>` | One tunnel detail (AVPs, capabilities, session list) |
+| `show l2tp tunnel \| limit id <id>` | One tunnel detail (AVPs, capabilities, session list) |
 | `show l2tp sessions` | Array of session summaries (flattened across tunnels) |
-| `show l2tp session id <id> [tunnel-id <tid>] [listener <name-or-endpoint>]` | One captured original's detail (PPP state, negotiated MRU/auth method, `proxy-lcp` outcome, assigned IP, speeds; the realm relay keys on a realm-relayed LAC session) |
-| `show l2tp session history id <id> [tunnel-id <tid>] [listener <name-or-endpoint>]` | The captured original's state transitions |
-| `show l2tp session traffic id <id> [tunnel-id <tid>] [listener <name-or-endpoint>]` | The captured original's raw traffic counters |
+| `show l2tp session [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | One captured original's detail (PPP state, negotiated MRU/auth method, `proxy-lcp` outcome, assigned IP, speeds; the realm relay keys on a realm-relayed LAC session) |
+| `show l2tp session history [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | The captured original's state transitions |
+| `show l2tp session traffic [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | The captured original's raw traffic counters |
 | `show l2tp session traffic` | Traffic for the current inventory, retaining an error row if an original ended |
-| `show l2tp observer id <id> [tunnel-id <tid>] [listener <name-or-endpoint>]` | The captured original's event history |
+| `show l2tp observer [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | The captured original's event history |
 | `show l2tp statistics` | Protocol counters (tunnel/session counts, per-message stats) |
 | `show l2tp listeners` | Bound UDP endpoints |
 | `show l2tp config` | Effective runtime config, including `mru` and `authentication-allow`; `shared-secret` redacted to `<set>`/`<unset>` |
@@ -449,7 +449,7 @@ The `clear l2tp session id` command accepts optional keyword arguments:
 
 - `reason <text...>` -- free-text audit reason, recorded in the per-session event ring
 - `cause <code>` -- RADIUS Disconnect-Cause value (uint32), recorded alongside the reason
-- `expected-id <birth>` -- canonical `birth` value from `show l2tp sessions` or `show l2tp session id <id>`; a stale reference refuses the action
+- `expected-id <birth>` -- canonical `birth` value from `show l2tp sessions` or `show l2tp session | limit id <id>`; a stale reference refuses the action
 - `tunnel-id <tid>` -- restrict selection to the original local tunnel
 - `listener <name-or-endpoint>` -- restrict selection to a configured listener name or bound IP:port endpoint
 
@@ -740,7 +740,7 @@ policy:
 Under both values Ze then authenticates the subscriber itself, with a fresh
 CHAP Challenge, or by waiting for a PAP Authenticate-Request. On `renegotiate`
 the method is the configured one, never the LAC's. Ze does not use the proxy
-authentication AVPs (RFC 2661 Section 9.5). `show l2tp session id <id>` reports
+authentication AVPs (RFC 2661 Section 9.5). `show l2tp session | limit id <id>` reports
 what happened in the `proxy-lcp` key: `accepted`, `renegotiated`, `none` (the
 ICCN carried no proxy LCP), or null before LCP first opens. The leaf is global
 to the LNS, not set per LAC.
@@ -1007,7 +1007,7 @@ wrong. The counters are cumulative, so a later record of the same session that
 carries them clears the finding. A missing baseline, a reading below the
 baseline and a network that could not be captured last for the session, and a
 Stop without counters stays until the plugin stops. Read the cause with
-`show warnings`, then inspect the session with `show l2tp session id <id>`;
+`show warnings`, then inspect the session with `show l2tp session | limit id <id>`;
 `show diagnostic doctor-radius-accounting-counters` explains each cause.
 <!-- source: internal/component/l2tp/plugins/authradius/acct_health.go -- recordCountersOmitted, clearCountersOmitted, checkAccountingHealth -->
 <!-- source: internal/component/l2tp/plugins/authradius/register_acct_doctor.go -- codeRADIUSAccountingCounters -->
@@ -1111,7 +1111,7 @@ A PPPoE subscriber hanging up sends a PADT, which Ze reports as User Request,
 and a PPPoE session Ze terminates reports the subscriber MAC as its
 Calling-Station-Id. A record sent without counters names a PPPoE session by
 its access interface and PPPoE session ID; inspect it with
-`show pppoe session id <sid>`.
+`show pppoe session | limit id <sid>`.
 
 A subscriber hanging up reaches the record through the peer's Call-Disconnect-
 Notify. Ze reads that message's Result Code (RFC 2661 Section 4.4.2) and
@@ -1337,7 +1337,7 @@ it in one place: the session's entry in the subscriber registry. The RADIUS
 accountant records it there before it sends the Start, and clears it when it
 retires the session's accounting while the session stays up (the accounting
 plugin stopping, or its RADIUS configuration removed); the entry, and the id
-with it, goes when the session ends. `show subscriber id <id> detail` prints
+with it, goes when the session ends. `show subscriber | limit id <id> | extensive` prints
 that id as `acct-session-id`, and prints none before accounting starts or after
 it was retired. No other id selects a session: the canonical subscriber ID
 `show subscriber` lists, an id from an earlier boot, an earlier incarnation of
@@ -1812,7 +1812,7 @@ L2TP exposes metrics under the `ze_l2tp_*` and `ze_radius_*` namespaces.
 
 | Metric | Type | Description |
 |--------|------|-------------|
-| `ze_l2tp_session_lcp_opened_total` | counter | Sessions whose LCP reached Opened for the first time, counted once per session (a later LCP reopen does not count again). `proxy_lcp` is the same value `show l2tp session id <id>` reports as `proxy-lcp`: `none` (the LAC sent no proxy LCP), `accepted` (LCP opened on the LAC's proxy LCP) or `renegotiated` (Ze negotiated LCP with the subscriber itself, because `proxy-lcp renegotiate` is set or the proxy LCP was malformed or outside the `mru` and authentication policy) |
+| `ze_l2tp_session_lcp_opened_total` | counter | Sessions whose LCP reached Opened for the first time, counted once per session (a later LCP reopen does not count again). `proxy_lcp` is the same value `show l2tp session \| limit id <id>` reports as `proxy-lcp`: `none` (the LAC sent no proxy LCP), `accepted` (LCP opened on the LAC's proxy LCP) or `renegotiated` (Ze negotiated LCP with the subscriber itself, because `proxy-lcp renegotiate` is set or the proxy LCP was malformed or outside the `mru` and authentication policy) |
 
 <!-- source: internal/component/l2tp/metrics.go -- bindL2TPMetrics, countSessionLCPOpened -->
 <!-- source: internal/component/l2tp/reactor_kernel.go -- handleLCPUp -->

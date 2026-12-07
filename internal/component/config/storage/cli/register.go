@@ -52,6 +52,12 @@ func init() {
 	// read-only profile, which allows every `show`, refuses it before the
 	// store is opened.
 	command.MustRegisterLocalData("show data cat", dataCat, registry.Meta{NotReadOnly: true}, command.RenderLocalAnswer)
+	command.RegisterPipeFilters([]string{cmdShowDataCat}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Select one storage key to print",
+		Argument:    command.ArgText,
+		Keys:        []string{keywordKey},
+	})
 
 	// `show data check` answers the integrity verdict `ze data check` prints,
 	// from the same rows, and exits 1 when any row is an error. It reads the

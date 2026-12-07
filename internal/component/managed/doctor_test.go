@@ -210,7 +210,7 @@ func TestDivergedDoctorFixNamesTheClient(t *testing.T) {
 	diags := managedDivergedDoctorCheck.Check(diagnostic.DoctorCheckContext{Store: store})
 
 	require.Len(t, diags, 1)
-	assert.Contains(t, diags[0].Fix, "show fleet divergence name edge-01;")
+	assert.Contains(t, diags[0].Fix, "show fleet divergence | limit name edge-01;")
 	assert.NotContains(t, diags[0].Fix, "<name>")
 }
 
@@ -237,7 +237,7 @@ func TestDivergedFixNamesHubCommands(t *testing.T) {
 		diags := managedDivergedDoctorCheck.Check(diagnostic.DoctorCheckContext{Store: store})
 
 		require.Len(t, diags, 1)
-		assert.Contains(t, diags[0].Fix, "show fleet divergence name edge-01")
+		assert.Contains(t, diags[0].Fix, "show fleet divergence | limit name edge-01")
 		assert.Contains(t, diags[0].Fix, "update fleet divergence name edge-01 adopt version "+active)
 		assert.Contains(t, diags[0].Fix, "request fleet divergence name edge-01 revert version "+active+" hub-version "+placeholderHubVersion)
 		assert.NotContains(t, diags[0].Fix, "ze data import")
@@ -319,7 +319,7 @@ func TestHubDivergedCheckDeclared(t *testing.T) {
 	assert.Contains(t, diags[0].Message, hub)
 	assert.NotContains(t, diags[0].Message, "device-edited", "the finding carries no configuration text")
 	assert.Equal(t, divergenceCommandsFix("edge-01", device, hub), diags[0].Fix)
-	assert.Contains(t, diags[0].Fix, "show fleet divergence name edge-01")
+	assert.Contains(t, diags[0].Fix, "show fleet divergence | limit name edge-01")
 	assert.Contains(t, diags[0].Fix, "update fleet divergence name edge-01 adopt version "+device)
 	assert.Contains(t, diags[0].Fix, "request fleet divergence name edge-01 revert version "+device+" hub-version "+hub)
 

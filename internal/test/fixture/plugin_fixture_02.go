@@ -798,7 +798,7 @@ func bfdAuthSimplePassword02(ctx context.Context, plugin *sdk.Plugin) error {
 	if !eorSent02(ctx, plugin, "*", 1, 40) {
 		return errors.New("ze never sent its initial-sync End-of-Rib")
 	}
-	raw, err := requireDone02(ctx, plugin, "show bfd profile name clear-text")
+	raw, err := requireDone02(ctx, plugin, "show bfd profile | limit name clear-text")
 	if err != nil {
 		return err
 	}
@@ -830,7 +830,7 @@ func bfdAuthSHA102(ctx context.Context, plugin *sdk.Plugin) error {
 	if !eorSent02(ctx, plugin, "*", 1, 40) {
 		return errors.New("ze never sent its initial-sync End-of-Rib")
 	}
-	raw, err := requireDone02(ctx, plugin, "show bfd profile name fast-auth")
+	raw, err := requireDone02(ctx, plugin, "show bfd profile | limit name fast-auth")
 	if err != nil {
 		return err
 	}
@@ -891,7 +891,7 @@ func pathASNShow02(ctx context.Context, plugin *sdk.Plugin) error {
 		return err
 	}
 
-	raw, err = requireDone02(ctx, plugin, "show bgp reject-asn name NO-TRANSIT")
+	raw, err = requireDone02(ctx, plugin, "show bgp reject-asn | limit name NO-TRANSIT")
 	if err != nil {
 		return err
 	}
@@ -900,13 +900,13 @@ func pathASNShow02(ctx context.Context, plugin *sdk.Plugin) error {
 		return err
 	}
 	if named["name"] != "NO-TRANSIT" {
-		return fmt.Errorf("show bgp reject-asn name: %v", named)
+		return fmt.Errorf("show bgp reject-asn | limit name: %v", named)
 	}
 
 	// An unknown name is an error, not an empty list. Without this the file
 	// would pass against a handler that answers an empty document for anything.
-	if status, _, _ := command02(ctx, plugin, "show bgp reject-asn name NO-SUCH-LIST"); status != statusError {
-		return fmt.Errorf("show bgp reject-asn name NO-SUCH-LIST: status=%s, want error", status)
+	if status, _, _ := command02(ctx, plugin, "show bgp reject-asn | limit name NO-SUCH-LIST"); status != statusError {
+		return fmt.Errorf("show bgp reject-asn | limit name NO-SUCH-LIST: status=%s, want error", status)
 	}
 
 	return pathASNTransitFree02(ctx, plugin)

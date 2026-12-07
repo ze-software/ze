@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -104,7 +103,7 @@ func TestSingleSessionReadersUseQualifiedOriginalCapture(t *testing.T) {
 		t.Run(read.name, func(t *testing.T) {
 			service := newSessionReadService(t)
 			publishFake(t, service)
-			response, err := read.handler(nil, commandtest.Args("7", "tunnel-id", "17", "listener", "edge"))
+			response, err := read.handler(nil, limitIDArgs("7", "tunnel-id", "17", "listener", "edge"))
 			require.NoError(t, err)
 			require.Equal(t, []l2tp.SessionSelector{{SID: 7, TID: 17, Listener: service.captured.snapshot.Listener}}, service.selectors, "every reader must select the qualified original exactly once")
 			require.Zero(t, service.unsafeReads, "a later reusable-coordinate lookup splits the read")
@@ -158,7 +157,7 @@ func TestSingleSessionReadersRefuseAmbiguousAndStaleOriginal(t *testing.T) {
 					service.captured.counterErr = l2tp.ErrSessionNotFound
 				}
 				publishFake(t, service)
-				response, err := read.handler(nil, commandtest.Args("7"))
+				response, err := read.handler(nil, limitIDArgs("7"))
 				require.NoError(t, err)
 				require.Equal(t, []l2tp.SessionSelector{{SID: 7}}, service.selectors)
 				require.Zero(t, service.unsafeReads)
@@ -174,15 +173,15 @@ func TestSingleSessionReadersRefuseAmbiguousAndStaleOriginal(t *testing.T) {
 func TestSingleSessionReadersRejectMalformedQualifiersBeforeSelection(t *testing.T) {
 	for _, read := range sessionReadCases() {
 		for _, arguments := range [][]string{
-			{"7", "tunnel-id"}, {"7", "tunnel-id", "0"},
-			{"7", "tunnel-id", "17", "tunnel-id", "18"},
-			{"7", "listener"}, {"7", "listener", "unknown"},
-			{"7", "listener", "-help"}, {"7", "unexpected", "value"},
+			{"tunnel-id"}, {"tunnel-id", "0"},
+			{"tunnel-id", "17", "tunnel-id", "18"},
+			{"listener"}, {"listener", "unknown"},
+			{"listener", "-help"}, {"unexpected", "value"},
 		} {
 			t.Run(read.name+"/"+arguments[len(arguments)-1], func(t *testing.T) {
 				service := newSessionReadService(t)
 				publishFake(t, service)
-				response, err := read.handler(nil, commandtest.Args(arguments...))
+				response, err := read.handler(nil, limitIDArgs("7", arguments...))
 				require.NoError(t, err)
 				require.Equal(t, plugin.StatusError, response.Status)
 				require.Empty(t, service.selectors)

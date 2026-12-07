@@ -592,7 +592,7 @@ Offline commands for agent-driven config validation and repair:
 | `ze show diagnostic [--json] <code>` | Explain a diagnostic code |
 | `ze config fix --plan <file>` | Plan-only repair candidates |
 | `ze show skills [--json]` | List bundled agent skills |
-| `ze show skill <name> [--full]` | Load version-matched skill content |
+| `ze cli -c "show skill [full] \| limit name <name>"` | Load version-matched skill content |
 | `ze show agent context` | The Ze version, whether the daemon answers, and the guide to read |
 | `ze create agent skill`, `ze show agent skill`, `ze delete agent skill [agent <name\|all>]` | Install, report and remove the `ze` stub skill in the caller's agent harnesses |
 
@@ -609,7 +609,7 @@ read and write nothing on the daemon's host, and answer the files to place
 default path relative to the home directory (`~/.claude/skills/ze/SKILL.md`,
 `~/.agents/skills/ze/SKILL.md`), the state `not-inspected` and, for create
 and show, the stub's content. That stub tells the agent to ask the Ze system
-it is connected to for `show skill ze` over the connection it already uses,
+it is connected to for `show skill | limit name ze` over the connection it already uses,
 and the answer holds no session-start hook, which would need a local `ze`.
 <!-- source: internal/plugins/skills/agent_skill.go -- remoteAnswer, stubText, agentPlan -->
 

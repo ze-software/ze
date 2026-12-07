@@ -1,7 +1,7 @@
-# Test: explicit RBAC grant, mandatory confirm, and redacted audit on `show pki certificate name <name> bundle pem confirm`
+# Test: explicit RBAC grant, mandatory confirm, and redacted audit on `show pki certificate bundle pem confirm | limit name <name>`
 #
 # The one question: over a real authenticated SSH/CLI daemon, does `show pki
-# certificate name <name> bundle pem` fail closed without an explicit RBAC
+# certificate bundle pem | limit name <name>` fail closed without an explicit RBAC
 # `edit` grant (including unconfigured RBAC, `read-only`, and `admin` with
 # `default-action allow`), refuse missing `confirm` even for an authorized
 # operator, return the cert-chain + PKCS#8 key bundle once authorized and
@@ -95,7 +95,7 @@ system {
                 default-action deny
                 entry 10 {
                     action allow
-                    match "show pki certificate name bundle pem"
+                    match "show pki certificate bundle pem"
                 }
             }
         }
@@ -137,7 +137,7 @@ cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 # Step 2: unconfigured RBAC fails closed on `bundle pem confirm` with zero key bytes.
 cmd=background:seq=2:exec=ze start pki-no-rbac.conf:name=daemon-no-rbac:ready=Ze running.
 
-cmd=foreground:seq=3:exec=ze cli --user admin -c "show pki certificate name dev-1 bundle pem confirm":exit=1
+cmd=foreground:seq=3:exec=ze cli --user admin -c "show pki certificate bundle pem confirm | limit name dev-1":exit=1
 expect=stderr:contains=command restricted by access control
 reject=stdout:contains=PRIVATE KEY
 reject=stderr:contains=PRIVATE KEY
@@ -154,31 +154,31 @@ cmd=stop:seq=5:name=daemon-no-rbac:signal=term
 cmd=background:seq=6:exec=ze start pki-rbac.conf:name=daemon-rbac:ready=Ze running.
 
 # AC-5: certificate-only `pem` stays unguarded for `read-only` without `confirm`.
-cmd=foreground:seq=7:exec=ze cli --user noc -c "show pki certificate name dev-1 pem | json":exit=0
+cmd=foreground:seq=7:exec=ze cli --user noc -c "show pki certificate pem | limit name dev-1 | json":exit=0
 expect=stdout:contains=BEGIN CERTIFICATE
 reject=stdout:contains=PRIVATE KEY
 
 # AC-3-bundle: `read-only` refused on `bundle pem confirm` with zero key bytes.
-cmd=foreground:seq=8:exec=ze cli --user noc -c "show pki certificate name dev-1 bundle pem confirm":exit=1
+cmd=foreground:seq=8:exec=ze cli --user noc -c "show pki certificate bundle pem confirm | limit name dev-1":exit=1
 expect=stderr:contains=command restricted by access control
 reject=stdout:contains=PRIVATE KEY
 reject=stderr:contains=PRIVATE KEY
 
 # AC-3-bundle: `admin` (`default-action allow` only) refused on `bundle pem confirm` with zero key bytes.
-cmd=foreground:seq=9:exec=ze cli --user plainadmin -c "show pki certificate name dev-1 bundle pem confirm":exit=1
+cmd=foreground:seq=9:exec=ze cli --user plainadmin -c "show pki certificate bundle pem confirm | limit name dev-1":exit=1
 expect=stderr:contains=command restricted by access control
 reject=stdout:contains=PRIVATE KEY
 reject=stderr:contains=PRIVATE KEY
 
 # AC-3-bundle: explicitly authorized operator omitting `confirm` refused with operator error naming `confirm`.
-cmd=foreground:seq=10:exec=ze cli --user exporter -c "show pki certificate name dev-1 bundle pem":exit=1
+cmd=foreground:seq=10:exec=ze cli --user exporter -c "show pki certificate bundle pem | limit name dev-1":exit=1
 expect=stderr:contains=confirm
-expect=stderr:contains=show pki certificate name dev-1 bundle pem confirm
+expect=stderr:contains=show pki certificate bundle pem confirm
 reject=stdout:contains=PRIVATE KEY
 reject=stderr:contains=PRIVATE KEY
 
 # AC-4: explicitly authorized operator with `confirm` receives cert chain + PKCS#8 PRIVATE KEY bundle.
-cmd=foreground:seq=11:exec=ze cli --user exporter -c "show pki certificate name dev-1 bundle pem confirm | json":exit=0
+cmd=foreground:seq=11:exec=ze cli --user exporter -c "show pki certificate bundle pem confirm | limit name dev-1 | json":exit=0
 expect=stdout:contains=BEGIN CERTIFICATE
 expect=stdout:contains=BEGIN PRIVATE KEY
 expect=stdout:pattern=BEGIN CERTIFICATE.*BEGIN PRIVATE KEY

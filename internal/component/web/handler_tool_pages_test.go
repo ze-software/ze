@@ -261,7 +261,7 @@ func TestToolMetricsDispatchesCommand(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "show metrics name bgp_peer_up label instance peer1", *captured)
+	assert.Equal(t, "show metrics label instance peer1 | limit name bgp_peer_up", *captured)
 	assert.Contains(t, rec.Body.String(), "metric_value 42")
 }
 
@@ -270,7 +270,7 @@ func TestToolMetricsDispatchesCommand(t *testing.T) {
 //
 // VALIDATES: a filter with no `=`, and one carrying a space, are both reported
 // to the operator and dispatch nothing.
-// PREVENTS: the form building `show metrics name <name> <junk>`, which the
+// PREVENTS: the form building `show metrics <junk> | limit name <name>`, which the
 // handler now refuses, and an operator reading that refusal in the CLI grammar
 // rather than beside the field they filled in.
 func TestToolMetricsRejectsAMalformedLabelFilter(t *testing.T) {

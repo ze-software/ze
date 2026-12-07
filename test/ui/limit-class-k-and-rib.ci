@@ -1,0 +1,135 @@
+# Test: Class K display commands (`show bfd profile`, `show env get`, `show skill`,
+#       `show bgp reject-asn`, `show interface`) and `show bgp rib` narrow
+#       server-side through `| limit <key> <value>` over the live daemon and
+#       local routes, and refuse unknown limit keys and retired positional forms.
+#
+# The one question: through the live daemon over SSH and local CLI, do `show bgp rib`,
+# Class K daemon commands (`show bfd profile`, `show bgp reject-asn`), and Class K
+# local-data commands (`show env get`, `show skill`) accept `| limit <key> <value>`,
+# narrow their answers to the named item alone, and refuse retired positional forms
+# and unknown limit keys?
+# Unit tests prove individual handlers; only a live daemon proves the full bus/SSH/
+# local-data dispatch path honors keyed `| limit` across Class K and plugin RIB.
+#
+# VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-5, AC-6, User Story 5.
+# PREVENTS: Class K or RIB commands dropping `| limit` narrowing across the bus,
+#   leaking unmatched items, or accepting unknown keys / retired positional forms.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze_test_bgp_port:value=$PORT2
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=classk.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+bfd {
+	profile fast {
+		detect-multiplier 3
+		desired-min-tx-us 300000
+		required-min-rx-us 300000
+	}
+	profile slow {
+		detect-multiplier 5
+		desired-min-tx-us 1000000
+		required-min-rx-us 1000000
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	session {
+		asn { local 65000; }
+	}
+	peer edge1 {
+		connection {
+			remote { ip 192.0.2.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65001; } }
+	}
+	peer core2 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65002; } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start classk.conf:name=daemon:ready=Ze running.
+
+# 1. `show bgp rib | limit peer <sel>` dispatches across the bgp-rib plugin bus;
+#    an unknown limit key is refused before dispatch.
+cmd=foreground:seq=3:exec=ze cli -c "show bgp rib | limit peer 192.0.2.1 | json":exit=0
+expect=stdout:contains="routes"
+cmd=foreground:seq=4:exec=ze cli -c "show bgp rib | limit bogus 192.0.2.1":exit=1
+expect=stderr:contains=limit
+reject=stdout:contains="routes"
+
+# 2. `show bfd profile` lists both profiles bare and narrows to `fast` alone
+#    through `| limit name fast`; retired positional spelling is refused.
+cmd=foreground:seq=5:exec=ze cli -c "show bfd profile | json":exit=0
+expect=stdout:contains="fast"
+expect=stdout:contains="slow"
+cmd=foreground:seq=6:exec=ze cli -c "show bfd profile | limit name fast | json":exit=0
+expect=stdout:contains="fast"
+expect=stdout:contains=300000
+reject=stdout:contains="slow"
+reject=stdout:contains=1000000
+cmd=foreground:seq=7:exec=ze cli -c "show bfd profile name fast":exit=1
+expect=stderr:contains=| limit name
+reject=stdout:contains=300000
+
+# 3. `show env get | limit name <n>` narrows on the local-data route;
+#    unknown keys and retired positional forms are refused.
+cmd=foreground:seq=8:exec=ze cli -c "show env get | limit name ze.cli.format | json":exit=0
+expect=stdout:contains="ze.cli.format"
+reject=stdout:contains="ze.pid.file"
+cmd=foreground:seq=9:exec=ze cli -c "show env get ze.cli.format":exit=1
+expect=stderr:contains=| limit name
+reject=stdout:contains="variables"
+
+# 4. `show skill | limit name ze` fetches the bundled ze skill.
+cmd=foreground:seq=10:exec=ze cli -c "show skill | limit name ze":exit=0
+expect=stdout:contains=name: ze
+cmd=foreground:seq=11:exec=ze cli -c "show skill ze":exit=1
+expect=stderr:contains=| limit name
+reject=stdout:contains=Agent Entry Points
+
+# 5. `show interface` refuses unknown limit keys and retired positional detail form.
+cmd=foreground:seq=12:exec=ze cli -c "show interface | limit bogus eth0":exit=1
+expect=stderr:contains=limit
+cmd=foreground:seq=13:exec=ze cli -c "show interface name eth0 detail":exit=1
+expect=stderr:contains=| limit name
+
+cmd=stop:seq=14:name=daemon:signal=term

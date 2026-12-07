@@ -9,11 +9,15 @@
 package vrrp
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/plugins/vrrp/fsm"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // waitSettled returns the engine's instance views once none is still in
@@ -93,11 +97,11 @@ func TestWaitSettledActuallySettles(t *testing.T) {
 func TestCommandDeclsMatchDispatch(t *testing.T) {
 	eng, _ := newTestEngine(t)
 	for _, decl := range commandDecls() {
-		args := []string(nil)
+		var pipe []sdk.PipeOperation
 		if decl.Name == cmdShowVRRPInterface {
-			args = []string{"name", "eth0"} // this one requires a selector
+			pipe = []sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{selectorKeyword, "eth0"}}}
 		}
-		status, payload, err := handleCommand(eng, decl.Name, args)
+		status, payload, err := handleCommand(eng, decl.Name, nil, pipe)
 		if err != nil {
 			t.Errorf("declared command %q returned an error: %v", decl.Name, err)
 			continue
@@ -115,7 +119,7 @@ func TestCommandDeclsMatchDispatch(t *testing.T) {
 // silently answered with an empty result.
 func TestHandleUnknownCommand(t *testing.T) {
 	eng, _ := newTestEngine(t)
-	status, _, err := handleCommand(eng, "show vrrp nonsense", nil)
+	status, _, err := handleCommand(eng, "show vrrp nonsense", nil, nil)
 	if err == nil {
 		t.Fatal("unknown command must return an error")
 	}
@@ -124,35 +128,123 @@ func TestHandleUnknownCommand(t *testing.T) {
 	}
 }
 
-// TestShowInterfaceRequiresSelector proves the typed selector is mandatory: a
-// missing name must fail loudly rather than dumping every interface's state.
+// TestShowInterfaceRequiresSelector proves `| limit name <interface>` is
+// mandatory on `show vrrp interface`: a bare call must fail loudly naming the
+// pipe fix rather than dumping every interface's state.
 func TestShowInterfaceRequiresSelector(t *testing.T) {
 	eng, _ := newTestEngine(t)
-	if _, _, err := handleCommand(eng, cmdShowVRRPInterface, nil); err == nil {
-		t.Fatal("show vrrp interface without a selector must error")
+	status, _, err := handleCommand(eng, cmdShowVRRPInterface, nil, nil)
+	if err == nil {
+		t.Fatal("show vrrp interface without | limit name must error")
+	}
+	if status != rpc.StatusError {
+		t.Errorf("status = %q, want %q", status, rpc.StatusError)
+	}
+	if !strings.Contains(err.Error(), "| limit name <interface>") {
+		t.Errorf("error = %q, want | limit name <interface> fix", err.Error())
 	}
 }
 
-// TestSelectorValue pins the grammar `show vrrp interface name <name>`
-// (ai/rules/cli.md: a typed keyword before any free-form value).
+// TestSelectorValue pins `limitInterfaceName` for `show vrrp interface | limit name <name>`.
 func TestSelectorValue(t *testing.T) {
 	cases := []struct {
-		name string
-		args []string
-		want string
+		name    string
+		pipe    []sdk.PipeOperation
+		want    string
+		wantErr bool
 	}{
-		{"typed selector", []string{"name", "eth0"}, "eth0"},
-		{"bare value from a programmatic sender", []string{"eth0"}, "eth0"},
-		{"no args", nil, ""},
-		{"keyword with no value", []string{"name"}, ""},
-		{"interface literally named name", []string{"name", "name"}, "name"},
+		{"valid limit name", []sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{"name", "eth0"}}}, "eth0", false},
+		{"no pipe", nil, "", false},
+		{"interface literally named name", []sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{"name", "name"}}}, "name", false},
+		{"missing value", []sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{"name"}}}, "", true},
+		{"unknown key", []sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{"bogus", "eth0"}}}, "", true},
+		{"empty value", []sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{"name", ""}}}, "", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := selectorValue(tc.args); got != tc.want {
-				t.Fatalf("selectorValue(%v) = %q, want %q", tc.args, got, tc.want)
+			got, err := limitInterfaceName(tc.pipe)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("limitInterfaceName(%v) = %q, nil; want error", tc.pipe, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("limitInterfaceName(%v) unexpected error: %v", tc.pipe, err)
+			}
+			if got != tc.want {
+				t.Fatalf("limitInterfaceName(%v) = %q, want %q", tc.pipe, got, tc.want)
 			}
 		})
+	}
+}
+
+// VALIDATES: `show vrrp interface` registers `| limit name <interface>`, refuses
+// bare calls and retired positional arguments naming `| limit name <interface>`,
+// narrows server-side to one parent interface, and refuses unknown keys.
+// PREVENTS: Class K display-selector regressions on VRRP interface inspection.
+func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+	filters := command.PipeFiltersForCommand(cmdShowVRRPInterface)
+	if len(filters) != 1 {
+		t.Fatalf("PipeFiltersForCommand(%q) = %+v, want 1 filter", cmdShowVRRPInterface, filters)
+	}
+	if filters[0].Name != pipeOpLimit {
+		t.Fatalf("filter name = %q, want %q", filters[0].Name, pipeOpLimit)
+	}
+	if filters[0].Argument != command.ArgText {
+		t.Fatalf("filter argument = %v, want ArgText", filters[0].Argument)
+	}
+	if !slices.Equal(filters[0].Keys, []string{selectorKeyword}) {
+		t.Fatalf("filter keys = %v, want [%s]", filters[0].Keys, selectorKeyword)
+	}
+
+	line, err := command.ReadDispatchLine("show vrrp interface | limit name eth1")
+	if err != nil {
+		t.Fatalf("ReadDispatchLine valid limit: %v", err)
+	}
+	declared := line.DeclaredOperations()
+	if len(declared) != 1 || !slices.Equal(declared[0].Args, []string{selectorKeyword, "eth1"}) {
+		t.Fatalf("declared operations = %+v", declared)
+	}
+
+	badLine, err := command.ReadDispatchLine("show vrrp interface | limit bogus eth1")
+	if err != nil {
+		t.Fatalf("ReadDispatchLine unknown limit key: %v", err)
+	}
+	if badLine.ResidualRefusal() == nil {
+		t.Fatal("ReadDispatchLine accepted unknown limit key")
+	}
+
+	eng, _ := newTestEngine(t)
+	eth0 := testSpec()
+	eth1 := testSpec()
+	eth1.Interface = "eth1"
+	eng.apply([]GroupSpec{eth0, eth1})
+
+	status, payload, err := handleCommand(eng, cmdShowVRRPInterface, nil, []sdk.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{selectorKeyword, "eth1"}},
+	})
+	if err != nil {
+		t.Fatalf("handleCommand narrowed: %v", err)
+	}
+	if status != rpc.StatusDone {
+		t.Fatalf("status = %q, want %q", status, rpc.StatusDone)
+	}
+	m, ok := payload.(map[string]any)
+	if !ok {
+		t.Fatalf("payload type = %T, want map[string]any", payload)
+	}
+	views, ok := m["vrrp"].([]instanceView)
+	if !ok {
+		t.Fatalf("vrrp payload type = %T, want []instanceView", m["vrrp"])
+	}
+	if len(views) != 1 || views[0].Interface != "eth1" {
+		t.Fatalf("narrowed views = %+v, want only eth1", views)
+	}
+
+	status, _, err = handleCommand(eng, cmdShowVRRPInterface, []string{"name", "eth1"}, nil)
+	if err == nil || status != rpc.StatusError || !strings.Contains(err.Error(), "| limit name <interface>") {
+		t.Fatalf("retired positional = (%q, %v), want error naming | limit name <interface>", status, err)
 	}
 }
 

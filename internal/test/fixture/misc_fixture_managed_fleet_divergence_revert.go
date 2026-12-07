@@ -26,7 +26,7 @@ const (
 	fleetRevertNewerRouterID = "5.5.5.5"
 )
 
-// fleetRevertDetail is the part of `show fleet divergence name <client>` the
+// fleetRevertDetail is the part of `show fleet divergence | limit name <client>` the
 // revert verdicts read.
 type fleetRevertDetail struct {
 	Client        string `json:"client"`

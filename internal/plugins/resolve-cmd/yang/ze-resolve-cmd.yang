@@ -75,8 +75,8 @@ with a usage line.";
                 ze:command "ze-resolve:dns-ptr";
                 ze:rpc "ze-resolve-api:dns-ptr";
                 description "The address is turned into its in-addr.arpa or ip6.arpa name before
-the query. The cache holds the answer under that name, so show dns cache record takes it in
-that form.";
+the query. The cache holds the answer under that name, so show dns cache record | limit name
+takes it in that form.";
                 ze:help "Reverse-lookup an IP address to its hostname (PTR).";
                 leaf ip-address {
                     type string { pattern '[0-9a-fA-F:.]+(%[a-zA-Z0-9_.-]+)?'; }
@@ -237,17 +237,10 @@ as expired. The count beside the list is the number of entries reported.";
                 container record {
                     config false;
                     ze:command "ze-resolve:show-dns-cache-record";
-                    description "The name must match the cache key exactly, and a reverse lookup
-is held under its in-addr.arpa or ip6.arpa name. A name that is not cached answers an empty
-list and a count of zero.";
+                    description "Select one cache key with 'show dns cache record | limit name <name>'.
+The name must match the cache key exactly, and a reverse lookup is held under its in-addr.arpa
+or ip6.arpa name. A name that is not cached answers an empty list and a count of zero.";
                     ze:help "Show DNS cache entries for one record name.";
-                    leaf name {
-                        type string;
-                        mandatory true;
-                        description "The cache key, compared as an exact string. Each entry reported
-under it carries the name, the type, the records and the seconds of TTL left.";
-                        ze:help "Record name to inspect.";
-                    }
                 }
             }
         }

@@ -335,7 +335,7 @@ func waitDaemonChainKey(
 
 func waitHubClientDisconnected(ctx context.Context, s *fleetHoldScenario, device string) error {
 	disconnected := Poll(ctx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
-		raw, err := storageLiveRequest(ctx, s.hubOperator, "show fleet device name "+device+fleetJSONCompactSuffix)
+		raw, err := storageLiveRequest(ctx, s.hubOperator, "show fleet device | limit name "+device+fleetJSONCompactSuffix)
 		if err != nil {
 			return false
 		}

@@ -1099,7 +1099,7 @@ func vrrpShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	for _, assertion := range []struct {
 		command string
 		key     string
-	}{{"show vrrp", "vrrp"}, {"show vrrp interface name eth0", "vrrp"}, {"show vrrp statistics", "vrrp-statistics"}} {
+	}{{"show vrrp", "vrrp"}, {"show vrrp interface | limit name eth0", "vrrp"}, {"show vrrp statistics", "vrrp-statistics"}} {
 		value, err := vrrpShowPayload(ctx, plugin, assertion.command, assertion.key)
 		if err != nil {
 			return err

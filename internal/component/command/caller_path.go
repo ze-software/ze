@@ -158,7 +158,7 @@ func callerPathWithheld(resolved string) string {
 func callerPathWithheldReason(path, what string) string {
 	var reason textbuf.Buffer
 	reason.Str("reads ").Quoted(path).Str(", which is the configuration store's own data (").Str(what).
-		Str("), not a configuration file: the daemon route reads a stored value only with 'show data cat <key>'")
+		Str("), not a configuration file: the daemon route reads a stored value only with 'show data cat | limit key <key>'")
 	return reason.String()
 }
 

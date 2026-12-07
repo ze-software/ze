@@ -224,3 +224,69 @@ func TestShowConfigCatAnswersTheStoredBytes(t *testing.T) {
 		t.Errorf("cat of a missing key = %+v; want an error line and code %d", missing, exitError)
 	}
 }
+
+// TestShowConfigCatLimitPipe proves `show config cat` declares `| limit id <id>`,
+// selects the requested stored snapshot through the pipe filter, and refuses
+// bare calls, old positional arguments, unknown pipe ops, and conflicting ids.
+func TestShowConfigCatLimitPipe(t *testing.T) {
+	filters := command.PipeFiltersForCommand(cmdShowConfigCat)
+	if len(filters) != 1 || filters[0].Name != pipeOpLimit || filters[0].Argument != command.ArgText ||
+		len(filters[0].Keys) != 1 || filters[0].Keys[0] != limitKeyID {
+		t.Fatalf("PipeFiltersForCommand(%q) = %+v; want single limit filter with key %q", cmdShowConfigCat, filters, limitKeyID)
+	}
+
+	store := storage.CreateMemory()
+	t.Cleanup(func() { store.Close() }) //nolint:errcheck // test store
+	stored := []byte("bgp {\n}\n")
+	if err := store.WriteFile("blob.conf", stored, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var empty command.ValidatedArgs
+	selected := empty.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyID, "blob.conf"}}})
+	got := answerSilently(t, "dataCatWithStore", func() command.LocalAnswer {
+		return dataCatWithStore(store, selected)
+	})
+	blob, isBlob := got.Payload.(command.Blob)
+	if !isBlob || string(blob) != string(stored) || got.Code != exitOK {
+		t.Fatalf("dataCatWithStore(limit id blob.conf) = %+v; want stored bytes", got)
+	}
+
+	bare := answerSilently(t, "dataCatWithStore bare", func() command.LocalAnswer {
+		return dataCatWithStore(store, empty)
+	})
+	if bare.Payload != nil || bare.Code != exitError || !strings.Contains(bare.Diagnostic, showConfigCatFix) {
+		t.Errorf("bare show config cat = %+v; want refusal naming %q", bare, showConfigCatFix)
+	}
+
+	oldArgs, err := command.ValidateArgs([]string{"blob.conf"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldForm := answerSilently(t, "dataCatWithStore old form", func() command.LocalAnswer {
+		return dataCatWithStore(store, oldArgs)
+	})
+	if oldForm.Payload != nil || oldForm.Code != exitError || !strings.Contains(oldForm.Diagnostic, "unexpected argument") ||
+		!strings.Contains(oldForm.Diagnostic, showConfigCatFix) {
+		t.Errorf("old positional show config cat = %+v; want refusal naming %q", oldForm, showConfigCatFix)
+	}
+
+	conflict := empty.WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyID, "blob.conf"}},
+		{Name: pipeOpLimit, Args: []string{limitKeyID, "other.conf"}},
+	})
+	conflictAns := answerSilently(t, "dataCatWithStore conflict", func() command.LocalAnswer {
+		return dataCatWithStore(store, conflict)
+	})
+	if conflictAns.Payload != nil || conflictAns.Code != exitError || !strings.Contains(conflictAns.Diagnostic, "conflicting snapshot ids") {
+		t.Errorf("conflicting ids = %+v; want conflict refusal", conflictAns)
+	}
+
+	badOp := empty.WithPipeOperations([]command.PipeOperation{{Name: "other", Args: []string{"x"}}})
+	badOpAns := answerSilently(t, "dataCatWithStore badOp", func() command.LocalAnswer {
+		return dataCatWithStore(store, badOp)
+	})
+	if badOpAns.Payload != nil || badOpAns.Code != exitError || !strings.Contains(badOpAns.Diagnostic, "unknown pipe operation other") {
+		t.Errorf("unknown pipe op = %+v; want unknown op refusal", badOpAns)
+	}
+}

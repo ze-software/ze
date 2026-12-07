@@ -1,13 +1,13 @@
 // VALIDATES: fleet-ui-5 AC-4, AC-8, AC-9, AC-13, fleet-ui-8 AC-10, AC-11, and
 // local device visibility scoping for show fleet alarm and show fleet alarm
-// history device.
+// history.
 // Exercises command registration (shapes, columns, pipe filters, RPC handlers,
 // Tab completion), pipe parsing and validation refusals, hidden cause filtering,
 // pagination cursors, generic pipe composition via command.ApplyPipes and
 // command.ProcessPipesDefaultFormatChecked, and RBAC fail-closed device
 // scoping through a real pluginserver.Dispatcher and ManagedServer.
 // PREVENTS: missing command or pipe registration, parent pipe filter leakage
-// onto show fleet alarm history device, invalid filter/limit/cursor inputs
+// onto show fleet alarm history, invalid filter/first/cursor inputs
 // returning empty answers instead of operator refusals, ShapeTab envelope
 // incompatibilities with generic pipes, or unauthorized devices leaking
 // existence or counts.
@@ -68,8 +68,8 @@ func buildAlarmScopeTestStore() *authz.Store {
 			Default: authz.Deny,
 			Entries: []authz.Entry{
 				{Number: 10, Action: authz.Allow, Match: "^show fleet alarm($| \\|.*)$", Regex: true},
-				{Number: 20, Action: authz.Allow, Match: "^show fleet alarm history device edge-.*$", Regex: true},
-				{Number: 30, Action: authz.Allow, Match: "^show fleet device name edge-.*$", Regex: true},
+				{Number: 20, Action: authz.Allow, Match: "^show fleet alarm history \\| limit name edge-.*$", Regex: true},
+				{Number: 30, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
 			},
 		},
 	})
@@ -130,20 +130,26 @@ func TestFleetAlarmCommandRegistrationAndCompletion(t *testing.T) {
 		pipeOpDevice:   command.ArgText,
 		pipeOpHidden:   command.ArgText,
 		pipeOpCursor:   command.ArgText,
-		pipeOpLimit:    command.ArgCount,
+		pipeOpFirst:    command.ArgCount,
 	}, openFilterArgs)
 
 	histFilters := command.PipeFiltersForCommand(fleetAlarmHistoryPath)
-	require.Len(t, histFilters, 2)
+	require.Len(t, histFilters, 3)
 	histFilterArgs := make(map[string]command.PipeArgKind, len(histFilters))
+	var histLimitKeys []string
 	for _, f := range histFilters {
 		histFilterArgs[f.Name] = f.Argument
 		assert.NotEmpty(t, f.Description, f.Name)
+		if f.Name == pipeOpLimit {
+			histLimitKeys = f.Keys
+		}
 	}
 	assert.Equal(t, map[string]command.PipeArgKind{
+		pipeOpLimit:  command.ArgText,
 		pipeOpCursor: command.ArgText,
-		pipeOpLimit:  command.ArgCount,
+		pipeOpFirst:  command.ArgCount,
 	}, histFilterArgs)
+	assert.Equal(t, []string{fleetDeviceNameLeaf}, histLimitKeys)
 
 	// Verify Tab completion exposes each command's declared pipe filters
 	// without leaking parent filters onto the history command.
@@ -159,11 +165,14 @@ func TestFleetAlarmCommandRegistrationAndCompletion(t *testing.T) {
 		{fleetAlarmPath + " | dev", []string{"device"}},
 		{fleetAlarmPath + " | hid", []string{"hidden"}},
 		{fleetAlarmPath + " | cur", []string{"cursor"}},
-		{fleetAlarmPath + " | lim", []string{"limit"}},
-		{fleetAlarmHistoryPath + " edge-01 | cur", []string{"cursor"}},
-		{fleetAlarmHistoryPath + " edge-01 | lim", []string{"limit"}},
-		{fleetAlarmHistoryPath + " edge-01 | sev", nil},
-		{fleetAlarmHistoryPath + " edge-01 | hid", nil},
+		{fleetAlarmPath + " | fir", []string{"first"}},
+		{fleetAlarmPath + " | lim", nil},
+		{fleetAlarmHistoryPath + " | lim", []string{"limit"}},
+		{fleetAlarmHistoryPath + " | limit ", []string{"name"}},
+		{fleetAlarmHistoryPath + " | cur", []string{"cursor"}},
+		{fleetAlarmHistoryPath + " | fir", []string{"first"}},
+		{fleetAlarmHistoryPath + " | sev", nil},
+		{fleetAlarmHistoryPath + " | hid", nil},
 	} {
 		var got []string
 		for _, s := range completer.Complete(tc.line) {
@@ -171,15 +180,6 @@ func TestFleetAlarmCommandRegistrationAndCompletion(t *testing.T) {
 		}
 		assert.Equal(t, tc.want, got, tc.line)
 	}
-
-	// Verify the history command's device-name completer returns declared devices.
-	startAlarmCommandsServer(t, newTestStepClock(time.Now().UTC()), "edge-01", "edge-02")
-	completions := completeFleetDevices(nil, nil)
-	var deviceNames []string
-	for _, c := range completions {
-		deviceNames = append(deviceNames, c.Value)
-	}
-	assert.Equal(t, []string{"edge-01", "edge-02"}, deviceNames)
 }
 
 // TestShowFleetAlarmNotServingRefusal verifies that both alarm commands return
@@ -193,7 +193,7 @@ func TestShowFleetAlarmNotServingRefusal(t *testing.T) {
 
 	for _, line := range []string{
 		fleetAlarmPath,
-		fleetAlarmHistoryPath + " edge-01",
+		fleetAlarmHistoryPath + " | limit name edge-01",
 	} {
 		resp, err := dispatchWithContext(t, server, ctx, line)
 		require.NoError(t, err, line)
@@ -226,9 +226,10 @@ func TestShowFleetAlarmPipeValidationRefusals(t *testing.T) {
 		{fleetAlarmPath + " | kind not-a-kind", "unknown alarm kind not-a-kind"},
 		{fleetAlarmPath + " | kind device-offline | kind component-down", "conflicting alarm kind filters"},
 		{fleetAlarmPath + " | device edge-01 | device edge-02", "conflicting alarm device filters"},
-		{fleetAlarmPath + " | limit 0", "positive number"},
-		{fleetAlarmPath + " | limit 1025", "invalid alarm page limit 1025"},
-		{fleetAlarmPath + " | limit 10 | limit 20", "cannot specify limit more than once"},
+		{fleetAlarmPath + " | first 0", "positive number"},
+		{fleetAlarmPath + " | first 1025", "invalid alarm page size 1025"},
+		{fleetAlarmPath + " | first 10 | first 20", "cannot specify first more than once"},
+		{fleetAlarmPath + " | limit 10", "unknown pipe"},
 		{fleetAlarmPath + " | cursor aaa | cursor bbb", "cannot specify cursor more than once"},
 		{fleetAlarmPath + " | cursor not-valid-base64!!!", "invalid alarm continuation cursor"},
 	}
@@ -256,14 +257,14 @@ func TestShowFleetAlarmPipeValidationRefusals(t *testing.T) {
 			want: "unknown fleet alarm pipe operation bogus",
 		},
 		{
-			name: "negative limit",
-			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"-1"}}},
-			want: "invalid alarm page limit -1",
+			name: "negative first",
+			ops:  []command.PipeOperation{{Name: pipeOpFirst, Args: []string{"-1"}}},
+			want: "invalid alarm page size -1",
 		},
 		{
-			name: "non-numeric limit",
-			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"abc"}}},
-			want: "invalid alarm page limit abc",
+			name: "non-numeric first",
+			ops:  []command.PipeOperation{{Name: pipeOpFirst, Args: []string{"abc"}}},
+			want: "invalid alarm page size abc",
 		},
 		{
 			name: "empty cursor",
@@ -361,15 +362,15 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 		assert.Equal(t, "edge-01", a.Device)
 	}
 
-	// Cursor pagination across pages of the same snapshot.
-	page1 := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit 2")
+	// Cursor pagination across pages of the same snapshot using | first <N>.
+	page1 := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | first 2")
 	require.Equal(t, 3, page1.Total)
 	require.Len(t, page1.Alarms, 2)
 	require.True(t, page1.HasMore)
 	require.NotEmpty(t, page1.Cursor)
 
 	page2 := decodePipeData[pluginserver.AlarmListPage](
-		t, server, ctx, fleetAlarmPath+" | limit 2 | cursor "+page1.Cursor,
+		t, server, ctx, fleetAlarmPath+" | first 2 | cursor "+page1.Cursor,
 	)
 	require.Equal(t, 3, page2.Total)
 	require.Len(t, page2.Alarms, 1)
@@ -520,7 +521,7 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	adminCtx := &pluginserver.CommandContext{Server: server}
 
 	// 1. Unrestricted history read of edge-01 returns both open and closed events.
-	hist := decodePipeData[pluginserver.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" edge-01")
+	hist := decodePipeData[pluginserver.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01")
 	assert.Equal(t, "edge-01", hist.Device)
 	require.Equal(t, 2, hist.Total)
 	require.Len(t, hist.Events, 2)
@@ -534,21 +535,21 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	assert.False(t, hist.Events[1].ClearedAt.IsZero())
 
 	// Known device with zero alarm events returns StatusDone with non-nil [].
-	edge2Hist := decodePipeData[pluginserver.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" edge-02")
+	edge2Hist := decodePipeData[pluginserver.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-02")
 	assert.Equal(t, "edge-02", edge2Hist.Device)
 	assert.Equal(t, 0, edge2Hist.Total)
 	assert.NotNil(t, edge2Hist.Events)
 	assert.Empty(t, edge2Hist.Events)
 
-	// 2. Cursor pagination on history.
-	hPage1 := decodePipeData[pluginserver.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" edge-01 | limit 1")
+	// 2. Cursor pagination on history using | first <N>.
+	hPage1 := decodePipeData[pluginserver.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01 | first 1")
 	require.Equal(t, 2, hPage1.Total)
 	require.Len(t, hPage1.Events, 1)
 	require.True(t, hPage1.HasMore)
 	require.NotEmpty(t, hPage1.Cursor)
 
 	hPage2 := decodePipeData[pluginserver.AlarmHistoryPage](
-		t, server, adminCtx, fleetAlarmHistoryPath+" edge-01 | limit 1 | cursor "+hPage1.Cursor,
+		t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01 | first 1 | cursor "+hPage1.Cursor,
 	)
 	require.Equal(t, 2, hPage2.Total)
 	require.Len(t, hPage2.Events, 1)
@@ -561,12 +562,14 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 		line string
 		want string
 	}{
-		{fleetAlarmHistoryPath + " nonexistent", "unknown device"},
-		{fleetAlarmHistoryPath + " edge-01 | limit 0", "positive number"},
-		{fleetAlarmHistoryPath + " edge-01 | limit 513", "invalid alarm page limit 513"},
-		{fleetAlarmHistoryPath + " edge-01 | limit 10 | limit 20", "cannot specify limit more than once"},
-		{fleetAlarmHistoryPath + " edge-01 | cursor aaa | cursor bbb", "cannot specify cursor more than once"},
-		{fleetAlarmHistoryPath + " edge-01 | cursor bad!!!", "invalid alarm continuation cursor"},
+		{fleetAlarmHistoryPath, "a device name is required"},
+		{fleetAlarmHistoryPath + " device edge-01", "unexpected positional arguments"},
+		{fleetAlarmHistoryPath + " | limit name nonexistent", "unknown device"},
+		{fleetAlarmHistoryPath + " | limit name edge-01 | first 0", "positive number"},
+		{fleetAlarmHistoryPath + " | limit name edge-01 | first 513", "invalid alarm page size 513"},
+		{fleetAlarmHistoryPath + " | limit name edge-01 | first 10 | first 20", "cannot specify first more than once"},
+		{fleetAlarmHistoryPath + " | limit name edge-01 | cursor aaa | cursor bbb", "cannot specify cursor more than once"},
+		{fleetAlarmHistoryPath + " | limit name edge-01 | cursor bad!!!", "invalid alarm continuation cursor"},
 	} {
 		resp, err := dispatchWithContext(t, server, adminCtx, tc.line)
 		if err != nil {
@@ -584,32 +587,33 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	require.Equal(t, plugin.StatusError, missingNameResp.Status)
 	assert.Contains(t, missingNameResp.Error, "a device name is required")
 
-	validatedEdge1, vErr := command.ValidateModelArgs(fleetAlarmHistoryPath, []string{"edge-01"}, nil)
+	validatedEdge1, vErr := command.ValidateModelArgs(fleetAlarmHistoryPath, nil, nil)
 	require.NoError(t, vErr)
-	badOpArgs := validatedEdge1.WithPipeOperations([]command.PipeOperation{{Name: "severity", Args: []string{"critical"}}})
+	validatedEdge1 = validatedEdge1.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{fleetDeviceNameLeaf, "edge-01"}}})
+	badOpArgs := validatedEdge1.WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{fleetDeviceNameLeaf, "edge-01"}},
+		{Name: "severity", Args: []string{"critical"}},
+	})
 	badOpResp, err := handleFleetAlarmHistory(adminCtx, badOpArgs)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, badOpResp.Status)
 	assert.Contains(t, badOpResp.Error, "unknown fleet alarm history pipe operation severity")
 
-	// 4. Generic pipe compatibility (json, count, table, match, first, yaml, raw).
-	rawResp, err := dispatchWithContext(t, server, adminCtx, fleetAlarmHistoryPath+" edge-01")
+	// 4. Generic pipe compatibility (json, count, table, match, yaml, raw).
+	countResp, err := dispatchWithContext(t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01 | count")
 	require.NoError(t, err)
-	require.Equal(t, plugin.StatusDone, rawResp.Status)
-	rawJSON, err := plugin.ResponseJSON(rawResp, nil)
+	require.Equal(t, plugin.StatusDone, countResp.Status)
+	hCountOut, err := plugin.ResponseJSON(countResp, nil)
 	require.NoError(t, err)
-	histCols := command.ColumnsForCommand(fleetAlarmHistoryPath)
-
-	_, hCountOps := command.ParsePipe(fleetAlarmHistoryPath + " edge-01 | count")
-	hCountOut, pipeErr := command.ApplyPipes(rawJSON, hCountOps, nil, histCols)
-	require.Empty(t, pipeErr)
 	var hCounted map[string]any
 	require.NoError(t, json.Unmarshal([]byte(hCountOut), &hCounted))
 	assert.Equal(t, float64(2), hCounted["count"])
 
-	_, hMatchOps := command.ParsePipe(fleetAlarmHistoryPath + " edge-01 | match bgp")
-	hMatchOut, pipeErr := command.ApplyPipes(rawJSON, hMatchOps, nil, histCols)
-	require.Empty(t, pipeErr)
+	matchResp, err := dispatchWithContext(t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01 | match bgp")
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, matchResp.Status)
+	hMatchOut, err := plugin.ResponseJSON(matchResp, nil)
+	require.NoError(t, err)
 	var hMatched pluginserver.AlarmHistoryPage
 	require.NoError(t, json.Unmarshal([]byte(hMatchOut), &hMatched))
 	assert.Equal(t, "edge-01", hMatched.Device)
@@ -626,9 +630,11 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 		{"text", "component-down"},
 		{"raw", `"events":`},
 	} {
-		_, ops := command.ParsePipe(fleetAlarmHistoryPath + " edge-01 | " + tc.pipe)
-		out, errMsg := command.ApplyPipes(rawJSON, ops, nil, histCols)
-		require.Empty(t, errMsg, tc.pipe)
+		pipeResp, pipeDispErr := dispatchWithContext(t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01 | "+tc.pipe)
+		require.NoError(t, pipeDispErr, tc.pipe)
+		require.Equal(t, plugin.StatusDone, pipeResp.Status, tc.pipe)
+		out, jsonErr := plugin.ResponseJSON(pipeResp, nil)
+		require.NoError(t, jsonErr, tc.pipe)
 		assert.Contains(t, out, tc.contains, tc.pipe)
 	}
 
@@ -652,10 +658,12 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 
 	// Direct handler call verifies unauthorized device returns the exact same
 	// unknown-device refusal shape as a non-existent device.
-	validatedCore1, vErr := command.ValidateModelArgs(fleetAlarmHistoryPath, []string{"core-01"}, nil)
+	validatedCore1, vErr := command.ValidateModelArgs(fleetAlarmHistoryPath, nil, nil)
 	require.NoError(t, vErr)
-	validatedAbsent, vErr := command.ValidateModelArgs(fleetAlarmHistoryPath, []string{"nonexistent"}, nil)
+	validatedCore1 = validatedCore1.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{fleetDeviceNameLeaf, "core-01"}}})
+	validatedAbsent, vErr := command.ValidateModelArgs(fleetAlarmHistoryPath, nil, nil)
 	require.NoError(t, vErr)
+	validatedAbsent = validatedAbsent.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{fleetDeviceNameLeaf, "nonexistent"}}})
 
 	deniedHistResp, err := handleFleetAlarmHistory(westCtx, validatedCore1)
 	require.NoError(t, err)
@@ -673,7 +681,7 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	)
 
 	// Authorized device history succeeds for west-op.
-	westEdge1Hist := decodePipeData[pluginserver.AlarmHistoryPage](t, server, westCtx, fleetAlarmHistoryPath+" edge-01")
+	westEdge1Hist := decodePipeData[pluginserver.AlarmHistoryPage](t, server, westCtx, fleetAlarmHistoryPath+" | limit name edge-01")
 	assert.Equal(t, 2, westEdge1Hist.Total)
 
 	// 6. Nil CommandContext fails closed for both alarm handlers.
@@ -879,15 +887,15 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 
 	// 7. Cursor continuation with a changed | hidden filter is refused cleanly,
 	// while continuing with the same (unfiltered) query succeeds.
-	page1 := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit 1")
+	page1 := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | first 1")
 	require.Equal(t, 2, page1.Total)
 	require.Len(t, page1.Alarms, 1)
 	require.True(t, page1.HasMore)
 	require.NotEmpty(t, page1.Cursor)
 
 	for _, changedLine := range []string{
-		fleetAlarmPath + " | limit 1 | hidden true | cursor " + page1.Cursor,
-		fleetAlarmPath + " | limit 1 | hidden false | cursor " + page1.Cursor,
+		fleetAlarmPath + " | first 1 | hidden true | cursor " + page1.Cursor,
+		fleetAlarmPath + " | first 1 | hidden false | cursor " + page1.Cursor,
 	} {
 		changedResp, changedErr := dispatchWithContext(t, server, ctx, changedLine)
 		require.NoError(t, changedErr, changedLine)
@@ -896,7 +904,7 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 		assert.Contains(t, changedResp.Error, "alarm query filters changed between continuation pages", changedLine)
 	}
 
-	page2 := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit 1 | cursor "+page1.Cursor)
+	page2 := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | first 1 | cursor "+page1.Cursor)
 	require.Equal(t, 2, page2.Total)
 	require.Len(t, page2.Alarms, 1)
 	assert.False(t, page2.HasMore)
@@ -969,7 +977,7 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	assert.Equal(t, compDownID, afterHiddenFalse.Alarms[0].ID)
 	assert.Empty(t, afterHiddenFalse.Alarms[0].HiddenBehind)
 
-	hist := decodePipeData[pluginserver.AlarmHistoryPage](t, server, ctx, fleetAlarmHistoryPath+" edge-01")
+	hist := decodePipeData[pluginserver.AlarmHistoryPage](t, server, ctx, fleetAlarmHistoryPath+" | limit name edge-01")
 	require.Equal(t, 2, hist.Total)
 	require.Len(t, hist.Events, 2)
 

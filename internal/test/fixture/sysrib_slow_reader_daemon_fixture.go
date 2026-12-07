@@ -221,7 +221,7 @@ func sysribSlowSurvivors(ctx context.Context) error {
 }
 
 func sysribSlowScalar(ctx context.Context, p *sdk.Plugin, name string) (float64, error) {
-	data, err := requireDone02(ctx, p, "show metrics name "+name)
+	data, err := requireDone02(ctx, p, "show metrics | limit name "+name)
 	if err != nil {
 		return 0, err
 	}

@@ -464,11 +464,11 @@ func showMTUIKEProbeRow(row map[string]any) error {
 	return nil
 }
 
-// showMTUSAsEstablished refuses unless `show vpn ipsec peer name <peer>` lists
+// showMTUSAsEstablished refuses unless `show vpn ipsec peer | limit name <peer>` lists
 // an established IKE SA for every named peer.
 func showMTUSAsEstablished(ctx context.Context, plugin *sdk.Plugin, peers ...string) error {
 	for _, peer := range peers {
-		command := "show vpn ipsec peer name " + peer
+		command := "show vpn ipsec peer | limit name " + peer
 		result := command13(ctx, plugin, command)
 		if err := requireDone13(command, result); err != nil {
 			return err

@@ -337,7 +337,7 @@ vocabulary by pressing Tab inside the list.
 
 ## What an operator can ask
 
-Three commands, owned by the plugin so removing it removes them with the
+Two commands, owned by the plugin so removing it removes them with the
 handlers and the config schema. Each answers structured data, so `| json`,
 `| yaml` and `| table` all render it.
 
@@ -349,7 +349,7 @@ together, including when the plugin runs as an external process.
 | Command | Answers |
 |---------|---------|
 | `show bgp reject-asn` | every list: each ASN once, with the effective position set, the curated annotation, and the peers that name the list on import and on export |
-| `show bgp reject-asn name <name>` | the same record for one list |
+| `show bgp reject-asn \| limit name <name>` | the same record for one list, narrowed server-side through the declared `limit` pipe operation |
 | `show bgp reject-asn known transit-free` | the curated set as a pasteable `indirect [ ... ];` block that goes directly under `reject-asn NAME { }`, with the sources and the curated date as comments |
 
 **The listing prints the effective set, not the blocks.** An operator who wrote
@@ -377,11 +377,15 @@ curated table cannot alter what that config does.
 the config parser, so a rendering change that stops it being pasteable is a red
 test rather than an operator's problem.
 
-**The value after `name` arrives as a SELECTOR.** `name` is both the last token
-of the command path and the leaf under it, so `matchCommandTokens`
-(`internal/component/plugin/server/command.go`) binds the value to that leaf and
-hands the handler an empty args slice. `forwardShowRejectASNName` reads
-`ctx.Selector("name")` and passes it to the plugin as its first argument.
+**Narrowing arrives through the declared `| limit name <name>` pipe operation.**
+`registerRejectASNPipeFilters` (`register_command.go`) registers `limit` with
+`Keys: []string{"name"}` on `show bgp reject-asn` and an empty filter floor on
+`show bgp reject-asn known transit-free`. `partitionPipeChain` validates `<key>
+<val>` before dispatch and delivers the declared operation in
+`ValidatedArgs.PipeOperations()` / `ExecuteCommandInput.Pipe`;
+`forwardShowRejectASN` refuses stray positional tokens and forwards to the
+plugin process, where `showRejectASN` extracts the requested list name from the
+pipe list.
 
 ## The counter
 

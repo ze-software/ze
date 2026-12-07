@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config"
 	l2tppkg "github.com/ze-software/ze/internal/component/l2tp"
@@ -124,6 +125,14 @@ func TestHandlerSubsystemDownReturnsStatusError(t *testing.T) {
 	require.Contains(t, resp.Error, "not running")
 }
 
+// limitIDArgs builds ValidatedArgs carrying a `| limit id <id>` pipe operation
+// beside optional read qualifiers.
+func limitIDArgs(id string, tokens ...string) command.ValidatedArgs {
+	return commandtest.Args(tokens...).WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyID, id}},
+	})
+}
+
 // VALIDATES: AC-8 handler returns detail JSON for a known tunnel.
 func TestHandleTunnelReturnsDetail(t *testing.T) {
 	publishFake(t, &fakeService{
@@ -142,7 +151,7 @@ func TestHandleTunnelReturnsDetail(t *testing.T) {
 		},
 	})
 
-	resp, err := handleTunnel(nil, commandtest.Args("100"))
+	resp, err := handleTunnel(nil, limitIDArgs("100"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	var got map[string]any
@@ -156,7 +165,7 @@ func TestHandleTunnelReturnsDetail(t *testing.T) {
 func TestHandleTunnelUnknownIDErrors(t *testing.T) {
 	publishFake(t, &fakeService{})
 
-	resp, err := handleTunnel(nil, commandtest.Args("999"))
+	resp, err := handleTunnel(nil, limitIDArgs("999"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
 	require.Contains(t, resp.Error, "999")
@@ -316,7 +325,7 @@ func TestSessionJSONMRUAndAuthMethod(t *testing.T) {
 				},
 				captured: cqmCommandCapture{snapshot: ss},
 			})
-			detail, err := handleSession(nil, commandtest.Args("42"))
+			detail, err := handleSession(nil, limitIDArgs("42"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -379,7 +388,7 @@ func TestSessionJSONInterfaceMTU(t *testing.T) {
 				},
 				captured: cqmCommandCapture{snapshot: ss},
 			})
-			detail, err := handleSession(nil, commandtest.Args("42"))
+			detail, err := handleSession(nil, limitIDArgs("42"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -549,7 +558,7 @@ func TestSessionJSONRelayRealmFields(t *testing.T) {
 	}
 }
 
-// TestSessionJSONProxyLCPOutcome proves `show l2tp session id <id>` carries
+// TestSessionJSONProxyLCPOutcome proves `show l2tp session | limit id <id>` carries
 // the `proxy-lcp` key: the snapshot's accepted, renegotiated or none, and null
 // before LCP first opened.
 //
@@ -566,4 +575,123 @@ func TestSessionJSONProxyLCPOutcome(t *testing.T) {
 	v, ok := m["proxy-lcp"]
 	require.True(t, ok, "proxy-lcp key present before LCP opens")
 	require.Nil(t, v, "proxy-lcp is null before LCP opens")
+}
+
+// TestClassKDisplayCommandsLimitByKey proves the five converted L2TP display
+// commands declare `| limit id <id>` without leaking onto child or action
+// commands, enforce bare/narrowed/retired rules, and format ambiguous read
+// candidates using `| limit id`.
+//
+// VALIDATES: Class K nodes #2-#6 (`show l2tp tunnel`, `show l2tp session`,
+// `show l2tp session history`, `show l2tp session traffic`, `show l2tp observer`).
+// PREVENTS: pipe filter leakage onto `show l2tp tunnel history` / `show l2tp observer all`
+// or action commands, or silent acceptance of retired `id <n>` positional paths.
+func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+	converted := []string{
+		cmdShowL2TPTunnel,
+		cmdShowL2TPSession,
+		cmdShowL2TPSessionHistory,
+		cmdShowL2TPSessionTraffic,
+		cmdShowL2TPObserver,
+	}
+	for _, path := range converted {
+		filters := command.PipeFiltersForCommand(path)
+		require.Len(t, filters, 1, "expected exactly one pipe filter on %s", path)
+		require.Equal(t, pipeOpLimit, filters[0].Name, path)
+		require.Equal(t, command.ArgText, filters[0].Argument, path)
+		require.Equal(t, []string{limitKeyID}, filters[0].Keys, path)
+	}
+
+	unconverted := []string{
+		cmdShowL2TPTunnelHistory,
+		cmdShowL2TPObserverAll,
+		"show l2tp tunnels",
+		"show l2tp sessions",
+		"clear l2tp tunnel id",
+		"clear l2tp session id",
+		"request l2tp outgoing-call remote called",
+	}
+	for _, path := range unconverted {
+		require.Empty(t, command.PipeFiltersForCommand(path), "unexpected pipe filter leaked onto %s", path)
+	}
+
+	t.Run("bare single-item commands refuse naming limit id fix", func(t *testing.T) {
+		publishFake(t, &fakeService{})
+		for _, tc := range []struct {
+			name    string
+			handler pluginserver.Handler
+			wantFix string
+		}{
+			{name: "tunnel", handler: handleTunnel, wantFix: fixShowL2TPTunnel},
+			{name: "session", handler: handleSession, wantFix: fixShowL2TPSession},
+			{name: "session-history", handler: handleSessionHistory, wantFix: fixShowL2TPSessionHistory},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				resp, err := tc.handler(nil, commandtest.Args())
+				require.NoError(t, err)
+				require.Equal(t, plugin.StatusError, resp.Status)
+				require.Contains(t, resp.Error, "fix: "+tc.wantFix)
+			})
+		}
+	})
+
+	t.Run("retired path selectors are refused", func(t *testing.T) {
+		publishFake(t, &fakeService{})
+		for _, tc := range []struct {
+			name    string
+			handler pluginserver.Handler
+			tokens  []string
+		}{
+			{name: "tunnel", handler: handleTunnel, tokens: []string{"id", "100"}},
+			{name: "session", handler: handleSession, tokens: []string{"id", "7"}},
+			{name: "session-history", handler: handleSessionHistory, tokens: []string{"id", "7"}},
+			{name: "session-traffic", handler: handleSessionTraffic, tokens: []string{"id", "7"}},
+			{name: "observer", handler: handleObserver, tokens: []string{"id", "7"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				resp, err := tc.handler(nil, commandtest.Args(tc.tokens...))
+				require.NoError(t, err)
+				require.Equal(t, plugin.StatusError, resp.Status)
+			})
+		}
+	})
+
+	t.Run("multiple limit id values are refused", func(t *testing.T) {
+		publishFake(t, &fakeService{})
+		multi := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyID, "1"}},
+			{Name: pipeOpLimit, Args: []string{limitKeyID, "2"}},
+		})
+		for _, handler := range []pluginserver.Handler{
+			handleTunnel,
+			handleSession,
+			handleSessionHistory,
+			handleSessionTraffic,
+			handleObserver,
+		} {
+			resp, err := handler(nil, multi)
+			require.NoError(t, err)
+			require.Equal(t, plugin.StatusError, resp.Status)
+			require.Contains(t, resp.Error, "multiple L2TP IDs")
+		}
+	})
+
+	t.Run("ambiguous read candidate formats pipe limit while clear keeps path selector", func(t *testing.T) {
+		birth, err := subscriberid.ParseL2TPBirth("l2tp-00000000000000000000000000001917")
+		require.NoError(t, err)
+		snap := &l2tppkg.SessionSnapshot{
+			LocalSID:       7,
+			TunnelLocalTID: 17,
+			Listener:       netip.MustParseAddrPort("127.0.0.1:1917"),
+			Birth:          birth,
+		}
+		require.Equal(t,
+			"show l2tp session tunnel-id 17 listener 127.0.0.1:1917 expected-id l2tp-00000000000000000000000000001917 | limit id 7",
+			sessionCandidateCommand("show", snap),
+		)
+		require.Equal(t,
+			"clear l2tp session id 7 tunnel-id 17 listener 127.0.0.1:1917 expected-id l2tp-00000000000000000000000000001917",
+			sessionCandidateCommand("clear", snap),
+		)
+	})
 }

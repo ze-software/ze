@@ -219,7 +219,7 @@ alone (`GetLink`), as are the MTU and admin state the undo puts back: a failed
 address read cannot make a present device read as absent. Only the backend's
 "no such device" answer is absence: a link read that fails (a socket that does
 not open, ENOBUFS, a dump interrupted on every retry) fails the commit, naming
-the device and `ze show interface <name>`, rather than reading as absent and
+the device and `ze show interface | limit name <name> | extensive`, rather than reading as absent and
 creating a present device again. A device that existed is kept,
 and the undo of a failed apply leaves it in place. A create that fails for a
 device that did not exist fails the commit, even when the backend left a
@@ -253,7 +253,7 @@ a backend that does not report a setting (the VPP backend reports no STP state,
 no QoS maps, and no WireGuard fwmark or preshared key) keeps writing it. A
 failed read of a device's link state is logged at warning and raised on the
 report bus under `doctor-iface-state-unread`, so `show doctor` names the
-device, the backend's answer and `ze show interface name <device> detail`; a
+device, the backend's answer and `ze show interface | limit name <device> | extensive`; a
 later apply whose read of that device answers clears it. A failed read of a
 WireGuard device's keys and peers is raised the same way under the subject
 `<device> wireguard`, so the link read of the same device does not clear it.

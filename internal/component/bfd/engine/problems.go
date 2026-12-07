@@ -358,7 +358,7 @@ func expireQuietWarnings(entry *sessionEntry, now time.Time) {
 func sendFailedFix(key api.Key) string {
 	var fix textbuf.Buffer
 	if key.Interface != "" {
-		fix.Reset().Str("ze show interface name ").Str(key.Interface).Str(" detail")
+		fix.Reset().Str("ze show interface | limit name ").Str(key.Interface).Str(" | extensive")
 		return fix.String()
 	}
 	fix.Reset().Str("ze show bfd session address ").Addr(key.Peer)

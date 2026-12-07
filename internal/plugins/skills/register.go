@@ -26,11 +26,17 @@ func init() {
 		Mode: modeOffline,
 	}, render)
 	command.MustRegisterLocalData("show skill", showSkill, registry.Meta{
-		ShortHelp: "Fetch one bundled agent skill by name.",
+		ShortHelp: "Fetch one bundled agent skill narrowed with | limit name <name>.",
 		Description: "The skill is printed in its short form, or in full with examples and patterns. " +
-			"show skills lists the names.",
+			"Select the skill with | limit name <name>; show skills lists the names.",
 		Mode: modeOffline,
 	}, render)
+	command.RegisterPipeFilters([]string{cmdShowSkill}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Select one bundled agent skill by name",
+		Argument:    command.ArgText,
+		Keys:        []string{leafName},
+	})
 
 	// The agent setup commands are plain local commands, not local-data ones:
 	// a person sets their agent up at a shell, where the handler reaches their

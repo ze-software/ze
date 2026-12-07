@@ -111,7 +111,7 @@ func serverTLSMaterial(certificates map[string]*CertificateEntry, name string) (
 
 // chainPEM concatenates the leaf certificate and every stored intermediate into
 // one PEM document, leaf first. Same shape as certBundlePEM's certificate half
-// (show.go), which is what `show pki certificate name <n> bundle pem` prints.
+// (show.go), which is what `show pki certificate bundle pem confirm | limit name <n>` prints.
 func chainPEM(entry *CertificateEntry) []byte {
 	out := pem.EncodeToMemory(&pem.Block{Type: pemBlockCertificate, Bytes: entry.Raw})
 	for _, inter := range entry.RawIntermediates {

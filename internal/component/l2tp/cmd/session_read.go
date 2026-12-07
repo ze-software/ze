@@ -95,37 +95,49 @@ func sessionSelectorCandidates(service l2tp.Service, selector l2tp.SessionSelect
 
 // sessionCandidateCommand is the qualified command that selects one listed
 // session by ID: its tunnel, its listener when known, and its Birth when valid.
+// Display reads narrow through `| limit id <sid>`, while destructive `clear`
+// keeps its mandatory path selector.
 func sessionCandidateCommand(verb string, session *l2tp.SessionSnapshot) string {
-	candidate := verb + " l2tp session id " + textbuf.StringUint16(session.LocalSID) +
-		" tunnel-id " + textbuf.StringUint16(session.TunnelLocalTID)
+	var tb textbuf.Buffer
+	if verb == "show" {
+		tb.Str("show l2tp session tunnel-id ").Uint16(session.TunnelLocalTID)
+		if session.Listener.IsValid() {
+			tb.Str(" listener ").Str(session.Listener.String())
+		}
+		if session.Birth.IsValid() {
+			tb.Str(" expected-id ").Str(session.Birth.String())
+		}
+		tb.Str(" | limit id ").Uint16(session.LocalSID)
+		return tb.String()
+	}
+	tb.Str(verb).Str(" l2tp session id ").Uint16(session.LocalSID).
+		Str(" tunnel-id ").Uint16(session.TunnelLocalTID)
 	if session.Listener.IsValid() {
-		candidate += " listener " + session.Listener.String()
+		tb.Str(" listener ").Str(session.Listener.String())
 	}
 	if session.Birth.IsValid() {
-		candidate += " expected-id " + session.Birth.String()
+		tb.Str(" expected-id ").Str(session.Birth.String())
 	}
-	return candidate
+	return tb.String()
 }
 
 // completeSessionRead offers only cold read qualifiers, using the same original
-// listener and ID inventories as guarded clear. No completion selects a target.
+// listener inventory as guarded clear. No completion selects a target.
 // Walks are bounded by completed tokens and the existing inventory.
 func completeSessionRead(server *pluginserver.Server, completed []string) []pluginserver.Completion {
-	if len(completed) == 0 {
-		return completeSessionTeardown(server, nil)
-	}
-	// SID occupies token zero; each complete selector consumes one pair.
-	// An even count ends at a keyword waiting for its value, regardless of
-	// whether an earlier listener value happens to spell another keyword.
-	if len(completed)%2 == 0 {
+	// Each complete qualifier consumes one keyword/value pair (`tunnel-id <tid>`,
+	// `listener <name>`, `expected-id <birth>`). An odd count ends at a keyword
+	// waiting for its value, regardless of whether an earlier listener value
+	// happens to spell another keyword.
+	if len(completed)%2 == 1 {
 		if completed[len(completed)-1] == argListener {
-			return completeSessionTeardown(server, completed)
+			return completeSessionTeardown(server, []string{"0", argListener})
 		}
 		return nil
 	}
-	candidates := completeSessionTeardown(server, completed[:1])
+	candidates := completeSessionTeardown(server, []string{"0"})
 	seen := make(map[string]bool, len(completed)/2)
-	for index := 1; index < len(completed); index += 2 {
+	for index := 0; index < len(completed); index += 2 {
 		seen[completed[index]] = true
 	}
 	selected := candidates[:0]

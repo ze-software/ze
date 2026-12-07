@@ -2,7 +2,7 @@
 //
 // Package cligrammar walks the compile-time YANG command tree (every built-in
 // command, including plugin -cmd modules) and checks each command against the
-// reverse-engineered grammar rules R1-R8
+// reverse-engineered grammar rules R1-R11
 // (internal/component/command/grammar), plus the static R3 check that no
 // `--flag` appears in any .yang file. Category-exempt commands (bridge /
 // wire-protocol / editor) are skipped and counted.
@@ -249,6 +249,9 @@ func Check(tree string, floor Floor, leRoots []string) (Result, error) {
 
 	result := Result{Exempt: map[string]int{}}
 	walk(commandTree, "", &result)
+	if result.DisplayCommandsChecked == 0 {
+		return Result{}, fmt.Errorf("the R10 scan checked 0 display commands under %s: the YANG command tree was not read", tree)
+	}
 	checkPositionConflicts(commandTree, &result)
 
 	flags, yangFiles, err := flagInYANG(tree)
@@ -388,6 +391,9 @@ func walk(node *command.Node, prefix string, result *Result) {
 				result.Exempt[category]++
 			} else {
 				result.Checked++
+				if grammar.IsCheckedDisplayNode(path, child) {
+					result.DisplayCommandsChecked++
+				}
 				result.Findings = append(result.Findings, grammar.CheckName(path)...)
 				result.Findings = append(result.Findings, grammar.CheckNode(path, child)...)
 			}

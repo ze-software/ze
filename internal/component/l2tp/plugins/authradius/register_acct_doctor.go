@@ -48,8 +48,8 @@ func init() {
 			"record of the same session that carries counters clears it, because the counters are " +
 			"cumulative. A missing baseline, a reading below it and an uncaptured network last for " +
 			"the session, and a Stop without counters stays until provider shutdown. Read the cause " +
-			"with `ze show warnings`, then inspect the named session with `ze show l2tp session id " +
-			"<id>` for an L2TP session or `ze show pppoe session id <sid>` for a PPPoE session.",
+			"with `ze show warnings`, then inspect the named session with `ze show l2tp session | limit id " +
+			"<id>` for an L2TP session or `ze show pppoe session | limit id <sid>` for a PPPoE session.",
 		Examples: []string{exampleShowDoctor, "ze show warnings", "ze " + acctCountersFix},
 	}); err != nil {
 		panic("BUG: RADIUS accounting counters diagnostic registration failed: " + err.Error())

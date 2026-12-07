@@ -194,7 +194,7 @@ func ddosFlowspecOrphanFlood(ctx context.Context, args []string) error {
 	pollCtx, cancel := context.WithTimeout(ctx, ddosFlowspecOrphanFloodBudget)
 	defer cancel()
 
-	command := "show data cat " + ddosFlowspecExitRecord
+	command := "show data cat | limit key " + ddosFlowspecExitRecord
 	want := ddosFlowspecExitVictim + "/32"
 	environment := os.Environ()
 	var last awaitAnswerRun

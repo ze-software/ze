@@ -67,7 +67,7 @@ def state(pid):
         "has show pki local-ca pem => \"pem\":" + json.dumps(root_a),
         "has show config running => \"location\":" + json.dumps(str(issuer_a)),
         config_check,
-        "has show env get ze.pid.file => \"current\":" + json.dumps(current),
+        "has show env get | limit name ze.pid.file => \"current\":" + json.dumps(current),
     ]
 
 steps = state(None) + [

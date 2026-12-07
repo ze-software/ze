@@ -161,7 +161,7 @@ func (l *lnsPolicyLab) Exec(ctx context.Context, peer string, args []string, env
 			if l.refused {
 				data = `[]`
 			}
-		case strings.Contains(command, "show l2tp session id 7"):
+		case strings.Contains(command, "show l2tp session | limit id 7"):
 			data = `{"local-sid":7,"username":"alice","assigned-addr":"10.100.0.2","mru":1492,"auth-method":"chap-md5"}`
 		default:
 			return interoplab.CommandResult{}, errors.New("unexpected daemon command: " + command)
@@ -211,7 +211,7 @@ func TestLNSPolicyCheckersReachDaemon(t *testing.T) {
 		if refused {
 			continue
 		}
-		for _, command := range []string{"show l2tp config", "show l2tp session id 7"} {
+		for _, command := range []string{"show l2tp config", "show l2tp session | limit id 7"} {
 			if !lnsRecordedCommand(lab.calls, command) {
 				t.Errorf("positive checker did not read daemon %s", command)
 			}

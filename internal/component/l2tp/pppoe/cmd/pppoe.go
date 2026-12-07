@@ -10,19 +10,26 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
-
-	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
-	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
 	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/yang" // register ze-pppoe-api.yang
+	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+const (
+	pipeOpLimit         = "limit"
+	limitKeyID          = "id"
+	cmdShowPPPoESession = "show pppoe session"
+	fixShowPPPoESession = "show pppoe session | limit id <id>"
 )
 
 var (
-	errPppoeMissingSessionIdArgument  = errors.New("pppoe: missing session-id argument")
-	errPppoeInvalidSessionId0Reserved = errors.New("pppoe: invalid session-id 0 (reserved by RFC 2516)")
+	errPppoeMissingSessionIDArgument  = errors.New("pppoe: missing session-id argument")
+	errPppoeInvalidSessionID0Reserved = errors.New("pppoe: invalid session-id 0 (reserved by RFC 2516)")
 )
 
 // serviceAbsence explains a PPPoE command that found pppoe.LookupService nil.
@@ -43,6 +50,15 @@ var serviceAbsence = pluginserver.SubsystemAbsence{
 
 func init() {
 	registerFleetSourcePPPoE()
+	command.RegisterPipeFilters(
+		[]string{cmdShowPPPoESession},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Narrow PPPoE session detail by local session ID",
+			Argument:    command.ArgText,
+			Keys:        []string{limitKeyID},
+		},
+	)
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-summary", Handler: handleSummary},
 		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-sessions", Handler: handleSessions},
@@ -80,18 +96,49 @@ func handleSessions(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (
 }
 
 func handleSession(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	sid, err := parseIDArg(args)
-	if err != nil {
-		return errResponse(err), nil
-	}
 	svc := pppoe.LookupService()
 	if svc == nil {
 		return serviceAbsence.Response(ctx), nil
 	}
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"unexpected positional arguments for show pppoe session",
+			"narrow by session ID with | limit id <id>",
+			fixShowPPPoESession,
+		)), nil
+	}
+	ids := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyID)
+	if len(ids) == 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"pppoe: session ID is required",
+			"specify a session ID with | limit id <id>, or list all sessions with show pppoe sessions",
+			fixShowPPPoESession,
+		)), nil
+	}
+	if len(ids) > 1 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"pppoe: multiple session IDs supplied",
+			"show pppoe session inspects one session at a time",
+			fixShowPPPoESession,
+		)), nil
+	}
+	sid, err := parseIDArg(ids[0])
+	if err != nil {
+		return plugin.OperatorErrorResponse(opererr.Wrap(
+			err,
+			"pppoe: invalid session ID",
+			"supply a decimal session ID between 1 and 65535",
+			fixShowPPPoESession,
+		)), nil
+	}
 	ss, ok := svc.LookupSession(sid)
 	if !ok {
-		return errResponse(fmt.Errorf("pppoe: no session with sid=%d", sid)), nil
+		var tb textbuf.Buffer
+		return plugin.OperatorErrorResponse(opererr.New(
+			tb.Str("pppoe: no session with sid=").Uint16(sid).String(),
+			"no active PPPoE session matches this session ID",
+			"show pppoe sessions",
+		)), nil
 	}
 	return jsonResponse("pppoe session", sessionJSON(&ss))
 }
@@ -162,24 +209,16 @@ func sessionJSON(s *pppoe.SessionSnapshot) map[string]any {
 	}
 }
 
-func parseIDArg(args []string) (uint16, error) {
-	var raw string
-	for _, a := range args {
-		if a == "" || strings.HasPrefix(a, "-") {
-			continue
-		}
-		raw = a
-		break
-	}
+func parseIDArg(raw string) (uint16, error) {
 	if raw == "" {
-		return 0, errPppoeMissingSessionIdArgument
+		return 0, errPppoeMissingSessionIDArgument
 	}
 	n, err := strconv.ParseUint(raw, 10, 16)
 	if err != nil {
 		return 0, fmt.Errorf("pppoe: invalid session-id %q: %w", raw, err)
 	}
 	if n == 0 {
-		return 0, errPppoeInvalidSessionId0Reserved
+		return 0, errPppoeInvalidSessionID0Reserved
 	}
 	return uint16(n), nil
 }
@@ -193,8 +232,4 @@ func jsonResponse(_ string, payload any) (*plugin.Response, error) {
 		return nil, err
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.RawJSON(data)}, nil
-}
-
-func errResponse(err error) *plugin.Response {
-	return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}
 }

@@ -137,7 +137,7 @@ func (lab *scaleSelectorReadLab) Exec(_ context.Context, peer string, args []str
 			row["rx-packets"] = uint64(0)
 		}
 		data = row
-	case strings.HasPrefix(command, "show l2tp session id "):
+	case strings.HasPrefix(command, "show l2tp session tunnel-id "):
 		data = lab.session
 	default:
 		return interoplab.CommandResult{}, fmt.Errorf("unexpected actual selector command %q", command)
@@ -160,7 +160,7 @@ func TestScaleSelectedViewsUseQualifiedDaemonCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, prefix := range []string{"show l2tp session ", "show l2tp session history ", "show l2tp observer ", "show l2tp session traffic "} {
-		wanted := prefix + `id 1 tunnel-id 101 listener "main listener"`
+		wanted := prefix + `tunnel-id 101 listener "main listener" | limit id 1`
 		found := false
 		for _, call := range lab.calls {
 			for _, argument := range call.arguments {
@@ -225,10 +225,10 @@ func TestScaleSelectedViewsAcceptMeasuredZeroDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	wanted := []string{
-		`show l2tp session id 1 tunnel-id 101 listener "main listener"`,
-		`show l2tp session history id 1 tunnel-id 101 listener "main listener"`,
-		`show l2tp observer id 1 tunnel-id 101 listener "main listener"`,
-		`show l2tp session traffic id 1 tunnel-id 101 listener "main listener"`,
+		`show l2tp session tunnel-id 101 listener "main listener" | limit id 1`,
+		`show l2tp session history tunnel-id 101 listener "main listener" | limit id 1`,
+		`show l2tp observer tunnel-id 101 listener "main listener" | limit id 1`,
+		`show l2tp session traffic tunnel-id 101 listener "main listener" | limit id 1`,
 	}
 	if len(lab.calls) != len(wanted) {
 		t.Fatalf("qualified reads: got %d calls, want %d", len(lab.calls), len(wanted))

@@ -2,15 +2,16 @@
 # bound, and one at the bound reaches the handler, on every dispatch route.
 # VALIDATES: RFC 7950 Section 9.4.4 on command arguments, through the real entry
 # point, for the three routes that call command.ValidateArgs:
-#   - the daemon route: `show metrics name` declares `length "1..128"` on its
-#     name leaf (internal/component/cmd/show/yang/ze-cli-show-cmd.yang). This
-#     config enables no telemetry, so the handler answers "metrics not
-#     available", which proves the dispatcher let the value through.
-#   - the in-process route: `show env get` declares the same bound
-#     (internal/plugins/env/yang/ze-env-cmd.yang) and is served by the CLI
-#     itself (command.ServeLocal). Its handler answers that no such variable
-#     exists, which proves the value was let through.
-#   - the verb route: `ze show env get` runs the plain local handler
+#   - the daemon route: `request plugin conformance` declares `length "1..128"`
+#     on its name leaf (internal/component/plugin/yang/ze-plugin-show-cmd.yang).
+#     This config declares no external bus endpoints, so the handler answers
+#     that the plugin is not accepted in the running configuration, which proves
+#     the dispatcher let the value through.
+#   - the in-process route: `show diagnostic` declares `length "1..64"` on its
+#     code leaf (internal/plugins/explain/yang/ze-explain-cmd.yang) and is served
+#     by the CLI itself (command.ServeLocal). Its handler answers that no such
+#     diagnostic code exists, which proves the value was let through.
+#   - the verb route: `ze show diagnostic` runs the plain local handler
 #     registry.RegisterLocalData builds, which never passes through ServeLocal.
 # PREVENTS: a declared length that constrains nothing. yangTypeToArgDef once
 # copied only the pattern into the argument definition, and neither local route
@@ -54,42 +55,42 @@ cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start length.conf:name=daemon:ready=Ze running.
 
 # Daemon route, 129 characters: one past the bound, refused before the handler.
-cmd=foreground:seq=3:exec=ze cli -c "show metrics name mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+cmd=foreground:seq=3:exec=ze cli -c "request plugin conformance mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
 expect=stderr:contains=is outside the accepted length (129 characters)
 expect=stderr:contains=accepts 1..128 characters
 expect=stderr:contains=<1..128 characters>
-reject=stderr:contains=metrics not available
+reject=stderr:contains=is not accepted in the running configuration
 
 # Daemon route, 128 characters: at the bound, the value reaches the handler.
-cmd=foreground:seq=4:exec=ze cli -c "show metrics name mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
-expect=stderr:contains=metrics not available
+cmd=foreground:seq=4:exec=ze cli -c "request plugin conformance mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+expect=stderr:contains=is not accepted in the running configuration
 reject=stderr:contains=out of range
 reject=stderr:contains=is outside the accepted length
 
-# In-process route, 129 characters: refused before the handler runs.
-cmd=foreground:seq=5:exec=ze cli -c "show env get mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
-expect=stderr:contains=is outside the accepted length (129 characters)
-expect=stderr:contains=accepts 1..128 characters
-expect=stderr:contains=<1..128 characters>
-reject=stderr:contains=no environment variable named
+# In-process route, 65 characters: refused before the handler runs.
+cmd=foreground:seq=5:exec=ze cli -c "show diagnostic mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+expect=stderr:contains=is outside the accepted length (65 characters)
+expect=stderr:contains=accepts 1..64 characters
+expect=stderr:contains=<1..64 characters>
+reject=stderr:contains=unknown diagnostic code:
 
-# In-process route, 128 characters: the value reaches the handler.
-cmd=foreground:seq=6:exec=ze cli -c "show env get mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
-expect=stderr:contains=no environment variable named
+# In-process route, 64 characters: the value reaches the handler.
+cmd=foreground:seq=6:exec=ze cli -c "show diagnostic mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+expect=stderr:contains=unknown diagnostic code:
 reject=stderr:contains=out of range
 reject=stderr:contains=is outside the accepted length
 
-# Verb route, `ze show env get`, 129 characters: the plain local handler
+# Verb route, `ze show diagnostic`, 65 characters: the plain local handler
 # registry.RegisterLocalData builds is refused before the handler runs too.
-cmd=foreground:seq=7:exec=ze show env get mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm
-expect=stderr:contains=is outside the accepted length (129 characters)
-expect=stderr:contains=accepts 1..128 characters
-expect=stderr:contains=<1..128 characters>
-reject=stderr:contains=no environment variable named
+cmd=foreground:seq=7:exec=ze show diagnostic mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm
+expect=stderr:contains=is outside the accepted length (65 characters)
+expect=stderr:contains=accepts 1..64 characters
+expect=stderr:contains=<1..64 characters>
+reject=stderr:contains=unknown diagnostic code:
 
-# Verb route, 128 characters: the value reaches the handler.
-cmd=foreground:seq=8:exec=ze show env get mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm
-expect=stderr:contains=no environment variable named
+# Verb route, 64 characters: the value reaches the handler.
+cmd=foreground:seq=8:exec=ze show diagnostic mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm
+expect=stderr:contains=unknown diagnostic code:
 reject=stderr:contains=out of range
 reject=stderr:contains=is outside the accepted length
 

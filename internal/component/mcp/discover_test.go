@@ -64,7 +64,7 @@ func TestServerDiscoverShape(t *testing.T) {
 	if instructions == "" {
 		t.Error("instructions missing or empty")
 	}
-	for _, want := range []string{"ze_reference", "ze_execute", "ze://triage", "show system triage", "show skill ze-diagnostics"} {
+	for _, want := range []string{"ze_reference", "ze_execute", "ze://triage", "show system triage", "show skill | limit name ze-diagnostics"} {
 		if !strings.Contains(instructions, want) {
 			t.Errorf("instructions = %q, missing %q", instructions, want)
 		}

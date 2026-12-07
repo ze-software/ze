@@ -1,12 +1,16 @@
 package cmd
 
 import (
+	"errors"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -25,7 +29,7 @@ import (
 // skipWithoutBackend skips when the response is the no-backend refusal.
 func skipWithoutBackend(t *testing.T, resp *plugin.Response) {
 	t.Helper()
-	if resp.Status == "error" && resp.Error == iface.ErrNoBackendLoaded.Error() {
+	if resp.Status == plugin.StatusError && strings.Contains(resp.Error, iface.ErrNoBackendLoaded.Error()) {
 		t.Skip("iface backend not available in test environment")
 	}
 }
@@ -35,20 +39,21 @@ func TestHandleShowInterface(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	skipWithoutBackend(t, resp)
-	assert.Equal(t, "done", resp.Status)
+	assert.Equal(t, plugin.StatusDone, resp.Status)
 }
 
 // TestHandleShowInterfaceRejectsStrayToken pins the bare handler's contract: it
-// owns the no-argument form only. Every keyword has its own wire method, so a
-// leftover token is a typo, not a subcommand, and must be refused with the usage
-// text rather than silently listing every interface.
+// owns the no-argument form only (narrowed through `| limit`). Every keyword
+// has its own wire method, so a leftover token is a typo or retired form and
+// must be refused with the pipe fix rather than silently listing every
+// interface.
 func TestHandleShowInterfaceRejectsStrayToken(t *testing.T) {
-	for _, arg := range []string{"lo", "brief", "errors", "type", "rate"} {
+	for _, arg := range []string{"lo", "brief", "errors", "type", "rate", "name"} {
 		resp, err := handleShowInterface(nil, commandtest.Args(arg))
 		require.NoError(t, err)
 		require.NotNil(t, resp)
-		assert.Equal(t, "error", resp.Status, "stray token %q must not be served", arg)
-		assert.Equal(t, usageShowInterface, resp.Error)
+		assert.Equal(t, plugin.StatusError, resp.Status, "stray token %q must not be served", arg)
+		assert.Contains(t, resp.Error, "| limit name")
 	}
 }
 
@@ -62,7 +67,7 @@ func TestHandleShowInterfaceBrief(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	skipWithoutBackend(t, resp)
-	require.Equal(t, "done", resp.Status)
+	require.Equal(t, plugin.StatusDone, resp.Status)
 
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok, "brief response should be a map, got %T", resp.Data)
@@ -81,33 +86,200 @@ func TestHandleShowInterfaceBrief(t *testing.T) {
 }
 
 // TestHandleShowInterfaceTypeNeedsAType checks the fail-closed half: with no
-// type token there is nothing to filter on, so the handler must refuse rather
-// than answer with the unfiltered list.
+// type value after `| limit type` (or retired positional `show interface type`),
+// the command is refused rather than answering with the unfiltered list.
 func TestHandleShowInterfaceTypeNeedsAType(t *testing.T) {
-	resp, err := handleShowInterfaceType(nil, commandtest.Args())
+	line, err := command.ReadDispatchLine("show interface | limit type")
+	require.NoError(t, err)
+	require.Error(t, line.ResidualRefusal())
+	assert.Contains(t, line.ResidualRefusal().Error(), "limit")
+
+	resp, err := handleShowInterface(nil, commandtest.Args("type"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
-	assert.Equal(t, "error", resp.Status)
-	assert.Equal(t, "usage: show interface type <type>", resp.Error)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "| limit type")
 }
 
-// TestHandleShowInterfaceTypeRejectsUnknown checks that an unmatched type is
-// refused and that the refusal derives the valid list from the running set
+// TestHandleShowInterfaceTypeRejectsUnknown checks that an unmatched `| limit type`
+// is refused and that the refusal derives the valid list from the running set
 // (ai/rules/evidence.md, derive never hardcode).
 func TestHandleShowInterfaceTypeRejectsUnknown(t *testing.T) {
 	all, err := handleShowInterface(nil, commandtest.Args())
 	require.NoError(t, err)
 	skipWithoutBackend(t, all)
 
-	resp, err := handleShowInterfaceType(nil, commandtest.Args("zz-not-an-interface-type"))
+	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyType, "zz-not-an-interface-type"}},
+	})
+	resp, err := handleShowInterface(nil, args)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
-	require.Equal(t, "error", resp.Status)
+	require.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "unknown interface type")
 	assert.True(t,
 		strings.Contains(resp.Error, "valid types:") ||
 			strings.Contains(resp.Error, "no interfaces have a classified type"),
 		"refusal must say what is valid, got %q", resp.Error)
+}
+
+type classKStubBackend struct {
+	iface.Backend
+	ifs []iface.InterfaceInfo
+}
+
+func (b *classKStubBackend) ListInterfaces() ([]iface.InterfaceInfo, error) {
+	return append([]iface.InterfaceInfo(nil), b.ifs...), nil
+}
+
+func (b *classKStubBackend) GetInterface(name string) (*iface.InterfaceInfo, error) {
+	for i := range b.ifs {
+		if b.ifs[i].Name == name {
+			info := b.ifs[i]
+			return &info, nil
+		}
+	}
+	return nil, errors.New("interface not found: " + name)
+}
+
+func (b *classKStubBackend) Close() error { return nil }
+
+var (
+	classKBackendOnce sync.Once
+	classKBackendStub *classKStubBackend
+)
+
+func installClassKStubBackend(t *testing.T, ifs []iface.InterfaceInfo) {
+	t.Helper()
+	const name = "class-k-limit-test"
+	classKBackendStub = &classKStubBackend{ifs: ifs}
+	classKBackendOnce.Do(func() {
+		if err := iface.RegisterBackend(name, func() (iface.Backend, error) {
+			return classKBackendStub, nil
+		}); err != nil {
+			panic("BUG: register test backend: " + err.Error())
+		}
+	})
+	prev := iface.ActiveBackendName()
+	require.NoError(t, iface.LoadBackend(name))
+	t.Cleanup(func() {
+		if prev == "" {
+			assert.NoError(t, iface.CloseBackend())
+			return
+		}
+		assert.NoError(t, iface.LoadBackend(prev))
+	})
+}
+
+// TestClassKDisplayCommandsLimitByKey proves `show interface` and `show interface counters`
+// register keyed `| limit` filters (and `| extensive` on `show interface` only),
+// isolate sibling subcommands from longest-prefix inheritance, answer all items bare,
+// narrow server-side by `name` and `type`, and refuse unknown keys and retired forms.
+//
+// VALIDATES: Class K nodes #19, #20, #21 (`show interface`, `show interface counters`).
+// PREVENTS: `extensive` or `type` leaking onto `show interface counters` or sibling commands.
+func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+	// 1. Pipe-filter declarations and inheritance isolation.
+	showFilters := command.PipeFiltersForCommand(cmdShowInterface)
+	require.Len(t, showFilters, 2)
+	assert.Equal(t, pipeOpExtensive, showFilters[0].Name)
+	assert.Equal(t, command.ArgNone, showFilters[0].Argument)
+	assert.Equal(t, pipeOpLimit, showFilters[1].Name)
+	assert.Equal(t, command.ArgText, showFilters[1].Argument)
+	assert.Equal(t, []string{fieldName, limitKeyType}, showFilters[1].Keys)
+
+	counterFilters := command.PipeFiltersForCommand(cmdShowInterfaceCounters)
+	require.Len(t, counterFilters, 1)
+	assert.Equal(t, pipeOpLimit, counterFilters[0].Name)
+	assert.Equal(t, command.ArgText, counterFilters[0].Argument)
+	assert.Equal(t, []string{fieldName}, counterFilters[0].Keys)
+
+	for _, sibling := range []string{
+		cmdShowInterfaceBrief,
+		cmdShowInterfaceErrors,
+		cmdShowInterfaceRate,
+		cmdShowInterfaceScan,
+		cmdShowInterfacePPPoEClient,
+		cmdShowInterfaceDelegatedPrefix,
+	} {
+		assert.Empty(t, command.PipeFiltersForCommand(sibling), "sibling %q must not inherit limit/extensive", sibling)
+	}
+
+	// 2. Partitioning accepts valid pipes and refuses leaked/unknown ones.
+	line, err := command.ReadDispatchLine("show interface | limit name eth0 | extensive")
+	require.NoError(t, err)
+	require.Len(t, line.DeclaredOperations(), 2)
+	assert.Equal(t, pipeOpLimit, line.DeclaredOperations()[0].Name)
+	assert.True(t, slices.Equal(line.DeclaredOperations()[0].Args, []string{fieldName, "eth0"}))
+	assert.Equal(t, pipeOpExtensive, line.DeclaredOperations()[1].Name)
+
+	badKeyLine, err := command.ReadDispatchLine("show interface | limit bogus eth0")
+	require.NoError(t, err)
+	require.Error(t, badKeyLine.ResidualRefusal())
+	badExtLine, err := command.ReadDispatchLine("show interface counters | extensive")
+	require.NoError(t, err)
+	require.Error(t, badExtLine.ResidualRefusal())
+	badTypeLine, err := command.ReadDispatchLine("show interface counters | limit type bridge")
+	require.NoError(t, err)
+	require.Error(t, badTypeLine.ResidualRefusal())
+
+	// 3. Handler behavior for bare, limit name, limit type, extensive, and counters.
+	installClassKStubBackend(t, []iface.InterfaceInfo{
+		{Name: "eth0", Index: 1, Type: "ethernet", State: "up", MTU: 1500, Stats: &iface.InterfaceStats{RxPackets: 10, TxPackets: 20}},
+		{Name: "br0", Index: 2, Type: "bridge", State: "up", MTU: 1500},
+	})
+
+	bareResp, err := handleShowInterface(nil, commandtest.Args())
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, bareResp.Status)
+	all, ok := bareResp.Data.(plugin.Slice[iface.InterfaceInfo])
+	require.True(t, ok)
+	assert.Len(t, all, 2)
+
+	nameExtResp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{fieldName, "eth0"}},
+		{Name: pipeOpExtensive},
+	}))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, nameExtResp.Status)
+	one, ok := nameExtResp.Data.(*iface.InterfaceInfo)
+	require.True(t, ok)
+	assert.Equal(t, "eth0", one.Name)
+
+	typeResp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyType, "bridge"}},
+	}))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, typeResp.Status)
+	typeMap, ok := typeResp.Data.(plugin.Map)
+	require.True(t, ok)
+	bridges, ok := typeMap[fieldInterfaces].([]iface.InterfaceInfo)
+	require.True(t, ok)
+	require.Len(t, bridges, 1)
+	assert.Equal(t, "br0", bridges[0].Name)
+
+	countersAllResp, err := handleShowInterfaceCounters(nil, commandtest.Args())
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, countersAllResp.Status)
+	countersAllMap, ok := countersAllResp.Data.(plugin.Map)
+	require.True(t, ok)
+	counterRows, ok := countersAllMap[fieldInterfaces].([]map[string]any)
+	require.True(t, ok)
+	assert.Len(t, counterRows, 2)
+
+	countersOneResp, err := handleShowInterfaceCounters(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{fieldName, "eth0"}},
+	}))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, countersOneResp.Status)
+	countersOneMap, ok := countersOneResp.Data.(plugin.Map)
+	require.True(t, ok)
+	assert.Equal(t, "eth0", countersOneMap[fieldName])
+
+	retiredCountersResp, err := handleShowInterfaceCounters(nil, commandtest.Args("eth0"))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, retiredCountersResp.Status)
+	assert.Contains(t, retiredCountersResp.Error, "| limit name")
 }
 
 // TestHandleShowInterfaceErrorsShape checks the errors view returns the wrapper

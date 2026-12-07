@@ -79,7 +79,7 @@ func TestLDPHelloSendFailureIsWarned(t *testing.T) {
 	if got := recordAttr(warn, "why"); !strings.Contains(got, "adjacency") {
 		t.Errorf("why = %q, want it to say the adjacencies expire", got)
 	}
-	if got := recordAttr(warn, "fix"); got != "ze show interface name eth0 detail" {
+	if got := recordAttr(warn, "fix"); got != "ze show interface | limit name eth0 | extensive" {
 		t.Errorf("fix = %q, want the interface's show command", got)
 	}
 	if recordAttr(warn, "error") == "" {

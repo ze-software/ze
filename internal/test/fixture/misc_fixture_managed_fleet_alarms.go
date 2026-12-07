@@ -37,7 +37,7 @@ const (
 	fleetAlarmCompFour           = "comp-4"
 	fleetAlarmSubjectCPU         = "cpu"
 	fleetAlarmShowPrefix         = "show fleet alarm"
-	fleetAlarmHistoryPrefix      = "show fleet alarm history device "
+	fleetAlarmHistoryPrefix      = "show fleet alarm history | limit name "
 	fleetAlarmOfflineDelaySec    = 5
 	fleetAlarmResourceCPUPct     = 80
 	fleetAlarmResourceDurSec     = 2
@@ -944,24 +944,24 @@ func verifyHistoryPagination(
 	device string,
 	full *pluginserver.AlarmHistoryPage,
 ) error {
-	firstPage, rawFirst, err := s.queryAlarmHistory(ctx, device, " | limit "+strconv.Itoa(fleetAlarmPageLimit))
+	firstPage, rawFirst, err := s.queryAlarmHistory(ctx, device, " | first "+strconv.Itoa(fleetAlarmPageLimit))
 	if err != nil {
 		return err
 	}
 	if len(firstPage.Events) != fleetAlarmPageLimit {
-		return fmt.Errorf("history limit %d returned %d events, want %d: %s",
+		return fmt.Errorf("history first %d returned %d events, want %d: %s",
 			fleetAlarmPageLimit, len(firstPage.Events), fleetAlarmPageLimit, rawFirst)
 	}
 	if !firstPage.HasMore {
-		return fmt.Errorf("history limit %d returned has-more=false for total=%d: %s",
+		return fmt.Errorf("history first %d returned has-more=false for total=%d: %s",
 			fleetAlarmPageLimit, firstPage.Total, rawFirst)
 	}
 	if firstPage.Cursor == "" {
-		return fmt.Errorf("history limit %d returned empty cursor with has-more=true: %s",
+		return fmt.Errorf("history first %d returned empty cursor with has-more=true: %s",
 			fleetAlarmPageLimit, rawFirst)
 	}
 	if firstPage.Total != full.Total {
-		return fmt.Errorf("history limit %d total=%d, want %d: %s",
+		return fmt.Errorf("history first %d total=%d, want %d: %s",
 			fleetAlarmPageLimit, firstPage.Total, full.Total, rawFirst)
 	}
 
@@ -970,7 +970,7 @@ func verifyHistoryPagination(
 	hasMore := firstPage.HasMore
 	for pageNum := 2; hasMore && pageNum <= fleetAlarmMaxPages; pageNum++ {
 		var pipes textbuf.Buffer
-		pipes.Str(" | limit ").Int(fleetAlarmPageLimit).Str(" | cursor ").Str(cursor)
+		pipes.Str(" | first ").Int(fleetAlarmPageLimit).Str(" | cursor ").Str(cursor)
 		nextPage, rawNext, qErr := s.queryAlarmHistory(ctx, device, pipes.String())
 		if qErr != nil {
 			return fmt.Errorf("history cursor page %d: %w", pageNum, qErr)

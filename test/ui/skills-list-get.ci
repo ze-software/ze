@@ -6,15 +6,15 @@ expect=exit:code=0
 expect=stdout:contains=ze
 expect=stdout:contains=ze-diagnostics
 
-cmd=foreground:seq=2:exec=ze show skill ze:exit=0
+cmd=foreground:seq=2:exec=ze cli -c "show skill | limit name ze":exit=0
 expect=exit:code=0
 expect=stdout:contains=ze
 
-cmd=foreground:seq=3:exec=ze show skill ze-diagnostics:exit=0
+cmd=foreground:seq=3:exec=ze cli -c "show skill | limit name ze-diagnostics":exit=0
 expect=exit:code=0
 expect=stdout:contains=diagnostic
 
-cmd=foreground:seq=4:exec=ze show skill ze --full:exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show skill --full | limit name ze":exit=0
 expect=exit:code=0
 expect=stdout:contains=ze
 

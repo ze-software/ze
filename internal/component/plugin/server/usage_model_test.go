@@ -124,12 +124,12 @@ func TestUsageRendersTheDeclaredValues(t *testing.T) {
 		// parent's description used to spell. The algorithm is a closed set the
 		// operator types one word of, which is a choice group and never a
 		// keyword-introduced value.
-		{"show pki certificate name", "show pki certificate name <name>"},
-		{"show pki certificate name pem", "show pki certificate name <name> pem"},
-		{"show pki certificate name bundle pem", "show pki certificate name <name> bundle pem confirm"},
+		{"show pki certificate", "show pki certificate"},
+		{"show pki certificate pem", "show pki certificate pem"},
+		{"show pki certificate bundle pem", "show pki certificate bundle pem confirm"},
 		{
-			"show pki certificate name fingerprint",
-			"show pki certificate name <name> fingerprint [sha256|sha384|sha512]",
+			"show pki certificate fingerprint",
+			"show pki certificate fingerprint [sha256|sha384|sha512]",
 		},
 	}
 
@@ -505,11 +505,10 @@ func TestModifierGroupsLeaveDispatchUntouched(t *testing.T) {
 			ownArgDefs: 0,
 		},
 		{
-			path:       "show pki certificate name fingerprint",
-			input:      "show pki certificate name device fingerprint sha512",
+			path:       "show pki certificate fingerprint",
+			input:      "show pki certificate fingerprint sha512",
 			args:       []string{"sha512"},
-			selectors:  map[string]string{"name": "device"},
-			ownArgDefs: 1,
+			ownArgDefs: 0,
 		},
 		{
 			// The one command whose groups are declared by ANOTHER module. The

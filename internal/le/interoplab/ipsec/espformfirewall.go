@@ -230,12 +230,12 @@ func espFirewallFinding(answer string) error {
 }
 
 // espFirewallDropped reads the drop-esp term's packet counter through
-// `show firewall ruleset espdrop | json`, which reads the kernel's rule counters
+// `show firewall ruleset | limit name espdrop | json`, which reads the kernel's rule counters
 // (handleShowFirewallRuleset, internal/plugins/firewall/nft/cmd_show.go). The
 // table holds one term of that name, so exactly one term row must carry it.
 func espFirewallDropped(ctx context.Context, lab *scenarioLab) (uint64, error) {
 	var tb textbuf.Buffer
-	command := tb.Str("show firewall ruleset ").Str(espFirewallTable).Str(" | json").String()
+	command := tb.Str("show firewall ruleset | limit name ").Str(espFirewallTable).Str(" | json").String()
 	answer, err := lab.zeCLI(ctx, command)
 	if err != nil {
 		return 0, err

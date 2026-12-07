@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -270,8 +271,7 @@ func TestErrorsFilterBySource(t *testing.T) {
 }
 
 // metricsQueryContext seeds the metrics registry with one counter vector and
-// returns the command context `show metrics name ze_test_filter_total` builds:
-// the metric name arrives as a selector, so args carry label filters only.
+// returns an empty command context; the metric name arrives via `| limit name`.
 //
 // The registry is package state, so the caller's cleanup clears it.
 func metricsQueryContext(t *testing.T) *pluginserver.CommandContext {
@@ -282,15 +282,26 @@ func metricsQueryContext(t *testing.T) *pluginserver.CommandContext {
 	series.With("p2").Inc()
 	registry.SetMetricsRegistry(reg)
 	t.Cleanup(func() { registry.SetMetricsRegistry(nil) })
-	return &pluginserver.CommandContext{Selectors: map[string]string{"name": "ze_test_filter_total"}}
+	return &pluginserver.CommandContext{}
+}
+
+func metricsLimitArgs(name string, args ...string) command.ValidatedArgs {
+	validated := commandtest.Args(args...)
+	if name == "" {
+		return validated
+	}
+	return validated.WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, name}},
+	})
 }
 
 // TestShowMetricsQueryRefusesAMalformedLabelFilter verifies a label group that
-// stops short of its value, and a token that opens no group at all, are both
-// refused with an error that states the form.
+// stops short of its value, and a token that opens no group at all (including
+// the retired `name <metric>` selector), are refused with an operator error
+// that states the form.
 //
-// VALIDATES: `show metrics name <name> label <key>` reports an error rather
-// than answering every series of the metric.
+// VALIDATES: `show metrics label <key> | limit name <name>` reports an error
+// rather than answering every series of the metric.
 // PREVENTS: the silent drop the `label=value` packing carried, where a token
 // with no `=` was skipped and the query answered as if no filter was asked
 // for (internal/component/cmd/show/show.go, handleShowMetricsQuery).
@@ -307,25 +318,26 @@ func TestShowMetricsQueryRefusesAMalformedLabelFilter(t *testing.T) {
 		{name: "second group short", args: []string{"label", "peer", "p1", "label", "family"}, want: "label needs a key and a value"},
 		{name: "token that opens no group", args: []string{"peer"}, want: `"peer" is not the label keyword`},
 		{name: "value where a keyword belongs", args: []string{"label", "peer", "p1", "p2"}, want: `"p2" is not the label keyword`},
+		{name: "retired name selector refused", args: []string{"name", "ze_test_filter_total"}, want: `"name" is not the label keyword`},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, err := handleShowMetricsQuery(ctx, commandtest.Args(tt.args...))
+			resp, err := handleShowMetricsQuery(ctx, metricsLimitArgs("ze_test_filter_total", tt.args...))
 			require.NoError(t, err)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
 			assert.Contains(t, resp.Error, tt.want)
-			assert.Contains(t, resp.Error, "show metrics name <name> [label <key> <value> ...]")
+			assert.Contains(t, resp.Error, metricsQueryForm)
 		})
 	}
 }
 
 // TestShowMetricsQueryFiltersSeriesByLabel verifies a two-token label group
-// selects the series whose label holds that value.
+// selects the series whose label holds that value when narrowed by `| limit name`.
 //
-// VALIDATES: `show metrics name ze_test_filter_total label peer p1` answers the
-// one series carrying peer="p1".
+// VALIDATES: `show metrics label peer p1 | limit name ze_test_filter_total`
+// answers the one series carrying peer="p1".
 // PREVENTS: a parse that accepts the tokens and then filters on nothing, which
 // would answer both series and read as success.
 func TestShowMetricsQueryFiltersSeriesByLabel(t *testing.T) {
@@ -344,14 +356,82 @@ func TestShowMetricsQueryFiltersSeriesByLabel(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, err := handleShowMetricsQuery(ctx, commandtest.Args(tt.args...))
+			resp, err := handleShowMetricsQuery(ctx, metricsLimitArgs("ze_test_filter_total", tt.args...))
 			require.NoError(t, err)
 			require.NotNil(t, resp)
 			require.Equal(t, plugin.StatusDone, resp.Status)
 			data, ok := resp.Data.(plugin.Map)
 			require.True(t, ok, "response data is %T, want plugin.Map", resp.Data)
+			assert.Equal(t, "ze_test_filter_total", data["metric"])
 			assert.Equal(t, tt.count, data[keyCount])
 		})
+	}
+}
+
+// TestShowMetricsQueryBareAndPipeBoundary verifies bare `show metrics` returns
+// all matching series across metrics, `| limit name <n>` narrows to one metric,
+// conflicting names and unknown pipe ops are refused, and sibling commands
+// under `show metrics` do not inherit the `limit` pipe filter.
+func TestShowMetricsQueryBareAndPipeBoundary(t *testing.T) {
+	reg := metrics.NewPrometheusRegistry()
+	first := reg.CounterVec("ze_test_filter_total", "First metric.", []string{"peer"})
+	first.With("p1").Inc()
+	first.With("p2").Inc()
+	second := reg.CounterVec("ze_test_other_total", "Second metric.", []string{"peer"})
+	second.With("p1").Inc()
+	registry.SetMetricsRegistry(reg)
+	t.Cleanup(func() { registry.SetMetricsRegistry(nil) })
+	ctx := &pluginserver.CommandContext{}
+
+	bareResp, err := handleShowMetricsQuery(ctx, commandtest.Args())
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, bareResp.Status)
+	bareData, ok := bareResp.Data.(plugin.Map)
+	require.True(t, ok)
+	assert.Equal(t, 3, bareData[keyCount])
+	_, hasMetric := bareData["metric"]
+	assert.False(t, hasMetric, "bare show metrics must omit single-metric field")
+
+	labeledResp, err := handleShowMetricsQuery(ctx, commandtest.Args("label", "peer", "p1"))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, labeledResp.Status)
+	labeledData, ok := labeledResp.Data.(plugin.Map)
+	require.True(t, ok)
+	assert.Equal(t, 2, labeledData[keyCount])
+
+	narrowResp, err := handleShowMetricsQuery(ctx, metricsLimitArgs("ze_test_other_total"))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, narrowResp.Status)
+	narrowData, ok := narrowResp.Data.(plugin.Map)
+	require.True(t, ok)
+	assert.Equal(t, "ze_test_other_total", narrowData["metric"])
+	assert.Equal(t, 1, narrowData[keyCount])
+
+	conflictArgs := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, "ze_test_filter_total"}},
+		{Name: pipeOpLimit, Args: []string{limitKeyName, "ze_test_other_total"}},
+	})
+	conflictResp, err := handleShowMetricsQuery(ctx, conflictArgs)
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, conflictResp.Status)
+	assert.Contains(t, conflictResp.Error, "conflicting metric names")
+
+	badOpResp, err := handleShowMetricsQuery(ctx, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: "other", Args: []string{"x"}},
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, badOpResp.Status)
+	assert.Contains(t, badOpResp.Error, "unknown pipe operation other")
+
+	for _, path := range []string{cmdShowMetrics, cmdShowMetricsLabel} {
+		filters := command.PipeFiltersForCommand(path)
+		require.Len(t, filters, 1, path)
+		assert.Equal(t, pipeOpLimit, filters[0].Name, path)
+		assert.Equal(t, command.ArgText, filters[0].Argument, path)
+		assert.Equal(t, []string{limitKeyName}, filters[0].Keys, path)
+	}
+	for _, sibling := range []string{"show metrics list", "show metrics values", "show metrics pool"} {
+		assert.Empty(t, command.PipeFiltersForCommand(sibling), "sibling %q must not inherit limit from show metrics", sibling)
 	}
 }
 

@@ -4,12 +4,14 @@ package cmd
 
 import (
 	"net"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/ike/crypto"
 	"github.com/ze-software/ze/internal/component/ike/engine"
@@ -196,7 +198,10 @@ func TestShowIPsecPeer_Found(t *testing.T) {
 		engine.SetActivePeersForTest(nil)
 	}()
 
-	resp, err := handleShowVPNIPsecPeer(nil, commandtest.Args("mgmt-peer"))
+	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{peerNameLeaf, "mgmt-peer"}},
+	})
+	resp, err := handleShowVPNIPsecPeer(nil, args)
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	data, ok := resp.Data.(plugin.Map)
@@ -208,24 +213,39 @@ func TestShowIPsecPeer_Found(t *testing.T) {
 }
 
 func TestShowIPsecPeer_MissingArg(t *testing.T) {
-	resp, err := handleShowVPNIPsecPeer(nil, commandtest.Args())
+	line, err := command.ReadDispatchLine("show vpn ipsec peer | limit name")
+	require.NoError(t, err)
+	require.Error(t, line.ResidualRefusal())
+	assert.Contains(t, line.ResidualRefusal().Error(), "limit")
+
+	resp, err := handleShowVPNIPsecPeer(nil, commandtest.Args("name", "mgmt-peer"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
-	msg := resp.Error
-	assert.Contains(t, msg, "usage")
+	assert.Contains(t, resp.Error, "| limit name")
 }
 
 func TestShowIPsecPeer_NoEngine(t *testing.T) {
 	engine.SetActiveTableForTest(nil)
-	resp, err := handleShowVPNIPsecPeer(nil, commandtest.Args("test-peer"))
+	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{peerNameLeaf, "test-peer"}},
+	})
+	resp, err := handleShowVPNIPsecPeer(nil, args)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "ipsec engine not running")
 }
 
 func TestShowIPsecPeer_InvalidName(t *testing.T) {
-	resp, err := handleShowVPNIPsecPeer(nil, commandtest.Args(""))
+	table := engine.NewSATable()
+	engine.SetActiveTableForTest(table)
+	defer engine.SetActiveTableForTest(nil)
+
+	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{peerNameLeaf, ""}},
+	})
+	resp, err := handleShowVPNIPsecPeer(nil, args)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -236,9 +256,57 @@ func TestShowIPsecPeer_NotFound(t *testing.T) {
 	engine.SetActiveTableForTest(table)
 	defer engine.SetActiveTableForTest(nil)
 
-	resp, err := handleShowVPNIPsecPeer(nil, commandtest.Args("nonexistent"))
+	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{peerNameLeaf, "nonexistent"}},
+	})
+	resp, err := handleShowVPNIPsecPeer(nil, args)
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	msg := resp.Error
 	assert.Contains(t, msg, "peer not found")
+}
+
+// VALIDATES: `show vpn ipsec peer` registers `| limit name <name>`, lists all
+// active peers bare, narrows server-side to one peer on `| limit name`, and
+// refuses unknown keys and retired positional forms.
+// PREVENTS: Class K display-selector regressions on IPsec peer display.
+func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+	filters := command.PipeFiltersForCommand(cmdShowVPNIPsecPeer)
+	require.Len(t, filters, 1)
+	assert.Equal(t, pipeOpLimit, filters[0].Name)
+	assert.Equal(t, command.ArgText, filters[0].Argument)
+	assert.Equal(t, []string{peerNameLeaf}, filters[0].Keys)
+
+	line, err := command.ReadDispatchLine("show vpn ipsec peer | limit name east")
+	require.NoError(t, err)
+	require.Len(t, line.DeclaredOperations(), 1)
+	assert.True(t, slices.Equal(line.DeclaredOperations()[0].Args, []string{peerNameLeaf, "east"}))
+
+	badLine, err := command.ReadDispatchLine("show vpn ipsec peer | limit bogus east")
+	require.NoError(t, err)
+	require.Error(t, badLine.ResidualRefusal())
+
+	table := engine.NewSATable()
+	for i, name := range []string{"west", "east"} {
+		sa := &engine.SA{PeerName: name, State: engine.StateEstablished}
+		sa.InitiatorSPI[0] = byte(i + 1)
+		require.True(t, table.Insert(sa))
+	}
+	engine.SetActiveTableForTest(table)
+	engine.SetActivePeersForTest(map[string]*engine.PeerSession{})
+	defer func() {
+		engine.SetActiveTableForTest(nil)
+		engine.SetActivePeersForTest(nil)
+	}()
+
+	bareResp, err := handleShowVPNIPsecPeer(nil, commandtest.Args())
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, bareResp.Status)
+	bareMap, ok := bareResp.Data.(plugin.Map)
+	require.True(t, ok)
+	peers, ok := bareMap["peers"].([]map[string]any)
+	require.True(t, ok)
+	require.Len(t, peers, 2)
+	assert.Equal(t, "east", peers[0]["peer-name"])
+	assert.Equal(t, "west", peers[1]["peer-name"])
 }

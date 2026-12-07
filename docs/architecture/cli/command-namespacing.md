@@ -274,12 +274,16 @@ Apply these tests in order. The first that answers yes places the token.
 
 | Test | Register | Form |
 |------|----------|------|
-| Does it change WHICH answer is produced: the object, the sub-section, the selector, the filter, the variant? | Command grammar | bare keyword, declared in YANG or a `CommandDecl` |
-| Does it change how an answer already in hand is rendered or reduced? | Pipe operator | `\| json`, `\| count`, `\| match` |
+| Does it name the command's subject, sub-section, action selector (`request peer <sel> teardown`, `clear interface name <n> counters`), or computation input (`show route lookup <ip>`, `show bgp family <afi> <safi>`)? | Command grammar | bare keyword, declared in YANG or a `CommandDecl` |
+| Does it narrow a display command's answer, extend its detail server-side, or render/reduce the answer? | Pipe operator | `\| limit <key> <val>`, `\| extensive`, `\| summary`, `\| json`, `\| count`, `\| match` |
 | Does it change how this process STARTS, before any command exists? Which config, daemon, credentials, plugins, listener or colors | Process option | `--flag` |
 
-A filter names part of the question, so it is the first register and never the
-third: `show bgp neighbor ipv6`, not `--family ipv6`.
+A subject filter or computation input belongs to Command grammar, while display
+narrowing (`| limit <key> <val>`) and server-side detail extension
+(`| extensive`) belong to the Pipe operator register (matching
+[`docs/architecture/api/commands.md`](../api/commands.md)). Neither belongs to
+Process options: `show bgp family ipv6 unicast` or `show interface | limit name
+eth0`, never `--family ipv6` or `--name eth0`.
 
 ### What a `--flag` is never
 

@@ -218,7 +218,7 @@ func TestApplyReportsAStateItCannotRead(t *testing.T) {
 	require.Len(t, warnings, 1, "one warning per device, however many steps read it")
 	assert.Equal(t, "eth1", warnings[0].Subject)
 	assert.Equal(t, report.SeverityWarning, warnings[0].Severity)
-	assert.Equal(t, "ze show interface name eth1 detail", warnings[0].Fix)
+	assert.Equal(t, "ze show interface | limit name eth1 | extensive", warnings[0].Fix)
 	assert.Contains(t, warnings[0].Message, "interface eth1")
 	assert.Contains(t, warnings[0].Message, "link read failed", "the backend's answer is the cause")
 

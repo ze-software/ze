@@ -253,7 +253,7 @@ var ospfDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeOSPFInterfaceAddressesUnavailable,
 		Title:       "OSPF interface IPv4 addresses unavailable",
-		Description: "A running OSPF interface's address inventory could not be read. OSPF preserves the area's existing self-LSAs until a complete read succeeds. Inspect the interface with ze show interface name <name> detail and resolve the address-read error it reports.",
+		Description: "A running OSPF interface's address inventory could not be read. OSPF preserves the area's existing self-LSAs until a complete read succeeds. Inspect the interface with ze show interface | limit name <name> | extensive and resolve the address-read error it reports.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-ospf-interface-addresses-unavailable"},
 	},
 	{

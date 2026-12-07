@@ -387,7 +387,7 @@ func fixture06DNSCacheShow(ctx context.Context, p *sdk.Plugin) error {
 		keys    []string
 	}{
 		{"show dns cache list", []string{fieldCount, fieldEntries}},
-		{"show dns cache record localhost", []string{fieldCount, fieldEntries, "filter"}},
+		{"show dns cache record | limit name localhost", []string{fieldCount, fieldEntries, "filter", "pipe"}},
 	} {
 		data, shapeErr := checkShape(test.command, test.keys)
 		if shapeErr != nil {
@@ -399,7 +399,7 @@ func fixture06DNSCacheShow(ctx context.Context, p *sdk.Plugin) error {
 		if _, ok := data["entries"].([]any); !ok {
 			return fmt.Errorf("%s: entries=%v, want list", test.command, data["entries"])
 		}
-		if test.command == "show dns cache record localhost" && data["filter"] != "localhost" {
+		if test.command == "show dns cache record | limit name localhost" && data["filter"] != "localhost" {
 			return fmt.Errorf("%s: filter=%v", test.command, data["filter"])
 		}
 	}

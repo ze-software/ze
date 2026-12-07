@@ -63,11 +63,11 @@ func plugin15SubscriberSummary(ctx context.Context, p *sdk.Plugin) error {
 	if len(sessions) != 0 {
 		return fmt.Errorf("show subscriber sessions=%d want 0", len(sessions))
 	}
-	missing := plugin15Dispatch(ctx, p, "show subscriber id detail")
+	missing := plugin15Dispatch(ctx, p, "show subscriber | limit id | extensive")
 	if missing.status != statusError {
-		return fmt.Errorf("show subscriber id detail (no id): expected rejection")
+		return fmt.Errorf("show subscriber | limit id | extensive (no id): expected rejection")
 	}
-	unknown := plugin15Dispatch(ctx, p, "show subscriber id nonexistent-id detail")
+	unknown := plugin15Dispatch(ctx, p, "show subscriber | limit id nonexistent-id | extensive")
 	if unknown.status != statusError {
 		return fmt.Errorf("show subscriber detail nonexistent-id: expected status=error got %q", unknown.status)
 	}

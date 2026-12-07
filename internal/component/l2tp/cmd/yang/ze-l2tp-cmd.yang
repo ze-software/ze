@@ -40,11 +40,25 @@ module ze-l2tp-cmd {
         description "CLI string qualifiers for selecting one original session without numeric-identifier ambiguity.";
         leaf tunnel-id {
             type string;
+            ze:keyword-only;
             description "Restrict selection to the local tunnel carrying the original session.
 A session ID shared by several tunnels requires this qualifier.";
             ze:help "Original local tunnel ID.";
         }
-        uses l2tpapi:session-read-common-qualifiers;
+        leaf listener {
+            type string { length "1..253"; }
+            ze:keyword-only;
+            description "Configured listener name or bound IP:port from the listener inventory.
+Equal session and tunnel IDs on different listeners require this qualifier.";
+            ze:help "Configured listener name or bound IP:port.";
+        }
+        leaf expected-id {
+            type string { length "37"; pattern 'l2tp-[0-9a-f]{32}'; }
+            ze:keyword-only;
+            description "Require the displayed immutable original reference. An ended
+original refuses instead of selecting a replacement with the same numeric IDs.";
+            ze:help "Require the displayed immutable session reference.";
+        }
     }
 
     // -----------------------------------------------------------------
@@ -80,26 +94,13 @@ session count, and uptime.";
 
             container tunnel {
                 config false;
-                description "It takes a single tunnel and prints everything the daemon holds for it, including
-                             the sessions it carries.";
-                ze:help "Show full detail for one L2TP tunnel.";
-
-                container id {
-                    config false;
-                    ze:command "ze-l2tp:tunnel";
-                    ze:rpc "ze-l2tp-api:tunnel";
-                    description "Pass the local tunnel ID. Returns control channel
-state, peer endpoint, hello interval, and all assigned sessions.";
-                    ze:help "Show full detail for one L2TP tunnel.";
-                    leaf id {
-                        type string;
-                        mandatory true;
-                        description "The decimal local tunnel ID from the show l2tp tunnel table. Zero is
-refused because RFC 2661 reserves it, and an unknown ID is refused with 'no tunnel with
+                ze:command "ze-l2tp:tunnel";
+                ze:rpc "ze-l2tp-api:tunnel";
+                description "Narrow by local tunnel ID with '| limit id <id>'. Returns control channel
+state, peer endpoint, hello interval, and all assigned sessions. Zero is refused
+because RFC 2661 reserves it, and an unknown ID is refused with 'no tunnel with
 local-tid'.";
-                        ze:help "Local tunnel ID.";
-                    }
-                }
+                ze:help "Show full detail for one L2TP tunnel (narrow with | limit id <id>).";
 
                 container history {
                     config false;
@@ -123,73 +124,34 @@ subscriber login, and uptime.";
 
             container session {
                 config false;
-                description "It takes a single session and prints everything the daemon holds for it. The list
-                             of sessions is show l2tp session with no identifier.";
-                ze:help "Show full detail for one L2TP session.";
-
-                container id {
-                    config false;
-                    ze:command "ze-l2tp:session";
-                    ze:rpc "ze-l2tp-api:session";
-                    description "Capture one original by session ID, with tunnel-id and listener
-qualifiers when the ID is shared. Returns its PPP state and assigned addresses.";
-                    ze:help "Show full detail for one L2TP session.";
-                    leaf id {
-                        type string;
-                        mandatory true;
-                        description "The decimal local session ID from the show l2tp session table. Zero is
-refused because RFC 2661 reserves it, and an unknown ID is refused with 'no session with
-local-sid'.";
-                        ze:help "Local session ID.";
-                    }
-                    uses session-read-cli-qualifiers;
-                }
+                ze:command "ze-l2tp:session";
+                ze:rpc "ze-l2tp-api:session";
+                description "Capture one original by session ID with '| limit id <id>', adding
+tunnel-id, listener, or expected-id qualifiers when the ID is shared. Returns
+its PPP state and assigned addresses. List all sessions with show l2tp sessions.";
+                ze:help "Show full detail for one L2TP session (narrow with | limit id <id>).";
+                uses session-read-cli-qualifiers;
 
                 container history {
                     config false;
-                    description "Timestamped FSM entries for session establishment.
-Use this when a subscriber's session fails to come up.";
-                    ze:help "Show state transitions for a session over time.";
-                    container id {
-                        config false;
-                        ze:command "ze-l2tp:session-history";
-                        ze:rpc "ze-l2tp-api:session-history";
-                        description "Read the transition history of one captured original.
-Qualify an ambiguous session ID with tunnel-id and listener.";
-                        ze:help "Select one original session's transitions.";
-                        leaf id {
-                            type string;
-                            mandatory true;
-                            description "The local session ID whose original FSM history is wanted.";
-                            ze:help "Local session ID.";
-                        }
-                        uses session-read-cli-qualifiers;
-                    }
+                    ze:command "ze-l2tp:session-history";
+                    ze:rpc "ze-l2tp-api:session-history";
+                    description "Read the timestamped FSM transition history of one captured
+original selected with '| limit id <id>'. Qualify an ambiguous session ID with
+tunnel-id and listener.";
+                    ze:help "Show state transitions for one L2TP session (narrow with | limit id <id>).";
+                    uses session-read-cli-qualifiers;
                 }
 
                 container traffic {
                     config false;
                     ze:command "ze-l2tp:session-traffic";
                     ze:rpc "ze-l2tp-api:session-traffic";
-                    description "Returns byte and packet counts, error counters, and
-current rates. Compare with CQM data to get the full picture of subscriber
-health.";
-                    ze:help "Show traffic counters for a subscriber's PPP interface.";
-                    container id {
-                        config false;
-                        ze:command "ze-l2tp:session-traffic";
-                        ze:rpc "ze-l2tp-api:session-traffic";
-                        description "Read counters from one captured original PPP control.
-Qualify an ambiguous session ID with tunnel-id and listener.";
-                        ze:help "Select one original session's traffic counters.";
-                        leaf id {
-                            type string;
-                            mandatory true;
-                            description "The local session ID whose original counters are wanted.";
-                            ze:help "Local session ID.";
-                        }
-                        uses session-read-cli-qualifiers;
-                    }
+                    description "Returns byte and packet counts, error counters, and current
+rates for all current sessions, or for one captured original PPP control when
+narrowed with '| limit id <id>' and optional tunnel-id/listener qualifiers.";
+                    ze:help "Show traffic counters for subscriber PPP interfaces (narrow with | limit id <id>).";
+                    uses session-read-cli-qualifiers;
                 }
             }
 
@@ -225,24 +187,11 @@ overrides. Confirms what the daemon uses.";
                 config false;
                 ze:command "ze-l2tp:observer";
                 ze:rpc "ze-l2tp-api:observer";
-                description "Returns the event ring buffer for one session ID or
-'all'. Use it to find why a session failed to establish.";
-                ze:help "Show recent events for a session (debug aid).";
-                container id {
-                    config false;
-                    ze:command "ze-l2tp:observer";
-                    ze:rpc "ze-l2tp-api:observer";
-                    description "Read the bounded event ring of one captured original.
-Qualify a shared session ID with tunnel-id and listener.";
-                    ze:help "Select one original session's event history.";
-                    leaf id {
-                        type string;
-                        mandatory true;
-                        description "The local session ID whose original event ring is wanted.";
-                        ze:help "Local session ID.";
-                    }
-                    uses session-read-cli-qualifiers;
-                }
+                description "Returns the summary of all current event rings when run bare, or
+the bounded event ring of one captured original when narrowed with '| limit id <id>'
+and optional tunnel-id/listener qualifiers.";
+                ze:help "Show recent events for a session (narrow with | limit id <id>).";
+                uses session-read-cli-qualifiers;
                 container all {
                     config false;
                     ze:command "ze-l2tp:observer";

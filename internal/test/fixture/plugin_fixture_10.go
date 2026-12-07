@@ -815,7 +815,7 @@ func fixture10PKIExport(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := fixture10WaitEOR(ctx, plugin, "*", 100); err != nil {
 		return err
 	}
-	pem, err := fixture10PKIData(ctx, plugin, "show pki certificate name dev-1 pem", "pem")
+	pem, err := fixture10PKIData(ctx, plugin, "show pki certificate pem | limit name dev-1", "pem")
 	if err != nil {
 		return err
 	}
@@ -823,13 +823,13 @@ func fixture10PKIExport(ctx context.Context, plugin *sdk.Plugin) error {
 	if !strings.Contains(pemText, "BEGIN CERTIFICATE") || strings.Contains(pemText, "PRIVATE KEY") {
 		return fmt.Errorf("pem: certificate-only PEM contract failed")
 	}
-	if err := fixture10RequireBundleRefused(fixture10Call(ctx, plugin, "show pki certificate name dev-1 bundle pem"), "bundle-unconfirmed"); err != nil {
+	if err := fixture10RequireBundleRefused(fixture10Call(ctx, plugin, "show pki certificate bundle pem | limit name dev-1"), "bundle-unconfirmed"); err != nil {
 		return err
 	}
-	if err := fixture10RequireBundleRefused(fixture10Call(ctx, plugin, "show pki certificate name dev-1 bundle pem confirm"), "bundle-confirmed"); err != nil {
+	if err := fixture10RequireBundleRefused(fixture10Call(ctx, plugin, "show pki certificate bundle pem confirm | limit name dev-1"), "bundle-confirmed"); err != nil {
 		return err
 	}
-	fingerprint, err := fixture10PKIData(ctx, plugin, "show pki certificate name dev-1 fingerprint", "fingerprint")
+	fingerprint, err := fixture10PKIData(ctx, plugin, "show pki certificate fingerprint | limit name dev-1", "fingerprint")
 	if err != nil {
 		return err
 	}
@@ -837,14 +837,14 @@ func fixture10PKIExport(ctx context.Context, plugin *sdk.Plugin) error {
 	if fingerprint["algorithm"] != "sha256" || len(fp) != 95 || !strings.Contains(fp, ":") {
 		return fmt.Errorf("fingerprint: invalid sha256 fingerprint %q (%v)", fp, fingerprint["algorithm"])
 	}
-	ca, err := fixture10PKIData(ctx, plugin, "show pki certificate name test-ca pem", "ca-pem")
+	ca, err := fixture10PKIData(ctx, plugin, "show pki certificate pem | limit name test-ca", "ca-pem")
 	if err != nil {
 		return err
 	}
 	if !strings.Contains(fmt.Sprint(ca["pem"]), "BEGIN CERTIFICATE") {
 		return fmt.Errorf("ca-pem: missing certificate header")
 	}
-	if err := fixture10RequireBundleRefused(fixture10Call(ctx, plugin, "show pki certificate name test-ca bundle pem confirm"), "ca-bundle"); err != nil {
+	if err := fixture10RequireBundleRefused(fixture10Call(ctx, plugin, "show pki certificate bundle pem confirm | limit name test-ca"), "ca-bundle"); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: PKI PEM, fingerprint, CA, and external-plugin bundle refusal contracts held")

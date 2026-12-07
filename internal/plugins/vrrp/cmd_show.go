@@ -12,27 +12,41 @@
 package vrrp
 
 import (
-	"errors"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// errNoInterfaceSelector is returned when the interface view is asked for
-// without a name. The grammar requires `name <name>`, so this is a programmatic
-// caller's error, not an operator typo (the CLI would not dispatch without it).
-var errNoInterfaceSelector = errors.New("vrrp: show vrrp interface requires a selector: show vrrp interface name <interface>")
+const (
+	pipeOpLimit            = "limit"
+	fixShowVRRPInterface   = "show vrrp interface | limit name <interface>"
+	errMsgMissingVRRPIface = "vrrp: show vrrp interface requires a parent interface name"
+)
+
+// errNoInterfaceSelector is returned when `show vrrp interface` is called
+// without `| limit name <interface>`.
+var errNoInterfaceSelector = opererr.New(
+	errMsgMissingVRRPIface,
+	"use show vrrp for every virtual router, or narrow to one parent interface with | limit name",
+	fixShowVRRPInterface,
+)
 
 // errUnknownCommand names a command this plugin declared but does not answer,
 // which can only mean the CommandDecl list and this switch drifted apart.
-func errUnknownCommand(command string) error {
+func errUnknownCommand(cmdName string) error {
 	var tb textbuf.Buffer
-	return errors.New(tb.Str("vrrp: unknown command ").Quoted(command).String())
+	tb.Str("vrrp: unknown command ").Quoted(cmdName)
+	return opererr.New(
+		tb.String(),
+		"vrrp does not implement that command",
+		cmdShowVRRP,
+	)
 }
 
 // Command paths. These strings are the contract between the YANG `ze:command`
@@ -53,9 +67,16 @@ const (
 )
 
 func init() {
+	command.RegisterPipeFilters([]string{cmdShowVRRPInterface}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Select one parent interface by name",
+		Argument:    command.ArgText,
+		Keys:        []string{selectorKeyword},
+	})
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: wireShowVRRP, Handler: forwardNoArgs(cmdShowVRRP), PluginCommand: cmdShowVRRP},
-		pluginserver.RPCRegistration{WireMethod: wireShowVRRPInterface, Handler: forwardWithArgs(cmdShowVRRPInterface), PluginCommand: cmdShowVRRPInterface},
+		pluginserver.RPCRegistration{WireMethod: wireShowVRRPInterface, Handler: forwardShowInterface, PluginCommand: cmdShowVRRPInterface},
 		pluginserver.RPCRegistration{WireMethod: wireShowVRRPStatistics, Handler: forwardNoArgs(cmdShowVRRPStatistics), PluginCommand: cmdShowVRRPStatistics},
 		pluginserver.RPCRegistration{WireMethod: wireClearVRRPStats, Handler: forwardNoArgs(cmdClearVRRPStats), PluginCommand: cmdClearVRRPStats},
 	)
@@ -66,25 +87,29 @@ func init() {
 // silently ignoring them.
 func forwardNoArgs(pluginCommand string) pluginserver.Handler {
 	return func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-		args := validated.Tokens()
-		if len(args) > 0 {
-			var tb textbuf.Buffer
-			return &plugin.Response{
-				Status: plugin.StatusError,
-				Error:  tb.Str("unexpected argument; ").Str(pluginCommand).Str(" takes none").String(),
-			}, nil
+		if len(validated.Tokens()) > 0 {
+			return plugin.OperatorErrorResponse(opererr.New(
+				"unexpected argument on "+pluginCommand,
+				pluginCommand+" takes no arguments",
+				pluginCommand,
+			)), nil
 		}
 		return forward(ctx, pluginCommand, nil)
 	}
 }
 
-// forwardWithArgs proxies a command that carries a selector value
-// (`show vrrp interface name <name>`).
-func forwardWithArgs(pluginCommand string) pluginserver.Handler {
-	return func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-		args := validated.Tokens()
-		return forward(ctx, pluginCommand, args)
+// forwardShowInterface proxies `show vrrp interface` and its `| limit name`
+// pipe operation (carried automatically by ForwardToPlugin from
+// ctx.PipeOperations()), refusing retired positional tokens.
+func forwardShowInterface(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show vrrp interface: unexpected positional argument",
+			"select the parent interface through the limit pipe operation",
+			fixShowVRRPInterface,
+		)), nil
 	}
+	return forward(ctx, cmdShowVRRPInterface, nil)
 }
 
 // forward hands the command to this plugin's process.
@@ -92,12 +117,16 @@ func forwardWithArgs(pluginCommand string) pluginserver.Handler {
 // ForwardToPlugin, never Dispatch: dispatching the same command string would
 // route it back to this handler and recurse (the isis contract,
 // internal/plugins/isis/cmd_show.go:106-116).
-func forward(ctx *pluginserver.CommandContext, command string, args []string) (*plugin.Response, error) {
+func forward(ctx *pluginserver.CommandContext, cmdName string, args []string) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: "dispatcher unavailable"}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"vrrp: dispatcher unavailable",
+			"command context holds no dispatcher",
+			"ze show doctor",
+		)), nil
 	}
-	return d.ForwardToPlugin(ctx, command, args, ctx.PeerSelector())
+	return d.ForwardToPlugin(ctx, cmdName, args, ctx.PeerSelector())
 }
 
 // commandDecls are the commands this plugin answers (SDK Stage 1).
@@ -109,13 +138,7 @@ func commandDecls() []sdk.CommandDecl {
 		},
 		{
 			Name:      cmdShowVRRPInterface,
-			ShortHelp: "Show the virtual routers of one interface, named after the selector keyword.",
-			// The selector is MANDATORY: handleCommand answers
-			// errNoInterfaceSelector without it. Both catalogs publish these
-			// tokens verbatim as the invocation form (pluginUsage,
-			// cmd/ze/help_command.go), so leaving them off published
-			// `show vrrp interface` as a complete command.
-			Args: []string{selectorKeyword, "<interface>"},
+			ShortHelp: "Show the virtual routers of one parent interface, narrowed by | limit name <interface>.",
 		},
 		{
 			Name:      cmdShowVRRPStatistics,
@@ -129,13 +152,23 @@ func commandDecls() []sdk.CommandDecl {
 }
 
 // handleCommand answers one command from the engine side.
-func handleCommand(eng *engine, command string, args []string) (string, any, error) {
-	switch command {
+func handleCommand(eng *engine, cmdName string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
+	switch cmdName {
 	case cmdShowVRRP:
 		return rpc.StatusDone, map[string]any{"vrrp": eng.snapshots()}, nil
 
 	case cmdShowVRRPInterface:
-		name := selectorValue(args)
+		if len(args) > 0 {
+			return rpc.StatusError, nil, opererr.New(
+				"show vrrp interface: unexpected positional argument",
+				"select the parent interface through the limit pipe operation",
+				fixShowVRRPInterface,
+			)
+		}
+		name, err := limitInterfaceName(pipe)
+		if err != nil {
+			return rpc.StatusError, nil, err
+		}
 		if name == "" {
 			return rpc.StatusError, nil, errNoInterfaceSelector
 		}
@@ -149,35 +182,57 @@ func handleCommand(eng *engine, command string, args []string) (string, any, err
 		return rpc.StatusDone, map[string]any{"cleared": cleared}, nil
 
 	default:
-		return rpc.StatusError, nil, errUnknownCommand(command)
+		return rpc.StatusError, nil, errUnknownCommand(cmdName)
 	}
 }
 
-// selectorValue extracts the value after a `name` selector keyword.
-//
-// The grammar is `show vrrp interface name <name>` (ai/rules/cli.md:
-// a typed selector keyword before any free-form value), so the value is
-// whatever follows "name".
-func selectorValue(args []string) string {
-	for i, a := range args {
-		if a == selectorKeyword {
-			if i+1 < len(args) {
-				return args[i+1]
-			}
-			// `... name` with nothing after it is an incomplete command, NOT a
-			// request for an interface called "name". Falling through to the
-			// bare-value branch would resolve exactly that ambiguity the wrong
-			// way, which is what the typed-selector grammar exists to prevent.
-			return ""
+// limitInterfaceName extracts the single `| limit name <interface>` value from
+// pipe, refusing unsupported operations, unknown keys, empty values, or
+// repeated limit filters. Returns ("", nil) when no limit pipe was supplied.
+func limitInterfaceName(pipe []sdk.PipeOperation) (string, error) {
+	var wanted string
+	var found bool
+	for _, op := range pipe {
+		if !strings.EqualFold(op.Name, pipeOpLimit) {
+			return "", opererr.New(
+				"show vrrp interface: unsupported pipe operation "+op.Name,
+				"only limit name is supported on show vrrp interface",
+				fixShowVRRPInterface,
+			)
 		}
+		if len(op.Args) != 2 {
+			return "", opererr.New(
+				"show vrrp interface: limit requires key and value",
+				"provide limit name followed by a parent interface name",
+				fixShowVRRPInterface,
+			)
+		}
+		if !strings.EqualFold(op.Args[0], selectorKeyword) {
+			return "", opererr.New(
+				"show vrrp interface: unknown limit key "+op.Args[0],
+				"valid limit keys for show vrrp interface: name",
+				fixShowVRRPInterface,
+			)
+		}
+		if op.Args[1] == "" {
+			return "", opererr.New(
+				"show vrrp interface: empty limit name value",
+				"provide a non-empty parent interface name",
+				fixShowVRRPInterface,
+			)
+		}
+		if found {
+			return "", opererr.New(
+				"show vrrp interface: multiple limit name filters are not supported",
+				"show vrrp interface selects one parent interface at a time",
+				fixShowVRRPInterface,
+			)
+		}
+		wanted = op.Args[1]
+		found = true
 	}
-	// Tolerate a bare value for programmatic senders that already stripped the
-	// selector keyword.
-	if len(args) == 1 && !strings.HasPrefix(args[0], "-") {
-		return args[0]
-	}
-	return ""
+	return wanted, nil
 }
 
-// selectorKeyword types the interface selector (ai/rules/cli.md).
+// selectorKeyword names the registered limit key for `show vrrp interface`.
 const selectorKeyword = "name"

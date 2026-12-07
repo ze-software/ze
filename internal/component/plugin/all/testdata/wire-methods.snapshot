@@ -75,7 +75,6 @@ ze-bgp:show-policy-chain
 ze-bgp:show-policy-test
 ze-bgp:show-reject-asn
 ze-bgp:show-reject-asn-known-transit-free
-ze-bgp:show-reject-asn-name
 ze-bgp:show-rr-peers
 ze-bgp:show-rr-status
 ze-bgp:update-delay
@@ -250,12 +249,10 @@ ze-iface:show-interface
 ze-iface:show-interface-brief
 ze-iface:show-interface-counters
 ze-iface:show-interface-delegated-prefix
-ze-iface:show-interface-detail
 ze-iface:show-interface-errors
 ze-iface:show-interface-pppoe-client
 ze-iface:show-interface-rate
 ze-iface:show-interface-scan
-ze-iface:show-interface-type
 ze-iface:show-neighbor
 ze-iface:show-route
 ze-iface:show-route-lookup
@@ -312,7 +309,6 @@ ze-l2tp:session-traffic
 ze-l2tp:sessions
 ze-l2tp:show-health
 ze-l2tp:statistics
-ze-l2tp:subscriber-detail
 ze-l2tp:subscriber-summary
 ze-l2tp:summary
 ze-l2tp:tunnel
