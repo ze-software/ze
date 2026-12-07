@@ -17,7 +17,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-28 |
+| Updated | 2026-12-07 |
 
 <!-- Handoff: `verify` splits the work over two sessions -- the implementation session commits and stops at Status `verification`, a later session reviews that commit and closes. `-` closes in the same session. -->
 
@@ -79,6 +79,42 @@ The VPP backend's address read (`internal/plugins/iface/vpp/query.go`) leaves
 `AddrInfo.ValidLifetime` (`internal/component/iface/iface.go`) unset, so on VPP
 a learned address reads as static and the reconcile removes it.
 
+**Moved in on 2026-12-07: the owed-apply guard and VPP-shaped lease coverage.**
+AC-1 and AC-2 of
+`plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md`
+moved here with the journal row `reconciler-repairs-against-a-stale-snapshot`
+2026-10-17, because both act only on the VPP backend, which is post-release
+(`ai/META-DECISIONS.md`, Goal and scope). They are AC-2 and AC-3 below, and
+they belong with AC-1: all three are the `iface` address reconcile acting
+wrongly over VPP.
+
+- **Owed-apply guard (AC-2).** `applyConfig`
+  (`internal/component/iface/config_apply.go`) leaves the apply owed
+  (`owedApply`) when a step answers `ErrBackendNotReady`, which only the VPP
+  backend returns before its GoVPP handshake, and `applyOwedConfig` keeps it
+  owed when the replay fails after VPP connected. `activeCfg` then holds a
+  config the data plane never received. `reconcileOnRegistryChange`, run when
+  `RegisterOwnedAddresses` or `UnregisterOwnedAddresses` changes the owned
+  registry, loads `activeCfg` and calls `reconcileOnReady` without asking
+  `applyIsOwed()`, so every registry event targets devices VPP never created
+  and logs one Warn per address. The fix returns from
+  `reconcileOnRegistryChange` while `applyIsOwed()` is true, touching no
+  address: the owed apply, when `applyOwedConfig` succeeds, reconciles the
+  full desired state including the live `ownedAddresses()` snapshot in the
+  same pass. Set aside: reconciling against the owed apply's `previous`
+  config, because the data plane may hold no connected channel at all and is
+  not converged on that config either; skipping until the owed apply succeeds
+  applies `ownedAddresses()` in the one pass that brings the data plane
+  current.
+- **VPP-shaped lease coverage (AC-3).** VPP's `ip_address_details` carries no
+  lifetime, so a VPP address read gives `AddrInfo.ValidLifetime == 0`
+  (`docs/features/interfaces.md` note `[2]`). `RegisterLeasedAddresses`
+  spares a registered lease whatever its lifetime, and `learnedAddrSet`
+  spares unconfigured `fe80::` link-locals, but no unit test drives the
+  reconcile with zero-lifetime addresses shaped as VPP reports them. The
+  test proves both survive a commit while a dropped configured address is
+  removed.
+
 ## Required Reading
 
 <!-- NEVER tick [ ] to [x] -- these checkboxes are template markers, not progress.
@@ -103,6 +139,8 @@ a learned address reads as static and the reconcile removes it.
 - [ ] `path/to/file.go` - [what it currently does]
 - [ ] `internal/component/iface/config_apply.go` - (AC-1, moved in) `learnedAddrSet` and `RegisterLeasedAddresses` already spare kernel DHCPv4, DHCPv6, SLAAC and unnamed `fe80::` link-local addresses (`0fbb8b2065`, `6b5c69ec11`), leaving only VPP address lifetimes unreported.
 - [ ] `internal/plugins/iface/vpp/query.go` - (AC-1, moved in) the VPP address read sets no `AddrInfo.ValidLifetime`, so `reconcileOnReadyWithJournal` cannot tell a learned address from a static one on VPP.
+- [ ] `internal/component/iface/config_apply.go` - (AC-2, moved in 2026-12-07) `applyConfig` sets `owedApply` only when `applyConfigPass` reports a step answered `ErrBackendNotReady`, `applyOwedConfig` keeps it owed when its replay fails, and `reconcileOnRegistryChange` loads `activeCfg` and calls `reconcileOnReady` with no `applyIsOwed()` check. Verified at HEAD on 2026-12-07.
+- [ ] `internal/plugins/iface/vpp/query.go` - (AC-3, moved in 2026-12-07) `fillAddresses` / `addrInfoOf` build `AddrInfo` from `ip.IPAddressDetails` with address, prefix length and family only, so every VPP address reads with `ValidLifetime == 0`; this is the shape the AC-3 test feeds the reconcile.
 
 **Behavior to preserve:** (unless the user explicitly said to change it)
 - [output format, function signature, or `.ci` expectation callers depend on]
@@ -152,6 +190,7 @@ a learned address reads as static and the reconcile removes it.
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | [what this design assumes] | [where the assumption comes from] | [impact on design] | [test/grep/user confirmation] | unvalidated |
+| A-2 | An owed apply exists only while the VPP backend is not connected, or after its replay failed (AC-2) | `applyConfig` sets `owedApply` only on `ErrBackendNotReady`, returned only by `internal/plugins/iface/vpp`; `applyOwedConfig` keeps it on a failed replay | A kernel deferral would also skip registry reconciles until the apply runs, which is still correct: the data plane has not received `activeCfg` | `TestRegistryReconcileWaitsForOwedApply` | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -176,6 +215,7 @@ a learned address reads as static and the reconcile removes it.
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
 | [config/CLI/event that triggers it] | → | [function that actually runs] | [test name proving the chain] |
+| `RegisterOwnedAddresses` while `applyIsOwed()` is true (AC-2) | → | `reconcileOnRegistryChange` early return, then `applyOwedConfig` on VPP connect | `TestRegistryReconcileWaitsForOwedApply` (`internal/component/iface/config_apply_deferred_test.go`) |
 
 ## Acceptance Criteria
 
@@ -184,6 +224,8 @@ a learned address reads as static and the reconcile removes it.
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
 | AC-1 | Moved in on 2026-11-28 from AC-7 of `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md`: VPP interface reconciliation (`reconcileOnReadyWithJournal`) runs while learned or leased addresses exist on VPP interfaces | The VPP interface backend reports `AddrInfo.ValidLifetime` and preserves learned and leased addresses, so the reconcile spares them on VPP as it already does on the kernel (`0fbb8b2065`, `6b5c69ec11`); static addresses removed from config that are neither learned nor leased are still removed |
+| AC-2 | Moved in on 2026-12-07 from AC-1 of `plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md`: VPP refuses an apply (leaving `applyIsOwed() == true`), then an owned-address registry event triggers `reconcileOnRegistryChange` | `reconcileOnRegistryChange` returns at once, leaving the owed-apply record intact and issuing zero backend calls; once VPP connects and `applyOwedConfig` succeeds, that pass applies the deferred config together with the current `ownedAddresses()` snapshot, so the registered address is on the device. Permitted survivors: a registry-triggered reconcile while `applyIsOwed() == false` still runs `reconcileOnReady` at once, because the data plane already holds `activeCfg` |
+| AC-3 | Moved in on 2026-12-07 from AC-2 of the same spec: a commit runs while a VPP interface holds a zero-lifetime address registered through `RegisterLeasedAddresses`, an unconfigured `fe80::` link-local, and a configured address the commit drops (every `AddrInfo` with `ValidLifetime == 0`, as VPP's address read gives it) | The commit keeps the registered lease and the link-local on the unit and removes the dropped configured address. Permitted survivors: registered leases and unconfigured `fe80::` link-locals, because Ze owns only configured addresses; a dropped configured address has none |
 
 ## End-to-End User Stories
 
@@ -202,6 +244,8 @@ a learned address reads as static and the reconcile removes it.
 |------|------|-----------|--------|
 | `TestXxx` | `internal/.../xxx_test.go` | [description] | |
 | `TestVPPLearnedAddressesSparedOnReconcile` | `internal/plugins/iface/vpp/reconcile_test.go` | AC-1: a learned and a leased address on a VPP interface survive `reconcileOnReadyWithJournal`, a config-removed static address does not | |
+| `TestRegistryReconcileWaitsForOwedApply` | `internal/component/iface/config_apply_deferred_test.go` | AC-2: a registry event while an apply is owed makes no backend call and keeps the owed record; the later `applyOwedConfig` applies the registered address | |
+| `TestLearnedAddrSetVPPZeroLifetimeRegisteredLease` | `internal/component/iface/reconcile_learned_test.go` | AC-3: zero-lifetime registered lease and `fe80::` survive a commit, a dropped configured address does not | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -351,6 +395,7 @@ a learned address reads as static and the reconcile removes it.
 |------------|------|-----------------|
 | `silent-fall-through.md` | 2026-10-23 | the DHCPv6 client on the VPP backend performs and reads no DAD |
 | `reconciler-claims-state-another-owner-installed.md` | 2026-10-18 | AC-1: `reconcileOnReadyWithJournal` on VPP, where no address lifetime is reported (moved in from `spec-network-services-1-iface-dataplane-defects`) |
+| `reconciler-repairs-against-a-stale-snapshot.md` | 2026-10-17 | AC-2: `reconcileOnRegistryChange` ignores `applyIsOwed` (moved in from `spec-single-owner-reload-reconcile-2-iface-reconcile`) |
 
 ## Key Design Decisions
 <!-- "Chose X over Y because Z." The rejected alternative is the valuable half. -->
