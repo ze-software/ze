@@ -15,7 +15,7 @@ import (
 // without a completed delivery barrier.
 func TestRunPlugin13RequiresCompletedQuiesceBeforeShutdown(t *testing.T) {
 	testObserverQuiesce(t, func(ctx context.Context, _ []string) error {
-		return runPlugin13(ctx, "observer-quiesce-test", nil,
+		return runPlugin13(ctx, "observer-quiesce-test",
 			func(context.Context, *sdk.Plugin) error { return nil }, true)
 	}, 0, "request quiesce", "request quiesce: status=warning")
 }
