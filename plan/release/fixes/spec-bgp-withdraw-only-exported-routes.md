@@ -17,7 +17,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-10-04 |
+| Updated | 2026-12-07 |
 
 <!-- Scope drives which optional blocks below apply. Say which one this is, so
      an absent section reads as "inapplicable" rather than "skipped".
@@ -418,6 +418,47 @@ Not written at skeleton. Phase 1 is wiring, as the template requires.
 Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code.
 The withdrawal decision quotes RFC 4271 Section 9.1.3 and Section 4.3 at the
 function that decides "held".
+
+## Disposition
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-07 |
+| Checked at | ab1b1789a4 |
+| Verdict | SUPERSEDED |
+| Evidence | Commit 010e649057 (2026-10-23, "bgp: withdraw a withheld route only where it was advertised") landed the behavior this spec asks for |
+| Evidence | `internal/component/bgp/reactor/session_ownership.go` `adjOutWrite.allow`, forwarded branch: a withdrawal whose key has no entry in the destination's `adjOut` returns without writing, for a received withdrawal and for a synthesized one alike |
+| Evidence | `internal/component/bgp/reactor/session_ownership.go` `adjOutWrite.filter`: the admission runs once per NLRI of the Withdrawn Routes field and of each MP_UNREACH_NLRI, so a withdrawal names only the keys the destination holds |
+| Evidence | `internal/component/bgp/reactor/adj_rib_out.go` `adjRIBOut`: one table per destination session, written by every final writer under the session write lock, reset with the session |
+| Evidence | `internal/component/bgp/reactor/forward_validation_unadvertised_test.go` `TestValidationHeldPathWithdrawsOnlyAdvertised`: a path never advertised gets no withdrawal, and an advertised one gets exactly one. The commit body records it red before the fix (four withdrawals, zero wanted) and green after |
+| Evidence | `docs/architecture/bgp/structural-forwarding.md`, "Withheld routes are withdrawn": the page now states the per-destination rule and quotes the FRR and BIRD functions |
+| Not verified | No test was run for this disposition: an agent runs none. AC-7 (LLGR), AC-8 (RFC 7313) and AC-10 (a measured memory bound) were not traced to a named test |
+
+The spec was written on 2026-10-04, when neither forward rail kept a record of
+what a destination had been sent, so every withhold gate withdrew
+unconditionally. Since then the reactor gained one Adj-RIB-Out per destination
+session that every final writer goes through, and commit 010e649057 made the
+final writer refuse a withdrawal for a key the destination holds no record of.
+The decision this spec records ("track exported routes, withdraw only those")
+is what that code does, and the page that described the unconditional
+withdrawal was rewritten in the same commit.
+
+The design this skeleton left open (the record's shape, its relation to
+`adjRIBOut`) was settled by that work: the record is `adjRIBOut` itself, keyed
+on the wire NLRI with its path identifier, and no second table exists. A design
+written from this skeleton today would build beside it.
+
+What would overturn the verdict: a writer that puts a route on a destination's
+wire without going through `Session.beginAdjOut`, or a scoped run of
+`TestValidationHeldPathWithdrawsOnlyAdvertised` that is red at HEAD.
+
+Three acceptance criteria were not traced to a test by name. AC-7 and AC-8 use
+the same final writer, so the same admission applies to them, which is a
+derived conclusion and not an observed test. AC-10 asks for a measured memory
+bound; commit c8a2168953 ("halve adjRIBOutRoute and reclaim mass-withdrawal
+memory") worked on it, and no `./le perf` figure was read here. Removing this
+spec is Thomas's decision. If he wants those three proven first, they fit
+`plan/release/validation/` as test work, not a design.
 
 ## Checklist
 
