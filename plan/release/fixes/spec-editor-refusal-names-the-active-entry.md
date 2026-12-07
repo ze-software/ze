@@ -18,7 +18,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-05 |
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -112,7 +112,7 @@ written.
 - [ ] `internal/component/config/parser.go` - the two calls of `Tree.MergeContainer`, for a container block and for a child written inline
 - [ ] `internal/component/config/relocated.go` - `ApplyRelocations`: it refuses a list entry configured under both positions before it merges
 - [ ] `internal/component/config/plugin_map.go` (whole) - `TreeFromPluginMap`: it restores the written key of a repeat and the deactivation of leaf-list members, and marks no entry inactive
-- [ ] `internal/component/cli/validated_span.go` - `pairedListKey`: entries of the candidate and of the text read back pair by place, never by storage key
+- [ ] `internal/component/cli/validated_span.go` - `Editor.validatedSpanAt`, `validatedSpan.positions`: entries of the candidate and of the text read back pair by place, never by storage key (2026-12-07: the earlier `pairedListKey` is gone under that name)
 - [ ] `internal/component/config/list_key.go` - `EnsureListEntry`, `ListPathStep`: a path that names a key the list holds returns that entry, and creates one only under a free key
 - [ ] `internal/component/config/yang/validator.go` - the list step of `walkTree`: an entry is spelled `name[key]` in a refusal's path
 - [ ] `internal/component/config/infra/bgp.go` - `BGPPeerRefusal`: the peer, the reason and the setting that ends the refusal
@@ -343,6 +343,12 @@ operator to reach.
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/bgp/reactor` | "The unit of an interface or neighbor change re-advertisement is the candidate family toward the peer whose answer changed" | agrees | Not touched |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/bgp/reactor` | "link scope is published by the watch fan-out, the configuration reload and the establishment" | agrees | Not touched |
 | `docs/guide/graceful-restart.md` | Design decisions | `internal/component/bgp/reactor` | "Graceful Restart and Long-Lived Graceful Restart use symmetric" | agrees | No graceful-restart leaf is touched |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/config` | "a record holding scalar keys beside a nested list renders its scalar key-value block above" | agrees | No answer and no renderer is touched. The two reworded refusals are operator errors, not command answers |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/config` | "BGP peer `capabilities` and `statistics` views are declared command-owned pipe operations" | agrees | No `show bgp` command or pipe operation is touched |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/config` | "no `request interface` command (`migrate`, `up`, `down`, `mtu`, `mac`) exists" | agrees | No command is added. The fix of the held-key refusal is a configuration `delete` typed in the editor, the declarative path the row names |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib`" | agrees | No RIB, MPLS or label path is touched |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/config` | "mints one internal, non-wire boolean grant (`AllowsASSetOrigination`)" | agrees | No process grant and no bus profile is touched |
+| `docs/architecture/fleet-interface.md` | Design decisions | `internal/component/web` | "Do not build the fleet interface in ze by default" | agrees | No build tag and no fleet surface is touched. The web editor this spec tests is the ordinary `ze_web` editor |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -722,3 +728,25 @@ None. The ruling decides the rule, and what follows from it is under
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only
+
+## Disposition
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-07 |
+| Checked at | ab1b1789a4 |
+| Verdict | CURRENT |
+| Evidence | `internal/component/config/parser_list.go` `addParsedListEntry` still admits a second entry under a held key when the incoming or the held entry is deactivated |
+| Evidence | `internal/component/config/list_repeat.go` `declaredRepeat.refusal` still lets a deactivated repeat stand, and its fix line is still the `inactive` line that makes a pair |
+| Evidence | `internal/component/cli/validator_candidate_keys.go` `candidateKeys` and `internal/component/cli/completer.go` `yieldRepeats` still exist, so the translation this spec deletes is live |
+
+The defect still occurs at HEAD. The design still fits `main`: the decision row
+it implements is on `docs/architecture/config/syntax.md` as cited. Six decision
+rows were added to the derived pages after the last revision
+(`docs/architecture/api/commands.md`, `core-design.md`, `process-protocol.md`,
+`fleet-interface.md`). None of them touches what this design changes, and each
+now has an `agrees` row. One stale reference was repointed: `pairedListKey`,
+named under Current Behavior for `internal/component/cli/validated_span.go`, no
+longer exists by that name. The file places rows by `validatedSpan.positions`
+and `Editor.validatedSpanAt`, which still pair by place in the printed text, so
+the constraint the spec draws from it holds.
