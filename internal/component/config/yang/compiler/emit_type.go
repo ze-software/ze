@@ -391,15 +391,14 @@ func emitStatementLocation(statement *gyang.Statement) model.Location {
 	if location == "unknown" {
 		return model.Location{}
 	}
-	columnSep := strings.LastIndexByte(location, ':')
-	if columnSep < 0 {
+	fileLine, columnText, hasColumn := strings.CutLast(location, ":")
+	if !hasColumn {
 		return model.Location{File: location}
 	}
-	column, columnErr := strconv.Atoi(location[columnSep+1:])
+	column, columnErr := strconv.Atoi(columnText)
 	if columnErr != nil {
 		return model.Location{File: location}
 	}
-	fileLine := location[:columnSep]
 	if lineText, noFilename := strings.CutPrefix(fileLine, "line "); noFilename {
 		line, lineErr := strconv.Atoi(lineText)
 		if lineErr != nil {
@@ -407,15 +406,15 @@ func emitStatementLocation(statement *gyang.Statement) model.Location {
 		}
 		return model.Location{Line: line, Column: column}
 	}
-	lineSep := strings.LastIndexByte(fileLine, ':')
-	if lineSep < 0 {
+	file, lineText, hasLine := strings.CutLast(fileLine, ":")
+	if !hasLine {
 		return model.Location{File: location}
 	}
-	line, lineErr := strconv.Atoi(fileLine[lineSep+1:])
+	line, lineErr := strconv.Atoi(lineText)
 	if lineErr != nil {
 		return model.Location{File: location}
 	}
-	return model.Location{File: fileLine[:lineSep], Line: line, Column: column}
+	return model.Location{File: file, Line: line, Column: column}
 }
 
 type leafrefSyntaxError struct{ err error }

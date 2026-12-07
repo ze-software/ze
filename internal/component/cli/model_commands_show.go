@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -119,7 +120,9 @@ func (m *Model) cmdShowDisplayWithSource(format, compareTarget, source string) (
 
 	recoverable, err := m.recoverableForView(masked)
 	if err != nil {
-		return commandResult{}, err
+		if !errors.Is(err, errKeepMaskedView) {
+			return commandResult{}, err
+		}
 	}
 	columns := m.showColumns()
 	result := commandResult{recoverable: recoverable != nil}

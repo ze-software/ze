@@ -7,6 +7,7 @@
 package cli
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"unicode"
@@ -231,10 +232,16 @@ func (m *Model) configViewAtPath(path []string) *viewportData {
 	masked := m.editor.DisplayContentAtPath(path)
 	recoverable, err := m.recoverableForView(masked)
 	if err != nil {
-		return &viewportData{renderError: err}
+		if !errors.Is(err, errKeepMaskedView) {
+			return &viewportData{renderError: err}
+		}
 	}
 	return m.candidateConfigView(path, masked, recoverable)
 }
+
+// errKeepMaskedView reports that the view stays masked rather than disclosing
+// recoverable secret material.
+var errKeepMaskedView = errors.New("keep masked view")
 
 // recoverableForView checks the same edit permission as a raw configuration
 // download, scoped to this session's named config. A local file editor and
@@ -243,22 +250,22 @@ func (m *Model) configViewAtPath(path []string) *viewportData {
 // have nothing to disclose and require no authorization request.
 func (m *Model) recoverableForView(masked string) (*config.Tree, error) {
 	if !m.editor.treeValid {
-		return nil, nil
+		return nil, errKeepMaskedView
 	}
 	if m.editor.schema == nil {
-		return nil, nil
+		return nil, errKeepMaskedView
 	}
 	if !strings.Contains(masked, config.SecretDataPlaceholder) {
-		return nil, nil
+		return nil, errKeepMaskedView
 	}
 	if m.configAuthorizer != nil {
 		if m.authorizeConfigVerb(cmdCommit) != nil {
 			// A caller without edit permission keeps the masked view: the denial
 			// selects that view and is not a failure to report.
-			return nil, nil //nolint:nilerr // the denial is the answer
+			return nil, errKeepMaskedView
 		}
 	} else if m.filesystemAuthority != FilesystemAuthorityOperatorLocal {
-		return nil, nil
+		return nil, errKeepMaskedView
 	}
 	return m.editor.RecoverableTree()
 }

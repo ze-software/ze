@@ -116,7 +116,7 @@ func (w *childOrderWalk) statements(stmt *gyang.Statement, scope gyang.Node, hol
 			} else {
 				w.choice(child)
 			}
-		case keywordLeaf, "leaf-list", keywordContainer, keywordList,
+		case keywordLeaf, keywordLeafList, keywordContainer, keywordList,
 			keywordAnydata, keywordAnyxml, "action", "notification", "rpc":
 			w.place(sub, holder.Dir[sub.Argument], augment)
 		}
@@ -183,7 +183,7 @@ func (w *childOrderWalk) choiceStatements(stmt *gyang.Statement, choice *gyang.E
 			} else {
 				w.choice(shorthandMember(member, sub.Argument))
 			}
-		case keywordLeaf, "leaf-list", keywordContainer, keywordList, keywordAnydata, keywordAnyxml:
+		case keywordLeaf, keywordLeafList, keywordContainer, keywordList, keywordAnydata, keywordAnyxml:
 			if w.keepChoices {
 				w.place(sub, member, augment)
 			} else {

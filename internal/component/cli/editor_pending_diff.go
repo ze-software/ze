@@ -190,12 +190,7 @@ func isPlainListReorderChange(schema *config.Schema, change config.PendingChange
 	if err != nil {
 		return false, err
 	}
-	for _, entry := range reordered {
-		if resolved.HasPrefix(entry) {
-			return true, nil
-		}
-	}
-	return false, nil
+	return slices.ContainsFunc(reordered, resolved.HasPrefix), nil
 }
 
 // toggleActivation names the effective activation state of a path, leaf, or

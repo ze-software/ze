@@ -180,7 +180,7 @@ func TestCmdOptionChangesEnableDisambiguation(t *testing.T) {
 	assert.Contains(t, result.statusMessage, "changes")
 }
 
-// TestCmdShowWithArgs verifies show honours its path argument.
+// TestCmdShowWithArgs verifies show honors its path argument.
 //
 // VALIDATES: show at a schema path displays that subtree; a path the schema
 // does not define is refused with the nearest known path as the fix.

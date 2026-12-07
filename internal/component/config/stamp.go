@@ -92,7 +92,7 @@ func RecoverConfig(store storage.Storage, configPath string, currentData []byte,
 	binaryRelease := version.Release()
 
 	if !version.IsNewerRelease(configRelease, binaryRelease) {
-		return nil, nil
+		return nil, nil //nolint:nilnil // current config is compatible with this binary; callers branch on nil
 	}
 	if store == nil || publish == nil {
 		return nil, errors.New("config recovery requires persistent history and a publication handler")
@@ -156,5 +156,5 @@ func RecoverConfig(store storage.Storage, configPath string, currentData []byte,
 	if unreadVersion != nil {
 		return nil, fmt.Errorf("read rollback history: %w", unreadVersion)
 	}
-	return nil, nil
+	return nil, nil //nolint:nilnil // no compatible rollback exists; callers distinguish absent rollback from errors
 }

@@ -1398,12 +1398,7 @@ func coveredByUnmetConfigNeed(regs []*registry.Registration, leafPath, value str
 // anyProviderRegistered reports whether at least one provider name is
 // registered in the plugin registry.
 func anyProviderRegistered(providers []string) bool {
-	for _, name := range providers {
-		if registry.Has(name) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(providers, registry.Has)
 }
 
 // presentPathSet returns a lookup set of all container and non-empty list

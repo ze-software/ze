@@ -846,17 +846,17 @@ func (e *Editor) walkBareListFrom(tree *config.Tree, path []string) (*config.Tre
 			currentSchema = n
 			i++
 		case *config.ListNode:
-			if n.Get(path[i+1]) != nil {
+			addr, err := config.ListPathStep(name, n, path[i+1:])
+			if err != nil {
+				return nil, "", nil, false
+			}
+			if addr.Tokens == 0 {
 				if currentTree != nil {
 					currentTree = currentTree.GetList(name)[config.KeyDefault]
 				}
 				currentSchema = n
 				i++
 				continue
-			}
-			addr, err := config.ListPathStep(name, n, path[i+1:])
-			if err != nil {
-				return nil, "", nil, false
 			}
 			step := 1 + addr.Tokens
 			if i+step >= len(path) {
@@ -968,16 +968,8 @@ func walkSchemaNode(schemaNode config.Node, tree *config.Tree, name string, path
 		return true, tree.GetContainer(name), 1
 	case *config.ListNode:
 		entries := tree.GetList(name)
-		// Determine if next path element is a key or an anonymous entry.
-		// Anonymous: no next element, or next element is a schema child of the list.
-		if i+1 >= len(path) || n.Get(path[i+1]) != nil {
-			// Anonymous list entry — use KeyDefault
-			if entries == nil {
-				return true, nil, 1
-			}
-			return true, entries[config.KeyDefault], 1
-		}
-		// Keyed list entry: the address after the list name is the key.
+		// Delegate anonymous-vs-keyed disambiguation to ListPathStep so every
+		// walker reads list entry addresses identically.
 		addr, err := config.ListPathStep(name, n, path[i+1:])
 		if err != nil {
 			return false, nil, 0
@@ -985,6 +977,9 @@ func walkSchemaNode(schemaNode config.Node, tree *config.Tree, name string, path
 		step := 1 + addr.Tokens
 		if entries == nil {
 			return true, nil, step
+		}
+		if addr.Tokens == 0 {
+			return true, entries[config.KeyDefault], 1
 		}
 		// Resolve #N positional index to actual key
 		if entry := resolveListKey(tree, name, addr.Key); entry != nil {

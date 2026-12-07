@@ -351,10 +351,11 @@ func (s *Schema) Children() []string {
 //
 // The tokens are the operator's own, so the path interleaves a list's name with
 // the key of one entry: `bgp peer 1.1.1.1 description`. A key names no schema
-// node, so the walk steps over it. An entry can also be anonymous, written with
-// no key at all, and the two cases are told apart the way walkSchemaNode tells
-// them apart: when the token after the list is a child of the list, the entry
-// is anonymous and the token is part of the path; otherwise the token is a key.
+// node, so the walk steps over it. An entry can also be anonymous (written with
+// no key at all) or a schema-only path, and the two cases are told apart by
+// ListAddressLen (the same rule as ListPathStep): when the next token matches a
+// child of a keyed list, it is still stepped over as a key if the token after
+// it names a child of the list rather than a direct child of that matched node.
 // A multi-leaf key's whole address (`fe80::b interface zbl1`) is stepped over
 // by the codec's left-to-right rule (ListAddressLen).
 //
@@ -651,9 +652,9 @@ type MultiLeafNode struct {
 
 func (n *MultiLeafNode) Kind() NodeKind { return NodeLeaf }
 
-// multiLeaf creates a multi-word leaf node.
-func multiLeaf(typ ValueType) *MultiLeafNode {
-	return &MultiLeafNode{Type: typ}
+// multiLeaf creates a string multi-word leaf node.
+func multiLeaf() *MultiLeafNode {
+	return &MultiLeafNode{Type: TypeString}
 }
 
 // BracketLeafListNode accepts [ item item ... ] syntax for leaf-list.

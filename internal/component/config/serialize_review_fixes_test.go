@@ -29,7 +29,7 @@ import (
 // container inlining for every leaf-list and multi-leaf container.
 func TestInlineContainerMirroredLeafLists(t *testing.T) {
 	schema := NewSchema()
-	schema.Define("multi", Container(Field("words", multiLeaf(TypeString))))
+	schema.Define("multi", Container(Field("words", multiLeaf())))
 	schema.Define("bracket", Container(Field("filters", bracketLeafList(TypeString))))
 	schema.Define("array", Container(Field("items", valueOrArray(TypeString))))
 
@@ -736,7 +736,7 @@ func TestFreeformInactiveSetRoundTrip(t *testing.T) {
 // tree.values and tree.multiValues by TreeFromPluginMap.
 func TestCanInlineContainerAfterTreeFromPluginMap(t *testing.T) {
 	localNode := Container(Field("ip", Leaf(TypeString)))
-	multiNode := Container(Field("words", multiLeaf(TypeString)))
+	multiNode := Container(Field("words", multiLeaf()))
 	schema := NewSchema()
 	schema.Define("local", localNode)
 	schema.Define("multi", multiNode)
@@ -772,7 +772,7 @@ func TestCanInlineContainerAfterTreeFromPluginMap(t *testing.T) {
 func TestRoundTwoSerializerAndSetEdgeCases(t *testing.T) {
 	t.Run("multiLeafText quotes multiValues from TreeFromPluginMap", func(t *testing.T) {
 		schema := NewSchema()
-		schema.Define("ml", multiLeaf(TypeString))
+		schema.Define("ml", multiLeaf())
 		orig, err := NewParser(schema).Parse("ml \"hello world\" foo;\n")
 		require.NoError(t, err)
 

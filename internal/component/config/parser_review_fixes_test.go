@@ -124,7 +124,7 @@ func TestParseInlineNormalizationAndASILineNumbers(t *testing.T) {
 	)
 	schema.Define("route", routeList)
 
-	ml := multiLeaf(TypeString)
+	ml := multiLeaf()
 	ml.Patterns = []string{`^ok`}
 	schema.Define("tag", ml)
 
@@ -524,8 +524,8 @@ func TestTreeFromPluginMapListKeyAndMultiLeaf(t *testing.T) {
 	// FlexNode (multi-occurrence and single whitespace-holding) round-trip
 	// through ToPluginMap (direct []string and JSON []any) -> TreeFromPluginMap.
 	schema := NewSchema()
-	schema.Define("match", multiLeaf(TypeString))
-	schema.Define("grp", Container(Field("words", multiLeaf(TypeString))))
+	schema.Define("match", multiLeaf())
+	schema.Define("grp", Container(Field("words", multiLeaf())))
 	schema.Define("mup", Flex(Field("sub", Leaf(TypeString))))
 	schema.Define("single", Flex(Field("sub", Leaf(TypeString))))
 

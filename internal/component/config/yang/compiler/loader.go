@@ -354,7 +354,7 @@ func (l *Loader) checkPatterns() error {
 // patternOwnerKeywords are the statements whose name an operator recognizes
 // as the owner of a `pattern`: the node or the named type the restriction
 // constrains. The pattern error names the nearest one enclosing it.
-var patternOwnerKeywords = []string{keywordLeaf, "leaf-list", "typedef", "deviation"}
+var patternOwnerKeywords = []string{keywordLeaf, keywordLeafList, "typedef", "deviation"}
 
 // pendingPattern is one statement on the modulePatternErrors walk, carrying
 // the nearest enclosing owner statement (nil at the module's top level).

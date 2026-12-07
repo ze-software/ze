@@ -158,3 +158,120 @@ func TestQuoteRoundTripSet(t *testing.T) {
 		}
 	}
 }
+
+// TestListPathStepKeyCollidingWithChild checks keyed-list address resolution
+// when an entry's key has the same spelling as a child container of the list
+// (such as `bus endpoint rib receive ...` beside `container rib { to; from; }`).
+//
+// VALIDATES: ListPathStep, ListAddressLen, and Schema.LookupTokenPath resolve
+// `"rib"` as the entry key when the following token names a child of the list
+// rather than a child of the `rib` container; preserve missing-key / anonymous
+// handling when the following token is a child of `rib` (`endpoint rib to`);
+// preserve schema-only lookups (`bus endpoint rib` and `bgp group peer bus`);
+// and keep keyless lists anonymous.
+// PREVENTS: adding a child container whose name matches an existing list key
+// (such as `container rib` under `bus endpoint`) breaking `set`/`delete` CLI
+// edits targeting `endpoint rib`.
+func TestListPathStepKeyCollidingWithChild(t *testing.T) {
+	ribContainer := Container(
+		Field("to", Leaf(TypeString)),
+		Field("from", Leaf(TypeString)),
+	)
+	receiveContainer := Container(
+		Field("from", bracketLeafList(TypeString)),
+		Field("message", List(TypeString, Field("from", bracketLeafList(TypeString)))),
+	)
+	endpoint := List(TypeString,
+		Field("name", Leaf(TypeString)),
+		Field("rib", ribContainer),
+		Field("receive", receiveContainer),
+	)
+	endpoint.KeyName = "name"
+
+	peerBus := Container(Field("send", Container(Field("to", Leaf(TypeString)))))
+	peer := List(TypeString, Field("name", Leaf(TypeString)), Field("bus", peerBus))
+	peer.KeyName = "name"
+	groupBus := Container(Field("send", Container(Field("to", Leaf(TypeString)))))
+	group := List(TypeString, Field("name", Leaf(TypeString)), Field("peer", peer), Field("bus", groupBus))
+	group.KeyName = "name"
+
+	keyless := List(TypeString,
+		Field("rib", ribContainer),
+		Field("receive", receiveContainer),
+	)
+
+	schema := NewSchema()
+	schema.Define("bus", Container(Field("endpoint", endpoint)))
+	schema.Define("bgp", Container(Field("group", group)))
+	schema.Define("anon", Container(Field("item", keyless)))
+
+	// Key "rib" followed by sibling child "receive": must consume key "rib".
+	addr, err := ListPathStep("endpoint", endpoint, []string{"rib", "receive", "message", "bgp:update", "from"})
+	if err != nil {
+		t.Fatalf("ListPathStep(rib, receive...): %v", err)
+	}
+	if addr.Key != "rib" || addr.Tokens != 1 {
+		t.Errorf("ListPathStep(rib, receive...) = %+v, want Key=\"rib\" Tokens=1", addr)
+	}
+	if got := ListAddressLen(endpoint, []string{"rib", "receive"}); got != 1 {
+		t.Errorf("ListAddressLen(rib, receive) = %d, want 1", got)
+	}
+
+	// Key "rib" followed by child container "rib": must consume key "rib".
+	addr, err = ListPathStep("endpoint", endpoint, []string{"rib", "rib", "to"})
+	if err != nil {
+		t.Fatalf("ListPathStep(rib, rib, to): %v", err)
+	}
+	if addr.Key != "rib" || addr.Tokens != 1 {
+		t.Errorf("ListPathStep(rib, rib, to) = %+v, want Key=\"rib\" Tokens=1", addr)
+	}
+	if got := ListAddressLen(endpoint, []string{"rib", "rib", "to"}); got != 1 {
+		t.Errorf("ListAddressLen(rib, rib, to) = %d, want 1", got)
+	}
+
+	// Missing key before child container "rib" ("to" is child of rib, not endpoint): anonymous/0.
+	addr, err = ListPathStep("endpoint", endpoint, []string{"rib", "to"})
+	if err != nil {
+		t.Fatalf("ListPathStep(rib, to): %v", err)
+	}
+	if addr.Key != KeyDefault || addr.Tokens != 0 {
+		t.Errorf("ListPathStep(rib, to) = %+v, want Key=%q Tokens=0", addr, KeyDefault)
+	}
+	if got := ListAddressLen(endpoint, []string{"rib", "to"}); got != 0 {
+		t.Errorf("ListAddressLen(rib, to) = %d, want 0", got)
+	}
+
+	// Empty rest: anonymous/0.
+	addr, err = ListPathStep("endpoint", endpoint, nil)
+	if err != nil {
+		t.Fatalf("ListPathStep(nil): %v", err)
+	}
+	if addr.Key != KeyDefault || addr.Tokens != 0 {
+		t.Errorf("ListPathStep(nil) = %+v, want Key=%q Tokens=0", addr, KeyDefault)
+	}
+
+	// LookupTokenPath resolves both keyed paths and schema-only paths.
+	if got := schema.LookupTokenPath([]string{"bus", "endpoint", "rib", "receive", "from"}); got == nil {
+		t.Error("LookupTokenPath(bus endpoint rib receive from) = nil, want leaf-list node")
+	}
+	if got := schema.LookupTokenPath([]string{"bus", "endpoint", "rib", "rib", "to"}); got == nil {
+		t.Error("LookupTokenPath(bus endpoint rib rib to) = nil, want leaf node")
+	}
+	if got := schema.LookupTokenPath([]string{"bus", "endpoint", "rib"}); got != ribContainer {
+		t.Errorf("LookupTokenPath(bus endpoint rib) = %v, want rib container", got)
+	}
+	// Nested schema-only path where both group and peer have a child named "bus":
+	// must descend into peer's bus rather than misreading "peer" as group's key.
+	if got := schema.LookupTokenPath([]string{"bgp", "group", "peer", "bus"}); got != peerBus {
+		t.Errorf("LookupTokenPath(bgp group peer bus) = %v, want peer bus container", got)
+	}
+
+	// Keyless list stays anonymous even when rest[0] and rest[1] are children.
+	addr, err = ListPathStep("item", keyless, []string{"rib", "receive"})
+	if err != nil {
+		t.Fatalf("ListPathStep keyless(rib, receive): %v", err)
+	}
+	if addr.Key != KeyDefault || addr.Tokens != 0 {
+		t.Errorf("ListPathStep keyless(rib, receive) = %+v, want Key=%q Tokens=0", addr, KeyDefault)
+	}
+}

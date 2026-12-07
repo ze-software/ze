@@ -59,20 +59,17 @@ func (c *Completer) validateTokenPath(tokens []string) error {
 		}
 		entry = child
 
-		// If this is a list, the next token MUST be a key value (not a schema child name).
-		// If the next token is a known child (and NOT the key leaf), the user forgot the list key.
-		// The key leaf (e.g., "name" for peer list) is always a schema child, so we must
-		// exclude it from the "missing key" check -- it IS the key value.
+		// If this is a list, the next token MUST open the entry address (a key
+		// value, not an omitted-key schema child). A token whose spelling also
+		// matches a child node is accepted as a key when it matches the list's
+		// key leaf name or when the token after it proves it is a key (see
+		// listRestStartsWithKey).
 		if entry.IsList() {
 			if i+1 >= len(tokens) {
 				return fmt.Errorf("%s is a list — requires a key (e.g., %s <key> ...)", part, part)
 			}
-			nextToken := tokens[i+1]
-			children := effectiveChildren(entry)
-			_, isChild := children[nextToken]
-			isKeyLeaf := entry.List.Key == nextToken
-			if isChild && !isKeyLeaf {
-				return fmt.Errorf("%s is a list — requires a key (e.g., %s <key> %s ...)", part, part, nextToken)
+			if !listRestStartsWithKey(entry, tokens[i+1:]) {
+				return fmt.Errorf("%s is a list — requires a key (e.g., %s <key> %s ...)", part, part, tokens[i+1])
 			}
 			// Next token opens the entry address: skip it, and a multi-leaf
 			// key's `name value` pairs after it.
@@ -81,6 +78,43 @@ func (c *Completer) validateTokenPath(tokens []string) error {
 	}
 
 	return nil
+}
+
+// listRestStartsWithKey reports whether rest[0] after a YANG list node opens an
+// entry key rather than naming a child of the list with the key omitted.
+//
+// A token not among entry's children is always a key. A token matching a child
+// of entry is still a key when entry is keyed and either:
+//   - it equals entry's single key leaf name (e.g., `peer name description`), or
+//   - a following token rest[1] names a child of entry itself and NOT a direct
+//     child of the matched child node (e.g., `bus endpoint rib receive ...`,
+//     where `rib` is both a child container of `endpoint` and the entry's key).
+func listRestStartsWithKey(entry *model.Node, rest []string) bool {
+	if len(rest) == 0 {
+		return false
+	}
+	return !listRestOmitsKey(entry, rest)
+}
+
+func listRestOmitsKey(entry *model.Node, rest []string) bool {
+	children := effectiveChildren(entry)
+	child := children[rest[0]]
+	if child == nil {
+		return false
+	}
+	if entry.List == nil {
+		return true
+	}
+	if entry.List.Key == "" {
+		return true
+	}
+	if entry.List.Key == rest[0] {
+		return false
+	}
+	if len(rest) >= 2 && children[rest[1]] != nil && effectiveChildren(child)[rest[1]] == nil {
+		return false
+	}
+	return true
 }
 
 // getListKeyEntry returns the YANG entry for a list's first key leaf, the

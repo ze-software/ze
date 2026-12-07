@@ -1043,9 +1043,7 @@ func (c *completion) navigateTreeToPath(contextPath []string) *config.Tree {
 
 		// If this is a list, next path element is the key value
 		if entry.IsList() && i+1 < len(contextPath) {
-			nextPart := contextPath[i+1]
-			children := effectiveChildren(entry)
-			if _, hasChild := children[nextPart]; !hasChild {
+			if listRestStartsWithKey(entry, contextPath[i+1:]) {
 				// Next element opens the entry address: navigate into the
 				// list entry. A multi-leaf address is matched as typed, so
 				// one that spells a key leaf at its default, or out of YANG
@@ -1389,8 +1387,7 @@ func (c *Completer) referenceDataPath(path []string) ([]string, bool) {
 		if i+1 >= len(path) {
 			continue // the list name is last: no entry address follows
 		}
-		_, hasChild := effectiveChildren(entry)[path[i+1]]
-		if hasChild && entry.List.Key != path[i+1] {
+		if !listRestStartsWithKey(entry, path[i+1:]) {
 			continue
 		}
 		span := config.ListAddressSpan(strings.Fields(entry.List.Key), path[i+1:], func(string) bool { return false })
@@ -1568,16 +1565,9 @@ func (c *Completer) getEntry(path []string) *model.Node {
 		}
 		entry = child
 
-		// If this is a list and there's a next element, check if it's a key value to skip.
-		// A key value is either: (a) not a schema child, or (b) matches the list's key leaf name.
-		// Case (b) handles YANG lists where the key leaf (e.g., "name") is both a schema child
-		// and used as a key value in config paths (e.g., "peer name" where "name" is the key).
+		// If this is a list and there's a next element, check if it opens an entry key.
 		if entry.IsList() && i+1 < len(path) {
-			nextPart := path[i+1]
-			children := effectiveChildren(entry)
-			_, hasChild := children[nextPart]
-			isKeyLeaf := entry.List.Key == nextPart
-			if !hasChild || isKeyLeaf {
+			if listRestStartsWithKey(entry, path[i+1:]) {
 				// Next element opens the entry address: skip it, and a
 				// multi-leaf key's `name value` pairs after it.
 				i += config.ListAddressSpan(strings.Fields(entry.List.Key), path[i+1:], func(string) bool { return false })

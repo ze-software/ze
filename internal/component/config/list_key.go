@@ -485,17 +485,49 @@ func emitAddressLine(b *textbuf.Buffer, entry *Tree, addressTokens []string, ent
 	b.Str("set ").Str(entryPath).Byte('\n')
 }
 
+// listStepIsAnonymous reports whether rest after a list name addresses the
+// anonymous entry (KeyDefault, consuming 0 tokens) rather than an entry key.
+//
+// An empty rest, or a keyless list followed by one of its children, is
+// anonymous. A keyed list followed by a token matching one of its children is
+// anonymous only when the following token does not prove rest[0] is the key:
+// when len(rest) >= 2 and rest[1] names a child of the list itself (and not a
+// direct child of the matched child node), rest[0] is a key value whose name
+// collides with a child node (for example `bus endpoint rib receive ...`,
+// where `endpoint` has both an entry keyed `"rib"` and a child container `rib`).
+func listStepIsAnonymous(node *ListNode, rest []string) bool {
+	if len(rest) == 0 {
+		return true
+	}
+	child := node.Get(rest[0])
+	if child == nil {
+		return false
+	}
+	if node.KeyName == "" {
+		return true
+	}
+	if len(rest) >= 2 && node.Get(rest[1]) != nil && !nodeHasDirectChild(child, rest[1]) {
+		return false
+	}
+	return true
+}
+
+func nodeHasDirectChild(node Node, name string) bool {
+	provider, ok := node.(ChildProvider)
+	if !ok {
+		return false
+	}
+	return provider.Get(name) != nil
+}
+
 // ListPathStep reads the entry a path addresses after a list name; rest is
 // the path after the name. A path that ends at the list, or whose next token
-// names a child of the list, addresses the anonymous entry (KeyDefault) and
-// consumes no token. Otherwise the address is read by ParseListAddress. It is
-// the one step every list path walker takes, so no walker reads an address
+// addresses an anonymous entry (see listStepIsAnonymous), returns KeyDefault
+// and consumes no token. Otherwise the address is read by ParseListAddress. It
+// is the one step every list path walker takes, so no walker reads an address
 // its own way.
 func ListPathStep(listName string, node *ListNode, rest []string) (ListAddress, error) {
-	if len(rest) == 0 {
-		return ListAddress{Key: KeyDefault, First: KeyDefault}, nil
-	}
-	if node.Get(rest[0]) != nil {
+	if listStepIsAnonymous(node, rest) {
 		return ListAddress{Key: KeyDefault, First: KeyDefault}, nil
 	}
 	return ParseListAddress(listName, node, rest)
@@ -505,7 +537,10 @@ func ListPathStep(listName string, node *ListNode, rest []string) (ListAddress, 
 // list name spans, by the ListPathStep rule, without validating the values.
 // It serves the walkers that resolve the schema only.
 func ListAddressLen(node *ListNode, rest []string) int {
-	return ListAddressSpan(node.KeyLeafNames(), rest, func(name string) bool { return node.Get(name) != nil })
+	if listStepIsAnonymous(node, rest) {
+		return 0
+	}
+	return ListAddressSpan(node.KeyLeafNames(), rest, func(string) bool { return false })
 }
 
 // ListAddressSpan is the ListPathStep rule over any schema representation:

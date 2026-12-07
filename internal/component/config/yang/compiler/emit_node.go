@@ -297,6 +297,7 @@ const (
 	keywordChoice    = "choice"
 	keywordContainer = "container"
 	keywordLeaf      = "leaf"
+	keywordLeafList  = "leaf-list"
 	keywordList      = "list"
 	keywordUses      = "uses"
 )

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	_ "github.com/ze-software/ze/internal/plugins/static"
@@ -902,4 +903,64 @@ func TestCompleterTreePerCall(t *testing.T) {
 	assert.Equal(t, []string{"beta-1", "beta-2"}, keys(treeB), "tree B")
 	assert.Empty(t, keys(nil), "a nil tree offers no configured peer")
 	assert.Equal(t, []string{"alpha-1", "alpha-2"}, keys(treeA), "tree A again, after B")
+}
+
+// TestValidateTokenPathAndEditorKeyCollidingWithChild verifies that CLI
+// validation, entry lookup, set, and delete all handle a keyed list entry
+// whose key collides with a child container of that list (`bus endpoint rib`
+// beside `container rib`), while still rejecting a missing key.
+//
+// VALIDATES: `set bus endpoint rib receive message bgp:update from /bgp/peer/edge`
+// and `delete bus endpoint rib receive message bgp:update from none` mutate
+// `bus endpoint rib`, while `set bus endpoint rib to disable` still fails with
+// the missing-key error.
+// PREVENTS: `container rib` under `bus { list endpoint }` breaking CLI edits on
+// an endpoint named `"rib"` (TestRecoveryGrantFixEmitsCommittableCLIEdits).
+func TestValidateTokenPathAndEditorKeyCollidingWithChild(t *testing.T) {
+	c := newTestCompleter(t)
+
+	require.NoError(t, c.validateTokenPath([]string{"bus", "endpoint", "rib", "receive", "message", "bgp:update", "from"}))
+	require.NoError(t, c.validateTokenPath([]string{"bus", "endpoint", "rib", "rib", "to"}))
+
+	missingKeyErr := c.validateTokenPath([]string{"bus", "endpoint", "rib", "to"})
+	require.Error(t, missingKeyErr)
+	assert.Contains(t, missingKeyErr.Error(), "endpoint is a list — requires a key")
+
+	entry := c.getEntry([]string{"bus", "endpoint", "rib", "receive", "message", "bgp:update", "from"})
+	require.NotNil(t, entry, "getEntry must resolve past key 'rib' to message/from")
+
+	seed := `bus {
+    endpoint rib {
+        internal bgp-rib;
+        receive {
+            from [ none ];
+            message bgp:update {
+                from [ none ];
+            }
+        }
+    }
+}
+`
+	ed, err := NewEditorFromContent([]byte(seed), "-")
+	require.NoError(t, err)
+
+	_, err = ed.ExecuteConfigCommand(contract.ConfigCommandRequest{
+		Line: "delete bus endpoint rib receive message bgp:update from none",
+	})
+	require.NoError(t, err)
+
+	_, err = ed.ExecuteConfigCommand(contract.ConfigCommandRequest{
+		Line: "set bus endpoint rib receive message bgp:update from /bgp/peer/edge",
+	})
+	require.NoError(t, err)
+
+	msgTree := ed.WalkPath([]string{"bus", "endpoint", "rib", "receive", "message", "bgp:update"})
+	require.NotNil(t, msgTree, "WalkPath must resolve bus endpoint rib receive message bgp:update")
+	assert.Equal(t, []string{"/bgp/peer/edge"}, msgTree.GetSlice("from"))
+
+	_, err = ed.ExecuteConfigCommand(contract.ConfigCommandRequest{
+		Line: "set bus endpoint rib to disable",
+	})
+	require.Error(t, err, "missing key before container rib must still be refused")
+	assert.Contains(t, err.Error(), "endpoint is a list — requires a key")
 }

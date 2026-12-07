@@ -457,7 +457,7 @@ func TestDashboardReasonFitsNarrowTerminal(t *testing.T) {
 			t.Errorf("narrow table is missing %q: %q", want, plain)
 		}
 	}
-	for _, line := range strings.Split(plain, "\n") {
+	for line := range strings.SplitSeq(plain, "\n") {
 		if len(line) > contentWidth {
 			t.Errorf("narrow table line is %d columns wide, want at most %d: %q",
 				len(line), contentWidth, line)
