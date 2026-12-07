@@ -35,7 +35,7 @@ func ownFrag0(sys types.SystemID) types.LSPID {
 // S receives this LSP it shall change its sequence number to be the next number
 // greater than the new one received, and shall generate a link state PDU"
 // (quoted from RFC 1142 section 7.3.16.1, whose text is identical; see
-// iso/README.md on why this repository holds no copy of the ISO document).
+// standards/iso/README.md on why this repository holds no copy of the ISO document).
 func TestISISRaiseSequenceFloorOriginatesAbove(t *testing.T) {
 	d := New(nil)
 	o := NewOriginator(d, nil)

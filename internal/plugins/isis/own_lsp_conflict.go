@@ -11,7 +11,7 @@
 // ISO/IEC 10589 clause 7.3.16.1 and clause 7.3.16.4 c). The clause text is quoted
 // on reoriginateAboveClaim below, from the identical wording of RFC 1142 (the
 // IETF republication of the same protocol specification); the ISO text itself is
-// not redistributable, so this repository holds no copy of it (iso/README.md).
+// not redistributable, so this repository holds no copy of it (standards/iso/README.md).
 
 package isis
 

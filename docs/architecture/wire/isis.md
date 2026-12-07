@@ -1,7 +1,7 @@
 # IS-IS Wire Format
 
 Ze implements the IS-IS PDU and TLV wire codec per
-[ISO/IEC 10589](../../../iso/short/iso10589.md) as extended by
+[ISO/IEC 10589](../../../standards/iso/short/iso10589.md) as extended by
 [RFC 1195](../../../rfc/short/rfc1195.md),
 [RFC 5305](../../../rfc/short/rfc5305.md) (wide metrics, TLV 22 / 135),
 [RFC 5308](../../../rfc/short/rfc5308.md) (IPv6, TLV 232 / 236),

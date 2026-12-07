@@ -227,7 +227,7 @@ func (o *Originator) SetMetricStyle(style MetricStyle) error {
 //
 // ISO/IEC 10589 clause 7.3.16.1, quoted from the identical text of RFC 1142
 // (the IETF republication of the same protocol specification, section 7.3.16.1;
-// the ISO text itself is not redistributable, see iso/README.md):
+// the ISO text itself is not redistributable, see standards/iso/README.md):
 //
 //	"If an Intermediate system R somewhere in the domain has information that
 //	 the current sequence number for source S is greater than that held by S, R

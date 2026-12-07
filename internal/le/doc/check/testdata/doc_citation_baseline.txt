@@ -238,7 +238,6 @@ internal/component/l2tp/config.go	rules/config-design.md
 internal/core/bgp/attribute/text.go	.claude/rules/no-layering.md
 internal/plugins/traffic/vpp/trafficvpp.go	rules/exact-or-reject.md
 internal/plugins/traffic/vpp/verify.go	rules/exact-or-reject.md
-iso/short/iso10589.md	plan/spec-isis-0-umbrella.md
 plan/audits/AI-NAVIGATION-AUDIT.md	ai/LEARNED-INDEX.md
 plan/audits/AI-NAVIGATION-AUDIT.md	docs/architecture/Y.md
 plan/audits/component-review-2026-04-21.md	.claude/INDEX.md
@@ -1146,5 +1145,6 @@ rfc/short/rfc5250.md	plan/spec-ospf-ext-1-opaque-framework.md
 rfc/short/rfc7950.md	internal/yang/validator.go
 scripts/dev/rule_coverage.py	plan/spec-knowledge-3-rule-digest.md
 scripts/dev/rules_router.py	plan/spec-knowledge-3-rule-digest.md
+standards/iso/short/iso10589.md	plan/spec-isis-0-umbrella.md
 test/interop/scenarios/isis-redist-frr/README.md	plan/spec-isis-11-redistribution.md
 test/interop/scenarios/isis-redist-frr/README.md	plan/spec-isis-13-cli-diag-interop.md

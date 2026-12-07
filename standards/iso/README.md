@@ -13,7 +13,7 @@ Layout mirrors `standards/rfc/`:
 
 | Path | Contents |
 |------|----------|
-| `iso/short/` | Clean-room short summaries (the verified source of truth for implementation), one file per standard |
+| `standards/iso/short/` | Clean-room short summaries (the verified source of truth for implementation), one file per standard |
 
 When implementing standard functionality, code MUST reference the standard and
 clause, for example `// ISO/IEC 10589 clause 7.3.15: "<requirement>"`.

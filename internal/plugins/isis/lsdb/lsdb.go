@@ -240,7 +240,7 @@ func (d *LSDB) Receive(level Level, lsp *packet.LSP, raw []byte, own bool) Recei
 //
 // ISO/IEC 10589 clause 7.3.16.4, quoted from the identical text of RFC 1142
 // section 7.3.16.4 (the IETF republication of the same protocol specification;
-// the ISO text itself is not redistributable, see iso/README.md). On receipt of
+// the ISO text itself is not redistributable, see standards/iso/README.md). On receipt of
 // an LSP from source S with zero Remaining Lifetime:
 //
 //	"a) If no LSP from S is in memory, then the IS shall
