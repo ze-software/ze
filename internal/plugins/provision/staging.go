@@ -149,7 +149,7 @@ func locateIPXEDir() string {
 	if err != nil {
 		return ""
 	}
-	candidate := filepath.Join(filepath.Dir(filepath.Dir(self)), "tools", "ipxe-binaries")
+	candidate := filepath.Join(filepath.Dir(filepath.Dir(self)), "third_party", "ipxe")
 	if info, err := os.Stat(candidate); err == nil && info.IsDir() {
 		return candidate
 	}

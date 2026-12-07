@@ -6,7 +6,7 @@
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | daemon |
-| Release reason | Stops `ze install remote` from silently staging 28-byte ASCII placeholder files (`tools/ipxe-binaries/ipxe.efi` and `ipxe.pxe`) into the TFTP boot directory where firmware fails to boot |
+| Release reason | Stops `ze install remote` from silently staging 28-byte ASCII placeholder files (`third_party/ipxe/ipxe.efi` and `ipxe.pxe`) into the TFTP boot directory where firmware fails to boot |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
@@ -20,12 +20,12 @@ Parent umbrella: `plan/release/fixes/spec-daemon-runtime-one-off-defects.md`. Th
 
 Fix iPXE placeholder detection in `internal/plugins/provision/staging.go` (`placeholder-shipped-as-the-real-artifact`, 2026-08-28):
 
-`tools/ipxe-binaries/ipxe.efi` and `tools/ipxe-binaries/ipxe.pxe` are 28-byte ASCII placeholder files (`iPXE UEFI binary placeholder` / BIOS equivalent). Today `stageArtifacts` and `validateStaging` in `internal/plugins/provision/staging.go` check only `os.Stat` and `info.Mode().IsRegular()`, so `ze install remote` copies those 28-byte text placeholders into `build/pxe/tftp/` and serves them over TFTP, causing PXE firmware to fail silently at chainload.
+`third_party/ipxe/ipxe.efi` and `third_party/ipxe/ipxe.pxe` are 28-byte ASCII placeholder files (`iPXE UEFI binary placeholder` / BIOS equivalent). Today `stageArtifacts` and `validateStaging` in `internal/plugins/provision/staging.go` check only `os.Stat` and `info.Mode().IsRegular()`, so `ze install remote` copies those 28-byte text placeholders into `build/pxe/tftp/` and serves them over TFTP, causing PXE firmware to fail silently at chainload.
 
 Validate each iPXE artifact in BOTH `stageArtifacts` (before copying from `cfg.IPXEDir`) and `validateStaging` (when checking staged files already in `tftpDir`, so a previously copied placeholder is also refused):
 - `ipxe.efi` MUST start with the PE/COFF UEFI magic bytes (`MZ`, `0x4d 0x5a`) and exceed a minimum plausible binary size (at least 4096 bytes).
 - `ipxe.pxe` MUST exceed a minimum plausible binary size (at least 4096 bytes) and MUST NOT be plain ASCII placeholder text (for example starting with `iPXE `).
-- On failure, return an actionable `*opererr.Error` (`ai/rules/user-facing-errors.md`) naming the exact placeholder file path, stating why PXE boot would fail (it is a placeholder text file, not a bootable iPXE image), and giving the exact fix command from `tools/ipxe-binaries/README.md` to obtain real iPXE binaries.
+- On failure, return an actionable `*opererr.Error` (`ai/rules/user-facing-errors.md`) naming the exact placeholder file path, stating why PXE boot would fail (it is a placeholder text file, not a bootable iPXE image), and giving the exact fix command from `third_party/ipxe/README.md` to obtain real iPXE binaries.
 
 Note: `ze install remote` is an explicit operator provisioning CLI command, not `ze start` daemon boot, so refusing to stage a placeholder binary directly satisfies fail-closed operator safety without violating the 2026-11-26 "Ze always starts" daemon-boot rule.
 
@@ -35,14 +35,14 @@ Note: `ze install remote` is an explicit operator provisioning CLI command, not 
 - [ ] `ai/doors/system.md` - platform contracts, operator error contract
 - [ ] `ai/doors/system-plugins.md` - provisioning plugins and PXE boot contracts
 - [ ] `docs/architecture/provisioning/pxe-staging.md` - PXE artifact staging and validation
-- [ ] `tools/ipxe-binaries/README.md` - documented steps to fetch real iPXE binaries
+- [ ] `third_party/ipxe/README.md` - documented steps to fetch real iPXE binaries
 - [ ] `ai/rules/user-facing-errors.md` - problem, why, and exact fix command
 
 ## Current Behavior (MANDATORY)
 
 Verified at HEAD on 2026-11-26:
 
-- [ ] `tools/ipxe-binaries/ipxe.efi` and `tools/ipxe-binaries/ipxe.pxe` - both are 28-byte ASCII placeholder files on disk.
+- [ ] `third_party/ipxe/ipxe.efi` and `third_party/ipxe/ipxe.pxe` - both are 28-byte ASCII placeholder files on disk.
 - [ ] `internal/plugins/provision/staging.go` - `stageArtifacts` (L68-102) calls `copyFileIfRegular` without inspecting file contents or size; `validateStaging` (L104-127) calls `os.Stat` only, accepting 28-byte placeholders as valid staged bootloaders.
 
 **Behavior to preserve:**
@@ -52,7 +52,7 @@ Verified at HEAD on 2026-11-26:
 
 **Behavior to change:**
 - `stageArtifacts` refuses to copy a placeholder `ipxe.efi` or `ipxe.pxe` into `tftpDir`, leaving no broken file staged.
-- `validateStaging` refuses any placeholder `ipxe.efi` or `ipxe.pxe` already present in `tftpDir` with an `*opererr.Error` naming the file path, the reason, and the fetch command from `tools/ipxe-binaries/README.md`.
+- `validateStaging` refuses any placeholder `ipxe.efi` or `ipxe.pxe` already present in `tftpDir` with an `*opererr.Error` naming the file path, the reason, and the fetch command from `third_party/ipxe/README.md`.
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -67,7 +67,7 @@ Verified at HEAD on 2026-11-26.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `ai/doors/system.md` | One schema, one command registry, every interface | the door every change reads | "**Every message a user sees names the problem, why, and the exact fix**, on every interface" | agrees | `validateIPXEBinary` returns an `*opererr.Error` naming the placeholder path, why firmware cannot boot it, and the exact fetch command from `tools/ipxe-binaries/README.md`. |
+| `ai/doors/system.md` | One schema, one command registry, every interface | the door every change reads | "**Every message a user sees names the problem, why, and the exact fix**, on every interface" | agrees | `validateIPXEBinary` returns an `*opererr.Error` naming the placeholder path, why firmware cannot boot it, and the exact fetch command from `third_party/ipxe/README.md`. |
 | `ai/doors/system-plugins.md` | Who depends on it from outside | the door covering `internal/plugins/provision/staging.go` and `staging_test.go` | "DHCP, TFTP and HTTP clients during PXE" | agrees | Refusing 28-byte ASCII placeholders before TFTP staging prevents serving broken text files to PXE boot firmware. |
 | `docs/architecture/provisioning/pxe-staging.md` | The two-stage path | `// Design:` page of `internal/plugins/provision/staging.go` and `staging_test.go`; modified by this spec | "The firmware ROM and iPXE are different clients and get different answers:" | agrees | Ensures the staged `ipxe.efi` and `ipxe.pxe` files are real bootable images rather than 28-byte ASCII placeholders, and updates this page to document the refusal. |
 
@@ -91,7 +91,7 @@ Verified at HEAD on 2026-11-26.
 No wire format, RPC payload, event schema, or external protocol changes in this spec. Validation runs locally before TFTP files are staged or served.
 
 ### Architectural Verification
-- [ ] Staging the repository's 28-byte `tools/ipxe-binaries/ipxe.efi` or `ipxe.pxe` fails closed with an `*opererr.Error` naming the file and fetch instructions
+- [ ] Staging the repository's 28-byte `third_party/ipxe/ipxe.efi` or `ipxe.pxe` fails closed with an `*opererr.Error` naming the file and fetch instructions
 - [ ] Pre-existing placeholder files in `tftpDir` are also caught by `validateStaging`
 - [ ] Valid PE/MZ `ipxe.efi` and binary `ipxe.pxe` (>= 4096 bytes) pass both `stageArtifacts` and `validateStaging`
 
@@ -107,13 +107,13 @@ No wire format, RPC payload, event schema, or external protocol changes in this 
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| `stageArtifacts` and `validateStaging` given `tools/ipxe-binaries/ipxe.efi` / `ipxe.pxe` | → | `validateIPXEBinary` (`internal/plugins/provision/staging.go`) | `TestStageArtifactsRefusesIPXEPlaceholder` and `TestValidateStagingRefusesIPXEPlaceholder` (`internal/plugins/provision/staging_test.go`) |
+| `stageArtifacts` and `validateStaging` given `third_party/ipxe/ipxe.efi` / `ipxe.pxe` | → | `validateIPXEBinary` (`internal/plugins/provision/staging.go`) | `TestStageArtifactsRefusesIPXEPlaceholder` and `TestValidateStagingRefusesIPXEPlaceholder` (`internal/plugins/provision/staging_test.go`) |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | Calling `stageArtifacts` with `cfg.IPXEDir` pointing to the 28-byte ASCII placeholder `ipxe.efi` or `ipxe.pxe` (`placeholder-shipped-as-the-real-artifact`, 2026-08-28) | `stageArtifacts` returns an `*opererr.Error` naming the placeholder file path, explaining why PXE firmware cannot boot it, and giving the fetch command from `tools/ipxe-binaries/README.md`, leaving `tftpDir` free of the placeholder file | Kernel (`vmlinuz`) and initrd (`initrd.img.gz`) staging continue operating unchanged |
+| AC-1 | Calling `stageArtifacts` with `cfg.IPXEDir` pointing to the 28-byte ASCII placeholder `ipxe.efi` or `ipxe.pxe` (`placeholder-shipped-as-the-real-artifact`, 2026-08-28) | `stageArtifacts` returns an `*opererr.Error` naming the placeholder file path, explaining why PXE firmware cannot boot it, and giving the fetch command from `third_party/ipxe/README.md`, leaving `tftpDir` free of the placeholder file | Kernel (`vmlinuz`) and initrd (`initrd.img.gz`) staging continue operating unchanged |
 | AC-2 | Calling `validateStaging` when a 28-byte placeholder `ipxe.efi` or `ipxe.pxe` is already present in `tftpDir` (`placeholder-shipped-as-the-real-artifact`, 2026-08-28) | `validateStaging` returns the same actionable `*opererr.Error` naming the staged placeholder file path, cause, and fetch command | None; pre-existing placeholder files in `tftpDir` are never accepted as valid bootloaders |
 | AC-3 | Calling `stageArtifacts` and `validateStaging` with a real PE `MZ` (`0x4d 0x5a`, >= 4096 bytes) `ipxe.efi` and a binary (>= 4096 bytes, non-ASCII placeholder) `ipxe.pxe` (`placeholder-shipped-as-the-real-artifact`, 2026-08-28) | Both `stageArtifacts` and `validateStaging` succeed with nil error and stage both binaries into `tftpDir` | Existing valid iPXE binaries already present in `tftpDir` remain untouched by `stageArtifacts` rather than being overwritten |
 
@@ -131,7 +131,7 @@ No wire format, RPC payload, event schema, or external protocol changes in this 
 
 | Test | AC |
 |------|----|
-| Unit tests drive `stageArtifacts` and `validateStaging` directly against real `tools/ipxe-binaries/` placeholders and synthetic valid images | AC-1, AC-2, AC-3 |
+| Unit tests drive `stageArtifacts` and `validateStaging` directly against real `third_party/ipxe/` placeholders and synthetic valid images | AC-1, AC-2, AC-3 |
 
 ## Files to Modify
 - `internal/plugins/provision/staging.go`
@@ -155,11 +155,11 @@ No wire format, RPC payload, event schema, or external protocol changes in this 
 - Adds `validateIPXEBinary` in `internal/plugins/provision/staging.go`, called from both `stageArtifacts` and `validateStaging`, rejecting placeholder `ipxe.efi` (missing PE `MZ` magic or < 4096 bytes) and `ipxe.pxe` (< 4096 bytes or plain ASCII placeholder) with an actionable `*opererr.Error`.
 
 ### Before and after
-- **Before:** `ze install remote` copied 28-byte ASCII placeholder files from `tools/ipxe-binaries/` into `build/pxe/tftp/` and reported staging valid, failing at PXE firmware boot.
+- **Before:** `ze install remote` copied 28-byte ASCII placeholder files from `third_party/ipxe/` into `build/pxe/tftp/` and reported staging valid, failing at PXE firmware boot.
 - **After:** Both staging and validation fail closed with an `*opererr.Error` naming the placeholder file and the exact instructions to fetch real iPXE binaries.
 
 ### Alternatives set aside
-- **Checking in real third-party binary blobs into git under `tools/ipxe-binaries/`:** Rejected because binary redistribution and licensing in git is an owner decision (`ai/META-DECISIONS-SITUATIONAL.md`); refusing placeholders at staging closes the silent-failure defect immediately without committing third-party binaries.
+- **Checking in real third-party binary blobs into git under `third_party/ipxe/`:** Rejected because binary redistribution and licensing in git is an owner decision (`ai/META-DECISIONS-SITUATIONAL.md`); refusing placeholders at staging closes the silent-failure defect immediately without committing third-party binaries.
 
 ### Documents departed from
 None.
@@ -168,7 +168,7 @@ None.
 none
 
 ## Implementation Steps
-1. Read `tools/ipxe-binaries/README.md` and `internal/plugins/provision/staging_test.go` to align exact remedy wording and existing test fixtures.
+1. Read `third_party/ipxe/README.md` and `internal/plugins/provision/staging_test.go` to align exact remedy wording and existing test fixtures.
 2. Add red unit tests `TestStageArtifactsRefusesIPXEPlaceholder`, `TestValidateStagingRefusesIPXEPlaceholder`, and `TestStageAndValidateAcceptRealIPXEBinaries` and confirm red at HEAD.
 3. Implement `validateIPXEBinary` in `internal/plugins/provision/staging.go` and call it from `stageArtifacts` and `validateStaging`.
 4. Update `docs/architecture/provisioning/pxe-staging.md`, verify `go test -race ./internal/plugins/provision/...` passes, and mark the owned journal row `fixed:` in `plan/journal/placeholder-shipped-as-the-real-artifact.md`.

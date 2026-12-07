@@ -605,7 +605,7 @@ sudo ./ze-host install remote \
 ```
 
 `--kernel` and `--initrd` copy the installer files to `build/pxe/boot/`.
-Stock iPXE binaries from `tools/ipxe-binaries/` are copied to
+Stock iPXE binaries from `third_party/ipxe/` are copied to
 `build/pxe/tftp/` if not already present. If the files are already
 staged from a previous run, omit `--kernel` and `--initrd`.
 <!-- source: internal/plugins/provision/staging.go -- stageArtifacts -->
@@ -867,7 +867,7 @@ takes precedence over dynamic generation for operator customization.
 
 Bootfiles are served from `build/pxe/tftp/` via TFTP.
 The installer kernel and initrd are served from `build/pxe/boot/`
-via HTTP. Stock iPXE binaries are bundled in `tools/ipxe-binaries/` and
+via HTTP. Stock iPXE binaries are bundled in `third_party/ipxe/` and
 staged automatically by `./ze-host install remote`.
 
 The default `--pxe-dir build/pxe` is relative to the working directory. Run
@@ -946,7 +946,7 @@ the latest image installed.
 - Disk image at the path specified by `--image`
 - Installer kernel and initrd: pass `--kernel` and `--initrd` on first run,
   or pre-stage files in `build/pxe/boot/`
-- iPXE binaries: bundled in `tools/ipxe-binaries/`, auto-staged to
+- iPXE binaries: bundled in `third_party/ipxe/`, auto-staged to
   `build/pxe/tftp/` if not present
 
 ### Shutdown
