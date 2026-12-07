@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -88,13 +89,25 @@ func runProcess(argv []string, processIO ProcessIO, prepare func(*exec.Cmd, *os.
 	return 0, nil
 }
 
-// testTempDir is the test temp resolver commandEnvironment calls; a test
-// replaces it with a directory of its own, so it never touches the real ~/.zt.
+// testTempDir is the temp dir resolver commandEnvironment calls; a test
+// replaces it with a directory of its own, so it never touches the user's
+// real one.
 var testTempDir = gotoolchain.TestTempDir
 
-// commandEnvironment isolates direct Go tests and selects CGO for their race
-// flag. Other commands retain their launch context and CGO setting. ctx is
-// the caller's signal root: a done ctx starts no `go env GOFLAGS` query.
+// commandEnvironment gives a direct Go command what a native action's Go
+// command gets (gotoolchain.Environment): every go subcommand the temp dir the
+// store trim reaps (gotoolchain.Overrides), and a build, test, vet, run or
+// list the -trimpath GOFLAGS entry, asked of the go that argv names
+// (gotoolchain.TrimpathGoFlagsFor), so it reuses the compiles of every other
+// checkout path. A direct Go test is also isolated from the launching le's
+// identity and gets the CGO setting its race flag needs. Any other command
+// keeps its environment whole. ctx is the caller's signal root: a done ctx
+// starts no `go env GOFLAGS` query.
+//
+// When Go cannot answer its effective GOFLAGS, the command runs without
+// -trimpath, as a native one does (gotoolchain.ReportTrimpathLoss), except a
+// test whose argv does not decide its race flag: that answer is refused,
+// because its CGO setting cannot be chosen without it.
 func commandEnvironment(ctx context.Context, argv []string, dir string, environ []string) ([]string, error) {
 	if environ == nil {
 		environ = os.Environ()
@@ -103,26 +116,87 @@ func commandEnvironment(ctx context.Context, argv []string, dir string, environ 
 	if len(args) == 0 {
 		return environ, nil
 	}
-	if args[0] != "test" {
-		return environ, nil
+	// Clipped, so no entry appended below lands in the caller's spare capacity.
+	child := slices.Clip(environ)
+	if !goCompiles(args[0]) {
+		return withGoTemp(child), nil
+	}
+	child, flags, flagsErr := withTrimpath(ctx, argv[:len(argv)-len(args)], dir, child)
+	if args[0] != goTestCommand {
+		if flagsErr != nil {
+			gotoolchain.ReportTrimpathLoss(ctx, flagsErr)
+		}
+		return withGoTemp(child), nil
 	}
 	race, explicit := goTestRace(args[1:], false)
-	if !explicit {
-		flags, err := gotoolchain.EffectiveGoFlags(ctx, argv[:len(argv)-len(args)], dir, environ)
-		if err != nil {
-			return nil, fmt.Errorf("resolve Go test GOFLAGS: %w", err)
+	if flagsErr != nil {
+		if !explicit {
+			return nil, fmt.Errorf("resolve Go test GOFLAGS: %w", flagsErr)
 		}
+		gotoolchain.ReportTrimpathLoss(ctx, flagsErr)
+	}
+	if !explicit {
 		race = goFlagsRace(flags)
 	}
-	isolated := env.Without(environ, "ze.repo.root", "ze.le.build.name")
-	// The same test temp dir a native test action gets (gotoolchain.Overrides).
-	if testTemp := testTempDir(); testTemp != "" {
-		isolated = append(isolated, "GOTMPDIR="+testTemp)
-	}
+	isolated := withGoTemp(env.Without(child, "ze.repo.root", "ze.le.build.name"))
 	if race {
 		return append(isolated, "CGO_ENABLED=1"), nil
 	}
 	return append(isolated, "CGO_ENABLED=0"), nil
+}
+
+// The go subcommands this file and go_yang.go branch on. They are words of
+// the go command, not keywords of `le job` (runVerb is the le keyword).
+const (
+	goBuildCommand = "build"
+	goTestCommand  = "test"
+	goVetCommand   = "vet"
+	goRunCommand   = "run"
+)
+
+// goCompiles reports whether a go subcommand compiles packages, so that
+// -trimpath decides which cached compiles it reuses.
+func goCompiles(subcommand string) bool {
+	switch subcommand {
+	case goBuildCommand, goTestCommand, goVetCommand, goRunCommand, "list":
+		return true
+	}
+	return false
+}
+
+// goFlagsPrefix starts the environment entry the go command reads its default
+// flags from.
+const goFlagsPrefix = "GOFLAGS="
+
+// withTrimpath answers environ with the GOFLAGS entry
+// gotoolchain.TrimpathGoFlagsFor answers for the go command goCommand as its
+// only GOFLAGS entry, and that entry's value, which a test's race decision
+// reads. When Go cannot answer, it answers environ unchanged and the error.
+// It never writes into environ's backing array.
+func withTrimpath(ctx context.Context, goCommand []string, dir string, environ []string) ([]string, string, error) {
+	entry, err := gotoolchain.TrimpathGoFlagsFor(ctx, goCommand, environ, dir)
+	if err != nil {
+		return environ, "", err
+	}
+	child := make([]string, 0, len(environ)+1)
+	for _, item := range environ {
+		if !strings.HasPrefix(item, goFlagsPrefix) {
+			child = append(child, item)
+		}
+	}
+	return append(child, entry), strings.TrimPrefix(entry, goFlagsPrefix), nil
+}
+
+// withGoTemp appends the GOTMPDIR entry of the temp dir every Go command le
+// starts gets (gotoolchain.Overrides), when there is one. Like GOCACHE, a
+// GOTMPDIR the caller exported loses to it: os/exec gives the child the last
+// of two entries. The caller passes a slice it may append to.
+func withGoTemp(environ []string) []string {
+	goTemp := testTempDir()
+	if goTemp == "" {
+		return environ
+	}
+	return append(environ, "GOTMPDIR="+goTemp)
 }
 
 // directGoArgs recognizes a direct Go invocation and its optional leading

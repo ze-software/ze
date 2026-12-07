@@ -690,9 +690,13 @@ func trimStoresWith(root, automatic string, scan func() ([]procscan.Process, err
 			}
 		}
 	}
-	report.Stores = append(report.Stores, livenessStores(ctx, root, scan, scope)...)
+	// One scope probe and one process scan serve every row that judges an
+	// entry by the processes using it: the liveness stores, and the test temp
+	// row, which keeps a go-build work directory a running process names.
+	liveness := newLivenessPass(root, scan, scope)
+	report.Stores = append(report.Stores, livenessStores(ctx, root, liveness)...)
 	testTemp := testTempRow()
-	trimTestTemp(ctx, &testTemp, &livenessPass{now: time.Now(), remove: os.RemoveAll})
+	trimTestTemp(ctx, &testTemp, liveness)
 	report.Stores = append(report.Stores, testTemp)
 	return report, report.verdict()
 }
@@ -709,34 +713,39 @@ func notCheckoutSkip(root string) string {
 	return reason.String()
 }
 
-// livenessStores probes whether host processes are visible, scans the process
-// table once, and trims the stores a live session or host process may be using
-// against it. A scan that fails is every row's error: with no process table
-// nothing can be judged dead.
-func livenessStores(ctx context.Context, root string, scan func() ([]procscan.Process, error), scopeProbe func(string) procscan.ScopeAnswer) []StoreTrim {
+// newLivenessPass probes whether host processes are visible and scans the
+// process table once, for every row of one trim that judges an entry by the
+// processes using it. Outside the host scope it scans nothing: the local table
+// would not hold the processes that matter. A scan that fails is kept as the
+// pass's scanError, because with no process table nothing can be judged dead.
+func newLivenessPass(root string, scan func() ([]procscan.Process, error), scopeProbe func(string) procscan.ScopeAnswer) *livenessPass {
 	processScope := scopeProbe(root)
+	pass := &livenessPass{now: time.Now(), scope: processScope, remove: os.RemoveAll}
 	if processScope.Scope != procscan.ProcessScopeHost {
-		return trimLiveness(ctx, root, &livenessPass{
-			now:   time.Now(),
-			scope: processScope,
-		})
+		return pass
 	}
 	processes, err := scan()
 	if err != nil {
+		pass.scanError = "process scan: " + err.Error()
+		return pass
+	}
+	pass.processes = processes
+	pass.judge = func(processes []procscan.Process) (session.Judgement, error) {
+		return session.JudgeWithScope(root, "", processScope, processes)
+	}
+	pass.startedAt = procscan.StartTime
+	return pass
+}
+
+// livenessStores trims the stores a live session or host process may be using
+// against the pass's process table. A scan that failed is every row's error.
+func livenessStores(ctx context.Context, root string, pass *livenessPass) []StoreTrim {
+	if pass.scanError != "" {
 		rows := livenessRows(root)
 		for index := range rows {
-			rows[index].Error = "process scan: " + err.Error()
+			rows[index].Error = pass.scanError
 		}
 		return rows
 	}
-	return trimLiveness(ctx, root, &livenessPass{
-		now:       time.Now(),
-		scope:     processScope,
-		processes: processes,
-		judge: func(processes []procscan.Process) (session.Judgement, error) {
-			return session.JudgeWithScope(root, "", processScope, processes)
-		},
-		startedAt: procscan.StartTime,
-		remove:    os.RemoveAll,
-	})
+	return trimLiveness(ctx, root, pass)
 }

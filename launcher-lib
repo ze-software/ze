@@ -48,6 +48,47 @@ ensure_cache_link() {
 	ln -s "$cache_target" "$cache_link" 2>/dev/null || return 0
 }
 
+# Exports GOFLAGS with -trimpath and GOTMPDIR under the cache home for the go
+# commands of the build below. This is a copy of the le script's
+# export_go_settings, whose comment carries the reasons, and
+# TestLauncherGoSettingsMatchTheToolchain holds the two bodies equal and runs
+# them against the Go rules. Nothing here stops a build: a setting that cannot
+# be had stays as the caller had it.
+export_go_settings() {
+	go_flags=${GOFLAGS:-}
+	go_flags_known=yes
+	if [ -z "$go_flags" ]; then
+		go_flags=$(go env GOFLAGS 2>/dev/null) || go_flags_known=no
+	fi
+	if [ "$go_flags_known" = yes ]; then
+		case " $go_flags " in
+		*" -trimpath "*) ;;
+		*) go_flags="${go_flags:+$go_flags }-trimpath" ;;
+		esac
+		GOFLAGS=$go_flags
+		export GOFLAGS
+	fi
+	if [ -n "${XDG_CACHE_HOME:-}" ]; then
+		go_temp=${XDG_CACHE_HOME%/}/zt
+	elif [ -n "${HOME:-}" ]; then
+		go_temp=${HOME%/}/.cache/zt
+	else
+		return 0
+	fi
+	case $go_temp in
+	/*) ;;
+	*) return 0 ;;
+	esac
+	if [ "$(printf %s "$go_temp" | wc -c | tr -d ' ')" -gt 23 ]; then
+		return 0
+	fi
+	(umask 077 && mkdir -p "$go_temp") 2>/dev/null || return 0
+	go_probe=$(mktemp -d "$go_temp/probe-XXXXXX" 2>/dev/null) || return 0
+	rmdir "$go_probe" 2>/dev/null || return 0
+	GOTMPDIR=$go_temp
+	export GOTMPDIR
+}
+
 # launcher_build builds cmd/ze into the binary $1 with the comma-separated build
 # tags $2, admitted through le as the job labelled $3 when bin/le exists. The
 # caller decides whether to build: each launcher builds only when its binary is
@@ -78,6 +119,7 @@ launcher_build() {
 		GOTOOLCHAIN=$toolchain
 		export GOTOOLCHAIN
 	fi
+	export_go_settings
 
 	# The standalone generator refreshes the compiled schema on a cache miss
 	# and refuses invalid YANG before the daemon build starts.

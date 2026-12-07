@@ -527,7 +527,7 @@ func TestTrimSkipsLivenessWithoutSessions(t *testing.T) {
 		}
 	}
 
-	// A fresh HOME with no .zt, and longer than 19 bytes, so the test-temp row is a
+	// A fresh HOME, and the XDG_CACHE_HOME set above, longer than 20 bytes, so the test-temp row is a
 	// skip and nothing of the user's is trimmed.
 	t.Setenv("HOME", t.TempDir())
 	telemetryOffUnderHome(t)
@@ -696,7 +696,7 @@ func lockedEntry(t *testing.T, path string, now time.Time, age time.Duration) st
 // 0o000 directory is opened and removed with no error; a young one is kept
 // and named as contention, never as the row's error. A home whose base cannot
 // be used is a skip that says why, never a trim of some other directory.
-// PREVENTS: the temp dirs of killed test runs piling up under ~/.zt, which no
+// PREVENTS: the temp dirs of killed test runs piling up under the temp base, which no
 // test binary removes once its process is gone, a live run losing its temp
 // dir to the shorter go-build floor, and a killed permission test's leftover
 // turning every hourly trim red.
@@ -710,7 +710,7 @@ func TestTrimTestTempLeftovers(t *testing.T) {
 	live := agedDir(t, filepath.Join(base, "TestRunning789"), now, time.Hour)
 	var removed []string
 	row := StoreTrim{Name: testTempStore, Path: base}
-	trimTestTemp(t.Context(), &row, &livenessPass{now: now, remove: recordingRemove(t, &removed)})
+	trimTestTemp(t.Context(), &row, &livenessPass{now: now, scope: hostScope(), remove: recordingRemove(t, &removed)})
 	if got, want := sortedBases(removed), sortedBases([]string{stale, work}); !slices.Equal(got, want) {
 		t.Errorf("removed %v, want %v", got, want)
 	}
@@ -732,7 +732,7 @@ func TestTrimTestTempLeftovers(t *testing.T) {
 		lockedYoung := lockedEntry(t, filepath.Join(base, "TestHolding222"), now, time.Hour)
 		var removed []string
 		row := StoreTrim{Name: testTempStore, Path: base}
-		trimTestTemp(t.Context(), &row, &livenessPass{now: now, remove: recordingRemove(t, &removed)})
+		trimTestTemp(t.Context(), &row, &livenessPass{now: now, scope: hostScope(), remove: recordingRemove(t, &removed)})
 		if exists(t, lockedOld) {
 			t.Errorf("%s, older than %s, was not removed", lockedOld, testTempIdleAge)
 		}
@@ -747,13 +747,124 @@ func TestTrimTestTempLeftovers(t *testing.T) {
 		}
 	})
 
+	t.Setenv("XDG_CACHE_HOME", "")
 	t.Setenv("HOME", "relative")
 	if skipped := testTempRow(); skipped.Skipped == "" || skipped.Path != "" {
 		t.Errorf("test temp row for a relative home = %+v, want a skip with no path", skipped)
 	}
 	t.Setenv("HOME", "/h")
-	if named := testTempRow(); named.Path != "/h/.zt" || named.Skipped != "" {
-		t.Errorf("test temp row for /h = %+v, want path /h/.zt", named)
+	if named := testTempRow(); named.Path != "/h/.cache/zt" || named.Skipped != "" {
+		t.Errorf("test temp row for /h = %+v, want path /h/.cache/zt", named)
+	}
+}
+
+// TestTrimTestTempKeepsAWorkDirARunningProcessNames proves the liveness guard
+// of the test temp row, and where the row looks.
+//
+// VALIDATES: an old go-build work directory a running process names in its
+// argv (a test binary started from it, under another spelling of the base; a
+// compiler handed a file in it) is kept and counted. An old one no process
+// names is removed, including one whose name a named directory only extends,
+// and one a process names under another base. When the process table was not
+// read (inside a guest or a container, a scope probe that failed, a scan that
+// failed), the row removes nothing and says why, as a skip or as an error. The
+// row is <cache home>/zt: under XDG_CACHE_HOME when it is set, else under
+// <home>/.cache.
+// PREVENTS: a test binary or a `go run` program running past goBuildIdleAge
+// losing the directory it executes from; a trim that cannot see the host's
+// processes judging a live work directory dead; and a row that still trims
+// the retired <home>/.zt while the commands write under the cache home.
+func TestTrimTestTempKeepsAWorkDirARunningProcessNames(t *testing.T) {
+	now := time.Now()
+	base := filepath.Join(t.TempDir(), "zt")
+	old := goBuildIdleAge + time.Hour
+	running := agedDir(t, filepath.Join(base, "go-build111"), now, old)
+	compiling := agedDir(t, filepath.Join(base, "go-build222"), now, old)
+	killed := agedDir(t, filepath.Join(base, "go-build333"), now, old)
+	shorter := agedDir(t, filepath.Join(base, "go-build44"), now, old)
+	elsewhere := agedDir(t, filepath.Join(base, "go-build555"), now, old)
+	processes := []procscan.Process{
+		{PID: 10, Start: "x", Argv: []string{"/private/spelled/another/way/zt/go-build111/b001/pkg.test", "-test.timeout=0"}},
+		{PID: 11, Start: "x", Argv: []string{"compile", "-o", base + "/go-build222/b007/_pkg_.a", "x.go"}},
+		{PID: 12, Start: "x", Argv: []string{"/tmp/zt/go-build445/b001/pkg.test"}},
+		{PID: 13, Start: "x", Argv: []string{"/var/tmp/go-build555/b001/pkg.test"}},
+	}
+	var removed []string
+	row := StoreTrim{Name: testTempStore, Path: base}
+	trimTestTemp(t.Context(), &row, &livenessPass{
+		now: now, scope: hostScope(), processes: processes, remove: recordingRemove(t, &removed),
+	})
+	if got, want := sortedBases(removed), sortedBases([]string{killed, shorter, elsewhere}); !slices.Equal(got, want) {
+		t.Errorf("removed %v, want %v", got, want)
+	}
+	for _, kept := range []string{running, compiling} {
+		if !exists(t, kept) {
+			t.Errorf("%s was removed while a running process names it", kept)
+		}
+	}
+	if row.EntriesRemoved != 3 || row.Kept != 2 || row.Error != "" || row.Skipped != "" {
+		t.Errorf("test temp row = %+v, want 3 removed, 2 kept, no error and no skip", row)
+	}
+
+	isolated := procscan.ScopeAnswer{Scope: procscan.ProcessScopeIsolated, Reason: "running inside a container, so host processes are not visible"}
+	unknown := procscan.ScopeAnswer{Scope: procscan.ProcessScopeUnknown, Reason: "cannot read /proc/self/mountinfo: permission denied"}
+	unseen := []struct {
+		name            string
+		pass            *livenessPass
+		skipped, failed string
+	}{
+		{"inside a container", &livenessPass{scope: isolated}, isolated.Reason, ""},
+		{"a scope probe that failed", &livenessPass{scope: unknown}, "", unknown.Reason},
+		{"a scan that failed", &livenessPass{scope: hostScope(), scanError: "process scan: ps failed"}, "", "process scan: ps failed"},
+	}
+	for _, one := range unseen {
+		one.pass.now, one.pass.remove = now, refusingRemove(t)
+		row := StoreTrim{Name: testTempStore, Path: base}
+		trimTestTemp(t.Context(), &row, one.pass)
+		if row.Skipped != one.skipped || row.Error != one.failed || row.EntriesRemoved != 0 {
+			t.Errorf("%s: test temp row = %+v, want skip %q, error %q and nothing removed", one.name, row, one.skipped, one.failed)
+		}
+	}
+	for _, kept := range []string{running, compiling} {
+		if !exists(t, kept) {
+			t.Errorf("%s was removed by a pass that could not read the process table", kept)
+		}
+	}
+
+	t.Setenv("HOME", "/h")
+	t.Setenv("XDG_CACHE_HOME", "")
+	if named := testTempRow(); named.Path != "/h/.cache/zt" || named.Skipped != "" {
+		t.Errorf("test temp row for home /h = %+v, want path /h/.cache/zt", named)
+	}
+	t.Setenv("XDG_CACHE_HOME", "/c")
+	if named := testTempRow(); named.Path != "/c/zt" || named.Skipped != "" {
+		t.Errorf("test temp row under XDG_CACHE_HOME=/c = %+v, want path /c/zt", named)
+	}
+}
+
+// TestTheTempBaseSitsBesideThePerUserCache holds the two derivations of the
+// cache home together.
+//
+// VALIDATES: under XDG_CACHE_HOME, and under HOME alone, the directory
+// gotoolchain.UserCacheHome answers is the parent of the per-user cache
+// CacheTarget derives.
+// PREVENTS: the temp dir leaving the device that holds the per-user cache
+// because one of the two derivations changed alone.
+func TestTheTempBaseSitsBesideThePerUserCache(t *testing.T) {
+	for _, named := range []string{"/x/cache", ""} {
+		t.Setenv("XDG_CACHE_HOME", named)
+		t.Setenv("HOME", "/home/u")
+		target, err := CacheTarget(os.Environ())
+		if err != nil {
+			t.Fatalf("CacheTarget under XDG_CACHE_HOME=%q: %v", named, err)
+		}
+		cacheHome, err := gotoolchain.UserCacheHome()
+		if err != nil {
+			t.Fatalf("UserCacheHome under XDG_CACHE_HOME=%q: %v", named, err)
+		}
+		if filepath.Dir(target) != cacheHome {
+			t.Errorf("under XDG_CACHE_HOME=%q the per-user cache is %s and the cache home %s; want the cache directly under it", named, target, cacheHome)
+		}
 	}
 }
 

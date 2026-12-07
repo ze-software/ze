@@ -105,7 +105,7 @@ Other maps:
 | Past decisions and known traps | `plan/learned/RECURRING-PATTERNS.md`, `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `plan/journal/` |
 | Terminal colors and TUI styling | `docs/architecture/cli/color-system.md` |
 | Thomas's own two development machines, which one you are on, which one a test runs on, and what you may do on the other. Applies only on those machines | `ai/owner/machines.md` |
-| A WAVE of red: unrelated packages fail to build, `no space left on device`, `cache entry not found` | `docs/contributing/running-commands.md`, "When the disk is full". The cache disk is full before this is a code defect. Run `./le scratch trim`, then `./le scratch clean` (removes only entries older than three hours, safe while others build). `./le scratch clean all` empties everything and refuses while any build runs |
+| A WAVE of red: unrelated packages fail to build, `no space left on device`, `cache entry not found` | `docs/contributing/running-commands.md`, "When the disk is full". The cache disk is full before this is a code defect. Run `./le scratch trim`, then `./le scratch clean` (removes only entries older than 90 minutes, safe while others build). `./le scratch clean all` empties everything and refuses while any build runs |
 
 # Core Architecture
 

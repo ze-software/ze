@@ -1080,40 +1080,75 @@ its journal row carries the reproduction attempt and says the storage stalled.
 
 ## Where a Go test keeps its temp dirs
 
-Every Go test le starts, through a native unit action, a verify unit stage or
-a `go test` child of `./le job run`, runs with `GOTMPDIR=<home>/.zt`. Go 1.27's
-`t.TempDir()` creates beneath `GOTMPDIR`, and the go command writes its build
-work directory there, test binaries included, so both sit on the device that
-holds your home rather than under `TMPDIR`. A work directory holds 0.5-0.7G
-while a package builds, so that room now comes from the home device. On the
-Linux VM `TMPDIR` is `~/.cache/tmp`, on a second disk whose `fsync` under
-concurrent writers was measured ten times slower: the
-storage tests took 271s there against 75s on the home device, and whole
-packages hit the 20m timeout (`plan/journal/full-disk-false-red.md`,
-2026-10-16). `TMPDIR` itself is left alone, because the socket helpers that
-call `os.MkdirTemp("")` chose it for path length.
+Every Go command le starts runs with `GOTMPDIR=<cache home>/zt`, where the
+cache home is `$XDG_CACHE_HOME` when it is set and `~/.cache` otherwise: a test
+run, a build, a `go vet`, a `go list` and a lint alike, through a native action,
+a verify stage or a direct `go` child of `./le job run`. The go command writes
+its `go-build*` work directory there, test binaries included, and Go 1.27's
+`t.TempDir()` creates beneath it. A work directory holds 0.5-0.7G while a
+package builds, and a `go vet` leaves a `vet.out` for every package in it.
+
+It is never the system `TMPDIR`, because nothing reaps that. The go command
+removes its work directory only when it ends normally, so a killed one leaves
+it: on 2026-12-07 a Mac held 1,037 of them under `TMPDIR`, 51.7G, most left by
+`go vet` runs le had started with no `GOTMPDIR` and that were killed mid-run.
+`TMPDIR` itself is left alone, because the socket helpers that call
+`os.MkdirTemp("")` chose it for path length.
+
+The directory sits on the device that holds the per-user cache
+(`~/.cache/ze`), beside it rather than inside it. On the Linux server that is a
+295G drive of its own, while `/`, which holds the home, is 98G and cannot hold
+the work directories (see "Design decisions"). The cost is known: that drive's
+`fsync` under concurrent writers was measured ten times slower than the home
+device's, the storage tests took 271s there against 75s, and whole packages hit
+the 20m timeout (`plan/journal/full-disk-false-red.md`, 2026-10-16), which is
+why the temp dirs had been moved to `~/.zt` on the home device in October. That
+move is reversed.
 
 The base must stay short. A socket under `t.TempDir()` adds up to 79 bytes to
-it, and `sun_path` holds 107, so a base longer than 23 bytes is refused. A
-home that does not resolve, a base that long, or a directory a test cannot
-write leaves `GOTMPDIR` unset; le then writes one line to stderr naming the
-reason and its fix, and the run keeps Go's default. The directory is created
-`0700` on first use. `df -h ~/.zt` answers how much room it has. Like
-`GOCACHE`, a `GOTMPDIR` you exported yourself is overridden on a test run.
+it, and `sun_path` holds 107, so a base longer than 23 bytes is refused:
+`~/.cache/zt` fits a home of 13 bytes or fewer, as both development machines
+have, and `~/.cache/ze/zt` would not fit. A home that does not resolve, a base that long,
+or a directory a go command cannot write leaves `GOTMPDIR` unset; le then
+writes one line to stderr naming the reason and its fix, and the command keeps
+Go's default, under `TMPDIR`, where no trim removes what it leaves. An agent
+session confined to its workspace is such a case: it sees the directory and is
+denied it, and the line then says to give the session write access to it. The
+directory is created `0700` on first use. `df -h ~/.cache/zt` answers how much
+room it has. Like `GOCACHE`, a `GOTMPDIR` you exported yourself is overridden.
+
+The `le` and `launcher-lib` shell scripts, which build before any le exists,
+set the same `GOTMPDIR` for their own go commands (`export_go_settings`), by
+the same rule: `$XDG_CACHE_HOME/zt`, else `~/.cache/zt`, only when that base is
+absolute, at most 23 bytes, and a directory, created `0700` when missing, in
+which a build can create one. Otherwise they leave `GOTMPDIR` as you had it,
+and say nothing: the le they build says why on its first Go command.
+`TestLauncherGoSettingsMatchTheToolchain` (`internal/le/scratch`) runs the
+shell function against the Go rule.
+<!-- source: le -- export_go_settings -->
 
 Every le-driven Go command (`go test`, `go vet`, `go list`, the functional
 binary builds, golangci-lint and Staticcheck) runs with `-trimpath` in
-`GOFLAGS`. Go hashes the package directory into every compile action ID
-unless the flag is set, so without it each fresh verify worktree compiled the
-module cold. `TestASecondCheckoutPathReusesTheFirstOnesTestResult`
+`GOFLAGS`, and so does a direct `go build`, `go test`, `go vet`, `go run` or
+`go list` child of `./le job run`, and the builds of the `le` and
+`launcher-lib` shell scripts. Go hashes the package directory into every
+compile action ID unless the flag is set, so without it each fresh verify
+worktree compiled the module cold, and the export of HEAD that each new le is
+built from (`bin/builds/.building/src`) and the checkout each filled the cache
+with a tree of their own. `TestASecondCheckoutPathReusesTheFirstOnesTestResult`
 (`internal/le/go/toolchain`) proves the reuse: one module tested from two
 paths that share a cache answers `(cached)` the second time, and does not
 without the flag. The entry is composed from the value Go would use anyway (your
 exported `GOFLAGS`, else `go env GOFLAGS`, which reads a `go env -w` setting),
-so your own flags are kept and `-trimpath` is never doubled. If Go cannot say
-what that value is, le writes one line to stderr and runs the command without
-the flag. The `go env GOFLAGS` query runs under the caller's signal root where
-it holds one (`EnvironmentContext`, and `job` for a `go test` child): after a
+so your own flags are kept and `-trimpath` is never doubled. A direct `go`
+child of `./le job run` asks the go its argv names, `-C` included, since
+another go reads another `go.env`. If Go cannot say what that value is, le
+writes one line to stderr and runs the command without the flag, except a
+direct `go test` whose argv does not settle `-race`, which is refused because
+its CGO setting cannot be chosen without the value; the shell scripts leave
+`GOFLAGS` as it was. The `go env GOFLAGS` query runs under the caller's signal
+root where it holds one (`EnvironmentContext`, and `job` for a direct go
+child): after a
 Ctrl-C or a SIGTERM has ended the verb it starts no go process and prints no
 line, because the command it would have served does not start either. The tracked-build gate keeps the flag in its own argv, because it
 does not use the toolchain environment. Two consequences: `runtime.Caller`
@@ -1125,7 +1160,8 @@ le's directory to `PATH` when its executable path is absolute and its basename
 is `le`. Compiled fixtures that invoke bare `le` then reach that same binary,
 before another installation or a checkout launcher. A test binary calling the
 toolchain keeps its own fixture `PATH`.
-<!-- source: internal/le/go/toolchain/gotoolchain.go -- Environment, EnvironmentContext, nativeTestEnvironment, TrimpathGoFlags, EffectiveGoFlags -->
+<!-- source: internal/le/go/toolchain/gotoolchain.go -- Environment, EnvironmentContext, nativeTestEnvironment, TrimpathGoFlags, TrimpathGoFlagsFor, ReportTrimpathLoss, EffectiveGoFlags -->
+<!-- source: internal/le/job/process.go -- commandEnvironment, withTrimpath -->
 
 A reused test result is only as good as the environment it was recorded
 under, and Go's test cache sees little of it. It hashes only the variables a
@@ -1172,31 +1208,36 @@ slot, and that can deadlock.
 <!-- source: internal/le/go/toolchain/gotoolchain.go -- Overrides, EnvironmentContext -->
 
 Under `sudo -E`, the test runs as root with your `HOME`, so root creates
-root-owned entries in `~/.zt` that your next run cannot use or remove. Give
-them back with `sudo chown -R $USER ~/.zt`.
+root-owned entries in `~/.cache/zt` that your next run cannot use or remove.
+Give them back with `sudo chown -R $USER ~/.cache/zt`.
 
 A test binary removes its own temp dirs when it ends, and the go command its
-`go-build*` work directory, so what stays under `~/.zt` is what a killed run
-left. The hourly store trim removes those on its `test-temp` row (see "When
-the disk is full"), and `./le scratch trim` does the same on demand: a
+`go-build*` work directory, so what stays under `~/.cache/zt` is what a killed
+command left. The hourly store trim removes those on its `test-temp` row (see
+"When the disk is full"), and `./le scratch trim` does the same on demand: a
 `go-build*` entry more than 2 hours old, and any other entry more than 6 hours
 old. A work directory's mtime moves each time a package build starts or ends,
-so 2 hours is safe while packages build; once a test binary runs, its work
-directory gets no new child and the binary still executes from it (a fuzz
-coordinator, and every test that re-executes its own binary), so one test
-binary running longer than 2 hours can lose it. A `t.TempDir()` parent's
-mtime moves only when the test makes another temp dir. A run given a
-`-timeout` or `-fuzztime` longer than either age, or `-timeout 0`, can lose
-its work directory or its parent.
+so 2 hours is safe while packages build. Once a test binary or a `go run`
+program runs, its work directory gets no new child and the program still
+executes from it (a fuzz coordinator, and every test that re-executes its own
+binary), so age alone would remove it under a run longer than 2 hours. The
+trim therefore also keeps an old work directory that a running process names
+in its argv: a test binary is started by its path inside the directory, and a
+compiler, a linker or a vet tool is handed files in it. That needs the host's
+process table, so a trim that cannot read it (inside a QEMU guest or a
+container, or after a failed scan) removes nothing from the row and says why.
+A `t.TempDir()` parent's mtime moves only when the test makes another temp
+dir, and age alone judges it: a run given a `-timeout` or `-fuzztime` longer
+than 6 hours, or `-timeout 0`, can lose its parent.
 
 A killed permission test can leave a directory chmodded to `0o000`. The trim
 gives each directory of an old entry back to its owner (`0700`) before it
 removes it, so such a leftover goes with no error. An old entry it cannot
 open is one this user does not own, which a `sudo -E` run leaves; the row
-error then names `sudo chown -R $USER ~/.zt`. A young entry it cannot read
-is a run still holding it: the row names it as contention and keeps it, and
-the row stays green.
-<!-- source: internal/le/go/toolchain/gotoolchain.go -- TestTempDir, TestTempBase, testTempPathMax, makeTestTempDir, Overrides -->
+error then names `sudo chown -R $USER ~/.cache/zt`. A young entry it cannot
+read is a run still holding it: the row names it as contention and keeps it,
+and the row stays green.
+<!-- source: internal/le/go/toolchain/gotoolchain.go -- TestTempDir, TestTempBase, UserCacheHome, testTempPathMax, makeTestTempDir, Overrides -->
 <!-- source: internal/le/job/process.go -- commandEnvironment -->
 <!-- source: internal/le/scratch/livetrim.go -- testTempRow, trimTestTemp, openTestTempEntry, testTempOpenFailure, goBuildIdleAge, testTempIdleAge -->
 
@@ -1206,13 +1247,15 @@ the row stays green.
 files that are there, is a cache entry removed under a running build (owner,
 2026-08-31). Sessions share this checkout and they share the build caches. Both
 cleaners, the store trim and `./le scratch clean` by default, remove only
-entries older than 3h. An entry is safe for 2h after Go last looked it up: Go
-refreshes an entry's mtime when it uses one, but at most once an hour, and the
-floor is 3h. An entry a build last looked up more than 2h ago can be removed,
-and the build's next lookup misses and recompiles it rather than failing. So a
-cleaner can cause this error only for a build that looked an entry up and had
-not opened it 2h later; a single retry clears that, because the retry
-repopulates what it needs.
+entries older than 90 minutes. An entry is safe for 30 minutes after Go last
+looked it up: Go refreshes an entry's mtime when it uses one, but at most once
+an hour, and the floor is 90 minutes. An entry a build last looked up more than
+30 minutes ago can be removed, and the build's next lookup misses and
+recompiles it rather than failing. So a cleaner can cause this error only for a
+single go command that looked an entry up and had not opened it 30 minutes
+later; a single retry clears that, because the retry repopulates what it needs.
+The floor was three hours until 2026-12-07, when a busy machine wrote more in
+three hours than the 20G budget holds (see "Design decisions").
 <!-- source: internal/le/scratch/cachetrim.go -- cacheEntryAgeFloor -->
 <!-- source: internal/le/scratch/cacheclean.go -- cleanOldCacheEntries -->
 
@@ -1364,10 +1407,11 @@ building against these caches while you read this:
 1. `./le scratch trim` trims the caches to their budgets now (see below).
 2. `./le scratch clean` cleans every cache, and the job registry's dead
    files (the `jobs` row below). By default it removes every
-   cache entry older than 3h, the store trim's floor, and keeps the younger
-   ones. It is safe while other sessions build: an entry is safe for 2h after Go
-   last looked it up (Go refreshes an entry's mtime at most hourly; the floor is
-   3h), and a build that later misses an older entry recompiles it.
+   cache entry older than 90 minutes, the store trim's floor, and keeps the
+   younger ones. It is safe while other sessions build: an entry is safe for 30
+   minutes after Go last looked it up (Go refreshes an entry's mtime at most
+   hourly; the floor is 90 minutes), and a build that later misses an older
+   entry recompiles it.
 3. `./le scratch clean all` empties every cache outright. Use it only when no
    build runs: it refuses, and exits 1, while it sees any `go`, `compile`,
    `link`, `vet`, `asm`, `cgo`, `cover`, `staticcheck`, `golangci-lint` or
@@ -1386,12 +1430,12 @@ The default prints one row for each cache, in this shape:
 
 ```
 $ ./le scratch clean
-checkout    /path/to/checkout/cache/go-cache                 removed 81.3G (402118 entries), kept 7.7G younger than 3h0m0s, freed 81.2G, free 115.4G
+checkout    /path/to/checkout/cache/go-cache                 removed 81.3G (402118 entries), kept 7.7G younger than 1h30m0s, freed 81.2G, free 115.4G
 ambient     SKIP     /Users/thomas/.cache/ze/go-cache: the machine default is the checkout cache, which this run already cleaned
 bootstrap   SKIP     /path/to/checkout/tmp/go-cache: does not exist, so it holds nothing to trim
-lint        /path/to/checkout/cache/golangci-lint-cache      removed 8.8G (90214 entries), kept 0.7G younger than 3h0m0s, freed 8.8G, free 124.0G
-staticcheck /path/to/checkout/cache/staticcheck-matrix       removed 8.1G (51022 entries), kept 1.2G younger than 3h0m0s, freed 8.1G, free 132.1G
-stale-1     /path/to/checkout/cache.stale-20261024T101500Z-4242 removed 20.0G (1 entries), kept 0.0G younger than 3h0m0s, freed 20.0G, free 152.1G
+lint        /path/to/checkout/cache/golangci-lint-cache      removed 8.8G (90214 entries), kept 0.7G younger than 1h30m0s, freed 8.8G, free 124.0G
+staticcheck /path/to/checkout/cache/staticcheck-matrix       removed 8.1G (51022 entries), kept 1.2G younger than 1h30m0s, freed 8.1G, free 132.1G
+stale-1     /path/to/checkout/cache.stale-20261024T101500Z-4242 removed 20.0G (1 entries), kept 0.0G younger than 1h30m0s, freed 20.0G, free 152.1G
 ```
 
 `removed` is the size of the entries past the floor that are gone after the run:
@@ -1411,7 +1455,7 @@ search), the row is an error naming that path and nothing cleans it, because
 le cannot tell whether it is the checkout cache.
 <!-- source: internal/le/scratch/target.go -- SameDirectory -->
 A stale
-copy is removed whole once the repair stamp in its name is older than the 3h
+copy is removed whole once the repair stamp in its name is older than the 90-minute
 floor, and kept whole before that, because a build already running when the
 repair moved `cache/` aside may still read it. A name with no stamp is refused
 rather than given a guessed age.
@@ -1435,7 +1479,7 @@ The last row is the job registry, `tmp/.ze-jobs/`. It is not a cache, and
 scratch clean is still what cleans it, because no job and no waiter removes a
 file another process wrote: every finished job leaves its result receipt, and
 a killed one leaves its entry, its log and its waiter record. Both modes
-remove the dead files older than the 3h floor, and nothing else:
+remove the dead files older than the 90-minute floor, and nothing else:
 
 - a result receipt, or a log, whose entry is gone, so its job has ended
 - an entry whose process is not running, with the log beside it, when neither
@@ -1443,7 +1487,7 @@ remove the dead files older than the 3h floor, and nothing else:
 - a waiter record whose process is not running
 
 ```
-jobs        /path/to/checkout/tmp/.ze-jobs                   removed 9.6M (4770 dead files older than 3h0m0s), kept 14 files: 11 younger than the age bound, 3 of a running process
+jobs        /path/to/checkout/tmp/.ze-jobs                   removed 9.6M (4770 dead files older than 1h30m0s), kept 14 files: 11 younger than the age bound, 3 of a running process
 ```
 
 Everything else stays and is counted under its reason: a file younger than the
@@ -1509,7 +1553,7 @@ calls included, waits for the walk. The child trims:
 | checkout and bootstrap, as ONE union | `ze.le.store.go-cache-budget` | `20G`, one total across the two |
 | lint | `ze.le.store.lint-cache-budget` | `10G` |
 | staticcheck | `ze.le.store.staticcheck-cache-budget` | `5G` |
-| each `cache.stale-*` copy | none: removed whole once its repair stamp is past the 3h floor | - |
+| each `cache.stale-*` copy | none: removed whole once its repair stamp is past the 90-minute floor | - |
 
 Each pass removes `-a` and `-d` entries from the 256 two-hex-digit
 subdirectories, oldest mtime first, until the total is at or under the budget.
@@ -1518,7 +1562,7 @@ is under 20G on its own can still lose its coldest entries to the others' use.
 The Staticcheck pass does the same across its two caches, and its own daily
 trim, which keeps five days, still runs when a matrix run closes the cache.
 Nothing else in a cache directory is touched, and no `go clean` runs. No entry
-younger than three hours is removed, whatever the budget: when that is what
+younger than 90 minutes is removed, whatever the budget: when that is what
 stands between the cache and its budget, the report says the budget is unmet
 and how many bytes the floor kept. An entry a peer removed first counts as gone
 but not as removed by this run. The ambient cache is not le's, and Go's own
@@ -1625,12 +1669,16 @@ command still running from a superseded build keeps its file.
 | `builds` | `.building/`, anything else | never: the launcher reclaims a lock whose owner died |
 | `agent-files` | any `bin/` entry but `le`, `le-*`, `le.*`, `ze*` and `builds`, in the Ze checkout only, whose `.gitignore` ignores `/bin/` | nothing in it (its newest mtime, the whole tree for a directory) was written for a day; a symbolic link is never removed |
 
-The last row, `test-temp`, is the per-user test temp base `~/.zt` (see "Where a
-Go test keeps its temp dirs"). Age alone judges it, whether or not any harness
-runs, because every checkout and session shares the base and a run still writing
+The last row, `test-temp`, is the per-user Go temp base `~/.cache/zt` (see
+"Where a Go test keeps its temp dirs"). No session owns an entry, because every
+checkout and session shares the base, so age judges it, and a run still writing
 an entry is younger than the floor: a `go-build*` work directory more than 2
-hours old and any other entry more than 6 hours old is removed. A home with no
-usable base makes the row a skip that says why.
+hours old and any other entry more than 6 hours old is removed. A work
+directory is also kept while a running process names it in its argv, so a
+program still executing from it never loses it. Like the rows above, this one
+removes nothing when the host's process table cannot be read: it is a skip
+inside a guest or a container, and an error after a failed scan. A cache home
+with no usable base makes the row a skip that says why.
 <!-- source: internal/le/scratch/livetrim.go -- trimLiveness, trimSessions, trimTestbins, trimBuilds, trimAgentFiles, pathNamedInArgv, trimTestTemp -->
 <!-- source: internal/le/session/reap.go -- Judge, JudgeWithScope -->
 <!-- source: internal/le/procscan/procscan.go -- Scan, HarnessOf -->
@@ -2709,7 +2757,7 @@ That record is what the `waiters` rows read.
 
 The files under `tmp/.ze-jobs/` are the registry itself. Dead entries and old
 result receipts remain there until `./le scratch clean` runs, which removes
-the dead ones older than its 3h floor (see "When the disk is full"). Their
+the dead ones older than its 90-minute floor (see "When the disk is full"). Their
 presence alone does not prove that
 work is running, which is why the report judges each one against the process
 table. The registry is not a lock, and there is no
@@ -2868,3 +2916,10 @@ what makes concurrent QEMU, Docker and verification work fail.
 | A repeated event (every ERROR line, every CI step) | A monitor with a deadline, never a persistent one |
 | Another session's heavy job to free a slot | Do other work, and read `tmp/.ze-jobs/`. Never a watcher |
 | Nothing in particular | Do not wait at all |
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Every Go command le starts, a test run included, keeps its temp dirs in one directory on the drive that holds the per-user cache: `<cache home>/zt`, where the cache home is `$XDG_CACHE_HOME` when it is set and `<home>/.cache` otherwise. The move of 2026-10-16 to `~/.zt` on the home device is reversed: on the Linux server `/` is too small to hold the go command's work directories, and `~/.cache` is a drive of its own. The known cost is the slower `fsync` measured on that drive (`plan/journal/full-disk-false-red.md`, 2026-10-16). In Thomas's words (voice-transcribed): "the .cache folder is a different drive on the claude machine. We cannot store things on slash, it is too small.", then "have the le test in .cache/<something> not .zt". | Setting `GOTMPDIR` under the home device or under the system `TMPDIR` for a Go command le starts; keeping `~/.zt`, as a location or as a fallback; a second temp directory for commands that run no test; placing the directory inside `~/.cache/ze`, where its path exceeds the 23 bytes a Unix socket under `t.TempDir()` can afford; and lifting that 23-byte refusal to make a longer base fit. | plan/records/ruling-go-temp-dir-on-the-cache-drive.md | 2026-12-07 |
+| The age floor below which the store trim and `./le scratch clean` never remove a build cache entry, whatever the budget, is 90 minutes. It replaces owner decision D-3's three hours. Go refreshes an entry's mtime when it uses one, but at most once an hour (`mtimeInterval`), so an entry older than 90 minutes was last looked up at least 30 minutes ago; at three hours a busy machine wrote 25-45G that no trim could touch, and the 20G Go cache budget could not hold. The known cost: a single go command that opens an entry more than about 30 minutes after it looked it up can fail once with a missing cache file, and needs a rerun. Thomas was asked to approve shortening the floor to 90 minutes, and answered (voice-transcribed): "ok". | Keeping the three-hour floor of D-3, or any floor longer than 90 minutes, for the entries of the Go, golangci-lint and Staticcheck caches or for a `cache.stale-*` copy; and removing an entry younger than 90 minutes in either cleaner's default mode. | plan/records/ruling-go-cache-floor-ninety-minutes.md | 2026-12-07 |

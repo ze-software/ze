@@ -104,7 +104,7 @@ func TestCleanCachesPrunesTheJobRegistryAndReportsTheCount(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		row.Path, "(2 dead files older than 3h0m0s)", "kept 2 files",
+		row.Path, "(2 dead files older than 1h30m0s)", "kept 2 files",
 		"1 " + job.PruneKeptYoung.String(), "1 " + job.PruneKeptForeignName.String(),
 	} {
 		if !strings.Contains(line, want) {

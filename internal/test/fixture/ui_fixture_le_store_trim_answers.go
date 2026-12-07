@@ -23,7 +23,7 @@ import (
 )
 
 // The budget the fixture sets for the Go caches, and the shape of the seeded
-// cache that overruns it. Every entry is far older than the trim's 3h age
+// cache that overruns it. Every entry is far older than the trim's 90-minute age
 // floor, so the floor never stops the trim, and the entries alternate between
 // the checkout and the bootstrap cache so only one global oldest-first order
 // over the union leaves the right ones. leStoreTrimStaleAge is how long ago the
@@ -241,7 +241,7 @@ func leStoreTrimBuild(ctx context.Context, source, work string) (string, error) 
 
 // leStoreTrimSeedStale writes the copy of a real cache/ the link repair leaves
 // beside the checkout, named with a repair stamp leStoreTrimStaleAge old, past
-// the trim's 3h floor, holding one Go cache entry, and answers its path.
+// the trim's 90-minute floor, holding one Go cache entry, and answers its path.
 func leStoreTrimSeedStale(checkout string) (string, error) {
 	var name textbuf.Buffer
 	stale := filepath.Join(checkout, name.Str("cache.stale-").

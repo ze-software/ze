@@ -41,11 +41,20 @@
 //   - GOMAXPROCS limits each Go process or test run to a QUARTER of the cores.
 //     No process or test run gets more.
 //
-//   - GOTMPDIR, on a test run only, is <home>/.zt (TestTempDir). Go 1.27's
-//     t.TempDir() creates beneath GOTMPDIR, and the go command writes its work
-//     directory there, so both land on the device holding the user's home
-//     rather than under TMPDIR. TMPDIR itself is left alone: the socket helpers
-//     that call os.MkdirTemp("") keep the directory they chose for path length.
+//   - GOTMPDIR, on every Go command le starts, is <cache home>/zt (TestTempDir),
+//     where the cache home is $XDG_CACHE_HOME, else <home>/.cache: the root the
+//     per-user cache hangs from, on the device that holds it. The go command
+//     writes its go-build work directory there, and Go 1.27's t.TempDir()
+//     creates beneath it. It is never the system TMPDIR, which nothing reaps:
+//     a go command removes its work directory only when it ends normally, so
+//     a killed one leaves it (51.7G of them were measured under TMPDIR on
+//     2026-12-07, most holding the vet.out files of killed `go vet` runs).
+//     The store trim reaps this one (internal/le/scratch, trimTestTemp). The
+//     owner ruled the cache device over the home device, which is too small
+//     for the work directories (docs/contributing/running-commands.md,
+//     "Design decisions"). TMPDIR itself is left alone: the socket helpers
+//     that call os.MkdirTemp("") keep the directory they chose for path
+//     length.
 //
 // PORT CORRECTION. The Python implementation returns an empty tag tuple when
 // it cannot read feature-gates.txt. It also returns an empty tuple for a
@@ -496,8 +505,8 @@ func BootstrapCache(root string) string {
 // leaf under t.TempDir(), which is the base plus "/", the test name cut to 64
 // bytes, up to 10 random digits, and "/001": 79 bytes. sun_path holds 108
 // bytes with its NUL, so 107 are usable, and a base of 23 leaves 5 for the
-// socket leaf ("/a.sk"). ~/.cache/tmp, 22 bytes, is the default it replaces on
-// the Linux VM (plan/journal/full-disk-false-red.md, 2026-10-16).
+// socket leaf ("/a.sk"). <home>/.cache/zt fits a home of 13 bytes or
+// fewer, which both development machines have.
 const (
 	sunPathMax       = 107
 	tempDirSuffixMax = 79
@@ -505,28 +514,46 @@ const (
 	testTempPathMax  = sunPathMax - tempDirSuffixMax - socketLeafMax
 )
 
-// testTempLeaf is the directory under the user's home that holds every le-run
-// Go test's temporary directories. It is short because the base is part of
-// every socket path a test builds under t.TempDir().
-const testTempLeaf = ".zt"
+// testTempLeaf is the directory under the user's cache home that holds the
+// temporary directories of every Go command le starts. It is short, and sits
+// beside the per-user cache (<cache home>/ze) rather than inside it, because
+// the base is part of every socket path a test builds under t.TempDir().
+const testTempLeaf = "zt"
 
-// TestTempBase answers the test temp base for one home directory: <home>/.zt.
-// It refuses a home that is empty or relative, and a base longer than
+// UserCacheHome answers this user's cache home: $XDG_CACHE_HOME when it is
+// set, else <home>/.cache. It is the directory the per-user cache hangs from
+// (internal/le/scratch, cacheTarget, derives <cache home>/ze by the same
+// rule, and TestTheTempBaseSitsBesideThePerUserCache holds the two together).
+// It touches no filesystem.
+func UserCacheHome() (string, error) {
+	if named := os.Getenv("XDG_CACHE_HOME"); named != "" {
+		return named, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", errors.New(err.Error() + "; set HOME to your home directory")
+	}
+	return filepath.Join(home, ".cache"), nil
+}
+
+// TestTempBase answers the temp base for one cache home: <cache home>/zt. It
+// refuses a cache home that is empty or relative, and a base longer than
 // testTempPathMax, rather than answering a path a socket test cannot use. It
 // touches no filesystem, so internal/le/scratch can name the directory it
 // trims without creating it.
-func TestTempBase(home string) (string, error) {
-	if home == "" {
-		return "", errors.New("HOME is not set; set HOME to your home directory")
+func TestTempBase(cacheHome string) (string, error) {
+	if cacheHome == "" {
+		return "", errors.New("the cache home is not set; set HOME to your home directory")
 	}
-	if !filepath.IsAbs(home) {
-		return "", errors.New("HOME=" + home + " is not an absolute path; set HOME to your home directory's absolute path")
+	if !filepath.IsAbs(cacheHome) {
+		return "", errors.New("the cache home " + cacheHome +
+			" is not an absolute path; set HOME to your home directory's absolute path, or XDG_CACHE_HOME to an absolute path")
 	}
-	base := filepath.Join(home, testTempLeaf)
+	base := filepath.Join(cacheHome, testTempLeaf)
 	if len(base) > testTempPathMax {
 		var tb textbuf.Buffer
 		tb.Str(base).Str(" is ").Int(int64(len(base))).Str(" bytes, longer than the ").
-			Int(testTempPathMax).Str(" a Unix socket under t.TempDir() can afford; run le with HOME set to an ").
+			Int(testTempPathMax).Str(" a Unix socket under t.TempDir() can afford; run le with XDG_CACHE_HOME set to an ").
 			Str("absolute path of at most ").Int(testTempPathMax - int64(len(testTempLeaf)) - 1).Str(" bytes")
 		return "", errors.New(tb.String())
 	}
@@ -534,15 +561,34 @@ func TestTempBase(home string) (string, error) {
 }
 
 // makeTestTempDir creates base (0700) when it is missing and proves a test can
-// create a directory in it, the one operation t.TempDir() performs there. Its
-// error names the command that repairs the directory: chown and chmod when
-// the probe is refused permission (root-owned after a `sudo -E` run), the
-// device otherwise, because a full, read-only or failing disk is no
-// ownership problem.
+// create a directory in it (probeTempDir). Its error names the command that
+// repairs the directory.
+//
+// os.MkdirAll answers "file exists" for a base that is there only when it can
+// neither Stat nor Lstat it as a directory: a dangling link, or a directory
+// this process is denied, which is how an agent session confined to its
+// workspace sees a directory outside it. Creating it again cannot repair either, so that
+// error names both causes instead of the mkdir the other failures get.
 func makeTestTempDir(base string) error {
-	if err := os.MkdirAll(base, 0o700); err != nil {
+	err := os.MkdirAll(base, 0o700)
+	if errors.Is(err, fs.ErrExist) {
+		return errors.New(err.Error() + "; it exists and this process cannot read it as a directory. Run `ls -ld " + base +
+			"`: when that shows a directory, this session is confined away from it, so give the session write access to " +
+			base + "; when it shows a link to nowhere, remove it: rm " + base)
+	}
+	if err != nil {
 		return errors.New(err.Error() + "; make the parent writable, or create it: mkdir -m 700 " + base)
 	}
+	return probeTempDir(base)
+}
+
+// probeTempDir proves a go command can create a directory in base, the one
+// operation t.TempDir() and the go command's work directory perform there.
+// Its error names the command that repairs the directory: chown and chmod
+// when the probe is refused permission (root-owned after a `sudo -E` run),
+// the device otherwise, because a full, read-only or failing disk is no
+// ownership problem.
+func probeTempDir(base string) error {
 	probe, err := os.MkdirTemp(base, "probe-")
 	if errors.Is(err, fs.ErrPermission) {
 		return errors.New(err.Error() + "; give it back to yourself: sudo chown -R $USER " + base + " && chmod 700 " + base)
@@ -553,14 +599,14 @@ func makeTestTempDir(base string) error {
 	return os.Remove(probe)
 }
 
-// testTempOnce resolves the test temp dir once for each le process, so the
-// warning is written once however many commands the process starts.
+// testTempOnce resolves the temp dir once for each le process, so the warning
+// is written once however many commands the process starts.
 var testTempOnce = sync.OnceValue(func() string {
-	base, err := testTempDirFor(os.UserHomeDir)
+	base, err := testTempDirFor(UserCacheHome)
 	if err != nil {
 		var tb textbuf.Buffer
-		tb.Str("le: Go tests keep their temp dirs under TMPDIR, because the test temp dir is unusable: ").
-			Str(err.Error()).Byte('\n')
+		tb.Str("le: Go commands keep their temp dirs under TMPDIR, where no trim removes what a killed one leaves, ").
+			Str("because the Go temp dir is unusable: ").Str(err.Error()).Byte('\n')
 		_, _ = os.Stderr.WriteString(tb.String()) // A warning that cannot be written has nowhere else to go.
 		return ""
 	}
@@ -568,16 +614,16 @@ var testTempOnce = sync.OnceValue(func() string {
 })
 
 // testTempDir is the resolver Overrides calls; a test replaces it so it
-// neither touches the real ~/.zt nor reads the answer it asserts from the
-// function under test.
+// neither touches the user's real temp dir nor reads the answer it asserts
+// from the function under test.
 var testTempDir = TestTempDir
 
-// SetTestTempDirForTest makes every later test-run Overrides answer
-// GOTMPDIR=dir, or no GOTMPDIR when dir is "", and returns the call that
-// restores the previous resolver. Test use only: a package in another
-// directory that pins a test run's exact environment calls it from TestMain,
-// so its answer depends neither on the developer's HOME nor on whether ~/.zt
-// is usable, and the run never creates the real ~/.zt. Not safe for
+// SetTestTempDirForTest makes every later Overrides answer GOTMPDIR=dir, or
+// no GOTMPDIR when dir is "", and returns the call that restores the previous
+// resolver. Test use only: a package in another directory that pins a
+// command's exact environment calls it from TestMain, so its answer depends
+// neither on the developer's cache home nor on whether the temp dir is
+// usable, and the run never creates the user's real one. Not safe for
 // concurrent use with Overrides.
 func SetTestTempDirForTest(dir string) (restore func()) {
 	previous := testTempDir
@@ -586,11 +632,11 @@ func SetTestTempDirForTest(dir string) (restore func()) {
 }
 
 // testTempDirFor resolves, creates and probes the base under the directory
-// home answers.
-func testTempDirFor(home func() (string, error)) (string, error) {
-	dir, err := home()
+// cacheHome answers.
+func testTempDirFor(cacheHome func() (string, error)) (string, error) {
+	dir, err := cacheHome()
 	if err != nil {
-		return "", errors.New(err.Error() + "; set HOME to your home directory")
+		return "", err
 	}
 	base, err := TestTempBase(dir)
 	if err != nil {
@@ -602,11 +648,12 @@ func testTempDirFor(home func() (string, error)) (string, error) {
 	return base, nil
 }
 
-// TestTempDir answers the GOTMPDIR every le-run Go test gets: <home>/.zt,
-// created 0700 on first use, on the device that holds the user's home. It
-// answers "" when the directory cannot be used (no home, a base too long for
-// a socket path, a directory a test cannot write), after writing the reason
-// to stderr once; a caller then sets no GOTMPDIR and the run keeps Go's
+// TestTempDir answers the GOTMPDIR every Go command le starts gets, a test
+// run, a build, a vet, a list and a lint alike: <cache home>/zt, created 0700
+// on first use, on the device that holds the per-user cache. It answers ""
+// when the directory cannot be used (no home, a base too long for a socket
+// path, a directory a go command cannot write), after writing the reason to
+// stderr once; a caller then sets no GOTMPDIR and the command keeps Go's
 // default. Safe for concurrent use. The store trim removes what a killed run
 // leaves there (internal/le/scratch, trimTestTemp).
 func TestTempDir() string {
@@ -766,12 +813,12 @@ type EnvOptions struct {
 
 // Overrides returns the variables that this toolchain SETS: GOCACHE and
 // GOLANGCI_LINT_CACHE always, each spelled where a link inside the cache root
-// carries it, CGO_ENABLED always, GOTMPDIR on a test run when
-// TestTempDir has one, and GOMAXPROCS, GOMEMLIMIT, GOOS, GOARCH, GOAMD64,
-// GOARM, GOARM64 and GO386 when opts asks. Like GOCACHE, a GOTMPDIR the caller
-// exported is overridden: the test temp dir is the one place the store trim
-// reaps. It returns KEY=VALUE entries in a fixed order. The test temp dir is
-// resolved here, on the first test run, so a process that starts no test never
+// carries it, CGO_ENABLED always, GOTMPDIR when TestTempDir has one, on every
+// command, a test run or not, and GOMAXPROCS, GOMEMLIMIT, GOOS, GOARCH,
+// GOAMD64, GOARM, GOARM64 and GO386 when opts asks. Like GOCACHE, a GOTMPDIR
+// the caller exported is overridden: the temp dir is the one place the store
+// trim reaps. It returns KEY=VALUE entries in a fixed order. The temp dir is
+// resolved here, on the first Go command, so a process that starts none never
 // creates it. It sets no GOROOT and no GOTOOLCHAIN: the process environment
 // holds both, set by gen.Activate, and a second declaration here could only
 // disagree with it.
@@ -799,11 +846,9 @@ func (t Toolchain) Overrides(opts EnvOptions) []string {
 	} else {
 		over = append(over, "CGO_ENABLED=0")
 	}
-	if opts.Test {
-		if testTemp := testTempDir(); testTemp != "" {
-			tb.Reset()
-			over = append(over, tb.Str("GOTMPDIR=").Str(testTemp).String())
-		}
+	if goTemp := testTempDir(); goTemp != "" {
+		tb.Reset()
+		over = append(over, tb.Str("GOTMPDIR=").Str(goTemp).String())
 	}
 	if opts.Procs {
 		tb.Reset()
@@ -883,25 +928,32 @@ func (t Toolchain) EnvironmentContext(ctx context.Context, opts EnvOptions) []st
 	full = append(full, overrides...)
 	flags, err := TrimpathGoFlags(ctx, full, t.Root)
 	if err != nil {
-		if ctx.Err() != nil {
-			// The root ended before Go answered: the caller's command will
-			// not start, so there is no loss to report.
-			return full
-		}
-		// The command still runs, and runs correctly: Go reads its own GOFLAGS
-		// as it would without le. What it loses is cache reuse across
-		// checkouts, so the loss is said and the command is not refused. One
-		// le process builds many Go environments, and Go's answer does not
-		// change between them, so the loss is said once per process.
-		goFlagsWarning.Do(func() {
-			var tb textbuf.Buffer
-			_, _ = os.Stderr.WriteString(tb.Str("le: ").Err(err).
-				Str("; Go commands run without -trimpath, so they reuse no compile from another checkout path. ").
-				Str("Run `go env GOFLAGS` to see why Go cannot answer\n").String())
-		})
+		ReportTrimpathLoss(ctx, err)
 		return full
 	}
 	return append(withoutKey(full, goFlagsKey), flags)
+}
+
+// ReportTrimpathLoss says, once per process, that Go could not answer its
+// effective GOFLAGS (err, from TrimpathGoFlags or TrimpathGoFlagsFor), so the
+// Go commands that follow run without -trimpath. A caller that met that error
+// calls it and still runs its command, with the environment it had: the
+// command runs correctly, because Go reads its own GOFLAGS as it would without
+// le, and what it loses is cache reuse across checkout paths, so the loss is
+// said and the command is not refused. One le process builds many Go
+// environments, and Go's answer does not change between them, so the loss is
+// said once. It says nothing when ctx is done: the root ended before Go
+// answered, the caller's command will not start, and there is no loss.
+func ReportTrimpathLoss(ctx context.Context, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	goFlagsWarning.Do(func() {
+		var tb textbuf.Buffer
+		_, _ = os.Stderr.WriteString(tb.Str("le: ").Err(err).
+			Str("; Go commands run without -trimpath, so they reuse no compile from another checkout path. ").
+			Str("Run `go env GOFLAGS` to see why Go cannot answer\n").String())
+	})
 }
 
 // nativeTestEnvironment exposes this run's native le to test fixtures without
@@ -927,8 +979,8 @@ func nativeTestEnvironment(inherited []string, executable string) []string {
 	return append(withoutKey(inherited, "PATH"), "PATH="+path)
 }
 
-// goFlagsWarning makes Environment say once per process that Go could not
-// answer its effective GOFLAGS. A pointer, so a test can start a fresh one.
+// goFlagsWarning makes ReportTrimpathLoss say once per process that Go could
+// not answer its effective GOFLAGS. A pointer, so a test can start a fresh one.
 var goFlagsWarning = new(sync.Once)
 
 // goFlagsKey is the variable the go command reads for its default flags.
@@ -939,13 +991,25 @@ const goFlagsKey = "GOFLAGS"
 const trimpathFlag = "-trimpath"
 
 // TrimpathGoFlags answers the GOFLAGS entry ("GOFLAGS=<value>") every
-// le-driven Go command runs under: the effective value a go command started
-// with environ in dir would read (EffectiveGoFlags), plus -trimpath unless a
-// field already is it. Environment applies it, and the Staticcheck gate
-// applies it to the environment it assembles for itself; nothing else in le
-// adds -trimpath, except the tracked-build gate
-// (internal/le/repo/compiles/repositorytrackedbuild.go), which assembles its
-// own environment without this toolchain and keeps the flag in its argv.
+// le-driven Go command runs under: the effective value the go command on PATH
+// started with environ in dir would read (EffectiveGoFlags), plus -trimpath
+// unless a field already is it. TrimpathGoFlagsFor answers it for a named go
+// command. Every route by which le starts a Go command applies it:
+//
+//   - Environment, for every native action, verify stage and tool shim.
+//   - internal/le/job (commandEnvironment), through TrimpathGoFlagsFor, for a
+//     direct `go build`, `go test`, `go vet`, `go run` or `go list` child of
+//     `./le job run`, asking the go that argv names.
+//   - The Staticcheck gate, for the environment it assembles for itself.
+//   - The `le` and `launcher-lib` shell scripts (export_go_settings), which
+//     build before any le exists and compose the same value in shell;
+//     TestLauncherGoSettingsMatchTheToolchain (internal/le/scratch) holds
+//     them to this rule.
+//
+// A build whose argv carries -trimpath of its own (ReleaseBuildFlags, the
+// tracked-build gate in internal/le/repo/compiles/repositorytrackedbuild.go,
+// which assembles its environment without this toolchain) does so to keep
+// host paths out of the binary it ships, and gets the same compiles.
 //
 // -trimpath is what makes a fresh checkout reuse the shared Go cache. Go
 // hashes the package directory into every compile action ID unless the flag
@@ -970,7 +1034,15 @@ const trimpathFlag = "-trimpath"
 // ctx bounds the `go env` query: a done ctx starts no go process and answers
 // its error.
 func TrimpathGoFlags(ctx context.Context, environ []string, dir string) (string, error) {
-	flags, err := EffectiveGoFlags(ctx, []string{goProgram}, dir, environ)
+	return TrimpathGoFlagsFor(ctx, []string{goProgram}, environ, dir)
+}
+
+// TrimpathGoFlagsFor is TrimpathGoFlags for the go command goCommand (the
+// argv prefix before the subcommand, as EffectiveGoFlags takes it), so a
+// caller that starts a go named by path, or with -C, asks that go what its
+// effective GOFLAGS are: another go reads another GOROOT's go.env.
+func TrimpathGoFlagsFor(ctx context.Context, goCommand, environ []string, dir string) (string, error) {
+	flags, err := EffectiveGoFlags(ctx, goCommand, dir, environ)
 	if err != nil {
 		return "", err
 	}

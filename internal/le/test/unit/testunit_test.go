@@ -27,7 +27,7 @@ const fixtureTags = "ze_core ze_anomaly ze_as112 ze_bfd ze_bgp ze_bmp ze_contain
 
 // fixtureTestTemp is the GOTMPDIR TestMain makes every test run answer. No
 // test creates it: the children that see it never call t.TempDir.
-const fixtureTestTemp = "/fixture/.zt"
+const fixtureTestTemp = "/fixture/.cache/zt"
 
 func fixtureToolchain() gotoolchain.Toolchain {
 	return gotoolchain.Toolchain{
@@ -693,7 +693,7 @@ func TestMain(m *testing.M) {
 		os.Exit(runGoFixture())
 	}
 	// Every test run's GOTMPDIR is the fixture's, so the pinned environment
-	// holds no developer HOME and no test creates the real ~/.zt. The process
+	// holds no developer HOME and no test creates the real temp dir of the user. The process
 	// exits after the run, so nothing restores it.
 	_ = gotoolchain.SetTestTempDirForTest(fixtureTestTemp)
 	os.Exit(m.Run())

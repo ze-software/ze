@@ -8,7 +8,7 @@
 #            The first cheap le command spawns the trim, which leaves the
 #            checkout and bootstrap Go caches under their one total, oldest
 #            entry first across both, removes a cache.stale-* copy repaired
-#            past the 3h floor (spec-le-one-go-cache-per-host AC-14), and
+#            past the 90-minute floor (spec-le-one-go-cache-per-host AC-14), and
 #            writes the stamp; the second, inside the
 #            hour, rewrites no stamp and touches no log, and its output and
 #            exit code match the first.

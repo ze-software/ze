@@ -438,7 +438,7 @@ func budgetKeyed(t *testing.T, budgets []BudgetTrim, key string) BudgetTrim {
 // removes the single oldest entry. It also holds the allocated-size measure
 // against du (A-6).
 //
-// Method: five entries aged 10h down to 6h, all older than the 3h floor, plus
+// Method: five entries aged 10h down to 6h, all older than the 90-minute floor, plus
 // README, trim.txt, a foreign file at the top, a suffixless file in a hex
 // subdirectory and an -a file in a non-hex subdirectory. Budgets of five,
 // five-minus-one-byte and three entries are run on fresh copies.
@@ -533,8 +533,8 @@ func TestTrimGoCacheRespectsAgeFloor(t *testing.T) {
 	cache := targets[0].path
 	old := seedEntry(t, cache, "a0old-a", 5*time.Hour)
 	young := []string{
-		seedEntry(t, cache, "b0young-a", 2*time.Hour),
-		seedEntry(t, cache, "c0young-d", 2*time.Hour+59*time.Minute),
+		seedEntry(t, cache, "b0young-a", time.Hour),
+		seedEntry(t, cache, "c0young-d", cacheEntryAgeFloor-time.Minute),
 	}
 
 	budgets, rows := trimCaches(t.Context(), targets, budgetsOf(unit, 1<<40, 1<<40), testPass(cacheEntryAgeFloor))
@@ -613,7 +613,7 @@ func TestTrimLintCache(t *testing.T) {
 // toward it or removed by it.
 //
 // Method: the checkout matrix cache holds entries aged 9h and 5h and one of
-// 1h, the shared one an entry aged 7h; a Go and a lint entry sit far over
+// 1h, the shared one an entry aged 7h; a Go and a lint entry aged 1h sit far over
 // their own budgets of zero but younger than the floor. A budget of two
 // entries removes the 9h entry in the checkout and the 7h one in the shared
 // cache. A budget of zero removes the 5h entry too and stops at the 1h one,
@@ -640,8 +640,8 @@ func TestTrimStaticcheckCache(t *testing.T) {
 			second := seedEntry(t, checkout, "d0matrix-d", 7*time.Hour)
 			third := seedEntry(t, checkout, "c1matrix-d", 5*time.Hour)
 			young := seedEntry(t, checkout, "c2matrix-a", time.Hour)
-			goEntry := seedEntry(t, gotoolchain.GoCache(root), "a0go-a", 2*time.Hour)
-			lintEntry := seedEntry(t, gotoolchain.LintCache(root), "b0lint-a", 2*time.Hour)
+			goEntry := seedEntry(t, gotoolchain.GoCache(root), "a0go-a", time.Hour)
+			lintEntry := seedEntry(t, gotoolchain.LintCache(root), "b0lint-a", time.Hour)
 
 			budgets, rows := trimCaches(t.Context(), targets, budgetsOf(0, 0, tc.budget), testPass(cacheEntryAgeFloor))
 
@@ -1139,7 +1139,7 @@ func TestTrimReportJSON(t *testing.T) {
 
 	t.Run("an unreadable switch is refused and the stores still trim", func(t *testing.T) {
 		t.Setenv("XDG_CACHE_HOME", t.TempDir())
-		// A fresh HOME with no .zt, and longer than 19 bytes, so the test-temp row is a
+		// A fresh HOME, and the XDG_CACHE_HOME set above, longer than 20 bytes, so the test-temp row is a
 		// skip and nothing of the user's is trimmed.
 		t.Setenv("HOME", t.TempDir())
 		root := zeCheckoutRoot(t)

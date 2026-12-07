@@ -32,18 +32,19 @@ const (
 	testbinIdleAge = 6 * time.Hour
 	// goBuildIdleAge and testTempIdleAge: a test binary removes its
 	// t.TempDir() parents and the go command its go-build* work directory when
-	// they end, so what stays under the test temp base is what a killed run
-	// left. A work directory is 0.5-0.7G and lands on the home device, so its
-	// floor is short: a live one's mtime moves each time a bNNN child comes or
-	// goes. That holds only while packages build: once a test binary runs, its
-	// $WORK gets no new child, and the binary still executes from there (a fuzz
-	// coordinator re-execs os.Args[0], and tests re-exec os.Executable()), so a
-	// single test binary running past 2h can lose it. A t.TempDir() parent's
-	// mtime moves only when the test makes another temp dir, so its floor is
-	// longer than le's default test-binary timeout
-	// (gotoolchain.DefaultTestTimeout) by far. A run given a -timeout or
-	// -fuzztime longer than either floor, or -timeout 0, can outlive it and
-	// lose its work directory or its parent.
+	// they end, so what stays under the test temp base is what a killed
+	// command left. A work directory is 0.5-0.7G, so its floor is short: a
+	// live one's mtime moves each time a bNNN child comes or goes. That holds only while packages build: once a test binary
+	// or a `go run` program runs, its $WORK gets no new child, and the program
+	// still executes from there (a fuzz coordinator re-execs os.Args[0], and
+	// tests re-exec os.Executable()). The floor alone would remove it under a
+	// run longer than 2h, so an old work directory is also kept while a
+	// running process names it in its argv (workDirInUse). A t.TempDir()
+	// parent's mtime moves only when the test makes another temp dir, so its
+	// floor is longer than le's default test-binary timeout
+	// (gotoolchain.DefaultTestTimeout) by far, and age alone judges it: a run
+	// given a -timeout or -fuzztime longer than that floor, or -timeout 0, can
+	// outlive it and lose its parent.
 	goBuildIdleAge  = 2 * time.Hour
 	testTempIdleAge = 6 * time.Hour
 	// buildStagingIdleAge: a builder writes into its .staging-<pid> directory
@@ -83,13 +84,37 @@ const (
 // whether host processes are visible (scope), the process table scanned once,
 // and the operations a test replaces. judge is session.JudgeWithScope bound to
 // the checkout; startedAt is procscan.StartTime; remove is os.RemoveAll.
+// scanError says why the host's process table could not be read, and is empty
+// when processes holds it: an empty table and an unread one are different
+// answers, and only the first proves nothing runs.
 type livenessPass struct {
 	now       time.Time
 	scope     procscan.ScopeAnswer
 	processes []procscan.Process
+	scanError string
 	judge     func([]procscan.Process) (session.Judgement, error)
 	startedAt func(pid int) time.Time
 	remove    func(path string) error
+}
+
+// processesUnseen answers why this pass cannot tell which process uses an
+// entry, as the skip or the error a row reports for it: a skip inside a guest
+// or a container, where host processes are not visible, and an error when the
+// scope probe or the scan failed. Both are empty when the host's process
+// table was read.
+func (pass *livenessPass) processesUnseen() (skipped, failed string) {
+	switch pass.scope.Scope {
+	case procscan.ProcessScopeHost:
+		return "", pass.scanError
+	case procscan.ProcessScopeIsolated:
+		return pass.scope.Reason, ""
+	case procscan.ProcessScopeUnknown:
+		return "", pass.scope.Reason
+	case procscan.ProcessScopeUnspecified:
+		panic("BUG: liveness pass with unspecified process scope")
+	default:
+		panic("BUG: liveness pass with unknown process scope")
+	}
 }
 
 // trimLiveness trims the stores a live session or host process may be using:
@@ -686,17 +711,18 @@ func testbinOwned(pass *livenessPass, pid int, made time.Time) bool {
 	return false
 }
 
-// testTempRow answers the test temp row, untouched: the base every le-run Go
-// test keeps its temporary directories under (gotoolchain.TestTempDir), or a
-// skip that says why this home has none. It creates nothing.
+// testTempRow answers the test temp row, untouched: the base every Go command
+// le starts keeps its temporary directories under (gotoolchain.TestTempDir),
+// <cache home>/zt, or a skip that says why this user has none. It creates
+// nothing.
 func testTempRow() StoreTrim {
 	row := StoreTrim{Name: testTempStore}
-	home, err := os.UserHomeDir()
+	cacheHome, err := gotoolchain.UserCacheHome()
 	if err != nil {
 		row.Skipped = err.Error()
 		return row
 	}
-	base, err := gotoolchain.TestTempBase(home)
+	base, err := gotoolchain.TestTempBase(cacheHome)
 	if err != nil {
 		row.Skipped = err.Error()
 		return row
@@ -707,10 +733,15 @@ func testTempRow() StoreTrim {
 
 // trimTestTemp removes each entry under the test temp base older than its
 // floor: goBuildIdleAge for a go-build* work directory, testTempIdleAge for
-// anything else, a t.TempDir() parent above all. Age alone judges it, with no
-// session liveness: the base is per user and shared by every checkout and
-// session, so no one session owns an entry, and a run still writing one is
-// younger than the floor. Only pass.now and pass.remove are read.
+// anything else, a t.TempDir() parent above all. No session owns an entry:
+// the base is per user and shared by every checkout and session, so age
+// judges it, and a run still writing an entry is younger than the floor. A
+// work directory needs one proof more, because a program can execute from it
+// long after the last write: no running process names it (workDirInUse).
+//
+// That proof needs the host's process table. A pass that could not read it,
+// inside a guest or a container or after a failed scan, removes nothing: the
+// row says why (processesUnseen), as every other liveness row does.
 //
 // A killed permission test leaves a directory it chmodded to 0o000 or 0o500,
 // which no walk can measure and RemoveAll cannot empty. An old entry is first
@@ -718,6 +749,15 @@ func testTempRow() StoreTrim {
 // measured is contention, a run still holding it, never the row's error.
 func trimTestTemp(ctx context.Context, row *StoreTrim, pass *livenessPass) {
 	if row.Skipped != "" {
+		return
+	}
+	skipped, failed := pass.processesUnseen()
+	if skipped != "" {
+		row.Skipped = skipped
+		return
+	}
+	if failed != "" {
+		row.Error = failed
 		return
 	}
 	entries, err := os.ReadDir(row.Path)
@@ -739,10 +779,16 @@ func trimTestTemp(ctx context.Context, row *StoreTrim, pass *livenessPass) {
 			continue
 		}
 		floor := testTempIdleAge
-		if strings.HasPrefix(entry.Name(), goBuildPrefix) {
+		workDir := strings.HasPrefix(entry.Name(), goBuildPrefix)
+		if workDir {
 			floor = goBuildIdleAge
 		}
 		old := olderThan(info.ModTime(), pass.now, floor)
+		if old && workDir {
+			// A work directory a process still runs from is held like a young
+			// one: measured, kept, and never opened or removed.
+			old = !workDirInUse(pass.processes, row.Path, entry.Name())
+		}
 		if old {
 			if err := openTestTempEntry(path); err != nil {
 				row.Error = testTempOpenFailure(err, row.Path)
@@ -766,6 +812,23 @@ func trimTestTemp(ctx context.Context, row *StoreTrim, pass *livenessPass) {
 		}
 		removeLivenessEntry(ctx, row, pass, path, size)
 	}
+}
+
+// workDirInUse answers whether a running process names the go-build work
+// directory name under base in its argv. A test binary and a `go run` program
+// are started by their path inside the work directory, and a compiler, a
+// linker or a vet tool is handed files in it, so each carries the directory in
+// its argv for as long as it runs.
+//
+// The directory is matched as <base's last element>/<name> (zt/go-build123),
+// with pathNamedInArgv's whole-name rule, and not by its full path: a cache
+// home reached through a link is spelled two ways, as /var and /private/var
+// are on macOS.
+// The go command picks the number at random, so the two elements name one
+// directory on this host; a chance match in another base only keeps an entry
+// until the next trim.
+func workDirInUse(processes []procscan.Process, base, name string) bool {
+	return pathNamedInArgv(processes, filepath.Join(filepath.Base(base), name))
 }
 
 // testTempOpenFailure answers the row error for an old entry that cannot be

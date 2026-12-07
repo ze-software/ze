@@ -715,82 +715,6 @@ func TestToolchainOverridesLeaveTheToolchainToTheProcess(t *testing.T) {
 	})
 }
 
-// TestTestRunsKeepTheirTempDirsOnTheTestTempDir proves the GOTMPDIR override.
-//
-// VALIDATES: a test run carries GOTMPDIR naming what the resolver answers, a
-// build carries none and never asks the resolver, and a resolver that could
-// not make the directory adds none, so the run keeps Go's default rather than
-// naming a missing directory. An inherited GOTMPDIR loses to the override.
-// PREVENTS: test temp dirs back on the slow ~/.cache device, where fsync under
-// concurrent writers timed whole packages out (plan/journal/full-disk-false-red.md,
-// 2026-10-16).
-func TestTestRunsKeepTheirTempDirsOnTheTestTempDir(t *testing.T) {
-	hasGOTMPDIR := func(over []string) bool {
-		return slices.ContainsFunc(over, func(entry string) bool { return strings.HasPrefix(entry, "GOTMPDIR=") })
-	}
-	asked := 0
-	restore := testTempDir
-	t.Cleanup(func() { testTempDir = restore })
-	testTempDir = func() string { asked++; return "/h/.zt" }
-
-	chain := Toolchain{Root: "/x"}
-	if over := chain.Overrides(EnvOptions{}); hasGOTMPDIR(over) || asked != 0 {
-		t.Errorf("a build set GOTMPDIR or resolved it (%d calls): %v", asked, over)
-	}
-	if over := chain.Overrides(EnvOptions{Test: true}); !slices.Contains(over, "GOTMPDIR=/h/.zt") {
-		t.Errorf("a test run did not set GOTMPDIR=/h/.zt: %v", over)
-	}
-	t.Setenv("GOTMPDIR", "/elsewhere")
-	// os/exec keeps the last of duplicate keys, so the last GOTMPDIR is the one the child sees.
-	last := ""
-	for _, entry := range chain.Environment(EnvOptions{Test: true}) {
-		if value, found := strings.CutPrefix(entry, "GOTMPDIR="); found {
-			last = value
-		}
-	}
-	if last != "/h/.zt" {
-		t.Errorf("a test child sees GOTMPDIR=%q under an inherited /elsewhere, want /h/.zt", last)
-	}
-	testTempDir = func() string { return "" }
-	if over := chain.Overrides(EnvOptions{Test: true}); hasGOTMPDIR(over) {
-		t.Errorf("a resolver with no test temp dir still set GOTMPDIR: %v", over)
-	}
-}
-
-// TestTheTestTempBaseIsShortAndUnderHome proves where the base may live.
-//
-// VALIDATES: the base is <home>/.zt; a relative or empty home and a base past
-// testTempPathMax are refused with a reason, never shortened or replaced.
-// PREVENTS: a base so long that a socket under t.TempDir() exceeds sun_path.
-func TestTheTestTempBaseIsShortAndUnderHome(t *testing.T) {
-	if base, err := TestTempBase("/home/u"); err != nil || base != "/home/u/.zt" {
-		t.Errorf("TestTempBase(/home/u) = %q, %v; want /home/u/.zt", base, err)
-	}
-	// The base adds "/.zt", 4 bytes, to the home.
-	atMax := "/" + strings.Repeat("h", testTempPathMax-len(testTempLeaf)-2)
-	if base, err := TestTempBase(atMax); err != nil || len(base) != testTempPathMax {
-		t.Errorf("TestTempBase(%q) = %q, %v; want a %d-byte base", atMax, base, err, testTempPathMax)
-	}
-	// Each refusal names its fix (ai/rules/user-facing-errors.md).
-	for home, fix := range map[string]string{"": "set HOME", "home/u": "absolute path", atMax + "h": "at most 19 bytes"} {
-		base, err := TestTempBase(home)
-		if err == nil {
-			t.Errorf("TestTempBase(%q) = %q with no error; want a refusal", home, base)
-			continue
-		}
-		if !strings.Contains(err.Error(), fix) {
-			t.Errorf("TestTempBase(%q) refusal %q does not name its fix %q", home, err, fix)
-		}
-	}
-	if _, err := testTempDirFor(func() (string, error) { return "", os.ErrNotExist }); err == nil {
-		t.Error("testTempDirFor answered a base when the home did not resolve")
-	}
-	if testTempPathMax+tempDirSuffixMax+socketLeafMax != sunPathMax {
-		t.Errorf("the base budget %d does not leave a %d-byte leaf under t.TempDir's %d bytes in sun_path %d",
-			testTempPathMax, socketLeafMax, tempDirSuffixMax, sunPathMax)
-	}
-}
-
 // TestTheTestTempDirIsMadePrivateAndWritable proves makeTestTempDir.
 //
 // VALIDATES: a missing base is created 0700; an existing base is kept; a base
@@ -850,6 +774,140 @@ func TestTheTestTempDirIsMadePrivateAndWritable(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "sudo chown -R $USER "+base) || strings.Contains(err.Error(), "df -h") {
 		t.Errorf("makeTestTempDir(read-only) = %q; want the chown remedy and no device check", err)
+	}
+}
+
+// TestAnExistingTestTempDirThisProcessCannotReadNamesItsCause proves the
+// remedy of the one makeTestTempDir failure that creating the base cannot fix.
+//
+// VALIDATES: a base that exists and is no directory this process can read (a
+// link to nowhere here; a directory a confined agent session is denied gives
+// os.MkdirAll the same "file exists") is refused with both causes and their
+// fixes, and without the `mkdir -m 700` advice.
+// PREVENTS: the warning seen on 2026-12-02 and 2026-12-03, "mkdir ~/.zt: file
+// exists; ... create it: mkdir -m 700 ~/.zt", which told the reader to create
+// a directory that had existed since October.
+func TestAnExistingTestTempDirThisProcessCannotReadNamesItsCause(t *testing.T) {
+	base := filepath.Join(t.TempDir(), ".zt")
+	if err := os.Symlink(filepath.Join(t.TempDir(), "nowhere"), base); err != nil {
+		t.Fatal(err)
+	}
+	err := makeTestTempDir(base)
+	if err == nil {
+		t.Fatal("makeTestTempDir(a link to nowhere) answered no error")
+	}
+	for _, want := range []string{"ls -ld " + base, "write access to " + base, "rm " + base} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("makeTestTempDir(a link to nowhere) = %q; want it to name %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "mkdir -m 700") {
+		t.Errorf("makeTestTempDir(a link to nowhere) = %q; it tells the reader to create a path that exists", err)
+	}
+}
+
+// TestEveryGoCommandKeepsItsTempDirsOnTheTempDir proves the GOTMPDIR override
+// on every command le starts, not only on a test run.
+//
+// VALIDATES: a build, a lint, a cross build, a vet and a test run alike carry
+// GOTMPDIR naming what the resolver answers, and a resolver that could not
+// make the directory adds none, so the command keeps Go's default rather than
+// naming a missing directory. An inherited GOTMPDIR loses to the override, on
+// a build and on a test run.
+// PREVENTS: go-build work directories under the system TMPDIR, which no trim
+// reaps (51.7G on 2026-12-07, most of them the vet.out files of killed `go
+// vet` runs le started with no GOTMPDIR), and a command that fails because
+// GOTMPDIR names a directory that does not exist.
+func TestEveryGoCommandKeepsItsTempDirsOnTheTempDir(t *testing.T) {
+	restore := testTempDir
+	t.Cleanup(func() { testTempDir = restore })
+	testTempDir = func() string { return "/h/.cache/zt" }
+
+	chain := Toolchain{Root: "/x"}
+	commands := map[string]EnvOptions{
+		"a build":       {},
+		"a lint":        {MemLimit: true},
+		"a cross build": {GOOS: "linux", GOARCH: "arm64"},
+		"a vet":         {Procs: true},
+		"a test run":    {Test: true, Procs: true},
+	}
+	for name, opts := range commands {
+		if over := chain.Overrides(opts); !slices.Contains(over, "GOTMPDIR=/h/.cache/zt") {
+			t.Errorf("%s did not set GOTMPDIR=/h/.cache/zt: %v", name, over)
+		}
+	}
+	t.Setenv("GOTMPDIR", "/elsewhere")
+	for _, opts := range []EnvOptions{{}, {Test: true}} {
+		// os/exec keeps the last of duplicate keys, so the last GOTMPDIR is the one the child sees.
+		last := ""
+		for _, entry := range chain.Environment(opts) {
+			if value, found := strings.CutPrefix(entry, "GOTMPDIR="); found {
+				last = value
+			}
+		}
+		if last != "/h/.cache/zt" {
+			t.Errorf("a child (test run: %t) sees GOTMPDIR=%q under an inherited /elsewhere, want /h/.cache/zt", opts.Test, last)
+		}
+	}
+	testTempDir = func() string { return "" }
+	for name, opts := range commands {
+		over := chain.Overrides(opts)
+		if slices.ContainsFunc(over, func(entry string) bool { return strings.HasPrefix(entry, "GOTMPDIR=") }) {
+			t.Errorf("%s still set GOTMPDIR with a resolver that has no temp dir: %v", name, over)
+		}
+	}
+}
+
+// TestTheTempBaseSitsUnderTheCacheHome proves where the base may live.
+//
+// VALIDATES: the base is <cache home>/zt, and the cache home is
+// $XDG_CACHE_HOME when it is set, else <home>/.cache; a relative or empty
+// cache home and a base past testTempPathMax are refused with a reason that
+// names its fix, never shortened or replaced; the two development machines'
+// bases fit the socket budget.
+// PREVENTS: a base so long that a socket under t.TempDir() exceeds sun_path,
+// and the temp dir back on the home device, which is too small to hold the go
+// command's work directories (owner ruling, 2026-12-07).
+func TestTheTempBaseSitsUnderTheCacheHome(t *testing.T) {
+	if base, err := TestTempBase("/home/u/.cache"); err != nil || base != "/home/u/.cache/zt" {
+		t.Errorf("TestTempBase(/home/u/.cache) = %q, %v; want /home/u/.cache/zt", base, err)
+	}
+	t.Setenv("HOME", "/home/u")
+	t.Setenv("XDG_CACHE_HOME", "")
+	if cacheHome, err := UserCacheHome(); err != nil || cacheHome != "/home/u/.cache" {
+		t.Errorf("UserCacheHome() with no XDG_CACHE_HOME = %q, %v; want /home/u/.cache", cacheHome, err)
+	}
+	t.Setenv("XDG_CACHE_HOME", "/c")
+	if cacheHome, err := UserCacheHome(); err != nil || cacheHome != "/c" {
+		t.Errorf("UserCacheHome() under XDG_CACHE_HOME=/c = %q, %v; want /c", cacheHome, err)
+	}
+	for _, cacheHome := range []string{"/home/abcdefg/.cache", "/Users/abcdef/.cache"} {
+		if base, err := TestTempBase(cacheHome); err != nil {
+			t.Errorf("TestTempBase(%q) = %q, %v; want it to fit the socket budget", cacheHome, base, err)
+		}
+	}
+	// The base adds "/zt", 3 bytes, to the cache home.
+	atMax := "/" + strings.Repeat("h", testTempPathMax-len(testTempLeaf)-2)
+	if base, err := TestTempBase(atMax); err != nil || len(base) != testTempPathMax {
+		t.Errorf("TestTempBase(%q) = %q, %v; want a %d-byte base", atMax, base, err, testTempPathMax)
+	}
+	// Each refusal names its fix (ai/rules/user-facing-errors.md).
+	for cacheHome, fix := range map[string]string{"": "set HOME", "home/u/.cache": "absolute path", atMax + "h": "at most 20 bytes"} {
+		base, err := TestTempBase(cacheHome)
+		if err == nil {
+			t.Errorf("TestTempBase(%q) = %q with no error; want a refusal", cacheHome, base)
+			continue
+		}
+		if !strings.Contains(err.Error(), fix) {
+			t.Errorf("TestTempBase(%q) refusal %q does not name its fix %q", cacheHome, err, fix)
+		}
+	}
+	if _, err := testTempDirFor(func() (string, error) { return "", os.ErrNotExist }); err == nil {
+		t.Error("testTempDirFor answered a base when the cache home did not resolve")
+	}
+	if testTempPathMax+tempDirSuffixMax+socketLeafMax != sunPathMax {
+		t.Errorf("the base budget %d does not leave a %d-byte leaf under t.TempDir's %d bytes in sun_path %d",
+			testTempPathMax, socketLeafMax, tempDirSuffixMax, sunPathMax)
 	}
 }
 

@@ -14,7 +14,7 @@
 // refreshes an entry's mtime on use at most once an hour, so oldest mtime
 // first is least recently used to within an hour, and an entry younger than
 // the age floor is never removed, because a build that used it within the
-// last two hours refreshed it past the floor (spec R-1).
+// last 30 minutes refreshed it past the floor (spec R-1).
 //
 // An -a entry and the -d entry it names are judged apart, each by its own
 // mtime, exactly as Go's own Trim judges them (cmd/go/internal/cache,
@@ -47,8 +47,13 @@ import (
 )
 
 // cacheEntryAgeFloor is the age below which no cache entry is removed,
-// whatever the budget (owner decision D-3).
-const cacheEntryAgeFloor = 3 * time.Hour
+// whatever the budget. The owner set it to 90 minutes on 2026-12-07, in place
+// of the three hours of decision D-3 (docs/contributing/running-commands.md,
+// "Design decisions"): at three hours a busy machine wrote 25-45G that no
+// trim could touch, so the 20G budget could not hold. Go refreshes an entry's
+// mtime when it uses one, but at most once an hour, so an entry older than
+// the floor was last looked up at least 30 minutes ago.
+const cacheEntryAgeFloor = 90 * time.Minute
 
 // statBlockBytes is the unit of st_blocks, which POSIX fixes at 512 bytes.
 // The budget counts allocated blocks rather than the byte length, because the

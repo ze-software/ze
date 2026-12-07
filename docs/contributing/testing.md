@@ -243,9 +243,13 @@ A `go test` that `./le job run` starts as its direct child, and the one
 at the process boundary, including Go's optional leading `-C` directory option.
 The admission process retains its root and job identity; only the test child's
 checkout/build identity is removed. The test child also gets `GOTMPDIR` set to
-the test temp dir on the home device, as every le-started test does
+the Go temp dir beside the per-user cache, `~/.cache/zt`, as every Go command
+le starts does, and so does a direct `go build`, `go vet`, `go list` or
+`go run` child, which keeps the rest of its environment
 ([running-commands.md](running-commands.md), "Where a Go test keeps its temp
-dirs").
+dirs"). Each of these five also gets `-trimpath` added to its `GOFLAGS`,
+composed from what the go its argv names would read, as a native action's Go
+command does.
 <!-- source: internal/le/job/process.go -- commandEnvironment, RunProcess -->
 <!-- source: internal/le/job/job.go -- Admission.stream -->
 

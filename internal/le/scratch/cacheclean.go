@@ -6,12 +6,15 @@
 //
 // This file cleans the five build caches a Ze checkout fills, and the stale
 // copies the link repair left, and reports the disk space each one returned. By default it removes only the entries older
-// than cacheEntryAgeFloor (3h), the floor the store trim keeps: other sessions
-// build against these caches all the time, and an entry is safe for 2h after
-// Go last looked it up, because Go refreshes an entry's mtime when it uses one
-// but at most once an hour (cache.(*DiskCache).used), so the 3h floor leaves an
-// hour of margin. An entry a build last looked up more than 2h ago can still be
-// removed, and that build recompiles it on its next miss rather than failing.
+// than cacheEntryAgeFloor (90 minutes), the floor the store trim keeps: other
+// sessions build against these caches all the time, and an entry is safe for
+// 30 minutes after Go last looked it up, because Go refreshes an entry's mtime
+// when it uses one but at most once an hour (cache.(*DiskCache).used), so the
+// 90-minute floor leaves 30 minutes of margin. An entry a build last looked up
+// more than 30 minutes ago can still be removed, and that build recompiles it
+// on its next miss rather than failing; a single go command that opens an
+// entry more than 30 minutes after it looked it up fails once and needs a
+// rerun.
 // Emptying them outright under a running build failed it with
 // "cache entry not found" or "no such file", a red that names no cause (the
 // staticcheck matrix, 2026-10-21, plan/journal/gate-verdict-depends-on-the-machine.md).

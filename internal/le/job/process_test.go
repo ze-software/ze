@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,6 +22,9 @@ import (
 // TestMain lets this executable stand in for Go's test launcher under a
 // disposable name, without a shell discarding dotted names before the probe.
 func TestMain(m *testing.M) {
+	// No test here touches the user's real temp dir, the probe child below
+	// included; the tests that assert GOTMPDIR set their own.
+	testTempDir = func() string { return "" }
 	if os.Getenv("LEJOB_CHECKOUT_PROBE") != "" {
 		isEnvQuery := len(os.Args) >= 3 && os.Args[len(os.Args)-2] == "env" && os.Args[len(os.Args)-1] == "GOFLAGS"
 		if isEnvQuery {
@@ -35,9 +39,94 @@ func TestMain(m *testing.M) {
 		}
 		os.Args = []string{os.Args[0], "-test.run=^TestGoTestChildRootProbe$"}
 	}
-	// No test here touches the real ~/.zt; the one that asserts GOTMPDIR sets its own.
-	testTempDir = func() string { return "" }
 	os.Exit(m.Run())
+}
+
+// TestEveryDirectGoCommandGetsTheTempDir covers the temp dir of a direct Go
+// command that is not a test run, beside the test run the next test covers.
+//
+// VALIDATES: a direct build, vet, list or run, with a path to go or a -C flag,
+// keeps its launch context whole, CGO setting included, and gets GOTMPDIR
+// naming the temp dir as its last entry, so an exported GOTMPDIR loses; the
+// caller's slice is never written; a direct `go test` gets the same temp dir;
+// a command that is not go and a go with no subcommand keep their environment
+// as it was, and a build with no temp dir gains only -trimpath.
+// PREVENTS: the work directory of a `./le job run ... command go build` or
+// `go vet` landing under the system TMPDIR, which no trim reaps.
+func TestEveryDirectGoCommandGetsTheTempDir(t *testing.T) {
+	inherited := []string{
+		"PATH=/keep", "ZE_REPO_ROOT=outer", "CGO_ENABLED=1", "GOTMPDIR=/elsewhere", "GOFLAGS=-race=false",
+	}
+	goTemp := t.TempDir()
+	restore := testTempDir
+	t.Cleanup(func() { testTempDir = restore })
+	testTempDir = func() string { return goTemp }
+
+	want := []string{
+		"PATH=/keep", "ZE_REPO_ROOT=outer", "CGO_ENABLED=1", "GOTMPDIR=/elsewhere",
+		"GOFLAGS=-race=false -trimpath", "GOTMPDIR=" + goTemp,
+	}
+	for _, command := range [][]string{
+		{"go", "build", "./cmd/ze"},
+		{"/tools/go", "vet", "./..."},
+		{"go", "-C", "/fixture", "list", "./..."},
+		{"go", "-C=/fixture", "run", "./tool"},
+	} {
+		got, err := commandEnvironment(t.Context(), command, "", inherited)
+		if err != nil {
+			t.Fatalf("%v environment: %v", command, err)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%v environment differs:\n got: %q\nwant: %q", command, got, want)
+		}
+	}
+
+	// A caller's slice with room to spare is not the place the entry goes.
+	spare := make([]string, len(inherited), len(inherited)+4)
+	copy(spare, inherited)
+	if _, err := commandEnvironment(t.Context(), []string{"go", "build"}, "", spare); err != nil {
+		t.Fatal(err)
+	}
+	if written := spare[:len(inherited)+1][len(inherited)]; written != "" {
+		t.Errorf("the caller's slice was written past its length: %q", written)
+	}
+
+	got, err := commandEnvironment(t.Context(), []string{"go", "test", "./..."}, "", inherited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := ""
+	for _, entry := range got {
+		if value, found := strings.CutPrefix(entry, "GOTMPDIR="); found {
+			last = value
+		}
+	}
+	if last != goTemp {
+		t.Errorf("a direct test run sees GOTMPDIR=%q, want the temp dir %s", last, goTemp)
+	}
+
+	for _, command := range [][]string{
+		{"le", "test", "unit", "all"}, {"go"}, nil, {"go", "-C", "/fixture"}, {"gofmt", "build"},
+	} {
+		got, err := commandEnvironment(t.Context(), command, "", inherited)
+		if err != nil {
+			t.Fatalf("%v environment: %v", command, err)
+		}
+		if !slices.Equal(got, inherited) {
+			t.Errorf("%v is no Go subcommand and its environment changed: %q", command, got)
+		}
+	}
+
+	testTempDir = func() string { return "" }
+	got, err = commandEnvironment(t.Context(), []string{"go", "build"}, "", inherited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trimmed := slices.Clone(inherited)
+	trimmed[4] = "GOFLAGS=-race=false -trimpath"
+	if !slices.Equal(got, trimmed) {
+		t.Errorf("a build with no temp dir had its environment changed beyond -trimpath:\n got: %q\nwant: %q", got, trimmed)
+	}
 }
 
 // TestGoTestEnvironmentDropsOnlyLauncherIdentity covers direct job commands,
@@ -73,15 +162,23 @@ func TestGoTestEnvironmentDropsOnlyLauncherIdentity(t *testing.T) {
 		if got[0] != inherited[6] || got[1] != inherited[7] {
 			t.Errorf("%v lost unrelated environment: %v", command, got)
 		}
-		if got[2] != inherited[8] {
-			t.Errorf("%v lost explicit GOFLAGS: %q", command, got[2])
+		if got[2] != inherited[8]+" -trimpath" {
+			t.Errorf("%v GOFLAGS = %q, want the caller's flags plus -trimpath", command, got[2])
 		}
 		if cgo := got[len(got)-1]; cgo != "CGO_ENABLED=0" {
 			t.Errorf("%v ordinary test CGO = %q, want CGO_ENABLED=0", command, cgo)
 		}
 	}
+	build := append(slices.Clone(inherited[:8]), inherited[8]+" -trimpath", "GOTMPDIR="+testTemp)
+	got, err := commandEnvironment(t.Context(), []string{"go", "build"}, "", inherited)
+	if err != nil {
+		t.Fatalf("[go build] environment: %v", err)
+	}
+	if !slices.Equal(got, build) {
+		t.Errorf("[go build] environment differs:\n got: %q\nwant: %q", got, build)
+	}
 	for _, command := range [][]string{
-		{"le", "test", "unit", "all"}, {"go", "build"}, {"go"}, nil,
+		{"le", "test", "unit", "all"}, {"go"}, nil,
 		{"go", "-C", "/fixture"}, {"go", "-C=/fixture"},
 	} {
 		got, err := commandEnvironment(t.Context(), command, "", inherited)
@@ -145,7 +242,7 @@ func TestGoTestEnvironmentDropsOnlyLauncherIdentity(t *testing.T) {
 			childEnv := inherited
 			childEnv = append(childEnv, "LEJOB_CHECKOUT_PROBE="+root,
 				"CGO_ENABLED="+one.inherited, "LEJOB_EXPECT_CGO="+one.want,
-				"GOFLAGS=-race", "GOFLAGS="+one.flags, "LEJOB_EXPECT_GOFLAGS="+one.flags,
+				"GOFLAGS=-race", "GOFLAGS="+one.flags, "LEJOB_EXPECT_GOFLAGS="+strings.TrimSpace(one.flags+" -trimpath"),
 				"GOENV=off", "GOTOOLCHAIN=local", "LEJOB_REAL_GO="+realGo,
 				"HOME="+root, "GOCACHE="+filepath.Join(root, "cache"))
 			argv := append([]string{launcher, "test"}, one.args...)
@@ -203,7 +300,7 @@ func TestGoTestChildRootProbe(t *testing.T) {
 		t.Fatalf("child CGO_ENABLED = %q, want %q", got, want)
 	}
 	if got, want := os.Getenv("GOFLAGS"), os.Getenv("LEJOB_EXPECT_GOFLAGS"); got != want {
-		t.Fatalf("child GOFLAGS = %q, want preserved %q", got, want)
+		t.Fatalf("child GOFLAGS = %q, want the caller's flags plus -trimpath %q", got, want)
 	}
 	if _, err := os.Stdout.WriteString("checkout-probe-ok\n"); err != nil {
 		t.Fatalf("publish executed probe: %v", err)
@@ -319,9 +416,11 @@ func TestGoTestUsesPersistentRaceConfiguration(t *testing.T) {
 	}
 }
 
-// TestExplicitRaceDoesNotQueryGoConfiguration uses a nonexistent Go executable
-// to prove an explicit race decision requires no configuration subprocess.
-func TestExplicitRaceDoesNotQueryGoConfiguration(t *testing.T) {
+// TestExplicitRaceSurvivesAnUnanswerableGoConfiguration uses a nonexistent Go
+// executable to prove an explicit race decision needs no answer from Go: the
+// GOFLAGS query for -trimpath fails, and the test still gets its environment,
+// unchanged but for the CGO setting its argv decides.
+func TestExplicitRaceSurvivesAnUnanswerableGoConfiguration(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "go")
 	for _, one := range []struct{ flag, want string }{
 		{"-race", "CGO_ENABLED=1"},
@@ -329,10 +428,10 @@ func TestExplicitRaceDoesNotQueryGoConfiguration(t *testing.T) {
 	} {
 		environ, err := commandEnvironment(t.Context(), []string{missing, "test", one.flag}, "", []string{"GOENV=off"})
 		if err != nil {
-			t.Fatalf("%s queried Go: %v", one.flag, err)
+			t.Fatalf("%s was refused when Go could not answer its configuration: %v", one.flag, err)
 		}
-		if got := environ[len(environ)-1]; got != one.want {
-			t.Errorf("%s selected %q, want %q", one.flag, got, one.want)
+		if want := []string{"GOENV=off", one.want}; !slices.Equal(environ, want) {
+			t.Errorf("%s environment = %q, want %q", one.flag, environ, want)
 		}
 	}
 }

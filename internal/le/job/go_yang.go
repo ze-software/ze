@@ -22,7 +22,7 @@ const (
 )
 
 // goYANGBuildCommands names the Go verbs this job boundary prepares.
-var goYANGBuildCommands = [...]string{"build", runVerb, "test", "vet"}
+var goYANGBuildCommands = [...]string{goBuildCommand, goRunCommand, goTestCommand, goVetCommand}
 
 // GoYANGPreparation is the standalone command that checks the target's schema cache.
 type GoYANGPreparation struct {
@@ -74,7 +74,7 @@ func PrepareGoYANG(argv []string, dir string, environ []string) (*GoYANGPreparat
 	if root == "" {
 		return nil, nil
 	}
-	if args[0] == "run" && runsYANGBootstrap(root, targetDir, args[1:]) {
+	if args[0] == goRunCommand && runsYANGBootstrap(root, targetDir, args[1:]) {
 		return nil, nil
 	}
 
