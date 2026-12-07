@@ -25,11 +25,11 @@
     "rid": "RFC8522-2.3.3-3",
     "polarity": "positive",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting",
-    "unit-sha": "6441831954e0b7f6",
+    "unit-sha": "1775293313e6e0fc",
     "claim-sha": "4180a9c7026cb980",
     "route": "revert",
     "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522",
-    "producer-sha": "65fdbcd0aee183b3",
+    "producer-sha": "64fe0355a82bc924",
     "break": "body of LGServer.handleRFC8522 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

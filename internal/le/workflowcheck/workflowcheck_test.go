@@ -703,11 +703,12 @@ func verifyStepBlock(t *testing.T, source, step string) string {
 // TestVerifyStageLoopEndsInsideTheJobAndLintsOnEveryCore pins the two
 // conditions under which shard 1 can finish `go lint run` and keep its caches.
 // VALIDATES: the stage loop has a bound of its own below the job's, so a
-// shard that overruns fails that step and its `!cancelled()` cache steps still
-// run; and the loop exports ZE_LINT_JOBS and ZE_LINT_MEMLIMIT from the runner,
-// so golangci-lint, which sets GOMAXPROCS to its -j, gets every core.
+// shard that overruns fails that step and its cache steps (which run unless
+// the job is canceled) still run; and the loop exports ZE_LINT_JOBS and
+// ZE_LINT_MEMLIMIT from the runner, so golangci-lint, which sets GOMAXPROCS
+// to its -j, gets every core.
 // PREVENTS: shard 1 of verify run 47314763648, which linted on one core of
-// four for 80 minutes a pass, was cancelled at the job bound, saved nothing,
+// four for 80 minutes a pass, was canceled at the job bound, saved nothing,
 // and so started every run cold.
 // METHOD: read verify.yml with its comments stripped and compare the bounds.
 func TestVerifyStageLoopEndsInsideTheJobAndLintsOnEveryCore(t *testing.T) {
@@ -724,7 +725,7 @@ func TestVerifyStageLoopEndsInsideTheJobAndLintsOnEveryCore(t *testing.T) {
 	loop := verifyStepBlock(t, source, "name: Run this shard's native verify actions")
 	step := bound.FindStringSubmatch(loop)
 	if step == nil {
-		t.Fatal("the stage loop declares no timeout-minutes, so a shard that overruns is cancelled and saves no cache")
+		t.Fatal("the stage loop declares no timeout-minutes, so a shard that overruns is canceled and saves no cache")
 	}
 	jobMinutes, err := strconv.Atoi(job[1])
 	if err != nil {
@@ -817,7 +818,7 @@ func TestEvidenceNightlyScheduleActionsAndPrivileges(t *testing.T) {
 			`./le test qemu docker-lab lab "` + lab + `"`,
 			"actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9", "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
 			"./le build host-driver",
-			"./ze-host appliance kernel --target runtime --arch amd64",
+			"./bin/ze-host appliance kernel --target runtime --arch amd64",
 			"./le setup docker kernel check ze tmp/qemu/linux-amd64/ze",
 			"hashFiles('tmp/qemu/linux-amd64/ze') != ''",
 		} {
@@ -1049,7 +1050,7 @@ func TestQEMUNightlyScheduleActionsCachesAndBudgets(t *testing.T) {
 		if strings.Contains(job.body, "./le test qemu run") {
 			for _, required := range []string{
 				"./le build host-driver",
-				"./ze-host appliance kernel --target runtime --arch amd64",
+				"./bin/ze-host appliance kernel --target runtime --arch amd64",
 				"kernel tmp/kernel/build/vmlinuz",
 			} {
 				if !strings.Contains(job.body, required) {

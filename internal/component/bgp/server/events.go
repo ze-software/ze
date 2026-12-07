@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -1110,25 +1111,16 @@ func peerSessionFactValue(peer *plugin.PeerInfo, fact string) (string, bool) {
 	}
 	switch fact {
 	case "rs-client":
-		if peer.RSClient {
-			return "true", true
-		}
-		return "false", true
+		return strconv.FormatBool(peer.RSClient), true
 	case "session-type":
 		if peer.IsIBGP {
 			return "ibgp", true
 		}
 		return "ebgp", true
 	case "route-reflector-client":
-		if peer.RouteReflectorClient {
-			return "true", true
-		}
-		return "false", true
+		return strconv.FormatBool(peer.RouteReflectorClient), true
 	case "ibgp":
-		if peer.IsIBGP {
-			return "true", true
-		}
-		return "false", true
+		return strconv.FormatBool(peer.IsIBGP), true
 	default:
 		return "", false
 	}

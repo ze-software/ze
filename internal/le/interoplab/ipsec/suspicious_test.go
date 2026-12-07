@@ -37,10 +37,10 @@ func TestRawProbeXFRMBypassSelection(t *testing.T) {
 	if got != report {
 		t.Fatalf("injectOutOfSAReport = %q, want %q", got, report)
 	}
-	if _, err := lab.craftedProbe(t.Context(), "udp", 5555, zeIP, false); err != nil {
+	if err := lab.craftedProbe(t.Context(), "udp", 5555, zeIP, false); err != nil {
 		t.Fatalf("craftedProbe valid udp: %v", err)
 	}
-	if _, err := lab.craftedProbe(t.Context(), "tcp", 5556, zeIP, true); err != nil {
+	if err := lab.craftedProbe(t.Context(), "tcp", 5556, zeIP, true); err != nil {
 		t.Fatalf("craftedProbe corrupt tcp: %v", err)
 	}
 }

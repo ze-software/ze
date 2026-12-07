@@ -28,9 +28,15 @@ const (
 	rfc8522V1Prefix = "/.well-known/looking-glass/v1/"
 
 	// JSend status values defined by RFC 8522 Section 2.3 and Appendix A.
-	jsendSuccess = "success"
-	jsendFail    = "fail"
-	jsendError   = "error"
+	jsendFieldStatus = "status"
+	jsendSuccess     = "success"
+	jsendFail        = "fail"
+	jsendError       = "error"
+
+	// Shared RFC 8522 command/key literals.
+	rfc8522CmdRouters = "routers"
+	rfc8522ArgAddr    = "{addr}"
+	rfc8522FieldFound = "found"
 
 	// Supported output media types for the RFC 8522 format query parameter.
 	rfc8522FormatText = "text/plain"
@@ -247,7 +253,7 @@ func (s *LGServer) handleRFC8522(w http.ResponseWriter, r *http.Request) {
 
 	// RFC 8522 Section 2: dispatch strictly through the closed predefined function table.
 	switch {
-	case relLower == "routers":
+	case relLower == rfc8522CmdRouters:
 		s.handleRFC8522Routers(w, q)
 	case strings.HasPrefix(relLower, "routers/"):
 		s.handleRFC8522RouterDetails(w, r, rel[len("routers/"):], q)
@@ -397,7 +403,7 @@ func negotiateRFC8522Format(val string) (string, string) {
 	if strings.TrimSpace(val) == "" {
 		return rfc8522FormatText, ""
 	}
-	for _, raw := range strings.Split(val, ",") {
+	for raw := range strings.SplitSeq(val, ",") {
 		candidate := strings.ToLower(strings.TrimSpace(raw))
 		switch candidate {
 		case rfc8522FormatText:
@@ -532,8 +538,8 @@ func (s *LGServer) rfc8522BaseData(start time.Time) map[string]any {
 // RFC 8522 Section 2.3.1: "The HTTP status code should be 200."
 func writeRFC8522Success(w http.ResponseWriter, data map[string]any) {
 	writeRFC8522JSON(w, http.StatusOK, map[string]any{
-		"status": jsendSuccess,
-		"data":   data,
+		jsendFieldStatus: jsendSuccess,
+		"data":           data,
 	})
 }
 
@@ -544,8 +550,8 @@ func writeRFC8522Success(w http.ResponseWriter, data map[string]any) {
 // RFC 8522 Section 2.3.2: "The response message must set the \"status\" field to \"fail\" and must contain the \"data\" object with command-specific content listed in Section 2.3.1."
 func writeRFC8522Fail(w http.ResponseWriter, data map[string]any) {
 	writeRFC8522JSON(w, http.StatusOK, map[string]any{
-		"status": jsendFail,
-		"data":   data,
+		jsendFieldStatus: jsendFail,
+		"data":           data,
 	})
 }
 
@@ -564,8 +570,8 @@ func writeRFC8522Fail(w http.ResponseWriter, data map[string]any) {
 // RFC 8522 Section 2.3.3: "Code 504 should be used when a command timed out."
 func writeRFC8522Error(w http.ResponseWriter, httpStatus int, message string, data map[string]any) {
 	body := map[string]any{
-		"status":  jsendError,
-		"message": message,
+		jsendFieldStatus: jsendError,
+		"message":        message,
 	}
 	if data != nil {
 		body["data"] = data
@@ -608,7 +614,7 @@ func (s *LGServer) writeRFC8522EngineFailure(w http.ResponseWriter, start time.T
 func (s *LGServer) handleRFC8522Routers(w http.ResponseWriter, _ rfc8522Query) {
 	start := time.Now().UTC()
 	data := s.rfc8522BaseData(start)
-	data["routers"] = []string{s.hostname}
+	data[rfc8522CmdRouters] = []string{s.hostname}
 	writeRFC8522Success(w, data)
 }
 
@@ -678,13 +684,13 @@ func (s *LGServer) handleRFC8522Commands(w http.ResponseWriter, r *http.Request,
 		},
 		{
 			Href:        base + "show/route",
-			Arguments:   "{addr}",
+			Arguments:   rfc8522ArgAddr,
 			Description: "Print records from IP routing table",
 			Command:     "show route",
 		},
 		{
 			Href:        base + "show/bgp",
-			Arguments:   "{addr}",
+			Arguments:   rfc8522ArgAddr,
 			Description: "Display matching records from the BGP routing table",
 			Command:     "show bgp",
 		},
@@ -696,21 +702,21 @@ func (s *LGServer) handleRFC8522Commands(w http.ResponseWriter, r *http.Request,
 		},
 		{
 			Href:        base + "show/bgp/neighbors",
-			Arguments:   "{addr}",
+			Arguments:   rfc8522ArgAddr,
 			Description: "Display detailed information on a BGP neighbor",
 			Command:     "show bgp neighbors",
 		},
 		{
-			Href:        base + "routers",
+			Href:        base + rfc8522CmdRouters,
 			Arguments:   "",
 			Description: "List routers available for command execution",
-			Command:     "routers",
+			Command:     rfc8522CmdRouters,
 		},
 		{
-			Href:        base + "routers",
+			Href:        base + rfc8522CmdRouters,
 			Arguments:   "{number}",
 			Description: "List details for a selected router",
-			Command:     "routers",
+			Command:     rfc8522CmdRouters,
 		},
 		{
 			Href:        base + "cmd",
@@ -820,7 +826,7 @@ func formatRFC8522PingLines(host string, zeData map[string]any, sent, received, 
 			if !isMap {
 				continue
 			}
-			if getStr(rep, "status") == "ok" {
+			if getStr(rep, jsendFieldStatus) == "ok" {
 				dots.Byte('!')
 			} else {
 				dots.Byte('.')
@@ -964,7 +970,7 @@ func (s *LGServer) handleRFC8522ShowRoute(w http.ResponseWriter, r *http.Request
 			data := s.rfc8522BaseData(start)
 			data["format"] = q.format
 			if q.format == rfc8522FormatJSON {
-				data["output"] = map[string]any{"destination": lookup.value, "found": false}
+				data["output"] = map[string]any{"destination": lookup.value, rfc8522FieldFound: false}
 			} else {
 				data["output"] = []string{"% Network not in table"}
 			}
@@ -1236,7 +1242,7 @@ func (s *LGServer) handleRFC8522ShowBGPNeighbors(w http.ResponseWriter, r *http.
 	}
 
 	var tb textbuf.Buffer
-	tb.Str(cmdShowBGPPeer).Byte(' ').Str(addr.String()).Str(" detail")
+	tb.Str(cmdShowBGPPeer).Str(pipePeer).Str(addr.String()).Str(" | extensive")
 
 	ctx, cancel := rfc8522DispatchCtx(r.Context(), q)
 	defer cancel()
@@ -1246,7 +1252,7 @@ func (s *LGServer) handleRFC8522ShowBGPNeighbors(w http.ResponseWriter, r *http.
 			data := s.rfc8522BaseData(start)
 			data["format"] = q.format
 			if q.format == rfc8522FormatJSON {
-				data["output"] = map[string]any{"neighbor": addr.String(), "found": false}
+				data["output"] = map[string]any{"neighbor": addr.String(), rfc8522FieldFound: false}
 			} else {
 				data["output"] = []string{"% No such neighbor " + addr.String()}
 			}
@@ -1263,7 +1269,7 @@ func (s *LGServer) handleRFC8522ShowBGPNeighbors(w http.ResponseWriter, r *http.
 	data["format"] = q.format
 	if !found {
 		if q.format == rfc8522FormatJSON {
-			data["output"] = map[string]any{"neighbor": addr.String(), "found": false}
+			data["output"] = map[string]any{"neighbor": addr.String(), rfc8522FieldFound: false}
 		} else {
 			data["output"] = []string{"% No such neighbor " + addr.String()}
 		}

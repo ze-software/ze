@@ -2,8 +2,8 @@
   "note": "On the Ze 7.3.0-ze guest, the named transport scenario retained both original IP addresses, forced UDP encapsulation, and accepted correct and corrupt inner TCP and UDP probes after confirming inbound transport ESP-in-UDP state. The tunnel control accepted the correct probes and counted checksum errors for the corrupt ones. RFC 3948 section 3.1.2 requires a UDP checksum fixup or a zero checksum field. A receiver that leaves the corrupt, nonzero UDP field intact and suppresses validation produces the same observed delivery and counters. The tests do not inspect the inner UDP field after decapsulation. They establish the two receive outcomes, but cannot distinguish that case from a permitted UDP policy. No same-mode producer-break record exists.",
   "requirement_sha": "637ce5ff3c56e746",
   "tests": {
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "ad3e5527b009e828",
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "ad3e5527b009e828"
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "f13b0a482bce4e4b",
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "f13b0a482bce4e4b"
   },
   "units": {
     "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "ff01d1d468300d3e",

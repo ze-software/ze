@@ -546,7 +546,7 @@ func TestLGUserQueryRBACAndASNameDegradation(t *testing.T) {
 	}
 	mu.Lock()
 	if lastCaller.Username != "summaryonly" || lastCaller.RemoteAddr != "198.51.100.77:5555" || lastCaller.Authorizer != restrictedAuthz || lastCtxCancelled {
-		t.Fatalf("unexpected caller at dispatcher: %+v (cancelled=%v)", lastCaller, lastCtxCancelled)
+		t.Fatalf("unexpected caller at dispatcher: %+v (canceled=%v)", lastCaller, lastCtxCancelled)
 	}
 	mu.Unlock()
 
@@ -649,7 +649,7 @@ func TestLGUserQueryRBACAndASNameDegradation(t *testing.T) {
 	sawCancelled := lastCtxCancelled
 	mu.Unlock()
 	if !sawCancelled {
-		t.Fatal("cancelled request context did not reach dispatcher")
+		t.Fatal("canceled request context did not reach dispatcher")
 	}
 }
 

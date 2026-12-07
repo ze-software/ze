@@ -243,7 +243,7 @@ func TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy(t *testing.T) {
 
 	srv := newTestServer(t)
 
-	err := broadcastValidateOpen(srv, "10.0.0.1", "", []string{"bgp-role"}, roleOpen(3), roleOpen(3))
+	err := broadcastValidateOpen(srv, "10.0.0.1", []string{"bgp-role"}, roleOpen(3), roleOpen(3))
 	require.Error(t, err)
 
 	var unavailable *OpenValidationUnavailableError
@@ -269,7 +269,7 @@ func TestBroadcastValidateOpenAcceptsAPeerWithNoPerPeerPolicy(t *testing.T) {
 
 	srv := newTestServer(t)
 
-	err := broadcastValidateOpen(srv, "10.0.0.2", "", nil, roleOpen(3), roleOpen(0))
+	err := broadcastValidateOpen(srv, "10.0.0.2", nil, roleOpen(3), roleOpen(0))
 	assert.NoError(t, err)
 }
 
@@ -394,7 +394,7 @@ func TestOpenRefusedWhileValidatorDown(t *testing.T) {
 	// While running, matching Provider (0) / Customer (3) OPEN pair succeeds.
 	runningPolicy := srv.PluginsWithPerPeerOpenPolicy(rolePeerAddr)
 	require.Equal(t, []string{validatorName}, runningPolicy)
-	require.NoError(t, broadcastValidateOpen(srv, rolePeerAddr, "", runningPolicy, roleOpen(0), roleOpen(3)))
+	require.NoError(t, broadcastValidateOpen(srv, rolePeerAddr, runningPolicy, roleOpen(0), roleOpen(3)))
 
 	// Validator exits under failure-policy ignore and stays down.
 	close(crash)
@@ -419,7 +419,7 @@ func TestOpenRefusedWhileValidatorDown(t *testing.T) {
 	downPolicy := srv.PluginsWithPerPeerOpenPolicy(rolePeerAddr)
 	require.Equal(t, []string{validatorName}, downPolicy)
 
-	err = broadcastValidateOpen(srv, rolePeerAddr, "", downPolicy, roleOpen(0), roleOpen(3))
+	err = broadcastValidateOpen(srv, rolePeerAddr, downPolicy, roleOpen(0), roleOpen(3))
 	require.Error(t, err)
 	var unavailable *OpenValidationUnavailableError
 	require.ErrorAs(t, err, &unavailable)
@@ -432,7 +432,7 @@ func TestOpenRefusedWhileValidatorDown(t *testing.T) {
 	// A peer with no per-peer OPEN policy is unaffected.
 	plainPolicy := srv.PluginsWithPerPeerOpenPolicy(plainPeerAddr)
 	assert.Empty(t, plainPolicy)
-	assert.NoError(t, broadcastValidateOpen(srv, plainPeerAddr, "", plainPolicy, roleOpen(0), roleOpen(3)))
+	assert.NoError(t, broadcastValidateOpen(srv, plainPeerAddr, plainPolicy, roleOpen(0), roleOpen(3)))
 }
 
 // TestAskOpenValidatorsSkipsHandshakingProcess proves that while a replacement
@@ -555,7 +555,7 @@ func TestAskOpenValidatorsSkipsHandshakingProcess(t *testing.T) {
 		policy := srv.PluginsWithPerPeerOpenPolicy(rolePeerAddr)
 		require.Equal(t, []string{validatorName}, policy, "policy must name validator at stage %s", stage)
 
-		err = broadcastValidateOpen(srv, rolePeerAddr, "", policy, roleOpen(0), roleOpen(3))
+		err = broadcastValidateOpen(srv, rolePeerAddr, policy, roleOpen(0), roleOpen(3))
 		require.Error(t, err, "OPEN must fail closed at stage %s", stage)
 		var unavailable *OpenValidationUnavailableError
 		require.ErrorAs(t, err, &unavailable)
@@ -572,5 +572,5 @@ func TestAskOpenValidatorsSkipsHandshakingProcess(t *testing.T) {
 	require.NoError(t, pm.AddProcess(validatorName, origProc))
 	runningPolicy := srv.PluginsWithPerPeerOpenPolicy(rolePeerAddr)
 	require.Equal(t, []string{validatorName}, runningPolicy)
-	require.NoError(t, broadcastValidateOpen(srv, rolePeerAddr, "", runningPolicy, roleOpen(0), roleOpen(3)))
+	require.NoError(t, broadcastValidateOpen(srv, rolePeerAddr, runningPolicy, roleOpen(0), roleOpen(3)))
 }

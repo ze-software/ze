@@ -99,7 +99,7 @@ func TestRequireIPv6PoliciesOnIfIDBesideTheInterfaceCatchAll(t *testing.T) {
 	if err := requireIPv6PoliciesOnIfID(parseXFRMBlocks(withCatchAll)); err != nil {
 		t.Fatalf("the narrowed policy set beside the interface catch-all was refused: %v", err)
 	}
-	if err := requireInterfaceSPDCatchAll(parseXFRMBlocks(withCatchAll), vtiIPv6IfID); err != nil {
+	if err := requireInterfaceSPDCatchAll(parseXFRMBlocks(withCatchAll)); err != nil {
 		t.Fatalf("the fixture is not the final entry requireInterfaceSPDCatchAll accepts: %v", err)
 	}
 

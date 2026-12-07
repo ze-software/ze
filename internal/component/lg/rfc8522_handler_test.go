@@ -82,10 +82,10 @@ func rfc8522MockDispatch(recorded *[]string) CommandDispatcher {
 		case cmd == "show route lookup 198.51.100.9":
 			out := `{"error":"no route to host"}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
-		case cmd == "show bgp peer 10.0.0.1 detail":
+		case cmd == "show bgp peer | limit peer 10.0.0.1 | extensive":
 			out := `{"peers":{"10.0.0.1":{"remote-as":65001,"peer-type":"external","router-id":"10.0.0.1","state":"established","uptime":"1h0m0s"}}}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
-		case cmd == "show bgp peer 192.0.2.99 detail":
+		case cmd == "show bgp peer | limit peer 192.0.2.99 | extensive":
 			out := `{"peers":{}}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
 		default:
@@ -95,16 +95,14 @@ func rfc8522MockDispatch(recorded *[]string) CommandDispatcher {
 }
 
 // rfc8522RequestFrom sends a request from remoteAddr through the full LGServer
-// handler chain with TLS populated (when useTLS is true).
-func rfc8522RequestFrom(t *testing.T, srv *LGServer, method, target, remoteAddr string, useTLS bool) *httptest.ResponseRecorder {
+// handler chain with TLS populated.
+func rfc8522RequestFrom(t *testing.T, srv *LGServer, method, target, remoteAddr string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(t.Context(), method, target, http.NoBody)
 	req.Host = "lg.example.net"
 	req.RemoteAddr = remoteAddr
-	if useTLS {
-		req.TLS = &tls.ConnectionState{Version: tls.VersionTLS13}
-	}
+	req.TLS = &tls.ConnectionState{Version: tls.VersionTLS13}
 	srv.server.Handler.ServeHTTP(rec, req)
 	return rec
 }
@@ -113,7 +111,7 @@ func rfc8522RequestFrom(t *testing.T, srv *LGServer, method, target, remoteAddr 
 // TLS populated and returns the recorded response.
 func rfc8522Request(t *testing.T, srv *LGServer, method, target string) *httptest.ResponseRecorder {
 	t.Helper()
-	return rfc8522RequestFrom(t, srv, method, target, "198.51.100.10:54321", true)
+	return rfc8522RequestFrom(t, srv, method, target, "198.51.100.10:54321")
 }
 
 func newRFC8522TestServer(t *testing.T, dispatch CommandDispatcher, rateLimit int) *LGServer {
@@ -1078,12 +1076,12 @@ func TestRFC8522RateLimiting(t *testing.T) {
 	srv := newRFC8522TestServer(t, rfc8522MockDispatch(nil), 2)
 
 	for i := range 2 {
-		rec := rfc8522RequestFrom(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", "198.51.100.10:54321", true)
+		rec := rfc8522RequestFrom(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", "198.51.100.10:54321")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("client A request %d status = %d, want 200", i+1, rec.Code)
 		}
 	}
-	rec3 := rfc8522RequestFrom(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", "198.51.100.10:54322", true)
+	rec3 := rfc8522RequestFrom(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", "198.51.100.10:54322")
 	if rec3.Code != http.StatusBadRequest {
 		t.Fatalf("client A 3rd request status = %d, want 400", rec3.Code)
 	}
@@ -1094,7 +1092,7 @@ func TestRFC8522RateLimiting(t *testing.T) {
 	}
 
 	// Per-IP isolation: a second client IP is not throttled by client A.
-	recOther := rfc8522RequestFrom(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", "198.51.100.11:54321", true)
+	recOther := rfc8522RequestFrom(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", "198.51.100.11:54321")
 	if recOther.Code != http.StatusOK {
 		t.Fatalf("client B 1st request status = %d, want 200 (per-IP isolation)", recOther.Code)
 	}
@@ -1175,7 +1173,7 @@ func TestRFC8522NonCanonicalPathAnswersJSend(t *testing.T) {
 // handler_rfc8522.go dispatches is declared in Ze's YANG command tree.
 //
 // VALIDATES: show ping, show traceroute, show route, show route lookup, show bgp,
-// and show bgp peer detail all exist in the compiled YANG command registry.
+// and show bgp peer all exist in the compiled YANG command registry.
 // PREVENTS: a renamed daemon command silently breaking RFC 8522 endpoints.
 func TestRFC8522CommandsAreDeclared(t *testing.T) {
 	loader, err := configyang.DefaultLoader()
@@ -1194,7 +1192,7 @@ func TestRFC8522CommandsAreDeclared(t *testing.T) {
 		cmdShowRoute,
 		cmdShowRouteLookup,
 		cmdBGPOverview,
-		cmdShowBGPPeer + " detail",
+		cmdShowBGPPeer,
 	}
 	for _, cmd := range want {
 		if !declared[cmd] {

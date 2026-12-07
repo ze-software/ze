@@ -1972,7 +1972,7 @@ func (l *scenarioLab) assertProbeVerdict(ctx context.Context, probe innerChecksu
 	if err != nil {
 		return err
 	}
-	if _, err := l.craftedProbe(ctx, probe.protocol, probe.port, target, badChecksum); err != nil {
+	if err := l.craftedProbe(ctx, probe.protocol, probe.port, target, badChecksum); err != nil {
 		return err
 	}
 

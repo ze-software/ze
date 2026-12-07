@@ -20,12 +20,12 @@ const vtiForwardDefaultDump = "Default policies:\n in:  accept\n fwd: block\n ou
 // PREVENTS: vti-unmatched-discard-interface-spd passing an interface SPD whose in or
 // out lookup has no final discard.
 func TestRequireInterfaceSPDCatchAllRequiresEachInAndOutOnce(t *testing.T) {
-	if err := requireInterfaceSPDCatchAll(parseXFRMBlocks(vtiInterfaceCatchAllDump), vtiIPv6IfID); err != nil {
+	if err := requireInterfaceSPDCatchAll(parseXFRMBlocks(vtiInterfaceCatchAllDump)); err != nil {
 		t.Fatalf("the final entry Ze installs was refused: %v", err)
 	}
 
 	otherIfID := vtiInterfaceCatchAllDump + "src ::/0 dst ::/0\n\tdir fwd action block priority 4294967295\n\tif_id 0x8\n"
-	if err := requireInterfaceSPDCatchAll(parseXFRMBlocks(otherIfID), vtiIPv6IfID); err != nil {
+	if err := requireInterfaceSPDCatchAll(parseXFRMBlocks(otherIfID)); err != nil {
 		t.Errorf("an entry of another if_id's SPD was judged as this one's: %v", err)
 	}
 
@@ -42,7 +42,7 @@ func TestRequireInterfaceSPDCatchAllRequiresEachInAndOutOnce(t *testing.T) {
 			"src 10.0.0.0/8 dst 0.0.0.0/0\n\tdir in action block priority 4294967295\n\tif_id 0x7\n",
 	}
 	for name, dump := range cases {
-		if err := requireInterfaceSPDCatchAll(parseXFRMBlocks(dump), vtiIPv6IfID); err == nil {
+		if err := requireInterfaceSPDCatchAll(parseXFRMBlocks(dump)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -56,7 +56,7 @@ func TestRequireInterfaceSPDCatchAllRefusesAnInterfaceForwardEntry(t *testing.T)
 	for _, wildcard := range []string{"0.0.0.0/0", vtiIPv6Wildcard} {
 		dump := vtiInterfaceCatchAllDump +
 			"src " + wildcard + " dst " + wildcard + "\n\tdir fwd action block priority 4294967295\n\tif_id 0x7\n"
-		err := requireInterfaceSPDCatchAll(parseXFRMBlocks(dump), vtiIPv6IfID)
+		err := requireInterfaceSPDCatchAll(parseXFRMBlocks(dump))
 		if err == nil {
 			t.Errorf("a %s fwd final entry at if_id 0x7 was accepted", wildcard)
 			continue

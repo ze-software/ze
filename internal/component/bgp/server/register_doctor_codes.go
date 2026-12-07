@@ -27,13 +27,15 @@ const (
 	// OpenValidationUnavailableFix is the command that shows which plugin is
 	// not running or not answering.
 	OpenValidationUnavailableFix = "ze show plugin list"
+
+	doctorShowCmd = "ze show doctor"
 )
 
 func init() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code: CodeDoctorBGPPluginsNotReady, Title: "A BGP plugin failed to become ready",
 		Description: "A startup timeout or a peer-up delivery left a plugin unready. The row names the affected sessions that actually sent End-of-RIB while that plugin was missing. Inspect process status and its startup or delivery errors.",
-		Examples:    []string{"ze show doctor", PluginEventsUndeliveredFix},
+		Examples:    []string{doctorShowCmd, PluginEventsUndeliveredFix},
 	}); err != nil {
 		panic("BUG: bgp server: doctor code registration refused: " + err.Error())
 	}
@@ -46,7 +48,7 @@ func init() {
 			"The BGP session keeps running, but plugins or components watching that event may miss a state transition. " +
 			"Remedy: inspect running plugins with ze show plugin list and check ze show errors for the failing event.",
 		Examples: []string{
-			"ze show doctor",
+			doctorShowCmd,
 			"ze show errors",
 			PluginEventsUndeliveredFix,
 			"ze show diagnostic " + CodeDoctorBGPPluginEventsUndelivered,
@@ -67,7 +69,7 @@ func init() {
 			"Ze refuses the connection whose OPEN it could not validate. A separately established connection can keep serving the peer. " +
 			"Remedy: find the plugin with ze show plugin list and restart it, or delete the peer's configuration that the plugin validates.",
 		Examples: []string{
-			"ze show doctor",
+			doctorShowCmd,
 			OpenValidationUnavailableFix,
 			"ze show diagnostic " + CodeDoctorBGPOpenValidationUnavailable,
 		},

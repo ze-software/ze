@@ -2,8 +2,8 @@
   "note": "RFC 3948 section 3.1.2 requires tunnel-mode TCP checksum verification. With inbound tunnel-mode ESP-in-UDP state and a working TCP flow, a correctly checksummed SYN to a closed port must increment Tcp.OutRsts without a checksum error. The corrupt SYN must increment Tcp.InCsumErrors without a reset. Accepting it instead reaches the tunnel checker's TCP assertion 2. Missing or mixed counters and failures of the correct-probe control are separate errors. The matching transport-mode run accepts the corrupt SYN, demonstrating that the two modes are distinguished. Both named scenarios passed on the Ze 7.3.0-ze guest. No same-mode producer-break record exists.",
   "requirement_sha": "a44120a027aeaa0c",
   "tests": {
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "ad3e5527b009e828",
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "ad3e5527b009e828"
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "f13b0a482bce4e4b",
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "f13b0a482bce4e4b"
   },
   "units": {
     "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "ff01d1d468300d3e",

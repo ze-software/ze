@@ -119,7 +119,7 @@ func checkVTIUnmatchedDiscardInterfaceSPD(ctx context.Context, lab *scenarioLab)
 	if err != nil {
 		return err
 	}
-	if err := requireInterfaceSPDCatchAll(parseXFRMBlocks(policies), vtiIPv6IfID); err != nil {
+	if err := requireInterfaceSPDCatchAll(parseXFRMBlocks(policies)); err != nil {
 		return fmt.Errorf("ze: %w; ip xfrm policy:\n%s", err, interoplab.OutputExcerpt(policies))
 	}
 	defaults, err := lab.exec(ctx, zePeer, "ip", xfrmCommand, "policy", "getdefault")
@@ -259,13 +259,13 @@ func parseXFRMStat(output, name string) (uint64, error) {
 	return 0, fmt.Errorf("xfrm_stat holds no %s counter:\n%s", name, interoplab.OutputExcerpt(output))
 }
 
-// requireInterfaceSPDCatchAll refuses unless the SPD at ifID holds its final entry: a
+// requireInterfaceSPDCatchAll refuses unless the SPD at vtiIPv6IfID holds its final entry: a
 // BLOCK at the last priority for each of in and out, from and to the wildcard of each
 // family, exactly once. A final entry in fwd is refused: Ze closes fwd with the
 // namespace FWD default instead (interfaceForwardDefault,
 // internal/component/ike/engine/unmatched_xfrm_interface.go), which
 // requireForwardDefaultBlock judges.
-func requireInterfaceSPDCatchAll(blocks []xfrmBlock, ifID string) error {
+func requireInterfaceSPDCatchAll(blocks []xfrmBlock) error {
 	want := map[string]int{}
 	for _, wildcard := range []string{"0.0.0.0/0", vtiIPv6Wildcard} {
 		for _, direction := range []string{xfrmDirIn, xfrmDirOut} {
@@ -278,7 +278,7 @@ func requireInterfaceSPDCatchAll(blocks []xfrmBlock, ifID string) error {
 		if !ok {
 			continue
 		}
-		if bound != ifID {
+		if bound != vtiIPv6IfID {
 			continue
 		}
 		priority, _ := block.field("priority")
@@ -288,25 +288,25 @@ func requireInterfaceSPDCatchAll(blocks []xfrmBlock, ifID string) error {
 		action, _ := block.field("action")
 		direction, _ := block.field("dir")
 		if action != xfrmActionBlock {
-			return fmt.Errorf("the final %s entry of the SPD at if_id %s acts %q, want %s", direction, ifID, action, xfrmActionBlock)
+			return fmt.Errorf("the final %s entry of the SPD at if_id %s acts %q, want %s", direction, vtiIPv6IfID, action, xfrmActionBlock)
 		}
 		if block.source != block.target {
-			return fmt.Errorf("the final %s entry of the SPD at if_id %s selects src %s dst %s, want one wildcard", direction, ifID, block.source, block.target)
+			return fmt.Errorf("the final %s entry of the SPD at if_id %s selects src %s dst %s, want one wildcard", direction, vtiIPv6IfID, block.source, block.target)
 		}
 		if direction == xfrmDirFwd {
 			return fmt.Errorf("the SPD at if_id %s holds a final fwd entry %s; Ze closes fwd with the namespace FWD default "+
 				"(interfaceForwardDefault), and an explicit entry here would decide a forwarded ICMP error before its payload lookup",
-				ifID, block.source)
+				vtiIPv6IfID, block.source)
 		}
 		key := block.source + " " + direction
 		if _, known := want[key]; !known {
-			return fmt.Errorf("the SPD at if_id %s holds an unexpected final entry %s", ifID, key)
+			return fmt.Errorf("the SPD at if_id %s holds an unexpected final entry %s", vtiIPv6IfID, key)
 		}
 		want[key]++
 	}
 	for key, count := range want {
 		if count != 1 {
-			return fmt.Errorf("the SPD at if_id %s holds %d final entries %s, want 1", ifID, count, key)
+			return fmt.Errorf("the SPD at if_id %s holds %d final entries %s, want 1", vtiIPv6IfID, count, key)
 		}
 	}
 	return nil

@@ -1011,7 +1011,7 @@ func counterDelta(before, after map[string]uint64, name string) (uint64, bool) {
 //
 // badChecksum asks rawprobe for a deliberately wrong TCP/UDP checksum, which is what a NAT
 // leaves behind on a transport-mode flow and what RFC 3948 Section 3.1.2 governs.
-func (l *scenarioLab) craftedProbe(ctx context.Context, protocol string, port int, target string, badChecksum bool) (string, error) {
+func (l *scenarioLab) craftedProbe(ctx context.Context, protocol string, port int, target string, badChecksum bool) error {
 	command := []string{rawProbe, "-p", protocol, "-d", strconv.Itoa(port)}
 	if badChecksum {
 		command = append(command, "-b")
@@ -1019,9 +1019,9 @@ func (l *scenarioLab) craftedProbe(ctx context.Context, protocol string, port in
 	command = append(command, target)
 	output, err := l.exec(ctx, swanPeer, command...)
 	if err != nil {
-		return output, fmt.Errorf("rawprobe %s to %s badsum=%v on strongSwan: %w: %s", protocol, target, badChecksum, err, output)
+		return fmt.Errorf("rawprobe %s to %s badsum=%v on strongSwan: %w: %s", protocol, target, badChecksum, err, output)
 	}
-	return output, nil
+	return nil
 }
 
 // rawProbe is the strongSwan image's one-datagram raw IP sender, built from
