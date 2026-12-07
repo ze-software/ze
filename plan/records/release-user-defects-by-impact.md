@@ -27,7 +27,7 @@ Excludes non-runtime release work: 3 parent umbrellas (`spec-bgp-one-off-defects
 | 6 | [spec-daemon-runtime-one-off-defects-2-config-plugin-map](../release/fixes/spec-daemon-runtime-one-off-defects-2-config-plugin-map.md) | P1 | design | Multi-entry keyed config lists without an explicit order key silently load zero peers. |
 | 7 | [spec-bgp-session-write-wedge-fast-path-holds-source](../release/fixes/spec-bgp-session-write-wedge-fast-path-holds-source.md) | P2 | skeleton | One stalled route-server client blocks the read loop of the peer feeding routes to everyone else. |
 | 8 | [spec-bgp-session-write-wedge-plugin-parked-writer](../release/fixes/spec-bgp-session-write-wedge-plugin-parked-writer.md) | P2 | skeleton | A stalled plugin blocks a BGP session write path and prevents the affected peer from reconnecting. |
-| 9 | [spec-perf-rs-fast-path-regression-and-pass-labels](../release/validation/spec-perf-rs-fast-path-regression-and-pass-labels.md) | P2 | ready | Route-server fast path runs roughly 5x slower than baseline (plus mislabeled comparison output). |
+| 9 | `spec-perf-rs-fast-path-regression-and-pass-labels` | P2 | closed | Route-server fast path runs roughly 5x slower than baseline (plus mislabeled comparison output). |
 
 ---
 ## Tier 2 — High (#10–#31)

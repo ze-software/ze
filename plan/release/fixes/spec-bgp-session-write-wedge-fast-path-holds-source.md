@@ -50,7 +50,7 @@ at all.
 
 Constraints already known:
 
-- `plan/release/validation/spec-perf-rs-fast-path-regression-and-pass-labels.md`
+- `spec-perf-rs-fast-path-regression-and-pass-labels` (closed 2026-12-07)
   measures this path and states that the path stays where it is: its Existing
   Mechanisms row for the fast path sets moving the work elsewhere aside. This
   spec's design is presented to Thomas against that statement.

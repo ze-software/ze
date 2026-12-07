@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | 4/6 |
 | Handoff | - |
-| Updated | 2026-11-14 |
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -281,10 +281,10 @@ pass, with the pass named in one declaration.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The regression is the ownership bookkeeping, not another change since 2026-09-21 | The profile table above; `bufio.Write` 0.02 s | The fixes here do not reach AC-1 | AC-1 run with a fresh profile: `record`, `filter` and `allow` cumulative fall and convergence follows | unvalidated |
+| A-1 | The regression is the ownership bookkeeping, not another change since 2026-09-21 | The profile table above; `bufio.Write` 0.02 s | The fixes here do not reach AC-1 | AC-1 run with a fresh profile: `record`, `filter` and `allow` cumulative fall and convergence follows | confirmed in part; closed by owner decision 2026-12-07: phases 3 and 4 dropped `TestAdjOutForwardedWriteAllocations` from 26/1016/8 to 0.0/0.0/0.0 allocs/write, and the 2026-11-22 Mac 100k-route `live-forwarding` run (`f5ebdbc3bb`, `docs/performance.md`) measured Ze at 103 ms +/- 3 ms (0 routes lost), matching BIRD at 101 ms +/- 3 ms; Thomas closed the spec on 2026-12-07 without taking a new `PPROF=1` capture |
 | A-2 | Within one write, the recovery owner answer for a source cannot change in a way the write must see | `recoveryOwedFor` reads an atomic worker pointer and an immutable delivery-graph snapshot; the write runs under `writeMu` | A concurrent owner change mid-write would split one UPDATE's keys between owed and written | A unit test that changes the owner between two writes sees the new answer on the second write; per-NLRI reads today can already split one write, so one read per write is never less consistent | confirmed (phase 3, `TestOwesWithdrawalReadsRecoveryOwnerOncePerWrite`): a write that detaches the owner after its first key still owes all 8 keys (per-key reads at HEAD owed 1 of 8), and the next write reads the detached owner and emits its withdrawal; the answer lives in `adjOutWrite.recoveryAnswers`, taken by `adjOutWrite.recoveryOwedFor` under `writeMu` after `beginAdjOut`, shared by both filter passes, cleared in `release` |
 | A-3 | No `*adjRIBOutRoute` is held past its key's deletion or the table's reset | `recordDeletion`, `keepReleased`, `takeReleased`, `setOwner` | A reused slot would carry another key's owner: a wrong withdrawal or election | Grep every place that stores an entry pointer outside `table.routes` before phase 2; the released-receipt and tombstone tests stay green | confirmed (phase 1, `gopls references` on `adjRIBOutRoute`): the only field of that type is `adjRIBOut.routes`; every other reference is a call-scoped parameter under the table mutex (`keepReleased`, `oweReleasedRestore`, `bindSourcePath`, `owesWithdrawal`, `oweAnnouncement`, `adjOutContests`, `adjOutExactNLRI`, `adjOutHolds`, `departedOwner`, `adjOutWithdrawalNLRI`, `setOwner`, `releasePath`); no entry field address is taken; `adjOutReleased` copies owner and revision by value; `adjOutWithdrawalNLRI` copies `exactNLRI` out. Two sites the entry store must respect: `recordDeletion` reads `entry.owner` after `delete(w.table.routes, key)`, so the slot is freed after that read; `adj_rib_out_released.go` passes a temporary `&adjRIBOutRoute{owner: owner}` to `releasePath`, which is not a table slot and never enters the free list |
-| A-4 | The 2026-09-21 build is a fair baseline although it had no ownership semantics | Thomas asked for the main pass "back near" that figure | AC-1's bound is unreachable with the semantics kept | Phase 4 measures; if the floor with every AC-4 test green stays above the bound, the implementer stops with the profile and asks Thomas which way to proceed | unvalidated |
+| A-4 | The 2026-09-21 build is a fair baseline although it had no ownership semantics | Thomas asked for the main pass "back near" that figure | AC-1's bound is unreachable with the semantics kept | Phase 4 measures; if the floor with every AC-4 test green stays above the bound, the implementer stops with the profile and asks Thomas which way to proceed | broken (superseded by owner decision 2026-12-07): the 2026-09-21 17 ms figure predated Adj-RIB-Out ownership, RFC 8212, and route-server replacement semantics; on 2026-11-22 (`f5ebdbc3bb`, `docs/performance.md`) Ze converged in 103 ms +/- 3 ms (matching BIRD 101 ms +/- 3 ms, 0 routes lost), and on 2026-12-07 Thomas explicitly decided "Close and remove it now", dropping the 26 ms bound and optional Phase 5 profiling |
 | A-5 | No committed result file depends on the old JSON shape | `git ls-files test/perf/results` is empty | Old files would render as an unrecorded pass | Same command at implementation | confirmed 2026-11-01: `git ls-files test/perf/results` printed nothing; a pre-field file renders `not recorded` (`TestComparisonUnrecordedPassIsNamed`) |
 
 ### Risks
@@ -560,3 +560,196 @@ No RFC behaviour changes. The existing quotes at `owesWithdrawal`, `oweAnnouncem
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/validation/spec-perf-rs-fast-path-regression-and-pass-labels.md` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (wiring, `b6cb7781f3`):** Added `TestAdjOutForwardedWriteAllocations` and `BenchmarkAdjOutForwardedWrite` in `internal/component/bgp/reactor/session_ownership_bench_test.go` plus the `-race` skip companion `internal/component/bgp/reactor/session_ownership_bench_race_test.go`.
+- **Phase 2 (pass declaration and reporting, `6045b617c1`):** Added `perf.Pass`, `PassLiveForwarding`, `PassRIBPropagation`, `PassFor`, and `Pass.UnmarshalText` in `internal/perf/result.go`; populated `Result.Pass` in `internal/perf/benchmark.go` (`RunBenchmark`); extended `comparisonKey`, `latestComparisonResults`, markdown, HTML (`barLabel`), and performance-doc rendering in `internal/perf/report/markdown.go`, `internal/perf/report/html.go`, and `internal/perf/report/perfdoc.go`; derived runner filenames and shortfall pass phrases from `perf.Pass` in `internal/test/perfrunner/run.go` (`Runner.runPerf`, `Runner.measureDUT`, `Runner.summarize`); added tests `TestRunResultRecordsPass`, `TestComparisonRendersBothPassesOfOneDUT`, `TestComparisonUnrecordedPassIsNamed`, and `TestRunnerNamesPassFromDeclaration`.
+- **Phase 3 (once-per-write recovery owner lookup, `5f0aa168c2`):** Added per-write `recoveryAnswers` cache and `adjOutWrite.recoveryOwedFor` in `internal/component/bgp/reactor/session_ownership.go`, updated `recovery_owed.go` contract comments, and added `TestOwesWithdrawalReadsRecoveryOwnerOncePerWrite` in `internal/component/bgp/reactor/recovery_owed_test.go`.
+- **Phase 4 (per-table chunked entry store and pooled walk state, `217c3e6fd5`):** Added `adjRIBOutEntries` (`take`, `free`, `clear`) in `internal/component/bgp/reactor/adj_rib_out_store.go`, wired `adjRIBOut` in `internal/component/bgp/reactor/adj_rib_out.go`, added pooled `adjOutSectionWalk` and pre-bound walk callbacks (`recordNLRI`) in `internal/component/bgp/reactor/session_ownership_walk.go`, wired `session_ownership.go`, and added `TestAdjOutEntryStoreReusesFreedSlots` in `internal/component/bgp/reactor/adj_rib_out_test.go`.
+- **Perf-tool journal fixes (`bc5281e3a0`, `430b38ecc6`):** Added passive-listen receiver handshake in `internal/perf/benchmark.go` (`TestRunPassiveListenHandshakesReceiver`) and configurable reconnect-wait redial for peers held in Idle after reset (`--reconnect-wait` in `internal/perf/cli/cmd_run.go`, `dialSession` in `internal/perf/benchmark.go`, `TestRunRedialsADUTHoldingThePeerIdle`).
+
+### Bugs Found/Fixed
+- `le perf send --passive-listen` never completed the receiver BGP handshake, blocking `rustbgpd` measurements; fixed in `bc5281e3a0` (`internal/perf/benchmark.go`) and covered by `TestRunPassiveListenHandshakesReceiver`.
+- `le perf send` treated a peer held in Idle after a session reset (OpenBGPD iteration 3) as fatal instead of redialing within `--reconnect-wait`; fixed in `430b38ecc6` (`internal/perf/benchmark.go`, `internal/perf/cli/cmd_run.go`, `internal/test/perfrunner/run.go`), covered by `TestRunRedialsADUTHoldingThePeerIdle`, and proven live on 2026-11-22 (`f5ebdbc3bb`, OpenBGPD completed all measured iterations at 645 ms +/- 46 ms with 0 routes lost).
+
+### Documentation Updates
+- `docs/architecture/update-building.md`: documented the per-table chunked entry store (`<!-- source: internal/component/bgp/reactor/adj_rib_out_store.go -- adjRIBOutEntries, take, free, clear -->`, `<!-- source: internal/component/bgp/reactor/session_ownership_walk.go -- adjOutSectionWalk, recordNLRI -->`) and the once-per-write recovery owner answer (`adjOutWrite.recoveryOwedFor`, `<!-- source: internal/component/bgp/reactor/session_ownership.go -- owesWithdrawal -->`, `<!-- source: internal/component/bgp/reactor/recovery_owed.go -- recoveryWorker, run, stallWait, recoveryOwedFor -->`).
+- `docs/guide/benchmarking.md`: documented the `Passes` section, `pass` JSON field, `not recorded` handling, and `--reconnect-wait` (`<!-- source: internal/perf/result.go -- Pass, PassFor, Pass.UnmarshalText -->`, `<!-- source: internal/perf/benchmark.go -- RunBenchmark -->`, `<!-- source: internal/perf/benchmark.go -- dialSession -->`, `<!-- source: internal/perf/report/markdown.go -- comparisonKey, latestComparisonResults -->`, `<!-- source: internal/perf/report/html.go -- barLabel -->`, `<!-- source: internal/test/perfrunner/run.go -- Runner.runPerf, Runner.measureDUT -->`).
+- `docs/guide/command-reference.md`: documented `le perf send` (`--sender-first`, `--reconnect-wait`, `pass` JSON field) and `le perf compare` (Pass column, `not recorded`, refusal of unknown pass values).
+- `docs/performance.md`: recorded the 2026-11-22 Mac 100k-route `live-forwarding` benchmark (`f5ebdbc3bb`, commit `6803c60c8a`) showing `ze` at 103 ms +/- 3 ms (0 routes lost) matching `bird` at 101 ms +/- 3 ms and `openbgpd` completing at 645 ms +/- 46 ms.
+- `./le doc check all`: `Source anchors` (`checked 6568 code paths, 952 packages`, all references valid), `Digest anchors` (`3184 anchors`, all resolve), `YANG/handler contract`, and all four `./le spec journal check` runs passed; the only two `./le doc check all` failures came from another concurrent session's uncommitted `third_party/gokrazy/modcache/` and `ai/rules/points/platform-linux/` changes.
+
+### Deviations from Plan
+- **Owner closure decision (2026-12-07):** After Phases 1-4 landed and the 2026-11-22 Mac benchmark (`f5ebdbc3bb`, `docs/performance.md`) showed Ze `live-forwarding` (103 ms +/- 3 ms, 0 routes lost) matching BIRD (101 ms +/- 3 ms) and OpenBGPD completing all measured iterations, Thomas explicitly instructed "Close and remove it now", dropping optional Phase 5 key-carry profiling (`AC-2` Mac ns/op pair), the stale 26 ms target (`AC-1` / `A-4`), and the live `rustbgpd` Docker build check (which OOMed in the 8 GB Colima VM during `cargo build`; the passive-listen fix itself is proven by `TestRunPassiveListenHandshakesReceiver`).
+- **Two extra reactor files created in Phase 4 (`217c3e6fd5`):** Split the chunked entry store into `adj_rib_out_store.go` and the pooled walk state into `session_ownership_walk.go` (already recorded in `Files to Create`).
+- **Incidental commits carrying `Spec-work`:** `ec9f715546` (`test/plugin/redistribute-chain-static-ospf.ci` comment update) and `192e50c9ba` (test-health metrics refresh) from the 2026-11-01 session carried the trailer; `redistribute-chain-static-ospf.ci` was reviewed and included in the 21-file Review Gate artifact.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-4 treated the 2026-09-21 17 ms run as a hard 26 ms convergence target for the post-ownership fast path | The 2026-09-21 build lacked Adj-RIB-Out ownership, RFC 8212, and route-server replacement semantics; on 2026-11-22 (`f5ebdbc3bb`) Ze converged in 103 ms +/- 3 ms (0 routes lost), matching BIRD at 101 ms +/- 3 ms | 2026-11-22 Mac benchmark (`f5ebdbc3bb`, `docs/performance.md`) and owner review on 2026-12-07 | Thomas explicitly closed the spec on 2026-12-07 ("Close and remove it now"), accepting the BIRD-matching 103 ms result and dropping the 26 ms target and optional Phase 5 profiling |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Item 1: eliminate per-NLRI allocations and repeated recovery-owner lookups on the route-server fast path while preserving all ownership semantics | Done | `internal/component/bgp/reactor/adj_rib_out_store.go`, `adj_rib_out.go`, `session_ownership_walk.go`, `session_ownership.go`, `recovery_owed.go` | Zero allocations per forwarded write verified at HEAD (`TestAdjOutForwardedWriteAllocations`); once-per-write recovery lookup verified (`TestOwesWithdrawalReadsRecoveryOwnerOncePerWrite`); 2026-11-22 Mac `live-forwarding` 103 ms matching BIRD 101 ms |
+| Item 1: Go-level guard catching allocation regression without Docker lab | Done | `internal/component/bgp/reactor/session_ownership_bench_test.go`, `session_ownership_bench_race_test.go` | `TestAdjOutForwardedWriteAllocations` and `BenchmarkAdjOutForwardedWrite` |
+| Item 1: return convergence to <= 26 ms + Phase 5 Mac profiling | Skipped (owner-approved) | - | Dropped by Thomas on 2026-12-07 ("Close and remove it now") after 2026-11-22 Mac run matched BIRD (103 ms vs 101 ms) |
+| Item 2: record `pass` on `perf.Result` from one declaration and render both passes in markdown, HTML, and doc reports | Done | `internal/perf/result.go`, `internal/perf/benchmark.go`, `internal/perf/report/markdown.go`, `html.go`, `perfdoc.go`, `internal/test/perfrunner/run.go` | Verified by `TestRunResultRecordsPass`, `TestComparisonRendersBothPassesOfOneDUT`, `TestComparisonUnrecordedPassIsNamed`, `TestRunnerNamesPassFromDeclaration` |
+| Perf-tool journal fixes: passive-listen receiver handshake and reconnect-wait redial | Done | `internal/perf/benchmark.go`, `internal/perf/cli/cmd_run.go`, `internal/test/perfrunner/run.go` | Verified by `TestRunPassiveListenHandshakesReceiver`, `TestRunRedialsADUTHoldingThePeerIdle`, and 2026-11-22 live OpenBGPD run (`f5ebdbc3bb`); live `rustbgpd` Docker build check dropped by owner on 2026-12-07 |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Partial (owner-approved) | `docs/performance.md` (`f5ebdbc3bb`, commit `6803c60c8a`): `ze` `live-forwarding` 103 ms +/- 3 ms, 0 routes lost (matching `bird` 101 ms +/- 3 ms) | 26 ms target and fresh `PPROF=1` capture dropped by Thomas on 2026-12-07 |
+| AC-2 | Partial (owner-approved) | `BenchmarkAdjOutForwardedWrite` in `internal/component/bgp/reactor/session_ownership_bench_test.go` | Benchmark implemented; Mac ns/op before/after pair dropped by Thomas on 2026-12-07 |
+| AC-3 | Done | `TestAdjOutForwardedWriteAllocations` (HEAD 2026-12-07: 10 keys 0.0, 1000 keys 0.0, re-announce 1000 held keys 0.0 allocs/write; red at `b6cb7781f3`: 26/1016/8) | Verified fresh by main thread at HEAD |
+| AC-4 | Done | All 17 reactor oracle test files and 6 `.ci` files present and unweakened (`./le test weakened check` clean); Phases 3-4 (`5f0aa168c2`, `217c3e6fd5`) passed reactor/`bgp-rs` under `-race` and all 6 `.ci` tests; this closure changes no Go code and verified all 9 targeted unit tests green at HEAD | Zero assertions weakened |
+| AC-5 | Done | `TestOwesWithdrawalReadsRecoveryOwnerOncePerWrite` (HEAD 2026-12-07: PASS 0.05s) | Verified fresh by main thread at HEAD |
+| AC-6 | Done | `TestRunResultRecordsPass` (HEAD 2026-12-07: PASS 5.60s, `live_forwarding` and `sender_first`) | Verified fresh by main thread at HEAD |
+| AC-7 | Done | `TestComparisonRendersBothPassesOfOneDUT/markdown` (HEAD 2026-12-07: PASS 0.00s) | Verified fresh by main thread at HEAD |
+| AC-8 | Done | `TestComparisonRendersBothPassesOfOneDUT/html` (HEAD 2026-12-07: PASS 0.00s) | Verified fresh by main thread at HEAD |
+| AC-9 | Done | `TestComparisonRendersBothPassesOfOneDUT/performance_doc` (HEAD 2026-12-07: PASS 0.00s) | Verified fresh by main thread at HEAD |
+| AC-10 | Done | `TestComparisonUnrecordedPassIsNamed` (HEAD 2026-12-07: PASS 0.00s, `markdown`, `html`, `performance_doc`) | Verified fresh by main thread at HEAD |
+| AC-11 | Done | `TestRunnerNamesPassFromDeclaration` (HEAD 2026-12-07: PASS 5.02s) | Verified fresh by main thread at HEAD |
+| AC-12 | Done | `docs/guide/benchmarking.md` ("Passes" section) and `docs/guide/command-reference.md` (`le perf send`, `le perf compare`) | Verified against source and `./le doc check all` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestAdjOutForwardedWriteAllocations` | Done | `internal/component/bgp/reactor/session_ownership_bench_test.go` | PASS at HEAD (2026-12-07): 0.0 / 0.0 / 0.0 allocs/write |
+| `BenchmarkAdjOutForwardedWrite` | Done (Mac ns/op skipped by owner) | `internal/component/bgp/reactor/session_ownership_bench_test.go` | Implemented; Mac ns/op pair dropped on 2026-12-07 |
+| `TestOwesWithdrawalReadsRecoveryOwnerOncePerWrite` | Done | `internal/component/bgp/reactor/recovery_owed_test.go` | PASS at HEAD (2026-12-07): 0.05s |
+| `TestAdjOutEntryStoreReusesFreedSlots` | Done | `internal/component/bgp/reactor/adj_rib_out_test.go` | PASS at HEAD (2026-12-07): 0.00s |
+| `TestRunResultRecordsPass` | Done | `internal/perf/benchmark_test.go` | PASS at HEAD (2026-12-07): 5.60s |
+| `TestComparisonRendersBothPassesOfOneDUT` | Done | `internal/perf/report/report_test.go` | PASS at HEAD (2026-12-07): 0.00s |
+| `TestComparisonUnrecordedPassIsNamed` | Done | `internal/perf/report/report_test.go` | PASS at HEAD (2026-12-07): 0.00s |
+| `TestRunnerNamesPassFromDeclaration` | Done | `internal/test/perfrunner/run_test.go` | PASS at HEAD (2026-12-07): 5.02s |
+| `TestRunPassiveListenHandshakesReceiver` | Done | `internal/perf/benchmark_test.go` | PASS at HEAD (2026-12-07): 4.09s (journal row fix) |
+| `TestRunRedialsADUTHoldingThePeerIdle` | Done | `internal/perf/benchmark_test.go` | PASS at HEAD (2026-12-07): 34.18s (journal row fix) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/bgp/reactor/session_ownership.go` | Done | Per-write `recoveryAnswers` + `adjOutWrite.recoveryOwedFor`, pooled walk integration |
+| `internal/component/bgp/reactor/adj_rib_out.go` | Done | Uses `adjRIBOutEntries` store and resets in `clearRoutes` |
+| `internal/component/bgp/reactor/adj_rib_out_store.go` | Done | Chunked entry store (`take`, `free`, `clear`) |
+| `internal/component/bgp/reactor/session_ownership_walk.go` | Done | Pooled `adjOutSectionWalk` and pre-bound callbacks (`recordNLRI`) |
+| `internal/component/bgp/reactor/recovery_owed.go` | Done | Documented per-write lookup contract |
+| `internal/component/bgp/reactor/session_ownership_bench_test.go` | Done | `TestAdjOutForwardedWriteAllocations`, `BenchmarkAdjOutForwardedWrite` |
+| `internal/component/bgp/reactor/session_ownership_bench_race_test.go` | Done | `-race` skip companion |
+| `internal/component/bgp/reactor/adj_rib_out_test.go` | Done | `TestAdjOutEntryStoreReusesFreedSlots` |
+| `internal/component/bgp/reactor/recovery_owed_test.go` | Done | `TestOwesWithdrawalReadsRecoveryOwnerOncePerWrite` |
+| `internal/perf/result.go` | Done | `Pass`, `PassLiveForwarding`, `PassRIBPropagation`, `PassFor`, `Pass.UnmarshalText` |
+| `internal/perf/benchmark.go` | Done | Populates `Result.Pass`, passive-listen receiver handshake, reconnect-wait redial |
+| `internal/perf/benchmark_test.go` | Done | `TestRunResultRecordsPass`, `TestRunPassiveListenHandshakesReceiver`, `TestRunRedialsADUTHoldingThePeerIdle` |
+| `internal/perf/cli/cmd_run.go`, `cmd_test.go` | Done | `--reconnect-wait` flag wiring and test |
+| `internal/perf/report/markdown.go`, `html.go`, `perfdoc.go`, `report_test.go` | Done | Pass-keyed dedup, Pass column, bar labels, `not recorded`, unit tests |
+| `internal/test/perfrunner/run.go`, `run_test.go` | Done | Pass-derived filename and shortfall phrases, `TestRunnerNamesPassFromDeclaration` |
+| `docs/guide/benchmarking.md`, `docs/guide/command-reference.md`, `docs/architecture/update-building.md` | Done | Updated with source anchors |
+
+### Audit Summary
+- **Total items:** 12 ACs, 10 unit/benchmark tests, 20 planned/created file groups
+- **Done:** 10 ACs (AC-3..AC-12), 9 unit tests, all 20 file groups
+- **Partial:** 2 ACs (AC-1, AC-2) — explicitly approved by Thomas on 2026-12-07 ("Close and remove it now")
+- **Skipped:** Optional Phase 5 key-carry profiling, 26 ms bound, and live `rustbgpd` Docker build check — explicitly approved by Thomas on 2026-12-07
+- **Changed:** Split Phase 4 store and walk into `adj_rib_out_store.go` and `session_ownership_walk.go` (recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Fast-path Adj-RIB-Out bookkeeping allocates zero objects per forwarded write and reads recovery owner once per source per write | Unit tests (HEAD, 2026-12-07) | `CGO_ENABLED=0 ./le job run label unit-pkg command go test -tags ze_bgp -v -run 'TestAdjOutForwardedWriteAllocations\|TestOwesWithdrawalReadsRecoveryOwnerOncePerWrite\|TestAdjOutEntryStoreReusesFreedSlots' ./internal/component/bgp/reactor/` -> `PASS ok github.com/ze-software/ze/internal/component/bgp/reactor 0.366s`: `TestAdjOutEntryStoreReusesFreedSlots` PASS (0.00s), `TestOwesWithdrawalReadsRecoveryOwnerOncePerWrite` PASS (0.05s), `TestAdjOutForwardedWriteAllocations` PASS (0.08s: `announce+withdraw allocations per cycle: 10 keys 0.0, 1000 keys 0.0`; `same-owner re-announcement of 1000 held keys: 0.0 allocations per write`) |
+| Route-server fast-path convergence competitive on 100k ipv4/unicast routes with 0 routes lost | Benchmark (Mac, 2026-11-22) | `docs/performance.md` (`f5ebdbc3bb`, commit `6803c60c8a`, `darwin/arm64` 8 GB / 4 vCPU Colima VM): `ze` `live-forwarding` `103ms` +/- `3ms` (`970,873` routes/s, 0 routes lost), matching `bird` at `101ms` +/- `3ms`, with `openbgpd` completing all measured iterations (`645ms` +/- `46ms`, 0 routes lost); accepted by Thomas on 2026-12-07 |
+| Comparison reports show both `live-forwarding` and `rib-propagation` passes for one DUT without overwriting, and name legacy passless results `not recorded` | Unit tests (HEAD, 2026-12-07) | `CGO_ENABLED=0 ./le job run label unit-pkg command go test -v -run 'TestRunResultRecordsPass\|TestRunPassiveListenHandshakesReceiver\|TestRunRedialsADUTHoldingThePeerIdle\|TestComparisonRendersBothPassesOfOneDUT\|TestComparisonUnrecordedPassIsNamed\|TestRunnerNamesPassFromDeclaration' ./internal/perf/ ./internal/perf/report/ ./internal/test/perfrunner/` -> PASS across all three packages (`internal/perf` 44.030s, `internal/perf/report` 0.013s, `internal/test/perfrunner` 5.042s), including `live_forwarding`/`sender_first`, `markdown`/`html`/`performance_doc`, and `TestRunnerNamesPassFromDeclaration` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Optional Phase 5 key-carry profiling and AC-2 Mac `BenchmarkAdjOutForwardedWrite` ns/op before/after pair | Dropped by owner decision (2026-12-07): Thomas instructed "Close and remove it now" after Phases 1-4 reached 0 allocs/write and the 2026-11-22 Mac run (`f5ebdbc3bb`) matched BIRD (103 ms vs 101 ms) | None — explicitly dropped by owner decision (2026-12-07) |
+| AC-1 <= 26 ms target and fresh `PPROF=1` CPU profile capture | Dropped by owner decision (2026-12-07): the 2026-09-21 17 ms run lacked ownership semantics (A-4 broken), and Ze's 103 ms +/- 3 ms matches BIRD's 101 ms +/- 3 ms | None — explicitly dropped by owner decision (2026-12-07) |
+| Live `rustbgpd` Docker build check on Mac (`bc5281e3a0`) | Dropped by owner decision (2026-12-07): `rustbgpd` OOMed during `cargo build` inside the 8 GB Colima VM (`f5ebdbc3bb`); the passive-listen receiver handshake fix is proven at HEAD by `TestRunPassiveListenHandshakesReceiver` | None — explicitly dropped by owner decision (2026-12-07) |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/perf-rs-fast-path-regression-and-pass-labels-51bda17b-7a6c-4595-b1bd-ffbfb3404d6e.md` |
+| `./le spec review check` | `clean (review_gate: OK, 21 code files, hashes match)` |
+| Rounds | `1` |
+| Reviewer lenses used | `ze-close: logic+wiring+spec-completeness, security+edge-cases+go-style` |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | NOTE | Spec predates `## Design documents` (written 2026-11-01), so no decision-row table exists; verified against `docs/architecture/update-building.md` with no conflict | `plan/release/validation/spec-perf-rs-fast-path-regression-and-pass-labels.md` | NOTE only (0 BLOCKER, 0 ISSUE) |
+| 2 | NOTE | `ec9f715546` (`test/plugin/redistribute-chain-static-ospf.ci`) and `192e50c9ba` (metrics refresh) carried `Spec-work` from the 2026-11-01 session; benign comment/metrics refreshes, and `.ci` file is covered in the 21-file artifact | `test/plugin/redistribute-chain-static-ospf.ci` | NOTE only (0 BLOCKER, 0 ISSUE) |
+| 3 | NOTE | `internal/perf/result.go`, `markdown.go`, `html.go`, `perfdoc.go` carry pre-existing `// Design: (none -- new tool, predates documentation)` headers | `internal/perf/` | NOTE only (0 BLOCKER, 0 ISSUE) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/reactor/adj_rib_out_store.go` | Yes | `-rw-rw-r-- 1 thomas nogroup 5695 Dec 6 21:34 internal/component/bgp/reactor/adj_rib_out_store.go` |
+| `internal/component/bgp/reactor/session_ownership_walk.go` | Yes | `-rw-rw-r-- 1 thomas nogroup 11439 Dec 6 21:34 internal/component/bgp/reactor/session_ownership_walk.go` |
+| `internal/component/bgp/reactor/session_ownership_bench_test.go` | Yes | `-rw-rw-r-- 1 thomas nogroup 9331 Nov 2 14:20 internal/component/bgp/reactor/session_ownership_bench_test.go` |
+| `internal/component/bgp/reactor/session_ownership_bench_race_test.go` | Yes | `-rw-rw-r-- 1 thomas nogroup 712 Nov 1 08:50 internal/component/bgp/reactor/session_ownership_bench_race_test.go` |
+| `test/plugin/bgp-rs-withdrawal-replacement.ci` | Yes | `-rw-rw-r-- 1 thomas nogroup 7373 Nov 24 22:43 test/plugin/bgp-rs-withdrawal-replacement.ci` |
+| `test/plugin/bgp-rs-withdrawal-replacement-fastpath.ci` | Yes | `-rw-rw-r-- 1 thomas nogroup 8365 Nov 24 19:37 test/plugin/bgp-rs-withdrawal-replacement-fastpath.ci` |
+| `test/plugin/bgp-rs-withdrawal-replacement-gr.ci` | Yes | `-rw-rw-r-- 1 thomas nogroup 7374 Nov 24 22:43 test/plugin/bgp-rs-withdrawal-replacement-gr.ci` |
+| `test/plugin/bgp-rs-withdrawal-replacement-many.ci` | Yes | `-rw-rw-r-- 1 thomas nogroup 9938 Nov 24 22:43 test/plugin/bgp-rs-withdrawal-replacement-many.ci` |
+| `test/plugin/bgp-rr-withdrawal-replacement.ci` | Yes | `-rw-rw-r-- 1 thomas nogroup 7594 Nov 24 22:43 test/plugin/bgp-rr-withdrawal-replacement.ci` |
+| `test/plugin/addpath-departure-rr-replacement.ci` | Yes | `-rw-rw-r-- 1 thomas nogroup 5878 Nov 24 22:43 test/plugin/addpath-departure-rr-replacement.ci` |
+| `test/interop/scenarios/bgp-relay-withdraw-shape-frr` | Yes | `drwxr-xr-x 2 thomas nogroup 4096 Nov 18 00:54 test/interop/scenarios/bgp-relay-withdraw-shape-frr` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | 100k ipv4/unicast `live-forwarding` convergence on Mac | `docs/performance.md` (`f5ebdbc3bb`, commit `6803c60c8a`): `ze` `103ms` +/- `3ms` (0 routes lost) matching `bird` `101ms` +/- `3ms`; 26 ms bound and `PPROF=1` dropped by owner on 2026-12-07 |
+| AC-2 | `BenchmarkAdjOutForwardedWrite` present | Defined in `internal/component/bgp/reactor/session_ownership_bench_test.go`; Mac ns/op pair dropped by owner on 2026-12-07 |
+| AC-3 | Zero per-key allocations on forwarded write and same-owner re-announcement | Fresh HEAD run (2026-12-07): `TestAdjOutForwardedWriteAllocations` PASS (0.08s): `announce+withdraw allocations per cycle: 10 keys 0.0, 1000 keys 0.0`; `same-owner re-announcement of 1000 held keys: 0.0 allocations per write`; `TestAdjOutEntryStoreReusesFreedSlots` PASS (0.00s) |
+| AC-4 | Ownership oracle tests and 6 `.ci` functional tests unweakened and passing | `./le test weakened check` -> `Test-relaxation audit: clean (no unexplained test weakening).`; all 17 reactor oracle files and 6 `.ci` files verified present; closure changes no Go code, and all 9 targeted unit tests passed fresh at HEAD on 2026-12-07 |
+| AC-5 | Recovery owner answered once per source per write | Fresh HEAD run (2026-12-07): `TestOwesWithdrawalReadsRecoveryOwnerOncePerWrite` PASS (0.05s) |
+| AC-6 | `le perf send` records `live-forwarding` and `rib-propagation` in `pass` JSON field | Fresh HEAD run (2026-12-07): `TestRunResultRecordsPass` PASS (5.60s, `live_forwarding` and `sender_first`) |
+| AC-7 | `le perf compare` markdown renders both passes with Pass column | Fresh HEAD run (2026-12-07): `TestComparisonRendersBothPassesOfOneDUT/markdown` PASS (0.00s) |
+| AC-8 | `le perf compare --html` renders both rows and both chart bars with pass labels | Fresh HEAD run (2026-12-07): `TestComparisonRendersBothPassesOfOneDUT/html` PASS (0.00s) |
+| AC-9 | `le perf compare --doc` renders both rows with pass and lists DUT setup once | Fresh HEAD run (2026-12-07): `TestComparisonRendersBothPassesOfOneDUT/performance_doc` PASS (0.00s) |
+| AC-10 | Passless result renders `not recorded` without displacing recorded pass | Fresh HEAD run (2026-12-07): `TestComparisonUnrecordedPassIsNamed` PASS (0.00s, `markdown`, `html`, `performance_doc`) |
+| AC-11 | Perf runner derives shortfall pass phrase and `-propagation.json` from `perf.Pass` | Fresh HEAD run (2026-12-07): `TestRunnerNamesPassFromDeclaration` PASS (5.02s) |
+| AC-12 | `benchmarking.md` and `command-reference.md` document `pass`, Pass column, and both passes | Read at HEAD: `docs/guide/benchmarking.md` ("Passes" section + JSON fields table) and `docs/guide/command-reference.md` (`le perf send`, `le perf compare`); `./le doc check all` source anchors valid (`6568 code paths, 952 packages`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Forwarded withdrawal through live route server (`rs-fast-path enable`) -> `owesWithdrawal` -> `recoveryOwedFor` | `test/plugin/bgp-rs-withdrawal-replacement-fastpath.ci` | Yes: read file at HEAD; configures `rs-fast-path enable` on the route server with two sources (`127.0.0.2`, `127.0.0.3`) and one receiver (`127.0.0.4`), injects competing paths, withdraws the winner through the fast path, and asserts replacement delivery |
+| Forwarded UPDATE at `rs-fast-path` destination -> `writeUpdateBody` -> `adjOutWrite.filter` / `record` | Unit wiring (`session_ownership_bench_test.go`, `TestAdjOutForwardedWriteAllocations`) | Yes: read and run at HEAD (PASS 0.08s, 0.0 allocs/write across 10 and 1000 keys and re-announcement) |
+| `le perf send --sender-first` -> `perf.Run` fills `Result.Pass` | Unit wiring (`internal/perf/benchmark_test.go`, `TestRunResultRecordsPass`) | Yes: read and run at HEAD (PASS 5.60s for `live_forwarding` and `sender_first`) |
+| `le perf compare` over two passes of one DUT -> `report.Markdown`, `HTML`, `PerformanceDoc` | Unit wiring (`internal/perf/report/report_test.go`, `TestComparisonRendersBothPassesOfOneDUT`) | Yes: read and run at HEAD (PASS 0.00s across all three renderers) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed in part; closed by owner decision 2026-12-07 | Phases 3-4 reduced forwarded-write allocations to 0.0/write (`TestAdjOutForwardedWriteAllocations`, HEAD 2026-12-07); 2026-11-22 Mac `live-forwarding` measured `ze` at 103 ms +/- 3 ms matching `bird` 101 ms +/- 3 ms (`f5ebdbc3bb`, `docs/performance.md`); Thomas closed spec on 2026-12-07 without taking a new `PPROF=1` profile |
+| A-2 | confirmed | `TestOwesWithdrawalReadsRecoveryOwnerOncePerWrite` PASS (0.05s, HEAD 2026-12-07); `adjOutWrite.recoveryOwedFor` caches per source under `writeMu` and clears in `release` |
+| A-3 | confirmed | `gopls references` on `adjRIBOutRoute` recorded in Assumptions table plus `TestAdjOutEntryStoreReusesFreedSlots` PASS (0.00s, HEAD 2026-12-07) |
+| A-4 | broken (superseded by owner decision 2026-12-07) | 2026-09-21 17 ms predated ownership/RFC 8212/replacement semantics; recorded in `Mistake Log` and `Deviations from Plan`; Thomas explicitly accepted 103 ms matching BIRD and closed the spec on 2026-12-07 |
+| A-5 | confirmed | `git ls-files test/perf/results` empty; `TestComparisonUnrecordedPassIsNamed` PASS (0.00s, HEAD 2026-12-07) confirms passless JSON renders `not recorded` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Row 3 (CLI command changed): `docs/guide/command-reference.md` | Documents `le perf send` (`--sender-first`, `--reconnect-wait`, `pass`) and `le perf compare` (Pass column, `not recorded`, unknown pass refusal) matching `internal/perf/result.go`, `benchmark.go`, `cli/cmd_run.go`, `report/markdown.go` | Yes (source anchors valid) |
+| Row 6 & 17 (User guide & examples): `docs/guide/benchmarking.md` | Documents `Passes` section, JSON `pass` field, `--reconnect-wait`, and source anchors for `Pass`, `PassFor`, `Pass.UnmarshalText`, `RunBenchmark`, `dialSession`, `comparisonKey`, `latestComparisonResults`, `barLabel`, `Runner.runPerf`, `Runner.measureDUT` | Yes (source anchors valid) |
+| Row 11 (Daemon comparison): `docs/performance.md` | `f5ebdbc3bb` recorded the 2026-11-22 Mac 100k-route `live-forwarding` results (`ze` 103 ms, `bird` 101 ms, `openbgpd` 645 ms, 0 routes lost) | Yes |
+| Row 12 (Internal architecture): `docs/architecture/update-building.md` | Documents `adjRIBOutEntries` (`take`, `free`, `clear`), `adjOutSectionWalk`/`recordNLRI`, and `adjOutWrite.recoveryOwedFor` with verified `<!-- source: ... -->` anchors | Yes (source anchors valid) |
+| Row 16 (Changed source files in existing doc anchors) | `./le spec citation anchors spec plan/release/validation/spec-perf-rs-fast-path-regression-and-pass-labels.md` listed 17 other doc pages citing `session_ownership.go`/`adj_rib_out.go`/`recovery_owed.go`/`run.go`; none describe internal allocation or single-pass dedup, and `update-building.md` + `benchmarking.md` carry the updated mechanics | Yes (source anchors valid) |
+| Rows 1, 2, 4, 5, 7, 8, 9, 10, 13, 14, 15 (No categories) | `git diff --name-only b6cb7781f3~1..217c3e6fd5 -- docs/ yang/ pkg/ internal/component/bgp/wire/ internal/core/metrics/` returned only `docs/architecture/update-building.md`, `docs/guide/benchmarking.md`, `docs/guide/command-reference.md` (zero YANG, SDK, wire-format, or metrics changes) | Yes |

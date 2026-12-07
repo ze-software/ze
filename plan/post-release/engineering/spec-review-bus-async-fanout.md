@@ -436,7 +436,7 @@ where that callback leads was not traced, so the report stands as reported and
 not verified.
 
 The decision is recorded in
-`plan/release/validation/spec-perf-rs-fast-path-regression-and-pass-labels.md`,
+`spec-perf-rs-fast-path-regression-and-pass-labels` (closed 2026-12-07),
 "The write budget's time figure".
 
 ## History
