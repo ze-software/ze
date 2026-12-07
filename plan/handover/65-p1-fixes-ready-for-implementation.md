@@ -59,7 +59,7 @@ Many agents were still running. Their results land as commits, or as uncommitted
 | daemon-runtime-one-off-defects-4-hub-runtime | converted, uncommitted (classifier refused at script run; script `tmp/commit-83dc054d-b-d88d86.sh` prepared); judge NOT yet launched (AC-5 mechanism open: gate vs storage/cli error) |
 | bgp-validation-change-nlri-keyed-consumers | 0e52627e11; judge NOT yet launched |
 | typed-identity-keys | converted, uncommitted (classifier); judge running |
-| yang-command-arguments-by-leaf-name | 1738f87c85; judge running |
+| yang-command-arguments-by-leaf-name | REFUSE (digest aa6d06cbbb83): misses inherited `selector` duplicates on four BGP rpcs, the shared overview-family grouping, four l2tp session rpcs, and a duplicate its own AC-4 creates on `rib inject`; "Ze always starts" verdict ungrounded (schema build runs at `ze start` for external plugins). Findings: `tmp/session/2026-12-07-222501/scratch/judge-refuse-yang-cmd-args.md`. Needs a fresh reviser |
 | config-verify-rejects-unknown-keys | bb925fa78e; judge running |
 | config-yang-when-unique-choice | designed, uncommitted (classifier); judge NOT yet launched |
 | bgp-rs-replay-reaches-the-cut | converted 76d86302e5; judge NOT yet launched |
@@ -75,7 +75,8 @@ Many agents were still running. Their results land as commits, or as uncommitted
 | config-yang-rpc-mandatory-defaults (told to take rpc-input `must` evaluation from when-unique-choice), config-yang-accepted-input-correctness, declared-commands-without-leaves | design running |
 | bgp-graceful-restart-rfc-defects-1-deferral-forwarding, bgp-link-local-only-next-hop | redesign running |
 | reactor-tuning-leaves-reach-no-reader, bgp-otc-internet-facing-edge, peer-leaves-the-peer-parser-never-reads, peer-deactivate-and-bulk-route-purge | landing scratch drafts, running |
-| startup-deferred-reapply-idempotency, redistribution-producer-exit-withdrawal | design running |
+| startup-deferred-reapply-idempotency | redesigned 7dfde12d36 (NTP onto `sdk.ConfigTx`; bgp-rpki and l2tp-auth-radius tear down on an unchanged config); judge NOT yet launched; Choice: restart-against-leftover-dataplane half goes to the reload-reconcile family (rec) or stays here |
+| redistribution-producer-exit-withdrawal | design running |
 | bgp-withdraw-only-exported-routes | SUPERSEDED by 010e649057 (recorded 75589eba57); decision below |
 | srv6-evpn-label-width | redesigned 8cdbe60dd5 (EVPN RT5 reads the wrong Service TLV); judge NOT yet launched; weak points A-3 (GoBGP gRPC in the lab), A-1; may be post-release if SRv6 service SIDs count as Experimental |
 | pki-certificate-issuance-rfc5280 | designed 49ecb8e4f0; judge NOT yet launched; one choice for Thomas (ratchet ruling, below) |
@@ -99,7 +100,6 @@ Many agents were still running. Their results land as commits, or as uncommitted
 | The reload umbrella's AC-1 waits on two post-release children, so it cannot close before the release | spec-single-owner-reload-reconcile, Choices for Thomas |
 | BMP late attach: what a `rib to disable` peer's dump sends (recommended: Peer Up, empty End-of-RIB, warning) | spec-bmp-late-attach-and-forked C-1 |
 | BFD/LDP opt-in spec: stays a release fix? (rec yes); retired-keyword hint rows? (rec none) | spec-yang-feature-opt-in-missing-build-refusal C-1, C-2 |
-| The 2026-11-24 show-bgp rulings, the 2026-10-12 client-setting rule and the two 2026-11-24 YANG feature rulings live only in specs, not as Design decisions rows of their pages (api/commands.md, config/yang-config-design.md) | the show-bgp specs, spec-yang-feature-opt-in-missing-build-refusal |
 | Each approved design, from his terminal | per spec, as judges approve |
 
 ## Defects met that no spec owns yet
@@ -115,12 +115,20 @@ Many agents were still running. Their results land as commits, or as uncommitted
 | A subsystem bullet is recursive (`SpecSubsystemSources`): naming `internal/component/plugin` or `internal/component/config` derives 18 to 150 unrelated pages per spec; a non-recursive bullet form would cut that cost | internal/le/spec/citation/subsystems.go |
 | `spec-fixit-unexport-package-private-symbols` cites `internal/le/repository/wiring.go`, now `internal/le/repo/wiring.go`; eight copies of test helper `yangEnumValues` in bgp/config and bgp/plugins/* | grep |
 | Only `firewall` declares `HoldsBoot`; interface, FIB, RIB, IGPs, BGP, static and BGP filters do not, although the core-design decision of 2026-11-29 says they hold the boot. No spec owns the declarations (declaring them also turns data-plane start exclusions under `interface` into refusals) | `internal/component/firewall/register.go` registration |
+| `l2tp-shaper` rollback does not undo: apply stores the new config pointer, rollback only clears `pending`, so a rolled-back commit leaves the new shaper config running (read, not run) | `internal/component/l2tp/plugins/shaper` register |
 | docs/features/srv6.md claims EVPN transposition works; false today | carried by spec-srv6-evpn-label-width |
 | EVPN SRv6 SIDs with an Argument (per-ES A-D, End.DT2M) are ineligible in bgp-rib (`parseSIDStructure` refuses non-zero Argument Length) | gap RFC9252-3.2-6 |
 | Web admin form has no pipe input, so `| limit` display commands cannot be narrowed from /admin | internal/component/web/handler_admin.go |
 | `usage-contract` gate misses "Grammar:" sentences | internal/le/doc/yangcontract/usage.go |
 | `configRefusalIsFatal` is fatal only for registrations with `FatalOnConfigError` (five BGP ones) | post-release plugin-failure area |
 | gokrazy update path: device-specific update endpoints write unsigned firmware; signed update writes the root partition before checking its digest (flagged by the security review; another session's change) | third_party/gokrazy/modcache/.../update.go, signed_update.go |
+
+## Owed by the next session, not a question
+
+- Thomas's rulings that live only in specs are written as `## Design decisions` rows of their pages (ai/rules/documentation.md: an agent writes a stated decision; only changing or removing a row needs him), then each spec citing them gains its `agrees` row: the 2026-11-24 show-bgp rulings (docs/architecture/api/commands.md), the 2026-10-12 client-setting rule and the two 2026-11-24 YANG feature rulings (config/yang-config-design.md), the GR owner decisions Q-3 and Q-7 (guide/graceful-restart.md or core-design.md).
+- Journal row `declared-format-contradicts-payload.md` 2026-10-13 flips to `fixed: 037d7adeec`; docs/architecture/web-interface.md "YANG Schema Integration" gains `TypeUint64`.
+- Revisers for these later REFUSEs: show-bgp-rib-best-row-top-level-fields (digest cc577ea6a785: census cut off at 150 lines, `| fill` ordering left out, only 2 of 5 render entries covered, ruling not on a page); typed-identity-keys (digest 9ebdfbe0ca54: rr walks deleted by 639ee524cb, second raw-text duplicate check in the CLI validator `checkDuplicateRemoteIPs`, `dynamic` placeholder, AC-6 untested outcomes).
+- review-typed-config-decode reworked 0ce473948d: judge owed.
 
 ## Next step
 
