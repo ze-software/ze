@@ -63,7 +63,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorIfaceMirrorUnavailable,
 		Title: "Interface traffic mirroring kernel support unavailable",
 		Description: "An interface configures traffic mirroring on the kernel backend, and the kernel lacks tc mirred / clsact / matchall support (CONFIG_NET_ACT_MIRRED: act_mirred, sch_ingress, cls_matchall). " +
-			"This is an ERROR: the daemon refuses to start. Remedy: load the required tc mirroring modules or run Ze's runtime kernel.",
+			"This is an ERROR: the daemon refuses to start. Remedy: load the required tc mirred modules or run Ze's runtime kernel.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-iface-mirror-unavailable"},
 		RelatedCodes: []string{codeDoctorIfaceMirrorUnknown},
 	},

@@ -182,7 +182,7 @@ func withdrawnDrops(sets *Sets) int {
 	return len(sets.NLRIDrops(NLRISectionWithdrawn)) + len(sets.NLRIDrops(NLRISectionMPUnreach))
 }
 
-// withdrawalRun readies the "listed" chain, a view of tc's UPDATE and the run
+// withdrawalRun readies the "listed" chain, a view of the case's UPDATE and the run
 // sets of an import, with the statement's counters and decision lines zeroed.
 func withdrawalRun(t *testing.T, tc *withdrawalCase) (*Chain, *policyview.View, *RunSets) {
 	t.Helper()

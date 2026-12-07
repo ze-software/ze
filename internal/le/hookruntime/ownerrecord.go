@@ -1690,7 +1690,10 @@ func leCommitCreate(command lineCommand) bool {
 	if !oneOf(command.words[0], leCommandNames...) {
 		return false
 	}
-	return slices.Equal(command.words[1:3], []string{"commit", "create"})
+	if command.words[1] != "commit" {
+		return false
+	}
+	return command.words[2] == "create"
 }
 
 // ownerRecordBlockVerdict is the refusal both guards print: what, why, and the

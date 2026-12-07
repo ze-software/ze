@@ -114,7 +114,7 @@ with open("leg1.conf", "w", encoding="utf-8") as fh:
 
 # Leg 2 (A-10): add one hand-written eBGP peer with no rib block so bgp-rib becomes
 # conv's ordinary owner, plus predicate-cover so bgp-rib resolves rib-feeder's NEXT_HOP
-# 192.0.2.1 under RFC 4271 Section 9.1.2 without needing Linux loopback netlink.
+# 192.0.2.1 under RFC 4271 Section 9.1.2 without needing Linux loopback netlink addresses.
 cover_endpoint = (
     "\tendpoint predicate-cover {\n"
     "\t\texternal {\n"

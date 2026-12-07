@@ -94,7 +94,7 @@ func TestObserverProbeRefusalUnwindsBeforeStopAndRetry(t *testing.T) {
 	assert.Zero(t, active, "Stop after refusal must leave no callback owner")
 
 	newSubsystemKernelWorkerFn = func(chan<- kernelSetupFailed, chan<- kernelSetupSucceeded, *slog.Logger, kernelBackendPreparation) (*kernelWorker, error) {
-		return nil, nil //nolint:nilnil // inert root: retry binds real UDP listener without privileged netlink
+		return nil, nil //nolint:nilnil // inert root: retry binds real UDP listener without a privileged netlink socket
 	}
 	require.NoError(t, root.Start(t.Context(), bus, nil))
 	require.NotNil(t, root.observer)

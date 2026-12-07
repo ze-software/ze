@@ -140,7 +140,7 @@ func TestCheckLinkLocalOnlyMultihopWithdrawRejectsViolations(t *testing.T) {
 		{
 			name:    "route replace fails",
 			frrLog:  linkLocalValidFRRLog(),
-			execErr: errors.New("netlink permission denied"),
+			execErr: errors.New("netlink call permission denied"),
 			wantErr: "assertion 1",
 		},
 		{

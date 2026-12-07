@@ -52,7 +52,7 @@ type filterCapabilitySpec struct {
 	matchTypes []string
 }
 
-// filterCapabilitySpecs enumerates the two tc classifier families translateFilter
+// filterCapabilitySpecs enumerates the two tc filter families translateFilter
 // emits: fw (for mark matches) and u32 (for dscp and protocol matches).
 var filterCapabilitySpecs = []filterCapabilitySpec{
 	{
@@ -71,7 +71,7 @@ var filterCapabilitySpecs = []filterCapabilitySpec{
 	},
 }
 
-// trafficKernelCapabilities returns every kernel capability the netlink traffic
+// trafficKernelCapabilities returns every kernel capability the kernel traffic
 // control backend enrolls: the ingress policer, each qdisc kind, and each
 // classifier kind.
 func trafficKernelCapabilities() []kernelcap.Capability {

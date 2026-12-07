@@ -20,7 +20,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorTrafficIngressPolicerUnavailable,
 		Title: "Traffic control ingress policer kernel support unavailable",
 		Description: "The configuration uses an ingress policer (subscriber upload policing) on the kernel backend, and the kernel lacks tc police / clsact / matchall support (CONFIG_NET_ACT_POLICE: act_police, sch_ingress, cls_matchall). " +
-			"This is an ERROR: the daemon refuses to start. Remedy: load the required tc modules or run Ze's runtime kernel.",
+			"This is an ERROR: the daemon refuses to start. Remedy: load the required tc police modules or run Ze's runtime kernel.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-traffic-ingress-policer-unavailable"},
 		RelatedCodes: []string{codeDoctorTrafficIngressPolicerUnknown},
 	},
@@ -35,7 +35,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeDoctorTrafficQdiscUnavailable,
 		Title: "Traffic control queueing discipline kernel support unavailable",
-		Description: "The configuration selects a tc queueing discipline on the kernel backend whose kernel module (CONFIG_NET_SCH_*) is neither built in nor loaded. " +
+		Description: "The configuration selects a tc qdisc (queueing discipline) on the kernel backend whose kernel module (CONFIG_NET_SCH_*) is neither built in nor loaded. " +
 			"This is an ERROR: the daemon refuses to start. Remedy: load the named sch_* module or run Ze's runtime kernel.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-traffic-qdisc-unavailable"},
 		RelatedCodes: []string{codeDoctorTrafficQdiscUnknown},
@@ -43,7 +43,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeDoctorTrafficQdiscUnknown,
 		Title: "Traffic control queueing discipline support could not be determined",
-		Description: "The configuration selects a tc queueing discipline on the kernel backend and the kernel capability probe gave no verdict because the kernel module and config sources could not be read. " +
+		Description: "The configuration selects a tc qdisc (queueing discipline) on the kernel backend and the kernel capability probe gave no verdict because the kernel module and config sources could not be read. " +
 			"This is a WARNING; the message carries the reason.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-traffic-qdisc-unknown"},
 		RelatedCodes: []string{codeDoctorTrafficQdiscUnavailable},
@@ -51,7 +51,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeDoctorTrafficFilterUnavailable,
 		Title: "Traffic control classifier kernel support unavailable",
-		Description: "The configuration uses a tc traffic-control filter on the kernel backend whose kernel classifier module (CONFIG_NET_CLS_FW or CONFIG_NET_CLS_U32) is neither built in nor loaded. " +
+		Description: "The configuration uses a tc filter on the kernel backend whose kernel classifier module (CONFIG_NET_CLS_FW or CONFIG_NET_CLS_U32) is neither built in nor loaded. " +
 			"This is an ERROR: the daemon refuses to start. Remedy: load the named cls_* module or run Ze's runtime kernel.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-traffic-filter-unavailable"},
 		RelatedCodes: []string{codeDoctorTrafficFilterUnknown},
@@ -59,7 +59,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeDoctorTrafficFilterUnknown,
 		Title: "Traffic control classifier support could not be determined",
-		Description: "The configuration uses a tc traffic-control filter on the kernel backend and the kernel capability probe gave no verdict because the kernel module and config sources could not be read. " +
+		Description: "The configuration uses a tc filter on the kernel backend and the kernel capability probe gave no verdict because the kernel module and config sources could not be read. " +
 			"This is a WARNING; the message carries the reason.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-traffic-filter-unknown"},
 		RelatedCodes: []string{codeDoctorTrafficFilterUnavailable},

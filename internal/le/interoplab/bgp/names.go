@@ -596,7 +596,12 @@ const (
 	fieldStatus    = "status"
 	fieldTypes     = "types"
 
-	logValueYes       = "yes"
+	logValueYes = "yes"
+)
+
+// RPKI validation states returned by `request bgp rpki validate` (RFC 6811 Section 2).
+// enumeration: yang ze-policy-conf/policy/statement/rule/when/rpki-validation-state
+const (
 	rpkiStateInvalid  = "invalid"
 	rpkiStateNotFound = "not-found"
 	rpkiStateValid    = "valid"

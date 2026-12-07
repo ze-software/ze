@@ -22,7 +22,7 @@ const (
 	kernelBackendName  = "kernel"
 )
 
-// samplingKernelCapability returns the kernel capability for tc packet sampling.
+// samplingKernelCapability returns the kernel capability for tc filter packet sampling.
 func samplingKernelCapability() kernelcap.Capability {
 	return kernelcap.Capability{
 		Subsystem:    "flowexport-sampling",

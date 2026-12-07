@@ -90,6 +90,7 @@ var retiredSelectorProofFiles = [...]string{
 // these lists once at package initialization.
 const retiredKindCommand = "command"
 
+// enumeration: exempt (these are Linux netlink mechanism prose words for O-5, not Ze CLI verbs)
 var retiredSelectorNetlinkWords = [...]string{
 	"socket", "message", "error", "call", "api", "family", "attribute", "attr",
 	"field", "library", "handle", "request", "dump", "subscription",

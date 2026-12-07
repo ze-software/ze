@@ -113,7 +113,7 @@ for required in (
 
 # Seed a portable terminal static /32 cover for 192.0.2.1 in locrib.Default() during
 # OnStarted (before BGP peers dial) so bgp-rib resolves rib-feeder's NEXT_HOP under
-# RFC 4271 Section 9.1.2 without needing Linux loopback netlink.
+# RFC 4271 Section 9.1.2 without needing Linux loopback netlink addresses.
 cover_endpoint = (
     "\tendpoint predicate-cover {\n"
     "\t\texternal {\n"

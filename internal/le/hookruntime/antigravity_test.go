@@ -69,7 +69,7 @@ func TestAntigravityPreToolRunCommandDenyAndAllow(t *testing.T) {
 		"hookEventName":  "PreToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-1",
+			"id":   "call-1",
 			"name": "run_command",
 			"args": map[string]any{"CommandLine": "git commit -m x"},
 		},
@@ -97,7 +97,7 @@ func TestAntigravityPreToolRunCommandDenyAndAllow(t *testing.T) {
 		"hookEventName":  "PreToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-2",
+			"id":   "call-2",
 			"name": "run_command",
 			"args": map[string]any{"CommandLine": "git status"},
 		},
@@ -142,7 +142,7 @@ func TestAntigravityReadGateAndGoEditWorkflow(t *testing.T) {
 		{
 			name: "edit_file",
 			call: map[string]any{
-				"id":   "tc-edit-before",
+				"id":   "call-edit-before",
 				"name": "edit_file",
 				"args": map[string]any{
 					"Path":        targetAbs,
@@ -154,7 +154,7 @@ func TestAntigravityReadGateAndGoEditWorkflow(t *testing.T) {
 		{
 			name: "write_file",
 			call: map[string]any{
-				"id":   "tc-write-before",
+				"id":   "call-write-before",
 				"name": "write_file",
 				"args": map[string]any{
 					"Path":    targetAbs,
@@ -191,7 +191,7 @@ func TestAntigravityReadGateAndGoEditWorkflow(t *testing.T) {
 			"hookEventName":  "PostToolUse",
 			"cwd":            root,
 			"toolCall": map[string]any{
-				"id":   "tc-read-" + string(rune('a'+index)),
+				"id":   "call-read-" + string(rune('a'+index)),
 				"name": "read_file",
 				"args": map[string]any{"Path": abs},
 			},
@@ -212,7 +212,7 @@ func TestAntigravityReadGateAndGoEditWorkflow(t *testing.T) {
 		{
 			name: "edit_file",
 			call: map[string]any{
-				"id":   "tc-edit-after",
+				"id":   "call-edit-after",
 				"name": "edit_file",
 				"args": map[string]any{
 					"Path":        targetAbs,
@@ -224,7 +224,7 @@ func TestAntigravityReadGateAndGoEditWorkflow(t *testing.T) {
 		{
 			name: "write_file",
 			call: map[string]any{
-				"id":   "tc-write-after",
+				"id":   "call-write-after",
 				"name": "write_file",
 				"args": map[string]any{
 					"Path":    targetAbs,
@@ -277,7 +277,7 @@ func TestAntigravityReadFileRecordsSourceMarkerOnlyOnSuccess(t *testing.T) {
 			"hookEventName":  "PostToolUse",
 			"cwd":            root,
 			"toolCall": map[string]any{
-				"id":   "tc-door-" + string(rune('a'+idx)),
+				"id":   "call-door-" + string(rune('a'+idx)),
 				"name": "read_file",
 				"args": map[string]any{"Path": filepath.Join(root, filepath.FromSlash(door))},
 			},
@@ -301,7 +301,7 @@ func TestAntigravityReadFileRecordsSourceMarkerOnlyOnSuccess(t *testing.T) {
 		"cwd":            root,
 		"error":          "permission denied",
 		"toolCall": map[string]any{
-			"id":   "tc-src-fail",
+			"id":   "call-src-fail",
 			"name": "read_file",
 			"args": map[string]any{"Path": srcAbs, "StartLine": 1, "EndLine": 5},
 		},
@@ -320,7 +320,7 @@ func TestAntigravityReadFileRecordsSourceMarkerOnlyOnSuccess(t *testing.T) {
 		"hookEventName":  "PreToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-spec-before",
+			"id":   "call-spec-before",
 			"name": "write_file",
 			"args": map[string]any{"Path": specAbs, "Content": specBody},
 		},
@@ -340,7 +340,7 @@ func TestAntigravityReadFileRecordsSourceMarkerOnlyOnSuccess(t *testing.T) {
 		"hookEventName":  "PostToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-src-ok",
+			"id":   "call-src-ok",
 			"name": "read_file",
 			"args": map[string]any{"Path": srcAbs, "StartLine": 1, "EndLine": 5},
 		},
@@ -356,7 +356,7 @@ func TestAntigravityReadFileRecordsSourceMarkerOnlyOnSuccess(t *testing.T) {
 	if err := json.Unmarshal(body, &record); err != nil {
 		t.Fatalf("unmarshal source read marker: %v", err)
 	}
-	if record.Path != srcRel || record.StartLine != 1 || record.NumLines != 5 || record.TotalLines != 6 || record.ToolUseID != "tc-src-ok" {
+	if record.Path != srcRel || record.StartLine != 1 || record.NumLines != 5 || record.TotalLines != 6 || record.ToolUseID != "call-src-ok" {
 		t.Fatalf("unexpected sourceRead record: %+v", record)
 	}
 
@@ -367,7 +367,7 @@ func TestAntigravityReadFileRecordsSourceMarkerOnlyOnSuccess(t *testing.T) {
 		"hookEventName":  "PreToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-spec-after",
+			"id":   "call-spec-after",
 			"name": "write_file",
 			"args": map[string]any{"Path": specAbs, "Content": specBody},
 		},
@@ -407,7 +407,7 @@ func TestAntigravityWriteFileAppendPreservesExistingTextAndPassesWeakening(t *te
 			"hookEventName":  "PostToolUse",
 			"cwd":            root,
 			"toolCall": map[string]any{
-				"id":   "tc-app-read-" + string(rune('a'+idx)),
+				"id":   "call-app-read-" + string(rune('a'+idx)),
 				"name": "read_file",
 				"args": map[string]any{"Path": filepath.Join(root, filepath.FromSlash(doc))},
 			},
@@ -421,14 +421,14 @@ func TestAntigravityWriteFileAppendPreservesExistingTextAndPassesWeakening(t *te
 	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", "")
 	prePayload := translateAntigravityPayload(&antigravityPayload{
 		ConversationID: convID, WorkspacePaths: []string{root}, HookEventName: agEventPreToolUse, Cwd: root,
-		ToolCall: &antigravityToolCall{ID: "tc-a1", Name: "write_file", Args: map[string]any{"Path": abs, "Content": appended, "Append": true}},
+		ToolCall: &antigravityToolCall{ID: "call-a1", Name: "write_file", Args: map[string]any{"Path": abs, "Content": appended, "Append": true}},
 	}, root)
 	if got := stringInput(prePayload.ToolInput, "content"); got != existing+appended {
 		t.Fatalf("PreToolUse Append content = %q, want %q", got, existing+appended)
 	}
 	postPayload := translateAntigravityPayload(&antigravityPayload{
 		ConversationID: convID, WorkspacePaths: []string{root}, HookEventName: agEventPostToolUse, Cwd: root,
-		ToolCall: &antigravityToolCall{ID: "tc-a2", Name: "write_file", Args: map[string]any{"Path": abs, "Content": appended, "Append": true}},
+		ToolCall: &antigravityToolCall{ID: "call-a2", Name: "write_file", Args: map[string]any{"Path": abs, "Content": appended, "Append": true}},
 	}, root)
 	if got := stringInput(postPayload.ToolInput, "content"); got != appended {
 		t.Fatalf("PostToolUse Append content = %q, want %q", got, appended)
@@ -441,7 +441,7 @@ func TestAntigravityWriteFileAppendPreservesExistingTextAndPassesWeakening(t *te
 		"hookEventName":  "PreToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-overwrite-weaken",
+			"id":   "call-overwrite-weaken",
 			"name": "write_file",
 			"args": map[string]any{"Path": abs, "Content": "package sample\nimport \"testing\"\n" + appended, "Append": false},
 		},
@@ -457,7 +457,7 @@ func TestAntigravityWriteFileAppendPreservesExistingTextAndPassesWeakening(t *te
 		"hookEventName":  "PreToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-append-ok",
+			"id":   "call-append-ok",
 			"name": "write_file",
 			"args": map[string]any{"Path": abs, "Content": appended, "Append": true},
 		},
@@ -555,7 +555,7 @@ func TestAntigravitySubagentRunCommandIdentityAndHeavyGuard(t *testing.T) {
 		"hookEventName":  "PreToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-sub-1",
+			"id":   "call-sub-1",
 			"name": "run_command",
 			"args": map[string]any{"CommandLine": "./le help"},
 		},
@@ -575,7 +575,7 @@ func TestAntigravitySubagentRunCommandIdentityAndHeavyGuard(t *testing.T) {
 		"hookEventName":  "PreToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-sub-reader",
+			"id":   "call-sub-reader",
 			"name": "run_command",
 			"args": map[string]any{"CommandLine": "grep ANTIGRAVITY_CONVERSATION_ID internal/le/le/path/known_session.go"},
 		},
@@ -597,7 +597,7 @@ func TestAntigravitySubagentRunCommandIdentityAndHeavyGuard(t *testing.T) {
 			"hookEventName":  "PreToolUse",
 			"cwd":            root,
 			"toolCall": map[string]any{
-				"id":   "tc-sub-spoof",
+				"id":   "call-sub-spoof",
 				"name": "run_command",
 				"args": map[string]any{"CommandLine": spoofCmd},
 			},
@@ -614,7 +614,7 @@ func TestAntigravitySubagentRunCommandIdentityAndHeavyGuard(t *testing.T) {
 		"hookEventName":  "PreToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-sub-2",
+			"id":   "call-sub-2",
 			"name": "run_command",
 			"args": map[string]any{"CommandLine": "go test ./..."},
 		},
@@ -656,7 +656,7 @@ func TestAntigravitySubagentIdentityFailsClosedOnMalformedOrUnsafeIDs(t *testing
 				"hookEventName":  "PreToolUse",
 				"cwd":            root,
 				"toolCall": map[string]any{
-					"id":   "tc-failclosed",
+					"id":   "call-failclosed",
 					"name": "run_command",
 					"args": map[string]any{"CommandLine": "./le help"},
 				},
@@ -691,7 +691,7 @@ func TestAntigravitySubagentIdentityFailsClosedOnMalformedOrUnsafeIDs(t *testing
 				"hookEventName":  "PreToolUse",
 				"cwd":            root,
 				"toolCall": map[string]any{
-					"id":   "tc-main-meta",
+					"id":   "call-main-meta",
 					"name": "run_command",
 					"args": map[string]any{"CommandLine": "./le help"},
 				},
@@ -790,7 +790,7 @@ func TestAntigravityReadFileByteOffsetAndByteCap(t *testing.T) {
 		"hookEventName":  "PostToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-bo-door",
+			"id":   "call-bo-door",
 			"name": "read_file",
 			"args": map[string]any{"Path": doorAbs, "ByteOffset": 10},
 		},
@@ -812,7 +812,7 @@ func TestAntigravityReadFileByteOffsetAndByteCap(t *testing.T) {
 		"hookEventName":  "PostToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-bo-src",
+			"id":   "call-bo-src",
 			"name": "read_file",
 			"args": map[string]any{"Path": srcAbs, "ByteOffset": 5},
 		},
@@ -834,7 +834,7 @@ func TestAntigravityReadFileByteOffsetAndByteCap(t *testing.T) {
 		"hookEventName":  "PostToolUse",
 		"cwd":            hugeLineRoot,
 		"toolCall": map[string]any{
-			"id":   "tc-huge1",
+			"id":   "call-huge1",
 			"name": "read_file",
 			"args": map[string]any{"Path": filepath.Join(hugeLineRoot, "ai", "doors", "system.md")},
 		},
@@ -858,7 +858,7 @@ func TestAntigravityReadFileByteOffsetAndByteCap(t *testing.T) {
 		"hookEventName":  "PostToolUse",
 		"cwd":            byteCapRoot,
 		"toolCall": map[string]any{
-			"id":   "tc-bytecap",
+			"id":   "call-bytecap",
 			"name": "read_file",
 			"args": map[string]any{"Path": filepath.Join(byteCapRoot, "ai", "doors", "system.md")},
 		},
@@ -891,7 +891,7 @@ func TestAntigravityRelativePathWithSubdirectoryCwd(t *testing.T) {
 		"hookEventName":  "PostToolUse",
 		"cwd":            subDir,
 		"toolCall": map[string]any{
-			"id":   "tc-rel-read",
+			"id":   "call-rel-read",
 			"name": "read_file",
 			"args": map[string]any{"Path": "producer.go"},
 		},
@@ -912,7 +912,7 @@ func TestAntigravityRelativePathWithSubdirectoryCwd(t *testing.T) {
 		"hookEventName":  "PreToolUse",
 		"cwd":            subDir,
 		"toolCall": map[string]any{
-			"id":   "tc-rel-write",
+			"id":   "call-rel-write",
 			"name": "write_file",
 			"args": map[string]any{"Path": "new_file.go", "Content": "package sample\n"},
 		},
@@ -960,7 +960,7 @@ func TestAntigravitySessionIDReadCapWorkspaceAndFailOpen(t *testing.T) {
 		"hookEventName":  "PostToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-cap",
+			"id":   "call-cap",
 			"name": "read_file",
 			"args": map[string]any{"Path": doorAbs},
 		},
@@ -985,7 +985,7 @@ func TestAntigravitySessionIDReadCapWorkspaceAndFailOpen(t *testing.T) {
 		"cwd":            root,
 		"error":          "agent failed",
 		"toolCall": map[string]any{
-			"id":   "tc-spawn-fail",
+			"id":   "call-spawn-fail",
 			"name": "invoke_subagent",
 			"args": map[string]any{"Agent": "ze-read"},
 		},
@@ -1003,7 +1003,7 @@ func TestAntigravitySessionIDReadCapWorkspaceAndFailOpen(t *testing.T) {
 		"hookEventName":  "PostToolUse",
 		"cwd":            root,
 		"toolCall": map[string]any{
-			"id":   "tc-spawn",
+			"id":   "call-spawn",
 			"name": "invoke_subagent",
 			"args": map[string]any{"Agent": "ze-read"},
 		},

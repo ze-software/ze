@@ -28,14 +28,14 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:         codeDoctorFlowexportConntrackKernelUnavailable,
-		Title:        "flow-export conntrack netlink kernel support unavailable",
-		Description:  "flow-export conntrack export is enabled on the kernel backend, and the kernel lacks conntrack netlink support (CONFIG_NF_CT_NETLINK: nf_conntrack, nf_conntrack_netlink). This is an ERROR: the daemon refuses to start. Remedy: load nf_conntrack and nf_conntrack_netlink or run Ze's runtime kernel.",
+		Title:        "flow-export conntrack netlink protocol support unavailable",
+		Description:  "flow-export conntrack export is enabled on the kernel backend, and the kernel lacks conntrack netlink protocol support (CONFIG_NF_CT_NETLINK: nf_conntrack, nf_conntrack_netlink). This is an ERROR: the daemon refuses to start. Remedy: load nf_conntrack and nf_conntrack_netlink or run Ze's runtime kernel.",
 		Examples:     []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorFlowexportConntrackKernelUnavailable},
 		RelatedCodes: []string{codeDoctorFlowexportConntrackKernelUnknown},
 	},
 	{
 		Code:         codeDoctorFlowexportConntrackKernelUnknown,
-		Title:        "flow-export conntrack netlink kernel support could not be determined",
+		Title:        "flow-export conntrack netlink protocol support could not be determined",
 		Description:  "flow-export conntrack export is enabled and the probe for CONFIG_NF_CT_NETLINK gave no verdict because the kernel module and config sources could not be read. This is a WARNING; the message carries the reason.",
 		Examples:     []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorFlowexportConntrackKernelUnknown},
 		RelatedCodes: []string{codeDoctorFlowexportConntrackKernelUnavailable},

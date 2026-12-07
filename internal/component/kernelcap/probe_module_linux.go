@@ -3,7 +3,7 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- the kernel capability tier
 // Overview: probe.go -- the shared /proc root and the test override
 // Related: modules_linux.go -- LoadedModules, the /proc/modules reader
-// Related: probe_linux.go -- the netlink and sysctl probes beside this
+// Related: probe_linux.go -- the netlink socket and sysctl probes beside this
 //
 // Module-backed capabilities (firewall flowtables, tc actions/qdiscs/filters,
 // flow sampling, conntrack helpers) need a probe that answers accurately across
