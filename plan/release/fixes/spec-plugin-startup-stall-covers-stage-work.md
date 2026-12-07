@@ -9,9 +9,9 @@
 | Release reason | The configured startup stall bound does not cover all work in the handshake it promises to bound. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | Research recorded; runtime reproduction and implementation design owed |
+| Phase | Disposition 2026-12-07: SUPERSEDED by d12b6159a4; removal is the owner's decision |
 | Handoff | - |
-| Updated | 2026-10-27 |
+| Updated | 2026-12-07 |
 
 ## Task
 
@@ -120,3 +120,44 @@ existing operator guarantee rather than weaken it to match the defect.
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `plugin-startup-barrier-deadlock.md` | 2026-10-27 | Configured tier stall timeout is inactive during unfinished stage work |
+
+## Disposition
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-07 |
+| Checked at | 66c0849ac7 |
+| Verdict | SUPERSEDED |
+| Landed by | d12b6159a4 (2026-11-16, "plugin: join initialization before dependent subsystems start"), which added `internal/component/plugin/server/startup_wire.go`; extended by 458976014d (2026-12-06) |
+| Producer | `internal/component/plugin/server/startup_wire.go` `engineStartupSink.runStartupWire`: for a tier-managed handshake it runs each stage's wire operation beside one watcher that calls `StartupCoordinator.WaitForStageInactivity` with the plugin's stall value, cancels the operation with the stall error as its cause, and is joined before the call returns |
+| Coverage of stage work | `internal/component/plugin/server/startup_driver.go` `runStartupHandshake` passes every wait on the plugin through `runStartupWire`: the Stage 1, 3 and 5 reads (`readStartupStage`, `readStartupStageServing`), the configure delivery and the registry delivery |
+| AC-1 | `readStartupStage` under the watcher; `TestStartupWireWaitRejectsStalledTier` (a one-plugin tier whose first operation never ends fails with "no plugin progress") |
+| AC-2 | `runStartupWire` around `deliverConfig` and `deliverRegistry`, and around `readStartupStageServing`. The watcher's cause is returned even though `deliverRegistry` itself returns no error |
+| AC-3 | Each member's operation has its own watcher over the tier's shared `lastProgress`, so no member needs to be at a barrier |
+| AC-4 | `waitForStageProgress` re-reads `lastProgress` at each expiry and `StageComplete` ignores a repeated completion; `TestStartupWireWaitTracksTierProgress` |
+| AC-5 | `runStartupWire` takes the per-plugin `StageTimeout`, else `stageTimeoutFromEnv`, else `ConfigureStall` for the configure stage: the same order `startupStageStall` gives the barrier. Each member is judged by its own value, as at the barrier |
+| AC-6 | The watcher returns nil once the tier reached the next stage; `runStartupWire` cancels and joins it on every return; a failed handshake takes the existing path (`handleProcessStartupWithinTier` records the cause and fails the tier, `runPluginPhaseWithin` rolls back) |
+| AC-7 | Never applicable: the native fixture it depends on was not written |
+| Pages | `docs/architecture/api/process-protocol.md`, "Timeout" paragraph, names the wire inactivity watcher; `docs/guide/plugins.md` states that a wedged tier trips within one timeout of the last progress |
+| What would overturn it | A plugin that withholds a stage request or a callback answer in a real startup tier and is not failed within its stall value of the tier's last progress |
+
+The defect this spec records was that the stall bound was enforced only by a
+plugin waiting at a barrier, so a tier whose every member was inside unfinished
+stage work had no bound but the daemon's 30-second startup wait. That is no
+longer true at HEAD. Three weeks after the skeleton was written, the work that
+joined plugin initialization to startup gave every wait on the plugin its own
+inactivity watcher, built on the coordinator's existing progress accounting,
+which is the design this spec's step 3 asked for. Each acceptance criterion is
+delivered by the functions named above, read at HEAD.
+
+What the landed work does not carry is this spec's functional proof: a
+registered native fixture that withholds a startup message over the real SDK
+and IPC path, and its red-then-green run. The proof at HEAD is two server
+tests that call `runStartupWire` with an operation that never ends. Closing
+this spec drops that fixture and nothing else. It would prove how fast a
+wedged plugin is failed, which is behaviour on plugin failure:
+`ai/META-DECISIONS.md`, "Goal and scope", spends no first-release work on it.
+
+No design was written. Removing the spec, and marking the journal row fixed
+with d12b6159a4, are the owner's decision (`ai/skills/ze-disposition.md`,
+"Record the verdict").
