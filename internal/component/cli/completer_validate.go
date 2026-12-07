@@ -15,6 +15,12 @@ import (
 
 var errNoSchemaLoaded = errors.New("no schema loaded")
 
+// IsConfigFalse reports whether any node in path has config false set.
+// YANG config false is inherited: if a container is config false, all children are too.
+func (c *Completer) IsConfigFalse(path []string) bool {
+	return c.isConfigFalse(path)
+}
+
 // isConfigFalse checks if any node in the path has config false set.
 // YANG config false is inherited: if a container is config false, all children are too.
 func (c *Completer) isConfigFalse(path []string) bool {
@@ -29,6 +35,13 @@ func (c *Completer) isConfigFalse(path []string) bool {
 		}
 	}
 	return false
+}
+
+// ValidateTokenPath walks the full token path (including list key values) against the schema.
+// Unlike getEntry (which skips list keys silently), this enforces that every list has a key value.
+// Returns an error naming the first invalid token; nil when the whole path is valid.
+func (c *Completer) ValidateTokenPath(tokens []string) error {
+	return c.validateTokenPath(tokens)
 }
 
 // validateTokenPath walks the full token path (including list key values) against the schema.

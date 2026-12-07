@@ -12,10 +12,13 @@ import (
 
 	editor "github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+const suppliedSetHelp = "ze show config supplied set help"
 
 func dataSet(args command.ValidatedArgs) command.LocalAnswer {
 	return fileToolAnswer(args, "show config set", fileSet)
@@ -206,6 +209,70 @@ func applyConfigSet(ed *editor.Editor, tokens []string) *opererr.Error {
 		return opererr.Wrap(err, "the configuration schema could not be loaded",
 			"No configuration was changed. Inspect the available schema before retrying.", "ze schema list")
 	}
+	entry, address, isEntry, err := ed.ListEntryCreateTarget(tokens)
+	if err != nil {
+		refusal := err
+		if valErr, ok := errors.AsType[*configyang.ValidationError](err); ok {
+			if valErr.HoldsOperatorError() {
+				display := slices.Clone(tokens)
+				display[len(display)-1] = ed.DisplayValueAtPath(path, value)
+				var placeholders []int
+				if display[len(display)-1] != value {
+					placeholders = append(placeholders, len(display)-1)
+				}
+				refusal = editor.FramedWordRefusal(err, formSet, nil, display, len(valErr.Segments()), nil, placeholders...)
+			}
+		}
+		return configSetRefusal(ed, path, value, refusal)
+	}
+	if isEntry {
+		if err := completer.ValidateTokenPath(tokens); err != nil {
+			return opererr.New(err.Error(),
+				"The path does not satisfy the configuration schema; the source was not changed.",
+				suppliedSetHelp)
+		}
+		if completer.IsConfigFalse(tokens) {
+			return opererr.New("path "+config.FormatEditPath(tokens)+" is read-only (config false)",
+				"Read-only state cannot be modified; the source was not changed.",
+				suppliedSetHelp)
+		}
+		if err := ed.EnsureListEntry(entry.ParentPath, entry.ListName, address); err != nil {
+			refusal := editor.FramedKeyRefusal(err, formSet, nil, tokens, nil)
+			return configSetRefusal(ed, path, value, refusal)
+		}
+		return nil
+	}
+	if ed.IsListKeyLeafPath(path) {
+		containerPath := path[:len(path)-1]
+		listName := containerPath[len(containerPath)-1]
+		listParent := containerPath[:len(containerPath)-1]
+		if len(listParent) > 0 {
+			if err := completer.ValidateTokenPath(listParent); err != nil {
+				return opererr.New(err.Error(),
+					"The path does not satisfy the configuration schema; the source was not changed.",
+					suppliedSetHelp)
+			}
+		}
+		if completer.IsConfigFalse(path) {
+			return opererr.New("path "+config.FormatEditPath(path)+" is read-only (config false)",
+				"Read-only state cannot be modified; the source was not changed.",
+				suppliedSetHelp)
+		}
+		if err := ed.EnsureListEntry(listParent, listName, []string{value}); err != nil {
+			refusal := err
+			if valErr, ok := errors.AsType[*configyang.ValidationError](err); ok {
+				if valErr.HoldsOperatorError() {
+					if len(valErr.Segments()) <= len(containerPath) {
+						refusal = editor.FramedKeyRefusal(err, formSet, nil, tokens, nil)
+					} else {
+						refusal = editor.FramedSetRefusal(err, nil, tokens, nil)
+					}
+				}
+			}
+			return configSetRefusal(ed, path, value, refusal)
+		}
+		return nil
+	}
 	if err := completer.ValidateValueAtPath(path, value); err != nil {
 		if native, found := errors.AsType[*opererr.Error](err); found {
 			// The validator already owns all three refusal parts. Mask each
@@ -217,7 +284,7 @@ func applyConfigSet(ed *editor.Editor, tokens []string) *opererr.Error {
 		}
 		return opererr.New(ed.DisplayMessageAtPath(path, err.Error(), value),
 			"The value does not satisfy the configuration schema; the source was not changed.",
-			"ze show config supplied set help")
+			suppliedSetHelp)
 	}
 	if err := ed.SetValue(path[:len(path)-1], path[len(path)-1], value); err != nil {
 		display := slices.Clone(tokens)
@@ -226,32 +293,38 @@ func applyConfigSet(ed *editor.Editor, tokens []string) *opererr.Error {
 		if display[len(display)-1] != value {
 			placeholders = append(placeholders, len(display)-1)
 		}
-		refusal := editor.FramedKeyRefusal(err, "set", nil, display, nil, placeholders...)
-		var native *opererr.Error
-		var prefix textbuf.Buffer
-		switch failure := refusal.(type) { //nolint:errorlint // Only direct native and schema-owned value refusals may supply their parts.
-		case *opererr.Error:
-			native = failure
-		case *configyang.ValidationError:
-			native, _ = failure.Unwrap().(*opererr.Error) //nolint:errorlint // This schema wrapper holds its direct native refusal, or none.
-			if failure.LineNumber > 0 {
-				prefix.Str("line ").Int(int64(failure.LineNumber)).Str(": ")
-			}
-		}
-		if native != nil {
-			why := native.Why()
-			if cause := native.Unwrap(); cause != nil {
-				why += ": " + cause.Error()
-			}
-			return opererr.New(
-				ed.DisplayMessageAtPath(path, prefix.Str(native.Problem()).String(), value),
-				ed.DisplayMessageAtPath(path, why, value),
-				ed.DisplayMessageAtPath(path, native.Fix(), value))
-		}
-		return opererr.New(ed.DisplayMessageAtPath(path, refusal.Error(), value),
-			"The setting was refused; no successful change was confirmed.", "ze show config supplied set help")
+		refusal := editor.FramedKeyRefusal(err, formSet, nil, display, nil, placeholders...)
+		return configSetRefusal(ed, path, value, refusal)
 	}
 	return nil
+}
+
+// configSetRefusal turns an editor refusal into a masked operator error for
+// offline and supplied set paths.
+func configSetRefusal(ed *editor.Editor, path []string, value string, refusal error) *opererr.Error {
+	var native *opererr.Error
+	var prefix textbuf.Buffer
+	switch failure := refusal.(type) { //nolint:errorlint // Only direct native and schema-owned value refusals may supply their parts.
+	case *opererr.Error:
+		native = failure
+	case *configyang.ValidationError:
+		native, _ = failure.Unwrap().(*opererr.Error) //nolint:errorlint // This schema wrapper holds its direct native refusal, or none.
+		if failure.LineNumber > 0 {
+			prefix.Str("line ").Int(int64(failure.LineNumber)).Str(": ")
+		}
+	}
+	if native != nil {
+		why := native.Why()
+		if cause := native.Unwrap(); cause != nil {
+			why += ": " + cause.Error()
+		}
+		return opererr.New(
+			ed.DisplayMessageAtPath(path, prefix.Str(native.Problem()).String(), value),
+			ed.DisplayMessageAtPath(path, why, value),
+			ed.DisplayMessageAtPath(path, native.Fix(), value))
+	}
+	return opererr.New(ed.DisplayMessageAtPath(path, refusal.Error(), value),
+		"The setting was refused; no successful change was confirmed.", suppliedSetHelp)
 }
 
 func applyConfigActivation(ed *editor.Editor, path []string, activate bool) (string, *opererr.Error) {

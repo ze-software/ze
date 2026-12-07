@@ -610,6 +610,38 @@ func unknownSettingError(parent []string, name string, level schemaGetter) error
 	return errors.New(b.String())
 }
 
+// ListEntryCreateTarget reports whether fullPath addresses a keyed list entry
+// to create directly (`set <list> <key>` or a multi-leaf-key address), and
+// returns its target and address tokens. A path ending at a keyless list, or
+// at a list's own key leaf keyword with no value (`set ospf redistribute source`),
+// returns ok=false so callers refuse it as a missing key rather than creating
+// an entry named after the key leaf. An invalid multi-leaf address returns an error.
+func (e *Editor) ListEntryCreateTarget(fullPath []string) (entry config.ListEntryTarget, address []string, ok bool, err error) {
+	entry, endsAtEntry, err := config.WalkListEntryPath(e.schema, fullPath)
+	if err != nil {
+		return entry, nil, false, err
+	}
+	if !endsAtEntry {
+		return entry, nil, false, nil
+	}
+	if entry.End != len(fullPath) {
+		return entry, nil, false, nil
+	}
+	if entry.Node.KeyName == "" {
+		return entry, nil, false, nil
+	}
+	if e.isListKeyLeafPath(fullPath) {
+		return entry, nil, false, nil
+	}
+	return entry, fullPath[len(entry.ParentPath)+1:], true, nil
+}
+
+// IsListKeyLeafPath reports whether the last two path elements are a list name
+// and its first key leaf keyword. Uses the config schema which flattens choice/case.
+func (e *Editor) IsListKeyLeafPath(path []string) bool {
+	return e.isListKeyLeafPath(path)
+}
+
 // isListKeyLeafPath checks if the last two path elements are a list name
 // and its first key leaf keyword. Uses the config schema which flattens choice/case.
 func (e *Editor) isListKeyLeafPath(path []string) bool {
@@ -649,6 +681,13 @@ func (e *Editor) isListKeyLeafPath(path []string) bool {
 	// creates entry X. The other key leaves of a multi-leaf key are
 	// addressed as pairs after it, never named on their own here.
 	return listNode.FirstKeyLeafName() == keyLeafName
+}
+
+// EnsureListEntry creates the list entry an address names if it does not
+// already exist; address is the entry's address as path tokens (the first
+// key value, then `name value` for each other key leaf it names).
+func (e *Editor) EnsureListEntry(parentPath []string, listName string, address []string) error {
+	return e.ensureListEntry(parentPath, listName, address)
 }
 
 // ensureListEntry creates the list entry an address names if it does not

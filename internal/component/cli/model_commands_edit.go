@@ -12,6 +12,8 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+const errReadOnlyPathFormat = "path %s is read-only (config false)"
+
 var (
 	errUsageSetPathValue                      = errors.New("usage: set <path> <value>")
 	errUsageDeletePath                        = errors.New("usage: delete <path>")
@@ -33,11 +35,14 @@ func (m *Model) cmdSet(args []string) (commandResult, error) {
 	fullPath = append(fullPath, args...)
 
 	// The address parse runs over every token before the value is split
-	// off: `... fe80::b interface zbl1` ends at the address of an entry of a
-	// multi-leaf-key list, so it creates that entry rather than setting the
-	// key leaf `interface` on entry `fe80::b`, and a key leaf given twice is
-	// refused before anything changes.
-	entry, endsAtEntry, err := config.WalkListEntryPath(m.editor.schema, fullPath)
+	// off: a path ending at a keyed list entry (`... subnet 192.168.3.0/24`
+	// or `... fe80::b interface zbl1`) creates that entry rather than
+	// splitting the key off as a leaf value, and a key leaf given twice is
+	// refused before anything changes. A path ending at a list's own key leaf
+	// keyword with no value (`... redistribute source`) falls through so it
+	// is refused as a missing key rather than creating an entry named after
+	// the key leaf.
+	entry, address, isEntry, err := m.editor.ListEntryCreateTarget(fullPath)
 	if err != nil {
 		if refusal, isValue := valueRefusal(err); isValue {
 			// The address walker judges a non-first key's value. Its path
@@ -55,8 +60,8 @@ func (m *Model) cmdSet(args []string) (commandResult, error) {
 		}
 		return commandResult{}, fmt.Errorf("set failed: %w", err)
 	}
-	if endsAtEntry && entry.End == len(fullPath) && len(entry.Address.Pairs) > 0 {
-		return m.createListEntry(entry, fullPath[len(entry.ParentPath)+1:], args)
+	if isEntry {
+		return m.createListEntry(entry, fullPath, address, args)
 	}
 
 	// A presence container or an empty leaf is complete at its final keyword.
@@ -74,7 +79,7 @@ func (m *Model) cmdSet(args []string) (commandResult, error) {
 				return commandResult{}, err
 			}
 			if m.completer.isConfigFalse(fullPath) {
-				return commandResult{}, fmt.Errorf("path %s is read-only (config false)", config.FormatEditPath(fullPath))
+				return commandResult{}, fmt.Errorf(errReadOnlyPathFormat, config.FormatEditPath(fullPath))
 			}
 			if err := m.editor.SetValue(fullPath[:len(fullPath)-1], fullPath[len(fullPath)-1], "true"); err != nil {
 				return commandResult{}, fmt.Errorf("set failed: %w", err)
@@ -104,6 +109,14 @@ func (m *Model) cmdSet(args []string) (commandResult, error) {
 	if isListKey {
 		listName := containerPath[len(containerPath)-1]
 		listParent := containerPath[:len(containerPath)-1]
+		if len(listParent) > 0 {
+			if err := m.completer.validateTokenPath(listParent); err != nil {
+				return commandResult{}, err
+			}
+		}
+		if m.completer.isConfigFalse(path) {
+			return commandResult{}, fmt.Errorf(errReadOnlyPathFormat, config.FormatEditPath(path))
+		}
 		if err := m.editor.ensureListEntry(listParent, listName, []string{value}); err != nil {
 			// The destination key is the last word typed (AC-33), but the
 			// creator can refuse an ancestor key first (AC-30).
@@ -182,9 +195,15 @@ func (m *Model) cmdSet(args []string) (commandResult, error) {
 }
 
 // createListEntry creates the entry a `set` path names by its full address
-// (a multi-leaf key's first value and pairs) and reports it. args are the
-// words typed after `set`, for the fix of a refused key.
-func (m *Model) createListEntry(entry config.ListEntryTarget, address, args []string) (commandResult, error) {
+// (a single key or a multi-leaf key's first value and pairs) and reports it.
+// args are the words typed after `set`, for the fix of a refused key.
+func (m *Model) createListEntry(entry config.ListEntryTarget, fullPath, address, args []string) (commandResult, error) {
+	if err := m.completer.validateTokenPath(fullPath); err != nil {
+		return commandResult{}, err
+	}
+	if m.completer.isConfigFalse(fullPath) {
+		return commandResult{}, fmt.Errorf(errReadOnlyPathFormat, config.FormatEditPath(fullPath))
+	}
 	if err := m.editor.ensureListEntry(entry.ParentPath, entry.ListName, address); err != nil {
 		if _, isValue := valueRefusal(err); isValue {
 			return commandResult{}, FramedKeyRefusal(err, cmdSet, m.contextPath, args, m.operatorPosition())
