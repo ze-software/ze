@@ -620,11 +620,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		// PTY shutdown and early resize messages can report zero columns.
 		m.fitPromptInput()
+		m.viewport.SetHeight(m.viewportHeight())
 		if width := max(msg.Width, 1); width != m.viewport.Width() {
 			m.viewport.SetWidth(width)
 			m.rewrapViewport()
 		}
-		m.viewport.SetHeight(max(msg.Height-10, 5))
+		m.viewport.SetYOffset(m.viewport.YOffset())
 		// Show config on first size event (startup)
 		if !m.showViewport && m.viewportContent == "" {
 			if m.hasEditor() {
@@ -1300,6 +1301,7 @@ func (m *Model) SetStartMode(mode EditorMode) {
 // Called by the SSH session after collecting warnings from the daemon.
 func (m *Model) SetLoginWarnings(warnings []LoginWarning) {
 	m.loginWarnings = warnings
+	m.syncViewportHeight()
 }
 
 // SetAuditRecorder sets the audit sink and caller metadata for config mutations.

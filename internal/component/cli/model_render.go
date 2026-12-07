@@ -373,6 +373,35 @@ func (m *Model) rootLineMapping(content, validated string) map[int]int {
 	return placed
 }
 
+// viewportTabSpaces matches lipgloss.Style's default 4-space tab expansion so
+// Hardwrap measures the same display width lipgloss renders. Without this,
+// Hardwrap counts each '\t' as width 0 while lipgloss expands it to 4 spaces
+// and wraps lines again inside viewport.View, overflowing past the viewport's
+// height into the protected bottom command zone.
+const viewportTabSpaces = "    "
+
+// bottomRows is the protected bottom zone below the scrolling viewport:
+// mode rule (1) + message area (2) + prompt (1).
+const bottomRows = 4
+
+// viewportTextReplacer normalizes carriage returns and expands tabs to
+// lipgloss.Style's default 4 spaces before Hardwrap runs. Without this:
+//   - Hardwrap counts '\t' as width 0 while lipgloss expands it to 4 spaces
+//     and wraps lines again inside viewport.View, overflowing past the
+//     viewport's height into the protected bottom command zone.
+//   - Hardwrap treats '\r' as ExecuteAction (width 0) while lipgloss's Wrap
+//     treats bare '\r' as whitespace (width 1) and a width-exact line ending
+//     in "\r\n" triggers an extra wrap before '\r'.
+var viewportTextReplacer = strings.NewReplacer(
+	"\r\n", "\n",
+	"\r", "",
+	"\t", viewportTabSpaces,
+)
+
+func wrapForViewport(content string, width int) string {
+	return xansi.Hardwrap(viewportTextReplacer.Replace(content), width, true)
+}
+
 // setViewportContent is the one place content reaches the viewport. It keeps
 // the text as given in viewportContent and hands the viewport that text
 // wrapped at the viewport's width, so a line wider than the terminal (a
@@ -385,15 +414,49 @@ func (m *Model) rootLineMapping(content, validated string) map[int]int {
 // frame on an answer of a few hundred kilobytes.
 func (m *Model) setViewportContent(content string) {
 	m.viewportContent = content
-	m.viewport.SetContent(xansi.Hardwrap(content, m.viewport.Width(), true))
+	m.viewport.SetContent(wrapForViewport(content, m.viewport.Width()))
 }
 
 // rewrapViewport wraps the current content again after the viewport's width
 // changed, keeping the scroll position where the viewport can still reach it.
 func (m *Model) rewrapViewport() {
 	y := m.viewport.YOffset()
-	m.viewport.SetContent(xansi.Hardwrap(m.viewportContent, m.viewport.Width(), true))
+	m.viewport.SetContent(wrapForViewport(m.viewportContent, m.viewport.Width()))
 	m.viewport.SetYOffset(y)
+}
+
+// loginWarningLines renders non-empty login warnings shown above the message
+// area, bounded to one screen row per line via oneRow so slice length equals
+// rendered row count. Both viewportHeight and View call this so scroll bounds,
+// rendered height and cursor row always agree.
+func (m Model) loginWarningLines() []string {
+	var warningLines []string
+	for _, w := range m.loginWarnings {
+		msg := oneRow(w.Message)
+		if msg == "" {
+			continue
+		}
+		warningLines = append(warningLines, warningLineStyle.Render("warning: "+msg))
+		if cmd := oneRow(w.Command); cmd != "" {
+			warningLines = append(warningLines, warningLineStyle.Render("  run: "+cmd))
+		}
+	}
+	return warningLines
+}
+
+// viewportHeight answers the exact row count available to the scrolling
+// viewport above the protected bottom zone (mode rule, login warnings,
+// message area and prompt). Update and View MUST both size the viewport from
+// this so scrolling bounds and rendered height never diverge.
+func (m Model) viewportHeight() int {
+	return max(m.screenHeight()-bottomRows-len(m.loginWarningLines()), 0)
+}
+
+// syncViewportHeight aligns the viewport's scroll height with the space above
+// the protected bottom zone and clamps YOffset if the viewport grew.
+func (m *Model) syncViewportHeight() {
+	m.viewport.SetHeight(m.viewportHeight())
+	m.viewport.SetYOffset(m.viewport.YOffset())
 }
 
 // setViewportText sets simple text content without line mapping.
@@ -429,11 +492,7 @@ func (m *Model) setViewportTextBottom(content string) {
 	m.viewportRecoverable = false
 	content = sanitizeForDisplay(content)
 
-	h := m.height
-	if h < 10 {
-		h = 24
-	}
-	vpHeight := max(h-3, 5)
+	vpHeight := m.viewportHeight()
 	contentLines := strings.Count(content, "\n") + 1
 	if pad := vpHeight - contentLines; pad > 0 {
 		content = strings.Repeat("\n", pad) + content
@@ -641,55 +700,45 @@ func (m Model) View() tea.View {
 	// Fit this view's input and cursor together, leaving its stored value intact.
 	m.fitPromptInput()
 
-	// Use fixed height to prevent scrolling when dropdown appears
+	// Use fixed height to prevent scrolling when dropdown appears.
 	viewHeight := m.screenHeight()
 
-	// Layout: viewport at top (filling available space), then the mode rule,
-	// the message area and the prompt at the bottom.
-	// 4 = mode rule + message area (2 lines) + prompt
-	const bottomRows = 4
-	var lines []string
+	// Layout: viewport at top, then the protected bottom zone — mode rule,
+	// login warnings, message area (2 lines) and prompt. Login warnings shrink
+	// the viewport rather than pushing the command zone off the frame.
+	warningLines := m.loginWarningLines()
+	aboveBottom := max(viewHeight-bottomRows, 0)
+	if len(warningLines) > aboveBottom {
+		warningLines = warningLines[:aboveBottom]
+	}
+	vpHeight := aboveBottom - len(warningLines)
 
-	// Viewport for scrollable content — fills all space above the bottom rows
-	if m.showViewport {
-		m.viewport.SetHeight(max(viewHeight-bottomRows, 5))
+	var lines []string
+	if m.showViewport && vpHeight > 0 {
+		m.viewport.SetHeight(vpHeight)
+		m.viewport.SetYOffset(m.viewport.YOffset())
 		vpLines := strings.Split(m.renderViewport(), "\n")
+		if len(vpLines) > vpHeight {
+			vpLines = vpLines[:vpHeight]
+		}
 		lines = append(lines, vpLines...)
 	}
 
-	// Login warnings (rendered above message area, consuming padding space)
-	var warningLines []string
-	for _, w := range m.loginWarnings {
-		if w.Message == "" {
-			continue
-		}
-		warningLines = append(warningLines, warningLineStyle.Render("warning: "+w.Message))
-		if w.Command != "" {
-			warningLines = append(warningLines, warningLineStyle.Render("  run: "+w.Command))
-		}
-	}
-
-	// Pad between viewport and bottom area
-	bottomUsed := bottomRows + len(warningLines)
-	for len(lines) < viewHeight-bottomUsed {
+	// Pad between viewport and bottom area.
+	for len(lines) < vpHeight {
 		lines = append(lines, "")
 	}
 
 	// The rule separating the content from the input area.
 	lines = append(lines, m.modeRule())
 
-	// Warning lines above message area
+	// Warning lines above message area.
 	lines = append(lines, warningLines...)
 
-	// Message area (2 lines) + prompt — always at the bottom
+	// Message area (2 lines) + prompt — always at the bottom.
 	msg1, msg2 := m.messageLines()
 	lines = append(lines, msg1, msg2, m.buildPrompt()+m.renderInputWithGhost())
 	promptLine := len(lines) - 1
-
-	// Truncate if too many lines (login warnings can push total past viewHeight)
-	if len(lines) > viewHeight {
-		lines = lines[:viewHeight]
-	}
 
 	baseView := textbuf.Join(lines, "\n")
 
@@ -716,7 +765,6 @@ func (m Model) View() tea.View {
 
 	// Hardware cursor on the prompt line so the terminal handles blink
 	// natively without re-rendering (which breaks SSH text selection).
-	// Hide cursor if the prompt was truncated (login warnings on small terminal).
 	var cursor *tea.Cursor
 	if c := m.textInput.Cursor(); c != nil && promptLine < len(lines) {
 		promptWidth := ansi.PrintableRuneWidth(m.buildPrompt())
