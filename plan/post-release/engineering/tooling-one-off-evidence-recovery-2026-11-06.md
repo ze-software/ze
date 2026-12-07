@@ -489,9 +489,9 @@ These failures remain open. No evaluator repair was part of this baseline.
 
 The reboot handoff of 2026-11-06 is superseded: the spec it served,
 `spec-tooling-one-off-defects`, closed in commit `46defccc0a` and was removed in
-`98c73556b9`, and the old record stays in git history. Its inert source-only diagnostic and
-unfinished-source assets now live in
-[tooling-one-off-reboot-assets](tooling-one-off-reboot-assets/README.md). Canonical inventory
+`98c73556b9`, and the old record stays in git history. Its inert source-only diagnostic and unfinished-source assets were saved under
+`tooling-one-off-reboot-assets/` and removed in `b97dde9cab` (git history holds
+them at `76e3714e53`). Canonical inventory
 checkpoint `6abaa27aa6` retains the Git-only evaluator and direct consumers;
 it does not close this spec or repair the six failures above.
 
