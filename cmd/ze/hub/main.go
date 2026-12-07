@@ -1454,13 +1454,14 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	})
 	defer commandregistry.SetRuntimeConfigCommit(nil)
 
-	// Enable low-overhead runtime contention sampling before eng.Start. The
-	// execution flight recorder is opt-in (environment { flight-recorder true; }
-	// or ze.flight-recorder=true) so idle and steady-state daemons do not pay
-	// runtime/trace background CPU and ring overhead by default.
+	// Enable runtime contention sampling and the execution flight recorder
+	// before eng.Start so startup panics, slow plugin deliveries, and early
+	// RPC requests observe an active recorder without racing daemon startup.
+	// Operators can disable the flight recorder via environment { flight-recorder
+	// false; } or ze.flight-recorder=false to avoid runtime/trace overhead.
 	runtime.SetMutexProfileFraction(10)
 	flightrec.SetBlockProfileRate(100_000)
-	if env.GetBool("ze.flight-recorder", false) {
+	if flightRecorderEnabled() {
 		if err := flightrec.Start(); err != nil {
 			slogutil.Logger("hub").Warn("flight recorder did not start",
 				"error", err, "code", diagnostic.CodeDoctorInternalDefect)
@@ -2218,6 +2219,13 @@ func waitLoop(stopCh, hupCh <-chan os.Signal, reloadCh chan<- os.Signal, doneCh 
 			return nil
 		}
 	}
+}
+
+// flightRecorderEnabled reports whether hub startup should start Go's execution
+// flight recorder. The default is true; setting environment { flight-recorder
+// false; } or ze.flight-recorder=false disables it.
+func flightRecorderEnabled() bool {
+	return env.GetBool("ze.flight-recorder", true)
 }
 
 func (st *standaloneTelemetry) Close() {

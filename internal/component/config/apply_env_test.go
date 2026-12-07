@@ -65,22 +65,58 @@ func TestApplyEnvConfigPprof(t *testing.T) {
 	}
 }
 
-// TestApplyEnvConfigFlightRecorder verifies `environment { flight-recorder true; }`
-// (top-level leaf under environment) lands as env var `ze.flight-recorder` and
-// defaults to false when unset.
+// TestApplyEnvConfigFlightRecorder verifies `ze.flight-recorder` registers a
+// default of true and `environment { flight-recorder false|true; }` (top-level
+// leaf under environment) plumbs into `ze.flight-recorder`.
+//
+// VALIDATES: environment/flight-recorder default true and false/true overrides.
 func TestApplyEnvConfigFlightRecorder(t *testing.T) {
 	resetEnvCache(t)
 
-	if env.GetBool("ze.flight-recorder", false) {
-		t.Fatal("ze.flight-recorder must default to false when unset")
+	foundDefault := false
+	for _, entry := range env.Entries() {
+		if entry.Key == "ze.flight-recorder" {
+			if entry.Default != configTrue {
+				t.Fatalf("ze.flight-recorder registered Default = %q, want %q", entry.Default, configTrue)
+			}
+			foundDefault = true
+			break
+		}
 	}
+	if !foundDefault {
+		t.Fatal("ze.flight-recorder must be registered in env.Entries()")
+	}
+	if got := env.Get("ze.flight-recorder"); got != "" {
+		t.Fatalf("ze.flight-recorder = %q when unset, want empty", got)
+	}
+	if !env.GetBool("ze.flight-recorder", true) {
+		t.Fatal("ze.flight-recorder must default to true when unset")
+	}
+
+	ApplyEnvConfig(map[string]map[string]string{
+		"": {"flight-recorder": "false"},
+	})
+
+	if got := env.Get("ze.flight-recorder"); got != configFalse {
+		t.Errorf("ze.flight-recorder = %q, want %q", got, configFalse)
+	}
+	if env.GetBool("ze.flight-recorder", true) {
+		t.Errorf("env.GetBool(ze.flight-recorder, true) = true after false config, want false")
+	}
+
+	resetEnvCache(t)
+	t.Setenv("ze.flight-recorder", "")
+	env.ResetCache()
 
 	ApplyEnvConfig(map[string]map[string]string{
 		"": {"flight-recorder": "true"},
 	})
 
+	if got := env.Get("ze.flight-recorder"); got != configTrue {
+		t.Errorf("ze.flight-recorder = %q, want %q", got, configTrue)
+	}
 	if !env.GetBool("ze.flight-recorder", false) {
-		t.Errorf("ze.flight-recorder = %q, want true", env.Get("ze.flight-recorder"))
+		t.Errorf("env.GetBool(ze.flight-recorder, false) = false after true config, want true")
 	}
 }
 

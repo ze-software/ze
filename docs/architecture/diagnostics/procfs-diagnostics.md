@@ -82,12 +82,12 @@ path exits.
 <!-- source: internal/component/plugin/cli/main.go -- configurePluginProfiling -->
 <!-- source: internal/core/procfs/process_linux.go -- ReadProcessInspect -->
 
-**Opt-in Go execution trace capture lives in `internal/core/flightrec`.**
-Enabled via `environment { flight-recorder true; }` (or `ze.flight-recorder=true`,
-default `false`), it wraps `runtime/trace.FlightRecorder` with a 10-second /
-4 MiB rolling window, a bounded 4-slot in-memory snapshot ring (4 MiB per
-snapshot), and a 30-second cooldown for automatic captures so pre-incident
-execution traces require no external tools or disk writes.
+**On-by-default Go execution trace capture lives in `internal/core/flightrec`.**
+Enabled by default (`environment { flight-recorder true; }`, overridable with
+`false` or `ze.flight-recorder=false`), it wraps `runtime/trace.FlightRecorder`
+with a 10-second / 4 MiB rolling window, a bounded 4-slot in-memory snapshot
+ring (4 MiB per snapshot), and a 30-second cooldown for automatic captures so
+pre-incident execution traces require no external tools or disk writes.
 <!-- source: internal/core/flightrec/flightrec.go -- Start, Stop, Status, Snapshots, SnapshotByID, CaptureAuto, CaptureNow, SetBlockProfileRate, BlockProfileRate -->
 
 **BFD raw capture is reached through a provider published in `bfd/api`, not a

@@ -465,7 +465,7 @@ Unavailable sections return `available: false` with a reason instead of failing 
 
 ## Flight Recorder
 
-When opted in with `environment { flight-recorder true; }` (or `ze.flight-recorder=true`, default `false`), Ze runs Go's execution trace flight recorder with a 10-second, 4 MiB rolling window and a 4-snapshot ring buffer. Automatic captures run under a 30-second cooldown when Ze detects recovered task panics, slow plugin deliveries, hung command handlers, or watchdog stalls.
+By default, Ze runs Go's execution trace flight recorder with a 10-second, 4 MiB rolling window and a 4-snapshot ring buffer. Disable it with `environment { flight-recorder false; }` (or `ze.flight-recorder=false`, default `true`) when you want to avoid runtime execution-trace overhead. Automatic captures run under a 30-second cooldown when Ze detects recovered task panics, slow plugin deliveries, hung command handlers, or watchdog stalls.
 
 ```
 show system trace

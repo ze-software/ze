@@ -30,7 +30,7 @@ var (
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.ssh.ephemeral", Type: env.TypeString, Description: "Start SSH on port 0, write address to this file (config edit)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.pid.file", Type: env.TypeString, Description: "PID file path written at hub startup, removed at clean shutdown"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.pprof", Type: env.TypeString, Description: "pprof HTTP server address (e.g. :6060). Empty means disabled."})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.flight-recorder", Type: env.TypeBool, Default: configFalse, Description: "Enable Go execution trace flight recorder at daemon startup"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.flight-recorder", Type: env.TypeBool, Default: configTrue, Description: "Enable Go execution trace flight recorder at daemon startup"})
 
 	// Mirror of internal/core/privilege/drop.go registration so `environment
 	// { daemon { user ...; } }` plumbing works even in builds that have not

@@ -222,13 +222,14 @@ module ze-hub-conf {
         // Consumed by cmd/ze/hub via env var `ze.flight-recorder`.
         leaf flight-recorder {
             type boolean;
-            default false;
+            default true;
             description "Ze starts Go's runtime/trace.FlightRecorder at daemon startup with a 10-second,
-                4 MiB rolling window only when this leaf is true (or ze.flight-recorder=true). The default
-                false avoids the runtime execution-trace overhead on idle and steady-state daemons while
-                keeping low-overhead mutex/block profiling and the liveness watchdog active. Ze reads the
-                leaf at startup, so a new value applies at the next daemon start.";
-            ze:help "Enable Go execution trace flight recorder at startup (ze.flight-recorder)";
+                4 MiB rolling window by default. Set this leaf to false (or ze.flight-recorder=false)
+                to disable the flight recorder and avoid runtime execution-trace overhead on idle and
+                steady-state daemons while keeping low-overhead mutex/block profiling and the liveness
+                watchdog active. The ze.flight-recorder environment variable overrides this leaf. Ze
+                reads the leaf at startup, so a new value applies at the next daemon start.";
+            ze:help "Enable Go execution trace flight recorder at startup (ze.flight-recorder).";
         }
 
         // Management hardening: the X-Ze-Version banner both HTTP servers send.

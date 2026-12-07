@@ -1,11 +1,10 @@
 # Question: Does a live ze daemon start the Go execution flight recorder at boot
-# when `environment { flight-recorder true; }` is configured and serve
-# `request system trace snapshot`, `show system trace`, and
+# by default and serve `request system trace snapshot`, `show system trace`, and
 # `show system trace id <id>` end-to-end through the YANG dispatcher?
 # Why a unit test cannot decide it: Unit tests start flightrec manually and call
 # handlers directly; only a live daemon proves cmd/ze/hub/main.go activates the
-# flight recorder at startup from `environment { flight-recorder true; }` and
-# both request and show YANG paths route cleanly over external plugin RPC framing.
+# flight recorder at startup by default and both request and show YANG paths
+# route cleanly over external plugin RPC framing.
 
 # ze-peer: accepts connection
 stdin=peer:terminator=EOF_PEER
@@ -17,10 +16,6 @@ EOF_PEER
 
 
 stdin=ze-bgp:terminator=EOF_CONF
-environment {
-	flight-recorder true;
-}
-
 bus {
 	endpoint system-trace-show-test {
 		external {
