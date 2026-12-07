@@ -113,7 +113,7 @@ The subsequent 52-root qualification executed all 52 and returned **46 PASS,
 
 - `TestRFC7311ReceivedRecursiveAIGPChangeReachesWire`: both recursion depths
   observed two identical control UPDATEs where one unchanged history was expected
-  (`rfc7311_recursive_readvertise_test.go:217`).
+  (`rfc7311_recursive_readvertise_test.go`).
 - `TestRFC7947ReceivedLoopDenialRetained`.
 - `TestRFC7947ReceivedImportFinalDenialRetained`.
 - `TestRFC7947ReceivedMixedDenialRetainsAnnouncement`.
@@ -157,7 +157,7 @@ or completion claims by this session.
 The current managed evidence directory is:
 
 ```text
-/Users/thomas/.codex/state/plugins/codex-security/scans/main/artifacts-1f914f35b697656beec292c2a10987c22625134fa9ce3b6e200e461c3b7c488c/artifacts/code-scanning-review/
+~/.codex/state/plugins/codex-security/scans/main/artifacts-1f914f35b697656beec292c2a10987c22625134fa9ce3b6e200e461c3b7c488c/artifacts/code-scanning-review/
 ```
 
 It contains `assessment.md`, `verification.json`, `dismissals.json`, the original

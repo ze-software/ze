@@ -21,7 +21,7 @@ a report. That run followed three approaches: cheaper binding and output
 construction, reuse of completed receiver queries, and an ordered method census.
 Each reduced work inside a visit, but the complete inventory still failed to
 finish. The matching binary and profiles survive outside managed scratch, as
-recorded in the [recovery record](plan/post-release/engineering/tooling-one-off-evidence-recovery-2026-11-06.md#inventory-traversal-decision).
+recorded in the [recovery record](../post-release/engineering/tooling-one-off-evidence-recovery-2026-11-06.md#inventory-traversal-decision).
 This timeout predates later correctness repairs. There is no fresh actual-root
 result establishing the current evaluator's completion or correctness.
 
@@ -62,7 +62,7 @@ answers. All nine cases passed with race instrumentation. At synthetic depth
 
 Both returned the same `Touch` method, with no external origins or uncertainty.
 Recursive, distinct-generic-binding, and diagnostic-storage-overflow controls
-also passed. The [recorded observation](plan/post-release/engineering/tooling-one-off-evidence-recovery-2026-11-06.md#inventory-traversal-decision)
+also passed. The [recorded observation](../post-release/engineering/tooling-one-off-evidence-recovery-2026-11-06.md#inventory-traversal-decision)
 contains the exact test command and retained log identity.
 
 Those structural keys omit generic substitutions, lexical bindings, and active
