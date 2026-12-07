@@ -13,17 +13,19 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
 )
 
 const optionNeedsBuildTag = "needs-build-tag"
 
-// developmentBuildTags are the tags a test may require that feature-gates.txt
-// does not declare, because no shipped build sets them: a review build names
-// them through ze.tags. Each is declared by the build constraint of the file
-// declaredIn names, and TestDevelopmentBuildTagsStayOutsideTheManifest
+// developmentBuildTags are the tags outside feature-gates.txt that a test may
+// require: opt-in and review tags no default shipped ze build sets, which a
+// run enables through ze.tags. Each is declared by the build constraint of the
+// file declaredIn names, and TestDevelopmentBuildTagsStayOutsideTheManifest
 // compares the two.
 var developmentBuildTags = []developmentBuildTag{
+	{name: "ze_fleet_ui", declaredIn: "cmd/ze/hub/register_fleet_ui.go"},
 	{name: "ze_fleet_ui_sample", declaredIn: "cmd/ze/hub/register_fleet_ui_sample.go"},
 }
 
@@ -154,24 +156,55 @@ func (dut *dutBuildTags) admit(requirements []buildTagRequirement) (string, erro
 	if dut.err != nil {
 		return "", fmt.Errorf("DUT build tags for %q: %w; rebuild the selected DUT with explicit Go -tags", dut.path, dut.err)
 	}
+	var missingPresent []string
+	var presentForbidden string
 	for _, requirement := range requirements {
 		_, present := dut.tags[requirement.name]
 		switch requirement.state {
 		case buildTagPresent:
 			if !present {
-				return fmt.Sprintf("DUT %q does not satisfy option=needs-build-tag:value=%s:state=present (tag is absent); "+
-					"build it with the tag by running the ./le test command under env ze.tags=%s",
-					dut.path, requirement.name, requirement.name), nil
+				missingPresent = append(missingPresent, requirement.name)
 			}
 		case buildTagAbsent:
 			if present {
-				return fmt.Sprintf("DUT %q does not satisfy option=needs-build-tag:value=%s:state=absent (tag is present)", dut.path, requirement.name), nil
+				if presentForbidden == "" {
+					presentForbidden = requirement.name
+				}
 			}
 		case buildTagUnspecified:
 			return "", fmt.Errorf("DUT build tags for %q: condition %q has no validated state", dut.path, requirement.name)
 		default:
 			return "", fmt.Errorf("DUT build tags for %q: condition %q has invalid state %d", dut.path, requirement.name, requirement.state)
 		}
+	}
+	if len(missingPresent) == 1 {
+		name := missingPresent[0]
+		var tb textbuf.Buffer
+		tb.Str("DUT ").Quoted(dut.path).
+			Str(" does not satisfy option=needs-build-tag:value=").Str(name).
+			Str(":state=present (tag is absent); build it with the tag by running the ./le test command under env ze.tags=").
+			Str(name)
+		return tb.String(), nil
+	}
+	if len(missingPresent) > 1 {
+		var tb textbuf.Buffer
+		tb.Str("DUT ").Quoted(dut.path).Str(" does not satisfy ")
+		for idx, name := range missingPresent {
+			if idx > 0 {
+				tb.Str(", ")
+			}
+			tb.Str("option=needs-build-tag:value=").Str(name).Str(":state=present")
+		}
+		tb.Str(" (tags are absent); build it with the tags by running the ./le test command under env ze.tags=").
+			Join(missingPresent, ",")
+		return tb.String(), nil
+	}
+	if presentForbidden != "" {
+		var tb textbuf.Buffer
+		tb.Str("DUT ").Quoted(dut.path).
+			Str(" does not satisfy option=needs-build-tag:value=").Str(presentForbidden).
+			Str(":state=absent (tag is present)")
+		return tb.String(), nil
 	}
 	return "", nil
 }

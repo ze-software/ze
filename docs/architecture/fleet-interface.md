@@ -19,6 +19,7 @@ markup, reading a sample estate. No page acts on a real estate yet.
 | When a critical alarm becomes visible again after its cause clears, show its toast to an authorized viewer of the affected device. Thomas selected “Show the critical toast”. | Sending that toast outside the authorized view or silently suppressing the critical alarm's return within that view | plan/post-release/features/spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md | 2026-11-25 |
 | For Force complete on a staged rollout, Thomas chose “Leave unstarted devices on their prior version”. | Releasing the pending configuration to an unstarted batch when an operator force-completes a rollout | plan/post-release/features/spec-fleet-5-staged-rollout.md | 2026-11-25 |
 | Thomas chose “Add the device Alarms tab”. The post-release device page offers the same authorized alarm rows as the device filter on the estate or group Alarms tab. | Restricting the Alarms tab to estates and groups in the operational fleet interface | plan/post-release/features/spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md | 2026-11-25 |
+| Do not build the fleet interface in ze by default; build it in zem (and zem-demo), keeping ze_fleet_ui as an opt-in build tag that can be turned on. | Listing ze_fleet_ui in feature-gates.txt or linking internal/component/web/fleetui into default shipped ze builds | ai/META-DECISIONS.md "Goal and scope" | 2026-12-07 |
 
 ## The package
 
@@ -614,8 +615,10 @@ and its portal entry is not registered.
 The portal entry, `Fleet`, rides the shell route and opens `/fleet/` directly,
 because the interface has its own shell and the server forbids framing a page.
 
-So a build that links the package and no source serves no fleet route and
-lists no fleet entry. That is every shipped build today.
+A default `ze` build does not link `internal/component/web/fleetui` at all. A
+build that sets `ze_fleet_ui` and no source (`./zem` today, or an opt-in `ze`
+build with `ze_fleet_ui`) links the package and serves no fleet route and lists
+no fleet entry.
 <!-- source: internal/component/web/fleetui/register.go -- init, fleetRoute, mustRegisterRoute, NewRoutes, sourceRegistered, stepperRegistered, stepperOf -->
 <!-- source: internal/component/web/fleetui/register_device_pages.go -- the console route -->
 <!-- source: internal/component/web/auth.go -- AccountMiddleware -->
@@ -626,25 +629,31 @@ lists no fleet entry. That is every shipped build today.
 
 | Tag | In `feature-gates.txt` | Links | Set by |
 |-----|------------------------|-------|--------|
-| `ze_fleet_ui` | Yes | `internal/component/web/fleetui`, through `cmd/ze/hub/register_fleet_ui.go` (`//go:build ze_web && ze_fleet_ui`) | Every standard build, like every gate |
+| `ze_fleet_ui` | No | `internal/component/web/fleetui`, through `cmd/ze/hub/register_fleet_ui.go` (`//go:build ze_web && ze_fleet_ui`) | `./zem`, `./zem-demo`, or an opt-in `-tags` build of `ze` |
 | `ze_fleet_ui_sample` | No | `internal/component/web/fleetui/sample/register`, and through it the sample, by `cmd/ze/hub/register_fleet_ui_sample.go` (`//go:build ze_web && ze_fleet_ui && ze_fleet_ui_sample`) | A review build only, such as `./zem-demo` |
 
-`ze_fleet_ui` is a dependent gate: the package nests under the web package, so
-it exists only in a `ze_web` build. Neither package carries a source build
-tag. The tagged blank import in the hub is the gate, and
+Both tags stay outside `feature-gates.txt` because every manifest tag is set by
+every shipped `ze` build. The fleet interface is off by default in `ze`, set by
+`./zem` and `./zem-demo`, and available as an opt-in `-tags` option on `ze`
+alongside `ze_web`. `ze_fleet_ui` is a dependent tag: the package nests under
+the web package, so it exists only in a `ze_web` build. Neither package carries
+a source build tag. The tagged blank import in the hub is the gate, and
 `docs/architecture/plugin/feature-gates.md`, "Dependent gates and dependent
 files", states why.
 
-The sample tag is outside the manifest because every manifest tag is set by
-every shipped build, and sample data in a shipped build would be shown as a
-real estate. `TestShippedZeLinksNoFleetSample` lists the dependencies of every
-shipped flavor and refuses the sample package and its registration. le links
-the sample package, never its registration, to record the pages: le is
-development tooling, and no shipped `ze` links le.
-<!-- source: feature-gates.txt -- the ze_fleet_ui row -->
+The sample tag stays outside the manifest for a second reason: sample data in a
+shipped build would be shown as a real estate. `TestShippedZeLinksNoFleetSample`
+lists the dependencies of every shipped flavor and refuses
+`internal/component/web/fleetui` as well as both sample packages;
+`TestFleetUITagLinksFleetUIWithoutSample` proves opting into `ze_fleet_ui` links
+the fleet interface without pulling in the sample estate. le links the fleet and
+sample packages directly under `ze_web`, never `sample/register`, to record the
+pages: le is development tooling, and no shipped `ze` links le.
+<!-- source: feature-gates.txt -- comment on ze_fleet_ui and ze_fleet_ui_sample -->
 <!-- source: cmd/ze/hub/register_fleet_ui.go -- the tagged blank import -->
 <!-- source: cmd/ze/hub/register_fleet_ui_sample.go -- the tagged blank import -->
-<!-- source: cmd/ze/fleet_sample_absent_test.go -- TestShippedZeLinksNoFleetSample -->
+<!-- source: cmd/ze/fleet_sample_absent_test.go -- TestShippedZeLinksNoFleetSample, TestFleetUITagLinksFleetUIWithoutSample -->
+<!-- source: internal/le/site/fleetdemo/render.go -- recordTour -->
 
 ## Building and starting the fleet manager: `./zem` and `./zem-demo`
 

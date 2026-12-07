@@ -1,7 +1,10 @@
-// VALIDATES: AC-8 -- no shipped build links the fleet interface's sample data
-// source, and the tag that links it does link it.
-// PREVENTS: sample data reaching a shipped binary, where the fleet pages would
-// show it as a real estate.
+// VALIDATES: AC-8 and owner decision -- no default shipped ze build links the
+// fleet interface or its sample data source, opting into ze_fleet_ui links the
+// fleet interface without the sample, and adding ze_fleet_ui_sample links the
+// sample too.
+// PREVENTS: the fleet interface or sample data reaching a default shipped ze
+// binary, or opt-in ze_fleet_ui builds losing the ability to link the fleet
+// interface.
 package main
 
 import (
@@ -10,11 +13,13 @@ import (
 )
 
 const (
-	fleetUIImport     = "github.com/ze-software/ze/internal/component/web/fleetui"
+	webImport         = "github.com/ze-software/ze/internal/component/web"
+	fleetUIImport     = webImport + "/fleetui"
 	fleetSampleImport = fleetUIImport + "/sample"
 	// fleetSampleRegister is the registration of the sample, the package the
 	// hub's tagged import names. It links the sample package itself.
 	fleetSampleRegister = fleetSampleImport + "/register"
+	fleetUITag          = "ze_fleet_ui"
 	fleetSampleTag      = "ze_fleet_ui_sample"
 )
 
@@ -23,54 +28,86 @@ const (
 var fleetSamplePackages = []string{fleetSampleImport, fleetSampleRegister}
 
 // TestShippedZeLinksNoFleetSample lists the dependencies of every shipped
-// build flavor and refuses the sample package and its registration in each. The flavors are the
-// ones TestNormalZeLinksNoInternalLe reads, so a new flavor joins the check
-// without an edit here.
+// build flavor and refuses the fleet interface, the sample package, and the
+// sample registration in each. The flavors are the ones
+// TestNormalZeLinksNoInternalLe reads, so a new flavor joins the check without
+// an edit here.
 //
-// At least one flavor must link the fleet package itself. Without that, the
-// listing never reached the hub's fleet import, and the absence of the sample
-// package beside it would prove nothing.
+// At least one flavor must link the web package itself. Without that, the
+// listing never reached the hub's web imports, and the absence of the fleet
+// packages beside it would prove nothing.
 func TestShippedZeLinksNoFleetSample(t *testing.T) {
 	root := personalityRepoRoot(t)
 	featureTags := personalityFeatureTags(t, root)
-	if slices.Contains(featureTags, fleetSampleTag) {
-		t.Fatalf("feature-gates.txt declares %s, so every shipped build would set it", fleetSampleTag)
+	for _, forbidden := range []string{fleetUITag, fleetSampleTag} {
+		if slices.Contains(featureTags, forbidden) {
+			t.Fatalf("feature-gates.txt declares %s, so every shipped build would set it", forbidden)
+		}
 	}
 
-	fleetLinked := false
+	webLinked := false
 	for name, tags := range shippedFlavors(t, root) {
 		deps := personalityDeps(t, root, slices.Concat(tags, featureTags))
+		if slices.Contains(deps, fleetUIImport) {
+			t.Errorf("the %s flavor (%v) links the fleet interface package %s", name, tags, fleetUIImport)
+		}
 		for _, sample := range fleetSamplePackages {
 			if slices.Contains(deps, sample) {
 				t.Errorf("the %s flavor (%v) links the sample package %s", name, tags, sample)
 			}
 		}
-		if slices.Contains(deps, fleetUIImport) {
-			fleetLinked = true
+		if slices.Contains(deps, webImport) {
+			webLinked = true
 		}
 	}
-	if !fleetLinked {
-		t.Fatalf("no shipped flavor links %s, so the sample check read nothing", fleetUIImport)
+	if !webLinked {
+		t.Fatalf("no shipped flavor links %s, so the fleet check read nothing", webImport)
 	}
 }
 
 // TestFleetSampleTagLinksTheSample lists the dependencies of the distro
-// flavor with the sample tag added, which is a review build.
-// TestZemDemoLinksOnlyItsOwnGates (zem_test.go) covers ./zem-demo, the review
-// build the root zem-demo script makes, and TestZemLinksOnlyItsOwnGates refuses
-// the sample in ./zem, the real manager.
+// flavor with ze_fleet_ui and ze_fleet_ui_sample added, which is a review
+// build. TestZemDemoLinksOnlyItsOwnGates (zem_test.go) covers ./zem-demo, the
+// review build the root zem-demo script makes, and TestZemLinksOnlyItsOwnGates
+// refuses the sample in ./zem, the real manager.
 //
-// It is the other half of the test above: the tag that no shipped build sets
-// is the one that links both sample packages, through
+// It is the other half of the test above: the tags that no default shipped
+// build sets are the ones that link the fleet interface and both sample
+// packages, through cmd/ze/hub/register_fleet_ui.go and
 // cmd/ze/hub/register_fleet_ui_sample.go, so the listing above could see them.
 func TestFleetSampleTagLinksTheSample(t *testing.T) {
 	root := personalityRepoRoot(t)
-	tags := slices.Concat([]string{"ze_core", "ze_distro", fleetSampleTag}, personalityFeatureTags(t, root))
+	tags := slices.Concat([]string{"ze_core", "ze_distro", fleetUITag, fleetSampleTag}, personalityFeatureTags(t, root))
 
 	deps := personalityDeps(t, root, tags)
+	if !slices.Contains(deps, fleetUIImport) {
+		t.Errorf("a build with %s and %s does not link %s", fleetUITag, fleetSampleTag, fleetUIImport)
+	}
 	for _, sample := range fleetSamplePackages {
 		if !slices.Contains(deps, sample) {
-			t.Errorf("a build with %s does not link %s", fleetSampleTag, sample)
+			t.Errorf("a build with %s and %s does not link %s", fleetUITag, fleetSampleTag, sample)
+		}
+	}
+}
+
+// TestFleetUITagLinksFleetUIWithoutSample lists the dependencies of the distro
+// flavor with ze_fleet_ui opted in and without ze_fleet_ui_sample.
+//
+// VALIDATES: ze_fleet_ui remains an opt-in build tag on ze that links the
+// fleet interface without pulling in the sample estate.
+// PREVENTS: removing ze_fleet_ui from feature-gates.txt from breaking opt-in
+// ze builds or linking sample data when only ze_fleet_ui is enabled.
+func TestFleetUITagLinksFleetUIWithoutSample(t *testing.T) {
+	root := personalityRepoRoot(t)
+	tags := slices.Concat([]string{"ze_core", "ze_distro", fleetUITag}, personalityFeatureTags(t, root))
+
+	deps := personalityDeps(t, root, tags)
+	if !slices.Contains(deps, fleetUIImport) {
+		t.Errorf("a build with %s does not link %s", fleetUITag, fleetUIImport)
+	}
+	for _, sample := range fleetSamplePackages {
+		if slices.Contains(deps, sample) {
+			t.Errorf("a build with %s alone links the sample package %s", fleetUITag, sample)
 		}
 	}
 }

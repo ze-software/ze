@@ -24,37 +24,30 @@ func manifestWith(t *testing.T, rows ...string) string {
 }
 
 // TestFleetDemoAbsentRefusalNamesTheFix builds the refusal of a le without
-// the fleet interface over scratch manifests, one declaring both fleet rows
-// and one lacking each.
+// the web package over scratch manifests, one declaring the ze_web row and
+// one lacking it.
 //
 // VALIDATES: the refusal's fix is never the action that just failed. When the
-// manifest declares ze_web and ze_fleet_ui, the le was built by hand and the
-// fix runs the action through the checkout's launcher; when the manifest
-// lacks a row, the fix appends that row.
+// manifest declares ze_web, the le was built by hand and the fix runs the
+// action through the checkout's launcher; when the manifest lacks the row, the
+// fix appends that row.
 // PREVENTS: a refusal that tells the operator to run the failing command
 // again.
 func TestFleetDemoAbsentRefusalNamesTheFix(t *testing.T) {
 	const otherRow = "ze_bgp  internal/component/bgp"
 	webRow := "ze_web  internal/component/web"
-	fleetRow := "ze_fleet_ui  internal/component/web/fleetui"
 
-	both := manifestWith(t, otherRow, webRow, fleetRow)
-	refusal := absentRefusal(both)
+	present := manifestWith(t, otherRow, webRow)
+	refusal := absentRefusal(present)
 	assert.Equal(t, absentProblem, refusal.Problem())
-	assert.Equal(t, "cd "+shellQuote(both)+" && ./le site fleet-demo render", refusal.Fix(),
-		"a manifest declaring both rows means a hand build, and the launcher builds le with both")
+	assert.Equal(t, "cd "+shellQuote(present)+" && ./le site fleet-demo render", refusal.Fix(),
+		"a manifest declaring ze_web means a hand build, and the launcher builds le with it")
 	assert.NotEqual(t, RenderCommand, refusal.Fix(), "the fix is not the command that failed")
 	assert.Contains(t, refusal.Why(), "built by hand")
 
 	for _, gate := range fleetGates {
 		t.Run(gate.tag, func(t *testing.T) {
-			var rows []string
-			for _, row := range []string{otherRow, webRow, fleetRow} {
-				if strings.Fields(row)[0] != gate.tag {
-					rows = append(rows, row)
-				}
-			}
-			repository := manifestWith(t, rows...)
+			repository := manifestWith(t, otherRow)
 			refusal := absentRefusal(repository)
 			manifest := filepath.Join(repository, "feature-gates.txt")
 			assert.Equal(t, "printf '%s\\n' '"+gate.tag+"  "+gate.packagePath+"' >> "+shellQuote(manifest), refusal.Fix(),
@@ -71,7 +64,7 @@ func TestFleetDemoAbsentRefusalNamesTheFix(t *testing.T) {
 }
 
 // TestFleetDemoGatesAreRowsOfTheManifest compares the refusal's copy of the
-// two fleet rows with this checkout's feature-gates.txt.
+// ze_web row with this checkout's feature-gates.txt.
 //
 // VALIDATES: each row fleetGates names, tag and package, is a row of the
 // manifest, so the row a refusal restores is the row the manifest declares.

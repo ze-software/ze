@@ -1,4 +1,4 @@
-//go:build ze_web && ze_fleet_ui
+//go:build ze_web
 
 package sitefleetdemo
 

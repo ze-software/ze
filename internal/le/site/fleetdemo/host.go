@@ -1,4 +1,4 @@
-//go:build ze_web && ze_fleet_ui
+//go:build ze_web
 
 // Design: docs/contributing/gh-pages.md -- the fleet interface demonstration: the host page
 // Related: render.go -- the render that writes this page beside the frame

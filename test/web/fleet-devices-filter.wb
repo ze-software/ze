@@ -17,6 +17,7 @@
 # panel and the address. Every assertion on the table reads the content
 # region alone, so the tree's names cannot answer for it.
 
+option=needs-build-tag:value=ze_fleet_ui:state=present
 option=needs-build-tag:value=ze_fleet_ui_sample:state=present
 option=timeout:value=90s
 option=viewport:width=1600:height=1000

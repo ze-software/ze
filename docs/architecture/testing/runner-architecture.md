@@ -630,7 +630,7 @@ Unknown directives or kinds fail parsing immediately.
 | `option=server:kind=web\|lg\|lg-no-engine\|chaos\|daemon` | Which server the harness starts. Default `web`. An unknown kind fails parsing, because starting the default one and asserting against it is a pass that proves nothing |
 | `option=env:var=<name>:value=<v>` | Repeatable. Sets one environment variable on the SERVER process |
 | `option=plugin:name=<internal plugin>` | Repeatable. Adds `bus { endpoint <name> { internal <name>; } }` to the daemon kind's config, so a test drives a command only that plugin serves. Any other kind loads no config, so the harness refuses the test rather than run it without the plugin |
-| `option=needs-build-tag:value=<tag>:state=present\|absent` | Run only when the ze the suite built has the tag in the declared state. The tag is one of `feature-gates.txt` or of the development tags no shipped build sets (`ze_fleet_ui_sample`), which a run adds through `ze.tags`: `env ze.tags=ze_fleet_ui_sample ./le test web <selector>`. A mismatch SKIPS the case, naming the tag and that command, before it takes a port or a browser; an unknown tag fails parsing; unreadable build information fails the case |
+| `option=needs-build-tag:value=<tag>:state=present\|absent` | Run only when the ze the suite built has the tag in the declared state. The tag is one of `feature-gates.txt` or of the opt-in and review tags no default shipped `ze` build sets (`ze_fleet_ui`, `ze_fleet_ui_sample`), which a run adds through `ze.tags`: `env ze.tags=ze_fleet_ui,ze_fleet_ui_sample ./le test web <selector>`. A mismatch SKIPS the case, naming the missing tags and that command, before it takes a port or a browser; an unknown tag fails parsing; unreadable build information fails the case |
 
 <!-- source: internal/component/web/testing/parser.go -- parseWBOption: timeout, skip, viewport, locale, auth, server, env, plugin -->
 <!-- source: internal/test/runner/build_tags.go -- developmentBuildTags, DUTAdmission.Admit -->
@@ -671,13 +671,15 @@ declarations.
 <!-- source: internal/component/config/cli/validate_corpus_families_test.go -- validateSweepCarrier -->
 <!-- source: internal/component/config/declared_schemas.go -- LookupConfigFamily, SetDeclaredFamiliesForTest -->
 
-The corpus links the SSH, REST, gRPC and MCP server packages under their
-daemon feature tags. Those packages register the login service names that
-the config validator reads. The browser replay links the web server package.
+The corpus links the SSH, REST, gRPC, MCP and looking-glass server packages
+under their daemon feature tags. Those packages register the login service
+names that the config validator reads. The browser replay links the web
+server package.
 <!-- source: internal/component/ssh/register_login_service.go -- init -->
 <!-- source: internal/component/api/rest/register_login_service.go -- init -->
 <!-- source: internal/component/api/grpc/register_login_service.go -- init -->
 <!-- source: internal/component/mcp/register_login_service.go -- init -->
+<!-- source: internal/component/lg/register_login_service.go -- init -->
 <!-- source: internal/component/config/cli/validate_corpus_browser_test.go -- sweepContext.browserSequences -->
 
 The dummy peer explicitly

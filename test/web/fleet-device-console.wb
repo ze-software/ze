@@ -15,6 +15,7 @@
 # string is absent from the content region before the command, so finding it
 # after proves the answer was appended, not drawn with the page.
 
+option=needs-build-tag:value=ze_fleet_ui:state=present
 option=needs-build-tag:value=ze_fleet_ui_sample:state=present
 option=timeout:value=60s
 option=viewport:width=1600:height=1000

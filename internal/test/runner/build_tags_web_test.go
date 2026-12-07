@@ -88,6 +88,68 @@ func TestDUTAdmissionSkipsACaseWhoseTagIsAbsent(t *testing.T) {
 	}
 }
 
+// TestDUTAdmissionSkipsWithAllMissingPresentTags verifies multi-tag admission
+// for cases that require both ze_fleet_ui and ze_fleet_ui_sample.
+//
+// VALIDATES: when multiple state=present tags are missing, Admit names every
+// missing condition and joins all missing tags into env ze.tags=...; when only
+// one is missing, it names only that tag; when all are present, it admits.
+// PREVENTS: a skip message that tells the operator to pass only the first
+// missing tag, forcing repeated rebuilds to discover the rest.
+func TestDUTAdmissionSkipsWithAllMissingPresentTags(t *testing.T) {
+	record := &Record{}
+	for _, option := range []string{
+		"needs-build-tag:value=ze_fleet_ui:state=present",
+		webSampleCondition,
+	} {
+		handled, err := ParseDUTOption(record, option)
+		if !handled {
+			t.Fatalf("ParseDUTOption(%q) handled = false, want true", option)
+		}
+		if err != nil {
+			t.Fatalf("ParseDUTOption(%q) error = %v, want nil", option, err)
+		}
+	}
+
+	bothMissing, err := webAdmission("ze_core,ze_web").Admit(record)
+	if err != nil {
+		t.Fatalf("Admit(both missing) error = %v, want skip reason", err)
+	}
+	for _, text := range []string{
+		"value=ze_fleet_ui:state=present",
+		"value=ze_fleet_ui_sample:state=present",
+		"env ze.tags=ze_fleet_ui,ze_fleet_ui_sample",
+	} {
+		if !strings.Contains(bothMissing, text) {
+			t.Fatalf("both-missing skip reason %q does not hold %q", bothMissing, text)
+		}
+	}
+
+	sampleMissing, err := webAdmission("ze_core,ze_web,ze_fleet_ui").Admit(record)
+	if err != nil {
+		t.Fatalf("Admit(sample missing) error = %v, want skip reason", err)
+	}
+	for _, text := range []string{
+		"value=ze_fleet_ui_sample:state=present",
+		"env ze.tags=ze_fleet_ui_sample",
+	} {
+		if !strings.Contains(sampleMissing, text) {
+			t.Fatalf("sample-missing skip reason %q does not hold %q", sampleMissing, text)
+		}
+	}
+	if strings.Contains(sampleMissing, "value=ze_fleet_ui:state=present") {
+		t.Fatalf("sample-missing skip reason %q unexpectedly names already-present ze_fleet_ui", sampleMissing)
+	}
+
+	admitted, err := webAdmission("ze_core,ze_web,ze_fleet_ui,ze_fleet_ui_sample").Admit(record)
+	if err != nil {
+		t.Fatalf("Admit(both present) error = %v, want nil", err)
+	}
+	if admitted != "" {
+		t.Fatalf("Admit(both present) reason = %q, want empty", admitted)
+	}
+}
+
 // TestDevelopmentBuildTagsStayOutsideTheManifest compares each development
 // tag with its declaration: the file it names constrains its build by the
 // tag, and the manifest, which every shipped build sets, does not hold it.

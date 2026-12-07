@@ -19,13 +19,14 @@ type fleetGate struct {
 	packagePath string
 }
 
-// fleetGates are the two rows the fleet pages need. They are a copy of rows
-// of feature-gates.txt, kept so a refusal can name the line to restore when
-// the manifest lost one; TestFleetDemoGatesAreRowsOfTheManifest holds them
-// to the checkout's manifest.
+// fleetGates holds the feature-gates.txt row the fleet demonstration needs. It
+// is a copy of that row, kept so a refusal can name the line to restore when
+// the manifest lost it; TestFleetDemoGatesAreRowsOfTheManifest holds it to the
+// checkout's manifest. The demonstration imports internal/component/web/fleetui
+// directly under //go:build ze_web, because ze_fleet_ui is outside
+// feature-gates.txt.
 var fleetGates = []fleetGate{
 	{tag: "ze_web", packagePath: "internal/component/web"},
-	{tag: "ze_fleet_ui", packagePath: "internal/component/web/fleetui"},
 }
 
 // absentProblem is the first line of every refusal of a le built without the
@@ -33,11 +34,11 @@ var fleetGates = []fleetGate{
 const absentProblem = "This le was built without the fleet interface, so it has no fleet pages to record"
 
 // absentRefusal answers why a le of the checkout at repository was built
-// without the fleet interface, and the command that gives it one. The
+// without the web package (ze_web), and the command that gives it one. The
 // launcher (./le) builds le with every tag feature-gates.txt declares, so the
-// answer turns on the manifest: when it lacks a fleet row, the fix restores
-// the row; when it declares both, this le was built by hand, and the fix is
-// to run the action through the launcher.
+// answer turns on the manifest: when it lacks the ze_web row, the fix restores
+// the row; when it declares it, this le was built by hand, and the fix is to
+// run the action through the launcher.
 func absentRefusal(repository string) *opererr.Error {
 	manifest := filepath.Join(repository, "feature-gates.txt")
 	declared, err := repofeaturetags.DaemonTags(repository)
@@ -54,8 +55,8 @@ func absentRefusal(repository string) *opererr.Error {
 		}
 	}
 	return opererr.New(absentProblem,
-		"The demonstration records the fleet package's own handlers, which the ze_web and ze_fleet_ui tags link. "+manifest+
-			" declares both, and the launcher builds le with every tag it declares, so this le was built by hand without them.",
+		"The demonstration records the fleet package's own handlers, which the ze_web tag links into le. "+manifest+
+			" declares it, and the launcher builds le with every tag it declares, so this le was built by hand without it.",
 		"cd "+shellQuote(repository)+" && ./le site fleet-demo render")
 }
 

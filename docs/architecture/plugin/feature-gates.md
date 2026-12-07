@@ -437,41 +437,52 @@ the plain tag with the independent imports, and `all_ze_radius_ze_l2tp.go`
 carries `//go:build ze_l2tp && ze_radius` with the nested subset. A tag whose
 packages all share one constraint keeps the single `all_<tag>.go` file.
 
-**A dependent gate no generator discovers (`ze_fleet_ui`).** The fleet web
+**A dependent tag outside the manifest (`ze_fleet_ui`).** The fleet web
 interface, `internal/component/web/fleetui`, nests under the `ze_web` package
-and imports it to register its routes. It registers web routes, not a plugin, a
-schema, an RPC or a command, so the generator finds nothing to import and
-writes no `all_ze_fleet_ui.go`. The hub links it from the hand-written
+and imports it to register its routes. It is off by default in `ze`, set by
+`./zem` and `./zem-demo`, and opt-in on `ze`, so `ze_fleet_ui` sits outside
+`feature-gates.txt` (beside `ze_fleet_ui_sample` and `zetest`). It registers
+web routes, not a plugin, a schema, an RPC or a command, so no generator
+discovers it. The hub links it from the hand-written
 `cmd/ze/hub/register_fleet_ui.go`, which holds the blank import only and
 carries the compound constraint by hand: `//go:build ze_web && ze_fleet_ui`.
-`./le arch tier check` requires that line to name `ze_fleet_ui`. It requires
-no build line inside the package: a file under a gated package's directory is
-a same-feature importer of that package, so the fleet files import the web
-package untagged, as the web package's own files are untagged. The present and
-dormant build-tag tests carry the compound constraint, and the absent test
-builds `ze_core ze_web` and requires a web symbol and no fleet symbol.
+It requires no build line inside the package: a file under `fleetui` sits under
+the `ze_web` directory, so it is a same-feature importer of
+`internal/component/web` and imports the web package untagged, as the web
+package's own files are untagged. Because `ze_fleet_ui` is outside `feature-gates.txt`, it joins both the
+`capability` flavor of the lint matrix (covering
+`ze_fleet_ui && ze_fleet_ui_sample`) and the dedicated `fleet-ui` flavor
+(covering `ze_fleet_ui && !ze_fleet_ui_sample`), so files tagged either way are
+still linted. The present and dormant build-tag tests carry the compound
+constraint, and the absent test builds `ze_core ze_web` and requires a web
+symbol and no fleet symbol.
 <!-- source: cmd/ze/hub/register_fleet_ui.go -- the tagged blank import -->
 <!-- source: internal/le/arch/tier/gates.go -- disableableViolations, sameFeatureImporter, fileRequiresTag -->
 <!-- source: internal/le/plugin/imports/pluginimports.go -- pluginDirs, discoverPlugins -->
+<!-- source: internal/le/go/lint/matrix.go -- flavorMatrix -->
 <!-- source: cmd/ze/hub/build_tag_fleet_ui_absent_test.go -- TestBuildTag_FleetUI_AbsentBinaryDropsFleetSymbols -->
 
-**A tag outside the manifest (`ze_fleet_ui_sample`, `zetest`).** Every tag in
-`feature-gates.txt` is set by every shipped build, so code that must never
-ship is linked by a tag the manifest does not declare. `zetest` links the
-test-only plugins into the functional-test daemon
-(`cmd/ze/plugins_zetest.go`). `ze_fleet_ui_sample` links the sample data
-source of the fleet interface, through its registration sub-package
-`fleetui/sample/register` (`cmd/ze/hub/register_fleet_ui_sample.go`), and only
-a review build names it. None of these packages carries a source build tag:
-the tagged blank import is the gate, so the packages still compile, lint and
-test with the tree. `TestShippedZeLinksNoFleetSample` lists the dependencies of
-every shipped flavor and refuses the sample package and its registration, and
-`TestFleetSampleTagLinksTheSample` proves the tag links both. Such a tag joins
-the `capability` flavor of the lint matrix, or the file that names it is
-linted by no pass.
+**Other tags outside the manifest (`ze_fleet_ui_sample`, `zetest`).** Every tag
+in `feature-gates.txt` is set by every shipped `ze` build, so code that must
+never ship — or is opt-in rather than default-on, like `ze_fleet_ui` — is
+linked by a tag the manifest does not declare. `zetest` links the test-only
+plugins into the functional-test daemon (`cmd/ze/plugins_zetest.go`).
+`ze_fleet_ui_sample` links the sample data source of the fleet interface,
+through its registration sub-package `fleetui/sample/register`
+(`cmd/ze/hub/register_fleet_ui_sample.go`), and only a review build names it.
+None of these packages carries a source build tag: the tagged blank import is
+the gate, so the packages still compile, lint and test with the tree.
+`TestShippedZeLinksNoFleetSample` lists the dependencies of every shipped
+flavor and refuses `internal/component/web/fleetui` as well as both sample
+packages, `TestFleetUITagLinksFleetUIWithoutSample` proves opting into
+`ze_fleet_ui` links the fleet interface without the sample, and
+`TestFleetSampleTagLinksTheSample` proves `ze_fleet_ui` plus
+`ze_fleet_ui_sample` links both. Every such tag joins the `capability` flavor
+of the lint matrix (and `fleet-ui` for `ze_fleet_ui && !ze_fleet_ui_sample`),
+or the file that names it is linted by no pass.
 <!-- source: cmd/ze/hub/register_fleet_ui_sample.go -- the tagged blank import -->
 <!-- source: cmd/ze/plugins_zetest.go -- the tagged blank import -->
-<!-- source: cmd/ze/fleet_sample_absent_test.go -- TestShippedZeLinksNoFleetSample, TestFleetSampleTagLinksTheSample -->
+<!-- source: cmd/ze/fleet_sample_absent_test.go -- TestShippedZeLinksNoFleetSample, TestFleetUITagLinksFleetUIWithoutSample, TestFleetSampleTagLinksTheSample -->
 <!-- source: internal/le/go/lint/matrix.go -- flavorMatrix -->
 
 **Dependent files inside another feature.** When a feature of plugin A exists

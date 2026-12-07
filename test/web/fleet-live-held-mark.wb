@@ -20,6 +20,7 @@
 # refresh: the table shows cpe-lon-03 and the mark is gone. Every wait is on
 # state the page shows, never on a time.
 
+option=needs-build-tag:value=ze_fleet_ui:state=present
 option=needs-build-tag:value=ze_fleet_ui_sample:state=present
 option=env:var=ze.web.fleet.sample.held:value=true
 option=timeout:value=90s

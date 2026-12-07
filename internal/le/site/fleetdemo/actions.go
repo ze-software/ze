@@ -91,12 +91,12 @@ type demonstration struct {
 	clock func() time.Time
 	// scope is how much of the estate the tour opens. The action leaves it
 	// the whole tour; only a test narrows it.
-	scope tourScope //nolint:unused // read by the tour, which a build with ze_web and ze_fleet_ui links (tour.go)
+	scope tourScope //nolint:unused // read by the tour, which a build with ze_web links (tour.go)
 }
 
 // tourScope is how much of the estate a tour opens. The zero scope is the
 // whole tour, which every render of the action records.
-type tourScope struct { //nolint:unused // read by the tour, which a build with ze_web and ze_fleet_ui links (tour.go)
+type tourScope struct { //nolint:unused // read by the tour, which a build with ze_web links (tour.go)
 	// sampled keeps, beside the estate, the task list and the
 	// administration, the first group node of the default tree view with the
 	// nodes below it, the first featured device and the first ordinary one

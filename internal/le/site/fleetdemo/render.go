@@ -1,4 +1,4 @@
-//go:build ze_web && ze_fleet_ui
+//go:build ze_web
 
 // Design: docs/contributing/gh-pages.md -- the fleet interface demonstration: what a render records and writes
 // Related: actions.go -- the action that calls render, and the demonstration it is given

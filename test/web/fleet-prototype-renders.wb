@@ -13,8 +13,10 @@
 # handler alone (TestFleetShellRendersSampleEstate); only a browser proves the
 # route is mounted in the hub and the page loads in a browser.
 #
-# A ze built without ze_fleet_ui_sample skips this case with the reason.
+# A ze built without ze_fleet_ui and ze_fleet_ui_sample skips this case with
+# the reason.
 
+option=needs-build-tag:value=ze_fleet_ui:state=present
 option=needs-build-tag:value=ze_fleet_ui_sample:state=present
 option=timeout:value=60s
 option=viewport:width=1600:height=1000

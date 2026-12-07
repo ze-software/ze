@@ -81,6 +81,12 @@ rule: it goes in the spec or commit it applies to.
   declarations, website, release notes, appliance image) presents VPP as a
   supported dataplane: a surface that describes VPP says it works but is not
   supported in the first release.
+- The fleet web interface (`ze_fleet_ui`, `internal/component/web/fleetui`) is
+  off by default in `ze` and is built by default only in the fleet manager
+  (`zem` and `zem-demo`). `ze_fleet_ui` stays outside `feature-gates.txt` so no
+  standard `ze` build (distro, appliance, Docker image, `go install`, or `./ze`)
+  links it, while remaining an opt-in build tag that an operator or test build
+  can enable explicitly.
 
 ## Test changes
 

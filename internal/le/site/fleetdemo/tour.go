@@ -1,4 +1,4 @@
-//go:build ze_web && ze_fleet_ui
+//go:build ze_web
 
 // Design: docs/contributing/gh-pages.md -- the fleet interface demonstration: what the tour records, its chunks and its bounds
 // Related: render.go -- the render that crawls this tour, splits it and writes it

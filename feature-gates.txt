@@ -245,18 +245,15 @@ ze_l2tp    internal/component/l2tp/plugins/shaper
 ze_radius  internal/component/radius
 ze_radius  internal/component/l2tp/plugins/authradius
 
-# ze_fleet_ui -- the fleet web interface (docs/architecture/fleet-interface.md).
-# A DEPENDENT gate: the package nests under internal/component/web and imports
-# it to register its routes, so it exists only in a ze_web build. No generator
-# discovers it (it registers web routes, not a plugin), so the hub links it from
-# the hand-written cmd/ze/hub/register_fleet_ui.go, guarded
-# //go:build ze_web && ze_fleet_ui. Its routes mount only when a data source is
-# registered. The sample source under fleetui/sample registers nothing itself:
-# fleetui/sample/register makes it the build's source, and the hub links that
-# under the tag ze_fleet_ui_sample, which is deliberately NOT a row here: every
-# tag in this file is set by every shipped build, and sample data must never
-# ship.
-ze_fleet_ui  internal/component/web/fleetui
+# ze_fleet_ui and ze_fleet_ui_sample -- the fleet web interface and its sample
+# estate (docs/architecture/fleet-interface.md). Neither is a row in this file:
+# every row in feature-gates.txt is set by every shipped ze build, whereas the
+# fleet web interface (internal/component/web/fleetui) is off by default in ze
+# and linked only by ./zem, ./zem-demo, or an opt-in -tags ... ze_fleet_ui
+# build (and ze_fleet_ui_sample only in review builds such as ./zem-demo). The
+# hub links them through cmd/ze/hub/register_fleet_ui.go
+# (//go:build ze_web && ze_fleet_ui) and cmd/ze/hub/register_fleet_ui_sample.go
+# (//go:build ze_web && ze_fleet_ui && ze_fleet_ui_sample).
 
 # MRT routing-information export (RFC 6396) is a BGP plugin under ze_bgp, with
 # no tag of its own: every MRT stream is BGP data, and its TABLE_DUMP_V2 RIB

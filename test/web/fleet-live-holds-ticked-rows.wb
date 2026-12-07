@@ -19,6 +19,7 @@
 # the row releases the refresh, and the table then shows cpe-lon-03. Every
 # wait is on state the page shows, never on a time.
 
+option=needs-build-tag:value=ze_fleet_ui:state=present
 option=needs-build-tag:value=ze_fleet_ui_sample:state=present
 option=env:var=ze.web.fleet.sample.held:value=true
 option=timeout:value=90s

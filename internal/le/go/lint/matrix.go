@@ -80,7 +80,7 @@ func flavorMatrix(featureTags []string) []Flavor {
 			Name: "capability", GOOS: goosLinux,
 			Tags: []string{
 				"debug", "race", "live", "stress", "maprib", "fleetperf", "zetest",
-				"gokrazy", "ze_le", "ze_fleet_ui_sample",
+				"gokrazy", "ze_le", "ze_fleet_ui", "ze_fleet_ui_sample",
 				"integration", "docker",
 			},
 			Why: "every additive capability tag that is not a mutually exclusive personality",
@@ -110,6 +110,10 @@ func flavorMatrix(featureTags []string) []Flavor {
 		{
 			Name: "installer-nofault", GOOS: goosLinux, Tags: []string{"ze_installer"},
 			Why: "the installer files selected when fault injection is off",
+		},
+		{
+			Name: "fleet-ui", GOOS: goosLinux, Tags: []string{"ze_fleet_ui"},
+			Why: "the fleet interface files selected when ze_fleet_ui is on and ze_fleet_ui_sample is off",
 		},
 		{
 			Name: "tinygo", GOOS: goosLinux, Tags: []string{"tinygo"},

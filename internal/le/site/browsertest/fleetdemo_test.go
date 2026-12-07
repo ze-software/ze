@@ -1,4 +1,4 @@
-//go:build ze_web && ze_fleet_ui
+//go:build ze_web
 
 // Design: docs/contributing/gh-pages.md -- the fleet demonstration the action writes, played in a browser.
 // Related: replayproduct_test.go -- the player's product settings over a probe recording

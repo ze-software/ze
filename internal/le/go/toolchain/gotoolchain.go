@@ -73,6 +73,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/hostload"
@@ -409,9 +410,12 @@ func timeoutFromEnv() string {
 	return DefaultTestTimeout
 }
 
-// extraTags answers what ZE_TAGS declared, split on whitespace.
+// extraTags answers what ze.tags declared, split on commas and whitespace so
+// both comma-separated and space-separated forms produce distinct tags.
 func extraTags() []string {
-	return strings.Fields(env.Get(tagsEntry.Key))
+	return strings.FieldsFunc(env.Get(tagsEntry.Key), func(r rune) bool {
+		return r == ',' || unicode.IsSpace(r)
+	})
 }
 
 // lintMemLimit answers the soft heap ceiling a golangci-lint run gets: an

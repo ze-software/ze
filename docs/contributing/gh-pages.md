@@ -955,10 +955,10 @@ skip it through the artifact's own ignore list; and a build carries it across
 with its bytes unchanged. The answer names each file and its size, each chunk
 with its answer count, its size and its answers by kind of request, the whole
 recording's answers by kind, the total bytes, the exchange count and the
-commit. A le built without the `ze_web` and `ze_fleet_ui` tags refuses the
+commit. A le built without the `ze_web` tag refuses the
 action, because it has no fleet pages to record. Its fix restores the
-`feature-gates.txt` row the manifest lacks, or, when the manifest declares
-both, runs the action again through the launcher, which rebuilds le from the
+`ze_web` row if `feature-gates.txt` lacks it, or, when the manifest declares
+it, runs the action again through the launcher, which rebuilds le from the
 manifest (`absentRefusal`).
 
 `internal/le/site/browsertest/fleetdemo_test.go` plays what the action writes.

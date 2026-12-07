@@ -5,11 +5,12 @@
 package hub
 
 // VALIDATES: AC-7 at the hub -- a build with the fleet package and no data
-// source (every shipped build: ze_fleet_ui_sample is in no manifest) holds the
-// fleet routes dormant. startWebServer skips a route whose Enabled answers
-// false, so it mounts none of them and registers no fleet portal entry.
-// PREVENTS: a standard build serving a fleet page, or listing Fleet in the
-// portal menu, with no estate behind it.
+// source (e.g., ./zem or an opt-in ze build with ze_fleet_ui and without
+// ze_fleet_ui_sample) holds the fleet routes dormant. startWebServer skips a
+// route whose Enabled answers false, so it mounts none of them and registers no
+// fleet portal entry.
+// PREVENTS: a build with ze_fleet_ui serving a fleet page, or listing Fleet in
+// the portal menu, with no estate behind it.
 
 import "testing"
 

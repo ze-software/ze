@@ -1094,3 +1094,64 @@ func TestDevToolchainStampIsNotARelease(t *testing.T) {
 		t.Errorf("dev LDFlags() unexpectedly carries main.commit: %q", tc.LDFlags())
 	}
 }
+
+// TestExtraTagsSplitsCommasAndSpaces verifies that ze.tags accepts comma-
+// separated, space-separated, and mixed spellings and splits them into
+// distinct tags for joinTags.
+//
+// VALIDATES: extraTags splits ze.tags on commas and whitespace so TestTags
+// produces space-separated Go -tags output with no embedded commas.
+// PREVENTS: env ze.tags=ze_fleet_ui,ze_fleet_ui_sample producing a mixed
+// comma/space -tags argument that go build rejects.
+func TestExtraTagsSplitsCommasAndSpaces(t *testing.T) {
+	t.Cleanup(env.ResetCache)
+
+	cases := []struct {
+		name     string
+		raw      string
+		wantTags []string
+		wantJoin string
+	}{
+		{
+			name:     "comma-separated",
+			raw:      "ze_fleet_ui,ze_fleet_ui_sample",
+			wantTags: []string{"ze_fleet_ui", "ze_fleet_ui_sample"},
+			wantJoin: "ze_core ze_web ze_fleet_ui ze_fleet_ui_sample",
+		},
+		{
+			name:     "space-separated",
+			raw:      "ze_fleet_ui ze_fleet_ui_sample",
+			wantTags: []string{"ze_fleet_ui", "ze_fleet_ui_sample"},
+			wantJoin: "ze_core ze_web ze_fleet_ui ze_fleet_ui_sample",
+		},
+		{
+			name:     "mixed-commas-and-spaces",
+			raw:      " , ze_fleet_ui,  ze_fleet_ui_sample\t, custom , ",
+			wantTags: []string{"ze_fleet_ui", "ze_fleet_ui_sample", "custom"},
+			wantJoin: "ze_core ze_web ze_fleet_ui ze_fleet_ui_sample custom",
+		},
+		{
+			name:     "empty",
+			raw:      "",
+			wantTags: []string{},
+			wantJoin: "ze_core ze_web",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ZE_TAGS", "")
+			t.Setenv(TagsKey, tc.raw)
+			env.ResetCache()
+
+			got := extraTags()
+			if !slices.Equal(got, tc.wantTags) {
+				t.Fatalf("extraTags(%q) = %q, want %q", tc.raw, got, tc.wantTags)
+			}
+			chain := Toolchain{Features: []string{"ze_web"}, ExtraTags: got}
+			if joined := chain.TestTags(); joined != tc.wantJoin {
+				t.Fatalf("TestTags() = %q, want %q", joined, tc.wantJoin)
+			}
+		})
+	}
+}
