@@ -1402,6 +1402,20 @@ route is still queued.
 <!-- source: internal/component/bgp/reactor/peer_initial_sync_unwind_test.go — TestInitialSyncPanicReleasesPeerLocks, TestInitialSyncQueuedWritePanicRunsUnlocked, TestInitialSyncPanicEndsTheSession -->
 <!-- source: internal/component/bgp/reactor/peer_initial_sync.go — endSessionAfterSyncPanic -->
 
+## Facts
+
+What was observed about how a session ze closes itself leaves Established, the
+facts `plan/release/fixes/spec-bmp-sflow-export-rfc-defects.md` rests on when
+it chooses the RFC 4271 Section 8.1 event each such close reports.
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| The FSM event a session leaves Established on is read in two places only: the FSM's ConnectRetryCounter action, and `sessionCloseFor`, which turns it into the close reason and the event number the plugins receive | internal/component/bgp/fsm/fsm.go handleEstablished, internal/component/bgp/reactor/peer_session_end.go leaveSession, internal/component/bgp/reactor/peer_close.go sessionCloseFor | verified: read the three functions and searched the non-test files of `internal/component/bgp/reactor` for every function taking the leave event, which found the leave arm and `sessionCloseFor` alone | 2026-12-07 |
+| A session whose teardown recorded a stop event leaves Established on that event, whichever goroutine reaches the FSM first; a session with none recorded leaves on Event 18 | internal/component/bgp/reactor/session_connection.go endEvent, internal/component/bgp/reactor/session_connection.go beginTeardown, internal/component/bgp/reactor/peer_session_end.go sessionDown | verified: read the three functions | 2026-12-07 |
+| The context a session runs under is its peer's, which is cancelled only when the reactor stops (`Stop`, `StopForRestart`) and by `Peer.Stop`, called when a peer is removed from the configuration or a failed peer addition is undone: each is the operator stopping the peer, never a transport event | internal/component/bgp/reactor/peer_run.go, internal/component/bgp/reactor/peer.go Stop, internal/component/bgp/reactor/reactor.go stop | verified: read `Peer.Stop` and `Reactor.stop`, and searched the non-test files of `internal/component/bgp/reactor` for every call of the peer's cancel function and of `Peer.Stop` | 2026-12-07 |
+| A write-budget expiry is ze giving up a TCP write the peer took no data for within the budget and closing the socket itself; the session's recorded close reason is `ErrWriteBudgetExpired` | internal/component/bgp/reactor/session_write_budget.go recordWriteFailure, internal/component/bgp/reactor/session_write.go retireWrite | verified: read both functions | 2026-12-07 |
+| The retirement after raw diagnostic bytes (`errRawOwnership`) and the congestion teardown of a graceful-restart peer (`ErrCongestionTeardown`) are closes ze decides by itself on a transport that has not failed | internal/component/bgp/reactor/session_write.go finishRawWrite, internal/component/bgp/reactor/forward_pool_congestion.go congestionTeardownPeer | verified: read both functions | 2026-12-07 |
+
 ## Code map
 
 | Concern | File | Symbol |
