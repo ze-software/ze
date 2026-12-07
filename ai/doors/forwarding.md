@@ -63,7 +63,7 @@ programs Ze does not control, so most mistakes here are about ownership.
   is chosen, and stops an engine-added or displaced FIB plugin when the
   candidate no longer chooses or needs it
   (`internal/component/plugin/server/startup_autoload.go`,
-  `appendDataPlaneWriter`). Never add a list of FIB plugin names anywhere.
+  `appendDataPlaneWriterWithReason`). Never add a list of FIB plugin names anywhere.
 - **Protocols never write the kernel.** They insert `locrib.Path` values. A
   forked plugin ships them over the route-install RPC because `locrib.Default()`
   is nil in a subprocess (`docs/architecture/forked-route-install.md`). The one
