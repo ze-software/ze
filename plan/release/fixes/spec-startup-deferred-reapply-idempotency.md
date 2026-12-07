@@ -2,259 +2,356 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | design |
+| Scope | plugin |
 | Priority | P1 |
 | Subsystem | daemon |
-| Release reason | Keep the confirmed NTP restart seed and lifecycle audit under release repair ownership without claiming every candidate broken. |
+| Release reason | A commit that edits one part of a shared config root restarts the NTP sync worker, closes and reopens every RPKI cache session, and rebuilds the subscriber RADIUS clients and their CoA listener, although the config of none of them changed. |
+| RFC gaps | - |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-07-16 |
+| Handoff | - |
+| Updated | 2026-12-07 |
 
-## Post-Compaction Recovery
-
-**Re-read these after context compaction:**
-1. This spec file (you're reading it now)
-2. `.claude/rules/planning.md` - workflow rules
-3. `internal/component/config/transaction/orchestrator.go` - `filterDiffs`, `runApply`
-4. `internal/plugins/ntp/register.go` - the one confirmed non-idempotent apply handler
-5. The startup-resilience record of the closed source spec (retired with the learned corpus)
+Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-**Provenance.** Deferred out of `plan/spec-startup-resilience.md` (Known
-Limitations, risk R-1). That spec is CLOSED and removed from disk; its record was retired with the learned
-corpus and its text is in git history (deleted by `e9a4ced83`). The closed spec was reachability-only and said so: "the audit did
-not hunt for idempotency gaps and none were incidentally observed." So this is not
-a known-broken list. It is an UNHUNTED SURFACE, and the first job here is the hunt.
+**Provenance.** Deferred out of the closed `spec-startup-resilience` (Known
+Limitations, risk R-1; its text is in git history, deleted by `e9a4ced83`).
+That spec was reachability-only and said so: "the audit did not hunt for
+idempotency gaps and none were incidentally observed." This spec is the hunt
+and its fixes.
 
-**What "re-apply idempotency" means.** The closed spec named its own reference:
-osvbng commits 424e2d0/2259ce6 fixed "startup and config re-apply resilience" as
-one effort. Half was reachability (done, that spec); half was idempotency (this
-spec). osvbng's concrete failures were a panicking BGP re-apply and a
-non-idempotent VRF table re-apply, plus bond/subinterface fixes. Restated for Ze:
-**applying config a subsystem has already applied must be a cheap no-op, not a
-teardown, a rebuild, a duplicate object, or an error.** Two triggers produce a
-re-apply:
+**The contract.** Applying config a plugin already runs is a no-op: no
+teardown, no rebuild, no closed socket, no restarted worker. A plugin receives
+such an apply for two reasons, both read at the producer
+(`reloadConfigSections`, `rootHasChanges`):
 
-| Trigger | Why the same config arrives twice |
-|---------|-----------------------------------|
-| Unrelated sibling edit | The coordinator delivers diffs at CONFIG-ROOT granularity, not leaf granularity. Any edit under a root re-delivers every section of that root to every participant declaring it |
-| Daemon restart | Boot applies the full config against a dataplane that may still hold objects from the previous run (interfaces, routes, nft rules) |
+| Trigger | Why an unchanged config arrives |
+|---------|---------------------------------|
+| Shared root | A plugin is enrolled when the root it declared has a diff. A plugin that declares `environment`, `bgp`, `l2tp` or `service` and reads one container under it is enrolled by an edit anywhere else under that root |
+| Read root | A plugin that declares a read root (`ConfigReads`) receives every root it declared, whole, as soon as one of them changed |
 
-**Mechanism, verified at the producer.** `filterDiffs`
-(`internal/component/config/transaction/orchestrator.go`) matches a
-participant's `ConfigRoots` / `WantsConfig` against the diff map's ROOT keys and
-appends `sections...` for every matched root. It never compares a section against
-what the participant last applied. `runApply` then emits one
-`ApplyEvent` per participant with a non-empty filtered set. Root sharing is wide:
-`environment` is declared by ntp (`register.go,182`); `service` is declared by
-four independent plugins (dhcpserver, geodns, imageserver, tftpserver, each
-`register.go` `configRootService = "service"`).
+**What the hunt found.** Three plugins tear down and rebuild on such an apply:
 
-**One confirmed instance (the seed, not the scope).** NTP's `OnConfigApply`
-(`internal/plugins/ntp/register.go`) calls `startWorker(*cfg)` whenever
-`pendingCfg` is non-nil. `pendingCfg` is set by `OnConfigVerify` for
-ANY delivered `environment` section, with no comparison against the running
-config. `startWorker` unconditionally calls `worker.stopAndWait()`,
-unsubscribes, then builds and starts a fresh worker. So an unrelated `environment`
-edit tears down and rebuilds the NTP sync worker even when the ntp config is
-byte-identical. This is churn, not a crash: startup-resilience fixed the BLOCKING
-half of this path (stop-checks between queries, `ApplyBudget` 5->10) and
-deliberately left the unconditional restart.
+| Plugin | Declared root | What an unrelated edit does today |
+|--------|---------------|-----------------------------------|
+| `ntp` | `environment` | Stops the sync worker, waits for it, and starts a new one |
+| `bgp-rpki` | `bgp`, reads `pki` | Stops every RTR session to the RPKI caches and creates new ones |
+| `l2tp-auth-radius` | `l2tp` | Builds two new RADIUS clients, closes the old authentication client, closes the CoA listener and binds it again |
 
 **The work.**
 
-1. Audit every participant declaring `ConfigRoots` / `WantsConfig` for apply-handler
-   idempotency under an unchanged section. Classify each with producer `file:line`,
-   as the closed spec classified its eight reachability touchpoints. Some handlers
-   already guard: static compares via `routesEqual` (`internal/plugins/static/diff.go`);
-   `internal/component/iface/config_apply.go` guards on `interfaceExists` (`:443`,
-   `:549`, `:1123`) and tolerates wireguard "already exists" (`:495-503`).
-2. Audit the restart trigger: does boot apply collide with surviving dataplane objects?
-3. Fix what the audit finds, seeded by the confirmed NTP restart.
-4. Decide the durable shape: per-handler compare (the static/iface precedent) or a
-   shared last-applied comparison. Do not invent a central manager without evidence
-   that per-handler guards are insufficient.
+1. Fix the three: an apply whose candidate equals the running config changes
+   nothing in the plugin, and leaves nothing for a rollback to undo.
+2. NTP takes its transaction from `sdk.ConfigTx`, which already holds that
+   comparison. That also gives NTP the rollback it lacks: today a transaction
+   that NTP applied and another plugin failed leaves NTP on the config the
+   commit did not install.
+3. Finish the audit: the handlers listed as `not read` in `## Re-apply audit`
+   are classified at the producer, and each one found to tear down on an
+   unchanged config is fixed here by the same contract, with a test.
 
-**Out of scope:** changing root-granularity delivery itself. Other participants
-depend on receiving sibling sections; narrowing the coordinator is a larger spec.
+**Out of scope.** Root-granularity delivery stays as it is: verifiers that
+check a relation across roots depend on receiving sibling sections
+(`reloadConfigSections`). The restart trigger of the July skeleton (boot
+against dataplane objects a previous run left) is not designed here; see
+`### Choices for Thomas`.
 
 ## Required Reading
 
-### Architecture Docs
-- [ ] `docs/architecture/core-design.md` - small core + registration; participant discovery
-  -> Constraint: no plugin spelling in the coordinator; a shared helper registers, it does not switch on plugin name
-- [ ] The startup-resilience record of the closed source spec (retired with the learned corpus)
-  -> Constraint: NTP's worker handoff must stay synchronous (single clock-writer invariant), so a fix must SKIP the handoff, never make it async
+- [ ] `ai/doors/system.md` - what every change keeps
+  → Constraint: a plugin runs internal or forked; the fix lives inside each plugin's own callbacks and reaches nothing by a Go call into another component.
+  → Constraint: `pkg/` is a published contract; this spec uses `sdk.ConfigTx` as it is and changes nothing under `pkg/`.
+- [ ] `ai/doors/system-plugins.md` - NTP
+  → Constraint: trap "A nil parsed config read as nothing to apply": an absent `ntp` block is a real answer (disabled), never "skip".
+- [ ] `ai/doors/bgp-plugins.md` - RPKI
+  → Constraint: the scoped package test runs with `-tags ze_bgp`; `./le rfc check` judges the RFC-tagged tests of the package.
+- [ ] `ai/doors/access-security.md` - subscriber RADIUS
+  → Constraint: trap "A field list over a config type misses the next field" (`peerConfigChanged`): the equality that decides a skip covers the whole config value, never a list of named fields.
+  → Constraint: the CoA listener answers RFC 5176 requests from the operator's policy system; while it is closed they are lost.
+- [ ] `docs/architecture/config/transaction-protocol.md` - section 2, "Phase 3: Rollback (conditional)", the `sdk.ConfigTx` paragraph
+  → Decision: `sdk.ConfigTx` "installs nothing when the candidate is absent or deeply equal to the running config (so a shared-root edit outside the plugin's subtree restarts nothing)". It is the mechanism for a plugin whose whole config is one parsed value.
+  → Constraint: a no-change apply drops the undo set of an earlier apply, because the SDK runs the rollback handler after every apply the plugin accepted.
+- [ ] `ai/rules/rfc-conformance.md` - before the RPKI and RADIUS edits
+  → Constraint: no RTR, RADIUS or NTP message, field or state rule changes; a tagged test whose body changes owes its record.
 
-**Key insights:**
-- `orchestrator.go`: `filterDiffs` selects by root, appends all sections, compares nothing
-- `ntp/register.go` -> `:111-134`: apply restarts the worker unconditionally
-- `static/diff.go`, `iface/config_apply.go,495-503,549`: the existing guard precedent
+## Current Behavior
 
-## Current Behavior (MANDATORY)
-
-**Source files read:** (must read BEFORE writing this spec)
-- [ ] `internal/component/config/transaction/orchestrator.go` - `Execute` (:198) runs verify then apply; `filterDiffs` (:472-488) selects participant sections by config root and compares nothing; `runApply` (:374-399) emits one ApplyEvent per participant with a non-empty set; apply deadline aborts the transaction (:428-429)
-- [ ] `internal/plugins/ntp/register.go` - declares root `environment` (:52, :182), `ApplyBudget: 10` (:190); `OnConfigVerify` (:154-167) stores any delivered section as `pendingCfg`; `OnConfigApply` (:169-177) calls `startWorker` unconditionally; `startWorker` (:111-134) stops and waits for the old worker, then builds a new one
-- [ ] `pkg/plugin/sdk/sdk_callbacks.go` - `OnConfigApply` (:328-331) registers the plugin-side apply handler
-- [ ] `internal/plugins/static/diff.go` - `routesEqual` (:10), the existing unchanged-object compare
-- [ ] `internal/component/iface/config_apply.go` - `interfaceExists` guard (:443, :549, :1123); wireguard already-exists tolerance (:495-503)
+**Source files read:**
+- [ ] `internal/component/plugin/server/reload.go` - `reloadConfig` enrolls every process whose `reloadConfigSections` is non-empty; `rootHasChanges` is prefix-aware over the declared root and compares nothing against what the plugin last applied
+- [ ] `internal/component/plugin/server/reload_compensation.go` - `reloadConfigSections` delivers each changed declared root, and every declared root whole when the plugin declares `ConfigReads` and one of them changed
+- [ ] `internal/component/plugin/server/reload_tx.go` - `buildTxInputs` builds one participant per enrolled plugin; owned roots go to `ConfigRoots`, read roots to `WantsConfig`
+- [ ] `internal/component/config/transaction/orchestrator.go` - `Participant.FilterDiffs` selects by exact root and appends every section of a matched root
+- [ ] `pkg/plugin/sdk/config_tx.go` - `ConfigTx.Apply` returns without installing when the candidate is absent or `reflect.DeepEqual` to the running config, and clears `previous`; `Rollback` installs the replaced config back
+- [ ] `internal/plugins/ntp/register.go` - `runNTPPlugin` declares `WantsConfig` `environment`; `OnConfigVerify` stages any delivered `environment` section in `pendingNTPConfig`; `applyStagedConfig` hands it to `startWorker`, which stops and waits for the running worker, unsubscribes, then starts a new one, with no comparison; `OnConfigRollback` only clears the staged candidate
+- [ ] `internal/plugins/ntp/ntp.go` - `ntpConfig` holds a bool, a string slice, three ints and a string, so it compares by value
+- [ ] `internal/component/bgp/plugins/rpki/rpki.go` - `OnConfigVerify` composes the delivered sections over the running config, so a candidate always exists; `OnConfigApply` calls `replaceConfig(current, next)`; `startSessions` opens with `stopSessions` and builds new `RTRSession` values and a new cache group
+- [ ] `internal/component/bgp/plugins/rpki/rpki_reload.go` - `replaceConfig`: when both configs have cache servers and `sameRPKIPolicy` holds, it calls `startSessions(next)` with no check that the transport changed
+- [ ] `internal/component/l2tp/plugins/authradius/register.go` - `OnConfigApply` calls `replaceConfig(pending)` for every verified transaction; `activateRadiusConfig` builds the authentication and accounting clients, swaps them in, closes the replaced authentication client, closes `activeCoA` and calls `startCoAListener`; the apply then sets `applied` and clears `awaitingAcceptance`
 
 **Behavior to preserve:**
-- Root-granularity diff delivery in `filterDiffs`: participants rely on receiving sibling sections
-- A genuinely CHANGED section still re-applies with the same observable effect it has today
-- NTP's single clock-writer invariant: the `startWorker` handoff stays synchronous
-- Per-participant `ApplyBudget` / `VerifyBudget` deadlines and the abort-on-deadline contract
-- The guards that already work: static's `routesEqual` skip, iface's `interfaceExists` and wireguard tolerance
-- Registration-based participant discovery: the coordinator must not learn any plugin's name
+- Root-granularity delivery, and whole delivery to a plugin that declares a read root.
+- A changed config still applies with the effect it has today: NTP hands off synchronously (one clock writer), an RPKI transport-only change restarts the sessions without revalidating the RIB, an RPKI policy change revalidates, a RADIUS change replaces the clients and rebinds the CoA listener.
+- An apply with no verified candidate is refused by NTP and RPKI.
+- `ApplyBudget` and `VerifyBudget` of each plugin.
+- The guards that already hold (`## Re-apply audit`, verdict `no-op`).
 
 **Behavior to change:**
-- To be decided by the audit. One confirmed candidate: an apply carrying an unchanged ntp section should not restart the sync worker.
+- NTP, RPKI and subscriber RADIUS do nothing on an apply whose candidate equals the running config.
+- NTP's rollback puts the previous config back.
 
-## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
+## Re-apply audit
+
+Read on 2026-12-07 at `66c0849ac7`. A package is named by its directory and the
+symbol that decides.
+
+| Participant | Shared or read root | Deciding symbol | Verdict |
+|-------------|--------------------|-----------------|---------|
+| 29 packages that call `sdk.NewConfigTx` (the six `service` plugins, `irr`, `cos`, `container`, `routingtable`, `isis`, `ospf`, `policy`, `sysrib`, `vpp`, `l2tp/plugins/pool`, and under `bgp/plugins`: `adj_rib_in`, `rib`, `rs`, `gr`, `healthcheck`, `role`, six `filter_*`, `filterapi`) | various | `ConfigTx.Apply` | no-op, read at `ConfigTx.Apply`; each package's parse and wrapper not read |
+| `bgp/plugins/bmp` | `bgp`, `environment`, `system` | `bindReceiverListeners` binds only addresses not held; `applySenderConfig` returns when behavior, identity and collectors are equal | no-op |
+| `bgp/plugins/watchdog` | `bgp` | `watchdogServer.reconcile` carries each peer's state into the target pools | no-op at the entry; `carryPeerState` not read |
+| `bgp/plugins/ls_export` | its exporter root | `topologyExporter.resume` stores the config and starts a worker only when none runs | no-op |
+| `bgp/plugins/epe` | its root | `Source.Configure` reconciles labels by difference and emits a link-state snapshot | no teardown; whether an identical snapshot is suppressed is not read |
+| `l2tp/plugins/authlocal` | `l2tp` | `setUsers` swaps the user table | no-op in effect |
+| `l2tp/plugins/shaper` | `l2tp` | stores the config pointer | no-op in effect |
+| `plugins/policyroute` | reads `firewall` | `applyPolicies` returns when `policiesUnchanged` | no-op |
+| `plugins/ntp` | `environment` | `startWorker` | **tears down** |
+| `bgp/plugins/rpki` | `bgp`, reads `pki` | `replaceConfig`, `startSessions` | **tears down** |
+| `l2tp/plugins/authradius` | `l2tp` | `activateRadiusConfig` | **tears down** |
+| `plugins/redistribute` | reads `policy` | `ruleState.apply` builds a new evaluator and calls `reconcileConsumers` | not read past the entry |
+| `plugins/static` | reads `bfd`, `routing-table`, `interface` | `applyStaticSection` | not read past the entry |
+| `plugins/vrrp` | reads `sysctl` | `engine.apply` builds the desired groups against the running instances | not read past the entry |
+| `component/ike/engine` | reads `pki` | `ikeConfigStaging.commit` | not read past the entry |
+| `component/iface` | reads `class-of-service` | `applyPendingConfig` | not read |
+| `component/bgp/plugin` (the BGP engine) | reads `bfd` | its `OnConfigApply` | not read |
+| `component/firewall` and its `plugins/domain`, `plugins/irr` | `firewall` | `stageConfig`, `domainPlugin.configure`, `irrPlugin.configure` then `passNow` | not read past the entry |
+| every other package with an `OnConfigApply` and no read root (`bfd`, `sysctl`, `traffic`, `copp`, `fib/*`, `flowexport`, `ldp`, `mrt`, `rsvpte`, `trafficusage`, `anomaly/*`, `ddos/*`) | none found | - | enrolled only when its own root has a diff, provided no other participant declares the same root: the root constants of these packages are not resolved |
+
+## Existing Mechanisms
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| `sdk.ConfigTx` | `pkg/plugin/sdk/config_tx.go` `ConfigTx`; `docs/architecture/config/transaction-protocol.md`, "Phase 3: Rollback (conditional)" | Verify holds a parsed candidate, apply skips a candidate equal to the running config and keeps the replaced one, rollback installs it back | extends its use: NTP's hand-written staging (`pendingNTPConfig`, `applyStagedConfig`, `errApplyWithoutVerify`) is deleted and NTP registers a `ConfigTx` over `ntpConfig`. The type itself is unchanged |
+| Per-handler comparison | `bgp/plugins/bmp` `applySenderConfig`; `plugins/policyroute` `policiesUnchanged` | A handler whose apply needs the previous config compares and returns | extends the pattern to RPKI and subscriber RADIUS, whose applies need the previous config (`replaceConfig(previous, next)`) or a nil config and the reload-acceptance state, which `ConfigParser` and `ConfigInstaller` do not carry |
+| `sameRPKIPolicy` | `bgp/plugins/rpki/rpki_reload.go` | Decides whether a config change needs the RIB revalidated | does not apply to the skip: it is a list of named policy fields and says nothing about the transport. It keeps its one job |
+| Root-granularity delivery | `plugin/server` `reloadConfigSections`, `rootHasChanges` | Enrolls a plugin by declared root | does not apply: unchanged, out of scope |
+| Reload conformance round trip | `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md` (design, not built) | Plans a registry-derived test of apply, change, rollback and restart for every participant that owns a root | does not apply yet: nothing exists to extend. Once it lands, an unchanged second apply is one more step of that round trip, and this spec's per-plugin tests stay |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/config/transaction-protocol.md` | Phase 3: Rollback (conditional) | the page of `pkg/plugin/sdk/config_tx.go`, which NTP adopts | "candidate is absent or deeply equal to the running config (so a shared-root" | agrees | NTP takes this behavior by registering a `ConfigTx`; RPKI and RADIUS give the same answer inside their own handlers |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `// Design:` page of files in `internal/plugins/ntp` and `rpki` | "Every engine operation names the message it carries" | agrees | No engine operation is added or changed; the three plugins answer the config callbacks they already answer |
+| `docs/architecture/api/process-protocol.md` | Design decisions | same | "never drops events on queue overflow" | agrees | Event delivery is untouched; the change is inside the apply handlers |
+| `docs/architecture/api/process-protocol.md` | Design decisions | same | "a plugin that only an optional dependency edge loads" | agrees | Nothing changes which plugin loads or what its start failure does; a skipped apply is a success, never a failure |
+| `docs/architecture/api/process-protocol.md` | Design decisions | same | "mints one internal, non-wire boolean grant" | agrees | No grant, process field or wire field is added |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `// Design:` page of a test in `internal/plugins/ntp` | "several versions are installed side by side" | agrees | The fix touches no install layout; it is confined to three plugins' reload handlers |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "The launcher runs the latest installed version" | agrees | No launcher or version selection is involved |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "The systemd unit that ze install systemd writes runs the launcher" | agrees | No unit file is written or read |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "Old versions are kept: installing a version removes no other" | agrees | Nothing is installed or removed |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "The version commands take the spelling the CLI grammar requires" | agrees | No command is added or renamed |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "There is no install.sh" | agrees | No release artifact is added |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "Ze does not require root to run" | agrees | No privilege is added: NTP keeps the one worker and the capability it already needs |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "A first-release version directory holds ze alone" | agrees | No VPP code or packaging is touched |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "On vendor Linux kernels, the generated ze.service unit emits the root-privileged kernel-module loading pre-step" | agrees | No unit step or kernel module is involved |
+| `docs/features/interfaces.md` | Design decisions | `// Design:` page of the clock and doctor files in `internal/plugins/ntp` | "claims every discovered device by default" | agrees | `ze init` is not touched |
+| `docs/features/interfaces.md` | Design decisions | same | "takes only an explicit answer" | agrees | No prompt is added |
+| `docs/features/interfaces.md` | Design decisions | same | "MTU, MAC address, and interface/IP migration are declarative through configuration editing" | agrees | No interface command is added; the three fixes are reached only through a commit or reload |
+| `docs/architecture/config/syntax.md` | Design decisions | `// Design:` page of a test in `internal/plugins/ntp` | "The short form at the edge of the tree is a screen display only" | agrees | No printer or parser is touched |
+| `docs/architecture/config/syntax.md` | Design decisions | same | "A list the printer groups into one multi-entry block prints its entry on the list's own line" | agrees | No printer is touched |
+| `docs/architecture/config/syntax.md` | Design decisions | same | "A validation hint whose line is the line that opens a context" | agrees | No editor view is touched |
+| `docs/architecture/config/syntax.md` | Design decisions | same | "A deactivated list entry never shares its key with another entry of the same list" | agrees | The plugins parse the same delivered sections as today; no key handling changes |
+| `docs/architecture/testing/interop.md` | Design decisions | `// Design:` page of the chrony test in `internal/plugins/ntp` | "checks only the kernel capabilities it actually requires" | agrees | No interop suite or capability list is changed |
+| `docs/architecture/testing/interop.md` | Design decisions | same | "End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal" | agrees | No ExaBGP comparison is touched |
+| `docs/architecture/testing/interop.md` | Design decisions | same | "Repair the scoped VPN helper startup race in spec #4" | agrees | No VPN helper or fixture is touched |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | `// Design:` page of a test in `internal/plugins/ntp`; anchored to `rpki.go` | "starts each declared external program in query mode, never its run loop" | agrees | NTP's `ConfigTx` is built and registered inside the run function, so a declaration query still starts nothing |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | `// Design:` page of files in `rpki` | "The RIB owes no order between different prefixes it sends together" | agrees | An unchanged RPKI apply sends nothing to the RIB; a changed one revalidates as today |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `rpki.go` | "The pipe wins: a command path names the subject and stops" | agrees | No command or pipe is added |
+| `docs/architecture/api/commands.md` | Design decisions | same | "A pipe operation works on the answer of the command before it" | agrees | No pipe operation is touched |
+| `docs/architecture/api/commands.md` | Design decisions | same | "reserve storage for its restart marker before it is needed" | agrees | The graceful-restart marker is not touched |
+| `docs/architecture/api/commands.md` | Design decisions | same | "a record holding scalar keys beside a nested list renders its scalar key-value block above" | agrees | No output layout is touched |
+| `docs/architecture/api/commands.md` | Design decisions | same | "are declared command-owned pipe operations" | agrees | No BGP peer view is touched |
+| `docs/architecture/api/commands.md` | Design decisions | same | "MTU, MAC address, and interface/IP migration are declarative through configuration editing" | agrees | No interface command is added |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `// Design:` page of a test in `rpki` | "we should use/store the hash of the yang we pre-compiled" | agrees | No YANG file changes, so no cache input changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "A fresh download generates the built-in YANG cache on its first build" | agrees | No generated file is added |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The interactive CLI and config editor follow shell key conventions" | agrees | No editor key handling is touched |
+| `ai/doors/system.md` | A plugin can run in another process | the door every change reads | "Code that only works internal is broken." | agrees | Each fix is inside the plugin's own verify, apply and rollback callbacks, which the SDK serves internal and forked alike |
+| `ai/doors/access-security.md` | Traps | the door covering `internal/component/l2tp` | "A field list over a config type misses the next field." | agrees | The skip compares the whole config value, and AC-10 fails when a field is left out |
+
+## Data Flow
 
 ### Entry Point
-- A config commit (CLI editor commit, `ze config commit`, or a hub-driven apply) hands `TxCoordinator.Execute` a diff map keyed by config root: `map[string][]DiffSection` (`orchestrator.go`).
-- Second entry point: daemon boot, applying the full config to a dataplane that may already hold objects from a previous run.
+- A commit or reload reaches `Server.reloadConfig` with the candidate tree and its diff.
 
 ### Transformation Path
-1. `Execute` (`orchestrator.go`) runs `runVerify` then `runApply`.
-2. `filterDiffs` matches each participant's declared roots against the diff map's ROOT keys and appends every section under a matched root. No last-applied comparison happens here.
-3. `runApply` emits one `ApplyEvent` per participant whose filtered set is non-empty, carrying the shared deadline.
-4. The SDK delivers the event to the plugin's `OnConfigApply` handler (`pkg/plugin/sdk/sdk_callbacks.go`).
-5. The handler re-applies its whole section. NTP (`ntp/register.go`) calls `startWorker` with the verify-phase `pendingCfg`, unconditionally.
-6. `startWorker` (`ntp/register.go`) stops and waits for the existing worker, unsubscribes, builds and starts a fresh one; the plugin then acks apply.
+1. `reloadConfig` asks `reloadConfigSections` for each running plugin; a non-empty answer enrolls it.
+2. `buildTxInputs` and the coordinator deliver verify, then apply, to each enrolled plugin.
+3. The plugin's verify parses the delivered sections into a candidate.
+4. The plugin's apply compares the candidate with the config it runs. Equal: it returns success, changes nothing, and holds no undo state. Different: it applies as today and keeps what it replaced.
+5. A rollback after an equal apply does nothing in that plugin.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Config tree -> coordinator | diff map keyed by config root | [ ] |
-| Coordinator -> plugin | `ApplyEvent` JSON over the plugin event gateway | [ ] |
-| Plugin -> subsystem worker | in-process handler call (`startWorker`, `applyRoutes`) | [ ] |
-| Plugin -> dataplane | netlink socket / nftables object creation, where restart collisions live | [ ] |
+| Engine -> plugin | `config-verify`, `config-apply`, `config-rollback` callbacks of the SDK, unchanged | No |
+| Plugin -> its runtime | NTP `startWorker`; RPKI `startSessions`; RADIUS `activateRadiusConfig` | No |
 
 ### Integration Points
-- `filterDiffs` / `runApply` (`orchestrator.go`) - the delivery producer; read-only for this spec
-- `OnConfigApply` handlers across every participant declaring a config root - the audit surface
-- `routesEqual` (`static/diff.go`), `interfaceExists` (`iface/config_apply.go`) - the guard precedent to follow or generalize
+- `sdk.ConfigTx.Register` binds NTP's configure, verify, apply and rollback.
+- `replaceConfig` (RPKI) and the `OnConfigApply` handler (RADIUS) gain the comparison.
 
-### Architectural Verification
-- [ ] No bypassed layers (data flows through intended path)
-- [ ] No unintended coupling (components remain isolated)
-- [ ] No duplicated functionality (extends existing guards, doesn't recreate)
-- [ ] Registration over hardcoding - any shared idempotency helper is registry-discovered; the coordinator never spells a plugin name
+### Changed-Wire Census
+
+No wire changes. The transaction events and their payloads, the SDK callback
+set, and the RTR, RADIUS and NTP exchanges are untouched: the change is whether
+a plugin acts on an apply it already receives.
+
+**Search evidence:** `grep -rln "OnConfigApply(" internal pkg cmd` (control: it lists `internal/plugins/ntp/register.go` and `pkg/plugin/sdk/sdk_callbacks.go`) and `grep -rn "WantsConfig:" internal cmd` gave the participant population of `## Re-apply audit`; `grep -rn "ConfigReads:" internal pkg` gave the read roots. No encoder, decoder or event type is in the change.
 
 ## Risks & Assumptions
 
-### Assumptions
-| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
-|----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The audit finds gaps beyond NTP | Root sharing is wide (`service` has 4 participants); the closed spec never hunted (R-1) | Spec shrinks to a one-plugin NTP fix | The audit in step 1 | unvalidated |
-| A-2 | Skipping an unchanged NTP re-apply is safe | `startWorker` is the only clock-writer handoff (learned 1104) | Need a fix that keeps the handoff | Reload-cycle unit test | unvalidated |
-| A-3 | Per-handler guards suffice; no central manager | static and iface already guard this way | Shared helper needed, larger design | Audit outcome | unvalidated |
+| ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
+|----|-------------------|----------------------|-------------------------|--------|
+| A-1 | The 29 `ConfigTx` packages skip an unchanged apply | Read at `ConfigTx.Apply` only; a config value holding a func or a channel never compares equal | Audit phase reads each parse result type | unvalidated |
+| A-2 | A running RTR cache group recovers a dead session by itself, so keeping it across an apply loses no reconnect | `newCacheGroup(...).Run` polls the sessions; not read | Read `cacheGroup.Run` before the RPKI edit; if a session can stay dead, the skip also requires the group to be live | unvalidated |
+| A-3 | NTP's rollback handoff fits the rollback wait | The handoff waits at most one in-flight query, about 5 s (`ApplyBudget` comment); the rollback ack wait of `collectRollbackAcks` is not read | Read it; `TestNTPRollbackRestoresPreviousConfig` | unvalidated |
+| R-1 | The RPKI comparison never holds, so the fix is silent: `sortCachesByPreference` sorts the running config's servers in place, while a candidate is in config order | AC-5's test stays red | Compare independent of that order, or sort the candidate at parse |  |
+| R-2 | A stale undo: RADIUS keeps `applied` and `previous` from an earlier committed transaction, an equal apply returns early, and the rollback of that transaction puts back a config two commits old | A rollback after an unrelated edit changes RADIUS servers | The equal apply clears the undo state, as `ConfigTx.Apply` does; `TestRadiusRollbackAfterUnchangedApplyDoesNothing` |  |
+| R-3 | A nil slice and an empty slice differ under deep equality | One needless restart, never a missed change | Accepted: the error is on the safe side |  |
+| R-4 | A skip hides a config the plugin failed to install | An install that failed and lost the running config | NTP: `ConfigTx` skips the comparison while broken. RPKI and RADIUS: `current` is advanced only after a successful replace, which stays |  |
+| R-5 | The skip compares against the last delivered config instead of the one applied | A verify that was never applied changes the baseline | The baseline is the plugin's `current` (RPKI, RADIUS) or `ConfigTx.running`, each written only by a successful apply |  |
 
-### Risks
-| ID | Risk | Early signal | Mitigation / fallback |
-|----|------|--------------|----------------------|
-| R-1 | A "skip if unchanged" guard skips a re-apply doing real reconciliation | A subsystem stops converging after an unrelated edit | Compare against last-APPLIED state, not last-delivered config |
-| R-2 | Scope creep into narrowing root-granularity delivery | Design starts editing `filterDiffs` | Out of scope per the Task; route to a coordinator spec |
-| R-3 | The audit finds nothing and the spec is a no-op | Every handler already guards | A clean audit with producer evidence is a valid outcome; record and close |
+## Wiring Test
 
-## Wiring Test (MANDATORY - NOT deferrable)
-| Entry Point | -> | Feature Code | Test |
+| Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| Commit editing an unrelated `environment` leaf | -> | ntp apply handler skips the worker restart | `test/plugin/reapply-idempotency.ci` |
-| Commit editing the ntp section itself | -> | ntp apply handler restarts the worker | `TestNTPApplyChangedConfigRestartsWorker` |
+| Reload that edits an `environment` leaf outside `ntp` | → | NTP `ConfigTx.Apply` skips `startWorker` | `test/reload/ntp-unrelated-environment-edit.ci` |
+| Reload that edits a BGP peer description, RPKI configured | → | RPKI `replaceConfig` keeps the sessions | `test/reload/rpki-unrelated-bgp-edit.ci` |
+| Reload that edits the L2TP shaper rate, RADIUS configured | → | RADIUS apply keeps clients and CoA listener | `test/reload/radius-unrelated-l2tp-edit.ci` |
 
 ## Acceptance Criteria
 
-| AC ID | Input / Condition | Expected Behavior |
-|-------|-------------------|-------------------|
-| AC-1 | Audit of every participant declaring a config root | Each classified idempotent / non-idempotent with producer `file:line` |
-| AC-2 | Apply delivers an unchanged ntp section | Sync worker is not stopped or restarted; apply still acks within budget |
-| AC-3 | Apply delivers a changed ntp section | Worker restarts, exactly as today |
-| AC-4 | Every non-idempotent handler the audit finds | Fixed, or recorded as a tracked deferral with a destination spec |
-| AC-5 | Daemon restart against surviving dataplane objects | Boot apply does not error or duplicate objects |
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-1 | NTP enabled; a reload changes only an `environment` leaf outside `ntp` | The reload succeeds, the same sync worker keeps running (one `ntp: sync worker started` line since boot) and `show system ntp` answers enabled with the same servers | None: no worker stop is owed, because the NTP config did not change |
+| AC-2 | A reload changes an `ntp` leaf | The worker is handed off synchronously to the new config and `show system ntp` answers from the new worker, as today | This one restart, because the config changed and one clock writer must hold |
+| AC-3 | NTP applied a changed config and another participant's apply fails | After the rollback NTP runs the previous config: its worker carries the previous servers and interval | The handoff back to the previous config, because the rollback must undo the apply |
+| AC-4 | A `config-apply` reaches NTP with no accepted verify | It is refused with `sdk.ErrConfigApplyUnverified` and the running worker is untouched | None: an unverified apply installs nothing |
+| AC-5 | RPKI has cache servers; a reload changes `bgp` outside the RPKI config and leaves `pki` as it is | The reload succeeds; the RTR sessions and their cache group are the same objects after the apply, and a rollback of that transaction leaves them running | None: no session stop is owed, because neither policy nor transport changed. The expiry check of held data at the head of `replaceConfig` still runs, because RFC 8210 Section 6 forbids keeping expired data |
+| AC-6 | A reload adds a cache server, changes one field of a server or its TLS settings, or changes the PKI material RPKI uses | The sessions restart on the new config with no RIB revalidation; a policy change revalidates. Both as today | These restarts, because the transport changed |
+| AC-7 | RADIUS configured; a reload changes `l2tp` outside the RADIUS config | The reload succeeds; the authentication client, the accounting client and the CoA listener socket are the same objects after the apply, the remote auth handler stays registered and answers, and `awaitingAcceptance` holds the value it had | None: nothing of RADIUS changed |
+| AC-8 | A reload changes a RADIUS server, timeout or CoA port, or removes the RADIUS config | Clients and listener are replaced or retired as today | These replacements, because the config changed |
+| AC-9 | A rollback follows an equal apply in RADIUS, after an earlier committed transaction had replaced the config | RADIUS keeps the config that earlier transaction installed | None: the equal apply cleared the undo state, so nothing older can come back |
+| AC-10 | A field is added to `rpkiConfig`, to a cache server, or to `radiusConfig` | A change of that field alone is applied, not skipped: a test that walks the fields by reflection and changes each in turn sees a replace for every one | A field the test documents as not part of the running state, with the reason; none exists today |
+| AC-11 | Each `## Re-apply audit` row marked `not read` | The row carries a verdict with its deciding symbol; a handler that tears down on an unchanged config is fixed in this spec under the same contract, with a unit test red before and green after, and its own AC added here | A handler that reconciles by difference stays as it is, because it already meets the contract |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
-| Test | File | Validates | Status |
-|------|------|-----------|--------|
-| `TestNTPApplyUnchangedConfigKeepsWorker` | `internal/plugins/ntp/register_test.go` | An apply carrying a byte-identical ntp section does not stop or restart the worker | |
-| `TestNTPApplyChangedConfigRestartsWorker` | `internal/plugins/ntp/register_test.go` | AC-3: a changed section still restarts (guard is not too broad) | |
-| `TestFilterDiffsDeliversWholeRoot` | `internal/component/config/transaction/orchestrator_test.go` | Pins the preserved root-granularity contract | |
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestNTPApplyUnchangedConfigKeepsWorker` (`internal/plugins/ntp`) | AC-1: verify then apply of an equal `environment` section calls the installer zero times; red today | |
+| `TestNTPApplyChangedConfigRestartsWorker` | AC-2: one install with the new config | |
+| `TestNTPRollbackRestoresPreviousConfig` | AC-3: rollback installs the replaced config; red today | |
+| `TestNTPApplyWithoutVerifyRefused` | AC-4; replaces the test of `errApplyWithoutVerify` and proves the same refusal | |
+| `TestRPKIApplyUnchangedConfigKeepsSessions` (`internal/component/bgp/plugins/rpki`, `ze_bgp`) | AC-5: same session slice and stop channel, channel not closed; red today | |
+| `TestRPKIApplyChangedTransportRestartsSessions` | AC-6: one case per transport field and for the PKI material | |
+| `TestRadiusApplyUnchangedConfigKeepsClientsAndCoA` (`internal/component/l2tp/plugins/authradius`) | AC-7; red today | |
+| `TestRadiusApplyChangedConfigReplacesClients` | AC-8 | |
+| `TestRadiusRollbackAfterUnchangedApplyDoesNothing` | AC-9 | |
+| `TestRPKIConfigEqualityCoversEveryField`, `TestRadiusConfigEqualityCoversEveryField` | AC-10 | |
 
-### Functional Tests
+A test that replaces an existing one (`errApplyWithoutVerify`, `applyStagedConfig`) goes to `ze-test-judge` before it lands.
+
+### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `reapply-idempotency` | `test/plugin/reapply-idempotency.ci` | Operator edits an unrelated `environment` leaf and commits; the ntp worker is undisturbed and the commit succeeds | |
+| `ntp-unrelated-environment-edit` | `test/reload/ntp-unrelated-environment-edit.ci` | NTP enabled, operator edits another `environment` leaf and reloads; the reload completes, the log holds one worker start, `show system ntp` still answers | |
+| `rpki-unrelated-bgp-edit` | `test/reload/rpki-unrelated-bgp-edit.ci` | RPKI cache configured, operator edits a peer description and reloads; the log holds one `rpki: configured RTR cache server` line per server | |
+| `radius-unrelated-l2tp-edit` | `test/reload/radius-unrelated-l2tp-edit.ci` | RADIUS configured, operator edits the shaper rate and reloads; the log holds one `l2tp-auth-radius: configured` line | |
 
-### Interop Tests
-Not applicable: config-apply lifecycle work, no wire protocol behavior changes.
+Each `.ci` waits on the reload generation, never on time, and is written through `ze-test`.
 
-## Files to Modify
-- `internal/plugins/ntp/register.go` - the one confirmed non-idempotent apply handler
-- `internal/plugins/ntp/register_test.go` - reload-cycle unit tests
-- `docs/architecture/core-design.md` - if a shared idempotency contract lands, document it
-- (extended by the audit in step 1)
+## Subsystems changed
+- `internal/plugins/ntp` - the config transaction becomes a `sdk.ConfigTx` over `ntpConfig`; the hand-written staging is deleted
+- `internal/component/bgp/plugins/rpki` - an apply whose candidate equals the running config in policy and transport keeps the sessions
+- `internal/component/l2tp/plugins/authradius` - an apply whose candidate equals the running config changes nothing and clears the undo state
+
+### Integration Checklist
+- [ ] YANG, CLI grammar, completion, env var, doctor check, metrics: N-A, the fix adds no config, command, dependency or message
+
+### Documentation Update Checklist
+- [ ] `docs/architecture/config/transaction-protocol.md`, "Phase 3: Rollback (conditional)": state that a participant on a shared or read root answers an unchanged config with a no-op, by `ConfigTx` or by its own comparison, and name RPKI and RADIUS as the hand-written cases
+- [ ] `docs/guide/rpki.md` (the `// Design:` page of the reload code): an edit outside the RPKI config keeps the cache sessions
+- [ ] Other pages verified through `./le spec citation anchors spec <path>` in the phase that edits the code
+
+## Design presentation
+
+### What changes
+- An edit elsewhere in `environment`, `bgp` or `l2tp` no longer restarts NTP's sync worker, RPKI's cache sessions, or the subscriber RADIUS clients and CoA listener.
+- A rolled-back commit leaves NTP on the config it ran before the commit.
+
+### Before and after
+- **Before:** an operator sets `environment { web { ... } }` and commits. NTP logs `ntp: sync worker started` again and its status answers unknown until the new worker publishes. An operator edits a peer description: every RPKI cache connection is closed and reopened. An operator edits the L2TP shaper rate: the RADIUS clients are rebuilt and the CoA port is closed and bound again, so a Disconnect-Request sent in that window is lost.
+- **After:** the same three commits succeed and none of those lines or reconnects appear. Changing an NTP server, a cache server or a RADIUS server behaves as before.
+
+### Alternatives set aside
+- **Narrow NTP's declared root to `environment/ntp`.** It would stop the enrolment for a sibling edit, but an edit whose diff key is the `environment` container still enrolls NTP, and it leaves the missing rollback. It also changes what is delivered, which the Task keeps out of scope.
+- **Move RPKI and RADIUS onto `sdk.ConfigTx`.** RPKI's parse composes over the running config and its install needs the previous config to decide revalidation; RADIUS's apply is tied to a nil config and the reload-acceptance state. `ConfigParser` and `ConfigInstaller` carry neither, so the move would widen a published SDK type for two users.
+- **Compare in the coordinator against what each plugin last applied.** The engine would have to know what part of a root each plugin reads, which is the plugin's own knowledge, and a plugin that failed an install would be skipped by a comparison it does not control.
+
+### Documents departed from
+none
+
+### Choices for Thomas
+- **Where the restart trigger goes.** The July skeleton also asked that a daemon restart against dataplane objects a previous run left (interfaces, routes, nft tables, tc, ip rules) neither errors nor duplicates. It is not researched or designed here: it is Linux-only, per backend, and proven only in QEMU. Example: `systemctl restart ze` on a router with tunnels and static routes must come back with one of each and no `file exists`. (a) It goes to the `single-owner-reload-reconcile` family, whose child 1 plans a restart step for every participant that owns a root and whose child 3 (post-release) covers firewall tables a previous process left; this spec closes on re-apply alone. (b) It stays here as a second phase with its own research. Recommendation: (a), with child 1's restart step checked against kernel objects for interfaces, routes, tc and ip rules, which this agent did not verify.
 
 ## Implementation Steps
 
-1. **Phase: Audit (MANDATORY FIRST)** - classify every participant declaring a config root for unchanged-section apply behavior, with producer `file:line`. This phase decides the real scope; the classification table lands in Current Behavior.
-2. **Phase: Wiring** - write the failing `.ci` and the failing NTP reload-cycle unit test; both fail because the worker restarts today.
-3. **Phase: NTP fix** - skip the `startWorker` handoff when the delivered section is unchanged, keeping the handoff synchronous when it does run (A-2).
-4. **Phase: Audit fixes** - fix each non-idempotent handler found, one test per fix.
-5. **Phase: Restart trigger** - audit and fix boot-apply against surviving objects (AC-5).
-6. **Full verification** -> `./le verify current mode full`.
-7. **Complete spec** -> fill audit tables, write learned summary. Two commits per `ai/rules/planning.md`.
+1. **Phase: NTP** -- write the four NTP unit tests and the `.ci` (red: worker restarts, rollback keeps the new config); replace the staging with a `ConfigTx` whose parse reports the `environment` section present and whose unconfigured value is the disabled default; delete `pendingNTPConfig`, `applyStagedConfig` and `errApplyWithoutVerify`; update the comments that describe them.
+2. **Phase: RPKI** -- read `cacheGroup.Run` (A-2); write the RPKI tests and `.ci`; add the whole-value comparison ahead of `startSessions` in the equal-policy branch of `replaceConfig`.
+3. **Phase: RADIUS** -- read the handler from verify to the acceptance subscriber; write the RADIUS tests and `.ci`; an equal apply returns after clearing the undo state and before `replaceConfig`.
+4. **Phase: Audit** -- resolve the root constants, read each `not read` row to its deciding symbol, fill the verdict, and fix what tears down (AC-11).
+5. **Phase: Pages** -- the documentation rows above, each in the phase whose code makes it true.
 
-### Critical Review Checklist
-| Check | What to verify for this spec |
-|-------|------------------------------|
-| Completeness | Every AC-N has implementation with file:line |
-| Correctness | A skip compares against last-APPLIED state, not last-delivered config (R-1) |
-| Data flow | `filterDiffs` root-granularity delivery is unchanged |
-| Registration over hardcoding | No plugin name in the coordinator; a shared helper is registry-discovered |
-| Rule: no-workarounds | A handler that cannot be made idempotent is a tracked deferral, never a weakened test |
+Each phase hands the main thread its owed commands: the scoped package test (`-tags ze_bgp` for RPKI), `./le go lint run scope "<pkg>"`, and the named `.ci`.
 
-## Known Limitations
-- Root-granularity delivery is preserved, not fixed. Handlers become tolerant of it.
-- The scope is unknown until the audit runs. This is captured intent, not a designed spec.
+## Owned journal rows
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
 
-## Checklist
+## Disposition
 
-### Goal Gates (MUST pass)
-- [ ] AC-1..AC-5 all demonstrated
-- [ ] Audit classification table filled with producer `file:line` for every participant
-- [ ] Wiring Test table complete - every row has a concrete test name
-- [ ] `/ze-review` gate clean (0 BLOCKER, 0 ISSUE)
-- [ ] `./le verify worktree` passes (lint + all ze tests)
-- [ ] Risks & Assumptions: every A-N confirmed or broken (none `unvalidated`)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-07 |
+| Checked at | `66c0849ac7` |
+| Verdict | REWORK |
+| Evidence | `startWorker` (`internal/plugins/ntp/register.go`) still restarts on any staged candidate: the seed defect occurs at HEAD |
+| Evidence | `sdk.ConfigTx` landed in `4843ed8c3f` (2026-10-14) and answers the skeleton's open question, per-handler compare or a shared last-applied comparison: 29 packages use it |
+| Evidence | The skeleton's line references and its `filterDiffs` name are gone; delivery is now `reloadConfigSections` and `Participant.FilterDiffs` |
+| Evidence | The audit found two more instances, RPKI and subscriber RADIUS |
+| Evidence | The restart half overlaps `spec-single-owner-reload-reconcile` and its children |
 
-### Quality Gates (SHOULD pass - defer with user approval)
-- [ ] Implementation Audit complete
-
-### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Functional tests for end-to-end behavior
-
-### Completion (BLOCKING - before ANY commit)
-- [ ] Write learned summary to `plan/learned/NNN-<name>.md`
-- [ ] **Commit A:** code + tests + docs + spec + learned summary
-- [ ] **Commit B:** `git rm plan/<spec>` only
+The goal holds and the defect is live, so the spec is neither superseded nor
+obsolete. Its design did not fit: it treated the durable shape as undecided
+and the scope as unknown, while `main` now has the mechanism and the audit
+names three defects. The spec was rewritten on that ground.
 
 ## Work Inherited From a Deferral Row
 
-<!-- The deferral directory was deleted on 2026-09-05. A row that named this spec as
-     its destination is reproduced here, so the item and the reasoning behind it
-     survive the directory. Each row is outstanding work this spec owns. -->
-
 ### From `startup-resilience.md`, 2026-07-10
 
-Deferred by spec-startup-resilience (Known Limitations).
+Deferred by spec-startup-resilience (Known Limitations): re-apply idempotency
+(osvbng's sibling theme). This spec is that work.
 
-Re-apply idempotency (osvbng's sibling theme)
+## Checklist
+
+- [ ] Tests written
+- [ ] Tests FAIL (paste output)
+- [ ] Tests PASS (paste output)
+- [ ] Scoped verification run by main thread: `./le test unit pkg path <dir>/` and `./le go lint run scope "<dir>"`
+- [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove <spec-path>`)
