@@ -670,17 +670,15 @@ removes each untracked derived artifact a written file feeds through
 the next reader rebuilds it; an artifact it leaves in place, a tracked one
 included, is reported as a problem with its fix.
 
-Four kinds of tracked file are left as written even when they cite the spec,
-each told by a marker the file carries or, for a snapshot, by the registry
-that declares it, and each one that cites the spec is reported with its
-reason:
+Three kinds of tracked file are left as written even when they cite the spec,
+each told by a marker the file carries, and each one that cites the spec is
+reported with its reason:
 
 | File | Why it is not rewritten |
 |------|-------------------------|
 | A Go test (`_test.go`) | Its spec path is a fixture its assertions read, so its author changes it with the test |
 | A file under a `testdata` directory | A golden or fixture a test compares byte for byte |
 | A patch (`.patch`, `.diff`) | It is recorded against the bytes it applies to, and a rewrite stops it applying |
-| A file a snapshot manifest pins (`doccheck.SnapshotPinned`, the manifest records of the retired-name sweep) | A frozen copy identified by its digest, which a rewrite would contradict |
 
 A Go file outside those, which cites a spec in a `// Design:` or `// Related:`
 header, is rewritten in the same move, so no commit leaves a header naming
@@ -822,7 +820,6 @@ For a recognized relocation the gates do this:
 <!-- source: internal/le/spec/move/recite.go -- recite, repoint -->
 <!-- source: internal/le/derived/invalidate.go -- Invalidate, Tracked -->
 <!-- source: internal/le/doc/linecitation/linecitation.go -- Find, Strip -->
-<!-- source: internal/le/doc/check/retired.go -- SnapshotPinned -->
 <!-- source: internal/le/spec/status/relocation.go -- Relocated, Closed, refiledRow, recited, citations, recitation, closedReplacement, refiled, RefileRow -->
 <!-- source: internal/le/spec/path/specpath.go -- ReferenceExpression, Cited -->
 <!-- source: internal/le/spec/path/closedcitation.go -- ClosedCitation, ClosedCitationExpression, ClosedCommit, ClosedCommitDigits -->

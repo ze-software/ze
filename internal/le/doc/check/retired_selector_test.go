@@ -3,7 +3,6 @@ package doccheck
 import (
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -67,26 +66,9 @@ func TestRetiredSelectorValueSweepRefusesEachShape(t *testing.T) {
 	files := loadFixtureDir(t, filepath.Join("testdata", "retired_selector"))
 
 	// F-1 records: read directly from retiredRecords so a sweep that copies
-	// only a subset of paths or skips snapshot directories whole goes red.
+	// only a subset of paths goes red.
 	var expectedSkipped []string
 	for _, record := range retiredRecords {
-		if record.manifest != "" {
-			dir := path.Dir(record.manifest)
-			basePinned := dir + "/base/pinned.go.txt"
-			unfinishedPinned := dir + "/unfinished/pinned.go.txt"
-			files[record.manifest] = strings.Join([]string{
-				`{`,
-				`  "status": "clean fixture manifest",`,
-				`  "files": [`,
-				`    {"asset": "unfinished/pinned.go.txt", "sha256": "aaa", "base_asset": "base/pinned.go.txt", "base_sha256": "bbb"}`,
-				`  ]`,
-				`}`,
-			}, "\n") + "\n"
-			files[basePinned] = "backend nft\n"
-			files[unfinishedPinned] = "backend nft\n"
-			expectedSkipped = append(expectedSkipped, basePinned, unfinishedPinned)
-			continue
-		}
 		target := record.path
 		if strings.HasSuffix(target, "/") {
 			target += "nested/record.md"
@@ -124,9 +106,7 @@ func TestRetiredSelectorValueSweepRefusesEachShape(t *testing.T) {
 		{File: "internal/sample/sample.go", Line: 2, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 		{File: "internal/sample/sample.go", Line: 3, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
 
-		// F-1 near-misses (unpinned snapshot file, README beside manifest, outside verify/engine/testdata, owned rows outside section / non-spec).
-		{File: "plan/post-release/engineering/tooling-one-off-reboot-assets/base/unpinned.go.txt", Line: 1, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
-		{File: "plan/post-release/engineering/tooling-one-off-reboot-assets/README.md", Line: 1, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
+		// F-1 near-misses (outside verify/engine/testdata, owned rows outside section / non-spec).
 		{File: "internal/le/verify/engine/outside.go", Line: 2, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
 		{File: "plan/release/fixes/spec-fixture.md", Line: 5, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
 		{File: "docs/not-a-spec.md", Line: 2, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
@@ -238,6 +218,35 @@ func TestRetiredSelectorValueSweepRefusesEachShape(t *testing.T) {
 		if !strings.Contains(rendered, needle) {
 			t.Errorf("report.Text() lacks %q", needle)
 		}
+	}
+}
+
+func TestRetiredSelectorGateAnswersOneOnAFindingAndZeroOnACleanTree(t *testing.T) {
+	// VALIDATES: AC-20. `le doc check retired-selector-values` answers 1 when
+	// an ordinary file names a retired selector value, naming that file, and
+	// answers 0 on a tree that names only kernel.
+	// PREVENTS: a gate that reports an occurrence and still passes, or one that
+	// refuses a tree with nothing to report.
+	dirty := fixtureRepository(t, map[string]string{
+		"docs/live.md": "backend nft\n",
+	})
+	answer, code := runRetiredSelectorCheck(dirty)
+	if code != 1 {
+		t.Fatalf("runRetiredSelectorCheck on a retired value exited %d, want 1 (answer=%v)", code, answer)
+	}
+	report, ok := answer.(retiredSelectorReport)
+	if !ok {
+		t.Fatalf("the gate answered %T, want retiredSelectorReport", answer)
+	}
+	if got := selectorMatchesOf(report, "docs/live.md"); len(got) == 0 {
+		t.Errorf("docs/live.md is not listed; the report holds %v", report.Matches)
+	}
+
+	clean := fixtureRepository(t, map[string]string{
+		"docs/live.md": "backend kernel\n",
+	})
+	if _, code := runRetiredSelectorCheck(clean); code != 0 {
+		t.Errorf("runRetiredSelectorCheck on a clean tree exited %d, want 0", code)
 	}
 }
 

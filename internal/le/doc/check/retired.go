@@ -10,9 +10,9 @@
 // walk judges every le command a line cites against what le holds
 // (commandcitation.go, AC-25 of spec-le-cli-usability), so a citation of a
 // command le never had, or lost without a rename row, is refused too. The
-// declared historical records in retiredRecords (files, directories, and
-// snapshot manifests) are shared with retired_selector.go so both sweeps skip
-// the same history from one declaration. It is a gate: a line that names an old
+// declared historical records in retiredRecords (files and directories) are
+// shared with retired_selector.go so both sweeps skip the same history from
+// one declaration. It is a gate: a line that names an old
 // form, or cites a command le does not hold, outside the declared records and
 // exceptions makes it exit 1, and it runs as a stage of the full verify
 // (internal/le/verify/engine/stages.go).
@@ -20,11 +20,6 @@
 package doccheck
 
 import (
-	"encoding/json"
-	"errors"
-	"fmt"
-	"os"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -50,17 +45,12 @@ var retiredDeclarations = [...]string{
 
 // retiredRecord is one source of history the sweeps skip because it records
 // what was true on the day the record was written (owner decision,
-// 2026-09-24). A record takes one of three forms:
-//   - a file: path without a trailing slash,
-//   - a directory: path ending in a slash, covering every file under it, or
-//   - a snapshot manifest: manifest naming a JSON manifest whose pinned files
-//     the record covers (each entry's asset whose sha256 is set and its
-//     base_asset whose base_sha256 is set, each relative to the manifest's
-//     directory).
+// 2026-09-24). A record takes one of two forms:
+//   - a file: path without a trailing slash, or
+//   - a directory: path ending in a slash, covering every file under it.
 type retiredRecord struct {
-	path     string
-	manifest string
-	why      string
+	path string
+	why  string
 }
 
 // retiredRecords are the historical records AC-16 declares. A record states
@@ -271,15 +261,6 @@ var retiredExceptions = [...]retiredException{
 		old:   retiredZeTestTag,
 		lines: []string{"add table ip ze_test` in an isolated namespace |"},
 		why:   "retired-selector exception quoting the nftables table named ze_test, not the build tag",
-	},
-	{
-		file: "internal/le/doc/check/retired_selector.go",
-		old:  "le test-unit",
-		lines: []string{
-			`bothBody     = "./le test-unit all\n`,
-			`\"status\": \"./le test-unit all and backend`,
-		},
-		why: "retired-selector exception quoting retired_test.go manifest-pin fixtures",
 	},
 	{
 		file:  "internal/component/bgp/reactor/filter_flowspec.go",
@@ -570,45 +551,14 @@ func retiredMasked(line string) string {
 	return line
 }
 
-// snapshotManifest holds the file pin entries read from a snapshot manifest
-// record in retiredRecords.
-type snapshotManifest struct {
-	Files []snapshotManifestEntry `json:"files"`
-}
-
-// snapshotManifestEntry is one file record inside a snapshot manifest. A path
-// is pinned only when its matching digest is set (non-null and non-blank).
-type snapshotManifestEntry struct {
-	Asset      string  `json:"asset"`
-	SHA256     *string `json:"sha256"`
-	BaseAsset  string  `json:"base_asset"`
-	BaseSHA256 *string `json:"base_sha256"`
-}
-
-// newRetiredRecordMatcher reads any snapshot manifest records once from root
-// and returns a predicate reporting whether a tracked relative path is covered
-// by retiredRecords. An absent manifest pins nothing; an unreadable or invalid
-// manifest, a set digest with an empty path, or a pinned path escaping the
-// manifest's directory returns an error naming the manifest.
-func newRetiredRecordMatcher(root string) (func(string) bool, error) {
+// newRetiredRecordMatcher returns a predicate reporting whether a tracked
+// relative path is covered by retiredRecords.
+func newRetiredRecordMatcher() func(string) bool {
 	exact := make(map[string]bool)
 	var dirs []string
 	for _, record := range &retiredRecords {
-		if record.manifest != "" {
-			if record.path != "" {
-				panic("BUG: doccheck: retiredRecord sets both path and manifest")
-			}
-			pins, err := loadManifestPins(root, record.manifest)
-			if err != nil {
-				return nil, err
-			}
-			for _, pin := range pins {
-				exact[pin] = true
-			}
-			continue
-		}
 		if record.path == "" {
-			panic("BUG: doccheck: retiredRecord sets neither path nor manifest")
+			panic("BUG: doccheck: retiredRecord has no path")
 		}
 		if strings.HasSuffix(record.path, "/") {
 			dirs = append(dirs, record.path)
@@ -626,103 +576,7 @@ func newRetiredRecordMatcher(root string) (func(string) bool, error) {
 			}
 		}
 		return false
-	}, nil
-}
-
-// SnapshotPinned answers a predicate reporting whether a tracked relative path
-// is a file a snapshot manifest record of retiredRecords pins: an inert byte
-// copy identified by its original commit and digest, which any rewrite makes
-// disagree with that digest. It reads each manifest once, and errs as
-// newRetiredRecordMatcher does on an unreadable or invalid one. le spec move
-// asks it, so a move never rewrites a citation inside a frozen copy.
-func SnapshotPinned(root string) (func(string) bool, error) {
-	pinned := make(map[string]bool)
-	for _, record := range &retiredRecords {
-		if record.manifest == "" {
-			continue
-		}
-		pins, err := loadManifestPins(root, record.manifest)
-		if err != nil {
-			return nil, err
-		}
-		for _, pin := range pins {
-			pinned[pin] = true
-		}
 	}
-	return func(rel string) bool { return pinned[rel] }, nil
-}
-
-// loadManifestPins reads one snapshot manifest from root and returns every
-// repository-relative path pinned by a set sha256 or base_sha256 digest.
-func loadManifestPins(root, manifest string) ([]string, error) {
-	raw, err := readRepositoryFile(root, manifest)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("unreadable snapshot manifest %s: %w", manifest, err)
-	}
-	var parsed snapshotManifest
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil, fmt.Errorf("unreadable snapshot manifest %s: %w", manifest, err)
-	}
-	manifestDir := path.Dir(manifest)
-	var pins []string
-	for _, entry := range parsed.Files {
-		if entry.SHA256 != nil {
-			if strings.TrimSpace(*entry.SHA256) != "" {
-				pinned, pinErr := resolveManifestPin(manifest, manifestDir, entry.Asset)
-				if pinErr != nil {
-					return nil, pinErr
-				}
-				pins = append(pins, pinned)
-			}
-		}
-		if entry.BaseSHA256 != nil {
-			if strings.TrimSpace(*entry.BaseSHA256) != "" {
-				pinned, pinErr := resolveManifestPin(manifest, manifestDir, entry.BaseAsset)
-				if pinErr != nil {
-					return nil, pinErr
-				}
-				pins = append(pins, pinned)
-			}
-		}
-	}
-	return pins, nil
-}
-
-const manifestEscapeFmt = "unreadable snapshot manifest %s: pinned path %q leaves manifest directory"
-
-// resolveManifestPin resolves asset relative to manifestDir and refuses empty
-// paths or paths that escape manifestDir.
-func resolveManifestPin(manifest, manifestDir, asset string) (string, error) {
-	if strings.TrimSpace(asset) == "" {
-		return "", fmt.Errorf("unreadable snapshot manifest %s: set digest names no asset path", manifest)
-	}
-	if strings.HasPrefix(asset, "/") {
-		return "", fmt.Errorf(manifestEscapeFmt, manifest, asset)
-	}
-	if strings.Contains(asset, "\\") {
-		return "", fmt.Errorf(manifestEscapeFmt, manifest, asset)
-	}
-	cleaned := path.Clean(asset)
-	if cleaned == "." {
-		return "", fmt.Errorf(manifestEscapeFmt, manifest, asset)
-	}
-	if cleaned == ".." {
-		return "", fmt.Errorf(manifestEscapeFmt, manifest, asset)
-	}
-	if strings.HasPrefix(cleaned, "../") {
-		return "", fmt.Errorf(manifestEscapeFmt, manifest, asset)
-	}
-	if manifestDir == "." {
-		return cleaned, nil
-	}
-	joined := path.Join(manifestDir, cleaned)
-	if !strings.HasPrefix(joined, manifestDir+"/") {
-		return "", fmt.Errorf(manifestEscapeFmt, manifest, asset)
-	}
-	return joined, nil
 }
 
 // retiredExcluded builds the exclusion predicate for sweepRetired: the vendored
@@ -1073,10 +927,7 @@ func (r retiredReport) Text() string {
 // hold. Both read the same lines, so the history records, the owned journal
 // rows and the reseal notes skip a citation exactly as they skip an old form.
 func sweepRetired(root string) (retiredReport, error) {
-	recordMatch, err := newRetiredRecordMatcher(root)
-	if err != nil {
-		return retiredReport{}, err
-	}
+	recordMatch := newRetiredRecordMatcher()
 	files, err := trackedFiles(root)
 	if err != nil {
 		return retiredReport{}, err

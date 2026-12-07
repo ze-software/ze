@@ -100,27 +100,22 @@ func TestMoveKeepsACitationOfASpecOutsideEveryQueue(t *testing.T) {
 }
 
 // TestMoveLeavesFrozenCitersAndRewritesGoHeaders moves a spec that a Go
-// header, a Go test, a testdata golden, a patch and a manifest-pinned
-// snapshot each cite.
+// header, a Go test, a testdata golden and a patch each cite.
 //
-// VALIDATES: the Go header is re-pointed; the test, the golden, the patch
-// and the pinned copy are left byte for byte and reported in Held with why;
-// the commit line claims no no-test and Owed names the scoped run of the Go
-// package, in the report and in its text.
-// PREVENTS: a move that edits a fixture a test compares, a patch that then
-// stops applying, or a frozen copy that disagrees with its digest; and a Go
-// edit landed under a prose-only no-test claim.
+// VALIDATES: the Go header is re-pointed; the test, the golden and the patch
+// are left byte for byte and reported in Held with why; the commit line
+// claims no no-test and Owed names the scoped run of the Go package, in the
+// report and in its text.
+// PREVENTS: a move that edits a fixture a test compares, or a patch that then
+// stops applying; and a Go edit landed under a prose-only no-test claim.
 func TestMoveLeavesFrozenCitersAndRewritesGoHeaders(t *testing.T) {
 	const header = "// Design: plan/release/fixes/spec-alpha.md -- the design\n"
-	const pinnedCopy = "plan/post-release/engineering/tooling-one-off-reboot-assets/base/x.go.txt"
 	files := map[string]string{
 		alphaPath:                        alphaText,
 		"internal/x/x.go":                header + "package x\n",
 		"internal/x/x_test.go":           header + "package x\n",
 		"internal/x/testdata/golden.txt": "plan/release/fixes/spec-alpha.md\n",
 		"gokrazy/patches/fix.patch":      "+see plan/release/fixes/spec-alpha.md\n",
-		"plan/post-release/engineering/tooling-one-off-reboot-assets/manifest.json": `{"files":[{"asset":"base/x.go.txt","sha256":"00"}]}`,
-		pinnedCopy: header,
 	}
 	root := checkout(t, files)
 	report, err := Move(root, Request{Spec: alphaPath, Dir: queueDir})
@@ -137,12 +132,11 @@ func TestMoveLeavesFrozenCitersAndRewritesGoHeaders(t *testing.T) {
 		"gokrazy/patches/fix.patch: " + unrewritten[2].why,
 		"internal/x/testdata/golden.txt: " + unrewritten[1].why,
 		"internal/x/x_test.go: " + unrewritten[0].why,
-		pinnedCopy + ": " + snapshotWhy,
 	}
 	if !slices.Equal(report.Held, wantHeld) {
 		t.Errorf("held = %q\nwant %q", report.Held, wantHeld)
 	}
-	for _, name := range []string{"internal/x/x_test.go", "internal/x/testdata/golden.txt", "gokrazy/patches/fix.patch", pinnedCopy} {
+	for _, name := range []string{"internal/x/x_test.go", "internal/x/testdata/golden.txt", "gokrazy/patches/fix.patch"} {
 		if got := readFixture(t, root, name); got != files[name] {
 			t.Errorf("%s was rewritten: %q", name, got)
 		}

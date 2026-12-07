@@ -6,9 +6,8 @@
 
 // Package specmove re-files a spec in another queue directory. It writes the
 // spec at the same file name under the new directory, re-points every tracked
-// citation of the old path outside the files it never rewrites (unrewritten,
-// and the snapshots a manifest pins), and answers the commit that lands the
-// move. It runs in process, so a spec too large for one Write tool call moves
+// citation of the old path outside the files it never rewrites (unrewritten),
+// and answers the commit that lands the move. It runs in process, so a spec too large for one Write tool call moves
 // too, and nothing is copied through an agent's context. Every text it writes passes
 // specstatus.Relocated first, the rule the write hooks and the commit gate ask,
 // so the move it prepares is one those gates read as a relocation.
@@ -32,7 +31,6 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/derived"
-	doccheck "github.com/ze-software/ze/internal/le/doc/check"
 	"github.com/ze-software/ze/internal/le/doc/linecitation"
 	"github.com/ze-software/ze/internal/le/gitenv"
 	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
@@ -623,8 +621,7 @@ type heldBack struct {
 
 // unrewritten is each class of tracked file the move never rewrites, though
 // it may cite the spec, each told by a marker the file itself carries, and
-// why. A file pinned by a snapshot manifest is the one class a registry
-// declares instead (doccheck.SnapshotPinned), and citersOf asks it too.
+// why.
 var unrewritten = [...]struct {
 	holds func(name string) bool
 	why   string
@@ -643,13 +640,10 @@ var unrewritten = [...]struct {
 	},
 }
 
-// snapshotWhy is why a file a snapshot manifest pins is left as written.
-const snapshotWhy = "a frozen snapshot its manifest pins by digest, which a rewrite would make disagree with that digest"
-
 // citersOf answers every tracked text file, other than the spec itself, that
 // holds the spec's file name, in path order, and apart from them each such
-// file of a class the move never rewrites (unrewritten, and the files a
-// snapshot manifest pins). git grep searches exactly the tracked files git
+// file of a class the move never rewrites (unrewritten). git grep searches
+// exactly the tracked files git
 // ls-files lists, as they stand in the working tree, and recite then keeps
 // only the matches of the reference expression that name the spec. The
 // citation baseline lists targets already gone, and a derived artifact is
@@ -659,12 +653,6 @@ func citersOf(root, from string) ([]string, []heldBack, error) {
 	if err != nil {
 		return nil, nil, opererr.Wrap(err, "spec move cannot list the files that cite "+from,
 			"each citation of the old path is re-pointed in the same move", "git grep -l -F "+path.Base(from))
-	}
-	pinned, err := doccheck.SnapshotPinned(root)
-	if err != nil {
-		return nil, nil, opererr.Wrap(err, "spec move cannot read the snapshot manifests",
-			"a file a manifest pins is left as written, so the move needs to know which those are",
-			"./le doc check retired-commands")
 	}
 	var citers []string
 	var held []heldBack
@@ -688,7 +676,7 @@ func citersOf(root, from string) ([]string, []heldBack, error) {
 		if !regular {
 			continue
 		}
-		if why := heldBackWhy(name, pinned); why != "" {
+		if why := heldBackWhy(name); why != "" {
 			held = append(held, heldBack{path: name, why: why})
 			continue
 		}
@@ -701,10 +689,7 @@ func citersOf(root, from string) ([]string, []heldBack, error) {
 
 // heldBackWhy answers why the move leaves name as written, and "" when it
 // rewrites name.
-func heldBackWhy(name string, pinned func(string) bool) string {
-	if pinned(name) {
-		return snapshotWhy
-	}
+func heldBackWhy(name string) string {
 	for _, class := range &unrewritten {
 		if class.holds(name) {
 			return class.why

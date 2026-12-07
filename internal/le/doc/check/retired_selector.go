@@ -7,7 +7,7 @@
 // git tracks, refusing any occurrence not covered by a declared file class
 // (F-1 to F-4), occurrence class (O-1 to O-7), or line exception. The retired
 // values and their successor kernel are declared once here. It exits 1 on any
-// finding, 2 on an unreadable file or manifest, and runs as a stage of the
+// finding, 2 on an unreadable file, and runs as a stage of the
 // full verify (internal/le/verify/engine/stages.go).
 
 package doccheck
@@ -1110,10 +1110,8 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		old:  selectorValNFT,
 		lines: []string{
 			"\"docs/architecture/testing/qemu-integration.md\": \"| Firewall table | nftables in netns | `nft add table ip ze_test` in an isolated namespace |\\n\",",
-			`bothBody     = "./le test-unit all\nbackend nft\n"`,
-			"`  \"status\": \"./le test-unit all and backend nft\",`,",
 		},
-		why: "retired-command and manifest-pin test fixtures proving pinned snapshots are skipped",
+		why: "retired-command test fixture quoting the nft add table line of qemu-integration.md",
 	},
 	{
 		file:  "internal/le/interoplab/bgp/check_dns_resolver_predicate.go",
@@ -2009,10 +2007,7 @@ func retiredSelectorFileExcluded(recordMatch func(string) bool) func(string) boo
 // selector value not covered by occurrence classes O-1 to O-7 or line
 // exceptions.
 func sweepRetiredSelectors(root string) (retiredSelectorReport, error) {
-	recordMatch, err := newRetiredRecordMatcher(root)
-	if err != nil {
-		return retiredSelectorReport{}, err
-	}
+	recordMatch := newRetiredRecordMatcher()
 	files, err := trackedFiles(root)
 	if err != nil {
 		return retiredSelectorReport{}, err
