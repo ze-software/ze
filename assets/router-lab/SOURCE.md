@@ -72,7 +72,9 @@ For HTTPS on the LAN, set `ZE_PREVIEW_BIND` to one IP address. Set
 private key paths. The certificate needs that IP in its Subject
 Alternative Name. From the repository root, run
 `caddy run --config third_party/unkernel/Caddyfile.https --adapter caddyfile`
-and open the IP on port 8443. The browser decides whether to trust the
+and open the IP on port 8444 (override with `ZE_PREVIEW_PORT`). Using 8444 keeps
+the preview server off port 8443, which `ze-lab-ports.py` reserves for Ze1's
+HTTPS web interface. The browser decides whether to trust the
 certificate.
 
 For a Safari preview, serve the site over HTTPS or open it through
@@ -108,21 +110,26 @@ lets you select each instance’s host SSH port before pairing. The
 helper uses Python’s standard library. For a local site preview the command
 includes the exact homepage origin.
 
-Keep the homepage, the helper window and the Python process open. With
+Keep the homepage tab and the Python process open. With
 the default host ports, visit
-`https://127.0.0.1:8443/` for Ze’s web interface or run
+`https://127.0.0.1:8443/` for Ze’s web interface (or pass `--https-port` to the
+helper to bind another loopback port) or run
 `ssh -p 2200 lab@127.0.0.1` for Ze1 or
 `ssh -p 2222 lab@127.0.0.1` for Ze2 in a native terminal. Use `lab` for both the
 username and password. Both processes share the same BGP session you can inspect in the
 homepage console. Each fresh guest generates its own TLS certificate and
 SSH host key. The helper binds all four listeners to IPv4 loopback. Port
-8921 pairs the browser tab. The chosen host SSH ports forward to guest
-ports 2200 and 2222, and 8443 carries TLS to Ze1. Disconnect local ports to keep working in the browser alone.
+8921 accepts the browser tab's authenticated pairing and stream requests for the
+configured origin. The chosen host SSH ports forward to guest
+ports 2200 and 2222, and 8443 (or `--https-port`) carries TLS to Ze1. Disconnect local ports to keep working in the browser alone.
 
 ## Build machine
 
 Install the host toolchain before disconnecting the Linux build machine.
-With these tools installed, a checkout with empty build caches has all the
+If building offline, place `linux-7.3.4.tar.xz` (from `cdn.kernel.org`,
+gitignored) in `third_party/unkernel/` beforehand; otherwise `build.sh`
+downloads it on demand and checks its SHA-256. With these tools and the
+Linux archive present, a checkout with empty build caches has all the
 sources it needs. The build uses the local Unkernel tree, dependency archives and Ze's vendored Go
 dependencies.
 
@@ -137,7 +144,7 @@ dependencies.
   second argument to `build-image.sh`. When building in a container,
   mount the tree and its symlink targets at their original paths.
 - The standard Linux C/C++ build tools, CMake, Ninja, GNU Make, Bash, bc,
-  flex, bison, m4, Perl, Python 3, patch, tar with gzip, bzip2 and xz,
+  flex, bison, m4, Perl, Python 3, curl, patch, tar with gzip, bzip2 and xz,
   and GNU coreutils. The optional `JOBS` variable sets build parallelism.
 
 ## Build the image from a fresh checkout
@@ -198,7 +205,7 @@ rsync -a --delete tmp/browser-router-lab/dist/ ../gh-pages/assets/router-lab/
 | Input | Source carried in this directory |
 |-------|---------------------------------|
 | [unkernel at 3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56](https://github.com/pithings/unkernel/tree/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56) | `upstream/` contains the ordered Linux and LLD patches, CPU emulator, guest tools, browser SDK, licences and third-party notices. |
-| [Linux 7.3.4](https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.4.tar.xz) | Original release archive split at 80 MiB for Git hosting. Its concatenated SHA-256 is `b11b6df8295e8e991ff040b71aaa4994a8b55caa23b6b092907f195b5840fd1f`. |
+| [Linux 7.3.4](https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.4.tar.xz) | Downloaded on demand from `cdn.kernel.org` into `third_party/unkernel/linux-7.3.4.tar.xz` (gitignored, not committed to Git). Verified against SHA-256 `b11b6df8295e8e991ff040b71aaa4994a8b55caa23b6b092907f195b5840fd1f`. |
 | [LLVM 22.1.8](https://github.com/llvm/llvm-project/releases/tag/llvmorg-22.1.8) | The upstream release's `lld/`, `cmake/`, `libunwind/include/` and licence files. Build the patched linker against the installed LLVM SDK. The original `llvm-project-22.1.8.src.tar.xz` has SHA-256 `922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888`. |
 | [BusyBox 1.37.0](https://busybox.net/downloads/busybox-1.37.0.tar.bz2) | Original release source archive, compiled for the guest during the build. |
 | [strace 7.3](https://github.com/strace/strace/releases/tag/v7.3) | Original release source archive, statically linked for arm64. The guest and distribution carry its LGPL-2.1-or-later licence and copyright notice. |
