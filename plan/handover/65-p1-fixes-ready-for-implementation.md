@@ -76,7 +76,7 @@ Many agents were still running. Their results land as commits, or as uncommitted
 | bgp-graceful-restart-rfc-defects-1-deferral-forwarding, bgp-link-local-only-next-hop | redesign running |
 | reactor-tuning-leaves-reach-no-reader, bgp-otc-internet-facing-edge, peer-leaves-the-peer-parser-never-reads, peer-deactivate-and-bulk-route-purge | landing scratch drafts, running |
 | startup-deferred-reapply-idempotency | redesigned 7dfde12d36 (NTP onto `sdk.ConfigTx`; bgp-rpki and l2tp-auth-radius tear down on an unchanged config); judge NOT yet launched; Choice: restart-against-leftover-dataplane half goes to the reload-reconcile family (rec) or stays here |
-| redistribution-producer-exit-withdrawal | design running |
+| redistribution-producer-exit-withdrawal | designed 143a011596 (retire a source's held routes on `bus:participant-exit`); judge NOT yet launched; Choice for Thomas: orchestrator `RunsInProcessOnly` now, forked orchestrator post-release (rec A), or make it work forked here (B). A forked orchestrator today silently drops OSPF and IS-IS redistribution |
 | bgp-withdraw-only-exported-routes | SUPERSEDED by 010e649057 (recorded 75589eba57); decision below |
 | srv6-evpn-label-width | redesigned 8cdbe60dd5 (EVPN RT5 reads the wrong Service TLV); judge NOT yet launched; weak points A-3 (GoBGP gRPC in the lab), A-1; may be post-release if SRv6 service SIDs count as Experimental |
 | pki-certificate-issuance-rfc5280 | designed 49ecb8e4f0; judge NOT yet launched; one choice for Thomas (ratchet ruling, below) |
@@ -129,6 +129,9 @@ Many agents were still running. Their results land as commits, or as uncommitted
 - Journal row `declared-format-contradicts-payload.md` 2026-10-13 flips to `fixed: 037d7adeec`; docs/architecture/web-interface.md "YANG Schema Integration" gains `TypeUint64`.
 - Revisers for these later REFUSEs: show-bgp-rib-best-row-top-level-fields (digest cc577ea6a785: census cut off at 150 lines, `| fill` ordering left out, only 2 of 5 render entries covered, ruling not on a page); typed-identity-keys (digest 9ebdfbe0ca54: rr walks deleted by 639ee524cb, second raw-text duplicate check in the CLI validator `checkDuplicateRemoteIPs`, `dynamic` placeholder, AC-6 untested outcomes).
 - review-typed-config-decode reworked 0ce473948d: judge owed.
+- show-bgp-one-name-for-the-peer-address reworked 43338f866c (text state line gains `name <name>`; census widened; AC-13..AC-18): fresh judge owed.
+- single-owner-reload-reconcile-2 converted 0a271b8b4d, VPP ACs moved to plan/post-release/features/spec-dhcpv6-dad-on-vpp.md: judge owed; the umbrella's children table, row routing and AC-2 still count those items and journal row 2026-10-17: repoint them.
+- daemon-runtime-one-off-defects-2 converted f30c8af396, but its sorted-key fill undoes the guard that an absent order is never invented (`TreeFromPluginMap` doc, transaction-protocol.md "4. Stream Events", `TestTreeFromPluginMapDoesNotInventOrder`). Rework it to the author's option B (fix the producer: `peerEntryOrder` covers every peer, `writePeerList` always writes `@peer`; add the bgp reactor subsystem). This follows from how the design fits, so it is not a question for Thomas. Check first whether `peerEntryOrder` reading only `[]string` (not `[]any`) is the real cause.
 
 ## Next step
 
