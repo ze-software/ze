@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-01 |
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -22,408 +22,563 @@ config and runs for a few seconds, and any crash fails the run". It comes from
 the smoke step of the BAMA skill set: start every background timer and observer
 for a few seconds, and fail on a crash. He also agreed that each plugin carries
 its own small config file, and that a check rejects a registered plugin without
-one, rather than picking configs out of the existing functional tests. This
-spec is second in that order and is implemented in its own later session.
-On 2026-11-01 Thomas approved this spec for implementation ("ok we want to fix
-this gap, make sure the specs are ready"), and the open decisions D-1, D-3 and
-D-4 were resolved from his words and Ze's rules (Key Design Decisions). The same
-day he set the owner rule that every operator command runs through the daemon
-on every command surface (MCP, REST, gRPC, SSH, web) with the same output as
-the local `ze` command, so a remote operator or AI can debug the box
-(`ai/META-DECISIONS.md`, Goal and scope). D-4 follows it: what the harness
-reads to know a plugin is running is a daemon command, not a log line.
+one, rather than picking configs out of the existing functional tests. On
+2026-11-01 he approved the original design and set the owner rule that every
+operator command runs through the daemon on every command surface (MCP, REST,
+gRPC, SSH, web) with the same output as the local `ze` command
+(`ai/META-DECISIONS.md` and `ai/META-DECISIONS-SITUATIONAL.md`). On
+2026-12-07 he instructed rewriting this spec in place to match the current
+bus-endpoint syntax and runtime architecture so the `test smoke` feature can be
+approved and implemented.
 
 The problem: coverage of plugins by the functional suites is incidental and
-recorded nowhere. 389 `.ci` files opt in to a `reject=stderr` panic pattern, no
-run checks for a crash by default, and several recover sites keep the daemon
+recorded nowhere. Many `.ci` files opt in to a `reject=stderr` panic pattern,
+no run checks for a crash by default, and several recover sites keep the daemon
 running after a panic, so an exit code alone says nothing. Nothing starts each
 registered plugin and holds it long enough for its workers to run.
 
-The goal: `./le test smoke` starts each registered plugin from its own fixture,
+The goal: `./le test smoke run` (and `./le test smoke all`) starts each registered plugin from its own fixture,
 holds it a few seconds, stops it, and fails the case on any crash, recovered
 panic, race report, startup refusal, unclean exit, or a plugin that never
-started. Day to day it runs only the cases a change reaches; the run of every
-case is release-only and no agent starts it on the Linux host.
+started. Each forkable plugin runs both in-daemon and as a separate process
+through the current bus endpoint syntax (`bus { endpoint <name> { internal
+<name>; process separate; } }`), while compiled-in plugins that explicitly
+declare `RunsInProcessOnly` run in-daemon and report separate-process as skipped
+with that reason. Day to day `./le test smoke run` runs only the cases a change
+reaches (or named plugins via repeatable `plugin <name>` keyword-value pairs);
+the run of every case (`./le test smoke all`) is release-only and no agent
+starts a whole-tree `./le verify` command.
 
-The spec also fixes one defect it owns: `bridgeCallbackPanicError`
-(`pkg/plugin/sdk/sdk_dispatch.go`) drops the panic value and stack, so a crash
-the smoke run catches there could not be debugged from its report.
+The spec also fixes one open defect it owns: `bridgeCallbackPanicError`
+(`pkg/plugin/sdk/sdk_dispatch.go`, owned journal row in
+`plan/journal/recovered-panic-loses-its-value.md`) drops the panic value and
+stack, and four ad-hoc recover sites outside `taskguard` write no crash record,
+so a crash the smoke run catches there could not be debugged from its report.
 
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `ai/doors/system.md`, `ai/doors/plugin-infra.md`, `ai/doors/system-plugins.md`, `ai/doors/bgp-plugins.md`, `ai/doors/le-tooling.md`, `ai/doors/core.md`, `ai/doors/hub-engine.md` - the doors this work crosses
-  → Constraint: a plugin runs internal or forked, so each case runs both ways; code that only works internal is broken
-  → Constraint: the engine never enumerates plugins, so the harness enumerates the registry, never a hand list
-  → Constraint: le may link `internal/component/plugin/all`; product code never imports `internal/le`
-  → Constraint: core imports nothing upward; a shared crash-signature declaration read only by le stays under `internal/le` or `internal/test`
-- [ ] `docs/architecture/testing/runner-architecture.md` - the `.ci` Runner, child process lifetime, port leases, binaries a fixture reaches
-  → Decision: every fork takes its attributes and cancellation from `plugin.KillGroupOnCancel`; a case owes a defer, context cancellation and `Pdeathsig`
+- [ ] `ai/doors/system.md`, `ai/doors/plugin-infra.md`, `ai/doors/system-plugins.md`, `ai/doors/bgp-plugins.md`, `ai/doors/le-tooling.md`, `ai/doors/core.md`, `ai/doors/hub-engine.md`, `ai/doors/commands-cli.md` - the doors this work crosses
+  → Constraint: a compiled plugin runs in-daemon or in a separate process via `bus { endpoint <name> { internal <name>; process separate; } }` unless its registration declares `RunsInProcessOnly: true`; using `external { run "ze plugin <name>"; }` strips compiled identity and grants
+  → Constraint: the engine never enumerates plugins, so the harness enumerates `registry.All()`, never a hand list
+  → Constraint: `le` may link `internal/component/plugin/all`; shipped `ze` never imports `internal/le`
+  → Constraint: core imports nothing upward; a shared crash-signature declaration read only by `le` stays under `internal/le/test/crashsig`
+- [ ] `docs/architecture/testing/runner-architecture.md` - the `.ci` Runner, `StartServerProcess` sole-reaper ownership, port leases, binaries a fixture reaches
+  → Decision: every fork takes its process group and cancellation from `plugin.KillGroupOnCancel` and `runner.StartServerProcess`; a case owes a defer, context cancellation and `Pdeathsig`
   → Constraint: a harness command is `le test <name>` with its package at `internal/le/test/<name>`
 - [ ] `docs/architecture/testing/verify-freshness-scope.md` - change-set selection and the suite map
   → Decision: the suite map is a recorded artifact (`tmp/ze-suite-map.json`) that only a `ZE_COVER` gating run writes; a suite joins it by being listed in `Gating`, never by an edit to the map
-  → Constraint: a verify run publishes its package scope as `ZE_VERIFY_SCOPE_PACKAGES`; the full population publishes `./...`
+  → Constraint: a verify run publishes its package scope as `ZE_VERIFY_SCOPE_PACKAGES`; `repochanged.Packages` reads it and the full population publishes `./...`
 - [ ] `docs/architecture/diagnostics/crash-capture.md` - "Recovered panics"
   → Decision: `taskguard.Task.Contain` logs one ERROR line, increments `ze_task_panics_total` and writes `crash-<time>-recovered.log`; the crash directory comes from `ze.crash.dir`
-- [ ] `docs/architecture/plugin/plugin-system.md` - registration fields, startup phases, the process boundary
+- [ ] `docs/architecture/diagnostics/production-diagnostics.md` - plugin runtime inspection fields
+  → Decision: runtime diagnostic answers use `process-mode` (`internal` or `external`) and `pid`, produced by `pluginProcessMode` and `Process.PID()`; subsystem list rows adopt the same key spelling and values
+- [ ] `docs/architecture/plugin/plugin-system.md` - registration fields, `RunsInProcessOnly`, startup phases, the process boundary
+  → Constraint: `process separate` executes the running `ze` binary directly with compiled identity intact and refuses `RunsInProcessOnly` registrations
 - [ ] `docs/architecture/api/commands.md` - where a command is served (daemon dispatcher, offline fallback, local data) and `system subsystem list`
-  → Decision: the started check reads a daemon-dispatched command, so it is the same answer MCP, REST, gRPC, SSH and web give; a local-data command (`show plugin list`) cannot answer it
-  → Constraint: the row keys are kebab-case and additive; the existing `name`, `stage`, `running`, `command-count` keys keep their spelling
+  → Decision: the started check reads `show system subsystem list | json` through the daemon dispatcher, so it is the same answer MCP, REST, gRPC, SSH and web give; a local-data command (`show plugin list`) cannot answer what is running
+  → Constraint: row keys are kebab-case and additive; the existing `name`, `stage`, `running`, `command-count` keys keep their spelling
 - [ ] `plan/learned/DESIGN-HISTORY.md` - Plugin system, load-bearing invariants
-  → Constraint: any plugin failure aborts the whole startup tier, by owner ruling; one case per plugin is what lets a failure name the plugin
+  → Constraint: any plugin failure aborts the whole startup tier (except optional-dependency boot exclusions); one case per plugin is what lets a failure name the plugin
 - [ ] `ai/rules/testing.md`, `ai/rules/goroutine-lifecycle.md`, `ai/rules/commands.md`
-  → Constraint: the selftest must go red before the harness that satisfies it exists; no per-event goroutine in the harness
+  → Constraint: the selftest must go red before the harness that satisfies it exists; no per-event goroutine in the harness; no agent runs `./le verify`
 
 **Key insights:**
-- The verdict rests on evidence the product already writes (crash records, the exit status, the runtime's own crash lines), not on a new list of log strings.
-- Four recover sites sit outside `taskguard` and write no crash record; the harness cannot judge them without a string list unless they move onto the boundary.
-- `show plugin list` reads the compiled registry and answers with no daemon, so it cannot say what runs. The daemon already has the running-set answer: `system subsystem list` and `show system subsystem list` list every process the process manager started, with its stage and a running flag. They do not say whether a plugin runs internal or forked, and two handlers build the same row (D-4).
+- The verdict rests on evidence the product already writes (crash records in `ze.crash.dir`, the exit status, runtime crash signatures), not on a second hand-maintained list of recovered-panic log strings.
+- Four recover sites sit outside `taskguard` and write no crash record; moving them onto the crash-record boundary gives one uniform evidence source and fixes the owned journal row.
+- `system subsystem list` and `show system subsystem list` already share one builder (`pluginserver.SystemSubsystemListResponse`), and `process.Process` already exposes `PID()` and `IsExternal()`, while `pluginProcessMode` in `internal/component/plugin/server/runtime_inspect.go` already maps `IsExternal()` to `"internal"` / `"external"`. Adding `process-mode` and `pid` to `SystemSubsystemListResponse` aligns subsystem rows with `production-diagnostics.md` without duplicating any helper.
+- Replacing the removed `plugin { external { run ... } }` config with `bus { endpoint <name> { internal <name>; process separate; } }` preserves compiled plugin identity and grants, replaces config-root autoload cleanly through `hasConfiguredPlugin`, and honors `Registration.RunsInProcessOnly`.
 
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `internal/component/plugin/registry/registry.go` - `All` (line 833) and `Names` (851) enumerate registrations; `Register` refuses a nil `RunEngine`; `PluginsForConfigPaths` (1056) selects plugins whose `ConfigRoots` the config holds
-- [ ] `internal/component/plugin/server/startup_autoload.go` - `getConfigPathPlugins` (96) autoloads on config roots and resolves `Dependencies`; `getUnclaimedFamilyPlugins`, `getUnclaimedEventTypePlugins`, `getUnclaimedSendTypePlugins` autoload beside it; a plugin already named in a `plugin { internal | external }` block is skipped there
-- [ ] `internal/component/plugin/yang/ze-plugin-conf.yang` - `list internal` (181) needs `use`; `list external` (214) takes `run`, forked with `/bin/sh -c` and TLS connect-back, the ze directory on PATH so `ze plugin <name>` resolves
-- [ ] `internal/component/plugin/process/process.go` - `startInternal` defers `runnerPanics().run.Contain` around the runner goroutine (`panic_guard.go`), so a panic in a plugin's own runner goroutine is contained, counted and crash-recorded and does not end the daemon; a non-zero return logs "internal plugin exited with non-zero code"
-- [ ] `internal/core/taskguard/guard.go` - `Task.Contain`, `record`: crash record through `crashlog.RecordRecoveredPanic`, then the ERROR line "an internal Ze defect ended this unit; the rest of Ze keeps running"; 59 non-test files use the package
-- [ ] `internal/core/crashlog/crashlog.go`, `persist.go`, `list.go` - `Init` (called first by `dispatchMain`, `cmd/ze/dispatch.go`) resolves the directory from `ze.crash.dir` first and arms `.pending/` runtime crash output; every `ze` process, a forked `ze plugin <name>` included, runs it
-- [ ] `internal/component/plugin/process/delivery.go` - `safeBridgeCall` (28) recovers and logs "DirectBridge panic" with value and stack; `safeDeliverBatch` (127) logs "deliveryLoop panic recovered"; neither writes a crash record
-- [ ] `internal/component/plugin/server/engine_event.go` - `invokeEngineHandler` (124) logs "engine event handler panicked" with the value and no stack, and no crash record
-- [ ] `pkg/plugin/sdk/sdk_dispatch.go` - `handleBridgeCallback` (154) and `handleBridgeExecuteCommand` recover and call `bridgeCallbackPanicError` (123), which ignores its argument; nothing logs the value, and the error ends the bridge loop
-- [ ] `pkg/plugin/sdk/sdk_source_policy.go` - `sourcePolicyWorker.call` (209) turns a panic into an error that carries the value but not the stack, and the worker stops
-- [ ] `internal/component/plugin/startup_coordinator.go` - `PluginFailed` (240) records the first failure and fails the tier
-- [ ] `internal/test/runner/runner_exec_util.go` - `childEnv` (201) adds `GOTRACEBACK=all`; `runner.go` sets it for the runner too
-- [ ] `internal/component/plugin/sysproc.go` - `KillGroupOnCancel` (30)
-- [ ] `internal/le/repo/inventory/plugins.go` - `pluginPackageDir` (88) derives a plugin's package from its `RunEngine` symbol
-- [ ] `internal/le/test/functional/suites.go` - `Gating` (132) and `Suites`; a suite is `le test <args>`
-- [ ] `internal/le/test/functional/suitemap.go` - `selectSuites` (180) intersects the published package scope with the recorded map (there is no `suitesFor` function)
-- [ ] `internal/le/test/functional/binaries.go` - the functional DUT builds with `ze_core ze_distro ze_setup zetest` and the feature tags, `-cover` under `ZE_COVER`, no `-race`
-- [ ] `internal/le/test/stressrepro/run.go` - `crashSignatures` (32) already declares the stderr crash signatures
-- [ ] `internal/component/plugin/yang/ze-plugin-show-cmd.yang` - `show plugin list` answers the compiled registry, not the running set; `internal/component/plugin/register.go` registers it with `command.MustRegisterLocalData`, so no daemon serves it today
-- [ ] `internal/core/ipc/yang/ze-system-cmd.yang` - `system subsystem list` (`ze-plugin:system-subsystem-list`): "A subsystem is a plugin process the daemon started, and the process manager owns that set"; each row carries the process name, its stage, a running flag and a command count
-- [ ] `internal/component/plugin/server/system.go` - `handleSystemSubsystemList` (326) builds one row per `ProcessManager().AllProcesses()` entry from `Name`, `Stage`, `Running` and the dispatcher's `CommandCountsByProcess`
-- [ ] `internal/component/cmd/show/system.go` - `handleShowSystemSubsystemList` (72), the handler of `show system subsystem list` (`internal/component/cmd/show/yang/ze-cli-show-cmd.yang`), builds the same row a second time, line for line
-- [ ] `internal/component/plugin/process/process.go` - `Name` (393), `Stage` (150), `Running` (245); `config.Internal` decides `startInternal` against the fork (515); a forked plugin's pid is held in its `pluginGroup` (714), and no accessor exposes either the mode or the pid
-- [ ] `cmd/ze/plugins_zetest.go`, `internal/test/plugins/` - test-only plugins under the `zetest` tag (`fakeas112`, `fakeddos`, `fakedrain`, `fakeenrich`, `fakefib`, `fakel2tp`, `fakeredist`)
+- [ ] `internal/component/plugin/registry/registry.go` - `All` and `Names` enumerate registrations; `Register` refuses a nil `RunEngine`; `PluginsForConfigPaths` selects plugins whose `ConfigRoots` the config holds; `Registration.RunsInProcessOnly` and `RunsInProcessOnly(name)` declare compiled-in plugins that work only in-daemon (`bgp-epe`, `bgp-ls-export`, `l2tp` pool, `fakeinprocess`, `flowspecdisconnect`)
+- [ ] `internal/component/plugin/types.go` - `PluginConfig` carries `CompiledPlugin`, `SeparateProcess`, `Run`, and predicates `CompiledIdentity`, `RunsInDaemon`, `RunsSeparateProcess`, `RunsExternalProgram`, `RunsForked`
+- [ ] `internal/component/plugin/yang/ze-plugin-conf.yang` (rev `2026-11-24`) - `container bus` with `list endpoint` replaces the removed `container plugin`; a compiled plugin runs via `internal <reg>` with `process in-daemon` (default) or `process separate`; `external { run ...; }` is for foreign programs with no compiled identity or grants
+- [ ] `internal/component/plugin/server/startup_autoload.go`, `server.go`, `startup.go` - `getConfigPathAutoLoaded` and `resolveAutoLoadWithReasons` skip any plugin matched by `Server.hasConfiguredPlugin` (which checks both `CompiledIdentity()` and `Name`), so an explicit `bus { endpoint ... { internal <name>; process separate; } }` replaces autoload without starting two copies
+- [ ] `internal/component/plugin/process/process.go`, `host_inspect.go` - `StartWithContext` branches to `startInternal`, `startSeparateProcess` (`buildSeparateProcessCmd` refuses `RunsInProcessOnly` and execs `os.Executable()` with `plugin <registryName>`), or `startExternal`; `startChildCmd` passes `inheritedEnvironment` (`env.ShellSafe` over daemon env, forwarding `ZE_CRASH_DIR`) and stores `pid` and `isExternal`; `PID()` and `IsExternal()` already exist on `Process`; `startInternal` wraps the runner goroutine in `taskguard` (`panic_guard.go`)
+- [ ] `internal/core/taskguard/guard.go`, `internal/core/crashlog/crashlog.go`, `persist.go` - `Task.Contain` writes `crash-<time>-recovered.log` via `crashlog.RecordRecoveredPanic`, logs one ERROR line, and increments `ze_task_panics_total`; `crashlog.Init` (called first by `dispatchMain` in `cmd/ze/dispatch.go`) reads `ze.crash.dir` and arms `.pending/` for every `ze` process, separate-process `ze plugin <name>` included
+- [ ] `internal/component/plugin/process/delivery.go` - `safeBridgeCall` and `safeDeliverBatch` recover and log with stack and `diagnostic.CodeDoctorPluginPanic`, but write no crash record
+- [ ] `internal/component/plugin/server/engine_event.go` - `engineEventSubscribers.invokeHandler` recovers, logs without stack, calls `recordHandlerPanic`, and writes no crash record
+- [ ] `pkg/plugin/sdk/sdk_dispatch.go` - `handleBridgeCallback` and `handleBridgeExecuteCommand` recover and call `bridgeCallbackPanicError(r)`, which ignores `r`, logs nothing, captures no stack, and writes no crash record
+- [ ] `pkg/plugin/sdk/sdk_source_policy.go` - `sourcePolicyWorker.call` keeps the panic value in the returned error, captures no stack, logs nothing, and writes no crash record
+- [ ] `internal/component/plugin/server/system.go`, `runtime_inspect.go`, `internal/component/cmd/show/system.go` - `handleSystemSubsystemList` and `handleShowSystemSubsystemList` both delegate to `SystemSubsystemListResponse`, which emits `name`, `stage`, `running`, `command-count` without `process-mode` or `pid`; `pluginProcessMode` in `runtime_inspect.go` already returns `"internal"` or `"external"` from `proc.IsExternal()`
+- [ ] `internal/core/ipc/yang/ze-system-cmd.yang`, `internal/component/cmd/show/yang/ze-cli-show-cmd.yang` - declare `system subsystem list` (`ze-plugin:system-subsystem-list`) and `show system subsystem list` (`ze-cmd:show-system-subsystem-list`)
+- [ ] `internal/component/plugin/startup_coordinator.go`, `internal/component/plugin/sysproc.go`, `internal/test/runner/runner_exec_util.go` - `StartupCoordinator.PluginFailed` aborts the tier on first failure; `KillGroupOnCancel` sets process-group cleanup; `childEnv` sets `GOTRACEBACK=all`
+- [ ] `internal/le/test/functional/suites.go`, `suitemap.go`, `binaries.go` - `Suites` and `Gating` register functional suites; `selectSuites` calls `repochanged.Packages` and `recorded.suitesFor`; `daemonBuildCommands` builds `ze` with `ze_core ze_distro ze_setup zetest` and feature tags, `-cover` under `ZE_COVER`, no `-race`
+- [ ] `internal/le/test/stressrepro/run.go` - declares unexported `crashSignatures` (8 stderr crash substrings)
+- [ ] `internal/le/repo/changed/scope.go` - `repochanged.Packages` reads `ZE_VERIFY_SCOPE_PACKAGES` when set, else computes changed packages from working tree + anchor
+- [ ] `internal/le/repo/inventory/plugins.go` - `pluginPackageDir` was removed and replaced by `DeclaredPlugins(root)` over committed `HEAD` (which does not include uncommitted working-tree plugins or `RunsInProcessOnly`)
+- [ ] `cmd/ze/plugins_zetest.go`, `internal/test/plugins/all/all.go` - test-only plugins linked under `zetest` (24 entries today, no `fakecrash`)
+- [ ] `internal/component/plugin/yang/ze-plugin-show-cmd.yang`, `internal/component/plugin/register.go` - `show plugin list` is a `MustRegisterLocalData` command reporting compiled registrations, not running daemon processes
 
 **Behavior to preserve:**
-- Fail-closed startup: one plugin failure still aborts the tier
-- Every existing suite, `Gating` order and the suite-map semantics
-- The `crash-*` file names, rotation and `show crashes` output
-- `rpc.ErrBridgeFailed` stays the sentinel the bridge error wraps, so `errors.Is` callers keep working
+- Fail-closed startup: one plugin failure still aborts the startup tier (outside optional-dependency boot exclusions)
+- Every existing functional suite, `Gating` order, and suite-map recording semantics
+- The `crash-*` file names, rotation, and `show crashes` output
+- `rpc.ErrBridgeFailed` stays the sentinel wrapped by `bridgeCallbackPanicError`, so `errors.Is` callers keep working
+- Existing `system subsystem list` and `show system subsystem list` response envelope (`subsystems`, `count`) and existing row keys (`name`, `stage`, `running`, `command-count`) remain unchanged
+- `Registration.RunsInProcessOnly` continues to refuse `process separate` at config validation and process start
 
 **Behavior to change:**
-- `bridgeCallbackPanicError` keeps the panic value in the error and the stack in a log line or crash record
-- The internal recover sites outside `taskguard` produce the same evidence the boundary produces (Key Design Decisions, D-3)
-- `crashSignatures` moves to one declaration that stress-repro and the smoke run both read
-- Each `system subsystem list` and `show system subsystem list` row also carries the process mode (`internal` or `external`) and, for a forked plugin, its process id; both commands build the row through one shared builder, so they cannot drift (D-4)
+- `bridgeCallbackPanicError` keeps the panic value in the returned error (still wrapping `rpc.ErrBridgeFailed`), logs the stack, and writes a recovered-panic crash record
+- `sourcePolicyWorker.call`, `safeBridgeCall`, `safeDeliverBatch`, and `engineEventSubscribers.invokeHandler` record recovered panics through the `crashlog` / `taskguard` boundary with value and stack (D-3)
+- `crashSignatures` moves to one shared package (`internal/le/test/crashsig`) read by both `stressrepro` and `smoke`
+- `SystemSubsystemListResponse` adds `process-mode` (`internal` or `external`, via `pluginProcessMode`) and, when forked (`pid > 0`), `pid`, updating both `system subsystem list` and `show system subsystem list` from the one shared builder (D-4)
+- New `./le test smoke` command, `smoke` entry in `Suites` and `Gating`, `fakecrash` selftest plugin under `zetest`, and one `testdata/smoke.ci` fixture per registered shipped plugin
 
 ## Existing Mechanisms (MANDATORY)
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Plugin registry enumeration | `internal/component/plugin/registry/registry.go` `All`, `Names` | Lists every registration the binary linked | Extends: the population of cases and of the fixture check, read from le's own link of `plugin/all`, never a hand list |
-| Plugin source location | `internal/le/repo/inventory/plugins.go` `pluginPackageDir` | Derives a plugin's package from its engine symbol, for the inventory | Extends: locates `<package>/testdata/` for the fixture; no `SourceDir` field is added to `Registration` |
-| Config-root autoload and plugin blocks | `startup_autoload.go` `getConfigPathPlugins`, the family, event and send-type autoload; `ze-plugin-conf.yang` `internal`, `external` | Starts plugins the config selects, or that a block names | Extends: a fixture starts its plugin the way an operator does; the forked case adds an `external` block running `ze plugin <name>`. No smoke-only start path |
-| `.ci` Runner | `internal/test/runner` `Runner.runTest`, `childEnv`, `await=stderr`, `reject=stderr`, port leases, `option=needs-linux`, background `le mock` steps | Runs one daemon per `.ci` with its side processes and judges stderr and exit | Extends: the fixture is a `.ci` the Runner executes (D-1); the harness adds discovery from the registry and the crash verdict, not a second runner |
-| Process-group lifetime | `internal/component/plugin/sysproc.go` `KillGroupOnCancel` | One place every fork takes its group and cancel | Extends: each case's daemon and mocks fork through it, as the Runner already does |
-| Recovered-panic boundary | `internal/core/taskguard` `Task.Contain`; `internal/core/crashlog` `RecordRecoveredPanic`, `ze.crash.dir` | Logs, counts and writes `crash-*-recovered.log`; the runtime crash file is armed in `.pending/` | Extends: each case gets its own `ze.crash.dir`, and any record in it fails the case. This is the verdict source |
-| Ad-hoc recover sites | `process/delivery.go` `safeBridgeCall`, `safeDeliverBatch`; `server/engine_event.go` `invokeEngineHandler`; `sdk_dispatch.go` `handleBridgeCallback`, `handleBridgeExecuteCommand`; `sdk_source_policy.go` `sourcePolicyWorker.call` | Recover without a crash record; the SDK pair drops the value | Extends: each produces the boundary's evidence (D-3), so the verdict needs no string list |
-| Crash signatures | `internal/le/test/stressrepro/run.go` `crashSignatures` | The stderr substrings stress-repro treats as a crash | Extends: moved to one shared declaration both harnesses read |
-| Fail-closed startup | `startup_coordinator.go` `PluginFailed`; DESIGN-HISTORY owner ruling | One failure fails the tier | Does not apply as a change: preserved. One plugin per case keeps the failure attributable |
-| Functional suite list and suite map | `internal/le/test/functional/suites.go` `Suites`, `Gating`; `suitemap.go` `selectSuites`; `verify/engine/scope.go` `publishChangeScope` | Decides which suites a gating run starts from recorded reach | Extends: `smoke` becomes a `Suites` entry in `Gating`; the map learns its reach on the next `ZE_COVER` recording; inside the suite, cases are chosen from `ZE_VERIFY_SCOPE_PACKAGES` |
-| Change-set selection | `./le repo changed packages`, `internal/le/repo/changed` `Selector` | Answers the packages a change reaches | Extends: a run outside verify with no plugin named selects its cases from this answer |
-| Test-only plugins | `cmd/ze/plugins_zetest.go`, `internal/test/plugins/all` | Fake plugins linked into the DUT under `zetest` | Extends: the selftest plugin `fakecrash` lives here, outside the shipped population |
-| Selftest of a gate | `./le test weakened selftest` | Proves a detector refuses what it must | Extends the pattern: `./le test smoke selftest` proves each failure class goes red |
-| Stand-in servers | `internal/le/mock/*` (`rtr`, `radius`, `tacacs`, `syslog`, `irr`, ...) | Mock peers a `.ci` starts as background steps | Extends: fixtures for plugins that need a peer start one, on loopback |
-| External engine runner | `./le mock plugin-external <name>` | Runs one engine through real TLS connect-back with no daemon config | Does not apply: the forked case goes through the daemon's own `external` block, so the real fork, token and reload path run |
-| Chaos run | `./le chaos run` | Fault injection for the BGP route server | Does not apply: one plugin, one role |
-| Doctor checks | `ze doctor`, `DoctorCheckPlugins` | Readiness probes on a running daemon | Does not apply: they start nothing. A doctor check can read the extended running-set rows later; this spec adds none |
-| Running-set command | `ze-system-cmd.yang` `system subsystem list`; `server/system.go` `handleSystemSubsystemList`; `cmd/show/system.go` `handleShowSystemSubsystemList` | The daemon lists every plugin process it started with stage, running flag and command count, through the shared dispatcher, so SSH, web, MCP, REST and gRPC all reach it | Extends (D-4): the row gains the process mode and a forked plugin's pid, built once for both commands; the harness reads it to judge "started" and "really forked". No new command beside it |
-| Compiled-plugin list | `ze-plugin-show-cmd.yang` `show plugin list`; `plugin/register.go` `MustRegisterLocalData` | Answers what the binary carries, in the caller's process | Does not apply: it cannot answer what runs. Its daemon form under the new owner rule is owned by `spec-command-surface-parity` (gap G1), not by this spec |
+| Plugin registry enumeration & in-process declaration | `internal/component/plugin/registry/registry.go` `All`, `Names`, `RunsInProcessOnly` | Lists every compiled registration `le` linked via `plugin/all` and reports whether a plugin declares `RunsInProcessOnly` | Extends: drives the smoke population, fixture check, and in-daemon-only mode selection from `le`'s link of `plugin/all`, never a hand list |
+| Plugin package directory resolution | `runtime.FuncForPC` on `Registration.RunEngine` (and `internal/le/repo/inventory` `DeclaredPlugins` for committed inventory) | `RunEngine` is required non-nil by `registry.Register`; its PC maps directly to the plugin's Go source directory in the live working tree | Extends: locates `<package>/testdata/smoke.ci` from `reg.RunEngine` without adding a `SourceDir` field to `Registration` and without missing uncommitted plugins in the working tree |
+| Bus endpoints & config-root autoload | `internal/component/plugin/yang/ze-plugin-conf.yang` `bus > endpoint` (`internal`, `process in-daemon\|separate`); `startup_autoload.go` `getConfigPathAutoLoaded`; `server.go` `hasConfiguredPlugin` | Starts plugins via config-root autoload or explicit `bus` endpoints; an explicit endpoint for a compiled identity suppresses duplicate autoload | Extends: fixtures start their plugin as an operator does; separate-process mode injects `bus { endpoint <name> { internal <name>; process separate; } }`, preserving compiled identity and grants with no smoke-only start path |
+| `.ci` Runner & process ownership | `internal/test/runner` `Runner.runTest`, `StartServerProcess`, `childEnv`, `await=stderr`, `reject=stderr`, port leases, `option=needs-linux`, background `le mock` steps | Runs one daemon per `.ci` with sole-reaper ownership, process groups (`plugin.KillGroupOnCancel`), port leases, and stderr/exit checks | Extends: each fixture is a `.ci` executed by the Runner (D-1); the smoke harness adds registry discovery, mode injection, running-set verification, hold window, and crash-record verdict rather than a second runner |
+| Recovered-panic boundary | `internal/core/taskguard` `Task.Contain`; `internal/core/crashlog` `RecordRecoveredPanic`, `ze.crash.dir` | Logs, counts, and writes `crash-*-recovered.log`; runtime crash output is armed in `.pending/` on `crashlog.Init` | Extends: each smoke case gets its own `ze.crash.dir`, and any crash record there fails the case; this is the unified verdict source |
+| Ad-hoc recover sites | `process/delivery.go` `safeBridgeCall`, `safeDeliverBatch`; `server/engine_event.go` `invokeHandler`; `sdk_dispatch.go` `handleBridgeCallback`, `handleBridgeExecuteCommand`; `sdk_source_policy.go` `sourcePolicyWorker.call` | Recover without writing a crash record; `bridgeCallbackPanicError` drops both value and stack | Extends: routes each site onto the `crashlog` / `taskguard` boundary (D-3) so every recovered panic produces one uniform crash record and preserves value and stack |
+| Crash signatures | `internal/le/test/stressrepro/run.go` `crashSignatures` | Declares the 8 stderr crash substrings stress-repro treats as a crash | Extends: extracts to `internal/le/test/crashsig` so `stressrepro` and `smoke` share one declaration |
+| Running-set command & process inspection | `internal/component/plugin/server/system.go` `SystemSubsystemListResponse`; `cmd/show/system.go` `handleShowSystemSubsystemList`; `server/runtime_inspect.go` `pluginProcessMode`; `process/host_inspect.go` `PID`, `IsExternal` | Both subsystem-list commands already share `SystemSubsystemListResponse`; `Process.PID()`, `Process.IsExternal()`, and `pluginProcessMode` already exist for `\| plugin <name>` inspection (`process-mode`, `pid`) | Extends (D-4): adds `process-mode` (from `pluginProcessMode`) and `pid` (from `Process.PID()` when forked) to `SystemSubsystemListResponse`; the smoke harness reads this daemon command alone to judge started and forked |
+| Functional suites & suite map | `internal/le/test/functional/suites.go` `Suites`, `Gating`; `suitemap.go` `selectSuites`, `suitesFor` | Selects suites from change-set reach via recorded `tmp/ze-suite-map.json` | Extends: adds `smoke` to `Suites` and `Gating`; the map learns its reach on the next `ZE_COVER` run |
+| Change-set package selector | `internal/le/repo/changed/scope.go` `Packages` (`ZE_VERIFY_SCOPE_PACKAGES` or working-tree diff) | Returns the changed package set from published verify scope or local diff | Extends: `./le test smoke run` with no `plugin` argument selects plugins whose dependency closure intersects `repochanged.Packages` |
+| Test-only plugins | `cmd/ze/plugins_zetest.go`, `internal/test/plugins/all` | Links fake plugins into the DUT under `zetest`, keeping them out of shipped `plugin/all` | Extends: `internal/test/plugins/fakecrash` lives here for `./le test smoke selftest` |
+| Gate selftest pattern | `./le test weakened selftest` | Proves a gate refuses every failure class it claims to detect | Extends: `./le test smoke selftest` proves every smoke failure mode goes red and clean mode passes |
+| Stand-in servers | `internal/le/mock/*` (`rtr`, `radius`, `tacacs`, `syslog`, `irr`, ...) | Mock peers started as background steps in `.ci` tests | Extends: fixtures for plugins that require a peer start the needed mock on loopback |
+| External engine harness | `./le mock plugin-external <name>` | Runs one engine through raw TLS connect-back with no daemon config | Does not apply: separate-process mode runs through `bus { endpoint ... { internal <name>; process separate; } }` so real config parsing, fork, token auth, and lifecycle run |
+| Compiled-plugin catalog | `show plugin list` (`command.MustRegisterLocalData`) | Lists compiled registrations from `init()` | Does not apply: answers compiled registrations, not running daemon processes |
+| Doctor checks | `ze doctor`, `internal/component/plugin/doctor` | Readiness probes on config and running state | Does not apply: starts no plugins; doctor checks can read the new subsystem-list fields later |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | A plugin can run in another process | the door every change reads | "Every plugin, ours included, runs either internal (a goroutine in the daemon) or external (a forked subprocess that talks only over TLS and RPC)." | agrees | Every forkable plugin runs both in-daemon and in a separate process; `RunsInProcessOnly` plugins are skipped in separate-process mode with that explicit reason. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "A commit fails when it configures a feature that programs only the Linux kernel, or that reads only what the Linux kernel sees of the traffic, while the interfaces run on VPP." | agrees | Smoke fixtures and harness do not alter VPP/kernel commit refusal rules. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "A configuration that holds such a mismatch is refused at daemon start as well as at commit, reload and `ze config validate`, by one verdict that is the same at each." | agrees | Smoke harness does not alter data-plane mismatch verdicts. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP." | agrees | No YANG backend annotations or VPP firewall rules are changed. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "Every data-plane selector names the plane it programs, `kernel` or `vpp`" | agrees | Fixtures use `kernel` / `vpp` selectors; no legacy selector names are introduced. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "BGP egress next-hop rewriting belongs exclusively in the export filter chain, not under session configuration" | agrees | No BGP session or export-chain next-hop surface is changed. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent" | agrees | No policy-chain next-hop authoring syntax is changed. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps compiled into `policychain.Chain`" | agrees | No BGP built-in engine filter step is changed. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP address) use standard last-write-wins folding" | agrees | No BGP export-chain folding behavior is changed. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "Explicit next-hop addresses in `policy { statement <name> { rule <name> { set { next-hop <ip>; } } } }` and `policychain.Sets.NextHop` support both IPv4" | agrees | No policy statement next-hop handling is changed. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and preserves the originator-chosen next hop on locally originated routes" | agrees | No route-origination next-hop handling is changed. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "Every automatic filter-chain member Ze inserts — both built-in BGP engine steps" | agrees | No implied-filter seam or display is changed. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start" | agrees | Smoke harness does not alter daemon startup policy; fixtures provide valid configs and a refusal fails the smoke case. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "The rule of 2026-11-23 above, that a configuration which holds a feature that programs only the Linux kernel while the interfaces run on VPP" | agrees | No start-time data-plane mismatch handling is changed. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "The essential services, which are the interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS), BGP, static routes and every BGP filter, hold the boot" | agrees | Essential-service boot-holding behavior is preserved untouched. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running" | agrees | Mandatory-plugin boot behavior is untouched; smoke fixtures check each plugin reaches `Running`. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the reactor lock `r.mu`." | agrees | No BGP reactor locking or peer-list publication is changed. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers." | agrees | No BGP peer failure reporting is changed. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment" | agrees | No BGP neighbour reload retry behavior is changed. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "A firewall term's `source-address` and `destination-address` are leaf-lists" | agrees | Any firewall smoke fixture uses leaf-list address syntax. |
+| `docs/architecture/core-design.md` | Design decisions | derived from declared subsystems | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` in the hybrid router model" | agrees | No MPLS or sysrib data path is changed. |
+| `docs/contributing/running-commands.md` | Design decisions | derived from declared subsystems | "Every Go command le starts, a test run included, keeps its temp dirs in one directory on the drive that holds the per-user cache: `<cache home>/zt`" | agrees | `le test smoke` launches Go builds through the shared `le` toolchain helpers so `GOTMPDIR` stays in `<cache home>/zt`. |
+| `docs/contributing/running-commands.md` | Design decisions | derived from declared subsystems | "The age floor below which the store trim and `./le scratch clean` never remove a build cache entry, whatever the budget, is 90 minutes." | agrees | Smoke harness does not alter cache trim or scratch clean age floors. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived from declared subsystems | "Every engine operation names the message it carries or `none` with a reason, and a plugin identity is authorized by a profile compiled from its filter" | agrees | No engine op is added; separate-process smoke cases use `bus { endpoint <name> { internal <name>; process separate; } }` so compiled identity and filter profiles apply normally. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived from declared subsystems | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | Adding crash-record capture to `safeDeliverBatch` preserves lossless queue delivery semantics. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived from declared subsystems | "At boot, a plugin that only an optional dependency edge loads (one the config does not name) is dropped when it fails, and ze starts without it under `doctor-plugin-stopped`" | agrees | Optional-dependency boot handling is untouched; smoke fixtures explicitly select or configure the plugin under test so a startup failure fails the case. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived from declared subsystems | "Narrow exception to the 2026-11-23 bus-filter profile rule: `process.NewProcess` mints one internal, non-wire boolean grant (`AllowsASSetOrigination`)" | agrees | No `AllowsASSetOrigination` grant or launch-command privilege table is changed or exposed. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived from declared subsystems | "An install of Ze that is not a package lives under /usr/local" | agrees | No installation layout or launcher path is changed. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived from declared subsystems | "The launcher runs the latest installed version, unless an environment variable set in the shell that runs it names another" | agrees | No version selection mechanism is changed. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived from declared subsystems | "The systemd unit that ze install systemd writes runs the launcher." | agrees | No systemd unit generation is changed. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived from declared subsystems | "Old versions are kept: installing a version removes no other." | agrees | No version install/uninstall behavior is changed. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived from declared subsystems | "The version commands take the spelling the CLI grammar requires" | agrees | No version command spelling is changed. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived from declared subsystems | "There is no install.sh. The Linux tarball holds its files under the paths where they are installed" | agrees | No tarball or installer artifact is changed. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived from declared subsystems | "Ze does not require root to run. It runs as the ze user" | agrees | Smoke runs execute unprivileged (Linux-only fixtures requiring privileges/kernel features use `option=needs-linux`). |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived from declared subsystems | "A first-release version directory holds ze alone" | agrees | No release version directory packaging is changed. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived from declared subsystems | "On vendor Linux kernels, the generated ze.service unit emits the root-privileged kernel-module loading pre-step" | agrees | No systemd pre-step or capability grant is changed. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived from declared subsystems | "With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration" | agrees | Smoke harness validates and starts fixtures through `ze` and never starts an external program's run loop during offline parsing. |
+| `docs/architecture/api/commands.md` | Design decisions | derived from declared subsystems | "The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it, selector words included" | agrees | `show system subsystem list` and `system subsystem list` keep their paths and rely on `\| json` / `\| table` pipes. |
+| `docs/architecture/api/commands.md` | Design decisions | derived from declared subsystems | "A pipe operation works on the answer of the command before it." | agrees | `SystemSubsystemListResponse` returns structured `plugin.Map` data so every generic pipe operation works on the extended rows. |
+| `docs/architecture/api/commands.md` | Design decisions | derived from declared subsystems | "When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed." | agrees | No BGP graceful-restart marker storage is changed. |
+| `docs/architecture/api/commands.md` | Design decisions | derived from declared subsystems | "a list holding a single object renders vertically as key-value rows instead of horizontal columns" | agrees | Adding `process-mode` and `pid` preserves the structured JSON shape while letting the shared table/text renderer format rows normally. |
+| `docs/architecture/api/commands.md` | Design decisions | derived from declared subsystems | "BGP peer `capabilities` and `statistics` views are declared command-owned pipe operations" | agrees | No BGP peer command or pipe filter is changed. |
+| `docs/architecture/api/commands.md` | Design decisions | derived from declared subsystems | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing" | agrees | No interface mutation command is added. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived from declared subsystems | "A peer with `rib from disable` answers a route refresh the way ExaBGP does" | agrees | No ExaBGP route-refresh handling is changed. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived from declared subsystems | "Use the 5.0 format for API 4 neighbor inspection." | agrees | No ExaBGP neighbor inspection format is changed. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived from declared subsystems | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper; the bridge config section and the internal bridge mode do not exist" | agrees | Smoke fixtures follow the bus endpoint model and never reference a removed bridge config section. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived from declared subsystems | "The routes of a migrated ExaBGP script skip the RIB, and the switch is on the bus, never on the BGP peer." | agrees | No ExaBGP migration or RIB bus-switch behavior is changed. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived from declared subsystems | "ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE delivery at Stage 5" | agrees | No ExaBGP wrapper wire encoding is changed. |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | derived from declared subsystems | "The RIB owes no order between different prefixes it sends together" | agrees | Smoke fixtures do not assert cross-prefix wire order. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived from declared subsystems | "places an inline `# implied: ...` comment on the same line after the statement naming what was added and why" | agrees | No implied-config formatting is changed. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived from declared subsystems | "Everything on the bus is a participant named by its configuration path." | agrees | Separate-process smoke cases declare `bus { endpoint <name> { internal <name>; process separate; } }`, keeping participant paths and registered defaults intact. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived from declared subsystems | "A `send > to` list written on a participant replaces the destinations its messages have by registration" | agrees | No bus `send > to` semantics are changed. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived from declared subsystems | "A `receive > from` list limits who may address a participant." | agrees | No bus `receive > from` semantics are changed. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived from declared subsystems | "A send and a receive allow-list of message names (`send > allow`, `receive > allow`) exist on every participant" | agrees | No bus allow-list enforcement is changed. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived from declared subsystems | "What is written on the participant and what is written in the `bus` section compile into one filter per participant." | agrees | No bus filter compilation is changed. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived from declared subsystems | "The bus does not arbitrate between participants: no exclusive-role rule, no commit refusal and no silent winner." | agrees | No bus arbitration is introduced. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived from declared subsystems | "One display shows every registered default beside what the operator wrote" | agrees | No implied-display mechanism is duplicated or altered. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived from declared subsystems | "Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only" | agrees | Any gNMI smoke fixture binds loopback or uses TLS, respecting this rule. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived from declared subsystems | "Route distribution that is not normal BGP distribution is controlled on the bus only, never on a BGP peer." | agrees | No BGP route-distribution switch is changed. |
+| `docs/architecture/web-interface.md` | Design decisions | derived from declared subsystems | "No default: refuse to start Looking Glass unless auth-mode (open, token, or user) is explicitly configured." | agrees | Any Looking Glass smoke fixture configures `auth-mode` explicitly. |
+| `docs/architecture/web-interface.md` | Design decisions | derived from declared subsystems | "Login form + session cookie (matching the web UI), plus header auth for scripts/programs." | agrees | No Looking Glass auth mechanism is changed. |
+| `docs/architecture/web-interface.md` | Design decisions | derived from declared subsystems | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | No Looking Glass API auth gating is changed. |
+| `docs/architecture/web-interface.md` | Design decisions | derived from declared subsystems | "Enforce each authenticated user's RBAC profile against the underlying show commands Looking Glass dispatches" | agrees | `show system subsystem list` stays behind existing command RBAC authorization. |
+| `docs/architecture/web-interface.md` | Design decisions | derived from declared subsystems | "A browser that presents no credential to the web UI, or to a looking glass in `user` mode, is sent to the login page" | agrees | No web UI redirect behavior is changed. |
+| `docs/architecture/web-interface.md` | Design decisions | derived from declared subsystems | "The shared-secret authentication mode, and the leaf that holds its value, are both named `secret` on every surface" | agrees | Smoke fixtures use `secret` rather than retired `token`/`bearer` leaves. |
+| `docs/architecture/web-interface.md` | Design decisions | derived from declared subsystems | "The looking glass is a public service that needs neither TLS nor authentication." | agrees | Looking Glass smoke fixture may use `open` mode on loopback. |
+| `docs/architecture/web-interface.md` | Design decisions | derived from declared subsystems | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | No RFC 8522 API transport rule is changed. |
+| `docs/architecture/fleet-config.md` | Design decisions | derived from declared subsystems | "A reload that changes the certificate a serving hub's managed listener presents installs it on the running listener at that reload" | agrees | No fleet managed-listener certificate reload is changed. |
+| `docs/architecture/fleet-config.md` | Design decisions | derived from declared subsystems | "Allow first provisioning and later edits from the device’s web Config tab" | agrees | No fleet web config rollout behavior is changed. |
+| `docs/architecture/route-selection.md` | Design decisions | derived from declared subsystems | "The BGP RIB resolves next hops against directly connected networks without the operator writing a `connected { }` block." | agrees | BGP RIB smoke fixture preserves automatic `connected` dependency loading. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived from declared subsystems | "The short form at the edge of the tree is a screen display only." | agrees | Smoke fixtures use full YANG block syntax and do not alter config printing. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived from declared subsystems | "A list the printer groups into one multi-entry block prints its entry on the list's own line" | agrees | No config printer behavior is changed. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived from declared subsystems | "A validation hint whose line is the line that opens a context" | agrees | No editor validation-hint rendering is changed. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived from declared subsystems | "A deactivated list entry never shares its key with another entry of the same list." | agrees | No config list-key deactivation rule is changed. |
+| `docs/features/interfaces.md` | Design decisions | derived from declared subsystems | "`ze init` claims every discovered device by default, including the ones another program owns." | agrees | No `ze init` device-claiming behavior is changed. |
+| `docs/features/interfaces.md` | Design decisions | derived from declared subsystems | "`ze init --confirm` takes only an explicit answer: `yes`, `y`, `no` or `n`." | agrees | No `ze init --confirm` prompt handling is changed. |
+| `docs/features/interfaces.md` | Design decisions | derived from declared subsystems | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing and `commit`; no `request interface` mutation command" | agrees | No interface mutation command is added. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived from declared subsystems | "we should use/store the hash of the yang we pre-compiled and check against it to prevent to use changed yang cache" | agrees | Editing `ze-system-cmd.yang` and `ze-cli-show-cmd.yang` updates the YANG inputs checked by the precompiled schema hash. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived from declared subsystems | "A fresh download generates the built-in YANG cache on its first build. Git tracks the source and generator." | agrees | No generated YANG cache file is committed. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived from declared subsystems | "The interactive CLI and config editor follow shell key conventions" | agrees | No interactive CLI keybinding is changed. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | derived from declared subsystems | "An operational command token position after a shared prefix accepts fixed keywords or operator-supplied values." | agrees | `le test smoke` accepts only fixed action verbs (`run`, `all`, `check`, `selftest`) after the shared prefix; plugin names are introduced by the repeatable keyword parameter `plugin <name>` under `run` (`./le test smoke run plugin <name>`), satisfying `leaction.New` and `./le cli grammar`. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | derived from declared subsystems | "The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`." | agrees | Smoke fixtures for `bgp-epe` and `bgp-ls-export` use `bgp epe` and `bgp ls-export`. |
+| `docs/architecture/fleet-alarms.md` | Design decisions | derived from declared subsystems | "After the configured offline grace period from declaration" | agrees | No fleet alarm timer behavior is changed. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived from declared subsystems | "The looking glass may serve plain HTTP, because what it publishes is public" | agrees | No Looking Glass TLS policy is changed. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived from declared subsystems | "The web and looking glass use the shared `listenerTLSMaterial` precedence." | agrees | No listener TLS material precedence is changed. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived from declared subsystems | "A certificate that cannot be presented never stops ze from starting." | agrees | No TLS startup behavior is changed. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived from declared subsystems | "In `open` mode the RFC 8522 API under `/.well-known/looking-glass/` answers on every listener the operator configures" | agrees | No RFC 8522 API listener behavior is changed. |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | derived from declared subsystems | "Record the exact count, latest reason and time for each peer and route refusal class." | agrees | No BGP route-refusal accounting is changed. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- `./le test smoke` with plugin names, with `all`, with `check`, with `selftest`, or with no word (the change set)
-- From verify: the gating run starts the `smoke` suite when the suite map selects it, with `ZE_VERIFY_SCOPE_PACKAGES` set
+- `./le test smoke` accepts only fixed action verbs in token position 3 (bare `./le test smoke` prints action help):
+  - `./le test smoke run` — runs change-set selected plugins, or explicit named plugins via repeatable keyword parameter `plugin <name>` (`./le test smoke run plugin <name>`), with `ValueSource` completing registered names from `registry.All()`
+  - `./le test smoke all` — runs every registered shipped plugin plus the combined case (release/CI full run)
+  - `./le test smoke check` — checks every registered shipped plugin has `<package>/testdata/smoke.ci` or a valid non-empty opt-out
+  - `./le test smoke selftest` — runs `fakecrash` through every failure class and clean mode
+- From a gating run: `Suites` / `Gating` starts `smoke` (`le test smoke run`), which reads `ZE_VERIFY_SCOPE_PACKAGES` through `repochanged.Packages`
+- Operator and remote API callers: `show system subsystem list` and `system subsystem list` through the shared daemon dispatcher (CLI, SSH, web, REST, gRPC, MCP)
 
 ### Transformation Path
-1. Population: le enumerates `registry.All()` from its link of `plugin/all` and locates each fixture under `pluginPackageDir(reg)/testdata/`.
-2. Selection: named plugins; or `all`; or the published scope; or `./le repo changed packages`. A plugin's case is selected when a selected package is in its package's `go list -deps` closure, under the tag set the DUT builds with. A selected package under `internal/component/plugin/` or `cmd/ze` selects every case, because every case runs through it and no plugin's closure need contain it.
-3. Build: one `ze` with the DUT tags plus `-race` into the run's scratch, once per run.
-4. Per case, per mode (internal, then forked): a scratch directory, a fresh `ze.crash.dir` under it, the Runner executes the fixture; the harness asks the case's daemon `show system subsystem list | json` (with `ze cli -c`, through the daemon's dispatcher) until the plugin's row reads stage running with the running flag set, and in forked mode `external` with a live pid, or the start bound passes; then it holds for the hold time, asks once more (a plugin gone from the running set fails AC-9), sends SIGTERM, waits for exit within a bound.
-5. Verdict per case: the failure classes in AC-3 to AC-9, each named in the failure line with the plugin, the mode and the evidence path.
-6. One combined case: every selected fixture's config together, in the full run only (D-5).
-7. Report through the shared `Display` and failure index, so verify's failure routing reads it.
+1. Population: `le` enumerates `registry.All()` from its link of `internal/component/plugin/all`, resolves each registration's package directory from `reg.RunEngine`, reads `registry.RunsInProcessOnly(reg.Name)`, and locates `<package>/testdata/smoke.ci`.
+2. Selection: `run` with one or more `plugin <name>` arguments looks up each name strictly in `registry.All()` (never treated as paths); `all` selects every shipped plugin; `run` with no `plugin` argument calls `repochanged.Packages` (which honors `ZE_VERIFY_SCOPE_PACKAGES` when set, else local working-tree diff). A plugin is selected when any changed package appears in its package's `go list -deps` closure under the DUT build tags, or when any changed package lies under `internal/component/plugin/` or `cmd/ze` (which selects every plugin), or when the published scope is `./...`.
+3. Build: once per run, builds one `ze` binary into the session scratch directory with the DUT build tags (`ze_core ze_distro ze_setup zetest` plus feature tags) and `-race` (`CGO_ENABLED=1` for the race-enabled test binary only).
+4. Per case, per mode (in-daemon first, then separate-process unless `RunsInProcessOnly` is true): creates an isolated per-case scratch directory and a private `ze.crash.dir` under it; for separate-process mode injects `bus { endpoint <name> { internal <name>; process separate; } }` into the fixture config; runs the fixture through `internal/test/runner`; polls `show system subsystem list | json` via `ze cli -c` through the daemon dispatcher until the plugin's row shows `stage == "Running"`, `running == true`, and matching `process-mode` (`"internal"` with no `pid` in-daemon; `"external"` with live `pid > 0` in separate-process mode), or the startup deadline expires; holds for the configured hold duration (default a few seconds, overridable within bounds); queries `show system subsystem list | json` again (disappearance fails AC-9); sends SIGTERM and waits for clean exit 0 within the stop deadline.
+5. Verdict per case: inspects the per-case `ze.crash.dir` for any crash record, stderr for any signature in `internal/le/test/crashsig` (`panic:`, `DATA RACE`, `fatal error:`, etc.), startup refusal (`PluginFailed`), running-set check failure, mid-hold exit, or unclean/timed-out stop; reports the plugin, mode, failure class, and evidence path.
+6. Combined case: in an `all` or `./...` run only, merges every combinable selected fixture config into one daemon case (D-5).
+7. Output: renders through the shared `Display` and failure index so CI and operators read one consistent report.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| le to ze | Fork of the built `ze` through the Runner, process group, `childEnv` | No |
-| Engine to plugin, internal | In-memory pipe and DirectBridge | No |
-| Engine to plugin, forked | `external { run "ze plugin <name>" }`, TLS connect-back | No |
-| Daemon to harness evidence | Exit status, stderr, crash directory files | No |
-| Harness to daemon command | `show system subsystem list | json` through the daemon dispatcher, the same path MCP, REST, gRPC, SSH and web use | No |
+| `le` to `ze` | Fork of the race-built `ze` via `internal/test/runner` (`StartServerProcess`, `KillGroupOnCancel`, `childEnv` with `GOTRACEBACK=all` and per-case `ZE_CRASH_DIR`) | No |
+| Engine to plugin (in-daemon) | In-memory `net.Pipe` and `rpc.DirectBridge` via `startInternal` | No |
+| Engine to plugin (separate-process) | `bus { endpoint <name> { internal <name>; process separate; } }` execing `os.Executable()` (`ze plugin <name>`) with TLS connect-back and inherited `ZE_CRASH_DIR` | No |
+| Daemon to harness evidence | Exit code, stderr (checked against `crashsig`), and per-case `ze.crash.dir` crash files | No |
+| Harness and remote operators to daemon | `show system subsystem list \| json` and `system subsystem list \| json` through the daemon dispatcher (shared by CLI, SSH, web, REST, gRPC, MCP) | No |
+
+### Changed-Wire Census
+
+**Search evidence:** Searched the full repository (Go, YANG, `.ci`, embedded Python/shell scripts, docs) using `git grep -n -E 'system[ -]subsystem[ -]list|SystemSubsystemListResponse|fieldSubsystems|keySubsystems'` and `git grep -n -E 'bridgeCallbackPanicError|ErrBridgeFailed'` and `git grep -n 'process-mode'`. Positive controls: `internal/component/plugin/server/system.go` (`SystemSubsystemListResponse`) and `test/plugin/plugin-runtime-inspect.ci` (embedded Python `cli_json("show system subsystem list")`) for subsystem list rows; `pkg/plugin/sdk/sdk_dispatch.go` (`bridgeCallbackPanicError`) and `internal/component/plugin/server/startup_removal.go` (`errors.Is(err, rpc.ErrBridgeFailed)`) for bridge panic errors.
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
+|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
+| `system subsystem list` / `show system subsystem list` JSON rows | writer | `internal/component/plugin/server/system.go` `SystemSubsystemListResponse` (shared by `handleSystemSubsystemList` and `internal/component/cmd/show/system.go` `handleShowSystemSubsystemList`) | `git grep SystemSubsystemListResponse` — single producer emitting `subsystems` slice of `{name, stage, running, command-count}` | Change (additive): add `process-mode` (`internal` or `external` via `pluginProcessMode`) on every row and `pid` (positive int via `Process.PID()`) when forked; preserve all existing keys and top-level envelope (`subsystems`, `count`) |
+| `system subsystem list` / `show system subsystem list` JSON rows | reader | `internal/le/interoplab/bgp/check_import_policy_placement.go` (`query("system subsystem list")`) and `check_import_policy_placement_test.go` | `git grep` — unmarshals `subsystems` rows reading `name`, `running`, `stage`, `command-count` | Preserve: additive JSON keys (`process-mode`, `pid`) are ignored by struct/map readers that read existing keys |
+| `system subsystem list` / `show system subsystem list` JSON rows | reader | `internal/test/fixture/` (`misc_fixture_vpp.go`, `plugin_fixture_15_system.go`, `register_stop_fence.go`, `sysrib_execution_fixture.go`, `sysrib_producer_daemon_fixture.go`, `ui_fixture_cli_verb_daemon_dispatch.go`) | `git grep` — dispatches command and checks status or presence of named subsystem | Preserve: additive keys keep every existing check valid |
+| `system subsystem list` / `show system subsystem list` JSON rows | reader | Embedded Python in `test/plugin/plugin-runtime-inspect.ci` (`cli_json("show system subsystem list")`) and `.ci` suites (`test/plugin/subsystem-list.ci`, `bmp-locrib-external-refuses.ci`, `perf-route-path-dut.ci`, `test/reload/*.ci`, `test/ui/cli-transcript-redacts-credential.ci`) | `git grep` — parses JSON output or checks `name` / `running` substring | Preserve: additive keys (`process-mode`, `pid`) do not alter existing keys or match behavior |
+| `system subsystem list` / `show system subsystem list` JSON rows | reader | External API clients (CLI, SSH, web, REST, gRPC, MCP) and new smoke harness (`internal/le/test/smoke`) + `test/plugin/subsystem-list-mode.ci` | Command dispatcher serves `SystemSubsystemListResponse` on every surface; `production-diagnostics.md` already standardizes `process-mode` and `pid` | Change/extend: smoke harness and `subsystem-list-mode.ci` assert `process-mode` and `pid`; existing external clients continue reading unchanged keys |
+| Bridge callback panic error (`rpc.ErrBridgeFailed`) | writer | `pkg/plugin/sdk/sdk_dispatch.go` `bridgeCallbackPanicError` (called from `handleBridgeCallback` and `handleBridgeExecuteCommand`) | `git grep bridgeCallbackPanicError` — returns `fmt.Errorf("%w: bridge callback panic", rpc.ErrBridgeFailed)` dropping the recovered value | Change: include formatted panic value in error string while preserving `%w` wrapping of `rpc.ErrBridgeFailed`, log stack, and record recovered panic via crash boundary |
+| Bridge callback panic error (`rpc.ErrBridgeFailed`) | reader | `internal/component/plugin/server/startup_removal.go` (`errors.Is(err, rpc.ErrBridgeFailed)`), `pkg/plugin/sdk/sdk_test.go`, `internal/component/plugin/server/dispatch_native_closed_output_test.go`, `internal/component/sysrib/route_view_runtime_stop_race_test.go`, and third-party Go plugins using `pkg/plugin/sdk` | `git grep ErrBridgeFailed` — callers match sentinel via `errors.Is`, never exact string equality | Preserve: `errors.Is(err, rpc.ErrBridgeFailed)` remains true; panic value is appended for diagnosis without adding secret data |
 
 ### Integration Points
-- `internal/le/test/functional` `Suites` and `Gating` - one new entry
-- `internal/test/runner` - executes each fixture; the harness supplies discovery and the crash verdict
-- `internal/le/repo/inventory` `pluginPackageDir` - exported or moved so the smoke package can call it
-- `internal/core/crashlog` - the per-case crash directory the harness reads
-- `internal/component/plugin/server` - one subsystem row builder, called by `handleSystemSubsystemList` and by `internal/component/cmd/show` `handleShowSystemSubsystemList`; `process.Process` gains read accessors for its mode and its forked pid
+- `internal/le/test/functional` `Suites` and `Gating` - one new `smoke` entry
+- `internal/le/register.go` - one blank import for `internal/le/test/smoke`
+- `internal/test/runner` - executes each `.ci` fixture with sole-reaper process ownership; the smoke harness adds discovery, separate-process endpoint injection, running-set verification, hold window, and crash-record verdict
+- `internal/le/test/crashsig` - shared crash-signature list consumed by `internal/le/test/stressrepro` and `internal/le/test/smoke`
+- `internal/core/crashlog` and `internal/core/taskguard` - per-case `ze.crash.dir` and unified recovered-panic recording for the four ad-hoc recover sites and SDK bridge panics
+- `internal/component/plugin/server` `SystemSubsystemListResponse` and `pluginProcessMode` - adds `process-mode` and `pid` once for both `system subsystem list` and `show system subsystem list`
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | Yes, by design | Plugins start through config autoload or plugin blocks, as an operator starts them |
-| No unintended coupling (components stay isolated) | Yes, by design | New code sits in `internal/le/test/smoke` and test-only `internal/test/plugins/fakecrash`; the product changes are the recover sites and two added fields on the existing running-set rows |
-| No duplicated functionality (extends existing, does not recreate) | Yes, by design | Runner, crash records, crash signatures and change selection reused; no second runner or signature list |
-| Zero-copy preserved where applicable (refs, not copies) | N-A | Tooling, no wire path |
-| Registration over hardcoding, outbound | Yes, by design | A new plugin adds only its own `testdata/` fixture |
-| Registration over hardcoding, inbound | Yes, by design | The case list derives from `registry.All()`; `suites.go`, `suitemap.go` and `inventory/plugins.go` were searched for plugin names, and none is added to any list |
+| No bypassed layers (data flows through the intended path) | Yes, by design | Plugins start through config-root autoload or `bus { endpoint ... { internal <name>; process separate; } }`, as operators configure them; started checks read `show system subsystem list` through the daemon dispatcher |
+| No unintended coupling (components stay isolated) | Yes, by design | New tooling stays in `internal/le/test/smoke`, `internal/le/test/crashsig`, and `zetest`-only `internal/test/plugins/fakecrash`; product changes are confined to recover sites and two additive fields on `SystemSubsystemListResponse`; shipped `ze` imports nothing from `internal/le` |
+| No duplicated functionality (extends existing, does not recreate) | Yes, by design | Reuses `.ci` Runner, `taskguard`/`crashlog`, shared `crashsig`, `repochanged.Packages`, `SystemSubsystemListResponse`, `Process.PID()`, `Process.IsExternal()`, and `pluginProcessMode` |
+| Zero-copy preserved where applicable (refs, not copies) | N-A | Tooling and control-plane diagnostics only; no packet or wire hot path |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes, by design | `le test smoke` registers via `leroot.Register`; a new shipped plugin adds only its own `testdata/smoke.ci` fixture and registers via `registry.Register` |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes, by design | Case population derives from `registry.All()` and `registry.RunsInProcessOnly`; `suites.go`, `suitemap.go`, and `inventory/plugins.go` were searched and no plugin name is added to any harness list (only the suite name `smoke` joins `Suites` and `Gating`, which is the existing suite registry) |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | A forked `ze plugin <name>` inherits `ze.crash.dir` from the daemon's environment | `dispatchMain` calls `crashlog.Init` first; the env given to `external` children is not yet read | Forked crashes land elsewhere; the forked mode passes the key explicitly | Read the external spawn env in `plugin/process`; a `fakecrash` forked case | unvalidated |
-| A-2 | Every in-tree plugin can run forked through `external { run "ze plugin <name>" }` | Every plugin can run in another process (`ai/doors/system.md`) | A plugin that cannot is a defect the run reports, never an exemption | The first full run | unvalidated |
-| A-3 | An `external` block for a plugin its config root would autoload replaces the autoload rather than starting it twice | `getConfigPathPlugins` skips `hasConfiguredPlugin` names | Two copies start and claim the same roots | Unit test over `getConfigPathPlugins` with both present | unvalidated |
-| A-4 | le's link of `plugin/all` registers the shipped population and no `zetest` plugin | `ai/doors/le-tooling.md`; `plugins_zetest.go` is under `cmd/ze` | The fake plugins demand fixtures, or gated plugins are missing | `./le test smoke check` population compared with the plugin inventory | unvalidated |
-| A-5 | A few seconds wake most workers when the fixture sets the shortest timers the YANG allows | Owner's words: "runs for a few seconds" | A worker whose period exceeds the hold never runs | Per-fixture review, recorded in the fixture's comment | unvalidated |
-| A-6 | A started plugin is observable through an existing daemon command | `system subsystem list` answers `ProcessManager().AllProcesses()` with stage and running flag (`server/system.go` `handleSystemSubsystemList`); D-4 decided | The harness cannot tell started from absent, and AC-5 is vacuous | `TestSubsystemListRowCarriesMode`; the `fakecrash` mode C case goes red through it | unvalidated |
-| A-7 | Every plugin the daemon starts, internal ones included, is a `Process` in `AllProcesses` | `Process.Start` branches on `config.Internal` to `startInternal` inside the same type (`process.go` 515) | An internal plugin is missing from the running set and every internal case fails as absent | The internal-mode `fakecrash` clean case passes (AC-10), and `test/plugin/subsystem-list-mode.ci` lists an internal plugin | unvalidated |
+| A-1 | A separate-process `ze plugin <name>` inherits `ze.crash.dir` (`ZE_CRASH_DIR`) from the daemon's environment | Verified at source: `startChildCmd` (`internal/component/plugin/process/process.go`) passes `inheritedEnvironment` (`env.ShellSafe` over `os.Environ()`) and `dispatchMain` runs `crashlog.Init` first | Forked crashes would land elsewhere and the smoke harness would miss them | `fakecrash` separate-process mode B case writing a crash record into the case's `ze.crash.dir` | confirmed (code); runtime proof pending |
+| A-2 | Compiled-in plugins with `RunsInProcessOnly == false` can start via `bus { endpoint <name> { internal <name>; process separate; } }`, while plugins declaring `RunsInProcessOnly == true` are intentionally refused by `ValidateBusConfig` and `buildSeparateProcessCmd` | `internal/component/plugin/process/process.go` (`buildSeparateProcessCmd`), `internal/component/config/bus_validate.go`, `plan/post-release/engineering/spec-system-plugins-in-process-only.md` | Plugins that fail forked without declaring `RunsInProcessOnly` will fail their separate-process smoke case as real defects (until fixed or declared under `spec-system-plugins-in-process-only.md`) | First per-batch named runs; `fakecrash` clean case in separate-process mode | confirmed (code) |
+| A-3 | Injecting `bus { endpoint <name> { internal <name>; process separate; } }` for a plugin whose config root would autoload it replaces the autoload rather than starting two copies | Verified at source: `getConfigPathAutoLoaded` (`startup_autoload.go`) skips names matched by `Server.hasConfiguredPlugin` (`server.go`), which matches `CompiledIdentity()` and `Name` | Two copies start and conflict on the same roots | Unit test over `getConfigPathAutoLoaded` with both config root and `bus endpoint` present, plus separate-process smoke cases | confirmed (code); test pending |
+| A-4 | `le`'s link of `internal/component/plugin/all` registers the shipped population and no `zetest` plugin | `ai/doors/le-tooling.md`; `cmd/ze/plugins_zetest.go` is gated by `//go:build zetest` and `le` builds without `zetest` | Test-only plugins would demand smoke fixtures or shipped plugins would be missing | `./le test smoke check` population compared against `repoinventory.DeclaredPlugins` | unvalidated |
+| A-5 | A few seconds wake most plugin workers when each fixture configures the shortest timers the YANG allows | Owner's words: "runs for a few seconds" | A worker whose period exceeds the hold never runs | Per-fixture review checking the plugin's worker periods against the fixture comment | unvalidated |
+| A-6 | Every daemon-started plugin (both in-daemon and separate-process) appears in `ProcessManager().AllProcesses()` and therefore in `show system subsystem list` | `StartWithContext` (`process.go`) runs in-daemon and separate-process inside the same `Process` type tracked by `ProcessManager` | In-daemon plugins would be missing from `show system subsystem list` and every in-daemon case would fail AC-5 | `fakecrash` clean case in both modes (AC-10) and `test/plugin/subsystem-list-mode.ci` (AC-19) | unvalidated |
+| A-7 | `pkg/plugin/sdk` importing `internal/core/crashlog` or `internal/core/taskguard` satisfies `./le arch tier check` and introduces no import cycle | `pkg/plugin/sdk` already imports `internal/core/{env,flightrec,metrics,opererr,privilege,selector,slogutil,textbuf}`, and `internal/core/taskguard` imports only `internal/core/*` leaf packages | Tier gate or cycle check refuses it; SDK would call a leaf helper or logger seam instead | `./le arch tier check` during Phase 4 | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | A full run of about 110 plugins, two modes each, under `-race`, is long | Case time times count | Full run is release-only; day to day only the reached cases run; cases run in parallel under the Runner's concurrency and port leases |
-| R-2 | Fixtures conflict when merged for the combined case | Combined case fails at parse or bind | Port leases; a fixture marks itself not combinable only with a written reason (D-5) |
-| R-3 | A Linux-only plugin cannot run on macOS | Visible SKIP | `option=needs-linux`; it runs under `./le test qemu` |
-| R-4 | A fixture that never wakes the plugin's workers passes vacuously | Coverage of the plugin package near its `init` only | Each fixture names the workers it wakes; review reads the plugin and checks the claim |
-| R-5 | The first full run finds many crashes at once | Many red cases | Each is a defect fixed under `ai/rules/completion.md`, never a fixture opt-out |
-| R-6 | The two added row fields change an answer every command surface serves, and the two handlers drift again | A surface or test that pins the old row keys; the two commands answer different rows | Fields are additive, kebab-case and declared in the YANG description; one row builder serves both commands, and `TestShowSystemSubsystemListMatchesSystemSubsystemList` pins that they agree |
+| R-1 | Running all ~110 plugins in both modes under `-race` is slow and heavy | Case time multiplied by plugin count | Full run (`all` or `./...`) is release/CI-only; day-to-day runs select only plugins whose dependency closure intersects `repochanged.Packages`; cases run with Runner concurrency and port leases |
+| R-2 | Some system plugins currently lack `RunsInProcessOnly` yet fail or exit 1 when run in `process separate` (`spec-system-plugins-in-process-only.md` lists 18 such plugins) | Their separate-process smoke cases go red during Phase 6 batch verification | Report each failing plugin honestly per `ai/rules/completion.md`; never silently opt out a crashing plugin. Fixtures for those plugins stay honest; fixing or declaring them in-process-only is tracked by `spec-system-plugins-in-process-only.md` (see Choices for Thomas C-1) |
+| R-3 | Fixtures conflict when merged for the combined case (`all` / `./...`) | Combined case fails config validation or port bind | Port leases prevent port collisions; a fixture marks itself non-combinable only with a non-empty written reason (D-5) |
+| R-4 | Linux-only plugins cannot execute on macOS | Visible `SKIP` naming `needs-linux` | `option=needs-linux` in `.ci` produces a visible skip on non-Linux hosts and executes on Linux / QEMU |
+| R-5 | A fixture that never wakes the plugin's workers passes vacuously | Plugin only runs `init` / idle wait | Each fixture carries a comment naming the workers/timers its config wakes, verified during review against the plugin source |
+| R-6 | Adding `process-mode` and `pid` to `SystemSubsystemListResponse` breaks an existing test or script that asserts exact JSON equality on subsystem rows | A test in `test/plugin/`, `test/reload/`, or `internal/le/interoplab/` fails | Changed-Wire Census verified every in-tree consumer reads named keys rather than exact-key-set equality; `process-mode` and `pid` match `production-diagnostics.md` (`plugin_inspect.go`) |
 
 ## Blast Radius
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | Tooling only, except the recover-site changes (a wrong change there could end a unit that used to continue, or lose a log line) and the running-set rows (a wrong mode or pid misleads an operator or AI debugging the box remotely) |
-| How is it reverted? | Single commit revert per phase |
-| Who else touches this path? | `internal/test/runner` (every `.ci` suite), `internal/le/test/functional` (verify), `pkg/plugin/sdk` (every plugin, third-party included) |
+| What breaks if this is wrong? | Mostly tooling (`internal/le/test/smoke`), except: (1) recover-site changes in `pkg/plugin/sdk`, `plugin/process`, and `plugin/server` (a bug there could drop an error or change panic containment), and (2) `SystemSubsystemListResponse` (a wrong `process-mode` or `pid` misleads operators and remote diagnostic tools) |
+| How is it reverted? | Single commit revert per implementation phase |
+| Who else touches this path? | `internal/test/runner` (every `.ci` suite), `internal/le/test/functional` (suite registry), `pkg/plugin/sdk` (every plugin, third-party included), `internal/component/plugin/server/system.go` (all command surfaces) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
 | `./le test smoke selftest` | → | `internal/le/test/smoke` case runner and verdict over `fakecrash` | `TestSmokeSelftestEveryModeRed` |
-| `./le test smoke check` | → | fixture check over `registry.All()` | `TestSmokeCheckRefusesPluginWithoutFixture` |
-| verify gating run | → | `smoke` in `Suites` and `Gating`, cases from `ZE_VERIFY_SCOPE_PACKAGES` | `TestSmokeSelectsCasesFromPublishedScope` |
-| A panic in a bridge callback | → | `bridgeCallbackPanicError` | `TestBridgeCallbackPanicKeepsValueAndStack` |
-| `show system subsystem list | json` on a running daemon | → | the shared subsystem row builder, mode and pid | `test/plugin/subsystem-list-mode.ci`, `TestSubsystemListRowCarriesMode` |
-| The harness's started check | → | `internal/le/test/smoke` reading the running-set rows | `TestSmokeVerdictFailsOnAbsentPlugin`, `TestSmokeSelftestEveryModeRed` (mode C) |
+| `./le test smoke check` | → | fixture discovery and completeness check over `registry.All()` | `TestSmokeCheckRefusesPluginWithoutFixture` |
+| Gating suite selection with `ZE_VERIFY_SCOPE_PACKAGES` | → | `smoke` in `Suites` / `Gating` and dependency-closure case selector | `TestSmokeSelectsCasesFromPublishedScope` |
+| Panic in `handleBridgeCallback` / `handleBridgeExecuteCommand` | → | `bridgeCallbackPanicError` preserving value, stack log, and crash record | `TestBridgeCallbackPanicKeepsValueAndStack` |
+| `show system subsystem list \| json` and `system subsystem list \| json` on a running daemon | → | `SystemSubsystemListResponse` emitting `process-mode` and `pid` | `test/plugin/subsystem-list-mode.ci`, `TestSubsystemListRowCarriesProcessMode` |
+| Harness started-check over daemon running set | → | `internal/le/test/smoke` polling `show system subsystem list \| json` | `TestSmokeVerdictFailsOnAbsentPlugin`, `TestSmokeSelftestEveryModeRed` (mode C) |
 
 ## Acceptance Criteria
 
-| AC ID | Input / Condition | Expected Behavior |
-|-------|-------------------|-------------------|
-| AC-1 | A registered plugin in le's population with no fixture and no opt-out | `./le test smoke check` exits non-zero naming the plugin, its package and the fixture path it expects; the smoke run reports it as a failed case |
-| AC-2 | A fixture whose opt-out reason is empty | Refused by the check, naming the file |
-| AC-3 | `fakecrash` mode A: a goroutine the plugin starts panics after 1 s | The case fails, names the plugin and mode, and quotes the `panic:` line |
-| AC-4 | `fakecrash` mode B: the plugin's event handler panics and is recovered | The case fails on the crash record in its `ze.crash.dir`, and the report prints the record's panic value |
-| AC-5 | `fakecrash` mode C: the plugin's engine returns at once and starts nothing | The case fails: the plugin is absent from the started set |
-| AC-6 | `fakecrash` mode D: two goroutines write one variable unsynchronised | The case fails on `WARNING: DATA RACE` |
-| AC-7 | A fixture whose config the plugin refuses at configure | The case fails naming the `PluginFailed` message |
-| AC-8 | The daemon exits non-zero after SIGTERM, or does not exit within the stop bound | The case fails, naming which |
-| AC-9 | A plugin that exits on its own during the hold | The case fails on the unexpected exit |
-| AC-10 | `fakecrash` clean mode | The case passes in both process modes |
-| AC-11 | Each case | Runs once internal and once forked, and the report names both |
-| AC-12 | A change set whose packages are in one plugin's dependency closure only | Only that plugin's cases run |
-| AC-13 | A change set touching `internal/component/plugin/` or `cmd/ze` | Every case runs |
-| AC-14 | Verify's full population (`./...`) | Every case runs, plus the combined case |
-| AC-15 | `./le test smoke` with no word, no published scope and a docs-only change | No case runs, and the output says the change set reaches no plugin |
-| AC-16 | A panic recovered by `handleBridgeCallback` | The error carries the panic value, still matches `rpc.ErrBridgeFailed` under `errors.Is`, and the stack is logged |
-| AC-17 | A panic recovered by `safeBridgeCall`, `safeDeliverBatch`, `invokeEngineHandler` or `sourcePolicyWorker.call` | A crash record is written in the case's crash directory (D-3) |
-| AC-18 | A Linux-only plugin's fixture on a non-Linux host | A visible SKIP naming the requirement, never a pass |
-| AC-19 | `show system subsystem list | json` on a daemon running one internal and one forked plugin | Each row carries `mode` (`internal` or `external`); the forked row carries `pid`, a positive integer naming a live process; the internal row carries no `pid`; the existing keys (`name`, `stage`, `running`, `command-count`) are unchanged |
-| AC-20 | The same daemon asked `system subsystem list` and `show system subsystem list` | Both answers carry the same rows, built by one function |
-| AC-21 | The same command sent through a remote command surface (the daemon dispatcher a `ze cli -c` session reaches, which SSH, web, MCP, REST and gRPC share) | The same rows as AC-19; the command is not a local-data command and needs no `ze` binary on the caller's side |
-| AC-22 | A smoke case | Its "started" judgement comes only from the running-set rows of AC-19: a plugin with no row, a row not at stage running, or (forked mode) a row not `external` with a live pid fails the case naming which, and no log line is read for it |
-
-## End-to-End User Stories
-
-| # | User does | Path through system | Test proving it works |
-|---|-----------|--------------------|-----------------------|
-| 1 | A developer runs `./le test smoke <plugin>` after changing a plugin | le registry population, fixture under the plugin's `testdata/`, Runner, `ze` daemon with `-race`, running-set rows, crash directory, verdict, `Display` | `./le test smoke selftest` over `fakecrash`, `TestSmokeSelftestEveryModeRed` |
-| 2 | A remote operator or AI asks the box which plugins run and how, over MCP, SSH or the web | surface, daemon dispatcher, `show system subsystem list`, shared row builder, `ProcessManager().AllProcesses()` | `test/plugin/subsystem-list-mode.ci` |
-| 3 | Verify runs a gating pass over a change that reaches one plugin | `publishChangeScope`, `ZE_VERIFY_SCOPE_PACKAGES`, `smoke` in `Gating`, closure selection, that plugin's cases | `TestSmokeSelectsCasesFromPublishedScope` |
-
-## Goal Validation (BLOCKING)
-
-Planned evidence for each goal in the Task section; `/ze-close` fills the
-Concrete Evidence column with the outputs.
-
-| Goal (from Task) | Evidence Type | Concrete Evidence |
-|------------------|---------------|-------------------|
-| Each registered plugin starts from its own fixture, held a few seconds, stopped | functional | `./le test smoke check` exits 0 over the whole population; one named real plugin's case run through `./le test smoke <plugin>`, output pasted |
-| Any crash, recovered panic, race, refusal, unclean exit or never-started plugin fails the case | functional, with a forced red per class | `./le test smoke selftest` output: every `fakecrash` mode red with its own reason in both process modes, the clean mode green (AC-3 to AC-11), and `TestSmokeSelftestEveryModeRed` |
-| Day to day only the reached cases run; every case only on release | unit | `TestSmokeSelectsCasesFromPublishedScope`, `TestSmokeSelectsEveryCaseForPluginHost`, `TestSmokeSelectsNothingForDocsOnlyChange` outputs |
-| A crash caught in the SDK bridge can be debugged from its report | unit plus functional | `TestBridgeCallbackPanicKeepsValueAndStack`; the `fakecrash` mode B report quoting the panic value |
-| A remote operator or AI can see which plugins run, and how, through the daemon | functional | `test/plugin/subsystem-list-mode.ci` with explicit JSON assertions on `mode` and `pid`, run red with the fields removed and green with them |
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-1 | A registered shipped plugin in `le`'s `plugin/all` population has neither `<package>/testdata/smoke.ci` nor a valid opt-out | `./le test smoke check` exits non-zero and prints the missing plugin name, its Go package path, and the expected fixture path; `./le test smoke run` / `all` reports that plugin as a failed case | Test-only `zetest` plugins (such as `fakecrash`) are permitted to remain outside the shipped check population because `le` does not link `zetest` |
+| AC-2 | A fixture carries an opt-out directive (`# smoke-opt-out:`) with an empty or whitespace-only reason | `./le test smoke check` exits non-zero naming the fixture file and explaining that an opt-out requires a non-empty reason | Fixtures with a non-empty opt-out reason remain permitted for review judgment so genuinely unrunnable plugins do not force a central exemption list |
+| AC-3 | `fakecrash` mode A: a goroutine started by the plugin panics after 1 s | `./le test smoke selftest` fails the case, names `fakecrash` and the process mode, and prints the captured `panic:` signature line from stderr | None for mode A: an unrecovered goroutine panic must always fail the case |
+| AC-4 | `fakecrash` mode B: a plugin callback or event handler panics and is recovered | `./le test smoke selftest` fails the case on the recovered-panic crash record in the case's `ze.crash.dir` and prints the panic value from that record | None for mode B: every recovered panic must surface through the crash directory |
+| AC-5 | `fakecrash` mode C: the plugin's `RunEngine` returns immediately without starting | `./le test smoke selftest` fails the case reporting that `fakecrash` is absent from the daemon's running subsystem set | None for mode C: a plugin that never reaches `Running` must never pass |
+| AC-6 | `fakecrash` mode D: two goroutines write one variable without synchronization | `./le test smoke selftest` runs the `-race`-built `ze` and fails the case reporting the `DATA RACE` signature from stderr | None for mode D: any data race detected under `-race` must fail the case |
+| AC-7 | A fixture whose config the plugin refuses during configure | The smoke harness fails the case naming the `PluginFailed` refusal message and stderr evidence path | None: a plugin that refuses its own smoke fixture cannot pass |
+| AC-8 | The daemon exits non-zero after SIGTERM, or fails to exit within the stop deadline | The smoke harness fails the case naming the exit code or stop timeout | None: unclean shutdown or hang on SIGTERM must always fail the case |
+| AC-9 | A plugin exits on its own during the hold window after having reached `Running` | The post-hold `show system subsystem list \| json` query detects that the plugin is gone or not running and fails the case naming the unexpected mid-hold exit | None: a plugin that dies during the hold window must fail the case |
+| AC-10 | `fakecrash` clean mode | `./le test smoke selftest` passes `fakecrash` clean mode in both in-daemon and separate-process modes and prints pass lines for both | Clean mode is the sole permitted passing case in `selftest`, proving the harness does not fail unconditionally |
+| AC-11 | Any registered plugin case | When `registry.RunsInProcessOnly(name)` is false, the harness executes both in-daemon mode and separate-process mode (`bus { endpoint <name> { internal <name>; process separate; } }`) and reports both; when `RunsInProcessOnly` is true, it executes in-daemon mode and reports separate-process as `SKIP` naming `RunsInProcessOnly` | Skipping separate-process mode is permitted only for registrations declaring `RunsInProcessOnly: true`, because `ValidateBusConfig` and `buildSeparateProcessCmd` intentionally refuse separate-process execution for them |
+| AC-12 | A change set (`repochanged.Packages`) whose packages appear in only one plugin's `go list -deps` closure | `./le test smoke run` selects and runs only that plugin's cases and prints the selected plugin list | Unselected plugins whose dependency closures do not intersect the change set remain unrun day to day to keep local runs scoped |
+| AC-13 | A change set touching `internal/component/plugin/` or `cmd/ze` | `./le test smoke run` selects every registered plugin's cases | None: core plugin-host and daemon-entry changes affect every plugin |
+| AC-14 | A run invoked with `./le test smoke all` or `./le test smoke run` with published scope `./...` | Runs every registered plugin's cases plus one combined case merging all combinable selected fixtures | Fixtures carrying an explicit non-combinable annotation with a non-empty reason are permitted to sit out the combined case only (while still running individually) to avoid unresolvable config conflicts |
+| AC-15 | `./le test smoke run` with no `plugin` argument, no published scope, and a change set that reaches no plugin's dependency closure (such as a docs-only change) | Exits 0 and prints a clear message stating that the change set reaches no plugin and zero cases ran | Zero plugin cases running is permitted only when the dependency-closure intersection is empty |
+| AC-16 | A panic recovered by `handleBridgeCallback` or `handleBridgeExecuteCommand` (`pkg/plugin/sdk/sdk_dispatch.go`) | The returned error contains the formatted panic value, still satisfies `errors.Is(err, rpc.ErrBridgeFailed)`, logs the stack trace, and writes a recovered-panic crash record in `ze.crash.dir` | Existing `errors.Is(err, rpc.ErrBridgeFailed)` matching remains permitted and preserved so bridge callers keep working unchanged |
+| AC-17 | A panic recovered by `safeBridgeCall`, `safeDeliverBatch`, `engineEventSubscribers.invokeHandler`, or `sourcePolicyWorker.call` | Each site records a recovered-panic crash file in `ze.crash.dir` carrying the panic value and stack trace while preserving its existing error return and log behavior | Existing error returns and diagnostic codes (`CodeDoctorPluginPanic`) remain preserved so callers and doctor checks keep working |
+| AC-18 | A fixture carrying `option=needs-linux` run on a non-Linux host | The harness prints a visible `SKIP` line naming `needs-linux` and counts the case as skipped | Skipping on non-Linux hosts is permitted only for fixtures marked `option=needs-linux` (which execute on Linux / QEMU) |
+| AC-19 | `show system subsystem list \| json` on a daemon running one in-daemon plugin and one separate-process plugin | Each row preserves `name`, `stage`, `running`, `command-count` and adds `process-mode` (`"internal"` for in-daemon, `"external"` for forked); the forked row includes `pid` as a positive integer matching the live child PID, while the in-daemon row omits `pid` | Existing keys and top-level envelope (`subsystems`, `count`) remain preserved; omitting `pid` on in-daemon rows is permitted because an in-daemon goroutine has no distinct child PID |
+| AC-20 | The same daemon queried with `system subsystem list \| json` and `show system subsystem list \| json` | Both commands return identical subsystem rows produced by the single shared builder `pluginserver.SystemSubsystemListResponse` | None: the two commands must never diverge |
+| AC-21 | `show system subsystem list \| json` dispatched through `ze cli -c` (the shared daemon dispatcher used by SSH, web, REST, gRPC, and MCP) | Returns the same `subsystems` rows as AC-19 directly from the running daemon's `ProcessManager`; local-data fallback is unused | None: remote surfaces must observe the daemon's live running processes |
+| AC-22 | Every smoke case's started and post-hold check | Reads `show system subsystem list \| json` through the daemon dispatcher to confirm `stage == "Running"`, `running == true`, and expected `process-mode` (plus live `pid > 0` in separate-process mode), failing with the specific mismatch when absent, wrong stage, wrong `process-mode`, or missing/dead `pid` | None: log scraping is never permitted as a substitute for the daemon's running-set command |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
-| Test | File | Validates | Status |
-|------|------|-----------|--------|
-| `TestSmokeCheckRefusesPluginWithoutFixture` | `internal/le/test/smoke/check_test.go` | AC-1 | |
-| `TestSmokeCheckRefusesEmptyOptOutReason` | `internal/le/test/smoke/check_test.go` | AC-2 | |
-| `TestSmokeSelectsCasesFromPublishedScope` | `internal/le/test/smoke/select_test.go` | AC-12, AC-14 | |
-| `TestSmokeSelectsEveryCaseForPluginHost` | `internal/le/test/smoke/select_test.go` | AC-13 | |
-| `TestSmokeSelectsNothingForDocsOnlyChange` | `internal/le/test/smoke/select_test.go` | AC-15 | |
-| `TestSmokeVerdictFailsOnCrashRecord` | `internal/le/test/smoke/verdict_test.go` | AC-4 | |
-| `TestSmokeVerdictFailsOnCrashSignature` | `internal/le/test/smoke/verdict_test.go` | AC-3, AC-6 | |
-| `TestSmokeVerdictFailsOnUncleanStop` | `internal/le/test/smoke/verdict_test.go` | AC-8, AC-9 | |
-| `TestSmokeVerdictFailsOnAbsentPlugin` | `internal/le/test/smoke/verdict_test.go` | AC-5 | |
-| `TestBridgeCallbackPanicKeepsValueAndStack` | `pkg/plugin/sdk/sdk_dispatch_test.go` | AC-16 | |
-| `TestRecoveredPanicSitesWriteCrashRecord` | one test per site's package | AC-17 | |
-| `TestStressReproReadsSharedCrashSignatures` | `internal/le/test/stressrepro/` | the crash signatures have one source | |
-| `TestSubsystemListRowCarriesMode` | `internal/component/plugin/server/system_test.go` | AC-19: `mode` for an internal and a forked process, `pid` only on the forked one, old keys unchanged | |
-| `TestShowSystemSubsystemListMatchesSystemSubsystemList` | `internal/component/cmd/show/system_test.go` | AC-20 | |
-| `TestSmokeStartedCheckReadsRunningSet` | `internal/le/test/smoke/verdict_test.go` | AC-22: no row, a row not running, and a forked row without `external` and a pid each fail with their own reason | |
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestSmokeCheckRefusesPluginWithoutFixture` (`internal/le/test/smoke`) | AC-1 | |
+| `TestSmokeCheckRefusesEmptyOptOutReason` (`internal/le/test/smoke`) | AC-2 | |
+| `TestSmokeSelectsCasesFromPublishedScope` (`internal/le/test/smoke`) | AC-12, AC-14 | |
+| `TestSmokeSelectsEveryCaseForPluginHost` (`internal/le/test/smoke`) | AC-13 | |
+| `TestSmokeSelectsNothingForDocsOnlyChange` (`internal/le/test/smoke`) | AC-15 | |
+| `TestSmokeSkipsSeparateProcessForInProcessOnly` (`internal/le/test/smoke`) | AC-11 | |
+| `TestSmokeVerdictFailsOnCrashRecord` (`internal/le/test/smoke`) | AC-4 | |
+| `TestSmokeVerdictFailsOnCrashSignature` (`internal/le/test/smoke`) | AC-3, AC-6 | |
+| `TestSmokeVerdictFailsOnUncleanStop` (`internal/le/test/smoke`) | AC-8, AC-9 | |
+| `TestSmokeVerdictFailsOnAbsentPlugin` (`internal/le/test/smoke`) | AC-5 | |
+| `TestSmokeStartedCheckReadsRunningSet` (`internal/le/test/smoke`) | AC-22 (missing row, wrong stage, wrong `process-mode`, missing/zero `pid`) | |
+| `TestSmokeHoldTimeValidation` (`internal/le/test/smoke`) | Boundary validation of fixture hold-time override | |
+| `TestBridgeCallbackPanicKeepsValueAndStack` (`pkg/plugin/sdk`) | AC-16 | |
+| `TestSourcePolicyPanicWritesCrashRecord` (`pkg/plugin/sdk`) | AC-17 | |
+| `TestDeliveryRecoverWritesCrashRecord` (`internal/component/plugin/process`) | AC-17 (`safeBridgeCall`, `safeDeliverBatch`) | |
+| `TestEngineEventHandlerPanicWritesCrashRecord` (`internal/component/plugin/server`) | AC-17 (`invokeHandler`) | |
+| `TestStressReproReadsSharedCrashSignatures` (`internal/le/test/stressrepro`) | Shared `crashsig` single declaration | |
+| `TestSubsystemListRowCarriesProcessMode` (`internal/component/plugin/server`) | AC-19 (`process-mode` for in-daemon and forked, `pid` only on forked, existing keys preserved) | |
+| `TestShowSystemSubsystemListMatchesSystemSubsystemList` (`internal/component/cmd/show`) | AC-20 | |
+| `TestAutoloadSkippedWhenSeparateEndpointConfigured` (`internal/component/plugin/server`) | A-3 (`bus endpoint` with `process separate` suppresses duplicate config-root autoload) | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
-| hold time (fixture override) | 1 s to the case budget less the stop bound | the case budget less the stop bound | 0 s | above the case budget less the stop bound |
+| hold time (fixture override) | 1 s to (case budget minus stop bound) | case budget minus stop bound | 0 s (or negative) | above (case budget minus stop bound) |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `./le test smoke selftest` | `internal/test/plugins/fakecrash/testdata/` | Each failure mode goes red with its named reason, the clean mode green, in both process modes (AC-3 to AC-11) | |
-| `TestSmokeSelftestEveryModeRed` | `internal/le/test/smoke/selftest_test.go` | The selftest itself, so a selftest that stops discriminating fails the build, as `TestCIMustFailFixturesAllFail` does for the runner | |
-| `./le test smoke <plugin>` over one real fixture | the plugin's `testdata/` | A developer runs the case their change reaches | |
-| `subsystem-list-mode` | `test/plugin/subsystem-list-mode.ci` | An operator asks a daemon running one internal and one external plugin `show system subsystem list | json` and `system subsystem list | json`, and reads `mode` and `pid` (AC-19 to AC-21) | |
+| `./le test smoke selftest` | `internal/test/plugins/fakecrash/testdata/` | Each failure mode (A, B, C, D, refusal, unclean stop, mid-hold exit) goes red with its named reason and clean mode passes in both in-daemon and separate-process modes (AC-3 to AC-11) | |
+| `TestSmokeSelftestEveryModeRed` | `internal/le/test/smoke/` | Automated guard ensuring `selftest` still discriminates every failure mode | |
+| `./le test smoke run plugin <name>` over named real fixtures | `<plugin package>/testdata/smoke.ci` | Developer runs smoke cases for plugins reached by a change | |
+| `subsystem-list-mode` | `test/plugin/subsystem-list-mode.ci` | Operator queries a daemon running one in-daemon and one separate-process plugin via `show system subsystem list \| json`, `system subsystem list \| json`, and `\| table`, asserting `process-mode` and live `pid` (AC-19 to AC-21) | |
 
 ### Interop Tests (Scope: protocol)
-N-A: tooling, no protocol peer.
+N-A: tooling and local daemon diagnostics, no wire protocol peer.
 
-## Files to Modify
-- `internal/le/test/functional/suites.go` - `smoke` in `Suites` and `Gating`
-- `internal/le/test/stressrepro/run.go` - read the shared crash signatures
-- `internal/le/repo/inventory/plugins.go` - make `pluginPackageDir` callable from the smoke package
-- `pkg/plugin/sdk/sdk_dispatch.go` - `bridgeCallbackPanicError` keeps value and stack
-- `pkg/plugin/sdk/sdk_source_policy.go` - the stack reaches the report (D-3)
-- `internal/component/plugin/process/delivery.go`, `internal/component/plugin/server/engine_event.go` - recover with the boundary's evidence (D-3)
-- `internal/component/plugin/process/process.go` - read accessors for the mode and the forked pid (D-4)
-- `internal/component/plugin/server/system.go` - the shared subsystem row builder with `mode` and `pid`; `handleSystemSubsystemList` calls it (D-4)
-- `internal/component/cmd/show/system.go` - `handleShowSystemSubsystemList` calls the shared builder instead of its own copy (D-4)
-- `internal/core/ipc/yang/ze-system-cmd.yang`, `internal/component/cmd/show/yang/ze-cli-show-cmd.yang` - the subsystem list descriptions name the two new fields, with a revision
-- `docs/architecture/api/commands.md`, `docs/architecture/api/ipc_protocol.md`, `docs/architecture/hub-api-commands.md` - the subsystem list rows and their fields
-- `docs/guide/command-catalogue.md` - declared by `internal/component/cmd/show/system.go`; checked at implementation, and edited only if it describes the subsystem list rows (it does not name them on 2026-11-01)
-- `docs/functional-tests.md`, `docs/contributing/testing.md` - the new suite and when to run it
-- `docs/architecture/testing/ci-format.md` - declared by `cmd/ze/plugins_zetest.go`; names the smoke fixtures as a `.ci` population that lives in plugin `testdata/` rather than under `test/`, and the `fakecrash` test-only plugin
-- `docs/architecture/diagnostics/crash-capture.md` - the recover sites now covered
-- `docs/plugin-development/testing.md`, `ai/patterns/plugin.md` - a new in-tree plugin owes a smoke fixture
-- `ai/doors/le-tooling.md`, `ai/doors/plugin-infra.md`, `ai/doors/system-plugins.md`, `ai/doors/bgp-plugins.md` - gate rows
+## Subsystems changed
 
-## Files to Create
-- `internal/le/test/smoke/` - `register.go`, discovery, selection, case runner, verdict, check, selftest
-- `internal/test/plugins/fakecrash/` - the selftest plugin with its modes and fixtures, linked through `internal/test/plugins/all`
-- `<plugin package>/testdata/smoke.ci` - one per registered plugin (103 non-test source files call `registry.Register` today)
-- `docs/architecture/testing/smoke-run.md` - the design page
-- `test/plugin/subsystem-list-mode.ci` - the running-set rows through the daemon (AC-19 to AC-21)
-- one shared crash-signature declaration that stress-repro and smoke both read, placed by the implementing session under `internal/le` or `internal/test`
+- `internal/le/test/smoke` -- new `le test smoke` command package (registered via `leroot.Register` and blank-imported in `internal/le/register.go`): registry-driven fixture discovery, `RunsInProcessOnly` handling, change-set closure selection, separate-process `bus endpoint` injection, running-set verification, verdict engine, `check`, and `selftest`
+- `internal/le/test/crashsig` -- new shared crash-signature declaration read by both `stressrepro` and `smoke`
+- `internal/le/test/functional` -- add `smoke` to `Suites` and `Gating`
+- `internal/le/test/stressrepro` -- switch to the shared crash signatures in `internal/le/test/crashsig`
+- `internal/test/plugins/fakecrash` -- new `zetest`-tagged selftest plugin and its fixtures exercising failure modes A through D, startup refusal, mid-hold exit, and clean run
+- `internal/test/plugins/all` -- blank-import `fakecrash` under the `zetest` composition root
+- `pkg/plugin/sdk` -- fix `bridgeCallbackPanicError` to preserve panic value, log stack, and record a crash file; record stack and crash file in `sourcePolicyWorker.call`
+- `internal/component/plugin/process` -- record recovered-panic crash files in `safeBridgeCall` and `safeDeliverBatch`
+- `internal/component/plugin/server` -- record recovered-panic crash file and stack in `engineEventSubscribers.invokeHandler`; add `process-mode` and `pid` to `SystemSubsystemListResponse`
+- `internal/core/ipc/yang` -- document `process-mode` and `pid` on `system subsystem list` in `ze-system-cmd.yang` with a new revision
+- `internal/component/cmd/show/yang` -- document `process-mode` and `pid` on `show system subsystem list` in `ze-cli-show-cmd.yang` with a new revision
+- `test/plugin` -- add `subsystem-list-mode.ci` functional test proving AC-19 through AC-21 (per-plugin `testdata/smoke.ci` fixtures land beside each registered plugin during Phase 6 and add no Go code to those plugins)
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | No new RPC (D-4 extends an existing command); `ze-system-cmd.yang` and `ze-cli-show-cmd.yang` subsystem list descriptions name `mode` and `pid`, with a revision |
-| YANG validation constraints | N-A | No new leaf |
-| YANG custom validators | N-A | No new leaf |
-| CLI commands/flags | Yes | `le test smoke` and its keywords, through `leroot.Register` |
-| CLI grammar (keyword before value) | Yes | `./le cli grammar`; keywords `all`, `check`, `selftest`, plugin names |
-| Editor autocomplete | N-A | le only |
-| Functional test for new RPC/API | Yes | `test/plugin/subsystem-list-mode.ci` for the extended answer |
-| Pipe completeness | Yes | The extended rows through `| json` and `| table` in `subsystem-list-mode.ci`; the harness output goes through the shared `Display` |
-| Env var registration | N-A | Reads the existing `ze.crash.dir` and `ZE_VERIFY_SCOPE_PACKAGES` |
-| Doctor check for runtime dependencies | N-A | Tooling |
-| Prometheus counters/metrics | N-A | Reads none; `ze_task_panics_total` already exists |
-| BGP family surface | N-A | None |
+| YANG schema (new RPCs/config) | Yes | No new RPC (D-4 extends an existing command); `internal/core/ipc/yang/ze-system-cmd.yang` and `internal/component/cmd/show/yang/ze-cli-show-cmd.yang` document `process-mode` and `pid`, with a revision bump |
+| YANG validation constraints | N-A | No new config or input leaf |
+| YANG custom validators | N-A | No new config or input leaf |
+| CLI commands/flags | Yes | `le test smoke` fixed action verbs (`run`, `all`, `check`, `selftest`) and repeatable `plugin <name>` keyword parameter on `run`, registered via `leroot.Register`, `leroot.RegisterActions`, and `leroot.RegisterAdmitted`, visible in `le help`, `le help ai`, and completion |
+| CLI grammar (keyword before value) | Yes | Verified by `./le cli grammar` and `leaction.New` (`checkPositional`); token position 3 accepts only fixed verbs (`run`, `all`, `check`, `selftest`) and plugin names take the `plugin <name>` keyword parameter |
+| Editor autocomplete | N-A | `le` tooling only; `show system subsystem list` keeps its existing command path |
+| Functional test for new RPC/API | Yes | `test/plugin/subsystem-list-mode.ci` exercises both `show system subsystem list` and `system subsystem list` |
+| Pipe completeness | Yes | `subsystem-list-mode.ci` checks `\| json` and `\| table`; `le test smoke` renders through the shared `Display` |
+| Env var registration | N-A | Reuses existing registered `ze.crash.dir` and `ZE_VERIFY_SCOPE_PACKAGES` |
+| Doctor check for runtime dependencies | N-A | No new runtime dependency in shipped `ze` |
+| Doctor code per problem class | N-A | Reuses existing `diagnostic.CodeDoctorPluginPanic` at the recover sites; adds no new runtime problem class |
+| Prometheus counters/metrics | N-A | Reuses existing `ze_task_panics_total` via `taskguard` / `crashlog` |
+| BGP family surface (new SAFI / capability / attribute) | N-A | No BGP family, capability, or attribute change |
 
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 1 | New user-facing feature? | No | Tooling |
-| 2 | Config syntax changed? | No | None |
-| 3 | CLI command added/changed? | Yes | `show system subsystem list` and `system subsystem list` gain `mode` and `pid`: `docs/architecture/api/commands.md`; the new le command is documented by its help and `docs/functional-tests.md` |
-| 4 | API/RPC added/changed? | Yes | The same answer on every surface: `docs/architecture/api/ipc_protocol.md`, `docs/architecture/hub-api-commands.md` |
-| 5 | Plugin added/changed? | Yes | `docs/plugin-development/testing.md` (fixture owed); `fakecrash` is test-only |
-| 6 | Has a user guide page? | No | None |
-| 7 | Wire format changed? | No | None |
-| 8 | Plugin SDK/protocol changed? | Yes | The bridge panic error text; `docs/architecture/api/process-protocol.md` if it names it |
-| 9 | RFC behavior? | No | None |
-| 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md`, `docs/architecture/testing/ci-format.md`, `docs/architecture/testing/smoke-run.md` |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | Development tooling and diagnostic fields on an existing command |
+| 2 | Config syntax changed? | No | Reuses existing `bus { endpoint ... { internal <name>; process separate; } }` syntax |
+| 3 | CLI command added/changed? | Yes | `docs/guide/command-reference.md` and `docs/architecture/api/commands.md` for `process-mode` and `pid` on `show system subsystem list` / `system subsystem list`; `docs/functional-tests.md` for `le test smoke` |
+| 4 | API/RPC added/changed? | Yes | `docs/architecture/api/ipc_protocol.md` and `docs/architecture/api/commands.md` for the additive `process-mode` and `pid` row fields |
+| 5 | Plugin added/changed? | Yes | `docs/plugin-development/testing.md` and `ai/patterns/plugin.md` (every new in-tree plugin owes `testdata/smoke.ci`); `fakecrash` is `zetest`-only |
+| 6 | Has a user guide page? | No | Tooling; `docs/guide/command-reference.md` covered in row 3 |
+| 7 | Wire format changed? | No | No network wire protocol change |
+| 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md` (bridge panic error preserves value and writes crash record) |
+| 9 | RFC behavior implemented, changed, or newly proven? | No | Tooling and diagnostics |
+| 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md`, `docs/contributing/testing.md`, `docs/architecture/testing/ci-format.md` (`fakecrash` and `testdata/smoke.ci`), and new `docs/architecture/testing/smoke-run.md` |
 | 11 | Affects daemon comparison? | No | None |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/diagnostics/crash-capture.md` |
-| 13 | Route metadata keys? | No | None |
-| 14 | Prometheus counters? | No | None |
-| 15 | Registered plugin or inventory changed? | No | `fakecrash` is under `zetest` only |
-| 16 | Changed source files with doc anchors? | Yes | Derived at implementation with `./le spec citation anchors spec plan/release/validation/spec-plugin-smoke-run.md` |
-| 17 | Existing docs show examples for this area? | Yes | `docs/functional-tests.md` suite table; `docs/architecture/api/commands.md` `system subsystem list` example |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/diagnostics/crash-capture.md` (four recover sites and SDK bridge panics now record crash files) and `ai/doors/le-tooling.md`, `ai/doors/plugin-infra.md`, `ai/doors/system-plugins.md`, `ai/doors/bgp-plugins.md` (smoke gate rows) |
+| 13 | Route metadata keys added/changed? | No | None |
+| 14 | Prometheus counters added/changed? | No | Reuses `ze_task_panics_total` |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | `fakecrash` is `zetest`-only and excluded from shipped inventory |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Verified via `./le spec citation anchors spec plan/release/validation/spec-plugin-smoke-run.md` and kept aligned during each implementation phase |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/functional-tests.md` suite table and `docs/architecture/api/commands.md` `system subsystem list` example |
+
+## Design presentation
+
+### What changes
+
+This spec adds `./le test smoke`, a plugin smoke-test harness with fixed action
+verbs (`run`, `all`, `check`, `selftest`) and a repeatable `plugin <name>`
+keyword parameter on `run`. It starts each registered shipped plugin from its
+own small `.ci` fixture (`testdata/smoke.ci`),
+verifies through the daemon's own `show system subsystem list | json` command
+that the plugin reached `Running` in the requested mode, holds it for a few
+seconds so its background timers and workers run, stops it cleanly, and fails
+on any crash record, panic/race stderr signature, startup refusal, mid-hold
+exit, or unclean stop. Each forkable plugin runs both in-daemon and as a
+separate process via `bus { endpoint <name> { internal <name>; process
+separate; } }`, while compiled-in plugins that declare `RunsInProcessOnly` run
+in-daemon and visibly skip separate-process mode. Day to day, `./le test smoke
+run` runs only plugins whose dependency closure intersects the changed packages
+(or named plugins via `./le test smoke run plugin <name>`); `./le test smoke
+all` (or CI's full scope) runs every plugin plus a combined case. To make the
+verdict trustworthy and debuggable across every surface, the spec also adds
+`process-mode` (`internal` or `external`) and `pid` (when forked) to
+`SystemSubsystemListResponse` (shared by `system subsystem list` and `show
+system subsystem list`), fixes `bridgeCallbackPanicError` so recovered SDK
+bridge panics keep their panic value and stack, and routes the four ad-hoc
+recover sites onto the `crashlog` / `taskguard` crash-record boundary.
+
+### Before and after
+
+1. **Running a smoke check after changing a plugin:**
+   - Before: no command starts every plugin on a realistic config and holds its workers under `-race`; a timer panic or data race in a plugin only covered by unit tests can ship unnoticed.
+   - After: running `./le test smoke run` (or `./le test smoke run plugin <name>`) after editing a plugin selects that plugin by dependency closure, builds `ze` with `-race`, runs its `testdata/smoke.ci` in-daemon and in `process separate`, verifies it stays in `show system subsystem list` for the hold window, and fails immediately on any crash record in `ze.crash.dir` or `DATA RACE` / `panic:` on stderr.
+2. **Forking a compiled plugin in smoke mode (current bus syntax):**
+   - Before (old spec): proposed `plugin { external my-plugin { run "ze plugin my-plugin"; } }`, which was removed in the bus migration and would strip compiled identity and fail on `RunsInProcessOnly` plugins.
+   - After: separate-process mode injects `bus { endpoint my-plugin { internal my-plugin; process separate; } }`, preserving compiled identity and grants, and visibly skips separate-process mode for plugins declaring `RunsInProcessOnly: true`.
+3. **Observing running plugins and process modes on any surface:**
+   - Before: `ze show system subsystem list | json` returns `{"name": "static", "stage": "Running", "running": true, "command-count": 4}` with no indication of whether the plugin runs inside the daemon or in a separate process, or what its OS PID is.
+   - After: an in-daemon row adds `"process-mode": "internal"` (no `pid`); a separate-process or external row adds `"process-mode": "external"` and `"pid": 12345`, matching `show runtime memory | plugin <name>` across CLI, SSH, web, REST, gRPC, and MCP.
+4. **Debugging a panic inside an SDK bridge callback:**
+   - Before: `handleBridgeCallback` returns `bridge failed: bridge callback panic` with no panic value, no stack trace, and no crash record.
+   - After: the error returns `bridge failed: bridge callback panic: <value>` (still matching `errors.Is(err, rpc.ErrBridgeFailed)`), logs the stack trace, and writes a recovered-panic crash file in `ze.crash.dir`.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| Bare `smoke.conf` files with a bespoke header format for mocks, needs, and hold times | Duplicates `.ci` runner features (`option=needs-linux`, background `le mock` steps, port leases, `await`/`reject`, timeouts); extending the existing `.ci` Runner avoids a second runner (D-1) |
+| Scraping debug log lines to decide whether a plugin started and forked | Violates the owner rule that remote operators and AI must be able to observe daemon state via daemon commands on every surface; `show system subsystem list` already answers the running set (D-4) |
+| Adding a brand-new `show plugin running` command beside `system subsystem list` | Creates a second declaration of `ProcessManager().AllProcesses()` (`ai/rules/principles.md`); extending `SystemSubsystemListResponse` with `process-mode` and `pid` keeps one source of truth (D-4) |
+| Scanning stderr for four hard-coded recovered-panic log strings instead of unifying recover sites on `crashlog` / `taskguard` | Leaves the owned journal defect (`bridgeCallbackPanicError` dropping value and stack) unfixed and creates a brittle string list that drifts from log messages (D-3) |
+| Using `bus { endpoint <name> { external { run "ze plugin <name>"; } } }` for forked smoke cases | Strips compiled identity and grants in the current bus model; `internal <name>; process separate;` is the supported way to fork a compiled plugin |
+| Using `repoinventory.DeclaredPlugins` alone for fixture discovery | Reads committed `HEAD` only and misses uncommitted new plugins in a developer's working tree; deriving package paths from `registry.All()` (`reg.RunEngine`) works on both committed and working-tree builds |
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | During Phase 6 (writing `testdata/smoke.ci` fixtures for all ~110 shipped plugins), the 18 system plugins listed in `plan/post-release/engineering/spec-system-plugins-in-process-only.md` do not yet declare `RunsInProcessOnly` and some exit 1 when run with `process separate`. How should Phase 6 handle them when their separate-process smoke case fails? | (a) Recommended: land the smoke harness, selftest, recover-site fixes, `process-mode`/`pid` rows, and fixtures for all plugins that pass in both modes first, and track those 18 system plugins' separate-process failures under `spec-system-plugins-in-process-only.md` (keeping their fixtures honest without opt-outs); (b) Wait to land fixtures for those 18 plugins until `spec-system-plugins-in-process-only.md` is decided and implemented | approved (2026-12-07): option (a) as recommended |
 
 ## Implementation Steps
 
-1. **Phase: Wiring** -- `le test smoke` registered, `selftest` and `check` reachable, `fakecrash` linked under `zetest`
-   - Tests: `TestSmokeSelftestEveryModeRed`, `TestSmokeCheckRefusesPluginWithoutFixture` (red: stubs)
-   - Files: `internal/le/test/smoke/register.go`, `internal/test/plugins/fakecrash/`
-   - Verify: the commands answer, the tests fail on the stubs
-2. **Phase: Running-set rows (D-4)** -- one row builder for both subsystem list commands, `mode` and `pid` from new `Process` accessors, the YANG descriptions and the API pages
-   - Tests: `TestSubsystemListRowCarriesMode`, `TestShowSystemSubsystemListMatchesSystemSubsystemList`, `test/plugin/subsystem-list-mode.ci` (red before the fields exist)
-   - Verify: AC-19 to AC-21 through `./le test functional plugin` naming the one test; this phase lands as its own commit, before the harness reads it
-3. **Phase: Verdict and case runner** -- build with `-race`, per-case crash directory, Runner execution, the started check over the running-set rows (AC-22), hold, stop, the failure classes
-   - Tests: the verdict tests, the selftest
-   - Verify: every `fakecrash` mode red with its own reason in both process modes, clean green
-4. **Phase: Recover sites (D-3) and the journal row** -- value and stack kept, crash records written
-   - Tests: `TestBridgeCallbackPanicKeepsValueAndStack`, `TestRecoveredPanicSitesWriteCrashRecord`
-   - Verify: AC-4 and AC-17 pass through the selftest; the journal row marked `fixed:`
-5. **Phase: Selection and the suite entry** -- named, `all`, published scope, change set; `smoke` in `Gating`
-   - Tests: the selection tests
-6. **Phase: Fixtures** -- one per registered plugin, in batches by door (system plugins, BGP plugins, routing protocols, components), each batch run as named cases only
-   - Verify: `./le test smoke check` green; each batch's cases run by name; a crash found is fixed, never opted out
-7. **Phase: Docs** -- the pages listed above, in the same commits as the behavior they describe
+1. **Phase: Wiring (MANDATORY FIRST)** -- register `le test smoke` (`internal/le/test/smoke`, blank-imported in `internal/le/register.go`), wire fixed action verbs `run` (with repeatable `plugin <name>` keyword parameter), `all`, `check`, and `selftest`, extract `internal/le/test/crashsig`, and link `internal/test/plugins/fakecrash` under `zetest`
+   - Tests: `TestSmokeSelftestEveryModeRed`, `TestSmokeCheckRefusesPluginWithoutFixture`, `TestStressReproReadsSharedCrashSignatures` (red on stubs)
+   - Verify: `./le --name session help test smoke` answers, `./le cli grammar` passes, wiring tests fail on stubs
+2. **Phase: Running-set rows (D-4)** -- extend `SystemSubsystemListResponse` with `process-mode` (via `pluginProcessMode`) and `pid` (via `Process.PID()` when forked), update `ze-system-cmd.yang` and `ze-cli-show-cmd.yang` descriptions/revisions, and update the command/API docs
+   - Tests: `TestSubsystemListRowCarriesProcessMode`, `TestShowSystemSubsystemListMatchesSystemSubsystemList`, `test/plugin/subsystem-list-mode.ci` (proved red before fields exist, then green)
+   - Verify: AC-19 to AC-21 pass through scoped unit tests and `./le test functional plugin` naming `subsystem-list-mode`; lands as its own commit before the harness reads it
+3. **Phase: Verdict and case runner** -- build `-race` DUT once per run into session scratch, per-case `ze.crash.dir`, Runner execution, separate-process `bus { endpoint <name> { internal <name>; process separate; } }` injection, `RunsInProcessOnly` skip handling, started and post-hold checks over `show system subsystem list | json` (AC-22), hold-time boundary validation, clean SIGTERM shutdown, and all failure classes
+   - Tests: `TestSmokeVerdictFailsOnCrashRecord`, `TestSmokeVerdictFailsOnCrashSignature`, `TestSmokeVerdictFailsOnUncleanStop`, `TestSmokeVerdictFailsOnAbsentPlugin`, `TestSmokeStartedCheckReadsRunningSet`, `TestSmokeHoldTimeValidation`, `TestSmokeSkipsSeparateProcessForInProcessOnly`, `TestSmokeSelftestEveryModeRed`, `./le test smoke selftest`
+   - Verify: every `fakecrash` failure mode goes red with its named reason in both in-daemon and separate-process modes, and clean mode passes in both
+4. **Phase: Recover sites (D-3) and owned journal row** -- fix `bridgeCallbackPanicError` to preserve panic value, log stack, and write a crash record; route `sourcePolicyWorker.call`, `safeBridgeCall`, `safeDeliverBatch`, and `engineEventSubscribers.invokeHandler` onto the `crashlog` / `taskguard` boundary; update `docs/architecture/diagnostics/crash-capture.md` and `docs/architecture/api/process-protocol.md`
+   - Tests: `TestBridgeCallbackPanicKeepsValueAndStack`, `TestSourcePolicyPanicWritesCrashRecord`, `TestDeliveryRecoverWritesCrashRecord`, `TestEngineEventHandlerPanicWritesCrashRecord`, `./le test smoke selftest` (mode B), `./le arch tier check`
+   - Verify: AC-4, AC-16, and AC-17 pass; mark the row in `plan/journal/recovered-panic-loses-its-value.md` `fixed:`
+5. **Phase: Selection and functional suite entry** -- implement named-plugin lookup, `all`, `repochanged.Packages` (`ZE_VERIFY_SCOPE_PACKAGES` and local diff) dependency-closure selection, `internal/component/plugin/` and `cmd/ze` full-set trigger, combined case for `all` / `./...`, and add `smoke` to `Suites` and `Gating`
+   - Tests: `TestSmokeSelectsCasesFromPublishedScope`, `TestSmokeSelectsEveryCaseForPluginHost`, `TestSmokeSelectsNothingForDocsOnlyChange`, `TestAutoloadSkippedWhenSeparateEndpointConfigured`
+   - Verify: AC-12 to AC-15 pass
+6. **Phase: Fixtures and docs** -- add `<plugin package>/testdata/smoke.ci` across registered shipped plugins in batches by door (system plugins, BGP plugins, routing protocols, components), running each batch as named `./le test smoke run plugin <name>...` cases only; update `docs/functional-tests.md`, `docs/contributing/testing.md`, `docs/architecture/testing/ci-format.md`, `docs/architecture/testing/smoke-run.md`, `docs/plugin-development/testing.md`, `ai/patterns/plugin.md`, and the four doors
+   - Verify: `./le test smoke check` exits 0; each batch runs by name; any real crash found is fixed rather than opted out
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-N has an implementation at file:line |
-| Correctness | A case cannot pass when the plugin never started (AC-5); the crash directory is per case, never shared, so one case's record never fails another |
-| Correctness | The forked mode really forks: the case asserts a child process, not only the config block |
-| Data flow | The case list derives from `registry.All()`; no plugin name appears in harness code |
-| Rule: testing | Selftest red before the verdict exists; no fixture opt-out for a plugin that crashes |
-| Rule: owner rules | No path runs every case unless `all` or the full population asked for it |
-| Rule: owner rules, daemon parity | The running-set answer is daemon-served on every surface; no local-data command and no log line decides "started" |
-| Rule: principles, one declaration | One subsystem row builder; the two handlers keep no copy of the row |
+| Completeness | Every AC-1..AC-22 has an implementation at file:line |
+| Correctness | A case cannot pass when the plugin never started (AC-5); `ze.crash.dir` is per case, never shared, so one case's crash record never fails another |
+| Correctness | Separate-process mode genuinely forks via `bus { endpoint <name> { internal <name>; process separate; } }` and verifies `process-mode: "external"` plus a live OS `pid > 0` |
+| Correctness | `RunsInProcessOnly: true` plugins run in-daemon and visibly skip separate-process mode naming `RunsInProcessOnly` |
+| Naming | Subsystem list rows use kebab-case `process-mode` (`internal` / `external`) and `pid`, matching `production-diagnostics.md` (`plugin_inspect.go`) |
+| Data flow | Case population derives from `registry.All()`; no plugin name appears in harness code; `le` never leaks into shipped `ze` (`TestNormalZeLinksNoInternalLe`) |
+| Operator errors and doctor codes | Recover sites keep `diagnostic.CodeDoctorPluginPanic`; refusal messages from `le test smoke` state what failed, why, and the command to fix or reproduce |
+| Rule: testing | Selftest proves every failure mode goes red before marking green; no fixture opt-out for a crashing plugin |
+| Rule: owner rules | No path runs every case unless `all`, `cmd/ze` or `internal/component/plugin/` changed, or `./...` published scope asked for it; no agent runs `./le verify` |
+| Rule: owner rules, daemon parity | Started and post-hold checks read `show system subsystem list \| json` through the daemon dispatcher only; no local-data command and no log scraping |
+| Rule: principles, one declaration | `SystemSubsystemListResponse` remains the sole subsystem row builder; `pluginProcessMode` remains the sole mode mapper; `internal/le/test/crashsig` is the sole crash-signature list |
 
 ### Deliverables Checklist
 | Deliverable | Verification method |
 |-------------|---------------------|
-| `le test smoke` with `all`, `check`, `selftest`, names | `./le help test smoke` |
-| A fixture for every registered plugin | `./le test smoke check` exits 0 |
-| Each failure class discriminates | `./le test smoke selftest` output pasted |
-| SDK panic carries its value | `TestBridgeCallbackPanicKeepsValueAndStack` |
-| Running-set rows carry mode and pid on every surface | `test/plugin/subsystem-list-mode.ci` output |
+| `le test smoke` with fixed verbs `run` (`plugin <name>`), `all`, `check`, and `selftest` | `./le --name session help test smoke` and `./le cli grammar` |
+| Fixture for every registered shipped plugin | `./le --name session test smoke check` exits 0 |
+| Every failure class discriminates in both process modes | `./le --name session test smoke selftest` output pasted and `TestSmokeSelftestEveryModeRed` passes |
+| SDK bridge panic preserves value, logs stack, and records crash file | `TestBridgeCallbackPanicKeepsValueAndStack` passes |
+| Running-set rows carry `process-mode` and `pid` on every surface | `test/plugin/subsystem-list-mode.ci` passes (verified red before change, green after) |
 
 ### Security Review Checklist
 | Check | What to look for |
 |-------|-----------------|
-| Input validation | Plugin names given on the command line are looked up in the registry, never used as paths |
-| Resource exhaustion | Every case's daemon, mocks and forked plugins end with the case (defer, cancel, `Pdeathsig`) |
-| Error leakage | A panic value in an error that reaches a third-party plugin says only what the value says; nothing secret is added to it |
-| Information exposure | The running-set rows add only the mode and a pid, behind the same command authorization as the rest of the row; no argv, environment or token of a forked plugin is shown |
+| Input validation | Plugin names given on the command line are matched against `registry.All()`, never joined directly into filesystem paths or shell strings |
+| Resource exhaustion | Every case's daemon, mocks, and separate-process plugins terminate with the case (`StartServerProcess`, `KillGroupOnCancel`, defer, context cancel, `Pdeathsig`) |
+| Error leakage | The panic value carried by `bridgeCallbackPanicError` reflects only the recovered value; no tokens, secrets, or environment values are appended |
+| Information exposure | `SystemSubsystemListResponse` adds only `process-mode` and `pid` behind existing command authorization; no argv, environment, or TLS token of a forked plugin is exposed |
 
 ### Failure Routing
 
@@ -433,14 +588,14 @@ N-A: tooling, no protocol peer.
 | Test fails for the wrong reason | Fix the test assertion or setup |
 | Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
 | Lint failure | Fix inline. If architectural → DESIGN |
-| A real plugin's case goes red | A product defect: fix the plugin, never the fixture |
+| A real plugin's case goes red | A product defect: fix the plugin (or track under `spec-system-plugins-in-process-only.md` if covered by C-1), never silence via opt-out |
 | 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
 
 ## Design Insights
 
-- The research brief framed the verdict as a scan for four recovered-panic log lines. The code has a boundary (`taskguard`) that already writes a crash record per recovered panic, used by 59 files, and the internal plugin runner goroutine is already inside it (`process/panic_guard.go`). The crash directory is therefore the general verdict; a string list would be a second copy of messages declared in code.
-- The brief said a suite is "registered in the suite map". The map is a derived artifact only a `ZE_COVER` gating run writes; the suite enters `Suites` and `Gating`, and the map learns it.
-- `pkg/plugin/sdk` already imports `internal/` packages (`internal/core/env`, `internal/component/plugin/ipc`), so routing its recover through `internal/core/taskguard` adds no new kind of dependency.
+- The original 2026-11-01 spec pre-dated the `bus { endpoint ... }` migration (`ze-plugin-conf.yang` rev `2026-11-24`), `Registration.RunsInProcessOnly`, the unification of `SystemSubsystemListResponse`, `Process.PID()` / `Process.IsExternal()`, and `pluginProcessMode` (`process-mode`). Rewriting onto those landed mechanisms cuts duplicate work and keeps one field name (`process-mode`) across every diagnostic command.
+- `pkg/plugin/sdk` already imports leaf packages under `internal/core/` (`env`, `flightrec`, `metrics`, `opererr`, `privilege`, `selector`, `slogutil`, `textbuf`), so routing recovered panics through `internal/core/crashlog` / `internal/core/taskguard` adds no new dependency tier.
+- `repoinventory.DeclaredPlugins` reads committed `HEAD`, whereas `registry.All()` in `le --name session` reflects the live working tree; deriving each plugin's package directory from `reg.RunEngine` keeps `./le test smoke check` accurate for uncommitted plugins too.
 
 ## Owned journal rows
 
@@ -452,42 +607,44 @@ N-A: tooling, no protocol peer.
 
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
-| D-1 (decided 2026-11-01): the fixture is `<plugin package>/testdata/smoke.ci`, a `.ci` whose config block is the plugin's own small config, run by the existing Runner | A bare `smoke.conf` with a new header format for needs, mocks and hold time | Thomas agreed that each plugin carries its own small config file, and approved this spec for implementation. The `.ci` format already carries needs (`option=needs-linux`), mocks, `await`, `reject`, timeouts and port leases, so a new header format would duplicate it |
-| D-2: the population is le's link of `plugin/all`, the shipped set | Walk `register.go` files; a hand list | The registry is the one declaration; `zetest` plugins stay outside the population by construction |
-| D-3 (decided 2026-11-01): the internal recover sites outside `taskguard` move onto it, and the SDK pair keeps the panic value and stack | Keep them and scan for their log strings | A recovered panic that loses its cause is a defect (the owned journal row, `recovered-panic-loses-its-value.md`), and Ze's principle is that code which cannot answer must say so (`ai/rules/principles.md`); fixing a defect is not a question (`ai/META-DECISIONS.md`). It also gives one evidence source for every recovered panic, where a string list would drift from the messages it copies |
-| D-4 (decided 2026-11-01): the harness knows a plugin started by reading the daemon's read-only running-set command, `show system subsystem list` (and its twin `system subsystem list`), extended so each row also carries the process mode and a forked plugin's pid, with one row builder serving both. The harness reads that command and nothing else for "started" (AC-22) | A debug log line per plugin reaching the running stage; a brand-new command listing running plugins | The owner rule of 2026-11-01: every operator command runs through the daemon on every surface, so a remote operator or AI must be able to see what runs, which a log line does not give. The running-set command already exists and is daemon-served (`handleSystemSubsystemList` over `AllProcesses`), so a new command beside it would be a second declaration of one fact (`ai/rules/principles.md`; `ai/META-DECISIONS.md`, "A design starts from the mechanisms Ze already has"). What it lacks for the harness, and for a remote debugger, is the mode and the pid; the extension adds exactly those. `ze doctor` and operators reach the same rows |
-| D-5: one case per plugin per mode, plus one combined case in the full run only | Only the combined case; only per-plugin cases | Fail-closed startup means a combined failure names no plugin; per-plugin cases name it, and the combined case catches interaction |
-| D-6: an opt-out is a line in the plugin's own fixture with a non-empty reason, judged at review | An exemption list in the harness | A list in the harness is a central enumeration; `Register` already refuses a plugin with no engine, so an opt-out is rare and stays beside the plugin |
-| D-7: day-to-day selection is by dependency closure of the plugin package; the plugin host and `cmd/ze` select all | The suite map alone | The map is per suite; within the suite, closure picks the cases the change reaches, as the owner rule requires |
+| D-1 (decided 2026-11-01): the fixture is `<plugin package>/testdata/smoke.ci`, run by the existing `.ci` Runner | A bare `smoke.conf` with a new header format | Thomas agreed each plugin carries its own small config file; `.ci` already provides `option=needs-linux`, background `le mock` steps, port leases, `await`/`reject`, and timeouts |
+| D-2: the population is `le`'s link of `internal/component/plugin/all`, with fixture directories resolved from `reg.RunEngine` | Walk `register.go` files; `DeclaredPlugins` (`HEAD`-only); hand list | `registry.All()` is the single live declaration, excludes `zetest` plugins by construction, exposes `RunsInProcessOnly`, and works for uncommitted plugins in the working tree |
+| D-3 (decided 2026-11-01): internal recover sites outside `taskguard` move onto the `crashlog` / `taskguard` boundary, and `bridgeCallbackPanicError` keeps the panic value, logs the stack, and writes a crash record | Scan stderr for ad-hoc recover log strings | Fixes the owned journal defect (`recovered-panic-loses-its-value.md`) and gives one uniform crash-record evidence source without brittle string lists |
+| D-4 (updated 2026-12-07): the harness judges started and forked exclusively from `show system subsystem list \| json`, extended via existing `SystemSubsystemListResponse`, `pluginProcessMode`, and `Process.PID()` to add `process-mode` (`internal` / `external`) and `pid` (when forked) | Debug log line; a new command; a new `mode` key differing from `process-mode` | Preserves daemon parity across all surfaces, avoids a second declaration, reuses already-landed `SystemSubsystemListResponse` and `Process.PID()`/`IsExternal()`, and aligns key spelling with `production-diagnostics.md` |
+| D-5: one case per plugin per applicable mode, plus one combined case in `all` / `./...` runs only | Combined case only; per-plugin cases only | Fail-closed startup means a combined failure does not name a single plugin; per-plugin cases isolate attribution while the combined case catches cross-plugin interaction |
+| D-6: an opt-out is a `# smoke-opt-out: <reason>` line in the plugin's own fixture with a non-empty reason, judged at review | Central exemption list in the harness | Keeps opt-outs decentralized beside the plugin and prevents a central enumeration; crashing plugins are never opted out |
+| D-7: day-to-day selection intersects `repochanged.Packages` with each plugin's `go list -deps` closure; changes under `internal/component/plugin/` or `cmd/ze` select all | Suite map alone | Suite map selects at suite granularity; closure selection runs only the plugins a change reaches day to day |
+| D-8 (updated 2026-12-07): separate-process smoke cases inject `bus { endpoint <name> { internal <name>; process separate; } }` and visibly skip separate-process mode for `RunsInProcessOnly: true` registrations | Old `plugin { external { run "ze plugin <name>"; } }` syntax; failing on `RunsInProcessOnly` | Matches the current `ze-plugin-conf.yang` bus schema, keeps compiled identity and grants intact, suppresses duplicate autoload via `hasConfiguredPlugin`, and respects `ValidateBusConfig` / `buildSeparateProcessCmd` |
 
 ## Known Limitations
 
-- A worker whose period exceeds the hold time does not run unless its fixture shortens the period (A-5). The fixture names what it wakes, and review judges it.
-- The run proves a plugin survives start, idle work and stop. It does not prove the plugin's function; the functional suites own that.
+- A worker whose period exceeds the hold time does not run unless its fixture shortens the period (A-5). Each fixture names what it wakes, and review checks it against the plugin source.
+- The smoke run proves a plugin survives startup, idle/timer work, and clean shutdown under `-race`. Functional correctness remains the responsibility of the functional and interop suites.
+- Separate-process support for the 18 system plugins listed in `plan/post-release/engineering/spec-system-plugins-in-process-only.md` is tracked by that spec rather than fixed inside this tooling spec.
 
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced (N-A: tooling)
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
-- [ ] Current Behavior and Data Flow sections completed
-- [ ] AC-N rows carry testable assertions
+- [ ] Subsystems changed names the directories of the feature code, not only test trees, and no file
+- [ ] Current Behavior and Data Flow sections completed, including Changed-Wire Census
+- [ ] AC-N rows carry positive observable assertions and Permitted Survivors and Why
 - [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
 - [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
 - [ ] AC-1..AC-22 all demonstrated
-- [ ] Goal Validation table filled with the outputs it plans
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] The targeted tests for what changed pass: the scoped package tests and `./le verify changed` over the closing commits. The run of every smoke case belongs to the release check (`./le verify current`, run by Thomas or CI); no agent runs it on the Linux host
-- [ ] Feature code integrated, not library-only
-- [ ] Integration and Documentation checklists answered with evidence
+- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests, component groups, and functional suites `./le repo changed scope print both` reaches, plus `./le test smoke selftest` and `./le test smoke check`. No agent runs any `./le verify` command: GitHub CI verifies the pushed commit, and the full smoke run belongs to the release check
+- [ ] Feature code integrated (`internal/*`, `pkg/*`), not library-only
+- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
 - [ ] Architectural Verification table filled, including registration over hardcoding
+- [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied
 - [ ] Every A-N confirmed or broken, none `unvalidated`
 - [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
 
@@ -496,7 +653,7 @@ N-A: tooling, no protocol peer.
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
 - [ ] Boundary tests for the hold time
-- [ ] Functional proof: `./le test smoke selftest`
+- [ ] Functional proof: `./le test smoke selftest` and `test/plugin/subsystem-list-mode.ci`
 - [ ] Interop tests: N-A, tooling
 
 ### Closure
