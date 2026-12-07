@@ -343,6 +343,26 @@ cannot-determine warns rather than refusing.
 | AC-14 | A reload whose new config uses an ungated subsystem | the reload is refused, the message names the subsystem, and the daemon keeps serving the config it already had |
 | AC-15 | The appliance image | boots with MPLS configured, because `CONFIG_MPLS_ROUTING` and `CONFIG_MPLS_IPTUNNEL` are in `runtime.config` and `runtime.require` |
 
+**Open question, 2026-12-04: AC-11 is stale against the IKE engine's first
+apply.** AC-11 says of a `vpn { ipsec { } }` block with no
+`site-to-site/peer` and no `remote-access` that "Nothing is gated", which
+still holds: `kernelcap.IPsecInUse` answers false for it. The behaviour
+around it has changed. Any `vpn ipsec` block reaches the IKE engine's
+`OnConfigure` (`internal/component/ike/engine/register.go`), and its first
+`applyConfig` (`internal/component/ike/engine/apply.go`) installs the XFRM SPD
+catch-all (`assertUnmatched`, `unmatched` defaulting to `discard`) and, under
+the default `application-override deny`, attaches the cgroup setsockopt guard
+(`applyApplicationOverride`), which needs `CAP_BPF` and `CAP_NET_ADMIN`. A
+peerless block therefore negotiates no Security Association but does write
+XFRM state, so "IPsec is NOT in use" no longer describes what such a block
+does to the kernel. Whether a peerless block should be gated on XFRM is a
+design question this spec owns and has not answered; its answer must respect
+the core-design Design decisions of 2026-11-26 and 2026-11-29 on what a
+failure at boot may stop. Until it is answered, AC-11 and
+`test/plugin/kernel-capability-unused-starts.ci` keep the current predicate
+(not gated), and that test sets `application-override allow` so its run does
+not depend on the guard's privileges.
+
 ## End-to-End User Stories
 
 | # | User does | Path through system | Test proving it works |
