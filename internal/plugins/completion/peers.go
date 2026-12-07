@@ -18,7 +18,7 @@ import (
 )
 
 // peers outputs tab-separated "selector\tdescription" pairs for peer completion.
-// Connects to the running daemon via SSH, queries `show bgp peer list`, and outputs
+// Connects to the running daemon via SSH, queries `show bgp peer`, and outputs
 // peer names, IP addresses, and deduplicated as<N> ASN selectors.
 // Returns 0 on success or when daemon is unreachable (graceful fallback).
 func peers() int {
@@ -40,7 +40,7 @@ func writePeers(w io.Writer) int {
 	// answer, and the exec channel renders in the operator's configured format.
 	// A table would parse as nothing and completion would silently offer no
 	// peers, which is the failure this call is written to avoid.
-	output, err := sshclient.ExecCommandRaw(creds, "show bgp peer list")
+	output, err := sshclient.ExecCommandRaw(creds, "show bgp peer")
 	if err != nil {
 		return 0 // Graceful fallback: daemon not responding
 	}
@@ -48,7 +48,7 @@ func writePeers(w io.Writer) int {
 	return formatPeerCompletions(w, output)
 }
 
-// peerListResponse is the JSON structure returned by "show bgp peer list".
+// peerListResponse is the JSON structure returned by "show bgp peer".
 type peerListResponse struct {
 	Peers map[string]peerEntry `json:"peers"`
 }

@@ -160,11 +160,11 @@ EOF_CONF2
 tmpfs=stages.script:terminator=EOF_SCRIPT
 # Before the reload: the EOR and the two announces are on the wire.
 await-file established
-has show bgp peer 127.0.0.1 detail => "updates-sent":3,
+has show bgp peer | limit peer 127.0.0.1 | extensive => "updates-sent":3,
 reload config2.conf
 # After it: the removed entry's withdraw is the fourth UPDATE, and nothing
 # else follows it. This fences the shutdown behind it.
-has show bgp peer 127.0.0.1 detail => "updates-sent":4,
+has show bgp peer | limit peer 127.0.0.1 | extensive => "updates-sent":4,
 say WATCHDOG-POOL-RELOAD: the removed entry is withdrawn
 EOF_SCRIPT
 

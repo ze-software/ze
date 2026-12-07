@@ -25,7 +25,6 @@ ze-bgp:peer-borr
 ze-bgp:peer-clear-soft
 ze-bgp:peer-create
 ze-bgp:peer-delete
-ze-bgp:peer-detail
 ze-bgp:peer-disable
 ze-bgp:peer-enable
 ze-bgp:peer-eorr

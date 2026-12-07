@@ -31,7 +31,7 @@ func plugin15EORSent(r plugin15Result) bool {
 }
 
 func plugin15WaitEOR(ctx context.Context, p *sdk.Plugin, selector string) error {
-	r := plugin15PollCommand(ctx, p, "show bgp peer "+selector+" detail", 40, 250*time.Millisecond, plugin15EORSent)
+	r := plugin15PollCommand(ctx, p, "show bgp peer | limit peer "+selector+" | extensive", 40, 250*time.Millisecond, plugin15EORSent)
 	if !plugin15EORSent(r) {
 		return fmt.Errorf("ze never sent its End-of-RIB to %s", selector)
 	}
@@ -45,7 +45,7 @@ func plugin15RRBasic(ctx context.Context, p *sdk.Plugin) error {
 	if err := bestNextHopCover.install(ctx, p); err != nil {
 		return err
 	}
-	detail := plugin15Dispatch(ctx, p, "show bgp peer peer-src detail")
+	detail := plugin15Dispatch(ctx, p, "show bgp peer | limit peer peer-src | extensive")
 	if !plugin15Done(detail) {
 		return fmt.Errorf("peer detail failed: status=%s data=%s", detail.status, detail.text())
 	}
@@ -93,7 +93,7 @@ func plugin15RRIPv6(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin15WaitEOR(ctx, p, "peer-src"); err != nil {
 		return err
 	}
-	detail := plugin15Dispatch(ctx, p, "show bgp peer peer-src detail")
+	detail := plugin15Dispatch(ctx, p, "show bgp peer | limit peer peer-src | extensive")
 	if !plugin15Done(detail) {
 		return fmt.Errorf("peer detail failed: status=%s data=%s", detail.status, detail.text())
 	}
@@ -191,7 +191,7 @@ func plugin15SendCommunity(ctx context.Context, p *sdk.Plugin) error {
 // plugin15SendCommunityPeer names the destination whose forwarded route the
 // scenario needs on the wire, without requiring an EOR sent to a closing peer.
 func plugin15SendCommunityPeer(ctx context.Context, p *sdk.Plugin, name string) error {
-	r := plugin15PollCommand(ctx, p, "show bgp peer "+name+" detail", 24, 250*time.Millisecond, plugin15PeerGotRoute)
+	r := plugin15PollCommand(ctx, p, "show bgp peer | limit peer "+name+" | extensive", 24, 250*time.Millisecond, plugin15PeerGotRoute)
 	if !plugin15PeerGotRoute(r) {
 		return fmt.Errorf("%s was never sent the forwarded route: %s", name, r.text())
 	}

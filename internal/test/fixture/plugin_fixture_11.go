@@ -53,8 +53,8 @@ func init() {
 // the daemon sends its shutdown notification. Route-producing fixtures use
 // this path because their peer, rather than the plugin, decides when the test
 // has observed every expected wire message.
-func runPlugin11(ctx context.Context, name string, setup func(*sdk.Plugin), scenario ObserverScenario) error {
-	return runPlugin11WithRegistration(ctx, name, &sdk.Registration{}, setup, scenario)
+func runPlugin11(ctx context.Context, name string, scenario ObserverScenario) error {
+	return runPlugin11WithRegistration(ctx, name, &sdk.Registration{}, nil, scenario)
 }
 
 func runPlugin11WithRegistration(ctx context.Context, name string, reg *sdk.Registration, setup func(*sdk.Plugin), scenario ObserverScenario) error {
@@ -141,7 +141,7 @@ func update11(ctx context.Context, plugin *sdk.Plugin, command string) error {
 
 func peerDetailReady(ctx context.Context, plugin *sdk.Plugin, attempts int, field string, predicate func(any) bool) bool {
 	return Poll(ctx, attempts, 250*time.Millisecond, func() bool {
-		status, data, err := dispatchMap11(ctx, plugin, "show bgp peer * detail")
+		status, data, err := dispatchMap11(ctx, plugin, "show bgp peer | extensive")
 		if err != nil || status != statusDone || data == nil {
 			return false
 		}
@@ -163,7 +163,7 @@ func fastRoutes(ctx context.Context, _ []string) error {
 		"update text nhop 101.1.101.1 nlri add 2.2.0.0/24",
 		"update text nhop 1.101.1.101 nlri add 0.0.0.0/0",
 	}
-	return runPlugin11(ctx, "announce-routes", nil, func(ctx context.Context, p *sdk.Plugin) error {
+	return runPlugin11(ctx, "announce-routes", func(ctx context.Context, p *sdk.Plugin) error {
 		for index, command := range commands {
 			if err := update11(ctx, p, command); err != nil {
 				return err
@@ -177,13 +177,13 @@ func fastRoutes(ctx context.Context, _ []string) error {
 }
 
 func notificationRoute(ctx context.Context, _ []string) error {
-	return runPlugin11(ctx, "announce-routes", nil, func(ctx context.Context, p *sdk.Plugin) error {
+	return runPlugin11(ctx, "announce-routes", func(ctx context.Context, p *sdk.Plugin) error {
 		return update11(ctx, p, "update text nhop 5.6.7.8 nlri add 1.2.3.4/32")
 	})
 }
 
 func reconnectRoute(ctx context.Context, _ []string) error {
-	return runPlugin11(ctx, "announce-routes", nil, func(ctx context.Context, p *sdk.Plugin) error {
+	return runPlugin11(ctx, "announce-routes", func(ctx context.Context, p *sdk.Plugin) error {
 		if err := update11(ctx, p, "update text nhop 1.1.1.1 nlri add 1.1.0.0/16"); err != nil {
 			return err
 		}
@@ -197,7 +197,7 @@ func nexthopRoutes(ctx context.Context, _ []string) error {
 		"update text origin igp local-preference 500 nhop 2001::2 mp ipv6/unicast add 2605::2/128",
 		"update text origin igp local-preference 500 nhop 2001::1 mp ipv6/unicast add 2605::2/128",
 	}
-	return runPlugin11(ctx, "announce-routes", nil, func(ctx context.Context, p *sdk.Plugin) error {
+	return runPlugin11(ctx, "announce-routes", func(ctx context.Context, p *sdk.Plugin) error {
 		if err := update11(ctx, p, commands[0]); err != nil {
 			return err
 		}
@@ -294,7 +294,7 @@ func registrationObserver(ctx context.Context, _ []string) error {
 }
 
 func watchdogCommands(ctx context.Context, _ []string) error {
-	return runPlugin11(ctx, "service-watchdog", nil, func(ctx context.Context, p *sdk.Plugin) error {
+	return runPlugin11(ctx, "service-watchdog", func(ctx context.Context, p *sdk.Plugin) error {
 		if !peerDetailReady(ctx, p, 60, "eor-sent", func(value any) bool { return number09(value) >= 1 }) {
 			return errors.New("watchdog: initial End-of-RIB was not sent")
 		}
@@ -528,7 +528,7 @@ func policyObserve(ctx context.Context, name string, fn func(context.Context, *s
 
 func policyChainNames(ctx context.Context, _ []string) error {
 	return policyObserve(ctx, "policy-chain-names", func(ctx context.Context, p *sdk.Plugin) error {
-		status, data, err := dispatchMap11(ctx, p, "show policy chain peer test-peer export")
+		status, data, err := dispatchMap11(ctx, p, "show policy chain export | limit peer test-peer")
 		if err != nil || status != statusDone {
 			return fmt.Errorf("status=%s: %w", status, err)
 		}
@@ -576,7 +576,7 @@ func policyConfiguredImport(ctx context.Context, _ []string) error {
 }
 func policyDirection(ctx context.Context, name, direction string) error {
 	return policyObserve(ctx, name, func(ctx context.Context, p *sdk.Plugin) error {
-		status, data, err := dispatchMap11(ctx, p, "show policy test peer receiver-peer "+direction+" update "+policyUpdate)
+		status, data, err := dispatchMap11(ctx, p, "show policy test "+direction+" update "+policyUpdate+" | limit peer receiver-peer")
 		if err != nil || status != statusDone {
 			return fmt.Errorf("dry-run status=%s: %w", status, err)
 		}
@@ -615,8 +615,8 @@ func policyErrors(ctx context.Context, _ []string) error {
 			label   string
 			want    string
 		}{
-			{"show policy test peer 192.0.2.99 export update " + policyUpdate, "peer not found", "peer not found"},
-			{"show policy test peer test-peer export filter NOPE update " + policyUpdate, "unknown filter", "filter not found in peer chain"},
+			{"show policy test export update " + policyUpdate + " | limit peer 192.0.2.99", "peer not found", "peer not found"},
+			{"show policy test export filter NOPE update " + policyUpdate + " | limit peer test-peer", "unknown filter", "filter not found in peer chain"},
 		}
 		for _, test := range cases {
 			status, _, dispatchErr := dispatchValue(ctx, p, test.command)
@@ -639,7 +639,7 @@ func policyErrors(ctx context.Context, _ []string) error {
 		// mandatory, the leaf makes the dispatcher refuse the call before the
 		// handler runs, so the message this asks for is the dispatcher's. An
 		// optional leaf would leave the same command reaching the handler.
-		_, _, noDirectionErr := dispatchValue(ctx, p, "show policy test peer test-peer update "+policyUpdate)
+		_, _, noDirectionErr := dispatchValue(ctx, p, "show policy test update "+policyUpdate+" | limit peer test-peer")
 		if noDirectionErr == nil {
 			return errors.New("a call with no direction was accepted")
 		}
@@ -649,7 +649,7 @@ func policyErrors(ctx context.Context, _ []string) error {
 		if !strings.Contains(noDirectionErr.Error(), "This command needs direction: The word is required, and a call without it is refused. It picks which") {
 			return fmt.Errorf("the missing-direction refusal gives no required-argument explanation: %w", noDirectionErr)
 		}
-		if !strings.Contains(noDirectionErr.Error(), "\nfix: show policy test peer test-peer update "+policyUpdate+" direction <import|export>") {
+		if !strings.Contains(noDirectionErr.Error(), "\nfix: show policy test update "+policyUpdate+" direction <import|export>") {
 			return fmt.Errorf("the missing-direction refusal gives no whole-command correction: %w", noDirectionErr)
 		}
 		fmt.Printf("OK: a call with no direction is refused: %v\n", noDirectionErr)
@@ -670,7 +670,7 @@ func policyBadHex(ctx context.Context, _ []string) error {
 			{"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001301", "non-UPDATE"},
 		}
 		for _, test := range cases {
-			status, _, dispatchErr := dispatchValue(ctx, p, "show policy test peer test-peer export update "+test.update)
+			status, _, dispatchErr := dispatchValue(ctx, p, "show policy test export update "+test.update+" | limit peer test-peer")
 			if status != statusError {
 				return fmt.Errorf("%s was not rejected: %s", test.label, status)
 			}
@@ -683,7 +683,7 @@ func policyBadHex(ctx context.Context, _ []string) error {
 
 func policyRemovePrivateAS(ctx context.Context, _ []string) error {
 	return policyObserve(ctx, "policy-test-rpa", func(ctx context.Context, p *sdk.Plugin) error {
-		status, data, err := dispatchMap11(ctx, p, "show policy test peer test-peer export filter STRIP update "+policyUpdate)
+		status, data, err := dispatchMap11(ctx, p, "show policy test export filter STRIP update "+policyUpdate+" | limit peer test-peer")
 		if err != nil || status != statusDone {
 			return fmt.Errorf("dry-run status=%s: %w", status, err)
 		}
@@ -712,7 +712,7 @@ func policyRemovePrivateAS(ctx context.Context, _ []string) error {
 func policyAS4Suppress(ctx context.Context, _ []string) error {
 	const update = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003F0200000024400101004002060202FBF45BA040030401010101C011060201FA56EA0040050400000064180A0000"
 	return policyObserve(ctx, "policy-test-as4", func(ctx context.Context, p *sdk.Plugin) error {
-		command := "show policy test peer test-peer export filter STRIP update " + update + " source-asn4 false"
+		command := "show policy test export filter STRIP update " + update + " | limit peer test-peer" + " source-asn4 false"
 		status, data, err := dispatchMap11(ctx, p, command)
 		if err != nil || status != statusDone {
 			return fmt.Errorf("dry-run status=%s: %w", status, err)

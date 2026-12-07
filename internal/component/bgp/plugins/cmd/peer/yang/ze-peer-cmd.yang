@@ -8,7 +8,7 @@ module ze-peer-cmd {
     // and delete bgp peer command surface. Its show, create and delete subtrees
     // container-merge onto the show, create and delete verb roots.
     description "BGP peer operations: create, show, delete, and control peer sessions.";
-    revision 2026-12-06 { description "Add endpoint leaf on create bgp peer to grant send access to declared bus endpoints; move peer capabilities and statistics views from subcommands to | capabilities and | statistics pipe operations on show bgp, show bgp family, and show bgp peer detail."; }
+    revision 2026-12-06 { description "Add endpoint leaf on create bgp peer to grant send access to declared bus endpoints; move peer capabilities and statistics views from subcommands to | capabilities and | statistics pipe operations; convert show bgp peer to a bare display command with | limit peer <selector>, | extensive, | capabilities, | statistics, and | session-facts, removing list, detail, and the display selector leaf."; }
     revision 2026-12-03 { description "Document the session FSM state, peer lifecycle and current reason on peer inspection commands."; }
     revision 2026-12-01 { description "Declare the address-family view under show bgp family."; }
     revision 2026-11-26 { description "Added hidden show fleet source bgp-peer read-only sample producer."; }
@@ -80,80 +80,42 @@ or statistics for those per-peer views scoped to the family.";
 
             container peer {
                 config false;
-                description "The mandatory peer selector is declared here, so every command below it reads
-that one selector. 'list' is the exception: it declares ze:inherit none and
-reads every peer. A selector is an address, a peer name, an AS pattern such as
-as65001, a glob, or *.";
-                ze:help "Peer state, detail, history, and RIB views.";
-
-                // The peer every command below reads. It is declared here, on
-                // the keyword the operator types it after, and each of those
-                // commands inherits it. The selector can be an IP, a peer name,
-                // an AS pattern (as65001), a glob, or *.
-                leaf selector {
-                    type string;
-                    mandatory true;
-                    description "The value is an IP address, a peer name, an AS pattern such as as65001, a
-glob, or * for every peer. Every command under 'show bgp peer' reads the peers it matches,
-except 'list', which reads every peer.";
-                    ze:help "* for every peer, or an address, a peer name or an AS pattern";
-                }
-
-                container list {
-                    config false;
-                    ze:command "ze-bgp:peer-list";
-                    ze:rpc "ze-bgp-api:peer-list";
-                    ze:inherit "none";
-                    description "Shows name, address, ASN, session FSM state, peer lifecycle, current
-reason and uptime. When available, the row also shows the reason detail and
-scheduled retry time.";
-                    ze:help "List your peers, one line each.";
-                }
-
-                container detail {
-                    config false;
-                    ze:command "ze-bgp:peer-detail";
-                    ze:rpc "ze-bgp-api:peer-show";
-                    description "Each peer row carries the remote and local ASN, the router ID and the peer type.
-'state' holds the lowercase RFC 4271 Section 8.2.2 session state. It reads 'idle'
-when the peer has no session. 'peer-state' holds the configured peer's lifecycle
-and 'state-reason' gives its current reason. 'reason-detail' and 'next-retry'
-are included when available. The row carries the receive hold, send hold,
-keepalive and connect retry timers. The 'connect' and 'accept' flags say which
-directions this session opens.
-A 'messages' map counts OPEN, UPDATE, NOTIFICATION, KEEPALIVE, ROUTE-REFRESH and
-End-of-RIB in each direction. Negotiated nonzero PATHS-LIMIT values appear
-under capabilities.paths-limit, keyed by family: send is the peer's maximum
-paths per prefix enforced on our outbound updates; receive is our advertised
-receive request, not a locally enforced inbound limit. Zero or absent limits
-are omitted. When the peer advertised a valid FQDN capability (code 73), its
-hostname and domain appear on the peer row and under capabilities.fqdn.
+                ze:command "ze-bgp:peer-list";
+                ze:rpc "ze-bgp-api:peer-list";
+                description "Shows configured BGP peers indexed by address. Without a pipe, each row is
+lightweight: name, address, ASN, session FSM state, peer lifecycle, current
+reason, uptime, and when available reason detail and scheduled retry time.
+Pipe to '| limit peer <selector>' to narrow peers by IP address, peer name,
+AS pattern (such as as65001), glob, comma-separated list, exclusion, or *.
+Pipe to '| extensive' for full peer detail: local ASN, router ID, peer type,
+receive/send hold, keepalive and connect-retry timers, connect/accept flags,
+per-direction message counters, connect-retry-counter, negotiated
+capabilities.paths-limit and capabilities.fqdn, and policies.
 Pipe to '| capabilities' for per-peer negotiated capabilities, '| statistics'
 for per-peer update counters and rates, or '| session-facts' for ordered
 per-session inspection facts.";
-                    ze:help "Show full detail for one or more peers.";
-                }
+                ze:help "Show BGP peers, or pipe to narrow or expand detail.";
 
                 container history {
                     config false;
                     ze:command "ze-bgp:peer-history";
                     description "Each row reads as a sentence: when the transition happened, the state it left,
-the state it reached, and the reason. Only the first matched peer is read, so a
-wildcard selector with no argument is refused with 'no peer specified'. A peer
-whose transitions were never recorded answers 'no history for peer'.";
+the state it reached, and the reason. Narrow to one peer with '| limit peer <selector>'.
+A missing selector or one that matches multiple peers is refused. A peer whose
+transitions were never recorded answers 'no history for peer'.";
                     ze:help "Show FSM state transitions for a peer over time.";
                 }
 
                 container rib {
                     config false;
                     ze:command "ze-bgp:peer-rib";
-                    description "The command forwards to the RIB plugin with the peer selector attached, so the
-RIB plugin MUST be loaded for it to answer. 'show bgp rib' reads the same plugin
-without a peer scope. The direction is a pipe operation: '| received' reads the
-routes the peer sent to Ze, '| sent' or '| advertised' the routes Ze sent to it,
-and '| sent-received', the default, both. The other pipe operations of
-'show bgp rib' apply too, such as '| prefix', '| count' and '| first'.";
-                    ze:help "Show RIB data scoped to one peer.";
+                    description "Forwards to the RIB plugin so the RIB plugin MUST be loaded for it to answer.
+Narrow routes to specific peers with '| limit peer <selector>'. The direction
+is a pipe operation: '| received' reads the routes the peer sent to Ze,
+'| sent' or '| advertised' the routes Ze sent to it, and '| sent-received',
+the default, both. The other pipe operations of 'show bgp rib' apply too,
+such as '| prefix', '| count' and '| first'.";
+                    ze:help "Show RIB data for BGP peers.";
                 }
             }
             // The command node lives HERE, in the -cmd module, and not beside the

@@ -90,7 +90,7 @@ func number08(v any) float64 {
 }
 
 func peerCounter08(ctx context.Context, p *sdk.Plugin, peer, counter string) (float64, bool) {
-	status, raw, err := command08(ctx, p, "show bgp peer "+peer+" detail")
+	status, raw, err := command08(ctx, p, "show bgp peer | limit peer "+peer+" | extensive")
 	if err != nil || status != statusDone {
 		return 0, false
 	}

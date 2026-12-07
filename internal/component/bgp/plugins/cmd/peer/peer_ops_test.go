@@ -29,7 +29,7 @@ func TestHandlerPeerDetailAllPeers(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpPeerDetail(ctx, commandtest.Args())
+	resp, err := handleBgpPeerList(ctx, peerViewArgs(pipeOpExtensive))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -70,7 +70,7 @@ func TestHandlerPeerDetailReportsConnectRetryCounter(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpPeerDetail(ctx, commandtest.Args())
+	resp, err := handleBgpPeerList(ctx, peerViewArgs(pipeOpExtensive))
 	require.NoError(t, err)
 
 	data, ok := resp.Data.(plugin.Map)
@@ -97,9 +97,8 @@ func TestHandlerPeerDetailFilterByIP(t *testing.T) {
 		},
 	}
 	ctx := newTestContext(reactor)
-	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleBgpPeerDetail(ctx, commandtest.Args())
+	resp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpExtensive))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -506,9 +505,8 @@ func TestBgpPeerCapabilitiesHandler(t *testing.T) {
 		},
 	}
 	ctx := newTestContext(reactor)
-	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
+	resp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -533,9 +531,8 @@ func TestBgpPeerCapabilitiesHandler(t *testing.T) {
 func TestBgpPeerCapabilitiesNoPeer(t *testing.T) {
 	reactor := &mockReactor{}
 	ctx := newTestContext(reactor)
-	ctx.Peer = "*"
 
-	resp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
+	resp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("*", pipeOpCapabilities))
 	require.Error(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 }
@@ -551,9 +548,8 @@ func TestBgpPeerCapabilitiesNotFound(t *testing.T) {
 		},
 	}
 	ctx := newTestContext(reactor)
-	ctx.Peer = "192.0.2.99"
 
-	resp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
+	resp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("192.0.2.99", pipeOpCapabilities))
 	require.Error(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 }

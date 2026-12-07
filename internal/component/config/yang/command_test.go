@@ -243,8 +243,10 @@ func TestPeerCmdModule(t *testing.T) {
 
 	showPeer := bgp.Child("peer")
 	require.NotNil(t, showPeer)
-	assert.Equal(t, "ze-bgp:peer-list", GetCommandExtension(showPeer.Child("list")))
-	assert.Equal(t, "ze-bgp:peer-detail", GetCommandExtension(showPeer.Child("detail")))
+	assert.Equal(t, "ze-bgp:peer-list", GetCommandExtension(showPeer), "`show bgp peer` carries the command itself")
+	assert.Nil(t, showPeer.Child("selector"), "peer display selector moved to `| limit peer <selector>`")
+	assert.Nil(t, showPeer.Child("list"), "the `list` container is retired")
+	assert.Nil(t, showPeer.Child("detail"), "the `detail` container is retired in favor of `| extensive`")
 	assert.Nil(t, showPeer.Child("capabilities"), "capabilities is a pipe operation, not a subcommand")
 	assert.Nil(t, showPeer.Child("statistics"), "statistics is a pipe operation, not a subcommand")
 	assert.Equal(t, "ze-bgp:peer-history", GetCommandExtension(showPeer.Child("history")))

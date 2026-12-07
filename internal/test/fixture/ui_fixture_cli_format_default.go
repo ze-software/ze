@@ -201,7 +201,7 @@ system {
 	}
 
 	// 5. AC-7: an emptied row answer remains visibly nothing-to-report.
-	code, out, stderr = cliFormatDefaultRun(ctx, cliEnv, "", "cli", "-c", "show bgp peer list | match zzz-no-such-token")
+	code, out, stderr = cliFormatDefaultRun(ctx, cliEnv, "", "cli", "-c", "show bgp peer | match zzz-no-such-token")
 	if code != 0 {
 		return fmt.Errorf("an emptied answer exit=%d: %s%s", code, out, stderr)
 	}
@@ -214,7 +214,7 @@ system {
 	}
 
 	// 6. The machine form contains no human OK marker and carries no rows.
-	code, out, stderr = cliFormatDefaultRun(ctx, cliEnv, "", "cli", "-c", "show bgp peer list | match zzz-no-such-token | json")
+	code, out, stderr = cliFormatDefaultRun(ctx, cliEnv, "", "cli", "-c", "show bgp peer | match zzz-no-such-token | json")
 	if code != 0 {
 		return fmt.Errorf("an emptied answer in json exit=%d: %s%s", code, out, stderr)
 	}

@@ -47,43 +47,61 @@ const (
 	policyDirExport  = "export"
 )
 
+func reactorUnavailableResponse() (*plugin.Response, error) {
+	fault := opererr.New(
+		"reactor not available",
+		"the BGP engine is not running in this daemon",
+		"show status",
+	)
+	return plugin.OperatorErrorResponse(fault), nil
+}
+
 func handleShowPolicyChain(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	if ctx == nil {
+		return reactorUnavailableResponse()
+	}
 	if ctx.Reactor() == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: "reactor not available"}, nil
+		return reactorUnavailableResponse()
 	}
 
-	selector := ""
-	if ctx != nil {
-		selector = ctx.Selector("selector")
+	args := validated.Tokens()
+	if len(args) > 1 {
+		fault := opererr.New(
+			"unexpected positional arguments for show policy chain",
+			"peer narrowing uses the | limit peer pipe operation",
+			"show policy chain [import|export] | limit peer <peer>",
+		)
+		return plugin.OperatorErrorResponse(fault), nil
 	}
-	if selector == "" && len(args) > 0 && args[0] != policyDirImport && args[0] != policyDirExport {
-		selector = args[0]
-		args = args[1:]
-	}
-	if selector == "" {
-		selector = ctx.PeerSelector()
-	}
-
-	allPeers := ctx.Reactor().Peers()
-	matched := filterPeersByPolicySelector(allPeers, selector)
-
-	var tb textbuf.Buffer
-	if len(matched) == 0 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  tb.Str("peer not found: ").Str(selector).String(),
-		}, nil
-	}
-
 	direction := ""
-	if len(args) > 0 {
+	if len(args) == 1 {
 		direction = args[0]
 		if direction != policyDirImport && direction != policyDirExport {
-			return &plugin.Response{
-				Status: plugin.StatusError,
-				Error:  tb.Reset().Str("invalid direction ").Str(strconv.Quote(direction)).Str(" (expected import or export)").String(),
-			}, nil
+			var tb textbuf.Buffer
+			fault := opererr.New(
+				tb.Str("invalid direction ").Str(strconv.Quote(direction)).String(),
+				"expected import or export; narrow peers with | limit peer <peer>",
+				"show policy chain [import|export] | limit peer <peer>",
+			)
+			return plugin.OperatorErrorResponse(fault), nil
+		}
+	}
+
+	selectors := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyPeer)
+	matched := ctx.Reactor().Peers()
+	for _, selector := range selectors {
+		matched = filterPeersByPolicySelector(matched, selector)
+	}
+
+	if len(selectors) > 0 {
+		if len(matched) == 0 {
+			var tb textbuf.Buffer
+			fault := opererr.New(
+				tb.Str("peer not found: ").Str(selectors[len(selectors)-1]).String(),
+				"no configured BGP peer matched the selector",
+				"show bgp peer",
+			)
+			return plugin.OperatorErrorResponse(fault), nil
 		}
 	}
 
@@ -231,21 +249,11 @@ func parsePolicyTestArgs(args []string) (policyTestArgs, error) {
 }
 
 func handleShowPolicyTest(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	peerSelector := ""
-	if ctx != nil {
-		peerSelector = ctx.Selector("selector")
-	}
-	if peerSelector == "" && len(args) > 0 && !isPolicyTestKeyword(args[0]) {
-		peerSelector = args[0]
-		args = args[1:]
-	}
-
-	parsed, err := parsePolicyTestArgs(args)
+	parsed, err := parsePolicyTestArgs(validated.Tokens())
 	if err != nil {
 		return plugin.OperatorErrorResponse(opererr.Wrap(err,
 			"policy test arguments are invalid", "The UPDATE was not tested.",
-			"ze help show policy test peer")), nil
+			"ze help show policy test")), nil
 	}
 
 	hexPayload := strings.TrimPrefix(parsed.hexPayload, "0x")
@@ -284,29 +292,50 @@ func handleShowPolicyTest(ctx *pluginserver.CommandContext, validated command.Va
 
 	updateBody := raw[bgpMinMessageLen:]
 
-	if ctx == nil || ctx.Reactor() == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: "reactor not available"}, nil
+	if ctx == nil {
+		return reactorUnavailableResponse()
+	}
+	if ctx.Reactor() == nil {
+		return reactorUnavailableResponse()
 	}
 
-	if peerSelector == "" {
-		peerSelector = ctx.PeerSelector()
+	selectors := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyPeer)
+	if len(selectors) == 0 {
+		var fix textbuf.Buffer
+		fix.Str("show policy test ").Str(parsed.direction).Str(" update hex <hex> | limit peer <peer>")
+		fault := opererr.New(
+			"no peer specified for policy test",
+			"show policy test runs a dry-run against one peer's policy chain",
+			fix.String(),
+		)
+		return plugin.OperatorErrorResponse(fault), nil
 	}
-	allPeers := ctx.Reactor().Peers()
-	matched := filterPeersByPolicySelector(allPeers, peerSelector)
 
-	var tb2 textbuf.Buffer
+	matched := ctx.Reactor().Peers()
+	for _, selector := range selectors {
+		matched = filterPeersByPolicySelector(matched, selector)
+	}
+
 	if len(matched) == 0 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  tb2.Str("peer not found: ").Str(peerSelector).String(),
-		}, nil
+		var tb2 textbuf.Buffer
+		fault := opererr.New(
+			tb2.Str("peer not found: ").Str(selectors[len(selectors)-1]).String(),
+			"no configured BGP peer matched the selector",
+			"show bgp peer",
+		)
+		return plugin.OperatorErrorResponse(fault), nil
 	}
 
 	if len(matched) > 1 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  tb2.Reset().Str("selector matches multiple peers, narrow to one: ").Str(peerSelector).String(),
-		}, nil
+		var problem, fix textbuf.Buffer
+		problem.Str("selector matches multiple peers, narrow to one: ").Str(selectors[len(selectors)-1])
+		fix.Str("show policy test ").Str(parsed.direction).Str(" update hex <hex> | limit peer <peer>")
+		fault := opererr.New(
+			problem.String(),
+			"show policy test evaluates one peer's policy chain at a time",
+			fix.String(),
+		)
+		return plugin.OperatorErrorResponse(fault), nil
 	}
 
 	peer := matched[0]

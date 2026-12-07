@@ -129,11 +129,11 @@ EOF_CONF2
 
 tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file established
-has show bgp peer peer1 detail => "state":"established"
+has show bgp peer | limit peer peer1 | extensive => "state":"established"
 reload config2.conf
 has show system reload status => "last-outcome":"failed"
 route 127.0.0.1 update text origin igp nhop 192.0.2.1 local-preference 100 nlri add 198.51.100.0/24
-has show bgp peer peer1 detail => "updates-sent":2
+has show bgp peer | limit peer peer1 | extensive => "updates-sent":2
 say RIB-TO-RELOAD-REFUSED: reload refused whole, daemon still serving
 EOF_SCRIPT
 

@@ -119,7 +119,7 @@ func checkBestRouteTransit(ctx context.Context, check *interoplab.CheckContext, 
 func bestRouteTransitWaitSessions(ctx context.Context, check *interoplab.CheckContext, source uint8) error {
 	for _, host := range []uint8{source, 14, 15} {
 		address := networkHostAddress(check.Network, host)
-		command := zeCommand("show bgp peer " + address + " detail")
+		command := zeCommand("show bgp peer | limit peer " + address + " | extensive")
 		last, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 60 * time.Second, Interval: time.Second, Description: "ordinary transit first physical session and initial EOR"},
 			func(probe context.Context) (string, error) {
 				return check.Lab.Query(probe, "ze", command, queryEnvironment("ze", command))

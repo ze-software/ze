@@ -35,8 +35,8 @@ Stdin directives (one per line):
   <ze command>                     -- sent as a ze_execute tool call
   @<tool> [<json args>]            -- call a named MCP tool with JSON args
   wait <duration>                  -- sleep
-  wait-established                 -- poll "show bgp peer list" until a peer is Established
-  wait-peers                       -- poll "show bgp peer list" until at least one peer exists
+  wait-established                 -- poll "show bgp peer" until a peer is Established
+  wait-peers                       -- poll "show bgp peer" until at least one peer exists
   wait-tool <name>                 -- poll tools/list until <name> appears
   tools-order-stable [<calls>]     -- call tools/list <calls> times (default 3)
                                       against an unchanged daemon and print

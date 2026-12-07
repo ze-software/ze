@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/netip"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -26,16 +27,18 @@ import (
 const (
 	cmdBgp            = "show bgp"
 	cmdBgpFamily      = "show bgp family"
-	cmdBgpPeerList    = "show bgp peer list"
-	cmdBgpPeerDetail  = "show bgp peer detail"
+	cmdBgpPeer        = "show bgp peer"
 	cmdBgpPeerHistory = "show bgp peer history"
 )
 
-// Declared command-owned pipe operations for peer capabilities and statistics
-// views on `show bgp`, `show bgp family`, and `show bgp peer <sel> detail`.
+// Declared command-owned pipe operations for peer narrowing and views on
+// `show bgp`, `show bgp family`, `show bgp peer`, and `show bgp peer history`.
 const (
+	pipeOpLimit        = "limit"
+	pipeOpExtensive    = "extensive"
 	pipeOpCapabilities = "capabilities"
 	pipeOpStatistics   = "statistics"
+	limitKeyPeer       = "peer"
 )
 
 // bgpPeerCapabilitiesColumns orders a `| capabilities` row.
@@ -74,7 +77,7 @@ var (
 )
 
 // messageCounters renders one direction of the per-message-type counters that
-// `show bgp peer detail` answers under "messages".
+// `show bgp peer | extensive` answers under "messages".
 //
 // Both directions go through it, so the received half and the sent half cannot
 // name a message type differently: they were two hand-written tables of the
@@ -103,6 +106,12 @@ func init() {
 	registerColumns()
 	registerShapes()
 	registerAliases()
+	pipeLimitPeer := command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Narrow peers by selector",
+		Argument:    command.ArgText,
+		Keys:        []string{limitKeyPeer},
+	}
 	pipeCapabilities := command.PipeFilter{
 		Name:        pipeOpCapabilities,
 		Description: "Show negotiated capabilities per peer",
@@ -117,7 +126,13 @@ func init() {
 		pipeCapabilities,
 		pipeStatistics,
 	)
-	command.RegisterPipeFilters([]string{cmdBgpPeerDetail},
+	command.RegisterPipeFilters([]string{cmdBgpPeer},
+		pipeLimitPeer,
+		command.PipeFilter{
+			Name:        pipeOpExtensive,
+			Description: "Include full peer detail",
+			Argument:    command.ArgNone,
+		},
 		command.PipeFilter{
 			Name:        pipeOpSessionFacts,
 			Description: "Project per-session peer inspection facts in deterministic order",
@@ -126,10 +141,13 @@ func init() {
 		pipeCapabilities,
 		pipeStatistics,
 	)
+	// `show bgp peer history` declares only `limit` so `show bgp peer`'s
+	// extensive, capabilities, statistics, and session-facts views never leak
+	// onto it by longest-prefix inheritance.
+	command.RegisterPipeFilters([]string{cmdBgpPeerHistory}, pipeLimitPeer)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-list", Handler: handleBgpPeerList},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-detail", Handler: handleBgpPeerDetail},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-teardown", Handler: handleTeardown, RequiresSelector: true},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-notify", Handler: handlePeerNotify, RequiresSelector: true},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-disable", Handler: handlePeerDisable, RequiresSelector: true},
@@ -139,7 +157,7 @@ func init() {
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-flush", Handler: handleBgpPeerFlush, RequiresSelector: true},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-advertised", Handler: handleRibClearAdvertised, RequiresSelector: true},
 		// Additional owner-registered BGP peer commands.
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-history", Handler: handlePeerHistory, RequiresSelector: true},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-history", Handler: handlePeerHistory},
 		// `create bgp peer` and `delete bgp peer` are one pair over one runtime
 		// resource, so the two wire methods carry the create and delete verbs
 		// the verb table pairs, and ze-bgp-api.yang declares both.
@@ -195,22 +213,16 @@ func registerColumns() {
 		bgpPeerCapabilitiesColumns,
 		bgpPeerStatisticsColumns,
 	)
-	// `show bgp peer list` indexes its rows by address, so the address is
-	// already the first column and the order carries the fields that follow it.
-	command.RegisterColumns([]string{cmdBgpPeerList},
+	// `show bgp peer` indexes bare and `| extensive` rows by address, and
+	// projects `| capabilities` and `| statistics` as arrays of per-peer rows.
+	// Declaring the lightweight order first wins ties on bare rows; `| extensive`
+	// rows carry twelve extra detail keys so bestColumnOrder picks the detail
+	// order even for a minimal peer with no optional fields.
+	command.RegisterColumns([]string{cmdBgpPeer},
 		command.ColumnOrder{
 			fieldName, fieldHostname, fieldDomain, fieldGroup, fieldRemoteAS,
 			fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry, fieldUptime,
 		},
-	)
-	// `show bgp peer detail` indexes its rows by address as the list does, so
-	// its order carries the fields that follow it, in the four-part sequence
-	// above. Including the seven always-present detail session/counter summary
-	// keys ensures bestColumnOrder still picks this detail order over
-	// bgpPeerStatisticsColumns even for a minimal peer with no optional fields.
-	// The capabilities and statistics pipe views declare their own row orders
-	// alongside detail so bestColumnOrder selects the matching shape.
-	command.RegisterColumns([]string{cmdBgpPeerDetail},
 		command.ColumnOrder{
 			fieldName, fieldHostname, fieldDomain, fieldGroup, fieldRemoteAS, fieldLocalAS, fieldPeerType, fieldRouterID,
 			fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry, fieldUptime,
@@ -246,14 +258,14 @@ func registerColumns() {
 //
 // Both answers carry rows read against the column orders declared above, so
 // both are `tab`: `show bgp` carries its peer rows beside the aggregate keys,
-// and `show bgp peer list` carries rows keyed by peer address.
+// and `show bgp peer` carries rows keyed by peer address (or row slices under
+// `| capabilities` and `| statistics`).
 //
 // The parent inheritance boundary leaves each branch's shape to its owner.
 // `show bgp update-delay` answers a document here, so this package declares it.
 func registerShapes() {
 	command.RegisterShape([]string{cmdBgp, cmdBgpFamily}, command.ShapeTab)
-	command.RegisterShape([]string{cmdBgpPeerList}, command.ShapeTab)
-	command.RegisterShape([]string{cmdBgpPeerDetail}, command.ShapeTab)
+	command.RegisterShape([]string{cmdBgpPeer}, command.ShapeTab)
 	command.RegisterShape([]string{cmdBgpPeerHistory}, command.ShapeTab)
 
 	// `| resolve` and `| origin` act on a field holding an IP address, and no
@@ -261,23 +273,17 @@ func registerShapes() {
 	// address in "address" (summary and `| statistics`) or "peer"
 	// (`| capabilities`), so both operators are honest here and are published.
 	//
-	// `show bgp peer list` declares none deliberately: its rows are keyed BY
-	// the address and carry no address field, so the transforms would find
-	// nothing to decorate and publishing them would assert support the answer
-	// cannot honor.
-	//
 	// The parent boundary also stops "address" and "peer" reaching a child. A
 	// branch that holds addresses declares its own fields, as rib and health do.
 	command.RegisterAddressFields([]string{cmdBgp, cmdBgpFamily}, fieldAddress, fieldPeer)
-	command.RegisterAddressFields([]string{cmdBgpPeerList})
 
-	// `show bgp peer detail` carries "local-ip" in its default detail view,
-	// "peer" in its `| capabilities` view, and "address" in its `| statistics`
-	// view. Two other dotted-quad fields in detail are NOT addresses: RFC 6286
+	// `show bgp peer` carries "local-ip" in its `| extensive` view, "peer" in
+	// its `| capabilities` view, and "address" in its `| statistics` view. Two
+	// other dotted-quad fields in extensive detail are NOT addresses: RFC 6286
 	// Section 2.1 makes the BGP Identifier a 4-octet unsigned integer that no
 	// longer needs to be an IPv4 address, which governs "router-id" and,
 	// through RFC 4456 Section 7, "cluster-id".
-	command.RegisterAddressFields([]string{cmdBgpPeerDetail}, "local-ip", fieldPeer, fieldAddress)
+	command.RegisterAddressFields([]string{cmdBgpPeer}, "local-ip", fieldPeer, fieldAddress)
 
 	// A transition row carries a timestamp and two state names
 	// (handlePeerHistory), so neither operator has a field to decorate and both
@@ -348,63 +354,82 @@ func registerAliases() {
 	)
 }
 
-func filterPeersByArgs(ctx *pluginserver.CommandContext, args []string) ([]plugin.PeerInfo, *plugin.Response, error) {
-	selector := ctx.PeerSelector()
-	if len(args) > 0 && args[0] != "" {
-		selector = args[0]
-	}
-	return filterPeersBySelectorValue(ctx, selector)
+func peerLimitSelectors(validated command.ValidatedArgs) []string {
+	return command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyPeer)
 }
 
 func filterPeersBySelectorValue(ctx *pluginserver.CommandContext, selectorStr string) ([]plugin.PeerInfo, *plugin.Response, error) {
+	if ctx == nil {
+		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+	}
 	if ctx.Reactor() == nil {
 		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
 	}
-	allPeers := ctx.Reactor().Peers()
+	return selectPeersBySelector(ctx.Reactor().Peers(), selectorStr), nil, nil
+}
 
+func filterPeersByLimit(ctx *pluginserver.CommandContext, selectors []string) ([]plugin.PeerInfo, *plugin.Response, error) {
+	if ctx == nil {
+		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+	}
+	if ctx.Reactor() == nil {
+		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+	}
+	return filterPeersBySelectors(ctx.Reactor().Peers(), selectors), nil, nil
+}
+
+func filterPeersBySelectors(allPeers []plugin.PeerInfo, selectors []string) []plugin.PeerInfo {
+	peers := allPeers
+	for _, selectorStr := range selectors {
+		peers = selectPeersBySelector(peers, selectorStr)
+	}
+	return peers
+}
+
+func selectPeersBySelector(allPeers []plugin.PeerInfo, selectorStr string) []plugin.PeerInfo {
 	sel := peersel.ParseDefault(selectorStr)
 
 	switch sel.SelectorKind() {
 	case peersel.KindAll:
-		return allPeers, nil, nil
+		return allPeers
 
 	case peersel.KindAddr:
 		ip := sel.IP()
 		for i := range allPeers {
 			if allPeers[i].Address == ip {
 				if sel.IsExclude() {
-					return excludePeer(allPeers, i), nil, nil
+					return excludePeer(allPeers, i)
 				}
-				return []plugin.PeerInfo{allPeers[i]}, nil, nil
+				return []plugin.PeerInfo{allPeers[i]}
 			}
 		}
 		if sel.IsExclude() {
-			return allPeers, nil, nil
+			return allPeers
 		}
-		return nil, nil, nil
+		return nil
 
 	case peersel.KindName:
 		name := sel.NameValue()
 		for i := range allPeers {
 			if allPeers[i].Name == name {
 				if sel.IsExclude() {
-					return excludePeer(allPeers, i), nil, nil
+					return excludePeer(allPeers, i)
 				}
-				return []plugin.PeerInfo{allPeers[i]}, nil, nil
+				return []plugin.PeerInfo{allPeers[i]}
 			}
 		}
 		if sel.IsExclude() {
-			return allPeers, nil, nil
+			return allPeers
 		}
-		return nil, nil, nil
+		return nil
 
 	case peersel.KindASN:
-		asn := sel.ASNValue()
+		asnVal := sel.ASNValue()
 		var matched []plugin.PeerInfo
 		for i := range allPeers {
 			// A peer whose AS is not yet negotiated matches no AS selector.
 			peerAS, known := allPeers[i].PeerAS.ASN()
-			asnMatch := known && peerAS == asn
+			asnMatch := known && peerAS == asnVal
 			if sel.IsExclude() {
 				asnMatch = !asnMatch
 			}
@@ -412,25 +437,17 @@ func filterPeersBySelectorValue(ctx *pluginserver.CommandContext, selectorStr st
 				matched = append(matched, allPeers[i])
 			}
 		}
-		return matched, nil, nil
+		return matched
 
-	case peersel.KindAddrs:
+	case peersel.KindAddrs, peersel.KindGlob:
 		var matched []plugin.PeerInfo
 		for i := range allPeers {
 			if sel.Matches(allPeers[i].Address) {
 				matched = append(matched, allPeers[i])
 			}
 		}
-		return matched, nil, nil
+		return matched
 
-	case peersel.KindGlob:
-		var matched []plugin.PeerInfo
-		for i := range allPeers {
-			if sel.Matches(allPeers[i].Address) {
-				matched = append(matched, allPeers[i])
-			}
-		}
-		return matched, nil, nil
 	default:
 		panic("BUG: invalid parsed peer selector kind")
 	}
@@ -446,12 +463,87 @@ func excludePeer(all []plugin.PeerInfo, idx int) []plugin.PeerInfo {
 	return result
 }
 
-// handleBgpPeerList returns a brief list of peer(s) indexed by IP.
-// Used by "peer <selector> list" - filters to matching peers.
-// The selector is extracted by dispatcher into ctx.Peer.
+// unknownBgpPeerPath refuses stray positional tokens after `show bgp peer`,
+// including retired display subcommands such as `show bgp peer list` or
+// `show bgp peer <sel> detail`, quoting the bounded path and wrapping
+// ErrUnknownCommand.
+func unknownBgpPeerPath(tokens []string) (*plugin.Response, error) {
+	var path textbuf.Buffer
+	path.Str(cmdBgpPeer)
+	for _, token := range tokens[:min(len(tokens), 2)] {
+		if len(token) > maxFamilyArgLen {
+			token = token[:maxFamilyArgLen]
+		}
+		path.Byte(' ').Str(token)
+	}
+	why := "takes no positional arguments; narrow with show bgp peer | limit peer <peer>"
+	switch {
+	case strings.EqualFold(tokens[0], "list"):
+		why = "uses a retired peer list spelling; use show bgp peer"
+	case len(tokens) >= 2 && strings.EqualFold(tokens[1], "detail"):
+		why = "uses a retired peer detail spelling; use show bgp peer | limit peer <peer> | extensive"
+	case len(tokens) >= 2 && strings.EqualFold(tokens[1], "history"):
+		why = "uses a retired peer history spelling; use show bgp peer history | limit peer <peer>"
+	case len(tokens) >= 2 && strings.EqualFold(tokens[1], "rib"):
+		why = "uses a retired peer rib spelling; use show bgp peer rib | limit peer <peer>"
+	}
+	err := fmt.Errorf("%q %s: %w", path.String(), why, pluginserver.ErrUnknownCommand)
+	return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err
+}
+
+func peerBaseCommandWithLimits(selectors []string) string {
+	if len(selectors) == 0 {
+		return cmdBgpPeer
+	}
+	var tb textbuf.Buffer
+	tb.Str(cmdBgpPeer)
+	for _, sel := range selectors {
+		tb.Str(" | limit peer ").Str(sel)
+	}
+	return tb.String()
+}
+
+// handleBgpPeerList answers `show bgp peer` with lightweight peer rows indexed
+// by IP, or projects `| extensive`, `| capabilities`, `| statistics`, or
+// `| session-facts` when that command-owned pipe operation is present. Narrow
+// peers with `| limit peer <selector>`.
 func handleBgpPeerList(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	peers, errResp, err := filterPeersByArgs(ctx, args)
+	if args := validated.Tokens(); len(args) > 0 {
+		return unknownBgpPeerPath(args)
+	}
+	selectors := peerLimitSelectors(validated)
+	view, errResp, err := selectPeerViewPipe(validated, true, peerBaseCommandWithLimits(selectors))
+	if err != nil {
+		return errResp, err
+	}
+	if view == pipeOpSessionFacts {
+		return handleBgpPeerSessionFacts(ctx, validated)
+	}
+	if view != "" {
+		peers, authResp, authErr := authorizeLiveDetailPeers(ctx, selectors)
+		if authResp != nil {
+			return authResp, authErr
+		}
+		switch view {
+		case pipeOpCapabilities, pipeOpStatistics:
+			if len(peers) == 0 {
+				fault := opererr.New(
+					"no matching peers",
+					"no configured BGP peer matched the selector for "+view,
+					cmdBgpPeer,
+				)
+				return plugin.OperatorErrorResponse(fault), fault
+			}
+			if view == pipeOpCapabilities {
+				return buildPeerCapabilitiesResponse(ctx.Reactor(), peers), nil
+			}
+			return buildPeerStatisticsResponse(peers), nil
+		case pipeOpExtensive:
+			return buildPeerDetailResponse(peers), nil
+		}
+	}
+
+	peers, errResp, err := filterPeersByLimit(ctx, selectors)
 	if errResp != nil {
 		return errResp, err
 	}
@@ -489,50 +581,9 @@ func handleBgpPeerList(ctx *pluginserver.CommandContext, validated command.Valid
 	}, nil
 }
 
-// handleBgpPeerDetail returns detailed peer information indexed by IP, or
-// projects the `| capabilities`, `| statistics`, or `| session-facts` view
-// when that command-owned pipe operation is present.
-// Used by "show bgp peer <selector> detail" - filters to matching peers.
-// The selector is extracted by dispatcher into ctx.Peer.
-func handleBgpPeerDetail(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	selector := ctx.PeerSelector()
-	if len(args) > 0 {
-		if args[0] != "" {
-			selector = args[0]
-		}
-	}
-	baseSelector := selector
-	if baseSelector == "" {
-		baseSelector = "*"
-	}
-	view, errResp, err := selectPeerViewPipe(validated, true, "show bgp peer "+baseSelector+" detail")
-	if err != nil {
-		return errResp, err
-	}
-	if view == pipeOpSessionFacts {
-		return handleBgpPeerSessionFacts(ctx, validated)
-	}
-	peers, errResp, err := authorizeLiveDetailPeers(ctx, selector)
-	if errResp != nil {
-		return errResp, err
-	}
-	switch view {
-	case pipeOpCapabilities, pipeOpStatistics:
-		if len(peers) == 0 {
-			fault := opererr.New(
-				"no matching peers",
-				"no configured BGP peer matched the selector for "+view,
-				"show bgp peer list",
-			)
-			return plugin.OperatorErrorResponse(fault), fault
-		}
-		if view == pipeOpCapabilities {
-			return buildPeerCapabilitiesResponse(ctx.Reactor(), peers), nil
-		}
-		return buildPeerStatisticsResponse(peers), nil
-	}
-
+// buildPeerDetailResponse builds the full detail peer rows indexed by IP for
+// `show bgp peer | extensive`.
+func buildPeerDetailResponse(peers []plugin.PeerInfo) *plugin.Response {
 	result := make(map[string]any, len(peers))
 	for i := range peers {
 		p := &peers[i]
@@ -575,10 +626,10 @@ func handleBgpPeerDetail(ctx *pluginserver.CommandContext, validated command.Val
 		// draft-ietf-idr-bgp-bfd-strict-mode Section 11: "Implementations SHOULD
 		// provide visibility for these sub-states in its display of the BGP
 		// finite state machine." Carried by BOTH peer displays, because an
-		// operator meets a stuck peer through either: `show bgp peer list` is
-		// where a peer that will not come up is noticed, and `show bgp peer
-		// detail` is where the reason is looked for. Written only when there is
-		// a sub-state, so a peer that is not waiting carries no empty key.
+		// operator meets a stuck peer through either: `show bgp peer` is where
+		// a peer that will not come up is noticed, and `show bgp peer |
+		// extensive` is where the reason is looked for. Written only when there
+		// is a sub-state, so a peer that is not waiting carries no empty key.
 		if p.BFDSubState != "" {
 			row[fieldBFDSubState] = p.BFDSubState
 		}
@@ -686,7 +737,7 @@ func handleBgpPeerDetail(ctx *pluginserver.CommandContext, validated command.Val
 		Data: plugin.Map{
 			fieldPeers: result,
 		},
-	}, nil
+	}
 }
 
 // handleTeardown handles "request peer <sel> teardown <subcode> [message]" command.
@@ -993,7 +1044,7 @@ func flushUnmatchedSelector(flushCtx context.Context, ctx *pluginserver.CommandC
 	if err != nil {
 		var tb textbuf.Buffer
 		msg := tb.Str("flush: no peer matches selector ").Quoted(selector).
-			Str(", so there is no forward-pool queue to drain; give a peer address, a configured peer name or an ASN (see `show bgp peer list`)").String()
+			Str(", so there is no forward-pool queue to drain; give a peer address, a configured peer name or an ASN (see `show bgp peer`)").String()
 		return &plugin.Response{Status: plugin.StatusError, Error: msg}, errFlushNoPeer
 	}
 	if errResp, permErr := pluginserver.PermitSenderPeer(ctx, ip); permErr != nil {
@@ -1040,20 +1091,51 @@ func parseRouterID(s string) (uint32, error) {
 }
 
 func handlePeerHistory(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) == 0 && ctx.PeerSelector() == "*" {
-		return &plugin.Response{Status: plugin.StatusError, Error: "no peer specified"}, nil
+	if args := validated.Tokens(); len(args) > 0 {
+		fault := opererr.New(
+			"show bgp peer history takes no positional arguments",
+			"peer narrowing is a pipe operation on display commands",
+			"show bgp peer history | limit peer <peer>",
+		)
+		return plugin.OperatorErrorResponse(fault), fault
 	}
-	peers, errResp, err := filterPeersByArgs(ctx, args)
+	selectors := peerLimitSelectors(validated)
+	if len(selectors) == 0 {
+		fault := opererr.New(
+			"no peer specified",
+			"show bgp peer history displays FSM transitions for one peer",
+			"show bgp peer history | limit peer <peer>",
+		)
+		return plugin.OperatorErrorResponse(fault), fault
+	}
+	peers, errResp, err := filterPeersByLimit(ctx, selectors)
 	if errResp != nil {
 		return errResp, err
 	}
 	if len(peers) == 0 {
-		return &plugin.Response{Status: plugin.StatusError, Error: "peer not found"}, nil
+		fault := opererr.New(
+			"peer not found",
+			"no configured BGP peer matched the selector",
+			cmdBgpPeer,
+		)
+		return plugin.OperatorErrorResponse(fault), fault
+	}
+	if len(peers) > 1 {
+		fault := opererr.New(
+			"selector matches multiple peers",
+			"show bgp peer history displays FSM transitions for one peer; narrow the selector",
+			"show bgp peer history | limit peer <peer>",
+		)
+		return plugin.OperatorErrorResponse(fault), fault
 	}
 	hp, ok := ctx.Reactor().(plugin.FSMHistoryProvider)
 	if !ok || hp == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: "FSM history not available"}, nil
+		fault := opererr.New(
+			"FSM history not available",
+			"the running BGP reactor does not expose per-peer FSM history",
+			"show status",
+		)
+		return plugin.OperatorErrorResponse(fault), fault
 	}
 	addr := peers[0].Address.String()
 	transitions := hp.PeerFSMHistory(addr)

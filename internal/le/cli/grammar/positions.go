@@ -16,7 +16,6 @@ type legacyPosition struct {
 // argument and keyword. Removing a conflicting branch removes its debt.
 var legacyPositionKeywords = map[legacyPosition][]string{
 	{"request config artifact", "artifact"}: {"bytes", "repair", "system", "text", "upload"},
-	{"show bgp peer", "selector"}:           {"list"},
 	{"show capture", "count"}:               {"interface", "raw"},
 	{"show capture", "peer"}:                {"interface", "raw"},
 	{"show capture", "tunnel-id"}:           {"interface", "raw"},

@@ -1,0 +1,98 @@
+# Test: bare `show bgp peer` returns lightweight rows for every configured peer.
+#
+# The one question: when an operator runs bare `show bgp peer` against a live
+# daemon with three configured peers, does the daemon answer lightweight rows
+# for every configured peer without gathering or serializing detail-only keys?
+# Unit tests prove the handler in isolation; only a live daemon over SSH proves
+# the merged YANG path, dispatcher, and rendering pipeline serve bare
+# `show bgp peer` end to end.
+#
+# VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-2, User Story 1.
+# PREVENTS: bare `show bgp peer` failing as a grouping container, dropping peers,
+#   or paying full detail serialization cost on the lightweight path.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze_test_bgp_port:value=$PORT2
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=peers.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	session {
+		asn { local 65000; }
+	}
+	peer edge1 {
+		connection {
+			remote { ip 192.0.2.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65001; } }
+	}
+	peer core2 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65002; } }
+	}
+	peer transit3 {
+		connection {
+			remote { ip 192.0.2.3; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65003; } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
+
+# Bare `show bgp peer` answers every configured peer in default text output.
+cmd=foreground:seq=3:exec=ze cli -c "show bgp peer":exit=0
+expect=stdout:contains=edge1
+expect=stdout:contains=core2
+expect=stdout:contains=transit3
+expect=stdout:contains=192.0.2.1
+expect=stdout:contains=192.0.2.2
+expect=stdout:contains=192.0.2.3
+
+# Structured JSON output carries all 3 peers and omits detail-only keys.
+cmd=foreground:seq=4:exec=ze cli -c "show bgp peer | json":exit=0
+expect=stdout:contains=192.0.2.1
+expect=stdout:contains=192.0.2.2
+expect=stdout:contains=192.0.2.3
+expect=stdout:contains=edge1
+expect=stdout:contains=core2
+expect=stdout:contains=transit3
+reject=stdout:contains=connect-retry-counter
+reject=stdout:contains="messages"
+reject=stdout:contains="timer"
+
+cmd=stop:seq=5:name=daemon:signal=term

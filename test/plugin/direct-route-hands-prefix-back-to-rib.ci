@@ -137,19 +137,19 @@ cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerB
 cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=45s
 
 # 1. Wait until both peers are established and bgp-rib has sent 10.10.0.0/24 (MED 111) to peerB.
-command=show bgp peer peerA detail
+command=show bgp peer | limit peer peerA | extensive
 expect=output:matches=established:timeout=15
-command=show bgp peer peerB detail
+command=show bgp peer | limit peer peerB | extensive
 expect=output:matches=established:timeout=15
 command=show bgp rib best
 expect=output:contains="value":111:timeout=15
-command=show bgp peer peerB detail
+command=show bgp peer | limit peer peerB | extensive
 expect=output:contains="updates-sent":2:timeout=15
 
 # 2. Announce 10.10.0.0/24 directly to peerB (displacing RIB's route).
 command=send bgp 127.0.0.2 update text origin igp nhop 192.0.2.99 local-preference 100 nlri add 10.10.0.0/24
 expect=output:json=announced=1:timeout=5
-command=show bgp peer peerB detail
+command=show bgp peer | limit peer peerB | extensive
 expect=output:contains="updates-sent":3:timeout=15
 
 # 3. Trigger peerA to re-advertise 10.10.0.0/24 with MED 222; confirm RIB
@@ -158,21 +158,21 @@ command=send bgp 127.0.0.1 update text origin igp nhop 10.0.0.1 nlri add 192.0.2
 expect=output:json=announced=1:timeout=5
 command=show bgp rib best
 expect=output:contains="value":222:timeout=15
-command=show bgp peer peerB detail
+command=show bgp peer | limit peer peerB | extensive
 expect=output:contains="updates-sent":3:timeout=5
 
 # 4. Withdraw the direct route: reactor hands 10.10.0.0/24 back to bgp-rib,
 # sending MED 222 to peerB (updates-sent becomes 4) with no bare withdrawal.
 command=send bgp 127.0.0.2 update text nlri del 10.10.0.0/24
 expect=output:json=withdrawn=1:timeout=5
-command=show bgp peer peerB detail
+command=show bgp peer | limit peer peerB | extensive
 expect=output:contains="updates-sent":4:timeout=15
 
 # 5. Withdraw 10.10.0.0/24 directly a second time (now held by RIB, not direct):
 # held back with route.ErrWithdrawHeldForRIB warning; peerB updates-sent stays 4.
 command=send bgp 127.0.0.2 update text nlri del 10.10.0.0/24
 expect=output:contains=withdrawal held back because the RIB's selected route holds this prefix on the peer:timeout=5
-command=show bgp peer peerB detail
+command=show bgp peer | limit peer peerB | extensive
 expect=output:contains="updates-sent":4:timeout=5
 
 expect=exit:code=0

@@ -80,7 +80,7 @@ bgp {
 EOF_CONF
 
 tmpfs=session-editor-toggle.script:terminator=EOF_SCRIPT
-cli show bgp peer list
+cli show bgp peer
 has peer2
 cli show bgp
 has 1.2.3.4
@@ -96,7 +96,7 @@ send show | changes
 wait 2 pending changes
 send commit now
 wait Session committed:
-cli show bgp peer list
+cli show bgp peer
 lacks peer2
 has peer1
 cli show bgp
@@ -111,7 +111,7 @@ send show | changes
 wait 2 pending changes
 send commit now
 wait Session committed:
-cli show bgp peer list
+cli show bgp peer
 has peer2
 cli show bgp
 has 1.2.3.4

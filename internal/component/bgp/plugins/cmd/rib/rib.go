@@ -69,8 +69,8 @@ const (
 // reporting it.
 //
 // The pipe filter names in registerPipeFilters are a different vocabulary and
-// stay literal: a filter name is what an OPERATOR types, and `| peer` reaching
-// the "peer" field is the bgp-rib pipeline's business, not this file's.
+// stay literal: a filter name is what an OPERATOR types, and `| limit peer`
+// reaching the "peer" field is the bgp-rib pipeline's business, not this file's.
 const (
 	fieldPeer        = "peer"
 	fieldDirection   = "direction"
@@ -92,7 +92,7 @@ func init() {
 		// Read-only commands (exposed via "ze show")
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-status", Handler: forwardRibStatus, PluginCommand: cmdRibStatus},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-routes", Handler: forwardRibRoutes, PluginCommand: cmdRibShow},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-rib", Handler: forwardRibRoutes, PluginCommand: cmdRibShow, RequiresSelector: true},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-rib", Handler: forwardRibRoutes, PluginCommand: cmdRibShow},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-best", Handler: forwardRibBest, PluginCommand: cmdRibBest},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-best-status", Handler: forwardRibBestStatus, PluginCommand: cmdRibBestStatus},
 		// Write commands (never under "ze show")
@@ -145,7 +145,7 @@ func registerPipeFilters() {
 	// Scalar-result commands: an EMPTY filter set, not an absent one. Filter
 	// lookup is longest-prefix (command.commandMatchesPrefix), so without this
 	// they would inherit cmdRibShow's route filters via the "show bgp rib"
-	// prefix and offer `| peer`, `| histogram`, `| graph` on output that
+	// prefix and offer `| limit`, `| histogram`, `| graph` on output that
 	// has no routes to filter. Registering empty overrides that inheritance.
 	command.RegisterPipeFilters([]string{cmdRibStatus, cmdRibBestStatus, cmdRibRPF})
 
@@ -210,11 +210,11 @@ func ribScopeFilters() []command.PipeFilter {
 }
 
 // ribAttributeFilters answers the selections every RIB reader runs over the
-// routes it reads: by peer, family, prefix, AS path, community, or a match
-// across the route's fields.
+// routes it reads: by peer (`| limit peer <sel>`), family, prefix, AS path,
+// community, or a match across the route's fields.
 func ribAttributeFilters() []command.PipeFilter {
 	return []command.PipeFilter{
-		{Name: "peer", Description: "Filter by peer", Argument: command.ArgText},
+		{Name: "limit", Description: "Narrow routes by peer selector", Argument: command.ArgText, Keys: []string{fieldPeer}},
 		{Name: "family", Description: "Filter by AFI/SAFI", Argument: command.ArgText},
 		{Name: "prefix", Description: "Filter by prefix", Argument: command.ArgText},
 		{Name: "path", Description: "Filter by AS path", Argument: command.ArgText},
@@ -365,7 +365,7 @@ func forwardRibStatus(ctx *pluginserver.CommandContext, validated command.Valida
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibStatus, args, ctx.PeerSelector())
 }
 
-// forwardRibRoutes forwards `show bgp rib` and `show bgp peer <selector> rib`
+// forwardRibRoutes forwards `show bgp rib` and `show bgp peer rib`
 // to the plugin's route read. The selection is not in the arguments: it is the
 // list of pipe operations the engine declared for the line, which Dispatch
 // puts on ctx beside validated (CommandContext.PipeOperations) and which

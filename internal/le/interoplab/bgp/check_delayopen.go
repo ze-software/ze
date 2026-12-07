@@ -201,7 +201,7 @@ func checkDelayOpenFRR(ctx context.Context, check *interoplab.CheckContext) (res
 			return err
 		}
 	}
-	command := zeCommand("show bgp peer list")
+	command := zeCommand("show bgp peer")
 	answer, err := check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	evidence["Ze native peers"] = answer
 	return err

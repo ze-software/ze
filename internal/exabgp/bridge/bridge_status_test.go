@@ -40,11 +40,30 @@ func TestStatusAnswersInJSONAsExaBGPDecides(t *testing.T) {
 	assert.True(t, StatusInJSON(APIVersionAuto, "status   json "))
 }
 
-// statusDetail is what `show bgp peer * detail` answers for two peers, cut to
+// statusDetail is what `show bgp peer | extensive` answers for two peers, cut to
 // the fields the status line reads.
 const statusDetail = `{"peers":{
  "192.0.2.9":{"remote-as":65002,"local-as":65001,"router-id":"10.0.0.1","state":"opensent","peer-state":"connecting"},
  "127.0.0.1":{"remote-as":65535,"local-as":65535,"router-id":"127.0.0.1","local-ip":"127.0.0.1","state":"established","peer-state":"established"}}}`
+
+// TestBridgeStatusUsesExtensive proves ExaBGP `status` dispatches the
+// post-conversion `show bgp peer | extensive` command and parses its peer
+// detail rows into ExaBGP status peers identically.
+//
+// VALIDATES: StatusPeerCommand is "show bgp peer | extensive" and StatusPeers
+// decodes its peer detail payload into ExaBGP neighbor names and FSM states.
+// PREVENTS: ExaBGP `status` dispatching the retired `show bgp peer * detail`
+// command after display selectors moved onto pipes.
+func TestBridgeStatusUsesExtensive(t *testing.T) {
+	assert.Equal(t, "show bgp peer | extensive", StatusPeerCommand)
+
+	peers, err := StatusPeers(json.RawMessage(statusDetail))
+	require.NoError(t, err)
+	assert.Equal(t, []StatusPeer{
+		{Name: "neighbor 127.0.0.1 local-ip 127.0.0.1 local-as 65535 peer-as 65535 router-id 127.0.0.1 family-allowed in-open", State: "ESTABLISHED"},
+		{Name: "neighbor 192.0.2.9 local-ip auto local-as 65001 peer-as 65002 router-id 10.0.0.1 family-allowed in-open", State: "OPENSENT"},
+	}, peers)
+}
 
 // TestStatusPeersNameEachPeerAsExaBGPDoes holds ExaBGP's peer key and state:
 // the key of reactor._peers is Neighbor.name() (src/exabgp/bgp/neighbor/neighbor.py,

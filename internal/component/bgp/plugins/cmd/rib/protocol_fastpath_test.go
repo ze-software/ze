@@ -87,14 +87,14 @@ func TestProtocolAndFastpathDispatchTheDeclaredValues(t *testing.T) {
 	}{
 		{
 			path:      "show bgp rib protocol",
-			input:     "show bgp rib protocol bmp | peer 192.0.2.1",
+			input:     "show bgp rib protocol bmp | limit peer 192.0.2.1",
 			args:      []string{},
 			selectors: map[string]string{"protocol": "bmp"},
 		},
 		{
 			path:    "show bgp rib protocol",
-			input:   "show bgp rib protocol bmp peer 192.0.2.1 count",
-			wantErr: "peer is a pipe operation of show bgp rib protocol, not an argument",
+			input:   "show bgp rib protocol bmp limit peer 192.0.2.1 count",
+			wantErr: "limit is a pipe operation of show bgp rib protocol, not an argument",
 		},
 		{
 			path:    "show bgp rib protocol",

@@ -148,7 +148,7 @@ func peerRows03(ctx context.Context, p *sdk.Plugin, selector string) (map[string
 	if selector == "" {
 		selector = "*"
 	}
-	command := "show bgp peer " + selector + " detail"
+	command := "show bgp peer | limit peer " + selector + " | extensive"
 	value, err := done03(ctx, p, command)
 	if err != nil {
 		return nil, err

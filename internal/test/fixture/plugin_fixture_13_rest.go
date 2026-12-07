@@ -299,7 +299,7 @@ func (r restLifecycle13) commit(ctx context.Context, sid, label string) error {
 }
 
 func peerState13(ctx context.Context, plugin *sdk.Plugin, address string) (string, bool) {
-	result := command13(ctx, plugin, "show bgp peer * detail")
+	result := command13(ctx, plugin, "show bgp peer | extensive")
 	if !done13(result) {
 		return "", false
 	}
@@ -356,7 +356,7 @@ func restPeerLifecycle13(ctx context.Context, args []string) error {
 		beta, betaPresent := waitPeerPresent13(ctx, plugin, "127.0.0.2")
 		alpha, alphaPresent := waitPeerPresent13(ctx, plugin, "127.0.0.1")
 		if !betaPresent || !alphaPresent {
-			snapshot := command13(ctx, plugin, "show bgp peer * detail")
+			snapshot := command13(ctx, plugin, "show bgp peer | extensive")
 			running, _ := driver.request(ctx, http.MethodGet, "/config/running", nil)
 			return fmt.Errorf("after add: alpha present=%v beta present=%v peers=%s running=%v", alphaPresent, betaPresent, snapshot.text(), running)
 		}

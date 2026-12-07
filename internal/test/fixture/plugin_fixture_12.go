@@ -259,7 +259,7 @@ func p12NumberAtLeast(value any, minimum int) bool {
 }
 
 func p12PeerRows(ctx context.Context, plugin *sdk.Plugin, selector string) map[string]any {
-	status, data, err := p12DispatchObject(ctx, plugin, "show bgp peer "+selector+" detail")
+	status, data, err := p12DispatchObject(ctx, plugin, "show bgp peer | limit peer "+selector+" | extensive")
 	if err != nil || status != statusDone {
 		return nil
 	}

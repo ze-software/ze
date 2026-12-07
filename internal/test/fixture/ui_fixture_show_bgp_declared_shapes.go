@@ -276,7 +276,7 @@ system {
 		{"show bgp rib best status | count", pipeCount, shapeOneDocument},
 		{"show bgp rib rpf | count", pipeCount, shapeOneDocument},
 		{"show bgp irr check | first 1", pipeFirst, shapeOneDocument},
-		{"show bgp peer list | resolve", pipeResolve, shapeIPAddress},
+		{"show bgp update-delay | resolve", pipeResolve, shapeIPAddress},
 		{"show bgp peer history | resolve", pipeResolve, shapeIPAddress},
 		{"show bgp irr | resolve", pipeResolve, shapeIPAddress},
 	}

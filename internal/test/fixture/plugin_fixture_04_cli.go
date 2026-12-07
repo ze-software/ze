@@ -335,7 +335,7 @@ func runCommandPeer04(ctx context.Context, p *sdk.Plugin) error {
 	if err := waitPeerEOR04(ctx, p); err != nil {
 		return err
 	}
-	data, err := requireDone04(ctx, p, "show bgp peer list")
+	data, err := requireDone04(ctx, p, "show bgp peer")
 	if err != nil {
 		return err
 	}

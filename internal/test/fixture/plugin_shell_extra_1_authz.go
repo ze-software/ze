@@ -40,7 +40,7 @@ func extra1AuthzAllow(ctx context.Context, args []string) error {
 		profile restricted {
 			run {
 				default-action deny;
-				entry 10 { action allow; match "show bgp peer list"; }
+				entry 10 { action allow; match "show bgp peer"; }
 				entry 20 { action allow; match "show bgp"; }
 			}
 			edit { default-action deny; }
@@ -55,14 +55,14 @@ func extra1AuthzAllow(ctx context.Context, args []string) error {
 	if err := extra1Wait(ctx, 500*time.Millisecond); err != nil {
 		return err
 	}
-	if err := extra1RequireCommand(port, "admin", "testpass", "show bgp peer list"); err != nil {
-		return fmt.Errorf("admin should be allowed to run show bgp peer list: %w", err)
+	if err := extra1RequireCommand(port, "admin", "testpass", "show bgp peer"); err != nil {
+		return fmt.Errorf("admin should be allowed to run show bgp peer: %w", err)
 	}
-	fmt.Fprintln(os.Stderr, "OK: admin allowed show bgp peer list")
-	if err := extra1RequireCommand(port, "operator", "oppass", "show bgp peer list"); err != nil {
-		return fmt.Errorf("operator should be allowed to run show bgp peer list: %w", err)
+	fmt.Fprintln(os.Stderr, "OK: admin allowed show bgp peer")
+	if err := extra1RequireCommand(port, "operator", "oppass", "show bgp peer"); err != nil {
+		return fmt.Errorf("operator should be allowed to run show bgp peer: %w", err)
 	}
-	fmt.Fprintln(os.Stderr, "OK: operator allowed show bgp peer list (entry match)")
+	fmt.Fprintln(os.Stderr, "OK: operator allowed show bgp peer (entry match)")
 	if err := extra1RequireCommand(port, "operator", "oppass", "show bgp"); err != nil {
 		return fmt.Errorf("operator should be allowed to run show bgp: %w", err)
 	}
@@ -83,7 +83,7 @@ func extra1AuthzDefault(ctx context.Context, args []string) error {
 		user unknown { password %q; }
 	`, extra1OperatorHash, extra1AdminHash)
 	profiles := `profile restricted {
-		run { default-action deny; entry 10 { action allow; match "show bgp peer list"; } }
+		run { default-action deny; entry 10 { action allow; match "show bgp peer"; } }
 		edit { default-action deny; }
 	}`
 	daemon, port, err := extra1RunDaemon(ctx, "authz-default.conf", extra1AuthzBase(users, profiles), nil)
@@ -115,7 +115,7 @@ func extra1AuthzDeny(ctx context.Context, args []string) error {
 	}
 	users := fmt.Sprintf(`user operator { password %q; profile [ restricted ]; }`, extra1OperatorHash)
 	profiles := `profile restricted {
-		run { default-action deny; entry 10 { action allow; match "show bgp peer list"; } }
+		run { default-action deny; entry 10 { action allow; match "show bgp peer"; } }
 		edit { default-action deny; }
 	}`
 	daemon, port, err := extra1RunDaemon(ctx, "authz-deny.conf", extra1AuthzBase(users, profiles), nil)

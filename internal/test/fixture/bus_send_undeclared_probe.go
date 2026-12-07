@@ -22,7 +22,7 @@ const (
 )
 
 // busSendUndeclaredProbeDriver implements S20 (bus-send-undeclared-refused.ci).
-// It declares ONLY cli:show bgp peer, then dispatches show bgp peer list
+// It declares ONLY cli:show bgp peer, then dispatches show bgp peer
 // (must succeed), clear bgp rib in * (must be refused as undeclared),
 // route-install (must be refused as undeclared), and emit-event of bgp:state
 // (must be refused as undeclared). It writes doneMarker once all four checks
@@ -71,7 +71,7 @@ func busSendUndeclaredProbeDriver(ctx context.Context, args []string) error {
 		if err := busWriteAtomicFile(doneMarker, "ok\n"); err != nil {
 			return err
 		}
-		_, err = fmt.Fprintln(os.Stderr, "OK: show bgp peer list succeeded and 3 undeclared sends were refused")
+		_, err = fmt.Fprintln(os.Stderr, "OK: show bgp peer succeeded and 3 undeclared sends were refused")
 		return err
 	})
 }

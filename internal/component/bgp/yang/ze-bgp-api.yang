@@ -11,7 +11,7 @@ module ze-bgp-api {
          and event subscriptions. Notifications for BGP events.";
 
     revision 2026-12-06 {
-        description "Remove peer-show-capabilities and peer-show-statistics RPCs; capabilities and statistics are pipe operations on overview, overview-family, and peer-show.";
+        description "Remove peer-show, peer-show-capabilities, and peer-show-statistics RPCs; detail, capabilities, and statistics are pipe operations on overview, overview-family, and peer-list.";
     }
 
     revision 2026-12-03 {
@@ -253,30 +253,6 @@ selector every configured peer is listed.";
             list peer {
                 description "The rows carry the peer-info fields, including the session FSM state,
 peer lifecycle and current reason.";
-                ze:help "One row for each peer the selector matched.";
-                uses zt:peer-info;
-            }
-        }
-    }
-
-    rpc peer-show {
-        description "The rows carry the same peer-info fields peer-list answers. Those are the
-address, the name, the group, the two ASNs, the session FSM state, the peer
-lifecycle, the current reason, the router ID, the three timers, and the uptime.
-The selector is optional here, as it is for peer-list.";
-        ze:help "Show detailed peer information.";
-        input {
-            leaf selector {
-                type zt:peer-selector;
-                description "A peer address, a peer name, '*', or a comma-separated list of them. With no
-selector every configured peer is shown.";
-                ze:help "Peer filter";
-            }
-        }
-        output {
-            list peer {
-                description "The rows carry the same peer-info fields peer-list answers, so the two RPCs
-differ in their summary and not in their shape.";
                 ze:help "One row for each peer the selector matched.";
                 uses zt:peer-info;
             }

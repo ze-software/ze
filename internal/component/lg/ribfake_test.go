@@ -83,9 +83,9 @@ var fakeScopeAnswers = map[string]map[string]string{
 // The pipe operations parsePipelineOperations and parseBestPipelineOperations
 // accept (rib_pipeline.go: scopeKeywords, filterKeywords, terminalKeywords,
 // and bestTerminalReason in rib_pipeline_best.go). The three source
-// selectors, `peer`, `covering` and `exact`, are not in filterKeywords: the
-// plugin reads each one by name, and so does fakeRIBPipeline. The `json` word
-// is not a RIB terminal: `| json` is the engine's format.
+// selectors, `limit peer`, `covering` and `exact`, are not in filterKeywords:
+// the plugin reads each one by name, and so does fakeRIBPipeline. The `json`
+// word is not a RIB terminal: `| json` is the engine's format.
 var (
 	fakeRIBScopes    = map[string]bool{"advertised": true, "sent": true, "received": true, "sent-received": true}
 	fakeRIBFilters   = map[string]bool{"path": true, "aspath": true, "prefix": true, "community": true, "family": true, "match": true, "first": true, "last": true}
@@ -105,8 +105,8 @@ type fakeRIBOperation struct {
 // ignored, which a test cannot mistake for a result, because the fixed rows
 // carry only one prefix per direction.
 const (
-	// fakeRIBPeer selects the peers, and the fake reads only its value.
-	fakeRIBPeer = "peer"
+	// fakeRIBLimit selects the peers via `limit peer <sel>`, and the fake reads only its key/value.
+	fakeRIBLimit = "limit"
 	// fakeRIBCovering keeps the rows whose prefix contains one address, the
 	// most specific first within each peer.
 	fakeRIBCovering = "covering"
@@ -293,7 +293,7 @@ func fakeRIBPipeline(operations []fakeRIBOperation, best bool) (fakeRIBQuery, st
 					"it reads received routes, so use show bgp rib | received | exact <prefix>"
 			}
 		}
-		known := keyword == fakeRIBPeer || fakeRIBFilters[keyword]
+		known := keyword == fakeRIBLimit || fakeRIBFilters[keyword]
 		if !best {
 			known = known || keyword == fakeRIBCovering || keyword == fakeRIBExact
 		}
@@ -323,12 +323,12 @@ func fakeRIBPipeline(operations []fakeRIBOperation, best bool) (fakeRIBQuery, st
 func fakeRIBFilter(query *fakeRIBQuery, operation fakeRIBOperation, peerSelected *bool) string {
 	keyword := operation.name
 	switch keyword {
-	case fakeRIBPeer:
+	case fakeRIBLimit:
 		if *peerSelected {
-			return "duplicate peer filter"
+			return "duplicate limit peer filter"
 		}
-		if _, refusal := fakeRIBValue(operation, "peer requires a value"); refusal != "" {
-			return refusal
+		if len(operation.args) != 2 || operation.args[0] != "peer" || operation.args[1] == "" {
+			return "limit requires peer <selector>"
 		}
 		*peerSelected = true
 	case fakeRIBCovering:

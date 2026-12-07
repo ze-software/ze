@@ -97,7 +97,7 @@ func TestUsageRendersTheDeclaredValues(t *testing.T) {
 		// `filter` and `update` each declare a leaf of their own name, so the
 		// line reads the leaf rather than the container, and `update` states
 		// its value with no brackets because the group is required.
-		{"show policy test peer", "show policy test peer <selector> <import|export> [filter <name>] update <hex> [route-kind <learned|local>] [source-asn4 <true|false>]"},
+		{"show policy test", "show policy test <import|export> [filter <name>] update <hex> [route-kind <learned|local>] [source-asn4 <true|false>]"},
 		{"show metrics name", "show metrics name <name> [label <key> <value> ...]"},
 
 		// The four rendering rules this phase added, on the commands that
@@ -115,10 +115,10 @@ func TestUsageRendersTheDeclaredValues(t *testing.T) {
 				"[scope <link|area|as>] [hex <body> ...] [withdraw] " +
 				"[address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]",
 		},
-		{"show policy chain peer", "show policy chain peer <selector> [import|export]"},
-		// The direction is a pipe operation of the command, not a modifier
-		// group of the model, so the usage line stops at the subject (D-9).
-		{"show bgp peer rib", "show bgp peer <selector> rib"},
+		{"show policy chain", "show policy chain [import|export]"},
+		// The direction and peer filter are pipe operations of the command, not modifier
+		// groups of the model, so the usage line stops at the subject (D-9).
+		{"show bgp peer rib", "show bgp peer rib"},
 		// Whole-form alternation: each output form is its own command, so the
 		// line an operator reads names the form rather than an alternation the
 		// parent's description used to spell. The algorithm is a closed set the
@@ -180,14 +180,13 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			// <hex>` was accepted with `export` read as a filter NAME, and only
 			// survived because the handler re-parses the raw tokens. Binding
 			// `export` to direction rather than to filter is what this asserts.
-			path:  "show policy test peer",
-			input: "show policy test peer receiver-peer export filter STRIP update 0xffff",
-			// The whole tail reaches the handler, selector included, because
-			// parsePolicyTestArgs reads it itself. The declared leaves exist so
-			// command.ValidateArgs can PLACE each token, not so it can consume
-			// them: what matters is that `export` is placed on the direction
-			// enum rather than offered to the filter string.
-			args: []string{"receiver-peer", "export", "filter", "STRIP", "update", "0xffff"},
+			path:  "show policy test",
+			input: "show policy test export filter STRIP update 0xffff",
+			// The whole tail reaches the handler because parsePolicyTestArgs reads
+			// it itself. The declared leaves exist so command.ValidateArgs can PLACE
+			// each token, not so it can consume them: what matters is that `export`
+			// is placed on the direction enum rather than offered to the filter string.
+			args: []string{"export", "filter", "STRIP", "update", "0xffff"},
 		},
 		{
 			path:      "create interface unit",
@@ -326,14 +325,14 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			selectors:        map[string]string{"selector": "edge1"},
 		},
 		{
-			path:  "show policy chain peer",
-			input: "show policy chain peer edge1 import",
-			args:  []string{"edge1", "import"},
+			path:  "show policy chain",
+			input: "show policy chain import",
+			args:  []string{"import"},
 		},
 		{
-			path:  "show policy test peer",
-			input: "show policy test peer edge1 import filter my-filter update ffffffffffffffffffffffffffffffff00132 source-asn4 false",
-			args:  []string{"edge1", "import", "filter", "my-filter", "update", "ffffffffffffffffffffffffffffffff00132", "source-asn4", "false"},
+			path:  "show policy test",
+			input: "show policy test import filter my-filter update ffffffffffffffffffffffffffffffff00132 source-asn4 false",
+			args:  []string{"import", "filter", "my-filter", "update", "ffffffffffffffffffffffffffffffff00132", "source-asn4", "false"},
 		},
 		// The seventeen commands whose value the operator types between the
 		// container that names the object and the action. The leaf moved onto
@@ -398,17 +397,14 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			selectors: map[string]string{"selector": "edge1"},
 		},
 		{
-			path:      "show bgp peer detail",
-			input:     "show bgp peer edge1 detail",
-			args:      []string{},
-			selectors: map[string]string{"selector": "edge1"},
+			path:  "show bgp peer",
+			input: "show bgp peer",
+			args:  []string{},
 		},
 		{
-			path:             "show bgp peer history",
-			input:            "show bgp peer edge1 history",
-			requiresSelector: true,
-			args:             []string{},
-			selectors:        map[string]string{"selector": "edge1"},
+			path:  "show bgp peer history",
+			input: "show bgp peer history",
+			args:  []string{},
 		},
 		{
 			path:             "update bgp peer prefix",
@@ -503,10 +499,10 @@ func TestModifierGroupsLeaveDispatchUntouched(t *testing.T) {
 			args:  []string{"scope", "area", "type", "0x2009", "id", "3", "hex", "ab", "withdraw"},
 		},
 		{
-			path:       "show policy chain peer",
-			input:      "show policy chain peer edge1 export",
-			args:       []string{"edge1", "export"},
-			ownArgDefs: 1,
+			path:       "show policy chain",
+			input:      "show policy chain export",
+			args:       []string{"export"},
+			ownArgDefs: 0,
 		},
 		{
 			path:       "show pki certificate name fingerprint",
@@ -711,7 +707,7 @@ func TestCommandsThatTakeNoInheritedValueKeepTheirBareForm(t *testing.T) {
 	require.NoError(t, err)
 	argDefs := yang.PathToArgDefs(loader)
 
-	for _, path := range []string{"show bgp peer list"} {
+	for _, path := range []string{"show bgp peer", "show bgp peer history", "show bgp peer rib"} {
 		t.Run(path, func(t *testing.T) {
 			assert.Empty(t, argDefs[path], "the container's leaf reached a command that takes none")
 

@@ -128,7 +128,7 @@ func HelpResponse(ctx *CommandContext) (*plugin.Response, error) {
 			"request reboot - Gracefully shutdown then reboot the system",
 			"request halt - Dump goroutine stacks and terminate",
 			"show status - Show process status",
-			"show bgp peer list - List peers (brief)",
+			"show bgp peer - List peers (brief)",
 			"show bgp - BGP summary table",
 			"system help - Show available commands",
 			"system version software - Show ze version",

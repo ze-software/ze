@@ -1244,7 +1244,7 @@ var handcraftedTools = []map[string]any{
 			schemaKeyProperties: map[string]any{
 				elicitFieldCommand: map[string]any{
 					schemaKeyType:        elicitTypeString,
-					schemaKeyDescription: "The ze command to execute (e.g., 'show bgp peer list', 'show bgp').",
+					schemaKeyDescription: "The ze command to execute (e.g., 'show bgp peer', 'show bgp').",
 				},
 			},
 		},

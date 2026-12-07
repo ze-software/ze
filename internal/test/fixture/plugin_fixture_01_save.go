@@ -109,7 +109,7 @@ func plugin01SaveDeletesAPeer(ctx context.Context, plugin *sdk.Plugin) error {
 		return err
 	}
 	if !Poll(ctx, 40, plugin01PollDelay, func() bool {
-		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp peer list")
+		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp peer")
 		if err != nil || status != rpc.StatusDone {
 			return false
 		}
@@ -200,11 +200,11 @@ func plugin01SaveSurvivesAReload(ctx context.Context, plugin *sdk.Plugin) error 
 
 	// The NAME is what proves the reload read the file. Before it, the created
 	// peer has none: a command builds a peer that carries no name of its own,
-	// and `show bgp peer list` keys its rows by address either way. The name
+	// and `show bgp peer` keys its rows by address either way. The name
 	// the save wrote reaches the running peer only by being loaded from the
 	// file, so this poll cannot pass on the state that was already there.
 	if !Poll(ctx, 40, plugin01PollDelay, func() bool {
-		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp peer list")
+		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp peer")
 		if err != nil || status != rpc.StatusDone {
 			return false
 		}
@@ -228,7 +228,7 @@ func plugin01SaveSurvivesAReload(ctx context.Context, plugin *sdk.Plugin) error 
 func plugin01SavedFileStarts(ctx context.Context, plugin *sdk.Plugin) error {
 	var rows map[string]any
 	if !Poll(ctx, 80, plugin01PollDelay, func() bool {
-		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp peer list")
+		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp peer")
 		if err != nil || status != rpc.StatusDone {
 			return false
 		}

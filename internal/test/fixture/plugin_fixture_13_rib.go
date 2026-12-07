@@ -72,9 +72,9 @@ func bgpASNotation13(ctx context.Context, args []string) error {
 		// beside the decimal form rather than instead of it is not a notation.
 		a.notContains("show", show, "65546")
 		// A second display surface, so the leaf is proven to reach more than one
-		// row builder. `show bgp peer <ip> detail` writes remote-as and
+		// row builder. `show bgp peer | limit peer <ip> | extensive` writes remote-as and
 		// local-as through a different producer (peer.go).
-		detail := command13(ctx, plugin, "show bgp peer 127.0.0.1 detail")
+		detail := command13(ctx, plugin, "show bgp peer | limit peer 127.0.0.1 | extensive")
 		a.status("detail", detail)
 		a.contains("detail", detail, `"remote-as":"1.10"`)
 		a.notContains("detail", detail, `"remote-as":65546`)
@@ -652,7 +652,7 @@ func ribInjectRFC5549(ctx context.Context, args []string) error {
 			return err
 		}
 		var state string
-		result := pollCommand13(ctx, plugin, "show bgp peer peer1 detail", 60, 250*time.Millisecond, func(result commandResult13) bool {
+		result := pollCommand13(ctx, plugin, "show bgp peer | limit peer peer1 | extensive", 60, 250*time.Millisecond, func(result commandResult13) bool {
 			value, ok := peerField13(result, fieldPeerState)
 			state, _ = value.(string)
 			return ok && state != "" && state != stateEstablished

@@ -20,7 +20,11 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-const helperUsage = "usage: le test interop-bgp <process|speaker|bmp-collector|exabgp-api|exabgp-server> ..."
+const (
+	helperUsage       = "usage: le test interop-bgp <process|speaker|bmp-collector|exabgp-api|exabgp-server> ..."
+	bgpUpdateMessage  = "bgp:update"
+	frrShowBGPIPv6VPN = "show bgp ipv6 vpn"
+)
 
 // Helper runs the compiled personalities used by test/interop scenarios.
 func Helper(args []string) int {
@@ -94,7 +98,7 @@ func runProcessHelper(args []string) error {
 	})
 	runErr := plugin.Run(ctx, &sdk.Registration{
 		Sends: []rpc.MessageSendDecl{
-			{Message: "bgp:update"},
+			{Message: bgpUpdateMessage},
 			{Message: "cli:show bgp peer"},
 			{Message: "cli:request quiesce"},
 			{Message: "cli:request shutdown"},
@@ -304,7 +308,7 @@ func runWireEditAnnouncements(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func peerDetail(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, error) {
-	status, data, err := plugin.DispatchCommand(ctx, "show bgp peer "+selector+" detail")
+	status, data, err := plugin.DispatchCommand(ctx, "show bgp peer | limit peer "+selector+" | extensive")
 	if err != nil {
 		return nil, err
 	}

@@ -406,7 +406,7 @@ var scenarioOperations = map[string][]operation{
 		{kind: opExec, peer: peerFRR, command: srv6IneligibleReexport},
 		// The FRR-side wait proves the route was exported before ze is asked
 		// about it, so an empty best table is never judged.
-		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show bgp ipv6 vpn"}, contains: []string{srv6IneligiblePrefix}, timeout: 60 * time.Second},
+		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowBGPIPv6VPN}, contains: []string{srv6IneligiblePrefix}, timeout: 60 * time.Second},
 		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib best"), contains: []string{srv6IneligibleFRRAddress}, timeout: 90 * time.Second},
 		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received"), contains: []string{srv6IneligibleInjectorAddress}, timeout: 60 * time.Second},
 		{
@@ -1134,7 +1134,7 @@ var scenarioOperations = map[string][]operation{
 		{kind: opWaitContains, peer: "ze", command: zeCommand(zeShowBFDSessions), contains: []string{bfdStateUpJSON}, timeout: 90 * time.Second},
 		{kind: opExec, peer: "ze", command: []string{"sh", "-c", "cp " + zeMountedReloadConfig + " " + zeRunningConfig}},
 		{kind: opSignal, peer: "ze", argument: signalHUP},
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp peer list"), contains: []string{peerStateEstablishedJSON}, timeout: 120 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp peer"), contains: []string{peerStateEstablishedJSON}, timeout: 120 * time.Second},
 		{kind: opRequireContains, peer: "ze", command: zeCommand(zeShowBFDSessions), contains: []string{bfdRefcountTwoJSON}},
 		{kind: opWaitLogFields, peer: peerSpeaker, timeout: 150 * time.Second, fields: map[string]string{
 			fieldResult: speakerResultPass, fieldEstablished: logValueYes, fieldBFDUp: logValueYes,
@@ -1155,7 +1155,7 @@ var scenarioOperations = map[string][]operation{
 		// Ze's own side of the same fact: a strict-mode peer whose neighbor
 		// never advertised capability 74 must reach ESTABLISHED, not sit in
 		// OPENSENT waiting for a BFD session the far end will never gate on.
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp peer list"), contains: []string{peerStateEstablishedJSON}, timeout: 60 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp peer"), contains: []string{peerStateEstablishedJSON}, timeout: 60 * time.Second},
 	},
 	"isis-redist-frr": {
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowISISNeighbor}, contains: []string{"Up"}, timeout: 60 * time.Second},

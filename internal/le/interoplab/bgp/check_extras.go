@@ -149,7 +149,7 @@ var scenarioExtras = map[string][]operation{
 		{kind: opRequireAbsent, peer: peerGoBGP, command: []string{cmdGoBGPPaths, gobgpAFIBGPLS, gobgpSAFIBGPLS}, absent: []string{bgplsReceivedNodeMalformed}, proof: []string{bgplsReceivedNodeControl, bgplsReceivedLinkControl, bgplsReceivedNodeSurvivor}},
 		{kind: opGoBGPSession, argument: zeLabAddress},
 		// RFC 9552 Section 8.2.2
-		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("show bgp peer " + gobgpLabAddress + " detail"), fields: map[string]string{zeFieldConnectionsEstablished: "1", zeFieldConnectionsDropped: "0"}},
+		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("show bgp peer | limit peer " + gobgpLabAddress + " | extensive"), fields: map[string]string{zeFieldConnectionsEstablished: "1", zeFieldConnectionsDropped: "0"}},
 	},
 	// RFC 9830 Section 5: A, B and the control C arrive well-formed; A beside
 	// a 13-octet NLRI is treat-as-withdraw, then B without attribute 23 is.
@@ -175,7 +175,7 @@ var scenarioExtras = map[string][]operation{
 		{kind: opRequireContains, peer: peerGoBGP, command: []string{cmdGoBGPPaths, gobgpAFIIPv4, gobgpSAFISRPolicy}, contains: []string{srPolicyReceivedControl}},
 		{kind: opGoBGPSession, argument: zeLabAddress},
 		// RFC 9830 Section 5
-		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("show bgp peer " + gobgpLabAddress + " detail"), fields: map[string]string{zeFieldConnectionsEstablished: "1", zeFieldConnectionsDropped: "0"}},
+		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("show bgp peer | limit peer " + gobgpLabAddress + " | extensive"), fields: map[string]string{zeFieldConnectionsEstablished: "1", zeFieldConnectionsDropped: "0"}},
 	},
 	scenarioFlowspecFRR: {
 		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowZeNeighborJSON}, contains: []string{"ipv4Flowspec", frrCapabilityNegotiated}},
@@ -245,7 +245,7 @@ var scenarioExtras = map[string][]operation{
 	},
 	"bgp-srv6-frr": {
 		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowZeNeighborJSON}, contains: []string{"ipv6Vpn", frrCapabilityNegotiated}},
-		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show bgp ipv6 vpn"}, contains: []string{"2001:db8:customer::/48"}, timeout: 30 * time.Second},
+		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowBGPIPv6VPN}, contains: []string{"2001:db8:customer::/48"}, timeout: 30 * time.Second},
 		{kind: opWaitJSONFields, peer: "ze", command: zeCommand("show bgp rib | count"), minimum: map[string]int{"count": 1}, timeout: 30 * time.Second},
 		{kind: opFRRSession, argument: zeLabAddress},
 	},

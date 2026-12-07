@@ -168,10 +168,10 @@ system {
 
 	// Each child is driven with every parent-only pipe name, because they are
 	// registered together and a repair that reaches one can miss the other.
-	// `show bgp peer list` declares no pipe filters so it refuses with
-	// "unknown pipe operator"; `show bgp peer <sel> detail` declares its own
-	// pipe filters (capabilities, session-facts, statistics) so it refuses
-	// parent aliases with "unknown pipe filter".
+	// `show bgp peer` declares its own pipe filters (limit, extensive,
+	// capabilities, session-facts, statistics) and refuses parent aliases
+	// (peers, summary) with "unknown pipe filter"; `show bgp peer history`
+	// declares only `limit` and refuses parent aliases and peer view pipes too.
 	children := []struct {
 		command        string
 		refusedPipes   []string
@@ -179,12 +179,12 @@ system {
 	}{
 		{
 			command:        cmdShowBGPPeerList,
-			refusedPipes:   []string{aliasPeers, aliasSummary, "capabilities", "statistics"},
-			expectedPhrase: "unknown pipe operator",
+			refusedPipes:   []string{aliasPeers, aliasSummary},
+			expectedPhrase: "unknown pipe filter",
 		},
 		{
-			command:        "show bgp peer 192.0.2.1 detail",
-			refusedPipes:   []string{aliasPeers, aliasSummary},
+			command:        "show bgp peer history | limit peer 192.0.2.1",
+			refusedPipes:   []string{aliasPeers, aliasSummary, "capabilities", "statistics"},
 			expectedPhrase: "unknown pipe filter",
 		},
 	}

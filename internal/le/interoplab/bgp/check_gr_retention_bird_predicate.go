@@ -32,7 +32,7 @@ var (
 	grRetentionAfterPrefixes   = []string{grRetentionPrefix1, grRetentionPrefix2}
 )
 
-// zeGRRetentionPeerDetail is the subset of Ze's `show bgp peer <address> detail`
+// zeGRRetentionPeerDetail is the subset of Ze's `show bgp peer | limit peer <address> | extensive`
 // JSON answer produced by handleBgpPeerDetail (cmd/peer/peer.go). Pointer fields
 // ensure missing counters fail closed instead of defaulting to zero.
 type zeGRRetentionPeerDetail struct {
@@ -77,7 +77,7 @@ type grRetentionPeerDetail struct {
 	grRestartTime         uint16
 }
 
-// decodeGRRetentionPeerDetail decodes Ze's `show bgp peer <address> detail`
+// decodeGRRetentionPeerDetail decodes Ze's `show bgp peer | limit peer <address> | extensive`
 // JSON answer and refuses any missing peer entry or omitted counter.
 func decodeGRRetentionPeerDetail(output, address string) (grRetentionPeerDetail, error) {
 	var document struct {

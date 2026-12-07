@@ -262,7 +262,7 @@ func TestDeviceTabsOfAHealthyDeviceAnswerTheirSections(t *testing.T) {
 		{tabDeviceInterfaces, []string{titleInterfaces, "eth0", "eth1", "eth2", "3 of 3 interfaces", deviceToolFormID}},
 		{tabDeviceRouting, []string{titlePeers, titleSummary, "OSPF", "transit-a", "hold timer expired"}},
 		{tabDeviceLogs, []string{"Recent", "Warnings", "Errors", "Following", "health report sent to the hub"}},
-		{tabDeviceConsole, []string{"data-terminal-url=\"" + consoleURL(edgeLon01) + "\"", testRelayProfile, "show bgp peer list"}},
+		{tabDeviceConsole, []string{"data-terminal-url=\"" + consoleURL(edgeLon01) + "\"", testRelayProfile, "show bgp peer"}},
 	} {
 		t.Run(tc.tab, func(t *testing.T) {
 			requireAll(t, getDevicePage(t, deviceTarget(edgeLon01, tc.tab)), tc.wanted...)

@@ -95,7 +95,7 @@ func ribReceivedText(ctx context.Context, p *sdk.Plugin) (string, error) {
 // everyPeerSentEndOfRIB answers whether want peers are listed and each has
 // received an End-of-RIB. A command that does not answer is not yet ready.
 func everyPeerSentEndOfRIB(ctx context.Context, p *sdk.Plugin, want int) bool {
-	status, data, err := dispatchMap11(ctx, p, "show bgp peer * detail")
+	status, data, err := dispatchMap11(ctx, p, "show bgp peer | extensive")
 	if err != nil || status != statusDone || data == nil {
 		return false
 	}

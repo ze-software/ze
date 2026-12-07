@@ -20,7 +20,7 @@
 # into an accept path without a visible edit.
 
 stdin=mcp:terminator=EOF_MCP
-probe tools/call {"name":"ze_execute","arguments":{"command":"show bgp peer list"},"requestState":"forgedZm9yZ2Vk"}
+probe tools/call {"name":"ze_execute","arguments":{"command":"show bgp peer"},"requestState":"forgedZm9yZ2Vk"}
 EOF_MCP
 
 stdin=ze-bgp:terminator=EOF_CONF

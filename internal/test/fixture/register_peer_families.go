@@ -40,7 +40,7 @@ func peerFamiliesShow(ctx context.Context, args []string) error {
 	if !known {
 		return fmt.Errorf("unsupported peer-families-show role %q", args[0])
 	}
-	return runPlugin13(ctx, "peer-families-show", nil, func(ctx context.Context, plugin *sdk.Plugin) error {
+	return runPlugin13(ctx, "peer-families-show", func(ctx context.Context, plugin *sdk.Plugin) error {
 		var families []any
 		var last any
 		found := Poll(ctx, 120, 250*time.Millisecond, func() bool {

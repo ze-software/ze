@@ -81,7 +81,7 @@ func checkPathsLimitBestPath(ctx context.Context, check *interoplab.CheckContext
 	if err := requireFRRPathsLimit(neighbor, zeAddress); err != nil {
 		return fail(3, err)
 	}
-	command := zeCommand("show bgp peer " + frrAddress + " detail | capabilities")
+	command := zeCommand("show bgp peer | limit peer " + frrAddress + " | capabilities")
 	negotiated, err := check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return fail(3, err)

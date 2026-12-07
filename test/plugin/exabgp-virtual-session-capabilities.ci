@@ -223,7 +223,7 @@ reject=stderr:pattern=panic
 cmd=foreground:seq=11:exec=le test fixture plugin/bus-wait-file edge1-cli.up:exit=0
 expect=stdout:contains=OK: marker file edge1-cli.up appeared
 
-cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show bgp peer edge1 detail | json" '"route-refresh": true':exit=0
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge1 | extensive | json" '"route-refresh": true':exit=0
 expect=stdout:contains=OK:
 
 cmd=stop:seq=13:name=daemon2:signal=term

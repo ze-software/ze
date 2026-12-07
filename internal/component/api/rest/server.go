@@ -514,7 +514,10 @@ func (s *RESTServer) handlePeerByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var tb textbuf.Buffer
-	result, execErr := s.engine.Execute(r.Context(), &api.ExecuteRequest{Caller: s.callerIdentity(r), Command: tb.Str("show bgp peer ").Str(name).Str(" detail").String()})
+	tb.Str("show bgp peer | limit peer ")
+	command.WriteInvocationValue(&tb, name)
+	tb.Str(" | extensive")
+	result, execErr := s.engine.Execute(r.Context(), &api.ExecuteRequest{Caller: s.callerIdentity(r), Command: tb.String()})
 	if errors.Is(execErr, api.ErrUnauthorized) {
 		writeError(w, http.StatusForbidden, result.Error)
 		return

@@ -74,13 +74,13 @@ cmd=background:seq=1:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=healt
 cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=oversized-peer
 cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=4:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp peer healthy detail | json" established '"eor-sent": 1':timeout=40s:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer healthy | extensive | json" established '"eor-sent": 1':timeout=40s:exit=0
 cmd=foreground:seq=6:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:pattern="code": ?"doctor-bgp-open-too-large"
 expect=stdout:contains=127.0.0.2
 expect=stdout:contains=4096
 cmd=foreground:seq=7:exec=le test fixture plugin/session-editor $PORT2 ze-bgp.conf correct.script:timeout=40s:exit=0
-cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp peer oversized detail | json" established '"eor-sent": 1':timeout=40s:exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer oversized | extensive | json" established '"eor-sent": 1':timeout=40s:exit=0
 cmd=foreground:seq=9:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="diagnostics"
 reject=stdout:contains=doctor-bgp-open-too-large

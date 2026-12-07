@@ -56,8 +56,8 @@ const (
 )
 
 // The route reads the looking glass sends bgp-rib. A route read takes its
-// selection as the pipe operations the plugin declares (a scope, `peer`, the
-// filters, one terminal), never as words on the command path: the plugin
+// selection as the pipe operations the plugin declares (a scope, `limit peer`,
+// the filters, one terminal), never as words on the command path: the plugin
 // refuses a word there (refuseRouteReadArguments,
 // internal/component/bgp/plugins/rib/rib_commands.go). With no scope
 // operation the plugin answers `sent-received`, its Adj-RIB-In and Adj-RIB-Out
@@ -76,9 +76,9 @@ const (
 	cmdRIBBestFamily = "show bgp rib best | family "
 	// cmdRIBBMPPeer reads the routes one BMP-monitored peer holds, its key
 	// written after this (monitoredPeer.RIBPeer, bgp/plugins/bmp/state.go).
-	cmdRIBBMPPeer = "show bgp rib protocol bmp | peer "
+	cmdRIBBMPPeer = "show bgp rib protocol bmp | limit peer "
 	// pipePeer selects the peer whose address is written after it.
-	pipePeer = " | peer "
+	pipePeer = " | limit peer "
 	// pipeCount and pipeHistogram are the terminals: each ends the line,
 	// because the plugin refuses an operation after a terminal.
 	pipeCount     = " | count"
@@ -204,7 +204,7 @@ func (s *LGServer) handleAPIProtocolsShort(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, transformProtocolsShort(zeData))
 }
 
-// serveRoutesForPeer runs "show bgp rib | received | peer <peer>" and writes the
+// serveRoutesForPeer runs "show bgp rib | received | limit peer <peer>" and writes the
 // birdwatcher routes envelope, applying pagination when the client requested
 // it. Shared by the protocol/{name} and peer/{peer} endpoints: peer/{peer}
 // passes its address through, protocol/{name} passes the address

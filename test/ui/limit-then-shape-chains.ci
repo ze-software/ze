@@ -1,0 +1,102 @@
+# Test: `show bgp peer | limit peer <sel>` chains with `| extensive`,
+#       `| capabilities`, `| statistics`, and residual `| json`, and refuses
+#       declared operations placed after a residual format operator.
+#
+# The one question: through the live daemon over SSH, do chained declared
+# narrowing and view operations compose cleanly with residual `| json` while
+# placing `| limit` after `| json` is refused naming the reordered command?
+# Unit tests prove partitioning; only a live daemon proves the SSH exec route
+# preserves full detail/view fields for the narrowed peer and surfaces the
+# reordering fix.
+#
+# VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-3, AC-4, User Story 3.
+# PREVENTS: chained `| limit` + `| extensive`/`| capabilities`/`| statistics`
+#   dropping detail fields, leaking other peers, or accepting out-of-order pipes.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze_test_bgp_port:value=$PORT2
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=peers.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	session {
+		asn { local 65000; }
+	}
+	peer edge1 {
+		connection {
+			remote { ip 192.0.2.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65001; } }
+	}
+	peer core2 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65002; } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
+
+# Narrowed extensive detail formatted as JSON includes full detail fields for edge1 alone.
+cmd=foreground:seq=3:exec=ze cli -c "show bgp peer | limit peer edge1 | extensive | json":exit=0
+expect=stdout:contains=192.0.2.1
+expect=stdout:contains=edge1
+expect=stdout:contains="local-as"
+expect=stdout:contains="router-id"
+expect=stdout:contains="timer"
+expect=stdout:contains="messages"
+expect=stdout:contains="capabilities"
+expect=stdout:contains="connect-retry-counter"
+reject=stdout:contains=192.0.2.2
+reject=stdout:contains=core2
+
+# Narrowed capabilities view returns only edge1.
+cmd=foreground:seq=4:exec=ze cli -c "show bgp peer | limit peer edge1 | capabilities | json":exit=0
+expect=stdout:contains=192.0.2.1
+expect=stdout:contains="negotiation-complete"
+reject=stdout:contains=192.0.2.2
+
+# Narrowed statistics view returns only edge1.
+cmd=foreground:seq=5:exec=ze cli -c "show bgp peer | limit peer edge1 | statistics | json":exit=0
+expect=stdout:contains=192.0.2.1
+expect=stdout:contains="updates-received"
+reject=stdout:contains=192.0.2.2
+
+# Declared operation after a residual format operator is refused naming the reordered command.
+cmd=foreground:seq=6:exec=ze cli -c "show bgp peer | json | limit peer edge1":exit=1
+expect=stderr:contains=show bgp peer | limit peer edge1 | json
+reject=stdout:contains=192.0.2.1
+
+cmd=stop:seq=7:name=daemon:signal=term

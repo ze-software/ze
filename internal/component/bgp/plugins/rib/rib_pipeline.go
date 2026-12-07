@@ -1343,6 +1343,8 @@ const (
 // names a route field uses that field's row key above, because the filter
 // selects on the field the output is keyed by.
 const (
+	// filterLimit is the keyed narrowing operation (`| limit peer <selector>`).
+	filterLimit = "limit"
 	// filterPath is the pipeline keyword for AS-path filtering.
 	filterPath          = "path"
 	filterASPath        = "aspath"
@@ -1736,11 +1738,11 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 			}
 			stages = append(stages, pipelineStage{kind: keyword, arg: value, terminal: true})
 			sawTerminal = true
-		case rowKeyPeer:
+		case filterLimit:
 			if selector != "" {
 				return "", "", nil, nil, "duplicate peer filter"
 			}
-			value, problem := operationValue(operation, "peer requires a value")
+			value, problem := parseLimitPeerOperation(operation)
 			if problem != "" {
 				return "", "", nil, nil, problem
 			}
@@ -1808,13 +1810,36 @@ func isShowTerminal(keyword string) bool {
 // `show bgp rib`: a word that takes a value and precedes the terminal.
 func isShowFilter(keyword string) bool {
 	switch keyword {
-	case rowKeyPeer, filterCovering, filterExact, terminalDetail:
+	case filterLimit, filterCovering, filterExact, terminalDetail:
 		return true
 	}
 	if isInspectionPolicy(keyword) {
 		return true
 	}
 	return filterKeywords[keyword]
+}
+
+// parseLimitPeerOperation reads a keyed `limit peer <selector>` pipe operation.
+// Both parsePipelineOperations and parseBestPipelineOperations call it so
+// `show bgp rib`, `show bgp peer rib`, `show bgp rib protocol`, and
+// `show bgp rib best` enforce one contract for `| limit`.
+func parseLimitPeerOperation(operation sdk.PipeOperation) (string, string) {
+	if len(operation.Args) < 2 {
+		return "", "limit requires a key and value, as in | limit peer <selector>"
+	}
+	if len(operation.Args) > 2 {
+		var tb textbuf.Buffer
+		return "", tb.Str(`limit takes a key and one value: quote a value that holds a space, as in | limit peer "`).
+			Str(strings.Join(operation.Args[1:], " ")).Str(`"`).String()
+	}
+	if !strings.EqualFold(operation.Args[0], rowKeyPeer) {
+		var tb textbuf.Buffer
+		return "", tb.Str("limit accepts only key peer, not ").Str(operation.Args[0]).String()
+	}
+	if operation.Args[1] == "" {
+		return "", "limit peer requires a value"
+	}
+	return operation.Args[1], ""
 }
 
 // filterStage builds the stage of one value-taking filter operation, after

@@ -34,8 +34,6 @@ func TestLinkedPeerGuardPaths(t *testing.T) {
 		"rib-clear-advertised": {"clear bgp rib advertised", "", ""},
 		"rib-clear-in":         {"clear bgp rib in", "", ""},
 		"rib-clear-out":        {"clear bgp rib out", "", ""},
-		"peer-history":         {"show bgp peer history", "peer", ""},
-		"peer-rib":             {"show bgp peer rib", "peer", ""},
 		"update-peer-prefix":   {"update bgp peer prefix", "peer", ""},
 		"peer-teardown":        {"request peer teardown", "peer", "cease-subcode 2"},
 		"peer-notify":          {"request peer notify", "peer", "code 6 subcode 2"},
@@ -75,10 +73,10 @@ func TestLinkedPeerGuardPaths(t *testing.T) {
 			return plugin.NewResponse(plugin.StatusDone, nil), nil
 		}
 	}
-	read := d.Lookup("show bgp peer detail")
+	read := d.Lookup("show bgp peer")
 	require.NotNil(t, read)
 	require.False(t, read.RequiresSelector)
-	require.Equal(t, "peer", linkedSelector(t, read.ArgDefs).Anchor())
+	require.Empty(t, read.ArgDefs)
 	seen := make(map[string]bool)
 	for _, reg := range pluginserver.AllBuiltinRPCs() {
 		if !reg.RequiresSelector {

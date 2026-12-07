@@ -399,7 +399,7 @@ func busAcmeAgentDriver(ctx context.Context, args []string) error {
 // by S13 (bus-no-arbitration.ci). It declares Receives: [bgp:update
 // (direction=received)] and Sends: [cli:show bgp peer], logs every received
 // event to logFile, and once an event contains needle dispatches
-// `show bgp peer list` and writes doneFile.
+// `show bgp peer` and writes doneFile.
 // Usage: plugin/bus-detector <log-file> <needle> <done-file>.
 func busDetectorDriver(ctx context.Context, args []string) error {
 	if len(args) != 3 {
@@ -444,7 +444,7 @@ func busDetectorDriver(ctx context.Context, args []string) error {
 			return err
 		}
 		var tb textbuf.Buffer
-		return tb.Str("OK: detector recorded ").Str(needle).Str(" and dispatched show bgp peer list\n").StdErr()
+		return tb.Str("OK: detector recorded ").Str(needle).Str(" and dispatched show bgp peer\n").StdErr()
 	})
 }
 

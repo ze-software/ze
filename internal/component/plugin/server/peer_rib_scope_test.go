@@ -43,18 +43,18 @@ func TestPeerRibRefusesScopeArgument(t *testing.T) {
 	d := pluginserver.NewDispatcher()
 	require.NoError(t, d.RegisterWithOptions(path, handler, "under test", pluginserver.RegisterOptions{ArgDefs: defs}))
 
-	_, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, "show bgp peer edge1 rib received")
+	_, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, "show bgp peer rib received")
 	require.Error(t, dispatchErr, "the scope typed as an argument was accepted")
 	assert.Contains(t, dispatchErr.Error(), "received is a pipe operation of "+path+", not an argument")
-	assert.Contains(t, dispatchErr.Error(), "\nfix: show bgp peer edge1 rib | received",
+	assert.Contains(t, dispatchErr.Error(), "\nfix: show bgp peer rib | received",
 		"the fix is not the typed line in the pipe form")
 	assert.False(t, called, "the handler ran on a refused argument")
 
-	// A selector holding a space is one word of the fix, quoted as typed.
-	_, quotedErr := d.Dispatch(&pluginserver.CommandContext{}, `show bgp peer "edge 1" rib received`)
-	require.Error(t, quotedErr, "the scope typed as an argument was accepted")
-	assert.Contains(t, quotedErr.Error(), "\nfix: show bgp peer \"edge 1\" rib | received",
-		"the fix split or dropped the quoted selector")
+	// A limit peer operation typed as an argument is refused naming the pipe form.
+	_, limitErr := d.Dispatch(&pluginserver.CommandContext{}, `show bgp peer rib limit peer "edge 1"`)
+	require.Error(t, limitErr, "limit typed as an argument was accepted")
+	assert.Contains(t, limitErr.Error(), "\nfix: show bgp peer rib | limit peer \"edge 1\"",
+		"the fix split or dropped the quoted limit peer argument")
 	assert.False(t, called, "the handler ran on a refused argument")
 }
 
@@ -74,15 +74,13 @@ func TestPeerRibHandsItsOperationsPastTheSelector(t *testing.T) {
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err)
 	defs := yang.PathToArgDefs(loader)[path]
-	require.NotEmpty(t, defs, "the model declares no selector for %s", path)
+	require.Empty(t, defs, "display command %s must declare no path selector", path)
 
 	var received []command.PipeOperation
-	var selector string
 	calls := 0
 	handler := func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		calls++
 		received = args.PipeOperations()
-		selector, _ = args.Value("selector")
 		// The RIB's count override answers {"count": N}, the generic's
 		// shape, which Dispatch checks (CheckOverrideAnswer); so does this one.
 		for _, operation := range received {
@@ -95,21 +93,24 @@ func TestPeerRibHandsItsOperationsPastTheSelector(t *testing.T) {
 	d := pluginserver.NewDispatcher()
 	require.NoError(t, d.RegisterWithOptions(path, handler, "under test", pluginserver.RegisterOptions{ArgDefs: defs}))
 
-	want := []command.PipeOperation{{Name: "received"}, {Name: "count"}}
 	for _, tc := range []struct {
 		line string
 		peer string
 	}{
-		{line: "show bgp peer edge1 rib | received | count", peer: "edge1"},
-		{line: `show bgp peer "edge 1" rib | received | count`, peer: "edge 1"},
+		{line: "show bgp peer rib | limit peer edge1 | received | count", peer: "edge1"},
+		{line: `show bgp peer rib | limit peer "edge 1" | received | count`, peer: "edge 1"},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
+			want := []command.PipeOperation{
+				{Name: "limit", Args: []string{"peer", tc.peer}},
+				{Name: "received"},
+				{Name: "count"},
+			}
 			before := calls
 			_, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, tc.line)
 			require.NoError(t, dispatchErr)
 			require.Equal(t, before+1, calls, "the handler did not run")
 			assert.Equal(t, want, received, "the handler's declared list")
-			assert.Equal(t, tc.peer, selector, "the selector the handler read")
 
 			local, problem := command.ReadLocalLine(tc.line, "")
 			require.Empty(t, problem, "the surface refused the chain")

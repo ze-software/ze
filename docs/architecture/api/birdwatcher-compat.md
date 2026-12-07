@@ -169,15 +169,15 @@ scope and MUST NOT rely on the default.
 
 | Surface | Scope | Command |
 |---------|-------|---------|
-| `routes/protocol/{name}`, `routes/peer/{peer}` | `received` | `show bgp rib \| received \| peer <address>` |
-| `routes/count/protocol/{name}` | `received` | `show bgp rib \| received \| peer <address> \| count` |
-| `routes/export/{name}` | `sent` | `show bgp rib \| sent \| peer <address>` |
+| `routes/protocol/{name}`, `routes/peer/{peer}` | `received` | `show bgp rib \| received \| limit peer <address>` |
+| `routes/count/protocol/{name}` | `received` | `show bgp rib \| received \| limit peer <address> \| count` |
+| `routes/export/{name}` | `sent` | `show bgp rib \| sent \| limit peer <address>` |
 | `routes/prefix`, `routes/search`, given a prefix with its length | `received` | `show bgp rib \| received \| exact <prefix>` |
 | `routes/prefix`, `routes/search`, given a bare address | `received` | `show bgp rib \| received \| covering <address>` |
 | `routes_received`, `routes_imported` (Section 5) | `received` | `route-counts.in` of `show bgp rib status` |
 | `routes_exported` (Section 5) | `sent` | `route-counts.out` of `show bgp rib status` |
-| UI peer page, its route rows, histogram and CSV download | `received` | `show bgp rib \| received \| peer <address>` |
-| UI peer page, sent count | `sent` | `show bgp rib \| sent \| peer <address> \| count` |
+| UI peer page, its route rows, histogram and CSV download | `received` | `show bgp rib \| received \| limit peer <address>` |
+| UI peer page, sent count | `sent` | `show bgp rib \| sent \| limit peer <address> \| count` |
 | UI search, its route detail (`/lg/route/detail`), `/lg/graph` | `received` | `show bgp rib \| received \| ...` |
 
 The UI peer page shows the received count and the sent count side by side. A
@@ -271,7 +271,7 @@ name, whose values are protocol objects.
 `protocols/bmp` keys each BMP-monitored peer by the `rib-peer` that
 `show bmp peers` reports, the key the RIB stores that peer's routes under.
 `routes/bmp/{name}` passes the name unchanged to
-`show bgp rib protocol bmp | peer <name>`, so every name `protocols/bmp` lists
+`show bgp rib protocol bmp | limit peer <name>`, so every name `protocols/bmp` lists
 is one `routes/bmp/{name}` answers for. The BMP plugin gives each monitored
 peer its own key, so two peers never share a name (`bmpCompositeKey`). A peer
 row is left out of `protocols/bmp` when it has no `rib-peer`, when an earlier
@@ -310,7 +310,7 @@ clients differ in which they read.
 If the selected NOTIFICATION could not be written, its text ends with
 ` (not sent)`. RFC 9384 Section 4 recommends reporting the BFD Down reason in
 operational state even when Ze could not send the Cease. The command
-`show bgp peer <address> detail` also reports `last-notification.direction`.
+`show bgp peer | limit peer <address> | extensive` also reports `last-notification.direction`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- lastErrorString, closedWithoutNotification -->
 <!-- source: internal/component/lg/handler_api.go -- transformProtocols, transformProtocolsShort, bgpProtocolInfo -->
 

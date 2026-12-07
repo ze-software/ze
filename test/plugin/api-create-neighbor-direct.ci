@@ -247,7 +247,7 @@ cmd=foreground:seq=8:exec=le test fixture plugin/bus-wait-file created.done:exit
 expect=stdout:contains=OK: marker file created.done appeared
 
 # Confirm Ze received the created peer's UPDATE, yet bgp-rib holds NO 198.51.100.0/24.
-cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp peer 127.0.0.3 detail | json" '"updates-received": 1':exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer 127.0.0.3 | extensive | json" '"updates-received": 1':exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=10:exec=ze cli -c "show bgp rib":exit=0
 reject=stdout:contains=198.51.100.0/24

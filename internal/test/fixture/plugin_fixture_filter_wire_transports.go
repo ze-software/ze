@@ -269,7 +269,7 @@ func filterWireTransportsCheckLP(route *sdk.FilterRoute) (*sdk.FilterUpdateOutpu
 }
 
 func filterWireTransportsDryRun(ctx context.Context, p *sdk.Plugin) error {
-	status, data, err := dispatchMap11(ctx, p, "show policy test peer source import update "+filterWireTransportsInput)
+	status, data, err := dispatchMap11(ctx, p, "show policy test import update "+filterWireTransportsInput+" | limit peer source")
 	if err != nil || status != rpc.StatusDone {
 		return fmt.Errorf("mixed dryrun status=%s: %w", status, err)
 	}

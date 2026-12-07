@@ -462,7 +462,7 @@ func sshPubkeyAuthExtra3(ctx context.Context, args []string) error {
 		_ = client.Close()
 		return fmt.Errorf("create matching-key session: %w", err)
 	}
-	_, commandErr := session.CombinedOutput("show bgp peer list")
+	_, commandErr := session.CombinedOutput("show bgp peer")
 	_ = session.Close()
 	_ = client.Close()
 	if commandErr != nil {

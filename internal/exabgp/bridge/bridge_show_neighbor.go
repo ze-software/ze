@@ -70,7 +70,7 @@ type ShowNeighborQuery struct {
 }
 
 // ShowNeighborCapabilityOffer holds one side's capability flags from
-// `show bgp peer <sel> detail | session-facts`.
+// `show bgp peer | limit peer <sel> | session-facts`.
 type ShowNeighborCapabilityOffer struct {
 	AS4                 bool
 	RouteRefresh        bool
@@ -102,7 +102,7 @@ type ShowNeighborPrefixes struct {
 	Withdrawn uint64
 }
 
-// ShowNeighborPeer is one peer row decoded from `show bgp peer <sel> detail | session-facts`.
+// ShowNeighborPeer is one peer row decoded from `show bgp peer | limit peer <sel> | session-facts`.
 type ShowNeighborPeer struct {
 	Address                netip.Addr
 	ConfiguredPort         uint16
@@ -250,7 +250,7 @@ const (
 	showOptJSON            = "json"
 	showOptText            = "text"
 	showFamilyInOpen       = "in-open"
-	showNeighborAllCommand = "show bgp peer * detail | session-facts"
+	showNeighborAllCommand = "show bgp peer | session-facts"
 	showStateDown          = "down"
 	showStateUp            = "up"
 	showReasonOpShutdown   = "operator-shutdown"
@@ -354,7 +354,7 @@ func ShowNeighborCommand(query *ShowNeighborQuery) string {
 		if !sel.Wildcard {
 			if sel.Address.IsValid() {
 				var tb textbuf.Buffer
-				return tb.Str("show bgp peer ").Addr(sel.Address).Str(" detail | session-facts").String()
+				return tb.Str("show bgp peer | limit peer ").Addr(sel.Address).Str(" | session-facts").String()
 			}
 		}
 	}

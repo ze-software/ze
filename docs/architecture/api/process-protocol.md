@@ -1145,7 +1145,7 @@ with no operator policy reports the final the session applies: `deny` with
 `undetermined` on a dynamic peer whose remote AS is not resolved yet. An IBGP
 direction with no policy and no automatic references is omitted.
 
-`show policy chain peer <selector> [import|export]` nests `filters` (name/canonical objects) and `final` under
+`show policy chain [import|export] | limit peer <selector>` nests `filters` (name/canonical objects) and `final` under
 `import` and `export`; peer detail nests canonical strings and final under
 `import-policy` and `export-policy`. These are whole effective policies, not
 only the references declared directly on the peer. Dry-run reports the same

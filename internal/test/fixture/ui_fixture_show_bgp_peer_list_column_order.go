@@ -286,12 +286,12 @@ system {
 		environmentValue{envConfigDir, cwd},
 	)
 
-	table, err := fixture.Dispatch(ctx, []string{"ze", areaCLI, "-c", "show bgp peer list | table"}, cliEnv, nil)
+	table, err := fixture.Dispatch(ctx, []string{"ze", areaCLI, "-c", "show bgp peer | table"}, cliEnv, nil)
 	if err != nil {
-		return fmt.Errorf("run show bgp peer list | table: %w", err)
+		return fmt.Errorf("run show bgp peer | table: %w", err)
 	}
 	if table.ExitCode != 0 {
-		return fmt.Errorf("show bgp peer list | table exit=%d: %s%s", table.ExitCode, table.Stdout, table.Stderr)
+		return fmt.Errorf("show bgp peer | table exit=%d: %s%s", table.ExitCode, table.Stdout, table.Stderr)
 	}
 	if !strings.Contains(table.Stdout, "│") {
 		return fmt.Errorf("| table did not answer a table: %q", table.Stdout)
@@ -329,12 +329,12 @@ system {
 
 	// A program reads the YAML rendering, so the declared display order must
 	// not have reached it.
-	yaml, err := fixture.Dispatch(ctx, []string{"ze", areaCLI, "-c", "show bgp peer list | yaml"}, cliEnv, nil)
+	yaml, err := fixture.Dispatch(ctx, []string{"ze", areaCLI, "-c", "show bgp peer | yaml"}, cliEnv, nil)
 	if err != nil {
-		return fmt.Errorf("run show bgp peer list | yaml: %w", err)
+		return fmt.Errorf("run show bgp peer | yaml: %w", err)
 	}
 	if yaml.ExitCode != 0 {
-		return fmt.Errorf("show bgp peer list | yaml exit=%d: %s%s", yaml.ExitCode, yaml.Stdout, yaml.Stderr)
+		return fmt.Errorf("show bgp peer | yaml exit=%d: %s%s", yaml.ExitCode, yaml.Stdout, yaml.Stderr)
 	}
 	if strings.Contains(yaml.Stdout, "│") {
 		return fmt.Errorf("| yaml answered a table: %q", yaml.Stdout)

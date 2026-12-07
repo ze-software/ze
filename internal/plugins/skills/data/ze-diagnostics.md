@@ -77,7 +77,7 @@ Pick the drill-down matching what `show system triage` (or the operator's sympto
 | One plugin (internal or forked) misbehaving or stuck | Add `\| plugin <name>` to `show system goroutines`, `show system profile`, `show runtime memory`, `show system memory`, or `show log recent` |
 | Intended config diverges from kernel/dataplane (`doctor-dataplane-drift`) | `show system drift` or `show system drift \| subsystem <name>` |
 | Packet dropped or accepted unexpectedly by firewall | `show firewall trace table <t> [chain <c>] ...` |
-| BGP route missing, wrong best path, or policy drop | `show bgp rib best \| reason` and `show policy test peer <sel> <direction> update <hex>` |
+| BGP route missing, wrong best path, or policy drop | `show bgp rib best \| reason` and `show policy test <direction> update <hex> \| limit peer <sel>` |
 | Malformed BGP wire frame or protocol panic reproducer | `show system bad-packets \| protocol bgp` |
 | Portable live diagnostic snapshot for escalation | `request support archive module log-ring,report,health,watchdog,bad-packets,drift,goroutines,event-ring,plugins,reload-history` |
 
@@ -124,7 +124,7 @@ Pick the drill-down matching what `show system triage` (or the operator's sympto
   - `show doctor` runs the runtime `dataplane-drift` check and surfaces drifted or errored subsystems under `doctor-dataplane-drift` with fix `ze show system drift`.
 - **Decision-trace suite (firewall and BGP)**:
   - **Firewall packet trace**: evaluate a synthetic packet read-only against `firewall.LastApplied()` (works across kernel and VPP without touching nftables/VPP) with `show firewall trace table <t> [chain <c>] [protocol tcp|udp|icmp|icmpv6] [source-address <ip>] [destination-address <ip>] [source-port <1..65535>] [destination-port <1..65535>] [input-interface <if>] [output-interface <if>] [connection-state new|established|related|invalid]`. The response returns per-term `steps`, `verdict`, `matched-chain`, `matched-term`, and `default-policy`; kernel-only match predicates report `unevaluated: true` and `incomplete: true` instead of guessing.
-  - **BGP explain**: inspect BGP best-path selection steps with `show bgp rib best | reason` and dry-run import/export filter chains without mutating sessions via `show policy test peer <sel> <direction> update <hex>`.
+  - **BGP explain**: inspect BGP best-path selection steps with `show bgp rib best | reason` and dry-run import/export filter chains without mutating sessions via `show policy test <direction> update <hex> | limit peer <sel>`.
 - **Bad-packet reproducers (`show system bad-packets`)**: inspect the always-on 16-slot x 4 KiB circular ring of malformed wire frames and task-panic frames (captured on BGP RFC 7606 actions, BGP header/length parse errors, and recovered `taskguard` panics):
   - Check `show system triage` `runtime.bad-packet-count` to see whether any offending frames were recorded.
   - Fetch frames newest-first with `show system bad-packets [count <N>]` (`count` `1..16`, default `16`) or filter by protocol with `show system bad-packets | protocol bgp` (over MCP: `pipe: [{"name": "protocol", "args": ["bgp"]}]`). Each entry returns `id`, `captured-at`, `protocol`, `peer`, `message-type`, `action`, `reason`, `length`, `truncated`, and lowercase `hex` payload suitable for test reproducers.

@@ -163,7 +163,7 @@ func int02(value any) int {
 
 func eorSent02(ctx context.Context, plugin *sdk.Plugin, selector string, expected, attempts int) bool {
 	return Poll(ctx, attempts, 250*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show bgp peer "+selector+" detail")
+		raw, err := requireDone02(ctx, plugin, "show bgp peer | limit peer "+selector+" | extensive")
 		if err != nil {
 			return false
 		}
@@ -520,7 +520,7 @@ func adjRIBRouteObserver02(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func peerFields02(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, error) {
-	raw, err := requireDone02(ctx, plugin, "show bgp peer "+selector+" detail")
+	raw, err := requireDone02(ctx, plugin, "show bgp peer | limit peer "+selector+" | extensive")
 	if err != nil {
 		return nil, err
 	}

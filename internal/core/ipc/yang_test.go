@@ -129,7 +129,7 @@ func TestYANGBGPAPIRPCs(t *testing.T) {
 		"help", "command-list", "command-help", "command-complete",
 		"plugin-encoding", "plugin-format", "plugin-ack",
 		"overview", "peer-clear-soft",
-		"peer-list", "peer-show", "peer-create", "peer-delete", "peer-teardown",
+		"peer-list", "peer-create", "peer-delete", "peer-teardown",
 		"peer-update",
 		"peer-borr", "peer-eorr", "peer-raw",
 		"cache", "commit",

@@ -66,7 +66,7 @@ func rsSourceSequence(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return runPlugin13(ctx, "rs-source-sequence", nil, func(ctx context.Context, plugin *sdk.Plugin) error {
+	return runPlugin13(ctx, "rs-source-sequence", func(ctx context.Context, plugin *sdk.Plugin) error {
 		for index, step := range steps {
 			if err := rsSourceSequenceRun(ctx, plugin, client, step); err != nil {
 				return fmt.Errorf("rs-source-sequence step %d (%s %s): %w", index+1, step.keyword, step.operand, err)
@@ -235,7 +235,7 @@ func rsSourceSequencePeerUp(ctx context.Context, plugin *sdk.Plugin, address str
 // UPDATEs other than End-of-RIB.
 func rsSourceSequenceWaitSent(ctx context.Context, plugin *sdk.Plugin, client string, count int) bool {
 	return Poll(ctx, 100, 250*time.Millisecond, func() bool {
-		result := command13(ctx, plugin, "show bgp peer "+client+" detail")
+		result := command13(ctx, plugin, "show bgp peer | limit peer "+client+" | extensive")
 		return peerCounter13(result, "updates-sent")-peerCounter13(result, "eor-sent") >= count
 	})
 }

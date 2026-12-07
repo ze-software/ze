@@ -612,22 +612,20 @@ const maxPeerNameLen = 255
 // reservedPeerNames contains the names a peer must not take. A bgp `peer`
 // container declares each one as a keyword.
 //
-// A peer named "list" is the case that forces the guard. `show bgp peer list`
-// declares ze:inherit "none", so the operator types that keyword straight after
-// `peer`. The dispatcher cannot then tell the name from the verb.
+// reservedPeerNames prevents peer names from colliding with subcommands under a
+// BGP `peer` container.
 //
-// The rest are reserved more widely than the ambiguity. A peer named after a
-// peer subcommand reads as one, even where the mandatory selector keeps the
-// parse unambiguous.
+// `show bgp peer` no longer takes a path selector (`list` and `detail` were
+// retired in favor of `show bgp peer | limit peer <sel>` and `| extensive`), so
+// no BGP `peer` subcommand currently collides with a peer name slot. The
+// remaining names are reserved more widely than strict ambiguity: a peer named
+// after a peer subcommand still reads as one even where the mandatory selector
+// keeps the parse unambiguous.
 //
 // This map is a copy of what the merged command tree declares, so it names its
 // source. TestReservedPeerNamesSyncWithRPCs (loader_test.go) reads that tree and
-// refuses the map in both directions. It refused this map on 2026-09-13, when
-// "update" and "raw" were still listed here. Both commands had moved to `send
-// bgp` (ze-raw-cmd.yang, ze-update-cmd.yang) and the root `peer` container was
-// deleted.
+// refuses the map in both directions.
 var reservedPeerNames = map[string]bool{
-	"list": true, "detail": true,
 	"history": true, "rib": true,
 	"pause": true, "resume": true, "flush": true, "teardown": true,
 	"refresh": true, "borr": true, "eorr": true,

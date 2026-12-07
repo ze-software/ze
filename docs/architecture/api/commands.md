@@ -2073,12 +2073,13 @@ applied. Given no file, it refuses and names `show config running`. REST
 ```
 show bgp                              # Router summary and all peers (also | summary, | peers, | capabilities, | statistics)
 show bgp family <afi> <safi>          # Peers for one family (also | summary, | peers, | capabilities, | statistics)
-show bgp peer list                    # List all peers
-show bgp peer <selector> detail       # Show specific peer detail
-show bgp peer <selector> detail | session-facts  # Structured ordered per-session facts (live + configured-only)
-show bgp peer <selector> detail | capabilities   # Show negotiated capabilities for matched peers
-show bgp peer <selector> detail | statistics     # Show per-peer update statistics with rates
-show bgp peer <selector> history      # Show FSM transition history
+show bgp peer                         # List all peers (lightweight; narrow with | limit peer <sel>)
+show bgp peer | extensive             # Show full peer detail (narrow with | limit peer <sel>)
+show bgp peer | limit peer <sel> | session-facts  # Structured ordered per-session facts (live + configured-only)
+show bgp peer | limit peer <sel> | capabilities   # Show negotiated capabilities for matched peers
+show bgp peer | limit peer <sel> | statistics     # Show per-peer update statistics with rates
+show bgp peer history | limit peer <sel>          # Show FSM transition history
+show bgp peer rib | limit peer <sel>              # Show peer Adj-RIB routes
 request peer <selector> teardown [<cease-subcode>]  # Disconnect peer
 request peer <selector> notify <code> <subcode> [<text>]  # Disconnect one peer with any NOTIFICATION
 request peer <selector> notify <code> <subcode> hex <octets>  # The same, the Data field verbatim in hex
@@ -2102,7 +2103,7 @@ request peer <sel> flush           # Wait for forward pool to drain (barrier)
 
 The peer history command reports recorded transitions with uppercase names in
 `from` and `to` and the recorded transition `reason`.
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerList, handleBgpPeerDetail, handlePeerHistory -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerList, buildPeerDetailResponse, handlePeerHistory -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary, buildPeerCapabilitiesResponse, buildPeerStatisticsResponse -->
 
 `show bgp` answers one row per peer. Two of its keys carry what the operator
@@ -2122,16 +2123,16 @@ object of a BGP event has `group` and no `description`.
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- Peers -->
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- hotSwappableSettings -->
 
-`show bgp peer <selector> detail` reports the peer's effective `import-policy`
+`show bgp peer | extensive` (narrowed with `| limit peer <selector>`) reports the peer's effective `import-policy`
 and `export-policy` chains — including built-in `next-hop:auto`, `next-hop:self`,
 or `next-hop:unchanged` in `export-policy` — rather than a separate session
 `next-hop` field (`session { next-hop }` is removed). For plugin senders
-(including the ExaBGP wrapper's `status` query), `handleBgpPeerDetail` enforces
-canonical per-peer bus authorization against the sender's compiled
+(including the ExaBGP wrapper's `status` query), `handleBgpPeerList` enforces
+canonical per-peer bus authorization via `authorizeLiveDetailPeers` against the sender's compiled
 `cli:show bgp peer` grant and refuses a zero-value sender fail-closed; operator
 callers continue to see all matching peers.
 
-`show bgp peer <selector> detail | session-facts` is a command-owned pipe
+`show bgp peer | session-facts` (optionally narrowed via `| limit peer <selector>`) is a command-owned pipe
 operation that returns a deterministically ordered `peers` list sorted by
 `(address, configured-port, canonical-path)` rather than an address-keyed map,
 preserving multiple peers sharing an IP on different ports and joining live
@@ -2143,11 +2144,11 @@ secrets. Live-only plugin queries authorize directly against the active
 delivery graph; configured-only static peers authorize through a request-local
 read-only preview guarded by the non-blocking `appliedGen` counter without
 acquiring `txLock`.
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, handleBgpPeerDetail -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, handleBgpPeerList, buildPeerDetailResponse -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers, handleBgpPeerSessionFacts, buildSessionFactsRow, buildConfiguredOnlyFactsRow -->
 <!-- source: internal/component/plugin/server/read_preview.go -- CaptureAppliedBusSnapshot, CompileReadOnlyDeliveryPreview, VerifyAppliedBusSnapshot -->
 
-`show bgp peer <selector> history` reads the peer's retained FSM transitions
+`show bgp peer history | limit peer <selector>` reads the peer's retained FSM transitions
 through the registered BGP adapter. Each row carries the source and destination
 states, plus the timestamp and reason when recorded.
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- PeerFSMHistory -->
@@ -2429,9 +2430,9 @@ an API route (`docs/architecture/api/update-syntax.md`, "Watchdog Commands").
 ### RIB Commands
 
 ```
-show bgp rib [filters...] [terminal]        # Unified route display with pipeline
+show bgp rib [| scope] [| filters...] [| terminal]  # Unified route display with pipeline
     source filters: received | advertised
-    filters: peer <selector>, path <pattern>, prefix <pattern>, community <value>,
+    filters: limit peer <selector>, path <pattern>, prefix <pattern>, community <value>,
              family <afi/safi>
     path pattern: <asn>[,<asn>...] is a run anywhere in the AS path;
              ^ first ties the run to the start of the path, $ last ties it to the end
@@ -2576,9 +2577,9 @@ show adj-rib out [<afi> <safi>]
 The `show neighbor` and `peer show` forms above are ExaBGP process-API commands
 answered by the `ze exabgp plugin` bus endpoint wrapper in ExaBGP's 5.0.15 or
 6.0 format (`docs/architecture/exabgp-bridge.md`), backed by Ze's native
-`show bgp peer <selector> detail | session-facts`. On Ze's own CLI, `show
+`show bgp peer | limit peer <selector> | session-facts` (or `show bgp peer | session-facts` for all peers). On Ze's own CLI, `show
 neighbor` displays the host kernel neighbor (ARP/ND) table, while native BGP
-peer inspection uses `show bgp peer <selector> detail` (and `| session-facts`).
+peer inspection uses `show bgp peer | limit peer <selector> | extensive` (and `| session-facts`).
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, ShowNeighborCommand -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts -->
 
@@ -2976,7 +2977,7 @@ message is rejected and the walk continues. That row reaches the operator under
 
 ### Show BGP peer detail
 
-`GET /api/v1/peers/rs1` dispatches `show bgp peer rs1 detail`. This excerpt
+`GET /api/v1/peers/rs1` dispatches `show bgp peer | limit peer rs1 | extensive`. This excerpt
 from the response's `data` shows a peer waiting to retry after a refused TCP
 connection.
 
@@ -2994,7 +2995,7 @@ connection.
 }
 ```
 <!-- source: internal/component/api/rest/server.go -- RESTServer.handlePeerByName -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerDetail -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- buildPeerDetailResponse -->
 
 ### Show Adj-RIB
 
@@ -3019,7 +3020,7 @@ connection.
 
 > **Note:** This tree shows the **internal noun-first dispatch structure**, not
 > the user-facing grammar. User-facing commands are verb-first
-> (`show`/`request`/`clear`/`update`/`monitor` roots, e.g. `show bgp peer <sel> detail`,
+> (`show`/`request`/`clear`/`update`/`monitor` roots, e.g. `show bgp peer | limit peer <sel> | extensive`,
 > `send bgp <sel> cached <id>`, `clear bgp rib in`); the noun-first RPCs below remain
 > only for internal dispatch. Nodes such as `peer/<selector>/announce` and
 > `peer/<selector>/withdraw` reflect removed verbs (see "Removed Commands").
@@ -3554,7 +3555,7 @@ can be attributed to a definition, so the first one is refused by that
 definition's own refusal (`show route lookup ip: "not-an-ip" is not in the
 accepted format`). More tokens than open definitions: at least one token is a value for
 nothing, so a missing mandatory argument is reported instead
-(`show policy test peer test-peer update <hex>` answers `required argument
+(`show policy test update <hex> | limit peer test-peer` answers `required argument
 missing: direction`, and not a complaint about the `update` keyword the handler
 reads).
 
@@ -3672,8 +3673,9 @@ share one `selector` leaf on the `peer` container. `inheritArgDefs`
 (`config/yang/command.go`) carries such a leaf down to each command after every
 module is merged, anchored to the container's name (`WithAnchor`), and the renderer
 places the value right after that keyword. The command under such a container
-that acts on no single member of the set states `ze:inherit "none"`:
-`show bgp peer list` reads every peer. The dispatcher binds the bare token after the anchor
+that acts on no single member of the set can state `ze:inherit "none"` (no in-tree
+command currently uses it, since display commands such as `show bgp peer` carry no path
+selector leaf). The dispatcher binds the bare token after the anchor
 keyword to the leaf anchored there (`anchoredDef`, `plugin/server/command.go`),
 and a surface that builds a command from a name-to-value map writes the value
 at that same place through `command.WriteInvocation` (`arguments.go`), which
@@ -4079,18 +4081,16 @@ containing spaces cannot stand for several path keywords.
 <!-- source: internal/component/plugin/server/system.go -- BuildCommandHelp -->
 
 A command whose model declares a value inside its path is typed with that
-value between two keywords: the peer selector of `show bgp peer edge1 rib`.
-The positional match would never reach `show bgp peer rib`, so for a path the
-model gives definitions to, lookup matches the typed words the way the
+value between two keywords: the peer selector of `request peer edge1 flush` or
+`send bgp edge1 raw hex FF`. The positional match would never reach `request peer flush`,
+so for a path the model gives definitions to, lookup matches the typed words the way the
 dispatcher matches the command (`MatchInvocationPath`, over the definitions
 the YANG package registers with `RegisterArgDefSource`). The selector is
-skipped exactly where dispatch binds it, so `show bgp peer edge1 rib | received`
-hands `received` to the handler and resolves the peer RIB's columns, on the
-dispatcher and on every surface's own partition. A word the model places
-nowhere inside the path still does not reach the declaration. The refusal of
-an operation typed as an argument names the registered path and writes its
-fix from the command as typed, the selector kept: `fix: show bgp peer edge1
-rib | received`.
+skipped exactly where dispatch binds it, so a command-declared pipe operation
+resolves cleanly on both the dispatcher and every surface's own partition. A word
+the model places nowhere inside the path still does not reach the declaration.
+The refusal of an operation typed as an argument names the registered path and
+writes its fix from the command as typed, for example `fix: show bgp peer rib | received`.
 
 An override keeps its generic's meaning as well as its answer shape, and the
 shape check cannot see meaning. For `match` the meaning has one definition,
@@ -4200,7 +4200,7 @@ has them), and without the declaration `| count` counted the pipe operations.
 
 An answer HAS rows in two spellings, and the second is what makes an identity
 readable. A LIST is rows. A MAP whose values share one shape is rows keyed by
-identity, and the key names each row: `show bgp peer list` maps a peer address
+identity, and the key names each row: `show bgp peer` maps a peer address
 to that peer's record, and `show bgp adj-rib-in` maps a peer address to that
 peer's routes. A row operator keeps the spelling it was given, so
 `show bgp adj-rib-in | first 1` answers one peer's routes under that peer's
@@ -4251,11 +4251,11 @@ A plugin process declares the other eleven in its Stage 1 message. Six sit under
 `show bgp healthcheck` is the eleventh. Four of the eleven name an address
 field. See "A plugin declares its own answer shape" below.
 
-A SELECTOR spelling declares nothing of its own. The registry resolves the string
-the operator typed. `show bgp peer detail` is not a prefix of
-`show bgp peer 192.0.2.1 detail`, so that spelling resolves the virtual empty
-floor at `show bgp peer`. It therefore reaches no shape refusal before dispatch, and
-the answer's own shape refuses after it.
+A SELECTOR spelling on an action path declares nothing of its own. Display
+commands (`show bgp peer`, `show bgp peer history`, `show bgp peer rib`) carry no
+selector inside the command path and instead narrow through `| limit peer <sel>`,
+so their declared shape sits directly on the registered command path and applies
+before dispatch.
 
 <!-- source: internal/component/command/pipe.go -- validateDeclaredShape, shapeDescription, operatorNeeds -->
 <!-- source: internal/component/command/pipe_resolve.go -- resolveJSON -->

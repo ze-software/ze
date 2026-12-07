@@ -59,7 +59,7 @@ bgp {
 EOF_CONF
 
 tmpfs=session-editor-copy.script:terminator=EOF_SCRIPT
-cli show bgp peer list
+cli show bgp peer
 has peer1
 lacks peer2
 send copy bgp peer peer1 to peer2

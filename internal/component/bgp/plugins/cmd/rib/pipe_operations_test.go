@@ -44,13 +44,14 @@ func declaredNames(path string) []string {
 }
 
 // TestPeerRibDeclaresItsOperations holds `show bgp peer rib` to the operation
-// set of `show bgp rib`, the scope words included, and `show bgp peer` to none.
+// set of `show bgp rib`, the scope words included, and confirms RIB route
+// operations do not leak onto `show bgp peer`.
 //
 // VALIDATES: AC-34, declaration half. Both paths forward to the same plugin
 // command (forwardRibRoutes), so they answer the same operations; the scope
 // is a pipe operation now that the YANG scope leaf is gone (D-9).
-// PREVENTS: the peer-scoped reader losing its scope with the leaf, and the
-// declaration leaking up to `show bgp peer`, whose answer has no routes.
+// PREVENTS: the peer-scoped reader losing its scope with the leaf, and RIB
+// route declarations leaking up to `show bgp peer`, whose answer has no routes.
 func TestPeerRibDeclaresItsOperations(t *testing.T) {
 	peerRib := declaredNames(cmdBgpPeerRib)
 	require.NotEmpty(t, peerRib, "%s declares no pipe operation", cmdBgpPeerRib)
@@ -59,7 +60,13 @@ func TestPeerRibDeclaresItsOperations(t *testing.T) {
 	for _, scope := range []string{"received", "advertised", "sent", "sent-received", "candidates"} {
 		assert.Contains(t, peerRib, scope, "%s does not declare the scope %s", cmdBgpPeerRib, scope)
 	}
-	assert.Empty(t, declaredNames("show bgp peer"), "show bgp peer inherits the peer RIB's operations")
+	assert.Contains(t, peerRib, "limit", "%s must declare limit", cmdBgpPeerRib)
+	assert.NotContains(t, peerRib, "peer", "%s must not declare retired bare peer filter", cmdBgpPeerRib)
+
+	peerOps := declaredNames("show bgp peer")
+	for _, ribOnly := range []string{"received", "advertised", "sent", "sent-received", "candidates", "prefix", "histogram", "graph"} {
+		assert.NotContains(t, peerOps, ribOnly, "show bgp peer inherits RIB operation %s", ribOnly)
+	}
 }
 
 // TestRibDeclaresTheWordsItsReadersAccept holds each RIB reader to declaring
@@ -142,7 +149,7 @@ func TestProtocolRibRefusesScopeOperation(t *testing.T) {
 	require.Error(t, err, "a scope on %s was accepted", cmdRibProtocol)
 	assert.Contains(t, err.Error(), "advertised", "the refusal does not name the operation")
 	assert.Contains(t, err.Error(), "valid:", "the refusal does not name the valid set")
-	assert.Contains(t, err.Error(), "peer", "the valid set does not hold the protocol reader's own operations")
+	assert.Contains(t, err.Error(), "limit", "the valid set does not hold the protocol reader's own operations")
 	assert.NotContains(t, err.Error(), "received", "the valid set offers a scope")
 	assert.False(t, *called, "the handler ran on a refused scope")
 }
@@ -153,11 +160,11 @@ func TestProtocolRibRefusesScopeOperation(t *testing.T) {
 func TestProtocolRibHandsItsOperationsToTheHandler(t *testing.T) {
 	d, called, declared := protocolDispatcher(t)
 
-	resp, err := d.Dispatch(&pluginserver.CommandContext{}, cmdRibProtocol+" bmp | peer 192.0.2.1 | count")
+	resp, err := d.Dispatch(&pluginserver.CommandContext{}, cmdRibProtocol+" bmp | limit peer 192.0.2.1 | count")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	require.True(t, *called, "the handler did not run")
-	want := []command.PipeOperation{{Name: "peer", Args: []string{"192.0.2.1"}}, {Name: "count"}}
+	want := []command.PipeOperation{{Name: "limit", Args: []string{"peer", "192.0.2.1"}}, {Name: "count"}}
 	assert.True(t, slices.EqualFunc(*declared, want, samePipeOperation),
 		"the handler received %v, want %v", *declared, want)
 }

@@ -90,5 +90,5 @@ expect=exit:code=1
 expect=stderr:contains=error: kernel capability:
 expect=stderr:contains=traffic-ingress-policer
 expect=stderr:contains=Ze's kernel builds CONFIG_NET_ACT_POLICE in and this build lacks it
-expect=stderr:contains=./ze-host appliance kernel --target runtime --arch
+expect=stderr:contains=./bin/ze-host appliance kernel --target runtime --arch
 expect=file:path=modprobe.log:absent=true

@@ -24,7 +24,7 @@ ze help ai [--json]
 Dispatch keys follow YANG tree paths:
 
 ```
-show bgp peer <selector>
+show bgp peer | limit peer <selector>
 show version
 delete bgp peer <selector>
 ```

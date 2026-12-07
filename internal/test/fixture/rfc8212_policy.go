@@ -283,7 +283,7 @@ func rfc8212PolicyDualStack(ctx context.Context, plugin *sdk.Plugin) error {
 	var queryErr error
 	matched := Poll(ctx, 60, liveStagesPollDelay, func() bool {
 		var status string
-		status, queryErr = Dispatch(ctx, plugin, "show bgp peer * detail", &result)
+		status, queryErr = Dispatch(ctx, plugin, "show bgp peer | extensive", &result)
 		if queryErr != nil {
 			return false
 		}

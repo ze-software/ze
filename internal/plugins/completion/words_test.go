@@ -56,8 +56,8 @@ func TestWordsDeepPath(t *testing.T) {
 		t.Fatal("expected non-empty output for 'show bgp peer' subcommands")
 	}
 
-	if !strings.Contains(output, "list\t") {
-		t.Errorf("expected 'list' in show bgp peer subcommands, got: %s", output)
+	if !strings.Contains(output, "history\t") {
+		t.Errorf("expected 'history' in show bgp peer subcommands, got: %s", output)
 	}
 }
 

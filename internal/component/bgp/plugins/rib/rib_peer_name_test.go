@@ -12,9 +12,9 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// TestRIBShowSelectsASessionByItsName proves `show bgp rib | received | peer
-// <name>` and `show bgp rib best | peer <name>` answer the routes of the session
-// configured under that name.
+// TestRIBShowSelectsASessionByItsName proves `show bgp rib | received | limit
+// peer <name>` and `show bgp rib best | limit peer <name>` answer the routes
+// of the session configured under that name.
 //
 // Method: two sessions, each holding one route, report their names on the
 // state event the engine sends when they come up; the show pipeline is then
@@ -22,7 +22,7 @@ import (
 // VALIDATES: a name selects exactly its own session's routes, a negated name
 // every other session's, and a name no session carries none.
 // PREVENTS: a name selector reaching bgp-rib without its recorded peer name
-// and matching nothing, so `show bgp rib | received | peer injector`
+// and matching nothing, so `show bgp rib | received | limit peer injector`
 // answered 0 routes for a session holding 1000.
 func TestRIBShowSelectsASessionByItsName(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -58,11 +58,11 @@ func TestRIBShowSelectsASessionByItsName(t *testing.T) {
 		args []string
 		want int
 	}{
-		{[]string{"received", "peer", "injector", "count"}, 1},
-		{[]string{"received", "peer", "transit", "count"}, 1},
-		{[]string{"received", "peer", "!injector", "count"}, 1},
-		{[]string{"received", "peer", "nosuch", "count"}, 0},
-		{[]string{"received", "peer", "192.0.2.1", "count"}, 1},
+		{[]string{"received", "limit", "peer", "injector", "count"}, 1},
+		{[]string{"received", "limit", "peer", "transit", "count"}, 1},
+		{[]string{"received", "limit", "peer", "!injector", "count"}, 1},
+		{[]string{"received", "limit", "peer", "nosuch", "count"}, 0},
+		{[]string{"received", "limit", "peer", "192.0.2.1", "count"}, 1},
 	}
 	for _, tt := range tests {
 		got := r.showPipeline("*", ribPipe(tt.args...))
@@ -75,7 +75,7 @@ func TestRIBShowSelectsASessionByItsName(t *testing.T) {
 		}
 	}
 
-	best := r.bestPipeline("*", ribPipe("peer", "injector", "count"))
+	best := r.bestPipeline("*", ribPipe("limit", "peer", "injector", "count"))
 	answer, ok := best.(map[string]any)
 	if !ok {
 		t.Fatalf("best peer injector: answer = %#v, want a count", best)

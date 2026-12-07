@@ -44,23 +44,23 @@ func observeConnectRefused(ctx context.Context, plugin *sdk.Plugin) error {
 		var list struct {
 			Peers map[string]refusedPeerRow `json:"peers"`
 		}
-		status, err := Dispatch(ctx, plugin, "show bgp peer list", &list)
+		status, err := Dispatch(ctx, plugin, "show bgp peer", &list)
 		observedAt := time.Now().UTC()
 		if err != nil {
-			dispatchErr = fmt.Errorf("show bgp peer list: %w", err)
+			dispatchErr = fmt.Errorf("show bgp peer: %w", err)
 			return true
 		}
 		if status != statusDone {
-			dispatchErr = fmt.Errorf("show bgp peer list returned status %q", status)
+			dispatchErr = fmt.Errorf("show bgp peer returned status %q", status)
 			return true
 		}
 		row, present := list.Peers[refusedPeerAddress]
 		if !present {
-			lastMismatch = fmt.Errorf("show bgp peer list omitted %s", refusedPeerAddress)
+			lastMismatch = fmt.Errorf("show bgp peer omitted %s", refusedPeerAddress)
 			return false
 		}
 		if err := checkConnectRefusedPeer(row, observedAt); err != nil {
-			lastMismatch = fmt.Errorf("show bgp peer list: %w", err)
+			lastMismatch = fmt.Errorf("show bgp peer: %w", err)
 			return false
 		}
 		listRow = row

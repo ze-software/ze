@@ -137,9 +137,9 @@ func plugin01PeerRows(data map[string]any) map[string]any {
 }
 
 func plugin01PeerCounter(ctx context.Context, plugin *sdk.Plugin, peer, counter string) float64 {
-	command := "show bgp peer * detail"
+	command := "show bgp peer | extensive"
 	if peer != "*" && peer != "" {
-		command = "show bgp peer " + peer + " detail"
+		command = "show bgp peer | limit peer " + peer + " | extensive"
 	}
 	data, _, err := plugin01DispatchMap(ctx, plugin, command)
 	if err != nil {

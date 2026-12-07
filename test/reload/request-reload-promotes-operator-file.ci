@@ -151,11 +151,11 @@ bgp {
 EOF_EDIT
 
 tmpfs=request-reload-promotes-operator-file.script:terminator=EOF_SCRIPT
-cli show bgp peer detail peer1 | no-more | json compact
+cli show bgp peer | limit peer peer1 | extensive | no-more | json compact
 has "connections-dropped":1
 cli request reload
 has configuration reloaded
-cli show bgp peer detail peer2 | no-more | json compact
+cli show bgp peer | limit peer peer2 | extensive | no-more | json compact
 has 127.0.0.2
 send set bgp peer peer1 timer receive-hold-time 90
 send commit now

@@ -24,7 +24,7 @@ const surfaceFloor = 100
 // liveCommands must all resolve. Each is a spelling the verb-first tree
 // declares today.
 var liveCommands = []string{
-	"show bgp", "show bgp peer list", "show bgp peer 10.0.0.1 detail",
+	"show bgp", "show bgp peer", "show bgp peer | limit peer 10.0.0.1 | extensive",
 	"request reload", "show status", "request halt",
 	"monitor bgp", "show bgp health", "show runtime memory",
 }

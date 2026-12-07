@@ -21,8 +21,8 @@ wait-tool ze_execute
 # peer), not on a duration: wait-peers polls show bgp peer list until the peers
 # map is non-empty.
 wait-peers
-probe tools/call {"name":"ze_execute","arguments":{"command":"show bgp peer list"}}
-probe tools/call {"name":"ze_execute","arguments":{"command":"show bgp peer list"}}
+probe tools/call {"name":"ze_execute","arguments":{"command":"show bgp peer"}}
+probe tools/call {"name":"ze_execute","arguments":{"command":"show bgp peer"}}
 probe-header Authorization Bearer wrong-token
 probe tools/list
 EOF_MCP

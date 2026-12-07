@@ -194,7 +194,7 @@ var observerWaitFamilies = []observerWaitFamily{
 	}, exempt: []string{"passivePlugin13"}},
 	{id: "14", prefix: "plugin_fixture_14", waits: map[string]observerWait{
 		"plugin14PollCommand": {kind: observerWaitCommand, index: 3},
-		// It polls `show bgp peer * detail` until every one of the
+		// It polls `show bgp peer | extensive` until every one of the
 		// scenario's sessions has been sent its End-of-RIB.
 		"blackholeReadvertiseFence": {kind: observerWaitCount, count: blackholeReadvertiseSessions},
 	}},
@@ -1467,8 +1467,23 @@ func (walk *observerWalk) body(body *ast.BlockStmt, bound map[string]string) {
 	})
 }
 
-// showPeerCommand reads the selector of a `show bgp peer <selector> ...`.
-var showPeerCommand = regexp.MustCompile(`^show bgp peer (\S+)`)
+// showPeerLimitCommand reads the selector of `show bgp peer ... | limit peer <selector>`.
+var showPeerLimitCommand = regexp.MustCompile(`^show bgp peer\b[^|]*\|\s*limit\s+peer\s+(\S+)`)
+
+// showPeerAllCommand matches an unfiltered `show bgp peer` query targeting every peer.
+var showPeerAllCommand = regexp.MustCompile(`^show bgp peer(?:\s*\|.*)?$`)
+
+// showPeerSelector reads the selector targeted by a `show bgp peer` command:
+// the named selector after `| limit peer`, or anyPeer ("*") when unfiltered.
+func showPeerSelector(command string) (string, bool) {
+	if match := showPeerLimitCommand.FindStringSubmatch(command); match != nil {
+		return match[1], true
+	}
+	if showPeerAllCommand.MatchString(command) {
+		return anyPeer, true
+	}
+	return "", false
+}
 
 // readWait adds what one call waits on, when it calls a wait helper.
 func (walk *observerWalk) readWait(name string, call *ast.CallExpr, bound map[string]string) {
@@ -1497,8 +1512,8 @@ func (walk *observerWalk) readWait(name string, call *ast.CallExpr, bound map[st
 		if !ok {
 			return
 		}
-		if match := showPeerCommand.FindStringSubmatch(command); match != nil {
-			walk.answer.selectors = append(walk.answer.selectors, match[1])
+		if selector, ok := showPeerSelector(command); ok {
+			walk.answer.selectors = append(walk.answer.selectors, selector)
 		}
 	case observerWaitCount:
 		if wait.gated {
@@ -1558,8 +1573,8 @@ func (walk *observerWalk) pollRead(call *ast.CallExpr, bound map[string]string) 
 		if !ok {
 			continue
 		}
-		if match := showPeerCommand.FindStringSubmatch(text); match != nil {
-			walk.answer.selectors = append(walk.answer.selectors, match[1])
+		if selector, ok := showPeerSelector(text); ok {
+			walk.answer.selectors = append(walk.answer.selectors, selector)
 		}
 	}
 }

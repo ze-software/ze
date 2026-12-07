@@ -157,12 +157,12 @@ tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file established
 has show bgp healthcheck => "state":"UP"
 # The EOR and the announce are the two UPDATEs sent so far.
-has show bgp peer 127.0.0.1 detail => "updates-sent":2,
+has show bgp peer | limit peer 127.0.0.1 | extensive => "updates-sent":2,
 reload config2.conf
 # After it: the probe is gone, and its exit withdraw has been sent.
 lacks show bgp healthcheck => "dns"
 # The withdraw is the third UPDATE: this fences the shutdown behind it.
-has show bgp peer 127.0.0.1 detail => "updates-sent":3,
+has show bgp peer | limit peer 127.0.0.1 | extensive => "updates-sent":3,
 say HEALTHCHECK-RELOAD: the removed probe is stopped
 EOF_SCRIPT
 

@@ -65,6 +65,10 @@ var childOwnDeclarations = map[string]struct {
 	// addresses only inside an array, which neither transform decorates, so it
 	// declares a shape and no address field.
 	cmdBgpIRR: {command.ShapeTab, nil, "the IRR filter plugin"},
+	// peer.go, in this package: `show bgp peer` answers peer rows in bare,
+	// `| extensive`, `| capabilities`, and `| statistics` views, carrying
+	// address fields ("local-ip", "peer", "address") across those views.
+	cmdBgpPeer: {command.ShapeTab, []string{"local-ip", fieldPeer, fieldAddress}, "peer.go, in this package"},
 	// update_delay.go, in this package: `show bgp update-delay` answers ONE
 	// record of nine scalars and no rows, so it declares `doc` rather than the
 	// nothing every plugin-answered branch declares. No field of it holds an
@@ -81,8 +85,8 @@ func TestDeclaredShapesReachTheRegistry(t *testing.T) {
 	if shape, declared := command.ShapeForCommand(cmdBgp); !declared || shape != command.ShapeTab {
 		t.Errorf("%s = %v/%v, want tab/declared", cmdBgp, shape, declared)
 	}
-	if shape, declared := command.ShapeForCommand(cmdBgpPeerList); !declared || shape != command.ShapeTab {
-		t.Errorf("%s = %v/%v, want tab/declared", cmdBgpPeerList, shape, declared)
+	if shape, declared := command.ShapeForCommand(cmdBgpPeer); !declared || shape != command.ShapeTab {
+		t.Errorf("%s = %v/%v, want tab/declared", cmdBgpPeer, shape, declared)
 	}
 
 	// A branch under `show bgp` that declares nothing of its own resolves NONE,
@@ -110,8 +114,10 @@ func TestDeclaredShapesReachTheRegistry(t *testing.T) {
 
 // TestShowBgpChildrenDeclareNoAddressField proves no path under `show bgp`
 // inherits the "address" field that `show bgp` declares. The population is
-// the original branch regression cases plus `show bgp peer list`. A separate
-// composition-root regression derives every currently registered branch.
+// the original branch regression cases (including `show bgp peer`, which
+// declares its own fields for its `| extensive`/`| capabilities`/`| statistics`
+// views). A separate composition-root regression derives every currently
+// registered branch.
 //
 // An address-field list resolves by the longest registered prefix
 // (commandRegistry.lookup in internal/component/command/column_order.go), so a
@@ -119,11 +125,7 @@ func TestDeclaredShapesReachTheRegistry(t *testing.T) {
 // `| origin` would then be published and accepted over an answer holding no
 // address field, and each would decorate nothing.
 func TestShowBgpChildrenDeclareNoAddressField(t *testing.T) {
-	paths := make([]string, 0, len(showBGPBranchCases)+1)
-	paths = append(paths, showBGPBranchCases...)
-	paths = append(paths, cmdBgpPeerList)
-
-	for _, path := range paths {
+	for _, path := range showBGPBranchCases {
 		fields := command.AddressFieldsForCommand(path)
 		// A path whose own package names the fields of its answer that hold an
 		// address resolves those. The empty declaration this package makes is a
@@ -149,25 +151,15 @@ func TestShowBgpChildrenDeclareNoAddressField(t *testing.T) {
 	}
 }
 
-// TestPeerListRefusesResolveAndAnswersCount drives the refusal through the
-// surface an operator reaches, ProcessPipesDefaultFormatChecked, rather than
-// through the registry alone. It is what proves the declaration changes the
-// answer an operator gets.
-//
-// `show bgp peer list` answers rows keyed BY the peer address, carrying
-// remote-as, state, uptime, name and group (handleBgpPeerList). No field holds
-// an address, so `| resolve` is refused by name, and `| count` is unaffected
-// because it acts on rows rather than on an address field.
+// TestPeerListRefusesResolveAndAnswersCount drives `| count` over `show bgp peer`
+// through ProcessPipesDefaultFormatChecked, verifying that the keyed peer map
+// shape counts rows accurately. (`| resolve` refusal for non-address rows is
+// covered by TestPeerHistoryRefusesResolve, while `show bgp peer` declares
+// address fields for its `| extensive`, `| capabilities`, and `| statistics` views.)
 func TestPeerListRefusesResolveAndAnswersCount(t *testing.T) {
-	if _, _, errMsg := command.ProcessPipesDefaultFormatChecked(cmdBgpPeerList+" | resolve", ""); errMsg == "" {
-		t.Errorf("%s | resolve was accepted; it decorates nothing and must be refused", cmdBgpPeerList)
-	} else if !strings.Contains(errMsg, "resolve") || !strings.Contains(errMsg, "IP address") {
-		t.Errorf("refusal = %q, want it to name resolve and the missing IP address field", errMsg)
-	}
-
-	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(cmdBgpPeerList+" | count", "")
+	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(cmdBgpPeer+" | count", "")
 	if errMsg != "" {
-		t.Fatalf("%s | count = %q, want it accepted: the answer holds rows", cmdBgpPeerList, errMsg)
+		t.Fatalf("%s | count = %q, want it accepted: the answer holds rows", cmdBgpPeer, errMsg)
 	}
 
 	// The chain being accepted is not the whole of it: `| count` must still
@@ -179,10 +171,10 @@ func TestPeerListRefusesResolveAndAnswersCount(t *testing.T) {
 	// than counting it fails both checks.
 	answer := format(`{"peers":{"10.0.0.1":{"state":"idle"},"10.0.0.4":{"state":"idle"},"10.0.0.7":{"state":"idle"}}}`)
 	if !strings.Contains(answer, "3") {
-		t.Errorf("%s | count over three peers = %q, want it to answer 3", cmdBgpPeerList, answer)
+		t.Errorf("%s | count over three peers = %q, want it to answer 3", cmdBgpPeer, answer)
 	}
 	if strings.Contains(answer, "idle") {
-		t.Errorf("%s | count = %q, want the count alone rather than the rows", cmdBgpPeerList, answer)
+		t.Errorf("%s | count = %q, want the count alone rather than the rows", cmdBgpPeer, answer)
 	}
 }
 
@@ -291,11 +283,11 @@ func TestDeclaredColumnsExistInPayload(t *testing.T) {
 		handler    peerRowHandler
 		record     func(*testing.T, *plugin.Response) map[string]any
 	}{
-		{cmdBgpPeerList, cmdBgpPeerList, 0, commandtest.Args(), handleBgpPeerList, keyedPeerRow},
-		{cmdBgpPeerDetail, cmdBgpPeerDetail, 0, commandtest.Args(), handleBgpPeerDetail, keyedPeerRow},
-		{cmdBgpPeerDetail + " | capabilities", cmdBgpPeerDetail, 1, peerViewArgs(pipeOpCapabilities), handleBgpPeerDetail, arrayRowOf("peers")},
-		{cmdBgpPeerDetail + " | statistics", cmdBgpPeerDetail, 2, peerViewArgs(pipeOpStatistics), handleBgpPeerDetail, arrayRowOf("peers")},
-		{cmdBgpPeerHistory, cmdBgpPeerHistory, 0, commandtest.Args(), handlePeerHistory, arrayRowOf("transitions")},
+		{cmdBgpPeer, cmdBgpPeer, 0, commandtest.Args(), handleBgpPeerList, keyedPeerRow},
+		{cmdBgpPeer + " | extensive", cmdBgpPeer, 1, peerViewArgs(pipeOpExtensive), handleBgpPeerList, keyedPeerRow},
+		{cmdBgpPeer + " | capabilities", cmdBgpPeer, 2, peerViewArgs(pipeOpCapabilities), handleBgpPeerList, arrayRowOf("peers")},
+		{cmdBgpPeer + " | statistics", cmdBgpPeer, 3, peerViewArgs(pipeOpStatistics), handleBgpPeerList, arrayRowOf("peers")},
+		{cmdBgpPeerHistory, cmdBgpPeerHistory, 0, peerLimitArgs(peer.Address.String()), handlePeerHistory, arrayRowOf("transitions")},
 		{cmdBgpHealth, cmdBgpHealth, 0, commandtest.Args(), handleShowBGPHealth, arrayRowOf("peers")},
 	}
 
@@ -362,11 +354,11 @@ func TestDeclaredAddressFieldsHoldAnAddress(t *testing.T) {
 			},
 		},
 		{
-			path: cmdBgpPeerDetail,
+			path: cmdBgpPeer,
 			views: []viewCase{
-				{commandtest.Args(), handleBgpPeerDetail, keyedPeerRow},
-				{peerViewArgs(pipeOpCapabilities), handleBgpPeerDetail, arrayRowOf("peers")},
-				{peerViewArgs(pipeOpStatistics), handleBgpPeerDetail, arrayRowOf("peers")},
+				{peerViewArgs(pipeOpExtensive), handleBgpPeerList, keyedPeerRow},
+				{peerViewArgs(pipeOpCapabilities), handleBgpPeerList, arrayRowOf("peers")},
+				{peerViewArgs(pipeOpStatistics), handleBgpPeerList, arrayRowOf("peers")},
 			},
 		},
 		{
@@ -415,7 +407,7 @@ func TestDeclaredAddressFieldsHoldAnAddress(t *testing.T) {
 }
 
 // TestDetailColumnOrderBeatsStatisticsForMinimalPeer proves that registering
-// bgpPeerStatisticsColumns alongside detail on cmdBgpPeerDetail never causes
+// bgpPeerStatisticsColumns alongside detail on cmdBgpPeer never causes
 // bestColumnOrder to pick the statistics order for a minimal anonymous peer.
 func TestDetailColumnOrderBeatsStatisticsForMinimalPeer(t *testing.T) {
 	minimal := plugin.PeerInfo{
@@ -432,14 +424,13 @@ func TestDetailColumnOrderBeatsStatisticsForMinimalPeer(t *testing.T) {
 		KeepalivesSent:     10,
 	}
 	ctx := newTestContext(&mockReactor{peers: []plugin.PeerInfo{minimal}})
-	ctx.Peer = minimal.Address.String()
 
-	resp, err := handleBgpPeerDetail(ctx, commandtest.Args())
+	resp, err := handleBgpPeerList(ctx, peerViewArgs(pipeOpExtensive))
 	require.NoError(t, err)
 	encoded, err := json.Marshal(resp.Data)
 	require.NoError(t, err)
 
-	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(cmdBgpPeerDetail+" | text", "")
+	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(cmdBgpPeer+" | extensive | text", "")
 	require.Empty(t, errMsg)
 	rendered := format(string(encoded))
 
@@ -452,7 +443,7 @@ func TestDetailColumnOrderBeatsStatisticsForMinimalPeer(t *testing.T) {
 
 // TestPeerCapabilitiesAndStatisticsSupportResolve proves `| resolve` decorates
 // the peer address field on `| capabilities` ("peer") and `| statistics`
-// ("address") for both `show bgp` and `show bgp peer <sel> detail`.
+// ("address") for both `show bgp` and `show bgp peer`.
 func TestPeerCapabilitiesAndStatisticsSupportResolve(t *testing.T) {
 	cases := []struct {
 		command   string
@@ -465,12 +456,12 @@ func TestPeerCapabilitiesAndStatisticsSupportResolve(t *testing.T) {
 			wantField: `"peer-name"`,
 		},
 		{
-			command:   "show bgp peer 192.0.2.1 detail | capabilities | resolve | json compact",
+			command:   "show bgp peer | limit peer 192.0.2.1 | capabilities | resolve | json compact",
 			payload:   `{"peers":[{"peer":"192.0.2.1","state":"Established"}]}`,
 			wantField: `"peer-name"`,
 		},
 		{
-			command:   "show bgp peer 192.0.2.1 detail | statistics | resolve | json compact",
+			command:   "show bgp peer | limit peer 192.0.2.1 | statistics | resolve | json compact",
 			payload:   `{"peers":[{"address":"192.0.2.1","state":"Established"}]}`,
 			wantField: `"address-name"`,
 		},
@@ -631,8 +622,7 @@ func TestPeerDetailShowsEmptyPolicyFinal(t *testing.T) {
 	peer.ImportPolicy = &plugin.PolicyInfo{Final: "deny"}
 	peer.ExportPolicy = &plugin.PolicyInfo{Filters: []string{"rfc:no-self-as"}}
 	ctx := newTestContext(&mockReactor{peers: []plugin.PeerInfo{peer}})
-	ctx.Peer = peer.Address.String()
-	resp, err := handleBgpPeerDetail(ctx, commandtest.Args())
+	resp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs(peer.Address.String(), pipeOpExtensive))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	row := keyedPeerRow(t, resp)
@@ -649,8 +639,7 @@ func TestPeerDetailShowsRFC8212DefaultFinal(t *testing.T) {
 	peer.ImportPolicy = &plugin.PolicyInfo{Final: plugin.PolicyFinalReject, FinalSource: plugin.PolicyFinalSourceRFC8212}
 	peer.ExportPolicy = &plugin.PolicyInfo{Filters: []string{"rfc:no-self-as"}, Final: plugin.PolicyFinalUndetermined}
 	ctx := newTestContext(&mockReactor{peers: []plugin.PeerInfo{peer}})
-	ctx.Peer = peer.Address.String()
-	resp, err := handleBgpPeerDetail(ctx, commandtest.Args())
+	resp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs(peer.Address.String(), pipeOpExtensive))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	row := keyedPeerRow(t, resp)

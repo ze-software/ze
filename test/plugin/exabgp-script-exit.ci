@@ -324,7 +324,7 @@ expect=stdout:contains=OK: wrote marker file exit1.go
 cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file r1.gen2:exit=0
 expect=stdout:contains=OK: marker file r1.gen2 appeared
 
-cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp peer edge1 detail | json" '"updates-sent": 4':exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge1 | extensive | json" '"updates-sent": 4':exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
@@ -349,7 +349,7 @@ expect=stdout:contains=OK: wrote marker file exit2.go
 
 cmd=foreground:seq=18:exec=le test fixture daemon/await-answer-all "show warnings | json" doctor-plugin-stopped:exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show bgp peer edge1 detail | json" '"updates-sent": 3':exit=0
+cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge1 | extensive | json" '"updates-sent": 3':exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=20:exec=ze cli -c "show bgp rib":exit=0
 reject=stdout:contains=203.0.113.0/24

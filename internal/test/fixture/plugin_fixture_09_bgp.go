@@ -53,7 +53,7 @@ func bgpEORSent09(r commandResult09, expected int) bool {
 }
 
 func peerCounter09(ctx context.Context, p *sdk.Plugin, address, field string) int {
-	r := dispatch09(ctx, p, "show bgp peer * detail")
+	r := dispatch09(ctx, p, "show bgp peer | extensive")
 	root := map09(r.data)
 	if peers, ok := root["peers"].(map[string]any); ok {
 		if row := map09(peers[address]); row != nil {
@@ -118,7 +118,7 @@ func localPrefStrip09(ctx context.Context, _ []string) error {
 		// The destination closes after the forwarded UPDATE, so its delivery,
 		// not a later initial-sync EOR, is the shutdown barrier.
 		if !Poll(ctx, 24, 250*time.Millisecond, func() bool {
-			r := dispatch09(ctx, p, "show bgp peer dest-ebgp-peer detail")
+			r := dispatch09(ctx, p, "show bgp peer | limit peer dest-ebgp-peer | extensive")
 			for _, row := range peerRows09(r) {
 				if number09(row["updates-sent"])-number09(row["eor-sent"]) >= 1 {
 					return true
@@ -147,7 +147,7 @@ func rpkiOVBoundary09(ctx context.Context, _ []string) error {
 			{peer: "ebgp-send-dst", want: 3},
 		}
 		for _, target := range targets {
-			command := "show bgp peer " + target.peer + " detail"
+			command := "show bgp peer | limit peer " + target.peer + " | extensive"
 			if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
 				r := dispatch09(ctx, p, command)
 				for _, row := range peerRows09(r) {
@@ -344,7 +344,7 @@ func rsObserver09(_ string, expectedPeers int) Driver {
 					mu.Lock()
 					seen := forwardSeen
 					mu.Unlock()
-					return seen && bgpEORSent09(dispatch09(ctx, plugin, "show bgp peer * detail"), expectedPeers)
+					return seen && bgpEORSent09(dispatch09(ctx, plugin, "show bgp peer | extensive"), expectedPeers)
 				})
 				if complete {
 					result <- nil
@@ -487,7 +487,7 @@ func metricsFlap09(ctx context.Context, _ []string) error {
 func metricsNameShow09(ctx context.Context, _ []string) error {
 	return observe09(ctx, "metrics-name-show-test", func(ctx context.Context, p *sdk.Plugin) error {
 		if !Poll(ctx, 60, 250*time.Millisecond, func() bool {
-			return bgpEORSent09(dispatch09(ctx, p, "show bgp peer * detail"), 1)
+			return bgpEORSent09(dispatch09(ctx, p, "show bgp peer | extensive"), 1)
 		}) {
 			return fmt.Errorf("ze never sent its initial-sync End-of-Rib")
 		}

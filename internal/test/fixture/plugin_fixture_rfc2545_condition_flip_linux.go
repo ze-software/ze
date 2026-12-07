@@ -587,7 +587,7 @@ func rfc2545FlipWaitFile(ctx context.Context, name string) error {
 }
 
 func rfc2545FlipCheckPeerDetail(ctx context.Context, plugin *sdk.Plugin, phase int, localPort, remotePort any) (any, any, error) {
-	status, data, err := dispatchMap(ctx, plugin, "show bgp peer receive detail")
+	status, data, err := dispatchMap(ctx, plugin, "show bgp peer | limit peer receive | extensive")
 	if err != nil {
 		return nil, nil, err
 	}

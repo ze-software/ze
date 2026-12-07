@@ -20,7 +20,7 @@ import (
 func releaseSynchronizedAIGPSource(ctx context.Context, check *interoplab.CheckContext) error {
 	for _, host := range []uint8{3, 5, 9, 10} {
 		address := networkHostAddress(check.Network, host)
-		command := zeCommand("show bgp peer " + address + " detail")
+		command := zeCommand("show bgp peer | limit peer " + address + " | extensive")
 		_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 			Timeout: 45 * time.Second, Interval: time.Second, Description: "AIGP initial EOR for " + address,
 		}, func(probe context.Context) (string, error) {

@@ -102,18 +102,18 @@ expect=stderr:contains=show bgp rib best | count
 reject=stdout:pattern=count"?: ?[0-9]
 
 # AC-8, show bgp rib protocol: the protocol name stays an argument, it names
-# the subject; `peer` after it is a pipe operation.
-cmd=foreground:seq=6:exec=ze cli -c "show bgp rib protocol bmp peer 127.0.0.2"
+# the subject; `limit` after it is a pipe operation.
+cmd=foreground:seq=6:exec=ze cli -c "show bgp rib protocol bmp limit peer 127.0.0.2"
 expect=stderr:contains=pipe operation
-expect=stderr:contains=show bgp rib protocol bmp | peer 127.0.0.2
+expect=stderr:contains=show bgp rib protocol bmp | limit peer 127.0.0.2
 
-# AC-34: the scope typed as the old leaf of show bgp peer <selector> rib.
-cmd=foreground:seq=7:exec=ze cli -c "show bgp peer peer1 rib received"
+# AC-34: the scope typed as the old leaf of show bgp peer rib.
+cmd=foreground:seq=7:exec=ze cli -c "show bgp peer rib received"
 expect=stderr:contains=pipe operation
-expect=stderr:contains=show bgp peer peer1 rib | received
+expect=stderr:contains=show bgp peer rib | received
 
 # The pipe form of the peer-scoped line answers.
-cmd=foreground:seq=8:exec=ze cli -c "show bgp peer peer1 rib | received | count | json":exit=0
+cmd=foreground:seq=8:exec=ze cli -c "show bgp peer rib | limit peer peer1 | received | count | json":exit=0
 expect=stdout:pattern="count": ?0
 reject=stderr:contains=unknown
 

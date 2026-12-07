@@ -563,8 +563,8 @@ func TestShowPipelineRejectsConflictingDirection(t *testing.T) {
 
 // TestShowPipelinePeerFilter verifies peer pipe filter constrains generation.
 //
-// VALIDATES: show bgp rib | received | peer <selector> filters at source selection.
-// PREVENTS: peer pipe filter being treated as a generic text pipe.
+// VALIDATES: show bgp rib | received | limit peer <selector> filters at source selection.
+// PREVENTS: limit peer pipe filter being treated as a generic text pipe.
 func TestShowPipelinePeerFilter(t *testing.T) {
 	r := newTestRIBManager(t)
 
@@ -580,10 +580,78 @@ func TestShowPipelinePeerFilter(t *testing.T) {
 		r.bgpPeers[fixture.owner] = peerRIB
 	}
 
-	result := r.showPipeline("*", ribPipe("received", "peer", "192.0.2.2", "count"))
+	result := r.showPipeline("*", ribPipe("received", "limit", "peer", "192.0.2.2", "count"))
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
 	assert.Equal(t, float64(1), parsed["count"], "expected routes from one peer")
+}
+
+// TestRIBLimitPeerNarrowsRoutes verifies `| limit peer <sel>` narrows routes in
+// both `show bgp rib` and `show bgp rib best`, refuses unknown limit keys and
+// wrong arity, and refuses the retired bare `| peer <sel>` form.
+//
+// VALIDATES: `limit peer <sel>` replaces `peer <sel>` in RIB pipeline parsing.
+// PREVENTS: retired `| peer` staying accepted or unknown `| limit <key>` silently ignored.
+func TestRIBLimitPeerNarrowsRoutes(t *testing.T) {
+	r := newTestRIBManager(t)
+	electionFixtureLocRIB(t, r, netip.MustParseAddr("10.0.0.1"))
+	attrs := concatBytes(testWireOriginIGP, testWireNextHop, testWireASPath65001)
+
+	for _, fixture := range []struct {
+		owner   uint64
+		session uint64
+		peer    string
+		name    string
+		prefix  []byte
+	}{
+		{1, 11, "192.0.2.1", "edge-1", []byte{24, 10, 0, 1}},
+		{2, 12, "192.0.2.2", "edge-2", []byte{24, 10, 0, 2}},
+	} {
+		peerRIB := storage.NewPeerRIB(fixture.peer)
+		peerRIB.Insert(family.IPv4Unicast, attrs, fixture.prefix)
+		r.peerMeta[fixture.owner] = &peerMetadata{Address: netip.MustParseAddr(fixture.peer)}
+		r.bgpPeers[fixture.owner] = peerRIB
+		r.handleStructuredState(&rpc.StructuredEvent{
+			PeerOwner:          fixture.owner,
+			DestinationSession: fixture.session,
+			PeerAddress:        fixture.peer,
+			PeerName:           fixture.name,
+			State:              rpc.SessionStateUp,
+			Reason:             rpc.ReasonAttached,
+		})
+	}
+
+	gotShow := r.showPipeline("*", ribPipe("received", "limit", "peer", "192.0.2.1", "count"))
+	var parsed map[string]any
+	require.NoError(t, json.Unmarshal(mustMarshal(t, gotShow), &parsed))
+	assert.Equal(t, float64(1), parsed["count"])
+
+	gotBest := r.bestPipeline("*", ribPipe("limit", "peer", "edge-2", "count"))
+	parsed = nil
+	require.NoError(t, json.Unmarshal(mustMarshal(t, gotBest), &parsed))
+	assert.Equal(t, float64(1), parsed["count"])
+
+	refusals := []struct {
+		name string
+		ops  []sdk.PipeOperation
+		want string
+	}{
+		{"unknown_key", []sdk.PipeOperation{{Name: filterLimit, Args: []string{"name", "edge-1"}}}, "limit accepts only key peer"},
+		{"missing_value", []sdk.PipeOperation{{Name: filterLimit, Args: []string{"peer"}}}, "limit requires a key and value"},
+		{"too_many_args", []sdk.PipeOperation{{Name: filterLimit, Args: []string{"peer", "edge-1", "extra"}}}, "limit takes a key and one value"},
+		{"retired_bare_peer", []sdk.PipeOperation{{Name: rowKeyPeer, Args: []string{"192.0.2.1"}}}, "unknown keyword: peer"},
+	}
+
+	for _, tc := range refusals {
+		t.Run("show/"+tc.name, func(t *testing.T) {
+			_, _, _, _, problem := parsePipelineOperations(tc.ops)
+			assert.Contains(t, problem, tc.want)
+		})
+		t.Run("best/"+tc.name, func(t *testing.T) {
+			_, _, problem := parseBestPipelineOperations(tc.ops)
+			assert.Contains(t, problem, tc.want)
+		})
+	}
 }
 
 // TestShowPipelineComposed verifies composing multiple filters.

@@ -155,10 +155,10 @@ EOF_CONF2
 tmpfs=stages.script:terminator=EOF_SCRIPT
 # Before the reload: STRIP replaces the private 65001 with the peer's AS.
 await-file established
-has show policy test peer 127.0.0.1 import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000 => as-path 65533
+has show policy test import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000 | limit peer 127.0.0.1 => as-path 65533
 reload config2.conf
 # After it: it removes 65001 instead.
-has show policy test peer 127.0.0.1 import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000 => "delta":"remove-private-as","filter":"STRIP","text-after":"origin igp next-hop 1.1.1.1 nlri add 10.0.0.0/24"
+has show policy test import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000 | limit peer 127.0.0.1 => "delta":"remove-private-as","filter":"STRIP","text-after":"origin igp next-hop 1.1.1.1 nlri add 10.0.0.0/24"
 say REMOVE-PRIVATE-AS-RELOAD: the edited definition removes
 EOF_SCRIPT
 

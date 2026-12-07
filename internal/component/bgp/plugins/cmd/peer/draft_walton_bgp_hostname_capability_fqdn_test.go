@@ -107,25 +107,25 @@ func TestPeerShowCommandsDisplayFQDN(t *testing.T) {
 			sumRow := arrayRowOf("peers")(t, sumResp)
 			assertRowFQDN(t, "show bgp", sumRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
 
-			// 2. show bgp peer list
+			// 2. show bgp peer
 			listResp, err := handleBgpPeerList(ctx, commandtest.Args())
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, listResp.Status)
 			listRow := keyedPeerRow(t, listResp)
-			assertRowFQDN(t, "show bgp peer list", listRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
+			assertRowFQDN(t, "show bgp peer", listRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
 
-			// 3. show bgp peer detail
-			detailResp, err := handleBgpPeerDetail(ctx, commandtest.Args())
+			// 3. show bgp peer | limit peer <sel> | extensive
+			detailResp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpExtensive))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, detailResp.Status)
 			detailRow := keyedPeerRow(t, detailResp)
-			assertRowFQDN(t, "show bgp peer detail", detailRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
+			assertRowFQDN(t, "show bgp peer | extensive", detailRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
 			detailCaps, ok := detailRow["capabilities"].(map[string]any)
 			require.True(t, ok)
-			assertCapFQDN(t, "show bgp peer detail capabilities", detailCaps, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
+			assertCapFQDN(t, "show bgp peer | extensive capabilities", detailCaps, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
 
-			// 4. show bgp peer detail | capabilities
-			capsResp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
+			// 4. show bgp peer | limit peer <sel> | capabilities
+			capsResp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, capsResp.Status)
 			capsRaw, err := json.Marshal(capsResp.Data)
@@ -135,7 +135,7 @@ func TestPeerShowCommandsDisplayFQDN(t *testing.T) {
 			capsRow := capsDoc["peers"].([]any)[0].(map[string]any)
 			neg, ok := capsRow["negotiated"].(map[string]any)
 			require.True(t, ok)
-			assertCapFQDN(t, "show bgp peer detail | capabilities negotiated", neg, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
+			assertCapFQDN(t, "show bgp peer | capabilities negotiated", neg, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
 		})
 	}
 }

@@ -105,7 +105,7 @@ cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start policy-show-test.conf:name=daemon:ready=Ze running.
 
 # Wait for peer establishment before querying show policy commands.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer list" established:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer" established:exit=0
 expect=stdout:contains=OK:
 
 # 1. `show policy list` reports configured statement (with rule count and default) and pure-data prefix-list.
@@ -116,14 +116,14 @@ expect=stdout:pattern="default":\s*"deny"
 expect=stdout:pattern="type":\s*"prefix-list"
 expect=stdout:pattern="name":\s*"BOGONS"
 
-# 2. `show policy chain peer isp1 import` lists ISP1-IN as a statement chain member.
-cmd=foreground:seq=6:exec=ze cli -c "show policy chain peer isp1 import | json":exit=0
+# 2. `show policy chain import | limit peer isp1` lists ISP1-IN as a statement chain member.
+cmd=foreground:seq=6:exec=ze cli -c "show policy chain import | limit peer isp1 | json":exit=0
 expect=stdout:pattern="name":\s*"ISP1-IN"
 expect=stdout:pattern="type":\s*"statement"
 
 # 3. `show policy test` on a packed 3-prefix UPDATE (0.0.0.0/0, 198.51.100.0/24, 203.0.113.0/24)
 #    returns per-rule traces and all 3 split prefix groups in JSON and default text output.
-cmd=foreground:seq=7:exec=ze cli -c "show policy test peer isp1 import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003402000000144001010040020602010000FDE9400304C00002010018C6336418CB0071 | json":exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show policy test import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003402000000144001010040020602010000FDE9400304C00002010018C6336418CB0071 | limit peer isp1 | json":exit=0
 expect=stdout:pattern="statement":\s*"ISP1-IN"
 expect=stdout:pattern="rule":\s*"default-route"
 expect=stdout:pattern="rule":\s*"regional"
@@ -135,7 +135,7 @@ expect=stdout:pattern="198\.51\.100\.0/24"
 expect=stdout:pattern="203\.0\.113\.0/24"
 expect=stdout:pattern="verdict":\s*"deny"
 
-cmd=foreground:seq=8:exec=ze cli -c "show policy test peer isp1 import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003402000000144001010040020602010000FDE9400304C00002010018C6336418CB0071":exit=0
+cmd=foreground:seq=8:exec=ze cli -c "show policy test import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003402000000144001010040020602010000FDE9400304C00002010018C6336418CB0071 | limit peer isp1":exit=0
 expect=stdout:contains=ISP1-IN
 expect=stdout:contains=default-route
 expect=stdout:contains=regional

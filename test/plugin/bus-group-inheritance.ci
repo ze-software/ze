@@ -248,7 +248,7 @@ reject=stderr:pattern=panic
 cmd=foreground:seq=20:exec=le test fixture plugin/bus-wait-file t1-r2.up:exit=0
 cmd=foreground:seq=21:exec=le test fixture plugin/bus-touch-file sender2.go:exit=0
 cmd=foreground:seq=22:exec=le test fixture plugin/bus-wait-file sender2.done:exit=0
-cmd=foreground:seq=23:exec=le test fixture daemon/await-answer-all "show bgp peer t1 detail | json" '"updates-sent": 2':exit=0
+cmd=foreground:seq=23:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer t1 | extensive | json" '"updates-sent": 2':exit=0
 cmd=foreground:seq=24:exec=le test fixture plugin/bus-assert-implied rule /bgp/group/transit/peer/t1 receive bgp:update written /bus/endpoint/sender:exit=0
 expect=stdout:contains=OK:
 

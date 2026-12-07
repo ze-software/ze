@@ -126,7 +126,7 @@ func TestExtendedRelayKeepsZeListenerBarrier(t *testing.T) {
 		t.Fatal(err)
 	}
 	ready := planned[0].Ready
-	peerList := zeCommand("show bgp peer list")
+	peerList := zeCommand("show bgp peer")
 	want := append([]string{"sh", "-c", `ss -ltn && exec "$@"`, "sh"}, peerList...)
 	if !slices.Equal(ready.Command, want) {
 		t.Fatalf("Ze relay readiness runs %q, want %q", ready.Command, want)

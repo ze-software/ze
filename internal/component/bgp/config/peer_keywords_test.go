@@ -146,29 +146,24 @@ func peerContainerModuleName(source string) string {
 func TestPeerSubcommandKeywordsReadTheSelector(t *testing.T) {
 	keywords := livePeerKeywords(t)
 
-	// Guarded verbs. `show bgp peer` and `request peer` each declare a
-	// mandatory `selector` leaf, and these verbs are their siblings in
-	// ze-peer-cmd.yang. The operator types `show bgp peer <selector> detail`.
-	// A peer named `detail` is read in the selector slot, with the verb still
-	// to come.
-	for _, keyword := range []string{"detail", "teardown"} {
+	// Guarded verbs (`request peer <selector> teardown`) follow a mandatory
+	// selector, and bare display subcommands (`show bgp peer history`, `show
+	// bgp peer rib`) live under a `peer` container that takes no path selector
+	// at all. Neither can collide with a peer name in the selector slot.
+	for _, keyword := range []string{"history", "rib", "teardown"} {
 		assert.True(t, keywords.Declared[keyword],
 			"%q is declared under a bgp peer container, so the derivation must see it", keyword)
 		assert.False(t, keywords.Colliding[keyword],
-			"%q follows the mandatory peer selector, so no peer name can stand in its slot and it must not be reported as a collision", keyword)
+			"%q cannot collide with a peer name in a selector slot, so it must not be reported as a collision", keyword)
 	}
 
-	// Bare verbs. `show bgp peer list` declares ze:inherit "none" and reads
-	// every peer, so it takes no selector (ze-peer-cmd.yang). The operator
-	// types it immediately after `peer`.
-	//
-	// `peer raw` and `peer update` stood beside it until 2026-09-05, when both
-	// moved to `send bgp <selector> <form>`. No count of the set is pinned
-	// here. TestReservedPeerNamesSyncWithRPCs (loader_test.go) reads the whole
-	// of Colliding, so a bare verb that arrives later is caught there, against
-	// reservedPeerNames rather than against a number.
-	assert.True(t, keywords.Colliding["list"],
-		"`show bgp peer list` takes no selector, so a peer named `list` stands in its slot and the derivation must report the collision")
+	// `show bgp peer list` and `show bgp peer <sel> detail` were retired in
+	// favor of `show bgp peer | limit peer <sel>` and `| extensive`. No BGP
+	// `peer` container declares `list` or `detail`, and no BGP `peer` container
+	// has a bare child beside a path selector, so Colliding is empty.
+	assert.False(t, keywords.Declared["list"], "retired `show bgp peer list` must no longer be declared")
+	assert.False(t, keywords.Declared["detail"], "retired `show bgp peer <sel> detail` must no longer be declared")
+	assert.Empty(t, keywords.Colliding, "no BGP peer container combines a path selector with an unguarded child")
 }
 
 // TestResolveRefusesCollidingPeerNames drives the guard from the entry point an

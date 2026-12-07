@@ -103,7 +103,7 @@ func checkSRv6Identity(ctx context.Context, check *interoplab.CheckContext) (res
 		if err := waitZePeerState(readiness, check.Lab, address, 60*time.Second); err != nil {
 			return err
 		}
-		command := zeCommand("show bgp peer " + address + " detail")
+		command := zeCommand("show bgp peer | limit peer " + address + " | extensive")
 		last, _, err := interoplab.Wait(readiness, interoplab.WaitOptions{
 			Timeout: 60 * time.Second, Interval: time.Second, Description: "SRv6 initial EOR for " + address,
 		}, func(probe context.Context) (string, error) {
@@ -196,7 +196,7 @@ func checkSRv6Identity(ctx context.Context, check *interoplab.CheckContext) (res
 	}
 	for _, host := range []uint8{9, 10, 11} {
 		address := networkHostAddress(check.Network, host)
-		command := zeCommand("show bgp peer " + address + " detail")
+		command := zeCommand("show bgp peer | limit peer " + address + " | extensive")
 		output, err := check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 		evidence["final-ze-"+address] = output
 		if err != nil {

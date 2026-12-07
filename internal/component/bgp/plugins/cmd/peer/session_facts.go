@@ -22,7 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// pipeOpSessionFacts is the declared pipe operation on `show bgp peer detail`
+// pipeOpSessionFacts is the declared pipe operation on `show bgp peer`
 // that projects structured, deterministically ordered per-session peer facts.
 const pipeOpSessionFacts = "session-facts"
 
@@ -113,11 +113,12 @@ func peerInspectionPreviewError(cause error) (*plugin.Response, error) {
 }
 
 // authorizeLiveDetailPeers enforces canonical per-peer bus authorization for
-// `show bgp peer <sel> detail` (including the ExaBGP wrapper's `status` query).
-// Operator callers see all matching peers; plugin callers see only the peers
-// admitted by their compiled `cli:show bgp peer` grant on the active delivery
-// graph. A zero-value Sender is refused fail-closed.
-func authorizeLiveDetailPeers(ctx *pluginserver.CommandContext, selector string) ([]plugin.PeerInfo, *plugin.Response, error) {
+// `show bgp peer | extensive`, `| capabilities`, and `| statistics` (including
+// the ExaBGP wrapper's `status` query). Operator callers see all matching
+// peers; plugin callers see only the peers admitted by their compiled
+// `cli:show bgp peer` grant on the active delivery graph. A zero-value Sender
+// is refused fail-closed.
+func authorizeLiveDetailPeers(ctx *pluginserver.CommandContext, selectors []string) ([]plugin.PeerInfo, *plugin.Response, error) {
 	if ctx == nil {
 		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
 	}
@@ -125,7 +126,7 @@ func authorizeLiveDetailPeers(ctx *pluginserver.CommandContext, selector string)
 		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
 	}
 	if ctx.Sender.IsOperator() {
-		return filterPeersBySelectorValue(ctx, selector)
+		return filterPeersByLimit(ctx, selectors)
 	}
 	procName, isProc := ctx.Sender.Process()
 	if !isProc {
@@ -181,82 +182,14 @@ func authorizeLiveDetailPeers(ctx *pluginserver.CommandContext, selector string)
 		if ctx.Server.DeliveryGraph() != graphBefore {
 			continue
 		}
-		return selectLegacyDetailPeers(authorized, selector), nil, nil
+		return filterPeersBySelectors(authorized, selectors), nil, nil
 	}
 
 	errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
 	return nil, errResp, err
 }
 
-// selectLegacyDetailPeers applies the `show bgp peer <sel> detail` selector
-// rules over an already-authorized peer slice.
-func selectLegacyDetailPeers(allPeers []plugin.PeerInfo, selector string) []plugin.PeerInfo {
-	sel := peersel.ParseDefault(selector)
-
-	switch sel.SelectorKind() {
-	case peersel.KindAll:
-		return allPeers
-
-	case peersel.KindAddr:
-		ip := sel.IP()
-		for i := range allPeers {
-			if allPeers[i].Address == ip {
-				if sel.IsExclude() {
-					return excludePeer(allPeers, i)
-				}
-				return []plugin.PeerInfo{allPeers[i]}
-			}
-		}
-		if sel.IsExclude() {
-			return allPeers
-		}
-		return nil
-
-	case peersel.KindName:
-		name := sel.NameValue()
-		for i := range allPeers {
-			if allPeers[i].Name == name {
-				if sel.IsExclude() {
-					return excludePeer(allPeers, i)
-				}
-				return []plugin.PeerInfo{allPeers[i]}
-			}
-		}
-		if sel.IsExclude() {
-			return allPeers
-		}
-		return nil
-
-	case peersel.KindASN:
-		asn := sel.ASNValue()
-		var matched []plugin.PeerInfo
-		for i := range allPeers {
-			peerAS, known := allPeers[i].PeerAS.ASN()
-			asnMatch := known && peerAS == asn
-			if sel.IsExclude() {
-				asnMatch = !asnMatch
-			}
-			if asnMatch {
-				matched = append(matched, allPeers[i])
-			}
-		}
-		return matched
-
-	case peersel.KindAddrs, peersel.KindGlob:
-		var matched []plugin.PeerInfo
-		for i := range allPeers {
-			if sel.Matches(allPeers[i].Address) {
-				matched = append(matched, allPeers[i])
-			}
-		}
-		return matched
-
-	default:
-		panic("BUG: invalid parsed peer selector kind")
-	}
-}
-
-// handleBgpPeerSessionFacts projects `show bgp peer <sel> detail | session-facts`
+// handleBgpPeerSessionFacts projects `show bgp peer [| limit peer <sel>] | session-facts`
 // as a deterministically ordered list of authorized neutral peer session rows.
 //
 // Live peers are joined with resolved applied static peers by canonical path,
@@ -287,15 +220,9 @@ func handleBgpPeerSessionFacts(ctx *pluginserver.CommandContext, validated comma
 		}
 	}
 
-	selector := ctx.PeerSelector()
-	args := validated.Tokens()
-	if len(args) > 0 {
-		if args[0] != "" {
-			selector = args[0]
-		}
-	}
+	selectors := peerLimitSelectors(validated)
 
-	entries, errResp, err := collectAuthorizedSessionFacts(ctx, selector, isOperator, procName)
+	entries, errResp, err := collectAuthorizedSessionFacts(ctx, selectors, isOperator, procName)
 	if errResp != nil {
 		return errResp, err
 	}
@@ -321,7 +248,7 @@ func handleBgpPeerSessionFacts(ctx *pluginserver.CommandContext, validated comma
 
 func collectAuthorizedSessionFacts(
 	ctx *pluginserver.CommandContext,
-	selector string,
+	selectors []string,
 	isOperator bool,
 	procName string,
 ) ([]*sessionFactEntry, *plugin.Response, error) {
@@ -354,7 +281,7 @@ func collectAuthorizedSessionFacts(
 		}
 
 		allLive := ctx.Reactor().Peers()
-		selectedLive := selectSessionFactPeers(allLive, selector)
+		selectedLive := filterSessionFactPeers(allLive, selectors)
 
 		var allMissingStatic []plugin.AppliedPeerInfo
 		var selectedMissingStatic []plugin.AppliedPeerInfo
@@ -365,7 +292,7 @@ func collectAuthorizedSessionFacts(
 				return nil, errResp, opErr
 			}
 			allMissingStatic = findMissingStaticPeers(allLive, allStatic)
-			selectedStatic := selectAppliedStaticPeers(allStatic, selector)
+			selectedStatic := filterAppliedStaticPeers(allStatic, selectors)
 			selectedMissingStatic = findMissingStaticPeers(allLive, selectedStatic)
 		}
 
@@ -580,6 +507,28 @@ func deliveryPeersFromApplied(peers []plugin.AppliedPeerInfo) []pluginserver.Del
 		})
 	}
 	return out
+}
+
+func filterSessionFactPeers(allPeers []plugin.PeerInfo, selectors []string) []plugin.PeerInfo {
+	if len(selectors) == 0 {
+		return slices.Clone(allPeers)
+	}
+	peers := allPeers
+	for _, selector := range selectors {
+		peers = selectSessionFactPeers(peers, selector)
+	}
+	return peers
+}
+
+func filterAppliedStaticPeers(allStatic []plugin.AppliedPeerInfo, selectors []string) []plugin.AppliedPeerInfo {
+	if len(selectors) == 0 {
+		return slices.Clone(allStatic)
+	}
+	peers := allStatic
+	for _, selector := range selectors {
+		peers = selectAppliedStaticPeers(peers, selector)
+	}
+	return peers
 }
 
 // selectSessionFactPeers filters allPeers by selector without collapsing

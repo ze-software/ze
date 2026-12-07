@@ -68,7 +68,7 @@ func pendingRefusalRun(ctx context.Context, address string, filtered bool) (resu
 			result = errors.Join(result, fmt.Errorf("owned daemon exit: %w", err))
 		}
 	}()
-	if err := pendingRefusalPoll(ctx, "show bgp peer "+pendingRefusalPeer+" detail", func(data []byte) bool {
+	if err := pendingRefusalPoll(ctx, "show bgp peer | limit peer "+pendingRefusalPeer+" | extensive", func(data []byte) bool {
 		_, err := pendingRefusalPeerRow(data)
 		// refuse-by-default: guards pendingRefusalPoll -- an unreadable peer row cannot satisfy the positive readiness barrier; timeout retains the last answer
 		return err == nil
@@ -327,7 +327,7 @@ func pendingRefusalPeerRow(data []byte) (pendingRefusalPeerDetail, error) {
 }
 
 func pendingRefusalEstablished(ctx context.Context, updates uint64) error {
-	return pendingRefusalPoll(ctx, "show bgp peer "+pendingRefusalPeer+" detail", func(data []byte) bool {
+	return pendingRefusalPoll(ctx, "show bgp peer | limit peer "+pendingRefusalPeer+" | extensive", func(data []byte) bool {
 		row, err := pendingRefusalPeerRow(data)
 		if err != nil {
 			return false

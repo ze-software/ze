@@ -615,7 +615,7 @@ const (
 	// down, and must send one once it is up.
 	speakerOracleBFDStrictHold = "bfd-strict-hold"
 
-	// peerStateEstablishedJSON is how `show bgp peer list | json` spells the
+	// peerStateEstablishedJSON is how `show bgp peer | json` spells the
 	// Established lifecycle state (peerStateNameEstablished, reactor/peer.go).
 	peerStateEstablishedJSON = `"` + fieldPeerState + `": "` + peerStateEstablished + `"`
 	// bfdStateUpJSON and bfdRefcountTwoJSON read `show bfd sessions`: the

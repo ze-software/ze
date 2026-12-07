@@ -64,7 +64,7 @@ const notifyDirectionReceived = "received"
 // no OPEN received for a message it failed to parse.
 func requireFRRRefusesDraftForm(ctx context.Context, lab interoplab.CheckerLab, frrAddress, zeAddress string) error {
 	var text textbuf.Buffer
-	peer := zeCommand(text.Str("show bgp peer ").Str(frrAddress).Str(" detail").String())
+	peer := zeCommand(text.Str("show bgp peer | limit peer ").Str(frrAddress).Str(" | extensive").String())
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout:     90 * time.Second,
 		Interval:    2 * time.Second,
@@ -163,7 +163,7 @@ func requireZeWarnsOpenRefused(ctx context.Context, lab interoplab.CheckerLab, f
 }
 
 // zeLastNotificationReceived reads the code and subcode of the last
-// NOTIFICATION ze received from peer, out of `show bgp peer <ip> detail`, and
+// NOTIFICATION ze received from peer, out of `show bgp peer | limit peer <ip> | extensive`, and
 // reports false when ze holds none received from it.
 func zeLastNotificationReceived(output, peer string) (code, subcode int, ok bool) {
 	var document struct {

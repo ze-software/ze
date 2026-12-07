@@ -348,12 +348,12 @@ system {
 		addressKey      string
 	}{
 		{
-			commandTemplate: "show bgp peer %s detail | statistics",
+			commandTemplate: "show bgp peer | limit peer %s | statistics",
 			overviewCommand: "show bgp | statistics",
 			addressKey:      fieldAddress,
 		},
 		{
-			commandTemplate: "show bgp peer %s detail | capabilities",
+			commandTemplate: "show bgp peer | limit peer %s | capabilities",
 			overviewCommand: "show bgp | capabilities",
 			addressKey:      fieldPeer,
 		},

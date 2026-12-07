@@ -100,9 +100,9 @@ func TestDeclaredFilterValueWords(t *testing.T) {
 	assert.Equal(t, "link down", stages[0].arg)
 
 	_, _, _, _, problem = parsePipelineOperations([]sdk.PipeOperation{
-		{Name: rowKeyPeer, Args: []string{"192.0.2.1", "192.0.2.2"}},
+		{Name: rowKeyPrefix, Args: []string{"10.0.0.0/24", "10.0.1.0/24"}},
 	})
-	assert.Equal(t, `peer takes one value: quote a value that holds a space, as in | peer "192.0.2.1 192.0.2.2"`, problem)
+	assert.Equal(t, `prefix takes one value: quote a value that holds a space, as in | prefix "10.0.0.0/24 10.0.1.0/24"`, problem)
 
 	_, _, problem = parseBestPipelineOperations([]sdk.PipeOperation{{Name: terminalCount, Args: []string{"5"}}})
 	assert.Equal(t, "count takes no value, and was given 5", problem)

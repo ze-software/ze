@@ -169,7 +169,7 @@ func counter07(text, selector string) (float64, bool) {
 }
 
 func waitEOR07(ctx context.Context, p *sdk.Plugin, expected int) error {
-	result := until07(ctx, p, "show bgp peer * detail", 40, 250*time.Millisecond, func(r commandResult07) bool {
+	result := until07(ctx, p, "show bgp peer | extensive", 40, 250*time.Millisecond, func(r commandResult07) bool {
 		peers := object07(object07(r.data)["peers"])
 		ready := 0
 		for _, value := range peers {
@@ -199,7 +199,7 @@ func waitEOR07(ctx context.Context, p *sdk.Plugin, expected int) error {
 }
 
 func peerRow07(ctx context.Context, p *sdk.Plugin, address string) (map[string]any, error) {
-	result := command07(ctx, p, "show bgp peer "+address+" detail")
+	result := command07(ctx, p, "show bgp peer | limit peer "+address+" | extensive")
 	if result.status != statusDone {
 		if result.err != nil {
 			return nil, fmt.Errorf("show peer %s: status=%s error=%w", address, result.status, result.err)
@@ -231,7 +231,7 @@ func waitForPeerUpdate07() ObserverScenario {
 			return number07(row["connections-established"]) >= 1 &&
 				(number07(row["updates-received"]) >= 1 || number07(row["connections-dropped"]) >= 1)
 		}
-		result := until07(ctx, p, "show bgp peer * detail", 40, 125*time.Millisecond, func(result commandResult07) bool {
+		result := until07(ctx, p, "show bgp peer | extensive", 40, 125*time.Millisecond, func(result commandResult07) bool {
 			for _, value := range object07(object07(result.data)["peers"]) {
 				if processed(value) {
 					return result.status == statusDone

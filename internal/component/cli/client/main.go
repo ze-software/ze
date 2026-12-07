@@ -87,7 +87,7 @@ func usage() {
 		Examples: []string{
 			"ze cli                           Interactive BGP CLI",
 			"ze cli bgp                       Interactive BGP CLI (explicit)",
-			`ze cli -c "show bgp peer list"   Execute command and exit`,
+			`ze cli -c "show bgp peer"        Execute command and exit`,
 			`ze cli -c "show version"         One-shot command`,
 		},
 	}
@@ -1277,13 +1277,8 @@ func fetchPeerSelectorsFromDispatch(dispatch CommandFunc) []cmd.Suggestion {
 		return peerCache.suggestions
 	}
 
-	// `show bgp peer list` (ze-bgp:peer-list), NOT `peer * list`: the bare form
-	// was removed with the verb-first migration (ze-peer-cmd.yang revision note),
-	// and it was a builtin whose only registration was that YANG path, so the
-	// removal did not deprecate it -- it made this call return "unknown command".
-	// The `*` must be dropped too: this node declares no selector leaf, so a
-	// selector token breaks the match. Bare defaults to all peers.
-	output, err := dispatch("show bgp peer list")
+	// `show bgp peer` (ze-bgp:peer-list) answers every peer lightweight with no selector.
+	output, err := dispatch("show bgp peer")
 	if err != nil {
 		return nil
 	}
@@ -1343,8 +1338,8 @@ func fetchPeerSelectors(client *cliClient) []cmd.Suggestion {
 		return peerCache.suggestions
 	}
 
-	// See fetchPeerSelectorsFromDispatch: `show bgp peer list`, no `*`.
-	output, err := client.sendCommandRaw("show bgp peer list")
+	// See fetchPeerSelectorsFromDispatch: bare `show bgp peer`.
+	output, err := client.sendCommandRaw("show bgp peer")
 	if err != nil {
 		return nil
 	}

@@ -17,14 +17,14 @@ import (
 func TestParseSessionEditorScript(t *testing.T) {
 	steps, err := parseSessionEditorScript(strings.NewReader(
 		"# comment\n\nsend copy bgp peer peer1 to peer2\nwait Copied peer peer1 to peer2\n" +
-			"cli show bgp peer list\nhas peer2\nlacks peer3\nkey ctrl-d\nkill\nhas peer1\nstop\n"))
+			"cli show bgp peer\nhas peer2\nlacks peer3\nkey ctrl-d\nkill\nhas peer1\nstop\n"))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
 	want := []sessionEditorStep{
 		{verb: sessionEditorSend, text: "copy bgp peer peer1 to peer2"},
 		{verb: sessionEditorWait, text: "Copied peer peer1 to peer2"},
-		{verb: sessionEditorCLI, text: "show bgp peer list"},
+		{verb: sessionEditorCLI, text: "show bgp peer"},
 		{verb: sessionEditorHas, text: "peer2"},
 		{verb: sessionEditorLacks, text: "peer3"},
 		{verb: sessionEditorKey, text: "ctrl-d"},

@@ -57,7 +57,7 @@ func prepareExtendedRelayPeers(peers []interoplab.PeerConfig, relays []extendedR
 	if zeIndex < 0 {
 		return nil, errors.New("extended relay requires a configured Ze peer")
 	}
-	command := zeCommand("show bgp peer list")
+	command := zeCommand("show bgp peer")
 	// The listener barrier zeReadyProbe installed for a peer Ze never dials
 	// stays, because the peer list can name a relay before Ze listens for a
 	// third-party daemon. One probe runs one command, so ss prints the

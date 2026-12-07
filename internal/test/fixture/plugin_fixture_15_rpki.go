@@ -45,7 +45,7 @@ func plugin15RPKICount(ctx context.Context, p *sdk.Plugin) float64 {
 }
 
 func plugin15UpdatesReceived(ctx context.Context, p *sdk.Plugin) float64 {
-	r := plugin15Dispatch(ctx, p, "show bgp peer peer1 detail")
+	r := plugin15Dispatch(ctx, p, "show bgp peer | limit peer peer1 | extensive")
 	m, _ := plugin15Map(r)
 	peer := plugin15NestedMap(m, "peers", "127.0.0.1")
 	return plugin15Number(peer["updates-received"])
@@ -327,7 +327,7 @@ func plugin15RPKIPendingWithdrawRelay(ctx context.Context, p *sdk.Plugin) error 
 // the counters still moving. A missing last-read is printed as never, the
 // producer's omission of a zero read time.
 func plugin15SourceMissing(ctx context.Context, p *sdk.Plugin, message string) error {
-	m, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp peer source detail"))
+	m, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp peer | limit peer source | extensive"))
 	if err != nil {
 		return fmt.Errorf("%s; the source session detail could not be read: %w", message, err)
 	}
@@ -404,9 +404,9 @@ func plugin15PeerSent(ctx context.Context, p *sdk.Plugin) float64 {
 	return updates - eor
 }
 
-// plugin15PeerCount reads one counter of `show bgp peer <name> detail`.
+// plugin15PeerCount reads one counter of `show bgp peer | limit peer <name> | extensive`.
 func plugin15PeerCount(ctx context.Context, p *sdk.Plugin, name, address, counter string) float64 {
-	m, _ := plugin15Map(plugin15Dispatch(ctx, p, "show bgp peer "+name+" detail")) //nolint:errcheck // an unreadable answer reads as a zero count, which every caller polls past or refuses
+	m, _ := plugin15Map(plugin15Dispatch(ctx, p, "show bgp peer | limit peer "+name+" | extensive")) //nolint:errcheck // an unreadable answer reads as a zero count, which every caller polls past or refuses
 	return plugin15Number(plugin15NestedMap(m, "peers", address)[counter])
 }
 

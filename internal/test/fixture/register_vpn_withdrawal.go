@@ -59,7 +59,7 @@ func vpnWithdrawalInventory(ctx context.Context, args []string) error {
 	if role == "rr" {
 		peerCommand = "show rr peers"
 	}
-	return runPlugin13(ctx, "vpn-withdrawal", nil, func(ctx context.Context, plugin *sdk.Plugin) error {
+	return runPlugin13(ctx, "vpn-withdrawal", func(ctx context.Context, plugin *sdk.Plugin) error {
 		if !Poll(ctx, 100, 250*time.Millisecond, func() bool {
 			result := command13(ctx, plugin, peerCommand)
 			if !done13(result) {
@@ -212,7 +212,7 @@ func vpnWithdrawalWaitHeld(ctx context.Context, plugin *sdk.Plugin, address stri
 
 func vpnWithdrawalWaitSent(ctx context.Context, plugin *sdk.Plugin, count int) bool {
 	return Poll(ctx, 100, 250*time.Millisecond, func() bool {
-		result := command13(ctx, plugin, "show bgp peer 127.0.0.2 detail")
+		result := command13(ctx, plugin, "show bgp peer | limit peer 127.0.0.2 | extensive")
 		return peerCounter13(result, "updates-sent")-peerCounter13(result, "eor-sent") >= count
 	})
 }

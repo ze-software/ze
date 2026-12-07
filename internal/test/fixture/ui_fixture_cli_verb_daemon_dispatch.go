@@ -153,12 +153,12 @@ func runCLIVerbDaemonDispatch(ctx context.Context) (retErr error) {
 	}
 
 	// 4. An undeclared grouping container lists its children and fails.
-	r, err = run("show", "bgp", "peer")
+	r, err = run("show", "policy")
 	if err != nil {
 		return err
 	}
 	if r.code != 1 {
-		return fmt.Errorf("ze show bgp peer exit=%d, want 1: %s", r.code, r.out)
+		return fmt.Errorf("ze show policy exit=%d, want 1: %s", r.code, r.out)
 	}
 	if !strings.Contains(r.out, "subcommands") {
 		return errors.New(r.out)

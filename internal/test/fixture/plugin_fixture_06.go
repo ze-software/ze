@@ -250,7 +250,7 @@ func fixture06StringSlice(v any) ([]string, bool) {
 }
 
 func fixture06WaitEOR(ctx context.Context, p *sdk.Plugin, minimum float64) error {
-	_, err := fixture06PollObject(ctx, p, "show bgp peer peer1 detail", 60, func(data map[string]any) bool {
+	_, err := fixture06PollObject(ctx, p, "show bgp peer | limit peer peer1 | extensive", 60, func(data map[string]any) bool {
 		peers, ok := data["peers"].(map[string]any)
 		if !ok {
 			return false

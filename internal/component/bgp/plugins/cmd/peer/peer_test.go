@@ -2,6 +2,7 @@ package peer
 
 import (
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -40,11 +42,11 @@ func TestPeerAnswersCarryStateKeys(t *testing.T) {
 		unwrapped bool
 		keyed     bool
 	}{
-		{path: "show bgp peer list", keyed: true},
-		{path: "show bgp peer " + address + " detail", keyed: true},
+		{path: "show bgp peer", keyed: true},
+		{path: "show bgp peer | limit peer " + address + " | extensive", keyed: true},
 		{path: "show bgp health"},
-		{path: "show bgp peer " + address + " detail | capabilities"},
-		{path: "show bgp peer " + address + " detail | statistics"},
+		{path: "show bgp peer | limit peer " + address + " | capabilities"},
+		{path: "show bgp peer | limit peer " + address + " | statistics"},
 		{path: "show bgp | capabilities"},
 		{path: "show bgp | statistics"},
 		{path: "show bgp"},
@@ -110,10 +112,11 @@ func TestBgpHandlerRPCs(t *testing.T) {
 		wireMethodsSeen[reg.WireMethod] = true
 	}
 
-	// 6 peer ops (teardown/pause/resume/flush/list/detail) + 2 overview (show bgp / show bgp family) + 2 peer history/health + 1 session-peer-ready
+	// 5 peer ops (teardown/pause/resume/flush/list) + 2 overview (show bgp / show bgp family) + 2 peer history/health + 1 session-peer-ready
 	// Moved: add/save out of this package; delete is ze-bgp:peer-delete, prefix-update is ze-bgp:update-peer-prefix
 	// Removed: ze-bgp:warnings (replaced by report bus + ze-cmd:show-warnings, see plan/spec-report-bus.md)
-	// Moved to pipe operations: capabilities and statistics (on show bgp, show bgp family, and show bgp peer detail)
+	// Retired: ze-bgp:peer-detail (folded into ze-bgp:peer-list via | extensive)
+	// Moved to pipe operations: capabilities, statistics, extensive, session-facts (on show bgp peer)
 	assert.GreaterOrEqual(t, bgpCount, 10, "expected at least 10 BGP handler RPCs from peer package")
 }
 
@@ -152,6 +155,263 @@ func TestHandlerPeerListNilReactor(t *testing.T) {
 
 	_, err := handleBgpPeerList(ctx, commandtest.Args())
 	require.Error(t, err)
+}
+
+// peerLimitArgs returns ValidatedArgs carrying one `| limit peer <selector>` pipe operation.
+func peerLimitArgs(selector string) command.ValidatedArgs {
+	return commandtest.Args().WithPipeOperations([]command.PipeOperation{{
+		Name: pipeOpLimit,
+		Args: []string{limitKeyPeer, selector},
+	}})
+}
+
+// peerLimitAndViewArgs returns ValidatedArgs carrying `| limit peer <selector>` and a peer view pipe.
+func peerLimitAndViewArgs(selector, view string) command.ValidatedArgs {
+	return commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyPeer, selector}},
+		{Name: view},
+	})
+}
+
+// TestBarePeerAnswersEveryPeerLightweight verifies that bare `show bgp peer`
+// returns every peer with lightweight summary fields and omits detail-only blocks.
+//
+// VALIDATES: bare `show bgp peer` answers every peer without `messages`, `timer`,
+// `connect-retry-counter`, `capabilities`, `local-as`, or `router-id`.
+// PREVENTS: lightweight peer listing accidentally expanding to full detail payload.
+func TestBarePeerAnswersEveryPeerLightweight(t *testing.T) {
+	reactor := &mockReactor{
+		peers: []plugin.PeerInfo{
+			{
+				Address:             netip.MustParseAddr("192.0.2.1"),
+				Name:                "edge-1",
+				GroupName:           "edges",
+				PeerAS:              rpc.RemoteASOf(65001),
+				LocalAS:             65000,
+				RouterID:            0xC0000201,
+				State:               plugin.PeerStateEstablished,
+				FSMState:            fsmstate.Established,
+				Uptime:              2 * time.Minute,
+				NegotiationComplete: true,
+				NegotiatedFamilies:  []family.Family{family.IPv4Unicast},
+				UpdatesReceived:     12,
+				UpdatesSent:         7,
+				ConnectRetryCounter: 2,
+			},
+			{
+				Address:   netip.MustParseAddr("192.0.2.2"),
+				Name:      "edge-2",
+				GroupName: "edges",
+				PeerAS:    rpc.RemoteASOf(65002),
+				LocalAS:   65000,
+				State:     plugin.PeerStateConnecting,
+				FSMState:  fsmstate.Active,
+			},
+		},
+	}
+
+	ctx := newDispatchContext(reactor)
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer")
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, resp.Status)
+
+	data, ok := resp.Data.(plugin.Map)
+	require.True(t, ok)
+	peers, ok := data["peers"].(map[string]any)
+	require.True(t, ok)
+	require.Len(t, peers, 2)
+
+	row, ok := peers["192.0.2.1"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "established", row["state"])
+	assert.Equal(t, "established", row["peer-state"])
+	assert.Equal(t, "none", row["state-reason"])
+	assert.Equal(t, "edge-1", row["name"])
+	assert.Equal(t, "edges", row["group"])
+	assert.Contains(t, row, "remote-as")
+	assert.Contains(t, row, "uptime")
+
+	for _, detailOnly := range []string{"messages", "timer", "connect-retry-counter", "capabilities", "local-as", "router-id"} {
+		assert.NotContains(t, row, detailOnly, "bare show bgp peer must omit detail-only field %q", detailOnly)
+	}
+}
+
+// TestPeerExtensiveReturnsDetailFields verifies that `show bgp peer | extensive`
+// (bare and narrowed with `| limit peer`) returns full per-peer detail blocks.
+//
+// VALIDATES: `| extensive` carries `messages`, `timer`, `connect-retry-counter`,
+// `capabilities`, `local-as`, and `router-id`.
+// PREVENTS: `| extensive` silently degrading to the lightweight peer row.
+func TestPeerExtensiveReturnsDetailFields(t *testing.T) {
+	reactor := &mockReactor{
+		peers: []plugin.PeerInfo{
+			{
+				Address:             netip.MustParseAddr("192.0.2.1"),
+				Name:                "edge-1",
+				PeerAS:              rpc.RemoteASOf(65001),
+				LocalAS:             65000,
+				RouterID:            0x0A000001,
+				State:               plugin.PeerStateEstablished,
+				FSMState:            fsmstate.Established,
+				NegotiationComplete: true,
+				NegotiatedFamilies:  []family.Family{family.IPv4Unicast},
+				UpdatesReceived:     9,
+				ConnectRetryCounter: 1,
+				ReceiveHoldTime:     90 * time.Second,
+				SendHoldTime:        90 * time.Second,
+				KeepaliveTime:       30 * time.Second,
+			},
+			{
+				Address:  netip.MustParseAddr("192.0.2.2"),
+				Name:     "edge-2",
+				PeerAS:   rpc.RemoteASOf(65002),
+				LocalAS:  65000,
+				State:    plugin.PeerStateConnecting,
+				FSMState: fsmstate.Active,
+			},
+		},
+	}
+
+	ctx := newDispatchContext(reactor)
+
+	bareResp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | extensive")
+	require.NoError(t, err)
+	barePeers := dispatchedDataMap(t, bareResp)["peers"].(map[string]any)
+	require.Len(t, barePeers, 2)
+
+	narrowResp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit peer 192.0.2.1 | extensive")
+	require.NoError(t, err)
+	narrowPeers := dispatchedDataMap(t, narrowResp)["peers"].(map[string]any)
+	require.Len(t, narrowPeers, 1)
+
+	row := narrowPeers["192.0.2.1"].(map[string]any)
+	for _, want := range []string{"messages", "timer", "connect-retry-counter", "capabilities", "local-as", "router-id", "connect", "accept"} {
+		assert.Contains(t, row, want, "show bgp peer | extensive must include detail field %q", want)
+	}
+}
+
+// TestLimitPartitionsAndNarrowsPeerHandler exercises `| limit peer <sel>` across
+// every peer selector form (IP, name, ASN, glob, comma list, exclusion, wildcard,
+// chained limit) and every view (`bare`, `extensive`, `capabilities`, `statistics`,
+// `session-facts`, and `show bgp peer history`), plus refusals of retired forms.
+//
+// VALIDATES: pipe-based peer narrowing replaces path selectors across Class S peer views.
+// PREVENTS: silent full-set fallback, broken selector syntax, or stray retired spellings.
+func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
+	reactor := &mockReactor{
+		peers: []plugin.PeerInfo{
+			{
+				Address:             netip.MustParseAddr("192.0.2.1"),
+				Name:                "edge-1",
+				PeerAS:              rpc.RemoteASOf(65001),
+				LocalAS:             65000,
+				State:               plugin.PeerStateEstablished,
+				FSMState:            fsmstate.Established,
+				NegotiationComplete: true,
+				NegotiatedFamilies:  []family.Family{family.IPv4Unicast},
+			},
+			{
+				Address:             netip.MustParseAddr("192.0.2.2"),
+				Name:                "edge-2",
+				PeerAS:              rpc.RemoteASOf(65001),
+				LocalAS:             65000,
+				State:               plugin.PeerStateEstablished,
+				FSMState:            fsmstate.Established,
+				NegotiationComplete: true,
+				NegotiatedFamilies:  []family.Family{family.IPv4Unicast},
+			},
+			{
+				Address:             netip.MustParseAddr("198.51.100.3"),
+				Name:                "core-3",
+				PeerAS:              rpc.RemoteASOf(65002),
+				LocalAS:             65000,
+				State:               plugin.PeerStateEstablished,
+				FSMState:            fsmstate.Established,
+				NegotiationComplete: true,
+				NegotiatedFamilies:  []family.Family{family.IPv4Unicast},
+			},
+		},
+		peerCaps: &plugin.PeerCapabilitiesInfo{Families: []string{"ipv4/unicast"}},
+		history: map[string][]plugin.FSMTransitionRecord{
+			"192.0.2.1": {
+				{From: "Active", To: "Established", Reason: "established"},
+			},
+		},
+	}
+	ctx := newDispatchContext(reactor)
+
+	narrowCases := []struct {
+		name      string
+		cmd       string
+		wantAddrs []string
+	}{
+		{"ip", "show bgp peer | limit peer 192.0.2.1", []string{"192.0.2.1"}},
+		{"name", "show bgp peer | limit peer core-3", []string{"198.51.100.3"}},
+		{"asn", "show bgp peer | limit peer as65001", []string{"192.0.2.1", "192.0.2.2"}},
+		{"glob", "show bgp peer | limit peer 192.0.2.*", []string{"192.0.2.1", "192.0.2.2"}},
+		{"comma", "show bgp peer | limit peer 192.0.2.1,198.51.100.3", []string{"192.0.2.1", "198.51.100.3"}},
+		{"exclusion", "show bgp peer | limit peer !edge-1", []string{"192.0.2.2", "198.51.100.3"}},
+		{"wildcard", "show bgp peer | limit peer *", []string{"192.0.2.1", "192.0.2.2", "198.51.100.3"}},
+		{"chained_intersection", "show bgp peer | limit peer as65001 | limit peer !edge-1", []string{"192.0.2.2"}},
+	}
+
+	for _, tc := range narrowCases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, tc.cmd)
+			require.NoError(t, err)
+			peers := dispatchedDataMap(t, resp)["peers"].(map[string]any)
+			require.Len(t, peers, len(tc.wantAddrs))
+			for _, addr := range tc.wantAddrs {
+				assert.Contains(t, peers, addr)
+			}
+		})
+	}
+
+	// Verify views honor `| limit peer` as well.
+	for _, view := range []string{"extensive", "capabilities", "statistics", "session-facts"} {
+		t.Run("view_"+view, func(t *testing.T) {
+			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit peer edge-2 | "+view)
+			require.NoError(t, err)
+			require.Equal(t, plugin.StatusDone, resp.Status)
+
+			raw, err := json.Marshal(resp.Data)
+			require.NoError(t, err)
+			assert.Contains(t, string(raw), "192.0.2.2")
+			assert.NotContains(t, string(raw), "192.0.2.1")
+			assert.NotContains(t, string(raw), "198.51.100.3")
+		})
+	}
+
+	// `show bgp peer history` accepts one peer via `| limit peer <sel>` and refuses bare or multi-peer.
+	t.Run("history_single_peer", func(t *testing.T) {
+		resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer history | limit peer edge-1")
+		require.NoError(t, err)
+		data := dispatchedDataMap(t, resp)
+		assert.Equal(t, "192.0.2.1", data["peer"])
+	})
+	t.Run("history_missing_limit", func(t *testing.T) {
+		_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer history")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "show bgp peer history | limit peer <peer>")
+	})
+	t.Run("history_multiple_peers", func(t *testing.T) {
+		_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer history | limit peer as65001")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "show bgp peer history | limit peer <peer>")
+	})
+
+	// Retired path forms fail with ErrUnknownCommand rather than succeeding as bare `show bgp peer`.
+	for _, retired := range []string{
+		"show bgp peer list",
+		"show bgp peer 192.0.2.1 detail",
+		"show bgp peer 192.0.2.1 history",
+	} {
+		t.Run("retired_"+retired, func(t *testing.T) {
+			_, err := ctx.Server.Dispatcher().Dispatch(ctx, retired)
+			require.Error(t, err)
+			assert.True(t, errors.Is(err, pluginserver.ErrUnknownCommand), "want ErrUnknownCommand for %q, got %v", retired, err)
+		})
+	}
 }
 
 // The peer-save tests live in save_test.go, beside the handler. Six comment

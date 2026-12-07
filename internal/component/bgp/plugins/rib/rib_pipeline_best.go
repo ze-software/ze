@@ -490,7 +490,7 @@ func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipe
 		if keyword == filterExact {
 			return "", nil, exactOnBestRefusal
 		}
-		if keyword != rowKeyPeer && keyword != filterCIDROnly && !filterKeywords[keyword] {
+		if keyword != filterLimit && keyword != filterCIDROnly && !filterKeywords[keyword] {
 			var tb textbuf.Buffer
 			return "", nil, tb.Str("unknown keyword: ").Str(keyword).String()
 		}
@@ -498,11 +498,11 @@ func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipe
 			var tb textbuf.Buffer
 			return "", nil, tb.Str("filter after terminal: ").Str(keyword).String()
 		}
-		if keyword == rowKeyPeer {
+		if keyword == filterLimit {
 			if selector != "" {
 				return "", nil, "duplicate peer filter"
 			}
-			value, problem := operationValue(operation, "peer requires a value")
+			value, problem := parseLimitPeerOperation(operation)
 			if problem != "" {
 				return "", nil, problem
 			}

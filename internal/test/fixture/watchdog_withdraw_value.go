@@ -18,7 +18,7 @@ func init() {
 // watchdogWithdrawValue waits for the ordinary and initially announced routes
 // before releasing the held pool. The scripted peer judges every route on wire.
 func watchdogWithdrawValue(ctx context.Context, _ []string) error {
-	return runPlugin11(ctx, "service-watchdog", nil, func(ctx context.Context, p *sdk.Plugin) error {
+	return runPlugin11(ctx, "service-watchdog", func(ctx context.Context, p *sdk.Plugin) error {
 		if !peerDetailReady(ctx, p, 40, "eor-sent", func(value any) bool { return number09(value) >= 1 }) {
 			return errors.New("watchdog value proof: initial End-of-RIB was not sent")
 		}

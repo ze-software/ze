@@ -211,7 +211,7 @@ func fixture10Update(ctx context.Context, plugin *sdk.Plugin, selector, command 
 }
 
 func fixture10PeerRows(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, bool) {
-	reply := fixture10Call(ctx, plugin, "show bgp peer "+selector+" detail")
+	reply := fixture10Call(ctx, plugin, "show bgp peer | limit peer "+selector+" | extensive")
 	data, err := fixture10Object(reply, "peer detail")
 	if err != nil {
 		return nil, false
@@ -572,7 +572,7 @@ func fixture10NextHopSelfIPv6(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := fixture10WaitEOR(ctx, plugin, "peer-src", 40); err != nil {
 		return err
 	}
-	reply := fixture10Call(ctx, plugin, "show bgp peer peer-src detail")
+	reply := fixture10Call(ctx, plugin, "show bgp peer | limit peer peer-src | extensive")
 	if err := reply.requireDone("peer detail"); err != nil {
 		return err
 	}
@@ -590,7 +590,7 @@ func fixture10NextHopMode(ctx context.Context, plugin *sdk.Plugin, mode string) 
 	if err := bestNextHopCover.install(ctx, plugin); err != nil {
 		return err
 	}
-	reply := fixture10Call(ctx, plugin, "show bgp peer peer1 detail")
+	reply := fixture10Call(ctx, plugin, "show bgp peer | limit peer peer1 | extensive")
 	if err := reply.requireDone("peer detail"); err != nil {
 		return err
 	}

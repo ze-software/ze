@@ -64,7 +64,7 @@ expect=stdout:contains=BGP peer startup is held: peer 127.0.0.2 is configured wi
 expect=stdout:contains=Peers not started: 127.0.0.2, 127.0.0.3.
 expect=stdout:contains=delete bgp peer edge session family ipv4/doctor-private
 cmd=foreground:seq=5:exec=le test fixture plugin/session-editor $PORT2 ze-bgp.conf correct.script:exit=0
-cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp peer list" edge established:exit=0
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp peer" edge established:exit=0
 cmd=foreground:seq=7:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="diagnostics"
 reject=stdout:contains=doctor-bgp-peers-not-started

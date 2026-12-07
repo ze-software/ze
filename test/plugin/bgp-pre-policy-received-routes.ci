@@ -112,7 +112,7 @@ expect=stdout:contains="prefix":"203.0.113.0/24"
 expect=stdout:pattern="med":\{[^{}]*"value":10\}|"med":10[,}]
 reject=stdout:contains=198.51.100.0/24
 
-cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | received | peer upstream | family ipv4/unicast | totals | json compact":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | received | limit peer upstream | family ipv4/unicast | totals | json compact":exit=0
 expect=stdout:contains="prefix-count":1
 expect=stdout:contains="path-count":1
 

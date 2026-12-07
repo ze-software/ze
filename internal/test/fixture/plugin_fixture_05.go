@@ -222,7 +222,7 @@ func p05PeerRow(value any, peer string) map[string]any {
 }
 
 func p05PeerCounter(ctx context.Context, plugin *sdk.Plugin, peer, counter string) float64 {
-	status, value, _, err := p05Dispatch(ctx, plugin, "show bgp peer "+peer+" detail")
+	status, value, _, err := p05Dispatch(ctx, plugin, "show bgp peer | limit peer "+peer+" | extensive")
 	if err != nil || status != statusDone {
 		return 0
 	}
@@ -384,7 +384,7 @@ func p05RelayObserve(ctx context.Context, args []string, release ObserverScenari
 		if status, _, err := plugin.DispatchCommand(ctx, "request quiesce"); err != nil || status != statusDone {
 			return fmt.Errorf("quiesce barrier did not settle: status=%q: %w", status, err)
 		}
-		status, value, err := p05PollCommand(ctx, plugin, "show bgp peer dest-peer detail", 24, p05DestGotRoute)
+		status, value, err := p05PollCommand(ctx, plugin, "show bgp peer | limit peer dest-peer | extensive", 24, p05DestGotRoute)
 		if err != nil || !p05DestGotRoute(status, value) {
 			return fmt.Errorf("dest peer was never sent the re-advertised route: %v", value)
 		}
@@ -419,7 +419,7 @@ func p05CommunityTag(ctx context.Context, args []string) error {
 
 func p05ConfigAddpathMode(ctx context.Context, args []string) error {
 	return p05Observe(ctx, args, "addpath-test", func(ctx context.Context, plugin *sdk.Plugin) error {
-		_, value, err := p05PollCommand(ctx, plugin, "show bgp peer peer1 detail | capabilities", 50, func(status string, value any) bool {
+		_, value, err := p05PollCommand(ctx, plugin, "show bgp peer | limit peer peer1 | capabilities", 50, func(status string, value any) bool {
 			if status != statusDone {
 				return false
 			}
@@ -495,7 +495,7 @@ func p05ConfigEditSSHSession(ctx context.Context, args []string) error {
 			return errors.New("SSH server not reachable on expected port")
 		}
 		fmt.Fprintf(os.Stderr, "OK: SSH server listening on port %d\n", port)
-		if _, err := p05RequireStatus(ctx, plugin, "show bgp peer list", "done"); err != nil {
+		if _, err := p05RequireStatus(ctx, plugin, "show bgp peer", "done"); err != nil {
 			return err
 		}
 		fmt.Fprintln(os.Stderr, "OK: SSH server running with config editing support")
@@ -521,7 +521,7 @@ func p05ConfigEditSSH(ctx context.Context, args []string) error {
 		} else {
 			fmt.Fprintf(os.Stderr, "NOTE: SSH port not on %d (%v), checking via dispatch\n", port, err)
 		}
-		if _, err := p05RequireStatus(ctx, plugin, "show bgp peer list", "done"); err != nil {
+		if _, err := p05RequireStatus(ctx, plugin, "show bgp peer", "done"); err != nil {
 			return err
 		}
 		fmt.Fprintln(os.Stderr, "OK: command dispatch works")
@@ -531,7 +531,7 @@ func p05ConfigEditSSH(ctx context.Context, args []string) error {
 
 func p05ConfigExtNexthop(ctx context.Context, args []string) error {
 	return p05Observe(ctx, args, "ext-nh-test", func(ctx context.Context, plugin *sdk.Plugin) error {
-		_, value, err := p05PollCommand(ctx, plugin, "show bgp peer peer1 detail | capabilities", 50, func(status string, value any) bool {
+		_, value, err := p05PollCommand(ctx, plugin, "show bgp peer | limit peer peer1 | capabilities", 50, func(status string, value any) bool {
 			return status == statusDone && p05Map(p05PeerRow(value, "peer1"))["negotiation-complete"] == true
 		})
 		if err != nil {
@@ -551,7 +551,7 @@ func p05ConfigGroupUpdates(ctx context.Context, args []string) error {
 		if !plugin01WaitCounter(ctx, plugin, "peer1", "eor-sent", 1, 50) {
 			return errors.New("peer1 initial-sync EOR never reached the wire")
 		}
-		if _, err := p05RequireStatus(ctx, plugin, "show bgp peer peer1 detail", "done"); err != nil {
+		if _, err := p05RequireStatus(ctx, plugin, "show bgp peer | limit peer peer1 | extensive", "done"); err != nil {
 			return err
 		}
 		fmt.Fprintln(os.Stderr, "OK: session works with group-updates disable")

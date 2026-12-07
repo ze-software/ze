@@ -151,8 +151,8 @@ system {
 		envNoColor:     "1",
 	})
 
-	// `show bgp peer list` declares name, group, remote-as, state and uptime.
-	first, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer list | display ", columnName, columnGroup, columnRemoteAS, columnState, columnUptime)
+	// `show bgp peer` declares name, group, remote-as, state and uptime.
+	first, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | display ", columnName, columnGroup, columnRemoteAS, columnState, columnUptime)
 	if err != nil {
 		return err
 	}
@@ -164,7 +164,7 @@ system {
 
 	// The match is on the last token typed, so a second field completes too,
 	// and the one already typed is gone from the list.
-	second, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer list | display state ", columnName, columnGroup, columnRemoteAS, columnUptime)
+	second, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | display state ", columnName, columnGroup, columnRemoteAS, columnUptime)
 	if err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ system {
 	// `| fill` completes its keywords and never a field name. `overall` was
 	// removed because it required buffering every rendered cell before the
 	// first row could be written; it must not be offered.
-	ways, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer list | fill ", "alpha", "reverse")
+	ways, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | fill ", "alpha", "reverse")
 	if err != nil {
 		return err
 	}

@@ -170,7 +170,7 @@ func filterIRRReadmit07(ctx context.Context, _ []string) error {
 		// frame's EOR counter advances only after that verdict and hold finish.
 		var received commandResult07
 		if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
-			received = command07(ctx, p, "show bgp peer 127.0.0.1 detail")
+			received = command07(ctx, p, "show bgp peer | limit peer 127.0.0.1 | extensive")
 			if received.status != statusDone {
 				return false
 			}
@@ -598,7 +598,7 @@ func filterIRRUnresolved07(ctx context.Context, _ []string) error {
 	scenario := func(ctx context.Context, p *sdk.Plugin) error {
 		var received commandResult07
 		if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
-			received = command07(ctx, p, "show bgp peer 127.0.0.1 detail")
+			received = command07(ctx, p, "show bgp peer | limit peer 127.0.0.1 | extensive")
 			if received.status != statusDone {
 				return false
 			}

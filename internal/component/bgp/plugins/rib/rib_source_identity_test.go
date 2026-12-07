@@ -283,7 +283,7 @@ func sourceIdentityCount(t *testing.T, r *RIBManager, name string) int {
 	t.Helper()
 	args := []string{"received", "count"}
 	if name != "" {
-		args = []string{"received", "peer", name, "count"}
+		args = []string{"received", "limit", "peer", name, "count"}
 	}
 	answer, ok := r.showPipeline("*", ribPipe(args...)).(map[string]any)
 	require.True(t, ok, "the received-route command must return a count")

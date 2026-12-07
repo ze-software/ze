@@ -81,16 +81,16 @@ func dispatchMap(ctx context.Context, plugin *sdk.Plugin, command string) (strin
 }
 
 func peerDetail(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, error) {
-	status, value, err := dispatchMap(ctx, plugin, "show bgp peer "+selector+" detail")
+	status, value, err := dispatchMap(ctx, plugin, "show bgp peer | limit peer "+selector+" | extensive")
 	if err != nil {
 		return nil, err
 	}
 	if status != statusDone {
-		return nil, fmt.Errorf("show bgp peer %s detail status=%s", selector, status)
+		return nil, fmt.Errorf("show bgp peer | limit peer %s | extensive status=%s", selector, status)
 	}
 	peers, ok := value["peers"].(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("show bgp peer %s detail has no peers map", selector)
+		return nil, fmt.Errorf("show bgp peer | limit peer %s | extensive has no peers map", selector)
 	}
 	if exact, ok := peers[selector].(map[string]any); ok {
 		return exact, nil
@@ -100,7 +100,7 @@ func peerDetail(ctx context.Context, plugin *sdk.Plugin, selector string) (map[s
 			return peer, nil
 		}
 	}
-	return nil, fmt.Errorf("show bgp peer %s detail returned no peer", selector)
+	return nil, fmt.Errorf("show bgp peer | limit peer %s | extensive returned no peer", selector)
 }
 
 func peerCounter(ctx context.Context, plugin *sdk.Plugin, selector, counter string) int64 {
@@ -309,7 +309,7 @@ func reloadPolicyScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	// evaluate answers the dry-run's action and resulting text for the route.
 	evaluate := func(selector string) (action, textAfter string, err error) {
-		status, value, err := dispatchMap(ctx, plugin, "show policy test peer "+selector+" import update "+update)
+		status, value, err := dispatchMap(ctx, plugin, "show policy test import update "+update+" | limit peer "+selector)
 		if err != nil {
 			return "", "", fmt.Errorf("policy test %s: %w", selector, err)
 		}

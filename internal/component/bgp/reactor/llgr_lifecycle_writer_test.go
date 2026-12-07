@@ -377,7 +377,7 @@ func llgrWriterRoutes(t *testing.T, srv *pluginserver.Server, direction, peer st
 	var result struct {
 		Routes []llgrWriterRoute `json:"routes"`
 	}
-	require.NoError(t, json.Unmarshal(fixtureRIBCommand(t, srv, "show bgp rib | "+direction+" | peer "+peer), &result))
+	require.NoError(t, json.Unmarshal(fixtureRIBCommand(t, srv, "show bgp rib | "+direction+" | limit peer "+peer), &result))
 	return result.Routes
 }
 

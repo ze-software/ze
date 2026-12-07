@@ -23,8 +23,8 @@ import (
 
 // StatusPeerCommand is the ze command whose answer names every peer and its
 // FSM state. ExaBGP's status lists reactor._peers, every peer the daemon
-// holds, so the selector is every peer rather than the script's own.
-const StatusPeerCommand = "show bgp peer * detail"
+// holds, so no peer limit is applied.
+const StatusPeerCommand = "show bgp peer | extensive"
 
 // daemonStart is when this daemon started, as ExaBGP's
 // reactor.daemon_start_time is (src/exabgp/reactor/loop.py, `time.time()` in
@@ -75,7 +75,7 @@ func StatusReply(peers []StatusPeer, asJSON bool) []byte {
 	return out.Bytes()
 }
 
-// statusDetailRow is the part of one `show bgp peer * detail` row the status
+// statusDetailRow is the part of one `show bgp peer | extensive` row the status
 // line reads. Local-ip is absent when ze holds no local address.
 type statusDetailRow struct {
 	LocalIP  string      `json:"local-ip"`

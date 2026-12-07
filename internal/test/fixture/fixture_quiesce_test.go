@@ -264,7 +264,7 @@ func serveObserverQuiesce(
 				if err := json.Unmarshal(req.Params, &input); err != nil {
 					return err
 				}
-				if input.Command != "show bgp peer peer1 detail" {
+				if input.Command != "show bgp peer | limit peer peer1 | extensive" {
 					return fmt.Errorf("peer counter command = %q", input.Command)
 				}
 				document := json.RawMessage(`{"peers":{"peer1":{"updates-sent":3,"eor-sent":1}}}`)

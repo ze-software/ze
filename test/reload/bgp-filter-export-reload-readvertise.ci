@@ -82,18 +82,18 @@ EOF_MARKER
 tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file b-initial
 await-file c-initial
-has show bgp peer 127.0.0.3 detail => "updates-sent":2,
+has show bgp peer | limit peer 127.0.0.3 | extensive => "updates-sent":2,
 reload config2.conf
 await-file b-retagged
-has show bgp peer 127.0.0.3 detail => "updates-sent":2,
+has show bgp peer | limit peer 127.0.0.3 | extensive => "updates-sent":2,
 reload config3.conf
 await-file b-withdrawn
-has show bgp peer 127.0.0.3 detail => "updates-sent":2,
-has show bgp peer 127.0.0.1 detail => "updates-received":1,
-has show bgp peer 127.0.0.2 detail => "connections-established":1,
-has show bgp peer 127.0.0.2 detail => "connections-dropped":0,
-has show bgp peer 127.0.0.3 detail => "connections-established":1,
-has show bgp peer 127.0.0.3 detail => "connections-dropped":0,
+has show bgp peer | limit peer 127.0.0.3 | extensive => "updates-sent":2,
+has show bgp peer | limit peer 127.0.0.1 | extensive => "updates-received":1,
+has show bgp peer | limit peer 127.0.0.2 | extensive => "connections-established":1,
+has show bgp peer | limit peer 127.0.0.2 | extensive => "connections-dropped":0,
+has show bgp peer | limit peer 127.0.0.3 | extensive => "connections-established":1,
+has show bgp peer | limit peer 127.0.0.3 | extensive => "connections-dropped":0,
 route 127.0.0.3 update text nhop 10.0.0.1 nlri add 10.0.2.0/24
 await-file c-fence
 say EXPORT-RELOAD-READVERTISE: B re-advertised and withdrew without new source UPDATE; C stayed silent

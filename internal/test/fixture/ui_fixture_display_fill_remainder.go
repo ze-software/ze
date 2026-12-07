@@ -229,8 +229,8 @@ system {
 	})
 
 	// A bare | fill brings the rest back in the order the command declared.
-	// show bgp peer list declares one, and it is not the alphabet.
-	out, err := uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer list | display state | fill | text")
+	// show bgp peer declares one, and it is not the alphabet.
+	out, err := uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer | display state | fill | text")
 	if err != nil {
 		return err
 	}
@@ -250,7 +250,7 @@ system {
 	}
 
 	// | fill alpha forces name order over that declaration.
-	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer list | display state | fill alpha | text")
+	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer | display state | fill alpha | text")
 	if err != nil {
 		return err
 	}
@@ -267,7 +267,7 @@ system {
 	}
 
 	// | fill alpha brings the rest back by name, behind the displayed column.
-	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer list | display state | fill alpha | text")
+	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer | display state | fill alpha | text")
 	if err != nil {
 		return err
 	}
@@ -287,7 +287,7 @@ system {
 	filled := append([]string(nil), header...)
 
 	// reverse flips the way in force, and nothing else.
-	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer list | display state | fill alpha reverse | text")
+	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer | display state | fill alpha reverse | text")
 	if err != nil {
 		return err
 	}

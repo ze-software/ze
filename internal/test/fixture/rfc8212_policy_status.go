@@ -85,7 +85,7 @@ func rfc8212PolicyStatusDirection(ctx context.Context, plugin *sdk.Plugin, peer,
 		Export *rfc8212PolicyProjection `json:"export"`
 	}
 	for _, suffix := range []string{"", " | json"} {
-		command := "show policy chain peer " + peer + " " + direction + suffix
+		command := "show policy chain " + direction + " | limit peer " + peer + suffix
 		var chains []chainEntry
 		if suffix == " | json" {
 			status, err := Dispatch(ctx, plugin, command, &chains)
@@ -133,7 +133,7 @@ func rfc8212PolicyStatusDirection(ctx context.Context, plugin *sdk.Plugin, peer,
 			Export *rfc8212PolicyProjection `json:"export-policy"`
 		} `json:"peers"`
 	}
-	status, err := Dispatch(ctx, plugin, "show bgp peer "+peer+" detail", &detail)
+	status, err := Dispatch(ctx, plugin, "show bgp peer | limit peer "+peer+" | extensive", &detail)
 	if err != nil {
 		return err
 	}
@@ -195,7 +195,7 @@ func rfc8212PolicyStatusDirection(ctx context.Context, plugin *sdk.Plugin, peer,
 			Trace  []any                    `json:"trace"`
 			Policy *rfc8212PolicyProjection `json:"policy"`
 		}
-		command := "show policy test peer " + peer + " " + direction + " update " + update.wire
+		command := "show policy test " + direction + " update " + update.wire + " | limit peer " + peer
 		status, err := Dispatch(ctx, plugin, command, &result)
 		if err != nil {
 			return err

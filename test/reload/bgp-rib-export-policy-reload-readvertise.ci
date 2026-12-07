@@ -75,9 +75,9 @@ await-file b-modified
 reload config3.conf
 await-file b-withdrawn
 has show bgp rib best => 10.0.0.0/24
-has show bgp peer 127.0.0.1 detail => "updates-received":1,
-has show bgp peer 127.0.0.2 detail => "connections-established":1,
-has show bgp peer 127.0.0.2 detail => "connections-dropped":0,
+has show bgp peer | limit peer 127.0.0.1 | extensive => "updates-received":1,
+has show bgp peer | limit peer 127.0.0.2 | extensive => "connections-established":1,
+has show bgp peer | limit peer 127.0.0.2 | extensive => "connections-dropped":0,
 say RIB-EXPORT-RELOAD-READVERTISE: learned and static routes re-advertised and newly denied prefix withdrew without session reset
 EOF_SCRIPT
 

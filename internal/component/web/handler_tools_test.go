@@ -93,9 +93,9 @@ func TestHandleRelatedToolRun_DispatchesResolvedCommand(t *testing.T) {
 		verb        string
 		wantCommand string
 	}{
-		{verb: "detail", wantCommand: "show bgp peer 10.0.0.1 detail"},
-		{verb: "capabilities", wantCommand: "show bgp peer 10.0.0.1 detail | capabilities"},
-		{verb: "statistics", wantCommand: "show bgp peer 10.0.0.1 detail | statistics"},
+		{verb: "detail", wantCommand: "show bgp peer | limit peer 10.0.0.1 | extensive"},
+		{verb: "capabilities", wantCommand: "show bgp peer | limit peer 10.0.0.1 | capabilities"},
+		{verb: "statistics", wantCommand: "show bgp peer | limit peer 10.0.0.1 | statistics"},
 	}
 
 	for _, tc := range cases {
@@ -141,7 +141,7 @@ func TestHandleRelatedToolRun_DoesNotTrustCommandFormValue(t *testing.T) {
 	handler.ServeHTTP(rec, toolsRequest(t, "/tools/related/run", form, "alice"))
 
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "show bgp peer 10.0.0.1 detail", disp.command, "command must come from YANG, not the form")
+	assert.Equal(t, "show bgp peer | limit peer 10.0.0.1 | extensive", disp.command, "command must come from YANG, not the form")
 	assert.NotContains(t, disp.command, "rm -rf")
 }
 
@@ -437,7 +437,7 @@ func TestHandleRelatedToolRun_AcceptsSameOriginPOST(t *testing.T) {
 		origin: "https://ze.example.com",
 	})
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "show bgp peer 10.0.0.1 detail", disp.command)
+	assert.Equal(t, "show bgp peer | limit peer 10.0.0.1 | extensive", disp.command)
 }
 
 // TestHandleRelatedToolRun_AcceptsXForwardedHost verifies that a request
@@ -454,7 +454,7 @@ func TestHandleRelatedToolRun_AcceptsXForwardedHost(t *testing.T) {
 		origin:         "https://router.example.com",
 	})
 	assert.Equal(t, http.StatusOK, rec.Code, "X-Forwarded-Host must extend the accepted-host set")
-	assert.Equal(t, "show bgp peer 10.0.0.1 detail", disp.command)
+	assert.Equal(t, "show bgp peer | limit peer 10.0.0.1 | extensive", disp.command)
 }
 
 // TestHandleRelatedToolRun_AcceptsRefererFallback verifies the same-origin
@@ -467,7 +467,7 @@ func TestHandleRelatedToolRun_AcceptsRefererFallback(t *testing.T) {
 		referer: "https://ze.example.com/show/bgp/peer/",
 	})
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "show bgp peer 10.0.0.1 detail", disp.command)
+	assert.Equal(t, "show bgp peer | limit peer 10.0.0.1 | extensive", disp.command)
 }
 
 // TestHandleRelatedToolRun_RejectsCrossRefererFallback verifies the same
@@ -498,7 +498,7 @@ func TestHandleRelatedToolRun_AcceptsXForwardedHostChain(t *testing.T) {
 		origin:         "https://router.example.com",
 	})
 	assert.Equal(t, http.StatusOK, rec.Code, "outer host in chain must satisfy the same-origin gate")
-	assert.Equal(t, "show bgp peer 10.0.0.1 detail", disp.command)
+	assert.Equal(t, "show bgp peer | limit peer 10.0.0.1 | extensive", disp.command)
 }
 
 // TestHandleRelatedToolRun_RejectsXForwardedHostMismatch verifies that
@@ -565,7 +565,7 @@ func TestHandleRelatedToolRun_AcceptsNoOriginNoReferer(t *testing.T) {
 		host: "ze.example.com",
 	})
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "show bgp peer 10.0.0.1 detail", disp.command)
+	assert.Equal(t, "show bgp peer | limit peer 10.0.0.1 | extensive", disp.command)
 }
 
 // TestRequireSameOriginRejectsCrossOriginMutation verifies the shared web

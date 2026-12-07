@@ -75,7 +75,7 @@ func grRetentionScenario(ctx context.Context, plugin *sdk.Plugin, expectRetained
 func awaitGRInitialRoutesAndEOR(ctx context.Context, plugin *sdk.Plugin) error {
 	var lastPeer, lastStatus commandResult13
 	ok := Poll(ctx, grRetentionAttempts, grRetentionDelay, func() bool {
-		lastPeer = command13(ctx, plugin, "show bgp peer "+grRetentionPeerName+" detail")
+		lastPeer = command13(ctx, plugin, "show bgp peer | limit peer "+grRetentionPeerName+" | extensive")
 		if peerCounter13(lastPeer, "eor-received") < 1 {
 			return false
 		}
@@ -105,7 +105,7 @@ func awaitGRInitialRoutesAndEOR(ctx context.Context, plugin *sdk.Plugin) error {
 func awaitGRPeerDisconnected(ctx context.Context, plugin *sdk.Plugin, expectRetained bool) error {
 	var lastPeer commandResult13
 	ok := Poll(ctx, grRetentionAttempts, grRetentionDelay, func() bool {
-		lastPeer = command13(ctx, plugin, "show bgp peer "+grRetentionPeerName+" detail")
+		lastPeer = command13(ctx, plugin, "show bgp peer | limit peer "+grRetentionPeerName+" | extensive")
 		if peerCounter13(lastPeer, "connections-dropped") < 1 {
 			return false
 		}

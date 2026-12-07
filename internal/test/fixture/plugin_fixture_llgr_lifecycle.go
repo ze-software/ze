@@ -19,7 +19,7 @@ const (
 // peer actions after their prerequisite RIB state, never after a guessed delay.
 func llgrLifecycle(scenario string) Driver {
 	return func(ctx context.Context, _ []string) error {
-		return runPlugin13(ctx, "observer", nil, func(ctx context.Context, p *sdk.Plugin) (scenarioErr error) {
+		return runPlugin13(ctx, "observer", func(ctx context.Context, p *sdk.Plugin) (scenarioErr error) {
 			defer func() { ReportFailure(scenarioErr) }()
 			count := func(filter string, want int) bool {
 				r := command13(ctx, p, "show bgp rib | received | "+filter+" | count")

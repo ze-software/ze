@@ -11,10 +11,17 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -243,4 +250,168 @@ func TestPolicyDryRunStatementTraceAndGroupsJSON(t *testing.T) {
 			t.Errorf("JSON missing %s in %s", want, text)
 		}
 	}
+}
+
+type policyDryRunCall struct {
+	peerOwner      uint64
+	direction      string
+	filterOverride string
+	updatePayload  []byte
+	asn4           bool
+	simulatedKind  string
+}
+
+type policyMockReactor struct {
+	plugin.ReactorLifecycle
+	peers []plugin.PeerInfo
+	calls []policyDryRunCall
+}
+
+func (m *policyMockReactor) Peers() []plugin.PeerInfo {
+	return m.peers
+}
+
+func (m *policyMockReactor) GetConfigTree() map[string]any {
+	return nil
+}
+
+func (m *policyMockReactor) PolicyDryRun(peerOwner uint64, direction, filterOverride string, updatePayload []byte, asn4 bool, simulatedKind string) (*plugin.PolicyDryRunResult, error) {
+	m.calls = append(m.calls, policyDryRunCall{
+		peerOwner:      peerOwner,
+		direction:      direction,
+		filterOverride: filterOverride,
+		updatePayload:  slices.Clone(updatePayload),
+		asn4:           asn4,
+		simulatedKind:  simulatedKind,
+	})
+	return &plugin.PolicyDryRunResult{
+		Direction: direction,
+		Action:    "accept",
+	}, nil
+}
+
+// TestPolicyLimitPeerNarrowsChainAndDryRun verifies that `show policy chain`
+// and `show policy test` declare `| limit peer <sel>`, narrow peers through the
+// pipe operation, preserve all dry-run arguments (`direction`, `filter`,
+// `update`, `route-kind`, `source-asn4`), and refuse missing or ambiguous peer
+// selectors cleanly.
+//
+// VALIDATES: Class S pipe narrowing on `show policy chain` and `show policy test`.
+// PREVENTS: lost peer narrowing or broken dry-run keywords after removing `container peer`.
+func TestPolicyLimitPeerNarrowsChainAndDryRun(t *testing.T) {
+	// 1. Both commands declare `limit` with key `peer` in the pipe-filter registry.
+	for _, cmdPath := range []string{"show policy chain", "show policy test"} {
+		filters := command.PipeFiltersForCommand(cmdPath)
+		var limitFilter *command.PipeFilter
+		for i := range filters {
+			if filters[i].Name == pipeOpLimit {
+				limitFilter = &filters[i]
+				break
+			}
+		}
+		require.NotNil(t, limitFilter, "%s must declare pipe filter %q", cmdPath, pipeOpLimit)
+		assert.Equal(t, []string{limitKeyPeer}, limitFilter.Keys, "%s limit keys", cmdPath)
+	}
+
+	reactor := &policyMockReactor{
+		peers: []plugin.PeerInfo{
+			{
+				PeerOwner:    11,
+				Address:      netip.MustParseAddr("192.0.2.1"),
+				Name:         "edge-1",
+				PeerAS:       rpc.RemoteASOf(65001),
+				ImportPolicy: &plugin.PolicyInfo{Filters: []string{"community:in-1"}, Final: "accept"},
+				ExportPolicy: &plugin.PolicyInfo{Filters: []string{"community:out-1"}, Final: "deny"},
+			},
+			{
+				PeerOwner:    22,
+				Address:      netip.MustParseAddr("192.0.2.2"),
+				Name:         "edge-2",
+				PeerAS:       rpc.RemoteASOf(65001),
+				ImportPolicy: &plugin.PolicyInfo{Filters: []string{"community:in-2"}, Final: "deny"},
+			},
+			{
+				PeerOwner:    33,
+				Address:      netip.MustParseAddr("198.51.100.3"),
+				Name:         "core-3",
+				PeerAS:       rpc.RemoteASOf(65002),
+				ExportPolicy: &plugin.PolicyInfo{Filters: []string{"community:out-3"}, Final: "accept"},
+			},
+		},
+	}
+	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
+	require.NoError(t, err)
+	ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
+
+	limitOp := func(sel string) command.PipeOperation {
+		return command.PipeOperation{Name: pipeOpLimit, Args: []string{limitKeyPeer, sel}}
+	}
+
+	// 2. Bare `show policy chain` answers every peer; `| limit peer` narrows by IP, name, and ASN.
+	bareResp, err := handleShowPolicyChain(ctx, commandtest.Args())
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, bareResp.Status)
+	raw, err := json.Marshal(bareResp.Data)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "192.0.2.1")
+	assert.Contains(t, string(raw), "192.0.2.2")
+	assert.Contains(t, string(raw), "198.51.100.3")
+
+	narrowResp, err := handleShowPolicyChain(ctx, commandtest.Args("import").WithPipeOperations([]command.PipeOperation{limitOp("edge-1")}))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, narrowResp.Status)
+	raw, err = json.Marshal(narrowResp.Data)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "192.0.2.1")
+	assert.Contains(t, string(raw), "in-1")
+	assert.NotContains(t, string(raw), "out-1", "import direction must omit export chain")
+	assert.NotContains(t, string(raw), "192.0.2.2")
+
+	asnResp, err := handleShowPolicyChain(ctx, commandtest.Args().WithPipeOperations([]command.PipeOperation{limitOp("as65001")}))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, asnResp.Status)
+	raw, err = json.Marshal(asnResp.Data)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "192.0.2.1")
+	assert.Contains(t, string(raw), "192.0.2.2")
+	assert.NotContains(t, string(raw), "198.51.100.3")
+
+	// Unknown peer and invalid positional args are refused.
+	missingResp, err := handleShowPolicyChain(ctx, commandtest.Args().WithPipeOperations([]command.PipeOperation{limitOp("nosuch")}))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, missingResp.Status)
+
+	extraResp, err := handleShowPolicyChain(ctx, commandtest.Args("peer", "edge-1"))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, extraResp.Status)
+
+	// 3. `show policy test` preserves direction, filter, update, route-kind, source-asn4 and narrows via `| limit peer`.
+	// Minimal valid 23-byte BGP UPDATE (16x 0xFF marker, length 23 = 0x0017, type 2, 0 withdrawn, 0 path attrs).
+	validUpdateHex := "ffffffffffffffffffffffffffffffff00170200000000"
+	testArgs := commandtest.Args(
+		"export", "filter", "my-filter", "route-kind", "local", "update", "hex", validUpdateHex, "source-asn4", "false",
+	).WithPipeOperations([]command.PipeOperation{limitOp("core-3")})
+
+	dryResp, err := handleShowPolicyTest(ctx, testArgs)
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, dryResp.Status)
+	require.Len(t, reactor.calls, 1)
+	call := reactor.calls[0]
+	assert.Equal(t, uint64(33), call.peerOwner)
+	assert.Equal(t, "export", call.direction)
+	assert.Equal(t, "my-filter", call.filterOverride)
+	assert.Equal(t, "local", call.simulatedKind)
+	assert.False(t, call.asn4)
+	assert.Equal(t, []byte{0, 0, 0, 0}, call.updatePayload)
+
+	// Missing `| limit peer` and multi-peer `| limit peer` are refused with actionable fix.
+	noPeerResp, err := handleShowPolicyTest(ctx, commandtest.Args("import", "update", "hex", validUpdateHex))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, noPeerResp.Status)
+	assert.Contains(t, noPeerResp.Error, "| limit peer <peer>")
+
+	multiPeerResp, err := handleShowPolicyTest(ctx, commandtest.Args("import", "update", "hex", validUpdateHex).WithPipeOperations([]command.PipeOperation{limitOp("as65001")}))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, multiPeerResp.Status)
+	assert.Contains(t, multiPeerResp.Error, "| limit peer <peer>")
 }

@@ -38,7 +38,7 @@ const (
 	busMsgSysRIBInst  = "system-rib:route-install"
 	busMsgAcmeAlert   = "acme:alert"
 
-	busCmdShowBGPPeerList = "show bgp peer list"
+	busCmdShowBGPPeerList = "show bgp peer"
 	busCmdClearBGPRibIn   = "clear bgp rib in *"
 	busCmdShowInterface   = "show interface"
 
@@ -882,7 +882,7 @@ func busSendAllowListNamespacesDriver(ctx context.Context, args []string) error 
 
 // busSendRefusalDoctorDriver implements Story 10 (bus-send-refusal-doctor.ci).
 // Endpoint "monitor" declares cli:show bgp peer and cli:clear bgp rib; under
-// send { allow [ "cli:show bgp peer" ]; } show bgp peer list succeeds and
+// send { allow [ "cli:show bgp peer" ]; } show bgp peer succeeds and
 // clear bgp rib in * triggers a bus send refusal reported by show doctor and
 // counted by ze_bus_send_refused_total.
 // Usage: plugin/bus-send-refusal-doctor <done-file>.

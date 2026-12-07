@@ -129,7 +129,7 @@ bgp {
 EOF_NEW
 
 tmpfs=session-editor-load-replace.script:terminator=EOF_SCRIPT
-cli show bgp peer list
+cli show bgp peer
 has peer2
 send load file absolute replace session-editor-load-replace-new.conf
 wait Configuration loaded from

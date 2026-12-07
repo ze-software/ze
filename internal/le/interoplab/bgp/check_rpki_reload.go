@@ -330,7 +330,7 @@ func readRPKIReloadSource(ctx context.Context, check *interoplab.CheckContext) (
 		Peers map[string]map[string]any `json:"peers"`
 	}
 	source := networkHostAddress(check.Network, 3)
-	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp peer "+source+" detail", &document); err != nil {
+	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp peer | limit peer "+source+" | extensive", &document); err != nil {
 		return result, err
 	}
 	peer := document.Peers[source]
@@ -411,7 +411,7 @@ func readRPKIReloadSink(ctx context.Context, check *interoplab.CheckContext) (rp
 		Peers map[string]map[string]any `json:"peers"`
 	}
 	sink := networkHostAddress(check.Network, 4)
-	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp peer "+sink+" detail", &document); err != nil {
+	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp peer | limit peer "+sink+" | extensive", &document); err != nil {
 		return result, err
 	}
 	peer := document.Peers[sink]

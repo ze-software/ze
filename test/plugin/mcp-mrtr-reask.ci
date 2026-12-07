@@ -30,7 +30,7 @@ stdin=mcp:terminator=EOF_MCP
 wait-peers
 probe tools/call {"name":"ze_execute","arguments":{},"inputResponses":{}}
 probe tools/call {"name":"ze_execute","arguments":{},"inputResponses":{"nobody_asked":{"action":"accept","content":{"command":"show version"}}}}
-probe tools/call {"name":"ze_execute","arguments":{},"inputResponses":{"nobody_asked":{"action":"accept","content":{}},"ze_execute_command":{"action":"accept","content":{"command":"show bgp peer list"}}}}
+probe tools/call {"name":"ze_execute","arguments":{},"inputResponses":{"nobody_asked":{"action":"accept","content":{}},"ze_execute_command":{"action":"accept","content":{"command":"show bgp peer"}}}}
 EOF_MCP
 
 stdin=ze-bgp:terminator=EOF_CONF

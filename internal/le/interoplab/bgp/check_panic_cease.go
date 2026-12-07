@@ -86,7 +86,7 @@ func checkPanicCease(ctx context.Context, check *interoplab.CheckContext) error 
 			fields:  map[string]string{frrFieldConnectionsEstablished: "2", frrFieldConnectionsDropped: "1", frrSessionStateKey: stateEstablished},
 			timeout: 30 * time.Second},
 		operation{kind: opRequireJSONFields, peer: "ze",
-			command: zeCommand("show bgp peer " + birdBystanderAddress + " detail"),
+			command: zeCommand("show bgp peer | limit peer " + birdBystanderAddress + " | extensive"),
 			fields:  map[string]string{zeFieldConnectionsEstablished: "1", zeFieldConnectionsDropped: "0"}},
 		operation{kind: opBIRDSession, argument: birdZeProtocol},
 	)

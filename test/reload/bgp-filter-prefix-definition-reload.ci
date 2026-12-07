@@ -205,15 +205,15 @@ tmpfs=stages.script:terminator=EOF_SCRIPT
 # Before the reload: ALLOW-LIST-65533 accepts 10.0.0.0/24, matches no entry
 # for 20.0.0.0/24, and the peer's route is in.
 await-file established
-has show policy test peer 127.0.0.1 import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000 => "action":"accept"
-has show policy test peer 127.0.0.1 import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118140000 => "action":"reject"
+has show policy test import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000 | limit peer 127.0.0.1 => "action":"accept"
+has show policy test import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118140000 | limit peer 127.0.0.1 => "action":"reject"
 has show bgp rib | received => 10.1.0.0/24
 reload config2.conf
 # After it: the same chain's match names the edited list. Its new entry
 # accepts 20.0.0.0/24, its edited one rejects 10.0.0.0/24, and the route
 # accepted before stays.
-has show policy test peer 127.0.0.1 import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118140000 => "action":"accept"
-has show policy test peer 127.0.0.1 import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000 => "action":"reject"
+has show policy test import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118140000 | limit peer 127.0.0.1 => "action":"accept"
+has show policy test import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000 | limit peer 127.0.0.1 => "action":"reject"
 has show bgp rib | received => 10.1.0.0/24
 say PREFIX-LIST-RELOAD: the edited prefix-list rejects, the route accepted before stays
 EOF_SCRIPT

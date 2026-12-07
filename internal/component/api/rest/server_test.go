@@ -500,6 +500,18 @@ func TestRESTPeersConvenience(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(r.Body), &result))
 	assert.Equal(t, "done", result.Status)
+
+	peerResp := do(t, srv, "GET", "/api/v1/peers/edge1", "")
+	assert.Equal(t, http.StatusOK, peerResp.Status)
+	var peerResult struct {
+		Status string `json:"status"`
+		Data   struct {
+			Message string `json:"message"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(peerResp.Body), &peerResult))
+	assert.Equal(t, "done", peerResult.Status)
+	assert.Equal(t, "show bgp peer | limit peer edge1 | extensive", peerResult.Data.Message)
 }
 
 // VALIDATES: AC-5 -- Config session create + set + commit.

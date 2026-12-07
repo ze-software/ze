@@ -19,7 +19,8 @@ func TestPipelineParseErrorsReachCommandVerdict(t *testing.T) {
 				want string
 			}{
 				{[]string{"unrecognized-stage"}, "unknown keyword: unrecognized-stage"},
-				{[]string{"peer"}, "peer requires a value"},
+				{[]string{"peer"}, "unknown keyword: peer"},
+				{[]string{"limit"}, "limit requires a key and value"},
 			} {
 				status, data, err := r.handleCommand(command, "*", nil, ribPipe(bad.args...)...)
 				if status != statusError {

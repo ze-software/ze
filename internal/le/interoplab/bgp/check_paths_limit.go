@@ -29,7 +29,7 @@ func runPathsLimitProcess(name string) error {
 		Commands: []rpc.CommandDecl{{
 			Name: pathsLimitCommand, ShortHelp: "Offer a PATHS-LIMIT interop phase and its ordering sentinel",
 		}},
-		Sends: []rpc.MessageSendDecl{{Message: "bgp:update"}},
+		Sends: []rpc.MessageSendDecl{{Message: bgpUpdateMessage}},
 	}
 	var runErr error
 	code := sdk.RunOrDeclare(&registration, func() int {
@@ -136,7 +136,7 @@ func checkPathsLimitFRR(ctx context.Context, check *interoplab.CheckContext) err
 	if err := requireFRRPathsLimit(neighbor, zeAddress); err != nil {
 		return err
 	}
-	command := zeCommand("show bgp peer " + frrAddress + " detail | capabilities")
+	command := zeCommand("show bgp peer | limit peer " + frrAddress + " | capabilities")
 	negotiated, err := check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return err

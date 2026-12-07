@@ -99,7 +99,7 @@ EOF_CONF
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
-expect=stderr:contains=OK: show bgp peer list succeeded and 3 undeclared sends were refused
+expect=stderr:contains=OK: show bgp peer succeeded and 3 undeclared sends were refused
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 

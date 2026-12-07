@@ -155,10 +155,10 @@ EOF_CONF2
 tmpfs=stages.script:terminator=EOF_SCRIPT
 # Before the reload: NO-FAM removes ipv6/unicast, so the ipv4 UPDATE passes.
 await-file established
-has show policy test peer 127.0.0.1 import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000 => "action":"accept"
+has show policy test import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000 | limit peer 127.0.0.1 => "action":"accept"
 reload config2.conf
 # After it: it removes ipv4/unicast, the UPDATE's only family.
-has show policy test peer 127.0.0.1 import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000 => "action":"reject"
+has show policy test import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000 | limit peer 127.0.0.1 => "action":"reject"
 say FAMILY-RELOAD: the edited family-filter removes ipv4/unicast
 EOF_SCRIPT
 

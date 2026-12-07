@@ -1,0 +1,22 @@
+# Test: Tab completion after `show bgp peer | ` offers declared operations
+#       (`limit`, `extensive`, `capabilities`, `statistics`, `session-facts`)
+#       and Tab after `show bgp peer | limit ` and `show bgp rib | limit `
+#       offers the registered key `peer`.
+# accept-only: the registered native fixture enforces this scenario's behavioral contract
+#
+# The one question: in a real interactive SSH CLI session over a PTY, does Tab
+# completion surface `limit` and the peer view operations after `|`, and does
+# Tab after `| limit ` surface the command's registered `PipeFilter.Keys`?
+# Unit tests prove TreeCompleter in isolation; only an interactive daemon
+# session proves the live SSH client receives PipeOperationEntry.Keys over the
+# merged command registry.
+#
+# VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-7, User Story 4.
+# PREVENTS: `| limit ` offering no keys or dropping `limit`/`extensive` from
+#   interactive Tab completion.
+
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture ui/limit-completes-after-pipe
+expect=exit:code=0
+expect=stdout:contains=OK

@@ -38,7 +38,7 @@ func scopedPrefixStatusDriver(ctx context.Context, args []string) error {
 			if fileErr != nil {
 				return fileErr
 			}
-			status, data, err := dispatchMap(ctx, plugin, "show bgp peer receive detail")
+			status, data, err := dispatchMap(ctx, plugin, "show bgp peer | limit peer receive | extensive")
 			if err != nil {
 				return err
 			}

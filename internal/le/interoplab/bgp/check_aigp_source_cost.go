@@ -157,7 +157,7 @@ func installAIGPDistance(ctx context.Context, check *interoplab.CheckContext, ho
 }
 
 func queryAIGPSourceFence(ctx context.Context, check *interoplab.CheckContext, source string) (aigpSourceFence, error) {
-	command := zeCommand("show bgp peer " + source + " detail")
+	command := zeCommand("show bgp peer | limit peer " + source + " | extensive")
 	answer, err := check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return aigpSourceFence{}, err
@@ -166,7 +166,7 @@ func queryAIGPSourceFence(ctx context.Context, check *interoplab.CheckContext, s
 }
 
 func waitAIGPSourceFence(ctx context.Context, check *interoplab.CheckContext, source string) (aigpSourceFence, error) {
-	command := zeCommand("show bgp peer " + source + " detail")
+	command := zeCommand("show bgp peer | limit peer " + source + " | extensive")
 	last, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout: 45 * time.Second, Interval: time.Second, Description: "injector batch End-of-RIB before metric control",
 	}, func(probe context.Context) (string, error) {

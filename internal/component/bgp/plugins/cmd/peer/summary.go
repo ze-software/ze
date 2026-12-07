@@ -38,15 +38,21 @@ func init() {
 }
 
 // selectPeerViewPipe picks the single mutually exclusive view pipe operation
-// (`capabilities`, `statistics`, or optionally `session-facts`) carried by
-// validated, returning an operator error when two different views are chained.
-func selectPeerViewPipe(validated command.ValidatedArgs, allowSessionFacts bool, baseCommand string) (string, *plugin.Response, error) {
+// (`capabilities`, `statistics`, or when allowPeerViews is set, `extensive` or
+// `session-facts`) carried by validated, returning an operator error when two
+// different views are chained.
+func selectPeerViewPipe(validated command.ValidatedArgs, allowPeerViews bool, baseCommand string) (string, *plugin.Response, error) {
 	selected := ""
 	for _, op := range validated.PipeOperations() {
 		name := strings.ToLower(op.Name)
 		isView := name == pipeOpCapabilities || name == pipeOpStatistics
-		if allowSessionFacts && name == pipeOpSessionFacts {
-			isView = true
+		if allowPeerViews {
+			if name == pipeOpExtensive {
+				isView = true
+			}
+			if name == pipeOpSessionFacts {
+				isView = true
+			}
 		}
 		if !isView {
 			continue
@@ -55,7 +61,7 @@ func selectPeerViewPipe(validated command.ValidatedArgs, allowSessionFacts bool,
 			if selected != name {
 				fault := opererr.New(
 					"conflicting peer view pipes: "+selected+" and "+name,
-					"capabilities, statistics, and session-facts each build a different peer view and cannot be combined in one pipe chain",
+					"extensive, capabilities, statistics, and session-facts each build a different peer view and cannot be combined in one pipe chain",
 					baseCommand+" | "+selected,
 				)
 				return "", plugin.OperatorErrorResponse(fault), fault
@@ -78,7 +84,7 @@ func selectPeerViewPipe(validated command.ValidatedArgs, allowSessionFacts bool,
 // this field is also birdwatcher's `last_error`
 // (internal/component/lg/handler_api.go), whose schema holds one string and no
 // room for a second key. A caller that wants the distinction structured reads
-// last-notification.direction on `show bgp peer <address>`.
+// last-notification.direction on `show bgp peer | limit peer <address> | extensive`.
 //
 // RFC 4271 Section 4.5: "Error code / Error subcode". The rendering goes through
 // message.Notification, whose NotifyErrorCode.String() maps unknown codes to

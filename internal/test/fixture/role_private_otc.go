@@ -23,7 +23,7 @@ func rolePrivateOTCBoundary(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := p12WaitPeersEOR(ctx, plugin, "peer1", "dest-peer"); err != nil {
 		return err
 	}
-	_, _, err := plugin14PollCommand(ctx, plugin, 60, "show bgp peer * detail", func(status string, value any) bool {
+	_, _, err := plugin14PollCommand(ctx, plugin, 60, "show bgp peer | extensive", func(status string, value any) bool {
 		if status != rpc.StatusDone {
 			return false
 		}
@@ -37,7 +37,7 @@ func rolePrivateOTCBoundary(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := plugin14Quiesce(ctx, plugin); err != nil {
 		return fmt.Errorf("the OTC forwarding decisions did not settle: %w", err)
 	}
-	_, detail, err := plugin14DispatchMap(ctx, plugin, "show bgp peer * detail")
+	_, detail, err := plugin14DispatchMap(ctx, plugin, "show bgp peer | extensive")
 	if err != nil {
 		return err
 	}

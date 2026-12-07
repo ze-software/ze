@@ -1,6 +1,6 @@
 // Design: docs/architecture/exabgp-bridge.md -- the ExaBGP bridge's `status`
 // lists every peer with its RFC 4271 Section 8.2.2 state, read from
-// `show bgp peer * detail`.
+// `show bgp peer | extensive`.
 //
 // VALIDATES: peer detail carries the session's FSM state as state.
 // PREVENTS:  a session in opensent reported only as "connecting", which is all

@@ -1,0 +1,177 @@
+// Design: docs/architecture/cli/command-completion.md -- keyed pipe-argument completion in SSH CLI
+// Related: ui_fixture_display_fill_completion.go -- shares displayFill PTY and daemon helpers
+
+package fixture
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func init() {
+	Register("ui/limit-completes-after-pipe", uiDriver(limitCompletesAfterPipe))
+}
+
+func limitCompletesAfterPipe(ctx context.Context) error {
+	var hash bytes.Buffer
+	passwd := exec.CommandContext(ctx, "ze", "passwd")
+	passwd.Stdin = strings.NewReader("secret\n")
+	passwd.Stdout = &hash
+	passwd.Stderr = os.Stderr
+	if err := passwd.Run(); err != nil {
+		return fmt.Errorf("ze passwd: %w", err)
+	}
+	passwordHash := strings.TrimSpace(hash.String())
+
+	config := `bus {
+    endpoint bgp-rib {
+        internal bgp-rib
+    }
+}
+
+bgp {
+    router-id 192.0.2.254
+    session {
+        asn {
+            local 65000
+        }
+    }
+    peer edge1 {
+        connection {
+            remote {
+                ip 192.0.2.1
+            }
+            local {
+                ip 127.0.0.1
+            }
+        }
+        session {
+            asn {
+                remote 65001
+            }
+        }
+    }
+}
+
+system {
+    authentication {
+        user ci {
+            password "` + passwordHash + `"
+            profile [ admin ]
+        }
+    }
+    authorization {
+        profile admin { run { default-action allow; } edit { default-action allow; } }
+    }
+}
+`
+	work, err := os.MkdirTemp("", "ze-ui-limit-completes-after-pipe-")
+	if err != nil {
+		return fmt.Errorf("create fixture directory: %w", err)
+	}
+	defer os.RemoveAll(work) //nolint:errcheck // fixture cleanup
+
+	configPath := filepath.Join(work, "peers.conf")
+	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
+		return fmt.Errorf("write peers.conf: %w", err)
+	}
+
+	sshAddr := filepath.Join(work, "ssh.addr")
+	readyFile := filepath.Join(work, "ready")
+
+	bgpPort, err := uiFreeTCPPort()
+	if err != nil {
+		return err
+	}
+	daemonEnv := displayFillEnvironment(os.Environ(), map[string]string{
+		envSSHEphemeral: sshAddr,
+		envReadyFile:    readyFile,
+		envConfigDir:    work,
+		envTestBGPPort:  strconv.Itoa(bgpPort),
+	})
+
+	var daemonStdout, daemonStderr bytes.Buffer
+	daemonCmd := exec.CommandContext(ctx, "ze", "-f", configPath) //nolint:gosec // the fixture chooses the program and its arguments
+	daemonCmd.Dir = work
+	daemonCmd.Stdin = os.Stdin
+	daemonCmd.Stdout = &daemonStdout
+	daemonCmd.Stderr = &daemonStderr
+	daemonCmd.Env = daemonEnv
+	daemon, err := displayFillStart(daemonCmd)
+	if err != nil {
+		return fmt.Errorf("start daemon: %w", err)
+	}
+	defer displayFillStop(daemon, syscall.SIGTERM, 5*time.Second)
+
+	ready, err := displayFillPoll(ctx, WaitAttempts(50, 100*time.Millisecond, 200), 100*time.Millisecond, func() (bool, error) {
+		if displayFillExited(daemon) {
+			return false, fmt.Errorf("daemon exited early\nstdout:\n%s\nstderr:\n%s", daemonStdout.String(), daemonStderr.String())
+		}
+		return displayFillExists(sshAddr) && displayFillExists(readyFile), nil
+	})
+	if err != nil {
+		return err
+	}
+	if !ready {
+		return errors.New("daemon did not become ready")
+	}
+
+	addrBytes, err := os.ReadFile(sshAddr) //nolint:gosec // the path is the fixture's own scratch file
+	if err != nil {
+		return fmt.Errorf("read ssh.addr: %w", err)
+	}
+	addr := strings.TrimSpace(string(addrBytes))
+	host, port, found := strings.CutLast(addr, ":")
+	if !found {
+		return fmt.Errorf("invalid SSH address %q", addr)
+	}
+
+	cliEnv := displayFillEnvironment(os.Environ(), map[string]string{
+		envSSHHost:     host,
+		envSSHPort:     port,
+		envSSHUsername: "ci",
+		envSSHPassword: valueSecret,
+		envConfigDir:   work,
+		envTerm:        "xterm",
+		envNoColor:     "1",
+	})
+
+	peerOps := []string{"limit", "extensive", "capabilities", "statistics", "session-facts"}
+	afterPipe, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | ", peerOps...)
+	if err != nil {
+		return err
+	}
+	for _, op := range peerOps {
+		if !strings.Contains(afterPipe, op) {
+			return fmt.Errorf("tab after `show bgp peer | ` did not offer %q:\n%s", op, afterPipe)
+		}
+	}
+
+	afterPeerLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | limit ", fieldPeer)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(afterPeerLimit, fieldPeer) {
+		return fmt.Errorf("tab after `show bgp peer | limit ` did not offer %q:\n%s", fieldPeer, afterPeerLimit)
+	}
+
+	afterRIBLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp rib | limit ", fieldPeer)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(afterRIBLimit, fieldPeer) {
+		return fmt.Errorf("tab after `show bgp rib | limit ` did not offer %q:\n%s", fieldPeer, afterRIBLimit)
+	}
+
+	fmt.Println("OK")
+	return nil
+}

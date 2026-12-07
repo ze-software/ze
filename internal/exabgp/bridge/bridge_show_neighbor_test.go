@@ -79,7 +79,7 @@ func TestShowNeighborParsingAndProfiles(t *testing.T) {
 		assert.Equal(t, ShowNeighborModeSummary, got.ShowNeighbor.Mode)
 		assert.False(t, got.ShowNeighbor.JSON)
 		assert.False(t, got.ShowNeighbor.UsageOnly)
-		assert.Equal(t, "show bgp peer * detail | session-facts", ShowNeighborCommand(got.ShowNeighbor))
+		assert.Equal(t, "show bgp peer | session-facts", ShowNeighborCommand(got.ShowNeighbor))
 	})
 
 	t.Run("api4-json-anywhere-and-mode-precedence", func(t *testing.T) {
@@ -105,11 +105,11 @@ func TestShowNeighborParsingAndProfiles(t *testing.T) {
 			assert.False(t, got.ShowNeighbor.UsageOnly, tc.line)
 			if tc.wantAddr == "" {
 				assert.Empty(t, got.ShowNeighbor.Selectors, tc.line)
-				assert.Equal(t, "show bgp peer * detail | session-facts", ShowNeighborCommand(got.ShowNeighbor), tc.line)
+				assert.Equal(t, "show bgp peer | session-facts", ShowNeighborCommand(got.ShowNeighbor), tc.line)
 			} else {
 				require.Len(t, got.ShowNeighbor.Selectors, 1, tc.line)
 				assert.Equal(t, netip.MustParseAddr(tc.wantAddr), got.ShowNeighbor.Selectors[0].Address, tc.line)
-				assert.Equal(t, "show bgp peer "+tc.wantAddr+" detail | session-facts", ShowNeighborCommand(got.ShowNeighbor), tc.line)
+				assert.Equal(t, "show bgp peer | limit peer "+tc.wantAddr+" | session-facts", ShowNeighborCommand(got.ShowNeighbor), tc.line)
 			}
 		}
 	})
@@ -143,7 +143,7 @@ func TestShowNeighborParsingAndProfiles(t *testing.T) {
 			require.NotNil(t, got.ShowNeighbor, line)
 			assert.True(t, got.ShowNeighbor.API6, line)
 			assert.True(t, got.ShowNeighbor.JSON, line)
-			assert.Equal(t, "show bgp peer * detail | session-facts", ShowNeighborCommand(got.ShowNeighbor), line)
+			assert.Equal(t, "show bgp peer | session-facts", ShowNeighborCommand(got.ShowNeighbor), line)
 		}
 	})
 
@@ -684,7 +684,7 @@ func TestShowNeighborBatchOrder(t *testing.T) {
 		wantEvents := []string{
 			"dispatch:send bgp * update text nhop 192.0.2.1 nlri add 10.0.0.0/24",
 			"flush:*",
-			"show:show bgp peer * detail | session-facts",
+			"show:show bgp peer | session-facts",
 			"dispatch:send bgp * update text nhop 192.0.2.1 nlri add 10.0.1.0/24",
 			"flush:*",
 		}
@@ -752,7 +752,7 @@ func TestShowNeighborBatchOrder(t *testing.T) {
 			"peer * frobnicate-unknown",
 		})
 		assert.Equal(t, []string{
-			"show:show bgp peer 192.0.2.99 detail | session-facts",
+			"show:show bgp peer | limit peer 192.0.2.99 | session-facts",
 			"dispatch:send bgp * update text nhop 192.0.2.1 nlri add 10.0.3.0/24",
 			"flush:*",
 		}, runner.events)

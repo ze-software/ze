@@ -44,7 +44,7 @@ func TestUIPagesRefuseAFailedCommand(t *testing.T) {
 		command string
 	}{
 		{"/lg/peer/192.0.2.1", cmdBGPOverview},
-		{"/lg/peer/192.0.2.1/download", "show bgp rib | received | peer 192.0.2.1"},
+		{"/lg/peer/192.0.2.1/download", "show bgp rib | received | limit peer 192.0.2.1"},
 		{"/lg/route/detail?prefix=10.0.0.0/24&peer=192.0.2.1", "show bgp rib | received | exact 10.0.0.0/24"},
 		{"/lg/graph?prefix=10.0.0.0/24", "show bgp rib | received | exact 10.0.0.0/24"},
 	}

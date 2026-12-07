@@ -43,7 +43,7 @@ var consoleCommands = []consoleCommand{
 	{commandHelp, consoleHelp},
 	{"show version", consoleVersion},
 	{"show health", consoleHealth},
-	{"show bgp peer list", consolePeers},
+	{"show bgp peer", consolePeers},
 	{"show interface brief", consoleInterfaces},
 	{"show system cpu", consoleCPU},
 }

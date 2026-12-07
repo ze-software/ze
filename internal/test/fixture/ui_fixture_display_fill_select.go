@@ -162,7 +162,7 @@ system {
 		displayFillSelectEnvVar{envConfigDir, workDir},
 	)
 
-	out, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer list | display state name | text")
+	out, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | display state name | text")
 	if err != nil {
 		return err
 	}
@@ -186,7 +186,7 @@ system {
 
 	// The same command with no | display still answers with every column, so
 	// the assertions above are a cut rather than a command that answers little.
-	whole, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer list | text")
+	whole, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | text")
 	if err != nil {
 		return err
 	}
@@ -198,7 +198,7 @@ system {
 
 	// A program reads | json. Selection is data, so it travels; sequence is
 	// presentation, so it does not.
-	asJSON, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer list | display state name | json")
+	asJSON, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | display state name | json")
 	if err != nil {
 		return err
 	}

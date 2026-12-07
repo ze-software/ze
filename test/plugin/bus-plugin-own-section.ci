@@ -379,11 +379,11 @@ cmd=background:seq=6:name=d-rs-l:exec=ze start s14-rs-lim.conf:ready=Ze running.
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp peer ixb detail | json" '"updates-sent": 3' '"eor-sent": 1':exit=0
-cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp peer ix1 detail | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
-cmd=foreground:seq=9:exec=ze cli -c "show bgp peer ix2b detail | json":exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer ixb | extensive | json" '"updates-sent": 3' '"eor-sent": 1':exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer ix1 | extensive | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show bgp peer | limit peer ix2b | extensive | json":exit=0
 expect=stdout:contains="updates-sent": 1
-cmd=foreground:seq=10:exec=ze cli -c "show bgp peer ix2a detail | json":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show bgp peer | limit peer ix2a | extensive | json":exit=0
 expect=stdout:contains="updates-sent": 1
 
 # | implied shows route-server send > to written at its own place (/bgp/route-server).
@@ -403,7 +403,7 @@ cmd=background:seq=19:name=d-rs-c:exec=ze start s14-rs-ctl.conf:ready=Ze running
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=20:exec=le test fixture daemon/await-answer-all "show bgp peer ix2b detail | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
+cmd=foreground:seq=20:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer ix2b | extensive | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
 
 cmd=stop:seq=21:name=d-rs-c:signal=term
 cmd=stop:seq=22:name=rs-ix1-c
@@ -418,11 +418,11 @@ cmd=background:seq=28:name=d-rr-l:exec=ze start s14-rr-lim.conf:ready=Ze running
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=29:exec=le test fixture daemon/await-answer-all "show bgp peer core2 detail | json" '"updates-sent": 3' '"eor-sent": 1':exit=0
-cmd=foreground:seq=30:exec=le test fixture daemon/await-answer-all "show bgp peer core1 detail | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
-cmd=foreground:seq=31:exec=ze cli -c "show bgp peer edge2 detail | json":exit=0
+cmd=foreground:seq=29:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer core2 | extensive | json" '"updates-sent": 3' '"eor-sent": 1':exit=0
+cmd=foreground:seq=30:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer core1 | extensive | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
+cmd=foreground:seq=31:exec=ze cli -c "show bgp peer | limit peer edge2 | extensive | json":exit=0
 expect=stdout:contains="updates-sent": 1
-cmd=foreground:seq=32:exec=ze cli -c "show bgp peer edge1 detail | json":exit=0
+cmd=foreground:seq=32:exec=ze cli -c "show bgp peer | limit peer edge1 | extensive | json":exit=0
 expect=stdout:contains="updates-sent": 1
 
 # | implied shows bgp-rr send > to written at its own place (/bus/endpoint/bgp-rr).
@@ -442,7 +442,7 @@ cmd=background:seq=41:name=d-rr-c:exec=ze start s14-rr-ctl.conf:ready=Ze running
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=42:exec=le test fixture daemon/await-answer-all "show bgp peer edge2 detail | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
+cmd=foreground:seq=42:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge2 | extensive | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
 
 cmd=stop:seq=43:name=d-rr-c:signal=term
 cmd=stop:seq=44:name=rr-c1-c

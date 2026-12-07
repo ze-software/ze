@@ -114,7 +114,7 @@ func TestWebCLIViewActionsTrackRequestLifetime(t *testing.T) {
 	})
 	select {
 	case input := <-details:
-		assert.Equal(t, "show bgp peer 10.0.0.10 detail", input)
+		assert.Equal(t, "show bgp peer | limit peer 10.0.0.10 | extensive", input)
 	case <-t.Context().Done():
 		t.Fatal("detail never reached the selected peer")
 	}

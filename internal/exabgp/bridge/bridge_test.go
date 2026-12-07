@@ -1828,7 +1828,7 @@ func TestBridgeRefusesAnUnrecognizedLineByName(t *testing.T) {
 		{"ze_moved_withdraw_all", "withdraw all"},
 		{"ze_moved_withdraw_id", "withdraw id 7"},
 		{"neighbor_with_no_form", "neighbor 10.0.0.1 pause"},
-		{"arbitrary_ze_command", "show bgp peer list"},
+		{"arbitrary_ze_command", "show bgp peer"},
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {

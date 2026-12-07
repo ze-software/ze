@@ -244,12 +244,12 @@ EOF_MIXED
 
 tmpfs=stages.script:terminator=EOF_STAGES
 await-file peer1.up
-has show bgp peer peer1 detail => "state":"established"
+has show bgp peer | limit peer peer1 | extensive => "state":"established"
 reload all-rib-to-disable-reload.conf
 has show system reload status => "last-outcome":"applied"
-has show bgp peer peer2 detail => "remote-as":65002
+has show bgp peer | limit peer peer2 | extensive => "remote-as":65002
 route 127.0.0.1 update text origin igp nhop 192.0.2.1 nlri add 198.51.100.0/24
-has show bgp peer peer1 detail => "updates-sent":2
+has show bgp peer | limit peer peer1 | extensive => "updates-sent":2
 say OK: all-rib-to-disable validated, started, served, and reloaded cleanly
 EOF_STAGES
 

@@ -68,7 +68,7 @@ func extractText(result json.RawMessage) (string, error) {
 func (c *mcpClient) waitEstablished(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		result, err := c.execute("show bgp peer list")
+		result, err := c.execute("show bgp peer")
 		if err == nil && strings.Contains(strings.ToLower(result), "established") {
 			return nil
 		}
@@ -80,7 +80,7 @@ func (c *mcpClient) waitEstablished(timeout time.Duration) error {
 func (c *mcpClient) waitPeers(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		result, err := c.execute("show bgp peer list")
+		result, err := c.execute("show bgp peer")
 		if err == nil && !strings.Contains(result, `"peers":{}`) && strings.Contains(result, `"peers":{`) {
 			return nil
 		}

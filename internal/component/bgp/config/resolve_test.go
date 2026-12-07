@@ -1697,13 +1697,14 @@ func TestValidatePeerName(t *testing.T) {
 		{"punctuation_only_underscores", "___", false},
 		{"too_long", strings.Repeat("a", 256), true},
 		{"at_limit", strings.Repeat("a", 255), false},
-		{"reserved_list", "list", true},
-		{"reserved_detail", "detail", true},
 		// A formerly_reserved row names a word a bgp `peer` container once
 		// declared and no longer does, so the loader must accept it again.
 		// `update` and `raw` left the grammar on 2026-09-05 for `send bgp
-		// <selector> <form>`, and reservedPeerNames kept refusing both until
-		// 2026-09-13.
+		// <selector> <form>`; `list` and `detail` left on 2026-12-06 when
+		// `show bgp peer` retired its path selector in favor of `| limit peer`
+		// and `| extensive`.
+		{"formerly_reserved_list", "list", false},
+		{"formerly_reserved_detail", "detail", false},
 		{"formerly_reserved_add", "add", false},
 		{"formerly_reserved_update", "update", false},
 		{"formerly_reserved_raw", "raw", false},

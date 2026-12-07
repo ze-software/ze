@@ -527,7 +527,7 @@ Peers: 1
 {"version": "6.0.0", "uuid": "<uuid>", "pid": 4242, "uptime": 65, "start_time": 1760960000.2499998, "peers": {"<name>": "ESTABLISHED"}}
 ```
 
-The peer list is read from `show bgp peer * detail`. For plugin callers, the
+The peer list is read from `show bgp peer | extensive`. For plugin callers, the
 peer-detail handler enforces canonical per-peer bus authorization against the
 script's compiled `cli:show bgp peer` grant, so a restricted endpoint sees only
 the peers its bus policy admits (operator callers continue to see all peers).
@@ -567,8 +567,8 @@ route-sending scope.
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, ShowNeighborCommand, ParseShowNeighborPeers, filterShowNeighborPeers -->
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor_render.go -- ShowNeighborReply, renderShowNeighborSummary, renderShowNeighborExtensive, renderShowNeighborConfiguration, renderShowNeighborJSON -->
 
-The bus endpoint wrapper queries `show bgp peer <sel> detail | session-facts`
-(narrowing `<sel>` only for a single exact IP; using `*` otherwise and
+The bus endpoint wrapper queries `show bgp peer | limit peer <sel> | session-facts`
+(narrowing `<sel>` only for a single exact IP; using `show bgp peer | session-facts` otherwise and
 evaluating API 6 single/bracket conjunction qualifiers and `family-allowed
 in-open` in the wrapper). An explicit API 6 narrowing selector with no
 permitted match returns `error`; an admitted legacy address query with no

@@ -269,8 +269,8 @@ func mupSegmentDiscoveryObserverDriver(ctx context.Context, args []string) error
 func waitMUPRouteServerPeersReady(ctx context.Context, plugin *sdk.Plugin) error {
 	var lastErr error
 	ok := Poll(ctx, 100, 100*time.Millisecond, func() bool {
-		peerStatus := command13(ctx, plugin, "show bgp peer * detail")
-		if err := requireDone13("show bgp peer * detail", peerStatus); err != nil {
+		peerStatus := command13(ctx, plugin, "show bgp peer | extensive")
+		if err := requireDone13("show bgp peer | extensive", peerStatus); err != nil {
 			lastErr = err
 			return false
 		}

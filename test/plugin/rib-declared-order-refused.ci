@@ -97,13 +97,13 @@ expect=stdout:contains=OK:
 
 # An own-named declared operation after a residual one: refused by name, with
 # the operator's line reordered as the fix.
-cmd=foreground:seq=5:exec=ze cli -c "show bgp rib | table | peer 127.0.0.1"
-expect=stderr:contains=peer
-expect=stderr:contains=show bgp rib | peer 127.0.0.1 | table
+cmd=foreground:seq=5:exec=ze cli -c "show bgp rib | table | limit peer 127.0.0.1"
+expect=stderr:contains=limit
+expect=stderr:contains=show bgp rib | limit peer 127.0.0.1 | table
 reject=stdout:contains=10.1.0.0/24
 
 # The reordered line answers.
-cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | peer 127.0.0.1 | table":exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | limit peer 127.0.0.1 | table":exit=0
 expect=stdout:contains=10.1.0.0/24
 
 # A generic-named operation the command also declares, after a residual one:

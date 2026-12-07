@@ -27,7 +27,7 @@ const blackholeReadvertiseSessions = 6
 // shutdown that ends the test. Without the fence the daemon would stop before
 // the egress gate ran, and every destination's expectation would be vacuous.
 func blackholeReadvertiseFence(ctx context.Context, plugin *sdk.Plugin) error {
-	_, _, err := plugin14PollCommand(ctx, plugin, 100, "show bgp peer * detail", func(status string, value any) bool {
+	_, _, err := plugin14PollCommand(ctx, plugin, 100, "show bgp peer | extensive", func(status string, value any) bool {
 		if status != rpc.StatusDone {
 			return false
 		}
