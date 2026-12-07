@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -28,20 +28,25 @@ Parent umbrella: `plan/release/fixes/spec-single-owner-reload-reconcile.md` (Fam
 
 ### Architecture Docs
 - [ ] `ai/doors/system.md` - platform contracts, boundaries
+  → Constraint: `ConfigProvider` and the config editor are the single authority for config edits; the batch goes through `cli.Editor`, never a web-side tree surgery.
 - [ ] `ai/doors/api-surfaces.md` - web UI adapter boundaries, `EditorManager`
+  → Constraint: web config edits go through the config editor, not through commands; the web adapter keeps no validation of its own beyond what it already has (`judgeValue`).
 - [ ] `ai/doors/commands-cli.md` - `cli.Editor`, `cli/contract` leaf boundary
+  → Constraint: "One surface fixed, the other not": the atomic path lives in `cli.Editor`, shared by every surface that edits a candidate, and `cli/contract` stays a leaf.
 - [ ] `ai/doors/le-tooling.md` - unit test conventions
+  → Constraint: the browser proof runs through `./le test functional web` (`.wb`).
 - [ ] `docs/architecture/web-interface.md` - `## Per-User Editor` (edited in this same work)
+  → Decision: each session has an isolated working tree and serialized access; the page gains the atomic save guarantee.
 
 ## Current Behavior (MANDATORY)
 
-Verified at the producers on 2026-11-26.
+Verified at the producers on 2026-11-26, and again at HEAD on 2026-12-07.
 
 **Source files read:**
-- [ ] `internal/component/web/editor.go` - `ApplyFormEdits` (lines 253-306) holds `us.mu` across the loop, calls `judgeValue`, then `us.editor.SetValue` / `us.editor.DeleteValue` per field, returning on the first error with earlier fields still applied.
-- [ ] `internal/component/cli/contract/contract.go` - `Editor` interface (lines 171-259) exposes only single-field `SetValue` and `DeleteValue` and holds no batch/atomic edit method.
-- [ ] `internal/component/cli/editor_commands.go` - `SetValue` (line 170) and `DeleteValue` (line 376) validate, normalize, decode `$9$` secrets, and call `writeThroughSet` / `writeThroughDelete` when a session is attached.
-- [ ] `internal/component/cli/editor_draft.go` - `writeThroughSet` (line 52) acquires `e.draftLock()`, opens the sparse change file (`openChangeFile`), applies one leaf to `changeTree` and `changeMeta`, writes the change file (`writeChangeFile`), and updates `e.workingTree`.
+- [ ] `internal/component/web/editor.go` - `ApplyFormEdits` holds `us.mu` across the loop, calls `judgeValue`, then `us.editor.SetValue` / `us.editor.DeleteValue` per field, returning on the first error with earlier fields still applied; its own comment says "The fields before it stay applied, because the editor holds no rollback."
+- [ ] `internal/component/cli/contract/contract.go` - `Editor` interface exposes only single-field `SetValue` and `DeleteValue` and holds no batch/atomic edit method.
+- [ ] `internal/component/cli/editor_commands.go` - `SetValue` and `DeleteValue` validate (`refuseUnknownSetting`), normalize, decode `$9$` secrets, frame ancestor-key refusals (`FramedKeyRefusal`), and call `writeThroughSet` / `writeThroughDelete` when a session is attached.
+- [ ] `internal/component/cli/editor_draft.go` - `writeThroughSet` acquires `e.draftLock()`, validates the path on a probe tree, opens the sparse change file (`openChangeFile`), applies one leaf to `changeTree` and `changeMeta`, writes the change file (`writeChangeFile`), and updates `e.workingTree`.
 
 **Behavior to preserve:**
 - `ApplyFormEdits` continues holding `us.mu` across the entire save so concurrent readers (`/config/diff`, commit) never observe a partial state (`TestConfigFormSaveIsOneEdit`).
@@ -71,18 +76,18 @@ Verified at the producers on 2026-11-26.
 
 ### Transformation Path
 1. `ApplyFormEdits` acquires `us.mu` and verifies `us.editor.Tree()` is a non-nil `*config.Tree`.
-2. For each `f` in `edits` (tracking original index):
-   - If `f.delete`: skip if `f.path` / `f.leaf` is absent in `tree`; otherwise append `contract.FieldEdit{Path: f.path, Leaf: f.leaf, Delete: true}`.
-   - Else: skip if `m.untouchedSecret(f.path, f.leaf, f.value)`; run `m.judgeValue(f.path, f.leaf, f.value)` and return `(f, err)` immediately if refused (zero mutations have occurred); otherwise append `contract.FieldEdit{Path: f.path, Leaf: f.leaf, Value: f.value}`.
-3. If the effective edit list is empty, return `(configFormField{}, nil)`.
-4. Call `failIdx, err := us.editor.ApplyFieldEdits(batch)`.
+2. For each field in `edits` (tracking original index):
+   - A delete is skipped if its path or leaf is absent in the tree; otherwise it is appended as a delete `contract.FieldEdit`.
+   - A set is skipped if it is an untouched secret placeholder; otherwise `m.judgeValue` runs and a refusal returns that field immediately (zero mutations have occurred); otherwise it is appended as a set `contract.FieldEdit`.
+3. If the effective edit list is empty, `ApplyFormEdits` returns success.
+4. `ApplyFormEdits` calls `us.editor.ApplyFieldEdits(batch)`, which answers the failing index and error.
 5. Inside `cli.Editor.ApplyFieldEdits`:
-   - Clone `e.workingTree` into `stagedTree`.
-   - If `e.session != nil`: acquire `e.draftLock()` once, open `changeTree`, `changeMeta`, `changeOps`, and `committedTree`.
-   - Apply each `FieldEdit` sequentially to `stagedTree` (and to `changeTree`/`changeMeta`/`changeOps` when session-backed), running the exact same schema/secret/leaf-list checks as `SetValue` and `DeleteValue` (including `FramedKeyRefusal`).
-   - On the first error at index `i`: release `draftLock` without calling `writeChangeFile` and without assigning `e.workingTree`, returning `(i, err)`.
-   - When all edits succeed: if `e.session != nil`, call `e.writeChangeFile` once (returning error without swapping `e.workingTree` if disk write fails); then swap `e.workingTree = stagedTree`, mark `e.dirty.Store(true)`, and return `(-1, nil)`.
-6. If `err != nil`, `ApplyFormEdits` maps `failIdx` back to the original `configFormField` and returns `(f, err)`.
+   - Clone `e.workingTree` into a staged tree.
+   - If a session is attached: acquire `e.draftLock()` once and open `changeTree`, `changeMeta`, `changeOps` and the committed tree.
+   - Apply each `FieldEdit` in order to the staged tree (and to the change tree, metadata and operations when session-backed), running the exact same schema, secret and leaf-list checks as `SetValue` and `DeleteValue` (including `FramedKeyRefusal`).
+   - On the first error at index `i`: release `draftLock` without calling `writeChangeFile` and without assigning `e.workingTree`, returning `i` and the error.
+   - When all edits succeed: if session-backed, call `e.writeChangeFile` once (returning its error without swapping `e.workingTree` if the write fails); then swap the staged tree into `e.workingTree`, mark the editor dirty, and return `-1` with no error.
+6. On an error, `ApplyFormEdits` maps the failing index back to the original `configFormField` and returns it with the error.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -110,6 +115,20 @@ No network protocol wire format, RPC message, EventBus payload, YANG leaf, or pe
 | Zero-copy preserved where applicable | Yes | Interactive browser form save path only |
 | Registration over hardcoding, outbound | Yes | Generic across every YANG leaf and form |
 | Registration over hardcoding, inbound | Yes | No form or field names hardcoded |
+
+## Risks & Assumptions
+
+### Assumptions
+| ID | Assumption | Basis | If wrong | Validated by | Status |
+|----|-----------|-------|----------|--------------|--------|
+| A-1 | `writeChangeFile` publishes by atomic rename, so a failed write leaves the previous change file intact on disk | `ai/META-DECISIONS.md` ("Every Ze file writer publishes a named regular file by atomic rename") | AC-3's on-disk half would not hold: a torn change file after a failed write | Read `writeChangeFile` and its storage writer at implementation; `TestEditorApplyFieldEditsRollbackOnFailure` injects a write failure and compares the file bytes | unvalidated |
+| A-2 | The per-edit helpers behind `SetValue` and `DeleteValue` can run against a staged tree and staged change records without writing through | `writeThroughSet` already validates on a probe tree before touching the change file | The batch would need its own copy of the checks, which the design forbids | Phase 2 factors the per-edit work so both the single-field path and the batch call it | unvalidated |
+
+### Risks
+| ID | Risk | Early signal | Mitigation |
+|----|------|--------------|------------|
+| R-1 | The batch path and the single-field path drift, so a form refuses what `set` accepts or the reverse | A form refusal text differs from the CLI's for the same leaf | Both paths call one per-edit helper; `TestFormSaveRefusedFieldLeavesTreeUnchanged` compares the batch refusal with the `SetValue` refusal for the same edit |
+| R-2 | A later edit in the batch reads state an earlier edit staged (a leaf-list member added twice, a rename) and behaves differently from sequential calls | AC-2 diff differs from applying the same edits one by one | Edits apply in order to the staged tree and staged change records, exactly as sequential calls would; AC-2's test compares the batch result with sequential application |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 | Entry Point | -> | Feature Code | Test |
@@ -151,9 +170,9 @@ No network protocol wire format, RPC message, EventBus payload, YANG leaf, or pe
 ## Implementation Steps
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- add `FieldEdit` and `ApplyFieldEdits` to `contract.Editor`, update test mocks implementing `contract.Editor`, and add failing `TestFormSaveRefusedFieldLeavesTreeUnchanged` and `TestEditorApplyFieldEditsRollbackOnFailure`.
-2. **Phase: Atomic `cli.Editor.ApplyFieldEdits`** -- implement staged clone-and-swap apply in `internal/component/cli/editor_commands.go` and `editor_draft.go` (single `draftLock`, single `writeChangeFile`, swap `e.workingTree` only on full success).
+2. **Phase: Atomic `cli.Editor.ApplyFieldEdits`** -- implement staged clone-and-swap apply in `internal/component/cli/editor_commands.go` and `editor_draft.go` (single `draftLock`, single `writeChangeFile`, swap `e.workingTree` only on full success), with the per-edit checks factored so `SetValue`, `DeleteValue` and the batch share them.
 3. **Phase: `EditorManager.ApplyFormEdits`** -- delegate the save batch to `us.editor.ApplyFieldEdits`, preserving field-index error mapping and secret/absent-delete skipping.
-4. **Phase: Docs** -- update `docs/architecture/web-interface.md` (`## Per-User Editor`) to state that `ApplyFormEdits` applies atomically and leaves the working tree and change file unchanged on refusal.
+4. **Phase: Docs** -- update `docs/architecture/web-interface.md` (`## Per-User Editor`) to state that `ApplyFormEdits` applies atomically and leaves the working tree and change file unchanged on refusal, and remove the "editor holds no rollback" comment on `ApplyFormEdits`.
 
 ## Files to Modify
 - `internal/component/cli/contract/contract.go`
@@ -187,36 +206,59 @@ Sibling children of `plan/release/fixes/spec-single-owner-reload-reconcile.md`:
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | One schema, one command registry, every interface | the door every change reads | "**Config is YANG-modeled, and `ConfigProvider` is its single authority** for the editor, the web UI, subsystems and plugins." | agrees | `ApplyFieldEdits` validates every edit against the YANG schema on a cloned working tree inside `cli.Editor`, preserving `ConfigProvider` and `cli.Editor` as the single editor authority. |
-| `docs/architecture/core-design.md` | 18. Config Transaction Protocol | the `// Design:` page of `internal/component/cli/contract/contract.go` | — | silent | Covers daemon-side config commit transactions; `ApplyFieldEdits` extends the candidate-editor `contract.Editor` interface without changing commit transactions. |
-| `docs/architecture/config/change-file-structural-ops.md` | The shape | anchored to `contract.go`, `editor_draft.go` | "Metadata entry paths and structural-operation parents use `EditTokens`, not space-joined strings." | agrees | `ApplyFieldEdits` stages every field edit through the exact same `EditTokens` and change-file helpers (`mutateChangeFile` / `recordChangeEntry`) under one `draftLock`. |
+| `docs/architecture/config/change-file-structural-ops.md` | The shape | anchored to `contract.go`, `editor_draft.go` | "Metadata entry paths and structural-operation parents use `EditTokens`, not space-joined strings." | agrees | `ApplyFieldEdits` stages every field edit through the same `EditTokens` and change-file helpers under one `draftLock`. |
 | `ai/doors/commands-cli.md` | Traps | the door covering `internal/component/cli/contract/contract.go`, `editor_commands.go`, `editor_draft.go`, `editor_draft_test.go` | "One surface fixed, the other not." | agrees | Putting atomic batch staging on `cli.Editor` (`ApplyFieldEdits`) keeps all validation and write-through persistence logic in one shared editor producer rather than duplicating undo logic in `web`. |
 | `docs/architecture/config/yang-config-design.md` | 1. Key Principle | the `// Design:` page of `editor_commands.go`, `editor_draft.go`; anchored to both | "YANG defines format. Extensions declare behavior. Implementation executes behavior." | agrees | `ApplyFieldEdits` preserves every YANG schema validation and extension check executed by `SetValue` / `DeleteValue` while making multi-field application all-or-nothing. |
-| `docs/architecture/api/architecture.md` | Message Bus and Participant Wiring | anchored to `internal/component/cli/editor_commands.go` | — | silent | Covers REST/gRPC/gNMI transports and bus participant wiring; untouched by adding `ApplyFieldEdits` to the per-user web editor. |
-| `docs/architecture/config/syntax.md` | Overview | anchored to `internal/component/cli/editor_commands.go` | — | silent | Covers Ze configuration file grammar; untouched by atomic web form staging. |
-| `docs/architecture/storage-backends.md` | Durable publication | anchored to `internal/component/cli/editor_commands.go` | — | silent | Covers persistent storage backend publication; `ApplyFieldEdits` uses the existing `writeSparseChangeFile` atomic write path once per batch instead of once per field. |
-| `docs/architecture/web-interface.md` | Per-User Editor | anchored to `editor_draft.go`; the `// Design:` page of `web/editor.go`; a page this spec modifies | "Each session has an isolated working tree, change tracking, and serialized access via per-user mutex. Operations: `SetValue`, `DeleteValue`, `ApplyFormEdits`, `Commit`, `Discard`, `Diff`, `ChangeCount`, `ReadTree`." | agrees | Updates `ApplyFormEdits` to delegate to `cli.Editor.ApplyFieldEdits` so a refused field never leaves earlier fields in the working tree or sparse change file, and updates this section to document the atomic guarantee. |
+| `docs/architecture/web-interface.md` | Per-User Editor | anchored to `editor_draft.go`; the `// Design:` page of `web/editor.go`; a page this spec modifies | "Each session has an isolated working tree, change tracking, and serialized access via per-user mutex. Operations: `SetValue`, `DeleteValue`, `ApplyFormEdits`, `Commit`, `Discard`, `Diff`, `ChangeCount`, `ReadTree`." | agrees | `ApplyFormEdits` delegates to `cli.Editor.ApplyFieldEdits` so a refused field never leaves earlier fields in the working tree or sparse change file, and this section is updated to document the atomic guarantee. |
 | `ai/doors/api-surfaces.md` | Where it sits | the door covering `internal/component/web/editor.go`, `editor_test.go` | "Config edits from the web editor (`internal/component/web` `EditorManager`) and from the REST and gRPC config sessions go through the config editor, not through commands." | agrees | `EditorManager.ApplyFormEdits` continues to go exclusively through `contract.Editor` (`cli.Editor`), extending it with `ApplyFieldEdits`. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures a feature that programs only the Linux kernel, or that reads only what the Linux kernel sees of the traffic, while the interfaces run on VPP. Two host-side uses stay accepted, so that mixed setups remain possible once VRFs are added: a `fib kernel` block beside a `fib vpp` block, which programs the Linux route table for the router's own traffic, and `sysctl`, which sets the Linux kernel's own tunables. A `fib kernel` block with no `fib vpp` block beside it is refused, for now." | agrees | Kernel/VPP backend mismatch checks are untouched by this spec. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A configuration that holds such a mismatch is refused at daemon start as well as at commit, reload and `ze config validate`, by one verdict that is the same at each." | agrees | Superseded for daemon start by the 2026-11-26 row below; this spec adds no startup refusal. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP. The `ze:backend` annotation of `flow-offload` is deleted with theirs; `flow-offload` stays refused on VPP because VPP has no flowtable and the `flowtable` list keeps its `ze:backend "kernel"` annotation." | agrees | VPP firewall verification is untouched by this spec. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every data-plane selector names the plane it programs, `kernel` or `vpp`: `interface backend`, `firewall backend` and `traffic control backend` take `kernel` where they took `netlink`, `nft` and `tc`, and each defaults to `kernel`; the `fib` blocks already name `kernel` and `vpp`. The plane a registration declares and the value a `ze:backend` annotation names are the same word. A second implementation on the same plane, such as eBPF, takes a value of its own when it exists. In Thomas's words (voice-transcribed): "should tc and netfilter be renamed to kernel? so we have vpp and kernel?", then "please do it"." | agrees | Data-plane selector naming is untouched by this spec. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "BGP egress next-hop rewriting belongs exclusively in the export filter chain, not under session configuration (`session { next-hop }`). Ze automatically appends `next-hop auto` at the end of the export chain when no earlier export filter has already set a next-hop outcome (`self`, `unchanged`, or an explicit address), so ordinary eBGP rewrites to self while iBGP and route-server clients preserve the received next hop. In Thomas's words (voice-transcribed): "I would think that all the rewrite should be in the prefix export and not under configuration. I believe we should automatically add to the export prefix list the auto at the end of the list if not defined with something else. So if no one, for example, used a self or unchanged, we should automatically change it on eBGP. Because otherwise we have two ways to modify packets on the way out to the peer.", then "Unify into the export chain it is the way I want it."" | agrees | BGP export next-hop rewriting is untouched by this spec. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent exposed in two authoring forms: `policy { modify <name> { set { next-hop self \| unchanged \| auto \| <ip>; } } }` for matched/conditional rules, and built-in chain references `next-hop:self`, `next-hop:unchanged`, and `next-hop:auto` for peer-wide policy without a wrapper `modify` block. Selected by Thomas on 2026-11-23 ("Option A: Extend policy modify (self\|unchanged\|auto\|<ip>) AND provide built-in next-hop:self / next-hop:unchanged / next-hop:auto chain refs")." | agrees | BGP export next-hop policy authoring is untouched by this spec. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps compiled into `policychain.Chain` (parallel to `loop-detection`), never external plugin RPCs or a `pkg/plugin/rpc.FilterInsertion` tail extension. Config loading appends `next-hop:auto` at the tail of every export chain unless an unconditional `next-hop:self`, `next-hop:unchanged`, or `next-hop:auto` is already present, leaving `Policy.Configured()` false for unconfigured chains; operators override via `next-hop:unchanged`, and `inactive:next-hop:auto` is refused. Selected by Thomas on 2026-11-23 ("Option A: Built-in BGP engine step appended at config compile time (like loop-detection; zero RPC; override via next-hop:unchanged, no inactive:next-hop:auto)")." | agrees | Built-in BGP export chain compilation is untouched by this spec. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP address) use standard last-write-wins folding while the auto-appended trailing `next-hop:auto` acts only when next-hop is still unset. For a whole-UPDATE raw override (`wireOverride`), Ze compares each emitted next-hop field against the received UPDATE (matching `forward_med.go` provenance): trailing `auto` is skipped only when the raw override changed the next-hop bytes or an earlier chain member already selected `unchanged`/`self`/explicit. Selected by Thomas on 2026-11-23 ("Option A: Provenance check on raw overrides (like MED): skip trailing auto only when the raw override changed the next-hop bytes or an earlier member set unchanged/self")." | agrees | BGP export chain next-hop folding is untouched by this spec. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Explicit next-hop addresses in `policy { modify <name> { set { next-hop <ip>; } } }` and `policychain.Sets.NextHop` support both IPv4 (attr 3) and IPv6/MP_REACH (through `NextHopProfile` and `ValidatePeerGlobalNextHop`) on both export and import chains. Egress-only next-hop modes (`self`, `unchanged`, `auto`), whether written as built-in `next-hop:*` refs or inside `policy { modify }`, are refused on import chains at config load. Selected by Thomas on 2026-11-23 ("Option A: Support IPv4 + IPv6/MP_REACH for explicit next-hop on both export and import; refuse self/unchanged/auto on import at config load")." | agrees | BGP explicit next-hop support is untouched by this spec. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and preserves the originator-chosen next hop on locally originated routes (static config routes, ExaBGP `announce`, API announcements). Explicit export-chain next-hop actions (`next-hop:self`, `modify { set { next-hop ... } }`) apply uniformly to both forwarded and locally originated routes. Selected by Thomas on 2026-11-23 ("Option A: Trailing next-hop:auto applies to forwarded routes only (preserves static/ExaBGP/API explicit next-hop); explicit next-hop:self / modify next-hop applies to both forwarded and originated routes")." | agrees | BGP originated vs forwarded next-hop policy is untouched by this spec. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every automatic filter-chain member Ze inserts — both built-in BGP engine steps (`next-hop:auto` at the export tail, `loop-detection` at the import head) and plugin-declared `FilterInsertions` — is published through one queryable implied-filter seam carrying direction, position, reference and `implied-by` reason so `\| implied` displays every extra chain member alongside the operator's written filter list. In Thomas's words (2026-11-23): "Can you make sure that \| implied show the extra chain members when it displays the filter ?"." | agrees | Implied filter seam is untouched by this spec. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose configuration cannot be served is not started, ze runs with its other services, and the service is reported with its fix by an error line in the log under a doctor code and by `ze doctor` under the same code. Examples are a web certificate name that does not resolve, a looking-glass `server` entry with no certificate to present, and a looking-glass address list that does not parse. Where a service has several endpoints, only the endpoint that cannot be served stays down and the others serve. A reload whose config cannot be served stays refused as a whole, and the running services keep what they serve. In Thomas's words (voice-transcribed): "we should never not start ze as if we can not bring networking we can not fix things like web cert and the like so the only good answer is to disable the service badly configured and not start it"; asked about a reload, "reload stay refused"; asked "Should only that endpoint stay down while the others serve", "yes". The reason is that a daemon that does not start brings up no networking, so the operator cannot reach the box to correct it." | agrees | No startup refusal is added; web form edits operate on a running web editor session only. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "The rule of 2026-11-23 above, that a configuration which holds a feature that programs only the Linux kernel while the interfaces run on VPP "is refused at daemon start", is superseded for the start: ze starts, that feature stays off, and `ze doctor` reports the mismatch with its fix. A commit, a reload and `ze config validate` still refuse such a configuration, by the same verdict as before. Thomas was asked whether the rule that ze always starts replaces the refusal at start, "(a) yes, ze starts, that feature stays off and ze doctor reports the mismatch, while commit and reload still refuse it; (b) no", and answered "2a" (voice-transcribed). The reason is the one of the row above: a daemon that does not start brings up no networking, so the operator cannot reach the box to correct the mismatch." | agrees | Startup dataplane mismatch handling is untouched by this spec. |
-| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "When `\| implied` modifies an existing config line (such as inserting automatic members into a `filters [ ... ];` list), it keeps the line intact and places an inline `# implied: ...` comment on the same line after the statement naming what was added and why, rather than placing a comment only above the line or splitting the list across multiple lines. In Thomas's words (2026-11-23): "No, it should be on the same line and say what was added"." | agrees | Implied filter display is untouched by this spec. |
-| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "Everything on the bus is a participant named by its configuration path. A participant registers the messages it sends and receives, events and commands alike, and with nothing written that registration is what runs" | agrees | Bus participant naming and message registration are untouched by this spec. |
-| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "A `send > to` list written on a participant replaces the destinations its messages have by registration; it never adds to them. Present and empty means nobody" | agrees | Bus `send > to` semantics are untouched by this spec. |
-| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "A `receive > from` list limits who may address a participant. Absent means everybody; present and empty means nobody" | agrees | Bus `receive > from` semantics are untouched by this spec. |
-| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "A send and a receive allow-list of message names (`send > allow`, `receive > allow`) exist on every participant: absent means everything declared, empty means nothing. The bus enforces them when it receives the message" | agrees | Bus allow-list enforcement is untouched by this spec. |
-| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "What is written on the participant and what is written in the `bus` section compile into one filter per participant. A disagreement between the two places, or between an allow-list and a destination on one participant, is refused at commit naming both lines" | agrees | Bus filter compilation and commit conflict checks are untouched by this spec. |
-| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "The bus does not arbitrate between participants: no exclusive-role rule, no commit refusal and no silent winner. A plugin that must not duplicate another limits itself" | agrees | Bus non-arbitration is untouched by this spec. |
-| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "One display shows every registered default beside what the operator wrote, the defaults a written list replaced, and the line that produced each effective entry" | agrees | Bus filter display is untouched by this spec. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures" | agrees | The commit-time data-plane refusal is untouched; a form save edits the candidate, and its commit still runs the same verdict. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A configuration that holds such a" | agrees | The data-plane mismatch verdict is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "The VPP firewall verifier, not a" | agrees | The VPP firewall verifier is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every data-plane selector names the plane" | agrees | Data-plane selector values are untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "BGP egress next-hop rewriting belongs exclusively" | agrees | BGP next-hop policy is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "Egress export chains configure next-hop rewriting" | agrees | BGP next-hop policy is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are" | agrees | BGP export chain compilation is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Within an export chain, explicit next-hop" | agrees | BGP export chain folding is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "Explicit next-hop addresses in `policy { statement <name> { rule <name> { set { next-hop <ip>; } } } }`" | agrees | BGP explicit next-hop support is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Auto-appended trailing `next-hop:auto` applies only to" | agrees | BGP originated-route next-hop handling is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every automatic filter-chain member Ze inserts" | agrees | The implied-filter seam is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "Ze always starts. The configuration of" | agrees | No startup refusal is added; a form save acts on a running editor session's candidate. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "The rule of 2026-11-23 above, that" | agrees | Start-time mismatch handling is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-29 | "The two rows of 2026-11-26 above" | agrees | Boot classification is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "When a plugin whose `mandatory` value" | agrees | The management plane at boot is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`)" | agrees | The BGP reactor's peer list is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An incomplete BGP peer definition, an" | agrees | BGP peer failure reporting is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An accepted configuration commit retries every" | agrees | Commit behavior is untouched; the change ends before commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "A firewall term's `source-address` and `destination-address`" | agrees | A leaf-list member edited through a form goes through the same `cli.Editor` leaf-list handling as `set`, so a batch applies member edits exactly as single `SetValue` calls do. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-28 | "Table-0 MPLS ingress pushes flow through" | agrees | MPLS ingress handling is untouched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "we should use/store the hash of" | agrees | The YANG cache is untouched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "A fresh download generates the built-in" | agrees | The YANG cache build is untouched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | "The interactive CLI and config editor" | agrees | Editor key handling is untouched. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "it keeps the line intact and places an inline" | agrees | The implied-filter display is untouched. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "Everything on the bus is a" | agrees | No bus participant or message registration is added. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "A `send > to` list written" | agrees | Bus destinations are untouched. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "A `receive > from` list limits" | agrees | Bus `receive > from` semantics are untouched. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "A send and a receive allow-list" | agrees | Bus allow-lists are untouched. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "What is written on the participant" | agrees | The commit refusal of a conflicting bus filter still runs at commit, after any form save. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "The bus does not arbitrate between" | agrees | Bus arbitration is untouched. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "One display shows every registered default" | agrees | The bus defaults display is untouched. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-24 | "Keep allowing plaintext gNMI on loopback" | agrees | gNMI listeners are untouched. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-12-04 | "Route distribution that is not normal" | agrees | The bus `rib` block is untouched. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "The short form at the edge" | agrees | Printer forms are untouched; the sparse change file keeps its full block form. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups into" | agrees | Printer forms are untouched; the sparse change file keeps its full block form. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line is" | agrees | Editor validation hints are untouched. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A deactivated list entry never shares" | agrees | `ApplyFieldEdits` runs the same per-edit refusals as `SetValue` and `DeleteValue`, so a form save cannot create a deactivated entry beside an active one with the same key. |
+| `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "Configuration restore uses the active saved" | agrees | Configuration restore is untouched; the per-user change file is written by its existing writer, once per save. |
+| `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "During a live configuration restore, stage" | agrees | Live restore staging is untouched. |
+| `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "Keep the BGP graceful-restart marker beside" | agrees | The graceful-restart marker is untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "No default: refuse to start Looking" | agrees | Looking-glass authentication is untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Login form + session cookie (matching" | agrees | Login and session cookies are untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Gate the JSON API under the" | agrees | Looking-glass API authentication is untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Enforce each authenticated user's RBAC profile" | agrees | Looking-glass RBAC is untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "A browser that presents no credential" | agrees | Login redirects are untouched; the form save runs behind an already-authenticated session. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The shared-secret authentication mode, and the" | agrees | Authentication mode names are untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The looking glass is a public" | agrees | Looking-glass transport rules are untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The RFC 8522 API follows the" | agrees | The RFC 8522 API transport rule is untouched. |
 
 ## Design presentation
 
@@ -263,3 +305,15 @@ none
 
 ### Closure
 - [ ] Owned journal row marked `fixed:` with commit and test evidence
+
+## Disposition
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-07 |
+| Checked at | ab1b1789a4 |
+| Verdict | CURRENT |
+| Evidence | `internal/component/web/editor.go` `ApplyFormEdits` still applies field by field, and its comment says the earlier fields stay applied because the editor holds no rollback |
+| Evidence | `internal/component/cli/contract/contract.go` `Editor` still has no batch method, and no `FieldEdit` type exists |
+
+The defect still occurs at HEAD and the design fits `main`.

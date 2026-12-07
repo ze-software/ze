@@ -14,7 +14,7 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-Set: this file is the umbrella of `spec-single-owner-reload-reconcile-<N>-<name>.md`, children 1 to 5, all in `plan/release/fixes/`. The children carry every remaining acceptance criterion, test, and code edit, each scoped to its own subsystem door (`ai/META-DECISIONS.md`, "How agents work"). This umbrella carries the 2026-11-26 producer audit, the 2026-11-24 owner decision, and the routing of all 17 original journal rows.
+Set: this file is the umbrella of `spec-single-owner-reload-reconcile-<N>-<name>.md`, children 1 to 5. Children 1, 2 and 4 are in `plan/release/fixes/`; children 3 and 5 moved to `plan/post-release/features/` with the firewall and IS-IS specs on 2026-11-28 (commits `98958474e3`, `2eb86b27df`). The children carry every remaining acceptance criterion, test, and code edit, each scoped to its own subsystem door (`ai/META-DECISIONS.md`, "How agents work"). This umbrella carries the 2026-11-26 producer audit, the 2026-11-24 owner decision, and the routing of all 17 original journal rows.
 
 Family S3 of the journal backlog analysis (2026-10-23), part 2 of 3. Part 1 is `spec-single-owner-lifecycle` (closed).
 
@@ -199,7 +199,7 @@ The umbrella reaches no code itself. Each child's primary wiring test is listed 
 - None. Children 1 to 5 carry every code and documentation edit.
 
 ## Files to Create
-- None. Children 1 to 5 exist on disk under `plan/release/fixes/`.
+- None. Children 1, 2 and 4 exist on disk under `plan/release/fixes/`, children 3 and 5 under `plan/post-release/features/`.
 
 ## Owned journal rows
 
@@ -290,7 +290,10 @@ none
 - [ ] Each child's targeted tests pass in the main checkout (umbrella runs no tests of its own; GitHub CI verifies pushed commits)
 
 ### TDD
-- [ ] Per child (Children 1 to 5)
+- [ ] Tests written (per child, Children 1 to 5)
+- [ ] Tests FAIL (per child: paste output in the child spec)
+- [ ] Tests PASS (per child: paste output in the child spec)
+- [ ] Each child's targeted runs, such as `./le test unit pkg path ./internal/component/plugin/server/` (Child 1), `./le test unit pkg path ./internal/component/iface/` (Child 2) and `./le test unit pkg path ./internal/component/web/` (Child 4)
 
 ### Closure
 - [ ] Owned rows re-pointed to child closures or flipped to `fixed:` with HEAD evidence
