@@ -67,9 +67,10 @@ Many agents were still running. Their results land as commits, or as uncommitted
 | bgp-rib-state-subtree-has-no-producer | converted 85509419fe; judge NOT yet launched (weakest point: depends on skeleton improve-2-gnmi-state) |
 | single-owner-reload-reconcile (+ -1, -2, -4), review-sdk-boundary-versioning | file-list conversion running (child 2 also moves its VPP ACs post-release) |
 | daemon-runtime-one-off-defects (+ -1..-5) | file-list conversion running (child 3 also moves plugin panic recovery post-release) |
-| validation-walks-every-schema-section | conversion running |
+| validation-walks-every-schema-section | converted and reworked, uncommitted (classifier): new AC-6 (newly walked extra services and BGP peers/groups register their own start blocks, so one failure leaves out only that service or peer); judge NOT yet launched. Raise with Thomas: `control-plane-protection` treated as extra, `routing-table` as essential |
 | yang-defaults-applied-once | converted and fixed 22c15fc8bc (AC-7 HoldsBoot refusal, AC-3 third copy of listener defaults); judge NOT yet launched |
-| review-typed-config-decode, yang-single-source-of-truth | continuation running |
+| yang-single-source-of-truth | reworked de323ac100 (RPC renames obsolete; piece A uint64 done by 037d7adeec); judge NOT yet launched. Re-cut owed before ready: step 5 migrates every in-tree Stage 2 parser (~101 directories) onto `sdk.ConfigReader`; split into child specs, one per door group (META-decided, not a question) |
+| review-typed-config-decode | continuation running |
 | yang-feature-opt-in-missing-build-refusal | designed 589f86f738; judge NOT yet launched; Choices C-1 (stay a release fix: rec yes), C-2 (no retired-keyword rows: rec none) |
 | config-yang-rpc-mandatory-defaults (told to take rpc-input `must` evaluation from when-unique-choice), config-yang-accepted-input-correctness, declared-commands-without-leaves | design running |
 | bgp-graceful-restart-rfc-defects-1-deferral-forwarding, bgp-link-local-only-next-hop | redesign running |
