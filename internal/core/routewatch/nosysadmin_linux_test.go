@@ -64,7 +64,7 @@ func TestIntegration_SubscribesAndListsWithoutSysAdmin(t *testing.T) {
 
 	// The WAN device appears only now, after the subscription opened, as a
 	// PPP session device appears after the RA sender started.
-	require.NoError(t, h.LinkAdd(&netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "wan0"}}))
+	require.NoError(t, h.LinkAdd(&netlink.Dummy{Name: "wan0"}))
 	wan, err := h.LinkByName("wan0")
 	require.NoError(t, err)
 	require.NoError(t, h.LinkSetUp(wan))

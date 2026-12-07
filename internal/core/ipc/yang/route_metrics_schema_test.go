@@ -35,8 +35,8 @@ func TestRouteMetricsProspectiveSchemaMatchesWireTypes(t *testing.T) {
 		group := identitySchemaChild(t, module.SubStatements(), "grouping", contract.group)
 		fields := routeMetricsSchemaFields(t, module, group)
 		var expected []string
-		for index := range contract.wire.NumField() {
-			name := strings.Split(contract.wire.Field(index).Tag.Get("json"), ",")[0]
+		for field := range contract.wire.Fields() {
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 			require.NotEmpty(t, name, "the wire field needs an explicit JSON name")
 			expected = append(expected, name)
 		}

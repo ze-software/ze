@@ -70,7 +70,9 @@ func TestVPPSRv6ManagedProbe(t *testing.T) {
 	defer func() {
 		cancel()
 		if !joined {
-			<-done
+			if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+				t.Errorf("external plugin cleanup: %v", err)
+			}
 		}
 	}()
 	select {

@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/pkg/plugin/sdk"
-
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
+
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 var vppSRv6Connected = flag.Bool("vpp-srv6-connected", false, "synchronize real connected routes before the SRv6 BGP probe")
@@ -48,7 +48,9 @@ func TestVPPSRv6ConnectedProbe(t *testing.T) {
 	defer func() {
 		cancel()
 		if !joined {
-			<-done
+			if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+				t.Errorf("connected readiness plugin cleanup: %v", err)
+			}
 		}
 	}()
 	select {

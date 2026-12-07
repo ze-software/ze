@@ -213,7 +213,8 @@ bgp {
 	awaitKernelTCP6Listener(t, wgBounceZeBGPPort, false, 10*time.Second)
 	awaitZePeerNotEstablished(t, bgpReactor, 15*time.Second)
 	select {
-	case <-first.done:
+	case err := <-first.done:
+		t.Logf("initial remote BGP session exited while WireGuard was down: %v", err)
 	case <-time.After(15 * time.Second):
 		t.Fatal("remote BGP session did not exit while WireGuard was down")
 	}

@@ -113,7 +113,7 @@ func TestCoSOriginalTargetNativeReplacementRetainsUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	replacementMaps := coreCos.Profile{IngressMap: map[uint32]uint32{7: 6}, EgressMap: map[uint32]uint32{6: 7}}
-	replacement := &netlink.Vlan{LinkAttrs: netlink.LinkAttrs{Name: f.device, ParentIndex: parent.Attrs().Index}, VlanId: 317,
+	replacement := &netlink.Vlan{Name: f.device, ParentIndex: parent.Attrs().Index, VlanId: 317,
 		IngressQosMap: maps.Clone(replacementMaps.IngressMap), EgressQosMap: maps.Clone(replacementMaps.EgressMap)}
 	if err := netlink.LinkAdd(replacement); err != nil {
 		t.Fatal(err)
