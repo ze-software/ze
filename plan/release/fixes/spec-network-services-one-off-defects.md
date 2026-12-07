@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | verify |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -202,32 +202,15 @@ All producers read at HEAD on 2026-11-26:
 | `./le test functional dhcp`, `./le test functional geodns`, `./le test functional as112` | AC-2, AC-3, AC-6, AC-7, AC-8 |
 | Interop scenario `test/interop/scenarios/dns-authoritative-edns0-unbound/` (EDNS0 >512 UDP query, BADVERS on version 1, FORMERR on 2 OPTs, OPT echo) | AC-6, AC-8 |
 
-## Files to Modify
-- `internal/plugins/flowexport/enrichbgp.go`
-- `internal/plugins/flowexport/register.go`
-- `internal/plugins/dhcpserver/register.go`
-- `internal/plugins/dhcpserver/config.go`
-- `internal/plugins/dhcpserver/config_tx.go`
-- `internal/plugins/dhcpserver/doctor.go`
-- `internal/plugins/tftpserver/register.go`
-- `internal/plugins/tftpserver/config_tx.go`
-- `internal/component/ping/cmd/resolve.go`
-- `internal/core/dnsserver/handler.go`
-- `internal/core/dnsserver/manager.go`
-- `internal/core/dnsserver/client.go`
-- `internal/core/dnsserver/secure_test.go`
-- `internal/plugins/geodns/server.go`
-- `internal/plugins/as112/server.go`
-- `docs/architecture/flowexport/flow-export-2-flow-records.md`
-- `docs/architecture/provisioning/dhcp-server.md`
-- `docs/architecture/provisioning/tftp-server.md`
-- `docs/architecture/dns/server-harness.md`
-- `docs/architecture/dns/geodns.md`
-- `docs/architecture/dns/as112.md`
-- `docs/plugin-development/metrics.md`
-
-## Files to Create
-- `test/interop/scenarios/dns-authoritative-edns0-unbound/` (scenario files for AC-6 and AC-8 interop proof)
+## Subsystems changed
+- `internal/plugins/flowexport` - BGP enrichment emits `ribevents.ReplayRequest` on start, rebuilds its radix tree on the first replayed batch, and declares the event in both `Sends` registrations (AC-1)
+- `internal/plugins/dhcpserver` - `Receives` `interface:created`/`interface:up` with a pending-bind set, the range host-address check, the `service/dhcp-server` service block and its doctor code (AC-2, AC-3)
+- `internal/plugins/tftpserver` - `Receives` `interface:created`/`interface:up` with a pending-bind set and its unbound-interface issue (AC-2)
+- `internal/component/ping/cmd` - `resolve ping` parses `source` before resolving the target (AC-4)
+- `internal/core/dnsserver` - `AuthoritativeUDPSize`, RFC 6891 OPT/BADVERS/FORMERR in `Authoritative`, and the DoH test on the production wrapper (AC-5, AC-6, AC-8)
+- `internal/plugins/geodns` - `UDPSize`, `ip:port` `listener_up` label, ECS kept inside the single OPT (AC-6, AC-7, AC-8)
+- `internal/plugins/as112` - `UDPSize` and `ip:port` `listener_up` label (AC-6, AC-7)
+- `test/interop/scenarios` - new scenario `dns-authoritative-edns0-unbound` against Unbound (AC-6, AC-8)
 
 ### Integration Checklist
 - [ ] Each fix reached through config validate, reload, boot, EventBus event, or live DNS/CLI request
@@ -281,8 +264,41 @@ All producers read at HEAD on 2026-11-26:
 | `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/pki/tls-listeners.md` | The looking glass may serve plain HTTP, because what it publishes is public, and one looking glass serves HTTP and HTTPS at the same time. Thomas's words, as voice-transcribed: "We should allow the looking glass to be HTTP. The information is public." and "We should be able to serve on both HTTP and HTTPS, not either." Asked where the choice lives and what happens to `ze.looking-glass.tls`, he answered "1a 2a": the choice is the `tls` leaf of each `server` entry, default true, and the environment variable is removed. The no-store rule applies to each entry: an entry that left `tls` unset serves HTTP with a warning on a daemon with no `database/` store and no named certificate, an entry that says `tls true` there is refused at start and at reload, and a reload does what a restart with the same config does | agrees | Orthogonal to this spec; no looking-glass or TLS listener protocol choice is touched |
 | `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/pki/tls-listeners.md` | The web and looking glass use the shared `listenerTLSMaterial` precedence. The approved Fleet reload design shares `managedCertificate` with startup because the daemon authority issues its unnamed leaf. | agrees | Orthogonal to this spec; no web, looking-glass, or managed certificate precedence is touched |
 | `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-26 on `docs/architecture/pki/tls-listeners.md` | A certificate that cannot be presented never stops ze from starting. A web server whose certificate name does not resolve is not started. The looking glass is judged one `server` entry at a time: an entry that says `tls true` with no certificate to present stays down, every entry that asks for TLS stays down when the named certificate does not resolve, and the other entries serve. Each is reported with its fix by an error line in the log under a doctor code and by `ze doctor`. A reload whose config cannot be served stays refused. This supersedes the start half of the row of 2026-11-23 above, which says a `tls true` entry "is refused at start": at start that entry stays down and the others serve, and at reload the config is still refused. Thomas's words, as voice-transcribed: "we should never not start ze as if we can not bring networking we can not fix things like web cert and the like so the only good answer is to disable the service badly configured and not start it"; "reload stay refused"; "Should only that endpoint stay down while the others serve: yes" | agrees | AC-3 applies the exact same "Ze always starts" principle to `service/dhcp-server` via `config.RegisterServiceBlock` + `doctor-dhcp-range-non-host-address` while leaving TLS listeners untouched |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-30 on `docs/architecture/pki/tls-listeners.md` | In `open` mode the RFC 8522 API under `/.well-known/looking-glass/` answers on every listener the operator configures, HTTP or HTTPS | agrees | Orthogonal to this spec; no looking-glass listener, API transport rule or authentication mode is touched. The DoT and DoH listeners of `geodns` and `as112` keep their TLS material path unchanged |
 | `docs/plugin-development/metrics.md` | Label Rules | a page this spec modifies | Use labels for runtime dimensions. Never encode variable data in metric names. | agrees | AC-7 updates `geodns` and `as112` `listener_up` gauge labels to include `ip:port` (matching `ze_dns_resolver_listener_up`) and updates this page in the same commit |
 | `docs/architecture/core-design.md` | Design decisions | governs AC-3 (`dhcpserver` range refusal at verify vs start) | Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose configuration cannot be served is not started, ze runs with its other services, and the service is reported with its fix by an error line in the log under a doctor code and by `ze doctor` under the same code. | agrees | `service/dhcp-server` registers with `config.RegisterServiceBlock`; invalid ranges are refused by `ze config validate` and reload, and isolated at `ze start` under `doctor-dhcp-range-non-host-address` |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/core-design.md` | A commit fails when it configures a feature that programs only the Linux kernel | agrees | No `ze:backend` annotation is added or moved; DHCP, TFTP, DNS and flow export are not data-plane features |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/core-design.md` | A configuration that holds such a mismatch is refused at daemon start as well as at commit | agrees | No data-plane mismatch verdict is touched |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/core-design.md` | The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP | agrees | No firewall verifier or annotation is touched |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/core-design.md` | Every data-plane selector names the plane it programs, `kernel` or `vpp` | agrees | No data-plane selector is added or renamed |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/core-design.md` | BGP egress next-hop rewriting belongs exclusively in the export filter chain | agrees | AC-1 only reads best paths through `ribevents`; no BGP next-hop rewrite surface is touched |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 on `docs/architecture/core-design.md` | Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent | agrees | No policy chain or `policychain.Sets` change |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/core-design.md` | Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps compiled into `policychain.Chain` | agrees | No policy chain compilation change |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/core-design.md` | Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP address) use standard last-write-wins folding | agrees | No export chain folding change |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 on `docs/architecture/core-design.md` | Egress-only next-hop modes (`self`, `unchanged`, `auto`), whether written as built-in `next-hop:*` refs or inside `policy { statement }`, are refused on import chains at config load | agrees | No import or export chain change |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/core-design.md` | Auto-appended trailing `next-hop:auto` applies only to forwarded routes | agrees | No route origination or forwarding chain change |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/core-design.md` | Every automatic filter-chain member Ze inserts | agrees | No filter-chain member and no implied-filter seam change |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 on `docs/architecture/core-design.md` | is superseded for the start: ze starts, that feature stays off, and `ze doctor` reports the mismatch with its fix | agrees | No data-plane mismatch is introduced; AC-3 follows the same start/commit split for its own refusal through `config.RegisterServiceBlock` |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-29 on `docs/architecture/core-design.md` | The two rows of 2026-11-26 above hold for the additional services only | agrees | The DHCP server is an additional service, not one of the essential services the row lists, so AC-3's `service/dhcp-server` service block is the start-time isolation the 2026-11-26 rows prescribe |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 on `docs/architecture/core-design.md` | When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running | agrees | AC-3 excludes an invalid `service/dhcp-server` block before the plugin is configured, so the plugin does not fail at boot; AC-2 keeps a boot-absent `listen-interface` a logged, pending bind rather than a plugin failure, as `bindListeners` and `bindTFTP` do today with `strict` false |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 on `docs/architecture/core-design.md` | The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the reactor lock `r.mu` | agrees | The BGP reactor is not touched; AC-1's replay request is answered by `bgp-rib`, not the reactor |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 on `docs/architecture/core-design.md` | An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers | agrees | No BGP peer handling change |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 on `docs/architecture/core-design.md` | An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment | agrees | No BGP neighbour retry change |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 on `docs/architecture/core-design.md` | A firewall term's `source-address` and `destination-address` are leaf-lists | agrees | No firewall YANG change |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-28 on `docs/architecture/core-design.md` | Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` in the hybrid router model | agrees | No MPLS or route-install change |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 on `docs/architecture/api/commands.md` | The pipe wins: a command path names the subject and stops | agrees | AC-4 keeps `resolve ping <target> source <ip>` as it is and only reorders when `source` is read; no subcommand or pipe is added |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-30 on `docs/architecture/api/commands.md` | A pipe operation works on the answer of the command before it | agrees | No pipe operation is added or replaced; `show flow-export` and `resolve ping` keep their answers' shape |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-01 on `docs/architecture/api/commands.md` | When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed | agrees | No graceful-restart marker or restore change |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 on `docs/architecture/api/commands.md` | a list holding a single object renders vertically as key-value rows instead of horizontal columns | agrees | No renderer change |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 on `docs/architecture/api/commands.md` | BGP peer `capabilities` and `statistics` views are declared command-owned pipe operations | agrees | No BGP show command change |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 on `docs/architecture/api/commands.md` | no `request interface` command (`migrate`, `up`, `down`, `mtu`, `mac`) exists | agrees | No interface mutation command is added; AC-2 binds late interfaces from events, never from a command |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/testing/interop.md` | Each Docker interop suite and scenario checks only the kernel capabilities it actually requires | agrees | The new `dns-authoritative-edns0-unbound` scenario declares no kernel capability: DNS over UDP and TCP needs none |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 on `docs/architecture/testing/interop.md` | End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal | agrees | No ExaBGP api-flow fixture is touched |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 on `docs/architecture/testing/interop.md` | Repair the scoped VPN helper startup race in spec #4 | agrees | No VPN helper or its scenario is touched |
+| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/api/process-protocol.md` | Every engine operation names the message it carries or `none` with a reason | agrees | AC-1 declares `bgp-rib:replay-request` in `Sends` and AC-2 declares `interface:created` and `interface:up` in `Receives`, in both the registry and Stage 1 declarations, so each new message is named |
+| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-25 on `docs/architecture/api/process-protocol.md` | Engine-to-plugin event delivery never drops events on queue overflow | agrees | AC-2 relies on that lossless delivery: every `interface:created` and `interface:up` reaches `dhcpserver` and `tftpserver`, forked or not, so a pending bind is never missed |
+| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-28 on `docs/architecture/api/process-protocol.md` | At boot, a plugin that only an optional dependency edge loads (one the config does not name) is dropped when it fails | agrees | `flow-export`'s optional edge to `bgp-rib` is unchanged; when `bgp-rib` is absent nobody answers the replay request and enrichment stays empty, as it is today |
+| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-12-06 on `docs/architecture/api/process-protocol.md` | mints one internal, non-wire boolean grant (`AllowsASSetOrigination`) | agrees | No grant or ExaBGP endpoint change |
 
 ## Design presentation
 
@@ -337,6 +353,21 @@ none
 | `validate-accepts-what-start-refuses` | 2026-11-15 | firewall NAT placement | Fixed in `72d4616b2a` (`internal/component/firewall/validate.go` `validateNftNATAction`, `validateNftNATBaseChain`; `TestNftNATPlacementIntegration`, `test/firewall/firewall-nft-nat-placement.ci`) |
 | (old AC-9, no journal row) | - | firewall ARP literal addresses | Fixed in `6da2c99b2c` (`internal/component/firewall/validate.go` `validateMatch`, `ipHeaderMatchLeaf`) |
 | (old AC-19, no journal row) | - | gNMI `Get` encoding | Fixed in `238bdb62e9` (`internal/component/gnmi/get.go` `Server.Get`, `answerEncodingFor`) |
+
+## Disposition
+
+| Date | Checked at | Verdict | Evidence |
+|------|------------|---------|----------|
+| 2026-12-07 | ab1b1789a4 | CURRENT | AC-1: `bgpEnrichBuilder.Start` (`internal/plugins/flowexport/enrichbgp.go`) subscribes to `ribevents.BestChange` and emits no replay request; no file of the package names `ReplayRequest` or `Sends` |
+| | | | AC-2: `dhcpServerReceives` (`internal/plugins/dhcpserver/register.go`) lists only the `dnssource` snapshot; neither `dhcpserver` nor `tftpserver` names an interface event; `bindTFTP`'s comment still says a later device is served only after the next reload |
+| | | | AC-3: `parseSingleRange` (`internal/plugins/dhcpserver/config.go`) checks only `prefix.Contains` and start not after stop; `isHostAddress` is called by `parseServerIdentifier` and `segment.go`, not by the range parser; no `RegisterServiceBlock` in the package |
+| | | | AC-4: `handleResolvePing` (`internal/component/ping/cmd/resolve.go`) calls `probe.ResolveTarget(target, probe.FamilyAny)` before the loop that reads `source` |
+| | | | AC-5: `TestDoHIgnoresEDNSUDPSize` still builds a `dns.HandlerFunc` of its own |
+| | | | AC-6: `geodns` and `as112` `newServerManager` pass no `UDPSize`, and `Options.UDPSize`'s comment says the authoritative services keep 512 |
+| | | | AC-7: `geodns` `onListenerChange` labels with `listen.Addr().String()`; `as112` `listenerChanged` passes `ip.String()` |
+| | | | AC-8: `Authoritative` (`internal/core/dnsserver/handler.go`) checks only the opcode and never counts or answers OPT |
+
+Every target resolved at HEAD, no commit since the spec's last edit does the work, and no rule moved under it. The one change of this disposition is the form of the spec: `## Files to Modify` and `## Files to Create` became `## Subsystems changed` (`ai/META-DECISIONS.md`, "a spec does not name the files its implementation will change"), and the design pages the directories derive (`core-design.md`, `api/commands.md`, `testing/interop.md`, `api/process-protocol.md`) received their verdicts. No `departs` row was added.
 
 ## Checklist
 
