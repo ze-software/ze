@@ -33,6 +33,14 @@ repeat it.
   The hub binds the server's complete startup to the plugin manager before
   `eng.Start`. That call joins plugin initialization before starting registered
   subsystems (`cmd/ze/hub/main.go`, `plugin/manager/startup_runner.go`).
+- **The plugins hear `OnAllPluginsReady` after the last subsystem started, not
+  when the plugin startup completes.** A subsystem registers its commands at
+  init and answers them only once started. The hub holds the server's
+  post-startup fan-out and `Engine.OnStarted` releases it
+  (`cmd/ze/hub/ready_announcement.go`,
+  `docs/architecture/hub-architecture.md`, "Startup Sequence"). A new owner
+  that starts after the plugins starts before that callback, or its commands
+  refuse a plugin's first dispatch.
 - **Managed configuration has two sides in this tree.** The client is
   `internal/component/managed` `RunManagedClient`. The hub side is
   `startManagedServer` (`cmd/ze/hub/managed_server.go`) over
