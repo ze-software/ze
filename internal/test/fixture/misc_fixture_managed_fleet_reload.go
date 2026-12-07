@@ -71,7 +71,7 @@ func managedFleetDevicesReloadAddDriver(ctx context.Context, args []string) erro
 				return r.Name == caTrustClientName && r.Connected != nil && !*r.Connected && !r.EverConnected
 			})
 			if !listed {
-				return fmt.Errorf("after reload adding %s, show fleet devices did not list it never-connected: %+v (err=%v)",
+				return fmt.Errorf("after reload adding %s, show fleet devices did not list it never-connected: %+v (err=%w)",
 					caTrustClientName, rows, readErr)
 			}
 			if err := s.withDevice(ctx, func(_ *cachedBootDaemon) error {

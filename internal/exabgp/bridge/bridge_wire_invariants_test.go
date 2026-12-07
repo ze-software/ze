@@ -27,7 +27,9 @@ func TestUpdateASN4DecodesASPathWithoutNegotiated(t *testing.T) {
 	t.Run("asn4-true-without-negotiated", func(t *testing.T) {
 		t.Parallel()
 		raw := wireUpdateEvent()
-		raw["bgp"].(map[string]any)["asn4"] = true
+		bgpMap, ok := raw["bgp"].(map[string]any)
+		require.True(t, ok, "wireUpdateEvent must carry a map under bgp")
+		bgpMap["asn4"] = true
 
 		var sessions Sessions
 		ev := ReadEvent(raw)

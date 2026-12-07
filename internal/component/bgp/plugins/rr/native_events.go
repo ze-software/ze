@@ -128,6 +128,8 @@ func (rr *routeReflector) textState(fields []string) error {
 	})
 }
 
+const openFieldASN = "asn"
+
 func (rr *routeReflector) textOpen(fields []string) error {
 	values, index, err := eventNumbers(fields, 8)
 	if err != nil {
@@ -145,11 +147,11 @@ func (rr *routeReflector) textOpen(fields []string) error {
 		key := fields[index]
 		index++
 		switch key {
-		case "asn", "router-id", "hold-time":
+		case openFieldASN, "router-id", "hold-time":
 			if index == len(fields) {
 				return errors.New("bgp-rr: OPEN field has no value")
 			}
-			if key == "asn" {
+			if key == openFieldASN {
 				// asn.Parse reads every RFC 5396 spelling, as every AS number in Ze is read.
 				peerASN, err = asn.Parse(fields[index])
 				if err != nil {
@@ -168,7 +170,8 @@ func (rr *routeReflector) textOpen(fields []string) error {
 			name := fields[index+1]
 			index += 2
 			capabilities[name] = true
-			if code == 1 {
+			switch code {
+			case 1:
 				hasMP = true
 				if index == len(fields) {
 					return errors.New("bgp-rr: multiprotocol capability has no family")
@@ -178,7 +181,7 @@ func (rr *routeReflector) textOpen(fields []string) error {
 					families[fam] = true
 				}
 				index++
-			} else if code == 65 {
+			case 65:
 				if index == len(fields) {
 					return errors.New("bgp-rr: four-octet ASN capability has no ASN")
 				}
@@ -187,14 +190,14 @@ func (rr *routeReflector) textOpen(fields []string) error {
 					return err
 				}
 				index++
-			} else {
+			default:
 				// Other capability values may have several tokens. Their boundary is
 				// the actual formatter's next OPEN keyword, never an address lookup.
 				for index < len(fields) {
 					if fields[index] == "cap" {
 						break
 					}
-					if fields[index] == "asn" {
+					if fields[index] == openFieldASN {
 						break
 					}
 					if fields[index] == "router-id" {

@@ -89,12 +89,6 @@ func (rr *routeReflector) retryPeerReplays(ctx context.Context) error {
 		if active == nil {
 			rr.replayRetryIdle = make(chan struct{})
 			rr.replayRetryMu.Unlock()
-			defer func() {
-				rr.replayRetryMu.Lock()
-				close(rr.replayRetryIdle)
-				rr.replayRetryIdle = nil
-				rr.replayRetryMu.Unlock()
-			}()
 			break
 		}
 		rr.replayRetryMu.Unlock()
@@ -104,6 +98,12 @@ func (rr *routeReflector) retryPeerReplays(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+	defer func() {
+		rr.replayRetryMu.Lock()
+		close(rr.replayRetryIdle)
+		rr.replayRetryIdle = nil
+		rr.replayRetryMu.Unlock()
+	}()
 	if err := rr.unsettledWork(); err != nil {
 		return err
 	}

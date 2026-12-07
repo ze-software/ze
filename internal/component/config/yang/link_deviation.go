@@ -82,12 +82,12 @@ func (d pendingDeviation) applyToNodes(nodes []*model.Node, path []model.Qualifi
 	}
 	old := nodes[index]
 	if len(path) == 1 {
-		node, err := d.applyToNode(old, inherited)
+		node, deleted, err := d.applyToNode(old, inherited)
 		if err != nil {
 			return nil, true, err
 		}
 		updated := slices.Clone(nodes)
-		if node == nil {
+		if deleted {
 			return slices.Delete(updated, index, index+1), true, nil
 		}
 		updated[index] = node
@@ -108,7 +108,7 @@ func (d pendingDeviation) applyToNodes(nodes []*model.Node, path []model.Qualifi
 	return updated, true, nil
 }
 
-func (d pendingDeviation) applyToNode(node *model.Node, inherited model.TriState) (*model.Node, error) {
+func (d pendingDeviation) applyToNode(node *model.Node, inherited model.TriState) (*model.Node, bool, error) {
 	updated := *node
 	for _, operation := range d.record.Operations {
 		var err error
@@ -122,20 +122,20 @@ func (d pendingDeviation) applyToNode(node *model.Node, inherited model.TriState
 		case model.DeviationDelete:
 			err = deleteDeviationProperties(&updated, operation)
 		case model.DeviationNotSupported:
-			return nil, nil
+			return nil, true, nil
 		case model.DeviationUnspecified:
 			err = errors.New("deviation operation has no kind")
 		default:
 			err = fmt.Errorf("unknown deviation operation kind %d", operation.Kind)
 		}
 		if err != nil {
-			return nil, d.conflict(operation.Origin.Location, err)
+			return nil, false, d.conflict(operation.Origin.Location, err)
 		}
 	}
 	if updated.Config == node.Config {
-		return &updated, nil
+		return &updated, false, nil
 	}
-	return refreshCompiledConfig(&updated, inherited), nil
+	return refreshCompiledConfig(&updated, inherited), false, nil
 }
 
 func (d pendingDeviation) conflict(location model.Location, cause error) *LinkConflict {

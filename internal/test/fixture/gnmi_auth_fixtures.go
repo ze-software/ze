@@ -601,7 +601,7 @@ func gaFixtureGNMIStreamEndsOnUserRemoval(ctx context.Context, args []string) er
 	if err := lsWriteFile(cfgPath, gaBuildReloadConfig(gnmiPort, false)); err != nil {
 		return err
 	}
-	if err := daemon.reloadAndWait(ctx, 1); err != nil {
+	if err := daemon.reloadAndWait(ctx); err != nil {
 		return err
 	}
 
@@ -697,7 +697,7 @@ func gaFixtureGNMIDeletedUserRefused(ctx context.Context, args []string) error {
 	if err := lsWriteFile(cfgPath, gaBuildReloadConfig(gnmiPort, false)); err != nil {
 		return err
 	}
-	if err := daemon.reloadAndWait(ctx, 1); err != nil {
+	if err := daemon.reloadAndWait(ctx); err != nil {
 		return err
 	}
 

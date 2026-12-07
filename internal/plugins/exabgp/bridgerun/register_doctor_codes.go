@@ -16,6 +16,12 @@ const codeDoctorUnencodableEvent = "doctor-exabgp-unencodable-event"
 // report its runtime exit disposition (`keep` or `withdraw`) to the daemon.
 const codeDoctorExitDispositionFailed = "doctor-exabgp-exit-disposition-failed"
 
+// Operator inspection commands listed beside every bridgerun doctor code.
+const (
+	exampleShowDoctor   = "ze show doctor"
+	exampleShowWarnings = "ze show warnings"
+)
+
 var invalidBase64UpdateCodeMeta = diagnostic.CodeMeta{
 	Code:  codeDoctorInvalidBase64Update,
 	Title: "ExaBGP wrapper refused an invalid base64 UPDATE event",
@@ -24,8 +30,8 @@ var invalidBase64UpdateCodeMeta = diagnostic.CodeMeta{
 		"Inspect the warning error field and verify that the daemon and `ze exabgp plugin` binary " +
 		"run the same version.",
 	Examples: []string{
-		"ze show doctor",
-		"ze show warnings",
+		exampleShowDoctor,
+		exampleShowWarnings,
 		"ze show diagnostic " + codeDoctorInvalidBase64Update,
 	},
 }
@@ -38,8 +44,8 @@ var unencodableEventCodeMeta = diagnostic.CodeMeta{
 		"per event type while valid subscribed events continue delivering normally. Restrict the " +
 		"endpoint receive filter to supported BGP event types if the script does not expect it.",
 	Examples: []string{
-		"ze show doctor",
-		"ze show warnings",
+		exampleShowDoctor,
+		exampleShowWarnings,
 		"ze show diagnostic " + codeDoctorUnencodableEvent,
 	},
 }
@@ -53,8 +59,8 @@ var exitDispositionFailedCodeMeta = diagnostic.CodeMeta{
 		"Until the RPC succeeds or an explicit `external { on-exit ...; }` leaf is set, the " +
 		"engine uses its default exit policy (`withdraw`).",
 	Examples: []string{
-		"ze show doctor",
-		"ze show warnings",
+		exampleShowDoctor,
+		exampleShowWarnings,
 		"ze show diagnostic " + codeDoctorExitDispositionFailed,
 	},
 }

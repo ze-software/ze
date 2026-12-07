@@ -465,7 +465,7 @@ func storedInventory(route rpc.StoredRoute) (withdrawalKey, withdrawalInfo, ribe
 	case rpc.NLRIFramingSourceWire:
 		return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, errors.New("bgp-rr: stored replay must carry explicit prefix-only framing")
 	case rpc.NLRIFramingUnrecorded:
-		fallthrough
+		return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, errors.New("bgp-rr: stored replay has no explicit NLRI framing")
 	default:
 		// The framing arrives over the plugin protocol, so the set is open.
 		return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, errors.New("bgp-rr: stored replay has no explicit NLRI framing")
@@ -499,7 +499,8 @@ func storedInventory(route rpc.StoredRoute) (withdrawalKey, withdrawalInfo, ribe
 		return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, err
 	}
 	validation := ribevents.ValidationRoute{Peer: address, PeerOwner: route.SourceOwner, ConnectionID: route.SourceConnectionID, Family: fam, PathID: pathID}
-	if isUnicast(fam) || fam == family.IPv4Multicast || fam == family.IPv6Multicast {
+	switch {
+	case isUnicast(fam) || fam == family.IPv4Multicast || fam == family.IPv6Multicast:
 		parsed, rest, err := nlri.ParseINET(fam.AFI, fam.SAFI, raw, false)
 		if err != nil {
 			return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, err
@@ -511,7 +512,7 @@ func storedInventory(route rpc.StoredRoute) (withdrawalKey, withdrawalInfo, ribe
 		if err != nil {
 			return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, err
 		}
-	} else if nlrisplit.KeysByCIDR(fam) {
+	case nlrisplit.KeysByCIDR(fam):
 		var scratch [nlrisplit.PrefixKeyScratchSize]byte
 		cidr, err := nlrisplit.RouteCIDR(fam, raw, scratch[:], route.Withdraw)
 		if err != nil {
@@ -521,7 +522,7 @@ func storedInventory(route rpc.StoredRoute) (withdrawalKey, withdrawalInfo, ribe
 		if err != nil {
 			return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, err
 		}
-	} else {
+	default:
 		validation.NLRI = string(raw)
 	}
 	return record.key, record.info, validation, nil

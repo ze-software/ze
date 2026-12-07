@@ -474,16 +474,16 @@ func (session *pppoeLifecycleSession) exchangeEcho(ctx context.Context, replies 
 	return nil
 }
 
-// waitAccounting waits until the server holds count records of status, and
+// waitAccounting waits until the server holds at least one record of status, and
 // answers them all.
-func (session *pppoeLifecycleSession) waitAccounting(ctx context.Context, status uint32, count int, budget time.Duration, name string) ([]pppoeRadiusRecord, error) {
+func (session *pppoeLifecycleSession) waitAccounting(ctx context.Context, status uint32, budget time.Duration, name string) ([]pppoeRadiusRecord, error) {
 	if err := session.serveUntil(ctx, budget, func() error {
 		held := len(session.radius.accounting(status))
-		if held >= count {
+		if held >= 1 {
 			return nil
 		}
 		var reason textbuf.Buffer
-		return errors.New(reason.Str("the server holds ").Int(int64(held)).Str(" of ").Int(int64(count)).String())
+		return errors.New(reason.Str("the server holds ").Int(int64(held)).Str(" of 1").String())
 	}); err != nil {
 		return nil, fmt.Errorf("no %s reached the RADIUS server for PPPoE session %d: %w (%s)", name, session.peer.sid, err, session.radius.summary())
 	}
@@ -590,7 +590,7 @@ func checkPPPoEClasses(record pppoeRadiusRecord, name string) error {
 	}
 	for i, class := range pppoeLifecycleClasses {
 		if !bytes.Equal(got[i], class) {
-			return fmt.Errorf("Class %d of the %s is %x, want the Access-Accept's %x", i+1, name, got[i], class)
+			return fmt.Errorf("class attribute %d of the %s is %x, want the Access-Accept's %x", i+1, name, got[i], class)
 		}
 	}
 	return nil

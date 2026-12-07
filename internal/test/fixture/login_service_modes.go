@@ -86,7 +86,7 @@ func lsFixtureTacacs(ctx context.Context, args []string) error {
 	if _, err := lsExecSSHPassword(sshPort, "tacssh", lsTestPassword, lsCmdShowVersion); err != nil {
 		return fmt.Errorf("tacssh failed on its included SSH door: %w\n%s", err, daemon.logText())
 	}
-	refusedBasic, err := lsWebBasicGet(ctx, client, webPort, "tacssh", lsTestPassword, lsWebProbePath)
+	refusedBasic, err := lsWebBasicGet(ctx, client, webPort, "tacssh", lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("tacssh web Basic request failed: %w", err)
 	}
@@ -95,7 +95,7 @@ func lsFixtureTacacs(ctx context.Context, args []string) error {
 	}
 
 	// tacweb (priv-lvl 1 -> web-only): admitted on Web, refused terminally on SSH.
-	allowedBasic, err := lsWebBasicGet(ctx, client, webPort, "tacweb", lsTestPassword, lsWebProbePath)
+	allowedBasic, err := lsWebBasicGet(ctx, client, webPort, "tacweb", lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("tacweb web Basic request failed: %w", err)
 	}
@@ -178,7 +178,7 @@ func lsFixtureRadius(ctx context.Context, args []string) error {
 		return fmt.Errorf("RADIUS admin failed on included SSH door: %w\n%s", err, daemon.logText())
 	}
 	// Excluded door: RADIUS admin is refused terminally on Web (HTTP 401).
-	webResp, err := lsWebBasicGet(ctx, client, webPort, lsUserAdmin, lsTestPassword, lsWebProbePath)
+	webResp, err := lsWebBasicGet(ctx, client, webPort, lsUserAdmin, lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("RADIUS admin web request failed: %w", err)
 	}
@@ -260,7 +260,7 @@ func lsFixtureReloadTightens(ctx context.Context, args []string) error {
 	if err := lsWriteFile(cfgPath, buildCfg("rest")); err != nil {
 		return err
 	}
-	if err := daemon.reloadAndWait(ctx, 1); err != nil {
+	if err := daemon.reloadAndWait(ctx); err != nil {
 		return err
 	}
 
@@ -383,7 +383,7 @@ func lsFixtureRecoveryUser(ctx context.Context, args []string) error {
 	if formResp.cookie == "" {
 		return errors.New("recovery web form login issued no session cookie")
 	}
-	cliOut, cliErr := lsRunCLI(ctx, workDir, sshPort, "recovery", lsRecoveryPassword, lsCmdShowVersion)
+	cliOut, cliErr := lsRunCLI(ctx, workDir, sshPort, "recovery", lsRecoveryPassword)
 	if cliErr != nil {
 		return fmt.Errorf("recovery user ze cli failed: %w\n%s", cliErr, cliOut)
 	}
@@ -456,7 +456,7 @@ func lsFixtureShadowedRecoveryName(ctx context.Context, args []string) error {
 		_ = client.Close() //nolint:errcheck // fixture cleanup
 		return errors.New("shadowing config user admin unexpectedly bypassed login-service gate on SSH")
 	}
-	webResp, err := lsWebBasicGet(ctx, webClient, webPort, lsUserAdmin, lsTestPassword, lsWebProbePath)
+	webResp, err := lsWebBasicGet(ctx, webClient, webPort, lsUserAdmin, lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("shadowed admin web request failed: %w", err)
 	}
@@ -775,7 +775,7 @@ func lsFixtureSharedToken(ctx context.Context, args []string) error {
 	if badREST != http.StatusUnauthorized {
 		return fmt.Errorf("wrong shared token on REST returned HTTP %d, want 401", badREST)
 	}
-	_, badGRPC, _, _ := lsGRPCExecute(ctx, grpcConn, "wrong-shared-token", lsCmdShowVersion)
+	_, badGRPC, _, _ := lsGRPCExecute(ctx, grpcConn, "wrong-shared-token")
 	if badGRPC != codes.Unauthenticated {
 		return fmt.Errorf("wrong shared token on gRPC returned code=%s, want Unauthenticated", badGRPC)
 	}
@@ -788,7 +788,7 @@ func lsFixtureSharedToken(ctx context.Context, args []string) error {
 	if okREST != http.StatusOK {
 		return fmt.Errorf("shared token on REST returned HTTP %d, want 200: %s", okREST, restBody)
 	}
-	okGRPC, grpcCode, grpcMsg, err := lsGRPCExecute(ctx, grpcConn, "shared-api-secret", lsCmdShowVersion)
+	okGRPC, grpcCode, grpcMsg, err := lsGRPCExecute(ctx, grpcConn, "shared-api-secret")
 	if err != nil {
 		return fmt.Errorf("shared token on gRPC failed: code=%s msg=%q err=%w", grpcCode, grpcMsg, err)
 	}
@@ -813,7 +813,7 @@ func lsAssertUserRefusedAllDoors(
 		_ = client.Close() //nolint:errcheck // fixture cleanup
 		return fmt.Errorf("%s unexpectedly authenticated on SSH", username)
 	}
-	webResp, err := lsWebBasicGet(ctx, webClient, webPort, username, password, lsWebProbePath)
+	webResp, err := lsWebBasicGet(ctx, webClient, webPort, username, password)
 	if err != nil {
 		return fmt.Errorf("%s web Basic probe failed: %w", username, err)
 	}
@@ -827,7 +827,7 @@ func lsAssertUserRefusedAllDoors(
 	if restCode != http.StatusUnauthorized {
 		return fmt.Errorf("%s on REST returned HTTP %d, want 401", username, restCode)
 	}
-	_, grpcCode, _, _ := lsGRPCExecute(ctx, grpcConn, username+":"+password, lsCmdShowVersion)
+	_, grpcCode, _, _ := lsGRPCExecute(ctx, grpcConn, username+":"+password)
 	if grpcCode != codes.Unauthenticated {
 		return fmt.Errorf("%s on gRPC returned code=%s, want Unauthenticated", username, grpcCode)
 	}
@@ -844,7 +844,7 @@ func lsAssertUserAdmittedAllDoors(
 	if _, err := lsExecSSHPassword(sshPort, username, password, lsCmdShowVersion); err != nil {
 		return fmt.Errorf("%s failed on SSH: %w", username, err)
 	}
-	webResp, err := lsWebBasicGet(ctx, webClient, webPort, username, password, lsWebProbePath)
+	webResp, err := lsWebBasicGet(ctx, webClient, webPort, username, password)
 	if err != nil {
 		return fmt.Errorf("%s web Basic failed: %w", username, err)
 	}
@@ -858,7 +858,7 @@ func lsAssertUserAdmittedAllDoors(
 	if restCode != http.StatusOK {
 		return fmt.Errorf("%s on REST returned HTTP %d, want 200: %s", username, restCode, restBody)
 	}
-	grpcResp, grpcCode, grpcMsg, err := lsGRPCExecute(ctx, grpcConn, username+":"+password, lsCmdShowVersion)
+	grpcResp, grpcCode, grpcMsg, err := lsGRPCExecute(ctx, grpcConn, username+":"+password)
 	if err != nil {
 		return fmt.Errorf("%s gRPC failed: code=%s msg=%q err=%w", username, grpcCode, grpcMsg, err)
 	}

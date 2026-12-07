@@ -80,7 +80,7 @@ func TestStartFailureNeverRunsStartedCallback(t *testing.T) {
 		t.Fatalf("Register(alpha): %v", err)
 	}
 	startErr := errors.New("bravo cannot bind its listener")
-	refusing := &refusingSubsystem{stubSubsystem: stubSubsystem{name: "bravo", recorder: rec}, startErr: startErr}
+	refusing := &refusingSubsystem{name: "bravo", recorder: rec, startErr: startErr}
 	if err := eng.RegisterSubsystem(refusing); err != nil {
 		t.Fatalf("Register(bravo): %v", err)
 	}

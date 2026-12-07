@@ -140,7 +140,7 @@ func (c *fleetAlarmClient) sendSamples(ctx context.Context, readings []fleet.Sam
 	return nil
 }
 
-func dialFleetAlarmClientOnce(ctx context.Context, addr, secret string) (*fleetAlarmClient, error) {
+func dialFleetAlarmClientOnce(ctx context.Context, addr string) (*fleetAlarmClient, error) {
 	callCtx, cancel := context.WithTimeout(ctx, fleetAlarmRPCTimeout)
 	defer cancel()
 
@@ -160,7 +160,7 @@ func dialFleetAlarmClientOnce(ctx context.Context, addr, secret string) (*fleetA
 		return nil, fmt.Errorf("tls handshake with hub %s: %w", addr, err)
 	}
 
-	if err := pluginipc.SendAuth(callCtx, tlsConn, secret, caTrustClientName); err != nil {
+	if err := pluginipc.SendAuth(callCtx, tlsConn, caTrustClientSecret, caTrustClientName); err != nil {
 		_ = tlsConn.Close() //nolint:errcheck // cleanup on auth failure
 		return nil, fmt.Errorf("send auth for %s: %w", caTrustClientName, err)
 	}
@@ -215,11 +215,11 @@ func dialFleetAlarmClientOnce(ctx context.Context, addr, secret string) (*fleetA
 	return client, nil
 }
 
-func dialFleetAlarmClient(ctx context.Context, addr, secret string) (*fleetAlarmClient, error) {
+func dialFleetAlarmClient(ctx context.Context, addr string) (*fleetAlarmClient, error) {
 	var client *fleetAlarmClient
 	var lastErr error
 	connected := Poll(ctx, fleetAlarmConnectAttempts, fleetAlarmConnectDelay, func() bool {
-		c, err := dialFleetAlarmClientOnce(ctx, addr, secret)
+		c, err := dialFleetAlarmClientOnce(ctx, addr)
 		if err != nil {
 			lastErr = err
 			return false
@@ -526,7 +526,7 @@ func reconnectAndSendHealth(
 			return nil, fmt.Errorf("close prior managed alarm session: %w", err)
 		}
 	}
-	next, err := dialFleetAlarmClient(ctx, addr, caTrustClientSecret)
+	next, err := dialFleetAlarmClient(ctx, addr)
 	if err != nil {
 		return nil, err
 	}
@@ -617,7 +617,7 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 	return fleetHoldRunWithHubConfig(ctx, "managed/fleet-alarm-lifecycle", args, false, fleetAlarmLifecycleHubConfig,
 		func(ctx context.Context, s *fleetHoldScenario) error {
 			// Step 1: Connect declared device edge-01 and confirm zero open alarms.
-			client, err := dialFleetAlarmClient(ctx, s.hubAddress, caTrustClientSecret)
+			client, err := dialFleetAlarmClient(ctx, s.hubAddress)
 			if err != nil {
 				return err
 			}
@@ -787,7 +787,7 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 
 			// Step 6 (AC-10): Reconnect edge-01, keep bgp down, recover iface, and
 			// send a below-threshold CPU sample.
-			client, err = dialFleetAlarmClient(ctx, s.hubAddress, caTrustClientSecret)
+			client, err = dialFleetAlarmClient(ctx, s.hubAddress)
 			if err != nil {
 				return fmt.Errorf("reconnect edge-01: %w", err)
 			}
@@ -1150,7 +1150,7 @@ func managedFleetAlarmHistoryDriver(ctx context.Context, args []string) error {
 
 			// Step 5: Reconnect edge-01, send healthy report to clear bgp, and verify
 			// its observed clear is recorded in history with the preserved ID.
-			client, err = dialFleetAlarmClient(ctx, s.hubAddress, caTrustClientSecret)
+			client, err = dialFleetAlarmClient(ctx, s.hubAddress)
 			if err != nil {
 				return fmt.Errorf("reconnect edge-01 after restart: %w", err)
 			}

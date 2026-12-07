@@ -54,7 +54,7 @@ type fleetAuditFixtureRow struct {
 func managedFleetAuditLogDriver(ctx context.Context, args []string) error {
 	return fleetHoldRun(ctx, "managed/fleet-audit-log", args, false, func(ctx context.Context, s *fleetHoldScenario) error {
 		// Step 1: Connect edge-01 (connect + initial config-fetch + config-ack ok).
-		client, err := dialFleetAlarmClient(ctx, s.hubAddress, caTrustClientSecret)
+		client, err := dialFleetAlarmClient(ctx, s.hubAddress)
 		if err != nil {
 			return fmt.Errorf("connect managed client %s: %w", caTrustClientName, err)
 		}
@@ -76,8 +76,8 @@ func managedFleetAuditLogDriver(ctx context.Context, args []string) error {
 			return err
 		}
 
-		fetchRow, _ := findAuditRow(initialRows, pluginserver.FleetAuditConfigFetch, caTrustClientName)
-		ackRow, _ := findAuditRow(initialRows, pluginserver.FleetAuditConfigAck, caTrustClientName)
+		fetchRow, _ := findAuditRow(initialRows, pluginserver.FleetAuditConfigFetch)
+		ackRow, _ := findAuditRow(initialRows, pluginserver.FleetAuditConfigAck)
 		if fetchRow.Version == "" {
 			return fmt.Errorf("config.fetch audit entry missing version: %s", rawInitial)
 		}
@@ -152,7 +152,7 @@ func managedFleetAuditLogDriver(ctx context.Context, args []string) error {
 			return err
 		}
 
-		client, err = dialFleetAlarmClient(ctx, s.hubAddress, caTrustClientSecret)
+		client, err = dialFleetAlarmClient(ctx, s.hubAddress)
 		if err != nil {
 			return fmt.Errorf("reconnect managed client %s after hub restart: %w", caTrustClientName, err)
 		}
@@ -346,7 +346,7 @@ func sendAndReplayAuditReceipts(ctx context.Context, client *fleetAlarmClient) e
 }
 
 func verifyPushAndReceipts(rows []fleetAuditFixtureRow, pushedVersion, raw string) error {
-	pushRow, ok := findAuditRow(rows, pluginserver.FleetAuditConfigPush, caTrustClientName)
+	pushRow, ok := findAuditRow(rows, pluginserver.FleetAuditConfigPush)
 	if !ok {
 		return fmt.Errorf("missing config.push entry: %s", raw)
 	}
@@ -382,16 +382,16 @@ func verifyPushAndReceipts(rows []fleetAuditFixtureRow, pushedVersion, raw strin
 }
 
 func hasAuditType(rows []fleetAuditFixtureRow, eventType string) bool {
-	_, ok := findAuditRow(rows, eventType, caTrustClientName)
+	_, ok := findAuditRow(rows, eventType)
 	return ok
 }
 
-func findAuditRow(rows []fleetAuditFixtureRow, eventType, device string) (fleetAuditFixtureRow, bool) {
+func findAuditRow(rows []fleetAuditFixtureRow, eventType string) (fleetAuditFixtureRow, bool) {
 	for i := range rows {
 		if rows[i].Type != eventType {
 			continue
 		}
-		if rows[i].Device != device {
+		if rows[i].Device != caTrustClientName {
 			continue
 		}
 		return rows[i], true

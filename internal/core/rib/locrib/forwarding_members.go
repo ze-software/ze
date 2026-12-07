@@ -70,9 +70,10 @@ func forwardingMembers(group *PathGroup, best *Path) []ForwardingMember {
 }
 
 func appendForwardingTarget(members []ForwardingMember, path *Path, target NextHop) []ForwardingMember {
-	member := ForwardingMember{Source: path.Source, ECMPMember: ECMPMember{
+	member := ForwardingMember{
+		Source:  path.Source,
 		NextHop: target, Labels: path.Labels, SRv6SID: path.SRv6SID,
-	}}
+	}
 	if containsForwardingTarget(members, &member) {
 		return members
 	}

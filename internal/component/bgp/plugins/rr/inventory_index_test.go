@@ -3,7 +3,6 @@
 package rr
 
 import (
-	"context"
 	"encoding/hex"
 	"net/netip"
 	"strconv"
@@ -22,13 +21,10 @@ import (
 // PREVENTS: quadratic full-map scans per NLRI on ingest, withdrawal, or replay,
 // and stale nativeIndex entries after a route replaces its wire bytes.
 func TestWithdrawalIndexTracksPutSupersedeWithdrawAndLookup(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	rr := &routeReflector{
 		peers:       make(map[peerIdentity]*peerState),
 		withdrawals: make(map[string]map[withdrawalKey]withdrawalInfo),
-		downCtx:     ctx,
+		downCtx:     t.Context(),
 	}
 	defer rr.stopDepartures()
 

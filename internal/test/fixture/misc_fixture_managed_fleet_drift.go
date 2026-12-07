@@ -150,7 +150,7 @@ func (c *fleetDriftSession) ping(ctx context.Context, chainHash string) (fleet.M
 	return reply, nil
 }
 
-func dialFleetDriftSessionOnce(ctx context.Context, addr, secret string) (*fleetDriftSession, error) {
+func dialFleetDriftSessionOnce(ctx context.Context, addr string) (*fleetDriftSession, error) {
 	callCtx, cancel := context.WithTimeout(ctx, fleetAlarmRPCTimeout)
 	defer cancel()
 
@@ -170,7 +170,7 @@ func dialFleetDriftSessionOnce(ctx context.Context, addr, secret string) (*fleet
 		return nil, fmt.Errorf("tls handshake with hub %s: %w", addr, err)
 	}
 
-	if err := pluginipc.SendAuth(callCtx, tlsConn, secret, caTrustClientName); err != nil {
+	if err := pluginipc.SendAuth(callCtx, tlsConn, caTrustClientSecret, caTrustClientName); err != nil {
 		_ = tlsConn.Close() //nolint:errcheck // cleanup on auth failure
 		return nil, fmt.Errorf("send auth for %s: %w", caTrustClientName, err)
 	}
@@ -210,11 +210,11 @@ func dialFleetDriftSessionOnce(ctx context.Context, addr, secret string) (*fleet
 	return sess, nil
 }
 
-func dialFleetDriftSession(ctx context.Context, addr, secret string) (*fleetDriftSession, error) {
+func dialFleetDriftSession(ctx context.Context, addr string) (*fleetDriftSession, error) {
 	var sess *fleetDriftSession
 	var lastErr error
 	connected := Poll(ctx, fleetAlarmConnectAttempts, fleetAlarmConnectDelay, func() bool {
-		c, err := dialFleetDriftSessionOnce(ctx, addr, secret)
+		c, err := dialFleetDriftSessionOnce(ctx, addr)
 		if err != nil {
 			lastErr = err
 			return false
@@ -362,7 +362,7 @@ func verifyLivePingMismatchAndDiffReanchor(
 	v1Bytes, v2Bytes []byte,
 	v1, v2, c2 string,
 ) error {
-	sess, err := dialFleetDriftSession(ctx, s.hubAddress, caTrustClientSecret)
+	sess, err := dialFleetDriftSession(ctx, s.hubAddress)
 	if err != nil {
 		return err
 	}
@@ -450,7 +450,7 @@ func verifyHubFullFallbackModes(
 	s *fleetHoldScenario,
 	v2, v3, c3Full string,
 ) error {
-	sess, err := dialFleetDriftSession(ctx, s.hubAddress, caTrustClientSecret)
+	sess, err := dialFleetDriftSession(ctx, s.hubAddress)
 	if err != nil {
 		return err
 	}
@@ -826,7 +826,7 @@ func managedFleetResyncFailedAlarmDriver(ctx context.Context, args []string) err
 			}
 
 			// Step 1: Connect edge-01 and converge initially on V1.
-			sess, err := dialFleetDriftSession(ctx, s.hubAddress, caTrustClientSecret)
+			sess, err := dialFleetDriftSession(ctx, s.hubAddress)
 			if err != nil {
 				return err
 			}
@@ -942,7 +942,7 @@ func managedFleetResyncFailedAlarmDriver(ctx context.Context, args []string) err
 
 			// Step 5: Reconnect edge-01 with fault cleared, apply V2, send ok:true
 			// ack with C2Full, and verify both alarms clear while history retains overlap.
-			sess, err = dialFleetDriftSession(ctx, s.hubAddress, caTrustClientSecret)
+			sess, err = dialFleetDriftSession(ctx, s.hubAddress)
 			if err != nil {
 				return fmt.Errorf("reconnect edge-01: %w", err)
 			}

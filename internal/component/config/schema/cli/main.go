@@ -30,6 +30,9 @@ const moduleNamePrefix = "ze-"
 // YANG module name for the core BGP configuration schema.
 const bgpConfModule = "ze-bgp-conf"
 
+// Internal plugin name and root config section name for BGP.
+const bgpPluginName = "bgp"
+
 // Core YANG modules that are always available (not shown as imports).
 var coreModules = map[string]bool{
 	"ze-types":       true,
@@ -412,8 +415,8 @@ func buildSchemaRegistry(extPlugins []string) (*pluginserver.SchemaRegistry, err
 	// always-on and that import would pin the BGP subtree into every binary
 	// (//go:build ze_bgp). An empty result means BGP is compiled out, and the
 	// loop below registers whatever plugins this build does have.
-	if bgpYANG := plugin.GetInternalPluginYANG("bgp"); bgpYANG != nil {
-		if err := registerYANG(registry, schema, bgpYANG, internalPluginPrefix+"bgp", []string{"bgp", "bgp/peer"}, nil, loaded); err != nil {
+	if bgpYANG := plugin.GetInternalPluginYANG(bgpPluginName); bgpYANG != nil {
+		if err := registerYANG(registry, schema, bgpYANG, internalPluginPrefix+bgpPluginName, []string{bgpPluginName, "bgp/peer"}, nil, loaded); err != nil {
 			return nil, fmt.Errorf("register ze-bgp: %w", err)
 		}
 	}
@@ -564,9 +567,9 @@ func tryAutoLoadInternal(registry *pluginserver.SchemaRegistry, schema *yang.Res
 	}
 	pluginName := strings.TrimPrefix(moduleName, moduleNamePrefix)
 	var handlers []string
-	if moduleName == bgpConfModule && plugin.GetInternalPluginYANG("bgp") != nil {
-		pluginName = "bgp"
-		handlers = []string{"bgp", "bgp/peer"}
+	if moduleName == bgpConfModule && plugin.GetInternalPluginYANG(bgpPluginName) != nil {
+		pluginName = bgpPluginName
+		handlers = []string{bgpPluginName, "bgp/peer"}
 	}
 	return registerInternalYANG(registry, module, handlers, internalPluginPrefix+pluginName, loaded) == nil
 }

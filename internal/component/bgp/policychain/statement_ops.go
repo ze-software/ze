@@ -378,7 +378,7 @@ func formatRuleLogDelta(ops *compiledRuleOps) string {
 			tb.Byte('+').Uint(uint64(op.value))
 		case NumericActionDecrement:
 			tb.Byte('-').Uint(uint64(op.value))
-		default:
+		case NumericActionSet, NumericActionUnspecified:
 			tb.Uint(uint64(op.value))
 		}
 	}

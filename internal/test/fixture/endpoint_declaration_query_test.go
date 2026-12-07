@@ -69,6 +69,7 @@ func TestEndpointFixturesAnswerDeclarationQuery(t *testing.T) {
 	if marker := slices.Index(os.Args, declarationQueryMarker); marker >= 0 {
 		os.Exit(Run(os.Args[marker+1:]))
 	}
+	t.Parallel()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -109,6 +110,7 @@ func TestEndpointFixturesAnswerDeclarationQuery(t *testing.T) {
 	for name, held := range runs {
 		for _, run := range held {
 			t.Run(strings.Join(run.argv, " "), func(t *testing.T) {
+				t.Parallel()
 				// A fixture whose file carries a _linux suffix registers only
 				// on Linux, and only Linux runs its configs. Production is
 				// Linux, so there an unregistered name is a broken reference.

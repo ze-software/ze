@@ -47,8 +47,8 @@ func TestInsertedMemberMetadataSets(t *testing.T) {
 	members := []Member{{Name: "mark", Plugin: "probe"}, {Name: "see", Plugin: "probe"}}
 
 	meta := map[string]any{}
-	outcome := runMetaRoute(t, compileMembers(t, testAttachmentMetaImport, members), caller,
-		policyview.Session{}.WithImportMetadata(meta))
+	importSession := policyview.Session{}.WithImportMetadata(meta)
+	outcome := runMetaRoute(t, compileMembers(t, testAttachmentMetaImport, members), caller, &importSession)
 	if outcome.Action != OutcomeAccept {
 		t.Fatalf("import outcome = %+v, want accept", outcome)
 	}
@@ -60,26 +60,26 @@ func TestInsertedMemberMetadataSets(t *testing.T) {
 	}
 
 	meta = map[string]any{}
-	outcome = runMetaRoute(t, compileMembers(t, testAttachmentMetaImport, []Member{{Name: "bad", Plugin: "probe"}}), caller,
-		policyview.Session{}.WithImportMetadata(meta))
+	badSession := policyview.Session{}.WithImportMetadata(meta)
+	outcome = runMetaRoute(t, compileMembers(t, testAttachmentMetaImport, []Member{{Name: "bad", Plugin: "probe"}}), caller, &badSession)
 	if outcome.Action != OutcomeReject || !outcome.Failed || len(meta) != 0 {
 		t.Errorf("wrong-kind set: outcome %+v, map %v; want a failed reject and no key", outcome, meta)
 	}
 
 	shared := map[string]any{}
-	outcome = runMetaRoute(t, compileMembers(t, testAttachmentMetaExport, members), caller,
-		policyview.Session{}.WithExportMetadata(shared))
+	exportSession := policyview.Session{}.WithExportMetadata(shared)
+	outcome = runMetaRoute(t, compileMembers(t, testAttachmentMetaExport, members), caller, &exportSession)
 	if outcome.Action != OutcomeReject || !outcome.Failed || len(shared) != 0 {
 		t.Errorf("export set: outcome %+v, map %v; want a failed reject and the shared map untouched", outcome, shared)
 	}
 }
 
-func runMetaRoute(t *testing.T, chain *Chain, caller ExternalCaller, session policyview.Session) Outcome {
+func runMetaRoute(t *testing.T, chain *Chain, caller ExternalCaller, session *policyview.Session) Outcome {
 	t.Helper()
 	var view policyview.View
 	sets := new(RunSets)
 	sets.SetRoute(ExternalRoute{Caller: caller, Direction: "import", Peer: "192.0.2.1", PeerAS: 65001})
-	view.Reset(update(t, localPref(100)), session)
+	view.Reset(update(t, localPref(100)), *session)
 	defer view.Clear()
 	return chain.Run(&view, sets)
 }

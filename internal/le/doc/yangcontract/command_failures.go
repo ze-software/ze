@@ -688,16 +688,18 @@ func parseLLMSFailureEntry(entry string) (renderedCommandFailureDetail, bool) {
 		return detail, false
 	}
 	detail.message = strings.Join(strings.Fields(message), " ")
-	if strings.HasPrefix(rest, " (") {
-		whyText, afterWhy, _, whyClosed := markdownCodeSpanPrefix(strings.TrimPrefix(rest, " ("))
+	if afterParen, ok := strings.CutPrefix(rest, " ("); ok {
+		whyText, afterWhy, _, whyClosed := markdownCodeSpanPrefix(afterParen)
 		if !whyClosed {
 			return detail, false
 		}
-		if !strings.HasPrefix(afterWhy, ")") {
+		var afterClose string
+		afterClose, ok = strings.CutPrefix(afterWhy, ")")
+		if !ok {
 			return detail, false
 		}
 		detail.why = strings.Join(strings.Fields(whyText), " ")
-		rest = strings.TrimPrefix(afterWhy, ")")
+		rest = afterClose
 	}
 	fixPart, hasArrow := strings.CutPrefix(rest, " -> fix ")
 	if !hasArrow {

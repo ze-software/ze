@@ -401,9 +401,9 @@ func TestRFC8212RouteReflectorPhasesSettleWork(t *testing.T) {
 			}
 			return nil
 		},
-		"forward": func(_ *testing.T, rr *routeReflector) error {
-			go rr.dispatchText("peer " + spSource + " remote as 65001 received update 100 peer-owner 1 connection-id 41 source-receipt 70 source-policy-epoch 5 " +
-				"origin igp next " + spSource + " nlri ipv4/unicast add 10.4.0.0/24\n")
+		"forward": func(t *testing.T, rr *routeReflector) error {
+			go dispatchTextChecked(t, rr, "peer "+spSource+" remote as 65001 received update 100 peer-owner 1 connection-id 41 source-receipt 70 source-policy-epoch 5 "+
+				"origin igp next "+spSource+" nlri ipv4/unicast add 10.4.0.0/24\n")
 			return nil
 		},
 		"validation": func(t *testing.T, rr *routeReflector) error {
@@ -492,5 +492,12 @@ func TestRFC8212RouteReflectorSettleRefusesAtDeadline(t *testing.T) {
 	}
 	if rr.sourcePolicy[1] != nil {
 		t.Fatal("prepare pinned while the departure was in the engine")
+	}
+}
+
+func dispatchTextChecked(t *testing.T, rr *routeReflector, text string) {
+	t.Helper()
+	if err := rr.dispatchText(text); err != nil {
+		t.Errorf("dispatchText failed: %v", err)
 	}
 }

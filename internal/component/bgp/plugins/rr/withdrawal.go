@@ -219,7 +219,13 @@ func (rr *routeReflector) walkVPNNLRIs(sourcePeer string, fam family.Family, nlr
 	for _, n := range nlris {
 		wire, ok := n.(*nlri.WireNLRI)
 		if !ok {
-			if !defectRaised {
+			if defectRaised {
+				logger().Warn("VPN inventory requires native NLRI",
+					"code", diagnostic.CodeDoctorInternalDefect,
+					"peer", sourcePeer,
+					"family", familyName,
+					"fix", replayDoctorFix)
+			} else {
 				defectRaised = true
 				msg := tb.Reset().Str("bgp-rr: VPN inventory requires native NLRI for peer ").Str(sourcePeer).
 					Str(" family ").Str(familyName).String()
@@ -230,18 +236,19 @@ func (rr *routeReflector) walkVPNNLRIs(sourcePeer string, fam family.Family, nlr
 					"family", familyName,
 					"fix", replayDoctorFix,
 					issuequeue.Outcome(reportErr))
-			} else {
-				logger().Warn("VPN inventory requires native NLRI",
-					"code", diagnostic.CodeDoctorInternalDefect,
-					"peer", sourcePeer,
-					"family", familyName,
-					"fix", replayDoctorFix)
 			}
 			continue
 		}
 		pathID, payload, err := nlri.SplitPathID(wire.Bytes(), wire.HasAddPath())
 		if err != nil {
-			if !untrackedRaised {
+			if untrackedRaised {
+				logger().Warn("VPN inventory path identifier rejected",
+					"code", codeDoctorBGPWithdrawalUntracked,
+					"peer", sourcePeer,
+					"family", familyName,
+					"error", err,
+					"fix", resetFix)
+			} else {
 				untrackedRaised = true
 				msg := tb.Reset().Str("bgp-rr: VPN inventory path identifier rejected for peer ").Str(sourcePeer).
 					Str(" family ").Str(familyName).Str(": ").Err(err).
@@ -254,19 +261,19 @@ func (rr *routeReflector) walkVPNNLRIs(sourcePeer string, fam family.Family, nlr
 					"error", err,
 					"fix", resetFix,
 					issuequeue.Outcome(reportErr))
-			} else {
-				logger().Warn("VPN inventory path identifier rejected",
-					"code", codeDoctorBGPWithdrawalUntracked,
-					"peer", sourcePeer,
-					"family", familyName,
-					"error", err,
-					"fix", resetFix)
 			}
 			continue
 		}
 		key, err := keyFunc(payload, scratch[:], action == actionDel)
 		if err != nil {
-			if !untrackedRaised {
+			if untrackedRaised {
+				logger().Warn("VPN inventory identity rejected",
+					"code", codeDoctorBGPWithdrawalUntracked,
+					"peer", sourcePeer,
+					"family", familyName,
+					"error", err,
+					"fix", resetFix)
+			} else {
 				untrackedRaised = true
 				msg := tb.Reset().Str("bgp-rr: VPN inventory identity rejected for peer ").Str(sourcePeer).
 					Str(" family ").Str(familyName).Str(": ").Err(err).
@@ -279,13 +286,6 @@ func (rr *routeReflector) walkVPNNLRIs(sourcePeer string, fam family.Family, nlr
 					"error", err,
 					"fix", resetFix,
 					issuequeue.Outcome(reportErr))
-			} else {
-				logger().Warn("VPN inventory identity rejected",
-					"code", codeDoctorBGPWithdrawalUntracked,
-					"peer", sourcePeer,
-					"family", familyName,
-					"error", err,
-					"fix", resetFix)
 			}
 			continue
 		}

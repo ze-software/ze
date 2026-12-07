@@ -30,7 +30,7 @@ func metricsPeerFSMStateDriver(ctx context.Context, args []string) error {
 	}
 	metricsPort, err := lsRequirePort(args[1])
 	if err != nil {
-		return fmt.Errorf("Prometheus port: %w", err)
+		return fmt.Errorf("prometheus port: %w", err)
 	}
 	peerLabel := lsHostPort(peerPort)
 	return Observe(ctx, "metrics-peer-fsm-state", nil, func(ctx context.Context, plugin *sdk.Plugin) error {

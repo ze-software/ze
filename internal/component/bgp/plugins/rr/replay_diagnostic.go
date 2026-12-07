@@ -50,7 +50,7 @@ func (rr *routeReflector) replayDoctorCheck(name string) ([]rpc.DoctorCheckDiagn
 		}
 		for _, cause := range causes {
 			if cause != nil {
-				rows = append(rows, rpc.DoctorCheckDiagnostic{Code: replayDoctorCode, Severity: "error", Message: scope + cause.Error(), Fix: replayDoctorFix})
+				rows = append(rows, rpc.DoctorCheckDiagnostic{Code: replayDoctorCode, Severity: statusError, Message: scope + cause.Error(), Fix: replayDoctorFix})
 			}
 		}
 	}
@@ -59,14 +59,14 @@ func (rr *routeReflector) replayDoctorCheck(name string) ([]rpc.DoctorCheckDiagn
 	workErr := rr.workErr
 	rr.workMu.Unlock()
 	if workErr != nil {
-		rows = append(rows, rpc.DoctorCheckDiagnostic{Code: replayDoctorCode, Severity: "error", Message: workErr.Error(), Fix: replayDoctorFix})
+		rows = append(rows, rpc.DoctorCheckDiagnostic{Code: replayDoctorCode, Severity: statusError, Message: workErr.Error(), Fix: replayDoctorFix})
 	}
 	if q := rr.validation; q != nil {
 		q.mu.Lock()
 		failed := q.failed
 		q.mu.Unlock()
 		if failed != nil {
-			rows = append(rows, rpc.DoctorCheckDiagnostic{Code: replayDoctorCode, Severity: "error", Message: failed.Error(), Fix: replayDoctorFix})
+			rows = append(rows, rpc.DoctorCheckDiagnostic{Code: replayDoctorCode, Severity: statusError, Message: failed.Error(), Fix: replayDoctorFix})
 		}
 	}
 	return rows, nil

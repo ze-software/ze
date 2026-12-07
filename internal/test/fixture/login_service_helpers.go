@@ -232,8 +232,8 @@ func lsWebFormLogin(ctx context.Context, client *http.Client, port, username, pa
 	return lsWebResponse{status: resp.StatusCode, location: resp.Header.Get("Location"), body: string(rawBody), cookie: cookie}, nil
 }
 
-func lsWebBasicGet(ctx context.Context, client *http.Client, port, username, password, path string) (lsWebResponse, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, lsWebURL(port, path), http.NoBody)
+func lsWebBasicGet(ctx context.Context, client *http.Client, port, username, password string) (lsWebResponse, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, lsWebURL(port, lsWebProbePath), http.NoBody)
 	if err != nil {
 		return lsWebResponse{}, err
 	}
@@ -251,8 +251,8 @@ func lsWebBasicGet(ctx context.Context, client *http.Client, port, username, pas
 	return lsWebResponse{status: resp.StatusCode, location: resp.Header.Get("Location"), body: string(rawBody)}, nil
 }
 
-func lsWebCookieGet(ctx context.Context, client *http.Client, port, cookie, path string) (lsWebResponse, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, lsWebURL(port, path), http.NoBody)
+func lsWebCookieGet(ctx context.Context, client *http.Client, port, cookie string) (lsWebResponse, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, lsWebURL(port, lsWebProbePath), http.NoBody)
 	if err != nil {
 		return lsWebResponse{}, err
 	}
@@ -301,12 +301,12 @@ func lsNewGRPCClient(port string) (*grpc.ClientConn, error) {
 	return grpc.NewClient(lsHostPort(port), grpc.WithTransportCredentials(insecure.NewCredentials()))
 }
 
-func lsGRPCExecute(ctx context.Context, conn *grpc.ClientConn, bearerValue, command string) (*zepb.CommandResponse, codes.Code, string, error) {
+func lsGRPCExecute(ctx context.Context, conn *grpc.ClientConn, bearerValue string) (*zepb.CommandResponse, codes.Code, string, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	reqCtx = metadata.AppendToOutgoingContext(reqCtx, "authorization", lsBearerPrefix+bearerValue)
 	client := zepb.NewZeServiceClient(conn)
-	resp, err := client.Execute(reqCtx, &zepb.CommandRequest{Command: command})
+	resp, err := client.Execute(reqCtx, &zepb.CommandRequest{Command: lsCmdShowVersion})
 	if err != nil {
 		st := status.Convert(err)
 		return nil, st.Code(), st.Message(), err
@@ -332,7 +332,7 @@ func lsGRPCStreamOpen(ctx context.Context, conn *grpc.ClientConn, bearerValue, c
 	return msg, codes.OK, "", nil
 }
 
-func lsMCPToolCall(ctx context.Context, port, token, command string) (lsMCPResponse, error) {
+func lsMCPToolCall(ctx context.Context, port, token string) (lsMCPResponse, error) {
 	bodyObj := map[string]any{
 		"jsonrpc": "2.0",
 		"id":      1,
@@ -348,7 +348,7 @@ func lsMCPToolCall(ctx context.Context, port, token, command string) (lsMCPRespo
 			},
 			"name": "ze_execute",
 			"arguments": map[string]string{
-				fieldCommand: command,
+				fieldCommand: lsCmdShowVersion,
 			},
 		},
 	}
@@ -427,12 +427,12 @@ func lsRefusedCounterValue(metricsText, service string) (float64, bool, error) {
 	return 0, false, nil
 }
 
-func lsRunCLI(ctx context.Context, configDir, port, username, password, command string) (string, error) {
+func lsRunCLI(ctx context.Context, configDir, port, username, password string) (string, error) {
 	args := []string{areaCLI, "--remote", lsHostPort(port)}
 	if username != "" {
 		args = append(args, "--user", username)
 	}
-	args = append(args, "-c", command)
+	args = append(args, "-c", lsCmdShowVersion)
 	cmd := exec.CommandContext(ctx, "ze", args...) //nolint:gosec // fixture controls all arguments
 	cmd.Env = childEnvironment(os.Environ(), map[string]string{
 		envConfigDir:   configDir,
@@ -532,7 +532,7 @@ func (d *lsManagedDaemon) logText() string {
 	return string(raw)
 }
 
-func (d *lsManagedDaemon) reloadAndWait(ctx context.Context, wantGeneration int) error {
+func (d *lsManagedDaemon) reloadAndWait(ctx context.Context) error {
 	if d == nil {
 		return errors.New("cannot reload nil daemon")
 	}
@@ -546,9 +546,9 @@ func (d *lsManagedDaemon) reloadAndWait(ctx context.Context, wantGeneration int)
 		return fmt.Errorf("send SIGHUP: %w", err)
 	}
 	if !Poll(ctx, WaitAttempts(40, lsPollDelay, lsPollAttempts), lsPollDelay, func() bool {
-		return strings.Count(d.logText(), lsReloadComplete) >= wantGeneration
+		return strings.Count(d.logText(), lsReloadComplete) >= 1
 	}) {
-		return fmt.Errorf("daemon did not finish reload generation %d:\n%s", wantGeneration, d.logText())
+		return fmt.Errorf("daemon did not finish reload generation 1:\n%s", d.logText())
 	}
 	return nil
 }
@@ -557,7 +557,7 @@ func lsWriteFile(path, content string) error {
 	return os.WriteFile(path, []byte(content), 0o600)
 }
 
-func lsAssertAuditContains(ctx context.Context, port, adminUser, adminPass, actor, surface string) error {
+func lsAssertAuditContains(port, adminUser, adminPass, actor, surface string) error {
 	out, err := lsExecSSHPassword(port, adminUser, adminPass, lsCmdShowAudit)
 	if err != nil {
 		return fmt.Errorf("run %q as %s: %w", lsCmdShowAudit, adminUser, err)

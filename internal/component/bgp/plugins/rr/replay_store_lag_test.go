@@ -137,8 +137,8 @@ func testPeerUpReplayStoreLag(t *testing.T, transport pluginengine.Transport, de
 	storeState := `{"type":"state","peer":{"address":"192.0.2.1","remote":{"address":"192.0.2.1","as":65001}},"state":"up","peer-owner":701,"connection-id":"41"}`
 	require.NoError(t, store.Deliver(ctx, storeState))
 	storeUpdate := fmt.Sprintf(`{"type":"bgp","bgp":{"message":{"type":"update","id":80,"direction":"received"},"peer":{"address":"192.0.2.1","remote":{"address":"192.0.2.1","as":65001}},"connection-id":"41","peer-owner":701,"source-policy-epoch":5,"source-receipt":%d,"raw":{"attributes":"40010100400200400304c0000201","nlri":{"ipv4/unicast":"180a0000"}},"update":{"attr":{"origin":"igp"},"ipv4/unicast":[{"next-hop":"192.0.2.1","action":"add","nlri":["10.0.0.0/24"]}]}}}`, receipt)
-	rrAdmissionText.deliverState(t, ctx, reflector, source, rpc.ReasonAttached)
-	rrAdmissionText.deliverUpdate(t, ctx, reflector, source, receipt, 80, false, 0)
+	rrAdmissionText.deliverState(t, ctx, reflector, &source, rpc.ReasonAttached)
+	rrAdmissionText.deliverUpdate(t, ctx, reflector, &source, receipt, 80, false, 0)
 	select {
 	case <-sourceProcessed:
 	case <-ctx.Done():
@@ -147,7 +147,7 @@ func testPeerUpReplayStoreLag(t *testing.T, transport pluginengine.Transport, de
 	if !delayed {
 		require.NoError(t, store.Deliver(ctx, storeUpdate))
 	}
-	rrAdmissionText.deliverState(t, ctx, reflector, target, "")
+	rrAdmissionText.deliverState(t, ctx, reflector, &target, "")
 	if delayed {
 		select {
 		case <-probePending:

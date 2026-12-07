@@ -37,7 +37,7 @@ const (
 	rrAdmissionEnvelope
 )
 
-func (input rrAdmissionInput) deliverState(t *testing.T, ctx context.Context, engine *pluginengine.Engine, peer plugin.PeerInfo, reason string) {
+func (input rrAdmissionInput) deliverState(t *testing.T, ctx context.Context, engine *pluginengine.Engine, peer *plugin.PeerInfo, reason string) {
 	t.Helper()
 	if input == rrAdmissionTyped {
 		require.NoError(t, engine.DeliverStructured([]any{&rpc.StructuredEvent{EventType: rpc.EventKindState,
@@ -47,10 +47,10 @@ func (input rrAdmissionInput) deliverState(t *testing.T, ctx context.Context, en
 			State: rpc.SessionStateUp, Reason: reason}}))
 		return
 	}
-	require.NoError(t, engine.Deliver(ctx, string(format.AppendStateChange(nil, &peer, rpc.SessionStateUp, reason, nil, plugin.EncodingText))))
+	require.NoError(t, engine.Deliver(ctx, string(format.AppendStateChange(nil, peer, rpc.SessionStateUp, reason, nil, plugin.EncodingText))))
 }
 
-func (input rrAdmissionInput) deliverUpdate(t *testing.T, ctx context.Context, engine *pluginengine.Engine, peer plugin.PeerInfo, receipt, id uint64, withdraw bool, last byte) {
+func (input rrAdmissionInput) deliverUpdate(t *testing.T, ctx context.Context, engine *pluginengine.Engine, peer *plugin.PeerInfo, receipt, id uint64, withdraw bool, last byte) {
 	t.Helper()
 	raw := []byte{24, 10, 0, last}
 	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1}
@@ -75,7 +75,7 @@ func (input rrAdmissionInput) deliverUpdate(t *testing.T, ctx context.Context, e
 			SourceReceipt: receipt, RawMessage: &message}}))
 		return
 	}
-	text := string(format.AppendMessage(nil, &peer, &message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
+	text := string(format.AppendMessage(nil, peer, &message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
 	if input == rrAdmissionEnvelope {
 		payload, err := json.Marshal(text)
 		require.NoError(t, err)
@@ -235,15 +235,15 @@ func TestRRColdReplayRechecksWithdrawnRowAcrossRegisteredTransports(t *testing.T
 				announcement, err := json.Marshal(rpc.EventEnvelope{Namespace: ribevents.Namespace, Event: ribevents.EventValidationGate, Payload: gate})
 				require.NoError(t, err)
 				require.NoError(t, engine.Deliver(ctx, string(announcement)))
-				input.deliverState(t, ctx, engine, source, rpc.ReasonAttached)
-				input.deliverUpdate(t, ctx, engine, source, receipt, 80, false, 0)
-				input.deliverState(t, ctx, engine, target, "")
+				input.deliverState(t, ctx, engine, &source, rpc.ReasonAttached)
+				input.deliverUpdate(t, ctx, engine, &source, receipt, 80, false, 0)
+				input.deliverState(t, ctx, engine, &target, "")
 				select {
 				case <-entered:
 				case <-ctx.Done():
 					t.Fatal("actual RR replay never entered the held original B query")
 				}
-				input.deliverUpdate(t, ctx, engine, source, receipt, 90, true, 1)
+				input.deliverUpdate(t, ctx, engine, &source, receipt, 90, true, 1)
 				unblock()
 				select {
 				case <-ready:

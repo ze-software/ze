@@ -264,7 +264,7 @@ func (s restoreFilterScenario) start(ctx context.Context, dir string) (*cachedBo
 		return readyErr == nil
 	}) {
 		stopManagedProcess(daemon.command, daemon.done)
-		return nil, nil, fmt.Errorf("daemon for %s did not publish readiness: %v\n%s", dir, readyErr, daemon.output.String())
+		return nil, nil, fmt.Errorf("daemon for %s did not publish readiness: %w\n%s", dir, readyErr, daemon.output.String())
 	}
 	peer, err := atomicAggregatePolicyConnect(ctx, net.JoinHostPort(addrLoopback, s.bgpPort), netip.MustParseAddr("127.0.0.2"), 65001)
 	if err != nil {
@@ -351,7 +351,7 @@ func (s restoreFilterScenario) learnOnline(ctx context.Context) error {
 		}
 		return answer.IPv4 == 1 && answer.IPv6 == 1
 	}) {
-		return fmt.Errorf("refresh of %s never learned both address families: %q (%v)", restoreFilterGroup, out, err)
+		return fmt.Errorf("refresh of %s never learned both address families: %q (%w)", restoreFilterGroup, out, err)
 	}
 	return nil
 }
@@ -385,7 +385,7 @@ func (s restoreFilterScenario) waitIRR(ctx context.Context) error {
 		}
 		return false // refuse-by-default: guards Poll -- the expected enforced list is absent.
 	}) {
-		return fmt.Errorf("IRR never enforced the learned two-prefix AS-TEST list: %q (%v)", out, err)
+		return fmt.Errorf("IRR never enforced the learned two-prefix AS-TEST list: %q (%w)", out, err)
 	}
 	return nil
 }
@@ -409,7 +409,7 @@ func (s restoreFilterScenario) routes(ctx context.Context, peer net.Conn, permit
 		// refuse-by-default: guards Poll -- a failed or empty answer does not demonstrate import.
 		return err == nil && strings.Contains(out, permitPrefix)
 	}) {
-		return fmt.Errorf("source-policy permit %s did not enter the BGP RIB; last answer: %q (%v)", permitPrefix, out, err)
+		return fmt.Errorf("source-policy permit %s did not enter the BGP RIB; last answer: %q (%w)", permitPrefix, out, err)
 	}
 	if strings.Contains(out, denyPrefix) {
 		return fmt.Errorf("BGP admitted destination-policy prefix %s with permit %s: %s", denyPrefix, permitPrefix, out)
@@ -427,7 +427,7 @@ func restoreFilterSets(ctx context.Context, addresses [2]string) error {
 			// refuse-by-default: guards Poll -- a failed nft read cannot satisfy the required complete set.
 			return err == nil && strings.Contains(strings.Join(strings.Fields(out), " "), element)
 		}) {
-			return fmt.Errorf("kernel set %s must contain exactly %s; last read: %q (%v)", set, addresses[family], out, err)
+			return fmt.Errorf("kernel set %s must contain exactly %s; last read: %q (%w)", set, addresses[family], out, err)
 		}
 	}
 	rules, err := netfilterCommandOutput(ctx, "nft", "list", "table", "inet", domainGroupTablePrefix+restoreFilterTable)
@@ -472,7 +472,7 @@ func restoreFilterIRRSets(ctx context.Context, first, second, last string) error
 		}
 		return restoreFilterIRRElements(normalized, "irr_v4_AS-TEST", wantV4)
 	}) {
-		return fmt.Errorf("kernel AS-TEST sets or rules differ from %s/24, %s/24 and 2001:db8::/32: %q (%v)", first, second, rules, err)
+		return fmt.Errorf("kernel AS-TEST sets or rules differ from %s/24, %s/24 and 2001:db8::/32: %q (%w)", first, second, rules, err)
 	}
 	return nil
 }

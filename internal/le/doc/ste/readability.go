@@ -297,7 +297,7 @@ func blankYAMLFrontMatter(content string) string {
 
 func measureSentence(sentence string) (words, syllables, breaks, joiners int) {
 	breaks = strings.Count(sentence, ",") + strings.Count(sentence, ";")
-	for _, raw := range strings.Fields(sentence) {
+	for raw := range strings.FieldsSeq(sentence) {
 		if raw == "CODE" {
 			words++
 			syllables++

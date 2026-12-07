@@ -73,7 +73,7 @@ const (
 // the Stop carrying counters bounded by the subscriber's own traffic, and the
 // Stop of a PADT-ended session carrying User Request?
 func pppoeAccountingLifecycle(ctx context.Context, plugin *sdk.Plugin, session *pppoeLifecycleSession, _ pppoeRadiusArgs) error {
-	starts, err := session.waitAccounting(ctx, pppoeAcctStart, 1, pppoeAcctStartBudget, "Accounting-Start")
+	starts, err := session.waitAccounting(ctx, pppoeAcctStart, pppoeAcctStartBudget, "Accounting-Start")
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func pppoeAccountingLifecycle(ctx context.Context, plugin *sdk.Plugin, session *
 	if err := session.exchangeEcho(ctx, pppoeLifecycleEchoRound); err != nil {
 		return err
 	}
-	interims, err := session.waitAccounting(ctx, pppoeAcctInterim, 1, pppoeAcctInterimBudget, "Interim-Update")
+	interims, err := session.waitAccounting(ctx, pppoeAcctInterim, pppoeAcctInterimBudget, "Interim-Update")
 	if err != nil {
 		return err
 	}
@@ -108,7 +108,7 @@ func pppoeAccountingLifecycle(ctx context.Context, plugin *sdk.Plugin, session *
 	if err := session.sendPADT(); err != nil {
 		return fmt.Errorf("send PADT: %w", err)
 	}
-	stops, err := session.waitAccounting(ctx, pppoeAcctStop, 1, pppoeAcctStopBudget, "Accounting-Stop")
+	stops, err := session.waitAccounting(ctx, pppoeAcctStop, pppoeAcctStopBudget, "Accounting-Stop")
 	if err != nil {
 		return err
 	}
@@ -185,7 +185,7 @@ func pppoeCoADisconnect(ctx context.Context, plugin *sdk.Plugin, session *pppoeL
 	if err := session.waitPADT(ctx, pppoeAcctStopBudget); err != nil {
 		return err
 	}
-	stops, err := session.waitAccounting(ctx, pppoeAcctStop, 1, pppoeAcctStopBudget, "Accounting-Stop")
+	stops, err := session.waitAccounting(ctx, pppoeAcctStop, pppoeAcctStopBudget, "Accounting-Stop")
 	if err != nil {
 		return err
 	}
@@ -206,7 +206,7 @@ func pppoeCoADisconnect(ctx context.Context, plugin *sdk.Plugin, session *pppoeL
 // answers its Acct-Session-Id, the identity RFC 5176 Section 3 lets a Dynamic
 // Authorization Client name the session by.
 func pppoeStartedAcctSessionID(ctx context.Context, session *pppoeLifecycleSession) (string, error) {
-	starts, err := session.waitAccounting(ctx, pppoeAcctStart, 1, pppoeAcctStartBudget, "Accounting-Start")
+	starts, err := session.waitAccounting(ctx, pppoeAcctStart, pppoeAcctStartBudget, "Accounting-Start")
 	if err != nil {
 		return "", err
 	}

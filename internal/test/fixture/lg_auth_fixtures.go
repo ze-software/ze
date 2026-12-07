@@ -361,7 +361,7 @@ func lgaFixtureEventsEndsOnUserRemoval(ctx context.Context, args []string) error
 	if err := lsWriteFile(cfgPath, lgaBuildReloadConfig(lgPort, false)); err != nil {
 		return err
 	}
-	if err := daemon.reloadAndWait(ctx, 1); err != nil {
+	if err := daemon.reloadAndWait(ctx); err != nil {
 		return err
 	}
 
@@ -378,7 +378,7 @@ func lgaFixtureEventsEndsOnUserRemoval(ctx context.Context, args []string) error
 	if err != nil {
 		return fmt.Errorf("post-reload GET /lg/peers for alice: %w", err)
 	}
-	if err := liAssertRedirectToLGLogin(aliceAfter, liLGPeersPath, false); err != nil {
+	if err := liAssertRedirectToLGLogin(aliceAfter, false); err != nil {
 		return fmt.Errorf("removed user alice cookie was not invalidated: %w", err)
 	}
 	fmt.Fprintln(os.Stderr, "OK: removing local user alice closed her /lg/events SSE stream and invalidated her cookie")

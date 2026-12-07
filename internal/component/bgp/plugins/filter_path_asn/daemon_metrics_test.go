@@ -35,7 +35,7 @@ func TestPathASNMatchUsesDaemonMetricsRegistry(t *testing.T) {
 	// A missing exporter must not affect filtering or permanently bind its
 	// early no-op children after a real registry arrives.
 	registry.SetMetricsRegistry(nil)
-	if outcome := judgeLeak(t, chain, session); outcome.Action != policychain.OutcomeReject {
+	if outcome := judgeLeak(t, chain, &session); outcome.Action != policychain.OutcomeReject {
 		t.Fatalf("without telemetry: %+v, want reject", outcome)
 	}
 	reg := metrics.NewPrometheusRegistry()
@@ -46,7 +46,7 @@ func TestPathASNMatchUsesDaemonMetricsRegistry(t *testing.T) {
 	if got := rejectTotal(t, scrapeRejects(t, reg)); got != 0 {
 		t.Fatalf("new daemon exporter counts %d rejects, want zero", got)
 	}
-	if outcome := judgeLeak(t, chain, session); outcome.Action != policychain.OutcomeReject {
+	if outcome := judgeLeak(t, chain, &session); outcome.Action != policychain.OutcomeReject {
 		t.Fatalf("with telemetry: %+v, want reject", outcome)
 	}
 	const transit = metricRejects + `{direction="import",position="transit",reason="listed-asn"} 1`

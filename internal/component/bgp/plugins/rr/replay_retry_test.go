@@ -330,10 +330,10 @@ func TestRRRegisteredCleanupKeepsUnknownOriginalScoped(t *testing.T) {
 						return nil, pluginengine.ErrUnhandledRPC
 					}
 				})
-				for _, peer := range []plugin.PeerInfo{source, target, useful} {
+				for _, peer := range []*plugin.PeerInfo{&source, &target, &useful} {
 					input.deliverState(t, ctx, engine, peer, rpc.ReasonAttached)
 				}
-				input.deliverUpdate(t, ctx, engine, source, receipt, 80, false, 0)
+				input.deliverUpdate(t, ctx, engine, &source, receipt, 80, false, 0)
 				require.ErrorContains(t, engine.SettleEvents(ctx), "original cached output has no writer completion")
 				diagnostics, err := engine.DoctorCheck(ctx, replayDoctorName)
 				require.NoError(t, err)
@@ -345,7 +345,7 @@ func TestRRRegisteredCleanupKeepsUnknownOriginalScoped(t *testing.T) {
 				before := len(releases)
 				mu.Unlock()
 				require.Zero(t, before, "a live original scope cannot borrow Release as a delayed-enrollment proof")
-				input.deliverUpdate(t, ctx, engine, useful, survivor, 83, false, 3)
+				input.deliverUpdate(t, ctx, engine, &useful, survivor, 83, false, 3)
 				mu.Lock()
 				recorded := slices.Clone(batches)
 				mu.Unlock()
@@ -381,7 +381,7 @@ func TestRRRegisteredCleanupKeepsUnknownOriginalScoped(t *testing.T) {
 					require.Equal(t, uint64(701), lease.PeerOwner)
 					require.Equal(t, receipt, lease.SourceReceipt)
 				}
-				input.deliverUpdate(t, ctx, engine, useful, survivor, 84, false, 4)
+				input.deliverUpdate(t, ctx, engine, &useful, survivor, 84, false, 4)
 				require.NoError(t, engine.SettleEvents(ctx), "retired original debt cannot poison useful independent work")
 				mu.Lock()
 				last := batches[len(batches)-1]

@@ -97,10 +97,10 @@ func peerChain(t *testing.T, chain string) *policychain.Chain {
 
 // judgeLeak runs chain over a route that reached AS65001 through AS3356.
 // On import the session names the sender; on export it names none.
-func judgeLeak(t *testing.T, chain *policychain.Chain, session policyview.Session) policychain.Outcome {
+func judgeLeak(t *testing.T, chain *policychain.Chain, session *policyview.Session) policychain.Outcome {
 	t.Helper()
 	var view policyview.View
-	view.Reset(pathUpdate(t, 65001, 3356, 65002), session)
+	view.Reset(pathUpdate(t, 65001, 3356, 65002), *session)
 	defer view.Clear()
 	outcome := chain.Run(&view, new(policychain.RunSets))
 	require.False(t, outcome.Failed, "the chain failed the route: %+v", outcome)
@@ -118,7 +118,7 @@ func judgeLeak(t *testing.T, chain *policychain.Chain, session policyview.Sessio
 func TestPathASNFilterReachedFromPeerImportChain(t *testing.T) {
 	chain := peerChain(t, "import")
 
-	outcome := judgeLeak(t, chain, policyview.Session{EBGP: true, Sender: 65001, SenderKnown: true})
+	outcome := judgeLeak(t, chain, &policyview.Session{EBGP: true, Sender: 65001, SenderKnown: true})
 
 	assert.Equal(t, policychain.OutcomeReject, outcome.Action,
 		"AS3356 is transit in this path, so the route the peer leaked must be rejected")
@@ -134,7 +134,7 @@ func TestPathASNFilterReachedFromPeerImportChain(t *testing.T) {
 func TestPathASNFilterReachedFromPeerExportChain(t *testing.T) {
 	chain := peerChain(t, "export")
 
-	outcome := judgeLeak(t, chain, policyview.Session{EBGP: true})
+	outcome := judgeLeak(t, chain, &policyview.Session{EBGP: true})
 
 	assert.Equal(t, policychain.OutcomeReject, outcome.Action,
 		"a path through AS3356 must not be advertised to a peer whose export chain names the list")

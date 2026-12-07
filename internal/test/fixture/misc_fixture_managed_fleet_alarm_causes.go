@@ -353,7 +353,7 @@ func managedFleetAlarmCausesDriver(ctx context.Context, args []string) error {
 	return fleetHoldRunWithHubConfig(ctx, fleetAlarmCausesFixtureName, args, false, fleetAlarmCausesHubConfig,
 		func(ctx context.Context, s *fleetHoldScenario) error {
 			// Step 1: Connect declared device edge-01 and report component-down (bgp).
-			client, err := dialFleetAlarmClient(ctx, s.hubAddress, caTrustClientSecret)
+			client, err := dialFleetAlarmClient(ctx, s.hubAddress)
 			if err != nil {
 				return err
 			}
@@ -396,7 +396,7 @@ func managedFleetAlarmCausesDriver(ctx context.Context, args []string) error {
 
 			// Step 4: Reconnect edge-01 still reporting bgp down and verify visibility
 			// restoration, preserved Since, and cause-overlap history marking.
-			client, err = dialFleetAlarmClient(ctx, s.hubAddress, caTrustClientSecret)
+			client, err = dialFleetAlarmClient(ctx, s.hubAddress)
 			if err != nil {
 				return fmt.Errorf("reconnect edge-01: %w", err)
 			}

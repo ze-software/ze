@@ -100,7 +100,7 @@ func lsFixtureSSHPassword(ctx context.Context, args []string) error {
 	fmt.Fprintln(os.Stderr, "OK: same account succeeded on REST and honored command authorization profile")
 
 	// AC-3: audit log records auth-fail and daemon config is unchanged.
-	if err := lsAssertAuditContains(ctx, sshPort, lsUserAdmin, lsTestPassword, lsUserAPIOnly, "ssh"); err != nil {
+	if err := lsAssertAuditContains(sshPort, lsUserAdmin, lsTestPassword, lsUserAPIOnly, "ssh"); err != nil {
 		return err
 	}
 	afterCfg, err := lsExecSSHPassword(sshPort, lsUserAdmin, lsTestPassword, lsCmdShowConfig)
@@ -244,7 +244,7 @@ func lsFixtureZeCLI(ctx context.Context, args []string) error {
 	defer os.RemoveAll(cliDir) //nolint:errcheck // fixture cleanup
 
 	// Wrong-password refusal baseline via ze cli.
-	wrongOut, wrongErr := lsRunCLI(ctx, cliDir, sshPort, "deniedcli", lsWrongPassword, lsCmdShowVersion)
+	wrongOut, wrongErr := lsRunCLI(ctx, cliDir, sshPort, "deniedcli", lsWrongPassword)
 	if wrongErr == nil {
 		return errors.New("ze cli unexpectedly succeeded with wrong password")
 	}
@@ -253,7 +253,7 @@ func lsFixtureZeCLI(ctx context.Context, args []string) error {
 	}
 
 	// Excluded account with correct password must be refused by ze cli.
-	deniedOut, deniedErr := lsRunCLI(ctx, cliDir, sshPort, "deniedcli", lsTestPassword, lsCmdShowVersion)
+	deniedOut, deniedErr := lsRunCLI(ctx, cliDir, sshPort, "deniedcli", lsTestPassword)
 	if deniedErr == nil {
 		return fmt.Errorf("ze cli unexpectedly succeeded for excluded account: %s", deniedOut)
 	}
@@ -272,7 +272,7 @@ func lsFixtureZeCLI(ctx context.Context, args []string) error {
 	}
 
 	// Included account succeeds via ze cli.
-	allowedOut, allowedErr := lsRunCLI(ctx, cliDir, sshPort, "allowedcli", lsTestPassword, lsCmdShowVersion)
+	allowedOut, allowedErr := lsRunCLI(ctx, cliDir, sshPort, "allowedcli", lsTestPassword)
 	if allowedErr != nil {
 		return fmt.Errorf("ze cli failed for allowed account: %w\n%s", allowedErr, allowedOut)
 	}
@@ -355,7 +355,7 @@ func lsFixtureWebForm(ctx context.Context, args []string) error {
 	if allowedResp.cookie == "" {
 		return errors.New("allowed web form login issued no ze-session cookie")
 	}
-	pageResp, err := lsWebCookieGet(ctx, client, webPort, allowedResp.cookie, lsWebProbePath)
+	pageResp, err := lsWebCookieGet(ctx, client, webPort, allowedResp.cookie)
 	if err != nil {
 		return fmt.Errorf("web cookie GET failed: %w", err)
 	}
@@ -365,7 +365,7 @@ func lsFixtureWebForm(ctx context.Context, args []string) error {
 	fmt.Fprintln(os.Stderr, "OK: web login form issued session cookie for included account")
 
 	// AC-3: audit failure + Prometheus counter for service="web".
-	if err := lsAssertAuditContains(ctx, sshPort, lsUserAdmin, lsTestPassword, lsUserNoWeb, "web"); err != nil {
+	if err := lsAssertAuditContains(sshPort, lsUserAdmin, lsTestPassword, lsUserNoWeb, "web"); err != nil {
 		return err
 	}
 	metricsText, err := lsScrapePrometheus(ctx, metricsPort)
@@ -407,7 +407,7 @@ func lsFixtureWebBasic(ctx context.Context, args []string) error {
 	client, closeIdle := lsNewHTTPSClient()
 	defer closeIdle()
 
-	wrongResp, err := lsWebBasicGet(ctx, client, webPort, lsUserNoWeb, lsWrongPassword, lsWebProbePath)
+	wrongResp, err := lsWebBasicGet(ctx, client, webPort, lsUserNoWeb, lsWrongPassword)
 	if err != nil {
 		return fmt.Errorf("web Basic wrong-password failed: %w", err)
 	}
@@ -415,7 +415,7 @@ func lsFixtureWebBasic(ctx context.Context, args []string) error {
 		return fmt.Errorf("web Basic wrong-password status=%d, want 401", wrongResp.status)
 	}
 
-	refusedResp, err := lsWebBasicGet(ctx, client, webPort, lsUserNoWeb, lsTestPassword, lsWebProbePath)
+	refusedResp, err := lsWebBasicGet(ctx, client, webPort, lsUserNoWeb, lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("web Basic excluded-account failed: %w", err)
 	}
@@ -433,7 +433,7 @@ func lsFixtureWebBasic(ctx context.Context, args []string) error {
 	}
 
 	// Included account works on Web Basic Auth.
-	allowedResp, err := lsWebBasicGet(ctx, client, webPort, lsUserWebOnly, lsTestPassword, lsWebProbePath)
+	allowedResp, err := lsWebBasicGet(ctx, client, webPort, lsUserWebOnly, lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("web Basic allowed-account failed: %w", err)
 	}
@@ -510,14 +510,14 @@ func lsFixtureWebCookieReload(ctx context.Context, args []string) error {
 		return fmt.Errorf("pre-reload keepop received no cookie (status=%d)", keepLogin.status)
 	}
 
-	preWebop, err := lsWebCookieGet(ctx, client, webPort, webopLogin.cookie, lsWebProbePath)
+	preWebop, err := lsWebCookieGet(ctx, client, webPort, webopLogin.cookie)
 	if err != nil {
 		return fmt.Errorf("pre-reload webop cookie check failed: %w", err)
 	}
 	if preWebop.status != http.StatusOK {
 		return fmt.Errorf("pre-reload webop cookie returned HTTP %d, want 200", preWebop.status)
 	}
-	preKeep, err := lsWebCookieGet(ctx, client, webPort, keepLogin.cookie, lsWebProbePath)
+	preKeep, err := lsWebCookieGet(ctx, client, webPort, keepLogin.cookie)
 	if err != nil {
 		return fmt.Errorf("pre-reload keepop cookie check failed: %w", err)
 	}
@@ -530,12 +530,12 @@ func lsFixtureWebCookieReload(ctx context.Context, args []string) error {
 	if err := lsWriteFile(cfgPath, buildCfg("ssh")); err != nil {
 		return err
 	}
-	if err := daemon.reloadAndWait(ctx, 1); err != nil {
+	if err := daemon.reloadAndWait(ctx); err != nil {
 		return err
 	}
 
 	// webop's pre-reload cookie MUST now be refused (303 redirect to /login) on the very next request.
-	afterWebop, err := lsWebCookieGet(ctx, client, webPort, webopLogin.cookie, lsWebProbePath)
+	afterWebop, err := lsWebCookieGet(ctx, client, webPort, webopLogin.cookie)
 	if err != nil {
 		return fmt.Errorf("post-reload webop cookie request failed: %w", err)
 	}
@@ -550,7 +550,7 @@ func lsFixtureWebCookieReload(ctx context.Context, args []string) error {
 		return fmt.Errorf("post-reload webop lost SSH access: %w", err)
 	}
 	// keepop's cookie still works (proves reload did not kill unrelated sessions).
-	afterKeep, err := lsWebCookieGet(ctx, client, webPort, keepLogin.cookie, lsWebProbePath)
+	afterKeep, err := lsWebCookieGet(ctx, client, webPort, keepLogin.cookie)
 	if err != nil {
 		return fmt.Errorf("post-reload keepop cookie request failed: %w", err)
 	}
@@ -624,7 +624,7 @@ func lsFixtureREST(ctx context.Context, args []string) error {
 		return err
 	}
 	defer conn.Close() //nolint:errcheck // fixture cleanup
-	grpcResp, grpcCode, grpcMsg, err := lsGRPCExecute(ctx, conn, lsUserGRPC+":"+lsTestPassword, lsCmdShowVersion)
+	grpcResp, grpcCode, grpcMsg, err := lsGRPCExecute(ctx, conn, lsUserGRPC+":"+lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("grpconly failed on its included gRPC door: code=%s msg=%q err=%w", grpcCode, grpcMsg, err)
 	}
@@ -702,13 +702,13 @@ func lsFixtureGRPC(ctx context.Context, args []string) error {
 	defer conn.Close() //nolint:errcheck // fixture cleanup
 
 	// Wrong-password baseline on gRPC unary Execute.
-	_, wrongCode, wrongMsg, _ := lsGRPCExecute(ctx, conn, lsUserREST+":"+lsWrongPassword, lsCmdShowVersion)
+	_, wrongCode, wrongMsg, _ := lsGRPCExecute(ctx, conn, lsUserREST+":"+lsWrongPassword)
 	if wrongCode != codes.Unauthenticated {
 		return fmt.Errorf("gRPC wrong password returned code=%s, want Unauthenticated", wrongCode)
 	}
 
 	// Excluded door: restonly with CORRECT password on gRPC unary Execute.
-	_, unaryCode, unaryMsg, _ := lsGRPCExecute(ctx, conn, lsUserREST+":"+lsTestPassword, lsCmdShowVersion)
+	_, unaryCode, unaryMsg, _ := lsGRPCExecute(ctx, conn, lsUserREST+":"+lsTestPassword)
 	if unaryCode != wrongCode {
 		return fmt.Errorf("gRPC unary refusal code=%s, want %s", unaryCode, wrongCode)
 	}
@@ -737,7 +737,7 @@ func lsFixtureGRPC(ctx context.Context, args []string) error {
 	}
 
 	// Reverse pair (AC-17): grpconly succeeds on gRPC unary AND stream open, refused on REST.
-	execResp, execCode, execMsg, err := lsGRPCExecute(ctx, conn, lsUserGRPC+":"+lsTestPassword, lsCmdShowVersion)
+	execResp, execCode, execMsg, err := lsGRPCExecute(ctx, conn, lsUserGRPC+":"+lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("grpconly unary Execute failed: code=%s msg=%q err=%w", execCode, execMsg, err)
 	}
@@ -868,7 +868,7 @@ func lsFixtureMCP(ctx context.Context, args []string) error {
 	if err := lsWaitTCPReady(ctx, mcpPort, "MCP shared-bearer"); err != nil {
 		return fmt.Errorf("%w\n%s", err, sharedDaemon.logText())
 	}
-	anonResp, err := lsMCPToolCall(ctx, mcpPort, "shared-anon-mcp-token", lsCmdShowVersion)
+	anonResp, err := lsMCPToolCall(ctx, mcpPort, "shared-anon-mcp-token")
 	if err != nil {
 		return fmt.Errorf("anonymous bearer MCP call failed: %w", err)
 	}
@@ -900,7 +900,7 @@ func lsVerifyMCPBearerList(
 	}
 
 	// Control: unrestricted bob succeeds on MCP.
-	bobResp, err := lsMCPToolCall(ctx, mcpPort, "bob-mcp-token", lsCmdShowVersion)
+	bobResp, err := lsMCPToolCall(ctx, mcpPort, "bob-mcp-token")
 	if err != nil {
 		return fmt.Errorf("bob MCP call failed: %w", err)
 	}
@@ -912,7 +912,7 @@ func lsVerifyMCPBearerList(
 	}
 
 	// Wrong-token baseline on MCP.
-	wrongResp, err := lsMCPToolCall(ctx, mcpPort, "wrong-mcp-token", lsCmdShowVersion)
+	wrongResp, err := lsMCPToolCall(ctx, mcpPort, "wrong-mcp-token")
 	if err != nil {
 		return fmt.Errorf("wrong-token MCP call failed: %w", err)
 	}
@@ -921,7 +921,7 @@ func lsVerifyMCPBearerList(
 	}
 
 	// Excluded named principal alice: must match wrong token exactly (401, Bearer error="invalid_token", zero tool execution).
-	refusedResp, err := lsMCPToolCall(ctx, mcpPort, "alice-mcp-token", lsCmdShowVersion)
+	refusedResp, err := lsMCPToolCall(ctx, mcpPort, "alice-mcp-token")
 	if err != nil {
 		return fmt.Errorf("alice excluded MCP call failed: %w", err)
 	}
@@ -967,10 +967,10 @@ func lsVerifyMCPBearerList(
 	if err := lsWriteFile(cfgPath, buildCfg("ssh mcp")); err != nil {
 		return err
 	}
-	if err := daemon.reloadAndWait(ctx, 1); err != nil {
+	if err := daemon.reloadAndWait(ctx); err != nil {
 		return err
 	}
-	admittedResp, err := lsMCPToolCall(ctx, mcpPort, "alice-mcp-token", lsCmdShowVersion)
+	admittedResp, err := lsMCPToolCall(ctx, mcpPort, "alice-mcp-token")
 	if err != nil {
 		return fmt.Errorf("post-reload alice MCP call failed: %w", err)
 	}

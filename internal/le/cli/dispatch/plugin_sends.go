@@ -393,8 +393,8 @@ func findImportAlias(file *ast.File, importPath string) (string, bool) {
 			return spec.Name.Name, true
 		}
 		last := importPath
-		if slash := strings.LastIndexByte(importPath, '/'); slash >= 0 {
-			last = importPath[slash+1:]
+		if _, after, ok := strings.CutLast(importPath, "/"); ok {
+			last = after
 		}
 		return last, true
 	}

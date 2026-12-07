@@ -202,7 +202,7 @@ func managedFleetDevicesDeclaredDriver(ctx context.Context, args []string) error
 				wantVersion := s.version(routerID)
 				switch {
 				case row.Name != caTrustClientName:
-					return fmt.Errorf("London device name is %q, want %q", row.Name, caTrustClientName)
+					return fmt.Errorf("declared London device name is %q, want %q", row.Name, caTrustClientName)
 				case row.ConfigState != "never-fetched":
 					return fmt.Errorf("%s config-state is %q before first connection, want never-fetched", row.Name, row.ConfigState)
 				case row.HubVersion != wantVersion:

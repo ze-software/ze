@@ -177,7 +177,7 @@ func liLGCookieRequest(ctx context.Context, client *http.Client, method, port, c
 	return liDoHTTP(ctx, client, method, liHTTPURL(port, path), "", headers)
 }
 
-func liAssertRedirectToLGLogin(resp liHTTPResponse, wantReturnTo string, wantFailed bool) error {
+func liAssertRedirectToLGLogin(resp liHTTPResponse, wantFailed bool) error {
 	if resp.status != http.StatusSeeOther {
 		return fmt.Errorf("expected HTTP 303 redirect to %s, got %d (location=%q)", liLGLoginPath, resp.status, resp.location)
 	}
@@ -192,8 +192,8 @@ func liAssertRedirectToLGLogin(resp liHTTPResponse, wantReturnTo string, wantFai
 		return fmt.Errorf("redirect path = %q, want %q (location=%q)", parsed.Path, liLGLoginPath, resp.location)
 	}
 	gotReturnTo := parsed.Query().Get("return_to")
-	if gotReturnTo != wantReturnTo {
-		return fmt.Errorf("redirect return_to = %q, want %q (location=%q)", gotReturnTo, wantReturnTo, resp.location)
+	if gotReturnTo != liLGPeersPath {
+		return fmt.Errorf("redirect return_to = %q, want %q (location=%q)", gotReturnTo, liLGPeersPath, resp.location)
 	}
 	gotFailed := parsed.Query().Get("failed")
 	if wantFailed {
@@ -670,7 +670,7 @@ func liCheckLGUserFormRefusals(ctx context.Context, client *http.Client, lgPort 
 	if err != nil {
 		return fmt.Errorf("form wrong-password POST failed: %w", err)
 	}
-	if err := liAssertRedirectToLGLogin(wrongResp, liLGPeersPath, true); err != nil {
+	if err := liAssertRedirectToLGLogin(wrongResp, true); err != nil {
 		return fmt.Errorf("wrong-password form redirect: %w", err)
 	}
 	if wrongResp.cookie != "" {
@@ -791,7 +791,7 @@ func liFixtureLGUserLogin(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("unauthenticated GET %s failed: %w", liLGPeersPath, err)
 	}
-	if err := liAssertRedirectToLGLogin(unauthResp, liLGPeersPath, false); err != nil {
+	if err := liAssertRedirectToLGLogin(unauthResp, false); err != nil {
 		return fmt.Errorf("unauthenticated %s redirect: %w", liLGPeersPath, err)
 	}
 	if unauthResp.cookie != "" {
@@ -878,7 +878,7 @@ func liFixtureLGUserLogin(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("post-logout GET %s failed: %w", liLGPeersPath, err)
 	}
-	if err := liAssertRedirectToLGLogin(afterLogout, liLGPeersPath, false); err != nil {
+	if err := liAssertRedirectToLGLogin(afterLogout, false); err != nil {
 		return fmt.Errorf("post-logout cookie was not revoked: %w", err)
 	}
 	fmt.Fprintln(os.Stderr, "OK: POST /lg/logout revoked ze-lg-session cookie")

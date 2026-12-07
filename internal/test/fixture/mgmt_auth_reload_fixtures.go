@@ -108,7 +108,7 @@ func marWriteSelfSignedTLS(dir, stem, commonName string) (marTLSPair, error) {
 	return marTLSPair{certFile: certFile, keyFile: keyFile, pool: pool}, nil
 }
 
-func marTriggerRefusedReload(ctx context.Context, daemon *lsManagedDaemon, cfgPath, content string, wantRefusalCount, wantCompleteCount int) (string, error) {
+func marTriggerRefusedReload(ctx context.Context, daemon *lsManagedDaemon, cfgPath, content string, wantRefusalCount int) (string, error) {
 	beforeLog := daemon.logText()
 	if err := lsWriteFile(cfgPath, content); err != nil {
 		return "", err
@@ -122,9 +122,9 @@ func marTriggerRefusedReload(ctx context.Context, daemon *lsManagedDaemon, cfgPa
 		return "", fmt.Errorf("daemon did not report reload refusal #%d:\n%s", wantRefusalCount, daemon.logText())
 	}
 	afterLog := daemon.logText()
-	if got := strings.Count(afterLog, lsReloadComplete); got != wantCompleteCount {
-		return "", fmt.Errorf("refused reload unexpectedly incremented %q count to %d (want %d):\n%s",
-			lsReloadComplete, got, wantCompleteCount, afterLog)
+	if got := strings.Count(afterLog, lsReloadComplete); got != 0 {
+		return "", fmt.Errorf("refused reload unexpectedly incremented %q count to %d (want 0):\n%s",
+			lsReloadComplete, got, afterLog)
 	}
 	delta := afterLog
 	if len(beforeLog) < len(afterLog) {
@@ -270,7 +270,7 @@ func marFixtureGNMIAuthReloadRefused(ctx context.Context, args []string) error {
 
 	// 1. Changing auth-mode (secret -> none) plus router-id must be refused.
 	modeEdit := marBuildGNMIConfig(gnmiPort, gaAuthModeNone, "", tls1.certFile, tls1.keyFile, marRouterIDRefused1)
-	delta, err := marTriggerRefusedReload(ctx, daemon, cfgPath, modeEdit, 1, 0)
+	delta, err := marTriggerRefusedReload(ctx, daemon, cfgPath, modeEdit, 1)
 	if err != nil {
 		return err
 	}
@@ -291,7 +291,7 @@ func marFixtureGNMIAuthReloadRefused(ctx context.Context, args []string) error {
 
 	// 2. Changing secret plus router-id must be refused.
 	secretEdit := marBuildGNMIConfig(gnmiPort, gaAuthModeSecret, marGNMIRotatedSecret, tls1.certFile, tls1.keyFile, marRouterIDRefused2)
-	delta, err = marTriggerRefusedReload(ctx, daemon, cfgPath, secretEdit, 2, 0)
+	delta, err = marTriggerRefusedReload(ctx, daemon, cfgPath, secretEdit, 2)
 	if err != nil {
 		return err
 	}
@@ -312,7 +312,7 @@ func marFixtureGNMIAuthReloadRefused(ctx context.Context, args []string) error {
 
 	// 3. Changing TLS cert/key plus router-id must be refused.
 	tlsEdit := marBuildGNMIConfig(gnmiPort, gaAuthModeSecret, marGNMIBootSecret, tls2.certFile, tls2.keyFile, marRouterIDRefused3)
-	delta, err = marTriggerRefusedReload(ctx, daemon, cfgPath, tlsEdit, 3, 0)
+	delta, err = marTriggerRefusedReload(ctx, daemon, cfgPath, tlsEdit, 3)
 	if err != nil {
 		return err
 	}
@@ -339,7 +339,7 @@ func marFixtureGNMIAuthReloadRefused(ctx context.Context, args []string) error {
 	if err := lsWriteFile(cfgPath, controlCfg); err != nil {
 		return err
 	}
-	if err := daemon.reloadAndWait(ctx, 1); err != nil {
+	if err := daemon.reloadAndWait(ctx); err != nil {
 		return err
 	}
 	gotID, err = marGNMIGetRouterIDWithSecret(ctx, verifyClient, marGNMIBootSecret)
@@ -474,7 +474,7 @@ func marRunLGSecretReloadRefusalPhase(ctx context.Context, client *http.Client, 
 
 	// 1. Changing auth-mode (secret -> open) plus router-id must be refused.
 	modeEdit := marBuildLGConfig(lsLoopbackHost, port, "open", "", marRouterIDRefused1)
-	delta, err := marTriggerRefusedReload(ctx, daemon, cfgPath, modeEdit, 1, 0)
+	delta, err := marTriggerRefusedReload(ctx, daemon, cfgPath, modeEdit, 1)
 	if err != nil {
 		return err
 	}
@@ -491,7 +491,7 @@ func marRunLGSecretReloadRefusalPhase(ctx context.Context, client *http.Client, 
 
 	// 2. Changing secret plus router-id must be refused.
 	secretEdit := marBuildLGConfig(lsLoopbackHost, port, gaAuthModeSecret, marLGRotatedSecret, marRouterIDRefused2)
-	delta, err = marTriggerRefusedReload(ctx, daemon, cfgPath, secretEdit, 2, 0)
+	delta, err = marTriggerRefusedReload(ctx, daemon, cfgPath, secretEdit, 2)
 	if err != nil {
 		return err
 	}
@@ -511,7 +511,7 @@ func marRunLGSecretReloadRefusalPhase(ctx context.Context, client *http.Client, 
 	if err := lsWriteFile(cfgPath, controlCfg); err != nil {
 		return err
 	}
-	if err := daemon.reloadAndWait(ctx, 1); err != nil {
+	if err := daemon.reloadAndWait(ctx); err != nil {
 		return err
 	}
 	if err := marAssertLGStatusRouterID(ctx, client, port, marLGBootSecret, marRouterIDControl, "LG status after control reload"); err != nil {
@@ -551,7 +551,7 @@ func marRunLGOpenPublicMigrationPhase(ctx context.Context, client *http.Client, 
 	if err := lsWriteFile(cfgPath, migratedCfg); err != nil {
 		return err
 	}
-	if err := daemon.reloadAndWait(ctx, 1); err != nil {
+	if err := daemon.reloadAndWait(ctx); err != nil {
 		return err
 	}
 	if err := lsWaitTCPReady(ctx, port2, lgaLabelLG); err != nil {
