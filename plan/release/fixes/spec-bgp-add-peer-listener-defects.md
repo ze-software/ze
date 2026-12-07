@@ -194,6 +194,16 @@ Three live defects remain at HEAD on the BGP peer/dynamic-group add, listener, a
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | "The interactive CLI and config editor follow shell key conventions" | agrees | Touches no CLI key handling. |
 | `docs/architecture/bgp/structural-forwarding.md` | Design decisions | decision of 2026-12-01 | "Record the exact count, latest reason and time for each peer and route refusal class." | agrees | Touches no route refusal record; a refused peer add creates no peer, so no per-peer record is left behind. |
 | `docs/architecture/plugin/rib-storage-design.md` | Design decisions | decision of 2026-12-04 | "The RIB owes no order between different prefixes it sends together" | agrees | Touches no RIB output. |
+| `docs/architecture/route-selection.md` | Design decisions | decision of 2026-11-28 | "The BGP RIB resolves next hops against directly connected networks without the operator writing a `connected { }` block" | agrees | Touches no next-hop resolution and loads no plugin; the reactor's peer add, listener and pre-start replacement paths name neither the connected source nor the RIB. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-04 | "A peer with `rib from disable` answers a route refresh the way ExaBGP does" | agrees | Touches no route-refresh answer; a replaced unstarted peer has no session, so it has received no refresh to answer. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-03 | "Use the 5.0 format for API 4 neighbor inspection." | agrees | Touches no neighbor inspection output. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-23 | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | Adds no config section or runner; bus endpoints are untouched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-05 | "The routes of a migrated ExaBGP script skip the RIB, and the switch is on the bus, never on the BGP peer." | agrees | Adds no RIB or distribution setting on a peer or group; a replacement peer is built from the same settings type the add path builds it from. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-27 | "ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE delivery" | agrees | Touches no UPDATE delivery format or event encoding. |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-11-22 | "Graceful Restart and Long-Lived Graceful Restart use symmetric `short-lived` and `long-lived` containers inside `graceful-restart`" | agrees | Touches no graceful-restart configuration; a pre-start replacement peer has never established, so it carries no restart or stale state. |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | Adds no interop suite or scenario (Interop Tests: N-A), so no kernel capability check changes. |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal." | agrees | Touches no api-flow comparison or its fixture. |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "Repair the scoped VPN helper startup race in spec #4." | agrees | Touches no VPN helper or interop startup. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -330,23 +340,8 @@ N-A: this fix introduces no new numeric input fields, ranges, or parsers; all po
 ### Interop Tests (Scope: protocol)
 N-A: this fix changes no BGP wire encoding, capability negotiation, attribute handling, or FSM state transition (`ai/rules/interop-and-goal-validation.md`: pure lifecycle/concurrency/rollback defect fixes with no wire-format change). Real TCP sockets in Go unit tests deterministically synchronize the start-window and pre-start rebuild races (which an external Docker peer cannot hold at the exact millisecond boundary) and verify exact BGP OPEN and RFC 4486 Cease 6/5 bytes on the wire.
 
-## Files to Modify
-- `internal/component/bgp/reactor/reactor_dynamic.go` - change `installDynamicGroupsLocked` listener gate from `!r.running || r.stopping` to `!r.listenersStarted || r.stopping` and update its doc comment
-- `internal/component/bgp/reactor/transport_scope.go` - extend `validatePeerTransportsLocked(candidate *PeerSettings, replaceKey netip.AddrPort)` to skip the existing entry at `replaceKey` when `replaceKey.IsValid()`, allowing `replaceUnstartedPeer` to validate scoped peer identities strictly before mutation without colliding with `oldPeer`
-- `internal/component/bgp/reactor/reactor_peers.go` - keep the exact-key duplicate check in `addPeerLocked`, extract `validatePeerSettingsLocked(settings, replaceKey)`, `ensurePeerListenerLocked(key, settings, oldPeer)` (restoring any stopped MD5 listener using the original `lkey`'s host address parsed via `netip.ParseAddrPort(lkey)`), and `publishPeerStateLocked`; reorder `addPeerLocked` so `ensurePeerListenerLocked` runs before any state publication; add `replaceUnstartedPeer` for atomic single-lock pre-start replacement
-- `internal/component/bgp/reactor/reactor.go` - update `StartWithContext` to call `validatePeerTransportsLocked(nil, netip.AddrPort{})` and update `Reactor.running` and `Reactor.listenersStarted` field comments to reflect that dynamic groups follow `listenersStarted` alongside configured peers
-- `internal/component/bgp/reactor/reactor_api.go` - route pre-start restarted peers (`!r.peersStarted` and `restarted[key]`) in `reconcilePeersJournaled` through atomic `replaceUnstartedPeer` (with journal undo) instead of separate remove-then-add loops
-- `internal/component/bgp/reactor/peer.go` - add `replacedBy *Peer` field (guarded by `p.mu`) on `Peer`
-- `internal/component/bgp/reactor/peer_inbound_held.go` - add `takeUnstartedInboundForReplacement` and `followReplacement` on `Peer`
-- `internal/component/bgp/reactor/peer_connection.go` - update `setInboundConnection` to check `p.replacedBy` under `p.mu` before closing on `stopping` and return any replacement `*Peer`
-- `internal/component/bgp/reactor/reactor_connection.go` - update `acceptOrReject` to follow `peer.followReplacement()` and retry on any replacement `*Peer` returned by `setInboundConnection`
-- `docs/architecture/behavior/peer-lifecycle.md` - update "When a passive peer gets its listener" to cover dynamic-group start-window listeners, zero-partial-state `AddPeer` rollback, and atomic pre-start replacement with `replacedBy` (retiring the "One window stays" paragraph)
-- `internal/component/bgp/reactor/reactor_listener_start_window_test.go` - add AC-1 and AC-2 regression tests
-- `internal/component/bgp/reactor/peer_inbound_held_test.go` - add AC-3 regression tests
-- `internal/component/bgp/reactor/listen_refusal_test.go` - add AC-4 reload-wrap regression test
-
-## Files to Create
-- None (all tests extend the existing focused test files for each mechanism: `reactor_listener_start_window_test.go`, `peer_inbound_held_test.go`, `listen_refusal_test.go`).
+## Subsystems changed
+- `internal/component/bgp/reactor` - the whole fix lands in the BGP reactor package: the dynamic-group listener gate moves from `Reactor.running` to `Reactor.listenersStarted` (Part 1); `addPeerLocked` is split into shared settings validation, a listener step that runs before any state publication and restores a stopped MD5 listener under its original stored key on failure, and the state publication itself (Part 2); scoped transport validation gains an excluded replacement key, `Peer` gains a `replacedBy` forwarding pointer that the held-inbound handoff, `setInboundConnection` and `acceptOrReject` follow, and `reconcilePeersJournaled` replaces an unstarted restarted peer atomically under one `Reactor.mu` hold with a journal undo (Part 3). The regression tests named in the TDD Test Plan are in this package too. The page `docs/architecture/behavior/peer-lifecycle.md` ("When a passive peer gets its listener") is updated with the code, under Documentation Update Checklist row 12.
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -420,19 +415,19 @@ none
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- write failing regression tests for all four wiring rows in `reactor_listener_start_window_test.go`, `peer_inbound_held_test.go`, and `listen_refusal_test.go`
    - Tests: `TestDynamicGroupAddedBeforeBarrierGetsListenerAndHoldsInbound`, `TestAddPeerListenerFailureLeavesNoPartialState`, `TestPreStartReplaceNeverClosesConcurrentInbound`, `TestReloadAddPeerListenerRefusalPreservesOperatorErrorAndFix`
-   - Files: `internal/component/bgp/reactor/reactor_listener_start_window_test.go`, `internal/component/bgp/reactor/peer_inbound_held_test.go`, `internal/component/bgp/reactor/listen_refusal_test.go`
+   - Subsystem: `internal/component/bgp/reactor` (tests only)
    - Verify: AC-1, AC-2, and AC-3 tests fail on HEAD (reproducing each defect); AC-4 passes on HEAD (confirming `113f630a83` already holds across reload wrapping).
 2. **Phase: Part 1 — Dynamic group start-window listener** -- update `installDynamicGroupsLocked` gate to `!r.listenersStarted || r.stopping` and align comments in `reactor_dynamic.go` and `reactor.go`; add `TestDynamicGroupBeforeStartAndAfterStopOpensNoListener`
    - Tests: `TestDynamicGroupAddedBeforeBarrierGetsListenerAndHoldsInbound`, `TestDynamicGroupBeforeStartAndAfterStopOpensNoListener`
-   - Files: `internal/component/bgp/reactor/reactor_dynamic.go`, `internal/component/bgp/reactor/reactor.go`, `internal/component/bgp/reactor/reactor_listener_start_window_test.go`
+   - Subsystem: `internal/component/bgp/reactor`
    - Verify: Part 1 tests pass with `-race`.
 3. **Phase: Part 2 — Atomic rollback in `addPeerLocked`** -- keep exact-key duplicate check in `addPeerLocked`, extract `validatePeerSettingsLocked(settings, replaceKey)`, `ensurePeerListenerLocked(key, settings, oldPeer)` (parsing original `lkey`'s host address via `netip.ParseAddrPort(lkey)` so failed MD5 listener restore retains its original stored key spelling), and `publishPeerStateLocked` in `reactor_peers.go`; reorder `addPeerLocked` so listener open/restart precedes all six state publications; add `TestAddPeerMD5ListenerRestartFailureRestoresExistingListenerAndLeavesNoPartialState` (covering both exact-key and alias-spelling MD5 restore)
    - Tests: `TestAddPeerListenerFailureLeavesNoPartialState`, `TestAddPeerMD5ListenerRestartFailureRestoresExistingListenerAndLeavesNoPartialState`, existing `listen_refusal_test.go` tests
-   - Files: `internal/component/bgp/reactor/reactor_peers.go`, `internal/component/bgp/reactor/reactor_listener_start_window_test.go`
+   - Subsystem: `internal/component/bgp/reactor`
    - Verify: Part 2 tests and existing listener refusal tests pass with `-race`.
 4. **Phase: Part 3 — Atomic pre-start peer replacement with `replacedBy` forwarding** -- extend `validatePeerTransportsLocked(candidate, replaceKey)` in `transport_scope.go` (and update `StartWithContext` in `reactor.go` to pass zero `replaceKey`), add `replacedBy` on `Peer`, `takeUnstartedInboundForReplacement` and `followReplacement` in `peer_inbound_held.go`, `setInboundConnection` forwarding in `peer_connection.go`, `acceptOrReject` retry in `reactor_connection.go`, `replaceUnstartedPeer` in `reactor_peers.go` (calling `validatePeerSettingsLocked(newSettings, key)` strictly before replacing `r.peers[key]` or opening a listener), and wire `reconcilePeersJournaled` in `reactor_api.go`; add scoped IPv6, active-only, and rollback tests
    - Tests: `TestPreStartReplaceNeverClosesConcurrentInbound`, `TestPreStartReplaceWithScopedIPv6PeersValidatesWithoutSelfCollision`, `TestPreStartReplaceToActiveRejectsHeldInboundWithCease`, `TestPreStartReplaceRollbackPreservesOriginalPeerAndHeldInbound`, existing `peer_inbound_held_test.go`, `transport_scope_*_test.go`, and `reload_rebuild_test.go` tests
-   - Files: `internal/component/bgp/reactor/transport_scope.go`, `internal/component/bgp/reactor/reactor.go`, `internal/component/bgp/reactor/peer.go`, `internal/component/bgp/reactor/peer_inbound_held.go`, `internal/component/bgp/reactor/peer_connection.go`, `internal/component/bgp/reactor/reactor_connection.go`, `internal/component/bgp/reactor/reactor_peers.go`, `internal/component/bgp/reactor/reactor_api.go`, `internal/component/bgp/reactor/peer_inbound_held_test.go`
+   - Subsystem: `internal/component/bgp/reactor`
    - Verify: All Part 3 tests pass with `-race` and zero goroutine/socket leaks.
 5. **Phase: Documentation & journal closure prep** -- update `docs/architecture/behavior/peer-lifecycle.md` and run `./le doc check all`, `./le test unit pkg path ./internal/component/bgp/reactor/`, and `./le go lint run scope "internal/component/bgp/reactor"` (main thread runs owed commands).
 
@@ -513,7 +508,7 @@ and extensions, name the configuration each claim covers, and test both paths.
 - [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
+- [ ] Subsystems changed names the directories of the feature code, not only test trees, and no file
 - [ ] Current Behavior and Data Flow sections completed
 - [ ] AC-N rows carry testable assertions
 - [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
