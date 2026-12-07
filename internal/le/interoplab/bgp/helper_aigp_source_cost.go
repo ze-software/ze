@@ -30,7 +30,7 @@ func runAIGPSourceCostProcess(name string) error {
 			{Name: aigpReleaseCommand, ShortHelp: "Release the synchronized AIGP source"},
 		},
 		Sends: []rpc.MessageSendDecl{
-			{Message: "bgp:update"},
+			{Message: bgpUpdateMessage},
 			{Message: "system-rib:route-install"},
 		},
 	}

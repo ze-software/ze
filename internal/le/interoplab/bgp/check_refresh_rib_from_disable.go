@@ -218,7 +218,7 @@ func runRefreshRIBFromDisableProcess(name string) error {
 	})
 	runErr := plugin.Run(ctx, &sdk.Registration{
 		Receives: []sdk.MessageReceiveDecl{{Message: "bgp:" + manualEORStateEvent}},
-		Sends:    []sdk.MessageSendDecl{{Message: "bgp:update"}},
+		Sends:    []sdk.MessageSendDecl{{Message: bgpUpdateMessage}},
 	})
 	if errors.Is(runErr, context.Canceled) {
 		return nil
