@@ -352,8 +352,8 @@ none
 
 | # | Choice | Options | Decision |
 |---|---|---|---|
-| C-1 | Top-level directory name for appliance, kernel, Docker, netlab, notifier, and sample config recipes | (a) `deploy/` (Recommended — short, covers images, containers, labs, and systemd units); (b) `packaging/` | |
-| C-2 | Whether to also move `internal/le/vendorpatch/patches/` into `third_party/go-patches/` in this spec | (a) Keep `internal/le/vendorpatch/patches/` beside its Go tests for now (Recommended — lower churn, already covered in `NOTICE`); (b) Move to `third_party/go-patches/` in Phase 1 | |
+| C-1 | Top-level directory name for appliance, kernel, Docker, netlab, notifier, and sample config recipes | (a) `deploy/` (Recommended — short, covers images, containers, labs, and systemd units); (b) `packaging/` | (a) `deploy/` (Thomas, 2026-12-07) |
+| C-2 | Whether to also move `internal/le/vendorpatch/patches/` into `third_party/go-patches/` in this spec | (a) Keep `internal/le/vendorpatch/patches/` beside its Go tests for now (Recommended — lower churn, already covered in `NOTICE`); (b) Move to `third_party/go-patches/` in Phase 1 | (a) Keep beside its Go tests (Thomas, 2026-12-07) |
 
 ## Implementation Steps
 
