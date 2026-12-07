@@ -289,6 +289,40 @@ Line breaks of the text file are joined; the hyphenated break "Adj-" / "RIBs-In"
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "we should use/store the hash of the yang we pre-compiled" | agrees | No YANG cache change |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "A fresh download generates the built-in YANG cache on its first build." | agrees | No YANG cache change |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | "The interactive CLI and config editor follow shell key conventions" | agrees | No CLI key handling change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-02 | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support." | agrees | The reactor change adds no flap history and no route suppression: it copies the exchanged OPEN bodies and reads a registration flag on reload |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-22 | "Interface and neighbor change re-advertisement runs the first flip immediately" | agrees | Interface and neighbor change re-advertisement, its cooldown and its trailing re-pass are untouched |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "The unit of an interface or neighbor change re-advertisement is the candidate family" | agrees | No re-advertisement unit changes; a late-attached `bgp-bmp` reads `bgp-rib` and sends nothing to a BGP peer |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "A peer's link scope is published by the watch fan-out" | agrees | Link-scope publication, `readLinkTables` and `scopePublishMu` are untouched |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-11-22 | "Graceful Restart and Long-Lived Graceful Restart use symmetric `short-lived` and `long-lived` containers" | agrees | No graceful-restart config or reactor GR state changes; a session the reload keeps up never enters a restart |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "No default: refuse to start Looking Glass unless auth-mode" | agrees | The `internal/component/plugin/server/` change records one Stage 1 flag; no looking-glass setting is touched |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Login form + session cookie (matching the web UI)" | agrees | No web or looking-glass authentication change |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | No looking-glass API route is added or changed |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Enforce each authenticated user's RBAC profile against the underlying show commands" | agrees | The spec adds no looking-glass query and changes no RBAC enforcement of dispatched show commands |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "A browser that presents no credential to the web UI" | agrees | No login redirect change |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The shared-secret authentication mode, and the leaf that holds its value, are both named `secret`" | agrees | No `auth-mode` leaf or field is added or renamed |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The looking glass is a public service that needs neither TLS nor authentication." | agrees | No looking-glass transport change |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | No RFC 8522 API change |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 | "A reload that changes the certificate a serving hub's managed listener presents" | agrees | No managed listener or certificate path is touched |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 | "commit the first or a later version" | agrees | No fleet configuration editing is touched |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init` claims every discovered device by default" | agrees | No `ze init` change |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init --confirm` takes only an explicit answer" | agrees | No `ze init` change |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-12-06 | "no `request interface` mutation command" | agrees | No interface command or RPC is added |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "An operational command token position after a shared prefix accepts fixed keywords or operator-supplied values." | agrees | `\| open` adds no token position after `show bgp peer`, being a pipe operation, and `peer-snapshot` is a fixed keyword after `request bgp rib` beside its existing keywords, with no value accepted in that position |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "The BGP Egress Peer Engineering and link-state exporter configuration paths" | agrees | No configuration path is added |
+| `docs/architecture/fleet-alarms.md` | Design decisions | decision of 2026-11-25 | "For a declared device that has never connected" | agrees | No fleet alarm timing change |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 | "The looking glass may serve plain HTTP, because what it publishes is public" | agrees | No listener protocol change |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 | "The web and looking glass use the shared `listenerTLSMaterial` precedence." | agrees | No certificate selection change |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-26 | "A certificate that cannot be presented never stops ze from starting." | agrees | No certificate path is touched, and the spec adds no start refusal |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-30 | "In `open` mode the RFC 8522 API under `/.well-known/looking-glass/` answers on every listener" | agrees | No RFC 8522 API change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "An install of Ze that is not a package lives under /usr/local" | agrees | No install layout change; the `format/` change adds optional JSON keys only |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The launcher runs the latest installed version" | agrees | No launcher change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The systemd unit that ze install systemd writes runs the launcher." | agrees | No systemd unit change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "Old versions are kept: installing a version removes no other." | agrees | No version management change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The version commands take the spelling the CLI grammar requires" | agrees | No version command change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "There is no install.sh." | agrees | No release artifact change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "Ze does not require root to run." | agrees | Nothing in the change needs root; a forked `bgp-bmp` runs as the daemon's user |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "A first-release version directory holds ze alone" | agrees | No version directory content change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-12-06 | "On vendor Linux kernels, the generated ze.service unit emits the root-privileged kernel-module loading pre-step" | agrees | No systemd unit or kernel-module change |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -459,46 +493,24 @@ Line breaks of the text file are joined; the hyphenated break "Adj-" / "RIBs-In"
 |----------|-----------|-------------|----------------|--------|
 | `bmp-late-attach-pmacct` | `test/interop/scenarios/bmp-late-attach-pmacct/` | `pmacct` (`pmbmpd`) + `frr` | AC-1, AC-7: FRR establishes BGP with Ze and advertises a prefix while `bgp-bmp` is not attached to FRR; Ze reloads via `SIGHUP` attaching `bgp-bmp` to FRR -> `pmacct` decodes Peer Up (real OPENs, peer ASN, BGP ID), Route Monitoring for the already-received prefix, and End-of-RIB, while FRR confirms zero BGP session flaps. Red-then-green discrimination verified before fix | |
 
-## Files to Modify
+## Subsystems changed
 
-- `internal/component/bgp/reactor/session.go` - store immutable `sentOpenBody []byte` and `recvOpenBody []byte` on `Session` with lock-protected accessor
-- `internal/component/bgp/reactor/session_negotiate.go` - clone transmitted OPEN body in `Session.sendOpen`
-- `internal/component/bgp/reactor/session_handlers.go` - clone admitted received OPEN body in `Session.admitOpen`
-- `internal/component/bgp/reactor/peer.go`, `reactor_api.go` - expose `Peer.OpenSnapshot` and `Reactor.PeerOpenSnapshots`
-- `internal/component/bgp/reactor/peer_derived_bindings.go` - consult `registry.SelfReconcilesOnAttach` in `diffEffectivePeerEdges`, `effectiveBusDeliverable`, `onlyReceiveOnlyBusDiffers`, `busFeedDeliverable`, and `catchUpBoundProcesses` for receive-only endpoints
-- `internal/component/plugin/registry/registry.go` - add `SelfReconcilesOnAttach bool` on `Registration`, plus `SetRuntimeSelfReconcilesOnAttach` / `SelfReconcilesOnAttach` (mirroring `SignalsSessionReady`)
-- `pkg/plugin/rpc/types.go` - add `SelfReconcilesOnAttach bool` (`json:"self-reconciles-on-attach,omitempty"`) to `DeclareRegistrationInput`
-- `internal/component/plugin/server/server.go` - record `SelfReconcilesOnAttach` at Stage 1
-- `internal/component/bgp/plugins/cmd/peer/peer.go`, `yang/ze-peer-cmd.yang`, `internal/component/bgp/yang/ze-bgp-api.yang` - register `ze-bgp:peer-open` (`show bgp peer \| limit peer <selector> \| open`), shape, columns, and YANG model
-- `internal/component/bgp/plugins/rib/rib_commands.go`, `register.go`, `rib_mrt.go` - register `request bgp rib peer-snapshot` and share `reconstructWireAttrs` helper
-- `internal/component/bgp/format/text_json.go`, `text_update.go` - add optional `local-port`, `remote-port`, `fsm-event` to `appendStateChangeJSON`; emit `type:"update-pre-policy-out"` and `pre-policy-next-hop-unknown:true` in `AppendSentMessage` / `appendFullFromResult`
-- `internal/component/bgp/plugins/bmp/bmp.go` - wire `issuequeue.Start(p)`, `SetEnvelope(true)`, `OnEvent`, `OnAllPluginsReady`, single-worker reconciler lifecycle, `SelfReconcilesOnAttach: true`, and remove `validateLocRIBRuntimeConfig` calls
-- `internal/component/bgp/plugins/bmp/register.go` - add `SelfReconcilesOnAttach: true`, add `cli:show bgp peer open` and `cli:request bgp rib peer-snapshot` to `bmpBusSends()`, add `bgp-rib:best-change` and `bgp-rib:replay-complete` to `bmpBusReceives()`, and remove `ConfigureEventBus`
-- `internal/component/bgp/plugins/bmp/bmp_events.go` - trigger per-peer reconciliation on `recordPeerUp` `openCache` miss, buffer live updates for reconciling peers, cancel reconciliation on `SessionStateDown`, track `lastDownGeneration`
-- `internal/component/bgp/plugins/bmp/bmp_replay.go` - add helper installing `ribevents.PeerSnapshotRoute` entries into `peerUpState.routes` respecting `adjReplayBytesMax`/`adjReplayRoutesMax`
-- `internal/component/bgp/plugins/bmp/bmp_locrib.go` - drive Loc-RIB via Stage 1 `Receives` (`OnEvent`) + `sdk.Plugin.EmitEvent` (retiring `eventBusPtr` / `getEventBus`), replace direct `report.RaiseError` with `bp.issues.RaiseError` (`issuequeue.Queue`)
-- `internal/component/bgp/plugins/bmp/locrib_runtime.go`, `locrib_runtime_config_test.go` - remove external Loc-RIB refusal (replace test coverage with positive forked Loc-RIB tests under `ze-test-judge` approval)
-- `internal/le/interoplab/bgp/names.go`, `checkers.go`, `check_extras.go` - register `bmp-late-attach-pmacct` interop scenario
-- `docs/guide/bmp.md` - update D1 late-attach/restart behavior and D2 forked external support (including Loc-RIB)
-- `docs/architecture/api/json-format.md` - document additive optional `local-port`, `remote-port`, `fsm-event` on `state` and `update-pre-policy-out` / `pre-policy-next-hop-unknown` on sent UPDATEs
-- `docs/architecture/api/process-protocol.md` - document `self-reconciles-on-attach` Stage 1 field
-- `docs/architecture/api/commands.md` - document `show bgp peer \| limit peer <selector> \| open` and `request bgp rib peer-snapshot`
-- `docs/architecture/plugin/plugin-system.md` - document `SelfReconcilesOnAttach` registration property and `bgp-bmp` process-boundary parity
-- `docs/architecture/buffer-architecture.md` - list cold-path OPEN body clone on `Session` as a deliberate copy trigger
-- `standards/rfc/short/rfc7854.md` - link unit, `.ci`, and `pmacct` interop tests to `RFC7854-x-16`, `RFC7854-x-17`, and `RFC7854-3.3-1`
+- `internal/component/bgp/reactor/` - `Session` keeps immutable copies of the sent and received OPEN bodies, taken once at OPEN exchange (cold path); the peer and the reactor expose that OPEN snapshot; the peer-derived bus bindings let a receive-only endpoint whose registration declares `SelfReconcilesOnAttach` attach on reload without bouncing the BGP session, while every other endpoint keeps today's `gainedOpen` and catch-up behavior.
+- `internal/component/plugin/registry/` - `SelfReconcilesOnAttach` on `Registration`, with a runtime setter and reader mirroring `SignalsSessionReady`.
+- `pkg/plugin/rpc/` - `self-reconciles-on-attach` on the Stage 1 `DeclareRegistrationInput`, so a forked plugin declares it too.
+- `internal/component/plugin/server/` - Stage 1 records the declared `SelfReconcilesOnAttach` in the runtime-seam list beside `SetRuntimeSessionReady` (Design amendment row 5).
+- `internal/component/bgp/plugins/cmd/peer/` - the `\| open` pipe operation of `show bgp peer`, answering Established peers' OPEN snapshots, bus-scoped by the compiled `DeliveryGraph` for a plugin caller, plus `open` in the package's Stage 1 `Pipes` declaration (Design amendment row 1).
+- `internal/core/bgp/ribevents/` - the pure value types of the paged per-peer snapshot, with no upward import.
+- `internal/component/bgp/plugins/rib/` - `request bgp rib peer-snapshot`, paging one peer's Adj-RIB-In and post-policy Adj-RIB-Out under `ribevents.ReplayPageBudget`, sharing the MRT dump's wire-attribute reconstruction.
+- `internal/component/bgp/plugins/rib/yang/` - the YANG declaration of `request bgp rib peer-snapshot` beside the other `bgp-rib` command RPCs.
+- `internal/component/bgp/format/` - optional `local-port`, `remote-port` and `fsm-event` on JSON state events; the `update-pre-policy-out` type and `pre-policy-next-hop-unknown` on JSON pre-policy outbound UPDATEs.
+- `internal/component/bgp/plugins/bmp/` - the single-worker reconciler (started by `OnAllPluginsReady` and by an OPEN cache miss on `SessionStateUp`), the enveloped JSON event decoder for `bgp:*` and `bgp-rib:*`, Loc-RIB moved onto Stage 1 `Receives` and `EmitEvent` with the in-process event bus and the external Loc-RIB refusal retired, the reconciler's RIB-query failure raised through the existing `issuequeue` (Design amendment row 2), the `SelfReconcilesOnAttach` registration and the bus `Sends`/`Receives` declarations.
+- `internal/le/interoplab/bgp/` - registration of the `bmp-late-attach-pmacct` interop scenario and its checks.
+- `test/reload/` - the late-attach and restart functional test named in the TDD Test Plan.
+- `test/plugin/` - the forked sender and forked Loc-RIB functional tests named in the TDD Test Plan; the `.ci` asserting the external Loc-RIB refusal is replaced under `ze-test-judge` approval.
+- `test/interop/scenarios/bmp-late-attach-pmacct/` - the `pmacct` interop scenario named in the TDD Test Plan.
 
-## Files to Create
-
-- `internal/core/bgp/ribevents/peer_snapshot.go` - `PeerSnapshotCommand`, `PeerSnapshotPage`, `PeerSnapshotRoute` pure value structs
-- `internal/component/bgp/plugins/cmd/peer/open.go`, `open_test.go` - `handleBgpPeerOpen` (`ze-bgp:peer-open`) with `DeliveryGraph` plugin scoping and unit tests
-- `internal/component/bgp/plugins/rib/rib_peer_snapshot.go`, `rib_peer_snapshot_test.go` - `peerSnapshotCommand` (`request bgp rib peer-snapshot`) and pagination unit tests
-- `internal/component/bgp/plugins/bmp/bmp_reconcile.go`, `bmp_reconcile_test.go` - single-worker late-attach/startup reconciler (`queryPeerOpens`, `queryPeerSnapshot`, concurrent update buffering) and unit tests
-- `internal/component/bgp/plugins/bmp/bmp_json_events.go`, `bmp_json_events_test.go` - enveloped JSON event decoder (`bgp:*` and `bgp-rib:*`) and parity unit tests
-- `internal/component/bgp/reactor/session_open_snapshot_test.go` - unit tests for `Session` OPEN body capture across active/passive/collision sessions
-- `test/reload/bmp-late-attach-and-restart.ci` - functional test for D1 (reload bus attach without peer bounce + `request plugin restart bgp-bmp` + bus scoping)
-- `test/plugin/bmp-sender-external.ci` - functional test for D2 (forked `bgp-bmp` sender + pre-policy out + mirroring + receiver)
-- `test/plugin/bmp-locrib-external.ci` - functional test for D2 forked Loc-RIB (replacing `test/plugin/bmp-locrib-external-refuses.ci` with `ze-test-judge` approval)
-- `test/interop/scenarios/bmp-late-attach-pmacct/` (`ze.conf`, `ze-reload.conf`, `frr.conf`, `pmbmpd.conf`) - `pmacct` interop scenario for AC-1 / AC-7
+The pages this change updates are named in the Documentation Update Checklist.
 
 ### Integration Checklist
 
@@ -537,7 +549,7 @@ Line breaks of the text file are joined; the hyphenated break "Adj-" / "RIBs-In"
 | 13 | Route metadata keys added/changed? | No | No route metadata keys added or changed |
 | 14 | Prometheus counters added/changed? | No | No Prometheus counters added or changed |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | `docs/plugin-overview.md` (`bgp-bmp` sends/receives and `bgp-rib` / `cmd/peer` commands) |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Verified via `./le spec citation anchors spec plan/release/fixes/spec-bmp-late-attach-and-forked.md`. All modified design pages are listed in `## Files to Modify` (`docs/guide/bmp.md`, `docs/architecture/api/json-format.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/api/commands.md`, `docs/architecture/plugin/plugin-system.md`, `docs/architecture/buffer-architecture.md`, `standards/rfc/short/rfc7854.md`). Five additional declared `// Design:` pages are unaffected: `docs/architecture/api/architecture.md` (compiled bus and engine/API split unchanged), `docs/architecture/api/ipc_protocol.md` (RPC framing unchanged), `docs/architecture/mrt.md` (`reconstructWireAttrs` reused unchanged by `rib_peer_snapshot.go`), `docs/architecture/plugin/rib-storage-design.md` (pool storage layout unchanged; read-only snapshot query added), and `docs/architecture/testing/interop.md` (uses existing `test/interop/scenarios/` discovery and `pmacct` harness unchanged) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Verified via `./le spec citation anchors spec plan/release/fixes/spec-bmp-late-attach-and-forked.md`. The design pages this change modifies are (`docs/guide/bmp.md`, `docs/architecture/api/json-format.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/api/commands.md`, `docs/architecture/plugin/plugin-system.md`, `docs/architecture/buffer-architecture.md`, `standards/rfc/short/rfc7854.md`). Five additional declared `// Design:` pages are unaffected: `docs/architecture/api/architecture.md` (compiled bus and engine/API split unchanged), `docs/architecture/api/ipc_protocol.md` (RPC framing unchanged), `docs/architecture/mrt.md` (`reconstructWireAttrs` reused unchanged by `rib_peer_snapshot.go`), `docs/architecture/plugin/rib-storage-design.md` (pool storage layout unchanged; read-only snapshot query added), and `docs/architecture/testing/interop.md` (uses existing `test/interop/scenarios/` discovery and `pmacct` harness unchanged) |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/bmp.md` external/attach examples updated to match reconciled behavior and forked parity |
 
 ## Design presentation
@@ -588,27 +600,27 @@ Recommendation: (a). It changes nothing a peer or a script sees, and it keeps th
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- register `SelfReconcilesOnAttach` (`registry.Registration`, `rpc.DeclareRegistrationInput`, Stage 1), register `show bgp peer \| open` (`cmd/peer`, YANG) and `request bgp rib peer-snapshot` (`rib`, `ribevents`), declare updated `bmpBusSends()` / `bmpBusReceives()`, wire `issuequeue.Start(p)`, `SetEnvelope(true)`, `OnEvent`, and `OnAllPluginsReady` skeletons in `bmp.go`, and add failing wiring tests.
    - Tests: `TestSelfReconcilesOnAttachAvoidsPeerBounce`, `TestShowBgpPeerOpenBusScoped`, `TestRIBPeerSnapshotPaginationAndBothDirections`, `TestLateAttachReconcilesEstablishedPeerWithoutBounce`, `TestAllPluginsReadyReconcilesEstablishedPeers`, `TestForkedBMPJSONEventParity`
-   - Files: `registry.go`, `pkg/plugin/rpc/types.go`, `internal/component/plugin/server/server.go`, `ribevents/peer_snapshot.go`, `cmd/peer/{peer.go,open.go,yang/ze-peer-cmd.yang}`, `ze-bgp-api.yang`, `rib/{rib_commands.go,register.go,rib_peer_snapshot.go}`, `bmp/{bmp.go,register.go,bmp_reconcile.go,bmp_json_events.go}`
+   - Subsystems: `internal/component/plugin/registry/`, `pkg/plugin/rpc/`, `internal/component/plugin/server/`, `internal/core/bgp/ribevents/`, `internal/component/bgp/plugins/cmd/peer/`, `internal/component/bgp/plugins/rib/` and its `yang/`, `internal/component/bgp/plugins/bmp/`
    - Verify: all entry points compile and are reachable; wiring tests fail on stub behavior.
 2. **Phase: Engine OPEN capture, `show bgp peer \| open`, and `SelfReconcilesOnAttach`** -- clone sent/received OPEN bodies in `Session`, expose `Peer.OpenSnapshot`, implement bus-scoped `handleBgpPeerOpen`, and honor `SelfReconcilesOnAttach` for receive-only endpoints in `peer_derived_bindings.go`.
    - Tests: `TestSessionCapturesRealOpenBodies`, `TestShowBgpPeerOpenBusScoped`, `TestSelfReconcilesOnAttachAvoidsPeerBounce`
-   - Files: `session.go`, `session_negotiate.go`, `session_handlers.go`, `peer.go`, `reactor_api.go`, `peer_derived_bindings.go`, `cmd/peer/open.go`
+   - Subsystems: `internal/component/bgp/reactor/`, `internal/component/bgp/plugins/cmd/peer/`
    - Verify: tests pass under `-race -tags ze_bgp`.
 3. **Phase: `bgp-rib` paged peer snapshot (`request bgp rib peer-snapshot`)** -- implement deterministic `in` (Adj-RIB-In via `IterateFamilyWire` + `reconstructWireAttrs`) and `out` (post-policy Adj-RIB-Out via `pool.RibOut`) pagination bounded by `ribevents.ReplayPageBudget`.
    - Tests: `TestRIBPeerSnapshotPaginationAndBothDirections`
-   - Files: `ribevents/peer_snapshot.go`, `rib/{rib_peer_snapshot.go,rib_mrt.go,rib_commands.go,register.go}`
+   - Subsystems: `internal/core/bgp/ribevents/`, `internal/component/bgp/plugins/rib/`
    - Verify: tests pass under `-race -tags ze_bgp`.
 4. **Phase: `bgp-bmp` single-worker reconciler (D1)** -- implement `bmp_reconcile.go` triggered by `OnAllPluginsReady` and `openCache` miss on `SessionStateUp`, with lock-free RPCs, per-peer live-update buffering, `lastDownGeneration` guard, and `bmp_replay.go` snapshot installation.
    - Tests: `TestLateAttachReconcilesEstablishedPeerWithoutBounce`, `TestAllPluginsReadyReconcilesEstablishedPeers`, `TestReconcileConcurrentWithdrawalAndPeerDownOrdering`, `TestReconcilePeerWithUnavailableRIBStillAnnouncesPeerUp`
-   - Files: `bmp/{bmp.go,bmp_events.go,bmp_replay.go,bmp_reconcile.go}`
+   - Subsystems: `internal/component/bgp/plugins/bmp/`
    - Verify: unit tests pass under `-race -tags ze_bgp,ze_bmp`.
 5. **Phase: JSON format additions + Forked `bgp-bmp` + Loc-RIB & `issuequeue` parity (D2)** -- add optional `local-port`, `remote-port`, `fsm-event` to `appendStateChangeJSON` and `update-pre-policy-out` / `pre-policy-next-hop-unknown` to `AppendSentMessage`/`appendFullFromResult`; implement `bmp_json_events.go`; move `bmp_locrib.go` onto Stage 1 `Receives` + `sdk.Plugin.EmitEvent` + `issuequeue.Queue`; retire `ConfigureEventBus` and `locrib_runtime.go` (obtaining `ze-test-judge` approval for replacing `locrib_runtime_config_test.go` and `bmp-locrib-external-refuses.ci`).
    - Tests: `TestFormatStateJSONPortsAndFSMEvent`, `TestForkedBMPJSONEventParity`, `TestForkedLocRIBAndIssueQueueParity`
-   - Files: `format/{text_json.go,text_update.go}`, `bmp/{bmp.go,register.go,bmp_json_events.go,bmp_locrib.go,locrib_runtime.go}`
+   - Subsystems: `internal/component/bgp/format/`, `internal/component/bgp/plugins/bmp/`
    - Verify: scoped unit tests pass under `-race -tags ze_bgp,ze_bmp` and `./le plugin boundary check`, `./le plugin declarations check`, `./le arch tier check`, `./le doc yang-contract command-contract` pass.
 6. **Phase: Functional `.ci`, `pmacct` interop, and documentation** -- author and prove `test/reload/bmp-late-attach-and-restart.ci`, `test/plugin/bmp-sender-external.ci`, `test/plugin/bmp-locrib-external.ci`, and `test/interop/scenarios/bmp-late-attach-pmacct/` (with red-then-green discrimination against `pmacct`); update all docs listed in Documentation Update Checklist and `standards/rfc/short/rfc7854.md`.
    - Tests: `./le test functional reload`, `./le test functional plugin`, `./le test integration interop scenario bmp-late-attach-pmacct`, `./le doc check all`, `./le rfc check`
-   - Files: `test/reload/bmp-late-attach-and-restart.ci`, `test/plugin/{bmp-sender-external.ci,bmp-locrib-external.ci}`, `test/interop/scenarios/bmp-late-attach-pmacct/*`, `internal/le/interoplab/bgp/{names.go,checkers.go,check_extras.go}`, `docs/*`, `standards/rfc/short/rfc7854.md`
+   - Subsystems: `test/reload/`, `test/plugin/`, `test/interop/scenarios/bmp-late-attach-pmacct/`, `internal/le/interoplab/bgp/`, and the pages of the Documentation Update Checklist
 
 ### Critical Review Checklist
 
@@ -696,7 +708,7 @@ Add `// RFC 7854 Section 3.1: "<quoted sentence>"` above the Peer Up reconciliat
 - [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
+- [ ] Subsystems changed names feature code, not only tests
 - [ ] Current Behavior and Data Flow sections completed
 - [ ] AC-N rows carry testable assertions
 - [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
