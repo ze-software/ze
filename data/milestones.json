@@ -238,6 +238,13 @@
       "category": "routing",
       "blog": "2026-11-09",
       "blurb": "`bgp { aggregate <prefix> { ... } }` builds an aggregate route from the more specific routes it covers (RFC 4271 Section 9.2.2.2). It has not yet been tested against another implementation."
+    },
+    {
+      "date": "2026-11-30",
+      "title": "Daemon-wide routing drain on stop",
+      "category": "routing",
+      "blog": "2026-11-30",
+      "blurb": "Opt-in pre-stop routing drain across BGP (`GRACEFUL_SHUTDOWN`, RFC 8326), OSPF/OSPFv3 (`MaxLinkMetric`, RFC 6987, and planned Graceful Restart on restart), and IS-IS (overload bit, RFC 3787), coordinated by the hub under a 60-second ceiling and verified against FRR."
     }
   ]
 }

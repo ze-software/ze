@@ -13,17 +13,24 @@ Named address-family policy filter: remove a family's NLRI or tear down the sess
 
 ## Configuration
 
-`bgp`
+`policy/family-filter`
 
 ## Dependencies
 
-- Required: [`bgp`](../bgp/index.md), [`policy`](../policy/index.md)
+- Required: [`policy`](../policy/index.md)
 - Optional: None
 
 ## Used by
 
 - Required dependency for: None
 - Optional dependency for: None
+
+## Startup ordering
+
+Order only when both plugins are selected; never auto-loads a plugin.
+
+- Start after: [`bgp`](../bgp/index.md)
+- Starts before: None
 
 ## Repository artifacts
 

@@ -53,6 +53,7 @@
 <li>ExaBGP scripts run as external <code>bus { endpoint }</code> wrappers via <code>ze exabgp plugin</code> rather than an internal bridge plugin</li>
 <li>Two modes: standalone (stdin/stdout) for development, TLS connect-back when launched by engine</li>
 <li>Bidirectional translation: Ze events to ExaBGP text or JSON, ExaBGP text commands to Ze commands</li>
+<li>Bus-endpoint peer inspection: answers API 4 <code>show neighbor</code> (<code>summary</code>, <code>extensive</code>, allowlisted non-secret <code>configuration</code>, <code>json</code>, bare usage) in the ExaBGP 5.0.15 profile and API 6 <code>peer [&lt;selector&gt;] show</code> in ExaBGP 6.0 JSON (<code>DISABLED</code> for operator-shutdown Idle, <code>IDLE</code> for ordinary Idle, <code>prefixes</code>, configured-only rows), backed by <code>show bgp peer | limit peer &lt;sel&gt; | session-facts</code> with canonical per-peer bus authorization (standalone mode refuses by name)</li>
 <li>Event transport: <code>bgp plugin format base64</code> (<code>FormatBase64</code>) emits positional ASCII <code>upd</code> wire lines carrying base64 UPDATE bytes beside JSON control events. On <code>ze_bgp</code> builds, live <code>ze exabgp plugin</code> endpoints select <code>FormatBase64</code> automatically whenever a script receives UPDATEs (non-<code>ze_bgp</code> builds and standalone JSON inputs continue using <code>FormatFull</code>)</li>
 <li>Forward-barrier flush injected after route commands for ordering guarantees</li>
 <li><code>ze exabgp migrate</code> converts ExaBGP configs to ze format</li>
@@ -104,7 +105,7 @@ without a limit migrates with no <code>limit</code> container.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

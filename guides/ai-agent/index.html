@@ -105,11 +105,11 @@ not say whether Codex trusts it.</p>
 <h2 id="what-to-ask-the-agent-first">What to ask the agent first</h2>
 <p>Ask it to use the ze skill, for example "use the ze skill and check my
 configuration". The agent reads the guide itself: the skill sends it to
-<code>ze show skill ze</code>, the guide built into your <code>ze</code>, which names the entry
+<code>ze cli -c "show skill | limit name ze"</code>, the guide built into your <code>ze</code>, which names the entry
 points (configuration validation, diagnostic codes, repair plans and the
 command reference from <code>ze help ai --json</code>). <code>ze show skills</code> lists the other
 guides the binary carries, and the agent loads the one its task needs with
-<code>ze show skill &lt;name&gt;</code>. The guides come from the binary, so they change when
+<code>ze cli -c "show skill | limit name &lt;name&gt;"</code>. The guides come from the binary, so they change when
 you upgrade it.</p>
 <h2 id="what-changed-on-your-machine">What changed on your machine</h2>
 <table>
@@ -148,7 +148,7 @@ context:</p>
 <pre><code>ze dev (built unknown)
 daemon: not answering at 127.0.0.1:2222 (dial tcp 127.0.0.1:2222: connect: connection refused)
 config directory: /etc/ze
-guide: the ze skill, read it with ze show skill ze
+guide: the ze skill, read it with ze cli -c "show skill | limit name ze"
 </code></pre>
 <p>The hook waits at most one second for the daemon and always succeeds. When
 <code>ze</code> is not on the path the harness sees, the hook prints nothing and the
@@ -174,7 +174,7 @@ SSH or the web, send the same commands over that connection, for example
 <code>create agent skill</code> through the <code>ze_execute</code> MCP tool. The router reads and
 writes nothing. It answers, for each harness, the path relative to your home
 directory and the skill to write there, on the agent's machine. That skill
-tells the agent to ask the Ze system it is connected to for <code>show skill ze</code>
+tells the agent to ask the Ze system it is connected to for <code>show skill | limit name ze</code>
 over the connection it already uses. There is no hook, because the hook needs
 a local <code>ze</code>. To connect an agent over MCP, see <a href="../mcp/overview/">MCP Integration</a>.</p>
 <h2 id="details">Details</h2>
@@ -232,7 +232,7 @@ reference has one entry per command:
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

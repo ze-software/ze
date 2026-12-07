@@ -13,7 +13,7 @@ Service healthcheck plugin with watchdog route control
 
 ## Configuration
 
-`bgp`
+`bgp/healthcheck`
 
 ## Dependencies
 

@@ -10,7 +10,7 @@ Show the running Ze version and build date\.
 - Wire method: `ze-cmd:show-version`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: none: this command takes no subcommand
+- Subcommands: `list`
 - Answer shape: not declared
 - Address fields: none
 - Column order: none

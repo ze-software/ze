@@ -59,9 +59,8 @@ to the separate `command` mode and are refused with `lab`.
 
 ```
 test/interop-pppoe/
-  Dockerfile.ze        Ze image used in both roles (copies the ze-linux the
-                       suite preflight cross-compiles)
-  ze-linux             the staged daemon, git-ignored and rewritten each run
+  Dockerfile.ze        Ze image used in both roles (copies bin/interop-pppoe/ze-linux
+                       that the suite preflight cross-compiles)
   Dockerfile.accel     accel-ppp access-concentrator image
   Dockerfile.client    pppd and rp-pppoe client image
   scenarios/
@@ -76,6 +75,8 @@ test/interop-pppoe/
     pppoe-padr-replay/         Ze concentrator, pppd client, max-sessions-per-mac 1
     ipv6cp-zero-identifier/    Ze concentrator, pppd session, zero IPv6CP identifier replayed
     ipv6cp-missing-option/     Ze concentrator, pppd client whose IPv6CP request carries no identifier option
+bin/interop-pppoe/
+  ze-linux             the staged daemon, git-ignored and rewritten each run
 internal/le/interoplab/pppoe/
   pppoe.go             Native images, preflight, selection, and lifecycle
   scenarios.go         Role-selected container plans and mounts

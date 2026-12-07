@@ -63,11 +63,11 @@ not say whether Codex trusts it.
 
 Ask it to use the ze skill, for example "use the ze skill and check my
 configuration". The agent reads the guide itself: the skill sends it to
-`ze show skill ze`, the guide built into your `ze`, which names the entry
+`ze cli -c "show skill | limit name ze"`, the guide built into your `ze`, which names the entry
 points (configuration validation, diagnostic codes, repair plans and the
 command reference from `ze help ai --json`). `ze show skills` lists the other
 guides the binary carries, and the agent loads the one its task needs with
-`ze show skill <name>`. The guides come from the binary, so they change when
+`ze cli -c "show skill | limit name <name>"`. The guides come from the binary, so they change when
 you upgrade it.
 <!-- source: internal/plugins/skills/data/ze.md -- Agent Entry Points -->
 <!-- source: internal/plugins/skills/main.go -- inventory, showSkills, showSkill -->
@@ -97,7 +97,7 @@ context:
 ze dev (built unknown)
 daemon: not answering at 127.0.0.1:2222 (dial tcp 127.0.0.1:2222: connect: connection refused)
 config directory: /etc/ze
-guide: the ze skill, read it with ze show skill ze
+guide: the ze skill, read it with ze cli -c "show skill | limit name ze"
 ```
 
 The hook waits at most one second for the daemon and always succeeds. When
@@ -140,7 +140,7 @@ SSH or the web, send the same commands over that connection, for example
 `create agent skill` through the `ze_execute` MCP tool. The router reads and
 writes nothing. It answers, for each harness, the path relative to your home
 directory and the skill to write there, on the agent's machine. That skill
-tells the agent to ask the Ze system it is connected to for `show skill ze`
+tells the agent to ask the Ze system it is connected to for `show skill | limit name ze`
 over the connection it already uses. There is no hook, because the hook needs
 a local `ze`. To connect an agent over MCP, see [MCP Integration](../mcp/overview/index.md).
 <!-- source: internal/plugins/skills/agent_skill.go -- remoteAnswer, remoteNote, stubText -->

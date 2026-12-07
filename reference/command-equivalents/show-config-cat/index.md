@@ -1,11 +1,11 @@
 # `show config cat`
 
-Print the full text of a stored configuration snapshot\.
+Print the full text of one stored configuration snapshot\.
 
 ## Ze command
 
 - Registry path: `show config cat`
-- Usage: `show config cat <id>`
+- Usage: `show config cat`
 - Mode: read\-only\, offline
 - Wire method: `ze-config-cli:show-config-cat`
 - Backends: any backend
@@ -18,16 +18,14 @@ Print the full text of a stored configuration snapshot\.
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit id <value>`: Select one stored configuration snapshot by id
 - Pipe aliases: none
 
-Outputs the config as\-is\.
+Outputs a stored configuration snapshot as\-is\. Narrow to one snapshot key printed by show config list using \| limit id \<id\>\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `id` | string | yes | any value of this type | Stored configuration snapshot id\. | The value is a key that show config list prints\. Ze reads that file from the configuration store and writes its bytes unchanged\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

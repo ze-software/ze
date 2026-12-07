@@ -8,13 +8,13 @@
   "must": {
     "total": 4,
     "kept": 4,
-    "ze-proven": 0,
+    "ze-proven": 1,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 4,
+    "not-built": 3,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -30,10 +30,11 @@
     "not-built": 0,
     "not-owed-by-kind": {}
   },
-  "proven-by-kind": {},
+  "proven-by-kind": {
+    "unit": 1
+  },
   "unmet": [
     "RFC6585-3-1",
-    "RFC6585-4-1",
     "RFC6585-5-1",
     "RFC6585-6-1"
   ]

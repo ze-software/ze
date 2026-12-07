@@ -868,19 +868,38 @@ undeclared emit. Engine subscribers run before <code>EmitEvent</code> returns, s
 error means they acted; <code>delivered</code> counts only the plugin processes the event
 was queued for.</p>
 <p>A filter plugin whose export filter definitions can change in its own config
-emits <code>bgp:filter-definition-changed</code> from its <code>OnConfigApply</code> and
-<code>OnConfigRollback</code> handlers, after it installed the changed definition and
-before it answers, naming each changed filter as <code>&lt;plugin&gt;:&lt;filter&gt;</code>:</p>
+emits <code>bgp:filter-definition-changed</code> in two phases, naming each changed filter
+as <code>&lt;plugin&gt;:&lt;filter&gt;</code>:</p>
+<ol>
+<li>Inside <code>OnConfigApply</code> (<code>phase: "apply"</code>) and <code>OnConfigRollback</code> (<code>phase: "rollback"</code>), install or restore the definition first, then emit a
+watermark-only notice before you return. The reactor advances matching
+peers' export watermarks and sends no UPDATEs during an uncommitted
+transaction:</li>
+</ol>
 <pre><code class="language-go">_, err := p.EmitEvent(ctx, "bgp", "filter-definition-changed", "", "",
-	`{"refs":["my-filter:EXPORT"]}`)
+	`{"refs":["my-filter:EXPORT"],"phase":"apply"}`)
 </code></pre>
-<p>The BGP reactor then re-judges, on their next reoffer, the routes it sent
-through that filter. A failed emit leaves the reactor judging by the old
-definition: put it back, emit the same refs again, and answer the error
-(<code>docs/architecture/api/process-protocol.md</code>, "Export filter definition
-change"). The in-tree filters do this through <code>filterapi.DefinitionPublisher</code>.
-A plugin that never emits leaves those routes judged by its old definition
-until their source sends them again.</p>
+<ol start="2">
+<li>Inside <code>OnConfigCommitted</code>, after the transaction commits (and never on
+rollback), emit <code>phase: "commit"</code>. The reactor then reconciles previously
+advertised routes on matching established peers asynchronously. Include
+optional <code>"peers"</code> (peer IP addresses or names) or <code>"groups"</code> (dynamic group
+names) arrays when the edit affects only specific peers or groups:</li>
+</ol>
+<pre><code class="language-go">_, err := p.EmitEvent(ctx, "bgp", "filter-definition-changed", "", "",
+	`{"refs":["my-filter:EXPORT"],"phase":"commit","peers":["192.0.2.2"]}`)
+</code></pre>
+<p>A bare <code>{"refs":["my-filter:EXPORT"]}</code> notice with no <code>"phase"</code> triggers both
+watermark advancement and export reconciliation at once. Emit bare notices only
+outside tentative <code>OnConfigApply</code> (for example after commit or on an
+out-of-band update). Never emit a bare notice from tentative apply, where a
+rollback can discard the candidate. If an apply emit fails, restore the old
+definition, emit <code>"phase":"rollback"</code> for those refs, clear any pending commit
+notice, and return the error (<code>docs/architecture/api/process-protocol.md</code>,
+"Export filter definition change"). In-tree filters wire this lifecycle through
+<code>filterapi.DefinitionPublisher</code> and <code>filterapi.DefinitionTx</code>. A plugin that
+never emits leaves advertised routes judged by its old definition until their
+source sends them again.</p>
 <h3 id="unsubscribeevents">UnsubscribeEvents</h3>
 <p><code>p.UnsubscribeEvents(ctx)</code> clears the process’s active subscriptions. Declare
 the initial subscriptions in the registration’s <code>Receives</code> field.</p>
@@ -949,7 +968,7 @@ return fmt.Errorf("validation failed")
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

@@ -5,7 +5,7 @@ Start the update server and answer its listen address\.
 ## Ze command
 
 - Registry path: `update serve start`
-- Usage: `update serve start [listen <listen>]`
+- Usage: `update serve start [listen <listen>] [archive <archive>]`
 - Mode: Daemon
 - Wire method: `ze-update:update-serve-start`
 - Backends: any backend
@@ -21,13 +21,14 @@ Start the update server and answer its listen address\.
 - Command pipes: none
 - Pipe aliases: none
 
-The answer names the address the server listens on\, the bound port included when the listen leaf asked for port 0\. A second start while one server runs is refused\: stop it first with \'update serve stop\'\. Meant for build infrastructure rather than for a router in production\.
+The answer names the address the server listens on\, the bound port included when the listen leaf asked for port 0\. Pass archive to serve an explicit signed release \.tar\.gz archive with its \.statement and \.statement\.sig sidecars\. A second start while one server runs is refused\: stop it first with \'update serve stop\'\. Meant for build infrastructure rather than for a router in production\.
 
 ## Arguments
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
 | `listen` | string | no | any value of this type | Listen on this host\:port \(default \:8080\)\. | The address the server listens on\, as host\:port\, an IPv6 host in brackets\. An empty host listens on every address\. Without it\, the server listens on \:8080\. |
+| `archive` | string | no | any value of this type | Serve this signed release archive path\. | Path to a signed release archive \(\.tar\.gz\) to serve together with its \<archive\>\.statement and \<archive\>\.statement\.sig sidecars\. When omitted\, update serve looks for \<executable\>\.tar\.gz and falls back to the running executable\. |
 
 ## Mapping intents
 

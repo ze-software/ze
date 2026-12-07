@@ -6,10 +6,10 @@ The interactive graph is available on the [RFC map page](./).
 
 ## Recorded inputs
 
-RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `b9f46a41ca42fa32a141a7864bb5133851e6d84d`. These inputs do not certify one release candidate.
+RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `0ec3af1634c860bd4bcf77efda479944e090abce`. These inputs do not certify one release candidate.
 
-- RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `8912f496553023ba8e79dfe66893ddb631fc4fc96f4f6ad0b96593f4dce818ab`
-- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `a947c387b85b7defbb47aead1fb707e13db29b86593015ed4c5b9cd5b5e9e4cc`, revision `b9f46a41ca42fa32a141a7864bb5133851e6d84d`
+- RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `0c87c13cc23fa7c014908671652a500a17b9dc08fe21b38e7de6d8d1b5b2dfc9`
+- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `cb8ee70ae43156d211c78111418931522bca9ff31f6d8df78c49de63635b7f8e`, revision `0ec3af1634c860bd4bcf77efda479944e090abce`
 - Proposed release layers: `website/data/rfc-release-layers.json`, SHA-256 `4718bc1578afc15183efee2fcbadd9f52ed5434b4fb57eeb61b980dbd928ac68`
 
 ## Proposed release layers
@@ -337,7 +337,7 @@ RFC evidence revision and age are unknown where the recorded input supplies neit
 - draft-ietf-idr-flowspec-interfaceset (no recorded summary)
 - [draft-ietf-idr-linklocal-capability](../rfc-compliance/draft-ietf-idr-linklocal-capability/) — Link-Local Next Hop Capability for BGP
 - [draft-ietf-sidrops-aspa-verification](../rfc-compliance/draft-ietf-sidrops-aspa-verification/) — BGP AS_PATH Verification Based on Autonomous System Provider Authorization (ASPA) Objects
-- draft-simpson-idr-flowspec-redirect-02 (no recorded summary)
+- [draft-simpson-idr-flowspec-redirect-02](../rfc-compliance/draft-simpson-idr-flowspec-redirect-02/) — BGP Flow-Spec Extended Community for Traffic Redirect to IP Next Hop
 - [rfc5187](../rfc-compliance/rfc5187/) — OSPFv3 Graceful Restart
 - [rfc5286](../rfc-compliance/rfc5286/) — Basic Specification for IP Fast Reroute: Loop-Free Alternates
 - [rfc5392](../rfc-compliance/rfc5392/) — OSPF Extensions in Support of Inter-Autonomous System (AS) MPLS and GMPLS Traffic Engineering

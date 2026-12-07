@@ -93,9 +93,9 @@ When `regex` is absent or `false`, the `match` string is compared as a
 A match string of `"show bgp peer"` matches:
 
 - `show bgp peer` (exact)
-- `show bgp peer list` (prefix + space boundary)
-- `show bgp peer list 10.0.0.1` (prefix + deeper arguments)
-- `SHOW BGP PEER list` (case insensitive)
+- `show bgp peer history` (prefix + space boundary)
+- `show bgp peer | limit peer 10.0.0.1` (prefix + pipe arguments)
+- `SHOW BGP PEER history` (case insensitive)
 
 It does **not** match:
 
@@ -104,10 +104,10 @@ It does **not** match:
 - `show bgp peers` ("peers" is not "peer" + space)
 
 **The key insight: prefix matching authorizes the command stem, not the
-arguments.** When you allow `"show bgp peer"`, all arguments that follow
-(peer names, IP addresses, keywords like `detail` or `routes`) are
-implicitly permitted. This is the standard network OS approach: authorize
-the command, not every parameter.
+arguments.** When you allow `"show bgp peer"`, all subcommands and pipe
+operations that follow (such as `history`, `rib`, `| limit peer <sel>`, or
+`| extensive`) are implicitly permitted. This is the standard network OS
+approach: authorize the command, not every parameter.
 
 ### Regex matching
 
@@ -120,7 +120,7 @@ Examples:
 
 | Pattern | Matches | Does not match |
 |---------|---------|----------------|
-| `"^show bgp peer (list\|summary)( \|$)"` | `show bgp peer list`, `show bgp peer summary`, `show bgp peer list 10.0.0.1` | `show bgp peer detail`, `show bgp peer routes` |
+| `"^show bgp (peer\|health)( \|$)"` | `show bgp peer`, `show bgp health`, `show bgp peer \| limit peer 10.0.0.1` | `show bgp rib`, `show bgp rpki` |
 | `"peer .* show"` | `peer 10.0.0.1 show`, `peer myrouter show` | `peer 10.0.0.1 list` |
 | `"^restart$"` | `restart` | `restart now` |
 | `"^clear (bgp\|counters)"` | `clear bgp peer1`, `clear counters all` | `clear l2tp session` |
@@ -147,7 +147,7 @@ the authorization string is `"peer show routes"`, not
 `"peer 10.0.0.1 show routes"`.
 
 For operational commands entered at the CLI (the common case), the
-authorization string is exactly what the user typed: `show bgp peer list`,
+authorization string is exactly what the user typed: `show bgp peer`,
 `clear counters`, etc. Configuration mode is different, and the next section
 covers it.
 <!-- source: internal/component/plugin/server/command.go -- isAuthorized -->
@@ -281,7 +281,7 @@ system {
                 default-action deny
                 entry 10 {
                     action allow
-                    match "show bgp peer list"
+                    match "show bgp peer"
                 }
                 entry 20 {
                     action allow
@@ -289,8 +289,7 @@ system {
                 }
                 entry 30 {
                     action allow
-                    match "show bgp peer"
-                    regex true
+                    match "show interface"
                 }
             }
             edit {
@@ -435,7 +434,7 @@ profile monitoring {
         default-action deny
         entry 10 {
             action allow
-            match "show bgp peer list"
+            match "show bgp peer"
         }
         entry 20 {
             action allow
@@ -448,8 +447,8 @@ profile monitoring {
 }
 ```
 
-This user can run `show bgp peer list` (with or without arguments after
-it, such as an IP address) and `show bgp`, but nothing else.
+This user can run `show bgp peer` (with or without pipe operations such as
+`| limit peer 10.0.0.1`) and `show bgp`, but nothing else.
 
 ### Deny dangerous commands (denylist)
 
@@ -507,15 +506,15 @@ run {
     default-action deny
     entry 10 {
         action allow
-        match "^show bgp peer (list|summary)( |$)"
+        match "^show bgp (peer|health)( |$)"
         regex true
     }
 }
 ```
 
-This allows `show bgp peer list` and `show bgp peer summary` (with or
-without trailing arguments) but denies `show bgp peer detail` or
-`show bgp peer routes`.
+This allows `show bgp peer` and `show bgp health` (with or
+without trailing arguments or pipes) but denies `show bgp rib` or
+`show bgp rpki`.
 
 ### Multiple profiles
 
@@ -555,7 +554,7 @@ system {
 }
 ```
 
-For user `ops`, the command `show bgp peer list` matches entry 10 in
+For user `ops`, the command `show bgp peer` matches entry 10 in
 `restricted` (allow). The command `kill` matches entry 10 in
 `ops-extra` (deny). An unmatched command like `summary` falls to the
 first profile's default (deny).
@@ -578,7 +577,7 @@ deployments that do not use authorization.
 ### Explicit-grant commands (default-deny)
 
 Sensitive commands that expose secret material register `RequireExplicitAuthz`
-and `NotReadOnly`. Today `show pki certificate name <name> bundle pem confirm`
+and `NotReadOnly`. Today `show pki certificate bundle pem confirm | limit name <name>`
 uses this gate.
 
 An explicit-grant command always defaults to deny. It refuses unconfigured
@@ -603,7 +602,7 @@ system {
                 default-action deny
                 entry 10 {
                     action allow
-                    match "show pki certificate name bundle pem"
+                    match "show pki certificate bundle pem"
                 }
             }
         }
@@ -615,7 +614,7 @@ system {
                 default-action deny
                 entry 10 {
                     action allow
-                    match "show pki certificate name dev-1 bundle pem"
+                    match "show pki certificate bundle pem confirm | limit name dev-1"
                 }
             }
         }
@@ -652,7 +651,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 
 | Attempt | Why it fails | Use this instead |
 |---------|-------------|------------------|
-| Matching on IP addresses with prefix mode | Prefix matches the command stem, not individual tokens in the middle | Use `regex true` with a pattern like `"^show bgp peer list 10\\.0\\.0\\.1$"` |
+| Matching on IP addresses with prefix mode | Prefix matches the command stem, not individual tokens in the middle | Use `regex true` with a pattern like `"^show bgp peer \\| limit peer 10\\.0\\.0\\.1$"` |
 | Using `match "show"` to allow all show commands and denying specific ones with higher entry numbers | The first match wins; entry 10 `allow "show"` matches before entry 20 `deny "show bgp secret"` | Put the more specific `deny` entry at a lower number than the broader `allow` |
 | Expecting regex to be anchored by default | Go regex `MatchString` matches anywhere in the string; `"restart"` matches `"show restart status"` | Anchor explicitly: `"^restart( \|$)"` |
 | Referencing a profile name that does not exist | Commit and `ze config validate` refuse it, naming the profiles that exist: a user's `profile` and a `tacacs-profile`'s `profile` are leafrefs to `system authorization profile` | Define the profile in the same commit, or name one that exists |

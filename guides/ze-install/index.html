@@ -53,17 +53,22 @@ pre-release software; start with an isolated lab.</p>
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
 <li><a href="#choose-a-deployment-path">Choose a deployment path</a></li>
+<li><a href="#linux-packages-deb-and-rpm">Linux Packages (.deb and .rpm)</a></li>
 <li><a href="#local-installation">Local Installation</a>
 <ol>
 <li><a href="#quick-start">Quick Start</a></li>
 <li><a href="#flags">Flags</a></li>
 <li><a href="#what-it-does">What It Does</a></li>
-<li><a href="#systemd-service">Systemd Service</a></li>
+<li><a href="#ownership-and-security-model">Ownership and Security Model</a></li>
+<li><a href="#systemd-service">Systemd Service</a>
+<ol>
+<li><a href="#automatic-kernel-module-loading-vendor-kernels">Automatic kernel module loading (vendor kernels)</a></li>
+</ol></li>
 </ol></li>
 <li><a href="#upgrading">Upgrading</a></li>
 <li><a href="#uninstalling">Uninstalling</a>
 <ol>
-<li><a href="#flags_1">Flags</a></li>
+<li><a href="#flags-ze-uninstall-all">Flags (ze uninstall all)</a></li>
 </ol></li>
 <li><a href="#installing-on-real-hardware-end-to-end">Installing on Real Hardware (End to End)</a>
 <ol>
@@ -79,7 +84,7 @@ pre-release software; start with an isolated lab.</p>
 <ol>
 <li><a href="#how-it-works">How It Works</a></li>
 <li><a href="#quick-start_1">Quick Start</a></li>
-<li><a href="#flags_2">Flags</a></li>
+<li><a href="#flags_1">Flags</a></li>
 <li><a href="#dhcp-pool">DHCP Pool</a></li>
 <li><a href="#pxe-boot">PXE Boot</a></li>
 <li><a href="#ssh-credentials">SSH Credentials</a></li>
@@ -165,22 +170,107 @@ hardware installation remain unverified by these checks. See
 <a href="../appliance/#updating">appliance updates</a> for retention and recovery checks.</p>
 <p>Once <code>ze</code> is installed, <code>ze create agent skill</code> sets Claude Code or Codex up
 to test it: see <a href="../ai-agent/">Use Ze with an AI agent</a>.</p>
-<h2 id="local-installation">Local Installation</h2>
-<p>Run <code>ze install</code> for the complete Linux installation. It installs the running
-binary, initializes absent state, and starts the service when systemd is
-available. Existing configuration and credentials are preserved.</p>
-<h3 id="quick-start">Quick Start</h3>
-<pre><code class="language-bash">sudo ze install
+<h2 id="linux-packages-deb-and-rpm">Linux Packages (.deb and .rpm)</h2>
+<p>Linux <code>.deb</code> (Debian 12+, Ubuntu 24.04+) and GPG-signed <code>.rpm</code> (Rocky Linux 9+,
+Fedora 41+) packages install Ze under <code>/usr</code> (<code>/usr/bin/ze</code> launcher,
+<code>/usr/lib/ze/&lt;release&gt;/ze</code>, <code>/usr/lib/systemd/system/ze.service</code>,
+<code>/usr/share/ze/install-method</code>, <code>sysusers.d</code>, <code>tmpfiles.d</code>, vendor bash/zsh/fish
+completions, and RPM <code>50-ze.preset</code> + <code>%license</code>).</p>
+<p>Verify the release envelope (<code>SHA256SUMS.asc</code> or <code>release-manifest.json.asc</code>)
+against the Ze release signing key before installing, then install or upgrade
+with the system package manager:</p>
+<pre><code class="language-bash"># Verify downloaded package integrity
+gpgv --keyring ./ze-release.gpg SHA256SUMS.asc SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+
+# Debian / Ubuntu
+sudo apt install ./ze_&lt;version&gt;_&lt;arch&gt;.deb
+
+# Rocky Linux / Fedora (import ze-release.asc first with: sudo rpm --import ze-release.asc)
+sudo dnf install ./ze-&lt;version&gt;-1.&lt;arch&gt;.rpm
 </code></pre>
-<p>Build the command with the <a href="../ubuntu-build-install/">Linux installation guide</a>,
-or use a privately supplied <a href="https://github.com/ze-software/ze/blob/main/docs/contributing/preview-artifacts.md" target="_blank" rel="noopener">preview bundle</a>.
-From a built source checkout or extracted preview, use <code>sudo ./ze install</code>.
-The default installed binary is
-<code>/usr/local/bin/ze</code> and its private state is <code>/etc/ze</code>. A fresh installation asks
-for management credentials and creates a loopback-only SSH configuration. It
-does not configure the host's interfaces. Follow the connection command printed
-by the installer, then run <code>ze doctor</code> and inspect the service with
-<code>systemctl status ze.service</code>.</p>
+<p>On fresh installation, the package creates the locked <code>ze:ze</code> system account,
+runs <code>/usr/bin/ze init --automatic</code> (bootstrapping a loopback-only <code>127.0.0.1:2222</code>
+store in <code>/etc/ze</code> with a 32-byte CSPRNG <code>admin</code> credential stored hashed only),
+enables <code>ze.service</code> (respecting <code>/usr/sbin/policy-rc.d</code> on Debian/Ubuntu and
+<code>/etc/systemd/system-preset/</code> on RPM hosts), and starts the service unless
+masked (<code>/etc/systemd/system/ze.service -&gt; /dev/null</code>) or running without PID 1
+systemd. Inspect readiness on a packaged host as user <code>ze</code>:</p>
+<pre><code class="language-bash">sudo runuser -u ze -- ze doctor
+systemctl status ze.service
+</code></pre>
+<p>Package upgrades and downgrades snapshot prior service state atomically into
+<code>/var/lib/ze-package/transaction.json</code> (<code>0600 root:root</code>), preserve <code>/etc/ze</code>,
+administrator drop-ins under <code>/etc/systemd/system/ze.service.d/</code>, and <code>/dev/null</code>
+masks byte-identically, restart <code>ze.service</code> only if it was active before the
+transaction, and survive interrupted-transaction retries. Removing the package
+(<code>apt remove ze</code> / <code>dnf remove ze</code>) stops the service while keeping <code>/etc/ze</code>
+and user <code>ze</code>; only <code>dpkg --purge ze</code> / <code>apt purge ze</code> removes <code>/etc/ze</code> and
+<code>/var/lib/ze-package</code>. Because the package manager owns binary upgrades,
+<code>system { update-check { auto-apply true; } }</code> emits
+<code>doctor-update-package-managed</code> and <code>update system firmware</code> refuses in-place
+replacement.</p>
+<h2 id="local-installation">Local Installation</h2>
+<p>A standalone Linux installation uses a versioned directory layout under
+<code>/usr/local</code> (and <code>/usr</code> for <code>.deb</code> and <code>.rpm</code> packages):</p>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&lt;prefix&gt;/bin/ze</code></td>
+<td>POSIX <code>sh</code> launcher script (regular file, never a symlink)</td>
+</tr>
+<tr>
+<td><code>&lt;prefix&gt;/lib/ze/</code></td>
+<td>Ze home holding one directory per installed release</td>
+</tr>
+<tr>
+<td><code>&lt;prefix&gt;/lib/ze/&lt;release&gt;/ze</code></td>
+<td>Real <code>ze</code> binary for <code>&lt;release&gt;</code> (<code>YY.MM.DD</code> or <code>YY.MM.DD.N</code>)</td>
+</tr>
+<tr>
+<td><code>&lt;prefix&gt;/lib/ze/&lt;release&gt;/LICENSE</code>, <code>README.md</code></td>
+<td>Release licence and documentation pointer</td>
+</tr>
+<tr>
+<td><code>&lt;prefix&gt;/share/ze/install-method</code></td>
+<td>Package marker (<code>deb</code>, <code>rpm</code>, or <code>homebrew</code>); absent on <code>/usr/local</code> installs</td>
+</tr>
+</tbody>
+</table>
+<p>No symlink or marker file records the selected version. The launcher always
+runs the latest installed release by numeric CalVer order unless <code>ZE_VERSION</code>
+names another installed release:</p>
+<pre><code class="language-bash">ze show version list
+ZE_VERSION=26.11.28 ze show version
+</code></pre>
+<p>If <code>ZE_VERSION</code> names a release that is not installed, the launcher refuses
+with exit 2, lists the installed releases, and prints the command with
+<code>ZE_VERSION</code> unset.</p>
+<h3 id="quick-start">Quick Start</h3>
+<p>Extract a release tarball at <code>/</code> to place the launcher and version directory,
+then run <code>sudo ze install</code> to initialize <code>/etc/ze</code> and configure <code>ze.service</code>:</p>
+<pre><code class="language-bash">sudo tar -C / -xzf ze_26.11.28_linux_amd64.tar.gz
+sudo ze install
+</code></pre>
+<p>Once one release is installed, later release tarballs can be verified and
+installed through the launcher:</p>
+<pre><code class="language-bash">sudo ze install release ze_26.12.03_linux_amd64.tar.gz
+</code></pre>
+<p><code>ze install release</code> asks the installed <code>ze</code> (<code>ze install verify-release</code>) to
+verify the tarball's signed statement, SHA-256 digest, size, and safe archive
+members before extracting anything. A plain <code>sudo tar -C / -xzf</code> remains
+available for the first install (verify <code>checksums.txt.asc</code> with <code>gpgv</code> and
+<code>sha256sum</code> before extracting).</p>
+<p>A fresh <code>sudo ze install</code> asks for management credentials and creates a
+loopback-only SSH configuration under <code>/etc/ze</code> without configuring host
+interfaces. Follow the connection command printed by the installer, then run
+<code>ze doctor</code> and inspect the service with <code>systemctl status ze.service</code>.</p>
 <p>Choose a prefix or foreground operation explicitly:</p>
 <pre><code class="language-bash">sudo ze install --prefix /opt/ze
 sudo ze install --no-service
@@ -199,12 +289,12 @@ sudo ze install --dry-run
 <tr>
 <td><code>--prefix</code></td>
 <td><code>/usr/local</code></td>
-<td>Installation prefix (binary goes to <code>&lt;prefix&gt;/bin/ze</code>)</td>
+<td>Installation prefix (launcher at <code>&lt;prefix&gt;/bin/ze</code>, versions under <code>&lt;prefix&gt;/lib/ze/</code>)</td>
 </tr>
 <tr>
 <td><code>--no-service</code></td>
 <td></td>
-<td>Install for foreground operation without a service</td>
+<td>Initialize for foreground operation without a service</td>
 </tr>
 <tr>
 <td><code>--dry-run</code></td>
@@ -213,19 +303,19 @@ sudo ze install --dry-run
 </tr>
 </tbody>
 </table>
-<p>Without systemd, installation prints the foreground start command. Repeat
-<code>ze install</code> to replace the binary while keeping state and compatible service
+<p>Without systemd, installation prints the foreground start command. Re-running
+<code>ze install</code> keeps existing configuration, credentials, and compatible service
 customizations. Conflicting paths or service definitions are refused before
-binary replacement. See <a href="#upgrading">Upgrading</a> for the steps and checks, and
-<a href="../operations/">Operations</a> for upgrades and recovery.</p>
+any change. See <a href="#upgrading">Upgrading</a> and <a href="../operations/">Operations</a> for
+upgrades and recovery.</p>
 <h3 id="what-it-does">What It Does</h3>
 <ol>
-<li>Checks the selected paths and service before changing the installation.</li>
+<li>Checks the launcher, Ze home, configuration directory, package markers, and service policy before changing anything.</li>
 <li>Initializes the private store only when it is absent.</li>
-<li>Installs the binary and starts the systemd service when available.</li>
+<li>Creates the <code>ze</code> user and group, hands <code>/etc/ze</code> and <code>/usr/local/lib/ze</code> to <code>ze:ze</code>, and enables <code>ze.service</code> running the launcher.</li>
 </ol>
-<p>The config directory is resolved from the binary path following GNU prefix
-conventions:</p>
+<p>The config directory is resolved from either the launcher or a version binary
+following GNU prefix conventions:</p>
 <table>
 <thead>
 <tr>
@@ -235,15 +325,15 @@ conventions:</p>
 </thead>
 <tbody>
 <tr>
-<td><code>/usr/local/bin/ze</code></td>
+<td><code>/usr/local/bin/ze</code> or <code>/usr/local/lib/ze/&lt;release&gt;/ze</code></td>
 <td><code>/etc/ze</code></td>
 </tr>
 <tr>
-<td><code>/usr/bin/ze</code></td>
+<td><code>/usr/bin/ze</code> or <code>/usr/lib/ze/&lt;release&gt;/ze</code></td>
 <td><code>/etc/ze</code></td>
 </tr>
 <tr>
-<td><code>/opt/ze/bin/ze</code></td>
+<td><code>/opt/ze/bin/ze</code> or <code>/opt/ze/lib/ze/&lt;release&gt;/ze</code></td>
 <td><code>/opt/ze/etc/ze</code></td>
 </tr>
 </tbody>
@@ -251,17 +341,38 @@ conventions:</p>
 <p>The installer creates a missing config parent with mode <code>0755</code>, so the service
 account can traverse it after ownership of the private <code>0700</code> config directory
 transfers. Existing parent permissions are preserved.</p>
-<p>The explicit <code>ze install local</code> command remains available for a binary-only
-installation. That lower-level path requires <code>ze init</code> and service setup as
-separate steps.</p>
+<p>The explicit <code>ze install local</code> command creates the config directory scaffold
+without service setup. Run <code>ze init</code> and <code>sudo ze install systemd</code> as separate
+steps when configuring manually.</p>
+<h3 id="ownership-and-security-model">Ownership and Security Model</h3>
+<p>After a first tarball extraction by root, <code>/usr/local/bin/ze</code> and
+<code>/usr/local/lib/ze/&lt;release&gt;/</code> are root-owned. When you run
+<code>sudo ze install systemd</code> (or <code>sudo ze install</code>), Ze creates the <code>ze</code> account
+and transfers ownership of <code>/usr/local/lib/ze</code> and its version directories to
+<code>ze:ze</code>, while adding <code>ReadWritePaths=/usr/local/lib/ze</code> to <code>ze.service</code> under
+<code>ProtectSystem=true</code>. The launcher <code>/usr/local/bin/ze</code> and every directory
+above <code>/usr/local/lib/ze</code> stay root-owned.</p>
+<p>Because the <code>ze</code> service user can write <code>/usr/local/lib/ze</code> so automatic
+updates install new version directories without root, and the launcher runs the
+latest installed version for every caller without checking caller identity:
+<strong>running <code>sudo ze ...</code> executes the latest version under <code>/usr/local/lib/ze</code>,
+including a version written by the <code>ze</code> user.</strong> A compromised <code>ze</code> daemon
+therefore controls the binary that a subsequent root <code>ze</code> invocation runs. On
+package installs (<code>.deb</code>/<code>.rpm</code>), <code>/usr/lib/ze</code> stays root-owned, the unit
+carries no <code>ReadWritePaths=</code>, and self-update is refused; because root owns the
+entire <code>/usr/lib/ze</code> version tree, packaged <code>ze.service</code> units safely run a
+short-lived root pre-step (<code>ExecStartPre=+/usr/bin/ze kernel module load</code> and
+matching <code>ExecReload</code>) to load required kernel modules on vendor kernels,
+whereas standalone <code>/usr/local</code> units omit that root pre-step so a <code>ze</code>-writable
+binary is never executed as root.</p>
 <h3 id="systemd-service">Systemd Service</h3>
 <p>The default <code>ze install</code> command handles systemd setup. For an existing manual
 installation, <code>ze install systemd</code> remains available:</p>
-<pre><code class="language-bash">sudo ze install local --prefix /usr/local
+<pre><code class="language-bash">sudo tar -C / -xzf ze_26.11.28_linux_amd64.tar.gz
 sudo ze init
 sudo ze install systemd --start
 </code></pre>
-<p>The generated service-management unit file:</p>
+<p>The generated service-management unit file for a standalone <code>/usr/local</code> install:</p>
 <pre><code class="language-ini">[Unit]
 Description=Ze Network OS
 After=network-online.target
@@ -271,7 +382,7 @@ Wants=network-online.target
 Type=simple
 User=ze
 Group=ze
-ExecStart=/bin/sh -c 'trap "" HUP; exec &lt;prefix&gt;/bin/ze start'
+ExecStart=/bin/sh -c 'trap "" HUP; exec /usr/local/bin/ze start'
 ExecReload=/bin/sh -c 'kill -HUP $MAINPID'
 Restart=on-failure
 SuccessExitStatus=75
@@ -291,6 +402,7 @@ CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_BPF
 # Add those capabilities only when the configured feature requires them.
 NoNewPrivileges=true
 ProtectSystem=true
+ReadWritePaths=/usr/local/lib/ze
 ProtectHome=true
 RuntimeDirectory=ze
 
@@ -324,39 +436,71 @@ milliseconds, before ze can register a handler, is then lost instead of killing
 the daemon (<code>docs/architecture/behavior/signals.md</code>). <code>ExecReload</code> sends that
 SIGHUP with the same shell's builtin <code>kill</code>, so the unit runs no program beyond
 <code>/bin/sh</code> and ze: <code>/bin/kill</code> comes from <code>procps</code>, which a minimal host does not
-install. <code>ze doctor</code> checks the programs <code>ExecStart</code> and <code>ExecReload</code> run, and
-reports a missing one under <code>doctor-service-executable</code>.</p>
+install. <code>ze doctor</code> checks the programs <code>ExecStartPre</code>, <code>ExecStart</code>, and <code>ExecReload</code>
+run, and reports a missing one under <code>doctor-service-executable</code>.</p>
+<h4 id="automatic-kernel-module-loading-vendor-kernels">Automatic kernel module loading (vendor kernels)</h4>
+<p>On Ze's own <code>-ze</code> kernel (appliances and Ze lab kernels), every networking
+feature is built in and Ze never invokes <code>modprobe</code>. On standard Linux
+distribution kernels (Debian, Ubuntu, Fedora, RHEL and its rebuilds, Arch
+Linux, and Alpine), kernel networking features are shipped as loadable modules:</p>
+<ul>
+<li><strong>Distribution packages (<code>.deb</code> / <code>.rpm</code> under <code>/usr</code>):</strong> <code>/usr/lib/ze</code> is
+root-owned, so <code>/usr/lib/systemd/system/ze.service</code> includes
+<code>ExecStartPre=+/usr/bin/ze kernel module load</code> before <code>ExecStart</code> and
+<code>ExecReload=+/usr/bin/ze kernel module load</code> before the SIGHUP <code>ExecReload</code>.
+systemd runs that short-lived step as root so the required modules load before
+the daemon starts or reloads, while the long-lived <code>ze</code> process stays
+unprivileged (<code>User=ze</code>, no <code>CAP_SYS_MODULE</code>).</li>
+<li><strong>Standalone installs (<code>/usr/local</code>):</strong> <code>/usr/local/lib/ze</code> is owned by user
+<code>ze</code> so automatic updates need no root, so <code>ze.service</code> omits the root
+pre-step. When a configured feature's module is not yet loaded, Ze refuses the
+start or reload and prints the exact <code>sudo modprobe -- &lt;module&gt;</code> commands (or
+you can run <code>sudo ze kernel module load</code> explicitly).</li>
+<li><strong>Per-distribution notes:</strong> RHEL/Rocky 9 ship <code>l2tp</code>, <code>mpls</code>, and <code>ppp</code>
+modules in <code>kernel-modules-extra</code> rather than the base kernel package; Ubuntu
+omits <code>CONFIG_XFRM_MIGRATE</code> (MOBIKE); Alpine <code>linux-virt</code> omits <code>pppoe</code> and
+Alpine kernels omit flow sampling (<code>act_sample</code>, <code>psample</code>). Distributions
+not in the supported list are attempted with a warning and carry no tested
+guarantee.</li>
+</ul>
 <p>The install refuses a
 binary or config path holding a character that systemd or <code>/bin/sh</code> interprets:
 a quote, a backslash, <code>$</code>, <code>%</code>, <code>;</code>, <code>&amp;</code>, <code>|</code>, <code>&lt;</code>, <code>&gt;</code>, parentheses, a
 backtick, or a glob character.</p>
 <p><code>ze install systemd</code> requires <code>&lt;config-dir&gt;/database/</code> and refuses while another
 process owns the store. It creates the <code>ze</code> user and group if missing,
-recursively transfers the store to <code>ze:ze</code>, writes
-<code>/etc/systemd/system/ze.service</code>, runs <code>systemctl daemon-reload</code>, and enables the
-service. Storage ownership is strict even for root: after transfer, offline
-maintenance runs as <code>ze</code> with the daemon stopped. Use <code>--dry-run</code> to print the
-unit file without root or systemd, <code>--config &lt;dir&gt;</code> to override its config
-directory, <code>--force</code> to overwrite an existing unit, and <code>--start</code> to start the
-service after enabling it.</p>
+recursively transfers the store to <code>ze:ze</code>, transfers <code>/usr/local/lib/ze</code> to
+<code>ze:ze</code> on standalone installs, writes <code>/etc/systemd/system/ze.service</code>, runs
+<code>systemctl daemon-reload</code>, and enables the service. Storage ownership is strict
+even for root: after transfer, offline maintenance runs as <code>ze</code> with the daemon
+stopped. Use <code>--dry-run</code> to print the unit file without root or systemd,
+<code>--config &lt;dir&gt;</code> to override its config directory, <code>--force</code> to overwrite an
+existing unit, and <code>--start</code> to start the service after enabling it.</p>
 <p>The systemd unit sets <code>XDG_RUNTIME_DIR=/run/ze</code>, so the daemon socket is
 <code>/run/ze/ze.socket</code>. For local operator CLI access, configure
 <code>daemon { socket "/run/ze/ze.socket"; }</code> or export <code>XDG_RUNTIME_DIR=/run/ze</code>.</p>
 <h2 id="upgrading">Upgrading</h2>
-<p>To upgrade, run the install command of the new build over the existing
-installation. Use the same prefix. From the new build's checkout or extracted
-preview:</p>
-<pre><code class="language-bash">sudo ./ze install
-# For an installation under another prefix:
-sudo ./ze install --prefix /opt/ze
+<p>Install a newer release beside existing versions through the launcher or by
+extracting its tarball:</p>
+<pre><code class="language-bash">sudo ze install release ze_26.12.03_linux_amd64.tar.gz
+sudo systemctl restart ze.service
 </code></pre>
-<p>The installer finds the existing store and keeps it. Configuration and
-credentials stay, and the first-time setup does not run again. A running
-<code>ze.service</code> stops. The new binary is written to a temporary file beside the old
-one and renamed into place while the store's maintenance lock is held. Then the
-service starts again. An inactive service stays inactive. If a step fails, the
-installer puts the previous binary back and starts the service again if it was
-running.</p>
+<p>Older versions remain under <code>/usr/local/lib/ze/</code>. A running daemon stays on
+the version it started with until it restarts, when the launcher runs the new
+latest version. Configuration and credentials in <code>/etc/ze</code> are untouched.
+Inspect installed versions and which one the daemon runs with:</p>
+<pre><code class="language-bash">ze show version list
+ze show version list | ze pipe json
+</code></pre>
+<p>To roll back from a bad latest release (<code>26.12.03</code>), stop the service, remove
+that release directory, and start the service again (it automatically runs the
+previous version):</p>
+<pre><code class="language-bash">sudo systemctl stop ze.service
+sudo ze uninstall version 26.12.03
+sudo systemctl start ze.service
+</code></pre>
+<p>Removing a version while the daemon is running from it is refused, naming
+<code>sudo systemctl stop ze.service</code> on the last line and the two follow-up commands.</p>
 <p>The installer checks the selected paths before it changes anything. It refuses
 and changes nothing in these cases:</p>
 <table>
@@ -368,11 +512,11 @@ and changes nothing in these cases:</p>
 </thead>
 <tbody>
 <tr>
-<td>A component of the binary or configuration path is a symbolic link</td>
+<td>A component of the launcher, Ze home, or configuration path is a symbolic link</td>
 <td><code>selected path &lt;path&gt; is a symbolic link; select a real installation path</code></td>
 </tr>
 <tr>
-<td>The binary path is not a regular file, or the configuration path is not a directory</td>
+<td>The launcher path is not a regular file, or the Ze home or configuration path is not a directory</td>
 <td><code>... is not a regular file</code> or <code>... is not a directory; select a real installation path</code></td>
 </tr>
 <tr>
@@ -385,7 +529,7 @@ and changes nothing in these cases:</p>
 </tr>
 <tr>
 <td>A distribution package owns the binary or <code>/etc/ze</code></td>
-<td><code>package-managed installation marker &lt;path&gt; exists; use its package manager to upgrade or remove Ze</code></td>
+<td><code>package-managed installation marker &lt;path&gt; exists</code> and names the package manager command</td>
 </tr>
 <tr>
 <td>The command runs without root while a service is in use</td>
@@ -400,36 +544,47 @@ and changes nothing in these cases:</p>
 <p>Each refusal starts with <code>Ze install did not finish</code> and names the <code>ze doctor</code>
 command for the selected configuration directory.</p>
 <p>After the upgrade, confirm the new release and the same login:</p>
-<pre><code class="language-bash">/usr/local/bin/ze show version
+<pre><code class="language-bash">/usr/local/bin/ze show version list
 systemctl status ze.service --no-pager
 ssh -p 2222 YOUR_USERNAME@127.0.0.1
 </code></pre>
 <p><code>show version</code> answers without the daemon and prints <code>ze &lt;release&gt; (built &lt;date&gt;)</code>.
-It must name the new release. Log in with the same username and password as
-before the upgrade.</p>
-<p>Keep the previous build before you upgrade. To go back, run its install command
-the same way. For configuration rollback and the checks before and after a
-software change, see <a href="../lifecycle/#software-updates">Lifecycle</a>.</p>
+<code>ze version</code> followed by an unknown word (such as <code>ze version list</code>) is refused
+with exit 1 and directs you to <code>ze show version list</code>.</p>
+<p>For configuration rollback and checks before and after a software change, see
+<a href="../lifecycle/#software-updates">Lifecycle</a>.</p>
 <h2 id="uninstalling">Uninstalling</h2>
-<p>Run <code>ze uninstall</code> to stop and remove the service before removing its binary.
-A stop failure leaves the binary installed. Ordinary removal preserves private
-state, credentials and the service account. Use <code>--purge</code> only when the selected
-installation's state should also be removed.
-The default <code>/usr/local</code> prefix shares <code>/etc/ze</code> with distribution packages.
+<p>Bare <code>ze uninstall</code> is refused. Choose explicitly between removing one release
+and removing the entire <code>/usr/local</code> installation:</p>
+<pre><code class="language-bash"># Remove one stopped release:
+sudo ze uninstall version 26.11.28
+
+# Remove every installed release, the launcher, and the systemd service (keeps /etc/ze):
+sudo systemctl stop ze.service
+sudo ze uninstall all
+</code></pre>
+<p><code>ze uninstall all</code> refuses while <code>ze.service</code> or a manual daemon is running,
+changes nothing, and ends with <code>sudo systemctl stop ze.service</code>. Once stopped,
+ordinary removal removes the service unit, every version directory under
+<code>&lt;prefix&gt;/lib/ze/</code>, and <code>&lt;prefix&gt;/bin/ze</code>, while keeping <code>/etc/ze</code>, credentials,
+and the <code>ze</code> service account. Pass <code>--purge</code> only when <code>/etc/ze</code> should also be
+removed.</p>
+<p>The default <code>/usr/local</code> prefix shares <code>/etc/ze</code> with distribution packages.
 Standalone installation and purge refuse while a package owns that shared
 state, including with <code>--no-service</code>. Remove a packaged installation with its
-package manager. A custom prefix has its own state directory and can be
-installed or purged independently.</p>
-<pre><code class="language-bash">sudo ze uninstall --dry-run
-sudo ze uninstall
+package manager (<code>sudo apt remove ze</code>, <code>sudo dnf remove ze</code>, or
+<code>brew uninstall ze</code>). On an appliance, version removal is refused and names
+<code>ze appliance push &lt;name&gt;</code>.</p>
+<pre><code class="language-bash">sudo ze uninstall all --dry-run
+sudo ze uninstall all --yes
 </code></pre>
 <p>Choose a matching alternative instead of the ordinary removal above when the
 installation uses another prefix or its state must also be removed:</p>
-<pre><code class="language-bash">sudo /opt/ze/bin/ze uninstall --prefix /opt/ze
+<pre><code class="language-bash">sudo /opt/ze/bin/ze uninstall all --prefix /opt/ze
 # Or, for the default prefix with all selected installation state removed:
-sudo ze uninstall --purge
+sudo ze uninstall all --purge
 </code></pre>
-<h3 id="flags_1">Flags</h3>
+<h3 id="flags-ze-uninstall-all">Flags (<code>ze uninstall all</code>)</h3>
 <table>
 <thead>
 <tr>
@@ -466,14 +621,13 @@ sudo ze uninstall --purge
 </tr>
 </tbody>
 </table>
-<p>Without <code>--yes</code>, uninstall shows what will be removed and asks for
+<p>Without <code>--yes</code>, <code>ze uninstall all</code> shows what will be removed and asks for
 confirmation before proceeding.</p>
-<p>The lower-level <code>ze uninstall systemd</code> and <code>ze uninstall local</code> commands remain
-available for manual installations. Use the service command first. Unlike the
-default removal, <code>ze uninstall systemd --purge</code> also removes the service account.
-<code>ze uninstall local --purge</code> also refuses to delete shared package-owned state,
-even when the selected standalone binary is absent. Ordinary local removal
-retains that state.</p>
+<p>The lower-level <code>ze uninstall systemd</code> and <code>ze uninstall local --purge</code> commands
+remain available for manual cleanup. Unlike <code>ze uninstall all</code>,
+<code>ze uninstall systemd --purge</code> also removes the <code>ze</code> user and group.
+<code>ze uninstall local --purge</code> refuses to delete shared package-owned state even
+when the standalone launcher is absent.</p>
 <p>To check the service status, use <code>systemctl status ze.service</code> directly.</p>
 <h2 id="installing-on-real-hardware-end-to-end">Installing on Real Hardware (End to End)</h2>
 <p>This bare-metal PXE walkthrough follows the same chain as
@@ -482,22 +636,22 @@ and initrd, write the disk, then log in over SSH. The reference sections below
 describe each piece.</p>
 <h3 id="1-build-the-disk-image">1. Build the disk image</h3>
 <p>Use the structured appliance builder (full reference:
-<a href="../appliance/">appliance guide</a>, "./ze-host appliance"):</p>
+<a href="../appliance/">appliance guide</a>, "./bin/ze-host appliance"):</p>
 <pre><code class="language-bash">./le build host-driver
 GOROOT="$(./le go stdpatch goroot)"
 export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
-./ze-host appliance init prod
+./bin/ze-host appliance init prod
 # For real hardware: set image.kernel-profile to "hardware" and
 # image.arch to match the target CPU in appliance.json before build.
 # The build runs under Ze's patched Go tree (see below).
-./ze-host appliance build prod
+./bin/ze-host appliance build prod
 </code></pre>
 <p>Run these build-host commands from the source checkout after installing Go and
-Git. <code>./ze-host</code> contains <code>appliance</code> and <code>install remote</code>; the normal <code>./ze</code>
+Git. <code>./bin/ze-host</code> contains <code>appliance</code> and <code>install remote</code>; the normal <code>./ze</code>
 launcher builds the daemon and does not contain the appliance builder. Keep the
 patched environment above for the remaining image-build steps.</p>
 <p>The image's ze compiles only against Ze's patched standard library, so
-<code>./ze-host appliance build</code> refuses unless its environment selects the patched
+<code>./bin/ze-host appliance build</code> refuses unless its environment selects the patched
 GOROOT: the line before it sets <code>GOROOT</code>, <code>GOTOOLCHAIN=local</code> and the tree's
 <code>bin</code> first on <code>PATH</code>. Why, and every other build route:
 <a href="https://github.com/ze-software/ze/blob/main/docs/contributing/patching-the-standard-library.md" target="_blank" rel="noopener">patching the standard library</a>.</p>
@@ -507,13 +661,13 @@ credentials, and a seed config baked into <code>/perm/ze/database.zefs</code>. M
 <h3 id="2-build-the-installer-kernel-and-initrd">2. Build the installer kernel and initrd</h3>
 <p>The target PXE-boots a kernel + initrd, <em>not</em> the disk image. Build both for the
 target architecture:</p>
-<pre><code class="language-bash">./ze-host appliance kernel prod                     # reads arch + profile from appliance.json
-./ze-host appliance initrd                          # build/initrd/initrd.img.gz (pure Go)
+<pre><code class="language-bash">./bin/ze-host appliance kernel prod                     # reads arch + profile from appliance.json
+./bin/ze-host appliance initrd                          # build/initrd/initrd.img.gz (pure Go)
 </code></pre>
 <p>Choose the profile and architecture through the native command:</p>
-<pre><code class="language-bash">./ze-host appliance kernel --profile hardware --arch amd64 prod
-./ze-host appliance kernel --profile hardware --arch arm64 prod
-./ze-host appliance initrd
+<pre><code class="language-bash">./bin/ze-host appliance kernel --profile hardware --arch amd64 prod
+./bin/ze-host appliance kernel --profile hardware --arch arm64 prod
+./bin/ze-host appliance initrd
 </code></pre>
 <p>The installer <code>PROFILE</code> selects added driver requests: <code>qemu</code> (default, virtio) or
 <code>hardware</code> (EFI stub, framebuffer, Intel/Realtek/Broadcom/Mellanox NICs,
@@ -525,7 +679,7 @@ physical and virtual drivers. Both builders start from Linux <code>defconfig</co
 profile fragment is not an exhaustive list of the drivers in the result.</p>
 <h3 id="3-start-the-provisioning-server">3. Start the provisioning server</h3>
 <p>On a ze device on the (isolated) provisioning network:</p>
-<pre><code class="language-bash">sudo ./ze-host install remote \
+<pre><code class="language-bash">sudo ./bin/ze-host install remote \
   --interface eth0 \
   --network 192.168.50.0/24 \
   --image ~/.config/ze/appliances/prod/ze-&lt;timestamp&gt;.img \
@@ -535,7 +689,7 @@ profile fragment is not an exhaustive list of the drivers in the result.</p>
   --ssh-password 'choose-a-strong-one'
 </code></pre>
 <p><code>--kernel</code> and <code>--initrd</code> copy the installer files to <code>build/pxe/boot/</code>.
-Stock iPXE binaries from <code>tools/ipxe-binaries/</code> are copied to
+Stock iPXE binaries from <code>third_party/ipxe/</code> are copied to
 <code>build/pxe/tftp/</code> if not already present. If the files are already
 staged from a previous run, omit <code>--kernel</code> and <code>--initrd</code>.</p>
 <p>This runs DHCP (with PXE options and iPXE chainloading), TFTP (bootloaders),
@@ -591,17 +745,17 @@ pass <code>ze.port=</code> in the iPXE cmdline.</li>
 reports a broken image, kernel, or initrd before hardware is touched.</li>
 </ul>
 <h2 id="appliance-iso-install">Appliance ISO Install</h2>
-<p>For appliances built with <code>./ze-host appliance build</code>, ISO media is an offline
+<p>For appliances built with <code>./bin/ze-host appliance build</code>, ISO media is an offline
 install transport for the gokrazy image. The image is gzip-compressed inside the
 ISO; the installer initrd decompresses it during installation. Create it with:</p>
 <pre><code class="language-bash">./le build host-driver
 GOROOT="$(./le go stdpatch goroot)" &amp;&amp; export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
-./ze-host appliance build prod                       # under the patched Go tree, see "Build the disk image"
-./ze-host appliance kernel --profile hardware prod   # download or build installer kernel (reads arch from config)
-./ze-host appliance initrd                           # download or build installer initrd
-./ze-host appliance iso prod
+./bin/ze-host appliance build prod                       # under the patched Go tree, see "Build the disk image"
+./bin/ze-host appliance kernel --profile hardware prod   # download or build installer kernel (reads arch from config)
+./bin/ze-host appliance initrd                           # download or build installer initrd
+./bin/ze-host appliance iso prod
 </code></pre>
-<p>Use <code>./ze-host appliance iso --check prod</code> to check the named appliance's prerequisites
+<p>Use <code>./bin/ze-host appliance iso --check prod</code> to check the named appliance's prerequisites
 before building. This checks the GRUB EFI modules for its target architecture,
 as well as the executable, kernel, initrd and xorriso. Omitting the name checks
 the host architecture. On Debian or Ubuntu, install <code>grub-efi-amd64-bin</code> for
@@ -618,8 +772,8 @@ media before booting the written disk.</p>
 in the named appliance's config first. The kernel version is single-sourced in
 <code>internal/appliance/kernel.version</code>; <code>--version</code> only overrides it and must be a
 kernel &gt;= 7:</p>
-<pre><code class="language-bash">./ze-host appliance kernel --profile hardware --arch arm64 prod
-./ze-host appliance iso --kernel build/kernel/Image prod
+<pre><code class="language-bash">./bin/ze-host appliance kernel --profile hardware --arch arm64 prod
+./bin/ze-host appliance iso --kernel build/kernel/Image prod
 </code></pre>
 <p>The ISO installer decompresses and writes the embedded image to the target disk.
 Unlike PXE provisioning, it does not download <code>/install/database.zefs</code> or write a
@@ -634,26 +788,26 @@ specific kernel path.</p>
 whole-disk target. The initrd rejects ambiguous implicit disk selection in ISO
 mode, excludes the ISO source media from target candidates, and requires a
 builder-generated media id match before it trusts a mounted installer volume.</p>
-<pre><code class="language-bash">./ze-host appliance iso --target /dev/vda prod
+<pre><code class="language-bash">./bin/ze-host appliance iso --target /dev/vda prod
 </code></pre>
 <p>The generated ISO includes the installer kernel, initrd, the selected image,
 its checksum, and metadata. It contains the full provisioned appliance image, so
 handle it like the <code>.img</code> artifact.</p>
 <p><strong>USB write method:</strong> the ISO can be written with <code>dd</code>, Etcher, or Rufus in DD
 mode. Ventoy is also supported when the installer kernel includes loop device
-and FAT/exFAT filesystem support (the <code>hardware</code> kernel profile has this). The
-initrd detects the ISO file on the Ventoy data partition, loop-mounts it, and
-proceeds with the installation. When using the <code>qemu</code> kernel profile, Ventoy
-is not supported.</p>
+and FAT, exFAT, or ext4 filesystem support. The <code>hardware</code> kernel profile has
+this, and the kernel ext4 driver also mounts ext2 and ext3. The initrd detects
+the ISO file on the Ventoy data partition, loop-mounts it, and proceeds with
+the installation. When using the <code>qemu</code> kernel profile, Ventoy is not supported.</p>
 <p>ISO installs power off after the disk write so the removable installer media can
 be removed before the next boot. They do not auto-reboot while the ISO is still
 present.</p>
 <h2 id="remote-provisioning-pxe">Remote Provisioning (PXE)</h2>
-<p><code>./ze-host install remote</code> is a one-command provisioning server that PXE-boots
+<p><code>./bin/ze-host install remote</code> is a one-command provisioning server that PXE-boots
 target machines with a gokrazy image containing ze.</p>
 <blockquote>
 <p><strong>Warning: the provisioning network MUST be isolated.</strong> Run
-<code>./ze-host install remote</code> only on a dedicated segment with no other DHCP server. On a shared
+<code>./bin/ze-host install remote</code> only on a dedicated segment with no other DHCP server. On a shared
 network a foreign DHCP server (for example a corporate one) can win the
 boot-time race and hand the target a lease with no route back to <code>ze.server</code>;
 the installer then probes an unreachable server until <code>ze.wait</code> expires and
@@ -664,7 +818,7 @@ the same L2 segment is unsupported and can still break provisioning.</p>
 </blockquote>
 <h3 id="how-it-works">How It Works</h3>
 <ol>
-<li>The operator runs <code>sudo ./ze-host install remote</code> on a Linux provisioning
+<li>The operator runs <code>sudo ./bin/ze-host install remote</code> on a Linux provisioning
 host connected to the provisioning network.</li>
 <li>Ze generates a config enabling DHCP (with PXE extensions), TFTP, and
 an HTTP image server, then forks itself (<code>ze -</code>) with the config piped
@@ -678,7 +832,7 @@ enables DHCP client on each ethernet NIC, and starts SSH for operator
 access.</li>
 </ol>
 <h3 id="quick-start_1">Quick Start</h3>
-<pre><code class="language-bash">sudo ./ze-host install remote \
+<pre><code class="language-bash">sudo ./bin/ze-host install remote \
   --interface eth0 \
   --network 192.168.1.0/24 \
   --image /path/to/gokrazy.img \
@@ -717,7 +871,7 @@ If the interface has no IPv4 address, the address from <code>--network</code> is
 added via netlink and removed on exit (if <code>--network</code> is a network
 address like <code>192.168.1.0/24</code>, the first host <code>192.168.1.1</code> is used).
 Use <code>--address</code> to override.</p>
-<h3 id="flags_2">Flags</h3>
+<h3 id="flags_1">Flags</h3>
 <table>
 <thead>
 <tr>
@@ -849,19 +1003,19 @@ and <code>ze.port</code> (when not 80). A static <code>boot.ipxe</code> file in 
 takes precedence over dynamic generation for operator customization.</p>
 <p>Bootfiles are served from <code>build/pxe/tftp/</code> via TFTP.
 The installer kernel and initrd are served from <code>build/pxe/boot/</code>
-via HTTP. Stock iPXE binaries are bundled in <code>tools/ipxe-binaries/</code> and
-staged automatically by <code>./ze-host install remote</code>.</p>
+via HTTP. Stock iPXE binaries are bundled in <code>third_party/ipxe/</code> and
+staged automatically by <code>./bin/ze-host install remote</code>.</p>
 <p>The default <code>--pxe-dir build/pxe</code> is relative to the working directory. Run
-<code>./ze-host install remote</code> from the repository root, or pass an absolute
+<code>./bin/ze-host install remote</code> from the repository root, or pass an absolute
 <code>--pxe-dir</code>. The command stages bundled iPXE files and the explicit
 <code>--kernel</code> and <code>--initrd</code> artifacts under that root.</p>
 <h3 id="ssh-credentials">SSH Credentials</h3>
 <p>The <code>--ssh-password</code> is bcrypt-hashed (cost 10) before being embedded
 in the generated config as <code>ssh-password-hash</code>. The plaintext password
 is never written to disk or config. It is visible in the process listing
-(<code>ps aux</code>) while <code>./ze-host install remote</code> is running.</p>
+(<code>ps aux</code>) while <code>./bin/ze-host install remote</code> is running.</p>
 <h3 id="generated-config">Generated Config</h3>
-<p><code>./ze-host install remote</code> generates a standard ze config in brace format and
+<p><code>./bin/ze-host install remote</code> generates a standard ze config in brace format and
 pipes it to a child <code>ze</code> process. The generated config enables three
 plugins:</p>
 <ul>
@@ -872,7 +1026,7 @@ plugins:</p>
 <p>The same provisioning setup can be achieved by writing the config
 manually and running <code>ze &lt;config-file&gt;</code>.</p>
 <h3 id="watching-provisioning-activity">Watching Provisioning Activity</h3>
-<p><code>./ze-host install remote</code> runs the install servers at <code>info</code> log level by default, so the
+<p><code>./bin/ze-host install remote</code> runs the install servers at <code>info</code> log level by default, so the
 terminal shows the live boot sequence with no extra flags:</p>
 <ul>
 <li><strong>dhcpserver</strong> logs each lease: <code>dhcpserver: lease request=DISCOVER reply=OFFER mac=… ip=… bootfile=…</code></li>
@@ -890,7 +1044,7 @@ network) and the install did not complete.</p>
 <h3 id="confirming-which-image-is-installed">Confirming Which Image Is Installed</h3>
 <p>A failed PXE install never writes the disk, so the target reboots into whatever was on
 it before (for example a previous ISO install) and can look unchanged. To confirm the
-build actually running, <code>./ze-host appliance build</code> bakes a manifest into the image at
+build actually running, <code>./bin/ze-host appliance build</code> bakes a manifest into the image at
 <code>/perm/ze/build.json</code>, which <code>ze version</code> reports:</p>
 <pre><code>ze 26.06.17 (built …)
   …
@@ -911,11 +1065,11 @@ interface auto-configuration uses netlink sockets)</li>
 <li>Disk image at the path specified by <code>--image</code></li>
 <li>Installer kernel and initrd: pass <code>--kernel</code> and <code>--initrd</code> on first run,
 or pre-stage files in <code>build/pxe/boot/</code></li>
-<li>iPXE binaries: bundled in <code>tools/ipxe-binaries/</code>, auto-staged to
+<li>iPXE binaries: bundled in <code>third_party/ipxe/</code>, auto-staged to
 <code>build/pxe/tftp/</code> if not present</li>
 </ul>
 <h3 id="shutdown">Shutdown</h3>
-<p>SIGTERM or SIGINT sent to <code>./ze-host install remote</code> is forwarded to the child
+<p>SIGTERM or SIGINT sent to <code>./bin/ze-host install remote</code> is forwarded to the child
 ze process. The child shuts down cleanly (closes listeners, drains
 connections). Closing the parent also sends EOF on the stdin pipe,
 which ze treats as a shutdown signal.</p>
@@ -934,7 +1088,7 @@ reachable.</li>
 </ol>
 <h3 id="operator-workflow">Operator Workflow</h3>
 <ol>
-<li>SSH into the device using the credentials pre-provisioned by <code>./ze-host install remote</code>.</li>
+<li>SSH into the device using the credentials pre-provisioned by <code>./bin/ze-host install remote</code>.</li>
 <li>Configure ze via the CLI (<code>ze config edit</code>, then commit).</li>
 <li>The committed config replaces the bootstrap config. On the next restart,
 ze starts in normal mode.</li>
@@ -983,7 +1137,7 @@ the installer media before the next boot.</li>
 <h3 id="building-the-initrd">Building the Initrd</h3>
 <p>Prerequisites: the Go toolchain only. The initrd is built in pure Go, so no
 <code>busybox</code>, <code>cpio</code>, or <code>gzip</code> host tools are required.</p>
-<pre><code class="language-bash">./ze-host appliance initrd
+<pre><code class="language-bash">./bin/ze-host appliance initrd
 </code></pre>
 <p>This cross-compiles <code>cmd/ze-installer</code> for the target architecture and packs the
 single static binary into <code>build/initrd/initrd.img.gz</code> (the <code>/init</code> entry of a
@@ -1083,7 +1237,7 @@ installer output. The generated <code>boot.ipxe</code> also selects the console 
 client architecture via iPXE's <code>${buildarch}</code>: x86 clients get <code>console=tty0 console=ttyS0</code>, while arm64 also keeps <code>console=ttyAMA0</code> (the ARM PL011 UART,
 which never registers on x86 and can dead-end <code>/dev/console</code> if left on an x86
 cmdline).
-Existing <code>./ze-host install remote</code> deployments need no <code>ze.source</code> change because the
+Existing <code>./bin/ze-host install remote</code> deployments need no <code>ze.source</code> change because the
 default source is <code>http</code>.</p>
 <p>The installer selects a non-removable block device via sysfs. Virtual devices
 (loop, ram, dm, zram, md), optical drives (sr), floppies (fd), and firmware/CFI
@@ -1177,14 +1331,14 @@ the right kernel is site-specific.</p>
 autoconfiguration, SCSI, ext4, initramfs, devtmpfs and serial console. The build
 starts with Linux <code>defconfig</code>, so this table does not enumerate every driver in
 the result. These installer profiles do not select a smaller runtime kernel.</p>
-<pre><code class="language-bash">./ze-host appliance kernel prod
-./ze-host appliance kernel --profile hardware --arch amd64
-./ze-host appliance kernel --builder qemu --arch arm64 prod
+<pre><code class="language-bash">./bin/ze-host appliance kernel prod
+./bin/ze-host appliance kernel --profile hardware --arch amd64
+./bin/ze-host appliance kernel --builder qemu --arch arm64 prod
 </code></pre>
 <p>Set <code>image.kernel-profile</code> to <code>"hardware"</code> in <code>appliance.json</code> so
-<code>./ze-host appliance kernel &lt;name&gt;</code> picks it up automatically. The CLI selects Docker
+<code>./bin/ze-host appliance kernel &lt;name&gt;</code> picks it up automatically. The CLI selects Docker
 first, then the shared QEMU backend, unless <code>--builder</code> forces one path.</p>
-<p><code>./ze-host appliance kernel</code> resolves the open profile registry in Go and passes the
+<p><code>./bin/ze-host appliance kernel</code> resolves the open profile registry in Go and passes the
 fragments to <code>internal/appliance/kernelbuilder</code>. The worker merges and checks
 the config, then rejects any required symbol that is not built in. Docker and
 QEMU are native backends of the same Go driver. Output is cached by target,
@@ -1215,7 +1369,7 @@ restart with an interrupted import.</p>
 <pre><code class="language-bash">ZE_INSTALL_KERNEL=$PWD/build/kernel/Image ./le --name storage-proof test qemu installer
 </code></pre>
 <p><code>./le test qemu installer-iso</code> exercises the ISO transport. It creates an ISO
-through <code>./ze-host appliance iso</code>, boots it, verifies the embedded image is written
+through <code>./bin/ze-host appliance iso</code>, boots it, verifies the embedded image is written
 without the PXE-only branch, checks safe poweroff and the GPT layout, then logs
 in with the embedded ZeFS credentials.</p>
 <pre><code class="language-bash">ZE_INSTALL_KERNEL=$PWD/build/kernel/Image ./le test qemu installer-iso
@@ -1283,7 +1437,7 @@ default installer kernel.</p>
 only the first guest connection, which stalls the installer's second and third
 downloads (image, zefs); the gateway handles the sequential connections the
 installer makes. This is only a test-harness concern; real PXE installs use a
-real network and <code>./ze-host install remote</code> on port 80.</p>
+real network and <code>./bin/ze-host install remote</code> on port 80.</p>
 </div>
 </div>
             </section>
@@ -1333,7 +1487,7 @@ real network and <code>./ze-host install remote</code> on port 80.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

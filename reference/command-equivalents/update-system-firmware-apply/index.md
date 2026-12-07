@@ -1,6 +1,6 @@
 # `update system firmware apply`
 
-Full upgrade\: download\, verify\, stage\, and restart\.
+Run full upgrade or report package\-manager upgrade ownership\.
 
 ## Ze command
 
@@ -21,7 +21,7 @@ Full upgrade\: download\, verify\, stage\, and restart\.
 - Command pipes: none
 - Pipe aliases: none
 
-Runs the complete update cycle in one command\. Only available on platforms where Ze owns the update lifecycle \(e\.g\. gokrazy\)\. The box will reboot into the new version\.
+Runs the complete update cycle in one command on platforms where Ze owns the update lifecycle \(direct Linux installs and gokrazy\)\. On DEB\, RPM\, and Homebrew installs\, package\-manager ownership applies\: in\-place binary mutations are refused and the host package\-manager upgrade command is returned\.
 
 ## Arguments
 

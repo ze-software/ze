@@ -82,7 +82,7 @@
 <li><a href="#ip-in-ip-gre-and-ipv6-transition-tunnels">IP-in-IP, GRE, and IPv6 transition tunnels</a></li>
 </ol></details></nav><div class="doc-body">
 <p>Every row below is declared by the RFC's own summary, in the <code>## Meta</code> table of <code>standards/rfc/short/&lt;stem&gt;.md</code>. A row belongs here only when current docs, source code, tests, or learned closure notes tie the RFC to a Ze feature, and a summary that ties to none writes <code>| Support | - |</code> instead.</p>
-<p>The per-requirement detail behind each row is published at <code>/quality/rfc-compliance/&lt;stem&gt;/</code>, one page for every summary under <code>standards/rfc/short/</code>, naming each requirement, the tests bound to it, the audit verdict a reader recorded, and every gap and untested MUST under its own requirement id. The 24 of 247 summaries (9.7%) with no row on this page are published there too, and the index at <code>/quality/rfc-compliance/</code> links all of them.</p>
+<p>The per-requirement detail behind each row is published at <code>/quality/rfc-compliance/&lt;stem&gt;/</code>, one page for every summary under <code>standards/rfc/short/</code>, naming each requirement, the tests bound to it, the audit verdict a reader recorded, and every gap and untested MUST under its own requirement id. The 23 of 248 summaries (9.3%) with no row on this page are published there too, and the index at <code>/quality/rfc-compliance/</code> links all of them.</p>
 <p><strong>Area</strong> is the one cell an author writes, a classification. Every other cell is derived, and no author can change it:</p>
 <ul>
 <li><strong>Proof</strong> is <code>N of M MUST proven</code>: of the M MUST-level requirements the summary gates, the N whose tests a recorded break still verifies (<code>standards/rfc/discrimination/&lt;stem&gt;/&lt;requirement-id&gt;.json</code>), counting a requirement a layer under Ze performs once its recorded break proves the state Ze installs for that layer (OS verified). A tag with no verifying record, and a record that escapes the break (<code>no-break</code>, <code>kernel-producer</code>), prove nothing here. An RFC whose requirement list has not been walked against the RFC's own text (no valid <code>standards/rfc/extraction/&lt;stem&gt;.json</code>) reads <code>not walked</code> and publishes no number, because its list bounds nothing. A walked RFC gating no MUST-level requirement reads <code>no MUST rows</code>.</li>
@@ -487,13 +487,13 @@
 <td>Looking Glass command set API</td>
 <td>18 of 18 MUST proven</td>
 <td>unit 18</td>
-<td>RFC8522-2.3.3-3</td>
+<td>-</td>
 </tr>
 <tr>
 <td>RFC 7854</td>
 <td>BMP v3</td>
 <td>39 of 39 MUST proven</td>
-<td>unit 39</td>
+<td>functional 1, unit 38</td>
 <td>-</td>
 </tr>
 <tr>
@@ -546,10 +546,17 @@
 <td>-</td>
 </tr>
 <tr>
+<td>RFC 8326</td>
+<td>Graceful BGP Session Shutdown</td>
+<td class="cell-no">✕</td>
+<td>-</td>
+<td>RFC8326-4-1, RFC8326-x-1</td>
+</tr>
+<tr>
 <td>RFC 4724</td>
 <td>Graceful Restart</td>
 <td>26 of 26 MUST proven</td>
-<td>interop 1, unit 25</td>
+<td>interop 1, functional 1, unit 24</td>
 <td>-</td>
 </tr>
 <tr>
@@ -905,8 +912,8 @@
 <tr>
 <td>RFC 7534</td>
 <td>AS112 operations</td>
-<td>2 of 2 MUST proven</td>
-<td>unit 2</td>
+<td>1 of 1 MUST proven</td>
+<td>unit 1</td>
 <td>-</td>
 </tr>
 <tr>
@@ -919,9 +926,9 @@
 <tr>
 <td>RFC 7871</td>
 <td>EDNS0 Client Subnet</td>
-<td>12 of 38 MUST proven</td>
-<td>unit 12</td>
-<td>RFC7871-11.1-2, RFC7871-11.3-4, RFC7871-12.1-3, RFC7871-6-1, RFC7871-6-2, RFC7871-7.1.1-2, RFC7871-7.1.1-3, RFC7871-7.1.1-4, RFC7871-7.1.1-7, RFC7871-7.1.2-2, RFC7871-7.1.2-3, RFC7871-7.1.2-5, RFC7871-7.1.3-1, RFC7871-7.1.3-2, RFC7871-7.1.3-3, RFC7871-7.2.2-5, RFC7871-7.2.2-6, RFC7871-7.3-3, RFC7871-7.3-6, RFC7871-7.3.1-1, RFC7871-7.3.1-3, RFC7871-7.3.1-4, RFC7871-7.3.2-1, RFC7871-7.3.2-4, RFC7871-7.5-1, RFC7871-9-1</td>
+<td>11 of 38 MUST proven</td>
+<td>unit 11</td>
+<td>RFC7871-11.1-2, RFC7871-11.2-1, RFC7871-11.3-4, RFC7871-12.1-3, RFC7871-6-1, RFC7871-6-2, RFC7871-7.1.1-2, RFC7871-7.1.1-3, RFC7871-7.1.1-4, RFC7871-7.1.1-7, RFC7871-7.1.2-2, RFC7871-7.1.2-3, RFC7871-7.1.2-5, RFC7871-7.1.3-1, RFC7871-7.1.3-2, RFC7871-7.1.3-3, RFC7871-7.2.2-5, RFC7871-7.2.2-6, RFC7871-7.3-3, RFC7871-7.3-6, RFC7871-7.3.1-1, RFC7871-7.3.1-3, RFC7871-7.3.1-4, RFC7871-7.3.2-1, RFC7871-7.3.2-4, RFC7871-7.5-1, RFC7871-9-1</td>
 </tr>
 <tr>
 <td>RFC 5625</td>
@@ -992,6 +999,12 @@
 <td>ASPA path verification</td>
 <td>9 of 10 MUST proven</td>
 <td>DRAFT-IETF-SIDROPS-ASPA-VERIFICATION-5.1-2</td>
+</tr>
+<tr>
+<td>draft-simpson-idr-flowspec-redirect-02</td>
+<td>BGP FlowSpec redirect/mirror to IP next-hop (0x0800)</td>
+<td>2 of 3 MUST proven</td>
+<td>DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1</td>
 </tr>
 <tr>
 <td>draft-ietf-idr-bgp-bfd-strict-mode</td>
@@ -1366,9 +1379,9 @@
 <tr>
 <td>openconfig-gnmi-authentication</td>
 <td>gNMI target authentication and transport encryption</td>
-<td>0 of 20 MUST proven</td>
-<td>-</td>
-<td>OPENCONFIG-GNMI-AUTHENTICATION-x-13, OPENCONFIG-GNMI-AUTHENTICATION-x-14, OPENCONFIG-GNMI-AUTHENTICATION-x-15, OPENCONFIG-GNMI-AUTHENTICATION-x-16, OPENCONFIG-GNMI-AUTHENTICATION-x-17, OPENCONFIG-GNMI-AUTHENTICATION-x-18, OPENCONFIG-GNMI-AUTHENTICATION-x-19, OPENCONFIG-GNMI-AUTHENTICATION-x-20, OPENCONFIG-GNMI-AUTHENTICATION-x-23, OPENCONFIG-GNMI-AUTHENTICATION-x-3, OPENCONFIG-GNMI-AUTHENTICATION-x-4, OPENCONFIG-GNMI-AUTHENTICATION-x-5</td>
+<td>15 of 20 MUST proven</td>
+<td>unit 15</td>
+<td>OPENCONFIG-GNMI-AUTHENTICATION-x-13, OPENCONFIG-GNMI-AUTHENTICATION-x-14, OPENCONFIG-GNMI-AUTHENTICATION-x-15, OPENCONFIG-GNMI-AUTHENTICATION-x-16, OPENCONFIG-GNMI-AUTHENTICATION-x-3</td>
 </tr>
 <tr>
 <td>RFC 5905</td>
@@ -1379,24 +1392,24 @@
 </tr>
 <tr>
 <td>RFC 6585</td>
-<td>HTTP status codes 429 and 431: the looking glass request-rate limit, the web UI monitor controls and the Go net/http header limit</td>
-<td>0 of 4 MUST proven</td>
-<td>-</td>
-<td>RFC6585-3-1, RFC6585-4-1, RFC6585-5-1, RFC6585-6-1</td>
+<td>HTTP status codes 429 and 431: the looking glass refused-login limit, the web UI monitor controls and the Go net/http header limit</td>
+<td>1 of 4 MUST proven</td>
+<td>unit 1</td>
+<td>RFC6585-3-1, RFC6585-5-1, RFC6585-6-1</td>
 </tr>
 <tr>
 <td>RFC 7235</td>
 <td>HTTP authentication challenges: web UI, REST API, looking glass, MCP and the metrics exporter</td>
-<td>0 of 7 MUST proven</td>
+<td>3 of 7 MUST proven</td>
+<td>unit 3</td>
 <td>-</td>
-<td>RFC7235-3.1-1</td>
 </tr>
 <tr>
 <td>RFC 7617</td>
 <td>HTTP Basic authentication: config archive uploads and the metrics exporter</td>
-<td>0 of 6 MUST proven</td>
+<td>6 of 6 MUST proven</td>
+<td>functional 2, unit 4</td>
 <td>-</td>
-<td>RFC7617-2-4, RFC7617-2-5</td>
 </tr>
 </tbody>
 </table>
@@ -2070,7 +2083,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 17:35 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

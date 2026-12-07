@@ -10,11 +10,11 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tested both ways | 0 | of 20 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 0 | of 20 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| Tested both ways | 13 | of 20 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
+| One polarity plus reason | 2 | of 20 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 20 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 20 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 0 | 0 of 0 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 28 | 28 of 28 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -22,7 +22,7 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Declared gap or no test | 20 | of 20 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
+| Declared gap or no test | 5 | of 20 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 
 ### Neutral
 
@@ -73,56 +73,56 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Requirements | 24 |
 | Mandatory requirements (MUST level) | 20 |
 | Not applicable, so out of scope | 0 |
-| Declared gaps | 12 |
+| Declared gaps | 5 |
 | Declared gaps a test demonstrates | 0 |
-| Mandatory requirements with no test and no annotation | 8 |
+| Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 0 |
-| Tests linked to requirements | 0 |
+| Test tags | 28 |
+| Tests linked to requirements | 28 |
 | Recorded audit verdicts | 0 |
-| Fault test records | 0 |
+| Fault test records | 28 |
 | Summary | `standards/rfc/short/openconfig-gnmi-authentication.md` |
 | Requirement table | `standards/rfc/requirements/openconfig-gnmi-authentication.md` |
 | RFC text | `standards/rfc/full/openconfig-gnmi-authentication.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: The authentication and encryption contract a gNMI target obeys, and Ze's gNMI server (internal/component/gnmi) is a gNMI target. The text has no numbered sections and states its obligations in lowercase prose and imperative requirement bullets, so every row anchors to `x` and the sign-off is a prose walk. Every MUST-level row is classified. Server TLS material (OPENCONFIG-GNMI-AUTHENTICATION-x-2), the single gNMI service (x-6), gRPC authentication (x-8), TLS 1.2 on the channel (x-9, x-10), no clear-text fallback (x-12), stream-level rather than per-message authentication (x-21) and telemetry on an authenticated channel (x-22) are met on the default configuration and carry no tagged test yet. The username and password and AAA rows (x-3, x-4, x-5, x-17, x-18, x-19, x-20, x-23) are gaps owned by plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; the client certificate and bundle rows (x-13, x-14, x-15, x-16) are gaps owned by plan/post-release/features/spec-mgmt-mtls-client-certificate.md.
+Included in automatic checks: The authentication and encryption contract a gNMI target obeys, and Ze's gNMI server (internal/component/gnmi) is a gNMI target. The text has no numbered sections and states its obligations in lowercase prose and imperative requirement bullets, so every row anchors to `x` and the sign-off is a prose walk. Every MUST-level row is classified. Server TLS material (OPENCONFIG-GNMI-AUTHENTICATION-x-2), the single gNMI service (x-6), gRPC authentication (x-8), TLS 1.2 on the channel (x-9, x-10), no clear-text fallback (x-12), stream-level rather than per-message authentication (x-21) and telemetry on an authenticated channel (x-22) are met on the default configuration with tagged tests in `internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go`. The username and password and AAA rows (x-4, x-5, x-17, x-18, x-19, x-20, x-23) are implemented in default `auth-mode user` with tagged tests in `internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go`; the mutual TLS client certificate and bundle rows (the client certificate half of x-3, and x-13, x-14, x-15, x-16) remain gaps owned by plan/post-release/features/spec-mgmt-mtls-client-certificate.md.
 
 ## Published support status
 
 **Area:** gNMI target authentication and transport encryption
 
-**Test verification:** 0 of 20 MUST proven
+**Test verification:** 15 of 20 MUST proven
 
-**Evidence:** -
+**Evidence:** unit 15
 
-**Unmet:** OPENCONFIG-GNMI-AUTHENTICATION-x-13, OPENCONFIG-GNMI-AUTHENTICATION-x-14, OPENCONFIG-GNMI-AUTHENTICATION-x-15, OPENCONFIG-GNMI-AUTHENTICATION-x-16, OPENCONFIG-GNMI-AUTHENTICATION-x-17, OPENCONFIG-GNMI-AUTHENTICATION-x-18, OPENCONFIG-GNMI-AUTHENTICATION-x-19, OPENCONFIG-GNMI-AUTHENTICATION-x-20, OPENCONFIG-GNMI-AUTHENTICATION-x-23, OPENCONFIG-GNMI-AUTHENTICATION-x-3, OPENCONFIG-GNMI-AUTHENTICATION-x-4, OPENCONFIG-GNMI-AUTHENTICATION-x-5
+**Unmet:** OPENCONFIG-GNMI-AUTHENTICATION-x-13, OPENCONFIG-GNMI-AUTHENTICATION-x-14, OPENCONFIG-GNMI-AUTHENTICATION-x-15, OPENCONFIG-GNMI-AUTHENTICATION-x-16, OPENCONFIG-GNMI-AUTHENTICATION-x-3
 
 
 ## Coverage
 
 | Bucket | Count | What it counts |
 |---|---|---|
-| Positive and negative tests | 0 | one part of the mandatory requirements |
-| Annotated (including scoped evidence) | 12 | one part of the mandatory requirements |
+| Positive and negative tests | 13 | one part of the mandatory requirements |
+| Annotated (including scoped evidence) | 7 | one part of the mandatory requirements |
 | Only a positive or negative test | 0 | one part of the mandatory requirements |
-| No test and no annotation | 8 | one part of the mandatory requirements |
+| No test and no annotation | 0 | one part of the mandatory requirements |
 | Partial test coverage (subset of annotated; zero whole-requirement credit) | 0 | also counted in one of the groups above |
 | Evidence that runs nightly only | 0 | also counted in one of the groups above |
 | Derived from other rows | 1 | excluded from the total: each summarizes the status of other requirements, which are already counted above |
 | **Mandatory requirements (MUST level)** | **20** | every mandatory requirement appears in exactly one group above |
 
-**Annotated (including scoped evidence) (12):** [`OPENCONFIG-GNMI-AUTHENTICATION-x-3`](#openconfig-gnmi-authentication-x-3), [`OPENCONFIG-GNMI-AUTHENTICATION-x-4`](#openconfig-gnmi-authentication-x-4), [`OPENCONFIG-GNMI-AUTHENTICATION-x-5`](#openconfig-gnmi-authentication-x-5), [`OPENCONFIG-GNMI-AUTHENTICATION-x-13`](#openconfig-gnmi-authentication-x-13), [`OPENCONFIG-GNMI-AUTHENTICATION-x-14`](#openconfig-gnmi-authentication-x-14), [`OPENCONFIG-GNMI-AUTHENTICATION-x-15`](#openconfig-gnmi-authentication-x-15), [`OPENCONFIG-GNMI-AUTHENTICATION-x-16`](#openconfig-gnmi-authentication-x-16), [`OPENCONFIG-GNMI-AUTHENTICATION-x-17`](#openconfig-gnmi-authentication-x-17), [`OPENCONFIG-GNMI-AUTHENTICATION-x-18`](#openconfig-gnmi-authentication-x-18), [`OPENCONFIG-GNMI-AUTHENTICATION-x-19`](#openconfig-gnmi-authentication-x-19), [`OPENCONFIG-GNMI-AUTHENTICATION-x-20`](#openconfig-gnmi-authentication-x-20), [`OPENCONFIG-GNMI-AUTHENTICATION-x-23`](#openconfig-gnmi-authentication-x-23)
+**Positive and negative tests (13):** [`OPENCONFIG-GNMI-AUTHENTICATION-x-2`](#openconfig-gnmi-authentication-x-2), [`OPENCONFIG-GNMI-AUTHENTICATION-x-4`](#openconfig-gnmi-authentication-x-4), [`OPENCONFIG-GNMI-AUTHENTICATION-x-5`](#openconfig-gnmi-authentication-x-5), [`OPENCONFIG-GNMI-AUTHENTICATION-x-8`](#openconfig-gnmi-authentication-x-8), [`OPENCONFIG-GNMI-AUTHENTICATION-x-9`](#openconfig-gnmi-authentication-x-9), [`OPENCONFIG-GNMI-AUTHENTICATION-x-10`](#openconfig-gnmi-authentication-x-10), [`OPENCONFIG-GNMI-AUTHENTICATION-x-12`](#openconfig-gnmi-authentication-x-12), [`OPENCONFIG-GNMI-AUTHENTICATION-x-17`](#openconfig-gnmi-authentication-x-17), [`OPENCONFIG-GNMI-AUTHENTICATION-x-18`](#openconfig-gnmi-authentication-x-18), [`OPENCONFIG-GNMI-AUTHENTICATION-x-19`](#openconfig-gnmi-authentication-x-19), [`OPENCONFIG-GNMI-AUTHENTICATION-x-20`](#openconfig-gnmi-authentication-x-20), [`OPENCONFIG-GNMI-AUTHENTICATION-x-22`](#openconfig-gnmi-authentication-x-22), [`OPENCONFIG-GNMI-AUTHENTICATION-x-23`](#openconfig-gnmi-authentication-x-23)
 
-**No test and no annotation (8):** [`OPENCONFIG-GNMI-AUTHENTICATION-x-2`](#openconfig-gnmi-authentication-x-2), [`OPENCONFIG-GNMI-AUTHENTICATION-x-6`](#openconfig-gnmi-authentication-x-6), [`OPENCONFIG-GNMI-AUTHENTICATION-x-8`](#openconfig-gnmi-authentication-x-8), [`OPENCONFIG-GNMI-AUTHENTICATION-x-9`](#openconfig-gnmi-authentication-x-9), [`OPENCONFIG-GNMI-AUTHENTICATION-x-10`](#openconfig-gnmi-authentication-x-10), [`OPENCONFIG-GNMI-AUTHENTICATION-x-12`](#openconfig-gnmi-authentication-x-12), [`OPENCONFIG-GNMI-AUTHENTICATION-x-21`](#openconfig-gnmi-authentication-x-21), [`OPENCONFIG-GNMI-AUTHENTICATION-x-22`](#openconfig-gnmi-authentication-x-22)
+**Annotated (including scoped evidence) (7):** [`OPENCONFIG-GNMI-AUTHENTICATION-x-3`](#openconfig-gnmi-authentication-x-3), [`OPENCONFIG-GNMI-AUTHENTICATION-x-6`](#openconfig-gnmi-authentication-x-6), [`OPENCONFIG-GNMI-AUTHENTICATION-x-13`](#openconfig-gnmi-authentication-x-13), [`OPENCONFIG-GNMI-AUTHENTICATION-x-14`](#openconfig-gnmi-authentication-x-14), [`OPENCONFIG-GNMI-AUTHENTICATION-x-15`](#openconfig-gnmi-authentication-x-15), [`OPENCONFIG-GNMI-AUTHENTICATION-x-16`](#openconfig-gnmi-authentication-x-16), [`OPENCONFIG-GNMI-AUTHENTICATION-x-21`](#openconfig-gnmi-authentication-x-21)
 
 **Derived from other rows (1):** [`OPENCONFIG-GNMI-AUTHENTICATION-x-1`](#openconfig-gnmi-authentication-x-1)
 
 ## Figures
 
-- **MUST bar**: Not assessed 8, Not built 12
-- **Overview bar**: Not assessed 11, Not built 12
+- **MUST bar**: Ze verified 15, Not built 5
+- **Overview bar**: Ze MUST verified 15, Not assessed 3, Not built 5
 
 | Figure | Rows |
 |---|---|
@@ -131,13 +131,13 @@ Included in automatic checks: The authentication and encryption contract a gNMI 
 | Mandatory requirements complete | not complete |
 | MUST rows | 20 |
 | MUST rows kept (the MUST bar) | 20 |
-| Ze verified | 0 |
+| Ze verified | 15 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
-| Not assessed | 8 |
-| Not built | 12 |
+| Not assessed | 0 |
+| Not built | 5 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -163,27 +163,27 @@ Source: [data/rfc/openconfig-gnmi-authentication.json](../../../data/rfc/opencon
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-1` | Network devices managed by the gRPC Network Management Interface ([gNMI](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)) must support secure bidirectional communication over a [gRPC](http://www.grpc.io/) channel, along with standard authorization and accounting of all management operations. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{rollup}:** OPENCONFIG-GNMI-AUTHENTICATION-x-9, OPENCONFIG-GNMI-AUTHENTICATION-x-10, OPENCONFIG-GNMI-AUTHENTICATION-x-12, OPENCONFIG-GNMI-AUTHENTICATION-x-18, OPENCONFIG-GNMI-AUTHENTICATION-x-19; the Background sentence states the aim the Encryption and Credentials rows make concrete, so it asserts nothing of its own. **derived:** gap: OPENCONFIG-GNMI-AUTHENTICATION-x-18 is annotated {gap} |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-2` | Allow installation of an X.509 PEM certificate and private key to enable server authentication for the TLS connection. | MUST | x | **positive:** no positive test. **negative:** no negative test |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-3` | Verify that certificates are valid on both sides and authenticate either with the gRPC-contained user and password, or the CN in the client certificate. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/component/gnmi/tls.go loadTLSCredentials builds a server-only tls.Config with no ClientAuth and no ClientCAs, and internal/component/gnmi/server.go checkAuth accepts only a shared bearer token, so neither a user and password nor a client certificate CN authenticates; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md owns user and password, plan/post-release/features/spec-mgmt-mtls-client-certificate.md owns the client certificate |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-4` | Accept username / password credentials for authentication operations. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/component/gnmi/server.go checkAuth reads only the authorization metadata as Bearer token and never reads username or password; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-5` | Accept username to authorize operations against the device's standard AAA (generally, TACACS) mechanisms. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** no gNMI request reaches the AAA chain: checkAuth in internal/component/gnmi/server.go compares one token and the caller carries no username; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-6` | Use a single gRPC endpoint service for all operations (with separate RPCs supporting configuration and telemetry operations). | MUST | x | **positive:** no positive test. **negative:** no negative test |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-8` | Leverage [gRPC authentication](http://www.grpc.io/docs/guides/auth.html) support. | MUST | x | **positive:** no positive test. **negative:** no negative test |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-9` | All communication between gRPC client and server must be encrypted by TLS (TLS 1.2). | MUST | x | **positive:** no positive test. **negative:** no negative test |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-10` | The gRPC channel must be in an encrypted state before it is considered usable. | MUST | x | **positive:** no positive test. **negative:** no negative test |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-12` | Fallback to unencrypted communication is prohibited. | MUST NOT | x | **positive:** no positive test. **negative:** no negative test |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-1` | Network devices managed by the gRPC Network Management Interface ([gNMI](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)) must support secure bidirectional communication over a [gRPC](http://www.grpc.io/) channel, along with standard authorization and accounting of all management operations. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{rollup}:** OPENCONFIG-GNMI-AUTHENTICATION-x-9, OPENCONFIG-GNMI-AUTHENTICATION-x-10, OPENCONFIG-GNMI-AUTHENTICATION-x-12, OPENCONFIG-GNMI-AUTHENTICATION-x-18, OPENCONFIG-GNMI-AUTHENTICATION-x-19; the Background sentence states the aim the Encryption and Credentials rows make concrete, so it asserts nothing of its own. **derived:** met |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-2` | Allow installation of an X.509 PEM certificate and private key to enable server authentication for the TLS connection. | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthServerCertKeyInstallation`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L144). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthServerCertKeyInstallation`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L145) |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-3` | Verify that certificates are valid on both sides and authenticate either with the gRPC-contained user and password, or the CN in the client certificate. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/component/gnmi/auth.go checkUserAuth authenticates with gRPC metadata username and password, but internal/component/gnmi/tls.go loadTLSCredentials builds a server-only tls.Config with no ClientAuth and no ClientCAs so Ze does not verify client certificates or authenticate by client certificate CN; plan/post-release/features/spec-mgmt-mtls-client-certificate.md |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-4` | Accept username / password credentials for authentication operations. | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthUsernamePassword`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L52). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthUsernamePassword`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L53) |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-5` | Accept username to authorize operations against the device's standard AAA (generally, TACACS) mechanisms. | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthUsernameAuthorizesOperations`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L95). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthUsernameAuthorizesOperations`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L96) |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-6` | Use a single gRPC endpoint service for all operations (with separate RPCs supporting configuration and telemetry operations). | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthSingleServiceEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L226). **negative:** no negative test. **{single-polarity}:** internal/component/gnmi/server.go::Server.Serve registers exactly one gRPC service (gnmi.gNMI) via gpb.RegisterGNMIServer exposing Capabilities, Get, Set, and Subscribe on one endpoint, and no client input can select a second gRPC service to test negatively |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-8` | Leverage [gRPC authentication](http://www.grpc.io/docs/guides/auth.html) support. | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthLeveragesGRPCAuth`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L311). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthLeveragesGRPCAuth`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L312) |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-9` | All communication between gRPC client and server must be encrypted by TLS (TLS 1.2). | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthTLS12Encryption`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L417). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthTLS12Encryption`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L418) |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-10` | The gRPC channel must be in an encrypted state before it is considered usable. | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthEncryptedBeforeUsable`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L498). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthEncryptedBeforeUsable`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L499) |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-12` | Fallback to unencrypted communication is prohibited. | MUST NOT | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthNoUnencryptedFallback`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L592). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthNoUnencryptedFallback`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L593) |
 | `OPENCONFIG-GNMI-AUTHENTICATION-x-13` | The network element will perform certificate based validation of the connecting network management system to ensure the endpoint is an authorized entity. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/component/gnmi/tls.go loadTLSCredentials sets no ClientAuth, so the handshake never asks for a client certificate; plan/post-release/features/spec-mgmt-mtls-client-certificate.md |
 | `OPENCONFIG-GNMI-AUTHENTICATION-x-14` | The target must provide a means for the operator to install a certificate bundle on the network element | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/component/gnmi/yang/ze-gnmi-conf.yang holds a server certificate and key and no CA bundle leaf; plan/post-release/features/spec-mgmt-mtls-client-certificate.md |
 | `OPENCONFIG-GNMI-AUTHENTICATION-x-15` | the target must use the supplied bundle to validate incoming connections to the network element. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** no bundle exists, and internal/component/gnmi/tls.go loadTLSCredentials sets no ClientCAs to validate an incoming connection against; plan/post-release/features/spec-mgmt-mtls-client-certificate.md |
 | `OPENCONFIG-GNMI-AUTHENTICATION-x-16` | The target must support a process to periodically rotate the keyfile/certificate bundle. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/component/gnmi/server.go Serve reads the certificate and key once through loadTLSCredentials, so a rotated file takes effect only after a restart of ze, and there is no client bundle to rotate; plan/post-release/features/spec-mgmt-mtls-client-certificate.md, which rotates the listener TLS material the way docs/architecture/pki/tls-listeners.md describes |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-17` | Configuration operations carried over the encrypted connection will carry credentials (username/password) in the metadata of each gRPC message. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/component/gnmi/server.go checkAuth reads no username or password metadata, only authorization as Bearer token; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-18` | Configuration changes require a user with Read-Write permission. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/component/gnmi/set.go Set admits any holder of the shared token and refuses only a tokenless server, with no per-user write permission; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md adds api.AuthorizeConfigWrite |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-19` | The target will use these credentials to authorize the configuration operation using currently available AAA methods on the network element. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** no gNMI operation is authorized through AAA: the caller carries no credentials beyond the shared token; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-20` | The network element uses the local AAA configuration to determine where and what type of AAA request to issue. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** gNMI issues no AAA request, so the AAA configuration decides nothing for it; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md routes gNMI logins through the live AAA chain with Service gnmi |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-21` | Each telemetry message will not be authenticated with a username/password, as this is redundant and will not be a performant solution. | MUST NOT | x | **positive:** no positive test. **negative:** no negative test |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-22` | Each telemetry message will only be carried over the encrypted gRPC streaming channel which was previously authenticated. | MUST | x | **positive:** no positive test. **negative:** no negative test |
-| `OPENCONFIG-GNMI-AUTHENTICATION-x-23` | Telemetry <code><em>Subscribe()</em></code> RPCs require a username/password credential inside the metadata. | MUST | x | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/component/gnmi/server.go authStreamInterceptor checks the shared bearer token, never a username and password; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-17` | Configuration operations carried over the encrypted connection will carry credentials (username/password) in the metadata of each gRPC message. | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthEncryptedConfigMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L161). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthEncryptedConfigMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L162) |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-18` | Configuration changes require a user with Read-Write permission. | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthConfigChangesRequireReadWrite`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L220). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthConfigChangesRequireReadWrite`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L221) |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-19` | The target will use these credentials to authorize the configuration operation using currently available AAA methods on the network element. | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthSetAuthorizesViaAAA`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L282). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthSetAuthorizesViaAAA`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L283) |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-20` | The network element uses the local AAA configuration to determine where and what type of AAA request to issue. | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthUsesLocalAAAConfig`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L345). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthUsesLocalAAAConfig`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L346) |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-21` | Each telemetry message will not be authenticated with a username/password, as this is redundant and will not be a performant solution. | MUST NOT | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthNoPerMessageTelemetryAuth`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L641). **negative:** no negative test. **{single-polarity}:** internal/component/gnmi/auth.go::Server.authStreamInterceptor authenticates a Subscribe stream once at stream open and internal/component/gnmi/subscribe.go::Server.handleSubscribeStream delivers every telemetry Notification without calling Authenticator.Authenticate per message, so no client input triggers per-message username/password authentication to test negatively |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-22` | Each telemetry message will only be carried over the encrypted gRPC streaming channel which was previously authenticated. | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthTelemetryOverAuthenticatedTLSStream`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L703). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthTelemetryOverAuthenticatedTLSStream`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L704) |
+| `OPENCONFIG-GNMI-AUTHENTICATION-x-23` | Telemetry <code><em>Subscribe()</em></code> RPCs require a username/password credential inside the metadata. | MUST | x | **positive:** `unit/verify` [`TestOpenConfigGNMIAuthSubscribeRequiresMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L400). **negative:** `unit/verify` [`TestOpenConfigGNMIAuthSubscribeRequiresMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L401) |
 | `OPENCONFIG-GNMI-AUTHENTICATION-x-11` | If the client and server are unable to negotiate an encrypted channel, the channel establishment should fail with an error. | SHOULD | x | **positive:** no positive test. **negative:** no negative test |
 | `OPENCONFIG-GNMI-AUTHENTICATION-x-24` | The Subscribe and Get RPCs do not make configuration changes to a device and thus should be allowed for users with Read-Only or Read-Write permissions. | SHOULD | x | **positive:** no positive test. **negative:** no negative test |
 | `OPENCONFIG-GNMI-AUTHENTICATION-x-7` | Each client (e.g., telemetry collector or configuration system) may open a separate channel with its own authentication credentials. | MAY | x | **positive:** no positive test. **negative:** no negative test |
@@ -193,26 +193,11 @@ Source: [data/rfc/openconfig-gnmi-authentication.json](../../../data/rfc/opencon
 | Requirement | State | Reason |
 |---|---|---|
 | [`OPENCONFIG-GNMI-AUTHENTICATION-x-1`](#openconfig-gnmi-authentication-x-1) Network devices managed by the gRPC Network Management Interface ([gNMI](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)) must support secure bidirectional communication over a [gRPC](http://www.grpc.io/) channel, along with standard authorization and accounting of all management operations. | no test | no test carries this requirement id; annotated {rollup}: OPENCONFIG-GNMI-AUTHENTICATION-x-9, OPENCONFIG-GNMI-AUTHENTICATION-x-10, OPENCONFIG-GNMI-AUTHENTICATION-x-12, OPENCONFIG-GNMI-AUTHENTICATION-x-18, OPENCONFIG-GNMI-AUTHENTICATION-x-19; the Background sentence states the aim the Encryption and Credentials rows make concrete, so it asserts nothing of its own |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-2`](#openconfig-gnmi-authentication-x-2) Allow installation of an X.509 PEM certificate and private key to enable server authentication for the TLS connection. | no test | no test carries this requirement id |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-3`](#openconfig-gnmi-authentication-x-3) Verify that certificates are valid on both sides and authenticate either with the gRPC-contained user and password, or the CN in the client certificate. | {gap}, no test | internal/component/gnmi/tls.go loadTLSCredentials builds a server-only tls.Config with no ClientAuth and no ClientCAs, and internal/component/gnmi/server.go checkAuth accepts only a shared bearer token, so neither a user and password nor a client certificate CN authenticates; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md owns user and password, plan/post-release/features/spec-mgmt-mtls-client-certificate.md owns the client certificate |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-4`](#openconfig-gnmi-authentication-x-4) Accept username / password credentials for authentication operations. | {gap}, no test | internal/component/gnmi/server.go checkAuth reads only the authorization metadata as Bearer token and never reads username or password; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-5`](#openconfig-gnmi-authentication-x-5) Accept username to authorize operations against the device's standard AAA (generally, TACACS) mechanisms. | {gap}, no test | no gNMI request reaches the AAA chain: checkAuth in internal/component/gnmi/server.go compares one token and the caller carries no username; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-6`](#openconfig-gnmi-authentication-x-6) Use a single gRPC endpoint service for all operations (with separate RPCs supporting configuration and telemetry operations). | no test | no test carries this requirement id |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-8`](#openconfig-gnmi-authentication-x-8) Leverage [gRPC authentication](http://www.grpc.io/docs/guides/auth.html) support. | no test | no test carries this requirement id |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-9`](#openconfig-gnmi-authentication-x-9) All communication between gRPC client and server must be encrypted by TLS (TLS 1.2). | no test | no test carries this requirement id |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-10`](#openconfig-gnmi-authentication-x-10) The gRPC channel must be in an encrypted state before it is considered usable. | no test | no test carries this requirement id |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-12`](#openconfig-gnmi-authentication-x-12) Fallback to unencrypted communication is prohibited. | no test | no test carries this requirement id |
+| [`OPENCONFIG-GNMI-AUTHENTICATION-x-3`](#openconfig-gnmi-authentication-x-3) Verify that certificates are valid on both sides and authenticate either with the gRPC-contained user and password, or the CN in the client certificate. | {gap}, no test | internal/component/gnmi/auth.go checkUserAuth authenticates with gRPC metadata username and password, but internal/component/gnmi/tls.go loadTLSCredentials builds a server-only tls.Config with no ClientAuth and no ClientCAs so Ze does not verify client certificates or authenticate by client certificate CN; plan/post-release/features/spec-mgmt-mtls-client-certificate.md |
 | [`OPENCONFIG-GNMI-AUTHENTICATION-x-13`](#openconfig-gnmi-authentication-x-13) The network element will perform certificate based validation of the connecting network management system to ensure the endpoint is an authorized entity. | {gap}, no test | internal/component/gnmi/tls.go loadTLSCredentials sets no ClientAuth, so the handshake never asks for a client certificate; plan/post-release/features/spec-mgmt-mtls-client-certificate.md |
 | [`OPENCONFIG-GNMI-AUTHENTICATION-x-14`](#openconfig-gnmi-authentication-x-14) The target must provide a means for the operator to install a certificate bundle on the network element | {gap}, no test | internal/component/gnmi/yang/ze-gnmi-conf.yang holds a server certificate and key and no CA bundle leaf; plan/post-release/features/spec-mgmt-mtls-client-certificate.md |
 | [`OPENCONFIG-GNMI-AUTHENTICATION-x-15`](#openconfig-gnmi-authentication-x-15) the target must use the supplied bundle to validate incoming connections to the network element. | {gap}, no test | no bundle exists, and internal/component/gnmi/tls.go loadTLSCredentials sets no ClientCAs to validate an incoming connection against; plan/post-release/features/spec-mgmt-mtls-client-certificate.md |
 | [`OPENCONFIG-GNMI-AUTHENTICATION-x-16`](#openconfig-gnmi-authentication-x-16) The target must support a process to periodically rotate the keyfile/certificate bundle. | {gap}, no test | internal/component/gnmi/server.go Serve reads the certificate and key once through loadTLSCredentials, so a rotated file takes effect only after a restart of ze, and there is no client bundle to rotate; plan/post-release/features/spec-mgmt-mtls-client-certificate.md, which rotates the listener TLS material the way docs/architecture/pki/tls-listeners.md describes |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-17`](#openconfig-gnmi-authentication-x-17) Configuration operations carried over the encrypted connection will carry credentials (username/password) in the metadata of each gRPC message. | {gap}, no test | internal/component/gnmi/server.go checkAuth reads no username or password metadata, only authorization as Bearer token; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-18`](#openconfig-gnmi-authentication-x-18) Configuration changes require a user with Read-Write permission. | {gap}, no test | internal/component/gnmi/set.go Set admits any holder of the shared token and refuses only a tokenless server, with no per-user write permission; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md adds api.AuthorizeConfigWrite |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-19`](#openconfig-gnmi-authentication-x-19) The target will use these credentials to authorize the configuration operation using currently available AAA methods on the network element. | {gap}, no test | no gNMI operation is authorized through AAA: the caller carries no credentials beyond the shared token; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-20`](#openconfig-gnmi-authentication-x-20) The network element uses the local AAA configuration to determine where and what type of AAA request to issue. | {gap}, no test | gNMI issues no AAA request, so the AAA configuration decides nothing for it; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md routes gNMI logins through the live AAA chain with Service gnmi |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-21`](#openconfig-gnmi-authentication-x-21) Each telemetry message will not be authenticated with a username/password, as this is redundant and will not be a performant solution. | no test | no test carries this requirement id |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-22`](#openconfig-gnmi-authentication-x-22) Each telemetry message will only be carried over the encrypted gRPC streaming channel which was previously authenticated. | no test | no test carries this requirement id |
-| [`OPENCONFIG-GNMI-AUTHENTICATION-x-23`](#openconfig-gnmi-authentication-x-23) Telemetry <code><em>Subscribe()</em></code> RPCs require a username/password credential inside the metadata. | {gap}, no test | internal/component/gnmi/server.go authStreamInterceptor checks the shared bearer token, never a username and password; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md |
 
 ## Test status
 
@@ -232,7 +217,10 @@ Allow installation of an X.509 PEM certificate and private key to enable server 
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-2, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthServerCertKeyInstallation`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L145) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthServerCertKeyInstallation`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L144) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-3`](#openconfig-gnmi-authentication-x-3)
 
@@ -248,7 +236,10 @@ Accept username / password credentials for authentication operations.
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-4, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthUsernamePassword`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L53) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthUsernamePassword`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L52) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-5`](#openconfig-gnmi-authentication-x-5)
 
@@ -256,7 +247,10 @@ Accept username to authorize operations against the device's standard AAA (gener
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-5, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthUsernameAuthorizesOperations`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L96) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthUsernameAuthorizesOperations`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L95) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-6`](#openconfig-gnmi-authentication-x-6)
 
@@ -264,7 +258,9 @@ Use a single gRPC endpoint service for all operations (with separate RPCs suppor
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-6, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`TestOpenConfigGNMIAuthSingleServiceEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L226) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-8`](#openconfig-gnmi-authentication-x-8)
 
@@ -272,7 +268,10 @@ Leverage [gRPC authentication](http://www.grpc.io/docs/guides/auth.html) support
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-8, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthLeveragesGRPCAuth`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L312) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthLeveragesGRPCAuth`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L311) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-9`](#openconfig-gnmi-authentication-x-9)
 
@@ -280,7 +279,10 @@ All communication between gRPC client and server must be encrypted by TLS (TLS 1
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-9, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthTLS12Encryption`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L418) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthTLS12Encryption`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L417) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-10`](#openconfig-gnmi-authentication-x-10)
 
@@ -288,7 +290,10 @@ The gRPC channel must be in an encrypted state before it is considered usable.
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-10, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthEncryptedBeforeUsable`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L499) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthEncryptedBeforeUsable`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L498) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-12`](#openconfig-gnmi-authentication-x-12)
 
@@ -296,7 +301,10 @@ Fallback to unencrypted communication is prohibited.
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-12, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthNoUnencryptedFallback`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L593) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthNoUnencryptedFallback`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L592) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-13`](#openconfig-gnmi-authentication-x-13)
 
@@ -336,7 +344,10 @@ Configuration operations carried over the encrypted connection will carry creden
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-17, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthEncryptedConfigMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L162) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthEncryptedConfigMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L161) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-18`](#openconfig-gnmi-authentication-x-18)
 
@@ -344,7 +355,10 @@ Configuration changes require a user with Read-Write permission.
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-18, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthConfigChangesRequireReadWrite`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L221) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthConfigChangesRequireReadWrite`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L220) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-19`](#openconfig-gnmi-authentication-x-19)
 
@@ -352,7 +366,10 @@ The target will use these credentials to authorize the configuration operation u
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-19, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthSetAuthorizesViaAAA`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L283) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthSetAuthorizesViaAAA`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L282) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-20`](#openconfig-gnmi-authentication-x-20)
 
@@ -360,7 +377,10 @@ The network element uses the local AAA configuration to determine where and what
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-20, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthUsesLocalAAAConfig`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L346) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthUsesLocalAAAConfig`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L345) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-21`](#openconfig-gnmi-authentication-x-21)
 
@@ -368,7 +388,9 @@ Each telemetry message will not be authenticated with a username/password, as th
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-21, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`TestOpenConfigGNMIAuthNoPerMessageTelemetryAuth`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L641) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-22`](#openconfig-gnmi-authentication-x-22)
 
@@ -376,7 +398,10 @@ Each telemetry message will only be carried over the encrypted gRPC streaming ch
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-22, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthTelemetryOverAuthenticatedTLSStream`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L704) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthTelemetryOverAuthenticatedTLSStream`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L703) | unit/verify | revert, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-23`](#openconfig-gnmi-authentication-x-23)
 
@@ -384,7 +409,10 @@ Telemetry <code><em>Subscribe()</em></code> RPCs require a username/password cre
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-23, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestOpenConfigGNMIAuthSubscribeRequiresMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L401) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthSubscribeRequiresMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L400) | unit/verify | revert, verified |
 
 ## Requirement list review
 

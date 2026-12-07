@@ -221,7 +221,7 @@ After applying the configuration:
 
 ```console
 ze cli -c "show bgp"
-ze cli -c "show bgp peer member-a capabilities"
+ze cli -c "show bgp peer member-a detail | capabilities"
 ze cli -c "show bgp rib status"
 ze cli -c "show bgp rib peer member-a"
 ze cli -c "show warnings"

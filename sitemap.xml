@@ -64,6 +64,9 @@
     <loc>https://ze-software.net/blog/reference-from-the-system/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/blog/testing-ze-on-my-home-router/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/blog/the-proof-is-the-expensive-part/</loc>
   </url>
   <url>
@@ -622,6 +625,9 @@
     <loc>https://ze-software.net/project/changes/2026-11-23/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/project/changes/2026-11-30/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/project/history/</loc>
   </url>
   <url>
@@ -671,6 +677,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/quality/rfc-compliance/draft-ietf-sidrops-aspa-verification/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/quality/rfc-compliance/draft-simpson-idr-flowspec-redirect-02/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/quality/rfc-compliance/draft-walton-bgp-hostname-capability/</loc>
@@ -2044,21 +2053,6 @@
     <loc>https://ze-software.net/reference/command-equivalents/request-halt/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/request-interface-down/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/request-interface-mac/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/request-interface-migrate/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/request-interface-mtu/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/request-interface-up/</loc>
-  </url>
-  <url>
     <loc>https://ze-software.net/reference/command-equivalents/request-l2tp-outgoing-call-remote-called/</loc>
   </url>
   <url>
@@ -2254,9 +2248,6 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-audit/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-bfd-profile-name/</loc>
-  </url>
-  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-bfd-profile/</loc>
   </url>
   <url>
@@ -2299,28 +2290,16 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-bgp-irr/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-bgp-peer-capabilities/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-bgp-peer-detail/</loc>
-  </url>
-  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-bgp-peer-history/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-bgp-peer-list/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-bgp-peer-rib/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-bgp-peer-statistics/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-bgp-peer/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-bgp-reject-asn-known-transit-free/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-bgp-reject-asn-name/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-bgp-reject-asn/</loc>
@@ -2677,7 +2656,7 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-firewall-trace/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-alarm-history-device/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-alarm-history/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-fleet-alarm/</loc>
@@ -2686,13 +2665,13 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-fleet-audit/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-device-health-name/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-device-health/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-device-inventory-name/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-device-inventory/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-device-name/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-device/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-fleet-devices/</loc>
@@ -2701,7 +2680,7 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-fleet-divergence-list/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-divergence-name/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-divergence/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-fleet-health/</loc>
@@ -2770,16 +2749,13 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-interface-brief/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-interface-counters/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-interface-delegated-prefix/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-interface-errors/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-interface-name-counters/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-interface-name-detail/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-interface-pppoe-client/</loc>
@@ -2789,9 +2765,6 @@
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-interface-scan/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-interface-type/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-interface/</loc>
@@ -2842,9 +2815,6 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-observer-all/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-observer-id/</loc>
-  </url>
-  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-observer/</loc>
   </url>
   <url>
@@ -2854,16 +2824,13 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-reliable/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-session-history-id/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-session-id/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-session-traffic-id/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-session-history/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-session-traffic/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-session/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-sessions/</loc>
@@ -2878,7 +2845,7 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-tunnel-history/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-tunnel-id/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-tunnel/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-l2tp-tunnels/</loc>
@@ -2902,13 +2869,13 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-metrics-list/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-metrics-name/</loc>
-  </url>
-  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-metrics-pool/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-metrics-values/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-metrics/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-mpls-forwarding/</loc>
@@ -3076,16 +3043,16 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-ping/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-pki-certificate-name-bundle-pem/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-pki-certificate-bundle-pem/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-pki-certificate-name-fingerprint/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-pki-certificate-fingerprint/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-pki-certificate-name-pem/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-pki-certificate-pem/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-pki-certificate-name/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-pki-certificate/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-pki-certificates/</loc>
@@ -3106,7 +3073,7 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-plugin-list/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-policy-chain-peer/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-policy-chain/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-policy-list/</loc>
@@ -3115,13 +3082,13 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-policy-routes/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-policy-test-peer/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-policy-test/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-pppoe-interfaces/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-pppoe-session-id/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-pppoe-session/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-pppoe-sessions/</loc>
@@ -3209,9 +3176,6 @@
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-storage-smart/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-subscriber-id-detail/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-subscriber/</loc>
@@ -3328,6 +3292,9 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-uptime/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-version-list/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-version/</loc>
   </url>
   <url>
@@ -3340,7 +3307,7 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-vpn-ipsec-dataplane-sa/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-vpn-ipsec-peer-name/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/show-vpn-ipsec-peer/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-vpn-ipsec-sa/</loc>
@@ -3359,9 +3326,6 @@
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-vpp-trace-start/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-vrrp-interface-name/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-vrrp-interface/</loc>
@@ -3548,9 +3512,6 @@
   </url>
   <url>
     <loc>https://ze-software.net/reference/plugins/bgp-filter-irr/</loc>
-  </url>
-  <url>
-    <loc>https://ze-software.net/reference/plugins/bgp-filter-modify/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/plugins/bgp-filter-path-asn/</loc>

@@ -1,16 +1,16 @@
 # `show vrrp interface`
 
-Show the VRRP virtual routers hosted on one interface\.
+Show the VRRP virtual routers hosted on one parent interface\.
 
 ## Ze command
 
 - Registry path: `show vrrp interface`
-- Usage: `show vrrp interface name <interface>`
+- Usage: `show vrrp interface`
 - Mode: Read\-only
-- Wire method: `not listed`
+- Wire method: `ze-vrrp:show-interface`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: `name`
+- Subcommands: none: this command takes no subcommand
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
@@ -18,10 +18,10 @@ Show the VRRP virtual routers hosted on one interface\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Select one parent interface by name
 - Pipe aliases: none
 
-One interface can host several virtual routers\. Each one has its own VRID and its own election\. This view can therefore report more than one state for one link\.
+One interface can host several virtual routers\. Each one has its own VRID and its own election\. Select the parent interface with \'show vrrp interface \| limit name \<interface\>\'\.
 
 ## Arguments
 

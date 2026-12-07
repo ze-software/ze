@@ -47,7 +47,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Guide</span>
     <h1 id="vm-appliance">VM Appliance</h1>
-    <p>Build a bootable VM image with Ze baked in using <a href="https://gokrazy.org/" target="_blank" rel="noopener">gokrazy</a>. The default target is x86_64, and <code>image.arch</code> in <code>appliance.json</code> selects another architecture for <code>./ze-host appliance build</code>. At runtime, the appliance is minimal: Linux kernel, gokrazy init, and Ze as the only application, with no package manager, no general shell (except authenticated emergency serial console), no unused distro daemons, and automatic process supervision.</p>
+    <p>Build a bootable VM image with Ze baked in using <a href="https://gokrazy.org/" target="_blank" rel="noopener">gokrazy</a>. The default target is x86_64, and <code>image.arch</code> in <code>appliance.json</code> selects another architecture for <code>./bin/ze-host appliance build</code>. At runtime, the appliance is minimal: Linux kernel, gokrazy init, and Ze as the only application, with no package manager, no general shell (except authenticated emergency serial console), no unused distro daemons, and automatic process supervision.</p>
 </div>
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
@@ -97,6 +97,7 @@
 <ol>
 <li><a href="#quick-start">Quick start</a></li>
 <li><a href="#appliance-directory">Appliance directory</a></li>
+<li><a href="#image-signing-keys-and-sboms">Image signing keys and SBOMs</a></li>
 <li><a href="#encryption">Encryption</a></li>
 <li><a href="#day-2-operations">Day-2 operations</a></li>
 <li><a href="#config-layering">Config layering</a></li>
@@ -117,7 +118,7 @@ host driver and select the patched Go environment before the image commands:</p>
 GOROOT="$(./le go stdpatch goroot)"
 export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
 </code></pre>
-<p>The examples below use <code>./ze-host</code>, which runs on the build machine and carries
+<p>The examples below use <code>./bin/ze-host</code>, which runs on the build machine and carries
 the appliance and PXE provisioning commands. The ordinary <code>./ze</code> launcher builds
 the Linux daemon; it does not carry <code>appliance</code>. Build kernels and cold-cache
 images on a host matching the image architecture. Binaries can be cross-built,
@@ -172,25 +173,25 @@ builder resolves each tool independently from the Homebrew keg, standard sbin
 directories, and <code>PATH</code>.</p>
 <p>For appliance ISO creation, install <code>grub-mkstandalone</code> (or <code>grub2-mkstandalone</code>)
 with the GRUB EFI modules for the target (<code>x86_64-efi</code> or <code>arm64-efi</code>), plus
-<code>xorriso</code>. <code>./ze-host appliance iso</code> checks those tools and modules before it
+<code>xorriso</code>. <code>./bin/ze-host appliance iso</code> checks those tools and modules before it
 stages an ISO. On macOS, build the ISO on a Linux host: see
 <a href="#iso-prerequisites">ISO prerequisites</a>.</p>
 <p>The vendored gokrazy command (<code>github.com/gokrazy/tools/gok</code>) runs in process.
-<code>./ze-host appliance build</code> calls it directly. A developer runs it with
+<code>./bin/ze-host appliance build</code> calls it directly. A developer runs it with
 <code>./le build gokrazy &lt;gok args&gt;</code>, which uses the checked-in module cache, forbids
 network module lookups, and builds <code>overwrite</code> from a prepared copy of the
 instance under <code>tmp/</code>. No separate gokrazy installation or
 first-party script is required.</p>
 <p>The image's ze compiles only against Ze's patched standard library, so the build
 runs under the patched GOROOT. <code>./le build gokrazy</code> inherits it from le.
-<code>./ze-host appliance build</code> refuses unless its environment already selects it: <code>GOROOT</code>
+<code>./bin/ze-host appliance build</code> refuses unless its environment already selects it: <code>GOROOT</code>
 set to the tree, <code>GOTOOLCHAIN=local</code>, and <code>$GOROOT/bin/go</code> first on <code>PATH</code>. The
 refusal ends with the command line that sets all three:</p>
-<pre><code>GOROOT="$(./le go stdpatch goroot)" &amp;&amp; export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH" &amp;&amp; ./ze-host appliance build &lt;name&gt;
+<pre><code>GOROOT="$(./le go stdpatch goroot)" &amp;&amp; export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH" &amp;&amp; ./bin/ze-host appliance build &lt;name&gt;
 </code></pre>
 <h2 id="first-time-setup">First-time setup</h2>
 <p>Initialize the named appliance before its first build:</p>
-<pre><code class="language-bash">./ze-host appliance init edge-01
+<pre><code class="language-bash">./bin/ze-host appliance init edge-01
 </code></pre>
 <p>The build resolves pinned system packages through the Go module graph.</p>
 <h2 id="runtime-kernel-requirements">Runtime Kernel Requirements</h2>
@@ -325,7 +326,7 @@ name and a <code>device</code> field with the device that asked for it.</p>
 </tr>
 <tr>
 <td><code>a present device needs a kernel module the module index does not hold, so the device has no driver</code></td>
-<td><code>on the build machine, rebuild the appliance image so its /lib/modules tree is whole and push it: ./ze-host appliance build &lt;name&gt; then ./ze-host appliance push &lt;name&gt;</code></td>
+<td><code>on the build machine, rebuild the appliance image so its /lib/modules tree is whole and push it: ./bin/ze-host appliance build &lt;name&gt; then ./bin/ze-host appliance push &lt;name&gt;</code></td>
 </tr>
 <tr>
 <td><code>the kernel module index cannot be read, so no driver module is loaded for the devices present</code></td>
@@ -333,7 +334,7 @@ name and a <code>device</code> field with the device that asked for it.</p>
 </tr>
 <tr>
 <td><code>a kernel driver module is compressed, and Ze loads only uncompressed modules, so its device has no driver</code></td>
-<td><code>on the build machine, build the kernel with CONFIG_MODULE_COMPRESS_NONE=y, then rebuild the appliance image and push it: ./ze-host appliance build &lt;name&gt; then ./ze-host appliance push &lt;name&gt;</code></td>
+<td><code>on the build machine, build the kernel with CONFIG_MODULE_COMPRESS_NONE=y, then rebuild the appliance image and push it: ./bin/ze-host appliance build &lt;name&gt; then ./bin/ze-host appliance push &lt;name&gt;</code></td>
 </tr>
 </tbody>
 </table>
@@ -342,8 +343,8 @@ the module:</p>
 <pre><code>show system kernel-log level warning
 </code></pre>
 <p>For the others, rebuild the image on the build machine and push it:</p>
-<pre><code class="language-bash">./ze-host appliance build &lt;name&gt;
-./ze-host appliance push &lt;name&gt;
+<pre><code class="language-bash">./bin/ze-host appliance build &lt;name&gt;
+./bin/ze-host appliance push &lt;name&gt;
 </code></pre>
 <p><strong>A <code>ze</code> installed on a distribution Linux loads no driver.</strong> Only the appliance
 image carries this step, and it runs only where the image sets
@@ -377,12 +378,12 @@ kernel: <code>CONFIG_PPP</code>, <code>CONFIG_PPPOL2TP</code>, <code>CONFIG_L2TP
 built in for PPPoE evidence. The appliance image boots this kernel, so every
 image carries these options. To fill the cache before a build, on an amd64
 host:</p>
-<pre><code class="language-bash">./ze-host appliance kernel --target runtime --arch amd64
+<pre><code class="language-bash">./bin/ze-host appliance kernel --target runtime --arch amd64
 </code></pre>
 <p>A kernel is built only on a host of its own architecture, so the arm64 kernel
 is built on an arm64 host (a Mac, for example). Select the QEMU builder there
 when Docker is absent:</p>
-<pre><code class="language-bash">./ze-host appliance kernel --target runtime --arch arm64 --builder qemu
+<pre><code class="language-bash">./bin/ze-host appliance kernel --target runtime --arch arm64 --builder qemu
 </code></pre>
 <p>On a host of the other architecture both commands are refused before anything
 starts. To build an image for another architecture, build it on a host of that
@@ -391,7 +392,7 @@ the refusal names that file and ends with the build command to run.
 <code>./le build gokrazy</code> with <code>GOARCH</code> naming another architecture is refused the
 same way, and ends with the same command run with <code>GOARCH</code> set to the host's.
 This is the kernel every appliance image boots, and no other kernel can reach
-an image. <code>./ze-host appliance build</code> and <code>./le build gokrazy</code> resolve it for the
+an image. <code>./bin/ze-host appliance build</code> and <code>./le build gokrazy</code> resolve it for the
 image's architecture themselves: from the cache when an entry is there, else by
 building it, so these commands only fill the cache ahead of a build. A cold
 cache also builds the kernel before the image. It needs network access to
@@ -401,7 +402,7 @@ shared <code>runtime</code> profile for their architecture. The installer <code>
 requests virtio drivers and is merged onto Linux <code>defconfig</code>, which can enable
 additional drivers. The emitted kernel configuration records the complete
 driver selection.</p>
-<p><code>./ze-host appliance kernel --target runtime</code> calls the Go driver in
+<p><code>./bin/ze-host appliance kernel --target runtime</code> calls the Go driver in
 <code>internal/appliance/kernelbuilder</code>. The driver reads
 <code>internal/appliance/kernel.version</code>, selects Docker or QEMU, resolves the
 tracked config fragments and <code>.require</code> manifests, and writes the runtime
@@ -422,19 +423,19 @@ runtime kernel cache, and an image whose kernel lacks PPPoL2TP crash-loops at
 first boot instead of serving.</p>
 <h2 id="build-an-image">Build an image</h2>
 <p>Build the appliance initialized above. If starting here, first run
-<code>./ze-host appliance init edge-01</code> once:</p>
-<pre><code class="language-bash">./ze-host appliance build edge-01
+<code>./bin/ze-host appliance init edge-01</code> once:</p>
+<pre><code class="language-bash">./bin/ze-host appliance build edge-01
 </code></pre>
 <p>The named appliance keeps its config and secrets between builds. The build
 assembles its ZeFS seed artifact, builds the disk image through vendored gokrazy,
 formats the persistent partition, injects <code>database.zefs</code>, and writes the build
 manifest. Seed assembly uses the explicit blob-artifact storage API, so image
 building continues to produce the same blob format.</p>
-<pre><code class="language-bash">./ze-host appliance show edge-01
-./ze-host appliance config edge-01 --merged
+<pre><code class="language-bash">./bin/ze-host appliance show edge-01
+./bin/ze-host appliance config edge-01 --merged
 </code></pre>
 <h2 id="test-in-qemu">Test in QEMU</h2>
-<pre><code class="language-bash">./ze-host appliance run edge-01
+<pre><code class="language-bash">./bin/ze-host appliance run edge-01
 </code></pre>
 <p>The command boots the named image in QEMU. Quit QEMU with <strong>Ctrl-A X</strong>.</p>
 <h3 id="the-gokrazy-management-ui">The gokrazy management UI</h3>
@@ -500,7 +501,7 @@ in the table, a path that is not clean (<code>..</code>, a doubled slash) and a 
 read-only page are refused too. <code>divert</code> and <code>uploadtemp</code> start a program
 uploaded through the browser, outside the image the appliance was built from,
 so no profile grants them: to change the software, push an image with
-<code>./ze-host appliance push &lt;name&gt;</code>. <code>poweroff</code> is refused for every account,
+<code>./bin/ze-host appliance push &lt;name&gt;</code>. <code>poweroff</code> is refused for every account,
 <code>admin</code> included, because no Ze command powers off the device, so no profile
 entry can grant it. To take the device down, restart it with <code>request reboot</code>,
 or use the device's own power control. <code>stop</code> and <code>restart</code> act on a program
@@ -539,7 +540,7 @@ the built-in admin (fail-closed) and prints "local admin login disabled".</p>
 <h2 id="configuration">Configuration</h2>
 <h3 id="seed-config">Seed config</h3>
 <p>The initial Ze config is stored as the seed template in
-<code>gokrazy/ze/ze.conf</code>. <code>./ze-host appliance assemble</code> uses it when no base or
+<code>gokrazy/ze/ze.conf</code>. <code>./bin/ze-host appliance assemble</code> uses it when no base or
 per-appliance overlay exists. The seed database holds no active config that can
 shadow the template, so the appliance builds its effective config on first
 boot.</p>
@@ -655,8 +656,8 @@ take the RAM, and expose nothing to read the record back from.</p>
 fill <code>/perm</code>.</p>
 <h2 id="updating">Updating</h2>
 <p>Push a rebuilt image to the running appliance over authenticated HTTPS:</p>
-<pre><code class="language-bash">./ze-host appliance build &lt;name&gt;
-./ze-host appliance push --testboot &lt;name&gt;
+<pre><code class="language-bash">./bin/ze-host appliance build &lt;name&gt;
+./bin/ze-host appliance push --testboot &lt;name&gt;
 </code></pre>
 <p>Push validates the disk image, sends its root filesystem to the inactive root
 slot, updates the shared boot filesystem and boot code, then reboots. It keeps
@@ -746,7 +747,7 @@ first copies the instance it names (<code>gokrazy/ze</code> for the appliance,
 under the project <code>tmp/</code>, including the whole <code>builddir</code>, rewriting each filesystem-path <code>replace</code> to an
 absolute path so it still resolves from the new depth. gok is then pointed at the
 copy, and the copy is deleted afterwards.</p>
-<p><code>./ze-host appliance build</code> prepares an isolated copy through
+<p><code>./bin/ze-host appliance build</code> prepares an isolated copy through
 <code>resolveBuildParentDir</code>. A build leaves the working tree unchanged, and two
 builds in one checkout use separate prepared instances.</p>
 <p>The image boots ze's own runtime kernel and no other. <code>config.json</code> names
@@ -761,8 +762,8 @@ also carries an empty <code>config.txt</code>, the Raspberry Pi bootloader file 
 reads from every kernel package and no ze target uses. Preparation with no resolved kernel is refused,
 so <code>gok</code> never fetches a kernel. No setting selects another kernel package.</p>
 <h2 id="build-host-command">Build-host command</h2>
-<p>Appliance build commands (<code>./ze-host appliance</code>) and PXE provisioning
-(<code>./ze-host install remote</code>) use the native driver prepared at the beginning
+<p>Appliance build commands (<code>./bin/ze-host appliance</code>) and PXE provisioning
+(<code>./bin/ze-host install remote</code>) use the native driver prepared at the beginning
 of this guide. Rebuild it after changing the source:</p>
 <pre><code class="language-bash">./le build host-driver
 </code></pre>
@@ -792,10 +793,10 @@ unrestricted recovery public keys: assembly refuses SSH certificates and
 <code>authorized_keys</code> options such as <code>from=</code> or <code>command=</code> because Ze cannot enforce them.</p>
 <h4 id="reserving-hugepages-for-vpp">Reserving hugepages for VPP</h4>
 <p>When the appliance runs VPP, reserve hugepages at boot by adding <code>image.hugepages</code>
-to the config. <code>./ze-host appliance build</code> bakes <code>default_hugepagesz</code>/<code>hugepagesz</code>/<code>hugepages</code>
+to the config. <code>./bin/ze-host appliance build</code> bakes <code>default_hugepagesz</code>/<code>hugepagesz</code>/<code>hugepages</code>
 into the boot cmdline (via a derived gokrazy instance config; the checked-in
 <code>gokrazy/ze/config.json</code> is never modified). Declare <code>image.memory</code> so the build
-rejects a reservation over 50% of target RAM and <code>./ze-host appliance run</code> sizes QEMU's
+rejects a reservation over 50% of target RAM and <code>./bin/ze-host appliance run</code> sizes QEMU's
 <code>-m</code> to match. Sizes are byte-size strings (<code>10b</code>, <code>512mb</code>, <code>1gb</code>, <code>1tb</code>;
 case-insensitive, 1024-based):</p>
 <pre><code class="language-json">"image": {
@@ -809,33 +810,33 @@ case-insensitive, 1024-based):</p>
 page count is <code>size / page-size</code> (so <code>size</code> must be a whole multiple of
 <code>page-size</code>). The reservation is bounded to 512 GiB and, when <code>memory</code> is set, to
 50% of it. 1gb pages need CPU <code>pdpe1gb</code> support and <code>CONFIG_HUGETLBFS</code> in the
-kernel profile (both surfaced by <code>./ze-host doctor</code>).</p>
+kernel profile (both surfaced by <code>./bin/ze-host doctor</code>).</p>
 <p>Build the full ISO through the structured appliance actions:</p>
-<pre><code class="language-bash">./ze-host appliance init --config prod.json prod
-./ze-host appliance kernel prod
-./ze-host appliance initrd
-./ze-host appliance build prod
-./ze-host appliance iso prod
+<pre><code class="language-bash">./bin/ze-host appliance init --config prod.json prod
+./bin/ze-host appliance kernel prod
+./bin/ze-host appliance initrd
+./bin/ze-host appliance build prod
+./bin/ze-host appliance iso prod
 </code></pre>
 <p>The named appliance retains its config and secrets for subsequent builds.</p>
 <h3 id="manual-steps">Manual steps</h3>
 <p>Use the same commands individually when you need to inspect an intermediate
 artifact:</p>
 <pre><code class="language-bash"># Create the appliance with config and secrets.
-./ze-host appliance init --config prod.json prod
+./bin/ze-host appliance init --config prod.json prod
 
 # Check and prepare ISO prerequisites.
-./ze-host appliance iso --check prod
-./ze-host appliance kernel prod
-./ze-host appliance initrd
+./bin/ze-host appliance iso --check prod
+./bin/ze-host appliance kernel prod
+./bin/ze-host appliance initrd
 
 # Build the disk image and installer ISO.
-./ze-host appliance build prod
-./ze-host appliance iso prod
+./bin/ze-host appliance build prod
+./bin/ze-host appliance iso prod
 
 # Provision the resulting image over the network when needed.
 ZE_IMAGE='/absolute/path/from-image-ready/ze-YYYYMMDD-HHMMSS.img'
-sudo ./ze-host install remote \
+sudo ./bin/ze-host install remote \
   --interface eth0 \
   --network 10.0.0.0/24 \
   --image "$ZE_IMAGE" \
@@ -849,17 +850,17 @@ locally. Kernel local builds use the shared Docker-or-QEMU builder selection, an
 initrd local builds compile and pack <code>cmd/ze-installer</code>. Cached artifacts avoid
 rebuilding their matching inputs. See "ISO prerequisites" below for details.</p>
 <h2 id="ze-appliance-structured-workflow">ze appliance (structured workflow)</h2>
-<p>The <code>./ze-host appliance</code> command provides structured appliance management. Each
+<p>The <code>./bin/ze-host appliance</code> command provides structured appliance management. Each
 appliance has its own directory with a JSON config, secrets that are optionally
 encrypted at rest, and a TLS certificate.</p>
 <h3 id="quick-start">Quick start</h3>
-<pre><code class="language-bash">./ze-host appliance init lab                  # interactive wizard
-./ze-host appliance build lab                 # full image
-./ze-host appliance kernel lab                # installer kernel
-./ze-host appliance initrd                    # installer initrd
-./ze-host appliance iso lab                   # bootable installer ISO
-./ze-host appliance list                      # show all appliances
-./ze-host appliance show lab                  # config summary and cert expiry
+<pre><code class="language-bash">./bin/ze-host appliance init lab                  # interactive wizard
+./bin/ze-host appliance build lab                 # full image
+./bin/ze-host appliance kernel lab                # installer kernel
+./bin/ze-host appliance initrd                    # installer initrd
+./bin/ze-host appliance iso lab                   # bootable installer ISO
+./bin/ze-host appliance list                      # show all appliances
+./bin/ze-host appliance show lab                  # config summary and cert expiry
 </code></pre>
 <h3 id="appliance-directory">Appliance directory</h3>
 <p>By default, appliances live in <code>~/.config/ze/appliances/</code>. Override with <code>--dir</code> or <code>ZE_APPLIANCE_DIR</code>.</p>
@@ -878,25 +879,54 @@ encrypted at rest, and a TLS certificate.</p>
         ca-key.pem             # appliance CA root key (encrypted if passphrase set)
       password.hash            # bcrypt hash (encrypted if passphrase set)
       update.token             # gokrazy OTA token (encrypted if passphrase set)
+      image-signing.key        # Ed25519 image signing private key (encrypted; absent for agent keys)
+      image-signing.pub        # trusted ssh-ed25519 public key(s) baked into /etc/ze/image-signing.pub
       authorized_keys          # SSH public keys (plaintext)
+    last-issued.txt            # UTC timestamp floor of last signed image statement
 </code></pre>
+<h3 id="image-signing-keys-and-sboms">Image signing keys and SBOMs</h3>
+<p>Every appliance initialized with <code>./bin/ze-host appliance init &lt;name&gt;</code> receives its
+own <code>ssh-ed25519</code> image signing key pair. The private key is sealed in
+<code>secrets/image-signing.key</code> under the appliance passphrase (and re-encrypted by
+<code>./bin/ze-host appliance rekey &lt;name&gt;</code>), and the public key is stored in
+<code>secrets/image-signing.pub</code> and baked into every built image at
+<code>/etc/ze/image-signing.pub</code>.</p>
+<p><code>./bin/ze-host appliance build &lt;name&gt;</code> signs every image into <code>&lt;img&gt;.statement</code> and
+<code>&lt;img&gt;.statement.sig</code> (OpenSSH SSHSIG under namespace <code>ze-image@ze-software.net</code>)
+and emits its SPDX 2.3 SBOM as <code>&lt;img&gt;.spdx.json</code>. <code>./bin/ze-host appliance push</code>
+verifies the statement and every partition digest locally before contacting the
+device, then sends <code>PUT /update/ze-statement</code> first when the device advertises
+<code>ze-signed</code>. When pushing to an older field device that does not yet advertise
+<code>ze-signed</code>, push prints a warning and upgrades it with the existing protocol so
+subsequent pushes are verified on the device.</p>
+<pre><code class="language-bash">./bin/ze-host appliance key show lab
+./bin/ze-host appliance key generate --rotate lab
+./bin/ze-host appliance key generate --agent-key "ssh-ed25519 AAAA..." lab
+./bin/ze-host appliance sign image lab ~/.config/ze/appliances/lab/ze-20261202-120000.img
+./bin/ze-host appliance sign binary ./ze version 26.12.02 os linux arch amd64 flavor distro key ./id_ed25519
+</code></pre>
+<p><strong>Back up your signing keys.</strong> <code>./bin/ze-host appliance export</code> carries
+<code>secrets/image-signing.key</code>, <code>secrets/image-signing.pub</code>, and <code>last-issued.txt</code>
+inside the encrypted archive. If every trusted image signing key for an
+appliance is lost, no signed image can be pushed to that device again; recovery
+requires reinstalling from installer media.</p>
 <h3 id="encryption">Encryption</h3>
-<p>Secrets are encrypted at rest with Argon2id + XChaCha20-Poly1305 when an encryption passphrase is set during <code>./ze-host appliance init</code>. The passphrase is never stored on disk. For fleet operations, <code>./ze-host appliance unlock</code> starts a passphrase agent (like ssh-agent) that holds the derived key in memory.</p>
-<pre><code class="language-bash">./ze-host appliance unlock                    # start agent
-./ze-host appliance unlock --duration 15m     # auto-expire after 15 minutes
-./ze-host appliance unlock --stop             # stop agent
+<p>Secrets are encrypted at rest with Argon2id + XChaCha20-Poly1305 when an encryption passphrase is set during <code>./bin/ze-host appliance init</code>. The passphrase is never stored on disk. For fleet operations, <code>./bin/ze-host appliance unlock</code> starts a passphrase agent (like ssh-agent) that holds the derived key in memory.</p>
+<pre><code class="language-bash">./bin/ze-host appliance unlock                    # start agent
+./bin/ze-host appliance unlock --duration 15m     # auto-expire after 15 minutes
+./bin/ze-host appliance unlock --stop             # stop agent
 </code></pre>
 <h3 id="day-2-operations">Day-2 operations</h3>
-<pre><code class="language-bash">./ze-host appliance passwd lab
-./ze-host appliance replace-cert lab
-./ze-host appliance replace-cert lab --cert ca.pem --key ca.key
-./ze-host appliance rekey lab
-./ze-host appliance clone lab lab2
+<pre><code class="language-bash">./bin/ze-host appliance passwd lab
+./bin/ze-host appliance replace-cert lab
+./bin/ze-host appliance replace-cert lab --cert ca.pem --key ca.key
+./bin/ze-host appliance rekey lab
+./bin/ze-host appliance clone lab lab2
 </code></pre>
 <p>Without <code>--cert</code> and <code>--key</code>, <code>replace-cert</code> issues a new device certificate
-from the appliance's own certificate authority, which <code>./ze-host appliance init</code>
+from the appliance's own certificate authority, which <code>./bin/ze-host appliance init</code>
 generated. The root does not change, so a device you already pushed to stays
-reachable: <code>./ze-host appliance push</code> trusts the issuer rather than one certificate.</p>
+reachable: <code>./bin/ze-host appliance push</code> trusts the issuer rather than one certificate.</p>
 <p><code>replace-cert</code> validates the material before it writes anything. It refuses a
 certificate and a key that are not a pair. It refuses a file that holds no PEM
 data. It refuses a certificate that is past its not-after date, and the message
@@ -907,7 +937,7 @@ accepted, because a staged renewal is copied into an image that boots later.
 already held. Both files are written through a temp file and a rename, so an
 interrupted run leaves neither file truncated. When the key write fails after
 the certificate write, the command puts the previous certificate back and
-reports the restore. <code>./ze-host appliance init</code> validates and writes the same way.</p>
+reports the restore. <code>./bin/ze-host appliance init</code> validates and writes the same way.</p>
 <p>A <code>ze</code> older than this validation could store a certificate and a key that do
 not load as a pair. On such an appliance the web listener does not start. Run
 <code>ze doctor</code> to find it: the stored pair is reported as <code>doctor-tls-invalid</code>,
@@ -974,7 +1004,23 @@ ERROR.</p>
 </tr>
 <tr>
 <td><code>rekey &lt;name&gt;</code></td>
-<td>Change encryption passphrase</td>
+<td>Change encryption passphrase (re-encrypts <code>password.hash</code>, <code>update.token</code>, TLS keys, and <code>image-signing.key</code>)</td>
+</tr>
+<tr>
+<td><code>key generate [--rotate] [--agent-key &lt;pubkey&gt;] &lt;name&gt;</code></td>
+<td>Generate, rotate, or configure an SSH-agent <code>ssh-ed25519</code> image signing key</td>
+</tr>
+<tr>
+<td><code>key show &lt;name&gt;</code></td>
+<td>Show trusted image signing public keys and <code>SHA256:</code> fingerprints</td>
+</tr>
+<tr>
+<td><code>sign binary &lt;path&gt; version &lt;v&gt; [os|arch|flavor|minimum-version|key|agent ...]</code></td>
+<td>Sign a Ze daemon binary statement and SSHSIG sidecars</td>
+</tr>
+<tr>
+<td><code>sign image &lt;name&gt; &lt;image-path&gt; [version &lt;v&gt;]</code></td>
+<td>Re-sign an appliance disk image statement and SBOM</td>
 </tr>
 <tr>
 <td><code>clone &lt;src&gt; &lt;dst&gt;</code></td>
@@ -1037,11 +1083,11 @@ ERROR.</p>
 <h3 id="iso-prerequisites">ISO prerequisites</h3>
 <p>The ISO build requires an installer kernel, an initrd, <code>grub-mkstandalone</code>, its
 EFI modules for the target architecture, and <code>xorriso</code>. Use
-<code>./ze-host appliance iso --check lab</code> to check the named appliance's target; omitting
+<code>./bin/ze-host appliance iso --check lab</code> to check the named appliance's target; omitting
 the name checks the host architecture. An installed GRUB executable alone is
 insufficient. Debian and Ubuntu supply the modules in <code>grub-efi-amd64-bin</code>
 or <code>grub-efi-arm64-bin</code>, according to the target.</p>
-<p><code>./ze-host appliance iso</code> cannot build an ISO on a stock macOS host. Homebrew
+<p><code>./bin/ze-host appliance iso</code> cannot build an ISO on a stock macOS host. Homebrew
 has no GRUB package with <code>arm64-efi</code> modules. Its <code>x86_64-elf-grub</code> builds the
 <code>x86_64-efi</code> platform, but installs the modules under <code>lib/x86_64-elf/grub</code>,
 which the ISO build does not search: it looks for <code>&lt;target&gt;/modinfo.sh</code> under
@@ -1052,13 +1098,13 @@ installation that has the target's modules in one of those places.</p>
 <p>The <code>kernel</code> and <code>initrd</code>
 commands handle downloading or building these
 artifacts automatically:</p>
-<pre><code>./ze-host appliance iso --check lab
-./ze-host appliance kernel lab
-./ze-host appliance kernel --profile hardware lab
-./ze-host appliance kernel --builder qemu --arch arm64 lab    # a build needs an arm64 host
-./ze-host appliance kernel --target runtime
-./ze-host appliance initrd
-./ze-host appliance iso lab
+<pre><code>./bin/ze-host appliance iso --check lab
+./bin/ze-host appliance kernel lab
+./bin/ze-host appliance kernel --profile hardware lab
+./bin/ze-host appliance kernel --builder qemu --arch arm64 lab    # a build needs an arm64 host
+./bin/ze-host appliance kernel --target runtime
+./bin/ze-host appliance initrd
+./bin/ze-host appliance iso lab
 </code></pre>
 <p>A custom <code>--builder</code> path must exist and be executable. <code>--check</code> applies the
 same executable check as a build, even when matching EFI modules are present.
@@ -1068,38 +1114,38 @@ installation for the same appliance and directory.</p>
 matching ISO. Optical devices remain excluded from installation targets. On
 completion it powers off; remove the installer media before booting the target
 disk.</p>
-<p><code>./ze-host appliance kernel</code> defaults to the installer target. <code>--target runtime</code>
+<p><code>./bin/ze-host appliance kernel</code> defaults to the installer target. <code>--target runtime</code>
 builds the gokrazy runtime kernel tree and enforces the runtime requirement
 floor. The installer target tries the cache, then an optional configured
 artifact URL, then the local Go driver. The driver selects Docker when
 available and otherwise QEMU; <code>--builder docker</code> and <code>--builder qemu</code> force one
 backend. Resolved artifacts are cached under <code>$XDG_CACHE_HOME/ze/</code>.</p>
-<p><code>./ze-host appliance initrd</code> uses the same cache, optional configured URL, then local
+<p><code>./bin/ze-host appliance initrd</code> uses the same cache, optional configured URL, then local
 build pattern for the initrd artifact. The download URL has no built-in release
 server default; set <code>ze.appliance.kernel.url</code> or <code>ze.appliance.initrd.url</code> to use
 prebuilt artifacts.</p>
-<p><code>./ze-host doctor</code> includes checks for kernel, initrd, grub, xorriso, and e2fsprogs
+<p><code>./bin/ze-host doctor</code> includes checks for kernel, initrd, grub, xorriso, and e2fsprogs
 availability, reporting warnings with actionable hints when prerequisites are
 missing.</p>
 <h3 id="iso-installer-media">ISO installer media</h3>
-<p>Create an installer ISO from an image already produced by <code>./ze-host appliance build</code>. By default the command selects the latest <code>ze-*.img</code> in the appliance
+<p>Create an installer ISO from an image already produced by <code>./bin/ze-host appliance build</code>. By default the command selects the latest <code>ze-*.img</code> in the appliance
 directory, verifies its <code>.sha256</code> sidecar, and writes <code>ze-*.iso</code> next to the
 image. Use <code>--image</code> to select a specific image filename and <code>--output</code> to write
 the ISO elsewhere. The output path must not overwrite the selected <code>.img</code>, and
 the image filename must stay within <code>[A-Za-z0-9._-]</code> so the initrd can pass it
-on the kernel command line. By default, <code>./ze-host appliance iso</code> resolves a matching
+on the kernel command line. By default, <code>./bin/ze-host appliance iso</code> resolves a matching
 installer kernel from the cache, or from <code>build/kernel/Image</code> only when its
 variant metadata matches the appliance architecture, profile, and version.
 Pass <code>--kernel</code> to select a specific installer kernel.</p>
 <p>The kernel cache key includes target, architecture, profile, config, and
 version. Repeating the same request reuses the verified artifact; a different
 request gets a separate cache entry.</p>
-<pre><code>./ze-host appliance build lab
-./ze-host appliance kernel --builder docker --profile hardware lab
-./ze-host appliance iso lab
-./ze-host appliance iso --image ze-20260601-120000.img lab
-./ze-host appliance iso --output /path/to/lab.iso lab
-./ze-host appliance iso --kernel build/kernel/Image lab
+<pre><code>./bin/ze-host appliance build lab
+./bin/ze-host appliance kernel --builder docker --profile hardware lab
+./bin/ze-host appliance iso lab
+./bin/ze-host appliance iso --image ze-20260601-120000.img lab
+./bin/ze-host appliance iso --output /path/to/lab.iso lab
+./bin/ze-host appliance iso --kernel build/kernel/Image lab
 </code></pre>
 <p>The ISO is an installer envelope around the existing raw gokrazy image. The image
 is gzip-compressed inside the ISO to reduce media size (a 2 GiB image with ~100
@@ -1116,7 +1162,7 @@ a builder-generated <code>ze.media-id</code> token before it trusts a mounted in
 volume, so identical image filenames on multiple attached installer media do not
 confuse the source selection. With multiple fixed disks, pass a whole disk path
 such as <code>/dev/vda</code> at ISO creation time:</p>
-<pre><code>./ze-host appliance iso --target /dev/vda lab
+<pre><code>./bin/ze-host appliance iso --target /dev/vda lab
 </code></pre>
 <p>After the installer writes the disk in ISO mode, it powers off instead of
 rebooting. Remove the installer media, then power the target back on so the
@@ -1125,31 +1171,31 @@ firmware boots from the written disk.</p>
 ZeFS database. Handle the ISO with the same care as the <code>.img</code> file.</p>
 <p><strong>USB write method:</strong> the ISO can be written with <code>dd</code>, Etcher, or Rufus in DD
 mode. Ventoy is also supported when the installer kernel includes loop device
-and FAT/exFAT filesystem support (the <code>hardware</code> kernel profile has this). The
-initrd detects the ISO file on the Ventoy data partition, loop-mounts it, and
-proceeds with the installation. When using the <code>qemu</code> kernel profile, Ventoy
-is not supported.</p>
+and FAT, exFAT, or ext4 filesystem support. The <code>hardware</code> kernel profile has
+this, and the kernel ext4 driver also mounts ext2 and ext3. The initrd detects
+the ISO file on the Ventoy data partition, loop-mounts it, and proceeds with
+the installation. When using the <code>qemu</code> kernel profile, Ventoy is not supported.</p>
 <h3 id="remote-operations-push-config-push">Remote operations (push, config-push)</h3>
 <p>Push a built image to a running gokrazy device via its HTTPS update endpoint:</p>
-<pre><code>./ze-host appliance push lab
-./ze-host appliance push --image ze-20260427-143022.img lab
-./ze-host appliance push --all
-./ze-host appliance push --all --parallel 4
+<pre><code>./bin/ze-host appliance push lab
+./bin/ze-host appliance push --image ze-20260427-143022.img lab
+./bin/ze-host appliance push --all
+./bin/ze-host appliance push --all --parallel 4
 </code></pre>
-<p>Push uses the update token (from <code>secrets/update.token</code>) for HTTP basic auth, and verifies the device TLS certificate against the stored <code>cert.pem</code>. That file holds the device certificate and the appliance CA root that issued it, so the anchor is the ISSUER: a certificate reissued with <code>./ze-host appliance replace-cert</code> still verifies, and the device does not have to be pushed again first. No system CA pool is consulted.</p>
+<p>Push uses the update token (from <code>secrets/update.token</code>) for HTTP basic auth, and verifies the device TLS certificate against the stored <code>cert.pem</code>. That file holds the device certificate and the appliance CA root that issued it, so the anchor is the ISSUER: a certificate reissued with <code>./bin/ze-host appliance replace-cert</code> still verifies, and the device does not have to be pushed again first. No system CA pool is consulted.</p>
 <p>When <code>--image</code> is set, the file name must resolve to a regular file inside the
 appliance directory. Path traversal and symlinks escaping that directory are
 rejected after the local update token is read, but before TLS setup or any
 network request starts.</p>
 <p>Preview the effective configuration (base + overlay merged) without building:</p>
-<pre><code>./ze-host appliance config lab --merged
+<pre><code>./bin/ze-host appliance config lab --merged
 </code></pre>
 <p>Inspect the merged configuration without contacting the device:</p>
-<pre><code>./ze-host appliance config-push --dry-run lab
+<pre><code>./bin/ze-host appliance config-push --dry-run lab
 </code></pre>
 <p>Apply the merged replacement to one device or all addressed devices:</p>
-<pre><code>./ze-host appliance config-push lab
-./ze-host appliance config-push --all --parallel 4
+<pre><code>./bin/ze-host appliance config-push lab
+./bin/ze-host appliance config-push --all --parallel 4
 </code></pre>
 <p>The device address, SSH port, and username come from the named appliance configuration.
 The command authenticates through the operator's <code>ssh-agent</code> and verifies the device
@@ -1185,7 +1231,7 @@ writes the legacy active entry. Invalid contents cause deletion of that inbox
 file. The startup hash records this legacy entry in <code>meta/config/active-hash</code>
 inside the live store. It does not establish the current canonical version.
 Use authenticated <code>show config running</code> to inspect the running configuration.</p>
-<p><strong>Last-known-good hash:</strong> at build time, <code>./ze-host appliance build</code> writes the SHA-256
+<p><strong>Last-known-good hash:</strong> at build time, <code>./bin/ze-host appliance build</code> writes the SHA-256
 of the assembled seed config to <code>meta/config/last-known-good</code> in the seed blob.
 First boot imports this build-time integrity baseline into the live tree.</p>
 <p><strong>Boot-time pushed-file monitor:</strong> When a pushed config file is consumed at
@@ -1197,7 +1243,7 @@ reloads the running daemon. Completing the window records that entry's hash in
 health-window rollback.</p>
 <h3 id="batch-init">Batch init</h3>
 <p>Initialize multiple appliances from a JSON manifest:</p>
-<pre><code>./ze-host appliance init --batch manifest.json
+<pre><code>./bin/ze-host appliance init --batch manifest.json
 </code></pre>
 <p>Manifest format (array of entries):</p>
 <pre><code class="language-json">[
@@ -1209,18 +1255,18 @@ health-window rollback.</p>
 <h3 id="disaster-recovery-exportimport">Disaster recovery (export/import)</h3>
 <p>Export creates an encrypted archive of an appliance directory for offsite backup or bastion migration. Archives include config, secrets, and build metadata, but exclude images and ZeFS databases (both are rebuildable).</p>
 <p>Export a single appliance:</p>
-<pre><code>./ze-host appliance export lab
+<pre><code>./bin/ze-host appliance export lab
 # creates lab.ze.enc in the current directory
 </code></pre>
 <p>Export all appliances:</p>
-<pre><code>./ze-host appliance export --all
+<pre><code>./bin/ze-host appliance export --all
 # creates appliances-YYYYMMDD-HHMMSS.ze.enc
 </code></pre>
 <p>Import restores from an archive:</p>
-<pre><code>./ze-host appliance import lab.ze.enc
+<pre><code>./bin/ze-host appliance import lab.ze.enc
 </code></pre>
 <p>Import to a different bastion (migration):</p>
-<pre><code>./ze-host appliance import lab.ze.enc --dir /path/to/new/bastion
+<pre><code>./bin/ze-host appliance import lab.ze.enc --dir /path/to/new/bastion
 </code></pre>
 <p>Archives are always encrypted using the same Argon2id + XChaCha20-Poly1305 scheme as secrets at rest. The archive passphrase can differ when provided separately from the secrets passphrase. <code>import --force</code> overwrites files present in the archive, but it does not delete extra files already present in existing appliance directories.</p>
 </div>
@@ -1272,7 +1318,7 @@ health-window rollback.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

@@ -56,8 +56,8 @@ same command dispatcher used by the CLI and web interface.</p>
 <li><a href="#starting-the-mcp-server">Starting the MCP Server</a></li>
 <li><a href="#authentication">Authentication</a>
 <ol>
-<li><a href="#bearer-legacy-single-token">bearer (legacy single token)</a></li>
-<li><a href="#bearer-list-per-identity-tokens">bearer-list (per-identity tokens)</a></li>
+<li><a href="#secret-single-shared-secret">secret (single shared secret)</a></li>
+<li><a href="#secret-list-per-identity-secrets">secret-list (per-identity secrets)</a></li>
 <li><a href="#oauth-oauth-21-resource-server">oauth (OAuth 2.1 resource server)</a></li>
 <li><a href="#constant-time-comparison">Constant-time comparison</a></li>
 <li><a href="#configuration-reload">Configuration reload</a></li>
@@ -126,13 +126,13 @@ non-loopback address, with authentication required. See
 <td class="cell-no">✕</td>
 </tr>
 <tr>
-<td><code>bearer</code></td>
+<td><code>secret</code></td>
 <td>Single shared secret, one trusted caller</td>
-<td><code>token</code> leaf (+ TLS on non-loopback)</td>
+<td><code>secret</code> leaf (+ TLS on non-loopback)</td>
 </tr>
 <tr>
-<td><code>bearer-list</code></td>
-<td>Per-identity tokens, many callers, per-identity scopes</td>
+<td><code>secret-list</code></td>
+<td>Per-identity secrets, many callers, per-identity scopes</td>
 <td><code>identity[]</code> list (+ TLS on non-loopback)</td>
 </tr>
 <tr>
@@ -144,37 +144,37 @@ non-loopback address, with authentication required. See
 </table>
 <p>Identity is established per request: every POST presents its own credential and
 every POST is checked. There is no session identifier that can serve as a second
-bearer credential. OAuth tokens are validated locally, so revocation at the
+credential. OAuth tokens are validated locally, so revocation at the
 authorization server is not an immediate per-token revocation mechanism in Ze.</p>
 <p><code>auth-mode none</code> is not a bypass. It is an authenticator that accepts every
 caller as an anonymous identity, so even an unauthenticated deployment runs the
 same uniform code path.</p>
-<h3 id="bearer-legacy-single-token">bearer (legacy single token)</h3>
+<h3 id="secret-single-shared-secret">secret (single shared secret)</h3>
 <pre><code>environment {
     mcp {
         enabled true;
-        auth-mode bearer;
-        token my-secret-token;
+        auth-mode secret;
+        secret my-shared-secret;
         server main { ip 127.0.0.1; port 9718; }
     }
 }
 </code></pre>
-<p>Env var <code>ze.mcp.token</code> and CLI flag <code>--mcp-token</code> still work. The token leaf
-is <code>ze:sensitive</code> -- masked in <code>show config</code> output. A token set without an
-explicit <code>auth-mode</code> infers <code>bearer</code> for operators upgrading from pre-Phase-2
-configs.</p>
-<h3 id="bearer-list-per-identity-tokens">bearer-list (per-identity tokens)</h3>
+<p>Env var <code>ze.mcp.secret</code> and CLI flag <code>--mcp-token</code> supply the same shared
+secret. Clients send it in the RFC 6750 header <code>Authorization: Bearer &lt;secret&gt;</code>.
+The <code>secret</code> leaf is <code>ze:sensitive</code> -- masked in <code>show config</code> output. A
+<code>secret</code> leaf set without an explicit <code>auth-mode</code> infers <code>secret</code>.</p>
+<h3 id="secret-list-per-identity-secrets">secret-list (per-identity secrets)</h3>
 <pre><code>environment {
     mcp {
         enabled true;
-        auth-mode bearer-list;
-        identity alice { token alice-token; scope [ mcp.read mcp.write ]; }
-        identity bob   { token bob-token;   scope [ mcp.read ]; }
+        auth-mode secret-list;
+        identity alice { secret alice-secret; scope [ mcp.read mcp.write ]; }
+        identity bob   { secret bob-secret;   scope [ mcp.read ]; }
         server main { ip 127.0.0.1; port 9718; }
     }
 }
 </code></pre>
-<p>Each identity's token is compared constant-time. The matching entry's name and
+<p>Each identity's secret is compared constant-time. The matching entry's name and
 scopes become the authenticated identity for that one request. When an identity
 declares one or more <code>scope</code> entries, Ze enforces them on requests with <code>"method": "tools/call"</code> before
 running any command or starting a background task: <code>mcp.read</code> authorizes
@@ -183,7 +183,7 @@ commands, and <code>mcp.admin</code> authorizes both. A call lacking the require
 returns HTTP <code>403</code> with <code>WWW-Authenticate: Bearer ... error="insufficient_scope"</code>.
 An identity with no <code>scope</code> entries imposes no scope restriction. The
 <code>oauth required-scopes</code> list applies in <code>oauth</code> mode only, and it never gates a
-bearer-list identity. Changing an identity, its token or its scopes requires a
+secret-list identity. Changing an identity, its secret or its scopes requires a
 daemon restart.</p>
 <p>Ze decides the scope from the command the call runs. For a generated tool that
 is the tool's command with its <code>action</code>, its parameters, its free-text
@@ -232,7 +232,7 @@ The discovery suffix is fixed at <code>/.well-known/oauth-authorization-server</
 inserted before the issuer's path. An OpenID Connect-only server that publishes
 only the older appended discovery path cannot be used with this configuration.</p>
 <p><code>ze config validate</code> and config reloads refuse inconsistent MCP configurations
-(<code>bearer</code>, <code>bearer-list</code>, or <code>oauth</code> without TLS on a remote bind, <code>oauth</code>
+(<code>secret</code>, <code>secret-list</code>, or <code>oauth</code> without TLS on a remote bind, <code>oauth</code>
 without <code>authorization-server</code>, or <code>bind-remote</code> without authentication). At
 <code>ze start</code>, an unparseable <code>ze.mcp.listen</code> or an inconsistent <code>environment mcp</code>
 block leaves only MCP down while Ze and its other services keep running. A
@@ -262,17 +262,17 @@ distinct: <code>/tenant%2Fadmin</code> does not become <code>/tenant/admin</code
 Host header. Ze publishes plain JSON metadata and does not advertise resource
 response-signing keys or algorithms.</p>
 <h3 id="constant-time-comparison">Constant-time comparison</h3>
-<p>Bearer tokens (both <code>bearer</code> and <code>bearer-list</code>) use <code>subtle.ConstantTimeCompare</code>
+<p>Shared secrets (both <code>secret</code> and <code>secret-list</code>) use <code>subtle.ConstantTimeCompare</code>
 so response timing does not reveal which entry matched (or whether any did).
-The bearer-list scan visits every entry regardless of early match.</p>
+The <code>secret-list</code> scan visits every entry regardless of early match.</p>
 <h3 id="configuration-reload">Configuration reload</h3>
 <p>MCP listen addresses can migrate on a configuration reload. Authentication,
 OAuth discovery settings and TLS material are fixed when the listener starts.
-A reload that changes them, even a token rotation within the same auth mode,
+A reload that changes them, even a secret rotation within the same auth mode,
 is rejected with a restart-required error before listener migration. Changing
 the <code>enabled</code> leaf on a running listener also requires a restart.</p>
-<p>A token supplied by a flag or environment variable keeps its startup
-precedence over the config-file token. Removing the entire MCP block leaves
+<p>A secret supplied by a flag or environment variable keeps its startup
+precedence over the config-file secret. Removing the entire MCP block leaves
 the existing listener and its credentials in place.</p>
 <h3 id="checking-oauth-over-http">Checking OAuth over HTTP</h3>
 <p>With the OAuth example above running and its certificate trusted, a conformant
@@ -681,7 +681,7 @@ so it is never out of date.</p>
 <td>List bundled agent skills</td>
 </tr>
 <tr>
-<td><code>ze show skill &lt;name&gt; [--full]</code></td>
+<td><code>ze cli -c "show skill [full] | limit name &lt;name&gt;"</code></td>
 <td>Load version-matched skill content</td>
 </tr>
 <tr>
@@ -705,7 +705,7 @@ read and write nothing on the daemon's host, and answer the files to place
 default path relative to the home directory (<code>~/.claude/skills/ze/SKILL.md</code>,
 <code>~/.agents/skills/ze/SKILL.md</code>), the state <code>not-inspected</code> and, for create
 and show, the stub's content. That stub tells the agent to ask the Ze system
-it is connected to for <code>show skill ze</code> over the connection it already uses,
+it is connected to for <code>show skill | limit name ze</code> over the connection it already uses,
 and the answer holds no session-start hook, which would need a local <code>ze</code>.</p>
 <h2 id="testing">Testing</h2>
 <p><code>le test mcp</code> is an MCP client for functional tests. It reads commands from
@@ -911,7 +911,7 @@ keeps naming the taskId that <code>task-call</code> produced.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

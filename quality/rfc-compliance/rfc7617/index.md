@@ -10,19 +10,12 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tested both ways | 0 | of 6 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 0 | of 6 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| Tested both ways | 5 | of 6 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
+| One polarity plus reason | 1 | of 6 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 6 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 6 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 0 | 0 of 0 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
-
-### Negative
-
-what Ze owes
-
-| Measure | Value | Count | What it means |
-|---|---:|---|---|
-| Declared gap or no test | 6 | of 6 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
+| Declared gap or no test | 0 | of 6 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
+| Tests shown to detect a fault | 15 | 15 of 15 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Neutral
 
@@ -55,7 +48,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | One polarity plus reason | ok | green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it |
 | One polarity, unexcused | ok | green at zero, RED above it: one test direction is missing without a recorded reason |
 | Partial test coverage | ok | green at zero, RED above it: testing one clause does not verify the whole requirement |
-| Declared gap or no test | bad | green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated |
+| Declared gap or no test | ok | green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated |
 | Not applicable | neutral | no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim |
 | Met below Ze | neutral | no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze's own tests verify |
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
@@ -73,69 +66,69 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Requirements | 11 |
 | Mandatory requirements (MUST level) | 6 |
 | Not applicable, so out of scope | 0 |
-| Declared gaps | 2 |
+| Declared gaps | 0 |
 | Declared gaps a test demonstrates | 0 |
-| Mandatory requirements with no test and no annotation | 4 |
+| Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 0 |
-| Tests linked to requirements | 0 |
+| Test tags | 15 |
+| Tests linked to requirements | 15 |
 | Recorded audit verdicts | 0 |
-| Fault test records | 0 |
+| Fault test records | 15 |
 | Summary | `standards/rfc/short/rfc7617.md` |
 | Requirement table | `standards/rfc/requirements/rfc7617.md` |
 | RFC text | `standards/rfc/full/rfc7617.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: The Basic HTTP authentication scheme. Ze plays both roles: a client, the config archive uploader (internal/component/config/archive/archive.go ToHTTP, today from URL userinfo through Go's net/http, after plan/release/fixes/spec-config-archive-location-credentials.md from the `system archive <name> username` and `password` leaves), the appliance push (internal/appliance/cmd_push.go, user `gokrazy`) and the container registry client (internal/plugins/container/registry/auth.go answerChallenge, which answers a Basic challenge with client.go Credentials.basic); and a server, the Prometheus metrics exporter (internal/component/telemetry/exporter/server.go basicAuthMiddleware). Every MUST-level row is classified. The two client credential rules, no control character in the user-id or password (RFC7617-2-4) and no colon in the user-id (RFC7617-2-5), are gaps: no Ze code refuses either today, and plan/release/fixes/spec-config-archive-location-credentials.md owns their refusal at verify and its tests. The challenge rows (RFC7617-2-1, RFC7617-2-3) and the server character-support rows (RFC7617-2.1-1, RFC7617-2.1-2) are met by the code named in their sections below and carry no tagged test yet.
+Included in automatic checks: The Basic HTTP authentication scheme. Ze plays both roles: a client, the config archive uploader (`internal/component/config/archive/archive.go` `ToHTTP`, sending `Request.SetBasicAuth` from the `system archive <name> username` and `password` leaves validated by `archive-username` and `archive-password` in `internal/component/config/validators_archive.go`), the appliance push (`internal/appliance/cmd_push.go`, user `gokrazy`) and the container registry client (`internal/plugins/container/registry/auth.go` `answerChallenge`, which answers a Basic challenge with `client.go` `Credentials.basic`); and a server, the Prometheus metrics exporter (`internal/component/telemetry/exporter/server.go` `basicAuthMiddleware`). Every MUST-level row is classified. The two client credential rules, no control character in the user-id or password (`RFC7617-2-4`) and no colon in the user-id (`RFC7617-2-5`), are enforced at config verify by `ArchiveUsernameValidator` and `ArchivePasswordValidator` (`internal/component/config/validators_archive.go`) and proven by tagged unit tests (`internal/component/config/rfc7617_archive_credentials_test.go`) and `test/parse/cli-config-archive-invalid-refused.ci`. The challenge rows (`RFC7617-2-1`, `RFC7617-2-3`) and the server character-support rows (`RFC7617-2.1-1`, `RFC7617-2.1-2`) are met by the code named in their sections below with tagged tests in `internal/component/telemetry/exporter/rfc7617_basic_auth_test.go` and `internal/plugins/container/registry/rfc7617_challenge_test.go`.
 
 ## Published support status
 
 **Area:** HTTP Basic authentication: config archive uploads and the metrics exporter
 
-**Test verification:** 0 of 6 MUST proven
+**Test verification:** 6 of 6 MUST proven
 
-**Evidence:** -
+**Evidence:** functional 2, unit 4
 
-**Unmet:** RFC7617-2-4, RFC7617-2-5
+**Unmet:** -
 
 
 ## Coverage
 
 | Bucket | Count | What it counts |
 |---|---|---|
-| Positive and negative tests | 0 | one part of the mandatory requirements |
-| Annotated (including scoped evidence) | 2 | one part of the mandatory requirements |
+| Positive and negative tests | 5 | one part of the mandatory requirements |
+| Annotated (including scoped evidence) | 1 | one part of the mandatory requirements |
 | Only a positive or negative test | 0 | one part of the mandatory requirements |
-| No test and no annotation | 4 | one part of the mandatory requirements |
+| No test and no annotation | 0 | one part of the mandatory requirements |
 | Partial test coverage (subset of annotated; zero whole-requirement credit) | 0 | also counted in one of the groups above |
 | Evidence that runs nightly only | 0 | also counted in one of the groups above |
 | Derived from other rows | 0 | excluded from the total: each summarizes the status of other requirements, which are already counted above |
 | **Mandatory requirements (MUST level)** | **6** | every mandatory requirement appears in exactly one group above |
 
-**Annotated (including scoped evidence) (2):** [`RFC7617-2-4`](#rfc7617-2-4), [`RFC7617-2-5`](#rfc7617-2-5)
+**Positive and negative tests (5):** [`RFC7617-2-3`](#rfc7617-2-3), [`RFC7617-2-4`](#rfc7617-2-4), [`RFC7617-2-5`](#rfc7617-2-5), [`RFC7617-2.1-1`](#rfc7617-2.1-1), [`RFC7617-2.1-2`](#rfc7617-2.1-2)
 
-**No test and no annotation (4):** [`RFC7617-2-1`](#rfc7617-2-1), [`RFC7617-2-3`](#rfc7617-2-3), [`RFC7617-2.1-1`](#rfc7617-2.1-1), [`RFC7617-2.1-2`](#rfc7617-2.1-2)
+**Annotated (including scoped evidence) (1):** [`RFC7617-2-1`](#rfc7617-2-1)
 
 ## Figures
 
-- **MUST bar**: Not assessed 4, Not built 2
-- **Overview bar**: Not assessed 9, Not built 2
+- **MUST bar**: Ze verified 6
+- **Overview bar**: Ze MUST verified 6, Not assessed 5
 
 | Figure | Rows |
 |---|---|
 | RFCs | 1 |
 | Requirements not reviewed | 0 |
-| Mandatory requirements complete | not complete |
+| Mandatory requirements complete | complete |
 | MUST rows | 6 |
 | MUST rows kept (the MUST bar) | 6 |
-| Ze verified | 0 |
+| Ze verified | 6 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
-| Not assessed | 4 |
-| Not built | 2 |
+| Not assessed | 0 |
+| Not built | 0 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -161,12 +154,12 @@ Source: [data/rfc/rfc7617.json](../../../data/rfc/rfc7617.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC7617-2-1` | The authentication parameter 'realm' is REQUIRED ([RFC7235], Section 2.2). (§2) | REQUIRED | 2 | **positive:** no positive test. **negative:** no negative test |
-| `RFC7617-2-3` | unknown parameters MUST be ignored by recipients (§2) | MUST | 2 | **positive:** no positive test. **negative:** no negative test |
-| `RFC7617-2-4` | The user-id and password MUST NOT contain any control characters (see "CTL" in Appendix B.1 of [RFC5234]). (§2) | MUST NOT | 2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** no Ze client refuses a control character in the user-id or password: the archive uploader takes them from URL userinfo and Go's net/http sends what it is given; plan/release/fixes/spec-config-archive-location-credentials.md |
-| `RFC7617-2-5` | Furthermore, a user-id containing a colon character is invalid, as the first colon in a user-pass string separates user-id and password from one another; text after the first colon is part of the password. (§2) | MUST | 2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** no Ze client refuses a user-id that holds a colon; plan/release/fixes/spec-config-archive-location-credentials.md |
-| `RFC7617-2.1-1` | For the user-id, recipients MUST support all characters defined in the "UsernameCasePreserved" profile defined in Section 3.3 of [RFC7613], with the exception of the colon (":") character. (§2.1) | MUST | 2.1 | **positive:** no positive test. **negative:** no negative test |
-| `RFC7617-2.1-2` | For the password, recipients MUST support all characters defined in the "OpaqueString" profile defined in Section 4.2 of [RFC7613]. (§2.1) | MUST | 2.1 | **positive:** no positive test. **negative:** no negative test |
+| `RFC7617-2-1` | The authentication parameter 'realm' is REQUIRED ([RFC7235], Section 2.2). (§2) | REQUIRED | 2 | **positive:** `unit/verify` [`TestRFC7617BasicChallengeIncludesRequiredRealm`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L24). **negative:** no negative test. **{single-polarity}:** Ze's HTTP Basic server (internal/component/telemetry/exporter/server.go::basicAuthMiddleware and basicAuthChallenge) always emits the required realm parameter in every 401 Basic challenge, defaulting empty Realm config to "ze prometheus"; no client input exists on the server side to reject a missing realm parameter |
+| `RFC7617-2-3` | unknown parameters MUST be ignored by recipients (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC7617BasicChallengeIgnoresUnknownParameters`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7617_challenge_test.go#L15). **negative:** `unit/verify` [`TestRFC7617BasicChallengeIgnoresUnknownParameters`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7617_challenge_test.go#L16) |
+| `RFC7617-2-4` | The user-id and password MUST NOT contain any control characters (see "CTL" in Appendix B.1 of [RFC5234]). (§2) | MUST NOT | 2 | **positive:** `unit/verify` [`TestValidateArchivePassword`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7617_archive_credentials_test.go#L133). **positive:** `unit/verify` [`TestValidateArchiveUsername`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7617_archive_credentials_test.go#L36). **negative:** `unit/verify` [`TestValidateArchivePassword`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7617_archive_credentials_test.go#L136). **negative:** `unit/verify` [`TestValidateArchiveUsername`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7617_archive_credentials_test.go#L39). **negative:** `functional/verify` [`cli-config-archive-invalid-refused.ci`](https://github.com/ze-software/ze/blob/main/test/parse/cli-config-archive-invalid-refused.ci#L31) |
+| `RFC7617-2-5` | Furthermore, a user-id containing a colon character is invalid, as the first colon in a user-pass string separates user-id and password from one another; text after the first colon is part of the password. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestValidateArchiveUsername`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7617_archive_credentials_test.go#L30). **negative:** `unit/verify` [`TestValidateArchiveUsername`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7617_archive_credentials_test.go#L33). **negative:** `functional/verify` [`cli-config-archive-invalid-refused.ci`](https://github.com/ze-software/ze/blob/main/test/parse/cli-config-archive-invalid-refused.ci#L35) |
+| `RFC7617-2.1-1` | For the user-id, recipients MUST support all characters defined in the "UsernameCasePreserved" profile defined in Section 3.3 of [RFC7613], with the exception of the colon (":") character. (§2.1) | MUST | 2.1 | **positive:** `unit/verify` [`TestRFC7617BasicUserIDUsernameCasePreserved`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L82). **negative:** `unit/verify` [`TestRFC7617BasicUserIDUsernameCasePreserved`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L83) |
+| `RFC7617-2.1-2` | For the password, recipients MUST support all characters defined in the "OpaqueString" profile defined in Section 4.2 of [RFC7613]. (§2.1) | MUST | 2.1 | **positive:** `unit/verify` [`TestRFC7617BasicPasswordOpaqueString`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L169). **negative:** `unit/verify` [`TestRFC7617BasicPasswordOpaqueString`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L170) |
 | `RFC7617-2.2-1` | A client SHOULD assume that resources identified by URIs with a prefix-match of the authentication scope are also within the protection space specified by the realm value of that authenticated request. (§2.2) | SHOULD | 2.2 | **positive:** no positive test. **negative:** no negative test |
 | `RFC7617-4-1` | Because Basic authentication involves the cleartext transmission of passwords, it SHOULD NOT be used (without enhancements such as HTTPS [RFC2818]) to protect sensitive or valuable information. (§4) | SHOULD NOT | 4 | **positive:** no positive test. **negative:** no negative test |
 | `RFC7617-2-2` | The authentication parameter 'charset' is OPTIONAL (see Section 2.1). (§2) | OPTIONAL | 2 | **positive:** no positive test. **negative:** no negative test |
@@ -175,14 +168,7 @@ Source: [data/rfc/rfc7617.json](../../../data/rfc/rfc7617.json).
 
 ## Gaps and untested MUSTs
 
-| Requirement | State | Reason |
-|---|---|---|
-| [`RFC7617-2-1`](#rfc7617-2-1) The authentication parameter 'realm' is REQUIRED ([RFC7235], Section 2.2). (§2) | no test | no test carries this requirement id |
-| [`RFC7617-2-3`](#rfc7617-2-3) unknown parameters MUST be ignored by recipients (§2) | no test | no test carries this requirement id |
-| [`RFC7617-2-4`](#rfc7617-2-4) The user-id and password MUST NOT contain any control characters (see "CTL" in Appendix B.1 of [RFC5234]). (§2) | {gap}, no test | no Ze client refuses a control character in the user-id or password: the archive uploader takes them from URL userinfo and Go's net/http sends what it is given; plan/release/fixes/spec-config-archive-location-credentials.md |
-| [`RFC7617-2-5`](#rfc7617-2-5) Furthermore, a user-id containing a colon character is invalid, as the first colon in a user-pass string separates user-id and password from one another; text after the first colon is part of the password. (§2) | {gap}, no test | no Ze client refuses a user-id that holds a colon; plan/release/fixes/spec-config-archive-location-credentials.md |
-| [`RFC7617-2.1-1`](#rfc7617-2.1-1) For the user-id, recipients MUST support all characters defined in the "UsernameCasePreserved" profile defined in Section 3.3 of [RFC7613], with the exception of the colon (":") character. (§2.1) | no test | no test carries this requirement id |
-| [`RFC7617-2.1-2`](#rfc7617-2.1-2) For the password, recipients MUST support all characters defined in the "OpaqueString" profile defined in Section 4.2 of [RFC7613]. (§2.1) | no test | no test carries this requirement id |
+RFC 7617 lists no missing behavior, and every mandatory requirement included in automatic checks has a linked test.
 
 ## Test status
 
@@ -194,7 +180,9 @@ The authentication parameter 'realm' is REQUIRED ([RFC7235], Section 2.2). (§2)
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC7617-2-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`TestRFC7617BasicChallengeIncludesRequiredRealm`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L24) | unit/verify | revert, verified |
 
 ### [`RFC7617-2-3`](#rfc7617-2-3)
 
@@ -202,7 +190,10 @@ unknown parameters MUST be ignored by recipients (§2)
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC7617-2-3, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC7617BasicChallengeIgnoresUnknownParameters`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7617_challenge_test.go#L16) | unit/verify | revert, verified |
+| positive | [`TestRFC7617BasicChallengeIgnoresUnknownParameters`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7617_challenge_test.go#L15) | unit/verify | revert, verified |
 
 ### [`RFC7617-2-4`](#rfc7617-2-4)
 
@@ -210,7 +201,13 @@ The user-id and password MUST NOT contain any control characters (see "CTL" in A
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC7617-2-4, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestValidateArchivePassword`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7617_archive_credentials_test.go#L136) | unit/verify | mutant, verified |
+| negative | [`TestValidateArchiveUsername`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7617_archive_credentials_test.go#L39) | unit/verify | mutant, verified |
+| negative | [`cli-config-archive-invalid-refused.ci`](https://github.com/ze-software/ze/blob/main/test/parse/cli-config-archive-invalid-refused.ci#L31) | functional/verify | mutant, verified |
+| positive | [`TestValidateArchivePassword`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7617_archive_credentials_test.go#L133) | unit/verify | mutant, verified |
+| positive | [`TestValidateArchiveUsername`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7617_archive_credentials_test.go#L36) | unit/verify | mutant, verified |
 
 ### [`RFC7617-2-5`](#rfc7617-2-5)
 
@@ -218,7 +215,11 @@ Furthermore, a user-id containing a colon character is invalid, as the first col
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC7617-2-5, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestValidateArchiveUsername`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7617_archive_credentials_test.go#L33) | unit/verify | mutant, verified |
+| negative | [`cli-config-archive-invalid-refused.ci`](https://github.com/ze-software/ze/blob/main/test/parse/cli-config-archive-invalid-refused.ci#L35) | functional/verify | mutant, verified |
+| positive | [`TestValidateArchiveUsername`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7617_archive_credentials_test.go#L30) | unit/verify | mutant, verified |
 
 ### [`RFC7617-2.1-1`](#rfc7617-2.1-1)
 
@@ -226,7 +227,10 @@ For the user-id, recipients MUST support all characters defined in the "Username
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC7617-2.1-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC7617BasicUserIDUsernameCasePreserved`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L83) | unit/verify | revert, verified |
+| positive | [`TestRFC7617BasicUserIDUsernameCasePreserved`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L82) | unit/verify | revert, verified |
 
 ### [`RFC7617-2.1-2`](#rfc7617-2.1-2)
 
@@ -234,7 +238,10 @@ For the password, recipients MUST support all characters defined in the "OpaqueS
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC7617-2.1-2, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC7617BasicPasswordOpaqueString`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L170) | unit/verify | revert, verified |
+| positive | [`TestRFC7617BasicPasswordOpaqueString`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L169) | unit/verify | revert, verified |
 
 ## Requirement list review
 

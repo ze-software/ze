@@ -181,7 +181,7 @@ firewall {
 
 A `ze_` table is not always one the `firewall { }` section declared. A feature
 that needs kernel state of its own publishes a table through the same backend,
-so it appears beside yours in `show firewall ruleset <name>` and is withdrawn
+so it appears beside yours in `show firewall ruleset | limit name <name>` and is withdrawn
 with the configuration that asked for it.
 
 `system conntrack module <helper>` is another: each listed helper publishes
@@ -222,7 +222,7 @@ ranges are the same prefix.
 <!-- source: internal/component/bgp/reactor/gtsm.go -- gtsmRanges -->
 
 Every term carries a packet counter (the kernel firewall backend adds one to each rule),
-so `show firewall ruleset gtsm` shows how many below-floor SYNs each
+so `show firewall ruleset | limit name gtsm` shows how many below-floor SYNs each
 `dangerous-...-listen` term dropped.
 <!-- source: internal/plugins/firewall/nft/backend_linux.go -- addChainRules -->
 <!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallRuleset -->
@@ -232,7 +232,7 @@ The ICMP terms name the session by the header the error quotes (the peer as
 the quoted destination, and the BGP port), whoever sent the error. They
 therefore read the quoted header as a raw payload compare
 (`@th,192,32 0xc0000202` is 192.0.2.2) and carry no `ip saddr`.
-`show firewall ruleset gtsm` lists the table, and removing the peer's `ttl`
+`show firewall ruleset | limit name gtsm` lists the table, and removing the peer's `ttl`
 block removes its terms; the table goes with the last GTSM peer. The full list of table owners is in
 [table ownership](https://github.com/ze-software/ze/blob/main/docs/architecture/firewall/table-ownership-and-shutdown-flush.md).
 <!-- source: internal/component/gtsm/gtsm.go -- FilterTables, peerTerms -->
@@ -275,15 +275,16 @@ Rule 2.
 
 | Config key | Match | Example |
 |------------|-------|---------|
-| `source-address` | IP prefix | `source-address 10.0.0.0/8;` |
-| `destination-address` | IP prefix | `destination-address 192.168.1.0/24;` |
+| `source-address` | IP prefixes or hosts (a leaf-list) | `source-address 10.0.0.0/8;` or `source-address [ 10.0.0.0/8 192.0.2.1 ];` |
+| `destination-address` | IP prefixes or hosts (a leaf-list) | `destination-address 192.168.1.0/24;` |
 | `source-port` | Port or range | `source-port 1024-65535;` |
 | `destination-port` | Port or range | `destination-port 22;` or `destination-port 80,443;` |
 | `protocol` | L4 protocol name (see below) | `protocol tcp;` |
-| `input-interface` | Interface name | `input-interface eth0;` |
-| `output-interface` | Interface name | `output-interface "l2tp*";` |
+| `input-interface` | Interface name, prefix wildcard, or `@ifname-set` | `input-interface eth0;` or `input-interface @lan-ifs;` |
+| `output-interface` | Interface name, prefix wildcard, or `@ifname-set` | `output-interface "l2tp*";` or `output-interface @wan-ifs;` |
 | `icmp-type` | ICMP type (name or number) | `icmp-type echo-request;` |
 | `icmpv6-type` | ICMPv6 type (name or number) | `icmpv6-type nd-neighbor-solicit;` |
+| `hop-limit` | Exact IPv6 hop limit (0-255, `ip6`/`inet`, kernel only) | `hop-limit 255;` |
 | `connection-state` | Conntrack states | `connection-state established,related;` |
 | `connection-mark` | Mark value/mask | `connection-mark 0x10/0xff;` |
 | `mark` | Packet mark value/mask | `mark 0x10/0xff;` |
@@ -339,11 +340,49 @@ lookup of the router's own addresses.
 
 Literal source and destination prefixes must use the network address. For
 example, `source-address 10.10.10.1/30` is refused because it matches the network
-`10.10.10.0/30`. The error identifies the term and gives the corrected statement,
-`source-address 10.10.10.0/30`. The same rule applies to IPv6. To match one host,
-use `/32` for IPv4 or `/128` for IPv6. Named-set references such as
-`source-address @trusted-hosts` keep their existing behavior.
+`10.10.10.0/30`. The error identifies the term and gives the fix,
+`delete source-address 10.10.10.1/30, then set source-address 10.10.10.0/30`.
+The same rule applies to IPv6. To match one host,
+you may write `/32` or `/128`, or type the bare host address (`10.44.0.15` or
+`2001:db8::1`); Ze stores and presents a bare host address as `/32` or `/128`.
+Named-set references such as `source-address @trusted-hosts` keep their existing
+behavior.
 <!-- source: internal/component/firewall/config.go -- parseAddressMatch -->
+<!-- source: internal/component/config/setparser.go -- NormalizeLeafNodeValue -->
+
+Both leaves are leaf-lists, so one term can match several prefixes and hosts.
+A packet matches when its address falls in any member:
+
+```
+term trusted {
+    from { source-address [ 82.219.212.0/24 192.168.1.0/24 10.0.0.1/32 ]; }
+    then { accept; }
+}
+```
+
+One member is written without brackets, `source-address 10.0.0.0/8;`, as
+before. In the config editor, `set ... from source-address 10.9.0.0/16` adds
+one member, `delete ... from source-address 10.9.0.0/16` removes one, and
+`insert` places one before or after another. Each member follows the rules
+above, and verify refuses the list, with the editor commands that repair it,
+when it holds more than 128 members, IPv4 and IPv6 members together (the fix
+copies the term and deletes the other family's members from each copy), a
+member with host bits set (the fix deletes it and sets its network), a member
+that repeats or sits inside another member (the fix deletes it), or a `@set`
+reference beside other members (a named set is the only member of its match).
+The kernel backend programs several members as one anonymous interval set. A
+named set remains the better choice for a long list, or for one that several
+terms share.
+<!-- source: internal/component/firewall/address_list.go -- ParseAddressList, maxAddressPrefixes, splitTermFix -->
+<!-- source: internal/component/firewall/config.go -- parseFromBlock, parseAddressMatch -->
+<!-- source: internal/component/config/setparser.go -- NormalizeLeafListMember -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerAddrListMatch, addrListSetElements -->
+
+`show firewall` and the web firewall page display an address or port list
+joined with a comma and a space (`10.0.0.0/8, 192.0.2.1/32`).
+<!-- source: internal/component/firewall/model.go -- DisplayListSeparator, DisplayPrefixList -->
+<!-- source: internal/component/firewall/cmd/show.go -- formatPort -->
+<!-- source: internal/component/web/page_firewall.go -- formatPortRanges -->
 
 Offline validation, startup and configuration verify apply this check before
 the firewall changes. A refused reload keeps the active configuration and rules.
@@ -678,11 +717,19 @@ before apply:
 - **Address family and zones:** Every element in an `ipv4` or `ipv6` set must
   match the set type, with no IPv6 zone identifier and no IPv4-mapped IPv6
   address.
-- **Non-overlapping intervals:** Overlapping prefixes or host addresses inside
-  a `flags-interval` set are refused. Adjacent non-overlapping intervals (for
-  example `192.0.2.0/25` and `192.0.2.128/25`) are accepted.
+- **Overlapping intervals:** Overlapping prefixes or host addresses inside a
+  `flags-interval` set (for example `192.168.0.0/16` and `192.168.8.0/24`) are
+  accepted in configuration. The `kernel` backend coalesces overlapping ranges
+  into sorted, non-overlapping half-open intervals in nftables so the kernel
+  matches their union, and `ze doctor` reports the overlap as a warning
+  (`doctor-firewall-set-overlap`) — suggesting removal when one element fully
+  includes the other, or the minimal replacement CIDR prefix(es) covering the
+  union when two ranges partially overlap. Adjacent non-overlapping intervals
+  (for example `192.0.2.0/25` and `192.0.2.128/25`) remain separate and produce
+  no warning.
 
-<!-- source: internal/component/firewall/model.go -- Set.Validate, validateFlags, validateElements, validateCIDRElement, validateNoOverlappingIntervals -->
+<!-- source: internal/component/firewall/model.go -- Set.Validate, Set.OverlappingIntervals, validateFlags, validateElements, validateCIDRElement -->
+<!-- source: internal/component/firewall/doctor_overlap.go -- checkOverlappingIntervalSets -->
 
 If a startup configuration file holds an invalid firewall set, `ze start`
 refuses to start and exits 1, naming the set, the element and the fix: the
@@ -1143,7 +1190,8 @@ term.
 
 | Feature | `kernel` | `vpp` | Limits on VPP |
 |---------|----------|-------|---------------|
-| `source-address`, `destination-address`, `protocol`, `icmp-type`, `icmpv6-type`, `tcp-flags`, `accept`, `drop` | Yes | Yes | |
+| `source-address`, `destination-address` | Yes | Yes | One prefix per term; a leaf-list of more than one member is refused, so write one term per prefix. |
+| `protocol`, `icmp-type`, `icmpv6-type`, `tcp-flags`, `accept`, `drop` | Yes | Yes | |
 | `source-port`, `destination-port` | Yes | Yes | One port range per term. |
 | `connection-state` | Yes | `established`, `related` | Programmed as `PERMIT_REFLECT`; `new` and `invalid` are refused by `verifyConnState`. |
 | `mark-set` | Yes | Filter chains only | Within classify limits (IPv4 addresses, exact port, no `limit-rate` in the same term); refused in NAT chains. |
@@ -1154,19 +1202,19 @@ term.
 | `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `destination-local`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
 | `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
 
-<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyClassifyConstraints -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyClassifyConstraints, verifyOnePrefix -->
 <!-- source: internal/component/firewall/producer_verify.go -- verifyProducerTables -->
 
 ## CLI
 
 | Command | Description |
 |---------|-------------|
-| `show firewall ruleset <name>` | Display the live firewall ruleset and per-term packet and byte counters for a table (`kernel` backend) |
+| `show firewall ruleset \| limit name <name>` | Display the live firewall ruleset and per-term packet and byte counters for a table (`kernel` backend) |
 | `show firewall group [<name>]` | List applied named sets or show the elements of one set (`kernel` backend) |
 | `show firewall trace table <name> ...` | Evaluate a synthetic packet read-only against applied firewall rules (`kernel` and `vpp` backends) |
 | `show system conntrack` | Show the kernel connection tracking table (`kernel` backend) |
 | `show firewall irr` | Show the IRR list the firewall enforces for each reference |
-| `show firewall irr prefix <name>` | List the prefixes enforced for an ASN or AS-SET |
+| `show firewall irr prefix \| limit name <name>` | List the prefixes enforced for an ASN or AS-SET |
 | `update irr asn <N>` | Fetch and store the IRR prefix list of an ASN (the `irr` plugin) |
 | `update irr as-set <name>` | Fetch and store the IRR prefix list of an AS-SET |
 | `update irr all` | Fetch every referenced list again now |

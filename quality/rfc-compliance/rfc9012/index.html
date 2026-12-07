@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>50</strong><b>of 76 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>31</strong><b>of 76 mandatory requirements reviewed</b><p>5 weak, wrong or unimplemented, 3 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>31</strong><b>of 76 mandatory requirements reviewed</b><p>5 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -919,8 +919,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>11</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9012-11-9">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L177" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECIngress</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L178" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECIngress</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L239" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECIngress</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L240" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECIngress</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9012-11-10">RFC9012-11-10</code></td><td colspan="3"><span class="rfc-subject">It MUST be possible to filter the Encapsulation Extended Community from outgoing messages (§11) Context: internal/component/bgp/plugins/filter_community/egress.go applyEgressFilter records configured exact-value removals, and handler.go genericCommunityHandler applies them. internal/component/bgp/reactor/peer_forward_facts.go applySendCommunityMask can also suppress the entire Extended Communities attribute. These mechanisms are not an EBGP default or independent whole-clause proof.</span></td></tr>
@@ -928,8 +928,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>11</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9012-11-10">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L188" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECEgress</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L189" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECEgress</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L250" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECEgress</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L251" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECEgress</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9012-11-11">RFC9012-11-11</code></td><td colspan="3"><span class="rfc-subject">* In both cases, this filtering MUST be enabled by default for EBGP sessions. (§11)</span></td></tr>
@@ -1865,7 +1865,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC9012-3.6-13, so there is no linked test.</p>
 <h3><a href="#rfc9012-3.7-2"><code>RFC9012-3.7-2</code></a></h3>
 <p>[RFC8669] only defines behavior when the BGP Prefix-SID attribute is attached to routes of type IPv4/IPv6 Labeled Unicast [RFC4760][RFC8277], and it only defines values of the BGP Prefix-SID attribute for those cases. Therefore, similar limitations exist for the Prefix-SID sub-TLV: it SHOULD only be included in a BGP UPDATE message for one of the address families for which [RFC8669] has a defined behavior, namely BGP IPv4/IPv6 Labeled Unicast [RFC4760] [RFC8277]. If included in a BGP UPDATE for any other address family, it MUST be ignored. (§3.7)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), stale-unit: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange moved. Independent re-judgment against RFC 9012 Section 3.7 (&#34;If included in a BGP UPDATE for any other address family, it MUST be ignored.&#34;). Re-read rfc/full/rfc9012.txt Section 3.7 and internal/component/bgp/plugins/rib/rib_bestchange.go at HEAD and diff since 581613edc5, plus searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/ for any attribute-23 consumer. checkRouteBestChange changed only for CIDR aggregate recomputation, bestPeer owner-keyed interner, and learned-vs-local candidate partitioning. No consumer interprets attribute 23 or its Prefix-SID sub-TLV (type 11) by address family, so opaque receipt still does not satisfy this requirement and the declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. All three guard keys retained. Verdict unchanged: unimplemented.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Independent re-judgment against RFC 9012 Section 3.7 (&#34;If included in a BGP UPDATE for any other address family, it MUST be ignored.&#34;). Re-read standards/rfc/full/rfc9012.txt Section 3.7, standards/rfc/short/rfc9012.md, and internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange; searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/ for any attribute-23 consumer. Recent diffs in rib_bestchange.go, session_tunnel_encap.go, and tunnel_encap.go cover doctor error codes, replay ordering locks (bestChangeEmitMu), partial flag handling, and header comment paths only. No consumer interprets attribute 23 or its Prefix-SID sub-TLV (type 11) by address family, so the declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. All three guard keys retained. Verdict unchanged: unimplemented.</p>
 <p>No test carries RFC9012-3.7-2, so there is no linked test.</p>
 <h3><a href="#rfc9012-3.7-3"><code>RFC9012-3.7-3</code></a></h3>
 <p>If an Originator SRGB is specified in the sub-TLV, that SRGB MUST be interpreted to be the SRGB used by the tunnel&#39;s egress endpoint. (§3.7)</p>
@@ -1889,7 +1889,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC9012-4.1-3, so there is no linked test.</p>
 <h3><a href="#rfc9012-4.2-1"><code>RFC9012-4.2-1</code></a></h3>
 <p>[EVPN-INTER-SUBNET] defines a router&#39;s MAC Extended Community. This extended community, as its name implies, carries the MAC address of the advertising router. Since the VXLAN and NVGRE Encapsulation sub-TLVs can also optionally carry a router&#39;s MAC, a conflict can arise if both the Router&#39;s MAC Extended Community and such an Encapsulation sub-TLV are present at the same time but have different values. In case of such a conflict, the information in the Router&#39;s MAC Extended Community MUST be used. (§4.2)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), stale-unit: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange moved. Independent re-judgment against RFC 9012 Section 4.2 (&#34;In case of such a conflict, the information in the Router&#39;s MAC Extended Community MUST be used.&#34;). Re-read rfc/full/rfc9012.txt Section 4.2 and internal/component/bgp/plugins/rib/rib_bestchange.go at HEAD and diff since 581613edc5. checkRouteBestChange changed only for CIDR aggregate recomputation, bestPeer owner-keyed interner, and learned-vs-local candidate partitioning; scoped search across fib/, sysrib/, and rib/ confirms no attribute-23 encapsulation consumer exists to compare VXLAN/NVGRE Encapsulation sub-TLV MAC against Router&#39;s MAC Extended Community. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Both guard keys retained. Verdict unchanged: unimplemented.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Independent re-judgment against RFC 9012 Section 4.2 (&#34;In case of such a conflict, the information in the Router&#39;s MAC Extended Community MUST be used.&#34;). Re-read standards/rfc/full/rfc9012.txt Section 4.2, standards/rfc/short/rfc9012.md, and internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange; searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/. Recent diffs in rib_bestchange.go and tunnel_encap.go add no attribute-23 encapsulation consumer to resolve conflicts between VXLAN/NVGRE Encapsulation sub-TLV MAC and Router&#39;s MAC Extended Community. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Both guard keys retained. Verdict unchanged: unimplemented.</p>
 <p>No test carries RFC9012-4.2-1, so there is no linked test.</p>
 <h3><a href="#rfc9012-4.3-1"><code>RFC9012-4.3-1</code></a></h3>
 <p>No flags are defined in this document; this field MUST be set to zero by the originator and ignored by the receiver (§4.3)</p>
@@ -1973,12 +1973,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L178" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECIngress</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L240" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECIngress</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L177" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECIngress</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L239" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECIngress</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1993,12 +1993,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L189" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECEgress</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L251" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECEgress</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L188" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECEgress</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go#L250" title="internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go" target="_blank" rel="noopener"><code>TestRFC9012ConfiguredEncapsulationECEgress</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -2389,7 +2389,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9012-13-16"><code>RFC9012-13-16</code></a></h3>
 <p>A TLV identifying a particular tunnel type may contain a sub-TLV that is meaningless for that tunnel type. For example, perhaps the TLV contains a UDP Destination Port sub-TLV, but the identified tunnel type does not use UDP encapsulation at all, or a tunnel of the form &#34;X-in-Y&#34; contains a Protocol Type sub-TLV that specifies something other than &#34;X&#34;. Sub-TLVs of this sort MUST be disregarded. (§13)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), stale-unit: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange moved. Independent re-judgment against RFC 9012 Section 13 (&#34;Sub-TLVs of this sort MUST be disregarded.&#34; followed by &#34;That is, they MUST NOT affect the creation of the encapsulation header.&#34;). Re-read rfc/full/rfc9012.txt Section 13 and internal/component/bgp/plugins/rib/rib_bestchange.go at HEAD and diff since 581613edc5. checkRouteBestChange changed only for CIDR aggregate recomputation, bestPeer owner-keyed interner, and learned-vs-local candidate partitioning; scoped search across fib/, sysrib/, and rib/ confirms no attribute-23 encapsulation header consumer exists. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Guard key retained. Verdict unchanged: unimplemented.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Independent re-judgment against RFC 9012 Section 13 (&#34;Sub-TLVs of this sort MUST be disregarded.&#34; / &#34;That is, they MUST NOT affect the creation of the encapsulation header.&#34;). Re-read standards/rfc/full/rfc9012.txt Section 13, standards/rfc/short/rfc9012.md, and internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange; searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/. Recent diffs in rib_bestchange.go add no attribute-23 encapsulation header consumer. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Guard key retained. Verdict unchanged: unimplemented.</p>
 <p>No test carries RFC9012-13-16, so there is no linked test.</p>
 <h3><a href="#rfc9012-13-17"><code>RFC9012-13-17</code></a></h3>
 <p>That is, they MUST NOT affect the creation of the encapsulation header. (§13)</p>
@@ -2992,7 +2992,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

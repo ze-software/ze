@@ -1,6 +1,6 @@
 # `show bgp reject-asn`
 
-Show every reject\-asn list\.
+Show reject\-asn lists\.
 
 ## Ze command
 
@@ -10,7 +10,7 @@ Show every reject\-asn list\.
 - Wire method: `ze-bgp:show-reject-asn`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: `known`, `name`
+- Subcommands: `known`
 - Answer shape: tab
 - Address fields: none
 - Column order: name\, import\-peers\, export\-peers\, entries\, patterns\; asn\, positions\, network
@@ -18,10 +18,10 @@ Show every reject\-asn list\.
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Narrow reject\-asn listing by list name
 - Pipe aliases: none
 
-Lists each configured reject\-asn list with every ASN it holds\, the effective position set for that ASN\, the network the curated table names for it\, and how many peers name the list on import and on export\. An ASN the curated table does not know prints with no annotation\.
+Lists each configured reject\-asn list with every ASN it holds\, the effective position set for that ASN\, the network the curated table names for it\, and how many peers name the list on import and on export\. Narrow to one list with \'show bgp reject\-asn \| limit name \<name\>\'\. An ASN the curated table does not know prints with no annotation\.
 
 ## Arguments
 

@@ -138,6 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>14</strong><b>of 51 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>33</strong><b>of 51 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -205,7 +206,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -433,8 +434,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-3.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L45" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L74" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665NoSRAlgorithmTLVWhenSRUnconfigured</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L47" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L76" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665NoSRAlgorithmTLVWhenSRUnconfigured</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8665-3.1-2">RFC8665-3.1-2</code></td><td colspan="3"><span class="rfc-subject">Local policy at the node claiming support for Algorithm 1 MUST NOT alter the SPF paths computed by Algorithm 1. (§3.1, §8.5)</span></td></tr>
@@ -442,7 +443,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-3.1-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L48" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L50" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> ze advertises the single-entry algorithm list 0 and never claims Algorithm 1 -- srBuildAlgorithm encodes that literal list, internal/plugins/ospf/sr.go:154-160 -- and the installer refuses any Prefix-SID whose algorithm is not 0, internal/plugins/ospf/sr_install.go:89-92. There is no Algorithm 1 SPF computation to alter and no violating input to reject, so only the positive direction is meaningful</p></td>
 </tr>
@@ -451,8 +452,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-3.1-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L128" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SingleAlgorithmAndSRMSInstanceUsed</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L147" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L130" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SingleAlgorithmAndSRMSInstanceUsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L149" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8665-3.1-4">RFC8665-3.1-4</code></td><td colspan="3"><span class="rfc-subject">If the SR-Algorithm TLV appears in multiple Router Information Opaque LSAs that have different flooding scopes, the SR-Algorithm TLV in the Router Information Opaque LSA with the area-scoped flooding scope MUST be used. (§3.1)</span></td></tr>
@@ -505,7 +506,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-3.2-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L170" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665EachRangeInItsOwnTLV</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L172" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665EachRangeInItsOwnTLV</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> srBuildSRGB emits one packet.RITLV per configured range, internal/plugins/ospf/sr.go:167-172, so the encoder cannot express two ranges in one TLV and has no violating output to produce. The receive-side rejection of a range TLV carrying two SID/Label sub-TLVs is the RFC8665-3.2-3 negative test</p></td>
 </tr>
@@ -514,7 +515,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-3.2-5">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L240" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RangeOrderStableAcrossRestart</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L242" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RangeOrderStableAcrossRestart</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_range_order_test.go#L34" title="internal/plugins/ospf/rfc8665_range_order_test.go" target="_blank" rel="noopener"><code>TestRFC8665RangeOrderStableThroughConfigRestart</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the advertised order is a pure function of the configured SRGB slice -- srBuildSRGB walks it in slice order with no sort and no map iteration, and parseSegmentRouting resolves the one YANG srgb container into a one-element slice on every start (applySRConfig, internal/plugins/ospf/sr_config.go) -- so a restart reproduces the same order by construction and there is no reordered input to reject</p></td>
@@ -561,7 +562,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-3.3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L198" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L200" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L24" title="internal/plugins/ospf/sr/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RangeTLVRoundTrip</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L58" title="internal/plugins/ospf/sr/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RangeSizeZeroRejected</code></a></span></div>
 </div></td>
@@ -571,7 +572,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-3.3-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L200" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L202" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L30" title="internal/plugins/ospf/sr/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RangeTLVRoundTrip</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L84" title="internal/plugins/ospf/sr/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RangeWithoutSIDLabelSubTLVRejected</code></a></span></div>
 </div></td>
@@ -582,7 +583,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-3.3-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L98" title="internal/plugins/ospf/sr/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RangeWithSingleSIDLabelAccepted</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L223" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665LocalBlockWithTwoSIDLabelsIgnored</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L225" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665LocalBlockWithTwoSIDLabelsIgnored</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L110" title="internal/plugins/ospf/sr/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RangeWithTwoSIDLabelSubTLVsIgnored</code></a></span></div>
 </div></td>
 </tr>
@@ -600,8 +601,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-3.4-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L130" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SingleAlgorithmAndSRMSInstanceUsed</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L150" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L132" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SingleAlgorithmAndSRMSInstanceUsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L152" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8665-3.4-2">RFC8665-3.4-2</code></td><td colspan="3"><span class="rfc-subject">If the SRMS Preference TLV appears in multiple Router Information Opaque LSAs that have different flooding scopes, the SRMS Preference TLV in the Router Information Opaque LSA with the narrowest flooding scope MUST be used. (§3.4)</span></td></tr>
@@ -683,8 +684,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-5-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L309" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L337" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L311" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L351" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8665-5-5">RFC8665-5-5</code></td><td colspan="3"><span class="rfc-subject">All other combinations of V-Flag and L-Flag are invalid and any SID Advertisement received with an invalid setting for V- and L-Flags MUST be ignored. (§5)</span></td></tr>
@@ -702,10 +703,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-5-6">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L67" title="internal/plugins/ospf/sr_prefix_sid_per_router_test.go" target="_blank" rel="noopener"><code>TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L312" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L314" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L218" title="internal/plugins/ospf/rfc8665_ext_malformed_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go#L17" title="internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go" target="_blank" rel="noopener"><code>TestRFC8665TILFAIgnoresDuplicatePrefixSIDs</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L392" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665DuplicatePrefixSIDsAllIgnored</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L422" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665DuplicatePrefixSIDsAllIgnored</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L50" title="internal/plugins/ospf/sr_prefix_sid_per_router_test.go" target="_blank" rel="noopener"><code>TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L229" title="internal/plugins/ospf/rfc8665_ext_malformed_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go#L19" title="internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go" target="_blank" rel="noopener"><code>TestRFC8665TILFAIgnoresDuplicatePrefixSIDs</code></a></span></div>
@@ -716,9 +717,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-5-7">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_flags_test.go#L46" title="internal/plugins/ospf/rfc8665_nexthop_flags_test.go" target="_blank" rel="noopener"><code>TestRFC8665NextHopEAndMFlagsApplied</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L423" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L465" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665OriginatorFlagsNotAppliedAtTransitHop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_flags_test.go#L81" title="internal/plugins/ospf/rfc8665_nexthop_flags_test.go" target="_blank" rel="noopener"><code>TestRFC8665NextHopEAndMFlagsApplied</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L473" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L522" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665OriginatorFlagsNotAppliedAtTransitHop</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8665-5-16">RFC8665-5-16</code></td><td colspan="3"><span class="rfc-subject">This MUST be done regardless of whether the next-hop router contributes to the best path to the prefix. (§5)</span></td></tr>
@@ -726,8 +727,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-5-16">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L64" title="internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go" target="_blank" rel="noopener"><code>TestRFC8665NextHopFlagsAppliedOffBestPath</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L110" title="internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go" target="_blank" rel="noopener"><code>TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L73" title="internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go" target="_blank" rel="noopener"><code>TestRFC8665NextHopFlagsAppliedOffBestPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L124" title="internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go" target="_blank" rel="noopener"><code>TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8665-5-8">RFC8665-5-8</code></td><td colspan="3"><span class="rfc-subject">The NP-Flag (No-PHP) MUST be set and the E-Flag MUST be clear for Prefix-SIDs allocated to inter-area prefixes that are originated by the ABR based on intra-area or inter-area reachability between areas unless the advertised prefix is directly attached to the ABR. (§5)</span></td></tr>
@@ -801,7 +802,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-6.1-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L266" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDNeverClaimsPersistence</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L268" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDNeverClaimsPersistence</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> every Adj-SID is allocated from the SRLB when the adjacency reaches Full and freed when it drops, and it is advertised with only the V and L flags set, srAdjManager.neighborFull internal/plugins/ospf/sr_adjsid.go:62-69 with the flag encoder at internal/plugins/ospf/sr/codec.go:115-133, so ze never sets the P-Flag and the persistence obligation never binds. A negative case needs ze to advertise P without persistence, which the encoder cannot produce</p></td>
 </tr>
@@ -810,7 +811,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-6.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L272" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDNeverClaimsPersistence</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L274" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDNeverClaimsPersistence</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the LAN Adjacency SID is allocated by the same code path with lan set, srAdjManager.neighborFull internal/plugins/ospf/sr_adjsid.go:62-69, so it too carries the P-Flag clear and the persistence obligation never binds</p></td>
 </tr>
@@ -856,8 +857,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>7.4.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-7.4.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_adjsid_withdraw_test.go#L20" title="internal/plugins/ospf/rfc8665_adjsid_withdraw_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDWithdrawnThroughNeighborSink</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L497" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDWithdrawnWhenAdjacencyDrops</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L532" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDWithdrawKeyedByAdjacency</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L566" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDWithdrawnWhenAdjacencyDrops</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L601" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDWithdrawKeyedByAdjacency</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8665-10-1">RFC8665-10-1</code></td><td colspan="3"><span class="rfc-subject">Implementations MUST assure that malformed TLVs and sub-TLVs defined in this document are detected and do not provide a vulnerability for attackers to crash the OSPFv2 router or routing process. (§10)</span></td></tr>
@@ -931,13 +932,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD</td>
 <td>5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-5-14">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L165" title="internal/plugins/ospf/rfc8665_mapped_sid_php_test.go" target="_blank" rel="noopener"><code>TestRFC8665AttachedAdvertisersFromAFlag</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go#L117" title="internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDIntraAreaPHPThroughSPFRoutes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L74" title="internal/plugins/ospf/rfc8665_mapped_sid_php_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDPHPInListedCases</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go#L161" title="internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDPHPThroughSPFRoutes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go#L136" title="internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDIntraAreaKeepsLabelTowardTransitRouter</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L105" title="internal/plugins/ospf/rfc8665_mapped_sid_php_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDKeepsLabelOutsideListedCases</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go#L187" title="internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDKeepsLabelThroughSPFRoutesOutsideListedCases</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L183" title="internal/plugins/ospf/rfc8665_mapped_sid_php_test.go" target="_blank" rel="noopener"><code>TestRFC8665AttachedAdvertisersFromAFlag</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go#L128" title="internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDIntraAreaPHPThroughSPFRoutes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L92" title="internal/plugins/ospf/rfc8665_mapped_sid_php_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDPHPInListedCases</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go#L175" title="internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDPHPThroughSPFRoutes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go#L147" title="internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDIntraAreaKeepsLabelTowardTransitRouter</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L123" title="internal/plugins/ospf/rfc8665_mapped_sid_php_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDKeepsLabelOutsideListedCases</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go#L201" title="internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDKeepsLabelThroughSPFRoutesOutsideListedCases</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8665-7.3-1">RFC8665-7.3-1</code></td><td colspan="3"><span class="rfc-subject">When an ASBR, which supports SR, generates Type-5 LSAs, it SHOULD also originate OSPF Extended Prefix Opaque LSAs as described in [RFC7684]. (§7.3)</span></td></tr>
@@ -1215,8 +1216,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>REQUIRED</td>
 <td>3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-3.1-7">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L86" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAreAreaScoped</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L110" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L88" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAreAreaScoped</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L112" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8665-3.2-15">RFC8665-3.2-15</code></td><td colspan="3"><span class="rfc-subject">For the purpose of SID/ Label Range TLV advertisement, area-scoped flooding is REQUIRED. (§3.2)</span></td></tr>
@@ -1224,8 +1225,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>REQUIRED</td>
 <td>3.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-3.2-15">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L90" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAreAreaScoped</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L113" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L92" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAreAreaScoped</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L115" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8665-3.3-10">RFC8665-3.3-10</code></td><td colspan="3"><span class="rfc-subject">For the purpose of SRLB TLV advertisement, area-scoped flooding is REQUIRED. (§3.3)</span></td></tr>
@@ -1233,8 +1234,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>REQUIRED</td>
 <td>3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8665-3.3-10">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L92" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAreAreaScoped</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L115" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L94" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAreAreaScoped</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L117" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes</code></a></span></div>
 </div></td>
 </tr>
 </tbody>
@@ -1316,12 +1317,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L74" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665NoSRAlgorithmTLVWhenSRUnconfigured</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L76" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665NoSRAlgorithmTLVWhenSRUnconfigured</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L45" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L47" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1336,7 +1337,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L48" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L50" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1351,12 +1352,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L147" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L149" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L128" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SingleAlgorithmAndSRMSInstanceUsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L130" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SingleAlgorithmAndSRMSInstanceUsed</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1439,7 +1440,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L170" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665EachRangeInItsOwnTLV</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L172" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665EachRangeInItsOwnTLV</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1459,7 +1460,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L240" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RangeOrderStableAcrossRestart</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L242" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RangeOrderStableAcrossRestart</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1548,7 +1549,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L198" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L200" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1573,7 +1574,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L200" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L202" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1593,7 +1594,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L223" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665LocalBlockWithTwoSIDLabelsIgnored</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L225" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665LocalBlockWithTwoSIDLabelsIgnored</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1638,12 +1639,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L150" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L152" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L130" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SingleAlgorithmAndSRMSInstanceUsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L132" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SingleAlgorithmAndSRMSInstanceUsed</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1742,18 +1743,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8665-5-4"><code>RFC8665-5-4</code></a></h3>
 <p>A router receiving a Prefix-SID from a remote node and with an algorithm value that the remote node has not advertised in the SR-Algorithm TLV (Section 3.1) MUST ignore the Prefix-SID Sub- TLV. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. The receive-side route fixture now tests the advertised-algorithm set independently of normal presence of a usable SRGB. The unsupported Prefix-SID must produce no matching MPLS route, while the supported advertisement programs the expected label. This discriminates the remote algorithm match in RFC 8665 section 5.</p>
+<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Rejudged 2026-12-06 against standards/rfc/full/rfc8665.txt Section 5 (&#34;A router receiving a Prefix-SID from a remote node and with an algorithm value that the remote node has not advertised in the SR-Algorithm TLV (Section 3.1) MUST ignore the Prefix-SID Sub-TLV.&#34;). The strengthened negative TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised (rfc8665_test.go:354-395) and positive TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised (rfc8665_test.go:316-349) now strictly enforce both srInstaller.attachPrimaryLabels (sr_install.go:148-153) and srInstaller.installRoutes (sr_install.go:217-223) with a non-empty local SRGB and inline positive controls. However, a second wired OSPFv2 Prefix-SID consumer -- srTILFAResolver.PrefixSIDLabel (sr_tilfa.go:28-53, wired at spf_wiring.go:104) -- discards algos (`caps, _ := r.e.srRemoteCapabilities()` at sr_tilfa.go:32) and never checks rs.SID.Algorithm or sr.HasAlgorithm(algos[router], rs.SID.Algorithm), while srRemotePrefixSIDs (sr_install.go:563-601) does not filter by algos either. A remote Prefix-SID with an unadvertised algorithm (or from a node advertising no SR-Algorithm TLV) therefore still resolves to a TI-LFA repair label while both tagged tests stay green.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L337" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L351" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised</code></a></td>
 <td>unit/verify</td>
-<td>mutant, verified</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L309" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L311" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1782,7 +1783,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8665-5-6"><code>RFC8665-5-6</code></a></h3>
 <p>If an OSPF router advertises multiple Prefix-SIDs for the same prefix, topology, and algorithm, all of them MUST be ignored (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-29 (independent judge). The second reader is now covered: TestRFC8665TILFAIgnoresDuplicatePrefixSIDs drives srTILFAResolver.PrefixSIDLabel with an absolute-label SID (no SRGB needed), resolves 20009 for one Prefix-SID and nothing once the same router advertises a second one for the same prefix, topology and algorithm; removing the Duplicate skip reddens it (records on PrefixSIDLabel). Installer proofs and per-(area,router,prefix,MT-ID,algorithm) scoping stand. A mixed case (one router repeating, another advertising once) is still not driven; the 2026-09-27 audit recorded that the positive scoping cases go red when the router key or the per-(area,router) count is dropped, which bounds that risk.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 against standards/rfc/full/rfc8665.txt Section 5 (&#34;If an OSPF router advertises multiple Prefix-SIDs for the same prefix, topology, and algorithm, all of them MUST be ignored.&#34;). Negative TestRFC8665DuplicatePrefixSIDsAllIgnored (rfc8665_test.go:426-471) now drives real Extended Prefix Opaque LSAs through srRemotePrefixSIDs into both srInstaller.attachPrimaryLabels (asserting RouteEntry.Labels == nil) and srInstaller.installRoutes with a non-empty local SRGB 18000..18099 (asserting zero mpls-fib entries), followed by inline positive controls on the single-LSA map asserting primary label [[16009]] and transit OpSwap 18009-&gt;16009. Positive TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised verifies both attachPrimaryLabels and installRoutes (zero OpPush). Detector scoping tests (TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate, TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored covering equal/differing SIDs across two LSAs or two sub-TLVs plus MT-ID/algorithm/router/area/prefix boundaries) and the second reader proof (TestRFC8665TILFAIgnoresDuplicatePrefixSIDs on srTILFAResolver.PrefixSIDLabel) all stand.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1793,7 +1794,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L392" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665DuplicatePrefixSIDsAllIgnored</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L422" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665DuplicatePrefixSIDsAllIgnored</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1813,7 +1814,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L312" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L314" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1832,23 +1833,23 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8665-5-7"><code>RFC8665-5-7</code></a></h3>
 <p>When calculating the outgoing label for the prefix, the router MUST take into account, as described below, the E-, NP-, and M-Flags advertised by the next-hop router if that router advertised the SID for the prefix. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-02 (independent judge, ospf c27). Both c26 gaps closed. Claims now name srInstaller.forwarding / installRoutes and state what the bodies assert (bodies unchanged): + TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised (next hop = SID advertiser with NP clear, transit next hop listed first: no push and a pop toward the originator next hop); - TestRFC8665OriginatorFlagsNotAppliedAtTransitHop (next hop did not advertise the SID: originator NP=0 not applied, push 17009 from the transit SRGB). Revert records on forwarding for both, observed red. Judge replayed overlays on forwarding: penultimate test forced true -&gt; only the - red (&#39;&lt;nil&gt;&#39;, PHP at transit); forced false -&gt; only the + red (push 16009 toward the originator). TestRFC8665NextHopEAndMFlagsApplied keeps the E/NP/M cases (record on srMappedSIDAction).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after commit 38666fea01 moved OSPF SR primary pushes onto RouteEntry.Labels via srInstaller.attachPrimaryLabels, against standards/rfc/full/rfc8665.txt Section 5 (&#34;When calculating the outgoing label for the prefix, the router MUST take into account, as described below, the E-, NP-, and M-Flags advertised by the next-hop router if that router advertised the SID for the prefix.&#34;). All three tagged tests drive both attachPrimaryLabels and installRoutes (with non-empty local SRGB 18000..18099) and assert zero OpPush on mpls-fib: positive TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised verifies ECMP RouteEntry.Labels [[17009], nil] and transit OpPop 18009 toward the advertising originator next hop; positive TestRFC8665NextHopEAndMFlagsApplied verifies NP=1 (16009), NP=1+E=1 (Explicit NULL 0), and M=1 ignoring NP/E (PHP pop for intra-area originator) across both primary Labels and matching transit OpSwap/OpPop; negative TestRFC8665OriginatorFlagsNotAppliedAtTransitHop verifies a non-advertising transit next hop gets primary label 17009 and transit OpSwap 18009-&gt;17009 with zero OpPop.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L465" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665OriginatorFlagsNotAppliedAtTransitHop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L522" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665OriginatorFlagsNotAppliedAtTransitHop</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_flags_test.go#L46" title="internal/plugins/ospf/rfc8665_nexthop_flags_test.go" target="_blank" rel="noopener"><code>TestRFC8665NextHopEAndMFlagsApplied</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_flags_test.go#L81" title="internal/plugins/ospf/rfc8665_nexthop_flags_test.go" target="_blank" rel="noopener"><code>TestRFC8665NextHopEAndMFlagsApplied</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L423" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L473" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1857,18 +1858,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8665-5-16"><code>RFC8665-5-16</code></a></h3>
 <p>This MUST be done regardless of whether the next-hop router contributes to the best path to the prefix. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Judged 2026-10-21 over current tags, units and records. Quote verified in RFC 8665 Section 5: &#39;the E-, NP-, and M-Flags advertised by the next-hop router if that router advertised the SID for the prefix. This MUST be done regardless of whether the next-hop router contributes to the best path&#39;. Product fix read: srInstaller.forwarding now applies the next hop&#39;s own advertisement (advertisedBy over Originator and Also), and sr_malformed resolve lists the other advertisers of the same SID. The positive has the best path end at 10.0.0.9 (NP set) with next hop 10.0.0.2 also advertising: NP clear must PHP-pop 18009 with no push, and NP+E must push 0, never 17009. The old originator-only code swapped 17009 and fails it. The negative checks that a next hop that advertised nothing gets 17009 with no pop, even though both other advertisers have NP clear.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after commit 38666fea01 moved OSPF SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8665.txt Section 5 (&#34;This MUST be done regardless of whether the next-hop router contributes to the best path to the prefix.&#34;). Shared helper installOffBestPath runs through the real srPrefixSIDTable, attachPrimaryLabels, and installRoutes (with local SRGB 18000..18099). Positive TestRFC8665NextHopFlagsAppliedOffBestPath keeps the best path ending at 10.0.0.9 (NP=1) while next hop 10.0.0.2 also advertises index 9 and asserts zero OpPush, primaryLabels==nil + transit OpPop 18009 for NP clear, and primaryLabels==[0] + transit OpSwap 18009-&gt;0 for NP+E. Negative TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop checks a non-advertising next hop gets primaryLabels==[17009] and transit OpSwap 18009-&gt;17009 with zero OpPop and zero OpPush despite NP clear on both best-path and off-path advertisers.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L110" title="internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go" target="_blank" rel="noopener"><code>TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L124" title="internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go" target="_blank" rel="noopener"><code>TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L64" title="internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go" target="_blank" rel="noopener"><code>TestRFC8665NextHopFlagsAppliedOffBestPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L73" title="internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go" target="_blank" rel="noopener"><code>TestRFC8665NextHopFlagsAppliedOffBestPath</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -2006,7 +2007,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L266" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDNeverClaimsPersistence</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L268" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDNeverClaimsPersistence</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2021,7 +2022,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L272" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDNeverClaimsPersistence</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L274" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDNeverClaimsPersistence</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2052,7 +2053,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L532" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDWithdrawKeyedByAdjacency</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L601" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDWithdrawKeyedByAdjacency</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -2062,7 +2063,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L497" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDWithdrawnWhenAdjacencyDrops</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L566" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665AdjSIDWithdrawnWhenAdjacencyDrops</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -2177,37 +2178,37 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go#L136" title="internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDIntraAreaKeepsLabelTowardTransitRouter</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go#L147" title="internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDIntraAreaKeepsLabelTowardTransitRouter</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L105" title="internal/plugins/ospf/rfc8665_mapped_sid_php_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDKeepsLabelOutsideListedCases</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L123" title="internal/plugins/ospf/rfc8665_mapped_sid_php_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDKeepsLabelOutsideListedCases</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go#L187" title="internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDKeepsLabelThroughSPFRoutesOutsideListedCases</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go#L201" title="internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDKeepsLabelThroughSPFRoutesOutsideListedCases</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go#L117" title="internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDIntraAreaPHPThroughSPFRoutes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go#L128" title="internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDIntraAreaPHPThroughSPFRoutes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L165" title="internal/plugins/ospf/rfc8665_mapped_sid_php_test.go" target="_blank" rel="noopener"><code>TestRFC8665AttachedAdvertisersFromAFlag</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L183" title="internal/plugins/ospf/rfc8665_mapped_sid_php_test.go" target="_blank" rel="noopener"><code>TestRFC8665AttachedAdvertisersFromAFlag</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L74" title="internal/plugins/ospf/rfc8665_mapped_sid_php_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDPHPInListedCases</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L92" title="internal/plugins/ospf/rfc8665_mapped_sid_php_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDPHPInListedCases</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go#L161" title="internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDPHPThroughSPFRoutes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go#L175" title="internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go" target="_blank" rel="noopener"><code>TestRFC8665MappedSIDPHPThroughSPFRoutes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -2222,12 +2223,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L110" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L112" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L86" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAreAreaScoped</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L88" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAreAreaScoped</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2242,12 +2243,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L113" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L115" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L90" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAreAreaScoped</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L92" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAreAreaScoped</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -2262,12 +2263,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L115" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L117" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L92" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAreAreaScoped</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L94" title="internal/plugins/ospf/rfc8665_test.go" target="_blank" rel="noopener"><code>TestRFC8665SRCapabilityTLVsAreAreaScoped</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -2572,7 +2573,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

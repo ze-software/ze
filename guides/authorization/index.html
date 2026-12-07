@@ -204,9 +204,9 @@ is not started either, because nothing can authenticate.</p>
 <p>A match string of <code>"show bgp peer"</code> matches:</p>
 <ul>
 <li><code>show bgp peer</code> (exact)</li>
-<li><code>show bgp peer list</code> (prefix + space boundary)</li>
-<li><code>show bgp peer list 10.0.0.1</code> (prefix + deeper arguments)</li>
-<li><code>SHOW BGP PEER list</code> (case insensitive)</li>
+<li><code>show bgp peer history</code> (prefix + space boundary)</li>
+<li><code>show bgp peer | limit peer 10.0.0.1</code> (prefix + pipe arguments)</li>
+<li><code>SHOW BGP PEER history</code> (case insensitive)</li>
 </ul>
 <p>It does <strong>not</strong> match:</p>
 <ul>
@@ -215,10 +215,10 @@ is not started either, because nothing can authenticate.</p>
 <li><code>show bgp peers</code> ("peers" is not "peer" + space)</li>
 </ul>
 <p><strong>The key insight: prefix matching authorizes the command stem, not the
-arguments.</strong> When you allow <code>"show bgp peer"</code>, all arguments that follow
-(peer names, IP addresses, keywords like <code>detail</code> or <code>routes</code>) are
-implicitly permitted. This is the standard network OS approach: authorize
-the command, not every parameter.</p>
+arguments.</strong> When you allow <code>"show bgp peer"</code>, all subcommands and pipe
+operations that follow (such as <code>history</code>, <code>rib</code>, <code>| limit peer &lt;sel&gt;</code>, or
+<code>| extensive</code>) are implicitly permitted. This is the standard network OS
+approach: authorize the command, not every parameter.</p>
 <h3 id="regex-matching">Regex matching</h3>
 <p>When <code>regex</code> is <code>true</code>, the <code>match</code> string is a Go regular expression
 (the <code>regexp</code> package syntax). The regex is tested with <code>MatchString</code>,
@@ -235,9 +235,9 @@ and <code>$</code>.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>"^show bgp peer (list|summary)( |$)"</code></td>
-<td><code>show bgp peer list</code>, <code>show bgp peer summary</code>, <code>show bgp peer list 10.0.0.1</code></td>
-<td><code>show bgp peer detail</code>, <code>show bgp peer routes</code></td>
+<td><code>"^show bgp (peer|health)( |$)"</code></td>
+<td><code>show bgp peer</code>, <code>show bgp health</code>, <code>show bgp peer | limit peer 10.0.0.1</code></td>
+<td><code>show bgp rib</code>, <code>show bgp rpki</code></td>
 </tr>
 <tr>
 <td><code>"peer .* show"</code></td>
@@ -273,7 +273,7 @@ plugin dispatches command <code>"show routes"</code> scoped to peer <code>"10.0.
 the authorization string is <code>"peer show routes"</code>, not
 <code>"peer 10.0.0.1 show routes"</code>.</p>
 <p>For operational commands entered at the CLI (the common case), the
-authorization string is exactly what the user typed: <code>show bgp peer list</code>,
+authorization string is exactly what the user typed: <code>show bgp peer</code>,
 <code>clear counters</code>, etc. Configuration mode is different, and the next section
 covers it.</p>
 <p><strong>Every command now starts with its verb, so profile entries must too.</strong> The bare
@@ -407,7 +407,7 @@ handlers need <code>update system firmware apply</code> and its reboot handler
                 default-action deny
                 entry 10 {
                     action allow
-                    match "show bgp peer list"
+                    match "show bgp peer"
                 }
                 entry 20 {
                     action allow
@@ -415,8 +415,7 @@ handlers need <code>update system firmware apply</code> and its reboot handler
                 }
                 entry 30 {
                     action allow
-                    match "show bgp peer"
-                    regex true
+                    match "show interface"
                 }
             }
             edit {
@@ -543,7 +542,7 @@ command:</p>
         default-action deny
         entry 10 {
             action allow
-            match "show bgp peer list"
+            match "show bgp peer"
         }
         entry 20 {
             action allow
@@ -555,8 +554,8 @@ command:</p>
     }
 }
 </code></pre>
-<p>This user can run <code>show bgp peer list</code> (with or without arguments after
-it, such as an IP address) and <code>show bgp</code>, but nothing else.</p>
+<p>This user can run <code>show bgp peer</code> (with or without pipe operations such as
+<code>| limit peer 10.0.0.1</code>) and <code>show bgp</code>, but nothing else.</p>
 <h3 id="deny-dangerous-commands-denylist">Deny dangerous commands (denylist)</h3>
 <p>Set <code>default-action allow</code> and add <code>deny</code> entries for commands to block:</p>
 <pre><code>profile noc {
@@ -601,14 +600,14 @@ sub-commands:</p>
     default-action deny
     entry 10 {
         action allow
-        match "^show bgp peer (list|summary)( |$)"
+        match "^show bgp (peer|health)( |$)"
         regex true
     }
 }
 </code></pre>
-<p>This allows <code>show bgp peer list</code> and <code>show bgp peer summary</code> (with or
-without trailing arguments) but denies <code>show bgp peer detail</code> or
-<code>show bgp peer routes</code>.</p>
+<p>This allows <code>show bgp peer</code> and <code>show bgp health</code> (with or
+without trailing arguments or pipes) but denies <code>show bgp rib</code> or
+<code>show bgp rpki</code>.</p>
 <h3 id="multiple-profiles">Multiple profiles</h3>
 <p>A user can be assigned multiple profiles. They are evaluated in list
 order; the first profile with a matching entry wins:</p>
@@ -643,7 +642,7 @@ order; the first profile with a matching entry wins:</p>
     }
 }
 </code></pre>
-<p>For user <code>ops</code>, the command <code>show bgp peer list</code> matches entry 10 in
+<p>For user <code>ops</code>, the command <code>show bgp peer</code> matches entry 10 in
 <code>restricted</code> (allow). The command <code>kill</code> matches entry 10 in
 <code>ops-extra</code> (deny). An unmatched command like <code>summary</code> falls to the
 first profile's default (deny).</p>
@@ -680,7 +679,7 @@ deployments that do not use authorization.</p>
 </table>
 <h3 id="explicit-grant-commands-default-deny">Explicit-grant commands (default-deny)</h3>
 <p>Sensitive commands that expose secret material register <code>RequireExplicitAuthz</code>
-and <code>NotReadOnly</code>. Today <code>show pki certificate name &lt;name&gt; bundle pem confirm</code>
+and <code>NotReadOnly</code>. Today <code>show pki certificate bundle pem confirm | limit name &lt;name&gt;</code>
 uses this gate.</p>
 <p>An explicit-grant command always defaults to deny. It refuses unconfigured
 RBAC, <code>default-action allow</code> (including <code>admin</code>), <code>read-only</code>, and the recovery
@@ -701,7 +700,7 @@ certificates) or the certificate-scoped form (for one certificate):</p>
                 default-action deny
                 entry 10 {
                     action allow
-                    match "show pki certificate name bundle pem"
+                    match "show pki certificate bundle pem"
                 }
             }
         }
@@ -713,7 +712,7 @@ certificates) or the certificate-scoped form (for one certificate):</p>
                 default-action deny
                 entry 10 {
                     action allow
-                    match "show pki certificate name dev-1 bundle pem"
+                    match "show pki certificate bundle pem confirm | limit name dev-1"
                 }
             }
         }
@@ -751,7 +750,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 <tr>
 <td>Matching on IP addresses with prefix mode</td>
 <td>Prefix matches the command stem, not individual tokens in the middle</td>
-<td>Use <code>regex true</code> with a pattern like <code>"^show bgp peer list 10\\.0\\.0\\.1$"</code></td>
+<td>Use <code>regex true</code> with a pattern like <code>"^show bgp peer \| limit peer 10\\.0\\.0\\.1$"</code></td>
 </tr>
 <tr>
 <td>Using <code>match "show"</code> to allow all show commands and denying specific ones with higher entry numbers</td>
@@ -891,7 +890,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

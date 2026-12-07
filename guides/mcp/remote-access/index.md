@@ -16,7 +16,7 @@ it reachable from other machines:
 
 This is the Phase 1 posture. MCP binds `127.0.0.1`, you tunnel from your
 client host. Ze's config verifier accepts `auth-mode none` on loopback, so no
-token is required. Add `auth-mode bearer` if the loopback is shared by
+secret is required. Add `auth-mode secret` if the loopback is shared by
 untrusted local users (e.g., multi-tenant hosts).
 
 ## Starting the MCP Server
@@ -270,17 +270,17 @@ Loopback HTTP for the MCP listener behind a tunnel does not relax those
 outbound requirements. See [Checking OAuth over HTTP](../overview/index.md#checking-oauth-over-http)
 for an authenticated request and rejection checks.
 
-Alternatively for smaller deployments, use `auth-mode bearer-list` with
-per-identity tokens:
+Alternatively for smaller deployments, use `auth-mode secret-list` with
+per-identity secrets:
 
 ```
 environment {
     mcp {
         enabled true;
         bind-remote true;
-        auth-mode bearer-list;
-        identity alice { token <long-random-string>; scope [ mcp.read mcp.write ]; }
-        identity bob   { token <long-random-string>; scope [ mcp.read ]; }
+        auth-mode secret-list;
+        identity alice { secret <long-random-string>; scope [ mcp.read mcp.write ]; }
+        identity bob   { secret <long-random-string>; scope [ mcp.read ]; }
         tls {
             cert /etc/ze/mcp.pem;
             key  /etc/ze/mcp.key;
@@ -300,11 +300,11 @@ environment {
 | Configuration | Rejection |
 |---------------|-----------|
 | `bind-remote true` + `auth-mode none` | `bind-remote requires auth-mode != none` |
-| Any non-loopback listener without TLS (`bearer`, `bearer-list`, `oauth`, or a token alone) | `refusing to start MCP on non-loopback listener "<addr>" without TLS`, fix `set environment mcp tls cert <cert.pem> and set environment mcp tls key <key.pem>` |
+| Any non-loopback listener without TLS (`secret`, `secret-list`, `oauth`, or a `secret` leaf alone) | `refusing to start MCP on non-loopback listener "<addr>" without TLS`, fix `set environment mcp tls cert <cert.pem> and set environment mcp tls key <key.pem>` |
 | A non-loopback listener whose mode does not authenticate | `refusing to start MCP on non-loopback listener "<addr>" without authentication` |
 | `auth-mode oauth` without `oauth.authorization-server` | `auth-mode=oauth requires oauth.authorization-server` |
 | `auth-mode oauth` without `oauth.audience` | `auth-mode=oauth requires oauth.audience` |
-| `auth-mode bearer-list` without any `identity` entries | `auth-mode=bearer-list requires at least one identity` |
+| `auth-mode secret-list` without any `identity` entries | `auth-mode=secret-list requires at least one identity` |
 | Issuer or audience with HTTP, userinfo, a fragment or no host | Invalid OAuth URL |
 | Issuer with a query, including an empty `?` | Invalid OAuth issuer |
 | Only one of `tls.cert` and `tls.key`, in any auth mode | Both TLS paths required |
@@ -341,7 +341,7 @@ and a partial TLS configuration is never ignored.
   block and reloading (`wg syncconf wg0 <(wg-quick strip wg0)`).
 - For native remote deployments, rotate the TLS cert before it expires.
   Certificate/key files are loaded at startup; replacing them requires a
-  daemon restart. Authentication-mode, identity, token, issuer, audience and
+  daemon restart. Authentication-mode, identity, secret, issuer, audience and
   required-scope changes also require a restart. A config reload that changes
   those settings is rejected rather than accepted without taking effect.
 - Each OAuth request validates its token locally. There is no token

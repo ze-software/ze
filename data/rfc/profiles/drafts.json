@@ -10,6 +10,7 @@
     "draft-ietf-idr-bgp-bfd-strict-mode",
     "draft-ietf-idr-linklocal-capability",
     "draft-ietf-sidrops-aspa-verification",
+    "draft-simpson-idr-flowspec-redirect-02",
     "draft-walton-bgp-hostname-capability",
     "sflow-v5"
   ],

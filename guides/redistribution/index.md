@@ -84,12 +84,12 @@ Example: `rpki:validate`, `community:scrub`.
 
 ### How It Works
 
-1. Filter types are defined in `policy { }` as named instances.
-2. Each `filter` direction block lists filter instances under `filters` and states `final accept;` or `final reject;`.
+1. Filter types (`statement`, `loop-detection`, `family-filter`, etc.) and pure-data match lists (`prefix-list`, `as-path-list`, `community-match`) are defined in `policy { }` as named instances.
+2. Each `filter` direction block lists filter instances under `filters` and states `final accept;` or `final deny;`.
 3. Default filters (e.g., loop-detection) auto-populate in every peer's import chain.
 4. On each received UPDATE, the engine runs the import filter chain.
 5. On each forwarded UPDATE, the engine runs the export chain per destination peer.
-6. Each filter responds accept, reject, or modify (the fields it changes).
+6. Each `statement` rule applies optional edits and executes `accept`, `deny`, `next`, or `continue`; each external plugin filter responds accept (continue), reject, or modify.
 
 <!-- source: internal/component/policy/chain.go -- ExtractChain, ConcatChains -->
 <!-- source: internal/component/bgp/config/peers.go -- prependDefaultFilters -->
@@ -163,6 +163,17 @@ insert filter import filters new-filter last
 
 ### Filter Responses
 
+For in-process `policy { statement }` rules:
+
+| Action | Meaning |
+|--------|---------|
+| `accept` | Apply edits and accept immediately across the chain (post-policy RFC egress guards and trailing `next-hop:auto` still run) |
+| `deny` | Drop the update immediately and stop the chain |
+| `next` | Apply edits and advance to the next rule in the statement (or `default` after the last rule) |
+| `continue` | Apply edits, exit the statement past `default`, and advance to the next member in `filters [ ... ]` |
+
+For external `<plugin>:<filter>` members over `filter-update` RPC:
+
 | Response | Meaning |
 |----------|---------|
 | accept | Continue to the next filter with the current update |
@@ -170,27 +181,29 @@ insert filter import filters new-filter last
 | modify | Apply attribute changes and continue to the next filter |
 <!-- source: internal/component/bgp/policychain/chain.go -- Chain.run, rawOutcome, endFinal -->
 
-Neither `accept` nor `modify` grants final acceptance. After the chain completes,
-`final accept;` permits the route and `final reject;` drops it. A raw payload
+When every active member continues without an immediate `accept` or `deny`,
+`final accept;` permits the route and `final deny;` drops it. A raw payload
 rewrite stops later filters, but the final decision still applies.
 <!-- source: internal/component/bgp/policychain/chain.go -- Chain.run, rawOutcome, endFinal -->
 
-### Conditioning a modifier without dropping the rest
+### Conditioning edits without dropping the rest
 
-A chain is a pipe in which a reject DROPS the route, so a match filter placed
-before a modifier can only express "modify these and discard everything else".
-When the routes the modifier does not touch must keep flowing, put the condition
-on the modifier itself with a `match` block. A route that meets none of the
-stated values returns accept and passes through unchanged.
+Put conditional edits in a `policy { statement }` rule with `action continue;`
+(or `action next;` when later rules in the same statement should also run).
+Unmatched routes fall into the statement's `default continue` and pass through
+unchanged:
 
-```
+```text
 policy {
-    modify blackhole-to-discard {
-        match {
-            community [ blackhole ];
-        }
-        set {
-            next-hop 192.0.2.1;
+    statement blackhole-to-discard {
+        rule rewrite-nh {
+            when {
+                community [ blackhole ];
+            }
+            set {
+                next-hop 192.0.2.1;
+            }
+            action continue;
         }
     }
 }
@@ -213,11 +226,11 @@ bgp {
 }
 ```
 
-A definition with no `match` block applies to every route that reaches it. See
-`internal/component/bgp/plugins/filter_modify/yang/ze-filter-modify.yang` for the
-full leaf reference.
-<!-- source: internal/component/bgp/plugins/filter_modify/match.go -- matchCond -->
-<!-- source: internal/component/bgp/plugins/filter_modify/filter_modify.go -- evaluateModify -->
+A rule with no `when` block matches every route that reaches it. See
+`internal/component/policy/yang/ze-policy-conf.yang` and
+`internal/component/bgp/yang/ze-bgp-conf.yang` for the full statement schema.
+<!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement, runStatementMember -->
+<!-- source: internal/component/bgp/policychain/statement_ops.go -- compileStatementRuleOps, compiledRuleOps.applyTo -->
 
 ### Filters Cannot Override the RFC 4271 Egress Rules
 
@@ -257,15 +270,19 @@ nothing in this section changes what a BGP session accepts or advertises.
 
 ```
 policy {
-    match redistribute-ospf-bgp {
-        family [ ipv6/unicast ];
+    statement redistribute-ospf-bgp {
+        rule only-v6 {
+            when { family [ ipv6/unicast ]; }
+            action accept;
+        }
+        default deny;
     }
 }
 redistribute {
     destination ospf {
         import bgp {
             filters [ redistribute-ospf-bgp ];
-            final accept;
+            final deny;
         }
     }
     destination isis {
@@ -277,19 +294,24 @@ redistribute {
 
 A `destination <protocol>` block names the protocol that RECEIVES the routes.
 Each `import <source>` under it names where they come from. A rule with no
-`filters` imports every route the source holds. To narrow it, name filter
-instances from the top-level `policy` root in `filters [ ... ]` and end the chain
-with `final accept` or `final reject`: a route moves only when every filter
-passes it and the final decision accepts it. `filters` without a `final` is
-refused. The chain sits at the `redistribute import` attachment, so the editor
-completes the instances that fit it and `ze config validate` refuses a name the
-`policy` root does not define. The [route policy guide](https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md) lists
-the filter types and the fields they read.
+`filters` imports every route the source holds. To narrow or edit routes, name
+`policy { statement }` (or other filter) instances from the top-level `policy`
+root in `filters [ ... ]` and end the chain with `final accept` or `final
+deny`. A statement rule's `action accept` moves the route immediately
+(bypassing remaining statements and `final`), `action deny` drops it
+immediately, `action next` applies edits and steps to the next rule in the same
+statement, and `action continue` exits the statement past `default` to the next
+statement in `filters [ ... ]`. `filters` without a `final` is refused. The
+chain sits at the `redistribute import` attachment, so the editor completes the
+instances that fit it and `ze config validate` refuses a name the `policy` root
+does not define or a field `redistribute import` does not allow (such as
+`set distance`). The [route policy guide](https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md) lists the filter
+types, statement actions, and attachment fields.
 
-A `match` instance narrows by address family (`family [ ... ]`) and by route tag
-(`tag [ ... ]`), among its other conditions. The route tag is the value the
-source protocol attached to the route, for example the `tag` leaf of a static
-route.
+A `statement` rule narrows by inline `prefix <cidr> { ge; le; }`, pure-data
+`prefix-list`, address family (`family [ ... ]`), and route tag (`tag [ ... ]`),
+among its other conditions. The route tag is the value the source protocol
+attached to the route, for example the `tag` leaf of a static route.
 <!-- source: internal/component/config/loader_redistribute.go -- importChain -->
 <!-- source: internal/plugins/redistribute/config.go -- compileRuleChains -->
 <!-- source: internal/plugins/redistribute/register_reference.go -- importFiltersPattern -->
@@ -297,15 +319,19 @@ route.
 
 ```
 policy {
-    match redistribute-ospf-static {
-        tag [ 4242 ];
+    statement redistribute-ospf-static {
+        rule allow-tag-4242 {
+            when { tag [ 4242 ]; }
+            action accept;
+        }
+        default deny;
     }
 }
 redistribute {
     destination ospf {
         import static {
             filters [ redistribute-ospf-static ];
-            final accept;
+            final deny;
         }
     }
 }
@@ -370,7 +396,7 @@ reject it.
 
 ### Setting the metric
 
-A `modify` instance in the import chain can `set metric`. What the destination
+A `statement` rule in the import chain can `set { metric <n>; }` (and `set { tag <n>; }`). What the destination
 does with that metric depends on the protocol:
 
 | Destination | A `set metric` becomes | With no `set metric` |
@@ -399,15 +425,18 @@ IGP cost, a static route's zero) is not a figure a BGP neighbour can compare.
 
 ```
 policy {
-    modify redistribute-bgp-static {
-        set { metric 50; }
+    statement redistribute-bgp-static {
+        rule mark-metric {
+            set { metric 50; }
+            action accept;
+        }
     }
 }
 redistribute {
     destination bgp {
         import static {
             filters [ redistribute-bgp-static ];
-            final accept;
+            final deny;
         }
     }
 }
@@ -418,30 +447,30 @@ redistribute {
 The import chain decides what may leave the source. IS-IS also judges every
 route it receives with its own chain, `isis filter export`, before the route
 enters its LSP. A route that chain rejects is not advertised, and a prefix it
-advertised before is withdrawn. A `modify` instance's `set metric` there is the
-prefix metric, and it replaces any metric the import chain set. The export chain
-cannot match on `level`: the level is where IS-IS injects the route, at every
-level the router originates, not a property the route arrives with, so a
-`match level` there is refused at load. `ze config validate` refuses a name in
-`filters` that the `policy` root does not define.
+advertised before is withdrawn. A `statement` rule's `set { metric <n>; }`
+there is the prefix metric, and it replaces any metric the import chain set.
+The export chain cannot match on `level`: the level is where IS-IS injects the
+route, at every level the router originates, not a property the route arrives
+with, so a `when { level [ ... ]; }` there is refused at load.
+`ze config validate` refuses a name in `filters` that the `policy` root does
+not define.
 
 ```
 policy {
-    prefix-list loopbacks {
-        entry 0.0.0.0/0 { ge 32; le 32; action accept; }
-    }
-    match loopback-prefixes {
-        prefix-list loopbacks;
-    }
-    modify loopback-metric {
-        set { metric 10; }
+    statement loopback-export {
+        rule allow-loopbacks {
+            when { prefix 0.0.0.0/0 { ge 32; le 32; } }
+            set { metric 10; }
+            action accept;
+        }
+        default deny;
     }
 }
 isis {
     filter {
         export {
-            filters [ loopback-prefixes loopback-metric ];
-            final accept;
+            filters [ loopback-export ];
+            final deny;
         }
     }
 }
@@ -678,7 +707,7 @@ ze doctor
 If BGP cannot announce or withdraw a redistributed route, the log and the
 orchestrator's report bus record `doctor-bgp-redistribution`. `ze show errors`
 and the recent-events doctor check retain the failed operation, exact route,
-peer selector and original cause. Run `ze show bgp peer list`, restore the named
+peer selector and original cause. Run `ze show bgp peer`, restore the named
 session, negotiated family or `send [ update ]` grant, then retry the source
 change or its replay. These are bounded incident records; later success does
 not rewrite an earlier failed operation. When an announcement reaches no peer

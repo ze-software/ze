@@ -274,39 +274,43 @@ A router becomes an AS Boundary Router (ASBR) when it originates external LSAs, 
 
 Redistribution uses the shared `redistribute` orchestrator. `redistribute { destination ospf { import connected static bgp } }` injects each accepted route as an external LSA in the configured address family; `redistribute { destination bgp { import ospf } }` exports OSPF-selected routes back out. OSPF self-import is a runtime no-op (loop prevention: the import source `ospf` equals the importing protocol). 
 
-The `ospf filter export` chain judges every redistributed route before Ze originates its LSA. A route the chain rejects is not originated, and one it originated before is withdrawn. A `modify` instance on the chain sets the metric (`set metric`, 0 to 16777215), the metric type (`set metric-type type-1` for E1, `type-2` for E2) and the External Route Tag (`set tag`) of the Type 5 (or Type 7) LSA. A route the export chain sets nothing for keeps what the redistribute import chain gave it: that chain's `set metric`, else metric 20, type-2, and its tag, which is the import chain's `set tag`, else its own, zero when it carries none. A metric above 16777215 originates as 16777215, LSInfinity (RFC 2328 Appendix B), the way FRR clamps it. RFC 2328 Appendix A.4.5 defines the tag field and states that OSPF itself does not read it.
+The `ospf filter export` chain judges every redistributed route before Ze originates its LSA. A route the chain rejects is not originated, and one it originated before is withdrawn. A `statement` rule on the chain sets the metric (`set metric`, 0 to 16777215), the metric type (`set metric-type type-1` for E1, `type-2` for E2) and the External Route Tag (`set tag`) of the Type 5 (or Type 7) LSA. A route the export chain sets nothing for keeps what the redistribute import chain gave it: that chain's `set metric`, else metric 20, type-2, and its tag, which is the import chain's `set tag`, else its own, zero when it carries none. A metric above 16777215 originates as 16777215, LSInfinity (RFC 2328 Appendix B), the way FRR clamps it. RFC 2328 Appendix A.4.5 defines the tag field and states that OSPF itself does not read it.
 
-```
+```text
 policy {
-    modify ospf-export-connected {
-        match {
-            protocol [ connected ];
+    statement ospf-export-policy {
+        rule connected-e1 {
+            when {
+                protocol [ connected ];
+            }
+            set {
+                metric 30;
+                metric-type type-1;
+            }
+            action next;
         }
-        set {
-            metric 30;
-            metric-type type-1;
-        }
-    }
-    modify ospf-export-untagged {
-        match {
-            tag [ 0 ];
-        }
-        set {
-            tag 7;
+        rule default-tag {
+            when {
+                tag [ 0 ];
+            }
+            set {
+                tag 7;
+            }
+            action continue;
         }
     }
 }
 ospf {
     filter {
         export {
-            filters [ ospf-export-connected ospf-export-untagged ];
+            filters [ ospf-export-policy ];
             final accept;
         }
     }
 }
 ```
 
-The `ospf redistribute <source>` list holds only `nssa-propagate`. The metric, metric type and tag of a redistributed route are set by a `modify` instance matching `protocol [ <source> ]` on the export chain. A tag meant only for a route that carries none goes in a second instance that also matches `tag [ 0 ]`.
+The `ospf redistribute <source>` list holds only `nssa-propagate`. The metric, metric type and tag of a redistributed route are set by a `statement` rule matching `protocol [ <source> ]` on the export chain. A tag meant only for a route that carries none goes in a subsequent rule matching `tag [ 0 ]` (using `action next;` on the earlier rule so both rules run).
 
 A reload that changes the export chain judges the routes OSPF already holds again: a route the new chain rejects has its AS-external LSA flushed, a route it now accepts is originated, and a changed metric, metric type or tag re-originates the LSA with them. A reload that fails, in OSPF or in another plugin, restores the previous OSPF interfaces, costs, instances, address families and export chain. OSPF judges its retained routes against that restored chain again. A failure to restore the engines is reported to the daemon for recovery.
 <!-- source: internal/plugins/ospf/redistribute/consumer.go -- Consumer InjectRoute, WithdrawRoute, Rejudge -->
@@ -521,7 +525,7 @@ ospf {
 
 The `scope` leaf-list selects the flooding scope(s) per RFC 7770 §2.7 (`link` / `area` / `as`); when enabled with no scope listed it defaults to area + AS, matching the common Segment-Routing deployment. When AS scope is chosen and an NSSA is attached, Ze also advertises an area-scoped RI LSA into that NSSA (RFC 7770 §2.7 SHOULD).
 
-The Router Informational Capabilities TLV is always the first TLV in Instance 0 (RFC 7770 §2.4 MUST) and reflects live engine state, so it cannot advertise a capability the router lacks: bit 0/1 (graceful restart capable / helper) track the GR configuration, bit 2 (stub router) is set when max-metric is configured (RFC 6987), and bit 3 (traffic engineering) is set when TE is configured (RFC 3630). The bits describe the router in the scope the LSA floods to (RFC 7770 §2.4): graceful restart and stub router are router-wide, while the TE bit follows the scope. An AS-scope RI LSA sets it when any interface runs TE; a TE router address with no TE interface does not set it, because the router then originates no TE LSA anywhere. An area-scope RI LSA sets it only when an interface of that area runs TE, and in the backbone also when TE runs only on inter-AS links, because the TE Router-Address is then advertised there. A link-scope RI LSA sets it when that interface runs TE. The `ze_ospf_ri_capability_bits` gauge reports the router-wide (AS-scope) word. An empty Functional Capabilities TLV (type 2) is carried as a placeholder (the RFC functional registry is initially empty). A downstream consumer registers additional TLVs; the originator emits them after the type-1 TLV in ascending TLV-type order, and if they overflow one LSA they spill into subsequent Instance IDs (a receiver uses the smallest Instance ID for an unspecified-multi-instance TLV, RFC 7770 §3). A registered builder that panics is isolated and counted, and the RI LSA is still emitted.
+The Router Informational Capabilities TLV is always the first TLV in Instance 0 (RFC 7770 §2.4 MUST) and reflects live engine state, so it cannot advertise a capability the router lacks: bit 0/1 (graceful restart capable / helper) track the GR configuration, bit 2 (stub router) is set when max-metric or `ospf drain-on-shutdown` is configured (RFC 6987), and bit 3 (traffic engineering) is set when TE is configured (RFC 3630). The bits describe the router in the scope the LSA floods to (RFC 7770 §2.4): graceful restart and stub router are router-wide, while the TE bit follows the scope. An AS-scope RI LSA sets it when any interface runs TE; a TE router address with no TE interface does not set it, because the router then originates no TE LSA anywhere. An area-scope RI LSA sets it only when an interface of that area runs TE, and in the backbone also when TE runs only on inter-AS links, because the TE Router-Address is then advertised there. A link-scope RI LSA sets it when that interface runs TE. The `ze_ospf_ri_capability_bits` gauge reports the router-wide (AS-scope) word. An empty Functional Capabilities TLV (type 2) is carried as a placeholder (the RFC functional registry is initially empty). A downstream consumer registers additional TLVs; the originator emits them after the type-1 TLV in ascending TLV-type order, and if they overflow one LSA they spill into subsequent Instance IDs (a receiver uses the smallest Instance ID for an unspecified-multi-instance TLV, RFC 7770 §3). A registered builder that panics is isolated and counted, and the RI LSA is still emitted.
 
 `show ospf database router-information` decodes the stored RI LSAs for both address families into the named capability bits and the TLV list. Its OSPFv3 entries come from every running OSPFv3 address family, each naming its `address-family` and `instance-id`; `address-family <af>` narrows that OSPFv3 part to one family and leaves the OSPFv2 entries whole, and `show ospf ipv6 database router-information` shows the OSPFv3 entries alone. Both views
 declare `af`, `address-family` and `instance-id` as their leading columns, so `| table` shows
@@ -657,7 +661,7 @@ Graceful Restart lets Ze restart or reload its OSPF control software while stayi
 
 It is configured under a single family-neutral `graceful-restart` container (a top-level container drives both families; the OSPFv3 family inherits it unless it sets its own). The `restarter` sub-container sets `support` (`disabled` default, `planned`, or `planned-and-unplanned`) and `restart-interval` (1..1800 s, default 120); the `helper` sub-container sets `support` (default true) and `strict-lsa-checking` (default true). With GR disabled (the default) Ze originates no Grace-LSA, never enters helper mode, and restarts exactly as a router without the feature.
 
-As the restarting router (RFC 3623 §2), Ze ensures the FIB is current, originates one Grace-LSA per interface, persists the restart fact (grace deadline, reason, and the OSPFv3 §3.1 LSA-ID -> prefix and §3.2 Interface-ID preservation maps) to the ZeFS non-volatile store, and stops without withdrawing routes. On resume it re-reads the fact; if the grace window is still open it enters in-restart mode: self-LSA origination is suppressed at the shared `originateSelfLSAs` chokepoint (both families), route install is suppressed at the SPF `Installer` (SPF still computes, e.g. for virtual-link restore, but neither installs nor withdraws), and the pre-restart RTPROT_ZE kernel routes are retained by the fib-kernel stale-mark-then-sweep. Ze exits on the earliest of the three RFC 3623 §2.2 triggers (all pre-restart adjacencies re-reach Full, an inconsistent LSA is received, or the grace period expires), then re-originates its self-LSAs (OSPFv3 with the preserved Interface IDs / LSA-IDs), re-installs routes (refreshing the retained kernel routes before the sweep deadline), flushes stale self-LSAs, and flushes its own Grace-LSAs. A stale restart fact whose grace window already closed is ignored, so an unrelated cold boot starts normally. The unplanned-outage path (RFC 3623 §5) is off by default and, when enabled, originates Grace-LSAs before any Hello with the reason restricted to unknown or switch-to-redundant-control-processor.
+As the restarting router (RFC 3623 §2), Ze ensures the FIB is current, originates one Grace-LSA per interface, persists the restart fact (grace deadline, reason, and the OSPFv3 §3.1 LSA-ID -> prefix and §3.2 Interface-ID preservation maps) to the ZeFS non-volatile store, and stops without withdrawing routes. During a daemon restart (`restart` drain kind), an engine with the restarter role enabled prepares a planned restart automatically (encoding `in-place` as reason 1 and `reboot` as reason 2, RFC 3623 Appendix A) and waits for every queued Grace-LSA to be acknowledged by its Full neighbours before exit (RFC 3623 §2.1), without originating `MaxLinkMetric`. During a daemon stop (`stop` drain kind, or `restart` when the restarter role is disabled), setting top-level `ospf drain-on-shutdown <seconds>` (up to 60 s) advertises `MaxLinkMetric` (`0xffff`) on Router-LSA transit and stub links (OSPFv2) and Router-referencing Intra-Area-Prefix-LSAs (OSPFv3), and raises self-injected external LSAs to `0xfffffe` (Type 2) / `0x7fffff` (Type 1) for the configured wait while keeping the NSSA translator and DR Network-referencing Intra-Area-Prefix-LSAs untouched. On resume it re-reads the fact; if the grace window is still open it enters in-restart mode: self-LSA origination is suppressed at the shared `originateSelfLSAs` chokepoint (both families), route install is suppressed at the SPF `Installer` (SPF still computes, e.g. for virtual-link restore, but neither installs nor withdraws), and the pre-restart RTPROT_ZE kernel routes are retained by the fib-kernel stale-mark-then-sweep. Ze exits on the earliest of the three RFC 3623 §2.2 triggers (all pre-restart adjacencies re-reach Full, an inconsistent LSA is received, or the grace period expires), then re-originates its self-LSAs (OSPFv3 with the preserved Interface IDs / LSA-IDs), re-installs routes (refreshing the retained kernel routes before the sweep deadline), flushes stale self-LSAs, and flushes its own Grace-LSAs. A stale restart fact whose grace window already closed is ignored, so an unrelated cold boot starts normally. The unplanned-outage path (RFC 3623 §5) is off by default and, when enabled, originates Grace-LSAs before any Hello with the reason restricted to unknown or switch-to-redundant-control-processor.
 
 As a helper (RFC 3623 §3), on receiving a Grace-LSA that passes every §3.1 check (a Full adjacency with the restarting router X, where on an OSPFv2 broadcast, NBMA or point-to-multipoint segment X is the neighbour at the IP interface address the Grace-LSA body carries and on every other segment, and always for OSPFv3, X is the Grace-LSA's Advertising Router, the LSDB unchanged since X restarted, the grace period not expired, the helper policy permits, and this router not itself restarting) Ze enters helper mode: it keeps advertising the adjacency to X in its Router-LSA (and Network-LSA if DR) regardless of the neighbour's synchronisation state, and keeps X as DR if X was DR. It exits when the Grace-LSA is flushed, the grace period expires, or (with strict LSA checking) an installed LSA with changed content would have flooded to X, with the §3.2 stub-area exception (a changed AS-external LSA in a stub/NSSA area, which would never flood to X, does not terminate helping). A flushed Grace-LSA is matched to X the same way as the one that started helping, so on an OSPFv2 broadcast, NBMA or point-to-multipoint segment the flush ends the session of the neighbour at the IP interface address its body carries. A flush on such a segment that carries no IP interface address, or names an address no neighbour holds, is ignored, and Ze then keeps helping until the grace period expires, as FRR does. A re-received Grace-LSA while already helping just updates the grace period.
 
@@ -809,7 +813,7 @@ It follows the FRR neighbor to Full, finds that router's Router-LSA, and
 checks the route to `10.255.1.2/32`. A live change to Hello interval 20
 deliberately disagrees with FRR's interval 10. Inspect the current timers
 with `show ospf interface detail` and the actual rejection reason with
-`show metrics name ze_ospf_packets_dropped_total label interface frr0 label reason hello-interval`.
+`show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total`.
 Restoring interval 10 must restore the adjacency and route in the same process.
 <!-- source: internal/le/site/terminaldemo/validate_topic_ospf.go -- checkTopicOSPF -->
 

@@ -442,9 +442,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.14</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3031-3.14-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L60" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestRFC3031LocalFECsGetDistinctLabels</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L195" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestLDPLabelExhaustionRefusesSecondBinding</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L93" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestRFC3031WrappedAllocatorNeverReissuesALabel</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L61" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestRFC3031LocalFECsGetDistinctLabels</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L209" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestLDPLabelExhaustionRefusesSecondBinding</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L94" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestRFC3031WrappedAllocatorNeverReissuesALabel</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3031-3.10-1">RFC3031-3.10-1</code></td><td colspan="3"><span class="rfc-subject">If the packet&#39;s &#34;next hop&#34; is the current LSR, then the label stack operation MUST be to &#34;pop the stack&#34; (S3.10)</span></td></tr>
@@ -479,8 +479,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.16</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3031-3.16-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L171" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestApplyRemoteBindingImplicitNull</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L154" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestApplyRemoteBindingRealLabel</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L177" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestApplyRemoteBindingImplicitNull</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L155" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestApplyRemoteBindingRealLabel</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3031-3.16-2">RFC3031-3.16-2</code></td><td colspan="3"><span class="rfc-subject">Initial label distribution protocol negotiations MUST allow each LSR to determine whether its neighboring LSRS are capable of popping the label stack. (S3.16)</span></td></tr>
@@ -596,17 +596,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L195" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestLDPLabelExhaustionRefusesSecondBinding</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L209" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestLDPLabelExhaustionRefusesSecondBinding</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L93" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestRFC3031WrappedAllocatorNeverReissuesALabel</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L94" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestRFC3031WrappedAllocatorNeverReissuesALabel</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L60" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestRFC3031LocalFECsGetDistinctLabels</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L61" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestRFC3031LocalFECsGetDistinctLabels</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -633,12 +633,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L154" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestApplyRemoteBindingRealLabel</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L155" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestApplyRemoteBindingRealLabel</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L171" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestApplyRemoteBindingImplicitNull</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L177" title="internal/plugins/ldp/rfc3031_label_test.go" target="_blank" rel="noopener"><code>TestApplyRemoteBindingImplicitNull</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1733,7 +1733,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

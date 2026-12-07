@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>2026-11-30 – 2026-12-07 (8 days) - Ze</title>
+        <meta name="description" content="2026-11-30 – 2026-12-07 (8 days). This week reshaped route policy, CLI filtering, service authentication and signing keys, and added coordinated routing drain on shutdown, so please review the changes" />
+        <meta property="og:title" content="2026-11-30 – 2026-12-07 (8 days) - Ze" />
+        <meta property="og:description" content="2026-11-30 – 2026-12-07 (8 days). This week reshaped route policy, CLI filtering, service authentication and signing keys, and added coordinated routing drain on shutdown, so please review the changes" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="2026-11-30 – 2026-12-07 (8 days) - Ze" />
+        <meta name="twitter:description" content="2026-11-30 – 2026-12-07 (8 days). This week reshaped route policy, CLI filtering, service authentication and signing keys, and added coordinated routing drain on shutdown, so please review the changes" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/project/changes/2026-11-30/" />
+        <meta property="og:url" content="https://ze-software.net/project/changes/2026-11-30/" />
+        <link rel="stylesheet" href="../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <link rel="alternate" type="application/rss+xml" title="Ze update reports" href="../feed.xml" />
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../#top">Ze</a>
+                    <a href="../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="blog-post" aria-labelledby="post-title">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Update report · 8 days</span>
+    <h1 id="post-title">2026-11-30 – 2026-12-07 (8 days)</h1>
+    <p>This week reshaped route policy, CLI filtering, service authentication and signing keys, and added coordinated routing drain on shutdown, so please review the changes below and run <code>ze config validate</code> before upgrading.</p>
+<p>There are 152 release work items left before the first release, down from 199 last week. 31 items were completed or dropped, 20 moved to after the release, and 4 new ones were added. That leaves 515 items planned for after the release. These numbers compare the list at both ends of the week, so anything added and finished in between does not appear, and they count items rather than release readiness. The full list is on the roadmap: https://ze-software.net/project/roadmap/</p>
+</div>
+                <p class="post-back"><a href="../">&larr; All update reports</a></p>
+            </section>
+            <section class="blog-post reveal">
+                <div class="blog-grid">
+                    <div class="blog-block" aria-label="⚠️ Changes to check: configuration and CLI">
+                        <div class="md-content">
+                            <h2>⚠️ Changes to check: configuration and CLI</h2>
+                            <ul>
+<li>Route policy now uses composable <code>policy { statement &lt;name&gt; { rule &lt;name&gt; { ... } } }</code> blocks evaluated in-process, with <code>action</code> (<code>accept</code>, <code>deny</code>, <code>next</code>, <code>continue</code>), <code>default</code> (<code>continue</code> by default), and <code>final</code> (<code>accept</code> or <code>deny</code>). The 25 October update introduced <code>policy { match }</code>; <code>policy { match }</code>, <code>policy { modify }</code>, <code>final reject</code>, and per-entry actions in <code>prefix-list</code> are now retired:</li>
+</ul>
+<pre><code>policy {
+    statement customers-in {
+        rule allow-customer {
+            when {
+                prefix 198.51.100.0/24 { le 28; }
+            }
+            set {
+                local-preference 200;
+            }
+            action accept;
+        }
+        default deny;
+    }
+}
+</code></pre>
+<ul>
+<li>CLI selectors moved into pipes across <code>show</code> commands, replacing positional selectors and <code>list</code> or <code>detail</code> subcommands (updating the 12 October update's <code>show bgp peer * detail</code>). Narrow with <code>| limit &lt;key&gt; &lt;value&gt;</code> and expand with <code>| extensive</code>, <code>| capabilities</code>, or <code>| statistics</code> (for example <code>show bgp peer | limit peer 192.0.2.1 | extensive</code>). <code>show bgp &lt;afi&gt;</code> shorthands are also gone in favour of <code>show bgp family &lt;afi&gt; &lt;safi&gt;</code>.</li>
+<li><code>environment looking-glass auth-mode</code> now has no default and must be set (<code>open</code>, <code>secret</code>, or <code>user</code>). <code>environment gnmi auth-mode</code> now defaults to <code>user</code>. Across gNMI, looking glass and MCP, <code>token</code>, <code>bearer</code>, and <code>bearer-list</code> are renamed to <code>secret</code> and <code>secret-list</code> (<code>ze.gnmi.secret</code>, <code>ze.looking-glass.secret</code>, <code>ze.mcp.secret</code>), and <code>show gnmi</code> now prints <code>secret-set</code>.</li>
+<li>Plain <code>ssh</code> logins now open in <code>operational</code> mode (<code>ze&gt;</code>) instead of the configuration editor (<code>ze#</code>). Should you want the old default, set <code>environment ssh login-mode configuration</code> (or <code>ze.ssh.login-mode=configuration</code>). In the interactive CLI, <code>Ctrl+C</code> now clears input or stops a monitor without asking to quit, and <code>Ctrl+D</code> exits on an empty prompt.</li>
+<li>The SSH server drops legacy SHA-1 key exchange (<code>diffie-hellman-group14-sha1</code>) and SHA-1 <code>ssh-rsa</code> authentication (<code>rsa-sha2-256</code> and <code>rsa-sha2-512</code> still work). Fresh installs generate ECDSA P-384 host keys (<code>ssh_host_ecdsa_key</code>), while existing <code>ssh_host_ed25519_key</code> files keep loading unchanged.</li>
+<li>All five imperative <code>request interface</code> commands (<code>up</code>, <code>down</code>, <code>mtu</code>, <code>mac</code>, <code>migrate</code>) are removed; interface state now changes through configuration and <code>commit</code>.</li>
+<li>The Go execution flight recorder is now off by default, removing its idle CPU and memory overhead. Set <code>environment { flight-recorder true; }</code> (or <code>ze.flight-recorder=true</code>) to enable it.</li>
+</ul>
+                        </div>
+                    </div>
+                    <div class="blog-block" aria-label="⚠️ Changes to check: BGP and networking">
+                        <div class="md-content">
+                            <h2>⚠️ Changes to check: BGP and networking</h2>
+                            <ul>
+<li><code>show bgp peer</code> now puts the RFC 4271 FSM state in <code>state</code> (<code>idle</code>, <code>connect</code>, <code>active</code>, <code>opensent</code>, <code>openconfirm</code>, <code>established</code>) and moves lifecycle state to <code>peer-state</code> (<code>passive</code> in place of <code>active</code>). <code>fsm-state</code> is removed (updating the 3 August and 12 October updates), and <code>state-reason</code>, <code>reason-detail</code>, <code>next-retry</code>, and the <code>ze_peer_fsm_state</code> Prometheus gauge are new.</li>
+<li><code>bgp-epe</code> and <code>bgp-ls-export</code> now live under <code>bgp { epe { ... } }</code> and <code>bgp { ls-export { ... } }</code>. <code>ospf max-metric router-lsa on-shutdown</code> is replaced by <code>ospf drain-on-shutdown</code>.</li>
+<li><code>rib distance connected</code> default rose from <code>0</code> to <code>5</code>, and Linux routes now carry their administrative distance as <code>RTA_PRIORITY</code> so Ze routes no longer collide with external defaults.</li>
+<li>The firewall now stops <code>ze start</code> on invalid configuration or a data-plane mismatch instead of booting unfiltered (clarifying the 23 November update on services staying down at start).</li>
+<li>The 31 August update said <code>ze exabgp migrate</code> skips unsupported capability words and converts the rest of a neighbor; it now refuses configuration nodes it can not translate, and <code>ze exabgp plugin</code> requires <code>--family</code>.</li>
+</ul>
+<p>Before moving to the new build, <code>ze config validate</code> lists every refused setting with its fix.</p>
+                        </div>
+                    </div>
+                    <div class="blog-block" aria-label="🔒 Security">
+                        <div class="md-content">
+                            <h2>🔒 Security</h2>
+                            <ul>
+<li>
+<p>Signed updates and appliance images: self-update statements and appliance images now require an OpenSSH SSHSIG signature using <code>ecdsa-sha2-nistp384</code> or <code>ssh-mldsa-87</code> (<code>ssh-ed25519</code> is refused), configured with <code>system update-check trusted-key</code> (up to 16 keys). Appliances also disable <code>/divert</code> and <code>/uploadtemp/</code>. Routers using self-update or appliance updates without signed statements were exposed; routers with updates disabled were not.</p>
+</li>
+<li>
+<p>Archive credentials: <code>system archive &lt;name&gt; location</code> now refuses credentials in URLs and refuses plain <code>http://</code> to non-loopback hosts, moving credentials to <code>username</code> and <code>$9$</code>-encoded <code>password</code>. Configs using remote <code>http://</code> or URL credentials were exposed; local or HTTPS archives without URL credentials were not.</p>
+</li>
+<li>
+<p>Web UI and looking glass open redirect: login <code>return_to</code>, <code>Referer</code>, and <code>HX-Current-URL</code> now reject control bytes, backslashes, and off-origin URLs. Deployments serving the web UI or <code>auth-mode user</code> looking glass to browsers were exposed; those without them were not.</p>
+</li>
+<li>
+<p>Privilege drop order: <code>ze start</code> as root with <code>ze.user</code> now drops privileges before opening its store or starting external plugins, keeping <code>CAP_NET_BIND_SERVICE</code>, <code>CAP_NET_ADMIN</code>, <code>CAP_NET_RAW</code>, and <code>CAP_BPF</code>. Deployments running external plugins under <code>ze.user</code> were exposed to plugins starting as root; deployments without <code>ze.user</code> or external plugins were not.</p>
+</li>
+<li>
+<p>BGP Role and BLACKHOLE guards: eBGP peers with a BGP Role now reject OPEN with NOTIFICATION 2/11 if <code>bgp-role</code> is down or restarting instead of accepting unchecked sessions. Separately, the 12 October <code>BLACKHOLE</code> (<code>65535:666</code>) egress guard now also catches routes tagged by export policy. Peers without BGP Role or without export-tagged <code>65535:666</code> were not exposed.</p>
+</li>
+<li>
+<p>Bus peer-inspection scope: restricted external plugin endpoints (<code>bus { endpoint &lt;name&gt; { send { to [ ... ]; } } }</code>) could previously inspect all peers via status commands; peer inspection now enforces each endpoint's allowed peers. Configs without restricted external plugins were not exposed.</p>
+</li>
+<li>
+<p>New: TLS listeners prefer hybrid post-quantum key exchange (<code>SecP384r1MLKEM1024</code>, <code>X25519MLKEM768</code>), and newly generated local CA and self-signed HTTPS keys use ECDSA P-384 (existing P-256 keys still load). PKI and SSH user keys (<code>ssh-mldsa-44</code>, <code>ssh-mldsa-65</code>, <code>ssh-mldsa-87</code>) support ML-DSA. Edit-authorised configuration editors now see restorable login password hashes while read-only views stay masked (updating the 10 August update).</p>
+</li>
+</ul>
+                        </div>
+                    </div>
+                    <div class="blog-block" aria-label="🛰️ Routing and BGP">
+                        <div class="md-content">
+                            <h2>🛰️ Routing and BGP</h2>
+                            <p>New:</p>
+<ul>
+<li>Coordinated routing drain on shutdown: <code>bgp drain-on-shutdown</code>, <code>ospf drain-on-shutdown</code>, and <code>isis drain-on-shutdown</code> (seconds, default <code>0</code>, maximum <code>60</code>) signal neighbours before Ze stops. BGP sends <code>GRACEFUL_SHUTDOWN</code> (<code>65535:0</code>, RFC 8326) and <code>LOCAL_PREF 0</code> to iBGP peers, OSPF and OSPFv3 advertise max-metric LSAs (RFC 6987) and start planned Graceful Restart on restarts, and IS-IS sets the overload bit (RFC 3787). Tested against FRR; interop reports against other routers are welcome. Receiver-side RFC 8326 handling and RSVP-TE drain are not built yet:</li>
+</ul>
+<pre><code>bgp { drain-on-shutdown 15; }
+ospf { drain-on-shutdown 15; }
+isis { drain-on-shutdown 15; }
+</code></pre>
+<ul>
+<li>Opt-in pre-policy Adj-RIB-In retention (<code>bgp { pre-policy-rib }</code>, inspected with <code>show bgp adj-rib-in pre-policy</code>) and richer <code>show bgp | summary</code> counters. <code>show bgp rib</code> gains pipe filters (<code>| candidates</code>, <code>| detail</code>, <code>| totals</code>, <code>| regexp</code>, <code>| cidr-only</code>, <code>| community-list</code>, <code>| as-path-list</code>), and bulk resets add <code>request bgp reset all</code>, <code>external</code>, and <code>peer-group</code>.</li>
+<li>ExaBGP bridge adds <code>show neighbor</code> (API 4) and <code>peer show</code> (API 6), plus <code>rib { to enable|disable; from enable|disable; }</code> and <code>external { on-exit withdraw|keep; }</code> on <code>bus</code> endpoints.</li>
+</ul>
+<p>Fixed:</p>
+<ul>
+<li>Export policy reload now reconciles already-advertised routes without resetting sessions (using <code>bgp-adj-rib-in</code> for received routes), and ROUTE-REFRESH re-applies current export policy instead of replaying cached bytes.</li>
+<li>Kernel FIB recovers routes Linux purges on link flaps and repairs degraded ECMP groups, and MPLS in-labels now track ownership across restarts (<code>rib { distance { rsvp-te } }</code>, default <code>100</code>).</li>
+<li>The 27 July update said BMP Loc-RIB dumps closed every address family cleanly; a race could still send End-of-RIB before routes, which is now ordered by <code>bgp-rib/replay-complete</code> with a 30-second idle timeout.</li>
+<li>IPv6 link-local next-hop changes now trigger bounded re-advertisement (RFC 2545), and <code>LLGR_STALE</code> is preserved on stale re-advertisements (RFC 9494 Section 4.3). Relayed UPDATEs naming one prefix in both withdraw and announce no longer reverse their order (correcting the 27 July update).</li>
+</ul>
+                        </div>
+                    </div>
+                    <div class="blog-block" aria-label="📡 Firewall, access, and platform">
+                        <div class="md-content">
+                            <h2>📡 Firewall, access, and platform</h2>
+                            <p>New:</p>
+<ul>
+<li>Firewall <code>source-address</code> and <code>destination-address</code> accept lists of up to 128 prefixes (bare IPs normalise to <code>/32</code> or <code>/128</code>), and <code>input-interface</code> and <code>output-interface</code> accept named <code>@ifname</code> sets. IPv6 rules gain <code>hop-limit</code>, and overlapping <code>flags interval</code> sets coalesce with a <code>ze doctor</code> warning (<code>doctor-firewall-set-overlap</code>). Multi-prefix lists and <code>hop-limit</code> are kernel backend only.</li>
+<li>Packaging and vendor-kernel support: <code>.deb</code> and <code>.rpm</code> packages bootstrap with <code>ze init --automatic</code> (SSH on <code>127.0.0.1:2222</code>), and versioned installs add <code>ze show version list</code>, <code>ze install release &lt;tarball&gt;</code>, and <code>ze uninstall version &lt;release&gt;</code> with SPDX 2.3 SBOMs. On standard distribution kernels, <code>ze kernel module load</code> (<code>environment { daemon { load-kernel-modules true; } }</code>) loads required modules. Prebuilt packages are not published yet.</li>
+<li><code>pki local-ca</code> supports <code>type location</code> or encrypted <code>type blob</code>, and repeated <code>WARN</code> and <code>ERROR</code> logs back off exponentially (2 seconds to 15 minutes with <code>suppressed=&lt;N&gt;</code>). <code>ze doctor</code> detects IPv4 VRRPv3 checksum-mode mismatches against keepalived or VyOS and covers live BGP engine and plugin health.</li>
+</ul>
+<p>Fixed:</p>
+<ul>
+<li>Large nftables rulesets no longer fail with <code>ENOBUFS</code> on apply, and multi-range port lists ending at <code>65535</code> no longer wrap to <code>0</code>.</li>
+<li>Static IPv6 addresses are restored automatically after a link flap, and <code>ze doctor</code> no longer reports false <code>EADDRINUSE</code> conflicts against Ze's own listeners.</li>
+<li>The 21 September update described config restore as configuration text only; single-config restore now restores referenced IRR and firewall DNS records atomically and refuses backups missing them.</li>
+<li>PPPoE LCP renegotiation now preserves session identity, uptime, and pool address, <code>show ipsec</code> keeps uptime across rekeys, and NetFlow v9 <code>sysUpTime</code> and sFlow uptime count from host boot across reloads.</li>
+<li>The L2TP interop tests found a concurrent map write panic in <code>kl2tpd</code> v0.1.8; a fix was submitted upstream (<code>katalix/go-l2tp</code> PR #11).</li>
+</ul>
+                        </div>
+                    </div>
+                    <div class="blog-block" aria-label="📚 Closing the RFC gap">
+                        <div class="md-content">
+                            <h2>📚 Closing the RFC gap</h2>
+                            <p>Each MUST in the RFCs Ze implements gets a test. When the test is written, the code behind it is broken on purpose to see the test fail, and that check is repeated only when the test itself changes.</p>
+<ul>
+<li>66.6% of all the MUSTs have a test checked this way (3,079 of 4,623). This counts every MUST of every RFC Ze implements, including the 1,290 for parts of an RFC Ze does not build today, which need no test until they are built.</li>
+<li>92.4% of the MUSTs for what Ze builds have a test checked this way. This leaves those 1,290 out, so it shows how well the features Ze ships are tested.</li>
+</ul>
+<p>On 30 November, seven specifications published outside the RFC series (GRUB, Linux, OpenConfig gNMI authentication, sFlow v5, and ONIE) were moved out of these totals so they count published RFCs alone. On that same basis, the figures rose from 57.8% of all MUSTs and 80.3% of the MUSTs for what Ze builds last week. Most of this week's new tests are for BGP SR Policy (RFC 9830), followed by BFD (RFC 5880) and OSPF Segment Routing (RFC 8665 and RFC 8666): https://ze-software.net/quality/rfc-compliance/</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Change note</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>More context</h2>
+                    <a class="page-sidebar-link" href="../../../project/changes/">
+                        <span class="page-sidebar-link-label">All changes</span>
+                        <small>Return to the update report index.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../project/milestones/">
+                        <span class="page-sidebar-link-label">Milestones</span>
+                        <small>See which changes became landmarks.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../project/roadmap/">
+                        <span class="page-sidebar-link-label">Roadmap</span>
+                        <small>Map this week to the release plan.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../project/activity/">
+                        <span class="page-sidebar-link-label">Activity</span>
+                        <small>View commit cadence around this week.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

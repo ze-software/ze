@@ -15,7 +15,7 @@ what Ze has
 | One polarity, unexcused | 0 | of 5 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 5 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 5 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 17 | 17 of 17 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 18 | 18 of 18 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Neutral
 
@@ -70,10 +70,10 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 17 |
-| Tests linked to requirements | 17 |
+| Test tags | 18 |
+| Tests linked to requirements | 18 |
 | Recorded audit verdicts | 4 |
-| Fault test records | 17 |
+| Fault test records | 18 |
 | Summary | `standards/rfc/short/rfc3787.md` |
 | Requirement table | `standards/rfc/requirements/rfc3787.md` |
 | RFC text | `standards/rfc/full/rfc3787.txt` |
@@ -111,7 +111,7 @@ Included in automatic checks: IS-IS interoperability guidelines: four MUST-level
 ## Figures
 
 - **MUST bar**: Ze verified 5
-- **Overview bar**: Ze MUST verified 5, Not assessed 3
+- **Overview bar**: Ze MUST verified 5, SHOULD verified 1, Not assessed 2
 
 | Figure | Rows |
 |---|---|
@@ -132,7 +132,7 @@ Included in automatic checks: IS-IS interoperability guidelines: four MUST-level
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
 | SHOULD / MAY rows | 3 |
-| SHOULD verified | 0 |
+| SHOULD verified | 1 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
@@ -141,7 +141,7 @@ Included in automatic checks: IS-IS interoperability guidelines: four MUST-level
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 3 |
+| SHOULD not assessed | 2 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -154,7 +154,7 @@ Source: [data/rfc/rfc3787.json](../../../data/rfc/rfc3787.json).
 |---|---|---|---|---|
 | `RFC3787-x-1` | TLV 131 is not used, and MUST be ignored if received. (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestISISIgnoreObsoleteTLVs131And133`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/tlv_opaque_test.go#L57). **positive:** `unit/verify` [`TestRFC1195UnknownTLVsFloodedUnchanged`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/unknown_tlv_flood_rfc1195_test.go#L24). **negative:** `unit/verify` [`TestISISIgnoreObsoleteTLVs131And133`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/tlv_opaque_test.go#L60) |
 | `RFC3787-3.2-1` | TLV 133 is not used, and MUST be ignored. (§3.2) | MUST | 3.2 | **positive:** `unit/verify` [`TestRFC3787TLV133IgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc3787_tlv133_test.go#L44). **negative:** `unit/verify` [`TestRFC3787TLV133NeverAuthenticates`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc3787_tlv133_test.go#L69) |
-| `RFC3787-4-1` | An implementation SHOULD use the Overload Bit to signal that it is not ready to accept transit traffic. An implementation SHOULD not set the Overload bit in PseudoNode LSPs that it generates, and Overload bits seen in PseudoNode LSPs SHOULD be ignored. (§4) | SHOULD | 4 | **positive:** no positive test. **negative:** no negative test |
+| `RFC3787-4-1` | An implementation SHOULD use the Overload Bit to signal that it is not ready to accept transit traffic. An implementation SHOULD not set the Overload bit in PseudoNode LSPs that it generates, and Overload bits seen in PseudoNode LSPs SHOULD be ignored. (§4) | SHOULD | 4 | **positive:** `interop/nightly` [`checkISISDrainOnShutdownFRR`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_drain.go#L524). **negative:** no negative test. **nightly-only:** every test bound to this requirement runs in the scheduled workflow alone, so these tests are not run as part of the checks before integration |
 | `RFC3787-4-2` | When processing LSPs received from a router which has the Overload bit set in LSP number Zero, the receiving router SHOULD treat all IP reachability advertisements as directly connected and use them in its SPF computation. (§4) | SHOULD | 4 | **positive:** no positive test. **negative:** no negative test |
 | `RFC3787-5-1` | If not all devices in the IS-IS domain support wide metrics, narrow metrics MUST continue to be used. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC3787NarrowMetricStyleOriginatesNarrowTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc3787_metric_style_test.go#L133). **positive:** `unit/verify` [`TestRFC3787NarrowMetricStylePseudonodeListsMembersInTLV2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc3787_metric_style_test.go#L45). **negative:** `unit/verify` [`TestRFC3787NarrowMetricStyleRefusesUnrepresentableMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc3787_metric_style_test.go#L194). **positive:** `interop/nightly` [`checkISISNarrowMetric`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_isis_narrow.go#L41) |
 | `RFC3787-8-1` | an implementation MAY generate default routes in Level 1. (§8) | MAY | 8 | **positive:** no positive test. **negative:** no negative test |
@@ -191,6 +191,16 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 |---|---|---|---|
 | negative | [`TestRFC3787TLV133NeverAuthenticates`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc3787_tlv133_test.go#L69) | unit/verify | revert, verified |
 | positive | [`TestRFC3787TLV133IgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc3787_tlv133_test.go#L44) | unit/verify | revert, verified |
+
+### [`RFC3787-4-1`](#rfc3787-4-1)
+
+An implementation SHOULD use the Overload Bit to signal that it is not ready to accept transit traffic. An implementation SHOULD not set the Overload bit in PseudoNode LSPs that it generates, and Overload bits seen in PseudoNode LSPs SHOULD be ignored. (§4)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`checkISISDrainOnShutdownFRR`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_drain.go#L524) | interop/nightly | revert, verified |
 
 ### [`RFC3787-5-1`](#rfc3787-5-1)
 

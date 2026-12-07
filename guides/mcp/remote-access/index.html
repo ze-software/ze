@@ -85,7 +85,7 @@ and TLS. Operator-managed certificate; client-side discovery via RFC 9728.</li>
 <h2 id="option-1-tunnel-based-loopback-binding">Option 1: Tunnel-based (loopback binding)</h2>
 <p>This is the Phase 1 posture. MCP binds <code>127.0.0.1</code>, you tunnel from your
 client host. Ze's config verifier accepts <code>auth-mode none</code> on loopback, so no
-token is required. Add <code>auth-mode bearer</code> if the loopback is shared by
+secret is required. Add <code>auth-mode secret</code> if the loopback is shared by
 untrusted local users (e.g., multi-tenant hosts).</p>
 <h2 id="starting-the-mcp-server">Starting the MCP Server</h2>
 <pre><code class="language-bash">ze start --mcp 8080 bgp.conf
@@ -302,15 +302,15 @@ protected-resource metadata URL.</p>
 Loopback HTTP for the MCP listener behind a tunnel does not relax those
 outbound requirements. See <a href="../overview/#checking-oauth-over-http">Checking OAuth over HTTP</a>
 for an authenticated request and rejection checks.</p>
-<p>Alternatively for smaller deployments, use <code>auth-mode bearer-list</code> with
-per-identity tokens:</p>
+<p>Alternatively for smaller deployments, use <code>auth-mode secret-list</code> with
+per-identity secrets:</p>
 <pre><code>environment {
     mcp {
         enabled true;
         bind-remote true;
-        auth-mode bearer-list;
-        identity alice { token &lt;long-random-string&gt;; scope [ mcp.read mcp.write ]; }
-        identity bob   { token &lt;long-random-string&gt;; scope [ mcp.read ]; }
+        auth-mode secret-list;
+        identity alice { secret &lt;long-random-string&gt;; scope [ mcp.read mcp.write ]; }
+        identity bob   { secret &lt;long-random-string&gt;; scope [ mcp.read ]; }
         tls {
             cert /etc/ze/mcp.pem;
             key  /etc/ze/mcp.key;
@@ -337,7 +337,7 @@ per-identity tokens:</p>
 <td><code>bind-remote requires auth-mode != none</code></td>
 </tr>
 <tr>
-<td>Any non-loopback listener without TLS (<code>bearer</code>, <code>bearer-list</code>, <code>oauth</code>, or a token alone)</td>
+<td>Any non-loopback listener without TLS (<code>secret</code>, <code>secret-list</code>, <code>oauth</code>, or a <code>secret</code> leaf alone)</td>
 <td><code>refusing to start MCP on non-loopback listener "&lt;addr&gt;" without TLS</code>, fix <code>set environment mcp tls cert &lt;cert.pem&gt; and set environment mcp tls key &lt;key.pem&gt;</code></td>
 </tr>
 <tr>
@@ -353,8 +353,8 @@ per-identity tokens:</p>
 <td><code>auth-mode=oauth requires oauth.audience</code></td>
 </tr>
 <tr>
-<td><code>auth-mode bearer-list</code> without any <code>identity</code> entries</td>
-<td><code>auth-mode=bearer-list requires at least one identity</code></td>
+<td><code>auth-mode secret-list</code> without any <code>identity</code> entries</td>
+<td><code>auth-mode=secret-list requires at least one identity</code></td>
 </tr>
 <tr>
 <td>Issuer or audience with HTTP, userinfo, a fragment or no host</td>
@@ -394,7 +394,7 @@ listener. This is your access control boundary.</li>
 block and reloading (<code>wg syncconf wg0 &lt;(wg-quick strip wg0)</code>).</li>
 <li>For native remote deployments, rotate the TLS cert before it expires.
 Certificate/key files are loaded at startup; replacing them requires a
-daemon restart. Authentication-mode, identity, token, issuer, audience and
+daemon restart. Authentication-mode, identity, secret, issuer, audience and
 required-scope changes also require a restart. A config reload that changes
 those settings is rejected rather than accepted without taking effect.</li>
 <li>Each OAuth request validates its token locally. There is no token
@@ -452,7 +452,7 @@ spray cannot trigger a JWKS-fetch flood against the AS.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

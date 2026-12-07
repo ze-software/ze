@@ -132,7 +132,7 @@ command.</p>
 <p>Copy the snapshot key returned by <code>show config history</code> before running <code>cat</code>:</p>
 <pre><code class="language-console">ze cli -c "show config history"
 ze cli -c "show config diff"
-ze cli -c "show config cat &lt;snapshot-key&gt;"
+ze cli -c "show config cat | limit id &lt;snapshot-key&gt;"
 ze cli -c "request config archive"
 </code></pre>
 <p>See <a href="../config-archive/">Configuration archive</a> for the current archive and rollback workflow. Review the selected revision before moving the active pointer. A syntactically valid historical revision can still be unsuitable after a schema or topology change.</p>
@@ -234,7 +234,7 @@ ze cli -c "show health"
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 05:15 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

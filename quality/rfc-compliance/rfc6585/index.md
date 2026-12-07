@@ -1,6 +1,6 @@
 # RFC 6585 - Additional HTTP Status Codes
 
-HTTP status codes 429 and 431: the looking glass request-rate limit, the web UI monitor controls and the Go net/http header limit. Every requirement listed for RFC 6585, the tests linked to it, and their recorded reviews. This summary is included in the automatic compliance check, ./le rfc check.
+HTTP status codes 429 and 431: the looking glass refused-login limit, the web UI monitor controls and the Go net/http header limit. Every requirement listed for RFC 6585, the tests linked to it, and their recorded reviews. This summary is included in the automatic compliance check, ./le rfc check.
 
 ## Overview
 
@@ -11,10 +11,10 @@ what Ze has
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Tested both ways | 0 | of 4 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 0 | of 4 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| One polarity plus reason | 1 | of 4 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 4 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 4 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 0 | 0 of 0 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 2 | 2 of 2 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -22,7 +22,7 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Declared gap or no test | 4 | of 4 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
+| Declared gap or no test | 3 | of 4 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 
 ### Neutral
 
@@ -68,36 +68,36 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 
 | Field | Value |
 |---|---|
-| Public row | HTTP status codes 429 and 431: the looking glass request-rate limit, the web UI monitor controls and the Go net/http header limit |
+| Public row | HTTP status codes 429 and 431: the looking glass refused-login limit, the web UI monitor controls and the Go net/http header limit |
 | Automatic checks | Included |
 | Requirements | 12 |
 | Mandatory requirements (MUST level) | 4 |
 | Not applicable, so out of scope | 0 |
-| Declared gaps | 4 |
+| Declared gaps | 3 |
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 0 |
-| Tests linked to requirements | 0 |
+| Test tags | 2 |
+| Tests linked to requirements | 2 |
 | Recorded audit verdicts | 0 |
-| Fault test records | 0 |
+| Fault test records | 2 |
 | Summary | `standards/rfc/short/rfc6585.md` |
 | Requirement table | `standards/rfc/requirements/rfc6585.md` |
 | RFC text | `standards/rfc/full/rfc6585.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Defines the status codes 428, 429, 431 and 511. Ze is an origin server that sends 429: the RFC 8522 request-rate limit of the looking glass and the monitor control queue of the web UI. Go's net/http server, under every Ze HTTP listener, sends 431 for an oversized request header. Ze sends no 428 and no 511. The four MUST-level sentences, one per status code, bind a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of their sections scopes them to a role; Ze runs no HTTP cache, and each is recorded as a gap that owes a test. The walk is recorded in standards/rfc/extraction/rfc6585.json. Enrolled 2026-11-29.
+Included in automatic checks: Defines the status codes 428, 429, 431 and 511. Ze is an origin server that sends 429: the looking glass refused-login rate limit (internal/component/lg/auth.go) and the monitor control queue of the web UI (internal/component/web/cli_view.go). Go's net/http server, under every Ze HTTP listener, sends 431 for an oversized request header. Ze sends no 428 and no 511. The four MUST-level sentences, one per status code, bind a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of their sections scopes them to a role; Ze runs no HTTP cache, and the three remaining cache rows (428, 431, 511) are recorded as gaps that owe a test while 429 is proven on the origin-server side via Cache-Control: no-store. The walk is recorded in standards/rfc/extraction/rfc6585.json. Enrolled 2026-11-29.
 
 ## Published support status
 
-**Area:** HTTP status codes 429 and 431: the looking glass request-rate limit, the web UI monitor controls and the Go net/http header limit
+**Area:** HTTP status codes 429 and 431: the looking glass refused-login limit, the web UI monitor controls and the Go net/http header limit
 
-**Test verification:** 0 of 4 MUST proven
+**Test verification:** 1 of 4 MUST proven
 
-**Evidence:** -
+**Evidence:** unit 1
 
-**Unmet:** RFC6585-3-1, RFC6585-4-1, RFC6585-5-1, RFC6585-6-1
+**Unmet:** RFC6585-3-1, RFC6585-5-1, RFC6585-6-1
 
 
 ## Coverage
@@ -117,8 +117,8 @@ Included in automatic checks: Defines the status codes 428, 429, 431 and 511. Ze
 
 ## Figures
 
-- **MUST bar**: Not built 4
-- **Overview bar**: Not assessed 8, Not built 4
+- **MUST bar**: Ze verified 1, Not built 3
+- **Overview bar**: Ze MUST verified 1, Not assessed 8, Not built 3
 
 | Figure | Rows |
 |---|---|
@@ -127,13 +127,13 @@ Included in automatic checks: Defines the status codes 428, 429, 431 and 511. Ze
 | Mandatory requirements complete | not complete |
 | MUST rows | 4 |
 | MUST rows kept (the MUST bar) | 4 |
-| Ze verified | 0 |
+| Ze verified | 1 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 4 |
+| Not built | 3 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -160,7 +160,7 @@ Source: [data/rfc/rfc6585.json](../../../data/rfc/rfc6585.json).
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
 | `RFC6585-3-1` | Responses with the 428 status code MUST NOT be stored by a cache. (§3) | MUST NOT | 3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 3 scopes it to a role, so it is recorded and owes a test; Ze sends no 428 and no Ze package is an HTTP cache, which no test shows yet; docs/contributing/rfc-conformance-gates.md |
-| `RFC6585-4-1` | Responses with the 429 status code MUST NOT be stored by a cache. (§4) | MUST NOT | 4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 4 scopes it to a role, so it is recorded and owes a test; Ze is the origin server of the 429 that internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522 and internal/component/web/cli_view.go::CLIViewTransport.action send, the looking glass answer carries neither Cache-Control nor Expires, the web UI answer carries Cache-Control: no-store from internal/component/web/auth.go::addSecurityHeaders when authentication is on and neither header under --insecure-web, where internal/component/web/auth.go::InsecureMiddleware sets none, and no Ze package is an HTTP cache, which no test shows yet; owned by plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md (AC-27), under which every 429 Ze sends carries Cache-Control: no-store and a tagged test shows it; docs/contributing/rfc-conformance-gates.md |
+| `RFC6585-4-1` | Responses with the 429 status code MUST NOT be stored by a cache. (§4) | MUST NOT | 4 | **positive:** `unit/verify` [`TestLGRefusedLoginLimitAnswerIsNoStore`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc6585_auth_test.go#L35). **positive:** `unit/verify` [`TestWebCLIViewQueueFullAnswerIsNoStore`](https://github.com/ze-software/ze/blob/main/internal/component/web/rfc6585_cli_view_http_test.go#L21). **negative:** no negative test. **{single-polarity}:** no Ze package is an HTTP cache, so the origin server's Cache-Control: no-store directive is the one testable side; every Ze 429 carries Cache-Control: no-store — the web UI 429 from internal/component/web/cli_view.go::CLIViewTransport.action via internal/component/web/auth.go::addSecurityHeaders under both AuthMiddlewareWithAudit and InsecureMiddleware (proven by internal/component/web/rfc6585_cli_view_http_test.go), and the looking glass refused-login 429 from internal/component/lg/auth.go::setRateLimitHeaders across secret mode, user Basic Auth, and POST /lg/login (proven by internal/component/lg/rfc6585_auth_test.go) |
 | `RFC6585-5-1` | Responses with the 431 status code MUST NOT be stored by a cache. (§5) | MUST NOT | 5 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 5 scopes it to a role, so it is recorded and owes a test; the Go net/http server sends the 431 under every Ze HTTP listener and no Ze package is an HTTP cache, which no test shows yet; docs/contributing/rfc-conformance-gates.md |
 | `RFC6585-6-1` | Responses with the 511 status code MUST NOT be stored by a cache. (§6) | MUST NOT | 6 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 6 scopes it to a role, so it is recorded and owes a test; Ze sends no 511 and no Ze package is an HTTP cache, which no test shows yet; docs/contributing/rfc-conformance-gates.md |
 | `RFC6585-3-2` | Responses using this status code SHOULD explain how to resubmit the request successfully. (§3) | SHOULD | 3 | **positive:** no positive test. **negative:** no negative test |
@@ -177,7 +177,6 @@ Source: [data/rfc/rfc6585.json](../../../data/rfc/rfc6585.json).
 | Requirement | State | Reason |
 |---|---|---|
 | [`RFC6585-3-1`](#rfc6585-3-1) Responses with the 428 status code MUST NOT be stored by a cache. (§3) | {gap}, no test | the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 3 scopes it to a role, so it is recorded and owes a test; Ze sends no 428 and no Ze package is an HTTP cache, which no test shows yet; docs/contributing/rfc-conformance-gates.md |
-| [`RFC6585-4-1`](#rfc6585-4-1) Responses with the 429 status code MUST NOT be stored by a cache. (§4) | {gap}, no test | the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 4 scopes it to a role, so it is recorded and owes a test; Ze is the origin server of the 429 that internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522 and internal/component/web/cli_view.go::CLIViewTransport.action send, the looking glass answer carries neither Cache-Control nor Expires, the web UI answer carries Cache-Control: no-store from internal/component/web/auth.go::addSecurityHeaders when authentication is on and neither header under --insecure-web, where internal/component/web/auth.go::InsecureMiddleware sets none, and no Ze package is an HTTP cache, which no test shows yet; owned by plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md (AC-27), under which every 429 Ze sends carries Cache-Control: no-store and a tagged test shows it; docs/contributing/rfc-conformance-gates.md |
 | [`RFC6585-5-1`](#rfc6585-5-1) Responses with the 431 status code MUST NOT be stored by a cache. (§5) | {gap}, no test | the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 5 scopes it to a role, so it is recorded and owes a test; the Go net/http server sends the 431 under every Ze HTTP listener and no Ze package is an HTTP cache, which no test shows yet; docs/contributing/rfc-conformance-gates.md |
 | [`RFC6585-6-1`](#rfc6585-6-1) Responses with the 511 status code MUST NOT be stored by a cache. (§6) | {gap}, no test | the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 6 scopes it to a role, so it is recorded and owes a test; Ze sends no 511 and no Ze package is an HTTP cache, which no test shows yet; docs/contributing/rfc-conformance-gates.md |
 
@@ -199,7 +198,10 @@ Responses with the 429 status code MUST NOT be stored by a cache. (§4)
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6585-4-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`TestLGRefusedLoginLimitAnswerIsNoStore`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc6585_auth_test.go#L35) | unit/verify | revert, verified |
+| positive | [`TestWebCLIViewQueueFullAnswerIsNoStore`](https://github.com/ze-software/ze/blob/main/internal/component/web/rfc6585_cli_view_http_test.go#L21) | unit/verify | revert, verified |
 
 ### [`RFC6585-5-1`](#rfc6585-5-1)
 

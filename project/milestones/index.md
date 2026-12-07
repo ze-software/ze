@@ -6,10 +6,12 @@ Landmark capabilities in Ze's development, newest to oldest.
 
 ### Key points
 
+- Daemon-wide routing drain on stop (routing)
 - BGP route aggregation (routing)
 
 ### Update reports
 
+- [30 Nov](../changes/2026-11-30/)
 - [23 Nov](../changes/2026-11-23/)
 - [9 Nov](../changes/2026-11-09/)
 

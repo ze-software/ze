@@ -334,7 +334,7 @@ whose remote is not declared, an empty realm, a realm holding <code>@</code> or
 whitespace, a realm longer than 253 octets, and two bindings that differ only
 in case, each with the change that fixes it. A reload applies to the next
 authentication.</p>
-<p><code>show l2tp session id &lt;id&gt;</code> on the LAC adds <code>relay-realm</code>, <code>relay-remote</code>,
+<p><code>show l2tp session | limit id &lt;id&gt;</code> on the LAC adds <code>relay-realm</code>, <code>relay-remote</code>,
 <code>proxy-lcp-sent</code> and <code>proxy-auth-sent</code> to a realm-relayed session, and
 <code>proxy-auth-reason</code> (<code>no-shared-secret</code>, <code>no-authentication</code>,
 <code>proxy-data-too-large</code>) when proxy authentication was not sent.</p>
@@ -410,7 +410,7 @@ datagram whose message type is not SCCRQ keeps its silent drop.</p>
 <td>Array of tunnel summaries</td>
 </tr>
 <tr>
-<td><code>show l2tp tunnel &lt;id&gt;</code></td>
+<td><code>show l2tp tunnel | limit id &lt;id&gt;</code></td>
 <td>One tunnel detail (AVPs, capabilities, session list)</td>
 </tr>
 <tr>
@@ -418,15 +418,15 @@ datagram whose message type is not SCCRQ keeps its silent drop.</p>
 <td>Array of session summaries (flattened across tunnels)</td>
 </tr>
 <tr>
-<td><code>show l2tp session id &lt;id&gt; [tunnel-id &lt;tid&gt;] [listener &lt;name-or-endpoint&gt;]</code></td>
+<td><code>show l2tp session [tunnel-id &lt;tid&gt;] [listener &lt;name-or-endpoint&gt;] | limit id &lt;id&gt;</code></td>
 <td>One captured original's detail (PPP state, negotiated MRU/auth method, <code>proxy-lcp</code> outcome, assigned IP, speeds; the realm relay keys on a realm-relayed LAC session)</td>
 </tr>
 <tr>
-<td><code>show l2tp session history id &lt;id&gt; [tunnel-id &lt;tid&gt;] [listener &lt;name-or-endpoint&gt;]</code></td>
+<td><code>show l2tp session history [tunnel-id &lt;tid&gt;] [listener &lt;name-or-endpoint&gt;] | limit id &lt;id&gt;</code></td>
 <td>The captured original's state transitions</td>
 </tr>
 <tr>
-<td><code>show l2tp session traffic id &lt;id&gt; [tunnel-id &lt;tid&gt;] [listener &lt;name-or-endpoint&gt;]</code></td>
+<td><code>show l2tp session traffic [tunnel-id &lt;tid&gt;] [listener &lt;name-or-endpoint&gt;] | limit id &lt;id&gt;</code></td>
 <td>The captured original's raw traffic counters</td>
 </tr>
 <tr>
@@ -434,7 +434,7 @@ datagram whose message type is not SCCRQ keeps its silent drop.</p>
 <td>Traffic for the current inventory, retaining an error row if an original ended</td>
 </tr>
 <tr>
-<td><code>show l2tp observer id &lt;id&gt; [tunnel-id &lt;tid&gt;] [listener &lt;name-or-endpoint&gt;]</code></td>
+<td><code>show l2tp observer [tunnel-id &lt;tid&gt;] [listener &lt;name-or-endpoint&gt;] | limit id &lt;id&gt;</code></td>
 <td>The captured original's event history</td>
 </tr>
 <tr>
@@ -547,7 +547,7 @@ live sessions, and tab after <code>address</code> their IPv4 addresses.</p>
 <ul>
 <li><code>reason &lt;text...&gt;</code> -- free-text audit reason, recorded in the per-session event ring</li>
 <li><code>cause &lt;code&gt;</code> -- RADIUS Disconnect-Cause value (uint32), recorded alongside the reason</li>
-<li><code>expected-id &lt;birth&gt;</code> -- canonical <code>birth</code> value from <code>show l2tp sessions</code> or <code>show l2tp session id &lt;id&gt;</code>; a stale reference refuses the action</li>
+<li><code>expected-id &lt;birth&gt;</code> -- canonical <code>birth</code> value from <code>show l2tp sessions</code> or <code>show l2tp session | limit id &lt;id&gt;</code>; a stale reference refuses the action</li>
 <li><code>tunnel-id &lt;tid&gt;</code> -- restrict selection to the original local tunnel</li>
 <li><code>listener &lt;name-or-endpoint&gt;</code> -- restrict selection to a configured listener name or bound IP:port endpoint</li>
 </ul>
@@ -810,7 +810,7 @@ policy:</p>
 <p>Under both values Ze then authenticates the subscriber itself, with a fresh
 CHAP Challenge, or by waiting for a PAP Authenticate-Request. On <code>renegotiate</code>
 the method is the configured one, never the LAC's. Ze does not use the proxy
-authentication AVPs (RFC 2661 Section 9.5). <code>show l2tp session id &lt;id&gt;</code> reports
+authentication AVPs (RFC 2661 Section 9.5). <code>show l2tp session | limit id &lt;id&gt;</code> reports
 what happened in the <code>proxy-lcp</code> key: <code>accepted</code>, <code>renegotiated</code>, <code>none</code> (the
 ICCN carried no proxy LCP), or null before LCP first opens. The leaf is global
 to the LNS, not set per LAC.</p>
@@ -1007,7 +1007,7 @@ wrong. The counters are cumulative, so a later record of the same session that
 carries them clears the finding. A missing baseline, a reading below the
 baseline and a network that could not be captured last for the session, and a
 Stop without counters stays until the plugin stops. Read the cause with
-<code>show warnings</code>, then inspect the session with <code>show l2tp session id &lt;id&gt;</code>;
+<code>show warnings</code>, then inspect the session with <code>show l2tp session | limit id &lt;id&gt;</code>;
 <code>show diagnostic doctor-radius-accounting-counters</code> explains each cause.</p>
 <p>The Acct-Session-Id is <code>tunnelID-sessionID-boottag-sequence</code>, and the Start,
 Interim-Update and Stop records of one session carry the same one. The sequence
@@ -1090,7 +1090,7 @@ send; its session lives on the tunnel's own liveness check.</p>
 and a PPPoE session Ze terminates reports the subscriber MAC as its
 Calling-Station-Id. A record sent without counters names a PPPoE session by
 its access interface and PPPoE session ID; inspect it with
-<code>show pppoe session id &lt;sid&gt;</code>.</p>
+<code>show pppoe session | limit id &lt;sid&gt;</code>.</p>
 <p>A subscriber hanging up reaches the record through the peer's Call-Disconnect-
 Notify. Ze reads that message's Result Code (RFC 2661 Section 4.4.2) and
 translates the two values RFC 2866 Section 5.10 also states: code 1, "Call
@@ -1350,7 +1350,7 @@ it in one place: the session's entry in the subscriber registry. The RADIUS
 accountant records it there before it sends the Start, and clears it when it
 retires the session's accounting while the session stays up (the accounting
 plugin stopping, or its RADIUS configuration removed); the entry, and the id
-with it, goes when the session ends. <code>show subscriber id &lt;id&gt; detail</code> prints
+with it, goes when the session ends. <code>show subscriber | limit id &lt;id&gt; | extensive</code> prints
 that id as <code>acct-session-id</code>, and prints none before accounting starts or after
 it was retired. No other id selects a session: the canonical subscriber ID
 <code>show subscriber</code> lists, an id from an earlier boot, an earlier incarnation of
@@ -1826,7 +1826,7 @@ The existing pending-cleanup refusal remains in force before replacement Start.<
 <tr>
 <td><code>ze_l2tp_session_lcp_opened_total</code></td>
 <td>counter</td>
-<td>Sessions whose LCP reached Opened for the first time, counted once per session (a later LCP reopen does not count again). <code>proxy_lcp</code> is the same value <code>show l2tp session id &lt;id&gt;</code> reports as <code>proxy-lcp</code>: <code>none</code> (the LAC sent no proxy LCP), <code>accepted</code> (LCP opened on the LAC's proxy LCP) or <code>renegotiated</code> (Ze negotiated LCP with the subscriber itself, because <code>proxy-lcp renegotiate</code> is set or the proxy LCP was malformed or outside the <code>mru</code> and authentication policy)</td>
+<td>Sessions whose LCP reached Opened for the first time, counted once per session (a later LCP reopen does not count again). <code>proxy_lcp</code> is the same value <code>show l2tp session | limit id &lt;id&gt;</code> reports as <code>proxy-lcp</code>: <code>none</code> (the LAC sent no proxy LCP), <code>accepted</code> (LCP opened on the LAC's proxy LCP) or <code>renegotiated</code> (Ze negotiated LCP with the subscriber itself, because <code>proxy-lcp renegotiate</code> is set or the proxy LCP was malformed or outside the <code>mru</code> and authentication policy)</td>
 </tr>
 </tbody>
 </table>
@@ -2145,15 +2145,21 @@ command; it does not reuse another session's token.</p>
 subscribes to its events, and dispatches the prefixes to registered consumers
 (BGP) when a matching import rule is configured:</p>
 <pre><code>policy {
-    match redistribute-bgp-l2tp {
-        family [ ipv4/unicast ipv6/unicast ];
+    statement redistribute-bgp-l2tp {
+        rule allow-ip {
+            when {
+                family [ ipv4/unicast ipv6/unicast ];
+            }
+            action accept;
+        }
+        default deny;
     }
 }
 redistribute {
     destination bgp {
         import l2tp {
             filters [ redistribute-bgp-l2tp ];
-            final accept;
+            final deny;
         }
     }
 }
@@ -2408,7 +2414,7 @@ goroutine-per-tunnel.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

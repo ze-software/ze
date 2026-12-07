@@ -370,10 +370,10 @@ Saving and downloading also need temporary disk space for a complete working
 copy. If private-file cleanup fails, new uploads, saves and downloads wait until that
 cleanup succeeds; existing workspace inspection remains available.</p>
 <h2 id="authentication">Authentication</h2>
-<p>The web interface uses the same user database as the SSH server. Users log in through a browser login page or authenticate API requests with HTTP Basic Auth.</p>
+<p>The web interface uses the same user database as the SSH server. Users log in through a browser login page (<code>/login</code>) or authenticate API requests with HTTP Basic Auth.</p>
 <h3 id="browser-sessions">Browser Sessions</h3>
 <ol>
-<li>Navigate to <code>https://&lt;host&gt;:8443/</code>. Unauthenticated requests receive a login page.</li>
+<li>Navigate to <code>https://&lt;host&gt;:8443/</code>. Unauthenticated browser requests redirect to <code>/login</code>.</li>
 <li>Enter username and password. On success, a <code>ze-session</code> cookie is set.</li>
 <li>The cookie is <code>Secure</code>, <code>HttpOnly</code>, and <code>SameSite=Strict</code>.</li>
 <li>Each user can have one active session. Logging in again invalidates the previous session.</li>
@@ -385,7 +385,7 @@ cleanup succeeds; existing workspace inspection remains available.</p>
 <pre><code class="language-bash">curl -k -u admin:password https://localhost:8443/show/bgp/?format=json
 </code></pre>
 <h3 id="security-headers">Security Headers</h3>
-<p>Every response carries <code>X-Frame-Options: DENY</code>, <code>X-Content-Type-Options: nosniff</code>, <code>Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'</code>, and HSTS (<code>max-age=63072000; includeSubDomains</code>). An authenticated response adds <code>Cache-Control: no-store</code> and <code>X-Ze-Version</code>.</p>
+<p>Every response carries <code>X-Frame-Options: DENY</code>, <code>X-Content-Type-Options: nosniff</code>, <code>Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'</code>, and HSTS (<code>max-age=63072000; includeSubDomains</code>). <code>Cache-Control: no-store</code> and <code>X-Ze-Version</code> are added to an authenticated response and to every account-wrapped response under <code>--insecure-web</code>.</p>
 <p><code>X-Ze-Version</code> carries the release, the git commit, the Go version and the OS, which tells a client the exact build it speaks to. Write <code>environment { hide-version true; }</code> to keep it off every response of the web interface and the looking glass together. The default is false, so the banner stays until you hide it, and no other header changes. Ze sends no <code>Server</code> header at all.</p>
 <p><code>script-src 'self'</code> refuses an inline script and refuses <code>Function()</code>. No page therefore carries an inline event handler, and no htmx attribute uses a bracketed trigger filter, because htmx compiles such a filter into source and calls <code>Function()</code> on it. A test refuses both in any <code>.templ</code> source.</p>
 <h3 id="secret-masking">Secret Masking</h3>
@@ -561,8 +561,8 @@ and <code>compare</code> are this router's own and the verb registry holds none 
 <tr>
 <td>Auth</td>
 <td><code>/login</code></td>
-<td>POST</td>
-<td>Login (no auth required)</td>
+<td>GET/POST</td>
+<td>Login form and authentication (no auth required)</td>
 </tr>
 <tr>
 <td>Static</td>
@@ -1034,7 +1034,7 @@ other changes.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

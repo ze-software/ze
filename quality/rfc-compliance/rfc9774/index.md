@@ -15,7 +15,7 @@ what Ze has
 | One polarity, unexcused | 0 | of 3 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 3 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 3 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 12 | 12 of 12 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 15 | 15 of 15 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Neutral
 
@@ -70,10 +70,10 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 12 |
-| Tests linked to requirements | 12 |
+| Test tags | 15 |
+| Tests linked to requirements | 15 |
 | Recorded audit verdicts | 2 |
-| Fault test records | 12 |
+| Fault test records | 15 |
 | Summary | `standards/rfc/short/rfc9774.md` |
 | Requirement table | `standards/rfc/requirements/rfc9774.md` |
 | RFC text | `standards/rfc/full/rfc9774.txt` |
@@ -152,9 +152,9 @@ Source: [data/rfc/rfc9774.json](../../../data/rfc/rfc9774.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC9774-3-1` | MUST NOT advertise BGP UPDATE messages containing AS_SETs or AS_CONFED_SETs (§3) | MUST NOT | 3 | **positive:** `unit/verify` [`TestRFC9774SendASSetWrittenAsWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_send_test.go#L49). **negative:** `unit/verify` [`TestRFC9774SendASSetWrittenAsWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_send_test.go#L52) |
+| `RFC9774-3-1` | MUST NOT advertise BGP UPDATE messages containing AS_SETs or AS_CONFED_SETs (§3) | MUST NOT | 3 | **positive:** `unit/verify` [`TestRFC9774SendASSetWrittenAsWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_send_test.go#L49). **positive:** `unit/verify` [`TestWriteUpdateBodySendsBridgeOriginatedSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_as_set_bridge_test.go#L36). **positive:** `unit/verify` [`TestWriteUpdateBodyWithdrawsOtherSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_as_set_bridge_test.go#L142). **negative:** `unit/verify` [`TestRFC9774SendASSetWrittenAsWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_send_test.go#L52). **negative:** `unit/verify` [`TestWriteUpdateBodyWithdrawsOtherSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_as_set_bridge_test.go#L145) |
 | `RFC9774-3-2` | MUST use the "treat-as-withdraw" error handling behavior per [RFC7606] upon reception of BGP UPDATE messages containing AS_SETs or AS_CONFED_SETs in the AS_PATH or AS4_PATH [RFC6793] (§3) | MUST | 3 | **positive:** `unit/verify` [`TestRFC9774ReceiveAS4PathSetTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_receive_test.go#L131). **positive:** `unit/verify` [`TestRFC9774ReceiveASSetAcceptedByOperator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_accept_test.go#L45). **positive:** `unit/verify` [`TestRFC9774ReceiveASSetTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_receive_test.go#L64). **positive:** `unit/verify` [`TestValidateAS4PathRejectsSetSegments`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9774_test.go#L121). **positive:** `unit/verify` [`TestValidateASPathRejectsSetSegments`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9774_test.go#L35). **negative:** `unit/verify` [`TestRFC9774ReceiveAS4PathSetTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_receive_test.go#L134). **negative:** `unit/verify` [`TestRFC9774ReceiveASSetTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_receive_test.go#L67). **negative:** `unit/verify` [`TestValidateASPathRejectsSetSegments`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9774_test.go#L38) |
-| `RFC9774-5.2-1` | To ensure a consistent BGP origin AS is announced for aggregate BGP routes for implementations of "brief" BGP aggregation, the implementation MUST be configured to truncate the AS_PATH after the right-most instance of the desired origin AS for the aggregate. (§5.2) | MUST | 5.2 - Consistent brief aggregation | **positive:** `unit/verify` [`TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L598). **negative:** `unit/verify` [`TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L599) |
+| `RFC9774-5.2-1` | To ensure a consistent BGP origin AS is announced for aggregate BGP routes for implementations of "brief" BGP aggregation, the implementation MUST be configured to truncate the AS_PATH after the right-most instance of the desired origin AS for the aggregate. (§5.2) | MUST | 5.2 - Consistent brief aggregation | **positive:** `unit/verify` [`TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L599). **negative:** `unit/verify` [`TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L600) |
 
 ## Gaps and untested MUSTs
 
@@ -172,7 +172,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
+| negative | [`TestWriteUpdateBodyWithdrawsOtherSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_as_set_bridge_test.go#L145) | unit/verify | revert, verified |
 | negative | [`TestRFC9774SendASSetWrittenAsWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_send_test.go#L52) | unit/verify | revert, verified |
+| positive | [`TestWriteUpdateBodySendsBridgeOriginatedSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_as_set_bridge_test.go#L36) | unit/verify | revert, verified |
+| positive | [`TestWriteUpdateBodyWithdrawsOtherSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_as_set_bridge_test.go#L142) | unit/verify | revert, verified |
 | positive | [`TestRFC9774SendASSetWrittenAsWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_send_test.go#L49) | unit/verify | revert, verified |
 
 ### [`RFC9774-3-2`](#rfc9774-3-2)
@@ -200,8 +203,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L599) | unit/verify | revert, verified |
-| positive | [`TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L598) | unit/verify | revert, verified |
+| negative | [`TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L600) | unit/verify | revert, verified |
+| positive | [`TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L599) | unit/verify | revert, verified |
 
 ## Requirement list review
 

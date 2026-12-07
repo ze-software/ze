@@ -1,6 +1,6 @@
 # `request shutdown`
 
-Gracefully shutdown\: drain connections\, close peers\, exit\.
+Gracefully shutdown\: drain routing protocols \(when configured\)\, close peers\, exit\.
 
 ## Ze command
 
@@ -21,7 +21,7 @@ Gracefully shutdown\: drain connections\, close peers\, exit\.
 - Command pipes: none
 - Pipe aliases: none
 
-Ze writes the accepted answer first and stops after\, so teardown cannot close the requesting connection under its own reply\. The answer message is \'shutdown initiated\'\. A daemon with no reactor uses the same signal\-based teardown that SIGTERM triggers\.
+Ze writes the accepted answer \(\'shutdown initiated\'\) first so teardown cannot close the requesting connection under its own reply\, then fences config reloads and runs the stop drain for every plugin with a configured drain\-on\-shutdown wait \(BGP RFC 8326 GRACEFUL\_SHUTDOWN\, OSPF RFC 6987 MaxLinkMetric and raised injected\-prefix metrics\, IS\-IS RFC 3787 overload and raised prefix metrics\) before tearing down sessions and sending BGP Cease\. With all waits at 0\, teardown starts immediately\. A daemon with no reactor uses the same hub stop sequence that SIGTERM triggers\.
 
 ## Arguments
 

@@ -9,7 +9,7 @@ Figures as of the last build, read from [data/rfc/profiles/isis.json](../../../.
 ## Figures
 
 - **MUST bar**: Ze verified 97, Tests awaiting verification 1, Exclusion unchecked 7, Not built 20
-- **Overview bar**: Ze MUST verified 97, SHOULD verified 1, Tests awaiting verification 1, Exclusion unchecked 7, Not assessed 35, Not built 20
+- **Overview bar**: Ze MUST verified 97, SHOULD verified 2, Tests awaiting verification 1, Exclusion unchecked 7, Not assessed 34, Not built 20
 
 | Figure | Rows |
 |---|---|
@@ -30,7 +30,7 @@ Figures as of the last build, read from [data/rfc/profiles/isis.json](../../../.
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
 | SHOULD / MAY rows | 36 |
-| SHOULD verified | 1 |
+| SHOULD verified | 2 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
@@ -39,7 +39,7 @@ Figures as of the last build, read from [data/rfc/profiles/isis.json](../../../.
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 35 |
+| SHOULD not assessed | 34 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -68,7 +68,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 |---|---|---|---|
 | [RFC 2966](../../rfc2966/) | Domain-wide Prefix Distribution with Two-Level IS-IS | Ze verified 6 | Ze MUST verified 6, Not assessed 2 |
 | [RFC 3786](../../rfc3786/) | Extending the Number of Intermediate System to Intermediate System (IS-IS) Link State PDU (LSP) Fragments Beyond the 256 Limit | Ze verified 1, Tests awaiting verification 1, Exclusion unchecked 7 | Ze MUST verified 1, Tests awaiting verification 1, Exclusion unchecked 7, Not assessed 4 |
-| [RFC 3787](../../rfc3787/) | Recommendations for Interoperable IP Networks using Intermediate System to Intermediate System (IS-IS) | Ze verified 5 | Ze MUST verified 5, Not assessed 3 |
+| [RFC 3787](../../rfc3787/) | Recommendations for Interoperable IP Networks using Intermediate System to Intermediate System (IS-IS) | Ze verified 5 | Ze MUST verified 5, SHOULD verified 1, Not assessed 2 |
 | [RFC 5303](../../rfc5303/) | Three-Way Handshake for IS-IS Point-to-Point Adjacencies | Ze verified 11, Not built 6 | Ze MUST verified 11, Not assessed 1, Not built 6 |
 | [RFC 5308](../../rfc5308/) | Routing IPv6 with IS-IS | Ze verified 8 | Ze MUST verified 8, Not assessed 1 |
 | [RFC 5310](../../rfc5310/) | IS-IS Generic Cryptographic Authentication | Ze verified 8, Not built 1 | Ze MUST verified 8, SHOULD verified 1, Not assessed 2, Not built 1 |

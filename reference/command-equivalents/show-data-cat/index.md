@@ -1,11 +1,11 @@
 # `show data cat`
 
-Print the value of a storage key\.
+Print the value of one storage key\.
 
 ## Ze command
 
 - Registry path: `show data cat`
-- Usage: `show data cat <key>`
+- Usage: `show data cat`
 - Mode: read\-only\, offline
 - Wire method: `ze-config-storage:show-data-cat`
 - Backends: any backend
@@ -18,16 +18,14 @@ Print the value of a storage key\.
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit key <value>`: Select one storage key to print
 - Pipe aliases: none
 
-Outputs the decoded value for the given storage key\.
+Outputs the decoded value for one storage key\. Narrow to one key printed by show data list using \| limit key \<key\>\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `key` | string | yes | any value of this type | Storage key to print | The key of one entry\, as show data list prints it\. The bytes stored under it are written out unchanged\, and a key the store does not hold is an error\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

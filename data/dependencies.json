@@ -407,6 +407,13 @@
             "name": "Testing & Build Tooling",
             "modules": [
                 {
+                    "module": "github.com/google/rpmpack",
+                    "why": "Builds reproducible RPM packages for Ze releases.",
+                    "licence": "Apache-2.0",
+                    "copyright": "Google LLC",
+                    "source": "https://github.com/google/rpmpack"
+                },
+                {
                     "module": "github.com/gofrs/flock",
                     "why": "Locks pending RFC approval records while development tools update them, so concurrent writers preserve each other's approvals.",
                     "licence": "BSD-3-Clause",

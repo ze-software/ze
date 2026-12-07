@@ -11,9 +11,16 @@ ze cli -c "monitor bgp"
 
 The dashboard refreshes every second and shows router identity plus a sortable, color-coded peer table with update rates. Keys: j/k moves, s/S sorts, Enter opens detail, and Esc exits.
 
-Each column sorts by the value it holds, not by the text it prints. Addresses sort numerically, so 10.0.0.9 comes before 10.0.0.10 and every IPv4 peer comes before every IPv6 one. Uptime sorts by duration, so 59s comes before 1m0s. State sorts by how far the session has progressed, from stopped to established. Rows that hold the same value in the sorted column come out in address order. The highlighted peer therefore stays under the cursor from one refresh to the next, and when you change the sort column or reverse the direction.
+The State column shows the BGP session FSM. The Reason column shows the reason
+code and, while a retry is pending, the seconds remaining at the last poll.
+For example, an Idle peer can show `connect-refused (retry 12s)`. The dashboard
+keeps State and Reason visible before uptime, counters, and the update rate
+when space is limited.
+
+Addresses sort numerically, so 10.0.0.9 comes before 10.0.0.10 and every IPv4 peer comes before every IPv6 one. Uptime sorts by duration, so 59s comes before 1m0s. State uses the session order from RFC 4273: Idle, Connect, Active, OpenSent, OpenConfirm, Established. Reason sorts by code. Rows that hold the same value in the sorted column come out in address order. The highlighted peer stays under the cursor from one refresh to the next, and when you change the sort column or reverse the direction.
 <!-- source: internal/component/cli/model_dashboard.go -- isDashboardCommand, dashboardPollInterval -->
 <!-- source: internal/component/cli/model_dashboard_sort.go -- comparePeers -->
+<!-- source: internal/component/cli/model_dashboard_render.go -- dashboardReason, visibleColumns -->
 
 In the browser CLI, enter `run monitor bgp` in configuration mode, or
 `monitor bgp` in operational mode. The live view offers buttons for sorting,
@@ -478,14 +485,18 @@ hidden path is and which chain hid it: `show rib candidates prefix <prefix>`
 | `ze_rib_policy_rejected_total` | counter | `source`, `chain` (`source` or `central`) | Rejections. Every route a protocol offers that a chain rejects counts once; a reload counts a stored path again only when its verdict changes |
 <!-- source: internal/core/rib/locrib/policy_metrics.go -- SetPolicyMetricsRegistry, accountStored, accountRemoved -->
 
-### AAA Login-Service Metrics
+### AAA Login-Service and Management Login Refusal Metrics
 
-Ze counts every login attempt refused by `system authorization login-service` so operators can spot misconfigured sets or blocked automation directly.
+Ze counts every login attempt refused by `system authorization login-service` as well as per-surface credential and rate-limit refusals on gNMI and the looking glass, so operators can spot misconfigured sets, blocked automation, or online credential-guessing directly.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_aaa_login_service_refused_total` | counter | `service` | Login attempts refused by `system/authorization/login-service`, labeled by target login service (`ssh`, `web`, `rest`, `grpc`, `mcp`, or `unknown` when unnamed) |
+| `ze_aaa_login_service_refused_total` | counter | `service` | Login attempts refused by `system/authorization/login-service`, labeled by target login service (`ssh`, `web`, `looking-glass`, `rest`, `grpc`, `gnmi`, `mcp`, or `unknown` when unnamed) |
+| `ze_gnmi_login_refused_total` | counter | `reason` | Total gNMI login attempts refused, labeled by `reason` (`credential` for missing/malformed/invalid credentials or login-service exclusion, `limit` for per-IP refused-login rate limit `ResourceExhausted`) |
+| `ze_lg_login_refused_total` | counter | `reason` | Total looking-glass login attempts refused, labeled by `reason` (`credential` for wrong secret/password, unknown user, or login-service exclusion, `limit` for per-IP refused-login rate limit HTTP `429`) |
 <!-- source: internal/component/aaa/login_profiles.go -- registerAAAMetrics, bindAAAMetrics, countLoginServiceRefused, refuseLoginService -->
+<!-- source: internal/component/gnmi/metrics.go -- initGNMIMetrics, loginRefusedTotal -->
+<!-- source: internal/component/lg/metrics.go -- bindLGMetrics, countLGLoginRefused -->
 
 ### BGP Metrics
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics -->
@@ -522,9 +533,17 @@ suppression counts as a completed batch because its old output was retired.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_peer_state` | gauge | `peer` | FSM state (0=stopped, 1=connecting, 2=active, 3=established) |
+| `ze_peer_state` | gauge | `peer` | Peer lifecycle (0=stopped, 1=connecting, 2=passive, 3=established, 4=idle-hold) |
+| `ze_peer_fsm_state` | gauge | `peer` | BGP session state using RFC 4273 numbering (1=Idle, 2=Connect, 3=Active, 4=OpenSent, 5=OpenConfirm, 6=Established) |
 | `ze_peer_messages_received_total` | counter | `peer`, `type` | Messages received (type: update, keepalive, open, notification, refresh, eor) |
 | `ze_peer_messages_sent_total` | counter | `peer`, `type` | Messages sent (type: update, keepalive, open, notification, refresh, eor) |
+
+The `ze_peer_fsm_state` label identifies the remote endpoint, including the BGP
+port (`192.0.2.7:179` or `[2001:db8::7]:179`). A configured or learned peer
+without an attached session reports Idle. Ze removes its series when the peer
+leaves the reactor.
+<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, bindPeerFSMStateGauge, deletePeerFSMStateGauge -->
+<!-- source: internal/core/bgp/fsmstate/fsmstate.go -- State.Number -->
 
 #### Session Lifecycle
 
@@ -532,13 +551,15 @@ suppression counts as a completed batch because its old output was retired.
 |--------|------|--------|-------------|
 | `ze_peer_sessions_established_total` | counter | `peer` | Times the session reached Established |
 | `ze_peer_session_flaps_total` | counter | `peer` | Sessions dropped from Established |
-| `ze_peer_state_transitions_total` | counter | `peer`, `from`, `to` | Peer FSM state transitions |
+| `ze_peer_state_transitions_total` | counter | `peer`, `from`, `to` | Peer lifecycle transitions. The state labels are `stopped`, `connecting`, `passive`, `established` and `idle-hold`. |
 | `ze_peer_notifications_sent_total` | counter | `peer`, `code`, `subcode` | NOTIFICATION messages sent |
 | `ze_peer_notifications_received_total` | counter | `peer`, `code`, `subcode` | NOTIFICATION messages received |
 | `ze_peer_session_duration_seconds` | gauge | `peer` | Seconds since the session established |
 | `ze_bgp_open_in_established_total` | counter | `peer` | OPEN messages refused because the connection was already in Established or OpenConfirm |
 | `ze_bgp_open_rejected_bad_peer_as_total` | counter | `peer` | OPEN messages refused with NOTIFICATION 2/2 Bad Peer AS |
 | `ze_bgp_connect_retry_counter` | gauge | `peer` | RFC 4271 ConnectRetryCounter: times this peer has tried to establish a session since the last operator start or stop |
+
+Match `passive` in lifecycle transition queries that used to match `active`.
 
 A non-zero `ze_bgp_open_in_established_total` names a peer that tried to
 re-negotiate mid-session. Ze answers it with a Cease and closes the connection.
@@ -565,7 +586,7 @@ It is a GAUGE, not a counter. Those operator resets make the value go down, and
 a Prometheus counter that goes down reads as a counter reset to `rate()`. Use
 the value directly, not a rate: it already IS a count.
 
-Read the same number per peer with `show bgp peer <address> detail`, field
+Read the same number per peer with `show bgp peer | limit peer <address> | extensive`, field
 `connect-retry-counter`.
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics -->
 <!-- source: internal/component/bgp/reactor/session_handlers.go -- handleOpen -->

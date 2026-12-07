@@ -193,10 +193,10 @@ success. This confirms acceptance; completion still follows clean teardown.
 ### Connection
 
 ```bash
-ze cli                         # interactive CLI
-ze cli -c "show bgp peer list"  # single command
-ze show bgp peer list                # read-only shorthand
-ze cli -c "request peer transit teardown 2" # one-shot command
+ze cli                                       # interactive CLI
+ze cli -c "show bgp peer"                    # single command
+ze show bgp peer                             # read-only shorthand
+ze cli -c "request peer transit teardown 2"  # one-shot command
 ```
 <!-- source: internal/component/cli/client/main.go -- Run -->
 
@@ -292,7 +292,8 @@ Every stop takes the same path: SIGTERM, Ctrl+C, `ze signal stop`,
 policy. Ze first lets a config commit already running finish, then runs the
 stop drain: each plugin that declared a drain budget is asked, in parallel, to
 make Ze unattractive to its neighbours before the sessions close, and Ze waits
-for the answers. The wait ends at the latest 60 s after the stop began. Only
+for the answers, for each plugin no longer than the budget it declared. The
+wait ends at the latest 60 s after the stop began. Only
 then does teardown start, and BGP sends Cease (Administrative Shutdown) to every
 peer. With no drain-registered plugin the stop is as fast as it was.
 
@@ -333,15 +334,61 @@ the drain has begun the stop is final: a plugin that exits is not restarted.
 <!-- source: cmd/ze/hub/drain.go -- stopSignals, runStopDrain, requestRestartStop, requestRebootStop -->
 <!-- source: internal/component/plugin/server/drain.go -- BeginDrain, DrainRound.Run -->
 
+#### Draining before stop
+
+Each routing protocol enables stop drain with its own `drain-on-shutdown` leaf
+(all default to `0` seconds, so stops stay fast until configured, and commit
+verification refuses values above the 60 s daemon drain ceiling):
+
+- `bgp drain-on-shutdown <seconds>`: tags covered routes with RFC 8326
+  `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` on iBGP copies) and
+  replays `bgp-rib` before Cease 6/2; stays silent on `request restart`,
+  `ze signal restart`, `request reboot`, and `ze signal reboot`.
+- `ospf drain-on-shutdown <seconds>`: advertises RFC 6987 `MaxLinkMetric`
+  (`0xffff`) across OSPFv2/OSPFv3 plus raised external (`0xfffffe` E2,
+  `0x7fffff` E1) and stub (`0xffff`) metrics; on `restart`/`reboot` with the
+  restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1
+  `in-place`, reason 2 `reboot`) and waits for neighbour acknowledgements.
+- `isis drain-on-shutdown <seconds>`: sets RFC 3787 overload in LSP 0 plus
+  raised IP reachability metrics (`0x7f000000` wide, `63` narrow) on both
+  `stop` and `restart`.
+
+`systemctl stop ze` and `systemctl restart ze` both send `SIGTERM` and therefore
+run the stop drain before stopping the daemon; use `request restart` or
+`ze signal restart` when you want BGP graceful restart without draining. When
+BGP graceful restart is combined with an IGP `drain-on-shutdown` wait during
+`request restart` or `request reboot`, size BGP's graceful-restart `restart-time`
+above the longest IGP drain wait plus teardown and start time, because BGP
+sessions are already dropped silently before the IGP drain runs.
+
+For systemd deployments, `ze install systemd` writes `TimeoutStopSec=90` (60 s
+drain ceiling plus 30 s teardown margin) and `KillMode=mixed` so `SIGTERM` goes
+to `ze` alone rather than killing external plugins mid-drain. `ze doctor`
+verifies the effective unit settings (`systemctl show -p TimeoutStopUSec -p KillMode ze`)
+and warns under `doctor-service-stop` if `TimeoutStopUSec` is below 90 s or
+`KillMode` is not `mixed`.
+<!-- source: internal/plugins/systemd/unit.go -- stopTimeoutSeconds, stopKillMode, BuildUnitFile -->
+<!-- source: internal/plugins/systemd/doctor.go -- checkServiceStop, checkServiceStopOutput -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- leaf drain-on-shutdown -->
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- leaf drain-on-shutdown -->
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- leaf drain-on-shutdown -->
+
 ### Exit Codes (signal command)
 
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 1 | Daemon not running |
+| 1 | The command line was refused: no command, an unknown command, or a word after it that is not an option |
 | 2 | No SSH credentials (run `ze init`) |
-| 4 | Signal delivery failed |
-<!-- source: internal/plugins/signal/main.go -- ExitSuccess/ExitNotRunning/ExitNoCredentials/ExitSignalFailed -->
+| 4 | Signal delivery failed, including no daemon listening at the address |
+<!-- source: internal/plugins/signal/main.go -- Run, cmdSSHExec, ExitSuccess/ExitNotRunning/ExitNoCredentials/ExitSignalFailed -->
+
+`ze signal` and `ze status` dial the address `ze cli` dials: `--host` and
+`--port` first (each before or after the command), then the
+`ze.ssh.host` / `ze.ssh.port` pair, then the address `ze init` stored with the
+login, then `127.0.0.1:2222`. A daemon `ze init` set up on another port is
+reached with no flag.
+<!-- source: internal/plugins/signal/main.go -- cmdSSHExec, daemonTarget, overlayFlags -->
 
 ## Health Checks
 
@@ -352,7 +399,10 @@ ze status                      # exit 0 = running, exit 1 = not running
 ```
 
 This dials the SSH port without completing a handshake. Suitable for systemd watchdog or load balancer TCP check.
-<!-- source: internal/plugins/signal/main.go -- RunStatus, net.Dialer -->
+Exit 2 means the address stored with the login could not be read; `--host`
+with `--port` dials without reading it.
+<!-- source: internal/plugins/signal/main.go -- RunStatus, daemonTarget -->
+<!-- source: internal/component/cli/sshclient/client.go -- ProbeDaemon -->
 
 ### Scripting
 
@@ -367,7 +417,7 @@ fi
 ### Peer Health
 
 ```bash
-ze cli -c "show bgp peer list"  # brief peer list with state
+ze cli -c "show bgp peer"       # brief peer list with state
 ze cli -c "show bgp"            # summary table with uptime and prefix counts
 ```
 
@@ -528,7 +578,7 @@ sudo ./ze install --prefix /opt/ze
 Without a running systemd manager, the installer also prints the foreground
 start command. A foreground daemon must be stopped before replacement or
 removal. `--no-service` does not bypass the store ownership lock.
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.install, nativeRuntime.selectedService, nativeRuntime.uninstall -->
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.install, nativeRuntime.selectedService, nativeRuntime.uninstallAll -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Available -->
 
 A service installation needs a root-owned executable path. Existing ancestors
@@ -541,33 +591,33 @@ changing files or service state.
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Preflight, nativeService.compatibleUnit -->
 <!-- source: internal/plugins/systemd/native_unit.go -- nativeService.effectiveUnit, validateNativePolicy -->
 
-To remove the default installation, run:
+To remove a standalone installation completely, stop the service first and run:
 
 ```bash
-sudo ze uninstall
+sudo systemctl stop ze.service
+sudo ze uninstall all
 ```
 
-Removal asks for confirmation, stops and removes the selected service, and
-removes the executable. It retains `/etc/ze` and the service account.
-A stop failure retains the executable and service. Use the installation's
-prefix when removing a custom installation. `--yes` confirms removal in scripts.
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstall -->
+Removal asks for confirmation, removes the selected service, every installed
+version directory, and the launcher. It retains `/etc/ze` and the service
+account. Use `ze uninstall version <release>` to remove a single installed
+release instead, and pass `--prefix` when targeting a custom installation.
+`--yes` confirms removal in scripts.
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll -->
 <!-- source: internal/plugins/systemd/cmd_uninstall.go -- serviceRuntime.cmdUninstall -->
 
-A foreground process that still owns the selected store also refuses removal.
-The installer takes the store lock before disabling or deleting the unit.
-That refusal preserves the previous service policy and resumes only a service
-that was active before the attempt.
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstall -->
+A running service or a foreground process that still owns the selected store
+refuses removal before changing files or unit state.
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Stop, nativeStoppedService.Restore -->
 
 Explicit purge also removes the selected config directory, including its
 backups. Copy required backups elsewhere first. The service account remains.
 
 ```bash
-sudo ze uninstall --prefix /opt/ze --purge
+sudo ze uninstall all --prefix /opt/ze --purge
 ```
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstall -->
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll -->
 
 ### Upgrade and recover a standalone installation
 
@@ -593,16 +643,16 @@ sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze \
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze doctor
 ```
 
-The installer stops an active managed service before replacement and starts it
-afterward. A previously inactive service remains inactive. It retains the store
-and compatible administrator service settings. A failed replacement restores
-the prior executable and resumes a service that was previously active.
-The existing binary is replaced atomically. Preserve the backup executable
-until the new version and required routes are verified.
+The launcher keeps previous releases under `/usr/local/lib/ze/`. Install a new
+release tarball beside existing versions, restart `ze.service`, and verify
+routes; if a service install step fails after stopping an active service,
+recovery resumes the previously active service. To roll back to the previous
+release, stop `ze.service`, run `sudo ze uninstall version <bad-release>`, and
+start `ze.service`.
 <!-- source: internal/plugins/local/native.go -- nativeRuntime.install -->
-<!-- source: internal/plugins/local/cmd_install.go -- copyFile -->
+<!-- source: internal/plugins/local/versions.go -- RunUninstallVersion -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Stop, nativeService.Install -->
-<!-- source: internal/plugins/local/native_replace.go -- nativeReplacement.restore, nativeRuntime.recoverInstall -->
+<!-- source: internal/plugins/local/native_replace.go -- nativeRuntime.recoverInstall -->
 
 To restore the previous executable with the current configuration, run its
 installer:
@@ -714,7 +764,7 @@ RuntimeDirectory=ze
 WantedBy=multi-user.target
 ```
 <!-- source: internal/plugins/systemd/cmd_install.go -- cmdInstall -->
-<!-- source: internal/plugins/systemd/unit.go -- buildUnitFile -->
+<!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
 
 `CAP_BPF` is granted for the eBPF programs of the IPsec ESP form fast path,
 the IPsec application override guard and traffic-usage, which the kernel
@@ -881,7 +931,7 @@ For bug reports, collect:
 ze --version                   # ze version
 ze config validate config.conf        # config validity
 ze status                      # daemon state
-ze cli -c "show bgp peer list"  # peer states
+ze cli -c "show bgp peer"       # peer states
 ze cli -c "show bgp"            # session summary
 ze env list -v                 # effective configuration
 ze signal quit                 # goroutine dump (kills daemon!)

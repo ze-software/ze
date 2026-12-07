@@ -236,6 +236,14 @@ each line:</p>
 <p>The YANG loader unions same-named top-level containers across all registered
 modules. The owner module needs no <code>import</code> or <code>augment</code> of the central verb
 schema. Give each module a unique <code>namespace</code> and <code>prefix</code>.</p>
+<p>A leaf that a shared container declares reaches every command below it,
+whichever module declares the command. A module whose command needs such a leaf
+from another owner's module depends on that module, and it MUST <code>import</code> it.
+The import becomes the Go import that links the leaf into every binary that
+links the command. <code>ze-update-cmd</code>, <code>ze-cli-cache-cmd</code> and
+<code>ze-cli-announce-cmd</code> import <code>ze-raw-cmd</code> for the <code>send bgp</code> selector. Without
+the import, a binary that links the command alone registers it with
+<code>RequiresSelector</code> and no selector leaf, and <code>NewServer</code> refuses to start.</p>
 <h2 id="verb-root-anchors">Verb-Root Anchors</h2>
 <p>Multi-owner verbs (<code>show</code>, <code>clear</code>, <code>monitor</code>, <code>delete</code>, <code>set</code>, <code>update</code>) keep a
 bare anchor in the central package <code>internal/component/cmd/&lt;verb&gt;/</code>. The anchor
@@ -558,7 +566,7 @@ package holds the matching presence test, such as
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

@@ -15,7 +15,8 @@ what Ze has
 | One polarity, unexcused | 0 | of 39 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 39 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 39 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 81 | 81 of 100 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 81 | 81 of 102 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Audit verdicts | 43 | of 39 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -54,7 +55,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -70,8 +71,8 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 100 |
-| Tests linked to requirements | 100 |
+| Test tags | 102 |
+| Tests linked to requirements | 102 |
 | Recorded audit verdicts | 43 |
 | Fault test records | 81 |
 | Summary | `standards/rfc/short/rfc7854.md` |
@@ -88,7 +89,7 @@ Included in automatic checks: Ze implements the BMP sender and receiver under in
 
 **Test verification:** 39 of 39 MUST proven
 
-**Evidence:** unit 39
+**Evidence:** functional 1, unit 38
 
 **Unmet:** -
 
@@ -178,7 +179,7 @@ Source: [data/rfc/rfc7854.json](../../../data/rfc/rfc7854.json).
 | `RFC7854-x-20` | Route Mirroring messages are used for verbatim duplication of messages as received. A possible use for mirroring is exact mirroring of one or more monitored BGP sessions, without state compression. (§4.7, Route Mirroring) | MAY | 4.7 | **positive:** no positive test. **negative:** no negative test |
 | `RFC7854-3.2-1` | Retries MUST be subject to some variety of backoff. (§3.2, Connection Establishment and Termination) | MUST | 3.2 | **positive:** `unit/verify` [`TestRFC7854RetryBackoffDoubles`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L64). **negative:** `unit/verify` [`TestRFC7854RetryNotBeforeBackoff`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L114) |
 | `RFC7854-3.2-2` | The router MUST also restrict the rate at which sessions may be established. (§3.2, Connection Establishment and Termination) | MUST | 3.2 | **positive:** `unit/verify` [`TestRFC7854SessionEstablishmentRateLimited`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L173). **negative:** `unit/verify` [`TestRFC7854SessionEstablishmentRateLimited`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L174) |
-| `RFC7854-3.3-1` | Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer (§3.3, Lifecycle of a BMP Session, and restated in the Route Monitoring section) | MUST | 3.3 | **positive:** `unit/verify` [`TestDumpMarkersFollowRoutesWithQueuedRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/bmp_locrib_dump_test.go#L69). **positive:** `unit/verify` [`TestRFC7854AdjReplayEndsEachFamily`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L67). **negative:** `unit/verify` [`TestRFC7854AdjReplayCompletionIsSessionScoped`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L95). **negative:** `unit/verify` [`TestRFC7854IncompleteAdjReplayCannotClaimCompletion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L198) |
+| `RFC7854-3.3-1` | Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer (§3.3, Lifecycle of a BMP Session, and restated in the Route Monitoring section) | MUST | 3.3 | **positive:** `unit/verify` [`TestDumpMarkersFollowRoutesWithQueuedRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go#L69). **positive:** `unit/verify` [`TestRFC7854AdjReplayEndsEachFamily`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L69). **negative:** `unit/verify` [`TestRFC7854AdjReplayCompletionIsSessionScoped`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L97). **negative:** `unit/verify` [`TestRFC7854IncompleteAdjReplayCannotClaimCompletion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L200). **positive:** `functional/verify` [`bmp-locrib-dump-order.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bmp-locrib-dump-order.ci#L12). **positive:** `functional/verify` [`bmp-locrib-forked-rib.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bmp-locrib-forked-rib.ci#L14) |
 | `RFC7854-4.1-1` | A BMP implementation MUST ignore unrecognized message types upon receipt. (§4.1, Common Header) | MUST | 4.1 | **positive:** `unit/verify` [`TestRFC7854UnrecognizedMessageTypeIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L252). **negative:** `unit/verify` [`TestRFC7854MalformedKnownTypeStillEndsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L261) |
 | `RFC7854-4.2-1` | The remaining bits are reserved for future use. They MUST be transmitted as 0 and their values MUST be ignored on receipt. (§4.2, Per-Peer Header) | MUST | 4.2 | **positive:** `unit/verify` [`TestRFC7854ReservedFlagsTransmittedAsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L337). **negative:** `unit/verify` [`TestRFC7854ReservedFlagsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L357) |
 | `RFC7854-4.3-1` | The string TLV MAY be included multiple times. (§4.3, Initiation Message) | MAY | 4.3 | **positive:** no positive test. **negative:** no negative test |
@@ -198,9 +199,9 @@ Source: [data/rfc/rfc7854.json](../../../data/rfc/rfc7854.json).
 | `RFC7854-4.8-3` | Following the common BMP header and per-peer header is a 4-byte field that indicates the number of counters in the stats message where each counter is encoded as a TLV. (§4.8, Stats Reports) | MUST | 4.8 | **positive:** `unit/verify` [`TestRFC7854StatsReportCountNamesTheCountersThatFollow`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L238). **negative:** `unit/verify` [`TestRFC7854StatsReportCountDisagreeingWithItsCountersIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L270) |
 | `RFC7854-4.10-1` | Following the common BMP header and per-peer header is the following (§4.10, Peer Up Notification) | MUST | 4.10 | **positive:** `unit/verify` [`TestRFC7854PeerUpIsThePerPeerHeaderThenTheFixedFieldsAndBothOPENs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L294). **negative:** `unit/verify` [`TestRFC7854PeerUpShorterThanItsFixedFieldsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L339) |
 | `RFC7854-5-1` | Pre-policy routes MUST have their L flag clear in the BMP header (see Section 4), post-policy routes MUST have their L flag set. (§5, Route Monitoring) | MUST | 5 | **positive:** `unit/verify` [`TestRFC7854LFlagFollowsPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L478). **negative:** `unit/verify` [`TestRFC7854LFlagNotDecidedByBody`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L503) |
-| `RFC7854-5-2` | If the implementation is able to provide information about when routes were received, it MAY provide such information in the BMP Timestamp field. Otherwise, the BMP Timestamp field MUST be set to 0, indicating that time is not available. (§5, Route Monitoring) | MUST | 5 | **positive:** `unit/verify` [`TestRFC7854UnknownRouteTimeIsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L122). **negative:** `unit/verify` [`TestRFC7854KnownRouteTimeSurvivesReplay`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L142) |
+| `RFC7854-5-2` | If the implementation is able to provide information about when routes were received, it MAY provide such information in the BMP Timestamp field. Otherwise, the BMP Timestamp field MUST be set to 0, indicating that time is not available. (§5, Route Monitoring) | MUST | 5 | **positive:** `unit/verify` [`TestRFC7854UnknownRouteTimeIsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L124). **negative:** `unit/verify` [`TestRFC7854KnownRouteTimeSurvivesReplay`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L144) |
 | `RFC7854-5-4` | The withdraw MUST have its L flag set to correspond to that of any previous announcement (§5, Route Monitoring) | MUST | 5 | **positive:** `unit/verify` [`TestRFC7854LFlagFollowsPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L479). **negative:** `unit/verify` [`TestRFC7854LFlagNotDecidedByBody`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L504) |
-| `RFC7854-5-6` | When a change occurs to a route, such as an attribute change, the router must update the monitoring station with the new attribute. (§5, Route Monitoring) | MUST | 5 | **positive:** `unit/verify` [`TestRFC7854ChangedAttributesCanReturnToEarlierValue`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L247). **negative:** no negative test. **{single-polarity}:** every received UPDATE that changes a route is compliant input to the router, so the sender holds no refusal path. TestRFC7854ChangedAttributesCanReturnToEarlierValue asserts one Route Monitoring message for each ORIGIN change, including the return to an earlier value |
+| `RFC7854-5-6` | When a change occurs to a route, such as an attribute change, the router must update the monitoring station with the new attribute. (§5, Route Monitoring) | MUST | 5 | **positive:** `unit/verify` [`TestRFC7854ChangedAttributesCanReturnToEarlierValue`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L249). **negative:** no negative test. **{single-polarity}:** every received UPDATE that changes a route is compliant input to the router, so the sender holds no refusal path. TestRFC7854ChangedAttributesCanReturnToEarlierValue asserts one Route Monitoring message for each ORIGIN change, including the return to an earlier value |
 | `RFC7854-8.2-1` | Since in this case no transport session actually exists, the Local and Remote Port fields of the Peer Up message MUST be set to 0. (§8.2, Peer Up Notification) | MUST | 8.2 | **positive:** `unit/verify` [`TestRFC7854LocRIBPeerUpPortsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L528). **negative:** `unit/verify` [`TestRFC7854BGPPeerUpCarriesTransportPorts`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L542) |
 
 ## Gaps and untested MUSTs
@@ -332,7 +333,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 The router MAY send a Termination message prior to closing the session. (§3.3, Lifecycle of a BMP Session)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go::TestSenderStopSendsTerminationToCollector moved. Re-judged 2026-09-29: the stale unit TestSenderStopSendsTerminationToCollector changed only by an added RFC7854-4.5-5 tag comment; body unchanged. It still requires the collector to read a Termination through stop() racing holdConnection, and the writeTerminationLocked break recorded under RFC7854-4.5-5 on this same unit was observed red. sender_test.go::TestBMPSenderTermination covers the encoder, no record. {single-polarity: positive} holds for a MAY that ze always exercises.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-29: the stale unit TestSenderStopSendsTerminationToCollector changed only by an added RFC7854-4.5-5 tag comment; body unchanged. It still requires the collector to read a Termination through stop() racing holdConnection, and the writeTerminationLocked break recorded under RFC7854-4.5-5 on this same unit was observed red. sender_test.go::TestBMPSenderTermination covers the encoder, no record. {single-polarity: positive} holds for a MAY that ze always exercises.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -445,14 +446,16 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. afte
 
 Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer (§3.3, Lifecycle of a BMP Session, and restated in the Route Monitoring section)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB moved. Independent re-audit against RFC 7854 Section 3.3 ('Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer') and Section 5 at HEAD. primeSender -> replayPeerLocked (bmp_events.go, bmp_replay.go) emits Peer Up, replays surviving routes, then writes per-family EOR markers via buildEndOfRIBBody; any replayErr aborts without EOR and closes the collector. Positive TestRFC7854AdjReplayEndsEachFamily asserts the exact 4-message wire stream: PeerUp, surviving route only (withdrawn route excluded), IPv4 EOR, IPv6 EOR. Negatives: TestRFC7854AdjReplayCompletionIsSessionScoped proves a second collector's snapshot leaves a settled collector untouched and an incremental UPDATE emits no EOR; TestRFC7854IncompleteAdjReplayCannotClaimCompletion proves replayErr emits zero EORs and closes the collector.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 7854 Section 3.3 ('Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer') and Section 5. Positives: rfc7854_replay_test.go::TestRFC7854AdjReplayEndsEachFamily asserts the exact 4-message Adj-RIB-In replay stream (Peer Up, surviving route only, IPv4 EOR, IPv6 EOR); rfc7854_bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB proves against a gated queued stand-in RIB that nothing is written before RIB delivery and the exact 5-message Loc-RIB stream is Peer Up, 2 non-EOR routes, then IPv4 and IPv6 EORs; test/plugin/bmp-locrib-dump-order.ci and bmp-locrib-forked-rib.ci prove end-to-end SIGHUP loc-rib dump ordering (Peer Up -> 10.20.30.0/24 -> IPv4+IPv6 EORs, failing immediately if any EOR precedes the route) for internal and forked bgp-rib. Negatives: TestRFC7854AdjReplayCompletionIsSessionScoped proves session isolation and no EOR on incremental UPDATE; TestRFC7854IncompleteAdjReplayCannotClaimCompletion proves replayErr emits zero EORs and closes the collector.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854AdjReplayCompletionIsSessionScoped`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L95) | unit/verify | not verified |
-| negative | [`TestRFC7854IncompleteAdjReplayCannotClaimCompletion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L198) | unit/verify | mutant, verified |
-| positive | [`TestDumpMarkersFollowRoutesWithQueuedRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/bmp_locrib_dump_test.go#L69) | unit/verify | revert, verified |
-| positive | [`TestRFC7854AdjReplayEndsEachFamily`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L67) | unit/verify | mutant, verified |
+| negative | [`TestRFC7854AdjReplayCompletionIsSessionScoped`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L97) | unit/verify | not verified |
+| negative | [`TestRFC7854IncompleteAdjReplayCannotClaimCompletion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L200) | unit/verify | mutant, verified |
+| positive | [`TestDumpMarkersFollowRoutesWithQueuedRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go#L69) | unit/verify | revert, verified |
+| positive | [`TestRFC7854AdjReplayEndsEachFamily`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L69) | unit/verify | mutant, verified |
+| positive | [`bmp-locrib-dump-order.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bmp-locrib-dump-order.ci#L12) | functional/verify | not verified |
+| positive | [`bmp-locrib-forked-rib.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bmp-locrib-forked-rib.ci#L14) | functional/verify | not verified |
 
 ### [`RFC7854-4.1-1`](#rfc7854-4.1-1)
 
@@ -559,7 +562,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 Although use of this message is RECOMMENDED, a monitoring station must always be prepared for the session to terminate with no message. (§4.5, Termination Message)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go::TestSenderStopSendsTerminationToCollector moved. Station clause: termination_absent_test.go::TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination sends Initiation + Peer Up, confirms one router and one peer held, closes the pipe with no Termination, and requires handleSession to return with zero routers and zero peers (record: removeRouter break observed red). RECOMMENDED clause: sender_queue_test.go::TestSenderStopSendsTerminationToCollector reads a Termination on the collector side through stop() racing holdConnection (record: writeTerminationLocked break observed red). {single-polarity: positive} holds: the sentence permits the no-message close, so no non-compliant router input exists for the station to refuse.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Station clause: termination_absent_test.go::TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination sends Initiation + Peer Up, confirms one router and one peer held, closes the pipe with no Termination, and requires handleSession to return with zero routers and zero peers (record: removeRouter break observed red). RECOMMENDED clause: sender_queue_test.go::TestSenderStopSendsTerminationToCollector reads a Termination on the collector side through stop() racing holdConnection (record: writeTerminationLocked break observed red). {single-polarity: positive} holds: the sentence permits the no-message close, so no non-compliant router input exists for the station to refuse.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -663,8 +666,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. repl
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854KnownRouteTimeSurvivesReplay`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L142) | unit/verify | mutant, verified |
-| positive | [`TestRFC7854UnknownRouteTimeIsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L122) | unit/verify | mutant, verified |
+| negative | [`TestRFC7854KnownRouteTimeSurvivesReplay`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L144) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854UnknownRouteTimeIsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L124) | unit/verify | mutant, verified |
 
 ### [`RFC7854-5-4`](#rfc7854-5-4)
 
@@ -685,7 +688,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. rfc7
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7854ChangedAttributesCanReturnToEarlierValue`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L247) | unit/verify | revert, verified |
+| positive | [`TestRFC7854ChangedAttributesCanReturnToEarlierValue`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L249) | unit/verify | revert, verified |
 
 ### [`RFC7854-8.2-1`](#rfc7854-8.2-1)
 

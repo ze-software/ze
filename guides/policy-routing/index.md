@@ -33,7 +33,7 @@ port list. The set is declared in a `firewall` table, as any firewall set is
 `destination-address` take an `ipv4` or `ipv6` set; `source-port` and
 `destination-port` take an `inet-service` set. nftables resolves a set only
 inside its own table, so Ze copies the set, with its type, flags and elements,
-into the policy-routing table `ze_pr`, and `show firewall ruleset pr` lists
+into the policy-routing table `ze_pr`, and `show firewall ruleset | limit name pr` lists
 that copy. A commit that changes the `firewall` or the `policy route` section
 takes the copy again from the firewall section, so a commit that changes a
 referenced set's elements updates the copy too.

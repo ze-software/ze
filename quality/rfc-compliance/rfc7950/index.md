@@ -23,7 +23,7 @@ what Ze owes
 |---|---:|---|---|
 | Partial test coverage | 4 | of 91 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 50 | of 91 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 40 | of 91 mandatory requirements reviewed | 13 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 40 | of 91 mandatory requirements reviewed | 13 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -930,7 +930,7 @@ Audit verdict: weak (the tests pass over code that does not enforce the requirem
 
 If the datastore is "running" or "startup", these constraints MUST be enforced at the end of the <edit-config> or <copy-config> operation. (§8.3.3)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. RFC 7950 Section 8.3.3 requires enforcing all validation constraints at the end of a running or startup datastore edit or copy. LoadConfig runs the refusal walk, validateStagedTree invokes injected pre-commit validation, and sectionErrors invokes ValidateCustomSections on a pruned clone. Its compiled-schema helper still checks registered validation, mandatory leaves and whole-tree references. It does not add validation of when, unique or choice exclusivity. The shipped interface schema declares unique mac/address, which the schema converter carries but this walk does not enforce. The end-of-operation gap still stands under spec-config-yang-when-unique-choice.
+Audit verdict: unimplemented (no code path enforces the requirement), fresh. Independent re-judgment against RFC 7950 Section 8.3.3 ("If the datastore is "running" or "startup", these constraints MUST be enforced at the end of the <edit-config> or <copy-config> operation."). Re-read standards/rfc/full/rfc7950.txt Section 8.3.3, internal/component/cli/validator.go::sectionErrors, and internal/component/config/validate_sections.go::ValidateCustomSections and validateCustomSectionsSchema. Recent diffs in validator.go and validate_sections.go cover pruned activeConfig/candidateKeys addressing, coded GNMI/LG errors, and secret redaction only. None of LoadConfig, validateStagedTree, sectionErrors, or ValidateCustomSections evaluates YANG when, unique, or choice exclusivity constraints, while shipped modules declare unique. The gap under plan/release/fixes/spec-config-yang-when-unique-choice.md stands. All five guard keys retained. Verdict unchanged: unimplemented.
 
 No test carries RFC7950-8.3.3-2, so there is no linked test.
 
@@ -1178,7 +1178,7 @@ No test carries RFC7950-11-2, so there is no linked test.
 
 In statements that have any data definition statements as substatements, those data definition substatements MUST NOT be reordered. (§11)
 
-Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/le/yang/glue/compiled.go::compileFiles, internal/le/yang/glue/compiled_manifest.go::CheckDaemonYANGInputs moved. The rule governs ordering across revisions of published YANG modules. The built-in generator compiles one current source snapshot. It preserves that snapshot's declaration order and does not compare it to previous revisions, so a reordered revision can still build. The authoring-checks spec continues to carry the gap.
+Audit verdict: unimplemented (no code path enforces the requirement), fresh. Independent re-judgment against RFC 7950 Section 11 ("In statements that have any data definition statements as substatements, those data definition substatements MUST NOT be reordered."). Re-read standards/rfc/full/rfc7950.txt Section 11 and recent diffs in internal/le/yang/glue/compiled.go::compileFiles and compiled_manifest.go::CheckDaemonYANGInputs. Recent changes pass participantTargets to CompileWithBusParticipants and validate checkoutGeneratorManifestFormat; neither compares data definition statement ordering against prior published revisions. The gap under plan/post-release/engineering/spec-config-yang-authoring-checks.md stands. Both guard keys retained. Verdict unchanged: unimplemented.
 
 No test carries RFC7950-11-3, so there is no linked test.
 

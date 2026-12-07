@@ -360,9 +360,13 @@ production commands retain operator checkout overrides and named-build checks.</
 at the process boundary, including Go's optional leading <code>-C</code> directory option.
 The admission process retains its root and job identity; only the test child's
 checkout/build identity is removed. The test child also gets <code>GOTMPDIR</code> set to
-the test temp dir on the home device, as every le-started test does
+the Go temp dir beside the per-user cache, <code>~/.cache/zt</code>, as every Go command
+le starts does, and so does a direct <code>go build</code>, <code>go vet</code>, <code>go list</code> or
+<code>go run</code> child, which keeps the rest of its environment
 (<a href="https://github.com/ze-software/ze/blob/main/docs/contributing/running-commands.md" target="_blank" rel="noopener">running-commands.md</a>, "Where a Go test keeps its temp
-dirs").</p>
+dirs"). Each of these five also gets <code>-trimpath</code> added to its <code>GOFLAGS</code>,
+composed from what the go its argv names would read, as a native action's Go
+command does.</p>
 <p>Tests that invoke fixture binaries remove inherited launcher identity before
 adding their explicit child environment. The production named-build refusal is
 not disabled: a child given an explicit mismatching identity still fails.
@@ -760,6 +764,13 @@ keeps a file when its file-name suffix and its <code>//go:build</code> line coul
 it under <code>GOOS=linux</code> for an architecture a pass builds for, with every
 project tag and <code>cgo</code> free. A file a Linux build could select that no pass
 linted still fails the run, including one that needs a tag no pass sets.</p>
+<p>For a scoped run (<code>./le go lint run scope "&lt;pkg&gt;"</code> over bounded
+checkout-relative patterns), the planner runs the two base <code>go list</code> passes
+first and checks the remaining unclaimed source files on disk against each
+additional flavor's <code>GOOS</code>, <code>GOARCH</code>, and effective build tags through
+<code>go/build</code>. Any flavor that cannot select an unclaimed file is skipped without
+spawning <code>go list</code>, preserving the full matrix order and falling back to
+querying every flavor when a pattern is unbounded or a file cannot be matched.</p>
 <h3 id="waiting-for-the-linters-own-lock">Waiting for the linter's own lock</h3>
 <p>golangci-lint takes one lock for the whole machine, at
 <code>$TMPDIR/golangci-lint.lock</code>. Several sessions share this checkout, so a second
@@ -866,7 +877,8 @@ read-only, so the word of <code>cd</code> names the file, as it does in <code>cd
 <p>A command that does not parse names nothing, and the code-0 line says the
 command could not be read and how to check what it changed. So does a line
 whose tree names fewer commands than bash runs (<code>treeMisreadsLine</code>, read by
-<code>commandUnread</code> in <code>internal/le/hookruntime/postbash.go</code>): a comment that ends
+<code>commandUnread</code> in <code>internal/le/hookruntime/postbash.go</code>): a carriage return or
+NUL byte, which the parser drops while bash keeps them, a comment that ends
 in a backslash, which the parser joins to the next line while bash runs that
 line, and a <code>$</code> followed by a backslash-newline. Such a tree would read
 <code>echo a # x \</code> then <code>gofmt -w x.go</code> as one read-only echo, so the check does
@@ -1274,7 +1286,7 @@ negotiated link-local address pair.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

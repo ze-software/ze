@@ -13,17 +13,24 @@ Named reject-asn list: rejects a route whose AS_PATH carries a listed ASN at a l
 
 ## Configuration
 
-`bgp`
+`policy/reject-asn`
 
 ## Dependencies
 
-- Required: [`bgp`](../bgp/index.md), [`policy`](../policy/index.md)
+- Required: [`policy`](../policy/index.md)
 - Optional: None
 
 ## Used by
 
 - Required dependency for: None
 - Optional dependency for: None
+
+## Startup ordering
+
+Order only when both plugins are selected; never auto-loads a plugin.
+
+- Start after: [`bgp`](../bgp/index.md)
+- Starts before: None
 
 ## Repository artifacts
 

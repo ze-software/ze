@@ -110,8 +110,32 @@ authoritative list.</p>
 <td>PKI store entry the web HTTPS listener serves. Empty means self-signed</td>
 </tr>
 <tr>
+<td><code>ze.gnmi.auth-mode</code></td>
+<td>gNMI authentication mode: <code>user</code> (default), <code>secret</code>, or <code>none</code></td>
+</tr>
+<tr>
+<td><code>ze.gnmi.secret</code></td>
+<td>gNMI shared secret when <code>auth-mode</code> is <code>secret</code> (replaces <code>ze.gnmi.token</code>, no alias)</td>
+</tr>
+<tr>
+<td><code>ze.looking-glass.auth-mode</code></td>
+<td>Looking glass authentication mode: <code>open</code>, <code>secret</code>, or <code>user</code> (required when enabled)</td>
+</tr>
+<tr>
+<td><code>ze.looking-glass.secret</code></td>
+<td>Looking glass shared secret when <code>auth-mode</code> is <code>secret</code> (replaces <code>ze.looking-glass.token</code>, no alias)</td>
+</tr>
+<tr>
 <td><code>ze.looking-glass.certificate</code></td>
 <td>PKI store entry the looking glass serves. Empty means self-signed</td>
+</tr>
+<tr>
+<td><code>ze.mcp.auth-mode</code></td>
+<td>MCP authentication mode: <code>none</code>, <code>secret</code>, <code>secret-list</code>, or <code>oauth</code></td>
+</tr>
+<tr>
+<td><code>ze.mcp.secret</code></td>
+<td>MCP shared secret for <code>auth-mode=secret</code> (replaces <code>ze.mcp.token</code>, no alias)</td>
 </tr>
 </tbody>
 </table>
@@ -279,7 +303,7 @@ ones so an operator can audit an ExaBGP env file before commit.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

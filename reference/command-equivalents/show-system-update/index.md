@@ -1,6 +1,6 @@
 # `show system update`
 
-Check if a firmware update is available\.
+Show firmware update status or package\-manager ownership\.
 
 ## Ze command
 
@@ -21,7 +21,7 @@ Check if a firmware update is available\.
 - Command pipes: none
 - Pipe aliases: none
 
-Shows the running version\, latest available version\, and when the last check ran\. Use \'update system firmware check\' to trigger an immediate re\-check\.
+Shows the active update backend\, running version\, latest available version\, and last check time\. Package\-managed DEB\, RPM\, and Homebrew installs report package\-manager ownership\, refuse in\-place binary mutations\, and return the host package\-manager upgrade command\.
 
 ## Arguments
 

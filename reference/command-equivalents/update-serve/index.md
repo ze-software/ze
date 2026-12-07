@@ -21,7 +21,7 @@ Show the update server\'s status\, or start\, stop and pause it\.
 - Command pipes: none
 - Pipe aliases: none
 
-The daemon serves its running binary and a version manifest for update checks\, until it is told to stop\. A daemon runs one such server at a time\. Through the daemon\, \'update serve\' alone answers that server\'s status\: whether it runs\, the address it listens on and whether it is paused\. The foreground \'ze update serve\'\, given the address to listen on\, runs the same server in the operator\'s own process instead\.
+The daemon serves a signed release archive \(or binary\) and a version manifest for update checks\, until it is told to stop\. A daemon runs one such server at a time\. Through the daemon\, \'update serve\' alone answers that server\'s status\: whether it runs\, the address it listens on and whether it is paused\. The foreground \'ze update serve\'\, given a listen address and an optional archive path\, runs the same server in the operator\'s own process instead\.
 
 ## Arguments
 

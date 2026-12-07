@@ -101,7 +101,8 @@ plugin's `ConfigReads`; the SDK delivery list derives from the same declarations
 `ParseConfigSections` selects immutable requirements from the delivered candidate,
 and `GenerateStartupConf` renders only the selected requirements. The VPP
 component does not enumerate the forwarding features that consume it.
-<!-- source: internal/component/vpp/startup_feature.go -- RegisterStartupFeature, ParseConfigSections, startupConfigRoots -->
+<!-- source: internal/component/vpp/register_startup_feature.go -- RegisterStartupFeature -->
+<!-- source: internal/component/vpp/startup_feature.go -- ParseConfigSections, startupConfigRoots -->
 <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf -->
 
 A feature can also declare `StartupRuntime` with its generated binary API

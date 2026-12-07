@@ -7,16 +7,19 @@ and fleet deployment.
 ## Overview
 
 The self-update feature extends ze's periodic version check (which only reports
-availability) to a full update cycle:
+availability) to a full signed update cycle:
 
-1. **Check:** fetch the version manifest from a configured URL
-2. **Download:** fetch the binary, enforce a 500 MB size cap
-3. **Verify:** compute SHA-256 and compare against the manifest
-4. **Stage:** atomically replace the running binary via rename, keeping a `.prev` backup
-5. **Restart:** optionally restart into the new version
+1. **Check & verify manifest:** fetch the signed JSON manifest from a configured URL, verify the OpenSSH `ssh-ed25519` SSHSIG signature against trusted keys under namespace `ze-update@ze-software.net`, and verify OS, arch, build flavor, and strictly newer release order (`YY.MM.DD` or `YY.MM.DD.N`)
+2. **Download:** fetch the signed release `.tar.gz` archive into a dot-prefixed temporary file in the Ze home (`<prefix>/lib/ze/`), stopping immediately if the body exceeds the signed statement size (capped at 500 MB)
+3. **Verify:** compute streaming SHA-256 during download and compare against the signed statement digest (and re-hash the held archive again right before unpacking after any maintenance-window wait)
+4. **Stage:** unpack only the members under `usr/local/lib/ze/<release>/` (or `lib/ze/<release>/`) into a dot-prefixed staging directory inside the Ze home — skipping the archive's launcher member and refusing path traversal, links, devices, FIFOs, or setuid/setgid bits — verify `<staging>/ze version`, and atomically rename the staging directory to `<prefix>/lib/ze/<release>/` beside the running version
+5. **Restart:** optionally re-execute the prefix launcher (`<prefix>/bin/ze`) with `ZE_VERSION` removed so the daemon starts the newest installed version
 
-Each step can fail independently. The binary path is never empty: atomic rename
-guarantees either the old or new binary is always present.
+Each step can fail independently. No file of the running version is ever modified,
+and the root-owned launcher at `<prefix>/bin/ze` is never overwritten by the
+daemon (`ze doctor` reports `doctor-launcher-outdated` when a newer release ships
+an updated launcher). Every path — automatic `auto-apply`, manual `download` and
+`apply`, and passive `update-check` — requires a valid signature from a trusted key.
 
 ## Server Setup
 
@@ -25,19 +28,31 @@ guarantees either the old or new binary is always present.
 Ze includes a standalone update server for build infrastructure:
 
 ```
-ze update serve --listen :8080
+ze update serve --archive /path/to/ze_26.12.03_linux_amd64.tar.gz --listen :8080
 ```
+
+Before starting, sign the release archive on the build host so `<archive>.statement` and
+`<archive>.statement.sig` sit beside it:
+
+```
+ze appliance sign binary /path/to/ze_26.12.03_linux_amd64.tar.gz version 26.12.03
+```
+
+When `--archive` is omitted, `ze update serve` looks for `<executable>.tar.gz`
+first and falls back to `<executable>`. If either `.statement` or `.statement.sig`
+is missing, malformed, or does not match the payload's SHA-256, `ze update serve`
+(and `update serve start`) refuses to start without opening a listener.
 
 Endpoints:
 
 | Path | Purpose |
 |------|---------|
-| `GET /version.json` | Enhanced manifest (version, sha256, size, paused) |
-| `GET /<goos>/<goarch>` | Binary download |
+| `GET /version.json` | Signed manifest envelope (`statement`, `signature`, `paused`) |
+| `GET /<goos>/<goarch>` | Signed release archive (`.tar.gz`) download |
 | `GET /<goos>/<goarch>/sha256` | Hex SHA-256 digest (text/plain) |
 
-The server computes SHA-256 at startup. If the binary changes on disk (rebuild),
-restart the server.
+The server reads and validates the signed statement and SHA-256 at startup. If
+the archive changes on disk (rebuild), re-sign it and restart the server.
 
 <!-- source: internal/plugins/update-cmd/cmd/serve.go -- runUpdateServe, the foreground server -->
 <!-- source: internal/plugins/update-cmd/cmd/serve_daemon.go -- updateServeOwner, the server under the daemon -->
@@ -48,10 +63,10 @@ A running daemon can serve the same endpoints itself, from any command surface
 (`ze cli`, SSH, the web, REST, gRPC, MCP):
 
 ```
-update serve                      # answers {"running": false, "paused": false}
-update serve start listen :8080   # answers {"listen": "[::]:8080", "paused": false}
-update serve pause                # toggles the pause, answers the state it left
-update serve stop                 # answers once the server has ended
+update serve                                                                # answers {"running": false, "paused": false}
+update serve start listen :8080 archive /path/to/ze_26.12.03_linux_amd64.tar.gz
+update serve pause                                                          # toggles the pause, answers the state it left
+update serve stop                                                           # answers once the server has ended
 ```
 
 `update serve` alone answers the status of the daemon's server: whether it
@@ -81,22 +96,42 @@ downloading. Manual commands (`update system firmware apply`) bypass pause.
 
 ### Custom Server
 
-Any HTTP server returning the manifest JSON works. Required fields:
+Any HTTPS server returning the signed manifest JSON envelope works:
 
 ```json
 {
-    "version": "26.05.20",
-    "sha256": "a1b2c3d4...64hex",
-    "size": 52428800,
-    "paused": false
+    "statement": "<base64-encoded exact bytes of BinaryStatement JSON>",
+    "signature": "-----BEGIN SSH SIGNATURE-----\n...\n-----END SSH SIGNATURE-----\n",
+    "paused": false,
+    "download-url": "https://cdn.example.com/releases/ze-linux-amd64"
 }
 ```
 
-The `sha256` field is required for auto-apply. Without it, auto-apply refuses to
-download. Manual commands warn but proceed.
+The `statement` field is the base64-encoded exact JSON bytes signed under
+OpenSSH SSHSIG namespace `ze-update@ze-software.net` with SHA-512 and an
+`ssh-ed25519` key:
 
-Optional fields: `minimum-version` (sequential upgrade enforcement),
-`download-url` (override download location, must be HTTPS).
+```json
+{
+    "format": "ze-update-statement-1",
+    "version": "26.05.20",
+    "os": "linux",
+    "arch": "amd64",
+    "flavor": "distro",
+    "sha256": "a1b2c3d4...64hex",
+    "size": 52428800,
+    "minimum-version": "26.04.01",
+    "issued": "2026-05-20T12:00:00Z"
+}
+```
+
+`statement` and `signature` are mandatory for every update path — automatic
+`auto-apply`, manual `download` and `apply`, and passive version checks alike.
+Unsigned manifests are always refused before any binary download.
+
+Optional envelope fields: `paused` (server-side hold for auto-apply),
+`download-url` (override download location; must be HTTPS, or HTTP on loopback).
+Optional statement field: `minimum-version` (signed sequential upgrade floor).
 
 The server answers each request where it is asked. Ze follows a redirect of
 the manifest or of the binary only within the scheme and host of the request:
@@ -106,17 +141,24 @@ name a binary on another host in `download-url`.
 
 ## Client Configuration
 
+Configure `trusted-key` with one or more `ssh-ed25519` OpenSSH public key lines
+(up to 16) when running your own update server or pinning keys. When at least
+one `trusted-key` is configured, it replaces the compiled-in Ze release keys
+rather than adding to them.
+
 ### Check-only (default)
 
 ```
 system {
     update-check {
         url https://update.example.com/version.json
+        trusted-key "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... ops@example.com"
     }
 }
 ```
 
-Daily check, report via `show system update` and `show warnings`. No download.
+Daily signed check, report via `show system update` (including
+`signing-key-fingerprint`) and `show warnings`. No download.
 
 ### Fleet (automated with scheduling)
 
@@ -124,6 +166,7 @@ Daily check, report via `show system update` and `show warnings`. No download.
 system {
     update-check {
         url https://update.example.com/version.json
+        trusted-key "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... ops@example.com"
         interval 3600
         auto-apply true
         spread 1800
@@ -185,16 +228,19 @@ also bypass server-side pause.
 
 ## Rollback
 
-After a successful update, the previous binary is preserved as `<binary>.prev`.
-To roll back:
+Versioned installs keep previous releases intact under `<prefix>/lib/ze/<release>/`
+and never create a `.prev` backup file. A running daemon cannot remove the version
+directory it runs from, so `update system firmware rollback` refuses and prints
+the three rollback commands:
 
 ```
-update system firmware rollback
+sudo systemctl stop ze.service
+ze uninstall version <running-release>
+sudo systemctl start ze.service
 ```
 
-This renames `.prev` to the target binary and restarts. After rollback, `.prev`
-no longer exists. To re-apply the update, the device must re-download from the
-server.
+Once the bad release directory is removed, starting `ze.service` runs the prefix
+launcher, which selects the next-latest installed release automatically.
 
 To prevent further devices from updating to a bad release, pause the server:
 
@@ -237,16 +283,20 @@ can reach the target release.
 | Symptom | Check |
 |---------|-------|
 | "not configured" | No `url` in `update-check` config |
-| "auto-apply requires server to provide sha256" | Server manifest missing `sha256` field |
+| "sent no signature" | Server manifest lacks `statement` or `signature`; sign with `ze appliance sign binary <path> version <v>` |
+| "which this router does not trust" | Signing key fingerprint is not in `trusted-key` (or compiled-in release keys); add it with `set system update-check trusted-key "<key line>"` |
+| "no update key is trusted" | Neither `trusted-key` nor compiled-in release keys are present; configure `set system update-check trusted-key "<key line>"` |
+| "not newer than the running" | Signed release is equal to or older than the running version; use `update system firmware rollback` for the three-step rollback procedure |
 | "waiting for spread" | Spread delay not elapsed; wait or use `update system firmware download` |
 | "waiting for maintenance window" | Outside configured window; wait or use `update system firmware apply` |
 | "paused by server" | Server manifest has `paused: true`; remove pause file, send SIGUSR1, or run `update serve pause` on a daemon's server |
-| "checksum mismatch" | Binary changed on server after SHA-256 was computed; restart `ze update serve` |
-| "insufficient disk space" | Need 2x binary size free on the target filesystem |
-| "self-update not supported on read-only filesystem" | Binary is on a read-only mount (gokrazy, squashfs) |
-| "binary and temp directory must be on the same filesystem" | Temp files must be on the same filesystem as the binary for atomic rename |
+| "checksum mismatch" | Downloaded archive or held temp file does not match the signed SHA-256 digest; re-sign the archive and restart `ze update serve` |
+| "insufficient disk space" | Need 2x archive size free on the Ze home filesystem |
+| "Ze home ... is not writable" | `<prefix>/lib/ze` is root-owned or read-only; run `sudo ze install systemd` (or `sudo chown -R ze:ze <prefix>/lib/ze`) and verify with `ze doctor` |
+| "disallowed member / link / special file / setuid / setgid" | Release archive failed safety validation before staging; verify and re-sign the archive on the update server |
+| "staging directory and Ze home are on different filesystems" | Staging directories and release directories must live on the same filesystem for atomic rename |
 | "upgrade requires intermediate version" | Running version too old for direct upgrade; update to the intermediate version first |
-| "no previous version available" | No `.prev` file for rollback (first install or already rolled back) |
+| "in-place firmware rollback is not supported" | Run the three commands printed by the refusal: `sudo systemctl stop ze.service`, `ze uninstall version <release>`, `sudo systemctl start ze.service` |
 | "redirects to ..., and Ze did not follow it" | The server redirected the manifest or the binary to another host or to `http`. Follow the error's `fix:` line: it sets `url` to the final manifest location, or asks the server to publish the binary's location as `download-url`, or to answer over `https` with no redirect |
 
 History (`show system update history`) shows the result of each update attempt,

@@ -65,9 +65,9 @@
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Address fields</dt><dd>peer</dd></div>
-<div><dt>Column order</dt><dd>peer, state, as, uptime</dd></div>
+<div><dt>Column order</dt><dd>peer, state, peer-state, state-reason, reason-detail, next-retry, as, uptime</dd></div>
 </dl>
-<h3>Description</h3><p>Lists every peer with address, state, ASN, and uptime. Reports how<br>many are not Established. Much faster than &#39;show bgp peer *&#39; when<br>you just need a status overview.</p>
+<h3>Description</h3><p>Lists each peer with its address, session FSM state, peer lifecycle,<br>current reason, ASN and uptime. Also counts all peers and the peers whose<br>lifecycle has not reached established.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -134,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 4 December 2026 09:37 UTC</span>
                 </div>
             </div>
         </footer>

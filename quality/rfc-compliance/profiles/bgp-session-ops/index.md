@@ -11,12 +11,12 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-session-ops.json]
 ## Figures
 
 - **MUST bar**: Ze verified 75, Not built 2
-- **Overview bar**: Ze MUST verified 75, SHOULD verified 10, Not assessed 112, Not built 2
+- **Overview bar**: Ze MUST verified 75, SHOULD verified 11, Not owed 2, Not assessed 113, Not built 4
 
 | Figure | Rows |
 |---|---|
 | RFCs | 13 |
-| Requirements not reviewed | 3 |
+| Requirements not reviewed | 2 |
 | Mandatory requirements complete | not complete |
 | MUST rows | 77 |
 | MUST rows kept (the MUST bar) | 77 |
@@ -31,18 +31,18 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-session-ops.json]
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
-| SHOULD / MAY rows | 122 |
-| SHOULD verified | 10 |
+| SHOULD / MAY rows | 128 |
+| SHOULD verified | 11 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
-| SHOULD not owed | 0 |
+| SHOULD not owed | 2 |
 | SHOULD not owed: feature-declined | 0 |
 | SHOULD not owed: linux-limit | 0 |
-| SHOULD not owed: not-applicable | 0 |
+| SHOULD not owed: not-applicable | 2 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 112 |
-| SHOULD not built | 0 |
+| SHOULD not assessed | 113 |
+| SHOULD not built | 2 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
 
@@ -62,7 +62,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
 | [RFC 7705](../../rfc7705/) | Autonomous System Migration Mechanisms and Their Effects on the BGP AS_PATH Attribute | Ze verified 9 | Ze MUST verified 9, Not assessed 8 |
-| [RFC 8326](../../rfc8326/) | Graceful BGP Session Shutdown | requirements not reviewed | requirements not reviewed |
+| [RFC 8326](../../rfc8326/) | Graceful BGP Session Shutdown | no rows | SHOULD verified 1, Not owed 2, Not assessed 1, Not built 2 |
 
 ### Level 6
 

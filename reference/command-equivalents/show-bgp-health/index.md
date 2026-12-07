@@ -13,7 +13,7 @@ Quick health check for all your BGP peers\.
 - Subcommands: none: this command takes no subcommand
 - Answer shape: tab
 - Address fields: peer
-- Column order: peer\, state\, as\, uptime
+- Column order: peer\, state\, peer\-state\, state\-reason\, reason\-detail\, next\-retry\, as\, uptime
 - Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save\, match\, count\, first\, last\, display\, fill\, resolve\, origin
 - Pipes, on its rows: none
 - Pipes, while streaming: log
@@ -21,7 +21,7 @@ Quick health check for all your BGP peers\.
 - Command pipes: none
 - Pipe aliases: none
 
-Lists every peer with address\, state\, ASN\, and uptime\. Reports how many are not Established\. Much faster than \'show bgp peer \*\' when you just need a status overview\.
+Lists each peer with its address\, session FSM state\, peer lifecycle\, current reason\, ASN and uptime\. Also counts all peers and the peers whose lifecycle has not reached established\.
 
 ## Arguments
 

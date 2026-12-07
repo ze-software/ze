@@ -33,7 +33,9 @@ system {
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `location` | string | (required) | Destination URL |
+| `location` | string | (required) | Destination URL (`file://`, `https://`, or loopback `http://`; credentials are never placed in the URL) |
+| `username` | string | (none) | Optional HTTP Basic username (1..255 characters; no colon or control characters, RFC 7617 Section 2). Stored, shown, and archived in clear; put a single secret in `password` instead. Ignored on `file://` destinations |
+| `password` | string (`ze:sensitive`) | (none) | Optional HTTP Basic password or secret (1..4096 characters; no control characters, RFC 7617 Section 2; colons allowed). Stored `$9$`-encoded on disk, in `ze config fmt`, gNMI Get, and archived copies; masked as `/* SECRET-DATA */` in `ze config show`, `show config running`, and the web UI. Ignored on `file://` destinations |
 | `trigger` | enum | `manual` | When to archive: `commit`, `manual`, `daily`, `hourly` |
 | `filename` | string | `{name}-{host}-{date}-{time}` | Filename format with token substitution |
 | `timeout` | duration | `30s` | HTTP upload timeout, a positive Go duration such as `30s` or `2m` |
@@ -43,18 +45,18 @@ system {
 
 | Scheme | Behavior |
 |--------|----------|
-| `file:///path` | Writes to local filesystem. Creates parent directories if needed. Files written with `0600` permissions. |
-| `http://host/path` | HTTP POST with `text/plain` content type. Filename sent in `X-Archive-Filename` header. |
-| `https://host/path` | Same as HTTP with TLS. |
+| `file:///path` | Writes to local filesystem atomically. Creates parent directories if needed. Files written with `0600` permissions. |
+| `https://host/path` | HTTPS POST with `text/plain` content type. Filename sent in `X-Archive-Filename` header. Required for all remote HTTP archive servers. |
+| `http://127.0.0.1/path` | Plain HTTP POST accepted only for loopback hosts (`127.0.0.1`, `::1`, or `localhost`, with or without a port). Remote plain HTTP uploads are refused. |
 
-Use absolute paths for `file://` locations. `file://./relative` does not work correctly in Go's URL parser.
+Use absolute paths for `file://` locations. `file://./relative` does not work correctly in Go's URL parser. Never put credentials in `location` (`user:pass@` or `secret@` userinfo is refused); configure the `username` and `password` leaves instead.
 <!-- source: internal/component/config/archive/archive.go -- ToFile, ToHTTP -->
 
 An HTTP or HTTPS upload follows no redirect, to the same host included. The
 upload carries the whole config with its reversible `$9$` secrets, so it goes
 only to the location the config names, never to one a server answers with.
 When the server answers a 3xx with a `Location`, the upload fails with an error
-that names the status and that `Location` (any password redacted), and ends
+that names the status and that `Location` (any userinfo redacted), and ends
 with the command that configures it:
 
 ```
@@ -64,27 +66,45 @@ fix: set system archive offsite location https://backup.example.com/configs
 ```
 
 Run that command only when you trust the server the redirect names. `ze doctor`
-probes each HTTP or HTTPS location the same way and reports one that redirects
-as `doctor-archive-redirected`, with the same fix.
+probes each valid HTTP or HTTPS location the same way (sending unauthenticated
+`HEAD` requests) and reports one that redirects as `doctor-archive-redirected`,
+with the same fix. Invalid archive entries are reported individually as
+`doctor-archive-invalid` without probing them, while valid sibling destinations
+continue to be probed.
 <!-- source: internal/component/config/archive/archive.go -- archiveClient, redirectOf, uploadRedirect.refusal -->
 <!-- source: internal/component/config/archive/doctor.go -- probeArchiveDestination, checkArchiveDestinations -->
 
 ### Validation
 
-`ze config validate` and every commit check each archive entry, so an entry
-the uploader cannot use never reaches the running config:
+`ze config validate`, editor commit, and reload check every archive entry
+strictly, so an entry the uploader cannot use safely never enters a newly
+committed configuration:
 
 | Value | Refused when | Example refusal |
 |-------|--------------|-----------------|
-| `location` | Its scheme is not `file`, `http` or `https`, or it has no scheme | `archive location "ftp://h/" uses scheme "ftp", which Ze cannot upload to` |
+| `location` | Its scheme is not `file`, `https` or `http`, or it has no scheme; an `https://` or `http://` URL has no host; the URL carries any userinfo (`user:pass@`, `:pass@`, `user:@`, `secret@`, or empty `@`); or an `http://` URL targets any host outside loopback (`127.0.0.1`, `::1`, `localhost`) | `archive location "https://<redacted>@archive.example.com/configs" carries a username and a password in the URL` / `archive location "http://archive.example.com/configs" uploads to archive.example.com over plain http` |
+| `username` | Length is outside `1..255`, or it holds a colon (`:`) or a control character (`%x00-1F`, `%x7F`, or C1 `U+0080-U+009F`, RFC 7617 Section 2) | `archive username "backup:ops" holds a colon` / `archive username "back\tup" holds the control character U+0009` |
+| `password` | Length is outside `1..4096`, or it holds a control character (`%x00-1F`, `%x7F`, or C1 `U+0080-U+009F`, RFC 7617 Section 2); colons are allowed | `archive password holds a control character` (never echoes the password, its length, or character position) |
 | `timeout` | It is not a Go duration, or it is not above zero | `archive timeout "5 minutes" is not a Go duration; write a number and a unit, such as 30s or 2m` |
 
-Each refusal names the entry and ends with the accepted forms. A refused
-location never echoes the password of a URL with credentials in it. An entry
-with no `timeout` uses `30s`; an invalid `timeout` is refused rather than
-replaced by `30s`.
-<!-- source: internal/component/config/validators_archive.go -- ValidateArchiveLocation, ParseArchiveTimeout -->
-<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- ze:validate archive-location, archive-timeout -->
+Each refusal names the entry and ends with the exact fix or accepted forms. A
+refused `location` redacts all userinfo (including bare secrets), and a refused
+`password` never prints the password value. An entry with no `timeout` uses
+`30s`; an invalid `timeout` is refused rather than replaced by `30s`.
+
+At daemon startup (`ze start`), `system/archive[*]` is registered as a
+start-time service block so an invalid legacy archive entry (for example, a
+remote plain `http://` or userinfo `location` already on disk before an
+upgrade) never blocks boot or networking. Ze isolates that entry individually
+under `doctor-service-not-started`, reports its name and fix in the log and
+`ze doctor`, keeps healthy sibling archive destinations running against the
+accepted running configuration (with the excluded block omitted and named in
+diagnostics), and leaves the original file or stored input untouched for repair.
+`ze config validate`, commit, and reload still refuse the invalid entry until
+corrected.
+<!-- source: internal/component/config/validators_archive.go -- ValidateArchiveLocation, ArchiveUsernameValidator, ArchivePasswordValidator, ParseArchiveTimeout -->
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- ze:validate archive-location, archive-username, archive-password, archive-timeout -->
+<!-- source: internal/component/config/archive/register.go -- init -->
 
 ### Triggers
 
@@ -101,7 +121,7 @@ Time-based triggers (`daily`, `hourly`) always fire once on daemon boot regardle
 Shutdown and reload cancel future scheduled runs, then wait for the current
 configuration read or archive to finish before releasing or replacing its
 store. An upload already running retains its configured archive timeout.
-<!-- source: cmd/ze/hub/main_system.go -- archiveSchedulerRun.stop, startArchiveScheduler, stopArchiveScheduler -->
+<!-- source: cmd/ze/hub/main_system.go -- archiveGeneration.stop, startArchiveGeneration, startArchiveScheduler, stopArchiveScheduler -->
 <!-- source: internal/component/config/archive/scheduler.go -- Scheduler.Run -->
 
 A scheduled archive has no command to answer, so its failure is reported in two
@@ -154,35 +174,43 @@ If the environment variable is empty or unset, the literal string is kept (e.g.,
 
 ## CLI Usage
 
-Archive a configuration to a named destination:
+Trigger a manual archive on the running daemon by destination name:
 
 ```bash
-ze config archive <name> <config-file>
+ze config archive <name>
 ```
 
-The `<name>` must match a named block under `system { archive { } }` in the config file. The command parses the config, extracts the named block's settings, and uploads.
+The `<name>` must match a named block under `system { archive { } }` in the
+daemon's active configuration. The CLI sends `request config archive <name>` to
+the running daemon over SSH; the daemon selects the backup source itself:
+
+- **Stored configuration start:** reads the active stored configuration version.
+- **Explicit-file start (`ze -f <file>`):** reads that selected file.
+- **Upgrade boot with an excluded archive block:** archives the immutable
+  accepted running configuration snapshot (omitting the excluded block) and
+  reports the omitted archive block name in the command answer. A subsequent
+  clean reload returns archiving to the daemon's selected source.
+- **Stdin start (`-`):** refused, because a stdin start has no rereadable
+  source.
 
 ```bash
-ze config archive local-backup router.conf
-ze config archive offsite router.conf
+ze config archive local-backup
+ze config archive offsite
 ```
 
-Reading from stdin is supported with `-` as the config file:
-
-```bash
-cat router.conf | ze config archive local-backup -
-```
-
-If the named block does not exist, the command prints the available archive names and exits with code 1.
+If the named block does not exist, the command prints the available valid
+archive names and exits with a non-zero status. If the named block is invalid or
+was excluded at startup, the command reports its redacted validation error.
 <!-- source: internal/component/config/cli/cmd_archive.go -- cmdArchiveImpl -->
+<!-- source: internal/component/config/archive/cmd/archive.go -- handleArchiveTrigger, GenerationSnapshot, triggerExcludedGeneration, triggerLiveGeneration, stdinNoSourceError -->
 
 ### Exit Codes
 
 | Code | Meaning |
 |------|---------|
 | 0 | Archive succeeded |
-| 1 | Error (missing arguments, block not found, parse failure, upload failure) |
-<!-- source: internal/component/config/cli/cmd_archive.go -- exitOK, exitError -->
+| 2 | Error (missing arguments, daemon unreachable, block not found or invalid, unavailable source, upload failure) |
+<!-- source: internal/component/config/cli/main.go -- exitOK, exitError -->
 
 ## Editor Integration
 
@@ -239,10 +267,10 @@ file you name in the same shape, such as `20260101.conf` beside the format
 
 ## Change Detection
 
-For time-based triggers with `on-change true`, ze tracks config changes using SHA-256 hashes in memory. Each named archive block has its own hash. The first check after daemon start always reports "changed" (no baseline yet), so the boot archive fires unconditionally. Subsequent checks compare the current config hash against the last archived hash and skip the archive if unchanged.
+For time-based triggers with `on-change true`, ze tracks config changes using SHA-256 hashes in memory. Each named archive block has its own hash. The first check after daemon start always reports "changed" (no baseline yet), so the boot archive fires unconditionally. Subsequent checks compare the current config hash against the last successfully archived hash and skip the archive if unchanged; a failed delivery does not update the baseline so the next run retries.
 
 The tracker resets on daemon restart since hashes are in-memory only.
-<!-- source: internal/component/config/archive/archive.go -- ChangeTracker, HasChanged -->
+<!-- source: internal/component/config/archive/archive.go -- ChangeTracker, IsChanged, Record, HasChanged -->
 
 ## Examples
 
@@ -278,6 +306,28 @@ system {
 
 On daemon boot, archives immediately. Every 24 hours, archives again only if the config has changed. Filename: `router1-dc1.example.com-20260329.conf`.
 
+### Authenticated HTTPS archive
+
+```
+system {
+    host router1;
+    archive offsite {
+        location "https://archive.example.com/configs";
+        username "backup";
+        password "s3cret";
+        trigger commit;
+    }
+}
+```
+
+`ze config show`, `show config running`, and the web UI mask `password` as
+`/* SECRET-DATA */` while showing `username` in clear. `ze config fmt`,
+gNMI Get, and every archived copy encode `password` in
+`$9$` form so plaintext passwords are never written to disk or sent in archive
+bodies. When uploading to `https://archive.example.com/configs`, Ze sends the
+decoded credentials in the `Authorization: Basic` header without following any
+redirect.
+
 ### Multiple destinations
 
 ```
@@ -295,7 +345,7 @@ system {
 }
 ```
 
-Local backup on every commit. Central server receives a copy hourly (skipped if unchanged). Manual archive to either destination via `ze config archive local edge-01.conf` or `ze config archive central edge-01.conf`.
+Local backup on every commit. Central server receives a copy hourly (skipped if unchanged). Manual archive to either destination via `ze config archive local` or `ze config archive central`.
 
 ### HTTP receiver
 
@@ -305,8 +355,22 @@ The HTTP endpoint receives a POST with:
 |--------|-------|
 | `Content-Type` | `text/plain` |
 | `X-Archive-Filename` | Generated filename (e.g., `edge-01-router1-20260329-143045.conf`) |
+| `Authorization` | `Basic <base64(username:password)>` when `username` or `password` is set; omitted when both are absent |
 
-The body is the raw config file content. Any HTTP 2xx response is treated as success. A 3xx redirect is a failure, never followed (see "Location Schemes"), so the receiver answers at the URL the archive block names.
+The body is a restorable, secret-aware serialization of the configuration in its
+source format (hierarchical, `set`, or `set` with metadata), preserving comments
+and session metadata while encoding every `ze:sensitive` leaf in `$9$` form.
+When a source file contains a plaintext password, the delivered bytes therefore
+differ from the raw file because Ze encodes the secret before writing local
+`file://` copies, uploading over HTTP(S), or emitting `config:archive` bus
+events; all three receive the exact same restorable payload. If Ze started with
+an excluded invalid archive block, every healthy destination receives the
+accepted running configuration with that excluded block omitted.
+
+Any HTTP 2xx response is treated as success. A 3xx redirect is a failure, never
+followed (see "Location Schemes"), so neither the config body nor the
+`Authorization` header ever leaves the configured URL.
+<!-- source: internal/component/config/archive/archive.go -- PrepareContent, PrepareTreeContent, ToHTTP -->
 
 ## Facts
 

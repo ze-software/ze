@@ -59,6 +59,17 @@ hop, native or extended.
 <!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- extractMPNextHopAddr -->
 <!-- source: internal/component/bgp/rib/commit.go -- extended next-hop encoding -->
 
+Direct announcements sent with `nhop self` keep their `self` intent across IPv6
+link-scope condition flips. When a kernel address or neighbor change alters the
+peer's link-local next hop, Ze rebuilds those direct rows through
+`request bgp rib refeed-local` before any family refresh bracket, while
+`show bgp rib | sent` continues to display the resolved IP next hop. If the
+refeed cannot complete, Ze reports the failure under
+`doctor-bgp-next-hop-readvertise` in `ze show doctor`.
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- collectDirectRefeedRowsLocked, refeedLocal, refeedLocalRow -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- refeedLocalCommand -->
+<!-- source: internal/component/bgp/reactor/readvertise_diagnostic.go -- CodeDoctorBGPNextHopReadvertise, raiseReadvertiseWarning -->
+
 
 ### Demo: Follow a route from BGP RIB to Linux FIB
 

@@ -134,8 +134,8 @@ reports the event under it.
 
 ```
 ze show skills
-ze show skill ze-diagnostics
-ze show skill ze --full
+ze cli -c "show skill | limit name ze-diagnostics"
+ze cli -c "show skill full | limit name ze"
 ```
 
 The installed binary serves the workflow guides embedded when it was built.
@@ -146,7 +146,7 @@ example describes the implemented behavior.
 <!-- source: internal/plugins/skills/main.go -- skillFS, showSkill -->
 
 Over the daemon (MCP, REST, gRPC, SSH, web) the expanded form is the model's
-flag leaf `full`, as in `show skill ze full`; the local `--full` means the same.
+flag leaf `full`, as in `show skill full | limit name ze`; the local `--full` means the same.
 <!-- source: internal/plugins/skills/yang/ze-skills-cmd.yang -- leaf full -->
 <!-- source: internal/plugins/skills/main.go -- showSkill -->
 
@@ -172,7 +172,7 @@ read. A harness is found when its configuration directory exists
 yet; with no harness found and none named, the shared stub is written. The
 stub's frontmatter is the `ze` guide's name and description, its first line
 after that is Ze's marker, and its body tells the agent to run
-`ze show skill ze`, so the guide always matches the installed binary.
+`ze cli -c 'show skill | limit name ze'`, so the guide always matches the installed binary.
 
 Ze owns a stub only by that marker line. A second run leaves a current stub
 untouched (`unchanged`) and rewrites one an older ze wrote (`updated`); a
@@ -241,7 +241,7 @@ read and write nothing on the daemon's host. They answer the files an agent
 on another machine places or removes in its own home: per harness, the
 default path relative to the home directory, the state `not-inspected` and,
 for create and show, the stub to write. That stub tells the agent to ask the
-Ze system it is connected to for `show skill ze` over the connection it
+Ze system it is connected to for `show skill | limit name ze` over the connection it
 already uses, and names no local `ze` command.
 <!-- source: internal/plugins/skills/agent_skill.go -- harnesses, agentPlan, stubText, localRun, remoteAnswer -->
 <!-- source: internal/plugins/skills/agent_stub.go -- findStub, createStub, inspectStub, removeStub -->
@@ -251,7 +251,7 @@ already uses, and names no local `ze` command.
 
 `ze show agent context` prints the Ze version, whether the daemon answered a
 dial bounded to one second, the config directory, and a pointer to
-`ze show skill ze`, and it always exits 0. It is the command the session-start
+`ze cli -c 'show skill | limit name ze'`, and it always exits 0. It is the command the session-start
 hook `ze create agent skill` installs runs. Through the daemon it answers the version and
 that the caller reached the daemon, with no directory.
 <!-- source: internal/plugins/skills/agent_context.go -- showAgentContextLocal, handleShowAgentContext -->

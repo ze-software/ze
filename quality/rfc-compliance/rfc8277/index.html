@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>24</strong><b>of 35 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>12</strong><b>of 35 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>12</strong><b>of 35 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -651,7 +651,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L54" title="internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go" target="_blank" rel="noopener"><code>TestRFC8277LabeledWithdrawIgnoresCompatibility</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/ipc/rfc8277_rpc_decode_nlri_context_test.go#L26" title="internal/component/plugin/ipc/rfc8277_rpc_decode_nlri_context_test.go" target="_blank" rel="noopener"><code>TestRPCDecodeNLRIRealSDKConsumers</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go#L154" title="internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go" target="_blank" rel="noopener"><code>TestVPNReflectorPeerDownEmitsOnlyRetainedNativeRoutes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L156" title="internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go" target="_blank" rel="noopener"><code>TestVPNRouteServerPeerDownEmitsOnlyRetainedNativeRoutes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L157" title="internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go" target="_blank" rel="noopener"><code>TestVPNRouteServerPeerDownEmitsOnlyRetainedNativeRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go#L120" title="internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawIgnoresCompatibilityValue</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_withdraw_best_test.go#L25" title="internal/component/bgp/plugins/rib/rfc8277_vpn_withdraw_best_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawPromotesTheOtherPE</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_vpn_consumer_test.go#L26" title="internal/component/bgp/server/rfc8277_vpn_consumer_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawalCodecConsumersIgnoreCompatibility</code></a></span></div>
@@ -1180,7 +1180,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8277-2.4-1"><code>RFC8277-2.4-1</code></a></h3>
 <p>Upon reception, the value of the Compatibility field MUST be ignored. (§2.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment at HEAD (audit-b). RFC 8277 Section 2.4: &#34;Upon reception, the value of the Compatibility field MUST be ignored.&#34; Read all 16 tagged test functions (29 tags) and all 5 producers. Every layer (format JSON events, RIB labeled/VPN withdraw &amp; PE promotion, RR/RS inventory &amp; peer-down hex commands, engine RPC codecs, and SDK IPC both directions) tests both recommended 0x800000 (S=0) and nonrecommended values (0x000000, S=1 label 0x000641, 0x123450, 0xffffff) across IPv4/IPv6, SAFI 4/128, and plain/ADD-PATH (including path-id 0 and 17) while preserving distinct prefix/RD/path-id siblings and never decoding Compatibility as a label.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 8277 Section 2.4 (&#34;Upon reception, the value of the Compatibility field MUST be ignored.&#34;). Re-read standards/rfc/full/rfc8277.txt Section 2.4 and reviewed diffs across all 16 tagged test units and 5 cited producers since the prior verdict. Changes in internal/component/bgp/plugins/rs/server_handlers.go::sendBatchedWithdrawals, rfc8277_vpn_withdrawal_test.go, and rfc8277_withdrawal_test.go only migrated rs.withdrawals to the pointer-free withdrawalStore (commit 0cbeb6e987, using RangePeer/PeerLen/Peer), preserving identical IPv4/IPv6, SAFI 4/128, plain/ADD-PATH, and Compatibility value matrices (0x800000, 0x000000, 0x000641, 0x123450, 0xffffff) and exact wire-inventory assertions. format/rfc8277_withdraw_event_test.go changed only helper pointer argument (&amp;msg) and header path; text_json.go and mpwire.go changed only unrelated state JSON fields and header comments. All five producer guard keys retained. Verdict unchanged: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1301,7 +1301,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L156" title="internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go" target="_blank" rel="noopener"><code>TestVPNRouteServerPeerDownEmitsOnlyRetainedNativeRoutes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L157" title="internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go" target="_blank" rel="noopener"><code>TestVPNRouteServerPeerDownEmitsOnlyRetainedNativeRoutes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1424,7 +1424,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8277-3.1-1"><code>RFC8277-3.1-1</code></a></h3>
 <p>These two routes MUST be considered to be comparable, even if they specify different labels. (§3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange, internal/component/bgp/plugins/rib/rib_commands.go::gatherCandidatesLocked, internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesForLocked, internal/component/bgp/plugins/rib/rib_commands.go::gatherPrefixCandidatesForLocked moved. Independent re-judgment at HEAD (audit-b). RFC 8277 Section 3.1: &#34;These two routes MUST be considered to be comparable, even if they specify different labels.&#34; All 4 tagged tests (5 tags) and all 11 producers verified at HEAD: TestLabeledRoutesWithDifferentLabelsAreComparable proves two-session SAFI 4 comparability and label-swap invariance (negative); TestRFC8277AddPathRoutesOnOneSessionAreComparable proves one-session ADD-PATH SAFI 4 comparability; TestAddPathOpaqueMixedModeMeetInOneElection and TestRFC8277VPNAddPathLabelsAreOneElection prove SAFI 128 comparability across plain/ADD-PATH and one-session ADD-PATH.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 8277 Section 3.1 (&#34;These two routes MUST be considered to be comparable, even if they specify different labels.&#34;). Re-read standards/rfc/full/rfc8277.txt Section 3.1 and reviewed diffs across all 4 tagged test units (5 tags) and 11 cited producers since the prior verdict. All tagged test bodies are unchanged (only header comment path updates). Changes in rib_bestchange.go::checkRouteBestChange and rib_commands.go::gather*Candidates* cover stack-backed scratch/unresolved slices, self-next-hop tracking, replay ordering locks, and doctor diagnostics only; none partitions election keys by label. All 11 producer guard keys retained. Verdict unchanged: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1756,7 +1756,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

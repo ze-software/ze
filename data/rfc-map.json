@@ -4,13 +4,13 @@
     {
       "label": "RFC requirement ledger",
       "path": "data/rfc-requirements.json",
-      "sha256": "8912f496553023ba8e79dfe66893ddb631fc4fc96f4f6ad0b96593f4dce818ab"
+      "sha256": "0c87c13cc23fa7c014908671652a500a17b9dc08fe21b38e7de6d8d1b5b2dfc9"
     },
     {
       "label": "Committed spec roadmap",
       "path": "data/release-roadmap.json",
-      "sha256": "a947c387b85b7defbb47aead1fb707e13db29b86593015ed4c5b9cd5b5e9e4cc",
-      "revision": "b9f46a41ca42fa32a141a7864bb5133851e6d84d"
+      "sha256": "cb8ee70ae43156d211c78111418931522bca9ff31f6d8df78c49de63635b7f8e",
+      "revision": "0ec3af1634c860bd4bcf77efda479944e090abce"
     },
     {
       "label": "Proposed release layers",
@@ -2210,7 +2210,7 @@
       "title": "Graceful BGP Session Shutdown",
       "aggregate": "bgp-session-ops",
       "summary": true,
-      "walked": false,
+      "walked": true,
       "component": []
     },
     {
@@ -3092,10 +3092,10 @@
     },
     {
       "stem": "draft-simpson-idr-flowspec-redirect-02",
-      "title": "",
-      "aggregate": "",
-      "summary": false,
-      "walked": false,
+      "title": "BGP Flow-Spec Extended Community for Traffic Redirect to IP Next Hop",
+      "aggregate": "drafts",
+      "summary": true,
+      "walked": true,
       "component": []
     },
     {
@@ -10797,7 +10797,7 @@
           "reason": "Ze keeps no interface with a Link-Local next hop. A received next hop becomes a bare address (mpNextHopAddr, internal/component/bgp/plugins/rib/rib_bestchange.go, parses the 16 octets and attaches no zone from the session's interface, so an fe80::/10 next hop names no link), and the best path the RIB publishes carries no interface for sysrib to hand the FIB (sysrib's nextHopInterface is filled only from a producer that names one, internal/component/sysrib/sysrib.go; the BGP best-change event names none). On the send side the address Ze writes is the configured `session link-local` leaf, which nothing ties to the interface the session runs over. The strict association the sentence asks for is not implemented on either side"
         },
         "audit-verdict": "unimplemented",
-        "audit-note": "Independent re-judgment at HEAD against draft-ietf-idr-linklocal-capability-06 Section 1 ('Since IPv6 Link-Local addresses are not required to be globally unique, implementations must ensure that they are strictly associated with a specific interface.'). Verified both cited producers at HEAD: internal/component/bgp/plugins/rib/rib_bestchange.go::mpNextHopAddr decodes the 16-octet next hop via parseNextHopAddr into a bare netip.Addr with no interface zone; internal/component/bgp/reactor/config_nexthop_form.go::applyLinkLocal parses session link-local with netip.ParseAddr and binds it to no interface. Row carries an accurate {gap} annotation and no tagged tests; remains unimplemented."
+        "audit-note": "Independent re-audit at HEAD against draft-ietf-idr-linklocal-capability-06 Section 1: \"Since IPv6 Link-Local addresses are not required to be globally unique, implementations must ensure that they are strictly associated with a specific interface.\" Verified both cited producers at HEAD: applyLinkLocal (updated in 7753acee57 only to wrap parse errors with peerRefusalf) still parses session link-local with netip.ParseAddr and binds it to no interface; mpNextHopAddr in rib_bestchange.go still returns a bare netip.Addr via parseNextHopAddr with no interface zone. The {gap} annotation remains accurate and no tests tag this row. Verdict remains unimplemented."
       },
       {
         "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-2-1",
@@ -11243,6 +11243,70 @@
         "status": "not-assessed"
       }
     ],
+    "draft-simpson-idr-flowspec-redirect-02": [
+      {
+        "rid": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "More specifically: if an IPv4 [or IPv6] packet with destination address D that is normally forwarded to a next-hop A matches a filter entry of the type described above it MUST instead be redirected (C=0) or mirrored (C=1) to next-hop B, where B is found by FIB lookup of the IPv4 [or IPv6] address contained in the MP_REACH_NLRI next-hop field (i.e. a longest-prefix-match lookup). (§3)",
+        "section": "3",
+        "status": "not-built",
+        "annotation": {
+          "kind": "gap",
+          "reason": "Ze installs no dataplane packet redirection or mirroring rule for the 0x0800 redirect-to-IP extended community; internal/plugins/flowspec-firewall/translate.go::parseExtendedCommunities lowers only rate-limit, traffic-action, mark, and discard into firewall actions and does not translate 0x0800 into FIB-resolved redirect or mirror forwarding"
+        },
+        "audit-verdict": "unimplemented",
+        "audit-note": "Independent audit against draft-simpson-idr-flowspec-redirect-02 Section 3 ('if an IPv4 [or IPv6] packet with destination address D that is normally forwarded to a next-hop A matches a filter entry of the type described above it MUST instead be redirected (C=0) or mirrored (C=1) to next-hop B, where B is found by FIB lookup of the IPv4 [or IPv6] address contained in the MP_REACH_NLRI next-hop field'). Verified against internal/plugins/flowspec-firewall/translate.go::parseExtendedCommunities and internal/component/bgp/plugins/rib/rib_flowspec_validation.go::emitFlowSpecChanges: FlowSpecChange does not carry the MP_REACH_NLRI next hop, and parseExtendedCommunities translates only rate-limit, traffic-action, mark, and discard into firewall actions without lowering 0x0800 into FIB-resolved dataplane redirect or mirror forwarding. The {gap} annotation accurately discloses the missing dataplane behavior and names the real producing boundary. Source-level judgment only."
+      },
+      {
+        "rid": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "BGP speakers that support the redirect-to-IP extended community MUST also, by default, enforce the following check when receiving a flow-spec route from an EBGP peer: . If the flow-spec route has an IP next-hop X and includes a redirect-to-IP extended community, then the BGP speaker SHOULD discard the redirect-to-ip extended community (and not propagate it further with the flow-spec route) if the last AS in the AS_PATH or AS4_PATH attribute of the longest prefix match for X does not match the AS of the EBGP peer. (§3)",
+        "section": "3",
+        "status": "ze-proven"
+      },
+      {
+        "rid": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "It MUST be possible to disable this additional validation check on a per-EBGP session basis. (§3)",
+        "section": "3",
+        "status": "ze-proven"
+      },
+      {
+        "rid": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-4",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "When a flow-spec route with this community is advertised to an EBGP peer the next-hop address in the MP_REACH_NLRI SHOULD be reset to an address of the advertising router by default, per normal BGP procedures. (§3)",
+        "section": "3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-5",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "The validation check described in [RFC 5575] and revised in [VALIDATE] SHOULD be applied by default to received flow-spec routes with the redirect-to-IP extended community, as it is to all types of flow-spec routes. (§3)",
+        "section": "3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-6",
+        "level": "SHOULD NOT",
+        "gated": false,
+        "text": "This means that a flow-spec route with a destination prefix subcomponent SHOULD NOT be accepted from an EBGP peer unless that peer also advertised the best path for the matching unicast route. (§3)",
+        "section": "3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-7",
+        "level": "MAY",
+        "gated": false,
+        "text": "Alternatively, the advertising router MAY be configured to keep the next-hop unchanged, if it is known that the destination AS has a valid route to the next-hop address. (§3)",
+        "section": "3",
+        "status": "not-assessed"
+      }
+    ],
     "draft-walton-bgp-hostname-capability": [
       {
         "rid": "DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1",
@@ -11271,7 +11335,7 @@
             "OPENCONFIG-GNMI-AUTHENTICATION-x-18",
             "OPENCONFIG-GNMI-AUTHENTICATION-x-19"
           ],
-          "derived": "gap: OPENCONFIG-GNMI-AUTHENTICATION-x-18 is annotated {gap}"
+          "derived": "met"
         }
       },
       {
@@ -11280,7 +11344,7 @@
         "gated": true,
         "text": "Allow installation of an X.509 PEM certificate and private key to enable server authentication for the TLS connection.",
         "section": "x",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-3",
@@ -11291,7 +11355,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "internal/component/gnmi/tls.go loadTLSCredentials builds a server-only tls.Config with no ClientAuth and no ClientCAs, and internal/component/gnmi/server.go checkAuth accepts only a shared bearer token, so neither a user and password nor a client certificate CN authenticates; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md owns user and password, plan/post-release/features/spec-mgmt-mtls-client-certificate.md owns the client certificate"
+          "reason": "internal/component/gnmi/auth.go checkUserAuth authenticates with gRPC metadata username and password, but internal/component/gnmi/tls.go loadTLSCredentials builds a server-only tls.Config with no ClientAuth and no ClientCAs so Ze does not verify client certificates or authenticate by client certificate CN; plan/post-release/features/spec-mgmt-mtls-client-certificate.md"
         }
       },
       {
@@ -11300,11 +11364,7 @@
         "gated": true,
         "text": "Accept username / password credentials for authentication operations.",
         "section": "x",
-        "status": "not-built",
-        "annotation": {
-          "kind": "gap",
-          "reason": "internal/component/gnmi/server.go checkAuth reads only the authorization metadata as Bearer token and never reads username or password; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-5",
@@ -11312,11 +11372,7 @@
         "gated": true,
         "text": "Accept username to authorize operations against the device's standard AAA (generally, TACACS) mechanisms.",
         "section": "x",
-        "status": "not-built",
-        "annotation": {
-          "kind": "gap",
-          "reason": "no gNMI request reaches the AAA chain: checkAuth in internal/component/gnmi/server.go compares one token and the caller carries no username; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-6",
@@ -11324,7 +11380,12 @@
         "gated": true,
         "text": "Use a single gRPC endpoint service for all operations (with separate RPCs supporting configuration and telemetry operations).",
         "section": "x",
-        "status": "not-assessed"
+        "status": "ze-proven",
+        "annotation": {
+          "kind": "single-polarity",
+          "polarity": "positive",
+          "reason": "internal/component/gnmi/server.go::Server.Serve registers exactly one gRPC service (gnmi.gNMI) via gpb.RegisterGNMIServer exposing Capabilities, Get, Set, and Subscribe on one endpoint, and no client input can select a second gRPC service to test negatively"
+        }
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-8",
@@ -11332,7 +11393,7 @@
         "gated": true,
         "text": "Leverage [gRPC authentication](http://www.grpc.io/docs/guides/auth.html) support.",
         "section": "x",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-9",
@@ -11340,7 +11401,7 @@
         "gated": true,
         "text": "All communication between gRPC client and server must be encrypted by TLS (TLS 1.2).",
         "section": "x",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-10",
@@ -11348,7 +11409,7 @@
         "gated": true,
         "text": "The gRPC channel must be in an encrypted state before it is considered usable.",
         "section": "x",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-12",
@@ -11356,7 +11417,7 @@
         "gated": true,
         "text": "Fallback to unencrypted communication is prohibited.",
         "section": "x",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-13",
@@ -11412,11 +11473,7 @@
         "gated": true,
         "text": "Configuration operations carried over the encrypted connection will carry credentials (username/password) in the metadata of each gRPC message.",
         "section": "x",
-        "status": "not-built",
-        "annotation": {
-          "kind": "gap",
-          "reason": "internal/component/gnmi/server.go checkAuth reads no username or password metadata, only authorization as Bearer token; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-18",
@@ -11424,11 +11481,7 @@
         "gated": true,
         "text": "Configuration changes require a user with Read-Write permission.",
         "section": "x",
-        "status": "not-built",
-        "annotation": {
-          "kind": "gap",
-          "reason": "internal/component/gnmi/set.go Set admits any holder of the shared token and refuses only a tokenless server, with no per-user write permission; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md adds api.AuthorizeConfigWrite"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-19",
@@ -11436,11 +11489,7 @@
         "gated": true,
         "text": "The target will use these credentials to authorize the configuration operation using currently available AAA methods on the network element.",
         "section": "x",
-        "status": "not-built",
-        "annotation": {
-          "kind": "gap",
-          "reason": "no gNMI operation is authorized through AAA: the caller carries no credentials beyond the shared token; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-20",
@@ -11448,11 +11497,7 @@
         "gated": true,
         "text": "The network element uses the local AAA configuration to determine where and what type of AAA request to issue.",
         "section": "x",
-        "status": "not-built",
-        "annotation": {
-          "kind": "gap",
-          "reason": "gNMI issues no AAA request, so the AAA configuration decides nothing for it; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md routes gNMI logins through the live AAA chain with Service gnmi"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-21",
@@ -11460,7 +11505,12 @@
         "gated": true,
         "text": "Each telemetry message will not be authenticated with a username/password, as this is redundant and will not be a performant solution.",
         "section": "x",
-        "status": "not-assessed"
+        "status": "ze-proven",
+        "annotation": {
+          "kind": "single-polarity",
+          "polarity": "positive",
+          "reason": "internal/component/gnmi/auth.go::Server.authStreamInterceptor authenticates a Subscribe stream once at stream open and internal/component/gnmi/subscribe.go::Server.handleSubscribeStream delivers every telemetry Notification without calling Authenticator.Authenticate per message, so no client input triggers per-message username/password authentication to test negatively"
+        }
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-22",
@@ -11468,7 +11518,7 @@
         "gated": true,
         "text": "Each telemetry message will only be carried over the encrypted gRPC streaming channel which was previously authenticated.",
         "section": "x",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-23",
@@ -11476,11 +11526,7 @@
         "gated": true,
         "text": "Telemetry \u003ccode\u003e\u003cem\u003eSubscribe()\u003c/em\u003e\u003c/code\u003e RPCs require a username/password credential inside the metadata.",
         "section": "x",
-        "status": "not-built",
-        "annotation": {
-          "kind": "gap",
-          "reason": "internal/component/gnmi/server.go authStreamInterceptor checks the shared bearer token, never a username and password; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-11",
@@ -17870,7 +17916,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "neither answering plugin signs a zone, so a signed zone's negative answer with its NXT (now NSEC) and SIG (now RRSIG) records is never produced; internal/plugins/geodns/server.go::answerQuestions and internal/plugins/as112/zones.go::answerQuestions add the SOA alone"
+          "reason": "this clause applies when an authoritative server answers from a signed zone. GeoDNS and AS112 serve unsigned zones and put the SOA in their negative replies (internal/plugins/geodns/server.go::answerQuestions and internal/plugins/as112/zones.go::answerQuestions). The LAN forwarder owns no zone. RFC 4035 Sections 3.1.3.1 and 3.1.3.2 specify the NSEC and RRSIG proof for modern signed negative replies. Serving signed zones would activate this obligation."
         }
       },
       {
@@ -19543,13 +19589,13 @@
         "status": "not-built",
         "annotation": {
           "kind": "partial",
-          "reason": "tested \"only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.\"; gap \"The link-local address shall be included in the Next Hop field if\"; internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal is the missing-address boundary: Tested covers exclusion outside one common subnet, with conforming inclusion controls where the next-hop entity's link-local is known at advertisement: a supplied pair, the configured speaker-owned address after a speaker global, or a third-party router's own link-local that the kernel neighbor table pairs with its global by device and link-layer address, on the announce, origination and both forwarding rails. Gap is the include case for a third-party global on the common subnet when the neighbor table holds no entry for it, holds it unresolved, holds two candidate link-locals, or cannot be read: the field then goes out with the global alone while the condition holds, and the route is not re-advertised when the table later names the link-local. The speaker's own link-local is never substituted, and no Neighbor Discovery probe or liveness feature is implied",
+          "reason": "tested \"only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.\"; gap \"The link-local address shall be included in the Next Hop field if\"; internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal is the missing-address boundary: Tested covers exclusion outside one common subnet, with conforming inclusion controls where the next-hop entity's link-local is known at advertisement: a supplied pair, the configured speaker-owned address after a speaker global, or a third-party router's own link-local that the kernel neighbor table pairs with its global by device and link-layer address, on the announce, origination and both forwarding rails, plus in-place re-advertisement of retained routes without resetting the session when a later kernel interface-prefix or neighbor-table change flips the common-subnet or third-party link-local condition. Gap is the include case for a third-party global on the common subnet when the neighbor table holds no entry for it, holds it unresolved, holds two candidate link-locals, or cannot be read: the field then goes out with the global alone while the condition holds. The speaker's own link-local is never substituted, and no Neighbor Discovery probe or liveness feature is implied",
           "tested": "only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.",
           "gap": "The link-local address shall be included in the Next Hop field if",
           "producer": "internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal"
         },
         "audit-verdict": "partial",
-        "audit-note": "Independent re-judgment after export-chain next-hop unification (cabc8c511e / c2d7117d05) against RFC 2545 Section 3: 'The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.' Tested: \"only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.\" Gap: \"The link-local address shall be included in the Next Hop field if\". Producer: internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal, with internal/component/bgp/reactor/link_scope.go::linkLocalNextHop. Re-read link_scope.go, forward_next_hop.go, all changed tagged tests, and rfc/discrimination/rfc2545/RFC2545-3-3.json. Neither linkLocalNextHop nor thirdPartyLinkLocal changed (only applyLinkLocalNextHop in link_scope.go moved from f.nhMode to f.selfMode); thirdPartyLinkLocal still returns netip.Addr{} on missing, unresolved, ambiguous, or unreadable neighbor entries and does not re-advertise on late neighbor arrival, so the declared Gap stands verbatim. Among the 24 tagged tests: TestRFC2545ForwardPolicyOwnGlobalJointSubnet migrated NextHopMode to exportNextHopPolicy ([own-global, next-hop:auto AutoDefault:true] and [next-hop:unchanged, own-global]) while keeping exact 32-byte on-link vs 16-byte off-link assertions, single policy call count, and untouched legacy sibling checks; TestRFC2545ReceivedPairSubnetConditions replaced NextHopMode=NextHopUnchanged with setExportNextHopUnchanged with identical 4-case unicast/VPN byte assertions; TestRFC2545StaticLabeledIPv6LinkLocalCommonSubnet body is unchanged (only sibling helpers in the file moved); test/plugin/rfc2545-joint-subnet.ci migrated config to bus + next-hop:unchanged + rs-client true with identical netns topologies and exact MP_REACH/reject assertions; all other 17 tags are unchanged. Verdict remains partial with zero whole-requirement credit. Source-level judgment only."
+        "audit-note": "Independent re-judgment after spec-rfc2545-readvertise-on-condition-flip.md against RFC 2545 Section 3 (\"The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.\"). Tested: \"only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.\" Gap: \"The link-local address shall be included in the Next Hop field if\". Producer: internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal, with internal/component/bgp/reactor/link_scope.go::linkLocalNextHop. Re-read standards/rfc/full/rfc2545.txt Section 3, standards/rfc/short/rfc2545.md, standards/rfc/corrections/rfc2545.md, standards/rfc/discrimination/rfc2545/RFC2545-3-3.json, link_scope.go, reactor_readvertise.go, reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip, and rfc2545_neighbor_late_discovery_test.go::TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute. In link_scope.go, linkLocalNextHop now records third-party globals in ls.thirdParty before returning netip.Addr{} when !ls.peerOnLink so condition-flip watches detect changes, without altering RFC 2545 Section 3 inclusion or exclusion rules; thirdPartyLinkLocal is unchanged and still returns netip.Addr{} on absent, unresolved, ambiguous, or unreadable neighbor entries at advertisement time, so the at-advertisement Gap stands verbatim and neither Neighbor Discovery probing nor speaker link-local substitution is added. Both newly tagged positive units enforce the added Tested clause (in-place re-advertisement without session reset on interface-prefix or neighbor-table condition flips): TestRFC2545SelectedRefreshOnFlip proves exact 32-octet on-link vs 16-octet off-link MP_REACH_NLRI next hops across writers W1-W7 on DirectBridge and socket/JSON transports, non-ERR, and ADD-PATH; TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute proves in-place 16-octet to 32-octet re-advertisement from all four missing neighbor states (unknown, unresolved, ambiguous, unreadable) on both general and native-rs forwarding rails without a new source UPDATE or session reset. Both carry verified discrimination records in standards/rfc/discrimination/rfc2545/RFC2545-3-3.json, and all 24 previously audited positive and negative tags are unchanged. Verdict remains partial with zero whole-requirement credit."
       },
       {
         "rid": "RFC2545-3-6",
@@ -19560,13 +19606,13 @@
         "status": "not-built",
         "annotation": {
           "kind": "partial",
-          "reason": "tested \"only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.\"; gap \"The link-local address shall be included in the Next Hop field if\"; internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal is the missing-address boundary for the include half for another router on the common subnet: Tested covers that router's own link-local, read from the kernel neighbor table and written after its global with length 32 on the announce and both forwarding rails, and the global alone toward a recipient off that subnet. Gap is a third-party global on the common subnet whose link-local the table does not name at advertisement, through no entry, an unresolved entry, two candidates or an unreadable table: the field carries the global alone while the condition holds, and a route already sent is not re-advertised when the table later names it. The speaker's own link-local is never substituted, and no Neighbor Discovery probe or liveness feature is implied",
+          "reason": "tested \"only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.\"; gap \"The link-local address shall be included in the Next Hop field if\"; internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal is the missing-address boundary for the include half for another router on the common subnet: Tested covers that router's own link-local, read from the kernel neighbor table and written after its global with length 32 on the announce and both forwarding rails, the global alone toward a recipient off that subnet, and in-place re-advertisement of retained routes without resetting the session when a later kernel interface-prefix or neighbor-table change flips the common-subnet or third-party link-local condition. Gap is a third-party global on the common subnet whose link-local the table does not name at advertisement, through no entry, an unresolved entry, two candidates or an unreadable table: the field carries the global alone while the condition holds. The speaker's own link-local is never substituted, and no Neighbor Discovery probe or liveness feature is implied",
           "tested": "only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.",
           "gap": "The link-local address shall be included in the Next Hop field if",
           "producer": "internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal"
         },
         "audit-verdict": "partial",
-        "audit-note": "Independent re-judgment against RFC 2545 Section 3 (\"The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.\"). Tested: \"only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.\" Gap: \"The link-local address shall be included in the Next Hop field if\". Producer: internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal, with internal/component/bgp/reactor/link_scope.go::linkLocalNextHop. Re-read link_scope.go, rfc2545_third_party_link_local_test.go, and check_rfc2545_third_party.go at HEAD and diffs since 7565a5b4b7. Changes were limited to peerAddr.Unmap().WithZone(\"\") in newLinkScopeWith, negotiateForwardTestFamilies(peer, family.IPv6Unicast) in TestRFC2545ThirdPartyLinkLocalAnnounce, and command constants (cmdPing, ipActionShow, ipOptionDevice) in resolveThirdParty. All common-subnet third-party link-local (fe80::9, rejecting speaker fe80::1) and off-link global-only assertions on announce, cached/rs forward, and FRR interop remain intact, while thirdPartyLinkLocal still returns netip.Addr{} on absent/unresolved/ambiguous/unreadable neighbor entries without late re-advertisement. Verdict unchanged: partial with zero whole-requirement credit."
+        "audit-note": "Independent re-judgment after spec-rfc2545-readvertise-on-condition-flip.md against RFC 2545 Section 3 (\"The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.\"). Tested: \"only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.\" Gap: \"The link-local address shall be included in the Next Hop field if\". Producer: internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal, with internal/component/bgp/reactor/link_scope.go::linkLocalNextHop. Re-read standards/rfc/full/rfc2545.txt Section 3, standards/rfc/short/rfc2545.md, standards/rfc/corrections/rfc2545.md, standards/rfc/discrimination/rfc2545/RFC2545-3-6.json, link_scope.go, reactor_readvertise.go, and rfc2545_neighbor_late_discovery_test.go::TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute. In link_scope.go, linkLocalNextHop records third-party globals in ls.thirdParty before returning netip.Addr{} on !ls.peerOnLink while preserving the exact common-subnet predicate and delegation to thirdPartyLinkLocal; thirdPartyLinkLocal is unchanged and still returns netip.Addr{} when the neighbor table lacks a unique resolved entry or cannot be read at advertisement time, so the declared at-advertisement Gap stands verbatim with no speaker link-local substitution and no ND probing. Newly tagged positive unit TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute enforces the added Tested clause on both general and native-rs forwarding rails across unknown, unresolved, ambiguous, and unreadable initial neighbor-table states, asserting initial 16-octet global-only wire output followed by watch-triggered in-place 32-octet global+link-local re-advertisement with zero new source UPDATEs and zero session resets, backed by a verified discrimination record in standards/rfc/discrimination/rfc2545/RFC2545-3-6.json (breaking Peer.runExplicitReadvertisePass). All 5 previously audited positive and negative tags (announce, forward, and FRR interop) are unchanged. Verdict remains partial with zero whole-requirement credit."
       },
       {
         "rid": "RFC2545-3-4",
@@ -25252,7 +25298,7 @@
         "gated": false,
         "text": "If Router X wants to ensure that its neighbors receive the grace- LSAs, it should retransmit the grace-LSAs until they are acknowledged (i.e., perform standard OSPF reliable flooding of the grace-LSAs). (§2.1)",
         "section": "2.1",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC3623-2.1-4",
@@ -26616,7 +26662,7 @@
         "gated": false,
         "text": "An implementation SHOULD use the Overload Bit to signal that it is not ready to accept transit traffic. An implementation SHOULD not set the Overload bit in PseudoNode LSPs that it generates, and Overload bits seen in PseudoNode LSPs SHOULD be ignored. (§4)",
         "section": "4",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC3787-4-2",
@@ -31753,7 +31799,7 @@
           "producer": "internal/component/ike/dataplane/vpp_policy.go::vppPolicyInterface"
         },
         "audit-verdict": "partial",
-        "audit-note": "Re-judged 2026-11-25 by an independent agent after commit 1f82b2727d reworded comments and one t.Errorf diagnostic in TestApplyInstallsInterfaceSPDCatchAllAndGuard and TestReleaseRemovesInterfaceSPDAndGuard (nft to nftables) and comments outside the cited functions in vpp_policy.go, unmatched.go, ipsec_install.go and rfc4301_spd_lifecycle_test.go. RFC 4301 Section 4.4.1: \"Every SPD SHOULD have a nominal, final entry that matches anything that is otherwise unmatched, and discards it.\" Tested: \"a nominal, final entry that matches anything that is otherwise unmatched, and discards it\". Gap: \"Every SPD\". Producer: internal/component/ike/dataplane/vpp_policy.go::vppPolicyInterface. No production logic or test assertion changed: all 8 tagged covers still enforce the final DISCARD entry on the IKE engine's node-wide SPD (if_id 0) and bound XFRM interface SPDs across apply, reload refusal, inbound clear discard, lifecycle writes and release. Gap stands: VPP SPDs (vppPolicyInterface / CatchAllSupported returning ErrNoNodeWideSPD) and OSPFv3 RFC 4552 manual-key entries (defaultDataplaneSource, buildIPsecPolicies) carry no final DISCARD entry. Scoped evidence only; zero whole-requirement credit."
+        "audit-note": "Independent re-judgement 2026-12-06 against RFC 4301 Section 4.4.1 (\"Every SPD SHOULD have a nominal, final entry that matches anything that is otherwise unmatched, and discards it.\"). Tested: \"a nominal, final entry that matches anything that is otherwise unmatched, and discards it\". Gap: \"Every SPD\". Producer: internal/component/ike/dataplane/vpp_policy.go::vppPolicyInterface. Commit 77c8838f90 only repointed header comments to standards/rfc/short/, and commit bc0513724a only expanded the doc comment on interfaceSPDCatchAll documenting the existing interfaceForwardDefault behavior; no production logic or test assertion changed in any of the 8 tagged test units or 9 cited producers. All 8 tagged covers still enforce the final DISCARD entry on the IKE engine's node-wide SPD (if_id 0) and bound XFRM interface SPDs across apply, reload refusal, inbound clear discard, lifecycle ordering and release. Gap stands: VPP SPDs (vppPolicyInterface / CatchAllSupported returning ErrNoNodeWideSPD) and OSPFv3 RFC 4552 manual-key entries (defaultDataplaneSource, buildIPsecPolicies) carry no final DISCARD entry. Scoped evidence only; zero whole-requirement credit."
       },
       {
         "rid": "RFC4301-7-2",
@@ -35793,7 +35839,7 @@
           "reason": "the integrated option-(b) inter-ASBR service path remains unimplemented under the existing no-ASBR-feature scope. Generic VPNv6 origination and cross-peer forwarding exist: internal/component/bgp/message/update_build_vpn.go::buildMPReachVPN encodes the supplied next hop and labels, and internal/component/bgp/reactor/filter_delta_handlers.go::mpReachNextHopHandler retains the received NLRI during a next-hop rewrite. These do not supply an ASBR-local label binding or inter-AS forwarding relationship; internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange does not mirror native VPN routes to the Loc-RIB, and internal/component/sysrib/sysrib.go::processEvent does not turn their native-NLRI publications into FIB entries. The SHALL remains applicable when its IPv6-transport condition holds; this gap is not an exemption or permission to develop ASBR capability."
         },
         "audit-verdict": "unimplemented",
-        "audit-note": "Independent rejudgment on 2026-11-24 against RFC 4659 Section 8 Approach (b) (\"When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address.\"). Stale cause: RIBManager.checkRouteBestChange changed in 903f715033, ecccc95d6b, 04c75f30c3, and 6c1a9bed4e (panic lock safety, route aggregation, unresolved next-hop tracking, Loc-RIB withdrawal ordering). All four cited producer boundaries were re-read at HEAD: UpdateBuilder.buildMPReachVPN encodes supplied next hops and labels via MPNextHopProfile without transport selection or ASBR label allocation; mpReachNextHopHandler validates next-hop width via familyAdmitsNextHopOctets and rewrites next hops while preserving received NLRI without ASBR label swap; RIBManager.checkRouteBestChange still skips Loc-RIB mirroring for non-CIDR families (if !cidr { return }) because Loc-RIB is prefix-keyed and Ze has no VRF plumbing; selectedProjection.prepare still requires a registered IP family and valid unmapped unzoned CIDR prefix. Generic VPNv6 control-plane encoding and forwarding remain distinct from the unimplemented option-(b) inter-ASBR service. No tests tag this row; the {gap} annotation remains accurate (though its prose still names retired sysrib.go::processEvent rather than selectedProjection.prepare). Retain verdict: unimplemented."
+        "audit-note": "Independent re-audit at HEAD against RFC 4659 Section 8 Approach (b): \"When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address.\" Re-read all four cited producer boundaries at HEAD after 6d56cd2247 (rib_bestchange.go) and 3785954002 (projection_path.go carrying PathMTU). RIBManager.checkRouteBestChange still keeps non-CIDR VPN routes out of Loc-RIB (no VRF plumbing), selectedProjection.prepare still requires a registered IP family and valid unmapped unzoned CIDR prefix, and generic VPNv6 encoding/forwarding (buildMPReachVPN, mpReachNextHopHandler) still provides no inter-ASBR option-(b) label binding or inter-AS service. No tests tag this row and the {gap} annotation remains accurate. Verdict remains unimplemented."
       },
       {
         "rid": "RFC4659-3.2.1.1-2",
@@ -41787,8 +41833,8 @@
         "status": "os-gap",
         "annotation": {
           "kind": "lower-layer",
-          "reason": "Go crypto/x509, go:crypto/x509; internal/component/pki/ca.go::LoadOrGenerateRoot issues every subject as a pkix.Name and x509.ParseCertificate accepts no other encoding, so no value Ze writes can make a non-empty subject anything but a distinguished name",
-          "producer": "internal/component/pki/ca.go::LoadOrGenerateRoot"
+          "reason": "Go crypto/x509, go:crypto/x509; internal/component/pki/ca.go::generateRoot issues every subject as a pkix.Name and x509.ParseCertificate accepts no other encoding, so no value Ze writes can make a non-empty subject anything but a distinguished name",
+          "producer": "internal/component/pki/ca.go::generateRoot"
         }
       },
       {
@@ -53329,10 +53375,11 @@
         "gated": true,
         "text": "Responses with the 429 status code MUST NOT be stored by a cache. (§4)",
         "section": "4",
-        "status": "not-built",
+        "status": "ze-proven",
         "annotation": {
-          "kind": "gap",
-          "reason": "the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 4 scopes it to a role, so it is recorded and owes a test; Ze is the origin server of the 429 that internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522 and internal/component/web/cli_view.go::CLIViewTransport.action send, the looking glass answer carries neither Cache-Control nor Expires, the web UI answer carries Cache-Control: no-store from internal/component/web/auth.go::addSecurityHeaders when authentication is on and neither header under --insecure-web, where internal/component/web/auth.go::InsecureMiddleware sets none, and no Ze package is an HTTP cache, which no test shows yet; owned by plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md (AC-27), under which every 429 Ze sends carries Cache-Control: no-store and a tagged test shows it; docs/contributing/rfc-conformance-gates.md"
+          "kind": "single-polarity",
+          "polarity": "positive",
+          "reason": "no Ze package is an HTTP cache, so the origin server's Cache-Control: no-store directive is the one testable side; every Ze 429 carries Cache-Control: no-store — the web UI 429 from internal/component/web/cli_view.go::CLIViewTransport.action via internal/component/web/auth.go::addSecurityHeaders under both AuthMiddlewareWithAudit and InsecureMiddleware (proven by internal/component/web/rfc6585_cli_view_http_test.go), and the looking glass refused-login 429 from internal/component/lg/auth.go::setRateLimitHeaders across secret mode, user Basic Auth, and POST /lg/login (proven by internal/component/lg/rfc6585_auth_test.go)"
         }
       },
       {
@@ -56439,7 +56486,7 @@
         "gated": true,
         "text": "Authentication parameters are name=value pairs, where the name token is matched case-insensitively, and each parameter name MUST only occur once per challenge. (§2.1)",
         "section": "2.1",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC7235-2.2-1",
@@ -56447,7 +56494,12 @@
         "gated": true,
         "text": "For historical reasons, a sender MUST only generate the quoted-string syntax. (§2.2)",
         "section": "2.2",
-        "status": "not-assessed"
+        "status": "ze-proven",
+        "annotation": {
+          "kind": "single-polarity",
+          "polarity": "positive",
+          "reason": "Ze acts as the HTTP challenge sender and always formats the realm parameter using quoted-string syntax with backslash and double-quote escaping (internal/component/telemetry/exporter/server.go::basicAuthChallenge, internal/component/mcp/auth.go::authError.WWWAuthenticate, internal/component/web/auth.go, internal/component/api/rest/auth.go, internal/component/lg/auth.go); RFC 7235 Section 2.2 explicitly allows recipients to accept both token and quoted-string syntax, so there is no rejecting input for a negative test"
+        }
       },
       {
         "rid": "RFC7235-3.1-1",
@@ -56455,10 +56507,11 @@
         "gated": true,
         "text": "The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource. (§3.1)",
         "section": "3.1",
-        "status": "not-built",
+        "status": "ze-proven",
         "annotation": {
-          "kind": "gap",
-          "reason": "the web UI and the REST API answer 401 with no WWW-Authenticate header: internal/component/web/auth.go AuthMiddlewareWithAudit, whose comment reads Unauthenticated: return 401 without WWW-Authenticate header, and LoginHandlerWithAudit, the per-handler http.Error 401 refusals in internal/component/web and cmd/ze/hub/service_web.go, and internal/component/api/rest/auth.go withAuth through writeError; the looking glass (internal/component/lg/auth.go bearerAuth), MCP (internal/component/mcp/streamable_auth.go writeAuthError) and the metrics exporter (internal/component/telemetry/exporter/server.go basicAuthMiddleware) send one; the web and REST fix is owned by plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md (defect 7, AC-23 for the web UI, AC-24 for the REST API)"
+          "kind": "single-polarity",
+          "polarity": "positive",
+          "reason": "Ze acts as the origin server generating 401 responses and every 401 carries a WWW-Authenticate challenge (Basic realm=\"ze web\" on the web UI via internal/component/web/auth.go::AuthMiddlewareWithAudit and challenge401, Bearer realm=\"ze api\" on REST via internal/component/api/rest/auth.go::withAuth, Bearer realm=\"looking glass\" in secret mode and Basic realm=\"looking glass\" in user mode on the looking glass via internal/component/lg/auth.go::writeUnauthorized, Bearer on MCP, Basic on the metrics exporter); no client input exists for an origin server to reject a missing WWW-Authenticate response header"
         }
       },
       {
@@ -61403,14 +61456,6 @@
         "status": "ze-proven"
       },
       {
-        "rid": "RFC7534-3.5-2",
-        "level": "MUST",
-        "gated": true,
-        "text": "There should be no other resource records included in this zone. (§3.5, db.dd-empty)",
-        "section": "3.5",
-        "status": "ze-proven"
-      },
-      {
         "rid": "RFC7534-3.3-1",
         "level": "SHOULD",
         "gated": false,
@@ -61473,6 +61518,14 @@
         "text": "Note that the responses to the queries \"HOSTNAME.AS112.NET IN TXT\" and \"HOSTNAME.AS112.ARPA IN TXT\" should fit within a 512-octet DNS/ UDP datagram: i.e., it should be available over UDP transport without requiring EDNS0 support by the client. (§3.5)",
         "section": "3.5",
         "status": "not-assessed"
+      },
+      {
+        "rid": "RFC7534-3.5-2",
+        "level": "SHOULD NOT",
+        "gated": false,
+        "text": "There should be no other resource records included in this zone. (§3.5, db.dd-empty)",
+        "section": "3.5",
+        "status": "ze-proven"
       },
       {
         "rid": "RFC7534-3.5-3",
@@ -62180,7 +62233,12 @@
         "gated": true,
         "text": "The authentication parameter 'realm' is REQUIRED ([RFC7235], Section 2.2). (§2)",
         "section": "2",
-        "status": "not-assessed"
+        "status": "ze-proven",
+        "annotation": {
+          "kind": "single-polarity",
+          "polarity": "positive",
+          "reason": "Ze's HTTP Basic server (internal/component/telemetry/exporter/server.go::basicAuthMiddleware and basicAuthChallenge) always emits the required realm parameter in every 401 Basic challenge, defaulting empty Realm config to \"ze prometheus\"; no client input exists on the server side to reject a missing realm parameter"
+        }
       },
       {
         "rid": "RFC7617-2-3",
@@ -62188,7 +62246,7 @@
         "gated": true,
         "text": "unknown parameters MUST be ignored by recipients (§2)",
         "section": "2",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC7617-2-4",
@@ -62196,11 +62254,7 @@
         "gated": true,
         "text": "The user-id and password MUST NOT contain any control characters (see \"CTL\" in Appendix B.1 of [RFC5234]). (§2)",
         "section": "2",
-        "status": "not-built",
-        "annotation": {
-          "kind": "gap",
-          "reason": "no Ze client refuses a control character in the user-id or password: the archive uploader takes them from URL userinfo and Go's net/http sends what it is given; plan/release/fixes/spec-config-archive-location-credentials.md"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "RFC7617-2-5",
@@ -62208,11 +62262,7 @@
         "gated": true,
         "text": "Furthermore, a user-id containing a colon character is invalid, as the first colon in a user-pass string separates user-id and password from one another; text after the first colon is part of the password. (§2)",
         "section": "2",
-        "status": "not-built",
-        "annotation": {
-          "kind": "gap",
-          "reason": "no Ze client refuses a user-id that holds a colon; plan/release/fixes/spec-config-archive-location-credentials.md"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "RFC7617-2.1-1",
@@ -62220,7 +62270,7 @@
         "gated": true,
         "text": "For the user-id, recipients MUST support all characters defined in the \"UsernameCasePreserved\" profile defined in Section 3.3 of [RFC7613], with the exception of the colon (\":\") character. (§2.1)",
         "section": "2.1",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC7617-2.1-2",
@@ -62228,7 +62278,7 @@
         "gated": true,
         "text": "For the password, recipients MUST support all characters defined in the \"OpaqueString\" profile defined in Section 4.2 of [RFC7613]. (§2.1)",
         "section": "2.1",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC7617-2.2-1",
@@ -63069,7 +63119,7 @@
           "producer": "internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.WriteTo"
         },
         "audit-verdict": "partial",
-        "audit-note": "Re-judged 2026-11-25 against RFC 7752 Section 3.4, RFC 9552 Section 5.5, and RFC 4760 Section 3. Row carries {partial} with Tested \"MUST be encoded\" and Gap \"as described in [RFC4760]\"; Producer internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.WriteTo (with registered SAFI 71 4/16/32 and SAFI 72 12/24/48 NextHopProfile in NextHopProfile.WriteNextHops / DecodeNextHops and buildMPReachPlugin). Positive and negative tagged codec tests (TestRFC7752BGPLSNextHopFollowsRFC4760, TestRFC9552BGPLSNextHopFramingPositive, TestRFC9552BGPLSNextHopFramingRejectsInvalidLengths) verify SAFI 71 4/16/32 and SAFI 72 12/24/48 encoding, zero-RD framing, reserved octet, round-trip address decoding, and rejection of invalid widths including 40-octet single-RD pairs, all with current observed discrimination records. Daemon framing (test/plugin/bgpls-vpn-next-hop-framing.ci), live ExaBGP 6.0.0 single-address acceptance (test/plugin/bgpls-vpn-exabgp-single.ci), and MUP mapped16 preservation (TestMUPMappedNextHopPreserved) pass. Honest partial verdict (zero whole-requirement credit): live routing-peer acceptance of the 48-octet SAFI 72 paired form remains unverified."
+        "audit-note": "Independent re-judgement 2026-12-06 against RFC 7752 Section 3.4 (\"The next-hop address MUST be encoded as described in [RFC4760].\"). Tested: \"MUST be encoded\". Gap: \"as described in [RFC4760]\". Producer: internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.WriteTo (with registered SAFI 71 4/16/32 and SAFI 72 12/24/48 NextHopProfile in NextHopProfile.WriteNextHops / DecodeNextHops and buildMPReachPlugin). Commit e43df4af58 updated the pinned ExaBGP 6.0.0 commit hash in the {partial} reason from 3790c532eb to dd95677b7e (an idle-wait fix with no BGP-LS decoding change), and commit 77c8838f90 only repointed header comments to standards/rfc/short/. All three tagged codec tests (TestRFC9552BGPLSNextHopFramingPositive, TestRFC9552BGPLSNextHopFramingRejectsInvalidLengths, TestRFC7752BGPLSNextHopFollowsRFC4760) and all four cited producers are unchanged in logic and enforce SAFI 71 4/16/32 and SAFI 72 12/24/48 per-address zero-RD encoding, decoding, and rejection of invalid widths including 40-octet single-RD pairs. Honest partial verdict stands (zero whole-requirement credit): live routing-peer acceptance of the 48-octet paired SAFI 72 form remains unverified (ExaBGP dd95677b7e accepts only 12/24)."
       },
       {
         "rid": "RFC7752-6.2.2-1",
@@ -64573,12 +64623,7 @@
         "gated": true,
         "text": "(Note that the requirement in [RFC6891] to reserve space for the OPT record could mean that the Answer section of the response will be truncated and fall back to TCP indicated accordingly.) If an ECS option was not included in a query, one MUST NOT be included in the response even if the server is providing a Tailored Response -- presumably based on the address from which it received the query. (§7.2.1)",
         "section": "7.2.1",
-        "status": "ze-proven",
-        "annotation": {
-          "kind": "single-polarity",
-          "polarity": "positive",
-          "reason": "geodns emits no ECS option in any response (internal/plugins/geodns/server.go:168), so the complementary state (an ECS option present when the query carried none) cannot be constructed; the positive case, an ECS-less query that still yields a tailored answer producing an ECS-less response, is pinned in internal/plugins/geodns/rfc7871_server_test.go"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "RFC7871-7.2.1-8",
@@ -64730,12 +64775,7 @@
         "gated": true,
         "text": "Note again that a query MUST NOT be refused solely because it provides 0 address bits. (§7.5)",
         "section": "7.5",
-        "status": "ze-proven",
-        "annotation": {
-          "kind": "single-polarity",
-          "polarity": "positive",
-          "reason": "geodns refuses only when disabled and never on ECS content (internal/plugins/geodns/server.go:236), so a query carrying 0 address bits is answered, not refused; the refuse-for-0-bits case is unreachable and internal/plugins/geodns/rfc7871_server_test.go pins the positive"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "RFC7871-9-1",
@@ -64767,7 +64807,16 @@
         "gated": true,
         "text": "To counter this, the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. Intermediate Nameservers processing a response MUST verify that these match (§11.2)",
         "section": "11.2",
-        "status": "ze-proven"
+        "status": "not-built",
+        "annotation": {
+          "kind": "partial",
+          "reason": "tested \"the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query.\"; gap \"Intermediate Nameservers processing a response MUST verify that these match\"; internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT without ECS, so the forwarder performs no ECS response verification. This is owed with post-release resolver-side ECS.",
+          "tested": "the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query.",
+          "gap": "Intermediate Nameservers processing a response MUST verify that these match",
+          "producer": "internal/plugins/dnsresolver/forward.go::upstreamQuery"
+        },
+        "audit-verdict": "partial",
+        "audit-note": "Tested: the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. The authoritative tests check these values in decoded replies for distinct IPv4 and IPv6 queries and check that SCOPE comes from the response even though the other three fields match. Gap: Intermediate Nameservers processing a response MUST verify that these match. internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT with no ECS option, so the forwarding resolver performs no corresponding ECS response verification."
       },
       {
         "rid": "RFC7871-11.3-4",
@@ -66313,7 +66362,7 @@
           "reason": "LoadConfig (the \u003ccopy-config\u003e window), the web editor commit (internal/component/cli/editor_commit.go validateStagedTree, through config/cli.ValidateContent) and the SSH editor commit (internal/component/cli/validator.go sectionErrors) all run ValidateCustomSections, which refuses a type or ze:validate violation in the sections validatedSections lists, a missing mandatory leaf in every top-level section present in the config, and, through the whole-tree reference walk (Validator.ValidateReferences, the SSH editor commit included for the bgp section), a leafref or instance-identifier naming no instance, but none of them evaluates when, unique or choice exclusivity, and Ze's modules declare unique (ze-iface-conf), so the end of the operation does not enforce these constraints; plan/release/fixes/spec-config-yang-when-unique-choice.md"
         },
         "audit-verdict": "unimplemented",
-        "audit-note": "RFC 7950 Section 8.3.3 requires enforcing all validation constraints at the end of a running or startup datastore edit or copy. LoadConfig runs the refusal walk, validateStagedTree invokes injected pre-commit validation, and sectionErrors invokes ValidateCustomSections on a pruned clone. Its compiled-schema helper still checks registered validation, mandatory leaves and whole-tree references. It does not add validation of when, unique or choice exclusivity. The shipped interface schema declares unique mac/address, which the schema converter carries but this walk does not enforce. The end-of-operation gap still stands under spec-config-yang-when-unique-choice."
+        "audit-note": "Independent re-judgment against RFC 7950 Section 8.3.3 (\"If the datastore is \"running\" or \"startup\", these constraints MUST be enforced at the end of the \u003cedit-config\u003e or \u003ccopy-config\u003e operation.\"). Re-read standards/rfc/full/rfc7950.txt Section 8.3.3, internal/component/cli/validator.go::sectionErrors, and internal/component/config/validate_sections.go::ValidateCustomSections and validateCustomSectionsSchema. Recent diffs in validator.go and validate_sections.go cover pruned activeConfig/candidateKeys addressing, coded GNMI/LG errors, and secret redaction only. None of LoadConfig, validateStagedTree, sectionErrors, or ValidateCustomSections evaluates YANG when, unique, or choice exclusivity constraints, while shipped modules declare unique. The gap under plan/release/fixes/spec-config-yang-when-unique-choice.md stands. All five guard keys retained. Verdict unchanged: unimplemented."
       },
       {
         "rid": "RFC7950-9.1-1",
@@ -66534,7 +66583,7 @@
           "reason": "no repository check reads the namespace or the revision history of the embedded modules; plan/post-release/engineering/spec-config-yang-authoring-checks.md"
         },
         "audit-verdict": "unimplemented",
-        "audit-note": "The rule governs ordering across revisions of published YANG modules. The built-in generator compiles one current source snapshot. It preserves that snapshot's declaration order and does not compare it to previous revisions, so a reordered revision can still build. The authoring-checks spec continues to carry the gap."
+        "audit-note": "Independent re-judgment against RFC 7950 Section 11 (\"In statements that have any data definition statements as substatements, those data definition substatements MUST NOT be reordered.\"). Re-read standards/rfc/full/rfc7950.txt Section 11 and recent diffs in internal/le/yang/glue/compiled.go::compileFiles and compiled_manifest.go::CheckDaemonYANGInputs. Recent changes pass participantTargets to CompileWithBusParticipants and validate checkoutGeneratorManifestFormat; neither compares data definition statement ordering against prior published revisions. The gap under plan/post-release/engineering/spec-config-yang-authoring-checks.md stands. Both guard keys retained. Verdict unchanged: unimplemented."
       },
       {
         "rid": "RFC7950-7.2.2-1",
@@ -69012,9 +69061,65 @@
         "rid": "RFC8326-x-1",
         "level": "SHOULD",
         "gated": false,
-        "text": "The LOCAL_PREF value SHOULD be lower than any of the alternative paths. The RECOMMENDED value is 0. (§4)",
+        "text": "The LOCAL_PREF value SHOULD be lower than any of the alternative paths. (§4)",
         "section": "4",
+        "status": "not-built",
+        "annotation": {
+          "kind": "gap",
+          "reason": "owner-approved deviation (Q-10, 2026-10-13): egress LOCAL_PREF 0 is set on every tagged iBGP copy (internal/component/bgp/drainverdict/verdict.go::judgeMatrix), while Ze's own Loc-RIB keeps the path's LOCAL_PREF instead of applying Section 4.2's inbound policy (not counted conformant); Section 4.1 receiver inbound LOCAL_PREF on received GRACEFUL_SHUTDOWN is also unimplemented (Q-4 (a))"
+        }
+      },
+      {
+        "rid": "RFC8326-4-1",
+        "level": "RECOMMENDED",
+        "gated": false,
+        "text": "The RECOMMENDED value is 0. (§4)",
+        "section": "4",
+        "status": "not-built",
+        "annotation": {
+          "kind": "gap",
+          "reason": "sender sets LOCAL_PREF 0 on every tagged iBGP copy (internal/component/bgp/drainverdict/verdict.go::judgeMatrix); Section 4.1 receiver inbound LOCAL_PREF 0 on received GRACEFUL_SHUTDOWN is unimplemented (Q-4 (a))"
+        }
+      },
+      {
+        "rid": "RFC8326-4.3-1",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "BGP Implementers SHOULD provide configuration knobs that utilize the GRACEFUL_SHUTDOWN community to inform BGP neighbors in preparation for an impending neighbor shutdown. (§4.3)",
+        "section": "4.3",
+        "status": "ze-proven"
+      },
+      {
+        "rid": "RFC8326-6-1",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "If this behavior is not tolerated by the ISP, it SHOULD monitor the use of the graceful shutdown community. (§6)",
+        "section": "6",
+        "status": "not-owed",
+        "annotation": {
+          "kind": "not-applicable",
+          "reason": "\"If this behavior is not tolerated by the ISP, it SHOULD monitor the use of the graceful shutdown community.\"; binds an operator; monitoring a peer's operational use of the graceful shutdown community is an ISP policy and operations responsibility rather than a protocol speaker requirement"
+        }
+      },
+      {
+        "rid": "RFC8326-C.2.1-1",
+        "level": "MAY",
+        "gated": false,
+        "text": "A BGP speaker implementation MAY avoid such losses by ensuring that third-party NEXT_HOPs are resolved before installing paths using these NEXT_HOPs in the RIB. (§C.2.1)",
+        "section": "C.2.1",
         "status": "not-assessed"
+      },
+      {
+        "rid": "RFC8326-C.2.1-2",
+        "level": "MAY",
+        "gated": false,
+        "text": "Alternatively, the operator (script) MAY ping third-party NEXT_HOPs that are expected to be used prior to establishing the session. (§C.2.1)",
+        "section": "C.2.1",
+        "status": "not-owed",
+        "annotation": {
+          "kind": "not-applicable",
+          "reason": "\"Alternatively, the operator (script) MAY ping third-party NEXT_HOPs that are expected to be used prior to establishing the session.\"; binds an operator; pre-pinging third-party NEXT_HOPs prior to session establishment is an operator maintenance script action rather than protocol speaker behavior"
+        }
       }
     ],
     "rfc8362": [
@@ -70056,12 +70161,7 @@
         "gated": true,
         "text": "The response text must comply with the JSON syntax specification JSend, which is briefly explained in Appendix A. (§2.3)",
         "section": "2.3",
-        "status": "ze-proven",
-        "annotation": {
-          "kind": "single-polarity",
-          "polarity": "positive",
-          "reason": "this is a server output-format invariant whose only emitters (writeRFC8522Success, writeRFC8522Fail, writeRFC8522Error in internal/component/lg/handler_rfc8522.go and the 401 branch in auth.go) always write JSend JSON with Content-Type application/json; there is no non-JSend branch to trigger negatively"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "RFC8522-2.3-2",
@@ -70069,12 +70169,7 @@
         "gated": true,
         "text": "Consequently, every response must contain a \"status\" field of either \"success\", \"fail\", or \"error\" as explained in the following sections. (§2.3)",
         "section": "2.3",
-        "status": "ze-proven",
-        "annotation": {
-          "kind": "single-polarity",
-          "polarity": "positive",
-          "reason": "all RFC 8522 emitters set status from the closed three-value set (\"success\", \"fail\", \"error\") with no code path that omits or alters status"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "RFC8522-2.3.1-1",
@@ -70120,7 +70215,7 @@
         "annotation": {
           "kind": "single-polarity",
           "polarity": "positive",
-          "reason": "rfc8522BaseData (internal/component/lg/handler_rfc8522.go) always computes runtime from time.Since(start).Seconds() with no input that omits it; positive verifies real elapsed wallclock duration on a 15ms delayed command"
+          "reason": "rfc8522BaseData (internal/component/lg/handler_rfc8522.go) always computes runtime from now.Sub(start).Seconds() rounded to milliseconds with no input that omits it; positive verifies data.runtime is bounded between its lower bound and the measured request duration plus 1ms on delayed and timed-out commands"
         }
       },
       {
@@ -70206,16 +70301,7 @@
         "gated": false,
         "text": "The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router. (§2.3.3)",
         "section": "2.3.3",
-        "status": "not-built",
-        "annotation": {
-          "kind": "partial",
-          "reason": "tested \"500 in case of a server-side error, or 502 for errors occurring on the target router\"; gap \"400 in case of a client-side error\"; on the assessed default path, with no looking-glass token configured, internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522 answers a client over the per-IP request rate (rfc8522RateLimiter.allow) with HTTP 429 in the JSend error envelope and sets no Retry-After header, where this clause would have 400. The limiter runs in every mode and is the abuse mitigation of RFC8522-6.1-1, answered with 429 Too Many Requests, as docs/guide/looking-glass.md documents and TestRFC8522RateLimiting asserts, rather than the 400 this clause names; every other client-side error the handler refuses (no TLS, an Upgrade header, a method other than GET, a bad query, an unknown path or command) answers 400. The 429 on the default path is a gap plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md owns: this spec changes it to 400. Today a configured token, which an operator selects, makes internal/component/lg/auth.go bearerAuth answer a missing or refused credential with 401 in the JSend envelope and a Bearer challenge. plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md (Data Flow, RFC 8522 status codes) proposes, as its open choice C-3, the operator-selected departure: in auth-mode token and user the API under /.well-known/looking-glass/v1/ answers 401 with its challenge, 403 for an RBAC denial and 429 with Retry-After for the refused-login limit, all in the JSend envelope, because rfc/short/rfc7235.md RFC7235-2.1-2 (a SHOULD that RFC 9110 Section 11.4 keeps word for word) asks that a request for a protected resource that omits credentials or carries refused ones be answered 401 with a challenge, and a client must tell the three causes apart. In those modes two SHOULDs therefore pull against each other: this clause names 400 for a client-side error, RFC7235-2.1-2 names 401 for a missing or refused credential, and C-3 decides which of the two gives way; auth-mode open adds none of them. Those modes are explicitly selected extensions outside the assessed default",
-          "tested": "500 in case of a server-side error, or 502 for errors occurring on the target router",
-          "gap": "400 in case of a client-side error",
-          "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522"
-        },
-        "audit-verdict": "partial",
-        "audit-note": "Re-judged against the rewritten requirement Reason, which now cites rfc/short/rfc7235.md RFC7235-2.1-2 and C-3; the unit change (only the ListenAddrs literal type of authSrv) moves no assertion. Tested \"500 in case of a server-side error, or 502 for errors occurring on the target router\": TestRFC8522JSendEnvelopeAndTiming asserts exactly 500 from writeRFC8522JSON's marshal-failure fallback (called directly; it is the only 500 in handler_rfc8522.go and no request reaches a marshal failure) and exactly 502 from a non-context dispatch error through handleRFC8522 and writeRFC8522EngineFailure, kept apart from the 504 timeout branch; the negative asserts 200 on success. Gap \"400 in case of a client-side error\": Producer internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522 answers a client over the per-IP rate (rfc8522RateLimiter.allow, built in every mode by NewLGServer, default 60 per minute) with writeRFC8522Error(StatusTooManyRequests), 429 in the JSend envelope with no Retry-After, on the default no-token path; every other client error the handler and its sub-handlers refuse answers 400. A configured token adds 401 with a Bearer challenge from auth.go bearerAuth. Re-read at source, the Reason holds: RFC7235-2.1-2 is a SHOULD naming 401 for omitted or refused credentials; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md owns the default-path 429 (AC-25 makes it 400, spec status design) and C-3 covers only the token and user mode statuses. The positive tag's claim 'client errors return HTTP 400' is wider than its body, which asserts 400 for one invalid ping host, and false for the rate-limit refusal; the claim sits outside the Tested scope and the spec plans its correction (TestRFC8522JSendEnvelopeAndTiming, claim corrected, under AC-25). Verdict stays partial."
+        "status": "ze-proven"
       },
       {
         "rid": "RFC8522-2.3.3-4",
@@ -74003,7 +74089,7 @@
           "reason": "opaque attribute receipt is not family-conditioned interpretation of the Prefix-SID sub-TLV; the absent attribute-driven consumer is owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md"
         },
         "audit-verdict": "unimplemented",
-        "audit-note": "Independent re-judgment against RFC 9012 Section 3.7 (\"If included in a BGP UPDATE for any other address family, it MUST be ignored.\"). Re-read rfc/full/rfc9012.txt Section 3.7 and internal/component/bgp/plugins/rib/rib_bestchange.go at HEAD and diff since 581613edc5, plus searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/ for any attribute-23 consumer. checkRouteBestChange changed only for CIDR aggregate recomputation, bestPeer owner-keyed interner, and learned-vs-local candidate partitioning. No consumer interprets attribute 23 or its Prefix-SID sub-TLV (type 11) by address family, so opaque receipt still does not satisfy this requirement and the declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. All three guard keys retained. Verdict unchanged: unimplemented."
+        "audit-note": "Independent re-judgment against RFC 9012 Section 3.7 (\"If included in a BGP UPDATE for any other address family, it MUST be ignored.\"). Re-read standards/rfc/full/rfc9012.txt Section 3.7, standards/rfc/short/rfc9012.md, and internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange; searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/ for any attribute-23 consumer. Recent diffs in rib_bestchange.go, session_tunnel_encap.go, and tunnel_encap.go cover doctor error codes, replay ordering locks (bestChangeEmitMu), partial flag handling, and header comment paths only. No consumer interprets attribute 23 or its Prefix-SID sub-TLV (type 11) by address family, so the declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. All three guard keys retained. Verdict unchanged: unimplemented."
       },
       {
         "rid": "RFC9012-3.7-3",
@@ -74077,7 +74163,7 @@
           "reason": "the two received opaque values can disagree even without a decoder; ParseTunnelEncap/SubTLVs and extended-community byte preservation do not implement MAC precedence. The absent consumer is owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md"
         },
         "audit-verdict": "unimplemented",
-        "audit-note": "Independent re-judgment against RFC 9012 Section 4.2 (\"In case of such a conflict, the information in the Router's MAC Extended Community MUST be used.\"). Re-read rfc/full/rfc9012.txt Section 4.2 and internal/component/bgp/plugins/rib/rib_bestchange.go at HEAD and diff since 581613edc5. checkRouteBestChange changed only for CIDR aggregate recomputation, bestPeer owner-keyed interner, and learned-vs-local candidate partitioning; scoped search across fib/, sysrib/, and rib/ confirms no attribute-23 encapsulation consumer exists to compare VXLAN/NVGRE Encapsulation sub-TLV MAC against Router's MAC Extended Community. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Both guard keys retained. Verdict unchanged: unimplemented."
+        "audit-note": "Independent re-judgment against RFC 9012 Section 4.2 (\"In case of such a conflict, the information in the Router's MAC Extended Community MUST be used.\"). Re-read standards/rfc/full/rfc9012.txt Section 4.2, standards/rfc/short/rfc9012.md, and internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange; searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/. Recent diffs in rib_bestchange.go and tunnel_encap.go add no attribute-23 encapsulation consumer to resolve conflicts between VXLAN/NVGRE Encapsulation sub-TLV MAC and Router's MAC Extended Community. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Both guard keys retained. Verdict unchanged: unimplemented."
       },
       {
         "rid": "RFC9012-4.3-1",
@@ -74384,7 +74470,7 @@
           "reason": "no attribute-driven encapsulation consumer applies the type-specific disregard rule; signaling acceptance and unchanged propagation do not prove it. Owner: plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md; owner ruling 2026-10-08: retain opaque carry/non-malformed tests under RFC9012-13-18/-19 and existing RFC9830 identities; the absent attribute-driven consumer remains owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md."
         },
         "audit-verdict": "unimplemented",
-        "audit-note": "Independent re-judgment against RFC 9012 Section 13 (\"Sub-TLVs of this sort MUST be disregarded.\" followed by \"That is, they MUST NOT affect the creation of the encapsulation header.\"). Re-read rfc/full/rfc9012.txt Section 13 and internal/component/bgp/plugins/rib/rib_bestchange.go at HEAD and diff since 581613edc5. checkRouteBestChange changed only for CIDR aggregate recomputation, bestPeer owner-keyed interner, and learned-vs-local candidate partitioning; scoped search across fib/, sysrib/, and rib/ confirms no attribute-23 encapsulation header consumer exists. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Guard key retained. Verdict unchanged: unimplemented."
+        "audit-note": "Independent re-judgment against RFC 9012 Section 13 (\"Sub-TLVs of this sort MUST be disregarded.\" / \"That is, they MUST NOT affect the creation of the encapsulation header.\"). Re-read standards/rfc/full/rfc9012.txt Section 13, standards/rfc/short/rfc9012.md, and internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange; searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/. Recent diffs in rib_bestchange.go add no attribute-23 encapsulation header consumer. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Guard key retained. Verdict unchanged: unimplemented."
       },
       {
         "rid": "RFC9012-13-17",
@@ -75210,7 +75296,7 @@
           "producer": "internal/component/bgp/plugins/epe/epe_config.go::ParseConfig"
         },
         "audit-verdict": "partial",
-        "audit-note": "Independent EPEReconcileNow judgment against RFC9086 Section 7 and owner R3. Tested: \"The operator MUST be provided with the options of configuring, enabling, and disabling the advertisement of each of the PeerNode SID,\". Gap: \"PeerAdj SID, and PeerSet SID as well as control of which information is advertised to which internal or external peer.\" TestRFC9086NativeConfigurationEnableDisable parses PeerNode configuration, asserts label 16007 and exact PeerNode TLV bytes, then removes configuration and requires both collector withdrawals and label removal while the session stays up. The registered producer/exporter path connects these controls to native advertisements. internal/component/bgp/plugins/epe/epe_config.go::ParseConfig provides only PeerNode assignments. internal/component/bgp/plugins/ls_export/export_config.go::parseExportConfig exposes no per-recipient EPE control, and exporter reconciliation supplies the same desired topology to attached collectors. Existing publishLocked breaks establish producer reachability for both retained claims, not complete Section 7 conformance. The complete sentence remains unmet; no absent PeerAdj, PeerSet, or per-recipient capability is implemented by this correction."
+        "audit-note": "Independent re-judgment against RFC 9086 Section 7 (\"The operator MUST be provided with the options of configuring, enabling, and disabling the advertisement of each of the PeerNode SID, PeerAdj SID, and PeerSet SID as well as control of which information is advertised to which internal or external peer.\"). Tested: \"The operator MUST be provided with the options of configuring, enabling, and disabling the advertisement of each of the PeerNode SID,\". Gap: \"PeerAdj SID, and PeerSet SID as well as control of which information is advertised to which internal or external peer.\". Re-read standards/rfc/full/rfc9086.txt Section 7, internal/component/bgp/plugins/epe/epe_config.go::ParseConfig, internal/component/bgp/plugins/ls_export/export_config.go::parseExportConfig, and internal/component/bgp/plugins/ls_export/rfc9086_epe_test.go::TestRFC9086NativeConfigurationEnableDisable. Recent changes nested config roots under bgp/epe and bgp/link-state-export (commit 5d8218aa09) and updated header comment paths. TestRFC9086NativeConfigurationEnableDisable still parses nested bgp/epe PeerNode config, verifies forwarding label 16007 and exact PeerNode TLV 1101 bytes on enable, and verifies bus label removal and collector withdrawals on disable while the session stays up. ParseConfig still supports PeerNode assignments only, and parseExportConfig still exposes no per-recipient EPE controls. Both producer guard keys retained. Verdict unchanged: partial."
       },
       {
         "rid": "RFC9086-7-2",
@@ -75224,7 +75310,7 @@
           "reason": "R3 split of the operator-control sentence; native bgp-epe implements only PeerNode assignment, not PeerAdj/PeerSet advertisement options or per-recipient information controls (internal/component/bgp/plugins/epe/epe_config.go ParseConfig; internal/component/bgp/plugins/ls_export/export_config.go parseExportConfig)."
         },
         "audit-verdict": "unimplemented",
-        "audit-note": "Independent EPEReconcileNow first judgment against the complete RFC9086 Section 7 operator-control sentence and owner R3. The retained split-gap clause requires PeerAdj SID and PeerSet SID advertisement controls and selection of information for each internal or external recipient. internal/component/bgp/plugins/epe/epe_config.go::ParseConfig accepts PeerNode assignments only; it has no PeerAdj or PeerSet assignment. internal/component/bgp/plugins/ls_export/export_config.go::parseExportConfig configures exporter enablement and domain mappings, not per-recipient EPE information controls. The exporter supplies the same desired topology to its attached collectors. These absent capabilities remain disclosed in Support remaining and the gap annotation. Existing PeerNode enable/disable tests prove none of this absent scope; recording it does not authorize implementation or imply another distinct RFC sentence."
+        "audit-note": "Independent re-judgment against RFC 9086 Section 7 split-gap clause (\"PeerAdj SID, and PeerSet SID as well as control of which information is advertised to which internal or external peer.\"). Re-read standards/rfc/full/rfc9086.txt Section 7, internal/component/bgp/plugins/epe/epe_config.go::ParseConfig, and internal/component/bgp/plugins/ls_export/export_config.go::parseExportConfig. Recent changes only nested config roots under bgp/epe and bgp/link-state-export and updated header comment paths. ParseConfig still accepts PeerNode assignments only (no PeerAdj or PeerSet SID options), and parseExportConfig still configures exporter enablement and domain mappings only (no per-recipient EPE controls). Both producer guard keys retained. Verdict unchanged: unimplemented."
       },
       {
         "rid": "RFC9086-5-7",
@@ -79528,7 +79614,7 @@
           "producer": "internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.WriteTo"
         },
         "audit-verdict": "partial",
-        "audit-note": "Re-judged 2026-11-25 against RFC 9552 Section 5.5 and RFC 4760 Section 3. Row carries {partial} with Tested \"MUST be encoded\" and Gap \"as described in [RFC4760]\"; Producer internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.WriteTo (with registered SAFI 71 4/16/32 and SAFI 72 12/24/48 NextHopProfile in NextHopProfile.WriteNextHops / DecodeNextHops and buildMPReachPlugin). Positive and negative tagged codec tests (TestRFC7752BGPLSNextHopFollowsRFC4760, TestRFC9552BGPLSNextHopFramingPositive, TestRFC9552BGPLSNextHopFramingRejectsInvalidLengths) verify SAFI 71 4/16/32 and SAFI 72 12/24/48 encoding, zero-RD framing, reserved octet, round-trip address decoding, and rejection of invalid widths including 40-octet single-RD pairs, all with current observed discrimination records. Daemon framing (test/plugin/bgpls-vpn-next-hop-framing.ci), live ExaBGP 6.0.0 single-address acceptance (test/plugin/bgpls-vpn-exabgp-single.ci), and MUP mapped16 preservation (TestMUPMappedNextHopPreserved) pass. Honest partial verdict (zero whole-requirement credit): live routing-peer acceptance of the 48-octet SAFI 72 paired form remains unverified."
+        "audit-note": "Independent re-judgment against RFC 9552 Section 5.5 (\"The next-hop address MUST be encoded as described in [RFC4760].\"). Re-read standards/rfc/full/rfc9552.txt Section 5.5, standards/rfc/short/rfc9552.md, and all tagged codec tests (TestRFC7752BGPLSNextHopFollowsRFC4760, TestRFC9552BGPLSNextHopFramingPositive, TestRFC9552BGPLSNextHopFramingRejectsInvalidLengths). Row carries {partial} with Tested \"MUST be encoded\" and Gap \"as described in [RFC4760]\"; Producer internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.WriteTo (with NextHopProfile.WriteNextHops, NextHopProfile.DecodeNextHops, and buildMPReachPlugin). The requirement row changed only to update the pinned ExaBGP 6.0.0 commit in Reason from 3790c532eb to dd95677b7e (idle-loop fix with BGP-LS decoding unchanged, still accepting 12/24 only); tagged test bodies and producer implementations are unchanged aside from header comment paths. Positive and negative tests still verify SAFI 71 (4/16/32) and SAFI 72 (12/24/48 per-address zero-RD) encoding/decoding and rejection of invalid widths including 40-octet single-RD pairs. Live routing-peer acceptance of the 48-octet SAFI 72 paired form remains unverified, so the honest partial verdict stands with zero whole-requirement credit. All four producer guard keys retained."
       },
       {
         "rid": "RFC9552-5.3-1",
@@ -84856,122 +84942,6 @@
   },
   "relations": [
     {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-3",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-4",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-5",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-17",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-18",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-19",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-20",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-23",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "rfc6585",
-      "rid": "RFC6585-4-1",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "rfc7235",
-      "rid": "RFC7235-3.1-1",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "rfc8522",
-      "rid": "RFC8522-2.3.3-3",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md"
-    },
-    {
-      "spec": "bgp-refresh-reapplies-export-policy",
-      "stem": "rfc2918",
-      "kind": "declared-rfc",
-      "source": "plan/release/fixes/spec-bgp-refresh-reapplies-export-policy.md"
-    },
-    {
-      "spec": "bmp-locrib-dump-end-of-rib-before-routes",
-      "stem": "rfc7854",
-      "kind": "declared-rfc",
-      "source": "plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md"
-    },
-    {
-      "spec": "single-owner-lifecycle-3-bgp-plugins",
-      "stem": "rfc4724",
-      "rid": "RFC4724-4.2-3",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-single-owner-lifecycle-3-bgp-plugins.md"
-    },
-    {
-      "spec": "bgp-export-policy-reload-readvertise",
-      "stem": "rfc4271",
-      "kind": "declared-rfc",
-      "source": "plan/release/fixes/spec-bgp-export-policy-reload-readvertise.md"
-    },
-    {
-      "spec": "bgp-ls-receiver-accept-and-limit-controls",
-      "stem": "rfc9552",
-      "rid": "RFC9552-8.2.3-1",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-bgp-ls-receiver-accept-and-limit-controls.md"
-    },
-    {
-      "spec": "bgp-ls-receiver-accept-and-limit-controls",
-      "stem": "rfc9552",
-      "rid": "RFC9552-8.2.3-3",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-bgp-ls-receiver-accept-and-limit-controls.md"
-    },
-    {
       "spec": "bmp-late-attach-and-forked",
       "stem": "rfc7854",
       "rid": "RFC7854-x-16",
@@ -85287,6 +85257,34 @@
       "source": "plan/post-release/features/spec-tacacs-chap-mschap-login.md"
     },
     {
+      "spec": "bgp-ls-receiver-accept-and-limit-controls",
+      "stem": "rfc9552",
+      "rid": "RFC9552-8.2.3-1",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-bgp-ls-receiver-accept-and-limit-controls.md"
+    },
+    {
+      "spec": "bgp-ls-receiver-accept-and-limit-controls",
+      "stem": "rfc9552",
+      "rid": "RFC9552-8.2.3-3",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-bgp-ls-receiver-accept-and-limit-controls.md"
+    },
+    {
+      "spec": "l2tp-ipv6-subscriber",
+      "stem": "rfc5072",
+      "rid": "RFC5072-2-2",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-l2tp-ipv6-subscriber.md"
+    },
+    {
+      "spec": "l2tp-ipv6-subscriber",
+      "stem": "rfc5072",
+      "rid": "RFC5072-4.1-8",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-l2tp-ipv6-subscriber.md"
+    },
+    {
       "spec": "rsvp-refresh-timing",
       "stem": "rfc2205",
       "rid": "RFC2205-2-5",
@@ -85549,6 +85547,27 @@
       "spec": "dns-resolver-dnssec-validation",
       "stem": "rfc2181",
       "rid": "RFC2181-5.4.1-8",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-dns-resolver-dnssec-validation.md"
+    },
+    {
+      "spec": "dns-resolver-dnssec-validation",
+      "stem": "rfc2308",
+      "rid": "RFC2308-5-2",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-dns-resolver-dnssec-validation.md"
+    },
+    {
+      "spec": "dns-resolver-dnssec-validation",
+      "stem": "rfc2308",
+      "rid": "RFC2308-5-3",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-dns-resolver-dnssec-validation.md"
+    },
+    {
+      "spec": "dns-resolver-dnssec-validation",
+      "stem": "rfc2308",
+      "rid": "RFC2308-6-2",
       "kind": "declared-requirement",
       "source": "plan/post-release/features/spec-dns-resolver-dnssec-validation.md"
     },
@@ -86134,36 +86153,12 @@
       "source": "plan/proposals/spec-bgp-mrai-pacing.md"
     },
     {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-3",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
-      "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
-    },
-    {
       "spec": "mgmt-mtls-client-certificate",
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-3",
       "kind": "summary-gap-citation",
       "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/post-release/features/spec-mgmt-mtls-client-certificate.md; this citation does not establish sole implementation ownership."
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-4",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
-      "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-5",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
-      "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
       "spec": "mgmt-mtls-client-certificate",
@@ -86196,46 +86191,6 @@
       "kind": "summary-gap-citation",
       "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/post-release/features/spec-mgmt-mtls-client-certificate.md; this citation does not establish sole implementation ownership."
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-17",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
-      "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-18",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
-      "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-19",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
-      "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-20",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
-      "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "openconfig-gnmi-authentication",
-      "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-23",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
-      "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
       "spec": "tftp-server-uploads",
@@ -88094,14 +88049,6 @@
       "note": "Named as plan/immediate/spec-vrrp-owner-arp-rfc-defects.md; this citation does not establish sole implementation ownership."
     },
     {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "rfc6585",
-      "rid": "RFC6585-4-1",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/rfc6585.md",
-      "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
-    },
-    {
       "spec": "router-advertisement-options-out-of-scope",
       "stem": "rfc7084",
       "rid": "RFC7084-4.3-12",
@@ -88116,30 +88063,6 @@
       "kind": "summary-gap-citation",
       "source": "standards/rfc/short/rfc7084.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-server.md; this citation does not establish sole implementation ownership."
-    },
-    {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "rfc7235",
-      "rid": "RFC7235-3.1-1",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/rfc7235.md",
-      "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
-    },
-    {
-      "spec": "config-archive-location-credentials",
-      "stem": "rfc7617",
-      "rid": "RFC7617-2-4",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/rfc7617.md",
-      "note": "Named as plan/release/fixes/spec-config-archive-location-credentials.md; this citation does not establish sole implementation ownership."
-    },
-    {
-      "spec": "config-archive-location-credentials",
-      "stem": "rfc7617",
-      "rid": "RFC7617-2-5",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/rfc7617.md",
-      "note": "Named as plan/release/fixes/spec-config-archive-location-credentials.md; this citation does not establish sole implementation ownership."
     },
     {
       "spec": "config-yang-when-unique-choice",
@@ -88542,14 +88465,6 @@
       "note": "Named as plan/spec-config-yang-version-submodule.md; this citation does not establish sole implementation ownership."
     },
     {
-      "spec": "login-identity-for-looking-glass-and-gnmi",
-      "stem": "rfc8522",
-      "rid": "RFC8522-2.3.3-3",
-      "kind": "summary-partial-citation",
-      "source": "standards/rfc/short/rfc8522.md",
-      "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
-    },
-    {
       "spec": "bgp-tunnel-encapsulation-consumption",
       "stem": "rfc9012",
       "rid": "RFC9012-3.7-2",
@@ -88896,6 +88811,61 @@
   ],
   "diagnostics": [
     {
+      "source": "plan/release/fixes/spec-bmp-late-attach-and-forked.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "bmp-late-attach-and-forked"
+    },
+    {
+      "source": "plan/release/fixes/spec-bmp-sflow-export-rfc-defects.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "bmp-sflow-export-rfc-defects"
+    },
+    {
+      "source": "plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "network-services-1-iface-dataplane-defects"
+    },
+    {
+      "source": "plan/release/fixes/spec-rfc4861-ze-owned-must-gaps.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "rfc4861-ze-owned-must-gaps"
+    },
+    {
+      "source": "plan/release/fixes/spec-bgp-otc-internet-facing-edge.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "bgp-otc-internet-facing-edge"
+    },
+    {
+      "source": "plan/release/fixes/spec-pki-certificate-issuance-rfc5280.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "pki-certificate-issuance-rfc5280"
+    },
+    {
+      "source": "plan/release/fixes/spec-fib-lfa-backup-takeover.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "fib-lfa-backup-takeover"
+    },
+    {
+      "source": "plan/release/validation/spec-rfc-external-program-verification.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "rfc-external-program-verification"
+    },
+    {
+      "source": "plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "rfc-weak-verdict-proof-gaps"
+    },
+    {
+      "source": "plan/post-release/features/spec-tacacs-chap-mschap-login.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "tacacs-chap-mschap-login"
+    },
+    {
+      "source": "plan/post-release/features/spec-appliance-perm-format.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "appliance-perm-format"
+    },
+    {
       "source": "plan/post-release/features/spec-appliance-perm-format.md",
       "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
       "spec": "appliance-perm-format",
@@ -88909,9 +88879,29 @@
     },
     {
       "source": "plan/post-release/features/spec-appliance-perm-kept-on-reinstall.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "appliance-perm-kept-on-reinstall"
+    },
+    {
+      "source": "plan/post-release/features/spec-appliance-perm-kept-on-reinstall.md",
       "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
       "spec": "appliance-perm-kept-on-reinstall",
       "reference": "ONIE-NOS-INTERFACE-x-2"
+    },
+    {
+      "source": "plan/post-release/features/spec-bgp-ls-receiver-accept-and-limit-controls.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "bgp-ls-receiver-accept-and-limit-controls"
+    },
+    {
+      "source": "plan/post-release/features/spec-l2tp-ipv6-subscriber.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "l2tp-ipv6-subscriber"
+    },
+    {
+      "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "onie-1-hardware-model"
     },
     {
       "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
@@ -88945,9 +88935,19 @@
     },
     {
       "source": "plan/post-release/features/spec-onie-1-model-console-and-iso.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "onie-1-model-console-and-iso"
+    },
+    {
+      "source": "plan/post-release/features/spec-onie-1-model-console-and-iso.md",
       "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
       "spec": "onie-1-model-console-and-iso",
       "reference": "LINUX-SERIAL-CONSOLE-x-6"
+    },
+    {
+      "source": "plan/post-release/features/spec-onie-2-relative-partitions.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "onie-2-relative-partitions"
     },
     {
       "source": "plan/post-release/features/spec-onie-2-relative-partitions.md",
@@ -88980,9 +88980,109 @@
       "reference": "LINUX-EXT4-DISK-LAYOUT-Super-16"
     },
     {
+      "source": "plan/post-release/features/spec-rsvp-refresh-timing.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "rsvp-refresh-timing"
+    },
+    {
+      "source": "plan/post-release/features/spec-rsvp-routing-and-interface-integration.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "rsvp-routing-and-interface-integration"
+    },
+    {
+      "source": "plan/post-release/features/spec-rsvpte-non-rsvp-neighbors.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "rsvpte-non-rsvp-neighbors"
+    },
+    {
+      "source": "plan/post-release/features/spec-tftp-server-uploads.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "tftp-server-uploads"
+    },
+    {
+      "source": "plan/post-release/features/spec-bfd-shared-session-same-remote-system.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "bfd-shared-session-same-remote-system"
+    },
+    {
+      "source": "plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "config-yang-rfc7950-structural-conformance"
+    },
+    {
       "source": "plan/post-release/features/spec-ddos-show-hook.md",
       "message": "title unavailable",
       "spec": "ddos-show-hook"
+    },
+    {
+      "source": "plan/post-release/features/spec-dns-resolver-dnssec-validation.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "dns-resolver-dnssec-validation"
+    },
+    {
+      "source": "plan/post-release/features/spec-ike-responder-auth-malformed-request-notify.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "ike-responder-auth-malformed-request-notify"
+    },
+    {
+      "source": "plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "ipsec-spd-final-discard-vpp-ospf"
+    },
+    {
+      "source": "plan/post-release/features/spec-ntp-client-kiss-of-death.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "ntp-client-kiss-of-death"
+    },
+    {
+      "source": "plan/post-release/features/spec-ospf-rfc1583-compatibility.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "ospf-rfc1583-compatibility"
+    },
+    {
+      "source": "plan/post-release/features/spec-pppoe-ncp-timeout-leaf.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "pppoe-ncp-timeout-leaf"
+    },
+    {
+      "source": "plan/post-release/features/spec-pppoe-rfc4638-max-payload.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "pppoe-rfc4638-max-payload"
+    },
+    {
+      "source": "plan/post-release/features/spec-ra-vrrp-virtual-router.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "ra-vrrp-virtual-router"
+    },
+    {
+      "source": "plan/post-release/features/spec-radius-rfc3162-ipv6-attributes.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "radius-rfc3162-ipv6-attributes"
+    },
+    {
+      "source": "plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "rfc4861-nd-proxy-and-ipsec-nd"
+    },
+    {
+      "source": "plan/post-release/features/spec-rsvpte-non-rsvp-clouds.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "rsvpte-non-rsvp-clouds"
+    },
+    {
+      "source": "plan/post-release/kernel/spec-xfrm-ipv6-mh-selector.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "xfrm-ipv6-mh-selector"
+    },
+    {
+      "source": "plan/post-release/kernel/spec-xfrm-outer-df-set-dscp.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "xfrm-outer-df-set-dscp"
+    },
+    {
+      "source": "plan/proposals/spec-bgp-mrai-pacing.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "bgp-mrai-pacing"
     }
   ],
   "layers": [
@@ -89579,6 +89679,7 @@
         "draft-ietf-bess-mup-safi",
         "draft-ietf-idr-linklocal-capability",
         "draft-ietf-sidrops-aspa-verification",
+        "draft-simpson-idr-flowspec-redirect-02",
         "draft-ietf-idr-bgp-bfd-strict-mode"
       ],
       "optional": []
@@ -89853,5 +89954,5 @@
     }
   ],
   "default-layer": "base-ipv4-bgp",
-  "roadmap-revision": "b9f46a41ca42fa32a141a7864bb5133851e6d84d"
+  "roadmap-revision": "0ec3af1634c860bd4bcf77efda479944e090abce"
 }

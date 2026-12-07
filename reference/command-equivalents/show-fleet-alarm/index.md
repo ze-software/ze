@@ -18,10 +18,10 @@ Show open hub\-derived fleet alarms\.
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `cursor <value>`: Continue an open\-alarm listing from a prior page cursor; `device <value>`: Filter open alarms by managed device name; `hidden <value>`: Filter open alarms by hidden state\: true or false; `kind <value>`: Filter open alarms by registered alarm kind; `limit <value>`: Limit open alarms returned per page \(1 to 1024\); `severity <value>`: Filter open alarms by severity\: critical\, warning\, or informational
+- Command pipes: `cursor <value>`: Continue an open\-alarm listing from a prior page cursor; `device <value>`: Filter open alarms by managed device name; `first <value>`: Limit open alarms returned per page \(1 to 1024\); `hidden <value>`: Filter open alarms by hidden state\: true or false; `kind <value>`: Filter open alarms by registered alarm kind; `severity <value>`: Filter open alarms by severity\: critical\, warning\, or informational
 - Pipe aliases: none
 
-Show open hub\-derived fleet alarms across authorized managed devices\, including occurrence identity\, severity\, subject\, opening time\, authorized totals\, and continuation paging\.
+Show open hub\-derived fleet alarms across authorized managed devices\, including occurrence identity\, severity\, subject\, opening time\, authorized totals\, and continuation paging\. Narrow or page with \| severity\, \| kind\, \| device\, \| hidden\, \| cursor\, and \| first \<N\>\.
 
 ## Arguments
 

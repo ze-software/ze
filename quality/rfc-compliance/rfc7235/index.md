@@ -10,19 +10,12 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tested both ways | 0 | of 7 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 0 | of 7 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| Tested both ways | 1 | of 7 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
+| One polarity plus reason | 2 | of 7 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 7 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 7 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 0 | 0 of 0 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
-
-### Negative
-
-what Ze owes
-
-| Measure | Value | Count | What it means |
-|---|---:|---|---|
-| Declared gap or no test | 3 | of 7 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
+| Declared gap or no test | 0 | of 7 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
+| Tests shown to detect a fault | 8 | 8 of 8 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Neutral
 
@@ -55,7 +48,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | One polarity plus reason | ok | green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it |
 | One polarity, unexcused | ok | green at zero, RED above it: one test direction is missing without a recorded reason |
 | Partial test coverage | ok | green at zero, RED above it: testing one clause does not verify the whole requirement |
-| Declared gap or no test | bad | green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated |
+| Declared gap or no test | ok | green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated |
 | Not applicable | neutral | no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim |
 | Met below Ze | neutral | no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze's own tests verify |
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
@@ -73,69 +66,69 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Requirements | 15 |
 | Mandatory requirements (MUST level) | 7 |
 | Not applicable, so out of scope | 0 |
-| Declared gaps | 1 |
+| Declared gaps | 0 |
 | Declared gaps a test demonstrates | 0 |
-| Mandatory requirements with no test and no annotation | 2 |
+| Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 0 |
-| Tests linked to requirements | 0 |
+| Test tags | 8 |
+| Tests linked to requirements | 8 |
 | Recorded audit verdicts | 0 |
-| Fault test records | 0 |
+| Fault test records | 8 |
 | Summary | `standards/rfc/short/rfc7235.md` |
 | Requirement table | `standards/rfc/requirements/rfc7235.md` |
 | RFC text | `standards/rfc/full/rfc7235.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: The HTTP authentication framework: the 401 challenge, the WWW-Authenticate and Authorization header fields, and the proxy counterparts. Ze is an origin server that answers 401 on the web UI, the REST API, the looking glass, MCP and the metrics exporter, and a user agent on its HTTP clients. RFC 9110 obsoletes this document and restates every obligation; standards/rfc/short/rfc9110.md does not exist, so every row carries an unextracted marker naming its RFC 9110 section. Every MUST-level row is classified. RFC7235-3.1-1, the challenge every 401 must carry, is a gap: the web UI and the REST API answer 401 with no WWW-Authenticate header. The parameter rows (RFC7235-2.1-1, RFC7235-2.2-1) are met by the three servers that send a challenge and carry no tagged test yet. The proxy rows are not applicable: Ze runs no HTTP proxy.
+Included in automatic checks: The HTTP authentication framework: the 401 challenge, the WWW-Authenticate and Authorization header fields, and the proxy counterparts. Ze is an origin server that answers 401 on the web UI, the REST API, the looking glass, MCP and the metrics exporter, and a user agent on its HTTP clients. RFC 9110 obsoletes this document and restates every obligation; standards/rfc/short/rfc9110.md does not exist, so every row carries an unextracted marker naming its RFC 9110 section. Every MUST-level row is classified. RFC7235-3.1-1 is met on every HTTP 401 across web, REST, looking glass, MCP and the metrics exporter with tagged tests in `internal/component/{web,api/rest,lg}/rfc7235_auth_test.go`. RFC7235-2.1-1 is enforced by `internal/plugins/container/registry/auth.go` `parseChallenge` (case-insensitive parameter matching and duplicate parameter rejection) with tagged tests in `internal/plugins/container/registry/rfc7235_challenge_test.go`. RFC7235-2.2-1 (quoted-string `realm` generation) is met by Ze's challenge senders with tagged tests in `internal/component/telemetry/exporter/rfc7235_realm_test.go` and `internal/component/mcp/rfc7235_realm_test.go`. The proxy rows are not applicable: Ze runs no HTTP proxy.
 
 ## Published support status
 
 **Area:** HTTP authentication challenges: web UI, REST API, looking glass, MCP and the metrics exporter
 
-**Test verification:** 0 of 7 MUST proven
+**Test verification:** 3 of 7 MUST proven
 
-**Evidence:** -
+**Evidence:** unit 3
 
-**Unmet:** RFC7235-3.1-1
+**Unmet:** -
 
 
 ## Coverage
 
 | Bucket | Count | What it counts |
 |---|---|---|
-| Positive and negative tests | 0 | one part of the mandatory requirements |
-| Annotated (including scoped evidence) | 5 | one part of the mandatory requirements |
+| Positive and negative tests | 1 | one part of the mandatory requirements |
+| Annotated (including scoped evidence) | 6 | one part of the mandatory requirements |
 | Only a positive or negative test | 0 | one part of the mandatory requirements |
-| No test and no annotation | 2 | one part of the mandatory requirements |
+| No test and no annotation | 0 | one part of the mandatory requirements |
 | Partial test coverage (subset of annotated; zero whole-requirement credit) | 0 | also counted in one of the groups above |
 | Evidence that runs nightly only | 0 | also counted in one of the groups above |
 | Derived from other rows | 0 | excluded from the total: each summarizes the status of other requirements, which are already counted above |
 | **Mandatory requirements (MUST level)** | **7** | every mandatory requirement appears in exactly one group above |
 
-**Annotated (including scoped evidence) (5):** [`RFC7235-3.1-1`](#rfc7235-3.1-1), [`RFC7235-3.2-1`](#rfc7235-3.2-1), [`RFC7235-4.1-1`](#rfc7235-4.1-1), [`RFC7235-4.2-1`](#rfc7235-4.2-1), [`RFC7235-4.3-1`](#rfc7235-4.3-1)
+**Positive and negative tests (1):** [`RFC7235-2.1-1`](#rfc7235-2.1-1)
 
-**No test and no annotation (2):** [`RFC7235-2.1-1`](#rfc7235-2.1-1), [`RFC7235-2.2-1`](#rfc7235-2.2-1)
+**Annotated (including scoped evidence) (6):** [`RFC7235-2.2-1`](#rfc7235-2.2-1), [`RFC7235-3.1-1`](#rfc7235-3.1-1), [`RFC7235-3.2-1`](#rfc7235-3.2-1), [`RFC7235-4.1-1`](#rfc7235-4.1-1), [`RFC7235-4.2-1`](#rfc7235-4.2-1), [`RFC7235-4.3-1`](#rfc7235-4.3-1)
 
 ## Figures
 
-- **MUST bar**: Not assessed 2, Not built 1
-- **Overview bar**: Not owed 4, Not assessed 10, Not built 1
+- **MUST bar**: Ze verified 3
+- **Overview bar**: Ze MUST verified 3, Not owed 4, Not assessed 8
 
 | Figure | Rows |
 |---|---|
 | RFCs | 1 |
 | Requirements not reviewed | 0 |
-| Mandatory requirements complete | not complete |
+| Mandatory requirements complete | complete |
 | MUST rows | 7 |
 | MUST rows kept (the MUST bar) | 3 |
-| Ze verified | 0 |
+| Ze verified | 3 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
-| Not assessed | 2 |
-| Not built | 1 |
+| Not assessed | 0 |
+| Not built | 0 |
 | MUST rows not owed | 4 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -161,9 +154,9 @@ Source: [data/rfc/rfc7235.json](../../../data/rfc/rfc7235.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC7235-2.1-1` | Authentication parameters are name=value pairs, where the name token is matched case-insensitively, and each parameter name MUST only occur once per challenge. (§2.1) | MUST | 2.1 | **positive:** no positive test. **negative:** no negative test |
-| `RFC7235-2.2-1` | For historical reasons, a sender MUST only generate the quoted-string syntax. (§2.2) | MUST | 2.2 | **positive:** no positive test. **negative:** no negative test |
-| `RFC7235-3.1-1` | The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource. (§3.1) | MUST | 3.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the web UI and the REST API answer 401 with no WWW-Authenticate header: internal/component/web/auth.go AuthMiddlewareWithAudit, whose comment reads Unauthenticated: return 401 without WWW-Authenticate header, and LoginHandlerWithAudit, the per-handler http.Error 401 refusals in internal/component/web and cmd/ze/hub/service_web.go, and internal/component/api/rest/auth.go withAuth through writeError; the looking glass (internal/component/lg/auth.go bearerAuth), MCP (internal/component/mcp/streamable_auth.go writeAuthError) and the metrics exporter (internal/component/telemetry/exporter/server.go basicAuthMiddleware) send one; the web and REST fix is owned by plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md (defect 7, AC-23 for the web UI, AC-24 for the REST API) |
+| `RFC7235-2.1-1` | Authentication parameters are name=value pairs, where the name token is matched case-insensitively, and each parameter name MUST only occur once per challenge. (§2.1) | MUST | 2.1 | **positive:** `unit/verify` [`TestRFC7235ChallengeParameterCaseAndUniqueness`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7235_challenge_test.go#L14). **negative:** `unit/verify` [`TestRFC7235ChallengeParameterCaseAndUniqueness`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7235_challenge_test.go#L15) |
+| `RFC7235-2.2-1` | For historical reasons, a sender MUST only generate the quoted-string syntax. (§2.2) | MUST | 2.2 | **positive:** `unit/verify` [`TestRFC7235BasicChallengeUsesQuotedStringRealm`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7235_realm_test.go#L22). **positive:** `unit/verify` [`TestRFC7235MCPChallengeUsesQuotedStringRealm`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc7235_realm_test.go#L14). **negative:** no negative test. **{single-polarity}:** Ze acts as the HTTP challenge sender and always formats the realm parameter using quoted-string syntax with backslash and double-quote escaping (internal/component/telemetry/exporter/server.go::basicAuthChallenge, internal/component/mcp/auth.go::authError.WWWAuthenticate, internal/component/web/auth.go, internal/component/api/rest/auth.go, internal/component/lg/auth.go); RFC 7235 Section 2.2 explicitly allows recipients to accept both token and quoted-string syntax, so there is no rejecting input for a negative test |
+| `RFC7235-3.1-1` | The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource. (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestLGUserBasicAuthAPIAndRFC8522`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc7235_auth_test.go#L289). **positive:** `unit/verify` [`TestLGUserLoginFormCookieAndLogout`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc7235_auth_test.go#L36). **positive:** `unit/verify` [`TestRESTUnauthorizedCarriesBearerChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/api/rest/rfc7235_auth_test.go#L14). **positive:** `unit/verify` [`TestWebRefusalsCarryAChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/web/rfc7235_auth_test.go#L19). **negative:** no negative test. **{single-polarity}:** Ze acts as the origin server generating 401 responses and every 401 carries a WWW-Authenticate challenge (Basic realm="ze web" on the web UI via internal/component/web/auth.go::AuthMiddlewareWithAudit and challenge401, Bearer realm="ze api" on REST via internal/component/api/rest/auth.go::withAuth, Bearer realm="looking glass" in secret mode and Basic realm="looking glass" in user mode on the looking glass via internal/component/lg/auth.go::writeUnauthorized, Bearer on MCP, Basic on the metrics exporter); no client input exists for an origin server to reject a missing WWW-Authenticate response header |
 | `RFC7235-3.2-1` | The proxy MUST send a Proxy-Authenticate header field (Section 4.3) containing a challenge applicable to that proxy for the target resource. (§3.2) | MUST | 3.2 | **positive:** no positive test. **negative:** no negative test. **{not-applicable}:** "The proxy MUST send a Proxy-Authenticate header field (Section 4.3) containing a challenge applicable to that proxy for the target resource."; binds proxy; Ze runs no HTTP proxy and sends no 407, and its one forwarding handler, internal/component/gokrazy/gokrazy.go handlerWithAuth, is a gateway that answers as the origin server |
 | `RFC7235-4.1-1` | A proxy forwarding a response MUST NOT modify any WWW-Authenticate fields in that response. (§4.1) | MUST NOT | 4.1 | **positive:** no positive test. **negative:** no negative test. **{not-applicable}:** "A proxy forwarding a response MUST NOT modify any WWW-Authenticate fields in that response."; binds a proxy forwarding a response; Ze runs no HTTP proxy, and its gokrazy gateway in internal/component/gokrazy/gokrazy.go answers as the origin server of Ze's own protection space |
 | `RFC7235-4.2-1` | A proxy forwarding a request MUST NOT modify any Authorization fields in that request. (§4.2) | MUST NOT | 4.2 | **positive:** no positive test. **negative:** no negative test. **{not-applicable}:** "A proxy forwarding a request MUST NOT modify any Authorization fields in that request."; binds a proxy forwarding a request; Ze runs no HTTP proxy: internal/component/gokrazy/gokrazy.go handlerWithAuth is a gateway, the origin server of Ze's protection space, and replaces the browser's Ze credential with gokrazy's own on the inbound hop it originates |
@@ -181,9 +174,6 @@ Source: [data/rfc/rfc7235.json](../../../data/rfc/rfc7235.json).
 
 | Requirement | State | Reason |
 |---|---|---|
-| [`RFC7235-2.1-1`](#rfc7235-2.1-1) Authentication parameters are name=value pairs, where the name token is matched case-insensitively, and each parameter name MUST only occur once per challenge. (§2.1) | no test | no test carries this requirement id |
-| [`RFC7235-2.2-1`](#rfc7235-2.2-1) For historical reasons, a sender MUST only generate the quoted-string syntax. (§2.2) | no test | no test carries this requirement id |
-| [`RFC7235-3.1-1`](#rfc7235-3.1-1) The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource. (§3.1) | {gap}, no test | the web UI and the REST API answer 401 with no WWW-Authenticate header: internal/component/web/auth.go AuthMiddlewareWithAudit, whose comment reads Unauthenticated: return 401 without WWW-Authenticate header, and LoginHandlerWithAudit, the per-handler http.Error 401 refusals in internal/component/web and cmd/ze/hub/service_web.go, and internal/component/api/rest/auth.go withAuth through writeError; the looking glass (internal/component/lg/auth.go bearerAuth), MCP (internal/component/mcp/streamable_auth.go writeAuthError) and the metrics exporter (internal/component/telemetry/exporter/server.go basicAuthMiddleware) send one; the web and REST fix is owned by plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md (defect 7, AC-23 for the web UI, AC-24 for the REST API) |
 | [`RFC7235-3.2-1`](#rfc7235-3.2-1) The proxy MUST send a Proxy-Authenticate header field (Section 4.3) containing a challenge applicable to that proxy for the target resource. (§3.2) | no test | no test carries this requirement id; annotated {not-applicable}: "The proxy MUST send a Proxy-Authenticate header field (Section 4.3) containing a challenge applicable to that proxy for the target resource."; binds proxy; Ze runs no HTTP proxy and sends no 407, and its one forwarding handler, internal/component/gokrazy/gokrazy.go handlerWithAuth, is a gateway that answers as the origin server |
 | [`RFC7235-4.1-1`](#rfc7235-4.1-1) A proxy forwarding a response MUST NOT modify any WWW-Authenticate fields in that response. (§4.1) | no test | no test carries this requirement id; annotated {not-applicable}: "A proxy forwarding a response MUST NOT modify any WWW-Authenticate fields in that response."; binds a proxy forwarding a response; Ze runs no HTTP proxy, and its gokrazy gateway in internal/component/gokrazy/gokrazy.go answers as the origin server of Ze's own protection space |
 | [`RFC7235-4.2-1`](#rfc7235-4.2-1) A proxy forwarding a request MUST NOT modify any Authorization fields in that request. (§4.2) | no test | no test carries this requirement id; annotated {not-applicable}: "A proxy forwarding a request MUST NOT modify any Authorization fields in that request."; binds a proxy forwarding a request; Ze runs no HTTP proxy: internal/component/gokrazy/gokrazy.go handlerWithAuth is a gateway, the origin server of Ze's protection space, and replaces the browser's Ze credential with gokrazy's own on the inbound hop it originates |
@@ -199,7 +189,10 @@ Authentication parameters are name=value pairs, where the name token is matched 
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC7235-2.1-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC7235ChallengeParameterCaseAndUniqueness`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7235_challenge_test.go#L15) | unit/verify | revert, verified |
+| positive | [`TestRFC7235ChallengeParameterCaseAndUniqueness`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7235_challenge_test.go#L14) | unit/verify | revert, verified |
 
 ### [`RFC7235-2.2-1`](#rfc7235-2.2-1)
 
@@ -207,7 +200,10 @@ For historical reasons, a sender MUST only generate the quoted-string syntax. (�
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC7235-2.2-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`TestRFC7235MCPChallengeUsesQuotedStringRealm`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc7235_realm_test.go#L14) | unit/verify | revert, verified |
+| positive | [`TestRFC7235BasicChallengeUsesQuotedStringRealm`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7235_realm_test.go#L22) | unit/verify | revert, verified |
 
 ### [`RFC7235-3.1-1`](#rfc7235-3.1-1)
 
@@ -215,7 +211,12 @@ The server generating a 401 response MUST send a WWW-Authenticate header field (
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC7235-3.1-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`TestRESTUnauthorizedCarriesBearerChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/api/rest/rfc7235_auth_test.go#L14) | unit/verify | revert, verified |
+| positive | [`TestLGUserBasicAuthAPIAndRFC8522`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc7235_auth_test.go#L289) | unit/verify | revert, verified |
+| positive | [`TestLGUserLoginFormCookieAndLogout`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc7235_auth_test.go#L36) | unit/verify | revert, verified |
+| positive | [`TestWebRefusalsCarryAChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/web/rfc7235_auth_test.go#L19) | unit/verify | revert, verified |
 
 ### [`RFC7235-3.2-1`](#rfc7235-3.2-1)
 

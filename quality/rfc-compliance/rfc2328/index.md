@@ -767,7 +767,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 The router must also originate a network-LSA for the network node. (§9.1, §12.4.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden: the Designated Router for a network not originating its network-LSA. Red: TestRFC2328DROriginatesNetworkLSA fails unless OriginateFromTopology produces a network-LSA for eth1 (where 1.1.1.1 is DR) listing exactly [1.1.1.1 3.3.3.3]. Other polarity: TestRFC2328NonDROriginatesNoNetworkLSA fails if the Backup on eth0 originates one. One clause, both polarities.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 2328 Section 9.1 ("DR: ... The router must also originate a network-LSA for the network node."). Re-read standards/rfc/full/rfc2328.txt Section 9.1 and internal/plugins/ospf/lsdb/rfc2328_flooding_test.go (TestRFC2328DROriginatesNetworkLSA and TestRFC2328NonDROriginatesNoNetworkLSA). The only change in both units since the prior verdict is passing maxMetricStub=false as the new third argument to db.OriginateFromTopology(rid("1.1.1.1"), false, false). Positive still verifies that DR 1.1.1.1 originates a Type-2 network-LSA for eth1 (10.0.1.1) listing attached routers [1.1.1.1 3.3.3.3]; negative still verifies that Backup on eth0 originates no network-LSA. Both polarities remain isolated and exact. Verdict unchanged: enforced.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -922,7 +922,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 All of the router's links to the area must be described in a single router-LSA. (§A.4.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden: splitting the area's links over several router-LSAs, or omitting one. Red: TestRFC2328SingleRouterLSACarriesEveryLink fails unless exactly one router-LSA from 1.1.1.1 exists in the area and its body holds a transit link for each of the two interfaces. Other polarity: TestRFC2328RouterLSAExcludesOtherAreaLinks fails if an interface of area 0.0.0.1 is described in the backbone router-LSA, so 'links to the area' is bounded. One clause, both polarities.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 2328 Section 12.4.1 / Appendix A.4.2 ("All of the router's links to the area must be described in a single router-LSA."). Re-read standards/rfc/full/rfc2328.txt Section 12.4.1 and Appendix A.4.2, and internal/plugins/ospf/lsdb/rfc2328_flooding_test.go (TestRFC2328SingleRouterLSACarriesEveryLink and TestRFC2328RouterLSAExcludesOtherAreaLinks). The only change in both units since the prior verdict is passing maxMetricStub=false as the new third argument to db.OriginateFromTopology(rid("1.1.1.1"), false, false). Positive still asserts exactly one router-LSA from 1.1.1.1 in area 0.0.0.0 holding transit links for both eth0 (10.0.0.2) and eth1 (10.0.1.1); negative still asserts that an interface moved to area 0.0.0.1 is excluded from the backbone router-LSA. Both polarities remain isolated and exact. Verdict unchanged: enforced.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|

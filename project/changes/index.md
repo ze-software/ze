@@ -2,6 +2,12 @@
 
 What shipped in Ze, newest first: update reports, mined from git history and posted to Discord's `ze-news`. Each update lists the areas it touched; click an update for the full write-up. Ze is pre-release, so the configuration syntax can still change, and the [roadmap](../roadmap/) tracks the path to a stable release. For the landmark features on a timeline, see [Milestones](../milestones/).
 
+## [2026-11-30 – 2026-12-07 (8 days)](2026-11-30/index.md)
+
+This week reshaped route policy, CLI filtering, service authentication and signing keys, and added coordinated routing drain on shutdown, so please review the changes below and run `ze config validate` before upgrading. There are 152 release work items left before the first release, down from 199 last week. 31 items were completed or dropped, 20 moved to after the release, and 4 new ones were added. That leaves 515 items planned for after the release. These numbers compare the list at both ends of the week, so anything added and finished in between does not appear, and they count items rather than release readiness. The full list is on the roadmap: https://ze-software.net/project/roadmap/
+
+Areas: BGP, BMP, OSPF, IS-IS, MPLS, VRRP, Graceful Restart, ExaBGP Migration, Firewall, IPsec, PPPoE, L2TP, gNMI, Looking Glass, MCP, Web UI, CLI, Config, Plugins, Installer, Kernel, Storage, Diagnostics, Security, Interop, RFC Compliance
+
 ## [2026-11-23 – 2026-11-30 (8 days)](2026-11-23/index.md)
 
 A lot of configuration changed this week, starting with how plugins are set up, so please read the changes below and run `ze config validate` before upgrading. There are 199 things left to do before the first release, down from 307 last week. Most of that drop comes from 83 items moved to after the release, since they can wait. 46 others were completed or dropped, and 20 new ones were added. That leaves 484 items planned for after the release. These numbers compare the list at the start and the end of the week, so anything added and finished within the week does not appear. The full list is on the roadmap: https://ze-software.net/project/roadmap/

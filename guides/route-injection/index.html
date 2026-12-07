@@ -111,6 +111,13 @@ next hop when selecting and forwarding it. <code>show bgp rib best</code> and
 renderer falls back to the stored MP_REACH_NLRI whenever the legacy IPv4-only
 NEXT_HOP attribute (type 3) is absent, which is the case for every IPv6 next
 hop, native or extended.</p>
+<p>Direct announcements sent with <code>nhop self</code> keep their <code>self</code> intent across IPv6
+link-scope condition flips. When a kernel address or neighbor change alters the
+peer's link-local next hop, Ze rebuilds those direct rows through
+<code>request bgp rib refeed-local</code> before any family refresh bracket, while
+<code>show bgp rib | sent</code> continues to display the resolved IP next hop. If the
+refeed cannot complete, Ze reports the failure under
+<code>doctor-bgp-next-hop-readvertise</code> in <code>ze show doctor</code>.</p>
 <figure class="terminal-demo" data-terminal-demo="rib-fib">
   <div class="terminal-demo__intro">
     <div>
@@ -575,7 +582,7 @@ ships a Python launcher or helper.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

@@ -13,11 +13,11 @@ Named AS-path regex filter (ordered entries, first match wins, accept/reject)
 
 ## Configuration
 
-`bgp`
+`policy/as-path-list`
 
 ## Dependencies
 
-- Required: [`bgp`](../bgp/index.md), [`policy`](../policy/index.md)
+- Required: [`policy`](../policy/index.md)
 - Optional: None
 
 ## Used by

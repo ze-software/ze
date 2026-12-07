@@ -1,6 +1,6 @@
 # Looking Glass
 
-Ze includes a built-in looking glass that exposes BGP session state and route information via both an HTMX web UI and a birdwatcher-compatible REST API. The looking glass runs as a separate HTTP server on its own port (default 8443). It is read-only and open by default, because a looking glass is a public surface. It serves TLS by default, with a self-signed certificate unless the `certificate` leaf names an entry in the PKI store. An optional bearer `token` gates every route when you set one.
+Ze includes a built-in looking glass that exposes BGP session state and route information via an HTMX web UI, a birdwatcher-compatible REST API, and an RFC 8522 Command Set API. The looking glass runs as a separate HTTP server on its own port (default 8443). It is read-only and requires an explicit `auth-mode` whenever enabled (`open` for public access, `secret` for a shared bearer secret, or `user` for AAA login with per-command RBAC). It serves TLS by default (required off loopback in `secret` and `user` modes), with a self-signed certificate unless the `certificate` leaf names an entry in the PKI store.
 
 | Feature | Description |
 |---------|-------------|
@@ -20,7 +20,8 @@ Ze includes a built-in looking glass that exposes BGP session state and route in
 | TLS certificate | `certificate` names a `pki { certificate <name> }` entry. The listener serves that leaf and every intermediate the store holds, so a visitor's browser accepts the chain. A named certificate needs no blob storage, so it serves on a deployment that never ran `ze init` |
 | Certificate fails closed | A name the PKI store does not hold stops the daemon at start, and a reload that introduces one is rejected as a whole. Ze never falls back to the self-signed certificate for a configured name. `ze doctor` reports a broken reference, and an expiry less than 30 days away, before the operator commits |
 | Certificate rotation | A commit that changes the name installs the new chain on the running server. The listener keeps its socket, and the next handshake serves the new chain. A looking glass serving plaintext takes no rotation, and a restart is what puts a certificate on the wire |
-| YANG configuration | `environment/looking-glass` block with enabled, server (ip, port, tls default true), certificate, token, and the `next-hop-range` list |
+| Authentication & RBAC | Explicit `auth-mode` (`open`, `secret`, or `user`; no default). `secret` checks `Authorization: Bearer <secret>` in constant time; `user` authenticates AAA users via `/lg/login` (`ze-lg-session` cookie) or HTTP Basic Auth, enforces per-command RBAC (HTTP 403, degrading `resolve cymru asn-name` to bare ASNs), revokes `/lg/events` SSE streams on local-user removal or `login-service` exclusion, audits `auth-fail` under `looking-glass`, and enforces per-IP refused-login rate limiting (HTTP 429 with `Retry-After` and `Cache-Control: no-store`, `ze_lg_login_refused_total`) |
+| YANG configuration | `environment/looking-glass` block with `enabled`, `auth-mode` (`open`, `secret`, `user`), `server` (`ip`, `port`, `tls` default `true`), `certificate`, `secret`, and the `next-hop-range` list |
 
 <!-- source: internal/component/lg/server.go -- LGServer, HTTP lifecycle -->
 <!-- source: internal/component/lg/handler_api.go -- Birdwatcher REST API handlers -->

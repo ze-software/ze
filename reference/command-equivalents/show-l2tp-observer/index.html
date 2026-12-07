@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show l2tp observer - Command Equivalents - Ze</title>
-        <meta name="description" content="Show recent events for a session (debug aid)." />
+        <meta name="description" content="Show recent events for a session (narrow with | limit id &lt;id&gt;)." />
         <meta property="og:title" content="show l2tp observer - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show recent events for a session (debug aid)." />
+        <meta property="og:description" content="Show recent events for a session (narrow with | limit id &lt;id&gt;)." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show l2tp observer - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show recent events for a session (debug aid)." />
+        <meta name="twitter:description" content="Show recent events for a session (narrow with | limit id &lt;id&gt;)." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,26 +48,34 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show l2tp observer</h1>
-    <p>Show recent events for a session (debug aid).</p>
+    <p>Show recent events for a session (narrow with | limit id &lt;id&gt;).</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show l2tp observer</code></dd></div>
-<div><dt>Usage</dt><dd><code>show l2tp observer</code></dd></div>
+<div><dt>Usage</dt><dd><code>show l2tp observer [expected-id &lt;expected-id&gt;] [listener &lt;listener&gt;] [tunnel-id &lt;tunnel-id&gt;]</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-l2tp:observer</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>all</code> <code>id</code></dd></div>
+<div><dt>Subcommands</dt><dd><code>all</code></dd></div>
 <div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
 <div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit id &lt;value&gt;</code>: Narrow L2TP display output by local tunnel or session ID</dd></div>
 </dl>
-<h3>Description</h3><p>Returns the event ring buffer for one session ID or<br>&#39;all&#39;. Use it to find why a session failed to establish.</p>
+<h3>Description</h3><p>Returns the summary of all current event rings when run bare, or<br>the bounded event ring of one captured original when narrowed with &#39;| limit id &lt;id&gt;&#39;<br>and optional tunnel-id/listener qualifiers.</p>
 <h3>Arguments</h3>
-<p>No command-specific arguments listed.</p>
+<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>expected-id</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Require the displayed immutable session reference.</td><td>Require the displayed immutable original reference. An ended
+original refuses instead of selecting a replacement with the same numeric IDs.</td></tr>
+<tr><td><code>listener</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Configured listener name or bound IP:port.</td><td>Configured listener name or bound IP:port from the listener inventory.
+Equal session and tunnel IDs on different listeners require this qualifier.</td></tr>
+<tr><td><code>tunnel-id</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Original local tunnel ID.</td><td>Restrict selection to the local tunnel carrying the original session.
+A session ID shared by several tunnels requires this qualifier.</td></tr>
+</tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -132,7 +140,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

@@ -78,6 +78,7 @@ plugins connect back via TLS.</p>
 </ol></li>
 <li><a href="#runtime-rpcs-plugin-to-engine">Runtime RPCs (Plugin to Engine)</a>
 <ol>
+<li><a href="#batch-validation-decisions">Batch validation decisions</a></li>
 <li><a href="#applied-event-completion">Applied event completion</a></li>
 <li><a href="#selected-output-receipts">Selected output receipts</a></li>
 <li><a href="#system-routing-views">System routing views</a></li>
@@ -512,7 +513,7 @@ reader goroutine routes incoming lines by verb: <code>ok</code>/<code>error</cod
 <tr>
 <td><code>drain-budget</code></td>
 <td><code>int</code></td>
-<td>The longest time, in seconds, the plugin's drain handler takes to answer the stop drain. Declared only with <code>drain-handler</code>; a budget above the ceiling <code>rpc.DrainCeilingSeconds</code>, or one with no handler, fails Stage 1</td>
+<td>The longest time, in seconds, the plugin's drain handler takes to answer the stop drain. The engine stops waiting for this plugin's answer at that budget, counted from the start of the drain, or at the daemon's drain deadline when that is earlier; the drain request's <code>deadline</code> carries the moment that applies. Declared only with <code>drain-handler</code>; a budget above the ceiling <code>rpc.DrainCeilingSeconds</code>, or one with no handler, fails Stage 1</td>
 </tr>
 <tr>
 <td><code>drain-handler</code></td>
@@ -710,11 +711,22 @@ Only an Internal runner can use its compiled defaults.</p>
 <td><code>[]string</code></td>
 <td>The keys whose value holds an IP address or a prefix. Needs a <code>shape</code>. Maximum 16</td>
 </tr>
+<tr>
+<td><code>failures</code></td>
+<td><code>[]CommandFailureDecl</code></td>
+<td>Optional operational failure modes (<code>omitempty</code>). Each entry carries required <code>message</code>, optional <code>why</code> (<code>omitempty</code>), and required <code>fix</code> (the exact command or action alone, without a leading <code>fix: </code> prefix). Maximum 64 entries per command, 1 to 512 bytes per field, one line with no control character, no duplicates. Pure value emitted in <code>ZE_PLUGIN_MODE=declare</code></td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td><code>int</code></td>
+<td>The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the <code>command-timeouts</code> check) and is never clamped. A long bound is no licence to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end</td>
+</tr>
 </tbody>
 </table>
-<p>The last three are optional and additive. A plugin that sends none keeps the
-behavior it had before they existed. A plugin that sends one the engine refuses
-fails Stage 1 and does not start.</p>
+<p>The last five (<code>shape</code>, <code>columns</code>, <code>address-fields</code>, <code>failures</code> and
+<code>timeout</code>) are optional and additive. A plugin that sends none keeps the behavior it had before
+they existed. A plugin that sends one the engine refuses fails Stage 1 and does
+not start.</p>
 <p><code>short-help</code> and <code>description</code> are two texts and neither is derived from the
 other. The key is <code>description</code> and not <code>help</code>, because <code>help</code> already names the
 SUMMARY in a completion row on this same protocol. A command entry that
@@ -728,7 +740,10 @@ past its bound, and a control character the text's shape does not allow. The
 summary reaches the tab-separated shell-completion format and the one-line
 terminal candidate. A newline, a tab or an ESC in it breaks the format for
 every row that follows. The alias <code>description</code> below is held to the same
-one-line rule.</p>
+one-line rule. <code>validateFailureDecls</code> (the <code>command-failures</code> Stage 1 check)
+enforces the same one-line control-character ban and byte bounds on every
+<code>failures</code> entry (<code>message</code>, optional <code>why</code>, <code>fix</code>), along with the 64-entry
+limit and duplicate rejection, before storage.</p>
 <p>Each <code>PipeDecl</code> has these fields:</p>
 <table>
 <thead>
@@ -1558,6 +1573,13 @@ each wire method to its registered handler.</p>
 <td>Deliver structured events without JSON</td>
 </tr>
 <tr>
+<td><code>ze-plugin-callback:drain</code></td>
+<td><code>OnDrain</code></td>
+<td><code>rpc.DrainInput</code></td>
+<td><code>rpc.DrainOutput</code></td>
+<td>Pre-stop routing drain before daemon teardown (<code>kind</code>: <code>stop</code> or <code>restart</code>, optional <code>restart-cause</code>: <code>in-place</code> or <code>reboot</code>, and <code>deadline</code>). Runs on a dedicated per-connection drain worker so the event loop keeps answering commands; a second stop-kind <code>drain</code> in state <code>stopping</code> is refused by the event loop</td>
+</tr>
+<tr>
 <td><code>ze-plugin-callback:bye</code></td>
 <td><code>OnBye</code></td>
 <td><code>ByeInput</code></td>
@@ -2302,6 +2324,19 @@ for the numeric result fields and the separation from selected-output authority.
 </tr>
 </tbody>
 </table>
+<h3 id="batch-validation-decisions">Batch validation decisions</h3>
+<p>Validators answering a received UPDATE event MUST pass the event's non-zero
+message ID (<code>bgp.message.id</code> in JSON events, <code>StructuredEvent.MessageID</code> on
+<code>DirectBridge</code>), together with paired <code>peer-owner</code> and <code>connection-id</code> for an
+owned peer, in every <code>ValidationDecision</code> (and in optional trailing
+<code>&lt;msgID&gt; &lt;peerOwner&gt; &lt;connectionID&gt;</code> arguments on <code>accept-routes</code> /
+<code>reject-routes</code>). A decision carrying a non-zero message ID buffers ahead of
+its UPDATE if the validator runs ahead of <code>bgp-adj-rib-in</code> ingestion.</p>
+<p>A decision with <code>MsgID</code> zero is unversioned: it applies only to a pending or
+installed route currently stored for that source. When no route is stored, it is
+not buffered, is dropped, and is counted in <code>BatchValidateResult.Dropped</code>
+(<code>dropped</code>) and in <code>show bgp adj-rib-in status</code> (<code>validation-decisions-dropped</code>);
+any route arriving later resolves on its own verdict or the fail-open timeout.</p>
 <h3 id="applied-event-completion">Applied event completion</h3>
 <p>Use <code>EmitEventApplied</code> for lifecycle coordination that requires subscriber
 application and declared deferred work. Supply a context deadline and release
@@ -2691,7 +2726,7 @@ source provenance before Ze can advertise origin arbitration.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

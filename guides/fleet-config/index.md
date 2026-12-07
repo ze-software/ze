@@ -111,16 +111,22 @@ the hub:
 <!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
 <!-- source: internal/component/plugin/server/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners -->
 
-Start the hub with `ze start`. It also needs the root of its certificate
-authority later, in step 3. Print it now and save it to a file:
+Start the hub with `ze start`. A managed listener with no configured
+`certificate` uses this daemon's local CA. Export that CA's public certificate
+for provisioning in step 3.
 
 ```bash
 ze show pki local-ca pem > hub-root.pem
 ```
 
-The hub makes this authority at its first start and keeps it. The root is
-public: it holds no private key.
+Ze keeps the default authority in its store. To retain the same CA when
+moving a hub to another host, select a protected directory with the existing
+matching certificate and key. Use the public certificate for clients. If the
+listener names a `certificate`, provide the CA that issued that named
+certificate instead. See [Local certificate authority](../configuration-model/index.md#local-certificate-authority).
+
 <!-- source: internal/component/pki/show.go -- handleShowPKILocalCAPEM -->
+<!-- source: internal/component/plugin/server/managed_serve.go -- managedCertificate -->
 
 ## 2. Write Each Client's Configuration
 
@@ -541,7 +547,7 @@ ze show fleet status
 
 `ze doctor` reports `doctor-managed-diverged`, and its fix names the hub
 commands that end the hold, with the client's name and the hash of the
-configuration it runs: `show fleet divergence name <client>`, then adopt or
+configuration it runs: `show fleet divergence | limit name <client>`, then adopt or
 revert. For a configuration larger than 1 MiB, which the client does not send
 its hub, it names the two manual routes of "End the Hold" instead.
 `show fleet status` shows the hash of the configuration the client runs, the
@@ -564,7 +570,7 @@ To see what the client changed, on the hub:
 
 ```bash
 ze show fleet divergence list
-ze show fleet divergence name edge-01
+ze cli -c "show fleet divergence | limit name edge-01"
 ```
 
 The list gives each client whose copy the hub keeps, its two hashes, when the
@@ -589,7 +595,7 @@ keep the client's change on the hub with adopt, or discard it with revert.
 its hash in the show, then give that hash to adopt, on the hub:
 
 ```bash
-ze show fleet divergence name edge-01
+ze cli -c "show fleet divergence | limit name edge-01"
 ze update fleet divergence name edge-01 adopt version <device-version>
 ```
 
@@ -651,7 +657,7 @@ Read the two hashes in the show, the copy's `device-version` and the
 to revert, on the hub:
 
 ```bash
-ze show fleet divergence name edge-01
+ze cli -c "show fleet divergence | limit name edge-01"
 ze request fleet divergence name edge-01 revert version <device-version> hub-version <hub-version>
 ```
 
@@ -744,9 +750,9 @@ authenticated operator is authorized to read:
 ```
 show fleet devices
 show fleet devices | label site=lon
-show fleet device name edge-01
-show fleet device inventory name edge-01
-show fleet device health name edge-01
+show fleet device | limit name edge-01
+show fleet device inventory | limit name edge-01
+show fleet device health | limit name edge-01
 show fleet health
 show fleet sample latest
 show fleet sample latest | rank cpu-used | first 10
@@ -756,10 +762,10 @@ show fleet sample storage
 show fleet alarm
 show fleet alarm | hidden false
 show fleet alarm | hidden true
-show fleet alarm | severity critical | limit 100
+show fleet alarm | severity critical | first 100
 show fleet alarm | kind device-offline | device edge-01
-show fleet alarm history device edge-01
-show fleet alarm history device edge-01 | limit 50
+show fleet alarm history | limit name edge-01
+show fleet alarm history | limit name edge-01 | first 50
 show fleet audit
 show fleet audit | device edge-01 | type config.fetch
 show fleet audit | since 2026-11-28T00:00:00Z | until 2026-11-29T00:00:00Z
@@ -961,6 +967,11 @@ closing sessions already open.
      and last-seen device names.
 <!-- source: internal/component/managed/client.go -- adoptEndpoint, errEndpointChanged -->
 <!-- source: internal/component/plugin/server/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners -->
+
+Changing `pki local-ca` requires an explicit restart. To move an existing CA to a
+new source, verify the same public certificate and matching key before restarting
+the hub. To change the CA itself, arrange trust updates for all affected devices
+before they reconnect.
 
 ## Troubleshooting
 

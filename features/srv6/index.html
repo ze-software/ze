@@ -277,21 +277,20 @@ not local endpoint installation: the configured SID must belong to an endpoint
 provisioned outside this ingress FIB path.</p>
 <h3 id="per-neighbor-service-export">Per-neighbor service export</h3>
 <p>Use a peer's export chain to control which SRv6 services it receives. Match the
-service's Route Target with <code>community-match</code>; rejecting a match withholds the
+service's Route Target with a <code>policy { statement }</code> (using pure-data
+<code>community-match</code> or inline <code>extended-community</code>); denying a route withholds the
 whole route, not just its Prefix-SID attribute:</p>
-<pre><code>policy {
+<pre><code class="language-text">policy {
     community-match SERVICE-20 {
-        entry target:65000:10 {
-            type extended;
-            action reject;
-        }
         entry target:65000:20 {
             type extended;
-            action accept;
         }
     }
-    match community-SERVICE-20 {
-        community SERVICE-20;
+    statement export-service-20 {
+        rule allow-service-20 {
+            when { community-match SERVICE-20; }
+            action accept;
+        }
     }
 }
 
@@ -305,15 +304,15 @@ bgp {
     peer pe1 {
         filter {
             export {
-                filters [ community-SERVICE-20 ];
-                final accept;
+                filters [ export-service-20 ];
+                final deny;
             }
         }
     }
 }
 </code></pre>
 <p>This peer receives service 20 but not service 10. Other peers can use different
-lists or no filter. Community-match lists deny unmatched routes, so include
+statements or no filter. Unmatched routes fall through to <code>final deny</code>, so include
 each service the peer should receive. This route-level control is separate from
 <code>propagate-srv6-prefix-sid</code>, which only controls the attribute at an EBGP SR
 domain boundary.</p>
@@ -652,7 +651,7 @@ propagates without negotiation. Ze does not signal SRv6 support via capabilities
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

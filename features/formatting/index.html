@@ -90,11 +90,11 @@ set cli format          # shows the current default
 <tbody>
 <tr>
 <td><code>text</code></td>
-<td>Space-aligned columns, no box-drawing (default)</td>
+<td>Space-aligned columns and key-value rows, no box-drawing (default)</td>
 </tr>
 <tr>
 <td><code>table</code></td>
-<td>Box-drawing table</td>
+<td>Box-drawing table and key-value boxes</td>
 </tr>
 <tr>
 <td><code>json</code></td>
@@ -110,14 +110,19 @@ set cli format          # shows the current default
 </tr>
 </tbody>
 </table>
+<p>In <code>text</code> and <code>table</code>, a record carrying scalar totals beside a nested list
+(such as <code>show bgp</code>) prints the scalar key-value block first and each nested
+list full-width below under its <code>&lt;key&gt;:</code> heading. A list containing a single
+object renders vertically as key-value rows so wide single-item answers fit the
+terminal, while multi-item lists render as columnar tables.</p>
 <p>The choice persists for the session via the <code>ze.cli.format</code> setting; it can
 also be set permanently through YANG config.</p>
 <h3 id="piping-inline">Piping inline</h3>
 <p>Append <code>| &lt;operator&gt;</code> to a command that answers with data, shell-like:</p>
-<pre><code>show bgp peer list | table
-show bgp peer list | json compact
+<pre><code>show bgp peer | table
+show bgp peer | json compact
 show bgp rib | match established
-show bgp peer list | first 5
+show bgp peer | first 5
 </code></pre>
 <p>A chain takes one format operator: <code>json</code>, <code>ndjson</code>, <code>table</code>, <code>text</code>, <code>yaml</code>
 or <code>raw</code>. Two together are rejected. Filter and display operators chain freely.</p>
@@ -153,11 +158,11 @@ still apply <code>resolve</code> and <code>origin</code> to their legend address
 <code>enrichAddr</code> helper.</p>
 <h3 id="scripting-against-the-daemon-raw">Scripting against the daemon: <code>| raw</code></h3>
 <p>The SSH exec channel is two surfaces at once. An operator running
-<code>ssh &lt;host&gt; 'show bgp peer list'</code> gets the format <code>environment cli format default</code> names. A program that parses the answer wants the data behind that
+<code>ssh &lt;host&gt; 'show bgp peer'</code> gets the format <code>environment cli format default</code> names. A program that parses the answer wants the data behind that
 rendering, and it must not change the day an operator changes the default.</p>
 <p><code>| raw</code> is how the second caller asks. It answers the command dispatcher's JSON
 byte for byte, so it is the stable contract for a script:</p>
-<pre><code>ssh ze-host 'show bgp peer list | raw'
+<pre><code>ssh ze-host 'show bgp peer | raw'
 </code></pre>
 <p><code>| json</code> is a renderer, not this. It unwraps a single-key object holding an
 array, so <code>{"commands": [...]}</code> reaches the caller as a bare <code>[...]</code>.</p>
@@ -179,10 +184,10 @@ through one helper, rather than composing the pipe itself.</p>
 <p>Scripts and pipelines outside an interactive session apply the same
 operators to any captured JSON via <code>ze pipe</code>:</p>
 <pre><code>ze show host cpu | ze pipe table
-ze show bgp peer list | ze pipe match established
-ze show bgp peer list | ze pipe count
-ze show bgp peer list | ze pipe yaml
-ze show bgp peer list | ze pipe first 5
+ze show bgp peer | ze pipe match established
+ze show bgp peer | ze pipe count
+ze show bgp peer | ze pipe yaml
+ze show bgp peer | ze pipe first 5
 </code></pre>
 <p><code>ze pipe</code> reads stdin (up to 256 MB), applies the pipe chain given as
 arguments, and writes the result to stdout. It reads the same catalog. <code>| log</code>
@@ -336,14 +341,9 @@ Hierarchical and set syntax are alternate presentations of the same parsed confi
 <p><code>| table</code> and <code>| text</code> put a command's columns in the order the command
 declares, and every column it does not name after those, alphabetically. A
 command that declares nothing renders every column alphabetically, as before.</p>
-<p><code>show bgp</code> declares the order an operator reads a peer in:</p>
-<pre><code>address  name  description  group  remote-as  peer-type
-state  uptime  state-changed  last-error
-routes-received  routes-accepted  routes-sent
-updates-received  updates-sent  keepalives-received  keepalives-sent
-eor-received  eor-sent  connections-dropped
-</code></pre>
-<p>The columns come in the order you read a peer in:</p>
+<p><code>show bgp</code> declares the order an operator reads a peer in, and
+<code>ze help command "show bgp" --json</code> prints it whole under <code>column-orders</code>. The
+columns come in the order you read a peer in:</p>
 <ul>
 <li>which peer the row is about</li>
 <li>whether the session is up, and why it last went down</li>
@@ -364,14 +364,14 @@ answers what one command declares, and it reads the two channels together.</p>
 <h3 id="choosing-the-columns-display-and-fill">Choosing the columns: <code>| display</code> and <code>| fill</code></h3>
 <p>A nineteen-column table answers many questions at once. <code>| display</code> cuts it to
 the question you asked:</p>
-<pre><code>show bgp peer list | display state name
+<pre><code>show bgp peer | display state name
 </code></pre>
 <p>Those two columns render, in that order, and no other column does. Press Tab
 after <code>| display</code> and the CLI offers the field names the command declared.</p>
 <p><code>| fill</code> brings the rest back, behind what you displayed:</p>
-<pre><code>show bgp peer list | display state | fill          # then the command's own order
-show bgp peer list | display state | fill alpha    # then by field name
-show bgp peer list | fill alpha reverse            # every column, reverse by name
+<pre><code>show bgp peer | display state | fill          # then the command's own order
+show bgp peer | display state | fill alpha    # then by field name
+show bgp peer | fill alpha reverse            # every column, reverse by name
 </code></pre>
 <table>
 <thead>
@@ -401,7 +401,10 @@ show bgp peer list | fill alpha reverse            # every column, reverse by na
 </table>
 <p>The two operators are independent. <code>| display</code> names the fields that lead, and
 <code>| fill</code> says what happens to the ones it did not name. With no <code>| display</code>
-every column is a remaining column, so <code>| fill alpha</code> sorts the whole table.</p>
+every column is a remaining column, so <code>| fill alpha</code> sorts the whole table.
+A nested record that holds none of the fields you displayed is kept whole, in
+the command's own order: <code>show bgp | display peers</code> keeps every peer column,
+and each row still leads with the peer's address.</p>
 <p>Each takes one type of argument, and that is deliberate: <code>| display</code> takes field
 names, <code>| fill</code> takes keywords. A token that is a field name in one position and
 a keyword in another is a token you cannot complete and cannot read.</p>
@@ -414,17 +417,20 @@ by name, and <code>| fill</code> and <code>| fill alpha</code> are unaffected.</
 Which fields to answer with is a question you asked out loud, so a program gets
 the answer you asked for. The sequence of JSON keys carries no meaning for a
 program, so it stays alphabetical.</p>
-<pre><code>show bgp peer list | display state name | json     # two fields per peer
+<pre><code>show bgp peer | display state name | json     # two fields per peer
 </code></pre>
 <h3 id="a-name-for-a-chain-pipe-aliases">A name for a chain: pipe aliases</h3>
 <p>Some selections are worth a name. <code>show bgp</code> answers its aggregate
-fields and its peer rows side by side, and an operator usually wants one half:</p>
-<pre><code>show bgp | peers      # the peer rows, as a table
-show bgp | summary    # router-id, local AS, uptime and the peer counts
+fields and its peer rows side by side, and an operator usually wants either the
+rows alone or a compact view of both:</p>
+<pre><code>show bgp | peers      # the complete peer rows, as a table
+show bgp | summary    # router and table counters, and a compact session table
 </code></pre>
 <p>Each is a name for a <code>| display</code> you would otherwise type in full. <code>| peers</code> is
-<code>| display peers</code>, and <code>| summary</code> names the five aggregate fields. Press Tab
-after the pipe character and both are offered beside the operators.</p>
+<code>| display peers</code>. <code>| summary</code> names the router and table aggregates and the
+session columns of each peer row: state, peer state, reason, up/down time,
+message counters, queue depths and prefix counts. Press Tab after the pipe
+character and both are offered beside the operators.</p>
 <p>An alias is fixed at registration, which keeps it readable:</p>
 <ul>
 <li>It takes no argument. <code>| peers established</code> is refused by name.</li>
@@ -467,8 +473,8 @@ handed to the command's own handler rather than applied to its answer. <code>sho
 <td>Select accepted BGP paths and local origination contributions. A local row identifies the destination to which its origination applies</td>
 </tr>
 <tr>
-<td><code>peer &lt;selector&gt;</code></td>
-<td>Filter by peer</td>
+<td><code>limit peer &lt;selector&gt;</code></td>
+<td>Narrow to routes for matching peer(s)</td>
 </tr>
 <tr>
 <td><code>family &lt;afi/safi&gt;</code></td>
@@ -537,9 +543,9 @@ the command as its declared operations before it runs, rather than filtering
 output afterward. The command line is never rewritten: typing one as an
 argument (<code>show bgp rib received count</code>) is refused with the pipe form as the
 fix. A command filter comes before the first generic operator:
-<code>show bgp rib | table | peer 10.0.0.1</code> is refused with the reordered line, and
+<code>show bgp rib | table | limit peer 10.0.0.1</code> is refused with the reordered line, and
 <code>count</code>, <code>first</code>, <code>last</code> or <code>match</code> typed after a generic operator runs as the
-generic over the answer in hand. <code>show bgp rib | peer 10.0.0.1 | count</code> counts only that peer's
+generic over the answer in hand. <code>show bgp rib | limit peer 10.0.0.1 | count</code> counts only that peer's
 routes in the RIB iterator. It does not serialize every route and count the
 answer. Both kinds run in the daemon. A generic pipe filters what the command
 already produced. A command filter stops it being produced. The <code>path</code>
@@ -588,7 +594,7 @@ takes after the pipe, each marked <code>generic</code>, <code>override</code>, <
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

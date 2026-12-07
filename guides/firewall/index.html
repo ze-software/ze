@@ -300,7 +300,7 @@ more chains; a base chain has a type, hook, priority, and default policy.</p>
 <h3 id="tables-another-feature-installs">Tables another feature installs</h3>
 <p>A <code>ze_</code> table is not always one the <code>firewall { }</code> section declared. A feature
 that needs kernel state of its own publishes a table through the same backend,
-so it appears beside yours in <code>show firewall ruleset &lt;name&gt;</code> and is withdrawn
+so it appears beside yours in <code>show firewall ruleset | limit name &lt;name&gt;</code> and is withdrawn
 with the configuration that asked for it.</p>
 <p><code>system conntrack module &lt;helper&gt;</code> is another: each listed helper publishes
 <code>ze_conntrack_helpers</code> (family <code>inet</code>) or <code>ze_conntrack_helpers_ip</code> (family
@@ -349,13 +349,13 @@ sources share is judged only by the one the listener picks: a static peer
 before a group range of the same address, and the first of two groups whose
 ranges are the same prefix.</p>
 <p>Every term carries a packet counter (the kernel firewall backend adds one to each rule),
-so <code>show firewall ruleset gtsm</code> shows how many below-floor SYNs each
+so <code>show firewall ruleset | limit name gtsm</code> shows how many below-floor SYNs each
 <code>dangerous-...-listen</code> term dropped.</p>
 <p>The ICMP terms name the session by the header the error quotes (the peer as
 the quoted destination, and the BGP port), whoever sent the error. They
 therefore read the quoted header as a raw payload compare
 (<code>@th,192,32 0xc0000202</code> is 192.0.2.2) and carry no <code>ip saddr</code>.
-<code>show firewall ruleset gtsm</code> lists the table, and removing the peer's <code>ttl</code>
+<code>show firewall ruleset | limit name gtsm</code> lists the table, and removing the peer's <code>ttl</code>
 block removes its terms; the table goes with the last GTSM peer. The full list of table owners is in
 <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/firewall/table-ownership-and-shutdown-flush.md" target="_blank" rel="noopener">table ownership</a>.</p>
 <h3 id="table-families">Table Families</h3>
@@ -394,12 +394,12 @@ Rule 2.</p>
 <tbody>
 <tr>
 <td><code>source-address</code></td>
-<td>IP prefix</td>
-<td><code>source-address 10.0.0.0/8;</code></td>
+<td>IP prefixes or hosts (a leaf-list)</td>
+<td><code>source-address 10.0.0.0/8;</code> or <code>source-address [ 10.0.0.0/8 192.0.2.1 ];</code></td>
 </tr>
 <tr>
 <td><code>destination-address</code></td>
-<td>IP prefix</td>
+<td>IP prefixes or hosts (a leaf-list)</td>
 <td><code>destination-address 192.168.1.0/24;</code></td>
 </tr>
 <tr>
@@ -419,13 +419,13 @@ Rule 2.</p>
 </tr>
 <tr>
 <td><code>input-interface</code></td>
-<td>Interface name</td>
-<td><code>input-interface eth0;</code></td>
+<td>Interface name, prefix wildcard, or <code>@ifname-set</code></td>
+<td><code>input-interface eth0;</code> or <code>input-interface @lan-ifs;</code></td>
 </tr>
 <tr>
 <td><code>output-interface</code></td>
-<td>Interface name</td>
-<td><code>output-interface "l2tp*";</code></td>
+<td>Interface name, prefix wildcard, or <code>@ifname-set</code></td>
+<td><code>output-interface "l2tp*";</code> or <code>output-interface @wan-ifs;</code></td>
 </tr>
 <tr>
 <td><code>icmp-type</code></td>
@@ -436,6 +436,11 @@ Rule 2.</p>
 <td><code>icmpv6-type</code></td>
 <td>ICMPv6 type (name or number)</td>
 <td><code>icmpv6-type nd-neighbor-solicit;</code></td>
+</tr>
+<tr>
+<td><code>hop-limit</code></td>
+<td>Exact IPv6 hop limit (0-255, <code>ip6</code>/<code>inet</code>, kernel only)</td>
+<td><code>hop-limit 255;</code></td>
 </tr>
 <tr>
 <td><code>connection-state</code></td>
@@ -511,10 +516,35 @@ an <code>ip</code> table and one in an <code>ip6</code> table. The <code>vpp</co
 lookup of the router's own addresses.</p>
 <p>Literal source and destination prefixes must use the network address. For
 example, <code>source-address 10.10.10.1/30</code> is refused because it matches the network
-<code>10.10.10.0/30</code>. The error identifies the term and gives the corrected statement,
-<code>source-address 10.10.10.0/30</code>. The same rule applies to IPv6. To match one host,
-use <code>/32</code> for IPv4 or <code>/128</code> for IPv6. Named-set references such as
-<code>source-address @trusted-hosts</code> keep their existing behavior.</p>
+<code>10.10.10.0/30</code>. The error identifies the term and gives the fix,
+<code>delete source-address 10.10.10.1/30, then set source-address 10.10.10.0/30</code>.
+The same rule applies to IPv6. To match one host,
+you may write <code>/32</code> or <code>/128</code>, or type the bare host address (<code>10.44.0.15</code> or
+<code>2001:db8::1</code>); Ze stores and presents a bare host address as <code>/32</code> or <code>/128</code>.
+Named-set references such as <code>source-address @trusted-hosts</code> keep their existing
+behavior.</p>
+<p>Both leaves are leaf-lists, so one term can match several prefixes and hosts.
+A packet matches when its address falls in any member:</p>
+<pre><code>term trusted {
+    from { source-address [ 82.219.212.0/24 192.168.1.0/24 10.0.0.1/32 ]; }
+    then { accept; }
+}
+</code></pre>
+<p>One member is written without brackets, <code>source-address 10.0.0.0/8;</code>, as
+before. In the config editor, <code>set ... from source-address 10.9.0.0/16</code> adds
+one member, <code>delete ... from source-address 10.9.0.0/16</code> removes one, and
+<code>insert</code> places one before or after another. Each member follows the rules
+above, and verify refuses the list, with the editor commands that repair it,
+when it holds more than 128 members, IPv4 and IPv6 members together (the fix
+copies the term and deletes the other family's members from each copy), a
+member with host bits set (the fix deletes it and sets its network), a member
+that repeats or sits inside another member (the fix deletes it), or a <code>@set</code>
+reference beside other members (a named set is the only member of its match).
+The kernel backend programs several members as one anonymous interval set. A
+named set remains the better choice for a long list, or for one that several
+terms share.</p>
+<p><code>show firewall</code> and the web firewall page display an address or port list
+joined with a comma and a space (<code>10.0.0.0/8, 192.0.2.1/32</code>).</p>
 <p>Offline validation, startup and configuration verify apply this check before
 the firewall changes. A refused reload keeps the active configuration and rules.</p>
 <h3 id="protocol-names">Protocol names</h3>
@@ -932,9 +962,16 @@ or <code>ipv6</code> set requires <code>flags-interval;</code>.</li>
 <li><strong>Address family and zones:</strong> Every element in an <code>ipv4</code> or <code>ipv6</code> set must
 match the set type, with no IPv6 zone identifier and no IPv4-mapped IPv6
 address.</li>
-<li><strong>Non-overlapping intervals:</strong> Overlapping prefixes or host addresses inside
-a <code>flags-interval</code> set are refused. Adjacent non-overlapping intervals (for
-example <code>192.0.2.0/25</code> and <code>192.0.2.128/25</code>) are accepted.</li>
+<li><strong>Overlapping intervals:</strong> Overlapping prefixes or host addresses inside a
+<code>flags-interval</code> set (for example <code>192.168.0.0/16</code> and <code>192.168.8.0/24</code>) are
+accepted in configuration. The <code>kernel</code> backend coalesces overlapping ranges
+into sorted, non-overlapping half-open intervals in nftables so the kernel
+matches their union, and <code>ze doctor</code> reports the overlap as a warning
+(<code>doctor-firewall-set-overlap</code>) — suggesting removal when one element fully
+includes the other, or the minimal replacement CIDR prefix(es) covering the
+union when two ranges partially overlap. Adjacent non-overlapping intervals
+(for example <code>192.0.2.0/25</code> and <code>192.0.2.128/25</code>) remain separate and produce
+no warning.</li>
 </ul>
 <p>If a startup configuration file holds an invalid firewall set, <code>ze start</code>
 refuses to start and exits 1, naming the set, the element and the fix: the
@@ -1452,7 +1489,13 @@ term.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>source-address</code>, <code>destination-address</code>, <code>protocol</code>, <code>icmp-type</code>, <code>icmpv6-type</code>, <code>tcp-flags</code>, <code>accept</code>, <code>drop</code></td>
+<td><code>source-address</code>, <code>destination-address</code></td>
+<td class="cell-yes">✓</td>
+<td class="cell-yes">✓</td>
+<td>One prefix per term; a leaf-list of more than one member is refused, so write one term per prefix.</td>
+</tr>
+<tr>
+<td><code>protocol</code>, <code>icmp-type</code>, <code>icmpv6-type</code>, <code>tcp-flags</code>, <code>accept</code>, <code>drop</code></td>
 <td class="cell-yes">✓</td>
 <td class="cell-yes">✓</td>
 <td></td>
@@ -1523,7 +1566,7 @@ term.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>show firewall ruleset &lt;name&gt;</code></td>
+<td><code>show firewall ruleset | limit name &lt;name&gt;</code></td>
 <td>Display the live firewall ruleset and per-term packet and byte counters for a table (<code>kernel</code> backend)</td>
 </tr>
 <tr>
@@ -1543,7 +1586,7 @@ term.</p>
 <td>Show the IRR list the firewall enforces for each reference</td>
 </tr>
 <tr>
-<td><code>show firewall irr prefix &lt;name&gt;</code></td>
+<td><code>show firewall irr prefix | limit name &lt;name&gt;</code></td>
 <td>List the prefixes enforced for an ASN or AS-SET</td>
 </tr>
 <tr>
@@ -1641,7 +1684,7 @@ A crash bypasses this path entirely, leaving tables in place.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

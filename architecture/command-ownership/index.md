@@ -181,6 +181,17 @@ The YANG loader unions same-named top-level containers across all registered
 modules. The owner module needs no `import` or `augment` of the central verb
 schema. Give each module a unique `namespace` and `prefix`.
 
+A leaf that a shared container declares reaches every command below it,
+whichever module declares the command. A module whose command needs such a leaf
+from another owner's module depends on that module, and it MUST `import` it.
+The import becomes the Go import that links the leaf into every binary that
+links the command. `ze-update-cmd`, `ze-cli-cache-cmd` and
+`ze-cli-announce-cmd` import `ze-raw-cmd` for the `send bgp` selector. Without
+the import, a binary that links the command alone registers it with
+`RequiresSelector` and no selector leaf, and `NewServer` refuses to start.
+<!-- source: internal/component/config/yang/command.go -- inheritArgDefs -->
+<!-- source: internal/component/plugin/server/command.go -- RegisterWithOptions -->
+
 ## Verb-Root Anchors
 
 Multi-owner verbs (`show`, `clear`, `monitor`, `delete`, `set`, `update`) keep a

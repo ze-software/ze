@@ -145,7 +145,7 @@ docker compose -f docker/compose.yaml up -d
 <h2 id="verify-and-configure">Verify and configure</h2>
 <pre><code class="language-bash">docker compose -f docker/compose.yaml logs ze
 docker compose -f docker/compose.yaml exec ze /ze status
-docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer list"
+docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer"
 ssh -p 2222 YOUR_USERNAME@127.0.0.1
 </code></pre>
 <p>The initial configuration enables management and defines no BGP peer. Add a
@@ -163,7 +163,7 @@ container keeps them. Bare <code>start</code> reads the active config from that 
 there is no bind-mounted file competing with the committed configuration.</p>
 <pre><code class="language-bash"># Recreate without discarding the store, then verify your configuration.
 docker compose -f docker/compose.yaml up -d --force-recreate
-docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer list"
+docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer"
 
 # Stop and remove the container; retain its volume.
 docker compose -f docker/compose.yaml down
@@ -286,7 +286,7 @@ The scratch image has no shell: use <code>/ze</code> directly with <code>docker 
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

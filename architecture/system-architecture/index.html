@@ -120,6 +120,7 @@
 <li><a href="#plugin-process-isolation">Plugin Process Isolation</a></li>
 </ol></li>
 <li><a href="#example-session">Example Session</a></li>
+<li><a href="#facts">Facts</a></li>
 <li><a href="#related-documents">Related Documents</a></li>
 </ol></details></nav><div class="doc-body">
 <hr>
@@ -161,7 +162,13 @@ the ordering and retention bounds.</p>
 <h2 id="build-personalities">Build personalities</h2>
 <p>The repository builds <code>ze</code> and <code>le</code> from the one <code>cmd/ze</code> codebase. The root
 <code>./ze</code> launcher executes the cached <code>bin/ze</code> personality and builds it only
-when that cache is absent.</p>
+when that cache is absent. The root <code>./zem</code> and <code>./zem-demo</code> scripts do the
+same for <code>bin/zem</code> and <code>bin/zem-demo</code>, the fleet manager: <code>cmd/ze</code> with the
+core, the web and SSH servers and the fleet interface, and no protocol, the
+demo adding the sample estate to the fleet pages
+(<code>docs/architecture/fleet-interface.md</code>, "Building and starting the fleet
+manager: <code>./zem</code> and <code>./zem-demo</code>"). The three scripts share their build
+steps through the sourced root file <code>launcher-lib</code>.</p>
 <p>The root <code>./le</code> is a dispatcher, and <code>bin/le</code> is an identical copy of it that
 <code>./le</code> installs by rename whenever the two differ. Both run the newest build in
 <code>bin/builds/&lt;UTC commit time&gt;-&lt;short sha&gt;/le</code>. A build is compiled from a
@@ -838,14 +845,55 @@ yang package embeds its modules and registers them from <code>init()</code>
 <hr>
 <h2 id="security-model">Security Model</h2>
 <h3 id="privilege-dropping-exabgp-pattern">Privilege Dropping (ExaBGP Pattern)</h3>
-<p>Ze follows the standard Unix daemon privilege separation model:</p>
+<p>When <code>ze.user</code> is configured, <code>ze start</code> drops root privileges early: before
+<code>crashlog.Init()</code>, before it opens or creates <code>database/</code>, before
+<code>joinDeclaredPlugins</code> and <code>eng.Start</code>, and before <code>writePIDFile</code>.</p>
 <ol>
-<li>Start as root (or with <code>CAP_NET_BIND_SERVICE</code>) to bind port 179</li>
-<li>Bind the BGP listening socket</li>
-<li>Drop privileges to the configured user/group</li>
-<li>All subsequent work -- including plugin spawning -- runs as the unprivileged user</li>
+<li><code>ze start</code> reads <code>ze.user</code> and <code>ze.group</code> from the OS environment first
+(<code>privilege.DropConfigFromEnv</code>). For an explicit file (<code>ze start &lt;file&gt;</code>) or
+stdin (<code>ze start -</code>) when OS environment <code>ze.user</code> is unset, <code>config.FirstPass</code>
+reads <code>environment { daemon { user ...; } }</code> and does not write the daemon
+environment before step 5 (<code>PublishEnvironment</code>).</li>
+<li><code>privilege.Drop</code> switches supplementary groups, primary group, and user ID in
+the canonical order <code>setgroups</code> -&gt; <code>setgid</code> -&gt; <code>setuid</code>.</li>
+<li>On Linux, <code>privilege.Drop</code> retains and narrows <code>CapEff</code>, <code>CapPrm</code>, <code>CapInh</code>,
+and <code>CapAmb</code> across every OS thread in the process to the held subset of
+<code>privilege.DaemonCapabilities</code> (<code>DaemonCapabilities &amp; CapPrm &amp; (CapBnd | CapInh)</code>), shedding all other root capabilities:
+<ul>
+<li>pre-checks <code>PR_GET_SECUREBITS</code> before <code>setuid</code> so <code>SECURE_KEEP_CAPS_LOCKED</code>
+(with <code>SECURE_KEEP_CAPS</code> unset) or <code>SECURE_NO_CAP_AMBIENT_RAISE</code> refuses
+before any irreversible credential switch.</li>
+<li>sets <code>PR_SET_KEEPCAPS</code> across all OS threads when not already enabled,
+switches credentials, and clears <code>PR_SET_KEEPCAPS</code> afterward only if <code>Drop</code>
+enabled it.</li>
+<li>applies two-word <code>LINUX_CAPABILITY_VERSION_3</code> <code>SYS_CAPSET</code> and
+<code>PR_CAP_AMBIENT</code> across all OS threads through <code>syscall.AllThreadsSyscall</code> /
+<code>AllThreadsSyscall6</code> so every thread and every forked plugin inherits the
+ambient set.</li>
+<li>leaves <code>CapBnd</code> and <code>PR_SET_NO_NEW_PRIVS</code> untouched so restricted root
+environments without <code>CAP_SETPCAP</code> and external file-capability helpers
+continue to work.</li>
+<li>verifies UID, GID, and all four capability sets from <code>/proc/self/status</code>,
+refusing startup with an <code>*opererr.Error</code> carrying
+<code>privilege.CapabilityRemedy</code> when keeping or raising the held set fails.</li>
+</ul>
+</li>
+<li>After <code>privilege.Drop</code>, <code>crashlog.Init()</code> arms crash capture, <code>ze start</code>
+opens or creates <code>database/</code> and <code>database.lock</code>, <code>joinDeclaredPlugins</code> and
+<code>eng.Start</code> fork plugins and bind listeners, and <code>writePIDFile</code> writes the
+PID file, all as <code>ze.user</code> holding <code>DaemonCapabilities</code>.</li>
 </ol>
-<p>The target user/group is configured via environment variables:</p>
+<p>On bare <code>ze start</code> without <code>ZE_USER</code> in the OS environment, Ze keeps strict
+store ownership checks (<code>secureNode</code>). If a root-owned database holds a stored
+config with <code>environment { daemon { user ...; } }</code>, Ze refuses startup before
+<code>joinDeclaredPlugins</code> instead of switching UID under an open root-owned store.</p>
+<p>Because <code>privilege.Drop</code> sheds <code>CAP_DAC_OVERRIDE</code> and <code>CAP_SYS_MODULE</code>, the
+containing config directory and any PID file directory must be writable by
+<code>ze.user</code>. On vendor Linux kernels, <code>kmodloader.LoadForStart</code> runs post-drop
+without <code>CAP_SYS_MODULE</code>, so load missing kernel modules beforehand with
+<code>ze kernel module load</code> or <code>modprobe</code> (matching <code>ze.service</code>).</p>
+<p>The target user and group are configured through environment variables (or
+<code>environment { daemon { user ...; } }</code> for the user):</p>
 <table>
 <thead>
 <tr>
@@ -858,7 +906,7 @@ yang package embeds its modules and registers them from <code>init()</code>
 <tr>
 <td><code>ze.user</code></td>
 <td><code>ze_user</code></td>
-<td>User to switch to after port binding</td>
+<td>User to switch to early in <code>ze start</code>, before crashlog initialization, store open or create, plugin forks, engine start, and PID file creation</td>
 </tr>
 <tr>
 <td><code>ze.group</code></td>
@@ -867,13 +915,17 @@ yang package embeds its modules and registers them from <code>init()</code>
 </tr>
 </tbody>
 </table>
-<p>When <code>ze.user</code> is not set, no privilege dropping occurs.</p>
-<p>Implementation: <code>internal/core/privilege/</code> -- calls <code>setgid</code> then <code>setuid</code> after <code>reactor.Start()</code> binds port 179.</p>
+<p>When <code>ze.user</code> is not set, no privilege dropping occurs. When the process is
+already non-root, <code>Drop</code> returns <code>nil</code> without changing credentials.</p>
+<p>Implementation: <code>internal/core/privilege/</code> (<code>drop_linux.go</code> on Linux, and
+<code>drop_unix.go</code> on Darwin and the BSDs for UID/GID switching only).</p>
 <h3 id="capabilities-without-root">Capabilities without root</h3>
 <p><code>privilege.DaemonCapabilities</code> is the one declaration of the capabilities a
 non-root daemon runs with: <code>CAP_NET_ADMIN</code>, <code>CAP_NET_RAW</code>, <code>CAP_NET_BIND_SERVICE</code>
 and <code>CAP_BPF</code>, each with its kernel bit and what Ze needs it for. The systemd unit
-grants exactly that set, ambient and bounding alike; <code>CheckPrivileges</code> takes
+grants exactly that set, ambient and bounding alike; <code>privilege.Drop</code> on Linux
+reads the same set as the exact capability ceiling retained in <code>CapEff</code>, <code>CapPrm</code>,
+<code>CapInh</code>, and <code>CapAmb</code> across a <code>ze.user</code> privilege drop; <code>CheckPrivileges</code> takes
 the generic inventory of the ones this process lacks, reading the effective set
 of a root process like any other; the per-test netns mode of
 <code>./le test qemu all</code> runs ze with the same set (<code>netnsDaemonCapBits</code>); and a unit
@@ -943,7 +995,7 @@ again).</p>
 <h3 id="plugin-tls-transport">Plugin TLS Transport</h3>
 <p>External plugins connect back to the engine via TLS. The engine binds TLS listeners (configured via <code>bus { hub { server &lt;name&gt; { ip ...; port ...; secret ...; } } }</code>), forks child processes with <code>ZE_PLUGIN_HUB_HOST</code>/<code>ZE_PLUGIN_HUB_PORT</code>/<code>ZE_PLUGIN_HUB_TOKEN</code>/<code>ZE_PLUGIN_CA_PEM</code> env vars, and waits for authenticated connect-back. <code>ZE_PLUGIN_CA_PEM</code> carries the certificate authority root that issued the listener's certificate, and the SDK validates the chain against it and nothing else; the full contract is in <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md" target="_blank" rel="noopener">Process Protocol</a>. Each plugin uses a single bidirectional TLS connection with MuxConn for concurrent RPCs.</p>
 <h3 id="plugin-process-isolation">Plugin Process Isolation</h3>
-<p>Each external plugin runs in its own process group (<code>Setpgid</code>) for clean signal handling and inherits the daemon's (already-dropped) uid/gid. All plugins run as the same unprivileged user.</p>
+<p>Each external plugin runs in its own process group (<code>Setpgid</code>) for clean signal handling and inherits the daemon's already-dropped uid, gid, and Linux ambient <code>DaemonCapabilities</code> from the start. All plugins run as the same unprivileged user.</p>
 <hr>
 <h2 id="example-session">Example Session</h2>
 <pre><code class="language-bash"># Start Ze
@@ -985,6 +1037,62 @@ $ kill -TERM $(pgrep -f "ze start config.conf")
 [hub] All plugins stopped
 </code></pre>
 <hr>
+<h2 id="facts">Facts</h2>
+<table>
+<thead>
+<tr>
+<th>Fact</th>
+<th>Source</th>
+<th>Status</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>unix.Prctl</code> invoke single-thread <code>RawSyscall</code>/<code>Syscall6</code> on Linux, whereas Go's <code>syscall.Setgroups</code>, <code>syscall.Setgid</code>, and <code>syscall.Setuid</code> apply across all OS threads through <code>syscall.AllThreadsSyscall</code>. <span class="ev-src"><span class="ev-ref"><code>golang.org/x/sys/unix.Capset</code></span></span></td>
+<td>vendor/golang.org/x/sys/unix/zsyscall_linux.go Capset, vendor/golang.org/x/sys/unix/zsyscall_linux.go Prctl, vendor/golang.org/x/sys/unix/syscall_linux.go PrctlRetInt</td>
+<td>verified: read vendored <code>golang.org/x/sys v0.50.0</code> and Go 1.27.4 (<code>AllThreadsSyscall</code>). <span class="ev-src"><span class="ev-ref"><code>syscall/syscall_linux.go</code></span></span></td>
+<td>2026-12-06</td>
+</tr>
+<tr>
+<td><code>plugin.StartChild</code> locks an OS thread (<code>runSpawner</code>) on the first plugin fork, and Go's runtime creates multiple OS threads before <code>Drop</code> runs, so Linux <code>Drop</code> uses all-threads syscalls (<code>syscall.AllThreadsSyscall</code> / <code>AllThreadsSyscall6</code>) to cover every OS thread.</td>
+<td>internal/component/plugin/sysproc_linux.go runSpawner, internal/core/privilege/drop_linux.go Drop</td>
+<td>verified: read <code>runSpawner</code> (<code>runtime.LockOSThread</code>) and <code>Drop</code> all-threads capability syscalls</td>
+<td>2026-12-07</td>
+</tr>
+<tr>
+<td><code>CAP_BPF</code> is Linux capability bit 39 (<code>&gt;= 32</code>), which sits in word 1 (<code>data[1]</code>, bit <code>1 &lt;&lt; 7</code>) of Linux's two-word <code>LINUX_CAPABILITY_VERSION_3</code> <code>[2]unix.CapUserData</code> array.</td>
+<td>internal/core/privilege/capabilities.go daemonCapabilities</td>
+<td>verified: read <code>daemonCapabilities</code> bit declaration and <code>capabilities_linux_test.go</code> (<code>unix.CAP_BPF</code>)</td>
+<td>2026-12-06</td>
+</tr>
+<tr>
+<td>When a thread switches real, effective, and saved UID from 0 to all non-zero values, Linux's <code>cap_emulate_setxuid</code> clears <code>cap_ambient</code> unconditionally, clears <code>cap_effective</code> when <code>euid</code> leaves 0, and clears <code>cap_permitted</code> unless <code>SECURE_KEEP_CAPS</code> is set (<code>PR_SET_KEEPCAPS</code> sets or clears <code>SECURE_KEEP_CAPS</code> and returns <code>-EPERM</code> if <code>SECURE_KEEP_CAPS_LOCKED</code> is set).</td>
+<td>https://github.com/torvalds/linux v7.3 security/commoncap.c cap_emulate_setxuid, https://github.com/torvalds/linux v7.3 security/commoncap.c cap_task_prctl</td>
+<td>verified: read <code>cap_emulate_setxuid</code>, <code>cap_task_fix_setuid</code>, and <code>cap_task_prctl</code> (<code>PR_SET_KEEPCAPS</code>) in Linux <code>v7.3</code>. <span class="ev-src"><span class="ev-ref"><code>security/commoncap.c</code></span></span></td>
+<td>2026-12-06</td>
+</tr>
+<tr>
+<td>Linux's <code>cap_capset</code> requires <code>new-&gt;cap_inheritable</code> to be a subset of <code>old-&gt;cap_inheritable | old-&gt;cap_bset</code> unconditionally (even with <code>CAP_SETPCAP</code>), requires <code>new-&gt;cap_inheritable</code> to be a subset of <code>old-&gt;cap_inheritable | old-&gt;cap_permitted</code> without <code>CAP_SETPCAP</code>, requires <code>new-&gt;cap_permitted</code> to be a subset of <code>old-&gt;cap_permitted</code>, and requires <code>new-&gt;cap_effective</code> to be a subset of <code>new-&gt;cap_permitted</code>.</td>
+<td>https://github.com/torvalds/linux v7.3 security/commoncap.c cap_capset</td>
+<td>verified: read <code>cap_capset</code> whole in Linux <code>v7.3</code>. <span class="ev-src"><span class="ev-ref"><code>security/commoncap.c</code></span></span></td>
+<td>2026-12-06</td>
+</tr>
+<tr>
+<td>Linux's <code>PR_CAP_AMBIENT</code> with <code>PR_CAP_AMBIENT_RAISE</code> returns <code>-EPERM</code> unless the capability is raised in both <code>cap_permitted</code> and <code>cap_inheritable</code> and <code>SECURE_NO_CAP_AMBIENT_RAISE</code> is not set.</td>
+<td>https://github.com/torvalds/linux v7.3 security/commoncap.c cap_task_prctl</td>
+<td>verified: read <code>cap_task_prctl</code> (<code>PR_CAP_AMBIENT</code>) whole in Linux <code>v7.3</code>. <span class="ev-src"><span class="ev-ref"><code>security/commoncap.c</code></span></span></td>
+<td>2026-12-06</td>
+</tr>
+<tr>
+<td>Linux's <code>PR_CAPBSET_DROP</code> checks <code>ns_capable(current_user_ns(), CAP_SETPCAP)</code> and returns <code>-EPERM</code> when the thread does not hold <code>CAP_SETPCAP</code> in its effective set.</td>
+<td>https://github.com/torvalds/linux v7.3 security/commoncap.c cap_prctl_drop</td>
+<td>verified: read <code>cap_prctl_drop</code> whole in Linux <code>v7.3</code>. <span class="ev-src"><span class="ev-ref"><code>security/commoncap.c</code></span></span></td>
+<td>2026-12-06</td>
+</tr>
+</tbody>
+</table>
+<hr>
 <h2 id="related-documents">Related Documents</h2>
 <ul>
 <li><a href="https://github.com/ze-software/ze/blob/main/docs/architecture/core-design.md" target="_blank" rel="noopener">Core Design</a> - Canonical architecture (describes in-process mode)</li>
@@ -1008,7 +1116,7 @@ $ kill -TERM $(pgrep -f "ze start config.conf")
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

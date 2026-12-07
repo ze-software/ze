@@ -65,7 +65,7 @@ mechanisms. The filters come first, and
 <li><a href="#deactivating-filters">Deactivating Filters</a></li>
 <li><a href="#chain-order">Chain Order</a></li>
 <li><a href="#filter-responses">Filter Responses</a></li>
-<li><a href="#conditioning-a-modifier-without-dropping-the-rest">Conditioning a modifier without dropping the rest</a></li>
+<li><a href="#conditioning-edits-without-dropping-the-rest">Conditioning edits without dropping the rest</a></li>
 <li><a href="#filters-cannot-override-the-rfc-4271-egress-rules">Filters Cannot Override the RFC 4271 Egress Rules</a></li>
 <li><a href="#failure-handling">Failure Handling</a></li>
 <li><a href="#writing-a-filter-plugin">Writing a Filter Plugin</a></li>
@@ -160,12 +160,12 @@ detection (RFC 4271 Section 9) and cluster-list loop detection (RFC 4456 Section
 Example: <code>rpki:validate</code>, <code>community:scrub</code>.</p>
 <h3 id="how-it-works">How It Works</h3>
 <ol>
-<li>Filter types are defined in <code>policy { }</code> as named instances.</li>
-<li>Each <code>filter</code> direction block lists filter instances under <code>filters</code> and states <code>final accept;</code> or <code>final reject;</code>.</li>
+<li>Filter types (<code>statement</code>, <code>loop-detection</code>, <code>family-filter</code>, etc.) and pure-data match lists (<code>prefix-list</code>, <code>as-path-list</code>, <code>community-match</code>) are defined in <code>policy { }</code> as named instances.</li>
+<li>Each <code>filter</code> direction block lists filter instances under <code>filters</code> and states <code>final accept;</code> or <code>final deny;</code>.</li>
 <li>Default filters (e.g., loop-detection) auto-populate in every peer's import chain.</li>
 <li>On each received UPDATE, the engine runs the import filter chain.</li>
 <li>On each forwarded UPDATE, the engine runs the export chain per destination peer.</li>
-<li>Each filter responds accept, reject, or modify (the fields it changes).</li>
+<li>Each <code>statement</code> rule applies optional edits and executes <code>accept</code>, <code>deny</code>, <code>next</code>, or <code>continue</code>; each external plugin filter responds accept (continue), reject, or modify.</li>
 </ol>
 <h3 id="deactivating-filters">Deactivating Filters</h3>
 <p>Default filters can be deactivated per-peer using the inline <code>inactive:</code> prefix:</p>
@@ -233,6 +233,34 @@ and inactive references do not supply an operator policy.</p>
 insert filter import filters new-filter last
 </code></pre>
 <h3 id="filter-responses">Filter Responses</h3>
+<p>For in-process <code>policy { statement }</code> rules:</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>accept</code></td>
+<td>Apply edits and accept immediately across the chain (post-policy RFC egress guards and trailing <code>next-hop:auto</code> still run)</td>
+</tr>
+<tr>
+<td><code>deny</code></td>
+<td>Drop the update immediately and stop the chain</td>
+</tr>
+<tr>
+<td><code>next</code></td>
+<td>Apply edits and advance to the next rule in the statement (or <code>default</code> after the last rule)</td>
+</tr>
+<tr>
+<td><code>continue</code></td>
+<td>Apply edits, exit the statement past <code>default</code>, and advance to the next member in <code>filters [ ... ]</code></td>
+</tr>
+</tbody>
+</table>
+<p>For external <code>&lt;plugin&gt;:&lt;filter&gt;</code> members over <code>filter-update</code> RPC:</p>
 <table>
 <thead>
 <tr>
@@ -255,22 +283,24 @@ insert filter import filters new-filter last
 </tr>
 </tbody>
 </table>
-<p>Neither <code>accept</code> nor <code>modify</code> grants final acceptance. After the chain completes,
-<code>final accept;</code> permits the route and <code>final reject;</code> drops it. A raw payload
+<p>When every active member continues without an immediate <code>accept</code> or <code>deny</code>,
+<code>final accept;</code> permits the route and <code>final deny;</code> drops it. A raw payload
 rewrite stops later filters, but the final decision still applies.</p>
-<h3 id="conditioning-a-modifier-without-dropping-the-rest">Conditioning a modifier without dropping the rest</h3>
-<p>A chain is a pipe in which a reject DROPS the route, so a match filter placed
-before a modifier can only express "modify these and discard everything else".
-When the routes the modifier does not touch must keep flowing, put the condition
-on the modifier itself with a <code>match</code> block. A route that meets none of the
-stated values returns accept and passes through unchanged.</p>
-<pre><code>policy {
-    modify blackhole-to-discard {
-        match {
-            community [ blackhole ];
-        }
-        set {
-            next-hop 192.0.2.1;
+<h3 id="conditioning-edits-without-dropping-the-rest">Conditioning edits without dropping the rest</h3>
+<p>Put conditional edits in a <code>policy { statement }</code> rule with <code>action continue;</code>
+(or <code>action next;</code> when later rules in the same statement should also run).
+Unmatched routes fall into the statement's <code>default continue</code> and pass through
+unchanged:</p>
+<pre><code class="language-text">policy {
+    statement blackhole-to-discard {
+        rule rewrite-nh {
+            when {
+                community [ blackhole ];
+            }
+            set {
+                next-hop 192.0.2.1;
+            }
+            action continue;
         }
     }
 }
@@ -292,9 +322,9 @@ bgp {
     }
 }
 </code></pre>
-<p>A definition with no <code>match</code> block applies to every route that reaches it. See
-<code>internal/component/bgp/plugins/filter_modify/yang/ze-filter-modify.yang</code> for the
-full leaf reference.</p>
+<p>A rule with no <code>when</code> block matches every route that reaches it. See
+<code>internal/component/policy/yang/ze-policy-conf.yang</code> and
+<code>internal/component/bgp/yang/ze-bgp-conf.yang</code> for the full statement schema.</p>
 <h3 id="filters-cannot-override-the-rfc-4271-egress-rules">Filters Cannot Override the RFC 4271 Egress Rules</h3>
 <p>Four Section 5 rules are asked after the export chain has run, so no filter can
 grant what the RFC refuses: LOCAL_PREF is removed toward an external peer
@@ -335,15 +365,19 @@ development and <code>docs/architecture/api/process-protocol.md</code> for the w
 The <code>redistribute</code> root is a separate config root from <code>bgp { filter }</code>, and
 nothing in this section changes what a BGP session accepts or advertises.</p>
 <pre><code>policy {
-    match redistribute-ospf-bgp {
-        family [ ipv6/unicast ];
+    statement redistribute-ospf-bgp {
+        rule only-v6 {
+            when { family [ ipv6/unicast ]; }
+            action accept;
+        }
+        default deny;
     }
 }
 redistribute {
     destination ospf {
         import bgp {
             filters [ redistribute-ospf-bgp ];
-            final accept;
+            final deny;
         }
     }
     destination isis {
@@ -354,28 +388,36 @@ redistribute {
 </code></pre>
 <p>A <code>destination &lt;protocol&gt;</code> block names the protocol that RECEIVES the routes.
 Each <code>import &lt;source&gt;</code> under it names where they come from. A rule with no
-<code>filters</code> imports every route the source holds. To narrow it, name filter
-instances from the top-level <code>policy</code> root in <code>filters [ ... ]</code> and end the chain
-with <code>final accept</code> or <code>final reject</code>: a route moves only when every filter
-passes it and the final decision accepts it. <code>filters</code> without a <code>final</code> is
-refused. The chain sits at the <code>redistribute import</code> attachment, so the editor
-completes the instances that fit it and <code>ze config validate</code> refuses a name the
-<code>policy</code> root does not define. The <a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md" target="_blank" rel="noopener">route policy guide</a> lists
-the filter types and the fields they read.</p>
-<p>A <code>match</code> instance narrows by address family (<code>family [ ... ]</code>) and by route tag
-(<code>tag [ ... ]</code>), among its other conditions. The route tag is the value the
-source protocol attached to the route, for example the <code>tag</code> leaf of a static
-route.</p>
+<code>filters</code> imports every route the source holds. To narrow or edit routes, name
+<code>policy { statement }</code> (or other filter) instances from the top-level <code>policy</code>
+root in <code>filters [ ... ]</code> and end the chain with <code>final accept</code> or <code>final deny</code>. A statement rule's <code>action accept</code> moves the route immediately
+(bypassing remaining statements and <code>final</code>), <code>action deny</code> drops it
+immediately, <code>action next</code> applies edits and steps to the next rule in the same
+statement, and <code>action continue</code> exits the statement past <code>default</code> to the next
+statement in <code>filters [ ... ]</code>. <code>filters</code> without a <code>final</code> is refused. The
+chain sits at the <code>redistribute import</code> attachment, so the editor completes the
+instances that fit it and <code>ze config validate</code> refuses a name the <code>policy</code> root
+does not define or a field <code>redistribute import</code> does not allow (such as
+<code>set distance</code>). The <a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md" target="_blank" rel="noopener">route policy guide</a> lists the filter
+types, statement actions, and attachment fields.</p>
+<p>A <code>statement</code> rule narrows by inline <code>prefix &lt;cidr&gt; { ge; le; }</code>, pure-data
+<code>prefix-list</code>, address family (<code>family [ ... ]</code>), and route tag (<code>tag [ ... ]</code>),
+among its other conditions. The route tag is the value the source protocol
+attached to the route, for example the <code>tag</code> leaf of a static route.</p>
 <pre><code>policy {
-    match redistribute-ospf-static {
-        tag [ 4242 ];
+    statement redistribute-ospf-static {
+        rule allow-tag-4242 {
+            when { tag [ 4242 ]; }
+            action accept;
+        }
+        default deny;
     }
 }
 redistribute {
     destination ospf {
         import static {
             filters [ redistribute-ospf-static ];
-            final accept;
+            final deny;
         }
     }
 }
@@ -425,7 +467,7 @@ route that was being dispatched while the reload applied is judged again under
 the new rules before the destination keeps it, and is withdrawn once if they
 reject it.</p>
 <h3 id="setting-the-metric">Setting the metric</h3>
-<p>A <code>modify</code> instance in the import chain can <code>set metric</code>. What the destination
+<p>A <code>statement</code> rule in the import chain can <code>set { metric &lt;n&gt;; }</code> (and <code>set { tag &lt;n&gt;; }</code>). What the destination
 does with that metric depends on the protocol:</p>
 <table>
 <thead>
@@ -466,15 +508,18 @@ replaces it. Ze sends a MED only when a filter set one, the way BIRD sends a MED
 only when an export filter sets <code>bgp_med</code>, because a producer's own metric (an
 IGP cost, a static route's zero) is not a figure a BGP neighbour can compare.</p>
 <pre><code>policy {
-    modify redistribute-bgp-static {
-        set { metric 50; }
+    statement redistribute-bgp-static {
+        rule mark-metric {
+            set { metric 50; }
+            action accept;
+        }
     }
 }
 redistribute {
     destination bgp {
         import static {
             filters [ redistribute-bgp-static ];
-            final accept;
+            final deny;
         }
     }
 }
@@ -483,28 +528,28 @@ redistribute {
 <p>The import chain decides what may leave the source. IS-IS also judges every
 route it receives with its own chain, <code>isis filter export</code>, before the route
 enters its LSP. A route that chain rejects is not advertised, and a prefix it
-advertised before is withdrawn. A <code>modify</code> instance's <code>set metric</code> there is the
-prefix metric, and it replaces any metric the import chain set. The export chain
-cannot match on <code>level</code>: the level is where IS-IS injects the route, at every
-level the router originates, not a property the route arrives with, so a
-<code>match level</code> there is refused at load. <code>ze config validate</code> refuses a name in
-<code>filters</code> that the <code>policy</code> root does not define.</p>
+advertised before is withdrawn. A <code>statement</code> rule's <code>set { metric &lt;n&gt;; }</code>
+there is the prefix metric, and it replaces any metric the import chain set.
+The export chain cannot match on <code>level</code>: the level is where IS-IS injects the
+route, at every level the router originates, not a property the route arrives
+with, so a <code>when { level [ ... ]; }</code> there is refused at load.
+<code>ze config validate</code> refuses a name in <code>filters</code> that the <code>policy</code> root does
+not define.</p>
 <pre><code>policy {
-    prefix-list loopbacks {
-        entry 0.0.0.0/0 { ge 32; le 32; action accept; }
-    }
-    match loopback-prefixes {
-        prefix-list loopbacks;
-    }
-    modify loopback-metric {
-        set { metric 10; }
+    statement loopback-export {
+        rule allow-loopbacks {
+            when { prefix 0.0.0.0/0 { ge 32; le 32; } }
+            set { metric 10; }
+            action accept;
+        }
+        default deny;
     }
 }
 isis {
     filter {
         export {
-            filters [ loopback-prefixes loopback-metric ];
-            final accept;
+            filters [ loopback-export ];
+            final deny;
         }
     }
 }
@@ -769,7 +814,7 @@ report and no separate redistribution check exists.</p>
 <p>If BGP cannot announce or withdraw a redistributed route, the log and the
 orchestrator's report bus record <code>doctor-bgp-redistribution</code>. <code>ze show errors</code>
 and the recent-events doctor check retain the failed operation, exact route,
-peer selector and original cause. Run <code>ze show bgp peer list</code>, restore the named
+peer selector and original cause. Run <code>ze show bgp peer</code>, restore the named
 session, negotiated family or <code>send [ update ]</code> grant, then retry the source
 change or its replay. These are bounded incident records; later success does
 not rewrite an earlier failed operation. When an announcement reaches no peer
@@ -830,7 +875,7 @@ reload of the rules withdraws it there again under the same admission.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

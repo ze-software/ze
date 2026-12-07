@@ -6,7 +6,7 @@ This page is Ze's public RFC proof ledger. It lists the RFCs Ze implements, in p
 
 Every row below is declared by the RFC's own summary, in the `## Meta` table of `standards/rfc/short/<stem>.md`. A row belongs here only when current docs, source code, tests, or learned closure notes tie the RFC to a Ze feature, and a summary that ties to none writes `| Support | - |` instead.
 
-The per-requirement detail behind each row is published at `/quality/rfc-compliance/<stem>/`, one page for every summary under `standards/rfc/short/`, naming each requirement, the tests bound to it, the audit verdict a reader recorded, and every gap and untested MUST under its own requirement id. The 24 of 247 summaries (9.7%) with no row on this page are published there too, and the index at `/quality/rfc-compliance/` links all of them.
+The per-requirement detail behind each row is published at `/quality/rfc-compliance/<stem>/`, one page for every summary under `standards/rfc/short/`, naming each requirement, the tests bound to it, the audit verdict a reader recorded, and every gap and untested MUST under its own requirement id. The 23 of 248 summaries (9.3%) with no row on this page are published there too, and the index at `/quality/rfc-compliance/` links all of them.
 
 **Area** is the one cell an author writes, a classification. Every other cell is derived, and no author can change it:
 
@@ -94,8 +94,8 @@ A brief table (Internet-Drafts and other standards) carries Area, Proof and Unme
 
 | RFC | Area | Proof | Evidence | Unmet |
 |-----|------|-------|----------|-------|
-| RFC 8522 | Looking Glass command set API | 18 of 18 MUST proven | unit 18 | RFC8522-2.3.3-3 |
-| RFC 7854 | BMP v3 | 39 of 39 MUST proven | unit 39 | - |
+| RFC 8522 | Looking Glass command set API | 18 of 18 MUST proven | unit 18 | - |
+| RFC 7854 | BMP v3 | 39 of 39 MUST proven | functional 1, unit 38 | - |
 | RFC 8671 | BMP Adj-RIB-Out | 11 of 11 MUST proven | unit 11 | - |
 | RFC 9069 | BMP Loc-RIB monitoring | 16 of 16 MUST proven | unit 16 | - |
 
@@ -106,7 +106,8 @@ A brief table (Internet-Drafts and other standards) carries Area, Proof and Unme
 | RFC 4456 | Route Reflection | 4 of 4 MUST proven | interop 2, unit 2 | - |
 | RFC 5065 | BGP confederations | not walked | - | - |
 | RFC 7705 | AS migration: Local AS, No Prepend Inbound, Replace Old AS, Internal BGP AS Migration | 9 of 9 MUST proven | unit 9 | - |
-| RFC 4724 | Graceful Restart | 26 of 26 MUST proven | interop 1, unit 25 | - |
+| RFC 8326 | Graceful BGP Session Shutdown | no MUST rows | - | RFC8326-4-1, RFC8326-x-1 |
+| RFC 4724 | Graceful Restart | 26 of 26 MUST proven | interop 1, functional 1, unit 24 | - |
 | RFC 7947 | BGP Route Server | 3 of 3 MUST proven | unit 3 | - |
 | RFC 8203 | Administrative Shutdown Communication | 5 of 5 MUST proven | unit 5 | - |
 | RFC 9003 | Administrative Shutdown Communication update | 4 of 4 MUST proven | unit 4 | - |
@@ -172,9 +173,9 @@ A brief table (Internet-Drafts and other standards) carries Area, Proof and Unme
 | RFC 2782 | DNS SRV records | 1 of 7 MUST proven | unit 1 | RFC2782-Notes-2, RFC2782-Notes-3, RFC2782-Priority-1, RFC2782-Target-2 |
 | RFC 4035 | DNSSEC protocol modifications | 14 of 108 MUST proven | unit 14 | RFC4035-2.2-1, RFC4035-3-1, RFC4035-3-2, RFC4035-3-5, RFC4035-3.1-1, RFC4035-3.1-2, RFC4035-3.1-3, RFC4035-3.1.1-3, RFC4035-3.1.1-4, RFC4035-3.1.1-5, RFC4035-3.1.1-6, RFC4035-3.1.1-8, RFC4035-3.1.2-3, RFC4035-3.1.2-4, RFC4035-3.1.3-1, RFC4035-3.1.3.1-1, RFC4035-3.1.3.2-1, RFC4035-3.1.3.3-1, RFC4035-3.1.3.3-2, RFC4035-3.1.3.4-1, RFC4035-3.1.4-1, RFC4035-3.1.4-2, RFC4035-3.1.4-3, RFC4035-3.1.6-6, RFC4035-3.2.1-1, RFC4035-3.2.1-2, RFC4035-3.2.1-3, RFC4035-3.2.2-1, RFC4035-3.2.2-4, RFC4035-3.2.3-2, RFC4035-4.1-5, RFC4035-4.2-1, RFC4035-4.2-3, RFC4035-4.2-5, RFC4035-4.2-6, RFC4035-4.3-1, RFC4035-4.4-1, RFC4035-4.7-2, RFC4035-4.7-3, RFC4035-4.7-7, RFC4035-4.8-1, RFC4035-4.9.3-2, RFC4035-5-1, RFC4035-5-2, RFC4035-5-3, RFC4035-5.2-1, RFC4035-5.2-3, RFC4035-5.3.1-1, RFC4035-5.3.1-10, RFC4035-5.3.1-2, RFC4035-5.3.1-3, RFC4035-5.3.1-4, RFC4035-5.3.1-5, RFC4035-5.3.1-6, RFC4035-5.3.1-7, RFC4035-5.3.1-8, RFC4035-5.3.1-9, RFC4035-5.3.2-1, RFC4035-5.3.2-2, RFC4035-5.3.2-3, RFC4035-5.3.3-1, RFC4035-5.3.3-2, RFC4035-5.4-1, RFC4035-5.4-2, RFC4035-5.4-3, RFC4035-5.4-4, RFC4035-5.5-2, RFC4035-5.5-3 |
 | RFC 8484 | DNS Queries over HTTPS (DoH) | 10 of 16 MUST proven | unit 10 | RFC8484-3-1, RFC8484-4.1-3, RFC8484-5.1-3, RFC8484-5.3-1, RFC8484-5.4-2 |
-| RFC 7534 | AS112 operations | 2 of 2 MUST proven | unit 2 | - |
+| RFC 7534 | AS112 operations | 1 of 1 MUST proven | unit 1 | - |
 | RFC 7535 | EMPTY.AS112.ARPA | no MUST rows | - | - |
-| RFC 7871 | EDNS0 Client Subnet | 12 of 38 MUST proven | unit 12 | RFC7871-11.1-2, RFC7871-11.3-4, RFC7871-12.1-3, RFC7871-6-1, RFC7871-6-2, RFC7871-7.1.1-2, RFC7871-7.1.1-3, RFC7871-7.1.1-4, RFC7871-7.1.1-7, RFC7871-7.1.2-2, RFC7871-7.1.2-3, RFC7871-7.1.2-5, RFC7871-7.1.3-1, RFC7871-7.1.3-2, RFC7871-7.1.3-3, RFC7871-7.2.2-5, RFC7871-7.2.2-6, RFC7871-7.3-3, RFC7871-7.3-6, RFC7871-7.3.1-1, RFC7871-7.3.1-3, RFC7871-7.3.1-4, RFC7871-7.3.2-1, RFC7871-7.3.2-4, RFC7871-7.5-1, RFC7871-9-1 |
+| RFC 7871 | EDNS0 Client Subnet | 11 of 38 MUST proven | unit 11 | RFC7871-11.1-2, RFC7871-11.2-1, RFC7871-11.3-4, RFC7871-12.1-3, RFC7871-6-1, RFC7871-6-2, RFC7871-7.1.1-2, RFC7871-7.1.1-3, RFC7871-7.1.1-4, RFC7871-7.1.1-7, RFC7871-7.1.2-2, RFC7871-7.1.2-3, RFC7871-7.1.2-5, RFC7871-7.1.3-1, RFC7871-7.1.3-2, RFC7871-7.1.3-3, RFC7871-7.2.2-5, RFC7871-7.2.2-6, RFC7871-7.3-3, RFC7871-7.3-6, RFC7871-7.3.1-1, RFC7871-7.3.1-3, RFC7871-7.3.1-4, RFC7871-7.3.2-1, RFC7871-7.3.2-4, RFC7871-7.5-1, RFC7871-9-1 |
 | RFC 5625 | DNS proxy guidelines | 12 of 12 MUST proven | unit 12 | - |
 | RFC 7858 | DNS over TLS (DoT) | 9 of 19 MUST proven | unit 9 | RFC7858-3.1-2, RFC7858-3.3-4, RFC7858-3.3-5, RFC7858-3.4-7, RFC7858-3.4-8, RFC7858-3.4-9, RFC7858-4.2-4, RFC7858-4.2-5, RFC7858-4.2-6, RFC7858-4.2-7 |
 
@@ -191,6 +192,7 @@ These are not RFCs, but they sit next to RFC implementation status and are usefu
 | draft-ietf-bess-mup-safi | BGP Mobile User Plane SAFI 85 | 22 of 47 MUST proven | DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-4, DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-3, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.10-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.10-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.11-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-5, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-6, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-7, DRAFT-IETF-BESS-MUP-SAFI-3.3.2-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-3, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.5-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.6-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.7-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.8-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.9-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.9-2 |
 | draft-ietf-idr-linklocal-capability | Link-local next-hop capability code 77 | 13 of 15 MUST proven | DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-1-2, DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-15 |
 | draft-ietf-sidrops-aspa-verification | ASPA path verification | 9 of 10 MUST proven | DRAFT-IETF-SIDROPS-ASPA-VERIFICATION-5.1-2 |
+| draft-simpson-idr-flowspec-redirect-02 | BGP FlowSpec redirect/mirror to IP next-hop (0x0800) | 2 of 3 MUST proven | DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1 |
 | draft-ietf-idr-bgp-bfd-strict-mode | BFD strict mode for BGP, capability code 74 | 4 of 4 MUST proven | - |
 
 ## EAP methods and their TLS and CHAP building blocks
@@ -262,11 +264,11 @@ These are not RFCs, but they sit next to RFC implementation status and are usefu
 | RFC | Area | Proof | Evidence | Unmet |
 |-----|------|-------|----------|-------|
 | RFC 7950 | YANG 1.1 data modeling | 37 of 91 MUST proven | functional 1, unit 36 | RFC7950-11-1, RFC7950-11-2, RFC7950-11-3, RFC7950-12-1, RFC7950-5.1-1, RFC7950-5.3-1, RFC7950-5.5-1, RFC7950-5.6.5-1, RFC7950-6.2.1-1, RFC7950-6.3.1-1, RFC7950-6.4-1, RFC7950-6.4-2, RFC7950-7.1.4-1, RFC7950-7.12-1, RFC7950-7.14.2-1, RFC7950-7.14.3-1, RFC7950-7.15-1, RFC7950-7.16-1, RFC7950-7.17-1, RFC7950-7.18.2-1, RFC7950-7.20.1-1, RFC7950-7.20.2-1, RFC7950-7.20.3-1, RFC7950-7.20.3.2-1, RFC7950-7.21.2-1, RFC7950-7.21.5-1, RFC7950-7.21.5-2, RFC7950-7.3-1, RFC7950-7.5.3-1, RFC7950-7.6.1-4, RFC7950-7.6.5-1, RFC7950-7.7-1, RFC7950-7.7.2-1, RFC7950-7.8.2-1, RFC7950-7.8.3-1, RFC7950-7.9.2-1, RFC7950-7.9.3-1, RFC7950-7.9.4-1, RFC7950-8.1-1, RFC7950-8.1-4, RFC7950-8.3.1-2, RFC7950-8.3.2-1, RFC7950-8.3.3-2, RFC7950-9.10.2-1, RFC7950-9.12-2, RFC7950-9.2.4-1, RFC7950-9.2.4-2, RFC7950-9.4.5-1, RFC7950-9.6.4-1, RFC7950-9.7-1, RFC7950-9.7.4-1, RFC7950-9.7.4.2-1, RFC7950-x-1, RFC7950-x-2 |
-| openconfig-gnmi-authentication | gNMI target authentication and transport encryption | 0 of 20 MUST proven | - | OPENCONFIG-GNMI-AUTHENTICATION-x-13, OPENCONFIG-GNMI-AUTHENTICATION-x-14, OPENCONFIG-GNMI-AUTHENTICATION-x-15, OPENCONFIG-GNMI-AUTHENTICATION-x-16, OPENCONFIG-GNMI-AUTHENTICATION-x-17, OPENCONFIG-GNMI-AUTHENTICATION-x-18, OPENCONFIG-GNMI-AUTHENTICATION-x-19, OPENCONFIG-GNMI-AUTHENTICATION-x-20, OPENCONFIG-GNMI-AUTHENTICATION-x-23, OPENCONFIG-GNMI-AUTHENTICATION-x-3, OPENCONFIG-GNMI-AUTHENTICATION-x-4, OPENCONFIG-GNMI-AUTHENTICATION-x-5 |
+| openconfig-gnmi-authentication | gNMI target authentication and transport encryption | 15 of 20 MUST proven | unit 15 | OPENCONFIG-GNMI-AUTHENTICATION-x-13, OPENCONFIG-GNMI-AUTHENTICATION-x-14, OPENCONFIG-GNMI-AUTHENTICATION-x-15, OPENCONFIG-GNMI-AUTHENTICATION-x-16, OPENCONFIG-GNMI-AUTHENTICATION-x-3 |
 | RFC 5905 | NTP client (SNTP subset) | 0 of 8 MUST proven | - | RFC5905-11.2.3-1, RFC5905-2-1, RFC5905-2-2, RFC5905-7.4-1, RFC5905-7.4-2, RFC5905-7.4-3, RFC5905-7.4-4, RFC5905-7.4-5 |
-| RFC 6585 | HTTP status codes 429 and 431: the looking glass request-rate limit, the web UI monitor controls and the Go net/http header limit | 0 of 4 MUST proven | - | RFC6585-3-1, RFC6585-4-1, RFC6585-5-1, RFC6585-6-1 |
-| RFC 7235 | HTTP authentication challenges: web UI, REST API, looking glass, MCP and the metrics exporter | 0 of 7 MUST proven | - | RFC7235-3.1-1 |
-| RFC 7617 | HTTP Basic authentication: config archive uploads and the metrics exporter | 0 of 6 MUST proven | - | RFC7617-2-4, RFC7617-2-5 |
+| RFC 6585 | HTTP status codes 429 and 431: the looking glass refused-login limit, the web UI monitor controls and the Go net/http header limit | 1 of 4 MUST proven | unit 1 | RFC6585-3-1, RFC6585-5-1, RFC6585-6-1 |
+| RFC 7235 | HTTP authentication challenges: web UI, REST API, looking glass, MCP and the metrics exporter | 3 of 7 MUST proven | unit 3 | - |
+| RFC 7617 | HTTP Basic authentication: config archive uploads and the metrics exporter | 6 of 6 MUST proven | functional 2, unit 4 | - |
 
 ## MPLS, LDP, RSVP-TE, and fast reroute
 

@@ -196,6 +196,15 @@
       "draft": true
     },
     {
+      "stem": "draft-simpson-idr-flowspec-redirect-02",
+      "file": "data/rfc/draft-simpson-idr-flowspec-redirect-02.json",
+      "title": "BGP Flow-Spec Extended Community for Traffic Redirect to IP Next Hop",
+      "walked": true,
+      "enrolment": "enrolled",
+      "gated": false,
+      "draft": true
+    },
+    {
       "stem": "draft-walton-bgp-hostname-capability",
       "file": "data/rfc/draft-walton-bgp-hostname-capability.json",
       "title": "Hostname Capability for BGP",
@@ -1745,9 +1754,9 @@
       "stem": "rfc8326",
       "file": "data/rfc/rfc8326.json",
       "title": "Graceful BGP Session Shutdown",
-      "walked": false,
-      "enrolment": "blocked",
-      "gated": false
+      "walked": true,
+      "enrolment": "enrolled",
+      "gated": true
     },
     {
       "stem": "rfc8362",

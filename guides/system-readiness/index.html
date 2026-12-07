@@ -233,7 +233,7 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-plugin-stopped</code></td>
-<td>Inside the daemon only (<code>show doctor</code>): each configured plugin that is not running, with why (its failure policy after an exit, the respawn limit, a failed restart, a failed startup handshake), the exit status and since when. An error, fixed by <code>ze request plugin restart &lt;name&gt;</code></td>
+<td>Inside the daemon only (<code>show doctor</code>): each configured plugin that is not running, with why (its failure policy after an exit, the respawn limit, a failed restart, a failed startup handshake), the exit status, since when, and whether peers wait on its OPEN check or a stopped predecessor still owes cleanup. An ended generation with no successor retires its slot and registrations (keeping per-peer OPEN-policy declarations when peers depend on its OPEN check) while keeping this stop record. An error, fixed by <code>ze request plugin restart &lt;name&gt;</code></td>
 </tr>
 <tr>
 <td><code>doctor-plugin-command-not-registered</code></td>
@@ -324,6 +324,10 @@ the message (JSON carries it under <code>fix</code>):</p>
 <td>SSH host key</td>
 </tr>
 <tr>
+<td><code>doctor-ssh-login-mode-invalid</code></td>
+<td><code>environment ssh login-mode</code> or <code>ze.ssh.login-mode</code> names no mode, so plain SSH logins open operational instead of the mode asked for. A warning naming the value and the fix</td>
+</tr>
+<tr>
 <td><code>doctor-listen-unavailable</code></td>
 <td>Port binding</td>
 </tr>
@@ -407,7 +411,7 @@ ze request support archive --since 1h
 ze request support archive --sensitive --reason "ticket-1234"
 ze request support archive --json
 </code></pre>
-<p>Secrets stay out by default unless <code>--sensitive</code> is passed. Local runs write <code>ze-support-&lt;hostname&gt;-&lt;timestamp&gt;.tar.gz</code> to disk and report <code>archive-path</code>. Remote runs over SSH, MCP, REST, or gRPC save the archive in the daemon store and return <code>archive-key</code>. Operators read the stored archive with <code>show data cat &lt;key&gt;</code>.</p>
+<p>Secrets stay out by default unless <code>--sensitive</code> is passed. Local runs write <code>ze-support-&lt;hostname&gt;-&lt;timestamp&gt;.tar.gz</code> to disk and report <code>archive-path</code>. Remote runs over SSH, MCP, REST, or gRPC save the archive in the daemon store and return <code>archive-key</code>. Operators read the stored archive with <code>show data cat | limit key &lt;key&gt;</code>.</p>
 <h2 id="runtime-show-health">Runtime: <code>show health</code></h2>
 <p>The health registry aggregates component status from the running daemon.</p>
 <pre><code>show health
@@ -442,7 +446,7 @@ when any component is <code>down</code>.</p>
 </tr>
 <tr>
 <td><code>plugins</code></td>
-<td>Plugin crashes and disabled-by-respawn-limit</td>
+<td>Reports <code>down</code> whenever any configured plugin carries an active <code>doctor-plugin-stopped</code> warning (failure-policy exit, respawn-limit disable, failed restart, or failed startup handshake)</td>
 </tr>
 <tr>
 <td><code>vpp</code></td>
@@ -616,7 +620,7 @@ show warnings source bgp
 <td><code>doctor-iface-state-unread</code></td>
 <td>iface</td>
 <td>warning</td>
-<td>An interface apply could not read a device's current state before it wrote its link settings, or a WireGuard device's keys and peers before it wrote them, so it wrote the configured values without knowing whether they were already in place. The subject is the device (<code>&lt;device&gt; wireguard</code> for a WireGuard read; on Linux that read needs CAP_NET_ADMIN, as the write does), the message carries the backend's answer; the apply reports any write that fails itself. The fix is <code>ze show interface name &lt;device&gt; detail</code>. A backend that is not ready yet, or a device the read does not find by its name, raises nothing. Cleared when a later apply reads that device's state</td>
+<td>An interface apply could not read a device's current state before it wrote its link settings, or a WireGuard device's keys and peers before it wrote them, so it wrote the configured values without knowing whether they were already in place. The subject is the device (<code>&lt;device&gt; wireguard</code> for a WireGuard read; on Linux that read needs CAP_NET_ADMIN, as the write does), the message carries the backend's answer; the apply reports any write that fails itself. The fix is <code>ze cli -c "show interface | limit name &lt;device&gt; | extensive"</code>. A backend that is not ready yet, or a device the read does not find by its name, raises nothing. Cleared when a later apply reads that device's state</td>
 </tr>
 <tr>
 <td><code>doctor-iface-backend-close</code></td>
@@ -634,7 +638,7 @@ show warnings source bgp
 <td><code>doctor-bfd-send-failed</code></td>
 <td>bfd</td>
 <td>warning</td>
-<td>The transport refused a BFD packet of a session: a Control packet (the peer takes the session Down when its Detection Time passes), an Echo packet (the session goes Down with Echo Function Failed) or the return of the peer's Echo packet (the peer's echo function fails). The subject names the peer, VRF, hop mode, local discriminator and packet kind; the fix is <code>ze show interface name &lt;interface&gt; detail</code> for a session bound to an interface, which shows the subnets the peer must be on, else <code>ze show bfd session address &lt;peer&gt;</code>. Each kind is raised at most once a minute per session and cleared when a packet of that kind is sent, the session is removed, or none has been refused for two minutes</td>
+<td>The transport refused a BFD packet of a session: a Control packet (the peer takes the session Down when its Detection Time passes), an Echo packet (the session goes Down with Echo Function Failed) or the return of the peer's Echo packet (the peer's echo function fails). The subject names the peer, VRF, hop mode, local discriminator and packet kind; the fix is <code>ze cli -c "show interface | limit name &lt;interface&gt; | extensive"</code> for a session bound to an interface, which shows the subnets the peer must be on, else <code>ze show bfd session address &lt;peer&gt;</code>. Each kind is raised at most once a minute per session and cleared when a packet of that kind is sent, the session is removed, or none has been refused for two minutes</td>
 </tr>
 <tr>
 <td><code>doctor-bfd-auth-seq-unsaved</code></td>
@@ -664,7 +668,7 @@ show warnings source bgp
 <td><code>doctor-plugin-stopped</code></td>
 <td>plugin</td>
 <td>warning</td>
-<td>A configured plugin is down on any path (failure policy, respawn limit, failed restart, failed startup handshake); the fix is <code>ze request plugin restart &lt;name&gt;</code>, and the <code>plugins</code> health row reads down. Cleared when the plugin runs again or leaves the configuration</td>
+<td>A configured plugin is down on any path (failure policy, respawn limit, failed restart, failed startup handshake); an ended generation with no successor retires its dead slot and registrations before recording the stop, while keeping per-peer OPEN-policy checks fail-closed. The fix is <code>ze request plugin restart &lt;name&gt;</code>, and the <code>plugins</code> health row reads down. Cleared when the plugin runs again or leaves the configuration</td>
 </tr>
 <tr>
 <td><code>doctor-plugin-stderr-relay-stopped</code></td>
@@ -908,7 +912,7 @@ is present and emits the registered code.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

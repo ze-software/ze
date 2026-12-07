@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show firewall ruleset - Command Equivalents - Ze</title>
-        <meta name="description" content="Show the live firewall ruleset with per-term counters." />
+        <meta name="description" content="Show live firewall rulesets with per-term counters." />
         <meta property="og:title" content="show firewall ruleset - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show the live firewall ruleset with per-term counters." />
+        <meta property="og:description" content="Show live firewall rulesets with per-term counters." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show firewall ruleset - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show the live firewall ruleset with per-term counters." />
+        <meta name="twitter:description" content="Show live firewall rulesets with per-term counters." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,13 +48,13 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show firewall ruleset</h1>
-    <p>Show the live firewall ruleset with per-term counters.</p>
+    <p>Show live firewall rulesets with per-term counters.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show firewall ruleset</code></dd></div>
-<div><dt>Usage</dt><dd><code>show firewall ruleset &lt;name&gt;</code></dd></div>
+<div><dt>Usage</dt><dd><code>show firewall ruleset</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-firewall:show-ruleset</code></dd></div>
 <div><dt>Backends</dt><dd><code>kernel</code></dd></div>
@@ -64,14 +64,11 @@
 <div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit name &lt;value&gt;</code>: Narrow firewall rulesets by table name</dd></div>
 </dl>
-<h3>Description</h3><p>Joins applied desired state with kernel counters from<br>the kernel backend.</p>
+<h3>Description</h3><p>Joins applied desired state with kernel counters from<br>the kernel backend. Without a pipe filter, returns every applied table. Narrow<br>to one table with &#39;show firewall ruleset | limit name &lt;name&gt;&#39; (the bare table<br>name without the ze_ backend prefix).</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>name</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Firewall table name</td><td>The table name as the configuration spells it, without the
-ze prefix the backend adds. A name no applied table carries is an error that lists the
-tables applied.</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping intents</h2>
 <section class="cmd-intent"><h3>Firewall ruleset and counters</h3>
@@ -140,7 +137,7 @@ tables applied.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

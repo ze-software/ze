@@ -63,11 +63,11 @@
 <div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save, match, count, first, last, display, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>cursor &lt;value&gt;</code>: Continue an open-alarm listing from a prior page cursor<br><code>device &lt;value&gt;</code>: Filter open alarms by managed device name<br><code>hidden &lt;value&gt;</code>: Filter open alarms by hidden state: true or false<br><code>kind &lt;value&gt;</code>: Filter open alarms by registered alarm kind<br><code>limit &lt;value&gt;</code>: Limit open alarms returned per page (1 to 1024)<br><code>severity &lt;value&gt;</code>: Filter open alarms by severity: critical, warning, or informational</dd></div>
+<div><dt>Command pipes</dt><dd><code>cursor &lt;value&gt;</code>: Continue an open-alarm listing from a prior page cursor<br><code>device &lt;value&gt;</code>: Filter open alarms by managed device name<br><code>first &lt;value&gt;</code>: Limit open alarms returned per page (1 to 1024)<br><code>hidden &lt;value&gt;</code>: Filter open alarms by hidden state: true or false<br><code>kind &lt;value&gt;</code>: Filter open alarms by registered alarm kind<br><code>severity &lt;value&gt;</code>: Filter open alarms by severity: critical, warning, or informational</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Column order</dt><dd>total, counts, has-more, cursor, snapshot-id, degraded, degraded-reason, alarms; id, kind, severity, scope, device, subject, summary, detail, since, hidden-behind</dd></div>
 </dl>
-<h3>Description</h3><p>Show open hub-derived fleet alarms across authorized managed devices, including occurrence identity, severity, subject, opening time, authorized totals, and continuation paging.</p>
+<h3>Description</h3><p>Show open hub-derived fleet alarms across authorized managed devices, including occurrence identity, severity, subject, opening time, authorized totals, and continuation paging. Narrow or page with | severity, | kind, | device, | hidden, | cursor, and | first &lt;N&gt;.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -134,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

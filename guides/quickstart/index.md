@@ -9,7 +9,116 @@ router or development test peer. Ze is pre-release software; use an isolated lab
 To run Ze as a service, in a container or as an appliance instead, see
 [Choose a deployment path](../ze-install/index.md#choose-a-deployment-path).
 
-## Build
+## Install
+
+> **Pre-release note:** Ze has not published any prebuilt packages or GitHub
+> Releases yet; official packages will be published starting with the first
+> release. Until then, [build from source](#build-from-source) below, or build
+> your own local `.deb`, `.rpm`, tarball, and Homebrew formula from this
+> repository using `./le build release` (see
+> [docs/contributing/releasing.md](https://github.com/ze-software/ze/blob/main/docs/contributing/releasing.md)).
+
+Every Linux and macOS release channel (whether built locally or downloaded from
+[GitHub Releases](https://github.com/ze-software/ze/releases) once the first
+version ships, using CalVer `YY.MM.DD` or `YY.MM.DD.N`) uses the same versioned
+layout: a POSIX sh launcher at `<prefix>/bin/ze` and one directory per release
+under `<prefix>/lib/ze/<release>/ze`.
+
+### Debian and Ubuntu (`.deb`)
+
+Download `ze_<release>_<arch>.deb` (`amd64` or `arm64`) from the release page:
+
+```bash
+sudo apt install ./ze_<release>_amd64.deb
+ze version
+sudo ze init
+sudo systemctl enable --now ze
+```
+
+The package creates a locked `ze` user and group, creates `/etc/ze` (mode
+`0700`, owned by `ze`), installs `/usr/bin/ze`, `/usr/lib/ze/<release>/ze`,
+`/usr/lib/systemd/system/ze.service`, and `/usr/share/ze/install-method`
+(`deb`), and leaves the service stopped until you run `ze init`. Future
+upgrades use `sudo apt install ./ze_<new>_<arch>.deb`; removing the package
+(`sudo apt remove ze`) keeps `/etc/ze` and the `ze` user intact.
+
+### Fedora and RPM-based Linux (`.rpm`)
+
+Import the Ze release GPG signing key once, then install the signed `.rpm`
+(`x86_64` or `aarch64`):
+
+```bash
+sudo rpm --import https://ze-software.net/release/ze-release.asc
+sudo dnf install ./ze-<release>-1.x86_64.rpm
+ze version
+sudo ze init
+sudo systemctl enable --now ze
+```
+
+Fedora 45 and RPM 6.0 enforce package signature checks by default and refuse
+unsigned `.rpm` files. Package installation creates the locked `ze` account and
+`/etc/ze`, leaves `ze.service` stopped until `ze init`, and keeps `/etc/ze` on
+removal (`sudo dnf remove ze`).
+
+### Linux and macOS tarball (direct versioned install)
+
+Release archives contain final paths under `usr/local/` (`usr/local/bin/ze`
+and `usr/local/lib/ze/<release>/ze`, `LICENSE`, `README.md`).
+
+On a fresh host with no Ze installed yet, download the release archive,
+`checksums.txt`, `checksums.txt.asc`, and the release GPG key, and verify both
+signature and SHA-256 before extracting:
+
+```bash
+curl -fsSLO https://ze-software.net/release/ze-release.asc
+gpg --dearmor -o ze-release.gpg ze-release.asc
+gpgv --keyring ./ze-release.gpg checksums.txt.asc checksums.txt
+sha256sum --ignore-missing -c checksums.txt
+```
+
+Once both checks succeed, extract the archive at `/` (before the first start,
+or while `ze.service` is stopped) and run `ze version`:
+
+```bash
+sudo tar -C / -xzf ze_<release>_linux_amd64.tar.gz
+ze version
+```
+
+Once one Ze release is installed, you can install subsequent releases through
+the launcher so the installed `ze` verifies the release before placing it:
+
+```bash
+sudo ze install release ze_<new>_linux_amd64.tar.gz
+```
+
+Multiple releases stay side by side under `/usr/local/lib/ze/`; `ze` always
+runs the newest release unless `ZE_VERSION=<release>` selects another installed
+release. To set up the `ze` service account, systemd unit, and writable Ze home
+for automatic updates, run `sudo ze init` followed by `sudo ze install systemd`.
+
+> **macOS note:** Direct macOS tarball downloads are not notarized by Apple and
+> are quarantined by macOS Gatekeeper when fetched via a browser. Prefer
+> Homebrew below, or clear the quarantine attribute after verifying the
+> checksum (`xattr -dr com.apple.quarantine /usr/local/lib/ze/<release>/ze`).
+
+### Homebrew (macOS and Linux)
+
+```bash
+brew install ze-software/tap/ze
+ze version
+ze init
+brew services start ze
+```
+
+Homebrew formula downloads are not quarantined by macOS Gatekeeper. Ze resolves
+its configuration directory to `<brew>/etc/ze` (outside the versioned Cellar
+keg, so upgrades preserve configuration), and `ZE_CONFIG_DIR` still overrides
+it. Upgrade with `brew upgrade ze`.
+<!-- source: internal/core/installlayout/layout.go -- LauncherScript, ZeHome, InstallMethod -->
+<!-- source: internal/core/paths/paths.go -- ConfigDirFromBinary, homebrewPrefix -->
+<!-- source: internal/le/site/build.go -- publishReleaseKey -->
+
+## Build (from source)
 
 ```bash
 git clone https://github.com/ze-software/ze.git
@@ -21,7 +130,8 @@ Install Go and Git first. The Go version in `go.mod` is the supported toolchain;
 the launcher selects that version and builds `bin/ze` with Ze's patched standard
 library when the binary is absent. A first build takes longer than starting an
 existing binary. Windows is not a supported runtime platform.
-<!-- source: ze -- first-build bootstrap, toolchain pin and patched GOROOT -->
+<!-- source: ze -- first-build bootstrap -->
+<!-- source: launcher-lib -- launcher_build: toolchain pin and patched GOROOT -->
 <!-- source: go.mod -- Go version -->
 
 ### Optional: install the built command on PATH
@@ -35,7 +145,7 @@ service. The default feature tags below are derived from `feature-gates.txt`.
 ```bash
 GOROOT="$(go run ./internal/le/go/stdpatch/goroot)"
 export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
-CGO_ENABLED=0 go install -tags 'ze_core ze_distro ze_anomaly ze_as112 ze_bfd ze_bgp ze_bmp ze_container ze_copp ze_cos ze_ddos ze_dhcpserver ze_exabgp ze_fleet_ui ze_flowexport ze_geodns ze_gnmi ze_grpc ze_ike ze_isis ze_l2tp ze_ldp ze_lg ze_mcp ze_mpls ze_ntp ze_ospf ze_policyroute ze_pxe ze_radius ze_rest ze_rsvpte ze_ssh ze_tacacs ze_telemetry ze_trafficusage ze_vpp ze_vrrp ze_web' ./cmd/ze
+CGO_ENABLED=0 go install -tags 'ze_core ze_distro ze_anomaly ze_as112 ze_bfd ze_bgp ze_bmp ze_container ze_copp ze_cos ze_ddos ze_dhcpserver ze_exabgp ze_flowexport ze_geodns ze_gnmi ze_grpc ze_ike ze_isis ze_l2tp ze_ldp ze_lg ze_mcp ze_mpls ze_ntp ze_ospf ze_policyroute ze_pxe ze_radius ze_rest ze_rsvpte ze_ssh ze_tacacs ze_telemetry ze_trafficusage ze_vpp ze_vrrp ze_web' ./cmd/ze
 ```
 
 The remaining commands use `./ze` from the checkout. For a Linux service, follow
@@ -96,7 +206,7 @@ Run these commands in the same shell. If a listener is still starting, inspect
 the log files and retry the command after it is ready.
 
 ```bash
-ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer list"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer"
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp rib | received"
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show bgp rib | received"
 ```
@@ -386,10 +496,10 @@ In another terminal:
 ./ze status
 
 # List peers
-./ze cli -c "show bgp peer list"
+./ze cli -c "show bgp peer"
 
 # Show peer details
-./ze cli -c "show bgp peer test-peer detail"
+./ze cli -c "show bgp peer | limit peer test-peer | extensive"
 
 # Watch live events (streams until Ctrl-C)
 ./ze cli -c "monitor event"

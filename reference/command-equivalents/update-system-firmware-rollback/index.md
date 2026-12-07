@@ -21,7 +21,7 @@ Roll back to the previous firmware and restart\.
 - Command pipes: none
 - Pipe aliases: none
 
-Reverts to the prior image\. Only available on platforms with A\/B partitioning \(e\.g\. gokrazy\)\. Use this if the new version has issues\.
+Reverts to the prior image on platforms with A\/B partitioning \(gokrazy\) or prints version removal steps on direct installs\. Package\-managed DEB\, RPM\, and Homebrew installs keep package\-manager ownership\, refuse in\-place rollback\, and return the host package\-manager upgrade command\.
 
 ## Arguments
 

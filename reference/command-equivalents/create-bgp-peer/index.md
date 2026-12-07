@@ -5,7 +5,7 @@ Add a peer to the running daemon\.
 ## Ze command
 
 - Registry path: `create bgp peer`
-- Usage: `create bgp peer <selector> <asn> [local-as <local-as>] [local-address <local-address>] [router-id <router-id>] [receive-hold-time <receive-hold-time>] [send-hold-time <send-hold-time>] [connect-retry <connect-retry>] [connect <true|false>] [accept <true|false>] [family <family>] [graceful-restart <graceful-restart>] [group-updates <true|false>]`
+- Usage: `create bgp peer <selector> <asn> [local-as <local-as>] [local-address <local-address>] [router-id <router-id>] [receive-hold-time <receive-hold-time>] [send-hold-time <send-hold-time>] [connect-retry <connect-retry>] [connect <true|false>] [accept <true|false>] [family <family>] [graceful-restart <graceful-restart>] [group-updates <true|false>] [endpoint <endpoint>]`
 - Mode: Daemon
 - Wire method: `ze-bgp:peer-create`
 - Backends: any backend
@@ -40,6 +40,7 @@ The peer address and \'asn\' are required\. Every other keyword is optional\. Ze
 | `family` | string | no | any value of this type | Address families to negotiate\, comma separated | Each name is an AFI\/SAFI pair such as ipv4\/unicast\, and a name Ze does not know is refused\. Ze negotiates each family in the OPEN\. Absent\, the session uses the configured default families\. |
 | `graceful-restart` | uint | no | any value of this type | Graceful restart time in seconds \(RFC 4724\) | The value is 0 to 4095 seconds\. It is the Restart Time Ze advertises in the graceful restart capability of its OPEN\. Absent\, the session advertises none\. |
 | `group-updates` | enum | no | `true`, `false` | Group this peer\'s UPDATEs with other peers\, default true | The value is true or false and nothing else\. Packing reduces the number of UPDATE messages from one per route to one per set of path attributes\. Use false for a peer that requires one prefix per UPDATE\. |
+| `endpoint` | string | no | any value of this type | Bus endpoint names granted send access\, comma separated | One or more bus endpoint names\, comma separated\, granted send access to the created peer beside their written send rules\. Every named endpoint MUST exist in the running configuration\, or the command is refused and no peer is created\. |
 
 ## Mapping intents
 

@@ -61,7 +61,7 @@
 <li><a href="#related-guides">Related guides</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="role-and-topology">Role and topology</h2>
-<pre><code class="language-text">Operator workstation (./ze-host)                Ze gokrazy appliance (10.12.104.10)
+<pre><code class="language-text">Operator workstation (./bin/ze-host)                Ze gokrazy appliance (10.12.104.10)
   ├── appliance.json + encrypted DR export        ├── Root slot A (active, read-only)
   ├── HTTPS OTA push (--testboot / permanent) ──► ├── Root slot B (inactive, next image)
   └── SSH config-push + commit confirmed      ──► └── /perm (persistent ZeFS store &amp; certs)
@@ -105,9 +105,9 @@
 <li>Build the host driver and appliance disk/ISO image from your workstation:</li>
 </ol>
 <pre><code class="language-bash">./le build host-driver
-./ze-host appliance init ze-prod
-./ze-host appliance build ze-prod
-./ze-host appliance iso ze-prod
+./bin/ze-host appliance init ze-prod
+./bin/ze-host appliance build ze-prod
+./bin/ze-host appliance iso ze-prod
 </code></pre>
 <ol start="2">
 <li>Take a live ZeFS backup on the appliance before upgrading:</li>
@@ -117,7 +117,7 @@
 <ol start="3">
 <li>Push the new image to the inactive root slot as a one-shot testboot (a subsequent reboot falls back to the previous root slot automatically):</li>
 </ol>
-<pre><code class="language-bash">./ze-host appliance push --testboot ze-prod
+<pre><code class="language-bash">./bin/ze-host appliance push --testboot ze-prod
 </code></pre>
 <ol start="4">
 <li>Verify health and running version over SSH before making the new slot permanent:</li>
@@ -130,7 +130,7 @@ show config running
 <ol start="5">
 <li>Promote the tested slot permanently (or push across a fleet with <code>--all --parallel 4</code>):</li>
 </ol>
-<pre><code class="language-bash">./ze-host appliance push ze-prod
+<pre><code class="language-bash">./bin/ze-host appliance push ze-prod
 </code></pre>
 <h2 id="safe-live-config-changes-commit-confirmed">Safe live config changes (<code>commit confirmed</code>)</h2>
 <p>In the SSH or web configuration editor, bare <code>commit</code> is refused. Use <code>commit confirmed &lt;seconds&gt;</code> (1 to 3600 seconds) so a bad change that locks out management reverts automatically when the timer expires:</p>
@@ -147,9 +147,9 @@ commit abort
 request data restore path /perm/ze/pre-upgrade.zefs full
 </code></pre>
 <p>For workstation disaster recovery of the appliance credentials and manifest, export an Argon2id + XChaCha20-Poly1305 encrypted bundle:</p>
-<pre><code class="language-bash">./ze-host appliance export ze-prod
+<pre><code class="language-bash">./bin/ze-host appliance export ze-prod
 # Restore on another workstation:
-./ze-host appliance import ze-prod.ze.enc
+./bin/ze-host appliance import ze-prod.ze.enc
 </code></pre>
 <h2 id="lab-evidence">Lab evidence</h2>
 <ul>
@@ -162,10 +162,10 @@ request data restore path /perm/ze/pre-upgrade.zefs full
 <h2 id="current-limits">Current limits</h2>
 <ul>
 <li><strong>Shared boot partition and persistent <code>/perm</code>:</strong> Gokrazy maintains two root slots, while the boot partition is shared and <code>/perm</code> persists across root-slot rollbacks. Rolling back a <code>--testboot</code> image does not revert config edits saved in <code>/perm</code>.</li>
-<li><strong>Operator verification required on <code>--testboot</code> and <code>config-push</code>:</strong> Neither <code>--testboot</code> nor <code>./ze-host appliance config-push</code> runs automatic routing health checks; operators verify SSH and routing state before promoting.</li>
+<li><strong>Operator verification required on <code>--testboot</code> and <code>config-push</code>:</strong> Neither <code>--testboot</code> nor <code>./bin/ze-host appliance config-push</code> runs automatic routing health checks; operators verify SSH and routing state before promoting.</li>
 <li><strong>No external shell plugins on gokrazy:</strong> Read-only gokrazy images have no <code>/bin/sh</code> or <code>PATH</code>, so only built-in internal plugins run on the appliance.</li>
-<li><strong>Separate backups for workstation vs. live store:</strong> <code>./ze-host appliance export</code> backs up the bastion manifest and keys, not disk images or the appliance's live ZeFS database (keep <code>request data backup</code> separately).</li>
-<li><strong><code>update system firmware</code> is Linux/systemd only:</strong> Self-update is not supported on read-only gokrazy filesystems; use <code>./ze-host appliance push</code>.</li>
+<li><strong>Separate backups for workstation vs. live store:</strong> <code>./bin/ze-host appliance export</code> backs up the bastion manifest and keys, not disk images or the appliance's live ZeFS database (keep <code>request data backup</code> separately).</li>
+<li><strong><code>update system firmware</code> is Linux/systemd only:</strong> Self-update is not supported on read-only gokrazy filesystems; use <code>./bin/ze-host appliance push</code>.</li>
 </ul>
 <h2 id="related-guides">Related guides</h2>
 <ul>
@@ -212,7 +212,7 @@ request data restore path /perm/ze/pre-upgrade.zefs full
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

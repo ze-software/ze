@@ -1,11 +1,11 @@
 # `show firewall irr prefix`
 
-Show the prefixes the firewall enforces for a reference\.
+Show the prefixes the firewall enforces for configured references\.
 
 ## Ze command
 
 - Registry path: `show firewall irr prefix`
-- Usage: `show firewall irr prefix <name>`
+- Usage: `show firewall irr prefix`
 - Mode: Read\-only
 - Wire method: `ze-firewall:show-irr-prefix`
 - Backends: any backend
@@ -18,16 +18,14 @@ Show the prefixes the firewall enforces for a reference\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Narrow enforced prefixes by ASN or AS\-SET name
 - Pipe aliases: none
 
-Lists all IPv4 and IPv6 prefixes the firewall enforces for the given ASN or AS\-SET\.
+Without a pipe filter\, lists all IPv4 and IPv6 prefixes the firewall enforces for every configured reference\. Narrow to one ASN or AS\-SET with \'show firewall irr prefix \| limit name \<asn\-or\-as\-set\>\'\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `name` | string | yes | any value of this type | ASN or AS\-SET name | The reference as the firewall config names it\: an ASN in the form AS64500\, or an AS\-SET name\. A name no rule references\, or one with nothing stored\, is an error\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

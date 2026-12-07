@@ -808,7 +808,7 @@
                 "type": "uint32"
               }
             ],
-            "description": "The leaves govern the arithmetic in policy { modify NAME { increment } } and its\ndecrement sibling alone. They do NOT move the Decision Process: RFC 4271 Section 9.1.2.2 compares\nan absent MULTI_EXIT_DISC as 0 whatever med says here.\n\nThere is deliberately no aigp leaf. RFC 7311 Section 4.1 removes a route with no AIGP TLV from\nconsideration rather than scoring it, so no number stands in for the absence. Section 3.4.1\nforbids ze to add the attribute to a route whose path leads outside the AIGP administrative\ndomain.",
+            "description": "The leaves govern the arithmetic in policy { statement NAME { rule R { increment } } } and its\ndecrement sibling alone. They do NOT move the Decision Process: RFC 4271 Section 9.1.2.2 compares\nan absent MULTI_EXIT_DISC as 0 whatever med says here.\n\nThere is deliberately no aigp leaf. RFC 7311 Section 4.1 removes a route with no AIGP TLV from\nconsideration rather than scoring it, so no number stands in for the absence. Section 3.4.1\nforbids ze to add the attribute to a route whose path leads outside the AIGP administrative\ndomain.",
             "kind": "container",
             "name": "attribute",
             "short-help": "The value policy arithmetic starts from when the route carries no such attribute.",
@@ -820,6 +820,14 @@
         "name": "defaults",
         "short-help": "Values ze supplies when a route carries no such attribute.",
         "source": "config"
+      },
+      {
+        "description": "RFC 8326 Section 4.3: \"BGP Implementers SHOULD provide configuration knobs that utilize the GRACEFUL_SHUTDOWN community to inform BGP neighbors in preparation for an impending neighbor shutdown.\"\nSeconds to advertise GRACEFUL_SHUTDOWN (65535:0) and LOCAL_PREF 0 before tearing down BGP sessions on daemon stop. Zero disables the stop drain. Commit verification refuses values above the daemon drain budget.",
+        "kind": "leaf",
+        "name": "drain-on-shutdown",
+        "short-help": "Seconds to drain BGP sessions with GRACEFUL_SHUTDOWN before daemon stop (0 = disabled).",
+        "source": "config",
+        "type": "uint32"
       },
       {
         "children": [
@@ -927,7 +935,7 @@
                 "type": "string"
               },
               {
-                "description": "Every present import or export policy must set final accept or final reject, even with no filters.",
+                "description": "Every present import or export policy must set final accept or final deny, even with no filters.",
                 "kind": "leaf",
                 "name": "final",
                 "short-help": "Decision after every filter passes",
@@ -939,8 +947,8 @@
                     "short-help": "Accept a route that passes every filter"
                   },
                   {
-                    "name": "reject",
-                    "short-help": "Reject a route that passes every filter"
+                    "name": "deny",
+                    "short-help": "Deny a route that passes every filter"
                   }
                 ]
               }
@@ -962,7 +970,7 @@
                 "type": "string"
               },
               {
-                "description": "Every present import or export policy must set final accept or final reject, even with no filters.",
+                "description": "Every present import or export policy must set final accept or final deny, even with no filters.",
                 "kind": "leaf",
                 "name": "final",
                 "short-help": "Decision after every filter passes",
@@ -974,8 +982,8 @@
                     "short-help": "Accept a route that passes every filter"
                   },
                   {
-                    "name": "reject",
-                    "short-help": "Reject a route that passes every filter"
+                    "name": "deny",
+                    "short-help": "Deny a route that passes every filter"
                   }
                 ]
               }
@@ -1643,7 +1651,7 @@
                     "type": "string"
                   },
                   {
-                    "description": "Every present import or export policy must set final accept or final reject, even with no filters.",
+                    "description": "Every present import or export policy must set final accept or final deny, even with no filters.",
                     "kind": "leaf",
                     "name": "final",
                     "short-help": "Decision after every filter passes",
@@ -1655,8 +1663,8 @@
                         "short-help": "Accept a route that passes every filter"
                       },
                       {
-                        "name": "reject",
-                        "short-help": "Reject a route that passes every filter"
+                        "name": "deny",
+                        "short-help": "Deny a route that passes every filter"
                       }
                     ]
                   }
@@ -1678,7 +1686,7 @@
                     "type": "string"
                   },
                   {
-                    "description": "Every present import or export policy must set final accept or final reject, even with no filters.",
+                    "description": "Every present import or export policy must set final accept or final deny, even with no filters.",
                     "kind": "leaf",
                     "name": "final",
                     "short-help": "Decision after every filter passes",
@@ -1690,8 +1698,8 @@
                         "short-help": "Accept a route that passes every filter"
                       },
                       {
-                        "name": "reject",
-                        "short-help": "Reject a route that passes every filter"
+                        "name": "deny",
+                        "short-help": "Deny a route that passes every filter"
                       }
                     ]
                   }
@@ -2359,7 +2367,7 @@
                         "type": "string"
                       },
                       {
-                        "description": "Every present import or export policy must set final accept or final reject, even with no filters.",
+                        "description": "Every present import or export policy must set final accept or final deny, even with no filters.",
                         "kind": "leaf",
                         "name": "final",
                         "short-help": "Decision after every filter passes",
@@ -2371,8 +2379,8 @@
                             "short-help": "Accept a route that passes every filter"
                           },
                           {
-                            "name": "reject",
-                            "short-help": "Reject a route that passes every filter"
+                            "name": "deny",
+                            "short-help": "Deny a route that passes every filter"
                           }
                         ]
                       }
@@ -2394,7 +2402,7 @@
                         "type": "string"
                       },
                       {
-                        "description": "Every present import or export policy must set final accept or final reject, even with no filters.",
+                        "description": "Every present import or export policy must set final accept or final deny, even with no filters.",
                         "kind": "leaf",
                         "name": "final",
                         "short-help": "Decision after every filter passes",
@@ -2406,8 +2414,8 @@
                             "short-help": "Accept a route that passes every filter"
                           },
                           {
-                            "name": "reject",
-                            "short-help": "Reject a route that passes every filter"
+                            "name": "deny",
+                            "short-help": "Deny a route that passes every filter"
                           }
                         ]
                       }
@@ -2890,7 +2898,7 @@
                     "type": "boolean"
                   },
                   {
-                    "description": "RFC 9774 Section 3 treats an UPDATE whose AS_PATH or AS4_PATH holds an AS_SET or\nAS_CONFED_SET as withdrawn, unless explicitly configured otherwise by a network operator.\naccept is that operator configuration: the operator sets it on a peer that must keep such\nroutes, and ze exabgp migrate writes it for a neighbor whose ExaBGP config said as-set\naccept. Every other check of the path still runs, and Ze still never advertises a set to\nthis peer.",
+                    "description": "RFC 9774 Section 3 treats an UPDATE whose AS_PATH or AS4_PATH holds an AS_SET or\nAS_CONFED_SET as withdrawn, unless explicitly configured otherwise by a network operator.\naccept is that operator configuration: the operator sets it on a peer that must keep such\nroutes, and ze exabgp migrate writes it for a neighbor whose ExaBGP config said as-set\naccept. Every other check of the path still runs, and Ze still never advertises a set to\nthis peer except for routes originated by a migrated ExaBGP script running through\nze exabgp plugin.",
                     "kind": "leaf",
                     "name": "as-set",
                     "short-help": "Received AS_SET handling; accept keeps such a route, as the operator configured.",
@@ -2918,7 +2926,7 @@
                         "type": "asn"
                       },
                       {
-                        "description": "The two options act in different directions, so each one is set on its own. no-prepend acts inbound:\nthe local-as is not added to a route received from this peer, and pairing it with an active import\nmodify policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer\nsees the local-as alone instead of the local-as followed by the globally configured ASN. With\nneither option, this peer sees the local-as followed by the globally configured ASN.",
+                        "description": "The two options act in different directions, so each one is set on its own. no-prepend acts inbound:\nthe local-as is not added to a route received from this peer, and pairing it with an active import\nstatement policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer\nsees the local-as alone instead of the local-as followed by the globally configured ASN. With\nneither option, this peer sees the local-as followed by the globally configured ASN.",
                         "kind": "leaf-list",
                         "name": "local-options",
                         "short-help": "Modifiers for the local-as behavior of this peer.",
@@ -4373,7 +4381,7 @@
                 "type": "boolean"
               },
               {
-                "description": "RFC 9774 Section 3 treats an UPDATE whose AS_PATH or AS4_PATH holds an AS_SET or\nAS_CONFED_SET as withdrawn, unless explicitly configured otherwise by a network operator.\naccept is that operator configuration: the operator sets it on a peer that must keep such\nroutes, and ze exabgp migrate writes it for a neighbor whose ExaBGP config said as-set\naccept. Every other check of the path still runs, and Ze still never advertises a set to\nthis peer.",
+                "description": "RFC 9774 Section 3 treats an UPDATE whose AS_PATH or AS4_PATH holds an AS_SET or\nAS_CONFED_SET as withdrawn, unless explicitly configured otherwise by a network operator.\naccept is that operator configuration: the operator sets it on a peer that must keep such\nroutes, and ze exabgp migrate writes it for a neighbor whose ExaBGP config said as-set\naccept. Every other check of the path still runs, and Ze still never advertises a set to\nthis peer except for routes originated by a migrated ExaBGP script running through\nze exabgp plugin.",
                 "kind": "leaf",
                 "name": "as-set",
                 "short-help": "Received AS_SET handling; accept keeps such a route, as the operator configured.",
@@ -4401,7 +4409,7 @@
                     "type": "asn"
                   },
                   {
-                    "description": "The two options act in different directions, so each one is set on its own. no-prepend acts inbound:\nthe local-as is not added to a route received from this peer, and pairing it with an active import\nmodify policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer\nsees the local-as alone instead of the local-as followed by the globally configured ASN. With\nneither option, this peer sees the local-as followed by the globally configured ASN.",
+                    "description": "The two options act in different directions, so each one is set on its own. no-prepend acts inbound:\nthe local-as is not added to a route received from this peer, and pairing it with an active import\nstatement policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer\nsees the local-as alone instead of the local-as followed by the globally configured ASN. With\nneither option, this peer sees the local-as followed by the globally configured ASN.",
                     "kind": "leaf-list",
                     "name": "local-options",
                     "short-help": "Modifiers for the local-as behavior of this peer.",
@@ -6311,7 +6319,7 @@
                     "type": "string"
                   },
                   {
-                    "description": "Every present import or export policy must set final accept or final reject, even with no filters.",
+                    "description": "Every present import or export policy must set final accept or final deny, even with no filters.",
                     "kind": "leaf",
                     "name": "final",
                     "short-help": "Decision after every filter passes",
@@ -6323,8 +6331,8 @@
                         "short-help": "Accept a route that passes every filter"
                       },
                       {
-                        "name": "reject",
-                        "short-help": "Reject a route that passes every filter"
+                        "name": "deny",
+                        "short-help": "Deny a route that passes every filter"
                       }
                     ]
                   }
@@ -6346,7 +6354,7 @@
                     "type": "string"
                   },
                   {
-                    "description": "Every present import or export policy must set final accept or final reject, even with no filters.",
+                    "description": "Every present import or export policy must set final accept or final deny, even with no filters.",
                     "kind": "leaf",
                     "name": "final",
                     "short-help": "Decision after every filter passes",
@@ -6358,8 +6366,8 @@
                         "short-help": "Accept a route that passes every filter"
                       },
                       {
-                        "name": "reject",
-                        "short-help": "Reject a route that passes every filter"
+                        "name": "deny",
+                        "short-help": "Deny a route that passes every filter"
                       }
                     ]
                   }
@@ -6842,7 +6850,7 @@
                 "type": "boolean"
               },
               {
-                "description": "RFC 9774 Section 3 treats an UPDATE whose AS_PATH or AS4_PATH holds an AS_SET or\nAS_CONFED_SET as withdrawn, unless explicitly configured otherwise by a network operator.\naccept is that operator configuration: the operator sets it on a peer that must keep such\nroutes, and ze exabgp migrate writes it for a neighbor whose ExaBGP config said as-set\naccept. Every other check of the path still runs, and Ze still never advertises a set to\nthis peer.",
+                "description": "RFC 9774 Section 3 treats an UPDATE whose AS_PATH or AS4_PATH holds an AS_SET or\nAS_CONFED_SET as withdrawn, unless explicitly configured otherwise by a network operator.\naccept is that operator configuration: the operator sets it on a peer that must keep such\nroutes, and ze exabgp migrate writes it for a neighbor whose ExaBGP config said as-set\naccept. Every other check of the path still runs, and Ze still never advertises a set to\nthis peer except for routes originated by a migrated ExaBGP script running through\nze exabgp plugin.",
                 "kind": "leaf",
                 "name": "as-set",
                 "short-help": "Received AS_SET handling; accept keeps such a route, as the operator configured.",
@@ -6870,7 +6878,7 @@
                     "type": "asn"
                   },
                   {
-                    "description": "The two options act in different directions, so each one is set on its own. no-prepend acts inbound:\nthe local-as is not added to a route received from this peer, and pairing it with an active import\nmodify policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer\nsees the local-as alone instead of the local-as followed by the globally configured ASN. With\nneither option, this peer sees the local-as followed by the globally configured ASN.",
+                    "description": "The two options act in different directions, so each one is set on its own. no-prepend acts inbound:\nthe local-as is not added to a route received from this peer, and pairing it with an active import\nstatement policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer\nsees the local-as alone instead of the local-as followed by the globally configured ASN. With\nneither option, this peer sees the local-as followed by the globally configured ASN.",
                     "kind": "leaf-list",
                     "name": "local-options",
                     "short-help": "Modifiers for the local-as behavior of this peer.",
@@ -8830,10 +8838,10 @@
           {
             "children": [
               {
-                "description": "Controls what happens to routes originated by this external endpoint\nwhen its process disappears. withdraw (the default) withdraws every route the\nendpoint originated. keep leaves its originated routes in place after exit and\nexists solely for ExaBGP compatibility.",
+                "description": "Overrides what happens to routes originated by this external endpoint\nwhen its process exits. Omitting on-exit lets the process's runtime exit\ndisposition apply (defaulting to withdraw when unstated). Writing withdraw or\nkeep overrides any runtime statement.",
                 "kind": "leaf",
                 "name": "on-exit",
-                "short-help": "Disposition of routes originated by this endpoint when it exits (withdraw or keep).",
+                "short-help": "Override exit route disposition for this endpoint (withdraw or keep).",
                 "source": "config",
                 "type": "enumeration",
                 "values": [
@@ -8843,7 +8851,7 @@
                   },
                   {
                     "name": "withdraw",
-                    "short-help": "Withdraw routes originated by this endpoint when its process exits (default)."
+                    "short-help": "Withdraw routes originated by this endpoint when its process exits."
                   }
                 ]
               },
@@ -8961,6 +8969,51 @@
             "kind": "container",
             "name": "receive",
             "short-help": "Inbound message bus delivery and filtering rules.",
+            "source": "config"
+          },
+          {
+            "children": [
+              {
+                "description": "Whether the RIB sends this participant anything. disable prevents the RIB\nfrom owning or feeding this participant and stands down automatic learned-route\npeer-up replay; route refreshes are answered from configured and direct routes.",
+                "kind": "leaf",
+                "name": "from",
+                "short-help": "Whether the RIB sends routes to this participant (enable or disable).",
+                "source": "config",
+                "type": "enumeration",
+                "values": [
+                  {
+                    "name": "disable",
+                    "short-help": "Prevent the RIB and automatic learned-route replay from sending to this participant."
+                  },
+                  {
+                    "name": "enable",
+                    "short-help": "Allow the RIB to send routes to this participant (default)."
+                  }
+                ]
+              },
+              {
+                "description": "Whether what this participant sends enters the RIB. On a route producer,\ndisable sends announcements directly on the peer wire without RIB election. On a BGP\npeer, disable keeps its received routes out of the RIB and learned-route stores.",
+                "kind": "leaf",
+                "name": "to",
+                "short-help": "Whether what this participant sends enters the RIB (enable or disable).",
+                "source": "config",
+                "type": "enumeration",
+                "values": [
+                  {
+                    "name": "disable",
+                    "short-help": "Keep what this participant sends out of the RIB."
+                  },
+                  {
+                    "name": "enable",
+                    "short-help": "Allow what this participant sends to enter the RIB (default)."
+                  }
+                ]
+              }
+            ],
+            "description": "Controls whether routes or received updates from this participant enter the RIB,\nand whether the RIB sends routes to this participant. Absent leaves both directions enabled.",
+            "kind": "container",
+            "name": "rib",
+            "short-help": "RIB route exchange policy for this participant.",
             "source": "config"
           },
           {
@@ -9365,6 +9418,51 @@
           {
             "children": [
               {
+                "description": "Whether the RIB sends this participant anything. disable prevents the RIB\nfrom owning or feeding this participant and stands down automatic learned-route\npeer-up replay; route refreshes are answered from configured and direct routes.",
+                "kind": "leaf",
+                "name": "from",
+                "short-help": "Whether the RIB sends routes to this participant (enable or disable).",
+                "source": "config",
+                "type": "enumeration",
+                "values": [
+                  {
+                    "name": "disable",
+                    "short-help": "Prevent the RIB and automatic learned-route replay from sending to this participant."
+                  },
+                  {
+                    "name": "enable",
+                    "short-help": "Allow the RIB to send routes to this participant (default)."
+                  }
+                ]
+              },
+              {
+                "description": "Whether what this participant sends enters the RIB. On a route producer,\ndisable sends announcements directly on the peer wire without RIB election. On a BGP\npeer, disable keeps its received routes out of the RIB and learned-route stores.",
+                "kind": "leaf",
+                "name": "to",
+                "short-help": "Whether what this participant sends enters the RIB (enable or disable).",
+                "source": "config",
+                "type": "enumeration",
+                "values": [
+                  {
+                    "name": "disable",
+                    "short-help": "Keep what this participant sends out of the RIB."
+                  },
+                  {
+                    "name": "enable",
+                    "short-help": "Allow what this participant sends to enter the RIB (default)."
+                  }
+                ]
+              }
+            ],
+            "description": "Controls whether routes or received updates from this participant enter the RIB,\nand whether the RIB sends routes to this participant. Absent leaves both directions enabled.",
+            "kind": "container",
+            "name": "rib",
+            "short-help": "RIB route exchange policy for this participant.",
+            "source": "config"
+          },
+          {
+            "children": [
+              {
                 "description": "Message names this participant is allowed to send. Absent allows every message\nthe participant kind declared sending. A listed set narrows to those message names only.\nWriting 'none' allows no outbound messages and cannot be combined with other names.",
                 "kind": "leaf-list",
                 "name": "allow",
@@ -9520,7 +9618,7 @@
                 "type": "string"
               },
               {
-                "description": "Every present import policy must set final accept or final reject, even with no filters.",
+                "description": "Every present import policy must set final accept or final deny, even with no filters.",
                 "kind": "leaf",
                 "name": "final",
                 "short-help": "Decision after every filter passes",
@@ -9532,8 +9630,8 @@
                     "short-help": "Accept a route that passes every filter"
                   },
                   {
-                    "name": "reject",
-                    "short-help": "Reject a route that passes every filter"
+                    "name": "deny",
+                    "short-help": "Deny a route that passes every filter"
                   }
                 ]
               }
@@ -10711,7 +10809,15 @@
       {
         "children": [
           {
-            "description": "Ze writes its own process ID to this path at startup and removes the file at a\nclean shutdown. The create refuses an existing file, so a second daemon that names\nthe same path stops at startup with an error. When the user leaf is also set, Ze\ngives the file to that user, because the shutdown path runs after the change of user.\nZe writes no PID file while the leaf is absent.",
+            "description": "When true on a vendor distribution kernel, Ze runs modprobe before the kernel\ncapability gate to load missing kernel modules required by configured features. On Ze's\nown -ze kernel Ze loads nothing regardless of this leaf. When false, Ze executes no\nmodprobe and refuses absent non-degrading capabilities with the manual modprobe commands.\nThe ze.daemon.load-kernel-modules environment variable overrides this leaf. Ze reads the\nleaf at startup, so a new value applies at the next daemon start.",
+            "kind": "leaf",
+            "name": "load-kernel-modules",
+            "short-help": "Load required kernel modules via modprobe on vendor kernels (default: true)",
+            "source": "config",
+            "type": "boolean"
+          },
+          {
+            "description": "Ze writes its own process ID to this path at startup and removes the file at a\nclean shutdown. The create refuses an existing file, so a second daemon that names\nthe same path stops at startup with an error. When daemon/user is set, Ze writes\nand removes the PID file as that user, so the parent directory must be writable by\nthat user (for example /run/ze/ze.pid). The ze.pid.file environment variable\noverrides this leaf. Ze writes no PID file while the leaf is absent.",
             "kind": "leaf",
             "name": "pid",
             "short-help": "PID file path",
@@ -10719,7 +10825,7 @@
             "type": "string"
           },
           {
-            "description": "Ze starts as root to bind port 179, then changes to this user before it starts a\nplugin or accepts a connection. A user name and a numeric UID are both accepted, and\nthe user's primary group is used. Ze keeps root while the leaf is absent.",
+            "description": "When Ze starts as root, it switches to this user before crashlog init,\nstore open, plugin forks, engine start, and PID creation. On Linux, Ze keeps\nits held daemon capabilities across all threads and forked plugins. Both user\nnames and numeric UIDs work, using the primary group unless ze.group is set.\nThe config and PID directories must be writable by this user. On vendor\nkernels, run ze kernel module load beforehand. Bare ze start requires ZE_USER\nin the environment, and omitting this leaf keeps root.",
             "kind": "leaf",
             "name": "user",
             "short-help": "System user for privilege drop",
@@ -10727,7 +10833,7 @@
             "type": "string"
           }
         ],
-        "description": "The container holds the path of the PID file and the user Ze changes to. Ze reads\nboth leaves at startup, in that order, and neither one changes a running daemon.",
+        "description": "The container holds the PID file path, the user Ze changes to, and whether Ze\nloads kernel modules on vendor kernels. Ze reads these leaves at startup, and none\nchanges a running daemon.",
         "kind": "container",
         "name": "daemon",
         "short-help": "Daemon settings",
@@ -10782,7 +10888,34 @@
         "source": "config"
       },
       {
+        "description": "Ze starts Go's runtime/trace.FlightRecorder at daemon startup with a 10-second,\n4 MiB rolling window by default. Set this leaf to false (or ze.flight-recorder=false)\nto disable the flight recorder and avoid runtime execution-trace overhead on idle and\nsteady-state daemons while keeping low-overhead mutex/block profiling and the liveness\nwatchdog active. The ze.flight-recorder environment variable overrides this leaf. Ze\nreads the leaf at startup, so a new value applies at the next daemon start.",
+        "kind": "leaf",
+        "name": "flight-recorder",
+        "short-help": "Enable Go execution trace flight recorder at startup (ze.flight-recorder).",
+        "source": "config",
+        "type": "boolean"
+      },
+      {
         "children": [
+          {
+            "description": "Authentication mode of the gNMI server. Defaults to user when unset. Environment variable: ze.gnmi.auth-mode.",
+            "kind": "leaf",
+            "name": "auth-mode",
+            "short-help": "Authentication mode of the gNMI server (user, secret, none).",
+            "source": "config",
+            "type": "enumeration",
+            "values": [
+              {
+                "name": "none"
+              },
+              {
+                "name": "secret"
+              },
+              {
+                "name": "user"
+              }
+            ]
+          },
           {
             "description": "The default is false, so Ze opens no gNMI listener until this\nleaf is true.",
             "kind": "leaf",
@@ -10790,6 +10923,14 @@
             "short-help": "Start the gNMI server.",
             "source": "config",
             "type": "boolean"
+          },
+          {
+            "description": "Shared secret checked on every gNMI call when auth-mode is secret. Ze hashes the secret with sha256 and compares the hash through subtle.ConstantTimeCompare, so the comparison takes constant time. Must be non-empty when auth-mode is secret and unset when auth-mode is user or none. Environment variable: ze.gnmi.secret.",
+            "kind": "leaf",
+            "name": "secret",
+            "short-help": "Shared secret that authenticates a gNMI client in secret mode (ze.gnmi.secret).",
+            "source": "config",
+            "type": "string"
           },
           {
             "children": [
@@ -10840,14 +10981,6 @@
             "name": "tls",
             "short-help": "TLS certificate of the gNMI gRPC transport.",
             "source": "config"
-          },
-          {
-            "description": "Ze hashes the token with sha256 and compares the hash through\nsubtle.ConstantTimeCompare, so the comparison takes constant time. An empty token\nmeans that the gNMI server does no authentication.",
-            "kind": "leaf",
-            "name": "token",
-            "short-help": "Bearer token that authenticates a gNMI client.",
-            "source": "config",
-            "type": "string"
           }
         ],
         "description": "gNMI is the gRPC Network Management Interface. The Ze gNMI server\nanswers Get, Set, Subscribe and Capabilities over gRPC.",
@@ -11067,6 +11200,25 @@
       {
         "children": [
           {
+            "description": "Authentication mode of the looking glass. Must be configured explicitly when the looking glass is enabled; there is no default. Environment variable: ze.looking-glass.auth-mode.",
+            "kind": "leaf",
+            "name": "auth-mode",
+            "short-help": "Authentication mode of the looking glass (open, secret, user; required when enabled).",
+            "source": "config",
+            "type": "enumeration",
+            "values": [
+              {
+                "name": "open"
+              },
+              {
+                "name": "secret"
+              },
+              {
+                "name": "user"
+              }
+            ]
+          },
+          {
             "description": "The listener sends the leaf certificate and every\nintermediate certificate the store entry holds, so a client\ncan build the full chain.\nEvery server entry that serves HTTPS presents it; an entry\nwith tls false presents none.\nWhen this leaf is not set, ze generates a self-signed\ncertificate and serves that.\nIf the store holds no entry with that name, or the entry\nholds no private key, ze starts and leaves every TLS\nendpoint down (or drops the block when the name is not\ndefined in pki) while reporting the fix, and rejects a\nreload. ze never falls back to a self-signed certificate\nfor a configured name.\nA named certificate comes from the pki container.\nEnvironment variable: ze.looking-glass.certificate.",
             "kind": "leaf",
             "name": "certificate",
@@ -11100,6 +11252,14 @@
             "source": "config"
           },
           {
+            "description": "Shared secret checked on every looking-glass route when\nauth-mode is secret. Ze compares the secret in constant time,\nwith sha256 and subtle.ConstantTimeCompare. Must be non-empty\nwhen auth-mode is secret and unset when auth-mode is open or\nuser. Environment variable: ze.looking-glass.secret.",
+            "kind": "leaf",
+            "name": "secret",
+            "short-help": "Shared secret checked on all looking-glass routes in secret mode (ze.looking-glass.secret).",
+            "source": "config",
+            "type": "string"
+          },
+          {
             "children": [
               {
                 "description": "The listener binds this address. 0.0.0.0 binds every IPv4 address of\nthe host, and :: binds every IPv6 address. On most services :: is\ndual-stack: it also accepts IPv4 clients, so :: alone serves both\nfamilies. Config validation refuses two listeners that share a\nprotocol and a port when their addresses overlap. A wildcard address\noverlaps every address of its own family, and a dual-stack :: also\noverlaps every IPv4 address, so list :: alone rather than :: beside\n0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web)\naccepts :: beside an IPv4 address on the same port.",
@@ -11118,10 +11278,10 @@
                 "type": "listener-port"
               },
               {
-                "description": "The endpoint serves HTTPS while this leaf is true, which\nis the default, and plain HTTP when it is false. What a\nlooking glass publishes is public, so plain HTTP is a\nnormal choice, on port 80 or behind a proxy. HTTPS\nserves the certificate the certificate leaf names, or a\nself-signed one kept in the database store. On a daemon\nwith no database store and no named certificate, an\nendpoint that leaves this leaf unset serves HTTP with a\nwarning, and an endpoint that says true stays down at\nstart while the other entries serve, and is refused at\nreload. The RFC 8522 API under\n/.well-known/looking-glass/ answers on HTTPS endpoints\nonly. No environment variable sets this leaf.",
+                "description": "The endpoint serves HTTPS while this leaf is true, which\nis the default, and plain HTTP when it is false. In open\nmode, plain HTTP is permitted on any address (on port 80\nor behind a proxy), and on a daemon with no database\nstore and no named certificate an endpoint that leaves\nthis leaf unset serves HTTP with a warning while an\nendpoint that says true stays down at start and is\nrefused at reload. In secret or user mode, non-loopback\nendpoints require TLS (both explicit tls false and\nno-store HTTP fallback are refused off loopback; loopback\nplaintext remains allowed). HTTPS serves the certificate\nthe certificate leaf names, or a self-signed one kept in\nthe database store. The RFC 8522 API under\n/.well-known/looking-glass/ answers on HTTP or HTTPS in\nopen mode, and on TLS only off loopback in secret or user\nmode. No environment variable sets this leaf.",
                 "kind": "leaf",
                 "name": "tls",
-                "short-help": "Serve HTTPS on this endpoint (default); false serves plain HTTP.",
+                "short-help": "Serve HTTPS on this endpoint (default); false serves plain HTTP where permitted.",
                 "source": "config",
                 "type": "boolean"
               }
@@ -11131,17 +11291,9 @@
             "name": "server",
             "short-help": "Looking glass listen endpoints.",
             "source": "config"
-          },
-          {
-            "description": "Ze compares the token in constant time, with sha256 and\nsubtle.ConstantTimeCompare. An empty token leaves the\nlooking glass open, and that is the default: a looking\nglass is a public read-only surface.",
-            "kind": "leaf",
-            "name": "token",
-            "short-help": "Bearer token checked on every /api/ and /lg/ route (ze.looking-glass.token).",
-            "source": "config",
-            "type": "string"
           }
         ],
-        "description": "The container holds the enable switch, the listen endpoints, each\nwith its own tls leaf, the certificate, the bearer token and the\nnamed next-hop ranges.",
+        "description": "The container holds the enable switch, the authentication mode, the\nlisten endpoints (each with its own tls leaf), the certificate, the\nshared secret and the named next-hop ranges.",
         "kind": "container",
         "name": "looking-glass",
         "short-help": "Looking glass HTTP server settings.",
@@ -11150,7 +11302,7 @@
       {
         "children": [
           {
-            "description": "In oauth mode, Ze validates a token locally against the JWKS of\nthe configured authorization server. If the token leaf is set and the auth-mode leaf is\nabsent, Ze infers 'bearer' for backward compatibility. In every other case the default\nis 'none'.\n\nbearer is the legacy mode, which reads one shared token from the token leaf. bearer-list\nreplaces it: each entry of the identity list names one principal and carries its own\ntoken.",
+            "description": "In oauth mode, Ze validates a token locally against the JWKS of\nthe configured authorization server. If the secret leaf is set and the auth-mode leaf is\nabsent, Ze infers 'secret'. In every other case the default is 'none'.\n\nsecret reads one shared secret from the secret leaf. secret-list names one principal per\nentry of the identity list, each carrying its own secret. Overridden by ze.mcp.auth-mode.",
             "kind": "leaf",
             "name": "auth-mode",
             "short-help": "Authentication strategy for the MCP server.",
@@ -11158,20 +11310,20 @@
             "type": "enumeration",
             "values": [
               {
-                "name": "bearer",
-                "short-help": "One shared bearer token, read from the token leaf."
-              },
-              {
-                "name": "bearer-list",
-                "short-help": "One bearer token for each entry of the identity list."
-              },
-              {
                 "name": "none",
                 "short-help": "No authentication, permitted on a loopback bind only."
               },
               {
                 "name": "oauth",
                 "short-help": "OAuth 2.1 resource server."
+              },
+              {
+                "name": "secret",
+                "short-help": "One shared secret, read from the secret leaf."
+              },
+              {
+                "name": "secret-list",
+                "short-help": "One secret for each entry of the identity list."
               }
             ]
           },
@@ -11202,18 +11354,18 @@
                 "type": "string"
               },
               {
-                "description": "Ze compares the token in constant time, so the duration of a\ncomparison tells an attacker nothing about the value.",
+                "description": "Ze compares the secret in constant time, so the duration of a\ncomparison tells an attacker nothing about the value.",
                 "kind": "leaf",
-                "name": "token",
-                "short-help": "Bearer token value of this identity.",
+                "name": "secret",
+                "short-help": "Secret value of this identity.",
                 "source": "config",
                 "type": "string"
               }
             ],
-            "description": "The token of each entry grants access to the named principal.\nAuthentication runs on every request, so the name and the scopes of the matching entry\nride that one authenticated request. Changing an identity, its token or its scopes\nrequires a daemon restart.",
+            "description": "The secret of each entry grants access to the named principal.\nAuthentication runs on every request, so the name and the scopes of the matching entry\nride that one authenticated request. Changing an identity, its secret or its scopes\nrequires a daemon restart.",
             "kind": "list[name]",
             "name": "identity",
-            "short-help": "Per-identity bearer entries, for auth-mode=bearer-list.",
+            "short-help": "Per-identity secret entries, for auth-mode=secret-list.",
             "source": "config"
           },
           {
@@ -11248,6 +11400,14 @@
             "name": "oauth",
             "short-help": "OAuth 2.1 resource-server settings, for auth-mode=oauth.",
             "source": "config"
+          },
+          {
+            "description": "When this leaf is set and no auth-mode leaf is present, Ze infers\nauth-mode 'secret'. Leave this leaf empty for secret-list mode and for oauth mode.\nOverridden by ze.mcp.secret.",
+            "kind": "leaf",
+            "name": "secret",
+            "short-help": "Shared secret for auth-mode=secret.",
+            "source": "config",
+            "type": "string"
           },
           {
             "children": [
@@ -11293,19 +11453,11 @@
                 "type": "string"
               }
             ],
-            "description": "This container is required when auth-mode is bearer, bearer-list,\nor oauth and a listen endpoint is not a loopback address. ze config verify rejects a config\nthat leaves cert or key empty in that case, and one that sets cert without key.",
+            "description": "This container is required when auth-mode is secret, secret-list,\nor oauth and a listen endpoint is not a loopback address. ze config verify rejects a config\nthat leaves cert or key empty in that case, and one that sets cert without key.",
             "kind": "container",
             "name": "tls",
             "short-help": "TLS certificate that serves the MCP endpoint over HTTPS.",
             "source": "config"
-          },
-          {
-            "description": "When this leaf is set and no auth-mode leaf is present, Ze infers\nauth-mode 'bearer'. Leave this leaf empty for bearer-list mode and for oauth mode.",
-            "kind": "leaf",
-            "name": "token",
-            "short-help": "Bearer token for auth-mode=bearer.",
-            "source": "config",
-            "type": "string"
           }
         ],
         "description": "MCP is the Model Context Protocol. The Ze MCP server is the interface\nan AI assistant uses to read state from Ze and to control it.",
@@ -11521,7 +11673,7 @@
             "type": "string"
           },
           {
-            "description": "The default path is the config directory plus\nssh_host_ed25519_key. Ze generates that key when the\nfile is missing.",
+            "description": "The default path is the config directory plus\nssh_host_ecdsa_key. On an existing installation that\nalready holds ssh_host_ed25519_key, Ze loads that key\nunchanged. Ze generates an ECDSA P-384 key when the\nfile is missing.",
             "kind": "leaf",
             "name": "host-key",
             "short-help": "Path to the SSH host key file.",
@@ -11535,6 +11687,24 @@
             "short-help": "Idle timeout in seconds. The default is 600.",
             "source": "config",
             "type": "uint32"
+          },
+          {
+            "description": "A login whose client asks for no mode, such as a plain ssh\ncommand, opens in this mode. ze cli and ze config edit ask\nfor their own mode and are not affected. A commit applies\nto the next login. The ze.ssh.login-mode environment\nvariable overrides this leaf.",
+            "kind": "leaf",
+            "name": "login-mode",
+            "short-help": "Mode a plain SSH login opens in. The default is operational.",
+            "source": "config",
+            "type": "enumeration",
+            "values": [
+              {
+                "name": "configuration",
+                "short-help": "Open in the configuration editor."
+              },
+              {
+                "name": "operational",
+                "short-help": "Open on the operational prompt."
+              }
+            ]
           },
           {
             "description": "Ze answers a session past this limit with 'maximum sessions\nreached', and closes it. The default limit is 8 sessions.",
@@ -11570,7 +11740,7 @@
             "source": "config"
           }
         ],
-        "description": "The container holds the enable switch, the listen endpoints, the\nhost key, the host certificate, the idle timeout and the session\nlimit.",
+        "description": "The container holds the enable switch, the listen endpoints, the\nhost key, the host certificate, the idle timeout, the session\nlimit and the mode a plain login opens in.",
         "kind": "container",
         "name": "ssh",
         "short-help": "SSH server settings.",
@@ -12107,10 +12277,10 @@
                         "type": "connection-state"
                       },
                       {
-                        "description": "The value takes the same two forms the source-address leaf takes. A network prefix\nmust use its network address; a value with host bits set is refused with the corrected\ndestination-address statement. Host routes use /32 or /128. Ze reads the IPv4\ndestination at network-header offset 16 and the IPv6 destination at offset 24. An inet\ntable therefore carries an nfproto guard in front of the match, so an IPv4 rule never\nreads IPv6 bytes.",
-                        "kind": "leaf",
+                        "description": "The members take the same forms, and follow the same rules and refusals, as the\nmembers of the source-address leaf-list: any member matches, a member with host bits\nset is refused with the fix that deletes it and sets its network, a bare host address\nis stored and presented as /32 or /128, at most 128 members of one family, and a\n@name member only alone. Ze reads the IPv4 destination at network-header offset 16\nand the IPv6 destination at offset 24. An inet table therefore carries an nfproto\nguard in front of the match, so an IPv4 rule never reads IPv6 bytes.",
+                        "kind": "leaf-list",
                         "name": "destination-address",
-                        "short-help": "Destination IP prefix or @set-name",
+                        "short-help": "Destination IP prefixes or host addresses (up to 128, one family), or one @set-name",
                         "source": "config",
                         "type": "ip-prefix"
                       },
@@ -12163,6 +12333,14 @@
                         "type": "dscp-value"
                       },
                       {
+                        "description": "Exact IPv6 Hop Limit header byte (0 to 255), read at IPv6 network-header offset 7\n(RFC 8200 Section 3). Valid in ip6 and inet tables; in inet, the kernel backend prepends\na meta nfproto ipv6 guard. Verify refuses it in ip, arp, bridge and netdev tables, and\nthe vpp backend refuses it.",
+                        "kind": "leaf",
+                        "name": "hop-limit",
+                        "short-help": "Exact IPv6 hop limit (0-255).",
+                        "source": "config",
+                        "type": "uint8"
+                      },
+                      {
                         "description": "ICMPv4 type. It accepts symbolic names from nftables, such as echo-request, echo-reply,\ndestination-unreachable and time-exceeded. It also accepts a numeric byte value 0..255.",
                         "kind": "leaf",
                         "name": "icmp-type",
@@ -12179,10 +12357,10 @@
                         "type": "string"
                       },
                       {
-                        "description": "Input interface name. A trailing asterisk, for example 'l2tp*', matches any interface whose name\nbegins with the given prefix.",
+                        "description": "Input interface name, prefix wildcard (for example 'l2tp*'), or @name referencing a named\nset of type ifname declared in the same table.",
                         "kind": "leaf",
                         "name": "input-interface",
-                        "short-help": "Input interface name, with a trailing asterisk for a prefix match.",
+                        "short-help": "Input interface name, prefix wildcard ('eth*'), or @ifname-set.",
                         "source": "config",
                         "type": "string"
                       },
@@ -12195,10 +12373,10 @@
                         "type": "mark-value"
                       },
                       {
-                        "description": "Output interface name. A trailing asterisk, for example 'veth*', matches any interface whose name\nbegins with the given prefix.",
+                        "description": "Output interface name, prefix wildcard (for example 'veth*'), or @name referencing a named\nset of type ifname declared in the same table.",
                         "kind": "leaf",
                         "name": "output-interface",
-                        "short-help": "Output interface name, with a trailing asterisk for a prefix match.",
+                        "short-help": "Output interface name, prefix wildcard ('veth*'), or @ifname-set.",
                         "source": "config",
                         "type": "string"
                       },
@@ -12253,10 +12431,10 @@
                         ]
                       },
                       {
-                        "description": "A prefix carries its length, so write 10.0.0.0/24 or 10.0.0.1/32. A bare address is\nrefused. A network prefix must use its network address: 10.0.0.1/24 is refused with the\ncorrected statement source-address 10.0.0.0/24. Host routes use /32 or /128. The form @name\nmatches against a named set of the same table, and that set MUST\nbe of type ipv4 or ipv6. Ze reads the IPv4 source at network-header offset 12 and the\nIPv6 source at offset 8.",
-                        "kind": "leaf",
+                        "description": "Each member is a prefix, a bare host address or a @name set reference, and the\nterm matches a packet whose source falls in any member: one member is written\nsource-address 10.0.0.0/8; and several are written source-address [ 10.0.0.0/8\n192.0.2.1 ];. In the editor, set adds one member, delete removes one, and insert\nplaces one. A network prefix carries its length and must use its network address:\na member 10.0.0.1/24 is refused, with the fix that deletes it and sets 10.0.0.0/24.\nA bare host address such as 10.0.0.1 or 2001:db8::1 is stored and presented as\n10.0.0.1/32 or 2001:db8::1/128. Verify refuses more than 128 members, IPv4 and IPv6\nmembers together (split the term into one term per family), and a member that\nanother member repeats or contains, each with its fix. Several members lower to one\nanonymous interval set in the kernel; the vpp backend refuses more than one member.\nA @name member matches against a named set of the same table, that set MUST be of\ntype ipv4 or ipv6, and it MUST be the only member. Ze reads the IPv4 source at\nnetwork-header offset 12 and the IPv6 source at offset 8.",
+                        "kind": "leaf-list",
                         "name": "source-address",
-                        "short-help": "Source IP prefix or @set-name",
+                        "short-help": "Source IP prefixes or host addresses (up to 128, one family), or one @set-name",
                         "source": "config",
                         "type": "ip-prefix"
                       },
@@ -12808,7 +12986,7 @@
                 "source": "config"
               },
               {
-                "description": "Ze programs the kernel set with the interval flag. For ipv4 and ipv6 sets,\nZe expands canonical CIDR prefixes and bare host addresses into sorted\nhalf-open intervals in nftables. Verify refuses a CIDR prefix when this flag\nis absent, a prefix with host bits set, a wrong address family, or\noverlapping intervals.",
+                "description": "Ze programs the kernel set with the interval flag. For ipv4 and ipv6 sets,\nZe expands canonical CIDR prefixes and bare host addresses into sorted,\nnon-overlapping half-open intervals in nftables, coalescing any overlapping\nelements into their union. ze doctor warns about overlapping elements with\nthe command to remove redundant entries. Verify refuses a CIDR prefix when\nthis flag is absent, a prefix with host bits set, or a wrong address family.",
                 "kind": "container",
                 "name": "flags-interval",
                 "short-help": "Enable interval ranges",
@@ -12822,7 +13000,7 @@
                 "source": "config"
               },
               {
-                "description": "The type decides the element form and which match can read the set. An address\nmatch reads an ipv4 or ipv6 set, and a port match reads an inet-service set.\nVerify refuses any other pairing. No match keyword reads an ether, mark or\nifname set today, so Ze creates that set and no term uses it.",
+                "description": "The type decides the element form and which match can read the set. An address\nmatch reads an ipv4 or ipv6 set, a port match reads an inet-service set, and\ninput-interface or output-interface reads an ifname set. Verify refuses any\nother pairing. No match keyword reads an ether or mark set today, so Ze\ncreates those sets and no term uses them.",
                 "kind": "leaf",
                 "name": "type",
                 "short-help": "Element data type",
@@ -12856,7 +13034,7 @@
                 ]
               }
             ],
-            "description": "A term matches against the set with @name in place of an address or a port. Ze\napplies the sets of a table before its chains, so a term can reference a set the\nsame commit creates. A reference never crosses a table.",
+            "description": "A term matches against the set with @name in place of an address, a port, or an\ninterface name. Ze applies the sets of a table before its chains, so a term can\nreference a set the same commit creates. A reference never crosses a table.",
             "kind": "list[name]",
             "name": "set",
             "short-help": "Named set",
@@ -14059,7 +14237,7 @@
                 "source": "config"
               },
               {
-                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 0, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
+                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 5, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
                 "kind": "leaf",
                 "name": "route-priority",
                 "short-help": "Route metric for default routes learned on this unit through DHCP or router advertisement.",
@@ -15065,7 +15243,7 @@
                 "source": "config"
               },
               {
-                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 0, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
+                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 5, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
                 "kind": "leaf",
                 "name": "route-priority",
                 "short-help": "Route metric for default routes learned on this unit through DHCP or router advertisement.",
@@ -16063,7 +16241,7 @@
                 "source": "config"
               },
               {
-                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 0, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
+                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 5, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
                 "kind": "leaf",
                 "name": "route-priority",
                 "short-help": "Route metric for default routes learned on this unit through DHCP or router advertisement.",
@@ -16645,7 +16823,7 @@
                 "source": "config"
               },
               {
-                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 0, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
+                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 5, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
                 "kind": "leaf",
                 "name": "route-priority",
                 "short-help": "Route metric for default routes learned on this unit through DHCP or router advertisement.",
@@ -18381,7 +18559,7 @@
                 "source": "config"
               },
               {
-                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 0, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
+                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 5, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
                 "kind": "leaf",
                 "name": "route-priority",
                 "short-help": "Route metric for default routes learned on this unit through DHCP or router advertisement.",
@@ -19387,7 +19565,7 @@
                 "source": "config"
               },
               {
-                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 0, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
+                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 5, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
                 "kind": "leaf",
                 "name": "route-priority",
                 "short-help": "Route metric for default routes learned on this unit through DHCP or router advertisement.",
@@ -20099,7 +20277,7 @@
                 "source": "config"
               },
               {
-                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 0, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
+                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 5, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
                 "kind": "leaf",
                 "name": "route-priority",
                 "short-help": "Route metric for default routes learned on this unit through DHCP or router advertisement.",
@@ -20729,7 +20907,7 @@
                 "source": "config"
               },
               {
-                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 0, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
+                "description": "A lower value is preferred. On link-down, ze increases the metric by 1024,\nwhich deprioritizes the interface. The default 254 ranks a learned default\nbelow a static default and below a protocol-learned one, the way rib\ndistance ranks connected 5, static 10 and ebgp 20. Write 0 to put a learned\ndefault on the kernel metric that an operator's static default also uses.\nThe two then share one kernel route, and the last writer owns it. A value\nabove 0 also makes ze own the IPv6 default routes of the interface: ze sets\naccept_ra_defrtr=0 and installs the ::/0 routes itself.",
                 "kind": "leaf",
                 "name": "route-priority",
                 "short-help": "Route metric for default routes learned on this unit through DHCP or router advertisement.",
@@ -20784,6 +20962,14 @@
   "isis": {
     "children": [
       {
+        "description": "When non-zero, before Ze stops or restarts, IS-IS sets the overload bit in its own LSP\nnumber zero (RFC 3787 section 4) to move transit traffic off this router, raises every advertised\nIP reachability prefix metric in the originated LSPs (0x7f000000 / 2130706432 for wide TLV 135 and\nTLV 236, half of MAX_PATH_METRIC so prefixes stay routable while losing to alternates; 63 for\nnarrow TLV 128 and TLV 130), floods the updated LSPs, and waits up to this many seconds before\ntearing down adjacencies. Zero disables the shutdown drain. Commit verification refuses values\nabove the IS-IS drain budget (60 seconds).",
+        "kind": "leaf",
+        "name": "drain-on-shutdown",
+        "short-help": "Seconds to drain traffic (overload bit and raised prefix metrics) before stopping.",
+        "source": "config",
+        "type": "uint32"
+      },
+      {
         "children": [
           {
             "children": [
@@ -20796,7 +20982,7 @@
                 "type": "string"
               },
               {
-                "description": "Every present export policy must set final accept or final reject, even with no\nfilters. A filter's accept only passes the route on, so final decides.",
+                "description": "Every present export policy must set final accept or final deny, even with no\nfilters. A rule's continue only passes the route on, so final decides.",
                 "kind": "leaf",
                 "name": "final",
                 "short-help": "Decision after every filter passes",
@@ -20808,7 +20994,7 @@
                     "short-help": "Advertise a route that passes every filter"
                   },
                   {
-                    "name": "reject",
+                    "name": "deny",
                     "short-help": "Do not advertise a route that passes every filter"
                   }
                 ]
@@ -20831,7 +21017,7 @@
                 "type": "string"
               },
               {
-                "description": "Every present import policy must set final accept or final reject, even with no filters.",
+                "description": "Every present import policy must set final accept or final deny, even with no filters.",
                 "kind": "leaf",
                 "name": "final",
                 "short-help": "Decision after every filter passes",
@@ -20843,8 +21029,8 @@
                     "short-help": "Accept a route that passes every filter"
                   },
                   {
-                    "name": "reject",
-                    "short-help": "Reject a route that passes every filter"
+                    "name": "deny",
+                    "short-help": "Deny a route that passes every filter"
                   }
                 ]
               }
@@ -25561,6 +25747,14 @@
         "source": "config"
       },
       {
+        "description": "The unit is seconds, and 0 disables the stop drain. Before the daemon\nstops, OSPF originates its Router-LSA with MaxLinkMetric (0xffff, RFC 6987) across OSPFv2\nand OSPFv3, raises OSPFv2 stub links and OSPFv3 Router-referencing Intra-Area-Prefix-LSA\nprefixes to 0xffff, and raises injected external LSAs (Type 5 and Type 7, including defaults)\nto 0xfffffe for type 2 and 0x7fffff for type 1, then waits this many seconds (bounded by the\ndaemon drain ceiling) so neighbors move transit and injected traffic away before adjacencies\ndrop. Values above the OSPF drain budget are refused at commit. A value above 0 also raises\nthe stub-router bit in the Router Information LSA of RFC 7770 and is reported as\n`drain-on-shutdown-seconds` in `show ospf`.",
+        "kind": "leaf",
+        "name": "drain-on-shutdown",
+        "short-help": "Advertise max-metric and raised injected-prefix costs for N seconds before stop (0 disables).",
+        "source": "config",
+        "type": "uint32"
+      },
+      {
         "description": "RFC 7684 defines the Extended Link Opaque LSA, which is Opaque Type 8.\nThe LSA associates attributes with the links of this router, one LSA for each\npoint-to-point link and each transit link, which mirrors the Router-LSA link. The leaf\nneeds opaque true.\n\nThe LSA is a container that a link-attribute application fills with sub-TLVs, for example\nSegment Routing. It is off by default until such a producer needs it. Ze decodes and\nshows a received Extended Link LSA whatever this leaf holds.",
         "kind": "leaf",
         "name": "extended-link",
@@ -25632,7 +25826,7 @@
                 "type": "string"
               },
               {
-                "description": "Every present export policy must set final accept or final reject, even with no\nfilters. A filter's accept only passes the route on, so final decides.",
+                "description": "Every present export policy must set final accept or final deny, even with no\nfilters. A rule's continue only passes the route on, so final decides.",
                 "kind": "leaf",
                 "name": "final",
                 "short-help": "Decision after every filter passes",
@@ -25644,7 +25838,7 @@
                     "short-help": "Advertise a route that passes every filter"
                   },
                   {
-                    "name": "reject",
+                    "name": "deny",
                     "short-help": "Do not advertise a route that passes every filter"
                   }
                 ]
@@ -25667,7 +25861,7 @@
                 "type": "string"
               },
               {
-                "description": "Every present import policy must set final accept or final reject, even with no filters.",
+                "description": "Every present import policy must set final accept or final deny, even with no filters.",
                 "kind": "leaf",
                 "name": "final",
                 "short-help": "Decision after every filter passes",
@@ -25679,8 +25873,8 @@
                     "short-help": "Accept a route that passes every filter"
                   },
                   {
-                    "name": "reject",
-                    "short-help": "Reject a route that passes every filter"
+                    "name": "deny",
+                    "short-help": "Deny a route that passes every filter"
                   }
                 ]
               }
@@ -26288,14 +26482,6 @@
                 "type": "boolean"
               },
               {
-                "description": "The unit is seconds, the range is 0 to 86400, and 0 is the\ndefault. RFC 6987 defines the MaxLinkMetric advertisement and defines no shutdown timer for\nit. Ze stores this value and reports it as `on-shutdown-seconds` in `show ospf`. Ze raises\nthe stub-router bit in the Router Information LSA of RFC 7770 when the value is more than 0.\nZe starts no timed window: only `always` makes Ze originate the Router-LSA with\nMaxLinkMetric.",
-                "kind": "leaf",
-                "name": "on-shutdown",
-                "short-help": "Advertise as a stub router for N seconds during a graceful shutdown (0 disables).",
-                "source": "config",
-                "type": "uint32"
-              },
-              {
                 "description": "The unit is seconds, the range is 0 to 86400, and 0 is the\ndefault. RFC 6987 defines the MaxLinkMetric advertisement and defines no startup timer for\nit. Ze stores this value and reports it as `on-startup-seconds` in `show ospf`. Ze raises the\nstub-router bit in the Router Information LSA of RFC 7770 when the value is more than 0. Ze\nstarts no timed window: only `always` makes Ze originate the Router-LSA with\nMaxLinkMetric.",
                 "kind": "leaf",
                 "name": "on-startup",
@@ -26304,7 +26490,7 @@
                 "type": "uint32"
               }
             ],
-            "description": "RFC 6987 section 2 has the stub router announce its Router-LSA with\nthe cost of all non-stub links set to MaxLinkMetric. Section 3 defines MaxLinkMetric as the\n16-bit value 0xffff. A stub link keeps its cost, so a directly connected prefix of this\nrouter stays reachable. The `always` leaf originates that Router-LSA. The `on-startup` and\n`on-shutdown` leaves are stored and reported by `show ospf`, and they originate nothing. Any\nof the three set to a value other than the default raises the stub-router bit in the Router\nInformation LSA of RFC 7770.",
+            "description": "RFC 6987 section 2 has the stub router announce its Router-LSA with\nthe cost of all non-stub links set to MaxLinkMetric. Section 3 defines MaxLinkMetric as the\n16-bit value 0xffff. A stub link keeps its cost, so a directly connected prefix of this\nrouter stays reachable. The `always` leaf originates that Router-LSA. The `on-startup` leaf\nis stored and reported by `show ospf`, and it originates nothing. Either of the two set to a\nvalue other than the default, or `ospf drain-on-shutdown` above 0, raises the stub-router\nbit in the Router Information LSA of RFC 7770.",
             "kind": "container",
             "name": "router-lsa",
             "short-help": "Stub-router control of the Router-LSA link costs.",
@@ -26661,6 +26847,47 @@
         "name": "certificate",
         "short-help": "Device certificate with optional private key and\nintermediate certificates.",
         "source": "config"
+      },
+      {
+        "children": [
+          {
+            "description": "One CERTIFICATE PEM block and one matching ECDSA PKCS#8 PRIVATE KEY PEM block.\nZe masks the bundle in configuration displays and stores it in the config file as $9$.",
+            "kind": "leaf",
+            "name": "blob",
+            "short-help": "CA certificate and matching private key in PEM.",
+            "source": "config",
+            "type": "string"
+          },
+          {
+            "description": "Absolute path to a private directory holding ca-cert.pem and ca-key.pem.",
+            "kind": "leaf",
+            "name": "location",
+            "short-help": "Absolute directory holding the CA certificate and key.",
+            "source": "config",
+            "type": "string"
+          },
+          {
+            "description": "Selects the directory or inline issuer bundle.",
+            "kind": "leaf",
+            "name": "type",
+            "short-help": "Select location or blob.",
+            "source": "config",
+            "type": "enumeration",
+            "values": [
+              {
+                "name": "blob"
+              },
+              {
+                "name": "location"
+              }
+            ]
+          }
+        ],
+        "description": "Selects the issuer Ze uses for the lifetime of the daemon. When omitted, Ze uses its\ndefault CA source. Set exactly the leaf named by type. To activate a changed source, validate\nthe intended config file and start Ze explicitly with that file.",
+        "kind": "container",
+        "name": "local-ca",
+        "short-help": "Source for the local certificate authority.",
+        "source": "config"
       }
     ],
     "description": "PKI certificate and key store. Presence of this block enables certificate-based authentication for\nIPsec VPN, TLS, and other subsystems.",
@@ -26699,37 +26926,17 @@
       {
         "children": [
           {
-            "children": [
-              {
-                "description": "The first entry whose pattern matches decides the UPDATE, and no later entry is read. A\nroute whose path matches no entry is rejected, so a list needs no closing reject entry.",
-                "kind": "leaf",
-                "name": "action",
-                "short-help": "Action applied when this entry's regex matches.",
-                "source": "config",
-                "type": "enumeration",
-                "values": [
-                  {
-                    "name": "accept",
-                    "short-help": "Accept a route whose AS-path matches."
-                  },
-                  {
-                    "name": "reject",
-                    "short-help": "Reject a route whose AS-path matches."
-                  }
-                ]
-              }
-            ],
-            "description": "Ze matches each entry against the space-separated AS-path string,\nin the configured order. The first entry that matches wins.",
+            "description": "Regular expression entry checked against the space-separated decimal AS-path\nstring. A route belongs to the as-path-list when any entry matches.",
             "kind": "list[regex]",
             "name": "entry",
-            "short-help": "One regex entry of the ordered list.",
+            "short-help": "One regex entry of the pure-data AS-path list.",
             "source": "config"
           }
         ],
-        "description": "Each list holds an ordered set of regex entries. Ze evaluates the\nentries in order, and the first match wins. No match is an implicit deny, so Ze rejects\nthe route.",
+        "description": "Named pure-data AS-path regex set referenced from policy statement rules. A route\nmatches the list when any entry's regex matches its space-separated decimal AS path.",
         "kind": "list[name]",
         "name": "as-path-list",
-        "short-help": "Named AS-path regex filter instance.",
+        "short-help": "Named pure-data AS-path regex list referenced from policy statements.",
         "source": "config"
       },
       {
@@ -26754,24 +26961,6 @@
           {
             "children": [
               {
-                "description": "The first entry whose community the route carries decides the UPDATE, and no later\nentry is read. A route that carries none of the listed communities is rejected, so a list\nneeds no closing reject entry.",
-                "kind": "leaf",
-                "name": "action",
-                "short-help": "Action applied when this community is found in the route.",
-                "source": "config",
-                "type": "enumeration",
-                "values": [
-                  {
-                    "name": "accept",
-                    "short-help": "Accept routes containing this community"
-                  },
-                  {
-                    "name": "reject",
-                    "short-help": "Reject routes containing this community"
-                  }
-                ]
-              },
-              {
                 "description": "Ze reads the one attribute the leaf names. An entry of type standard therefore does\nnot see a value that sits in the LARGE COMMUNITIES attribute. Write one entry for each\nattribute the route can carry the value in.",
                 "kind": "leaf",
                 "name": "type",
@@ -26794,17 +26983,17 @@
                 ]
               }
             ],
-            "description": "Ze reads the entries in order, and the first match wins.\nAn entry checks whether the named community value is\npresent in the route's community attributes.",
+            "description": "One community membership entry. A route belongs to the community-match list\nwhen any entry's community value is present in the matching attribute type.",
             "kind": "list[community]",
             "name": "entry",
-            "short-help": "Ordered match entry, checked against the route's community attributes.",
+            "short-help": "Community membership entry checked against route community attributes.",
             "source": "config"
           }
         ],
-        "description": "Each list holds an ordered set of match entries. Ze reads\nthe entries in order, and the first match wins. No match is\nan implicit deny, so the route is rejected.",
+        "description": "Named pure-data community set referenced from policy statement rules. A route\nmatches the list when any listed community value is present in its community\nattributes.",
         "kind": "list[name]",
         "name": "community-match",
-        "short-help": "Named community match filter instance.",
+        "short-help": "Named pure-data community list referenced from policy statements.",
         "source": "config"
       },
       {
@@ -26870,599 +27059,43 @@
       {
         "children": [
           {
-            "description": "What happens to a route that meets every condition the instance names. The\nother routes get the opposite.",
-            "kind": "leaf",
-            "name": "action",
-            "short-help": "Accept or reject the routes this instance matches",
-            "source": "config",
-            "type": "enumeration",
-            "values": [
-              {
-                "name": "accept",
-                "short-help": "Pass on routes meeting every condition, reject the rest."
-              },
-              {
-                "name": "reject",
-                "short-help": "Reject routes meeting every condition, pass on the rest."
-              }
-            ]
-          },
-          {
-            "description": "The UPDATE passes this condition when the named as-path-list accepts its AS path,\nread as the space-separated decimal string. The as-path-list is a policy\nas-path-list instance: the editor completes the configured ones, and a commit\nnaming any other is refused. Only a BGP chain judges it.",
-            "kind": "leaf",
-            "name": "as-path",
-            "short-help": "Match routes whose AS path the named as-path-list accepts",
-            "source": "config",
-            "type": "string"
-          },
-          {
-            "description": "The UPDATE passes this condition when its AS path hop count lies within the\nnamed as-path-length instance's min and max. The editor completes the\nconfigured as-path-length instances, and a commit naming any other is\nrefused. Only a BGP chain judges it.",
-            "kind": "leaf",
-            "name": "as-path-length",
-            "short-help": "Match routes whose AS path length the named as-path-length allows",
-            "source": "config",
-            "type": "string"
-          },
-          {
-            "description": "The route passes this condition when the named community-match list accepts\nit: the list's first entry whose community the route carries decides, and a\nroute no entry matches fails. The list is a policy community-match instance:\nthe editor completes the configured ones, and a commit naming any other is\nrefused. A BGP chain judges it; a Loc-RIB chain refuses it, as its routes\ncarry no community.",
-            "kind": "leaf",
-            "name": "community",
-            "short-help": "Match routes the named community-match list accepts",
-            "source": "config",
-            "type": "string"
-          },
-          {
-            "description": "An address family name such as ipv4/unicast or ipv6/unicast.",
-            "kind": "leaf-list",
-            "name": "family",
-            "short-help": "Match routes of this address family",
-            "source": "config",
-            "type": "string"
-          },
-          {
-            "description": "The outgoing interface the route names.",
-            "kind": "leaf-list",
-            "name": "interface",
-            "short-help": "Match routes through this interface",
-            "source": "config",
-            "type": "string"
-          },
-          {
-            "description": "The IS-IS level the route was selected at. Only IS-IS routes carry a level.",
-            "kind": "leaf-list",
-            "name": "level",
-            "short-help": "Match IS-IS routes of this level",
-            "source": "config",
-            "type": "uint8"
-          },
-          {
             "children": [
               {
-                "description": "The highest metric that matches, inclusive. Left out, the range ends at\n4294967295.",
-                "kind": "leaf",
-                "name": "maximum",
-                "short-help": "Highest metric that matches",
-                "source": "config",
-                "type": "uint32"
-              },
-              {
-                "description": "The lowest metric that matches, inclusive. Left out, the range starts at 0.",
-                "kind": "leaf",
-                "name": "minimum",
-                "short-help": "Lowest metric that matches",
-                "source": "config",
-                "type": "uint32"
-              }
-            ],
-            "description": "The route's metric as its source states it: the SPF metric or cost of an IGP\nroute, a static route's configured metric. Either bound may be left out;\na minimum above the maximum is refused.",
-            "kind": "container",
-            "name": "metric",
-            "short-help": "Match routes whose metric is in this range",
-            "source": "config"
-          },
-          {
-            "description": "An address prefix the route's next hop lies in, such as 192.0.2.0/24 or\n2001:db8::1/128. A route with no next hop (connected) does not match.",
-            "kind": "leaf-list",
-            "name": "next-hop",
-            "short-help": "Match routes whose next hop is in this prefix",
-            "source": "config",
-            "type": "string"
-          },
-          {
-            "description": "The route passes this condition when the named prefix-list accepts its prefix.\nThe prefix-list is a policy prefix-list instance: the editor completes the\nconfigured ones, and a commit naming any other is refused.",
-            "kind": "leaf",
-            "name": "prefix-list",
-            "short-help": "Match routes the named prefix-list accepts",
-            "source": "config",
-            "type": "string"
-          },
-          {
-            "description": "A route source registered by this build (static, connected, ospf, isis, bgp, ...),\nor ebgp or ibgp for the class of a BGP best. An unknown name is refused at load.",
-            "kind": "leaf-list",
-            "name": "protocol",
-            "short-help": "Match routes from this source",
-            "source": "config",
-            "type": "string"
-          },
-          {
-            "description": "The route passes this condition when the named reject-asn list rejects it on\nneither arm: no listed ASN at a listed position of its AS path, and no\npattern matching the whole path. The sender is known on import only.\nA match naming it discharges the transit-leak\nfilter a declared RFC 9234 role requires. The list is a policy reject-asn\ninstance: the editor completes the configured ones, and a commit naming any\nother is refused. A BGP chain judges it; a Loc-RIB chain refuses it.",
-            "kind": "leaf",
-            "name": "reject-asn",
-            "short-help": "Match routes the named reject-asn list does not reject",
-            "source": "config",
-            "type": "string"
-          },
-          {
-            "description": "The OSPF path type of RFC 2328 Section 11, with the NSSA types of RFC 3101.\nOnly OSPF routes carry a route type.",
-            "kind": "leaf-list",
-            "name": "route-type",
-            "short-help": "Match OSPF routes of this path type",
-            "source": "config",
-            "type": "enumeration",
-            "values": [
-              {
-                "name": "external-1",
-                "short-help": "OSPF type 1 external path"
-              },
-              {
-                "name": "external-2",
-                "short-help": "OSPF type 2 external path"
-              },
-              {
-                "name": "inter-area",
-                "short-help": "OSPF inter-area path"
-              },
-              {
-                "name": "intra-area",
-                "short-help": "OSPF intra-area path"
-              },
-              {
-                "name": "nssa-1",
-                "short-help": "OSPF NSSA type 1 external path"
-              },
-              {
-                "name": "nssa-2",
-                "short-help": "OSPF NSSA type 2 external path"
-              }
-            ]
-          },
-          {
-            "description": "Match routes whose RPKI Route Origin Validation state (RFC 6811 Section 2, RFC 8893 Section 3) is one of the listed states. Available identically in BGP ingress, redistribution, and BGP egress policy; on egress, the state is determined from the effective origin AS as the route will be announced to the peer after egress configuration and policy.",
-            "kind": "leaf-list",
-            "name": "rpki-validation-state",
-            "short-help": "Match routes by RPKI origin validation state (valid, not-found, invalid)",
-            "source": "config",
-            "type": "enumeration",
-            "values": [
-              {
-                "name": "invalid",
-                "short-help": "A covering VRP exists, and none authorizes the prefix length and effective origin AS (RFC 6811)."
-              },
-              {
-                "name": "not-found",
-                "short-help": "No covering VRP exists for the prefix (RFC 6811)."
-              },
-              {
-                "name": "valid",
-                "short-help": "A covering VRP authorizes the prefix and effective origin AS (RFC 6811)."
-              }
-            ]
-          },
-          {
-            "description": "OSPF carries the external route tag and static carries its tag leaf. IS-IS carries\nno administrative tag in Ze, so a filter reading tag is refused on an IS-IS chain.",
-            "kind": "leaf-list",
-            "name": "tag",
-            "short-help": "Match routes carrying this tag",
-            "source": "config",
-            "type": "uint32"
-          }
-        ],
-        "description": "With action accept, a route that meets every condition the instance names\npasses on to the next filter and any other route is rejected; with action\nreject, a route that meets them is rejected and any other passes on. An\ninstance is checked against only the\nconditions it names, so one naming prefix-list and tag attaches to static, OSPF\nand the rib chain, and is refused on IS-IS, whose routes carry no tag.",
-        "kind": "list[name]",
-        "name": "match",
-        "short-help": "Named route match filter instance.",
-        "source": "config"
-      },
-      {
-        "children": [
-          {
-            "children": [
-              {
-                "description": "Ze runs the operation only on a route that already carries an AIGP TLV. A route with\nnone is left alone, because RFC 7311 Section 3.4.1 forbids Ze to add the attribute.",
-                "kind": "leaf",
-                "name": "aigp",
-                "short-help": "Decrement AIGP metric by this value.",
-                "source": "config",
-                "type": "uint32"
-              },
-              {
-                "description": "A route that carries no LOCAL_PREF counts as 100 before the subtraction. A decrement\nlarger than the current value writes 0 rather than wrapping.",
-                "kind": "leaf",
-                "name": "local-preference",
-                "short-help": "Decrement LOCAL_PREF by this value.",
-                "source": "config",
-                "type": "uint32"
-              },
-              {
-                "description": "A route that carries no MULTI_EXIT_DISC counts as 0, so the result is 0 and Ze writes a\nmetric the route did not have. Use del med to remove the attribute instead.",
-                "kind": "leaf",
-                "name": "med",
-                "short-help": "Decrement MED by this value.",
-                "source": "config",
-                "type": "uint32"
-              }
-            ],
-            "description": "Ze subtracts the stated value from the current value of the\nattribute. The result floors at 0, so it never underflows. decrement is mutually\nexclusive with set for the same attribute.",
-            "kind": "container",
-            "name": "decrement",
-            "short-help": "Attributes to decrement on a matching route.",
-            "source": "config"
-          },
-          {
-            "children": [
-              {
-                "description": "RFC 4271 Section 5.1.4 requires a mechanism, based on local\nconfiguration, that removes MULTI_EXIT_DISC from a route. The same section requires the\nremoval to happen before the route reaches Decision Process phase 1 and phase 2. The\ndel med operation is that mechanism, so it applies on an IMPORT chain only, and the\nroute enters the decision process with no metric. Ze refuses del med on an export chain\nand writes a log line, because Section 9.1.2.2 states that a comparison on\nMULTI_EXIT_DISC followed by advertisement without it causes route loops. del med is\nmutually exclusive with set med, increment med and decrement med. Ze already keeps a\nmetric received from one neighboring AS off another one with no configuration (RFC 4271\nSection 5.1.4), so del med is for the operator who wants the metric removed from the\nroute itself.",
-                "kind": "leaf",
-                "name": "med",
-                "short-help": "Remove the MULTI_EXIT_DISC attribute (RFC 4271 type 4) from the route.",
-                "source": "config",
-                "type": "empty"
-              }
-            ],
-            "description": "Ze applies only the leaves that are present in this container,\nand keeps every other attribute unchanged.",
-            "kind": "container",
-            "name": "del",
-            "short-help": "Attributes Ze deletes from a matching route.",
-            "source": "config"
-          },
-          {
-            "children": [
-              {
-                "description": "Ze runs the operation only on a route that already carries an AIGP TLV, and creates\nnone. RFC 7311 Section 3.4.1 forbids a speaker to add the attribute to a route whose path\nleaves the AIGP domain. Section 4.1 removes a route with no AIGP from the decision rather\nthan scoring it.",
-                "kind": "leaf",
-                "name": "aigp",
-                "short-help": "Increment AIGP metric by this value.",
-                "source": "config",
-                "type": "uint32"
-              },
-              {
-                "description": "A route that carries no LOCAL_PREF counts as 100, which is the value FRR and BIRD use\nfor a route with none. RFC 4271 Section 9.1.1 leaves that number to local policy.",
-                "kind": "leaf",
-                "name": "local-preference",
-                "short-help": "Increment LOCAL_PREF by this value.",
-                "source": "config",
-                "type": "uint32"
-              },
-              {
-                "description": "A route that carries no MULTI_EXIT_DISC counts as 0, which RFC 4271 Section 9.1.2.2\ngives as the value of an absent metric. The result therefore equals the increment.",
-                "kind": "leaf",
-                "name": "med",
-                "short-help": "Increment MED by this value.",
-                "source": "config",
-                "type": "uint32"
-              }
-            ],
-            "description": "Ze adds the stated value to the current value of the attribute.\nThe result saturates at the uint32 maximum, 4294967295. increment is mutually exclusive\nwith set for the same attribute.",
-            "kind": "container",
-            "name": "increment",
-            "short-help": "Attributes to increment on a matching route.",
-            "source": "config"
-          },
-          {
-            "children": [
-              {
-                "description": "The COMMUNITIES attribute is RFC 1997, type 8. The value takes\nthe form ASN:VAL, for example 65001:666, or a well-known name. The well-known names are\nblackhole, no-export, no-advertise, no-export-subconfed and nopeer. The two spellings\nof a well-known value are equivalent, so 65535:666 and blackhole select the same\ncommunity. RFC 7999 registers that community, and RFC 7999 Section 4 names it with that\nsuggested keyword.",
-                "kind": "leaf-list",
-                "name": "community",
-                "short-help": "Apply only to a route whose COMMUNITIES attribute carries this value.",
-                "source": "config",
-                "type": "string"
-              },
-              {
-                "description": "The EXTENDED COMMUNITIES attribute is RFC 4360, type 16. The\nvalue takes the form target:ASN:NN or origin:ASN:NN, or it is a hex string. Ze\nvalidates the value at configure time and compares its eight-octet value, so named\nand hex spellings of the same value select the same routes.",
-                "kind": "leaf-list",
-                "name": "extended-community",
-                "short-help": "Apply only to a route whose EXTENDED COMMUNITIES attribute carries this value.",
-                "source": "config",
-                "type": "string"
-              },
-              {
-                "description": "The LARGE COMMUNITIES attribute is RFC 8092, type 32. The value\ntakes the form GA:LD1:LD2, for example 65001:100:200. Ze validates the value at\nconfigure time and compares its canonical decimal form.",
-                "kind": "leaf-list",
-                "name": "large-community",
-                "short-help": "Apply only to a route whose LARGE COMMUNITIES attribute carries this value.",
-                "source": "config",
-                "type": "string"
-              },
-              {
-                "description": "The IS-IS level the route was selected at. Only IS-IS routes carry a level.",
-                "kind": "leaf-list",
-                "name": "level",
-                "short-help": "Match IS-IS routes of this level",
-                "source": "config",
-                "type": "uint8"
-              },
-              {
-                "description": "A route source registered by this build (static, connected, ospf, isis, bgp, ...),\nor ebgp or ibgp for the class of a BGP best. An unknown name is refused at load.",
-                "kind": "leaf-list",
-                "name": "protocol",
-                "short-help": "Match routes from this source",
-                "source": "config",
-                "type": "string"
-              },
-              {
-                "description": "The OSPF path type of RFC 2328 Section 11, with the NSSA types of RFC 3101.\nOnly OSPF routes carry a route type.",
-                "kind": "leaf-list",
-                "name": "route-type",
-                "short-help": "Match OSPF routes of this path type",
-                "source": "config",
-                "type": "enumeration",
-                "values": [
-                  {
-                    "name": "external-1",
-                    "short-help": "OSPF type 1 external path"
-                  },
-                  {
-                    "name": "external-2",
-                    "short-help": "OSPF type 2 external path"
-                  },
-                  {
-                    "name": "inter-area",
-                    "short-help": "OSPF inter-area path"
-                  },
-                  {
-                    "name": "intra-area",
-                    "short-help": "OSPF intra-area path"
-                  },
-                  {
-                    "name": "nssa-1",
-                    "short-help": "OSPF NSSA type 1 external path"
-                  },
-                  {
-                    "name": "nssa-2",
-                    "short-help": "OSPF NSSA type 2 external path"
-                  }
-                ]
-              },
-              {
-                "description": "OSPF carries the external route tag and static carries its tag leaf. IS-IS carries\nno administrative tag in Ze, so a filter reading tag is refused on an IS-IS chain.",
-                "kind": "leaf-list",
-                "name": "tag",
-                "short-help": "Match routes carrying this tag",
-                "source": "config",
-                "type": "uint32"
-              }
-            ],
-            "description": "A route that meets none of the stated values passes through\nunchanged, and Ze does not reject it. The chain drops a rejected route, and a\nconditional modifier exists so that the routes it does not touch keep flowing. An\nabsent match container applies the operations to every route that reaches the modifier.\nThe values across the three leaf-lists are alternatives, so one value present in the\nroute satisfies the condition.",
-            "kind": "container",
-            "name": "match",
-            "short-help": "Condition a route meets before the operations apply.",
-            "source": "config"
-          },
-          {
-            "children": [
-              {
-                "description": "Ze prepends the local-as of the peer, which the session config\nholds. The range 1 to 32 stops the path from growing without a limit. On a BGP import chain, Ze\nrefuses a modifier carrying as-path-prepend at config load when attached to a route-server client\n(session rs-client true, RFC 7947 Section 2.2.2.1) or to a peer declaring session asn\nlocal-options no-prepend.",
-                "kind": "leaf",
-                "name": "as-path-prepend",
-                "short-help": "Prepend local AS to AS_PATH N times (refused on import for rs-client or no-prepend).",
-                "source": "config",
-                "type": "uint8"
-              },
-              {
-                "description": "Ze adds the values to the COMMUNITIES attribute of RFC 1997 and keeps every community\nalready on the route. Ze reads each value at config load, and refuses the modifier when one\ndoes not parse.",
-                "kind": "leaf-list",
-                "name": "community-add",
-                "short-help": "Standard community values to add (ASN:VAL format).",
-                "source": "config",
-                "type": "string"
-              },
-              {
-                "description": "Ze removes only the values named here, and keeps every other community of the route.\nA value the route does not carry costs nothing. Ze reads each value at config load, and\nrefuses the modifier when one does not parse.",
-                "kind": "leaf-list",
-                "name": "community-remove",
-                "short-help": "Standard community values to remove (ASN:VAL format).",
-                "source": "config",
-                "type": "string"
-              },
-              {
-                "description": "Ze ranks a matching route at this administrative distance in the Loc-RIB,\nin place of the distance declared for its protocol. A Loc-RIB import chain only: the\ninstance is refused on a BGP chain. Removing the filter returns the route to the\ndeclared distance.",
-                "kind": "leaf",
-                "name": "distance",
-                "short-help": "Set the administrative distance of a Loc-RIB route (0-255).",
-                "source": "config",
-                "type": "uint8"
-              },
-              {
-                "description": "The EXTENDED COMMUNITIES attribute is RFC 4360, type 16, and each value is 8 bytes.\ntarget names a Route Target and origin names a Route Origin. A hex string writes the 8 bytes\nZe has no keyword for.",
-                "kind": "leaf-list",
-                "name": "extended-community-add",
-                "short-help": "Extended community values to add (target:ASN:NN or hex).",
-                "source": "config",
-                "type": "string"
-              },
-              {
-                "description": "Ze removes only the values named here, and leaves the standard and large communities of\nthe route untouched. A value the route does not carry costs nothing.",
-                "kind": "leaf-list",
-                "name": "extended-community-remove",
-                "short-help": "Extended community values to remove (target:ASN:NN or hex).",
-                "source": "config",
-                "type": "string"
-              },
-              {
-                "description": "The LARGE COMMUNITIES attribute is RFC 8092, type 32, and it carries three 4-byte\nfields. A 4-byte ASN therefore fits, which a standard community cannot hold.",
-                "kind": "leaf-list",
-                "name": "large-community-add",
-                "short-help": "Large community values to add (GA:LD1:LD2 format).",
-                "source": "config",
-                "type": "string"
-              },
-              {
-                "description": "Ze removes only the values named here, and leaves the standard and extended communities\nof the route untouched. A value the route does not carry costs nothing.",
-                "kind": "leaf-list",
-                "name": "large-community-remove",
-                "short-help": "Large community values to remove (GA:LD1:LD2 format).",
-                "source": "config",
-                "type": "string"
-              },
-              {
-                "description": "Ze replaces the value the route carried. RFC 4271 Section 5.1.5 forbids the attribute\nin an UPDATE to an external peer, so the value serves the local decision process and the\ninternal peers. The leaf is mutually exclusive with increment local-preference and decrement\nlocal-preference.",
-                "kind": "leaf",
-                "name": "local-preference",
-                "short-help": "Set LOCAL_PREF attribute (RFC 4271 type 5).",
-                "source": "config",
-                "type": "uint32"
-              },
-              {
-                "description": "Ze replaces the metric the route carried, and writes one on a route that carried none.\nThe leaf is mutually exclusive with del med, increment med and decrement med, and Ze refuses\na modifier that carries two of them.",
-                "kind": "leaf",
-                "name": "med",
-                "short-help": "Set MULTI_EXIT_DISC attribute (RFC 4271 type 4).",
-                "source": "config",
-                "type": "uint32"
-              },
-              {
-                "description": "Ze advertises a matching route with this metric: the prefix metric of\nan IS-IS export, the metric of an OSPF AS-external LSA, whose field is 24 bits wide. An\nIGP export chain only: the instance is refused at any attachment that does not let a\nfilter set the metric.",
-                "kind": "leaf",
-                "name": "metric",
-                "short-help": "Set the metric an IGP export advertises (0-16777215).",
-                "source": "config",
-                "type": "uint32"
-              },
-              {
-                "description": "RFC 2328 section 2.3 states that a Type 1 external metric is in the\nsame units as the OSPF cost, and a Type 2 metric is larger than any internal path. An\nOSPF export chain only. A route no filter sets takes type-2.",
-                "kind": "leaf",
-                "name": "metric-type",
-                "short-help": "Set the OSPF external metric type of an exported route.",
-                "source": "config",
-                "type": "enumeration",
-                "values": [
-                  {
-                    "name": "type-1",
-                    "short-help": "External metric in OSPF cost units, added to the internal distance."
-                  },
-                  {
-                    "name": "type-2",
-                    "short-help": "External metric larger than any internal path, compared alone."
-                  }
-                ]
-              },
-              {
-                "description": "Sets the route's next hop. An explicit IPv4 address writes the NEXT_HOP\nattribute (RFC 4271 type 3), and an explicit global IPv6 address writes the\nMP_REACH_NLRI next-hop field (RFC 2545 Section 3); explicit addresses apply\non both import and export chains, while link-local, unspecified, multicast,\nIPv4-mapped, and zoned addresses are refused at config load. The rewriting\nmodes self, unchanged, and auto apply on export chains only and are refused\non import chains at config load.",
-                "kind": "leaf",
-                "name": "next-hop",
-                "short-help": "Set the route next-hop to an IPv4/global-IPv6 address, or self/unchanged/auto (export only).",
-                "source": "config",
-                "type": "union",
-                "values": [
-                  {
-                    "name": "auto",
-                    "short-help": "On export, use self for ordinary eBGP and preserve next hop for iBGP and RS clients (RFC 4271)."
-                  },
-                  {
-                    "name": "self",
-                    "short-help": "Rewrite next-hop to this session's local address (export only)."
-                  },
-                  {
-                    "name": "unchanged",
-                    "short-help": "Preserve the received next-hop without rewriting (export only)."
-                  }
-                ]
-              },
-              {
-                "description": "The decision process reads the attribute at step 3, after LOCAL_PREF and the AS_PATH\nlength. igp wins over egp, and egp wins over incomplete. Ze replaces whatever the route\ncarried.",
-                "kind": "leaf",
-                "name": "origin",
-                "short-help": "Set ORIGIN attribute (RFC 4271 type 1).",
-                "source": "config",
-                "type": "enumeration",
-                "values": [
-                  {
-                    "name": "egp",
-                    "short-help": "The route came from the retired EGP protocol."
-                  },
-                  {
-                    "name": "igp",
-                    "short-help": "The route started inside the local AS."
-                  },
-                  {
-                    "name": "incomplete",
-                    "short-help": "The route came from another source, such as redistribution."
-                  }
-                ]
-              },
-              {
-                "description": "Ze replaces the route's tag in the Loc-RIB with this value. A Loc-RIB\nimport chain only: the instance is refused on a BGP chain.",
-                "kind": "leaf",
-                "name": "tag",
-                "short-help": "Set the tag of a Loc-RIB route.",
-                "source": "config",
-                "type": "uint32"
-              }
-            ],
-            "description": "Ze applies only the leaves that are present in this container,\nand keeps every other attribute unchanged.",
-            "kind": "container",
-            "name": "set",
-            "short-help": "Attributes Ze sets on a matching route.",
-            "source": "config"
-          }
-        ],
-        "description": "Ze modifies only the declared leaves, and keeps every undeclared\nattribute unchanged. One modifier can change several attributes.",
-        "kind": "list[name]",
-        "name": "modify",
-        "short-help": "Named route attribute modifier instance.",
-        "source": "config"
-      },
-      {
-        "children": [
-          {
-            "children": [
-              {
-                "description": "The first entry that matches a route prefix decides it, and no later entry is read for\nthat prefix. A prefix that matches no entry is rejected, so a list needs no closing reject\nentry.",
-                "kind": "leaf",
-                "name": "action",
-                "short-help": "Action applied when this entry matches a route prefix.",
-                "source": "config",
-                "type": "enumeration",
-                "values": [
-                  {
-                    "name": "accept",
-                    "short-help": "Accept route prefixes matching this entry."
-                  },
-                  {
-                    "name": "reject",
-                    "short-help": "Reject route prefixes matching this entry."
-                  }
-                ]
-              },
-              {
-                "description": "Ze refuses a value of more than 32 on an IPv4 entry, and more than 128 on an IPv6\nentry. Ze also refuses a ge greater than the le of the same entry. Write 0.0.0.0/0 with ge 8\nand le 24 to accept every route between /8 and /24.",
+                "description": "Minimum match length (inclusive). Must be at least the entry prefix length\nand at most 32 for IPv4 or 128 for IPv6, and never greater than le. When ge is set\nwithout le, the upper bound defaults to 32 for IPv4 or 128 for IPv6.",
                 "kind": "leaf",
                 "name": "ge",
-                "short-help": "Minimum match length (greater-than-or-equal).\nDefaults to the prefix length of this entry.",
+                "short-help": "Minimum matching prefix length (greater-than-or-equal).",
                 "source": "config",
                 "type": "uint8"
               },
               {
-                "description": "The default accepts every length inside the entry, so an entry with no le and no ge\nmatches the prefix and everything under it. Ze refuses a value greater than the family\nmaximum rather than letting the entry match nothing.",
+                "description": "Maximum match length (inclusive). When neither ge nor le is set, the entry\nmatches only its exact prefix length. When le is set without ge, the lower bound is\nthe entry prefix length. Refused above 32 for IPv4 or 128 for IPv6.",
                 "kind": "leaf",
                 "name": "le",
-                "short-help": "Maximum match length (less-than-or-equal).\nDefaults to 32 for IPv4 or 128 for IPv6.",
+                "short-help": "Maximum matching prefix length (less-than-or-equal).",
                 "source": "config",
                 "type": "uint8"
+              },
+              {
+                "description": "IPv4 or IPv6 CIDR prefix to match. When neither ge nor le is given, only\nroutes matching this exact prefix and mask length satisfy the entry.",
+                "kind": "leaf",
+                "name": "prefix",
+                "short-help": "IPv4 or IPv6 CIDR prefix to match.",
+                "source": "config",
+                "type": "union"
               }
             ],
-            "description": "Ze judges each prefix of an UPDATE on its own. An UPDATE whose prefixes are all accepted\npasses unchanged, and one whose prefixes are all rejected is dropped. A mixed UPDATE is\nrewritten to carry the accepted prefixes only. An UPDATE that carries no prefix is accepted.",
-            "kind": "list[prefix]",
+            "description": "Named CIDR entry in this prefix-list. Keying by name allows multiple length\nranges on the same base prefix (for example 0.0.0.0/0 le 7 and 0.0.0.0/0 ge 25) to\ncoexist in one list. When neither ge nor le is set, only the exact prefix length\nmatches; ge alone matches ge..family-max; le alone matches prefix-length..le.",
+            "kind": "list[name]",
             "name": "entry",
-            "short-help": "Ordered match entry. First match wins per route prefix.",
+            "short-help": "Named CIDR prefix entry with optional ge and le length bounds.",
             "source": "config"
           }
         ],
-        "description": "Each list holds an ordered set of match entries. Ze evaluates\nthe entries in order, and the first match wins. A route prefix\nthat matches no entry is denied.",
+        "description": "Named pure-data prefix set referenced from policy statement rules. Each list holds\nnamed CIDR entries with optional ge/le length bounds; a route prefix matches the\nlist when any entry matches it.",
         "kind": "list[name]",
         "name": "prefix-list",
-        "short-help": "Named prefix-list filter instance.",
+        "short-help": "Named pure-data prefix-list referenced from policy statements.",
         "source": "config"
       },
       {
@@ -27743,6 +27376,549 @@
         "name": "route",
         "short-help": "A named policy route applied to ingress interfaces.",
         "source": "config"
+      },
+      {
+        "children": [
+          {
+            "description": "Disposition when evaluation reaches the end of the statement's rules without\nhitting accept, deny, or continue. Defaults to continue so guard, tagger, and\nallow statements compose in a chain without boilerplate.",
+            "kind": "leaf",
+            "name": "default",
+            "short-help": "Default action when no rule terminates evaluation (default continue).",
+            "source": "config",
+            "type": "enumeration",
+            "values": [
+              {
+                "name": "accept",
+                "short-help": "Accept unmatched routes immediately across the chain."
+              },
+              {
+                "name": "continue",
+                "short-help": "Pass unmatched routes to the next member in the filter chain."
+              },
+              {
+                "name": "deny",
+                "short-help": "Drop unmatched routes immediately across the chain."
+              }
+            ]
+          },
+          {
+            "children": [
+              {
+                "description": "Decision taken when this rule matches a route. accept and deny terminate the\nentire filter chain immediately; next advances to the next rule (or default\nafter the last rule); continue skips remaining rules and default and moves to\nthe next statement in the chain.",
+                "kind": "leaf",
+                "name": "action",
+                "short-help": "Action taken when this rule matches (accept, deny, next, continue).",
+                "source": "config",
+                "type": "enumeration",
+                "values": [
+                  {
+                    "name": "accept",
+                    "short-help": "Apply edits and accept the route immediately across the chain."
+                  },
+                  {
+                    "name": "continue",
+                    "short-help": "Apply edits and exit this statement to the next chain member."
+                  },
+                  {
+                    "name": "deny",
+                    "short-help": "Drop the route immediately across the chain."
+                  },
+                  {
+                    "name": "next",
+                    "short-help": "Apply edits and continue to the next rule in this statement."
+                  }
+                ]
+              },
+              {
+                "children": [
+                  {
+                    "description": "Ze runs the operation only on a route that already carries an AIGP TLV. A route with\nnone is left alone (RFC 7311 Section 3.4.1).",
+                    "kind": "leaf",
+                    "name": "aigp",
+                    "short-help": "Decrement AIGP metric by this value.",
+                    "source": "config",
+                    "type": "uint32"
+                  },
+                  {
+                    "description": "A route that carries no LOCAL_PREF starts from bgp defaults attribute\nlocal-preference (default 100) before subtraction, flooring at 0.",
+                    "kind": "leaf",
+                    "name": "local-preference",
+                    "short-help": "Decrement LOCAL_PREF by this value.",
+                    "source": "config",
+                    "type": "uint32"
+                  },
+                  {
+                    "description": "A route that carries no MULTI_EXIT_DISC starts from bgp defaults attribute med\n(default 0) and floors at 0. Use del med to remove the attribute instead.",
+                    "kind": "leaf",
+                    "name": "med",
+                    "short-help": "Decrement MED by this value.",
+                    "source": "config",
+                    "type": "uint32"
+                  }
+                ],
+                "description": "Ze subtracts the stated value from the current value of the attribute, flooring at 0\nso it never underflows. Mutually exclusive with set for the same attribute in the same rule.",
+                "kind": "container",
+                "name": "decrement",
+                "short-help": "Attributes to decrement on a matching route.",
+                "source": "config"
+              },
+              {
+                "children": [
+                  {
+                    "description": "RFC 4271 Section 5.1.4 requires a mechanism, based on local configuration, that\nremoves MULTI_EXIT_DISC from a route before Decision Process phases 1 and 2. Applies on\nimport chains only; refused on export chains. Mutually exclusive with set med, increment med,\nand decrement med in the same rule.",
+                    "kind": "leaf",
+                    "name": "med",
+                    "short-help": "Remove the MULTI_EXIT_DISC attribute (RFC 4271 type 4) from the route.",
+                    "source": "config",
+                    "type": "empty"
+                  }
+                ],
+                "description": "Ze removes only the attributes present in this container and keeps every other\nattribute unchanged.",
+                "kind": "container",
+                "name": "del",
+                "short-help": "Attributes Ze deletes from a matching route.",
+                "source": "config"
+              },
+              {
+                "children": [
+                  {
+                    "description": "Ze runs the operation only on a route that already carries an AIGP TLV, and creates\nnone (RFC 7311 Section 3.4.1 and Section 4.1).",
+                    "kind": "leaf",
+                    "name": "aigp",
+                    "short-help": "Increment AIGP metric by this value.",
+                    "source": "config",
+                    "type": "uint32"
+                  },
+                  {
+                    "description": "A route that carries no LOCAL_PREF starts from bgp defaults attribute\nlocal-preference (default 100) before adding this value.",
+                    "kind": "leaf",
+                    "name": "local-preference",
+                    "short-help": "Increment LOCAL_PREF by this value.",
+                    "source": "config",
+                    "type": "uint32"
+                  },
+                  {
+                    "description": "A route that carries no MULTI_EXIT_DISC starts from bgp defaults attribute med\n(default 0, RFC 4271 Section 9.1.2.2) before adding this value.",
+                    "kind": "leaf",
+                    "name": "med",
+                    "short-help": "Increment MED by this value.",
+                    "source": "config",
+                    "type": "uint32"
+                  }
+                ],
+                "description": "Ze adds the stated value to the current value of the attribute, saturating at the\nuint32 maximum (4294967295). Mutually exclusive with set for the same attribute in the same rule.",
+                "kind": "container",
+                "name": "increment",
+                "short-help": "Attributes to increment on a matching route.",
+                "source": "config"
+              },
+              {
+                "children": [
+                  {
+                    "description": "Ze prepends the local-as of the peer, which the session config holds. The range 1 to 32\nstops the path from growing without a limit. On a BGP import chain, Ze refuses a rule carrying\nas-path-prepend at config load when attached to a route-server client (RFC 7947 Section 2.2.2.1)\nor to a peer declaring session asn local-options no-prepend.",
+                    "kind": "leaf",
+                    "name": "as-path-prepend",
+                    "short-help": "Prepend local AS to AS_PATH N times (refused on import for rs-client or no-prepend).",
+                    "source": "config",
+                    "type": "uint8"
+                  },
+                  {
+                    "description": "Ze adds the values to the COMMUNITIES attribute of RFC 1997 and keeps every community\nalready on the route. Ze parses each value at config load and refuses invalid entries.",
+                    "kind": "leaf-list",
+                    "name": "community-add",
+                    "short-help": "Standard community values to add (ASN:VAL format).",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "Ze removes only the values named here, and keeps every other community of the route.\nA value the route does not carry costs nothing. Ze validates each value at config load.",
+                    "kind": "leaf-list",
+                    "name": "community-remove",
+                    "short-help": "Standard community values to remove (ASN:VAL format).",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "Set the administrative distance of a matching route in the Loc-RIB,\nreplacing the distance declared for its protocol. Valid on Loc-RIB\nimport chains only; refused on BGP chains.",
+                    "kind": "leaf",
+                    "name": "distance",
+                    "short-help": "Set the administrative distance of a Loc-RIB route (0-255).",
+                    "source": "config",
+                    "type": "uint8"
+                  },
+                  {
+                    "description": "The EXTENDED COMMUNITIES attribute is RFC 4360, type 16, where each value is 8 bytes.\ntarget names a Route Target, origin names a Route Origin, and hex writes arbitrary 8-byte values.",
+                    "kind": "leaf-list",
+                    "name": "extended-community-add",
+                    "short-help": "Extended community values to add (target:ASN:NN or hex).",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "Ze removes only the values named here, leaving standard and large communities\nuntouched. A value the route does not carry costs nothing.",
+                    "kind": "leaf-list",
+                    "name": "extended-community-remove",
+                    "short-help": "Extended community values to remove (target:ASN:NN or hex).",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The LARGE COMMUNITIES attribute is RFC 8092, type 32, carrying three 4-byte fields\nso 4-byte ASNs fit natively.",
+                    "kind": "leaf-list",
+                    "name": "large-community-add",
+                    "short-help": "Large community values to add (GA:LD1:LD2 format).",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "Ze removes only the values named here, leaving standard and extended communities\nuntouched. A value the route does not carry costs nothing.",
+                    "kind": "leaf-list",
+                    "name": "large-community-remove",
+                    "short-help": "Large community values to remove (GA:LD1:LD2 format).",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "Ze replaces the value the route carried. RFC 4271 Section 5.1.5 forbids the attribute\nin an UPDATE to an external peer, so the value serves the local decision process and the\ninternal peers. Mutually exclusive with increment and decrement local-preference in the same rule.",
+                    "kind": "leaf",
+                    "name": "local-preference",
+                    "short-help": "Set LOCAL_PREF attribute (RFC 4271 type 5).",
+                    "source": "config",
+                    "type": "uint32"
+                  },
+                  {
+                    "description": "Ze replaces the metric the route carried, and writes one on a route that carried none.\nMutually exclusive with del med, increment med, and decrement med in the same rule.",
+                    "kind": "leaf",
+                    "name": "med",
+                    "short-help": "Set MULTI_EXIT_DISC attribute (RFC 4271 type 4).",
+                    "source": "config",
+                    "type": "uint32"
+                  },
+                  {
+                    "description": "Advertise a matching redistributed route with this IGP metric: the prefix\nmetric of an IS-IS export or the 24-bit metric of an OSPF AS-external LSA.\nValid on IGP export chains only.",
+                    "kind": "leaf",
+                    "name": "metric",
+                    "short-help": "Set the metric an IGP export advertises (0-16777215).",
+                    "source": "config",
+                    "type": "uint32"
+                  },
+                  {
+                    "description": "RFC 2328 Section 2.3 states that a Type 1 external metric is in the same\nunits as the OSPF cost, and a Type 2 metric is larger than any internal\npath. Valid on OSPF export chains only.",
+                    "kind": "leaf",
+                    "name": "metric-type",
+                    "short-help": "Set the OSPF external metric type of an exported route.",
+                    "source": "config",
+                    "type": "enumeration",
+                    "values": [
+                      {
+                        "name": "type-1",
+                        "short-help": "External metric in OSPF cost units, added to the internal distance."
+                      },
+                      {
+                        "name": "type-2",
+                        "short-help": "External metric larger than any internal path, compared alone."
+                      }
+                    ]
+                  },
+                  {
+                    "description": "Sets the route's next hop. An explicit IPv4 address writes the NEXT_HOP attribute\n(RFC 4271 type 3), and an explicit global IPv6 address writes the MP_REACH_NLRI next-hop field\n(RFC 2545 Section 3); explicit addresses apply on both import and export chains, while\nlink-local, unspecified, multicast, IPv4-mapped, and zoned addresses are refused at config load.\nThe rewriting modes self, unchanged, and auto apply on export chains only and are refused on\nimport chains at config load.",
+                    "kind": "leaf",
+                    "name": "next-hop",
+                    "short-help": "Set the route next-hop to an IPv4/global-IPv6 address, or self/unchanged/auto (export only).",
+                    "source": "config",
+                    "type": "union",
+                    "values": [
+                      {
+                        "name": "auto",
+                        "short-help": "On export, use self for ordinary eBGP and preserve next hop for iBGP and RS clients (RFC 4271)."
+                      },
+                      {
+                        "name": "self",
+                        "short-help": "Rewrite next-hop to this session's local address (export only)."
+                      },
+                      {
+                        "name": "unchanged",
+                        "short-help": "Preserve the received next-hop without rewriting (export only)."
+                      }
+                    ]
+                  },
+                  {
+                    "description": "The decision process reads the attribute at step 3, after LOCAL_PREF and the AS_PATH\nlength. igp wins over egp, and egp wins over incomplete. Ze replaces whatever the route carried.",
+                    "kind": "leaf",
+                    "name": "origin",
+                    "short-help": "Set ORIGIN attribute (RFC 4271 type 1).",
+                    "source": "config",
+                    "type": "enumeration",
+                    "values": [
+                      {
+                        "name": "egp",
+                        "short-help": "The route came from the retired EGP protocol."
+                      },
+                      {
+                        "name": "igp",
+                        "short-help": "The route started inside the local AS."
+                      },
+                      {
+                        "name": "incomplete",
+                        "short-help": "The route came from another source, such as redistribution."
+                      }
+                    ]
+                  },
+                  {
+                    "description": "Replace the route's administrative tag in the Loc-RIB or IGP export\nwith this value. Refused on BGP chains.",
+                    "kind": "leaf",
+                    "name": "tag",
+                    "short-help": "Set the administrative tag of a route.",
+                    "source": "config",
+                    "type": "uint32"
+                  }
+                ],
+                "description": "Route attributes to set when this rule matches. Only the declared leaves are\nmodified; every other attribute remains unchanged.",
+                "kind": "container",
+                "name": "set",
+                "short-help": "Attributes set on routes matching this rule.",
+                "source": "config"
+              },
+              {
+                "children": [
+                  {
+                    "description": "The UPDATE matches this condition when any regex entry in the named as-path-list\nmatches its space-separated decimal AS path. The editor completes configured\nas-path-lists, and a commit naming any other is refused. Valid on BGP chains only.",
+                    "kind": "leaf",
+                    "name": "as-path",
+                    "short-help": "Match routes whose AS path matches the named as-path-list.",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The UPDATE matches this condition when its AS path hop count lies within the\nnamed as-path-length instance's min and max bounds. The editor completes\nconfigured as-path-length instances, and a commit naming any other is refused.\nValid on BGP chains only.",
+                    "kind": "leaf",
+                    "name": "as-path-length",
+                    "short-help": "Match routes whose AS path length lies within the named as-path-length bounds.",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The COMMUNITIES attribute is RFC 1997, type 8. The value takes the form ASN:VAL,\nfor example 65001:666, or a well-known name (blackhole, no-export, no-advertise,\nno-export-subconfed, nopeer). Any listed value present on the route satisfies this condition.",
+                    "kind": "leaf-list",
+                    "name": "community",
+                    "short-help": "Match routes whose COMMUNITIES attribute carries any listed value.",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The route matches this condition when any community entry in the named\ncommunity-match list is present in the route's standard, large, or extended\ncommunity attributes. Valid on BGP chains only; refused on Loc-RIB chains.",
+                    "kind": "leaf",
+                    "name": "community-match",
+                    "short-help": "Match routes carrying any community in the named community-match list.",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The EXTENDED COMMUNITIES attribute is RFC 4360, type 16. The value takes the form\ntarget:ASN:NN or origin:ASN:NN, or a 16-hex-digit string. Ze validates the value at\nconfigure time and compares its eight-octet canonical form.",
+                    "kind": "leaf-list",
+                    "name": "extended-community",
+                    "short-help": "Match routes whose EXTENDED COMMUNITIES attribute carries any listed value.",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "An address family name such as ipv4/unicast or ipv6/unicast.",
+                    "kind": "leaf-list",
+                    "name": "family",
+                    "short-help": "Match routes of this address family.",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The outgoing interface the route names.",
+                    "kind": "leaf-list",
+                    "name": "interface",
+                    "short-help": "Match routes through this interface.",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The LARGE COMMUNITIES attribute is RFC 8092, type 32. The value takes the form\nGA:LD1:LD2, for example 65001:100:200. Ze validates the value at configure time and\ncompares its canonical decimal form.",
+                    "kind": "leaf-list",
+                    "name": "large-community",
+                    "short-help": "Match routes whose LARGE COMMUNITIES attribute carries any listed value.",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The IS-IS level the route was selected at. Only IS-IS routes carry a level.",
+                    "kind": "leaf-list",
+                    "name": "level",
+                    "short-help": "Match IS-IS routes of this level",
+                    "source": "config",
+                    "type": "uint8"
+                  },
+                  {
+                    "children": [
+                      {
+                        "description": "The highest metric that matches, inclusive. Left out, the range ends at\n4294967295.",
+                        "kind": "leaf",
+                        "name": "maximum",
+                        "short-help": "Highest metric that matches.",
+                        "source": "config",
+                        "type": "uint32"
+                      },
+                      {
+                        "description": "The lowest metric that matches, inclusive. Left out, the range starts at 0.",
+                        "kind": "leaf",
+                        "name": "minimum",
+                        "short-help": "Lowest metric that matches.",
+                        "source": "config",
+                        "type": "uint32"
+                      }
+                    ],
+                    "description": "The route's metric as its source states it: the SPF metric or cost of an IGP\nroute, or a static route's configured metric. Either bound may be left out;\na minimum above the maximum is refused.",
+                    "kind": "container",
+                    "name": "metric",
+                    "short-help": "Match routes whose metric is in this range.",
+                    "source": "config"
+                  },
+                  {
+                    "description": "An address prefix the route's next hop lies in, such as 192.0.2.0/24 or\n2001:db8::1/128. A route with no next hop (connected) does not match.",
+                    "kind": "leaf-list",
+                    "name": "next-hop",
+                    "short-help": "Match routes whose next hop is in this prefix.",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "children": [
+                      {
+                        "description": "Minimum prefix length (inclusive). Must be at least the entry prefix\nlength and at most 32 for IPv4 or 128 for IPv6. When ge is set without\nle, the upper bound is the family maximum.",
+                        "kind": "leaf",
+                        "name": "ge",
+                        "short-help": "Minimum matching prefix length (greater-than-or-equal).",
+                        "source": "config",
+                        "type": "uint8"
+                      },
+                      {
+                        "description": "Maximum prefix length (inclusive). Must be at least ge (or the entry\nprefix length when ge is omitted) and at most 32 for IPv4 or 128 for IPv6.",
+                        "kind": "leaf",
+                        "name": "le",
+                        "short-help": "Maximum matching prefix length (less-than-or-equal).",
+                        "source": "config",
+                        "type": "uint8"
+                      }
+                    ],
+                    "description": "Match routes whose prefix lies within one of the listed CIDR prefixes and\nsatisfies its length bounds. When neither ge nor le is set, the prefix\nmatches its exact length only; ge alone matches ge..family-max; le alone\nmatches prefix-length..le.",
+                    "kind": "list[prefix]",
+                    "name": "prefix",
+                    "short-help": "Inline CIDR prefix conditions with optional ge and le bounds.",
+                    "source": "config"
+                  },
+                  {
+                    "description": "The route matches this condition when any entry in the named prefix-list matches\nits prefix and mask length bounds. The editor completes configured prefix-lists,\nand a commit naming any other is refused.",
+                    "kind": "leaf",
+                    "name": "prefix-list",
+                    "short-help": "Match routes whose prefix belongs to the named prefix-list.",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "A route source registered by this build (static, connected, ospf, isis, bgp, ...),\nor ebgp or ibgp for the class of a BGP best. An unknown name is refused at load.",
+                    "kind": "leaf-list",
+                    "name": "protocol",
+                    "short-help": "Match routes from this source",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The route matches this condition when the named reject-asn list matches no\nforbidden ASN position or regex in its AS path. Valid on BGP chains only;\na statement naming reject-asn discharges the RFC 9234 transit-leak check.",
+                    "kind": "leaf",
+                    "name": "reject-asn",
+                    "short-help": "Match routes the named reject-asn list does not reject.",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "The OSPF path type of RFC 2328 Section 11, with the NSSA types of RFC 3101.\nOnly OSPF routes carry a route type.",
+                    "kind": "leaf-list",
+                    "name": "route-type",
+                    "short-help": "Match OSPF routes of this path type",
+                    "source": "config",
+                    "type": "enumeration",
+                    "values": [
+                      {
+                        "name": "external-1",
+                        "short-help": "OSPF type 1 external path"
+                      },
+                      {
+                        "name": "external-2",
+                        "short-help": "OSPF type 2 external path"
+                      },
+                      {
+                        "name": "inter-area",
+                        "short-help": "OSPF inter-area path"
+                      },
+                      {
+                        "name": "intra-area",
+                        "short-help": "OSPF intra-area path"
+                      },
+                      {
+                        "name": "nssa-1",
+                        "short-help": "OSPF NSSA type 1 external path"
+                      },
+                      {
+                        "name": "nssa-2",
+                        "short-help": "OSPF NSSA type 2 external path"
+                      }
+                    ]
+                  },
+                  {
+                    "description": "Match routes whose RPKI Route Origin Validation state (RFC 6811 Section 2,\nRFC 8893 Section 3) is one of the listed states. Available identically in BGP\ningress, redistribution, and BGP egress policy.",
+                    "kind": "leaf-list",
+                    "name": "rpki-validation-state",
+                    "short-help": "Match routes by RPKI origin validation state (valid, not-found, invalid).",
+                    "source": "config",
+                    "type": "enumeration",
+                    "values": [
+                      {
+                        "name": "invalid",
+                        "short-help": "A covering VRP exists, and none authorizes the prefix length and effective origin AS (RFC 6811)."
+                      },
+                      {
+                        "name": "not-found",
+                        "short-help": "No covering VRP exists for the prefix (RFC 6811)."
+                      },
+                      {
+                        "name": "valid",
+                        "short-help": "A covering VRP authorizes the prefix and effective origin AS (RFC 6811)."
+                      }
+                    ]
+                  },
+                  {
+                    "description": "OSPF carries the external route tag and static carries its tag leaf. IS-IS carries\nno administrative tag in Ze, so a filter reading tag is refused on an IS-IS chain.",
+                    "kind": "leaf-list",
+                    "name": "tag",
+                    "short-help": "Match routes carrying this tag",
+                    "source": "config",
+                    "type": "uint32"
+                  }
+                ],
+                "description": "Conditions that must all hold for this rule to match. Within one leaf-list\nor list condition, values are alternatives; across conditions, every named\ncondition must hold. An omitted when container matches every route.",
+                "kind": "container",
+                "name": "when",
+                "short-help": "Conditions a route must satisfy for this rule to match.",
+                "source": "config"
+              }
+            ],
+            "description": "Rules are evaluated in the order configured. A rule whose when conditions all\nhold applies its edits and executes its action; an unmatched rule steps to the\nnext rule, or to the statement default after the last rule.",
+            "kind": "list[name]",
+            "name": "rule",
+            "short-help": "Ordered policy rule inside this statement.",
+            "source": "config"
+          }
+        ],
+        "description": "An ordered list of policy rules evaluated top-to-bottom. Each matching rule applies\nits edits and takes its action: accept or deny ends the whole chain immediately,\nnext steps to the next rule (or default after the last rule), and continue exits\nthe statement past default to the next statement in the chain.",
+        "kind": "list[name]",
+        "name": "statement",
+        "short-help": "Named composable route policy statement with ordered rules.",
+        "source": "config"
       }
     ],
     "description": "Each filter type is a list that its plugin adds through an augment and marks\nze:filter. An entry of such a list is a named filter instance, and an import or\nexport chain references it by name. One name belongs to one filter type only.\nPolicy routing adds its route list here too; a route entry is never a filter.",
@@ -27953,7 +28129,7 @@
           {
             "children": [
               {
-                "description": "Run these filter instances, defined under the top-level policy root, in\norder. Each one passes the route on, with what it sets, or rejects it. A filter of a type with no route\nevaluator, or one reading a field a redistributed route does not carry, is refused. Select a family or a\ntag with a match filter: match V4 { family [ ipv4/unicast ]; }.",
+                "description": "Run these filter instances, defined under the top-level policy root, in\norder. Each one passes the route on, with what it sets, accepts, or denies it. A filter of a type with no route\nevaluator, or one reading a field a redistributed route does not carry, is refused. Select a family or a\ntag with a statement: statement V4 { rule v4 { when { family [ ipv4/unicast ]; } action accept; } default deny; }.",
                 "kind": "leaf-list",
                 "name": "filters",
                 "short-help": "Ordered filter instance references",
@@ -27973,7 +28149,7 @@
                     "short-help": "Import a route that passes every filter"
                   },
                   {
-                    "name": "reject",
+                    "name": "deny",
                     "short-help": "Do not import a route that passes every filter"
                   }
                 ]
@@ -28004,7 +28180,7 @@
       {
         "children": [
           {
-            "description": "A connected route is the prefix an interface address\ncovers. The default 0 is the best distance a route can\nhold, so a connected route wins the prefix against every\nprotocol that carries a higher value. This is the only\ndistance leaf whose range starts at 0. The other five\nstart at 1. Raise it above another protocol's distance to let\nthat protocol win the same prefix. The value applies\nwhether or not you write the rib block, because sysrib\nresolves every protocol from these schema defaults when it\nstarts.",
+            "description": "A connected route is the prefix an interface address\ncovers. The default 5 ranks a connected route ahead of\nstatic (10) and every dynamic protocol while leaving\ndistances 1 to 4 free so an operator can override an\ninterface route when needed. This is the only distance\nleaf whose range starts at 0; the other six start at 1.\nThe value applies whether or not you write the rib block,\nbecause sysrib resolves every protocol from these schema\ndefaults when it starts.",
             "kind": "leaf",
             "name": "connected",
             "short-help": "Directly connected networks.",
@@ -28020,7 +28196,7 @@
             "type": "uint8"
           },
           {
-            "description": "An iBGP route comes from a peer in the same autonomous\nsystem. The default 200 is the highest of the six declared\nhere, so an iBGP route loses the prefix to any other\nprotocol that holds it. The range is 1 to 255. The Loc-RIB\nranks each iBGP path at this value when it ranks it. The eBGP distance is a separate leaf, so the\ntwo BGP classes rank apart.",
+            "description": "An iBGP route comes from a peer in the same autonomous\nsystem. The default 200 is the highest of the seven declared\nhere, so an iBGP route loses the prefix to any other\nprotocol that holds it. The range is 1 to 255. The Loc-RIB\nranks each iBGP path at this value when it ranks it. The eBGP distance is a separate leaf, so the\ntwo BGP classes rank apart.",
             "kind": "leaf",
             "name": "ibgp",
             "short-help": "Internal BGP routes.",
@@ -28040,6 +28216,14 @@
             "kind": "leaf",
             "name": "ospf",
             "short-help": "OSPF routes.",
+            "source": "config",
+            "type": "uint8"
+          },
+          {
+            "description": "An RSVP-TE route is an ingress MPLS LSP headend installed\ninto the main table. The default 100 ranks RSVP-TE above\nOSPF (110), IS-IS (115) and iBGP (200), and below\nconnected (5), static (10) and eBGP (20). The range is\n1 to 255. The Loc-RIB ranks each RSVP-TE path at this\nvalue when it ranks it, and a change re-ranks the routes\nalready installed.",
+            "kind": "leaf",
+            "name": "rsvp-te",
+            "short-help": "RSVP-TE ingress LSP routes.",
             "source": "config",
             "type": "uint8"
           },
@@ -28079,7 +28263,7 @@
                 "type": "string"
               },
               {
-                "description": "Every present import policy must set final accept or final reject, even with no filters.",
+                "description": "Every present import policy must set final accept or final deny, even with no filters.",
                 "kind": "leaf",
                 "name": "final",
                 "short-help": "Decision after every filter passes",
@@ -28091,8 +28275,8 @@
                     "short-help": "Accept a route that passes every filter"
                   },
                   {
-                    "name": "reject",
-                    "short-help": "Reject a route that passes every filter"
+                    "name": "deny",
+                    "short-help": "Deny a route that passes every filter"
                   }
                 ]
               }
@@ -29686,7 +29870,7 @@
                 "type": "string"
               },
               {
-                "description": "Every present import policy must set final accept or final reject, even with no filters.",
+                "description": "Every present import policy must set final accept or final deny, even with no filters.",
                 "kind": "leaf",
                 "name": "final",
                 "short-help": "Decision after every filter passes",
@@ -29698,8 +29882,8 @@
                     "short-help": "Accept a route that passes every filter"
                   },
                   {
-                    "name": "reject",
-                    "short-help": "Reject a route that passes every filter"
+                    "name": "deny",
+                    "short-help": "Deny a route that passes every filter"
                   }
                 ]
               }
@@ -30112,10 +30296,10 @@
             "type": "string"
           },
           {
-            "description": "A file:// URL writes to the local filesystem. An http:// or\nhttps:// URL uploads the config with an HTTP request. Any\nother scheme is refused when the config is validated.",
+            "description": "A file:// URL writes to the local filesystem. An https:// URL\nuploads the config over TLS, and an http:// URL is accepted only\nfor loopback hosts (127.0.0.1, ::1, localhost). Embedded\ncredentials in the URL are refused; set username and password\ninstead.",
             "kind": "leaf",
             "name": "location",
-            "short-help": "Archive destination URL (file://, http://, https://).",
+            "short-help": "Archive destination URL (file://, https://, or loopback http://).",
             "source": "config",
             "type": "string"
           },
@@ -30126,6 +30310,14 @@
             "short-help": "Time-based only: skip if config unchanged since last archive.",
             "source": "config",
             "type": "boolean"
+          },
+          {
+            "description": "HTTP Basic authentication password sent on HTTP and HTTPS\nuploads (ignored for file:// destinations). Stored $9$-encoded\nand masked on display as /* SECRET-DATA */. Control characters\nare forbidden (RFC 7617 Section 2); colons are allowed. Use this\nleaf for a single shared secret when no username is set.",
+            "kind": "leaf",
+            "name": "password",
+            "short-help": "HTTP Basic authentication password ($9$-encoded, masked on display).",
+            "source": "config",
+            "type": "string"
           },
           {
             "description": "Ze gives up on an upload that passes this timeout. The\nformat is the Go duration format, such as 30s or 2m, and\nthe value must be above zero. An absent timeout is 30s.",
@@ -30160,6 +30352,14 @@
                 "short-help": "Archive only on explicit request."
               }
             ]
+          },
+          {
+            "description": "HTTP Basic authentication username sent on HTTP and HTTPS\nuploads (ignored for file:// destinations). Colons (:) and\ncontrol characters are forbidden (RFC 7617 Section 2). This leaf\nis stored, shown, and archived in clear; put a single shared\nsecret in password instead.",
+            "kind": "leaf",
+            "name": "username",
+            "short-help": "HTTP Basic authentication username (stored and shown in clear).",
+            "source": "config",
+            "type": "string"
           }
         ],
         "description": "Each entry names one destination, and Ze writes a copy of the\nconfig to every entry its trigger fires for.",
@@ -30436,7 +30636,7 @@
                     "type": "string"
                   },
                   {
-                    "description": "The algorithm is the first field of an SSH public key line,\nsuch as ssh-ed25519.",
+                    "description": "The algorithm is the first field of an SSH public key line,\nsuch as ecdsa-sha2-nistp384 or ssh-mldsa-87.",
                     "kind": "leaf",
                     "name": "type",
                     "short-help": "SSH public key algorithm.",
@@ -30458,6 +30658,18 @@
                       {
                         "name": "ssh-ed25519",
                         "short-help": "An Ed25519 key."
+                      },
+                      {
+                        "name": "ssh-mldsa-44",
+                        "short-help": "An ML-DSA-44 post-quantum key."
+                      },
+                      {
+                        "name": "ssh-mldsa-65",
+                        "short-help": "An ML-DSA-65 post-quantum key."
+                      },
+                      {
+                        "name": "ssh-mldsa-87",
+                        "short-help": "An ML-DSA-87 post-quantum key."
                       },
                       {
                         "name": "ssh-rsa",
@@ -31681,10 +31893,18 @@
             "type": "uint32"
           },
           {
-            "description": "One answer is {\"version\":\"26.05.17\"}. Ze compares that\nvalue against its own release version, in lexicographic\norder.",
+            "description": "OpenSSH ecdsa-sha2-nistp384 or ssh-mldsa-87 public key lines\ntrusted to verify binary update statements. When at least one\ntrusted-key is configured, this list replaces the compiled-in Ze\nrelease signing keys instead of adding to them. Each entry must\nbe a single plain key line without authorized_keys options; any\nother key type is refused.",
+            "kind": "leaf-list",
+            "name": "trusted-key",
+            "short-help": "Trusted ecdsa-sha2-nistp384 or ssh-mldsa-87 public key lines.",
+            "source": "config",
+            "type": "string"
+          },
+          {
+            "description": "Ze fetches a signed JSON manifest containing a base64-encoded\nbinary statement and an OpenSSH SSHSIG signature. Plain\nHTTP is accepted only for loopback addresses.",
             "kind": "leaf",
             "name": "url",
-            "short-help": "HTTPS URL that serves a JSON object with a 'version' field.",
+            "short-help": "HTTPS URL serving a signed binary update manifest.",
             "source": "config",
             "type": "string"
           }

@@ -122,8 +122,12 @@ policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ]
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
 }
 
@@ -288,7 +292,16 @@ session {
 | `idle-timeout` | uint16 | `0` | Seconds to wait before reconnect. The wait doubles on each repeat teardown, up to one hour. |
 | `reconnect` | enum | see below | `never`, `backoff`, or `timer`. |
 
-`reconnect` with no value means `timer` when `idle-timeout` is above zero, and `never` when it is zero. A family that configured nothing therefore stays down after a teardown, and the peer state reads `idle-hold` until an operator restarts it. `ze show warnings` carries the prefix-hold warning for the whole hold.
+`reconnect` with no value means `timer` when `idle-timeout` is above zero, and
+`never` when it is zero. With neither setting configured, the peer stays down
+after a teardown. The peer commands report `state: idle`,
+`peer-state: idle-hold`, and `state-reason: prefix-limit` until an operator
+restarts it. `reason-detail` names the family, such as `ipv4/unicast`. A peer
+waiting on a prefix reconnect timer reports the same reason and includes
+`next-retry`. `ze show warnings` carries the prefix-hold warning for the
+whole hold.
+<!-- source: internal/component/bgp/reactor/peer_run.go -- holdDownAfterPrefixTeardown, run -->
+<!-- source: internal/component/bgp/reactor/peer_reason.go -- stateReasonLocked -->
 
 Both reconnect waits forget their history after a stable session. Ze waits 5 seconds before it redials a peer whose session failed, and doubles the wait after each new failure, up to 60 seconds. A `timer` wait doubles the same way, up to one hour. When a session stayed established for at least 60 seconds before it ended, the next wait starts again from 5 seconds, and the `timer` wait from `idle-timeout`. A session that ends sooner keeps the longer wait, so a peer that flaps is still slowed down. A teardown you request and an inbound connection from the peer still redial at once.
 
@@ -355,7 +368,7 @@ displace the held connection merely by connecting.
 
 With `connection { bfd { enabled true; strict true; } }` and strict mode
 negotiated by both peers, an early OPEN sends Ze's OPEN but withholds KEEPALIVE
-until BFD permits the session. `show bgp peer detail` reports a Connect or Active
+until BFD permits the session. `show bgp peer | extensive` reports a Connect or Active
 DelayOpen BFD pending sub-state. A nonzero negotiated HoldTimer bounds that wait;
 zero hold uses the configured BFD `hold-time` instead.
 <!-- source: internal/component/bgp/reactor/session_bfd_strict.go -- advanceAfterOpen -->
@@ -368,7 +381,7 @@ When the hold timer expires, Ze runs the full RFC 4271 Section 8.2.2 Event 10 ac
 
 Ze granted one reprieve on a hold expiry until 2026-08-03. That grace is removed. Event 10 does not permit it, and worst-case dead-peer detection falls from two hold times to one. A daemon whose CPU is saturated now drops sessions that the grace used to keep.
 
-ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as `connect-retry-counter` in `show bgp peer <name> detail`, or as the `ze_bgp_connect_retry_counter` gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.
+ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as `connect-retry-counter` in `show bgp peer | limit peer <name> | extensive`, or as the `ze_bgp_connect_retry_counter` gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.
 
 ### A second OPEN is refused
 
@@ -391,8 +404,8 @@ The AS-wide uniqueness claim of Section 2.1 reads the same value. A 4-byte-AS sp
 ```console
 ze cli -c "show bgp"
 ze cli -c "show bgp family ipv4 unicast | summary"
-ze cli -c "show bgp peer transit-a detail"
-ze cli -c "show bgp peer transit-a capabilities"
+ze cli -c "show bgp peer | limit peer transit-a | extensive"
+ze cli -c "show bgp peer | limit peer transit-a | capabilities"
 ze cli -c "show bgp rib status"
 ze cli -c "show bgp adj-rib-in pre-policy | peer transit-a"
 ```
@@ -409,6 +422,13 @@ Check that:
 3. Prefix counts remain below the configured limits.
 4. Capabilities such as ADD-PATH, Graceful Restart, and BGP Role were negotiated rather than merely configured locally.
 5. `show warnings` and `show errors` are clean.
+
+If the session is down, run `show bgp peer | limit peer transit-a | extensive | json` and read
+`state-reason`. For example, `connect-refused` includes the socket error and
+the deadline while Ze waits to retry. `operator-shutdown` includes the
+message supplied when the hold began, when one was supplied.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerList, buildPeerDetailResponse -->
+<!-- source: internal/component/bgp/reactor/peer_reason.go -- stateReasonLocked -->
 
 If the daemon reports `doctor-bgp-peers-not-started` in `show doctor`, read
 the configured family, the peer list and the editor command in the finding.

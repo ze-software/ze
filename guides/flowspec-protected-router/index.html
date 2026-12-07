@@ -229,7 +229,7 @@ the internal endpoint to keep its replay on the same selecting RIB.</p>
 An unknown family name refuses validation.</p>
 <h2 id="3-check-the-firewall-backend">3. Check the firewall backend</h2>
 <pre><code class="language-bash">export XDG_RUNTIME_DIR=/run/ze
-/usr/local/bin/ze cli -c "show bgp peer list"
+/usr/local/bin/ze cli -c "show bgp peer"
 /usr/local/bin/ze show warnings
 sudo nft list ruleset | sed -n '/table inet ze_flowspec/,+80p'
 </code></pre>
@@ -485,7 +485,7 @@ the configuration, import it, and reload.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

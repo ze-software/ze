@@ -100,9 +100,10 @@ forwarding and recovery behavior.
 | `external > run` | `external` endpoint | Command to start an external program. Ze runs it as `/bin/sh -c <run>`, so quoting, pipes and variable expansion work |
 | `external > respawn` | `external` endpoint | Whether Ze restarts the process when it exits. Read the section below before you write it |
 | `external > timeout` | `external` endpoint | Startup stall timeout for this endpoint (e.g., `10s`, `1m`) |
-| `external > on-exit` | `external` endpoint | Disposition of routes originated by this endpoint on exit: `withdraw` (default) or `keep` (ExaBGP compatibility) |
+| `external > on-exit` | `external` endpoint | Disposition of routes originated by this endpoint on exit: `withdraw` or `keep`. When written, the operator's leaf wins; when omitted, a running plugin's runtime statement (`SetExitDisposition`) decides, else `withdraw`. A stop of ze is not an exit of the endpoint: ze withdraws nothing then, and the routes go when the BGP sessions end |
 | `encoding` | endpoint | Wire encoding of delivered events: `json` (default) or `text` |
 | `delivery-queue-max` | endpoint | Optional upper bound (`64..1048576`) on the bounded lossless FIFO delivery queue; defaults to `65536` for ordinary endpoints and `256` for cache-consumer forwarding plugins (`bgp-rs`, `bgp-rr`) |
+| `rib` | `endpoint`, `participant` | Optional `rib { to enable\|disable; from enable\|disable; }` block (both `enable` by default). Controls whether an endpoint or BGP participant exchanges routes with the RIB; changing a running endpoint's `rib to` requires restarting `ze` |
 | `receive`, `send` | endpoint | Optional direction-grouped bus filters (`allow`, `from`/`to`, per-message `message <name>`) |
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- delivery-queue-max -->
 
@@ -168,9 +169,9 @@ what its own failure means, and ze does that.
 | The plugin declares | What ze does when it fails |
 |---------------------|----------------------------|
 | `restart` | starts the plugin again, up to 5 times in 60 seconds and 20 in the life of the daemon |
-| `ignore` | logs it and carries on without the plugin |
+| `ignore` | retires the ended process and its commands, families, pipe aliases, and answer shapes, records `doctor-plugin-stopped`, and carries on without the plugin |
 | `fatal` | stops ze, which exits 1 so a service manager sees a failure |
-| nothing | logs it and carries on, the same as `ignore` |
+| nothing | retires the ended process and carries on, the same as `ignore` |
 
 `fatal` is open to any plugin, including one you wrote or one you downloaded.
 Running a plugin is accepting its terms. If you disagree with a plugin's policy,
@@ -182,7 +183,7 @@ permits and never for more:
 | You write | The plugin declares | Result |
 |-----------|---------------------|--------|
 | nothing | anything | the plugin's declaration decides |
-| `respawn false` | `restart` | the plugin is left stopped when it exits |
+| `respawn false` | `restart` | the ended process is retired and left stopped when it exits |
 | `respawn true` | `restart` | the plugin is started again, which it already was |
 | `respawn true` | `ignore`, `fatal`, or nothing | **ze does not start.** The error names the plugin and the policy it declared |
 
@@ -194,11 +195,26 @@ declares `restart`.
 The leaf is spelled the way ExaBGP spells it, because an ExaBGP process block
 carries the same option and a migrated configuration keeps working.
 
-Past the restart bound the plugin is disabled, `show health` reports
-`doctor-plugin-stopped` for it, and ze carries on. A plugin left stopped this
-way, or by `respawn false`, comes back with `ze request plugin restart <name>`
-without restarting ze; the order lifts the restart bound
-([command reference](../command-reference/index.md#request-plugin-restart)).
+When a plugin ends without a successor (`ignore`, undeclared policy, `respawn
+false`, or past its restart bound), ze retires the ended generation: its dead
+slot and loaded mark are cleared, its commands answer as unknown, and its
+families, pipe aliases, pipe filters, answer shapes, and non-OPEN-policy
+capabilities are released. If the plugin validates per-peer OPEN policy (such as
+`bgp-role`), ze keeps its per-peer capability declarations so peers with that
+policy still fail closed until the plugin runs again or an accepted reload
+removes it. The plugin stays configured, its `doctor-plugin-crashed` error event
+remains in `show errors`, and `show doctor` / `show health` report
+`doctor-plugin-stopped`.
+
+There are two ways back without restarting ze:
+
+- `ze request plugin restart <name>` starts any configured down plugin again
+  and is the only action that lifts a respawn-limit disable
+  ([command reference](../command-reference/index.md#request-plugin-restart)).
+- A configuration reload (`ze signal reload` or `commit`) starts a configured
+  down plugin that is not disabled by the respawn limit (or removes it cleanly
+  if the candidate configuration no longer needs it).
+<!-- source: internal/component/plugin/server/failure_policy.go -- applyFailurePolicy, retirePolicyExit, retireRefusedExit, retireEndedGeneration -->
 <!-- source: internal/component/plugin/server/register_plugin_restart.go -- handlePluginRestart -->
 <!-- source: internal/component/plugin/process/stopped.go -- Reenable -->
 
@@ -264,7 +280,7 @@ ze exits with status 75, which the unit restarts. A ze no unit started stays
 stopped after `ze signal restart`, so it is not one of the routes.
 <!-- source: pkg/plugin/sdk/restart_text.go -- RestartSteps, applianceRestartRoute -->
 <!-- source: internal/core/privilege/membership.go -- DaemonServiceMembership, RestartRemedy -->
-<!-- source: internal/plugins/systemd/unit.go -- buildUnitFile -->
+<!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
 <!-- source: pkg/plugin/rpc/drain.go -- DaemonRestartExitStatus -->
 
 ## Message Bus Routing
@@ -526,6 +542,14 @@ an OPEN or a NOTIFICATION included. `bgp:update` does not imply it.
 An operator at the CLI, over SSH or through the REST API is not a plugin
 participant and is not gated by this: their authority is the one AAA checks.
 
+For `cli:show bgp peer` reads from external endpoints (including ExaBGP scripts
+running under `ze exabgp plugin` that issue `show neighbor`, `peer show`, or
+`status`), the peer-detail handler enforces the same canonical per-peer bus
+grant so a restricted endpoint sees only the peers its compiled bus policy
+admits. See [ExaBGP Compatibility Wrapper — `show neighbor` and `peer show`](https://github.com/ze-software/ze/blob/main/docs/architecture/exabgp-bridge.md#show-neighbor-and-peer-show-are-answered-by-the-bridge)
+for the wrapper's reply profiles, configuration allowlist, and standalone
+behavior.
+
 The counter `ze_bus_send_refused_total{participant,message}` counts refused bus
 sends. For BGP it increments once per refused peer and the warning names that
 peer. A send command with no identified sender increments once with participant
@@ -533,6 +557,7 @@ peer. A send command with no identified sender increments once with participant
 
 <!-- source: internal/component/bgp/reactor/send_permission.go -- Peer.maySend, sendPermissionDenied, sendNoSenderDenied -->
 <!-- source: internal/component/plugin/server/bus_op_gate.go -- RecordBusSendRefused -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers, handleBgpPeerSessionFacts -->
 
 ### Reading the delivery graph
 
@@ -715,6 +740,29 @@ address. A session whose events named it nothing is selected by no name.
 <!-- source: internal/component/bgp/plugins/softver/register.go -- bgp-softver registration -->
 <!-- source: internal/component/bgp/plugins/llnh/register.go -- bgp-llnh registration -->
 <!-- source: internal/component/bgp/plugins/bmp/register.go -- bgp-bmp registration -->
+
+### Stop Drain (`drain-on-shutdown`)
+
+Before daemon teardown closes plugin connections, the hub runs one parallel stop
+drain (`ze-plugin-callback:drain`) across every plugin that declared Stage-1
+`DrainBudget` and `OnDrain` (bounded by the 60 s daemon ceiling). The SDK runs
+each drain handler on a dedicated per-connection drain worker so operational
+`show` commands stay responsive throughout the wait. Every route-producing
+protocol registered with `redistevents.RegisterProtocol` declares whether it is
+`drained by <plugin>` (verified against Stage-1 handlers at startup) or carries
+no drain of its own (`static`, `connected`, `kernel`, `as112`, `ipsec`, `l2tp`,
+`bmp`).
+
+| Plugin | Config Leaf (default `0`) | Behaviour on `stop` | Behaviour on `restart` |
+|--------|---------------------------|---------------------|------------------------|
+| `bgp` | `bgp drain-on-shutdown <seconds>` | Tags covered eBGP, originated, and eBGP-to-iBGP routes with RFC 8326 `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` toward iBGP) at `Session.writeUpdateBody`, replays `bgp-rib` `ribOut`, waits, then teardown sends Cease 6/2 (reflected and route-server learned routes stay untagged; `send-community` suppression honoured) | Replies immediately without tagging or Cease to preserve RFC 4724 graceful restart |
+| `ospf` | `ospf drain-on-shutdown <seconds>` | Originates RFC 6987 `MaxLinkMetric` (`0xffff`) across OSPFv2/OSPFv3 Router-LSAs, raises OSPFv2 stub links and OSPFv3 Router-referencing prefixes to `0xffff`, raises Ze-injected externals (Type 5/7 and defaults) to `0xfffffe` (type 2) and `0x7fffff` (type 1), and waits | With the restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1 `in-place`, reason 2 `reboot`) and waits for neighbour acknowledgements; otherwise drains as on `stop` |
+| `isis` | `isis drain-on-shutdown <seconds>` | Sets the RFC 3787 overload bit in LSP 0, raises advertised IP reachability metrics (`0x7f000000` wide TLV 135/236, `63` narrow TLV 128/130), floods, and waits | Drains as on `stop` (Ze implements no IS-IS graceful restart) |
+
+<!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain, verifyBGPDrainOnShutdown -->
+<!-- source: internal/plugins/ospf/drain.go -- drainExternalMetric, graceReasonForCause -->
+<!-- source: internal/plugins/isis/drain.go -- engine.drain -->
+<!-- source: internal/core/redistevents/registry.go -- RegisterProtocol, DrainedBy, NoDrain -->
 
 ### Infrastructure
 
@@ -972,13 +1020,14 @@ The Loc-RIB import chains (`isis`, `ospf`, `static`, `connected` and `rib`
 `filter { import { ... } }`) run in the engine on every route insert, so they
 never call a plugin process. A filter type works there only when its package
 registers an in-process route evaluator with `policy.MustRegisterRouteEvaluator`
-from its `init()`. `prefix-list` and `family-filter` register one, so their
-instances under `policy {}` can be named in those chains. A chain that names
+from its `init()`. `statement` and `family-filter` register one, so their
+instances under `policy {}` can be named in those chains (with pure-data
+`prefix-list` sets referenced from `statement` `when` blocks). A chain that names
 a type with no evaluator is refused at load, and the message lists the types
 that have one. A plugin whose config holds a Loc-RIB attachment declares it
 with `policy.MustRegisterRIBImport`. See [Route Policy at the Loc-RIB](https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md).
 <!-- source: internal/component/policy/rib.go -- MustRegisterRouteEvaluator, MustRegisterRIBImport -->
-<!-- source: internal/component/bgp/plugins/filter_prefix/register.go -- MustRegisterRouteEvaluator -->
+<!-- source: internal/component/policy/statement.go -- registerStatementType -->
 <!-- source: internal/component/bgp/plugins/filter_family/register.go -- MustRegisterRouteEvaluator -->
 <!-- source: internal/component/policy/rib_compile.go -- compileRIBChain -->
 
@@ -993,15 +1042,20 @@ future OSPF / ISIS) into destination protocols (BGP, future OSPF/ISIS).
 
 Config:
 
-```
+```text
 policy {
-    match redistribute-bgp-l2tp { family [ ipv4/unicast ipv6/unicast ]; }
+    statement redistribute-bgp-l2tp {
+        rule allow-unicast {
+            when { family [ ipv4/unicast ipv6/unicast ]; }
+            action accept;
+        }
+    }
 }
 redistribute {
     destination bgp {
         import connected;
         import static;
-        import l2tp { filters [ redistribute-bgp-l2tp ]; final accept; }
+        import l2tp { filters [ redistribute-bgp-l2tp ]; final deny; }
     }
 }
 ```
@@ -1059,61 +1113,53 @@ established peer or to a consumer that registered late).
 <!-- source: internal/plugins/redistribute/replay.go -- onPeerUp, onConsumerRegistered -->
 <!-- source: internal/core/redistevents/registry.go -- ProtocolID + producer registration -->
 
-### Prefix-List Filter (`bgp-filter-prefix`)
+### Prefix-List Data Set (`bgp-filter-prefix`)
 
-`bgp-filter-prefix` is a built-in filter plugin that matches IPv4 and IPv6
-routes against ordered prefix lists defined in `policy { prefix-list
-NAME { ... } }`. Each list is a sequence of `entry <CIDR>` blocks with
-optional `ge` / `le` bounds and an `action` of `accept` or `reject`; the
-first matching entry wins and no match is an implicit deny.
+`bgp-filter-prefix` registers the pure-data `policy { prefix-list NAME { ... } }`
+schema and the `prefix-list` match condition for both BGP and Loc-RIB/IGP/redistribution
+`policy { statement }` rules. Each list is an ordered sequence of named
+`entry <name> { prefix <cidr>; ge ...; le ...; }` blocks carrying no `action`:
+keying by name allows multiple length ranges on the same base CIDR (such as
+`0.0.0.0/0 le 7` and `0.0.0.0/0 ge 25`) to coexist in one list. When neither
+`ge` nor `le` is set, an entry matches its exact prefix length only (`ge` alone
+matches `ge..family-max`; `le` alone matches `prefix-length..le`).
 
-A BGP peer chain reaches a list through a `match` instance:
-`policy { match FROM-CUSTOMERS { prefix-list CUSTOMERS; } }`, then
-`filters [ FROM-CUSTOMERS ]`. The daemon judges the match in process over the
-UPDATE, so the plugin answers no `filter-update`. A BGP chain that names the
-list itself, as `CUSTOMERS` or `prefix-list:CUSTOMERS`, is refused at commit:
-no BGP filter serves the prefix-list type. The plugin-qualified
-`bgp-filter-prefix:CUSTOMERS` is refused at config load, as is any
-`<plugin>:<name>` naming a compiled-in plugin that declares no filter.
+A chain reaches a list through a `statement` rule's `when { prefix-list CUSTOMERS; }`
+condition, then `filters [ FROM-CUSTOMERS ]`. The daemon evaluates the statement
+in process over the UPDATE or Loc-RIB route, so the plugin answers no
+`filter-update`. A chain that names the list itself (`CUSTOMERS`,
+`prefix-list:CUSTOMERS`, or `bgp-filter-prefix:CUSTOMERS`) is refused at config
+load/commit. Simple single-prefix or range rules can also use inline
+`when { prefix <cidr> { ge; le; } }` directly inside a `statement` rule with no
+`prefix-list` wrapper ([Route Policy at the Loc-RIB](https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md)).
 
-A prefix-list can also run in a Loc-RIB import chain, named there by its bare
-instance name. It judges one route at a time with the same entry matching: the
-first matching entry decides and no match rejects the route
-([Route Policy at the Loc-RIB](https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md)).
-<!-- source: internal/component/bgp/plugins/filter_prefix/rib_evaluator.go -- compileRouteEvaluator -->
+On BGP chains, a prefix-reading statement judges each prefix of the UPDATE on
+its own, in legacy NLRI / Withdrawn Routes and in `MP_REACH_NLRI` /
+`MP_UNREACH_NLRI`. When prefixes in a packed UPDATE hit rules with distinct
+attribute edits, Ze partitions accepted prefixes by identical folded edits and
+emits one rewritten UPDATE per group while dropping denied prefixes. A FlowSpec
+UPDATE with a denied destination is rejected whole, because the engine does not
+rewrite a FlowSpec NLRI ([BGP Policy](../bgp-policy/index.md)).
 
-The match judges each prefix of the UPDATE on its own, in the legacy NLRI and
-Withdrawn Routes and in each MP_REACH_NLRI and MP_UNREACH_NLRI, so an IPv6
-UPDATE or IPv4 unicast carried in MP_REACH_NLRI is judged the same way. An
-UPDATE whose prefixes are all accepted passes, one whose prefixes are all
-denied is rejected, and a mixed one passes with its denied prefixes dropped. A FlowSpec UPDATE with a
-denied destination is rejected whole, because the engine does not rewrite a
-FlowSpec NLRI ([Route Policy at the Loc-RIB](https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md), "The `match`
-conditions").
+<!-- source: internal/component/bgp/plugins/filter_prefix/condition.go -- compileRouteCondition, compileBGPCondition -->
+<!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement, runStatementMember -->
 
-<!-- source: internal/component/bgp/plugins/filter_prefix/condition.go -- compileBGPCondition -->
-<!-- source: internal/component/bgp/policychain/match.go -- compileMatchEvaluator, matchWalk -->
+### AS-Path List Data Set (`bgp-filter-aspath`)
 
-### AS-Path Filter (`bgp-filter-aspath`)
-
-`bgp-filter-aspath` matches the UPDATE's AS-path against ordered regex
-entries defined in `policy { as-path-list NAME { entry REGEX { action
-accept|reject; } } }`. Each entry's regex is matched against the AS-path
-string using Go's RE2 engine (linear time, inherently ReDoS-safe). First
-match wins; no match is implicit deny.
+`bgp-filter-aspath` registers the pure-data `policy { as-path-list NAME { entry REGEX; } }`
+schema and the `as-path` match condition for BGP `policy { statement }` rules.
+Entries carry no per-entry `action`: a route matches `when { as-path NAME; }`
+when any entry's Go RE2 regex (linear time, inherently ReDoS-safe) matches its
+space-separated decimal AS path.
 
 Config authors should use `[0-9]` instead of `\d` in regex strings because
 ze's config parser interprets backslash as an escape character.
 
-A BGP chain reaches a list only through the `as-path` condition of a `match`
-instance, which the plugin registers; a chain naming the list itself is
-refused at commit:
-`policy { match FROM-65001 { as-path TRANSIT; } }` passes an UPDATE the
-`TRANSIT` list accepts and rejects any other, the same regexes over the same
-AS-path string the list judges as a chain member. Only a BGP chain judges it:
-a Loc-RIB route carries no AS path, so a match naming `as-path` there is
-refused. The editor completes the configured lists, and a commit naming any
-other is refused.
+A BGP chain reaches a list only through the `as-path` condition of a `statement`
+rule (`when { as-path TRANSIT; }`), which the plugin registers; a chain naming
+the list itself is refused at commit. Only a BGP chain judges it: a Loc-RIB
+route carries no AS path, so a statement naming `as-path` there is refused. The
+editor completes the configured lists, and a commit naming any other is refused.
 
 <!-- source: internal/component/bgp/plugins/filter_aspath/condition.go -- compileBGPCondition -->
 <!-- source: internal/component/bgp/plugins/filter_aspath/register.go -- MustRegisterMatchCondition -->
@@ -1138,7 +1184,7 @@ Two properties of it are load-bearing for a pattern you write:
 - **A route with no AS_PATH gives the empty string**, and a route with one ASN
   gives that ASN alone, with no brackets around it.
 
-<!-- source: internal/component/bgp/plugins/filter_aspath/match.go -- evaluateASPathText -->
+<!-- source: internal/component/bgp/plugins/filter_aspath/match.go -- matchesASPathText -->
 <!-- source: internal/component/bgp/reactor/filter_format.go -- asPathForFilter -->
 
 ### Reject-ASN Filter (`bgp-filter-path-asn`)
@@ -1148,13 +1194,17 @@ listed position, and leaves the session up. It is the cheap answer to a peer
 leaking its transit, which the max-prefix limit otherwise stops by dropping the
 whole session.
 
-```
+```text
 policy {
     reject-asn NO-TRANSIT {
-        indirect [ 174 3356 ]
+        indirect [ 174 3356 ];
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
 }
 
@@ -1228,8 +1278,9 @@ and a keyword nobody declared are both refused by the config parser.
 Every reject logs the offending ASN or pattern, the position it matched at, the
 list, the peer and the direction.
 
-A BGP chain reaches a list through the `reject-asn` condition of a `match`
-instance: `policy { match NO-TRANSIT-IN { reject-asn NO-TRANSIT; } }`, then
+A BGP chain reaches a list through the `reject-asn` condition of a `statement`
+rule (`when { reject-asn NO-TRANSIT; }`, which holds for clean routes not
+rejected by the list; pair `action continue;` with `default deny;`), then
 `filters [ NO-TRANSIT-IN ]`. A chain naming the list itself is refused at
 commit.
 
@@ -1243,166 +1294,58 @@ what it says. `show bgp reject-asn known transit-free` prints the well-known
 transit-free ASNs as a `indirect [ ... ];` block to paste, with the sources and the
 curated date as comments, and after the paste the config holds the numbers.
 `show bgp reject-asn` lists what each list holds, and
-`show bgp reject-asn name <name>` answers for one of them.
+`show bgp reject-asn | limit name <name>` answers for one of them.
 
 <!-- source: internal/component/bgp/plugins/filter_path_asn/condition.go -- compileBGPCondition, conditionCheck -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/command.go -- showRejectASN, showKnownTransitFree -->
-<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- recordReject -->
+<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- rejectCounter -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/config.go -- positionsByKey, parseRejectASNLists -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/match.go -- matchPositions, matchPattern -->
 
-### Community Match Filter (`bgp-filter-community-match`)
+### Community Match Data Set (`bgp-filter-community-match`)
 
-`bgp-filter-community-match` checks for presence of a specific community
-value in the route's standard, large, or extended community attributes.
-Defined in `policy { community-match NAME { entry COMMUNITY { type
-standard|large|extended; action accept|reject; } } }`. First match wins;
-no match is implicit deny.
+`bgp-filter-community-match` registers the pure-data
+`policy { community-match NAME { entry COMMUNITY { type standard|large|extended; } } }`
+schema and the `community-match` condition for BGP `policy { statement }` rules.
+Entries carry no per-entry `action`: a route matches `when { community-match NAME; }`
+when any listed community value is present in the matching attribute type
+(`standard` by default).
 
 Separate from the tag/strip community plugin (`bgp-filter-community`) because
-intent differs: this plugin filters (accept/reject), that one modifies
-(tag/strip). They can coexist in the same deployment.
+intent differs: `community-match` supplies named pure-data sets for statement
+matching (and `show bgp rib | community-list`), while `bgp-filter-community`
+enforces ingress community hygiene and RFC 7999 agreement checks. They coexist
+in the same deployment.
 
-A BGP chain reaches a list through the `community NAME` condition of a
-`match` instance, which the package registers: the daemon judges it over the
-attributes' octets, with the list's own first-match order and implicit deny
-(`docs/guide/route-policy.md`, "The `match` conditions"). A chain naming the
-list itself is refused at commit.
+A BGP chain reaches a list through `when { community-match NAME; }` inside a
+`statement` rule (`docs/guide/route-policy.md`, "Composable `statement` rules
+and `when` conditions"). A chain naming the list itself is refused at commit.
+Attribute modification (`set`, `del`, `increment`, `decrement`) runs in process
+inside `policy { statement }` rules rather than in a separate modifier plugin
+([Configuration guide](../configuration-model/index.md#policy-statements)).
 
 Well-known community names (`no-export`, `no-advertise`, `blackhole`, etc.)
 work as match values.
 
 <!-- source: internal/component/bgp/plugins/filter_community_match/condition.go -- compileBGPCondition -->
 
-### Route Attribute Modifier (`bgp-filter-modify`)
-
-`bgp-filter-modify` applies declared operations to every route that reaches it
-in the filter chain. A definition that states a `match` container applies them
-only to the routes that meet it. The operations are:
-
-**Set** (absolute value): `set { local-preference 200; med 50; origin igp;
-next-hop 10.0.0.1; as-path-prepend 3; }`. Only present leaves are applied.
-`next-hop` accepts `self`, `unchanged`, `auto`, an IPv4 address (attr 3
-NEXT_HOP), or a global IPv6 address (MP_REACH_NLRI via the family's
-`MPNextHopProfile`, validated via `attribute.ValidateGlobalNextHop`); link-local,
-unspecified, IPv6 loopback (`::1`), multicast, zoned, and IPv4-mapped IPv6
-addresses are refused at config load. Egress-only modes (`self`, `unchanged`,
-`auto`) are refused on import chains at config load. `as-path-prepend` takes 1 to 32.
-`bgp-filter-modify` refuses at config load (`ze config validate`, commit, boot,
-and reload) attaching an active import modifier carrying `as-path-prepend` to any
-peer or dynamic group whose effective `session { asn { local-options } }`
-includes `no-prepend` (including group-inherited `local-options` and global,
-group, or peer import chains), because `no-prepend` and import `as-path-prepend`
-contradict each other; export-chain `as-path-prepend`, `replace-as`-only peers,
-peers overriding a group's `no-prepend`, and deactivated (`inactive`) import
-references remain allowed.
-
-**Increment/Decrement** (relative adjustment): `increment { local-preference 50; }`
-or `decrement { med 30; }`. Supported attributes: local-preference, med, aigp.
-Increment saturates at uint32 max (4294967295). Decrement floors at 0.
-Set and increment/decrement for the same attribute are mutually exclusive.
-
-The arithmetic reads the attribute the route carries. When the route carries
-none, `med` and `local-preference` start from a declared default and `aigp` is
-left alone:
-
-| Attribute | Absent on the route | Why |
-|-----------|--------------------|-----|
-| `med` | starts from 0, and the result is written, so a route that had no metric gains one | RFC 4271 Section 9.1.2.2 names 0 as the value of an absent MULTI_EXIT_DISC |
-| `local-preference` | starts from 100 | RFC 4271 Section 9.1.1 leaves the value to local policy. 100 is the value FRR and BIRD use |
-| `aigp` | nothing is written, and the route keeps no AIGP attribute | RFC 7311 Section 4.1 removes a route with no AIGP TLV from consideration rather than scoring it, and Section 3.4.1 forbids adding the attribute outside the AIGP administrative domain |
-
-The first two values are configurable, and the table shows what they are when
-nothing is written: `bgp { defaults { attribute { med 0; local-preference 100;
-} } }`. Both leaves take 0 to 4294967295. They govern this arithmetic alone, so
-a changed `med` does NOT move the Decision Process, which compares an absent
-MULTI_EXIT_DISC as 0 whatever the leaf holds. There is no `aigp` leaf, for the
-reason the third row gives.
-
-`decrement { med 30; }` on a route that carried no metric therefore leaves
-`med 0` on the route. An RFC-default receiver reads an absent MED and a MED of 0
-the same way, so this changes nothing for it. A receiver configured to treat a
-missing MED as the worst value reads them differently, and for that peer the
-route is promoted.
-
-**Community Add/Remove**: `set { community-add [ 65000:200 ]; community-remove
-[ 65000:100 ]; large-community-add [ 65000:100:200 ]; }`. Adds or removes
-individual community values (standard, large, extended) without replacing the
-entire attribute. The engine maps these to AttrModAdd/AttrModRemove operations.
-
-**MED removal**: `del { med; }`. This directive removes MULTI_EXIT_DISC (RFC
-4271 type 4) from the route. It is the mechanism RFC 4271 Section 5.1.4 requires
-a speaker to implement. It is honored on an **import** chain only, because that
-section also requires the removal before Decision Process phases 1 and 2. The
-import chain is the only chain that runs there.
-
-On an export chain, the removal is ignored with a logged warning, and the
-definition's other operations still apply. RFC 4271 Section
-9.1.2.2 states that comparing on a MULTI_EXIT_DISC and then advertising the
-route without it causes route loops. The directive is mutually exclusive with
-`set med`, `increment med`, and `decrement med`. A metric received from one
-neighboring AS is already kept off a session toward another with no
-configuration at all (Section 5.1.4). This directive is for the operator who
-wants the metric gone from the route itself.
-
-**Match** (the condition the operations apply under): `match { community [
-65535:666 ]; large-community [ 65001:100:200 ]; extended-community [
-target:65001:1 ]; }`. The three leaf-lists hold alternatives, so any one value
-present in the route satisfies the condition. A route that matches none passes
-through UNCHANGED rather than rejected. An absent `match` container applies the
-operations to every route, which is what every definition written before this
-container did.
-
-A `match` container and an earlier match filter answer different questions. A
-filter chain is a pipe in which a reject DROPS the route. A match filter placed
-earlier therefore expresses "modify these and discard everything else", and the
-route that must keep flowing untouched has nowhere to go. Use an earlier filter
-when you want the rest dropped:
-
-```text
-policy {
-    match CUSTOMERS-IN {
-        prefix-list CUSTOMERS;
-    }
-}
-filter {
-    import {
-        filters [ CUSTOMERS-IN modify:PREFER-LOCAL ];
-        final accept;
-    }
-}
-```
-<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
-
-Chain references: `bgp-filter-modify:NAME` or `modify:NAME`.
-
-<!-- source: internal/component/bgp/plugins/filter_modify/match.go -- matchCond, matches -->
-<!-- source: internal/component/bgp/plugins/filter_modify/filter_modify.go -- evaluateModify, medRemoveFor -->
-<!-- source: internal/component/bgp/plugins/filter_modify/config.go -- buildSets, buildCommunitySets -->
-<!-- source: internal/component/bgp/policychain/sets.go -- AddCommunity, RemoveCommunity -->
-<!-- source: internal/component/bgp/policychain/intents.go -- PrependASPath -->
-<!-- source: internal/component/bgp/policychain/external_attributes.go -- removeMED -->
-<!-- source: internal/component/bgp/reactor/aspath_edit.go -- prependASPathOps -->
-
 ### AS-Path Length Filter (`bgp-filter-aspath-length`)
 
-`bgp-filter-aspath-length` accepts or rejects routes based on AS_PATH hop count.
-Configure named filters with min and/or max bounds:
+`bgp-filter-aspath-length` checks routes based on AS_PATH hop count.
+Configure named bounds with `min` and/or `max`:
 `policy { as-path-length REJECT-LONG { max 30; } }`.
-Routes outside the configured range are rejected. At least one of max or min
-is required. Path length counts every ASN of the path: a member of an AS_SET
-and an ASN of a confederation segment each count as one hop. That is the
-filter's own count, not the RFC 4271 Section 9.1.2.2 path length best-path
-selection uses, which counts an AS_SET as 1.
+At least one of `max` or `min` is required. Path length counts every ASN of the
+path: a member of an AS_SET and an ASN of a confederation segment each count as
+one hop. That is the filter's own count, not the RFC 4271 Section 9.1.2.2 path
+length best-path selection uses, which counts an AS_SET as 1.
 
-A BGP chain reaches an instance only through the `as-path-length` condition
-of a `match` instance, which the plugin registers; a chain naming the
-instance itself is refused at commit: `policy { match NOT-LONG { as-path-length REJECT-LONG; } }` passes
-an UPDATE whose hop count lies within `REJECT-LONG`'s bounds and rejects any
-other, counting the hops the filter counts. Only a BGP chain judges it: a
-Loc-RIB route carries no AS path, so a match naming `as-path-length` there is
-refused. The editor completes the configured instances, and a commit naming
-any other is refused.
+A BGP chain reaches an instance only through the `as-path-length` condition of
+a `statement` rule (`when { as-path-length REJECT-LONG; }`, which holds when the
+hop count lies within the configured `min`/`max` bounds; pair `action continue;`
+with `default deny;`); a chain naming the instance itself is refused at commit.
+Only a BGP chain judges it: a Loc-RIB route carries no AS path, so a statement
+naming `as-path-length` there is refused. The editor completes the configured
+instances, and a commit naming any other is refused.
 
 <!-- source: internal/component/bgp/plugins/filter_aspath_length/condition.go -- compileBGPCondition -->
 <!-- source: internal/component/bgp/plugins/filter_aspath_length/register.go -- MustRegisterMatchCondition -->
@@ -1473,7 +1416,7 @@ an internal peer, so the route leaves with its AS_PATH unchanged.
 To test what a filter would do without sending traffic, use `show policy test`:
 
 ```
-ze show policy test peer upstream1 export filter STRIP update <BGP-UPDATE-HEX>
+ze cli -c "show policy test export filter STRIP update <BGP-UPDATE-HEX> | limit peer upstream1"
 ```
 
 This returns per-filter trace output showing accept/reject/modify decisions and
@@ -1746,7 +1689,7 @@ edge fails by name.
 <!-- source: internal/component/plugin/all/policy_dependency_test.go -- TestFilterAttachmentOwnersDependOnPolicy -->
 
 The BGP filter-type plugins (`bgp-filter-prefix`, `bgp-filter-family`,
-`bgp-filter-modify`, `bgp-filter-aspath`, `bgp-filter-aspath-length`,
+`bgp-filter-aspath`, `bgp-filter-aspath-length`,
 `bgp-filter-community-match`, `bgp-filter-remove-private-as` and
 `bgp-filter-path-asn`) own the `bgp` root
 (`ConfigRoots ["bgp"]`) and read the `policy` root (`ConfigReads ["policy"]`),
@@ -1754,10 +1697,11 @@ where their named instances live. They serve BGP chains only, so a `bgp { }`
 block loads them, and a config holding `policy` with no `bgp` block loads
 none of them: policy routing, or an IS-IS or OSPF import chain, starts without
 BGP. Their configure and reload deliveries carry both sections, which
-`bgp-filter-family`, `bgp-filter-modify` and `bgp-filter-path-asn` need for
-their BGP settings. A Loc-RIB chain naming a `prefix-list`, `modify` or
-`family-filter` does not need these plugins running: its evaluators are linked
-in and run inside the `policy` plugin (see [Route policy](https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md)).
+`bgp-filter-family` and `bgp-filter-path-asn` need for
+their BGP settings. A Loc-RIB chain naming a `statement` (with any referenced
+`prefix-list`) or `family-filter` does not need these plugins running: its
+evaluators are linked in and run inside the `policy` plugin (see
+[Route policy](https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md)).
 `TestPolicyOnlyConfigLoadsNoBGP` derives the plugins a policy-only config
 selects from the registry and refuses one that depends on `bgp`.
 `bgp-filter-irr` owns the `bgp` root and depends on the `irr` plugin, which
@@ -1777,7 +1721,7 @@ after `interface` when interface configuration is present, so its logical names
 bind before sessions start; a BFD-only configuration does not load an interface
 backend. Cycles among selected plugins are refused for order-only edges too.
 
-`bgp-rs` uses `bgp-adj-rib-in` optionally: when both are loaded, replay-on-peer-up works; when `bgp-adj-rib-in` is absent, forwarding still works and a single WARN log announces that replay is disabled. `bgp-rs` forwards via the typed `Plugin.ForwardCached` / `ReleaseCached` fast path (rs-fastpath-3) instead of the legacy text-RPC `send bgp <sel> cached <id>` pipeline. See [architecture/api/commands](../../architecture/api/commands/index.md#fast-path-typed-sdk-rs-fastpath-3) for the full SDK surface. At config load (`ze config validate`, commit, boot, and reload), `bgp-rs` refuses attaching an active import `policy { modify }` carrying `as-path-prepend` to any peer or dynamic group whose effective `session { rs-client }` is `true` (RFC 7947 Section 2.2.2.1), while non-RS peers, peers overriding `rs-client false`, export-chain `as-path-prepend`, and deactivated (`inactive`) import references remain allowed.
+`bgp-rs` uses `bgp-adj-rib-in` optionally: when both are loaded, replay-on-peer-up works; when `bgp-adj-rib-in` is absent, forwarding still works and a single WARN log announces that replay is disabled. `bgp-rs` forwards via the typed `Plugin.ForwardCached` / `ReleaseCached` fast path (rs-fastpath-3) instead of the legacy text-RPC `send bgp <sel> cached <id>` pipeline. See [architecture/api/commands](../../architecture/api/commands/index.md#fast-path-typed-sdk-rs-fastpath-3) for the full SDK surface. At config load (`ze config validate`, commit, boot, and reload), `bgp-rs` refuses attaching an active import `policy { statement }` carrying `as-path-prepend` to any peer or dynamic group whose effective `session { rs-client }` is `true` (RFC 7947 Section 2.2.2.1), while non-RS peers, peers overriding `rs-client false`, export-chain `as-path-prepend`, and deactivated (`inactive`) import references remain allowed.
 <!-- source: internal/component/plugin/registry/registry.go -- Registration.Dependencies, Registration.OptionalDependencies, Registration.StartAfter -->
 <!-- source: internal/component/bfd/register.go -- StartAfter -->
 <!-- source: internal/component/bgp/plugins/rs/server_forward.go -- flushBatch via Plugin.ForwardCached -->

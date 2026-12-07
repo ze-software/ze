@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show firewall irr prefix - Command Equivalents - Ze</title>
-        <meta name="description" content="Show the prefixes the firewall enforces for a reference." />
+        <meta name="description" content="Show the prefixes the firewall enforces for configured references." />
         <meta property="og:title" content="show firewall irr prefix - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show the prefixes the firewall enforces for a reference." />
+        <meta property="og:description" content="Show the prefixes the firewall enforces for configured references." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show firewall irr prefix - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show the prefixes the firewall enforces for a reference." />
+        <meta name="twitter:description" content="Show the prefixes the firewall enforces for configured references." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,13 +48,13 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show firewall irr prefix</h1>
-    <p>Show the prefixes the firewall enforces for a reference.</p>
+    <p>Show the prefixes the firewall enforces for configured references.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show firewall irr prefix</code></dd></div>
-<div><dt>Usage</dt><dd><code>show firewall irr prefix &lt;name&gt;</code></dd></div>
+<div><dt>Usage</dt><dd><code>show firewall irr prefix</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-firewall:show-irr-prefix</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
@@ -64,14 +64,11 @@
 <div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit name &lt;value&gt;</code>: Narrow enforced prefixes by ASN or AS-SET name</dd></div>
 </dl>
-<h3>Description</h3><p>Lists all IPv4 and IPv6 prefixes the firewall<br>enforces for the given ASN or AS-SET.</p>
+<h3>Description</h3><p>Without a pipe filter, lists all IPv4 and IPv6 prefixes the<br>firewall enforces for every configured reference. Narrow to one ASN or AS-SET with<br>&#39;show firewall irr prefix | limit name &lt;asn-or-as-set&gt;&#39;.</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>name</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>ASN or AS-SET name</td><td>The reference as the firewall config names it: an ASN
-in the form AS64500, or an AS-SET name. A name no rule references, or one with
-nothing stored, is an error.</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -136,7 +133,7 @@ nothing stored, is an error.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

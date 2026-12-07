@@ -205,7 +205,7 @@ Plugin sends `ze-plugin-engine:declare-registration` with a `DeclareRegistration
 | `receives` | `[]MessageReceiveDecl` | Bus messages (`<namespace>:<name>`) this participant is willing to receive, with default senders and registered tag filters |
 | `dissemination` | `[]DisseminationDecl` | Peer-output roles and the explicit source/destination grants each needs; declaring a role grants no permission |
 | `failure-policy` | `string` | What ze does when this plugin fails: `restart`, `ignore` or `fatal`. Omitting it means `ignore` |
-| `drain-budget` | `int` | The longest time, in seconds, the plugin's drain handler takes to answer the stop drain. Declared only with `drain-handler`; a budget above the ceiling `rpc.DrainCeilingSeconds`, or one with no handler, fails Stage 1 |
+| `drain-budget` | `int` | The longest time, in seconds, the plugin's drain handler takes to answer the stop drain. The engine stops waiting for this plugin's answer at that budget, counted from the start of the drain, or at the daemon's drain deadline when that is earlier; the drain request's `deadline` carries the moment that applies. Declared only with `drain-handler`; a budget above the ceiling `rpc.DrainCeilingSeconds`, or one with no handler, fails Stage 1 |
 | `drain-handler` | `bool` | Whether the plugin answers the stop drain. The Go SDK sets it from `OnDrain` |
 | `started-handler` | `bool` | You initialize local resources after ready; answer runtime-ready only after that initialization succeeds. The Go SDK derives it from OnStarted |
 | `signals-session-ready` | `bool` | Your routes belong to a peer's initial routing update, and you report `plugin session ready` once they are out ("The session-ready report") |
@@ -313,8 +313,8 @@ Only an Internal runner can use its compiled defaults.
 
 
 Each `CommandDecl` has these fields:
-<!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateHelpDecls, registerPluginShapes -->
+<!-- source: pkg/plugin/rpc/types.go -- CommandDecl, CommandFailureDecl, CommandTimeoutCeilingSeconds -->
+<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateHelpDecls, validateFailureDecls, validateTimeoutDecls, registerPluginShapes, registerPluginFailures -->
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -328,10 +328,13 @@ Each `CommandDecl` has these fields:
 | `shape` | `string` | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `columns` | `[]string` | The answer's keys, in the order a person reads them. Needs a `shape` that has rows. Maximum 64 |
 | `address-fields` | `[]string` | The keys whose value holds an IP address or a prefix. Needs a `shape`. Maximum 16 |
+| `failures` | `[]CommandFailureDecl` | Optional operational failure modes (`omitempty`). Each entry carries required `message`, optional `why` (`omitempty`), and required `fix` (the exact command or action alone, without a leading `fix: ` prefix). Maximum 64 entries per command, 1 to 512 bytes per field, one line with no control character, no duplicates. Pure value emitted in `ZE_PLUGIN_MODE=declare` |
+| `timeout` | `int` | The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the `command-timeouts` check) and is never clamped. A long bound is no licence to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end |
 
-The last three are optional and additive. A plugin that sends none keeps the
-behavior it had before they existed. A plugin that sends one the engine refuses
-fails Stage 1 and does not start.
+The last five (`shape`, `columns`, `address-fields`, `failures` and
+`timeout`) are optional and additive. A plugin that sends none keeps the behavior it had before
+they existed. A plugin that sends one the engine refuses fails Stage 1 and does
+not start.
 
 `short-help` and `description` are two texts and neither is derived from the
 other. The key is `description` and not `help`, because `help` already names the
@@ -347,7 +350,10 @@ past its bound, and a control character the text's shape does not allow. The
 summary reaches the tab-separated shell-completion format and the one-line
 terminal candidate. A newline, a tab or an ESC in it breaks the format for
 every row that follows. The alias `description` below is held to the same
-one-line rule.
+one-line rule. `validateFailureDecls` (the `command-failures` Stage 1 check)
+enforces the same one-line control-character ban and byte bounds on every
+`failures` entry (`message`, optional `why`, `fix`), along with the 64-entry
+limit and duplicate rejection, before storage.
 
 Each `PipeDecl` has these fields:
 <!-- source: pkg/plugin/rpc/types.go -- PipeDecl -->
@@ -767,6 +773,7 @@ each wire method to its registered handler.
 | `ze-plugin-callback:enrich-show` | `OnEnrichShow` | `EnrichShowInput` | `EnrichShowOutput` | Add data to show output |
 | `ze-plugin-callback:post-startup` | `OnAllPluginsReady` | None | None | Signal that all plugins are ready |
 | No wire method (DirectBridge only) | `OnStructuredEvent` | `[]any` of `*rpc.StructuredEvent` | None | Deliver structured events without JSON |
+| `ze-plugin-callback:drain` | `OnDrain` | `rpc.DrainInput` | `rpc.DrainOutput` | Pre-stop routing drain before daemon teardown (`kind`: `stop` or `restart`, optional `restart-cause`: `in-place` or `reboot`, and `deadline`). Runs on a dedicated per-connection drain worker so the event loop keeps answering commands; a second stop-kind `drain` in state `stopping` is refused by the event loop |
 | `ze-plugin-callback:bye` | `OnBye` | `ByeInput` | None | Notify the plugin of its live removal or a subsystem stop. A daemon stop sends none: it closes the connection |
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnConfigComplete, operation callback registration -->
 <!-- source: pkg/plugin/rpc/types.go -- ConfigCompleteInput, ConfigCompleteOutput -->
@@ -1235,6 +1242,25 @@ Plugins call the engine during runtime through these SDK methods:
 | `ze-plugin-engine:decode-mp-reach` | `DecodeMPReach` | `DecodeMPReachInput` | `DecodeMPReachOutput` | Decode MP_REACH_NLRI |
 | `ze-plugin-engine:decode-mp-unreach` | `DecodeMPUnreach` | `DecodeMPUnreachInput` | `DecodeMPUnreachOutput` | Decode MP_UNREACH_NLRI |
 | `ze-plugin-engine:decode-update` | `DecodeUpdate` | `DecodeUpdateInput` | `DecodeUpdateOutput` | Decode a BGP UPDATE |
+
+### Batch validation decisions
+
+Validators answering a received UPDATE event MUST pass the event's non-zero
+message ID (`bgp.message.id` in JSON events, `StructuredEvent.MessageID` on
+`DirectBridge`), together with paired `peer-owner` and `connection-id` for an
+owned peer, in every `ValidationDecision` (and in optional trailing
+`<msgID> <peerOwner> <connectionID>` arguments on `accept-routes` /
+`reject-routes`). A decision carrying a non-zero message ID buffers ahead of
+its UPDATE if the validator runs ahead of `bgp-adj-rib-in` ingestion.
+
+A decision with `MsgID` zero is unversioned: it applies only to a pending or
+installed route currently stored for that source. When no route is stored, it is
+not buffered, is dropped, and is counted in `BatchValidateResult.Dropped`
+(`dropped`) and in `show bgp adj-rib-in status` (`validation-decisions-dropped`);
+any route arriving later resolves on its own verdict or the fail-open timeout.
+<!-- source: pkg/plugin/rpc/bridge.go -- ValidationDecision, BatchValidateResult -->
+<!-- source: pkg/plugin/sdk/sdk_engine.go -- BatchValidate -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_validation.go -- storeEarlyDecision, applyDecision -->
 
 ### Applied event completion
 

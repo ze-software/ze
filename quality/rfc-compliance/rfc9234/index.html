@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>2</strong><b>of 19 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 19 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 19 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>48</strong><b>48 of 73 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>49</strong><b>49 of 74 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -250,16 +250,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>78</td>
+<td>79</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>73</td>
+<td>74</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>17</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>48</td>
+<td>49</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc9234.md</code></td>
@@ -463,11 +463,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.2 - Role Correctness</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9234-4.2-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L269" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestAskOpenValidatorsLeavesASilentPluginPending</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L225" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L276" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestAskOpenValidatorsLeavesASilentPluginPending</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L232" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L320" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestOpenRefusedWhileValidatorDown</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_dynamic_group_test.go#L124" title="internal/component/bgp/plugins/role/rfc9234_dynamic_group_test.go" target="_blank" rel="noopener"><code>TestValidateOpenRolePairRunsForADynamicGroupMember</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_validate_test.go#L66" title="internal/component/bgp/plugins/role/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestValidateOpenRolePair_InvalidPairs</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L252" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestBroadcastValidateOpenAcceptsAPeerWithNoPerPeerPolicy</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L259" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestBroadcastValidateOpenAcceptsAPeerWithNoPerPeerPolicy</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_validate_test.go#L22" title="internal/component/bgp/plugins/role/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestValidateOpenRolePair_ValidPairs</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/role-mismatch-notification.ci#L4" title="test/plugin/role-mismatch-notification.ci" target="_blank" rel="noopener"><code>role-mismatch-notification.ci</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/peer-open-role-complement.ci#L4" title="test/plugin/peer-open-role-complement.ci" target="_blank" rel="noopener"><code>peer-open-role-complement.ci</code></a></span></div>
@@ -784,7 +785,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9234-4.2-2"><code>RFC9234-4.2-2</code></a></h3>
 <p>If the Roles do not correspond, the BGP speaker MUST reject the connection using the Role Mismatch Notification (code 2, subcode 11). (S4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-02 by an independent auditor who authored none of the bgp-role changes. RFC 9234 Section 4.2: &#34;If the Roles do not correspond, the BGP speaker MUST reject the connection using the Role Mismatch Notification (code 2, subcode 11).&#34; The only change to the file-scoped .ci units it judged (655d07b59b, 3459b6e390) deletes the `policy { reject-asn NO-TRANSIT { indirect [ 3356 ] } }` block, its four comment lines, and `filters [ inactive:NO-TRANSIT ];` from each bound import and export chain, leaving `final accept;`. That filter was deactivated and never ran; it existed only because the config then required a role&#39;s bound chain to name a transit-refusing filter, and 655d07b59b made that check a filter the bgp-role plugin inserts itself. Every OPEN capability option, every action=send and every expect/reject line (the exact NOTIFICATION or UPDATE hex) is byte-identical, so each case still isolates the same condition and asserts the same exact outcome. The discrimination records on these .ci carriers (validateOpenRolePair) were re-taken over the changed units in this session. Verdict unchanged: enforced. Earlier judgement follows. Rejudged 2026-10-31 by an auditor who authored none of the change. The only change to test/plugin/peer-open-role-complement.ci and role-mismatch-notification.ci since the last stamp is cabb706c11 moving the policy block from inside bgp {} to the top-level policy root, the same lines re-indented; every action, expect, reject and option line is byte-identical, so the carriers drive the same inputs and assert the same outcomes. Verdict unchanged. RFC 9234 Section 4.2: &#34;If the Roles do not correspond, the BGP speaker MUST reject the connection using the Role Mismatch Notification (code 2, subcode 11).&#34; Producer role/validate.go::validateOpenRolePair checks Table 2; server/validate.go::askOpenValidators converts a rejected ValidateOpenOutput into OpenValidationError and reactor/session_open_validation.go::runOpenValidator sends its codes. role-mismatch-notification.ci supplies Provider/Provider and requires exact FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001503020B, rejecting EoR; peer-open-role-complement.ci changes the remote role to Customer, requires EoR and rejects 03020B. TestValidateOpenRolePair_ValidPairs and InvalidPairs pin accept/refuse and exact codes; TestValidateOpenRolePairRunsForADynamicGroupMember also checks group lookup, refusal and complementary acceptance. Server TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy, TestAskOpenValidatorsLeavesASilentPluginPending and TestBroadcastValidateOpenAcceptsAPeerWithNoPerPeerPolicy retain the owner-selected fail-closed plumbing: those are supplemental robustness evidence, not a claim that the RFC equates plugin silence with an observed role mismatch. Rejudged independently against RFC source and every tagged carrier on 2026-10-22. Functional judgments use the corresponding test/draft/plugin files, not the unpromoted old-syntax live files. Their inactive NO-TRANSIT import/export policies explicitly end in accept; reactor runEgressPolicyChain applies that final only after mandatory in-process OTC, and OPEN validation is independent. This is a source judgment, not a new runtime or discrimination result; parent owns promotion and native freshness before stamping.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 9234 Section 4.2 (&#39;If the Roles do not correspond, the BGP speaker MUST reject the connection using the Role Mismatch Notification (code 2, subcode 11).&#39;) after commit 571440bec9 removed the always-empty group string parameter from test helper broadcastValidateOpen (which still passes &#34;&#34; verbatim to broadcastStampedValidateOpen) and updated its calls in TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy, TestBroadcastValidateOpenAcceptsAPeerWithNoPerPeerPolicy, and TestOpenRefusedWhileValidatorDown (pure unparam lint fix). Read standards/rfc/full/rfc9234.txt Section 4.2, standards/rfc/short/rfc9234.md, validate.go, validate_helpers_test.go, and rfc9234_validate_test.go. Zero assertions or behaviors changed: wire tests (role-mismatch-notification.ci, peer-open-role-complement.ci), unit role-pair tests (TestValidateOpenRolePair_InvalidPairs, TestValidateOpenRolePair_ValidPairs, TestValidateOpenRolePairRunsForADynamicGroupMember), and fail-closed server validator tests all continue to enforce RFC 9234 Section 4.2 in both polarities.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -795,7 +796,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L252" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestBroadcastValidateOpenAcceptsAPeerWithNoPerPeerPolicy</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L259" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestBroadcastValidateOpenAcceptsAPeerWithNoPerPeerPolicy</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -815,14 +816,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L269" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestAskOpenValidatorsLeavesASilentPluginPending</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L276" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestAskOpenValidatorsLeavesASilentPluginPending</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L225" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L232" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L320" title="internal/component/bgp/server/rfc9234_validate_test.go" target="_blank" rel="noopener"><code>TestOpenRefusedWhileValidatorDown</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/role-mismatch-notification.ci#L4" title="test/plugin/role-mismatch-notification.ci" target="_blank" rel="noopener"><code>role-mismatch-notification.ci</code></a></td>
@@ -1454,7 +1460,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

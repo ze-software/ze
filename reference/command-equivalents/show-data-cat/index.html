@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show data cat - Command Equivalents - Ze</title>
-        <meta name="description" content="Print the value of a storage key." />
+        <meta name="description" content="Print the value of one storage key." />
         <meta property="og:title" content="show data cat - Command Equivalents - Ze" />
-        <meta property="og:description" content="Print the value of a storage key." />
+        <meta property="og:description" content="Print the value of one storage key." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show data cat - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Print the value of a storage key." />
+        <meta name="twitter:description" content="Print the value of one storage key." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,13 +48,13 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show data cat</h1>
-    <p>Print the value of a storage key.</p>
+    <p>Print the value of one storage key.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show data cat</code></dd></div>
-<div><dt>Usage</dt><dd><code>show data cat &lt;key&gt;</code></dd></div>
+<div><dt>Usage</dt><dd><code>show data cat</code></dd></div>
 <div><dt>Mode</dt><dd>read-only, offline</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-config-storage:show-data-cat</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
@@ -63,15 +63,12 @@
 <div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit key &lt;value&gt;</code>: Select one storage key to print</dd></div>
 <div><dt>Answer shape</dt><dd>blob</dd></div>
 </dl>
-<h3>Description</h3><p>Outputs the decoded value for the given storage key.</p>
+<h3>Description</h3><p>Outputs the decoded value for one storage key. Narrow to one key printed<br>by show data list using | limit key &lt;key&gt;.</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>key</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Storage key to print</td><td>The key of one entry, as show data list prints it. The bytes stored
-under it are written out unchanged, and a key the store does not
-hold is an error.</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -136,7 +133,7 @@ hold is an error.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

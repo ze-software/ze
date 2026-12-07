@@ -385,30 +385,33 @@ redistribute {
 
 Each redistributed prefix is advertised with the default metric 100, unless the
 export chain sets one. `isis filter export` judges every redistributed route before
-it enters the LSP: a route the chain rejects is not advertised, and a `modify`
-instance's `set metric` replaces the default. A reload that changes the chain
+it enters the LSP: a route the chain rejects is not advertised, and a `statement`
+rule's `set { metric ...; }` replaces the default. A reload that changes the chain
 judges the routes already redistributed again, so the LSP follows the new chain
 without a restart. The chain cannot match on `level`, because the level is where
 IS-IS injects the route rather than a property it arrives with. This chain advertises only the /32
 loopbacks, at metric 10:
 
-```
+```text
 policy {
-  prefix-list loopbacks {
-    entry 0.0.0.0/0 { ge 32; le 32; action accept; }
+  statement loopback-export {
+    rule allow-loopbacks {
+      when { prefix 0.0.0.0/0 { ge 32; le 32; } }
+      set { metric 10; }
+      action accept;
+    }
   }
-  match loopback-prefixes { prefix-list loopbacks; }
-  modify loopback-metric { set { metric 10; } }
 }
 isis {
   filter {
-    export { filters [ loopback-prefixes loopback-metric ]; final accept; }
+    export { filters [ loopback-export ]; final deny; }
   }
 }
 ```
 
-A filter's accept only passes the route on, so the chain ends in `final accept`;
-`loopback-prefixes` rejects every prefix that no entry of `loopbacks` matches. TLV 135 (IPv4)
+A matching /32 hits `action accept` with metric 10 (bypassing `final deny`);
+every other prefix misses `allow-loopbacks`, walks into `default continue`, and
+is dropped by `final deny`. TLV 135 (IPv4)
 carries **no external bit**. A redistributed route is an ordinary reachability
 entry; the only wire flag is the up/down bit (RFC 5305 sec 4), which IS-IS sets only
 when leaking a prefix to a lower level (RFC 2966), never to mark external origin.

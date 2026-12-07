@@ -55,6 +55,7 @@
 <ol>
 <li><a href="#modes">Modes</a></li>
 <li><a href="#ssh-idle-timeout">SSH idle timeout</a></li>
+<li><a href="#ssh-login-mode">SSH login mode</a></li>
 <li><a href="#the-attached-console">The attached console</a></li>
 </ol></li>
 <li><a href="#peer-commands">Peer Commands</a></li>
@@ -72,11 +73,11 @@
 </ol></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="usage">Usage</h2>
-<pre><code class="language-bash">ze cli                              # Interactive CLI with tab completion
-ze cli -c "show bgp peer list"              # Execute single command and exit
-ze show bgp peer upstream1 detail           # Read-only query (safe for scripts)
-ze cli -c "request peer upstream1 teardown 2" # One-shot command (full access)
-ze start --cli                              # Start the daemon and attach a console
+<pre><code class="language-bash">ze cli                                                          # Interactive CLI with tab completion
+ze cli -c "show bgp peer"                                       # Execute single command and exit
+ze cli -c "show bgp peer | limit peer upstream1 | extensive"    # Read-only query (safe for scripts)
+ze cli -c "request peer upstream1 teardown 2"                   # One-shot command (full access)
+ze start --cli                                                  # Start the daemon and attach a console
 </code></pre>
 <h3 id="modes">Modes</h3>
 <table>
@@ -118,6 +119,24 @@ locally, which need no SSH credentials or running daemon. See
 <p><code>environment ssh idle-timeout</code> sets how many seconds an SSH connection can stay
 silent. The default is 600 seconds. Receiving or sending data restarts the idle
 period, so an active terminal or monitor can stay connected beyond that duration.</p>
+<h3 id="ssh-login-mode">SSH login mode</h3>
+<p>A plain <code>ssh</code> login to the daemon opens on the operational prompt (<code>ze&gt;</code>).
+To open logins in the configuration editor (<code>ze#</code>) instead, set:</p>
+<pre><code>set environment ssh login-mode configuration
+commit
+</code></pre>
+<p>The web interface offers the same choice as Login Mode on its Services &gt; SSH
+page.</p>
+<p>The setting is read at each login, so a commit applies to the next one and
+sessions already open keep their mode. The <code>ze.ssh.login-mode</code> environment
+variable (<code>ZE_SSH_LOGIN_MODE</code>), set before ze starts, overrides the
+configured value. A value that names no mode is not used: the login opens
+operational and its welcome screen says which value was refused and how to fix
+it.</p>
+<p><code>ze cli</code> always opens operational and <code>ze config edit</code> always opens the
+editor, whatever this setting says, because each asks the daemon for its mode.
+From the operational prompt, an editing command such as <code>set</code> opens the
+editor.</p>
 <h3 id="the-attached-console">The attached console</h3>
 <p><code>ze start --cli</code> starts the daemon and attaches an interactive console to it.
 The console dispatches each command in the daemon process, so it needs no SSH
@@ -139,12 +158,12 @@ what <code>show | blame</code> reports for the changes the console commits.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>show bgp peer list</code></td>
-<td>List all peers (brief)</td>
+<td><code>show bgp peer</code></td>
+<td>List all peers (brief; narrow with <code>| limit peer &lt;sel&gt;</code>)</td>
 </tr>
 <tr>
-<td><code>show bgp peer &lt;sel&gt; detail</code></td>
-<td>Show peer details and statistics</td>
+<td><code>show bgp peer | extensive</code></td>
+<td>Show peer details and statistics (narrow with <code>| limit peer &lt;sel&gt;</code>)</td>
 </tr>
 <tr>
 <td><code>request peer &lt;sel&gt; teardown &lt;code&gt;</code></td>
@@ -167,8 +186,12 @@ what <code>show | blame</code> reports for the changes the console commits.</p>
 <td>Resume reading from peer</td>
 </tr>
 <tr>
-<td><code>show bgp peer &lt;sel&gt; capabilities</code></td>
-<td>Show negotiated capabilities</td>
+<td><code>show bgp peer | limit peer &lt;sel&gt; | capabilities</code></td>
+<td>Show negotiated capabilities (also <code>show bgp | capabilities</code>)</td>
+</tr>
+<tr>
+<td><code>show bgp peer | limit peer &lt;sel&gt; | statistics</code></td>
+<td>Show per-peer update statistics with rates (also <code>show bgp | statistics</code>)</td>
 </tr>
 <tr>
 <td><code>show bgp</code></td>
@@ -195,11 +218,11 @@ what <code>show | blame</code> reports for the changes the console commits.</p>
 <td>Hex-format UPDATE</td>
 </tr>
 <tr>
-<td><code>show bgp rib | received [| peer &lt;selector&gt;] [| family &lt;family&gt;]</code></td>
+<td><code>show bgp rib | received [| limit peer &lt;selector&gt;] [| family &lt;family&gt;]</code></td>
 <td>Show Adj-RIB-In</td>
 </tr>
 <tr>
-<td><code>show bgp rib | advertised [| peer &lt;selector&gt;] [| family &lt;family&gt;]</code></td>
+<td><code>show bgp rib | advertised [| limit peer &lt;selector&gt;] [| family &lt;family&gt;]</code></td>
 <td>Show Adj-RIB-Out</td>
 </tr>
 <tr>
@@ -549,7 +572,7 @@ Storage failures remain visible in the session's close result; reconnect after
 checking the disk holding the configuration store to restore saved recall.</p>
 </li>
 <li>
-<p><strong>Ctrl-C</strong> cancels current command, <strong>Ctrl-D</strong> exits</p>
+<p><strong>Ctrl-C</strong> cancels an active monitor, overlay, or confirmation and clears the input line without quitting; <strong>Ctrl-D</strong> on an empty line acts like <code>exit</code> (returning to operational mode from config mode, or exiting the session from operational mode) and deletes forward when text is present; <strong>Ctrl-U</strong>, <strong>Ctrl-W</strong>, and <strong>Ctrl-K</strong> delete before the cursor, the previous word, and after the cursor</p>
 </li>
 </ul>
 <h3 id="keys-that-reveal-help">Keys that reveal help</h3>
@@ -622,6 +645,14 @@ one carries the summary.</p>
 <td>Clears the typed command. An empty input asks to quit</td>
 </tr>
 <tr>
+<td>Ctrl-C</td>
+<td>Cancels any overlay, confirmation, or running monitor and clears the typed command without quitting</td>
+</tr>
+<tr>
+<td>Ctrl-D, on an empty input</td>
+<td>Acts like <code>exit</code>: leaves config mode for operational mode, or exits the session from operational mode (prompting when changes are pending)</td>
+</tr>
+<tr>
 <td>Any text key, or Backspace</td>
 <td>Removes the menu or the explanation. The key still reaches the input</td>
 </tr>
@@ -681,7 +712,7 @@ none says so.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

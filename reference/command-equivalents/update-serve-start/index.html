@@ -54,7 +54,7 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>update serve start</code></dd></div>
-<div><dt>Usage</dt><dd><code>update serve start [listen &lt;listen&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>update serve start [listen &lt;listen&gt;] [archive &lt;archive&gt;]</code></dd></div>
 <div><dt>Mode</dt><dd>Daemon</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-update:update-serve-start</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
@@ -65,11 +65,14 @@
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
-<h3>Description</h3><p>The answer names the address the server listens on, the bound port included<br>when the listen leaf asked for port 0. A second start while one server runs is refused:<br>stop it first with &#39;update serve stop&#39;. Meant for build infrastructure rather than for a<br>router in production.</p>
+<h3>Description</h3><p>The answer names the address the server listens on, the bound port included<br>when the listen leaf asked for port 0. Pass archive to serve an explicit signed release<br>.tar.gz archive with its .statement and .statement.sig sidecars. A second start while<br>one server runs is refused: stop it first with &#39;update serve stop&#39;. Meant for build<br>infrastructure rather than for a router in production.</p>
 <h3>Arguments</h3>
 <table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>listen</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Listen on this host:port (default :8080).</td><td>The address the server listens on, as host:port, an IPv6 host in brackets.
 An empty host listens on every address. Without it, the server listens on :8080.</td></tr>
+<tr><td><code>archive</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Serve this signed release archive path.</td><td>Path to a signed release archive (.tar.gz) to serve together with its
+&lt;archive&gt;.statement and &lt;archive&gt;.statement.sig sidecars. When omitted, update serve
+looks for &lt;executable&gt;.tar.gz and falls back to the running executable.</td></tr>
 </tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
@@ -135,7 +138,7 @@ An empty host listens on every address. Without it, the server listens on :8080.
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 4 December 2026 09:37 UTC</span>
                 </div>
             </div>
         </footer>

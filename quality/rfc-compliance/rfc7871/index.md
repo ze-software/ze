@@ -10,10 +10,10 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tested both ways | 9 | of 38 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 2 | of 38 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
-| Partial test coverage | 0 | of 38 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 22 | 22 of 22 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tested both ways | 11 | of 38 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
+| One polarity plus reason | 0 | of 38 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| One polarity, unexcused | 0 | of 38 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
+| Tests shown to detect a fault | 25 | 25 of 25 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -21,9 +21,9 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| One polarity, unexcused | 1 | of 38 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
+| Partial test coverage | 1 | of 38 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 26 | of 38 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 3 | of 38 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 4 | of 38 mandatory requirements reviewed | 2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -54,8 +54,8 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Out of scope | neutral | no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim |
 | Tested both ways | ok | green at every value: a test pair is the outcome this gate exists to produce, and the count under the label is what says how far Ze has got |
 | One polarity plus reason | ok | green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it |
-| One polarity, unexcused | bad | green at zero, RED above it: one test direction is missing without a recorded reason |
-| Partial test coverage | ok | green at zero, RED above it: testing one clause does not verify the whole requirement |
+| One polarity, unexcused | ok | green at zero, RED above it: one test direction is missing without a recorded reason |
+| Partial test coverage | bad | green at zero, RED above it: testing one clause does not verify the whole requirement |
 | Declared gap or no test | bad | green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated |
 | Not applicable | neutral | no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim |
 | Met below Ze | neutral | no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze's own tests verify |
@@ -78,52 +78,52 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 22 |
-| Tests linked to requirements | 22 |
-| Recorded audit verdicts | 3 |
-| Fault test records | 22 |
+| Test tags | 25 |
+| Tests linked to requirements | 25 |
+| Recorded audit verdicts | 4 |
+| Fault test records | 25 |
 | Summary | `standards/rfc/short/rfc7871.md` |
 | Requirement table | `standards/rfc/requirements/rfc7871.md` |
 | RFC text | `standards/rfc/full/rfc7871.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Client Subnet in DNS Queries / EDNS0 ECS (RFC 7871): ze fills four of its roles. geodns is an Authoritative Nameserver that reads the incoming EDNS0 client-subnet ADDRESS for geo source-selection (a MAY) and constructs no ECS option; the dnsresolver plugin is a caching Forwarding Resolver, and so an Intermediate Nameserver, that neither sends nor relays ECS; the resolve/dns client is a Stub Resolver that sends no ECS. Two rows are single-polarity positive (emits no ECS option in a response to an ECS-less query 7.2.1-7, never refuses a 0-address-bit query 7.5-6). geodns tailors answers from ECS but does not echo the option, indicate support or set SCOPE (7.2.1-5, 12.1-4, 12.1-5) nor FORMERR-reject a malformed option (7.2.1-3, 7.2.1-4), which are gaps. The resolver-side rows that bind a resolver using the option (option preparation, the Forwarding Resolver rules, the Intermediate Nameserver echo of Section 7.2.2, response validation, network-scoped caching, transitivity and probing) are gaps: resolver-side ECS is wanted after the first release (owner ruling 2026-11-20), and ze's forwarder and stub send or relay no ECS option today (internal/plugins/dnsresolver/forward.go::upstreamQuery). The other resolver-side and DNSSEC-tailoring rows are gaps too
+Included in automatic checks: GeoDNS serves authoritative answers. In its ECS-aware modes, it uses the client subnet to select an answer, echoes the option with the reply's scope, and replies FORMERR to a malformed option. Queries without an ECS option receive replies without one. The LAN forwarding resolver and the router's stub resolver send and relay no ECS. Resolver-side ECS and DNSSEC-tailoring obligations remain gaps.
 
 ## Published support status
 
 **Area:** EDNS0 Client Subnet
 
-**Test verification:** 12 of 38 MUST proven
+**Test verification:** 11 of 38 MUST proven
 
-**Evidence:** unit 12
+**Evidence:** unit 11
 
-**Unmet:** RFC7871-11.1-2, RFC7871-11.3-4, RFC7871-12.1-3, RFC7871-6-1, RFC7871-6-2, RFC7871-7.1.1-2, RFC7871-7.1.1-3, RFC7871-7.1.1-4, RFC7871-7.1.1-7, RFC7871-7.1.2-2, RFC7871-7.1.2-3, RFC7871-7.1.2-5, RFC7871-7.1.3-1, RFC7871-7.1.3-2, RFC7871-7.1.3-3, RFC7871-7.2.2-5, RFC7871-7.2.2-6, RFC7871-7.3-3, RFC7871-7.3-6, RFC7871-7.3.1-1, RFC7871-7.3.1-3, RFC7871-7.3.1-4, RFC7871-7.3.2-1, RFC7871-7.3.2-4, RFC7871-7.5-1, RFC7871-9-1
+**Unmet:** RFC7871-11.1-2, RFC7871-11.2-1, RFC7871-11.3-4, RFC7871-12.1-3, RFC7871-6-1, RFC7871-6-2, RFC7871-7.1.1-2, RFC7871-7.1.1-3, RFC7871-7.1.1-4, RFC7871-7.1.1-7, RFC7871-7.1.2-2, RFC7871-7.1.2-3, RFC7871-7.1.2-5, RFC7871-7.1.3-1, RFC7871-7.1.3-2, RFC7871-7.1.3-3, RFC7871-7.2.2-5, RFC7871-7.2.2-6, RFC7871-7.3-3, RFC7871-7.3-6, RFC7871-7.3.1-1, RFC7871-7.3.1-3, RFC7871-7.3.1-4, RFC7871-7.3.2-1, RFC7871-7.3.2-4, RFC7871-7.5-1, RFC7871-9-1
 
 
 ## Coverage
 
 | Bucket | Count | What it counts |
 |---|---|---|
-| Positive and negative tests | 9 | one part of the mandatory requirements |
-| Annotated (including scoped evidence) | 28 | one part of the mandatory requirements |
-| Only a positive or negative test | 1 | one part of the mandatory requirements |
+| Positive and negative tests | 11 | one part of the mandatory requirements |
+| Annotated (including scoped evidence) | 27 | one part of the mandatory requirements |
+| Only a positive or negative test | 0 | one part of the mandatory requirements |
 | No test and no annotation | 0 | one part of the mandatory requirements |
-| Partial test coverage (subset of annotated; zero whole-requirement credit) | 0 | also counted in one of the groups above |
+| Partial test coverage (subset of annotated; zero whole-requirement credit) | 1 | also counted in one of the groups above |
 | Evidence that runs nightly only | 0 | also counted in one of the groups above |
 | Derived from other rows | 0 | excluded from the total: each summarizes the status of other requirements, which are already counted above |
 | **Mandatory requirements (MUST level)** | **38** | every mandatory requirement appears in exactly one group above |
 
-**Positive and negative tests (9):** [`RFC7871-7.2.1-2`](#rfc7871-7.2.1-2), [`RFC7871-7.2.1-3`](#rfc7871-7.2.1-3), [`RFC7871-7.2.1-4`](#rfc7871-7.2.1-4), [`RFC7871-7.2.1-5`](#rfc7871-7.2.1-5), [`RFC7871-7.2.1-8`](#rfc7871-7.2.1-8), [`RFC7871-7.2.1-12`](#rfc7871-7.2.1-12), [`RFC7871-7.3-4`](#rfc7871-7.3-4), [`RFC7871-12.1-4`](#rfc7871-12.1-4), [`RFC7871-12.1-5`](#rfc7871-12.1-5)
+**Positive and negative tests (11):** [`RFC7871-7.2.1-2`](#rfc7871-7.2.1-2), [`RFC7871-7.2.1-3`](#rfc7871-7.2.1-3), [`RFC7871-7.2.1-4`](#rfc7871-7.2.1-4), [`RFC7871-7.2.1-5`](#rfc7871-7.2.1-5), [`RFC7871-7.2.1-7`](#rfc7871-7.2.1-7), [`RFC7871-7.2.1-8`](#rfc7871-7.2.1-8), [`RFC7871-7.2.1-12`](#rfc7871-7.2.1-12), [`RFC7871-7.3-4`](#rfc7871-7.3-4), [`RFC7871-7.5-6`](#rfc7871-7.5-6), [`RFC7871-12.1-4`](#rfc7871-12.1-4), [`RFC7871-12.1-5`](#rfc7871-12.1-5)
 
-**Annotated (including scoped evidence) (28):** [`RFC7871-6-1`](#rfc7871-6-1), [`RFC7871-6-2`](#rfc7871-6-2), [`RFC7871-7.1.1-2`](#rfc7871-7.1.1-2), [`RFC7871-7.1.1-3`](#rfc7871-7.1.1-3), [`RFC7871-7.1.1-4`](#rfc7871-7.1.1-4), [`RFC7871-7.1.1-7`](#rfc7871-7.1.1-7), [`RFC7871-7.1.2-2`](#rfc7871-7.1.2-2), [`RFC7871-7.1.2-3`](#rfc7871-7.1.2-3), [`RFC7871-7.1.2-5`](#rfc7871-7.1.2-5), [`RFC7871-7.1.3-1`](#rfc7871-7.1.3-1), [`RFC7871-7.1.3-2`](#rfc7871-7.1.3-2), [`RFC7871-7.1.3-3`](#rfc7871-7.1.3-3), [`RFC7871-7.2.1-7`](#rfc7871-7.2.1-7), [`RFC7871-7.2.2-5`](#rfc7871-7.2.2-5), [`RFC7871-7.2.2-6`](#rfc7871-7.2.2-6), [`RFC7871-7.3-3`](#rfc7871-7.3-3), [`RFC7871-7.3-6`](#rfc7871-7.3-6), [`RFC7871-7.3.1-1`](#rfc7871-7.3.1-1), [`RFC7871-7.3.1-3`](#rfc7871-7.3.1-3), [`RFC7871-7.3.1-4`](#rfc7871-7.3.1-4), [`RFC7871-7.3.2-1`](#rfc7871-7.3.2-1), [`RFC7871-7.3.2-4`](#rfc7871-7.3.2-4), [`RFC7871-7.5-1`](#rfc7871-7.5-1), [`RFC7871-7.5-6`](#rfc7871-7.5-6), [`RFC7871-9-1`](#rfc7871-9-1), [`RFC7871-11.1-2`](#rfc7871-11.1-2), [`RFC7871-11.3-4`](#rfc7871-11.3-4), [`RFC7871-12.1-3`](#rfc7871-12.1-3)
+**Annotated (including scoped evidence) (27):** [`RFC7871-6-1`](#rfc7871-6-1), [`RFC7871-6-2`](#rfc7871-6-2), [`RFC7871-7.1.1-2`](#rfc7871-7.1.1-2), [`RFC7871-7.1.1-3`](#rfc7871-7.1.1-3), [`RFC7871-7.1.1-4`](#rfc7871-7.1.1-4), [`RFC7871-7.1.1-7`](#rfc7871-7.1.1-7), [`RFC7871-7.1.2-2`](#rfc7871-7.1.2-2), [`RFC7871-7.1.2-3`](#rfc7871-7.1.2-3), [`RFC7871-7.1.2-5`](#rfc7871-7.1.2-5), [`RFC7871-7.1.3-1`](#rfc7871-7.1.3-1), [`RFC7871-7.1.3-2`](#rfc7871-7.1.3-2), [`RFC7871-7.1.3-3`](#rfc7871-7.1.3-3), [`RFC7871-7.2.2-5`](#rfc7871-7.2.2-5), [`RFC7871-7.2.2-6`](#rfc7871-7.2.2-6), [`RFC7871-7.3-3`](#rfc7871-7.3-3), [`RFC7871-7.3-6`](#rfc7871-7.3-6), [`RFC7871-7.3.1-1`](#rfc7871-7.3.1-1), [`RFC7871-7.3.1-3`](#rfc7871-7.3.1-3), [`RFC7871-7.3.1-4`](#rfc7871-7.3.1-4), [`RFC7871-7.3.2-1`](#rfc7871-7.3.2-1), [`RFC7871-7.3.2-4`](#rfc7871-7.3.2-4), [`RFC7871-7.5-1`](#rfc7871-7.5-1), [`RFC7871-9-1`](#rfc7871-9-1), [`RFC7871-11.1-2`](#rfc7871-11.1-2), [`RFC7871-11.2-1`](#rfc7871-11.2-1), [`RFC7871-11.3-4`](#rfc7871-11.3-4), [`RFC7871-12.1-3`](#rfc7871-12.1-3)
 
-**Only a positive or negative test (1):** [`RFC7871-11.2-1`](#rfc7871-11.2-1)
+**Partial test coverage (subset of annotated; zero whole-requirement credit) (1):** [`RFC7871-11.2-1`](#rfc7871-11.2-1)
 
 ## Figures
 
-- **MUST bar**: Ze verified 12, Not built 26
-- **Overview bar**: Ze MUST verified 12, Not assessed 52, Not built 26
+- **MUST bar**: Ze verified 11, Not built 27
+- **Overview bar**: Ze MUST verified 11, Not assessed 52, Not built 27
 
 | Figure | Rows |
 |---|---|
@@ -132,13 +132,13 @@ Included in automatic checks: Client Subnet in DNS Queries / EDNS0 ECS (RFC 7871
 | Mandatory requirements complete | not complete |
 | MUST rows | 38 |
 | MUST rows kept (the MUST bar) | 38 |
-| Ze verified | 12 |
+| Ze verified | 11 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 26 |
+| Not built | 27 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -176,17 +176,17 @@ Source: [data/rfc/rfc7871.json](../../../data/rfc/rfc7871.json).
 | `RFC7871-7.1.3-1` | A Forwarding Resolver using this option MUST prepare it as described in Section 7.1.1, "Recursive Resolvers". (§7.1.3) | MUST | 7.1.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's dnsresolver plugin is a Forwarding Resolver that does not use this option: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
 | `RFC7871-7.1.3-2` | In particular, a Forwarding Resolver that implements this protocol MUST honor SOURCE PREFIX- LENGTH restrictions indicated in the incoming query from its client. (§7.1.3) | MUST | 7.1.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's dnsresolver plugin is a Forwarding Resolver that does not implement this protocol: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so it honors no incoming SOURCE PREFIX-LENGTH; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
 | `RFC7871-7.1.3-3` | If the Forwarding Resolver receives a REFUSED response when it sends a query that includes a non-zero ADDRESS, it MUST retry with no ADDRESS. (§7.1.3) | MUST | 7.1.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's dnsresolver plugin is a Forwarding Resolver, but internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so no query of it carries a non-zero ADDRESS that could draw this REFUSED; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
-| `RFC7871-7.2.1-2` | Such a server MUST NOT include an ECS option within replies to indicate lack of support for it. (§7.2.1) | MUST NOT | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_NoEchoWithoutECSOrInPacketMode`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L145). **negative:** `unit/verify` [`TestRFC7871_EchoTiedToEnabledSupport`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L25) |
-| `RFC7871-7.2.1-3` | A query with a wrongly formatted option (e.g., an unknown FAMILY) MUST be rejected (§7.2.1) | MUST | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L289). **negative:** `unit/verify` [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L307) |
-| `RFC7871-7.2.1-4` | A query with a wrongly formatted option (e.g., an unknown FAMILY) MUST be rejected and a FORMERR response MUST be returned to the sender (§7.2.1) | MUST | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L293). **positive:** `unit/verify` [`TestRFC7871_MalformedOptionOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L344). **negative:** `unit/verify` [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L300) |
-| `RFC7871-7.2.1-5` | An Authoritative Nameserver that implements this protocol and receives an ECS option MUST include an ECS option in its response to indicate that it SHOULD be cached accordingly, regardless of whether the client information was needed to formulate an answer. (§7.2.1) | MUST | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L117). **negative:** `unit/verify` [`TestRFC7871_NoEchoWithoutECSOrInPacketMode`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L138) |
-| `RFC7871-7.2.1-7` | (Note that the requirement in [RFC6891] to reserve space for the OPT record could mean that the Answer section of the response will be truncated and fall back to TCP indicated accordingly.) If an ECS option was not included in a query, one MUST NOT be included in the response even if the server is providing a Tailored Response -- presumably based on the address from which it received the query. (§7.2.1) | MUST NOT | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_NoECSQueryNoECSResponse`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_server_test.go#L72). **negative:** no negative test. **{single-polarity}:** geodns emits no ECS option in any response (internal/plugins/geodns/server.go:168), so the complementary state (an ECS option present when the query carried none) cannot be constructed; the positive case, an ECS-less query that still yields a tailored answer producing an ECS-less response, is pinned in internal/plugins/geodns/rfc7871_server_test.go |
-| `RFC7871-7.2.1-8` | FAMILY, SOURCE PREFIX-LENGTH, and ADDRESS in the response MUST match those in the query. (§7.2.1) | MUST | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L121). **negative:** `unit/verify` [`TestRFC7871_EchoMatchesOnlyTheThreeFields`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L55) |
-| `RFC7871-7.2.1-12` | Because it can't be guaranteed that queries for all longer prefix lengths would arrive before one that would be answered by the shorter prefix length, an Authoritative Nameserver MUST NOT overlap prefixes. (§7.2.1) | MUST NOT | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_ScopeOverlapsNoOtherPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L230). **negative:** `unit/verify` [`TestRFC7871_ScopeOverlapsNoOtherPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L238) |
+| `RFC7871-7.2.1-2` | Such a server MUST NOT include an ECS option within replies to indicate lack of support for it. (§7.2.1) | MUST NOT | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_NoEchoWithoutECSOrInPacketMode`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L146). **negative:** `unit/verify` [`TestRFC7871_EchoTiedToEnabledSupport`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L25) |
+| `RFC7871-7.2.1-3` | A query with a wrongly formatted option (e.g., an unknown FAMILY) MUST be rejected (§7.2.1) | MUST | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L290). **negative:** `unit/verify` [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L308) |
+| `RFC7871-7.2.1-4` | A query with a wrongly formatted option (e.g., an unknown FAMILY) MUST be rejected and a FORMERR response MUST be returned to the sender (§7.2.1) | MUST | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L294). **positive:** `unit/verify` [`TestRFC7871_MalformedOptionOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L345). **negative:** `unit/verify` [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L301) |
+| `RFC7871-7.2.1-5` | An Authoritative Nameserver that implements this protocol and receives an ECS option MUST include an ECS option in its response to indicate that it SHOULD be cached accordingly, regardless of whether the client information was needed to formulate an answer. (§7.2.1) | MUST | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L117). **negative:** `unit/verify` [`TestRFC7871_NoEchoWithoutECSOrInPacketMode`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L139) |
+| `RFC7871-7.2.1-7` | (Note that the requirement in [RFC6891] to reserve space for the OPT record could mean that the Answer section of the response will be truncated and fall back to TCP indicated accordingly.) If an ECS option was not included in a query, one MUST NOT be included in the response even if the server is providing a Tailored Response -- presumably based on the address from which it received the query. (§7.2.1) | MUST NOT | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_NoECSQueryNoECSResponse`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_server_test.go#L67). **negative:** `unit/verify` [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L118) |
+| `RFC7871-7.2.1-8` | FAMILY, SOURCE PREFIX-LENGTH, and ADDRESS in the response MUST match those in the query. (§7.2.1) | MUST | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L122). **negative:** `unit/verify` [`TestRFC7871_EchoMatchesOnlyTheThreeFields`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L55) |
+| `RFC7871-7.2.1-12` | Because it can't be guaranteed that queries for all longer prefix lengths would arrive before one that would be answered by the shorter prefix length, an Authoritative Nameserver MUST NOT overlap prefixes. (§7.2.1) | MUST NOT | 7.2.1 | **positive:** `unit/verify` [`TestRFC7871_ScopeOverlapsNoOtherPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L231). **negative:** `unit/verify` [`TestRFC7871_ScopeOverlapsNoOtherPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L239) |
 | `RFC7871-7.2.2-5` | Because a client that did not use an ECS option might not be able to understand it, the server MUST NOT provide one in its response. (§7.2.2) | MUST NOT | 7.2.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the obligation binds an Intermediate Nameserver that uses ECS, which ze's dnsresolver forwarder is (Section 4: "Any nameserver in between the Stub Resolver and the Authoritative Nameserver") once it uses the option; internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so it puts no ECS option in its own responses; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
 | `RFC7871-7.2.2-6` | If the client query did include the option, the server MUST include one in its response, especially as it could be talking to a Forwarding Resolver, which would need the information for its own caching. (§7.2.2) | MUST | 7.2.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the obligation binds an Intermediate Nameserver that uses ECS, which ze's dnsresolver forwarder is (Section 4: "Any nameserver in between the Stub Resolver and the Authoritative Nameserver") once it uses the option; internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so it puts no ECS option in its own responses; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
 | `RFC7871-7.3-3` | If FAMILY, SOURCE PREFIX-LENGTH, and SOURCE PREFIX-LENGTH bits of ADDRESS in the response don't match the non-zero fields in the corresponding query, the full response MUST be dropped, as described in Section 11. (§7.3) | MUST | 7.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the obligation binds a resolver that sent ECS, and ze's resolvers send none: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, and internal/component/resolve/dns/resolver.go::Resolver.queryServer adds no option to the EDNS0 OPT it sets, so they validate no ECS response; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
-| `RFC7871-7.3-4` | In a response to a query that specified only SOURCE PREFIX-LENGTH for privacy masking, the FAMILY and ADDRESS fields MUST contain the appropriate non-zero information that the Authoritative Nameserver used to generate the answer, so that it can be cached accordingly. (§7.3) | MUST | 7.3 | **positive:** `unit/verify` [`TestRFC7871_PrivacyMaskedQueryGetsTheFamilyUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L255). **negative:** `unit/verify` [`TestRFC7871_PrivacyMaskedQueryGetsTheFamilyUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L261) |
+| `RFC7871-7.3-4` | In a response to a query that specified only SOURCE PREFIX-LENGTH for privacy masking, the FAMILY and ADDRESS fields MUST contain the appropriate non-zero information that the Authoritative Nameserver used to generate the answer, so that it can be cached accordingly. (§7.3) | MUST | 7.3 | **positive:** `unit/verify` [`TestRFC7871_PrivacyMaskedQueryGetsTheFamilyUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L256). **negative:** `unit/verify` [`TestRFC7871_PrivacyMaskedQueryGetsTheFamilyUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L262) |
 | `RFC7871-7.3-6` | If a REFUSED response is received from an Authoritative Nameserver, an ECS-aware resolver MUST retry the query without ECS to distinguish the response from one where the Authoritative Nameserver is not responsible for the name, which is a common convention for the REFUSED status. (§7.3) | MUST | 7.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's forwarder and stub resolver are resolvers but not ECS-aware: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, and internal/component/resolve/dns/resolver.go::Resolver.queryServer adds no option to the EDNS0 OPT it sets; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
 | `RFC7871-7.3.1-1` | In the cache, all resource records in the Answer section MUST be tied to the network specified in the response. (§7.3.1) | MUST | 7.3.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's forwarder caches answers but sends no ECS option upstream (internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option), and internal/plugins/dnsresolver/cache.go::keyOf keys every cached entry by name, type and class only, so it ties nothing to a network; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
 | `RFC7871-7.3.1-3` | Any records from these sections MUST NOT be tied to a network. (§7.3.1) | MUST NOT | 7.3.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's forwarder caches answers but sends no ECS option upstream (upstreamQuery in internal/plugins/dnsresolver/forward.go), and the forwarder's cache keys entries by name, type and class only (cacheKey in internal/plugins/dnsresolver/cache.go), so it ties nothing to a network; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
@@ -194,14 +194,14 @@ Source: [data/rfc/rfc7871.json](../../../data/rfc/rfc7871.json).
 | `RFC7871-7.3.2-1` | Then, the appropriate RRset MUST be chosen based on the longest prefix matching. (§7.3.2) | MUST | 7.3.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's forwarder is an Intermediate Nameserver with a cache, but internal/plugins/dnsresolver/cache.go::keyOf keys every cached entry by name, type and class only and it sends no ECS option upstream (internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option), so it chooses no RRset by network; geodns's longest-prefix match runs over operator-configured source prefixes, not a cache; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
 | `RFC7871-7.3.2-4` | If no matching network is found, the Intermediate Nameserver MUST perform resolution as usual. (§7.3.2) | MUST | 7.3.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's forwarder is an Intermediate Nameserver with a cache, but internal/plugins/dnsresolver/cache.go::keyOf keys every cached entry by name, type and class only, so it has no network lookup to miss; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
 | `RFC7871-7.5-1` | Any Intermediate Nameserver that forwards ECS options received from its clients MUST fully implement the caching behavior described in Section 7.3. (§7.5) | MUST | 7.5 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's forwarder is an Intermediate Nameserver that forwards no client ECS option: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
-| `RFC7871-7.5-6` | Note again that a query MUST NOT be refused solely because it provides 0 address bits. (§7.5) | MUST NOT | 7.5 | **positive:** `unit/verify` [`TestRFC7871_ZeroAddressBitsNotRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_server_test.go#L108). **negative:** no negative test. **{single-polarity}:** geodns refuses only when disabled and never on ECS content (internal/plugins/geodns/server.go:236), so a query carrying 0 address bits is answered, not refused; the refuse-for-0-bits case is unreachable and internal/plugins/geodns/rfc7871_server_test.go pins the positive |
+| `RFC7871-7.5-6` | Note again that a query MUST NOT be refused solely because it provides 0 address bits. (§7.5) | MUST NOT | 7.5 | **positive:** `unit/verify` [`TestRFC7871ZeroPrefixClientAllowed`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc7871_resolver_test.go#L21). **negative:** `unit/verify` [`TestRFC7871ZeroPrefixClientRefusedByACL`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc7871_resolver_test.go#L41) |
 | `RFC7871-9-1` | Most DNSSEC records SHOULD be scoped at /0, except for the RRSIG records, which MUST be tied to the RRset that they sign in a Tailored Response. (§9) | MUST | 9 | **positive:** no positive test. **negative:** no negative test. **{gap}:** geodns uses ECS but signs nothing and returns no SCOPE-scoped Tailored Response (internal/plugins/geodns/server.go holds no RRSIG producer), and the forwarder clears DO upstream and tailors nothing, so no RRSIG is tied to a scope; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
 | `RFC7871-11.1-2` | As described in previous sections, this option will be forwarded across all the Recursive Resolvers supporting ECS, which MUST NOT modify it to include the network address of the client. (§11.1) | MUST NOT | 11.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's forwarder forwards no ECS option (ze's caching forwarder builds each upstream query from the question alone, with an OPT that carries no option (upstreamQuery in internal/plugins/dnsresolver/forward.go)), so it modifies none; so the prohibition holds by construction, but no test carries this id |
-| `RFC7871-11.2-1` | To counter this, the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. Intermediate Nameservers processing a response MUST verify that these match (§11.2) | MUST | 11.2 | **positive:** `unit/verify` [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L122). **negative:** no negative test |
+| `RFC7871-11.2-1` | To counter this, the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. Intermediate Nameservers processing a response MUST verify that these match (§11.2) | MUST | 11.2 | **positive:** `unit/verify` [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L123). **negative:** `unit/verify` [`TestRFC7871_EchoMatchesOnlyTheThreeFields`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L59). **{partial}:** tested "the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query."; gap "Intermediate Nameservers processing a response MUST verify that these match"; internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT without ECS, so the forwarder performs no ECS response verification. This is owed with post-release resolver-side ECS.. **Partial test coverage:** Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Tested: the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. The authoritative tests check these values in decoded replies for distinct IPv4 and IPv6 queries and check that SCOPE comes from the response even though the other three fields match. Gap: Intermediate Nameservers processing a response MUST verify that these match. internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT with no ECS option, so the forwarding resolver performs no corresponding ECS response verification. |
 | `RFC7871-11.3-4` | o Recursive Resolvers MUST NOT send an ECS option with SOURCE PREFIX-LENGTH providing more bits in ADDRESS than they are willing to cache responses for. (§11.3) | MUST NOT | 11.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the obligation binds a resolver sending ECS, and ze's forwarder, which prepares queries as Section 7.1.3 describes, sends no ECS option (ze's caching forwarder builds each upstream query from the question alone, with an OPT that carries no option (upstreamQuery in internal/plugins/dnsresolver/forward.go)); so the prohibition holds by construction, but no test carries this id |
 | `RFC7871-12.1-3` | Probing, if implemented, MUST be repeated periodically, e.g., daily. (§12.1) | MUST | 12.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's resolvers implement no ECS support-probing of authoritative servers: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
-| `RFC7871-12.1-4` | Likewise, an Authoritative Nameserver that uses ECS information for one of its zones MUST indicate support for the option in all of its responses to ECS queries. (§12.1) | MUST | 12.1 | **positive:** `unit/verify` [`TestRFC7871_EveryReplyToAnECSQueryCarriesTheOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L172). **negative:** `unit/verify` [`TestRFC7871_EveryReplyToAnECSQueryCarriesTheOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L178) |
-| `RFC7871-12.1-5` | If the option is supported but not actually used for generating a response, its SCOPE PREFIX- LENGTH MUST be set to 0. (§12.1) | MUST | 12.1 | **positive:** `unit/verify` [`TestRFC7871_ScopeZeroWhenTheOptionIsUnused`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L199). **negative:** `unit/verify` [`TestRFC7871_ScopeZeroWhenTheOptionIsUnused`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L205) |
+| `RFC7871-12.1-4` | Likewise, an Authoritative Nameserver that uses ECS information for one of its zones MUST indicate support for the option in all of its responses to ECS queries. (§12.1) | MUST | 12.1 | **positive:** `unit/verify` [`TestRFC7871_EveryReplyToAnECSQueryCarriesTheOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L173). **negative:** `unit/verify` [`TestRFC7871_EveryReplyToAnECSQueryCarriesTheOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L179) |
+| `RFC7871-12.1-5` | If the option is supported but not actually used for generating a response, its SCOPE PREFIX- LENGTH MUST be set to 0. (§12.1) | MUST | 12.1 | **positive:** `unit/verify` [`TestRFC7871_ScopeZeroWhenTheOptionIsUnused`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L200). **negative:** `unit/verify` [`TestRFC7871_ScopeZeroWhenTheOptionIsUnused`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L206) |
 | `RFC7871-6-3` | A server receiving an ECS option that uses either too few or too many ADDRESS octets, or that has non-zero ADDRESS bits set beyond SOURCE PREFIX-LENGTH, SHOULD return FORMERR to reject the packet, as a signal to the software developer making the request to fix their implementation. (§6) | SHOULD | 6 | **positive:** no positive test. **negative:** no negative test |
 | `RFC7871-7.1.1-1` | For privacy reasons, and because the whole IP address is rarely required to determine a tailored response, this length SHOULD be shorter than the full address, as described in Section 11. (§7.1.1) | SHOULD | 7.1.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC7871-7.1.1-6` | If the Recursive Resolver will not forward FAMILY and ADDRESS data from the incoming ECS option, it SHOULD return a REFUSED response. (§7.1.1) | SHOULD | 7.1.1 | **positive:** no positive test. **negative:** no negative test |
@@ -283,6 +283,7 @@ Source: [data/rfc/rfc7871.json](../../../data/rfc/rfc7871.json).
 | [`RFC7871-7.5-1`](#rfc7871-7.5-1) Any Intermediate Nameserver that forwards ECS options received from its clients MUST fully implement the caching behavior described in Section 7.3. (§7.5) | {gap}, no test | ze's forwarder is an Intermediate Nameserver that forwards no client ECS option: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
 | [`RFC7871-9-1`](#rfc7871-9-1) Most DNSSEC records SHOULD be scoped at /0, except for the RRSIG records, which MUST be tied to the RRset that they sign in a Tailored Response. (§9) | {gap}, no test | geodns uses ECS but signs nothing and returns no SCOPE-scoped Tailored Response (internal/plugins/geodns/server.go holds no RRSIG producer), and the forwarder clears DO upstream and tailors nothing, so no RRSIG is tied to a scope; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
 | [`RFC7871-11.1-2`](#rfc7871-11.1-2) As described in previous sections, this option will be forwarded across all the Recursive Resolvers supporting ECS, which MUST NOT modify it to include the network address of the client. (§11.1) | {gap}, no test | ze's forwarder forwards no ECS option (ze's caching forwarder builds each upstream query from the question alone, with an OPT that carries no option (upstreamQuery in internal/plugins/dnsresolver/forward.go)), so it modifies none; so the prohibition holds by construction, but no test carries this id |
+| [`RFC7871-11.2-1`](#rfc7871-11.2-1) To counter this, the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. Intermediate Nameservers processing a response MUST verify that these match (§11.2) | {partial}, Partial test coverage | tested "the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query."; gap "Intermediate Nameservers processing a response MUST verify that these match"; internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT without ECS, so the forwarder performs no ECS response verification. This is owed with post-release resolver-side ECS. |
 | [`RFC7871-11.3-4`](#rfc7871-11.3-4) o Recursive Resolvers MUST NOT send an ECS option with SOURCE PREFIX-LENGTH providing more bits in ADDRESS than they are willing to cache responses for. (§11.3) | {gap}, no test | the obligation binds a resolver sending ECS, and ze's forwarder, which prepares queries as Section 7.1.3 describes, sends no ECS option (ze's caching forwarder builds each upstream query from the question alone, with an OPT that carries no option (upstreamQuery in internal/plugins/dnsresolver/forward.go)); so the prohibition holds by construction, but no test carries this id |
 | [`RFC7871-12.1-3`](#rfc7871-12.1-3) Probing, if implemented, MUST be repeated periodically, e.g., daily. (§12.1) | {gap}, no test | ze's resolvers implement no ECS support-probing of authoritative servers: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test |
 
@@ -395,7 +396,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC7871_EchoTiedToEnabledSupport`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L25) | unit/verify | mutant, verified |
-| positive | [`TestRFC7871_NoEchoWithoutECSOrInPacketMode`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L145) | unit/verify | mutant, verified |
+| positive | [`TestRFC7871_NoEchoWithoutECSOrInPacketMode`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L146) | unit/verify | mutant, verified |
 
 ### [`RFC7871-7.2.1-3`](#rfc7871-7.2.1-3)
 
@@ -405,8 +406,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L307) | unit/verify | mutant, verified |
-| positive | [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L289) | unit/verify | mutant, verified |
+| negative | [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L308) | unit/verify | mutant, verified |
+| positive | [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L290) | unit/verify | mutant, verified |
 
 ### [`RFC7871-7.2.1-4`](#rfc7871-7.2.1-4)
 
@@ -416,9 +417,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L300) | unit/verify | mutant, verified |
-| positive | [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L293) | unit/verify | mutant, verified |
-| positive | [`TestRFC7871_MalformedOptionOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L344) | unit/verify | mutant, verified |
+| negative | [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L301) | unit/verify | mutant, verified |
+| positive | [`TestRFC7871_MalformedOptionDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L294) | unit/verify | mutant, verified |
+| positive | [`TestRFC7871_MalformedOptionOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L345) | unit/verify | mutant, verified |
 
 ### [`RFC7871-7.2.1-5`](#rfc7871-7.2.1-5)
 
@@ -428,18 +429,19 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7871_NoEchoWithoutECSOrInPacketMode`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L138) | unit/verify | mutant, verified |
+| negative | [`TestRFC7871_NoEchoWithoutECSOrInPacketMode`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L139) | unit/verify | mutant, verified |
 | positive | [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L117) | unit/verify | mutant, verified |
 
 ### [`RFC7871-7.2.1-7`](#rfc7871-7.2.1-7)
 
 (Note that the requirement in [RFC6891] to reserve space for the OPT record could mean that the Answer section of the response will be truncated and fall back to TCP indicated accordingly.) If an ECS option was not included in a query, one MUST NOT be included in the response even if the server is providing a Tailored Response -- presumably based on the address from which it received the query. (§7.2.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-30: the unit changed only by dropping the retired RFC7871-7.2.2-1 tag and its duplicate assertion; the 7.2.1-7 assertion is unchanged. TestRFC7871_NoECSQueryNoECSResponse sends an ECS-less query whose packet source selects a tailored A (asserted 10.0.0.5), then asserts the response carries no EDNS0_SUBNET option; adding an ECS option to any geodns response turns it red. Negative polarity is unconstructible (geodns emits no ECS), as the single-polarity marker states.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC7871_NoECSQueryNoECSResponse checks that an ECS-less query still gets its packet-source tailored A and carries no EDNS0_SUBNET. TestRFC7871_ECSQueryEchoesOption varies the guard condition with valid IPv4 and IPv6 ECS queries and checks that the replies carry ECS, so blanket omission cannot pass the pair.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7871_NoECSQueryNoECSResponse`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_server_test.go#L72) | unit/verify | mutant, verified |
+| negative | [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L118) | unit/verify | mutant, verified |
+| positive | [`TestRFC7871_NoECSQueryNoECSResponse`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_server_test.go#L67) | unit/verify | mutant, verified |
 
 ### [`RFC7871-7.2.1-8`](#rfc7871-7.2.1-8)
 
@@ -450,7 +452,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC7871_EchoMatchesOnlyTheThreeFields`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L55) | unit/verify | mutant, verified |
-| positive | [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L121) | unit/verify | mutant, verified |
+| positive | [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L122) | unit/verify | mutant, verified |
 
 ### [`RFC7871-7.2.1-12`](#rfc7871-7.2.1-12)
 
@@ -460,8 +462,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7871_ScopeOverlapsNoOtherPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L238) | unit/verify | mutant, verified |
-| positive | [`TestRFC7871_ScopeOverlapsNoOtherPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L230) | unit/verify | mutant, verified |
+| negative | [`TestRFC7871_ScopeOverlapsNoOtherPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L239) | unit/verify | mutant, verified |
+| positive | [`TestRFC7871_ScopeOverlapsNoOtherPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L231) | unit/verify | mutant, verified |
 
 ### [`RFC7871-7.2.2-5`](#rfc7871-7.2.2-5)
 
@@ -495,8 +497,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7871_PrivacyMaskedQueryGetsTheFamilyUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L261) | unit/verify | mutant, verified |
-| positive | [`TestRFC7871_PrivacyMaskedQueryGetsTheFamilyUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L255) | unit/verify | mutant, verified |
+| negative | [`TestRFC7871_PrivacyMaskedQueryGetsTheFamilyUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L262) | unit/verify | mutant, verified |
+| positive | [`TestRFC7871_PrivacyMaskedQueryGetsTheFamilyUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L256) | unit/verify | mutant, verified |
 
 ### [`RFC7871-7.3-6`](#rfc7871-7.3-6)
 
@@ -558,11 +560,12 @@ No test carries RFC7871-7.5-1, so there is no linked test.
 
 Note again that a query MUST NOT be refused solely because it provides 0 address bits. (§7.5)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC7871_ZeroAddressBitsNotRefused sends an ECS option with SOURCE PREFIX-LENGTH 0 and empty ADDRESS, and asserts Rcode is not REFUSED and the packet-source answer 10.0.0.5 is returned; a refusal on 0 address bits turns it red. Refuse-for-0-bits negative is unconstructible (geodns refuses only when disabled).
+Audit verdict: enforced (the tests do what the requirement demands), fresh. The tests drive the LAN forwarder's recursive handler with the same valid IPv4 zero-prefix ECS query. The admitted source reaches the upstream once and receives its A record with NOERROR. The source outside allow-from receives REFUSED with no answer or upstream query, and the ACL refusal counter advances. The independent ACL condition supplies the permitted refusal contrast.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7871_ZeroAddressBitsNotRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_server_test.go#L108) | unit/verify | mutant, verified |
+| negative | [`TestRFC7871ZeroPrefixClientRefusedByACL`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc7871_resolver_test.go#L41) | unit/verify | mutant, verified |
+| positive | [`TestRFC7871ZeroPrefixClientAllowed`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc7871_resolver_test.go#L21) | unit/verify | mutant, verified |
 
 ### [`RFC7871-9-1`](#rfc7871-9-1)
 
@@ -584,11 +587,14 @@ No test carries RFC7871-11.1-2, so there is no linked test.
 
 To counter this, the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. Intermediate Nameservers processing a response MUST verify that these match (§11.2)
 
-Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+Records cover only part of this requirement: tested "the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query."; gap "Intermediate Nameservers processing a response MUST verify that these match"; internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT without ECS, so the forwarder performs no ECS response verification. This is owed with post-release resolver-side ECS.; they do not verify the whole requirement.
+
+Audit verdict: partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Tested: the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. The authoritative tests check these values in decoded replies for distinct IPv4 and IPv6 queries and check that SCOPE comes from the response even though the other three fields match. Gap: Intermediate Nameservers processing a response MUST verify that these match. internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT with no ECS option, so the forwarding resolver performs no corresponding ECS response verification.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L122) | unit/verify | mutant, verified |
+| negative | [`TestRFC7871_EchoMatchesOnlyTheThreeFields`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L59) | unit/verify | mutant, verified |
+| positive | [`TestRFC7871_ECSQueryEchoesOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L123) | unit/verify | mutant, verified |
 
 ### [`RFC7871-11.3-4`](#rfc7871-11.3-4)
 
@@ -614,8 +620,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7871_EveryReplyToAnECSQueryCarriesTheOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L178) | unit/verify | mutant, verified |
-| positive | [`TestRFC7871_EveryReplyToAnECSQueryCarriesTheOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L172) | unit/verify | mutant, verified |
+| negative | [`TestRFC7871_EveryReplyToAnECSQueryCarriesTheOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L179) | unit/verify | mutant, verified |
+| positive | [`TestRFC7871_EveryReplyToAnECSQueryCarriesTheOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L173) | unit/verify | mutant, verified |
 
 ### [`RFC7871-12.1-5`](#rfc7871-12.1-5)
 
@@ -625,8 +631,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7871_ScopeZeroWhenTheOptionIsUnused`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L205) | unit/verify | mutant, verified |
-| positive | [`TestRFC7871_ScopeZeroWhenTheOptionIsUnused`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L199) | unit/verify | mutant, verified |
+| negative | [`TestRFC7871_ScopeZeroWhenTheOptionIsUnused`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L206) | unit/verify | mutant, verified |
+| positive | [`TestRFC7871_ScopeZeroWhenTheOptionIsUnused`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L200) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -21,7 +21,7 @@ Reboot into the already\-staged firmware\.
 - Command pipes: none
 - Pipe aliases: none
 
-No download happens\. Use this after \'update system firmware download\' when you are ready to activate the new version\.
+Activates an already\-staged version on direct or appliance installs without downloading\. Package\-managed DEB\, RPM\, and Homebrew installs keep package\-manager ownership\, refuse in\-place restart mutations\, and return the host package\-manager upgrade command\.
 
 ## Arguments
 

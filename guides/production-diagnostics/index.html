@@ -242,13 +242,13 @@ unavailable, the start command reports why it could not start the capture.</p>
 show capture interface eth0 tcp port 179 duration 10s format pcap
 </code></pre>
 <h3 id="3-bgp-routes-not-received">3. BGP Routes Not Received</h3>
-<pre><code>show bgp peer &lt;selector&gt; detail
+<pre><code>show bgp peer | limit peer &lt;selector&gt; | extensive
 show capture raw action start protocol bgp
 show capture raw action dump protocol bgp format json
 </code></pre>
 <p>Check UPDATE messages in the capture for the expected NLRI.</p>
 <h3 id="4-bgp-routes-not-advertised">4. BGP Routes Not Advertised</h3>
-<pre><code>show bgp peer &lt;selector&gt; detail
+<pre><code>show bgp peer | limit peer &lt;selector&gt; | extensive
 </code></pre>
 <p>Check advertised route counts, filter configuration, and export policy.</p>
 <h3 id="5-high-cpu-usage">5. High CPU Usage</h3>
@@ -338,7 +338,7 @@ show dns cache list
 shows all cached entries with remaining TTL, useful for spotting stale or
 unexpectedly short-lived records.</p>
 <p><strong>Inspect a specific cached name:</strong></p>
-<pre><code>show dns cache record &lt;hostname&gt;
+<pre><code>show dns cache record | limit name &lt;hostname&gt;
 </code></pre>
 <p><strong>Flush and start fresh:</strong></p>
 <pre><code>clear dns cache all
@@ -397,7 +397,7 @@ show system goroutines summary
 show errors
 </code></pre>
 <h3 id="17-telemetry-metrics-gaps">17. Telemetry / Metrics Gaps</h3>
-<pre><code>show metrics name ze_peer_state
+<pre><code>show metrics | limit name ze_peer_state
 show system sockets
 show system profile cpu duration 5s
 </code></pre>
@@ -515,7 +515,7 @@ The destination and router live in an isolated Linux network-namespace lab. Ze s
 </table>
 <p>Unavailable sections return <code>available: false</code> with a reason instead of failing the call. Capped lists return <code>total-count</code> and <code>truncated</code> so callers know when older entries were omitted.</p>
 <h2 id="flight-recorder">Flight Recorder</h2>
-<p>Ze runs Go's execution trace flight recorder continuously with a 10-second, 4 MiB rolling window and a 4-snapshot ring buffer. Automatic captures run under a 30-second cooldown when Ze detects recovered task panics, slow plugin deliveries, hung command handlers, or watchdog stalls.</p>
+<p>By default, Ze runs Go's execution trace flight recorder with a 10-second, 4 MiB rolling window and a 4-snapshot ring buffer. Disable it with <code>environment { flight-recorder false; }</code> (or <code>ze.flight-recorder=false</code>, default <code>true</code>) when you want to avoid runtime execution-trace overhead. Automatic captures run under a 30-second cooldown when Ze detects recovered task panics, slow plugin deliveries, hung command handlers, or watchdog stalls.</p>
 <pre><code>show system trace
 show system trace id &lt;id&gt;
 request system trace snapshot
@@ -585,7 +585,7 @@ ze request support archive --module config,routes,log-ring,watchdog
 ze request support archive --exclude crashes
 ze request support archive --since 1h
 </code></pre>
-<p>When run locally, the command writes the archive to disk and reports <code>archive-path</code>. When run over a remote surface (SSH, MCP, REST, or gRPC), the daemon stores the archive in its database and returns <code>archive-key</code>. Retrieve the stored archive with <code>show data cat &lt;key&gt;</code>.</p>
+<p>When run locally, the command writes the archive to disk and reports <code>archive-path</code>. When run over a remote surface (SSH, MCP, REST, or gRPC), the daemon stores the archive in its database and returns <code>archive-key</code>. Retrieve the stored archive with <code>show data cat | limit key &lt;key&gt;</code>.</p>
 <h2 id="profiling-workflow">Profiling Workflow</h2>
 <p><code>show system profile</code> supports six profile types: <code>cpu</code>, <code>heap</code>, <code>goroutine</code>, <code>allocs</code>, <code>mutex</code>, and <code>block</code>. Append <code>| summary</code> to any profile command to return top functions directly as JSON. You do not need to decode base64 pprof output.</p>
 <h3 id="cpu-profile">CPU Profile</h3>
@@ -662,7 +662,7 @@ show system platform | json
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 19:29 UTC</span>
                 </div>
             </div>
         </footer>

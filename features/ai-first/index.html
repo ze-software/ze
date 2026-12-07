@@ -147,8 +147,8 @@ event code, so <code>ze show diagnostic &lt;code&gt;</code> describes it and <co
 reports the event under it.</p>
 <h2 id="bundled-skills">Bundled Skills</h2>
 <pre><code>ze show skills
-ze show skill ze-diagnostics
-ze show skill ze --full
+ze cli -c "show skill | limit name ze-diagnostics"
+ze cli -c "show skill full | limit name ze"
 </code></pre>
 <p>The installed binary serves the workflow guides embedded when it was built.
 They cover diagnostics, config, commands and agent edit loops, so an agent can
@@ -156,7 +156,7 @@ load the guide relevant to its task without fetching a separate version.
 Embedding fixes which text the binary serves. It does not check that every
 example describes the implemented behavior.</p>
 <p>Over the daemon (MCP, REST, gRPC, SSH, web) the expanded form is the model's
-flag leaf <code>full</code>, as in <code>show skill ze full</code>; the local <code>--full</code> means the same.</p>
+flag leaf <code>full</code>, as in <code>show skill full | limit name ze</code>; the local <code>--full</code> means the same.</p>
 <h3 id="setting-an-agent-up">Setting an agent up</h3>
 <p>These commands set an AI coding agent up to use Ze. For the step-by-step
 how-to, with the command's output and the Codex trust step, see
@@ -175,7 +175,7 @@ read. A harness is found when its configuration directory exists
 yet; with no harness found and none named, the shared stub is written. The
 stub's frontmatter is the <code>ze</code> guide's name and description, its first line
 after that is Ze's marker, and its body tells the agent to run
-<code>ze show skill ze</code>, so the guide always matches the installed binary.</p>
+<code>ze cli -c 'show skill | limit name ze'</code>, so the guide always matches the installed binary.</p>
 <p>Ze owns a stub only by that marker line. A second run leaves a current stub
 untouched (<code>unchanged</code>) and rewrites one an older ze wrote (<code>updated</code>); a
 <code>SKILL.md</code> without the marker is left as it is (<code>foreign</code>), with the command
@@ -238,12 +238,12 @@ read and write nothing on the daemon's host. They answer the files an agent
 on another machine places or removes in its own home: per harness, the
 default path relative to the home directory, the state <code>not-inspected</code> and,
 for create and show, the stub to write. That stub tells the agent to ask the
-Ze system it is connected to for <code>show skill ze</code> over the connection it
+Ze system it is connected to for <code>show skill | limit name ze</code> over the connection it
 already uses, and names no local <code>ze</code> command.</p>
 <h3 id="session-context">Session context</h3>
 <p><code>ze show agent context</code> prints the Ze version, whether the daemon answered a
 dial bounded to one second, the config directory, and a pointer to
-<code>ze show skill ze</code>, and it always exits 0. It is the command the session-start
+<code>ze cli -c 'show skill | limit name ze'</code>, and it always exits 0. It is the command the session-start
 hook <code>ze create agent skill</code> installs runs. Through the daemon it answers the version and
 that the caller reached the daemon, with no directory.</p>
 <h2 id="development-time-discovery">Development-Time Discovery</h2>
@@ -353,7 +353,7 @@ references, automation, authorization, audit, and diagnostics.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

@@ -80,7 +80,7 @@ routing table:</p>
 <pre><code>static {
     table default {
         route 0.0.0.0/0 {
-            next { hop 10.0.0.1 { } }
+            next hop 10.0.0.1
         }
     }
 }
@@ -97,7 +97,7 @@ reference them in <code>static</code>:</p>
 static {
     table lns {
         route 0.0.0.0/0 {
-            next { interface tun100 { } }
+            next interface tun100
         }
     }
 }
@@ -120,11 +120,30 @@ the interface itself:</p>
 <pre><code>static {
     table default {
         route 0.0.0.0/0 {
-            next { interface pppoe0 { } }
+            next interface pppoe0
         }
     }
 }
 </code></pre>
+<p>This short form is what you type, and it is what the editor's <code>show</code>, <code>show config</code> and the web config view display for a route through one interface.
+<code>ze config fmt</code>, <code>show | compare</code>, the editor's change view and a saved file
+in the hierarchical form never use the short form. They print the full block form:</p>
+<pre><code>static {
+    table default {
+        route 0.0.0.0/0 {
+            next {
+                interface {
+                    pppoe0
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>Both forms read back to the same route, so you can type either one. The same
+holds for <code>next hop 192.0.2.1</code>, which the full block form writes as a <code>hop 192.0.2.1</code> block inside <code>next</code>. A value after the interface name is its
+weight, so <code>next interface pppoe0 3</code> is the one interface with weight 3. Two
+interfaces print as one <code>interface</code> block with one row each, <code>interface { pppoe0 3; pppoe1 1; }</code>, on the screen and in the file.</p>
 <p>When the interface is a <code>pppoe-client</code> the configuration declares, the route
 waits for the session rather than failing. It is committed while the session is
 down (at boot, before the access concentrator answers, or in the same commit
@@ -155,7 +174,7 @@ peer address). Weight is supported for ECMP:</p>
         route 0.0.0.0/0 {
             next {
                 hop 10.0.0.1 { weight 3; }
-                interface pppoe0 { weight 1; }
+                interface pppoe0 1
             }
         }
     }
@@ -171,9 +190,9 @@ again. The route is never withdrawn while one member is active.</p>
     table default {
         route 10.0.0.0/8 {
             next {
-                hop 192.168.1.1 { }
-                hop 192.168.1.2 { }
-                hop 192.168.1.3 { }
+                hop 192.168.1.1
+                hop 192.168.1.2
+                hop 192.168.1.3
             }
         }
     }
@@ -258,7 +277,7 @@ outgoing interface:</p>
 <pre><code>static {
     table default {
         route 2001:db8::/32 {
-            next { hop 2001:db8::1 { } }
+            next hop 2001:db8::1
         }
         route 2001:db8:1::/48 {
             next {
@@ -277,7 +296,7 @@ outgoing interface:</p>
             description "internal networks"
             metric 100
             tag 42
-            next { hop 10.0.0.1 { } }
+            next hop 10.0.0.1
         }
     }
 }
@@ -289,15 +308,15 @@ outgoing interface:</p>
 </ul>
 <p>The tag is not programmed to the kernel, because Linux has no route tag
 attribute. It travels with the route into redistribution, where it does two
-things. A <code>redistribute { destination &lt;proto&gt; { import static { filters [ T ]; final accept; } } }</code> rule whose <code>policy { match T { tag [ N ]; } }</code> instance
-reads the tag imports only the routes carrying <code>N</code>. And when the route reaches OSPF, Ze
+things. A <code>redistribute { destination &lt;proto&gt; { import static { filters [ T ]; final deny; } } }</code> rule whose <code>policy { statement T { rule allow-tag { when { tag [ N ]; } action accept; } } }</code>
+statement reads the tag imports only the routes carrying <code>N</code>. And when the route reaches OSPF, Ze
 writes the tag into the External Route Tag of the AS-external LSA (RFC 2328
-Appendix A.4.5), unless a <code>modify</code> instance on the <code>ospf filter export</code> chain
-sets another tag with <code>set tag</code>.
+Appendix A.4.5), unless a <code>statement</code> rule on the <code>ospf filter export</code> chain
+sets another tag with <code>set { tag ...; }</code>.
 <a href="../ospf/">OSPF redistribution</a> shows the chain.</p>
 <p>The tag also rides on the path the route installs in the Loc-RIB, so a
-<code>static filter import</code> or <code>rib filter import</code> chain can match it: a <code>match</code>
-instance with <code>action reject; tag [ 4242 ];</code> hides every static route tagged
+<code>static filter import</code> or <code>rib filter import</code> chain can match it: a <code>statement</code>
+rule with <code>when { tag [ 4242 ]; } action deny;</code> hides every static route tagged
 4242 and leaves the others selected. A route with no <code>tag</code> leaf carries no
 tag, so it never meets a <code>tag</code> condition; <code>tag 0</code> is a real tag.
 <a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md" target="_blank" rel="noopener">Route Policy at the Loc-RIB</a> covers the chains.</p>
@@ -360,7 +379,7 @@ alone:</p>
     table default {
         route 10.0.0.0/8 {
             distance 3
-            next { hop 192.0.2.1 { } }
+            next hop 192.0.2.1
         }
     }
 }
@@ -430,7 +449,7 @@ import it into BGP or OSPF, and the more specific routes keep forwarding.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

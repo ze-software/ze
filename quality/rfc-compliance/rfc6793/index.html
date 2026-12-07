@@ -924,7 +924,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc6793-4.1-7"><code>RFC6793-4.1-7</code></a></h3>
 <p>A NEW BGP speaker that receives the AS4_PATH attribute or the AS4_AGGREGATOR attribute in an UPDATE message from another NEW BGP speaker MUST discard the path attribute and continue processing the UPDATE message. (Section 4.1, Section 6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/rfc6793-no-as4path-from-new-speaker.ci moved. Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc6793): &#34;A NEW BGP speaker that receives the AS4_PATH attribute or the AS4_AGGREGATOR attribute in an UPDATE message from another NEW BGP speaker MUST discard the path attribute and continue processing the UPDATE message.&#34; The only edit to test/plugin/rfc6793-no-as4path-from-new-speaker.ci since the last judgement is f8f7628bdf, which adds a bgp-level filter { import { final accept; } export { final accept; } } with no filter refs, because RFC 8212 Section 3 now makes an EBGP direction with no explicit policy reject. No expect, reject, input or requirement-tag line changed. policy.ConcatChains keeps every peer-level ref and takes the final from the most specific configured level, so a peer-level chain still decides where one exists. An accepting final with no refs neither refuses nor rewrites a route: a withheld, stripped or discarded outcome the file asserts can still come only from the producer under test, and a delivered outcome is the eligibility the test was written under before RFC 8212; without the block the positives would fail for the wrong reason. What the unit proves is unchanged. Verdict unchanged: enforced. Earlier judgements are in this file&#39;s git history.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-06 against RFC 6793 Section 4.1 (&#34;A NEW BGP speaker that receives the AS4_PATH attribute or the AS4_AGGREGATOR attribute in an UPDATE message from another NEW BGP speaker MUST discard the path attribute and continue processing the UPDATE message.&#34;). Commit 065e6e2d16 migrated test/plugin/rfc6793-no-as4path-from-new-speaker.ci from plugin/attach syntax to bus { endpoint ... } without changing the NEW-speaker peer configuration, the sent UPDATE hex carrying AS4_PATH with differing tail 4200000000, or the exact expected receiver UPDATE hex (24 attribute octets, original AS_PATH ending in 4200000123, no AS4_PATH). Commit 77c8838f90 only repointed header comments in internal/core/bgp/attribute/rfc6793_reconcile_test.go; both tagged unit tests (TestRFC6793NewSpeakerAS4AttributesAreDiscarded and TestRFC6793ReceivedAS4PathAcceptedAlongsideASPath) are byte-identical.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1762,7 +1762,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

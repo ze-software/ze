@@ -58,7 +58,7 @@
 <li><a href="#5-publish-it-safely">5. Publish it safely</a></li>
 <li><a href="#6-operations">6. Operations</a></li>
 </ol></details></nav><div class="doc-body">
-<p>The service is read-only, and open by default because a looking glass is a public surface. Put it on an address where that is acceptable, or publish it through a reverse proxy that provides the access control you need. To gate it yourself, set <code>environment looking-glass token &lt;secret&gt;</code>: every <code>/api/</code> and <code>/lg/</code> route then needs <code>Authorization: Bearer &lt;secret&gt;</code>, and a request without it gets <code>401</code>.</p>
+<p>The service is read-only and requires an explicit <code>auth-mode</code> whenever it is enabled — there is no default. Use <code>auth-mode open</code> for a public looking glass (on an address where public access is acceptable, or behind a reverse proxy). To gate it with a shared secret, set <code>auth-mode secret</code> and <code>environment looking-glass secret &lt;secret&gt;</code> (every <code>/api/</code>, <code>/lg/</code>, and <code>/.well-known/looking-glass/</code> route then needs <code>Authorization: Bearer &lt;secret&gt;</code>). To require per-user AAA login (browser login form + <code>ze-lg-session</code> cookie, HTTP Basic Auth on APIs, and per-command RBAC), set <code>auth-mode user</code>. Non-loopback endpoints in <code>secret</code> or <code>user</code> mode require TLS.</p>
 <h2 id="1-start-from-an-installed-ze-node">1. Start from an installed Ze node</h2>
 <p>Follow <a href="../ubuntu-build-install/">Build and install Ze on Ubuntu</a> through the systemd step. This page assumes <code>/usr/local/bin/ze</code>, <code>/etc/ze</code>, and active config name <code>edge-01.conf</code>.</p>
 <p>Example topology:</p>
@@ -111,6 +111,7 @@ sudo /usr/local/bin/ze config cat edge-01.conf | /usr/local/bin/ze config migrat
 
 cat &gt;&gt;"$CONFIG_SET" &lt;&lt;'EOF'
 set environment looking-glass enabled enable
+set environment looking-glass auth-mode open
 set environment looking-glass server public ip 0.0.0.0
 set environment looking-glass server public port 8443
 set environment looking-glass server public tls false
@@ -221,17 +222,20 @@ which form the field takes.</p>
 </tbody>
 </table>
 <p>Additional endpoints exist for filtered, exported, and no-export routes, route counts, and BMP-derived tables.</p>
-<p>The BGP protocol entry is keyed by the configured peer name. It includes the
-last state transition, the last session error, and live route counts:</p>
+<p>Both protocol lists put the lowercase BGP session state and reason code in
+<code>info</code>, separated by one space. The full list also reports the last state
+transition, the last session error and route counts. This excerpt from
+<code>protocols/bgp</code> shows an established lab session with no routes.</p>
 <pre><code class="language-json">{
   "protocols": {
     "rs1": {
       "state": "established",
-      "state_changed": "2026-07-15T10:30:00Z",
+      "info": "established none",
+      "state_changed": "2026-12-03T14:55:04Z",
       "last_error": "",
-      "routes_received": 600,
-      "routes_imported": 600,
-      "routes_exported": 580,
+      "routes_received": 0,
+      "routes_imported": 0,
+      "routes_exported": 0,
       "routes_filtered": 0,
       "routes_counts_available": true
     }
@@ -283,10 +287,11 @@ Sections 7.2 and 7.3.</p>
 </tr>
 </tbody>
 </table>
-<p>Ze terminates TLS itself on every server entry that does not set <code>tls false</code>. The self-signed certificate needs the <code>database/</code> store to hold it, so create one first with <code>ze init</code> (see <a href="../ubuntu-build-install/">Build and install Ze on Ubuntu</a>). Without a store, an explicit <code>tls true</code> fails with <code>looking glass TLS requires persistent storage (run ze init first)</code>, while the default falls back to plaintext and prints a warning naming the same remedy. Set <code>certificate &lt;name&gt;</code> to serve a certificate from the <code>pki {}</code> container instead: that material needs no store, and the listener sends the full chain (see <a href="../looking-glass/">Looking Glass</a>).</p>
+<p>Ze terminates TLS itself on every server entry that does not set <code>tls false</code>. In <code>auth-mode secret</code> or <code>auth-mode user</code>, non-loopback entries require TLS (both <code>tls false</code> and storeless HTTP fallback are refused off loopback). The self-signed certificate needs the <code>database/</code> store to hold it, so create one first with <code>ze init</code> (see <a href="../ubuntu-build-install/">Build and install Ze on Ubuntu</a>). Without a store, an explicit <code>tls true</code> fails with <code>looking glass TLS requires persistent storage (run ze init first)</code>, while in <code>auth-mode open</code> an omitted <code>tls</code> leaf falls back to plaintext and prints a warning naming the same remedy. Set <code>certificate &lt;name&gt;</code> to serve a certificate from the <code>pki {}</code> container instead: that material needs no store, and the listener sends the full chain (see <a href="../looking-glass/">Looking Glass</a>).</p>
 <pre><code class="language-text">environment {
     looking-glass {
         enabled true
+        auth-mode open
         server public {
             ip 0.0.0.0
             port 8443
@@ -297,7 +302,7 @@ Sections 7.2 and 7.3.</p>
 </code></pre>
 <h2 id="6-operations">6. Operations</h2>
 <pre><code class="language-bash">export XDG_RUNTIME_DIR=/run/ze
-/usr/local/bin/ze cli -c "show bgp peer list"
+/usr/local/bin/ze cli -c "show bgp peer"
 /usr/local/bin/ze show warnings
 journalctl -u ze.service -n 100 --no-pager
 </code></pre>
@@ -351,7 +356,7 @@ journalctl -u ze.service -n 100 --no-pager
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 23:44 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

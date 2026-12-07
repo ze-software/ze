@@ -1,6 +1,6 @@
 # `show subscriber`
 
-Show a summary of all subscriber sessions\.
+Show subscriber sessions \(narrow with \| limit id \<id\>\, full detail with \| extensive\)\.
 
 ## Ze command
 
@@ -10,7 +10,7 @@ Show a summary of all subscriber sessions\.
 - Wire method: `ze-l2tp:subscriber-summary`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: `id`
+- Subcommands: none: this command takes no subcommand
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
@@ -18,10 +18,10 @@ Show a summary of all subscriber sessions\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `extensive`: Show full detail for subscriber sessions; `limit id <value>`: Narrow subscriber sessions by subscriber ID
 - Pipe aliases: none
 
-Counts by access type \(PPPoE\, L2TP\, IPoE\) with totals\. It is the quick way to see how many subscribers are online\.
+Counts by access type \(PPPoE\, L2TP\, IPoE\) with lightweight session rows\. Narrow to one session with \'\| limit id \<id\>\' and request full per\-session detail \(assigned addresses\, DNS\, authentication state\, rates\, and accounting session ID\) with \'\| extensive\'\.
 
 ## Arguments
 
