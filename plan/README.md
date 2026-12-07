@@ -105,7 +105,7 @@ release. Optional specs can remain open when the release ships.
 | `learned/` | The hand-written meta-indexes `RECURRING-PATTERNS.md`, `DESIGN-HISTORY.md`, `HOOK-FRICTION.md` |
 | `known-failures/` | One shard per failure nobody could reproduce |
 | `doc-reviewed/` | One shard per commit session: docs claims a reader reviewed after a change that preserves behavior (`docs/contributing/documentation-testing.md`) |
-| `handover/`, `audits/`, `design/`, `comparison/` | Existing named supporting records; these are not extra work-item buckets |
+| `handover/`, `audits/`, `design/` | Existing named supporting records; these are not extra work-item buckets |
 | `drafts/` | Claude Code plan files, one `ze-plan-<name>` per plan. They are working notes, not work items: the spec inventory never reads them (`.claude/rules/planning.md`, "Plan File Location") |
 
 ## Lifecycle

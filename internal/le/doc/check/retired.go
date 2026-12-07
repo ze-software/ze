@@ -80,7 +80,6 @@ var retiredRecords = [...]retiredRecord{
 	{path: "standards/rfc/discrimination/", why: "discrimination records carry the break the recorder applied on the day it ran, the halt text naming the command of that day included"},
 	{path: "plan/records/", why: "historical records retain the commands and paths of their day"},
 	{path: "plan/post-release/engineering/tooling-one-off-evidence.md", why: "recovered historical diagnostics explicitly retain original producers, not rerun instructions"},
-	{manifest: "plan/post-release/engineering/tooling-one-off-reboot-assets/manifest.json", why: retiredRebootSnapshotWhy},
 	{
 		path: "internal/le/doc/check/testdata/doc_citation_baseline.txt",
 		why:  "the link gate's baseline lists the dead paths that historical records already carried",
@@ -106,11 +105,6 @@ var retiredRecords = [...]retiredRecord{
 		why:  "a captured copy of a published health page, which the site renderer test replays as published",
 	},
 }
-
-// The manifest pins each snapshot by its original commit and digest. The record
-// covers exactly the files it pins; the README, the manifest itself and any
-// file under base/ or unfinished/ it does not pin are still swept.
-const retiredRebootSnapshotWhy = "an inert source snapshot identified by original commit and digest, not an installed caller"
 
 // retiredException is one declared use of an old spelling that names
 // something else: a word that happens to be spelled as a retired name.
