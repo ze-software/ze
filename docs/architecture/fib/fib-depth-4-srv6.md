@@ -293,3 +293,11 @@ A spec's "current behavior" section ages. The SRv6 backend was recorded as
 blocked on an SRv6 NLRI family that it never needed, and as missing an
 encapsulation path that already existed and was already tested. Re-derive the
 input-to-FIB chain from the code before you trust a written status.
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| FRR refuses an SRv6 SID Structure whose Transposition Length is above 20 for every route family, EVPN included, and withdraws the routes of that UPDATE. | https://github.com/FRRouting/frr f1ebf4328a bgpd/bgp_attr.c, https://github.com/FRRouting/frr f1ebf4328a bgpd/bgp_mplsvpn.h | verified: read the transposition check in bgp_attr.c and the constant BGP_PREFIX_SID_SRV6_MAX_FUNCTION_LENGTH_FOR_LABEL, which is 20 | 2026-12-07 |
+| FRR reads the SRv6 L3 Service TLV of an EVPN Route Type 5 route, and its EVPN code holds no transposition of a SID. | https://github.com/FRRouting/frr f1ebf4328a bgpd/bgp_evpn.c bgp_evpn_type5_route_is_vpn | verified: read the function; a search of bgp_evpn.c for l3service, l2service and transpose_sid returned that one line | 2026-12-07 |
+| The GoBGP API copies the Transposition Length and the Transposition Offset of an SRv6 SID Structure from the request as given. | https://github.com/osrg/gobgp e7967171 pkg/apiutil/attribute.go UnmarshalSubSubTLVs | verified: read the two assignments in UnmarshalSubSubTLVs | 2026-12-07 |
