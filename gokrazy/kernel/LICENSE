@@ -1,0 +1,13 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+The Linux kernel patches under gokrazy/kernel/patches/ target the Linux
+kernel and are licensed under the GNU General Public License, version 2 only
+(SPDX: GPL-2.0-only), matching the Linux kernel's COPYING and
+LICENSES/preferred/GPL-2.0, rather than Ze's AGPL-3.0-only, so upstream can
+accept them.
+
+This notice sits in gokrazy/kernel/ rather than inside gokrazy/kernel/patches/
+because every file inside patches/ is hashed into the local runtime kernel
+build cache key.
+
+Copyright (C) 2025-2026 Thomas Mangin

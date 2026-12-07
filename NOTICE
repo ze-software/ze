@@ -8,8 +8,12 @@ license do not apply unless the copyright holder publishes Ze under them.
 Contributors keep the copyright in their own contributions and license them
 to Thomas Mangin under the Contributor License Agreement in CLA.md.
 
-Third-party code under vendor/ and third_party/ keeps its own copyright and
-license, recorded beside it.
+Third-party code under vendor/, third_party/, internal/thirdparty/, and
+gokrazy/modcache/ keeps its own copyright and license, recorded beside it.
+Patches Ze carries against third-party works (under gokrazy/patches/,
+gokrazy/kernel/patches/, third_party/, and internal/le/vendorpatch/patches/)
+are licensed under each upstream work's own license rather than Ze's
+AGPL-3.0-only.
 
 A ze binary carries its own record of the third-party works compiled into
 it: "ze thanks" lists them, with the version, license and copyright holder
