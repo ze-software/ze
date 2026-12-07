@@ -30,18 +30,23 @@ module ze-hub-conf {
                 type string;
                 description "Ze writes its own process ID to this path at startup and removes the file at a
                     clean shutdown. The create refuses an existing file, so a second daemon that names
-                    the same path stops at startup with an error. When the user leaf is also set, Ze
-                    gives the file to that user, because the shutdown path runs after the change of user.
-                    Ze writes no PID file while the leaf is absent.";
+                    the same path stops at startup with an error. When daemon/user is set, Ze writes
+                    and removes the PID file as that user, so the parent directory must be writable by
+                    that user (for example /run/ze/ze.pid). The ze.pid.file environment variable
+                    overrides this leaf. Ze writes no PID file while the leaf is absent.";
                 ze:help "PID file path";
             }
 
             leaf user {
                 type string;
                 default "zeuser";
-                description "Ze starts as root to bind port 179, then changes to this user before it starts a
-                    plugin or accepts a connection. A user name and a numeric UID are both accepted, and
-                    the user's primary group is used. Ze keeps root while the leaf is absent.";
+                description "When Ze starts as root, it switches to this user before crashlog init,
+                    store open, plugin forks, engine start, and PID creation. On Linux, Ze keeps
+                    its held daemon capabilities across all threads and forked plugins. Both user
+                    names and numeric UIDs work, using the primary group unless ze.group is set.
+                    The config and PID directories must be writable by this user. On vendor
+                    kernels, run ze kernel module load beforehand. Bare ze start requires ZE_USER
+                    in the environment, and omitting this leaf keeps root.";
                 ze:help "System user for privilege drop";
             }
 

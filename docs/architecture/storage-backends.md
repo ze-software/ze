@@ -124,6 +124,13 @@ store opener, tree checks and tree repair all call it, and every refusal wraps
 `fs.ErrPermission`. Errors identify the first unsafe path and the permission or
 ownership repair.
 
+A live writable store that runs as a non-root or privilege-dropped user needs
+write access to the containing config directory. `zefs.OpenDirectory` enforces
+no owner or mode on that directory itself. However, Ze creates
+`.ze-storage-database.*`, `database.lock`, `database.gr-state`,
+`database.gr-stage`, `database.import-intent`, and staging directories directly
+inside it.
+
 `TransferOwnership` is an explicit privileged installer operation. It takes the
 same stable lock, prepares and validates its iterative traversal before changing
 owners, then transfers the folder and its descendants without reading secrets.

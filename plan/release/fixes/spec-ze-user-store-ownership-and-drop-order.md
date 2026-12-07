@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | daemon |
 | Release reason | Correctness defect in the shipped binary: starting `ze start <file>` as root with `ze.user` set opens or creates `<dir>/database/` as uid 0 before `dropPrivileges()` switches euid, so post-drop `secureNode` checks reject store writes (`bootRecord.Start`, commits, `statestore`) with `ErrPermissions`, and `joinDeclaredPlugins`/`eng.Start` fork plugins while still root. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 3/3 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |

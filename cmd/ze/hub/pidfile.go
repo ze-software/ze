@@ -1,93 +1,92 @@
 // Design: docs/architecture/hub-architecture.md -- PID file lifecycle
-// Related: main.go -- calls writePIDFile before dropPrivileges / removePIDFile at shutdown
+// Related: main.go -- calls writePIDFile post-drop after eng.Start / removePIDFile at shutdown
 //
 // Writes `ze.pid.file` when set (operator-supplied path or YANG
 // `environment { daemon { pid "..."; } }` plumbed by config.ApplyEnvConfig).
-// Runs BEFORE the privilege drop so root-owned directories like /var/run
-// accept the create; when ze.user is configured the file is chowned to the
-// drop-to user so the shutdown path (running as that user) can remove it.
+// Runs after the early privilege drop so both creation and shutdown removal
+// execute under the daemon user; directories unwritable by that user fail
+// closed with an operator error advising a daemon-writable directory.
 // Refuses to overwrite an existing file (symlink attack defense).
 
 package hub
 
 import (
+	"errors"
 	"fmt"
 	"os"
-	"os/user"
-	"strconv"
+	"path/filepath"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // writePIDFile creates the PID file named by ze.pid.file with the current PID.
 // Returns (path, nil) when the file was written, ("", nil) when the env var is
 // unset, or ("", err) on failure. Fails closed on permission / existence
-// errors so the operator sees the problem at startup.
-//
-// If ze.user is also set, the file is chowned to that user (+ primary group)
-// so removePIDFile succeeds post-drop. Chown failures are logged but do not
-// abort startup: a PID file that the daemon cannot remove at shutdown is a
-// lesser problem than refusing to start.
+// errors so the operator sees the problem at startup, returning an
+// *opererr.Error when the parent directory is not writable by the daemon user.
 func writePIDFile() (string, error) {
 	path := env.Get("ze.pid.file")
 	if path == "" {
 		return "", nil
 	}
+	return writePIDFileWithOpener(path, os.OpenFile)
+}
+
+// writePIDFileWithOpener creates path with openFn and writes the current PID.
+// Splitting the file-open call lets unit tests exercise the EACCES operator
+// error even when running as uid 0, where the kernel bypasses 0500 directory
+// permissions.
+func writePIDFileWithOpener(path string, openFn func(string, int, os.FileMode) (*os.File, error)) (string, error) {
 	// O_CREATE|O_EXCL|O_WRONLY refuses to overwrite an existing file;
 	// this blocks a symlink-pointed-at-arbitrary-target attack and also
 	// surfaces accidental concurrent starts.
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644) //nolint:gosec // operator-supplied path
+	f, err := openFn(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return "", opererr.Wrap(err,
+				fmt.Sprintf("create pid file %q", path),
+				fmt.Sprintf("ze writes its PID file after dropping privileges, so %q must be writable by the daemon user", filepath.Dir(path)),
+				"configure environment daemon pid in a directory writable by the daemon user, such as /run/ze/ze.pid",
+			)
+		}
 		return "", fmt.Errorf("create pid file %q: %w", path, err)
 	}
+	pidCleanupFix := "remove " + path + " before restarting ze"
 	pid := os.Getpid()
 	var tb textbuf.Buffer
 	if _, werr := f.WriteString(tb.Int(int64(pid)).Byte('\n').Slice()); werr != nil {
 		if closeErr := f.Close(); closeErr != nil {
-			fmt.Fprintf(os.Stderr, "warning: close pid file %q after write failure: %v\n", path, closeErr)
+			warn := opererr.Wrap(closeErr,
+				"warning: close pid file "+path+" after write failure",
+				"a partial PID file could not be closed cleanly during startup cleanup",
+				pidCleanupFix,
+			)
+			fmt.Fprintln(os.Stderr, warn.Error())
 		}
 		if rmErr := os.Remove(path); rmErr != nil {
-			fmt.Fprintf(os.Stderr, "warning: remove pid file %q after write failure: %v\n", path, rmErr)
+			warn := opererr.Wrap(rmErr,
+				"warning: remove pid file "+path+" after write failure",
+				"a stale partial PID file will block the next ze start",
+				pidCleanupFix,
+			)
+			fmt.Fprintln(os.Stderr, warn.Error())
 		}
 		return "", fmt.Errorf("write pid file %q: %w", path, werr)
 	}
 	if cerr := f.Close(); cerr != nil {
 		if rmErr := os.Remove(path); rmErr != nil {
-			fmt.Fprintf(os.Stderr, "warning: remove pid file %q after close failure: %v\n", path, rmErr)
+			warn := opererr.Wrap(rmErr,
+				"warning: remove pid file "+path+" after close failure",
+				"a stale PID file will block the next ze start",
+				pidCleanupFix,
+			)
+			fmt.Fprintln(os.Stderr, warn.Error())
 		}
 		return "", fmt.Errorf("close pid file %q: %w", path, cerr)
 	}
-	chownPIDFileForDrop(path)
 	return path, nil
-}
-
-// chownPIDFileForDrop transfers ownership of the PID file to the ze.user so
-// the shutdown path (running post-drop) can remove it. No-op when ze.user
-// is unset or the chown fails (e.g., test env running as non-root).
-func chownPIDFileForDrop(path string) {
-	username := env.Get("ze.user")
-	if username == "" {
-		return
-	}
-	u, err := user.Lookup(username)
-	if err != nil {
-		// Fall through: drop will also fail to resolve the user and surface
-		// the error there. Avoid doubling the diagnostic.
-		return
-	}
-	uid, err := strconv.Atoi(u.Uid)
-	if err != nil {
-		return
-	}
-	gid, err := strconv.Atoi(u.Gid)
-	if err != nil {
-		return
-	}
-	if err := os.Chown(path, uid, gid); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: chown pid file %q to %s (%d:%d): %v\n",
-			path, username, uid, gid, err)
-	}
 }
 
 // removePIDFile removes the PID file previously written by writePIDFile.

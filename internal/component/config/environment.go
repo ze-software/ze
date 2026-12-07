@@ -35,7 +35,7 @@ var (
 	// Mirror of internal/core/privilege/drop.go registration so `environment
 	// { daemon { user ...; } }` plumbing works even in builds that have not
 	// imported the privilege package (e.g. unit tests for ApplyEnvConfig).
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.user", Type: env.TypeString, Description: "User to drop privileges to after port binding"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.user", Type: env.TypeString, Description: "User to drop root privileges to early in ze start, before crashlog initialization, store open or create, plugin forks, engine start, and PID file creation (retains DaemonCapabilities on Linux)"})
 
 	// BGP protocol knobs plumbed from YANG environment block.
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.bgp.openwait", Type: env.TypeInt, Default: "120", Description: "Seconds to wait for peer OPEN after TCP connect (1-3600)"})

@@ -200,11 +200,36 @@ func run(store storage.Storage, configPath string, plugins []string, chaosSeed i
 		return 1
 	}
 
+	var data []byte
+	var stdinOpen bool
+	var stdinRead bool
 	if store == nil {
 		if configPath != "-" {
 			fmt.Fprintln(os.Stderr, "error: config storage unavailable (run ze init first)")
 			return 1
 		}
+		var readErr error
+		data, stdinOpen, readErr = readStdinConfig()
+		if readErr != nil {
+			crashlog.Init()
+			refusal := readConfigOperatorError(configPath, readErr)
+			fmt.Fprintln(os.Stderr, "error:", refusal.Error())
+			logStartupFailure("read config", refusal)
+			return 1
+		}
+		stdinRead = true
+		if os.Getuid() == 0 {
+			if cfg := earlyDropConfigFromBytes(data, configPath); cfg.User != "" {
+				if dropErr := privilege.Drop(cfg); dropErr != nil {
+					crashlog.Init()
+					refusal := privilegeDropOperatorError(dropErr)
+					fmt.Fprintln(os.Stderr, "error:", refusal.Error())
+					logStartupFailure(stageDropPrivileges, refusal)
+					return 1
+				}
+			}
+		}
+		crashlog.Init()
 		var err error
 		store, err = internalresolve.StorageFor("-")
 		if err != nil {
@@ -235,8 +260,6 @@ func run(store storage.Storage, configPath string, plugins []string, chaosSeed i
 	// Read config content first (to probe type without parsing).
 	// When reading from stdin, we look for a NUL sentinel that signals
 	// "config complete but pipe stays open for liveness monitoring."
-	var data []byte
-	var stdinOpen bool
 	if recoverErr := storage.RecoverConfigFilterRestoreBeforeStart(store, configPath, func(backend, receipt string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), liveRestoreApplyBudget)
 		defer cancel()
@@ -261,13 +284,16 @@ func run(store storage.Storage, configPath string, plugins []string, chaosSeed i
 	var err error
 	switch configPath {
 	case "-":
-		data, stdinOpen, err = readStdinConfig()
+		if !stdinRead {
+			data, stdinOpen, err = readStdinConfig()
+		}
 	default:
 		data, err = storage.ReadConfigSource(store, configPath)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: read config: %v\n", err)
-		logStartupFailure("read config", err)
+		refusal := readConfigOperatorError(configPath, err)
+		fmt.Fprintln(os.Stderr, "error:", refusal.Error())
+		logStartupFailure("read config", refusal)
 		return 1
 	}
 	if clearErr := clearStaleCandidateOnBoot(store, configPath); clearErr != nil {
@@ -551,6 +577,16 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// refused (diskConfigLoaders): they change only when ze restarts.
 	var startedExternal []zePlugin.PluginConfig
 	firstPass, firstPassErr := zeconfig.FirstPass(string(data), configPath, plugins)
+	if os.Getuid() == 0 {
+		cfg := earlyDropConfigFromFirstPass(firstPass, firstPassErr)
+		hasDisk, storeDir := diskStoreInfo(store, configPath)
+		if dropErr := guardLatePrivilegeDrop(os.Getuid(), cfg, hasDisk, storeDir, privilege.Drop); dropErr != nil {
+			refusal := privilegeDropOperatorError(dropErr)
+			fmt.Fprintln(os.Stderr, "error:", refusal.Error())
+			logStartupFailure(stageDropPrivileges, refusal)
+			return 1
+		}
+	}
 	if firstPassErr == nil {
 		startedExternal = firstPass.External
 		var caConfigErr, earlyCAErr error
@@ -720,6 +756,25 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		}
 	}
 	zeconfig.PublishEnvironment(loadResult.Tree)
+	if os.Getuid() == 0 {
+		cfg := privilege.DropConfigFromEnv()
+		if cfg.User == "" {
+			warn := opererr.New(
+				"warning: running as root",
+				"ze.user is not set, so ze keeps root privileges",
+				"set ZE_USER=<user> or configure environment { daemon { user <user>; } }",
+			)
+			fmt.Fprintln(os.Stderr, warn.Error())
+		} else {
+			hasDisk, storeDir := diskStoreInfo(store, configPath)
+			if dropErr := guardLatePrivilegeDrop(os.Getuid(), cfg, hasDisk, storeDir, privilege.Drop); dropErr != nil {
+				refusal := privilegeDropOperatorError(dropErr)
+				fmt.Fprintln(os.Stderr, "error:", refusal.Error())
+				logStartupFailure(stageDropPrivileges, refusal)
+				return 1
+			}
+		}
+	}
 
 	excludedBlocks := make(map[string]bool, len(loadResult.ExcludedBlocks))
 	for _, excl := range loadResult.ExcludedBlocks {
@@ -1462,10 +1517,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		return 1
 	}
 
-	// Write PID file BEFORE dropping privileges so operator-supplied paths
-	// in root-owned directories (e.g. /var/run/ze.pid) accept the create.
-	// writePIDFile chowns to ze.user when set so removePIDFile succeeds at
-	// shutdown (running post-drop).
+	// Write PID file post-drop so both creation and shutdown removal run under
+	// the daemon user; unwritable directories fail closed with operator guidance.
 	pidPath, pidErr := writePIDFile()
 	if pidErr != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", pidErr)
@@ -1475,14 +1528,6 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		return 1
 	}
 	defer removePIDFile(pidPath)
-
-	if err := dropPrivileges(); err != nil {
-		fmt.Fprintf(os.Stderr, "error: drop privileges: %v\n", err)
-		logStartupFailure("drop privileges", err)
-		stopAPI()
-		retainCleanupFailure("engine shutdown", stopEngineBounded(eng))
-		return 1
-	}
 
 	// Command dispatchers for user surfaces (use plugin server, not reactor
 	// directly). Each is the unified plugin.CommandDispatcher with fixed audit

@@ -39,26 +39,10 @@ import (
 	"github.com/ze-software/ze/internal/core/identity"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/ze"
 )
-
-// dropPrivileges drops to the user/group from ze.user/ze.group env vars.
-// Called after port binding, before accepting connections or spawning plugins.
-// No-op if not running as root or if ze.user is not set.
-// Warns if running as root without ze.user configured.
-func dropPrivileges() error {
-	cfg := privilege.DropConfigFromEnv()
-	if cfg.User == "" {
-		if os.Getuid() == 0 {
-			fmt.Fprintln(os.Stderr, "warning: running as root, set ze.user to drop privileges")
-		}
-		return nil
-	}
-	return privilege.Drop(cfg)
-}
 
 // monitorStdinEOF blocks until stdin is closed (EOF or error), then sends
 // a requested stop to sigCh to trigger reactor shutdown. It is no signal, so

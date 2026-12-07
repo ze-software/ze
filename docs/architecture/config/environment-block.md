@@ -16,7 +16,7 @@ Ordinary settings populate env vars. `backup/directory` takes effect on commit.
 ```
 environment {
     daemon {
-        pid "/run/ze.pid";
+        pid "/run/ze/ze.pid";
         user "zeuser";
     }
     backup {
@@ -80,8 +80,8 @@ candidate validation also leave the process's environment untouched.
 
 | Section | Option | Env var | Default | Notes |
 |---------|--------|---------|---------|-------|
-| `daemon` | `pid` | `ze.pid.file` | "" | Hub writes PID file, removes at clean shutdown |
-| `daemon` | `user` | `ze.user` | "zeuser" | User for privilege drop |
+| `daemon` | `pid` | `ze.pid.file` | "" | Hub writes the PID file after privilege drop and removes it at clean shutdown. When `daemon/user` is set, the parent directory must be writable by that user (for example `/run/ze/ze.pid`). |
+| `daemon` | `user` | `ze.user` | "" (keeps root) | Drops root privileges early in `ze start`, before crashlog initialization, store open or create, plugin forks, engine start, and PID file creation, retaining Linux `DaemonCapabilities`. Omitting this leaf keeps root (the YANG schema `default "zeuser"` is not materialized when the leaf is absent). The containing config directory and PID directory must be writable by this user. |
 | `log` | `backend` | `ze.log.backend` | stderr | Select one of `stderr`, `stdout`, `syslog`, or `kmsg`. With `kmsg`, Ze writes to the kernel log. If it cannot open `/dev/kmsg` for writing, it uses standard error. |
 | `log` | `level`, `destination`, `relay` | `ze.log.*` | per-leaf | Owned by `slogutil.ApplyLogConfig` |
 | `log` | `<subsystem>` | `ze.log.<subsystem>` | per-subsystem | `log { bgp.routes debug; }` -> `ze.log.bgp.routes=debug` |

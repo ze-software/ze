@@ -31,9 +31,11 @@ import (
 	"github.com/ze-software/ze/internal/component/managed"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/privilege"
 	internalresolve "github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -219,6 +221,20 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 	// be what makes a NIC appear. Each step logs its own faults and returns.
 	startprep.Run()
 
+	// Drop privileges before crashlog.Init(), store open/create, and plugin
+	// forks when OS environment ze.user is set, so database/, database.lock,
+	// crash .pending, audit logs, and forked plugins all run as the target
+	// user holding DaemonCapabilities.
+	if os.Getuid() == 0 {
+		if cfg := privilege.DropConfigFromEnv(); cfg.User != "" {
+			if err := privilege.Drop(cfg); err != nil {
+				crashlog.Init()
+				fmt.Fprintln(os.Stderr, "error:", privilegeDropOperatorError(err).Error())
+				return 1
+			}
+		}
+	}
+
 	// Explicit-file mode keeps an absolute path through reload and commit.
 	// Stored-config mode below carries only the config's name.
 	if configPath := startConfigPath(args); configPath != "" {
@@ -227,6 +243,9 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 			return 1
 		}
 		if configPath == "-" {
+			if os.Getuid() != 0 {
+				crashlog.Init()
+			}
 			return withPanicCapture(func() int {
 				return hub.Run(nil, configPath, plugins, chaosSeed, chaosRate, webEnabled, webListenAddr, insecureWeb, mcpAddr, mcpToken, cliEnabled)
 			})
@@ -236,6 +255,18 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 			fmt.Fprintf(os.Stderr, "error: resolve config path: %v\n", err)
 			return 1
 		}
+		if os.Getuid() == 0 {
+			if data, readErr := os.ReadFile(configPath); readErr == nil { //nolint:gosec // operator-supplied config path
+				if cfg := earlyDropConfigFromBytes(data, configPath); cfg.User != "" {
+					if dropErr := privilege.Drop(cfg); dropErr != nil {
+						crashlog.Init()
+						fmt.Fprintln(os.Stderr, "error:", privilegeDropOperatorError(dropErr).Error())
+						return 1
+					}
+				}
+			}
+		}
+		crashlog.Init()
 		store, err := openExplicitStore(configPath)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: open config store: %v\n", err)
@@ -251,9 +282,15 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 		})
 	}
 
+	crashlog.Init()
 	store, err := internalresolve.StorageFor("")
 	if err != nil {
 		if !env.IsEnabled("ze.gokrazy.enabled") {
+			hinted := bareStartStorePermissionError(os.Getuid(), internalresolve.StoreDir(""), err)
+			if opErr, ok := errors.AsType[*opererr.Error](hinted); ok {
+				fmt.Fprintln(os.Stderr, "error:", opErr.Error())
+				return 1
+			}
 			fmt.Fprintf(os.Stderr, "error: open config store: %v\n", err)
 			return 1
 		}

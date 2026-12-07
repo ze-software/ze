@@ -24,13 +24,13 @@
 
 option=needs-linux:caps=net-admin,net-raw,net-bind,bpf
 option=timeout:value=60s
-option=env:var=ZE_CONFIG_DIR:value=.
-option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ZE_CONFIG_DIR:value=cfg
+option=env:var=XDG_DATA_HOME:value=cfg
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT
 
-tmpfs=running.conf:terminator=EOF_CONF
+tmpfs=cfg/running.conf:terminator=EOF_CONF
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -42,7 +42,7 @@ system {
 environment {
 	daemon {
 		user "sshd";
-		pid "daemon.pid";
+		pid "cfg/daemon.pid";
 	}
 	ssh {
 		enabled true
@@ -54,15 +54,42 @@ environment {
 }
 EOF_CONF
 
+tmpfs=setup.sh:mode=755:terminator=EOF_SETUP
+#!/bin/sh
+set -eu
+
+want_pair=$(awk -F: '$1 == "sshd" { print $3, $4; exit }' /etc/passwd)
+if [ -z "$want_pair" ]; then
+	echo "FAIL: sshd account not found in /etc/passwd" >&2
+	exit 1
+fi
+set -- $want_pair
+want_uid=$1
+want_gid=$2
+if [ "$want_uid" = "0" ] || [ "$want_gid" = "0" ]; then
+	echo "FAIL: sshd resolved to root ($want_uid:$want_gid)" >&2
+	exit 1
+fi
+
+chmod 711 .
+abs_cfg=$(pwd -P)/cfg
+sed "s|pid \"cfg/daemon.pid\";|pid \"${abs_cfg}/daemon.pid\";|" cfg/running.conf > cfg/running.conf.tmp
+mv cfg/running.conf.tmp cfg/running.conf
+
+chown "$want_uid:$want_gid" cfg cfg/running.conf
+chmod 700 cfg
+chmod 600 cfg/running.conf
+EOF_SETUP
+
 tmpfs=check-daemon-caps.sh:mode=755:terminator=EOF_CHECK
 #!/bin/sh
 set -eu
 
-if [ ! -f daemon.pid ]; then
-	echo "FAIL: daemon.pid not found" >&2
+if [ ! -f cfg/daemon.pid ]; then
+	echo "FAIL: cfg/daemon.pid not found" >&2
 	exit 1
 fi
-pid=$(cat daemon.pid)
+pid=$(cat cfg/daemon.pid)
 if [ -z "$pid" ] || [ ! -d "/proc/$pid" ]; then
 	echo "FAIL: daemon pid '$pid' is not running under /proc" >&2
 	exit 1
@@ -134,16 +161,18 @@ fi
 echo "OK: daemon pid=$pid uid=$want_uid gid=$want_gid threads=$threads caps=$want_mask"
 EOF_CHECK
 
-cmd=background:seq=1:name=daemon:exec=ze start running.conf:ready=Ze running.
+cmd=foreground:seq=1:exec=./setup.sh:exit=0
+
+cmd=background:seq=2:name=daemon:exec=ze start cfg/running.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=2:exec=./check-daemon-caps.sh:exit=0
+cmd=foreground:seq=3:exec=./check-daemon-caps.sh:exit=0
 expect=stdout:contains=OK: daemon pid=
 expect=stdout:contains=caps=0000008000003400
 
-cmd=foreground:seq=3:exec=ze cli -c "show doctor | json":exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="schema-version":
 expect=stdout:contains="diagnostics":
 reject=stdout:contains=doctor-daemon-capability-missing
 
-cmd=stop:seq=4:name=daemon:signal=term
+cmd=stop:seq=5:name=daemon:signal=term

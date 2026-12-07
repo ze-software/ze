@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestPIDFileWriteRemove verifies writePIDFile + removePIDFile cooperate.
@@ -87,5 +89,69 @@ func TestPIDFileRefusesExisting(t *testing.T) {
 
 	if _, err := writePIDFile(); err == nil {
 		t.Error("expected error on existing pid file, got nil")
+	}
+}
+
+// TestWritePIDFilePermissionErrorGuidesOperator verifies writePIDFile returns
+// an *opererr.Error naming the unwritable parent directory and advising a
+// user-writable PID directory such as /run/ze/ze.pid when creation hits EACCES.
+//
+// VALIDATES: spec-ze-user-store-ownership-and-drop-order AC-4.
+// PREVENTS: post-drop writePIDFile failing with a bare EACCES message instead
+// of guiding the operator to a daemon-writable PID directory.
+func TestWritePIDFilePermissionErrorGuidesOperator(t *testing.T) {
+	assertPIDPermissionError := func(t *testing.T, wrote string, err error, wantDir string) {
+		t.Helper()
+		if wrote != "" {
+			t.Fatalf("writePIDFile returned path %q on error, want empty", wrote)
+		}
+		if err == nil {
+			t.Fatal("expected permission error creating pid file, got nil")
+		}
+		if !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("error %q does not wrap os.ErrPermission", err)
+		}
+		opErr, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("error %T is not *opererr.Error: %v", err, err)
+		}
+		rendered := opErr.Error()
+		if !strings.Contains(rendered, wantDir) {
+			t.Errorf("error %q does not name parent directory %q", rendered, wantDir)
+		}
+		if !strings.Contains(opErr.Fix(), "/run/ze/ze.pid") {
+			t.Errorf("fix %q does not advise a writable directory such as /run/ze/ze.pid", opErr.Fix())
+		}
+	}
+
+	t.Run("opener permission error returns operator guidance", func(t *testing.T) {
+		pidPath := filepath.Join("/var/run", "ze.pid")
+		failingOpen := func(name string, _ int, _ os.FileMode) (*os.File, error) {
+			return nil, &os.PathError{Op: "open", Path: name, Err: os.ErrPermission}
+		}
+		wrote, err := writePIDFileWithOpener(pidPath, failingOpen)
+		assertPIDPermissionError(t, wrote, err, "/var/run")
+	})
+
+	if os.Geteuid() != 0 {
+		t.Run("real 0500 directory returns operator guidance", func(t *testing.T) {
+			env.ResetCache()
+			t.Cleanup(env.ResetCache)
+
+			roDir := filepath.Join(t.TempDir(), "ro")
+			if err := os.Mkdir(roDir, 0o500); err != nil {
+				t.Fatalf("mkdir %q: %v", roDir, err)
+			}
+			t.Cleanup(func() {
+				_ = os.Chmod(roDir, 0o700)
+			})
+
+			path := filepath.Join(roDir, "ze.pid")
+			t.Setenv("ze.pid.file", path)
+			env.ResetCache()
+
+			wrote, err := writePIDFile()
+			assertPIDPermissionError(t, wrote, err, roDir)
+		})
 	}
 }

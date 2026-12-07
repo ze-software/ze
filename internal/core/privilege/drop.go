@@ -5,11 +5,12 @@
 // Detail: drop_other.go -- no-op for non-Unix platforms
 //
 // Package privilege provides daemon privilege dropping and Linux capability
-// inventory and remediation. When ze starts as root with ze.user set, hub
-// startup calls Drop after eng.Start and PID file creation; on Linux, Drop
-// switches supplementary groups, gid, and uid while retaining the held subset
-// of DaemonCapabilities across all OS threads (and in CapAmb for forked
-// plugins) and shedding all other root capabilities.
+// inventory and remediation. When ze starts as root with ze.user set, ze start
+// calls Drop early, before crashlog initialization, store open or creation,
+// plugin forks, engine start, and PID file creation. On Linux, Drop switches
+// supplementary groups, gid, and uid while retaining the held subset of
+// DaemonCapabilities across all OS threads (and in CapAmb for forked plugins)
+// and shedding all other root capabilities.
 package privilege
 
 import (
@@ -25,8 +26,8 @@ var errEmptyUser = errors.New("empty user")
 
 // Env var registrations for privilege dropping.
 var (
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.user", Type: "string", Description: "User to drop privileges to after port binding"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.group", Type: "string", Description: "Group to drop privileges to after port binding"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.user", Type: "string", Description: "User to drop root privileges to early in ze start, before crashlog initialization, store open or create, plugin forks, engine start, and PID file creation (retains DaemonCapabilities on Linux)"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.group", Type: "string", Description: "Group to drop root privileges to early in ze start with ze.user (default: primary group of ze.user, retaining DaemonCapabilities on Linux)"})
 )
 
 // DropConfig holds the user/group to drop privileges to.

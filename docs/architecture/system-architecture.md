@@ -754,48 +754,70 @@ internal/
 
 ### Privilege Dropping (ExaBGP Pattern)
 
-Ze drops root privileges after engine start and PID file creation when `ze.user`
-is configured:
+When `ze.user` is configured, `ze start` drops root privileges early: before
+`crashlog.Init()`, before it opens or creates `database/`, before
+`joinDeclaredPlugins` and `eng.Start`, and before `writePIDFile`.
 
-1. Hub starts the engine (`eng.Start`, binding privileged sockets and joining
-   declared plugins) and writes/chowns the PID file while still root
-2. `dropPrivileges` (`cmd/ze/hub/main_system.go`) calls `privilege.Drop`
-3. `Drop` switches supplementary groups, primary group, and user ID in the
-   canonical order `setgroups` -> `setgid` -> `setuid`
-4. On Linux, `Drop` retains and narrows `CapEff`, `CapPrm`, `CapInh`, and
-   `CapAmb` across every OS thread in the process (including permanently locked
-   worker threads such as `plugin.StartChild`'s `runSpawner`) to the held subset
-   of `privilege.DaemonCapabilities` (`DaemonCapabilities & CapPrm & (CapBnd |
+1. `ze start` reads `ze.user` and `ze.group` from the OS environment first
+   (`privilege.DropConfigFromEnv`). For an explicit file (`ze start <file>`) or
+   stdin (`ze start -`) when OS environment `ze.user` is unset, `config.FirstPass`
+   reads `environment { daemon { user ...; } }` and does not write the daemon
+   environment before step 5 (`PublishEnvironment`).
+2. `privilege.Drop` switches supplementary groups, primary group, and user ID in
+   the canonical order `setgroups` -> `setgid` -> `setuid`.
+3. On Linux, `privilege.Drop` retains and narrows `CapEff`, `CapPrm`, `CapInh`,
+   and `CapAmb` across every OS thread in the process to the held subset of
+   `privilege.DaemonCapabilities` (`DaemonCapabilities & CapPrm & (CapBnd |
    CapInh)`), shedding all other root capabilities:
    - pre-checks `PR_GET_SECUREBITS` before `setuid` so `SECURE_KEEP_CAPS_LOCKED`
      (with `SECURE_KEEP_CAPS` unset) or `SECURE_NO_CAP_AMBIENT_RAISE` refuses
-     before any irreversible credential switch;
+     before any irreversible credential switch.
    - sets `PR_SET_KEEPCAPS` across all OS threads when not already enabled,
      switches credentials, and clears `PR_SET_KEEPCAPS` afterward only if `Drop`
-     enabled it;
+     enabled it.
    - applies two-word `LINUX_CAPABILITY_VERSION_3` `SYS_CAPSET` and
-     `PR_CAP_AMBIENT` across all OS threads via `syscall.AllThreadsSyscall` /
-     `AllThreadsSyscall6` so forked plugins inherit the ambient set;
+     `PR_CAP_AMBIENT` across all OS threads through `syscall.AllThreadsSyscall` /
+     `AllThreadsSyscall6` so every thread and every forked plugin inherits the
+     ambient set.
    - leaves `CapBnd` and `PR_SET_NO_NEW_PRIVS` untouched so restricted root
      environments without `CAP_SETPCAP` and external file-capability helpers
-     continue to work;
+     continue to work.
    - verifies UID, GID, and all four capability sets from `/proc/self/status`,
      refusing startup with an `*opererr.Error` carrying
      `privilege.CapabilityRemedy` when keeping or raising the held set fails.
+4. After `privilege.Drop`, `crashlog.Init()` arms crash capture, `ze start`
+   opens or creates `database/` and `database.lock`, `joinDeclaredPlugins` and
+   `eng.Start` fork plugins and bind listeners, and `writePIDFile` writes the
+   PID file, all as `ze.user` holding `DaemonCapabilities`.
 
-The target user/group is configured via environment variables (or
+On bare `ze start` without `ZE_USER` in the OS environment, Ze keeps strict
+store ownership checks (`secureNode`). If a root-owned database holds a stored
+config with `environment { daemon { user ...; } }`, Ze refuses startup before
+`joinDeclaredPlugins` instead of switching UID under an open root-owned store.
+
+Because `privilege.Drop` sheds `CAP_DAC_OVERRIDE` and `CAP_SYS_MODULE`, the
+containing config directory and any PID file directory must be writable by
+`ze.user`. On vendor Linux kernels, `kmodloader.LoadForStart` runs post-drop
+without `CAP_SYS_MODULE`, so load missing kernel modules beforehand with
+`ze kernel module load` or `modprobe` (matching `ze.service`).
+
+The target user and group are configured through environment variables (or
 `environment { daemon { user ...; } }` for the user):
 
 | Variable | Underscore form | Purpose |
 |----------|-----------------|---------|
-| `ze.user` | `ze_user` | User to switch to after engine start and PID file creation |
+| `ze.user` | `ze_user` | User to switch to early in `ze start`, before crashlog initialization, store open or create, plugin forks, engine start, and PID file creation |
 | `ze.group` | `ze_group` | Group to switch to (default: primary group of user) |
 
 When `ze.user` is not set, no privilege dropping occurs. When the process is
 already non-root, `Drop` returns `nil` without changing credentials.
 
-Implementation: `internal/core/privilege/` (`drop_linux.go` on Linux;
+Implementation: `internal/core/privilege/` (`drop_linux.go` on Linux, and
 `drop_unix.go` on Darwin and the BSDs for UID/GID switching only).
+<!-- source: cmd/ze/ze_core_start.go -- cmdStart -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: cmd/ze/hub/pidfile.go -- writePIDFile -->
+<!-- source: internal/core/privilege/drop.go -- DropConfigFromEnv -->
 <!-- source: internal/core/privilege/drop_linux.go -- Drop, applyRetainedCapabilities -->
 <!-- source: internal/core/privilege/drop_caps.go -- parseStatusCapabilities, retainedDaemonCapabilityMask, checkDropSecurebits, verifyDroppedCapabilities -->
 <!-- source: internal/core/privilege/drop_unix.go -- Drop -->
@@ -873,7 +895,7 @@ External plugins connect back to the engine via TLS. The engine binds TLS listen
 
 ### Plugin Process Isolation
 
-Each external plugin runs in its own process group (`Setpgid`) for clean signal handling and inherits the daemon's (already-dropped) uid/gid. All plugins run as the same unprivileged user.
+Each external plugin runs in its own process group (`Setpgid`) for clean signal handling and inherits the daemon's already-dropped uid, gid, and Linux ambient `DaemonCapabilities` from the start. All plugins run as the same unprivileged user.
 <!-- source: internal/component/plugin/process/ -- process isolation -->
 
 ---
@@ -927,7 +949,7 @@ $ kill -TERM $(pgrep -f "ze start config.conf")
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
 | `golang.org/x/sys/unix.Capset` and `unix.Prctl` invoke single-thread `RawSyscall`/`Syscall6` on Linux, whereas Go's `syscall.Setgroups`, `syscall.Setgid`, and `syscall.Setuid` apply across all OS threads through `syscall.AllThreadsSyscall`. | vendor/golang.org/x/sys/unix/zsyscall_linux.go Capset, vendor/golang.org/x/sys/unix/zsyscall_linux.go Prctl, vendor/golang.org/x/sys/unix/syscall_linux.go PrctlRetInt | verified: read vendored `golang.org/x/sys v0.50.0` and Go 1.27.4 `syscall/syscall_linux.go` (`AllThreadsSyscall`) | 2026-12-06 |
-| `plugin.StartChild` starts a permanently locked OS thread (`runSpawner`) on the first plugin fork during `joinDeclaredPlugins` / `eng.Start`, before `dropPrivileges` runs in `runYANGConfig`, so per-thread capability syscalls miss `runSpawner` and other worker threads. | internal/component/plugin/sysproc_linux.go runSpawner, cmd/ze/hub/main.go runYANGConfig | verified: read `runSpawner` (`runtime.LockOSThread`) and `runYANGConfig` startup call order | 2026-12-06 |
+| `plugin.StartChild` locks an OS thread (`runSpawner`) on the first plugin fork, and Go's runtime creates multiple OS threads before `Drop` runs, so Linux `Drop` uses all-threads syscalls (`syscall.AllThreadsSyscall` / `AllThreadsSyscall6`) to cover every OS thread. | internal/component/plugin/sysproc_linux.go runSpawner, internal/core/privilege/drop_linux.go Drop | verified: read `runSpawner` (`runtime.LockOSThread`) and `Drop` all-threads capability syscalls | 2026-12-07 |
 | `CAP_BPF` is Linux capability bit 39 (`>= 32`), which sits in word 1 (`data[1]`, bit `1 << 7`) of Linux's two-word `LINUX_CAPABILITY_VERSION_3` `[2]unix.CapUserData` array. | internal/core/privilege/capabilities.go daemonCapabilities | verified: read `daemonCapabilities` bit declaration and `capabilities_linux_test.go` (`unix.CAP_BPF`) | 2026-12-06 |
 | When a thread switches real, effective, and saved UID from 0 to all non-zero values, Linux's `cap_emulate_setxuid` clears `cap_ambient` unconditionally, clears `cap_effective` when `euid` leaves 0, and clears `cap_permitted` unless `SECURE_KEEP_CAPS` is set (`PR_SET_KEEPCAPS` sets or clears `SECURE_KEEP_CAPS` and returns `-EPERM` if `SECURE_KEEP_CAPS_LOCKED` is set). | https://github.com/torvalds/linux v7.3 security/commoncap.c cap_emulate_setxuid, https://github.com/torvalds/linux v7.3 security/commoncap.c cap_task_prctl | verified: read `cap_emulate_setxuid`, `cap_task_fix_setuid`, and `cap_task_prctl` (`PR_SET_KEEPCAPS`) in Linux `v7.3` `security/commoncap.c` | 2026-12-06 |
 | Linux's `cap_capset` requires `new->cap_inheritable` to be a subset of `old->cap_inheritable \| old->cap_bset` unconditionally (even with `CAP_SETPCAP`), requires `new->cap_inheritable` to be a subset of `old->cap_inheritable \| old->cap_permitted` without `CAP_SETPCAP`, requires `new->cap_permitted` to be a subset of `old->cap_permitted`, and requires `new->cap_effective` to be a subset of `new->cap_permitted`. | https://github.com/torvalds/linux v7.3 security/commoncap.c cap_capset | verified: read `cap_capset` whole in Linux `v7.3` `security/commoncap.c` | 2026-12-06 |
