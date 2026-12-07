@@ -34,9 +34,6 @@ const gitCommand = "git"
 const awkCommand = "awk"
 
 var (
-	goBuildCall    = regexp.MustCompile(`(^|[^A-Za-z0-9_])go\s+build([^A-Za-z0-9_]|$)`)
-	goBuildBin     = regexp.MustCompile(`-o\s+bin/`)
-	goBuildSession = regexp.MustCompile(`-o\s+tmp/session/[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]+/bin/`)
 	// systemTmp and scratchWrite read every output operator the governed
 	// routes read (governedRedirect, governedClobber, governedDuplicate): `>`,
 	// `>>`, the clobber `|` (`>|`, `>>|`, `&>|`), zsh's `!` (`>!`, `>>!`,
@@ -399,20 +396,21 @@ func bashBranchMove(ctx context) *verdict {
 }
 
 // ze point: none -- build hygiene; no rule states where a Go binary must be written
-// bashRootBuild refuses a Go compile that writes a binary outside bin/, and a
-// compile of the whole tree. Without -o the binary of a main package lands in
-// the working directory under the package name, where the next tracked-file
-// check reports it as an untracked artifact. A compile of packages that
-// produce no binary passes, and the advice names the caller's own package
-// (goBuildLine, gobuild.go).
+// bashRootBuild refuses a Go compile (`go build`, or `go test -c` / `go test
+// -o`) that writes a binary outside bin/ and tmp/session/<id>/bin/, and a
+// compile of the whole tree. Without -o, `go build` of a main package and
+// `go test -c` write binaries into the working directory, where the next
+// tracked-file check reports them as untracked artifacts. A `go build` of
+// packages that produce no binary passes, and the advice names the caller's
+// own package (goBuildLine, gobuild.go, gobuild_text.go).
 //
 // A subagent's line that the heavy-work check hands back (handsBackHeavy) is
 // judged the same and refused the same, without text
 // (withoutHandedBackAdvice): a subagent runs no build wherever its binary
 // lands, so advice naming an output path would describe a command it is
 // refused as well, and the hand-back carries the next step. A subagent's line
-// that check did not hand back, one whose text names `go build` in an
-// argument, is refused with a text that names no output path either. The
+// that check did not hand back, one whose text names `go build` or `go test -c`
+// in an argument, is refused with a text that names no output path either. The
 // main thread's verdict and text are unchanged.
 func bashRootBuild(ctx context) *verdict {
 	refusal := rootBuildRefusal(ctx)
@@ -420,10 +418,10 @@ func bashRootBuild(ctx context) *verdict {
 		return nil
 	}
 	// A subagent's line the heavy-work check did not hand back holds no
-	// build command that check reads: the text judgment met the words
-	// `go build` in an argument (goBuildText). No output path is a route for
+	// build command that check reads: the text judgment met `go build` or
+	// `go test -c` in an argument (goBuildText). No output path is a route for
 	// a caller that runs no build, so the text names none.
-	unhanded := red + bold + "✘ BLOCKED: a line whose text names `go build`" + reset + "\n\n" +
+	unhanded := red + bold + "✘ BLOCKED: a line whose text names `go build` or `go test -c`" + reset + "\n\n" +
 		"  -- A subagent runs no build, whatever its output path.\n" +
 		"  -- If the words stand in a path or a pattern and the line builds nothing, reword it so the two do not\n" +
 		"     stand together, or use the Read and Edit tools on the file.\n" +
@@ -441,6 +439,8 @@ func rootBuildRefusal(ctx context) *verdict {
 		return nil
 	case goBuildBinary:
 		return &verdict{2, red + bold + "✘ BLOCKED: go build without -o bin/" + reset + "\n\n" + advice}
+	case goBuildTestBinary:
+		return &verdict{2, red + bold + "✘ BLOCKED: go test -c without -o bin/" + reset + "\n\n" + advice}
 	case goBuildWholeTree:
 		// The outcome also holds a text-judged `...` pattern under one
 		// directory (goBuildText), so the header names a tree of packages.

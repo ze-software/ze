@@ -1,5 +1,6 @@
 // Design: docs/architecture/core-design.md -- native Bash hook policy
 // Related: bash.go -- bashRootBuild, the guard that renders this judgment
+// Related: gobuild_text.go -- text fallback and go test -c / -o judgment
 // Related: readerline.go -- readerWalk, the walk of the parsed line whose builds this judges
 // Related: readers.go -- readerCommand, the readers a judged build line may hold
 package hookruntime
@@ -17,29 +18,43 @@ import (
 	"syscall"
 )
 
-// goBuildOutcome is what bashRootBuild decides about the `go build` calls of
-// one line.
+// goBuildOutcome is what bashRootBuild decides about the `go build` and
+// compiling `go test` calls of one line.
 type goBuildOutcome int
 
 const (
 	// goBuildUnspecified is the zero value, which no judgment answers.
 	goBuildUnspecified goBuildOutcome = iota
-	// goBuildAllowed is a line whose every `go build` writes nothing to the
-	// working directory: it names an output under the checkout's bin/, or
-	// compiles packages that produce no binary.
+	// goBuildAllowed is a line whose every `go build` and compiling `go test`
+	// writes nothing outside bin/ and tmp/session/<id>/bin/, or compiles
+	// `go build` packages that produce no binary.
 	goBuildAllowed
 	// goBuildWholeTree is a build of every package of the module, or, on the
 	// text path (goBuildText) where the line does not parse, of any `...`
 	// pattern, which the text cannot tell from the module's whole tree. The
 	// no-whole-tree rule forbids it whatever its output.
 	goBuildWholeTree
-	// goBuildBinary is a build that writes its result outside bin/, or one
-	// whose packages or output the hook cannot place.
+	// goBuildBinary is a `go build` that writes its result outside bin/ and
+	// tmp/session/<id>/bin/, or one whose packages or output the hook cannot
+	// place.
 	goBuildBinary
+	// goBuildTestBinary is a `go test -c` or `go test -o` that writes its
+	// test binary outside bin/ and tmp/session/<id>/bin/, or whose output the
+	// hook cannot place.
+	goBuildTestBinary
 	// goBuildToolchain is a line judged by its text (goBuildText) that names
 	// -toolexec, -overlay or -modfile, which make the go command run or read
 	// what the line names, whatever its -o says.
 	goBuildToolchain
+)
+
+// goCommandKind names which Go subcommand a build-guard candidate invokes.
+type goCommandKind int
+
+const (
+	goCommandUnspecified goCommandKind = iota
+	goCommandBuild
+	goCommandTest
 )
 
 // goBuildToolchainFlag matches a -toolexec, -overlay or -modfile flag in a
@@ -65,14 +80,22 @@ const goBuildWalkMax = 2048
 // followed, within the same command text, by a `...` pattern.
 var goBuildTextWholeTree = regexp.MustCompile(`go\s+build\s[^;&|\n]*\.{3}`)
 
+// Go build/test flag names shared between the value-flag table and the parsers.
+const (
+	goFlagModfile  = "-modfile"
+	goFlagOverlay  = "-overlay"
+	goFlagTags     = "-tags"
+	goFlagToolexec = "-toolexec"
+)
+
 // goBuildValueFlags are the go build flags whose value is the next word when
 // no `=` joins it to the flag.
 var goBuildValueFlags = map[string]bool{
 	"-C": true, "-asmflags": true, "-buildmode": true, "-compiler": true,
 	"-covermode": true, "-coverpkg": true, "-gccgoflags": true, "-gcflags": true,
-	"-installsuffix": true, "-ldflags": true, "-mod": true, "-modfile": true,
-	"-o": true, "-overlay": true, "-p": true, "-pgo": true, "-pkgdir": true,
-	"-tags": true, "-toolexec": true,
+	"-installsuffix": true, "-ldflags": true, "-mod": true, goFlagModfile: true,
+	"-o": true, goFlagOverlay: true, "-p": true, "-pgo": true, "-pkgdir": true,
+	goFlagTags: true, goFlagToolexec: true,
 }
 
 // buildCheckout is what one hook call reads of the checkout once: its root,
@@ -121,6 +144,10 @@ func parseGoBuild(arguments []string) goBuildArgs {
 	var args goBuildArgs
 	for index := 0; index < len(arguments); index++ {
 		argument := arguments[index]
+		if argument == "--" {
+			args.packages = append(args.packages, arguments[index+1:]...)
+			break
+		}
 		if !strings.HasPrefix(argument, "-") {
 			args.packages = append(args.packages, argument)
 			continue
@@ -136,9 +163,9 @@ func parseGoBuild(arguments []string) goBuildArgs {
 			args.output, args.hasOutput = value, true
 		case "-C":
 			args.directory = value
-		case "-tags":
+		case goFlagTags:
 			args.tags = strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' })
-		case "-toolexec", "-overlay", "-modfile":
+		case goFlagToolexec, goFlagOverlay, goFlagModfile:
 			args.textJudged = true
 		}
 	}
@@ -166,7 +193,7 @@ func binOutput(output string) bool {
 	if clean == "bin" || strings.HasPrefix(clean, "bin/") {
 		return true
 	}
-	return goBuildSession.MatchString("-o " + clean + "/")
+	return sessionBinPath.MatchString(clean)
 }
 
 // insideCheckout answers a directory relative to the checkout root, and false
@@ -547,7 +574,7 @@ func (reader *packageReader) walk(dir, pattern string) string {
 			problem = "`" + pattern + "` reaches more than " + strconv.Itoa(goBuildWalkMax) + " directories before two packages"
 			return filepath.SkipAll
 		}
-		problem = reader.add(path, packageName(reader.args, path))
+		problem = reader.add(path, packageName(reader.checkout, reader.args, path))
 		if problem != "" {
 			return filepath.SkipAll
 		}
@@ -577,27 +604,46 @@ func (reader *packageReader) skips(path, name string) bool {
 }
 
 // packageName answers a walked package directory as the relative path a
-// caller types, `./cmd/ze`.
-func packageName(args goBuildArgs, dir string) string {
+// caller types, `./cmd/ze`. dir is anchored under checkout.root; when the
+// build named -C, base is physical (goBuildDirectory), so dir is shifted onto
+// checkout.physical before computing the relative path.
+func packageName(checkout buildCheckout, args goBuildArgs, dir string) string {
 	base, ok := goBuildBase(args)
 	if !ok {
 		return dir
 	}
-	relative, err := filepath.Rel(base, dir)
+	target := dir
+	if args.directory != "" {
+		if checkout.physical == "" {
+			return dir
+		}
+		relative, inside := insideCheckout(checkout.root, dir)
+		if !inside {
+			return dir
+		}
+		target = filepath.Join(checkout.physical, relative)
+	}
+	relative, err := filepath.Rel(base, target)
 	if err != nil {
 		return dir
 	}
 	return "./" + filepath.ToSlash(relative)
 }
 
-// goBuildPackageDir resolves one package argument to its directory: a
-// relative or absolute path, or an import path inside the checkout's module.
+// goBuildPackageDir resolves one package argument to its directory under
+// checkout.root: a relative or absolute path, or an import path inside the
+// checkout's module. When -C is set, a relative package resolves from the
+// physical -C directory (goBuildDirectory), is verified inside
+// checkout.physical, and is re-anchored under checkout.root so every
+// downstream checkout-root check (whole-tree, tmp/, nested modules) compares
+// against one root even when checkout.root passes through a symbolic link.
 // It answers false for anything else, a standard-library package and a word
 // holding an unexpanded variable included, for a path outside the checkout,
 // for a relative path when the hook cannot tell the directory it is relative
 // to, and for a path that is not a directory.
 func goBuildPackageDir(checkout buildCheckout, args goBuildArgs, pkg string) (string, bool) {
 	var dir string
+	physical := false
 	switch {
 	case pkg == "." || pkg == ".." || anyPrefix(pkg, "./", "../"):
 		base, ok := goBuildBase(args)
@@ -605,6 +651,7 @@ func goBuildPackageDir(checkout buildCheckout, args goBuildArgs, pkg string) (st
 			return "", false
 		}
 		dir = filepath.Join(base, pkg)
+		physical = args.directory != ""
 	case filepath.IsAbs(pkg):
 		dir = filepath.Clean(pkg)
 	default:
@@ -621,8 +668,22 @@ func goBuildPackageDir(checkout buildCheckout, args goBuildArgs, pkg string) (st
 		}
 		dir = filepath.Join(checkout.root, filepath.FromSlash(relative))
 	}
-	if _, inside := insideCheckout(checkout.root, dir); !inside {
+	root := checkout.root
+	if physical {
+		if checkout.root == "" {
+			return "", false
+		}
+		if checkout.physical == "" {
+			return "", false
+		}
+		root = checkout.physical
+	}
+	relative, inside := insideCheckout(root, dir)
+	if !inside {
 		return "", false
+	}
+	if physical {
+		dir = filepath.Join(checkout.root, relative)
 	}
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -687,11 +748,11 @@ func readGoBuildLine(root, command string, parse commandParse, identity string) 
 	if outside != "" {
 		return goBuildText(command)
 	}
-	// expandedOutput marks a build whose -o value the shell expands, which
-	// stops the walk where the build stands, as the loop over the commands
-	// did before the parse: a command outside the readers before it keeps
-	// the text verdict, and a file write is judged after the builds.
-	expandedOutput := false
+	// expandedKind marks a build or compiling test whose -o value the shell
+	// expands, which stops the walk where the command stands, as the loop over
+	// the commands did before the parse: a command outside the readers before
+	// it keeps the text verdict, and a file write is judged after the builds.
+	expandedKind := goCommandUnspecified
 	admit := func(candidate lineCommand) string {
 		if readerAdmit(candidate) == "" {
 			return ""
@@ -700,16 +761,17 @@ func readGoBuildLine(root, command string, parse commandParse, identity string) 
 			return "a command inside a construct"
 		}
 		words, expands := buildWords(candidate)
-		if _, found := goBuildAt(words); !found {
+		at, kind := goCommandAt(words)
+		if kind == goCommandUnspecified {
 			return "a command outside the reader set"
 		}
 		// A word the shell expands (`$_`, `GOFLAGS=$X`, a glob) is not the
 		// text the hook reads: it may carry a -toolexec flag or another
 		// package, so the build is judged by its text. An -o value the shell
-		// expands can leave bin/ (`bin/$X` with X holding `../`), and the text
-		// judgment would allow it for its `-o bin/` spelling, so it is refused.
-		if outputExpands(words, expands) {
-			expandedOutput = true
+		// expands can leave bin/ (`bin/$X` with X holding `../`), so it is
+		// refused outright.
+		if outputExpands(kind, words[at+2:], expands[at+2:]) {
+			expandedKind = kind
 			return "an -o value the shell expands"
 		}
 		if slices.Contains(expands, true) {
@@ -719,9 +781,15 @@ func readGoBuildLine(root, command string, parse commandParse, identity string) 
 	}
 	walk := readerWalk{source: command, admit: admit, recordWrites: true}
 	if outside := walk.statements(statements, readerPlace{leftmost: true}); outside != "" {
-		if expandedOutput {
+		switch expandedKind {
+		case goCommandBuild:
 			return goBuildBinary, strings.TrimSuffix(adviceLine("The -o path holds a word the shell expands, so the hook cannot tell whether the binary lands under bin/.")+
 				adviceLine("Use: go build -o bin/<name> ./cmd/<name>, with a literal name"), "\n")
+		case goCommandTest:
+			return goBuildTestBinary, strings.TrimSuffix(adviceLine("The -o path holds a word the shell expands, so the hook cannot tell whether the test binary lands under bin/.")+
+				adviceLine("Use: go test -c -o bin/<name>.test ./<pkg>, with a literal name")+
+				adviceLine("Or:  go test -c -o tmp/session/<id>/bin/<name>.test ./<pkg>"), "\n")
+		case goCommandUnspecified:
 		}
 		return goBuildText(command)
 	}
@@ -758,18 +826,33 @@ func readGoBuildLine(root, command string, parse commandParse, identity string) 
 			continue
 		}
 		words, _ := buildWords(candidate)
-		at, found := goBuildAt(words)
-		if !found {
+		at, kind := goCommandAt(words)
+		switch kind {
+		case goCommandUnspecified:
 			continue
-		}
-		args := parseGoBuild(append(goFlags(words[:at]), words[at+2:]...))
-		if args.textJudged {
-			return goBuildText(command)
-		}
-		args.cwd, args.physical, args.moved = cwd, physical, moved
-		outcome, advice := judgeGoBuild(checkout, args)
-		if outcome != goBuildAllowed {
-			return outcome, strings.TrimSuffix(advice, "\n")
+		case goCommandBuild:
+			args := parseGoBuild(append(goFlags(words[:at]), words[at+2:]...))
+			if args.textJudged {
+				return goBuildText(command)
+			}
+			args.cwd, args.physical, args.moved = cwd, physical, moved
+			outcome, advice := judgeGoBuild(checkout, args)
+			if outcome != goBuildAllowed {
+				return outcome, strings.TrimSuffix(advice, "\n")
+			}
+		case goCommandTest:
+			args, compile := parseGoTest(append(goFlags(words[:at]), words[at+2:]...))
+			if !compile && !args.hasOutput {
+				continue
+			}
+			if args.textJudged {
+				return goBuildText(command)
+			}
+			args.cwd, args.physical, args.moved = cwd, physical, moved
+			outcome, advice := judgeGoTest(checkout, args)
+			if outcome != goBuildAllowed {
+				return outcome, strings.TrimSuffix(advice, "\n")
+			}
 		}
 	}
 	return goBuildAllowed, ""
@@ -777,59 +860,99 @@ func readGoBuildLine(root, command string, parse commandParse, identity string) 
 
 // buildWords answers a command's assignments in front, each as `NAME=value`
 // with its value read by readWord, then its words, with whether the shell
-// expands each, parallel: the words goBuildAt and parseGoBuild read.
+// expands each, parallel: the words goCommandAt, parseGoBuild and parseGoTest
+// read.
 func buildWords(command lineCommand) ([]string, []bool) {
 	words := slices.Concat(command.assigns, command.words)
 	expands := slices.Concat(command.assignsExpand, command.expands)
 	return words, expands
 }
 
-// outputExpands reports whether a build command's -o value, given as the next
-// word or joined with `=`, one dash or two, holds a word the shell expands.
-func outputExpands(words []string, expands []bool) bool {
-	for index, word := range words {
+// outputExpands reports whether a build or test command's -o value, given as
+// the next word or joined with `=`, one dash or two, holds a word the shell
+// expands. Flag scanning stops at `--`, and at `-args` / `--args` for
+// `go test`, where remaining words belong to the test binary itself. Values of
+// other value-taking flags are skipped so a pattern such as `-run -o` is not
+// mistaken for `-o`.
+func outputExpands(kind goCommandKind, words []string, expands []bool) bool {
+	for index := 0; index < len(words); index++ {
+		word := words[index]
+		if word == "--" {
+			return false
+		}
+		if kind == goCommandTest && oneOf(word, "-args", "--args") {
+			return false
+		}
 		if !strings.HasPrefix(word, "-") {
 			continue
 		}
-		name, _, joined := strings.Cut(strings.TrimPrefix(word, "-"), "=")
-		if strings.TrimPrefix(name, "-") != "o" {
+		if word == "-" {
 			continue
 		}
+		name, _, joined := strings.Cut(strings.TrimPrefix(word, "-"), "=")
+		name = "-" + strings.TrimPrefix(name, "-")
 		if joined {
-			if expands[index] {
+			if name == "-o" && expands[index] {
 				return true
 			}
 			continue
 		}
-		if index+1 < len(words) && expands[index+1] {
+		if !goCommandTakesValue(kind, name) {
+			continue
+		}
+		if index+1 >= len(words) {
+			continue
+		}
+		index++
+		if name == "-o" && expands[index] {
 			return true
 		}
 	}
 	return false
 }
 
-// goBuildAt answers where `go build` opens a command's words, after any
-// leading GOFLAGS assignments, and false when the command is no build. Any
-// other assignment makes the command no build, so its line is judged by its
-// text: a variable can name a program the go command runs (CC, CXX,
-// GOTOOLCHAIN) or change which files a package holds (GOOS, GOARCH,
-// CGO_ENABLED, GOEXPERIMENT), and the hook reads the packages under none of
-// them.
-func goBuildAt(words []string) (int, bool) {
+// goCommandTakesValue reports whether a normalized single-dash flag consumes
+// the next argument for the given Go subcommand.
+func goCommandTakesValue(kind goCommandKind, name string) bool {
+	switch kind {
+	case goCommandBuild:
+		return goBuildValueFlags[name]
+	case goCommandTest:
+		return goTestTakesValue(name)
+	case goCommandUnspecified:
+		return false
+	}
+	return false
+}
+
+// goCommandAt answers where `go build` or `go test` opens a command's words,
+// after any leading GOFLAGS assignments, and goCommandUnspecified when the
+// command is neither. Any other assignment makes the command unrecognized, so
+// its line is judged by its text: a variable can name a program the go command
+// runs (CC, CXX, GOTOOLCHAIN) or change which files a package holds (GOOS,
+// GOARCH, CGO_ENABLED, GOEXPERIMENT), and the hook reads the packages under
+// none of them.
+func goCommandAt(words []string) (int, goCommandKind) {
 	at := 0
 	for at < len(words) && shellAssignment(words[at]) {
 		if !strings.HasPrefix(words[at], "GOFLAGS=") {
-			return 0, false
+			return 0, goCommandUnspecified
 		}
 		at++
 	}
 	if at+1 >= len(words) {
-		return 0, false
+		return 0, goCommandUnspecified
 	}
 	if filepath.Base(words[at]) != "go" {
-		return 0, false
+		return 0, goCommandUnspecified
 	}
-	return at, words[at+1] == "build"
+	switch words[at+1] {
+	case "build":
+		return at, goCommandBuild
+	case "test":
+		return at, goCommandTest
+	}
+	return 0, goCommandUnspecified
 }
 
 // shellAssignment reports whether a word is a `NAME=value` assignment, which
@@ -909,35 +1032,4 @@ func cdTarget(cwd string, arguments []string, expands []bool) (string, string) {
 		return "", ""
 	}
 	return logical, physical
-}
-
-// goBuildText judges a line by its text: one that names `go build` and a
-// -toolexec, -overlay or -modfile flag is refused whatever its output, one
-// that names `go build` with a `...` pattern is a whole-tree build, and one
-// that names `go build` and no output under bin/ or a session bin/ directory
-// is refused.
-func goBuildText(command string) (goBuildOutcome, string) {
-	if !goBuildCall.MatchString(command) {
-		return goBuildAllowed, ""
-	}
-	if match := goBuildToolchainFlag.FindStringSubmatch(command); match != nil {
-		flag := "-" + match[1]
-		return goBuildToolchain, strings.TrimSuffix(adviceLine("`"+flag+"` "+goBuildToolchainEffect[match[1]]+
-			", so the hook cannot tell what the build runs or writes. Drop the flag and build into bin/.")+
-			adviceLine("Use: go build -o bin/<name> ./cmd/<name>"), "\n")
-	}
-	if goBuildTextWholeTree.MatchString(command) {
-		// The text cannot tell `./...` from `./internal/x/...`, so the advice
-		// names a tree of packages and not the module's whole tree.
-		return goBuildWholeTree, strings.TrimSuffix(adviceLine("A `...` pattern compiles every package under its directory. "+
-			"A session builds only the packages its change reaches, and the module's whole tree is the release check's job.")+
-			adviceLine("Use: ./le repo changed scope print both, then go build only the packages it names"), "\n")
-	}
-	if goBuildBin.MatchString(command) {
-		return goBuildAllowed, ""
-	}
-	if goBuildSession.MatchString(command) {
-		return goBuildAllowed, ""
-	}
-	return goBuildBinary, strings.TrimSuffix(adviceLine("Use: go build -o bin/<name> ./cmd/<name>"), "\n")
 }

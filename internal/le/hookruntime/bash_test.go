@@ -1517,6 +1517,60 @@ func TestRootBuildAllowsPackagesThatProduceNoBinary(t *testing.T) {
 	judgeGuardRows(t, root, rows)
 }
 
+// TestRootBuildResolvesCDirectoryUnderSymlinkedCheckoutRoot drives the build
+// guard with -C builds when the checkout root itself passes through a symbolic
+// link, so checkout.root differs from checkout.physical on every platform.
+//
+// VALIDATES: -C resolves physically (goBuildDirectory), verifies the target
+// inside checkout.physical, and re-anchors it onto checkout.root so library
+// packages pass while main packages, walked main packages, whole-tree
+// patterns, tmp/ walks, nested modules, and symlinks leaving the checkout
+// stay refused with accurate relative names.
+// PREVENTS: go build -C internal ./x refused whenever checkout.root passes
+// through a symlink (such as /var -> /private/var on macOS) because
+// goBuildDirectory returned a physical path compared against logical
+// checkout.root.
+func TestRootBuildResolvesCDirectoryUnderSymlinkedCheckoutRoot(t *testing.T) {
+	realRoot := goBuildTree(t)
+	writeGoFiles(t, realRoot, map[string]string{
+		"tmp/a/a.go":    "package a\n",
+		"tmp/b/b.go":    "package b\n",
+		"nested/go.mod": "module example.com/nested\n\ngo 1.24\n",
+		"nested/a/a.go": "package a\n",
+		"nested/b/b.go": "package b\n",
+	})
+	outside := t.TempDir()
+	for link, target := range map[string]string{
+		"lnk": filepath.Join(realRoot, "internal"),
+		"out": outside,
+	} {
+		if err := os.Symlink(target, filepath.Join(realRoot, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linkRoot := filepath.Join(t.TempDir(), "checkout")
+	if err := os.Symlink(realRoot, linkRoot); err != nil {
+		t.Fatal(err)
+	}
+	judgeGuardRows(t, linkRoot, []guardRow{
+		{"build", bashRootBuild, `go build -C internal ./x`, false},
+		{"build", bashRootBuild, `go build -C lnk ./x`, false},
+		{"build", bashRootBuild, `go build -C out ./x`, true},
+		{"build", bashRootBuild, `go build -C cmd ./z`, true},
+		{"build", bashRootBuild, `go build -C cmd ./z/...`, true},
+		{"build", bashRootBuild, `go build -C tmp ./a/...`, true},
+		{"build", bashRootBuild, `go build -C nested ./a ./b`, true},
+	})
+	wholeTree := guardVerdict(bashRootBuild, linkRoot, `go build -C internal ../...`)
+	if wholeTree == nil || !strings.Contains(wholeTree.message, "./le repo changed scope print both") {
+		t.Errorf("go build -C internal ../...: want whole-tree refusal, got %+v", wholeTree)
+	}
+	walkedMain := guardVerdict(bashRootBuild, linkRoot, `go build -C cmd ./z/...`)
+	if walkedMain == nil || !strings.Contains(walkedMain.message, "go build -o bin/z ./z") {
+		t.Errorf("go build -C cmd ./z/...: want relative ./z advice, got %+v", walkedMain)
+	}
+}
+
 // TestRootBuildRefusalNamesTheCallersPackage drives the build guard with
 // compiles that write a binary outside bin/, and reads the advice.
 //
