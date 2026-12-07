@@ -36,6 +36,13 @@ post-convergence path. This is a COMPUTE, CARRY-THROUGH and INSTALL feature. RFC
   <!-- source: internal/plugins/ospf/spf/route.go -- RouteEntry -->
   <!-- source: internal/plugins/ospf/sr_tilfa.go -- srRemoteAdjSID -->
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| When a primary link fails, fib-kernel itself rewrites each protected kernel route to its precomputed LFA or TI-LFA backup, repair labels included, on the interface going down, and a hold-down then hands the route back to normal routing. Thomas chose "Ze rewrites" over a standby flag patched into Ze's kernel and over moving routes onto shared kernel next-hop objects | A kernel patch or a primitive only some kernels carry as the takeover mechanism. Sending a backup to the kernel as a multipath member (flagged `RTNH_F_LINKDOWN` or weighted) in steady state. Leaving traffic on a failed link until OSPF reconverges when a backup exists. Moving every route onto next-hop objects as part of this work | plan/release/fixes/spec-fib-lfa-backup-takeover.md | 2026-12-04 |
+| Fast-reroute metrics are split by layer: OSPF reports the backups SPF computed as `ze_ospf_fast_reroute_backups_computed{kind}` (renamed from `ze_ospf_fast_reroute_backups_installed`), and fib-kernel reports the backups it holds armed and the takeovers it performed in metrics of its own. Thomas chose "Split by layer" over feeding FIB confirmations back to OSPF | An OSPF metric that claims a backup is installed, armed or forwarding. A new event from a FIB writer back to OSPF to drive a metric. Keeping the name `ze_ospf_fast_reroute_backups_installed` for an SPF count | plan/release/fixes/spec-fib-lfa-backup-takeover.md | 2026-12-04 |
+
 ## Constraints on callers
 
 - **The Loc-RIB path equality INCLUDES the backup fields, and the key and

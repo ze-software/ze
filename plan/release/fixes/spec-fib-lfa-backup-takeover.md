@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | design |
 | Scope | plugin |
 | Priority | P2 |
 | Subsystem | forwarding |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-24 |
+| Updated | 2026-12-04 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -304,9 +304,9 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Linux kernel LFA/TI-LFA backup takeover mechanism | (a) Userspace standby takeover in `fib-kernel` (index `f.forwarding` by primary interface / next hop, react immediately to interface link-down and/or BFD down by replacing affected kernel routes with their precomputed `Backup` + repair labels, plus an RFC 5286 §4.1 hold-down/termination bound; works on both stock Linux and Ze's kernel); (b) Kernel patch on Ze's own kernel adding a standby/backup multipath nexthop flag (with `kernelcap` probe and warning/userspace fallback on stock Linux) | [pending Thomas] |
+| C-1 | Linux kernel LFA/TI-LFA backup takeover mechanism | (a) Userspace standby takeover in `fib-kernel` (index `f.forwarding` by primary interface / next hop, react immediately to interface link-down and/or BFD down by replacing affected kernel routes with their precomputed `Backup` + repair labels, plus an RFC 5286 §4.1 hold-down/termination bound; works on both stock Linux and Ze's kernel); (b) Kernel patch on Ze's own kernel adding a standby/backup multipath nexthop flag (with `kernelcap` probe and warning/userspace fallback on stock Linux) | Thomas, 2026-12-04, answering "How should the Linux kernel switch to the precomputed backup when a primary link fails?": "Ze rewrites (Recommended)", option (a). Recorded on `docs/architecture/ospf/ospf-ext-6-ti-lfa.md`, Design decisions |
 | C-2 | `fib-vpp` handling of `BestChangeEntry.Backup` | (a) Program VPP native backup paths (read VPP v26.06 source first: vendored `fib_types` has no `FIB_API_PATH_FLAG_BACKUP`, so confirm whether `FibPath.Preference` or a newer VPP 26.06 path flag gives true primary/standby failover without steady-state load-sharing); (b) Install primary only in `fib-vpp` and raise an explicit backup-not-programmed warning matching `fib-kernel`, deferring VPP native backup programming | Moved on 2026-11-28 with AC-4 to `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` (VPP is post-release); no longer a question for this spec |
-| C-3 | `ze_ospf_fast_reroute_backups_installed` metric semantics | (a) Report actual FIB-programmed/armed backups (either by having FIB writers expose a FIB backup-armed metric and renaming/splitting OSPF's SPF gauge to `ze_ospf_fast_reroute_backups_computed`, or by feeding FIB install acknowledgements back to OSPF); (b) Keep `ze_ospf_fast_reroute_backups_installed` on OSPF only if backed by real FIB install confirmation | [pending Thomas] |
+| C-3 | `ze_ospf_fast_reroute_backups_installed` metric semantics | (a) Report actual FIB-programmed/armed backups (either by having FIB writers expose a FIB backup-armed metric and renaming/splitting OSPF's SPF gauge to `ze_ospf_fast_reroute_backups_computed`, or by feeding FIB install acknowledgements back to OSPF); (b) Keep `ze_ospf_fast_reroute_backups_installed` on OSPF only if backed by real FIB install confirmation | Thomas, 2026-12-04, answering "How should the fast-reroute metrics report backups?": "Split by layer (Recommended)", option (a) with OSPF renamed to `ze_ospf_fast_reroute_backups_computed{kind}` and fib-kernel owning armed and takeover metrics. Recorded on `docs/architecture/ospf/ospf-ext-6-ti-lfa.md`, Design decisions |
 
 ## Implementation Steps
 
