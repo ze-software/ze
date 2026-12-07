@@ -63,18 +63,16 @@ func TestWorkerPoolSettleOwnerJoinsRetiringClose(t *testing.T) {
 	captured := pool.workers[original]
 	pool.mu.Unlock()
 	down := make(chan struct{})
-	wg.Add(1)
-	go func() { defer wg.Done(); pool.PeerDown(original); close(down) }()
+	wg.Go(func() { pool.PeerDown(original); close(down) })
 	select {
 	case <-captured.closeCh:
 	case <-time.After(5 * time.Second):
 		t.Fatal("physical DOWN never sealed the original")
 	}
 	settled := make(chan error, 1)
-	wg.Add(1)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	go func() { defer wg.Done(); settled <- pool.settleOwner(ctx, original.owner) }()
+	wg.Go(func() { settled <- pool.settleOwner(ctx, original.owner) })
 	// The fresh lane's actual marker proves the settlement snapshot reached the
 	// live lane after sealing original. It cannot be a timer-only absence check.
 	select {

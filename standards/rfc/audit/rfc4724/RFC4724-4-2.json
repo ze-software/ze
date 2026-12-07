@@ -3,10 +3,10 @@
     "internal/component/bgp/plugins/gr/gr.go::handleStateEvent": "e7cb0b130901d0f5",
     "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "c60d21b8d91fcbe0",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "75fd43c28561b4b2",
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "63d1b930d371e8ca",
     "internal/component/bgp/reactor/peer_close.go::sessionCloseFor": "77c4c0befb43a191"
   },
-  "note": "Independent re-audit against RFC 4724 Section 4 ('It is noted that the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message') after handleStructuredState added clearOpenDecodeFailureForConnection on SessionStateDown and onSessionReestablishedComplete + release-routes on SessionStateUp. The NOTIFICATION branch (rpc.ReasonForbidsRetention) in handleStructuredState, handleStateEvent, and onSessionDownPlan is untouched and still dispatches no retain-routes or mark-stale commands. All 6 tagged tests (gr_state_test.go, rfc4724_close_reason_test.go, peer_close_test.go) are unchanged in body and prove zero retention on NOTIFICATION vs exact source-scoped retain-routes + mark-stale on tcp-failure and local-close.",
+  "note": "Independent re-audit against RFC 4724 Section 4 ('It is noted that the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message.') after onSessionDownPlan replaced append(newGRFamilies, immediate...) with slices.Concat(newGRFamilies, immediate). The NOTIFICATION guard (cap == nil || wasNotification) and rpc.ReasonForbidsRetention checks in handleStructuredState, handleStateEvent, onSessionDownPlan, and sessionCloseFor are untouched and dispatch no retain-routes or mark-stale commands on NOTIFICATION. All 6 tagged tests (gr_state_test.go, rfc4724_close_reason_test.go, peer_close_test.go) remain unchanged and prove zero retention and ReasonNotification/Event 25 on NOTIFICATION vs exact source-scoped retain-routes + mark-stale and ReasonTCPFailure/Event 18 on transport loss.",
   "requirement_sha": "27edc6747b36ca46",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerNotificationBypass": "9f3429deeea442b3",

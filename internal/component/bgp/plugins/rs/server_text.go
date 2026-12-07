@@ -59,7 +59,7 @@ func parseEventPhysicalFields(text string, event *Event) bool {
 			break
 		}
 		switch token {
-		case "peer-owner", "connection-id", "destination-session":
+		case "peer-owner", tokenConnectionID, "destination-session":
 			value, ok := scanner.Next()
 			if !ok {
 				return false
@@ -75,7 +75,7 @@ func parseEventPhysicalFields(text string, event *Event) bool {
 				}
 				ownerSeen = true
 				event.PeerOwner = identity
-			case "connection-id":
+			case tokenConnectionID:
 				if connectionSeen {
 					return false
 				}
@@ -481,7 +481,7 @@ func parseTextOpen(text string) *Event {
 				continue
 			}
 			value := ""
-			if next, ok := s.Peek(); ok && next != tokenCap && next != tokenRouterID && next != tokenHoldTime && next != "peer-owner" && next != "connection-id" && next != "destination-session" {
+			if next, ok := s.Peek(); ok && next != tokenCap && next != tokenRouterID && next != tokenHoldTime && next != "peer-owner" && next != tokenConnectionID && next != "destination-session" {
 				value, _ = s.Next()
 			}
 			event.Open.Capabilities = append(event.Open.Capabilities,
@@ -534,7 +534,7 @@ func parseTextState(text string) *Event {
 					}
 				}
 			}
-		case "state":
+		case eventState:
 			if v, ok := s.Next(); ok {
 				event.State = v
 			}
@@ -542,12 +542,12 @@ func parseTextState(text string) *Event {
 			if v, ok := s.Next(); ok {
 				event.Reason = v
 			}
-		case "update-send-denied", "rs-client", "is-ibgp", "rr-client":
+		case "update-send-denied", rsClientLeaf, "is-ibgp", "rr-client":
 			var seen *bool
 			switch tok {
 			case "update-send-denied":
 				seen = &updateSendSeen
-			case "rs-client":
+			case rsClientLeaf:
 				seen = &rsClientSeen
 			case "is-ibgp":
 				seen = &isIBGPSeen
@@ -569,7 +569,7 @@ func parseTextState(text string) *Event {
 			switch tok {
 			case "update-send-denied":
 				event.UpdateSendDenied = flag
-			case "rs-client":
+			case rsClientLeaf:
 				event.RSClient = flag
 			}
 			*seen = true

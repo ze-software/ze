@@ -4,10 +4,10 @@
     "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "c60d21b8d91fcbe0",
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.dispatchRetained": "5f8ba62080bee34d",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "75fd43c28561b4b2",
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "63d1b930d371e8ca",
     "internal/component/bgp/plugins/rib/rib_source_mutation.go::RIBManager.retainPhysicalStateLocked": "dcb351e887e438a3"
   },
-  "note": "Independent re-audit against RFC 4724 Section 4.2 ('To deal with possible consecutive restarts, a route (from the peer) previously marked as stale MUST be deleted') after handleStructuredState added clearOpenDecodeFailureForConnection on SessionStateDown and onSessionReestablishedComplete + release-routes on SessionStateUp, and rfc4724_consecutive_test.go updated its header path to standards/rfc/short/rfc4724.md. Conventional consecutive-restart purgeAllPrevious in onSessionDownPlan, dispatchRetained purge-before-mark ordering, and retainPhysicalStateLocked are unchanged. All 4 tagged units (TestGRConsecutiveRestartClearsPriorStale #1/#2, TestRFC4724ConsecutiveRestartDeletesThePreviouslyStaleRoutes, TestRFC4724ConsecutiveRestartDeletesBeforeMarking) remain unchanged in body and prove deletion of unrefreshed stale routes before marking newly refreshed routes stale.",
+  "note": "Independent re-audit against RFC 4724 Section 4.2 ('To deal with possible consecutive restarts, a route (from the peer) previously marked as stale MUST be deleted.') after onSessionDownPlan replaced append(newGRFamilies, immediate...) with slices.Concat(newGRFamilies, immediate). Conventional consecutive-restart purgeAllPrevious and mixed-cycle purgePreviousFams in onSessionDownPlan, purge-before-mark ordering in dispatchRetained, and retainPhysicalStateLocked are unchanged. All 4 tagged units (TestGRConsecutiveRestartClearsPriorStale #1/#2, TestRFC4724ConsecutiveRestartDeletesThePreviouslyStaleRoutes, TestRFC4724ConsecutiveRestartDeletesBeforeMarking) remain unchanged and prove deletion of unrefreshed prior-stale routes before marking newly refreshed routes stale.",
   "requirement_sha": "488066b292b60d55",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRConsecutiveRestartClearsPriorStale": "9f3429deeea442b3",

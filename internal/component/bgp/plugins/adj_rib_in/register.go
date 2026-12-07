@@ -50,7 +50,7 @@ func init() {
 		command.PipeFilter{Name: "exact", Description: "Show one exact destination prefix", Argument: command.ArgText},
 	)
 	command.RegisterColumns([]string{prePolicyCommand}, command.ColumnOrder{
-		routeKeyPeer, "peer-name", routeKeyFamily, "prefix", "destination", "next-hop", routeKeyPathID, "as-path", "origin", "local-preference", "med", "community",
+		routeKeyPeer, routeKeyPeerName, routeKeyFamily, routeKeyPrefix, "destination", "next-hop", routeKeyPathID, "as-path", "origin", "local-preference", "med", "community",
 	})
 	reg := registry.Registration{
 		Name:                    "bgp-adj-rib-in",

@@ -32,7 +32,7 @@ func TestRFC8212SourcePolicyComplexFamilyEligibility(t *testing.T) {
 	require.NoError(t, err)
 	r.ribIn[receivedPeer{address: source, owner: 1}] = newSeqMap()
 	r.ribIn[receivedPeer{address: source, owner: 1}].Put(key, 1, &RawRoute{ConnectionID: 41, Family: vpn, AttrHex: "40010100", MsgID: 100, SourcePolicyEpoch: 5, SourceOwner: 1})
-	r.recordPeerState(source, true, 1, 41)
+	r.recordPeerStateWithFacts(source, true, 1, 41, peerBusFacts{})
 	query := ribevents.ValidationRoute{ConnectionID: 41, Peer: source, PeerOwner: 1, Family: vpn, NLRI: string(wire)}
 
 	require.True(t, r.routePresent(query), "the query finds the stored VPN route")

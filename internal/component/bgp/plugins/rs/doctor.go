@@ -360,14 +360,14 @@ func (rs *routeServer) clearPeerDoctorState(key workerKey, destinationSession ui
 	if len(rs.nlriSplitFailures) == 0 {
 		rs.nlriSplitOverflow = 0
 	}
-	if destinationSession != 0 {
-		delete(rs.sessionReadyOwed, sessionReadyKey{owner: key.owner, session: destinationSession})
-	} else {
+	if destinationSession == 0 {
 		for sk := range rs.sessionReadyOwed {
 			if sk.owner == key.owner {
 				delete(rs.sessionReadyOwed, sk)
 			}
 		}
+	} else {
+		delete(rs.sessionReadyOwed, sessionReadyKey{owner: key.owner, session: destinationSession})
 	}
 	if len(rs.sessionReadyOwed) == 0 {
 		rs.sessionReadyOverflow = 0

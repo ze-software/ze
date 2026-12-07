@@ -8,9 +8,9 @@
     "internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired": "b3e02445bfc026d0",
     "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired": "bfa3a92d9cb60d38",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "75fd43c28561b4b2"
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "63d1b930d371e8ca"
   },
-  "note": "Independent re-audit against RFC 9494 Section 4.2 ('After the session goes down, and before the session is re-established, the stale routes for an AFI/SAFI MUST be retained') after recordEarlierRetained moved its diagnostic call to gp.reportEarlierConnectionsUnknown (CodeDoctorInternalDefect) and file header comments moved to standards/rfc/. No retention, timer, or command-dispatch logic changed. All 10 tagged tests (gr_state_test.go, rfc9494_llgr_entry_test.go, rfc9494_omitted_gr_family_test.go) remain unchanged in body and prove retention across GR and LLGR periods at 1ns boundaries for zero-GR, serial GR+LLGR, delayed-DOWN, and omitted-GR families, with negative controls requiring removal when LLGR is absent, both times are zero, or an omitted family lacks exchanged nonzero LLST.",
+  "note": "Independent re-audit against RFC 9494 Section 4.2 ('After the session goes down, and before the session is re-established, the stale routes for an AFI/SAFI MUST be retained.') after onSessionDownPlan replaced append(newGRFamilies, immediate...) with slices.Concat(newGRFamilies, immediate). The refactor produces the identical markStaleFams slice, leaving GR+LLGR retention, preserved-LLGR survival, immediate omitted-GR family entry, timers, and command dispatch unchanged. All 10 tagged tests (gr_state_test.go, rfc9494_llgr_entry_test.go, rfc9494_omitted_gr_family_test.go) remain unchanged and prove retention across GR and LLGR periods at 1ns boundaries for zero-GR, serial GR+LLGR, delayed-DOWN, and omitted-GR families, with negative controls requiring removal when LLGR is absent, both times are zero, or an omitted family lacks exchanged nonzero LLST.",
   "requirement_sha": "8760148f130249ac",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestLLSTTimerExpiry_LastFamily": "9f3429deeea442b3",

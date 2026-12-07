@@ -100,7 +100,7 @@ func TestReplayProgressCoversCut(t *testing.T) {
 func TestDeltaReplayDistinguishesAbsentFromZero(t *testing.T) {
 	answer := func(data string) *routeServer {
 		rs := newTestRouteServer(t)
-		rsFixtureRetainedRoute(t, rs, rsFixtureKey("10.0.0.9", 9, 109), 309, 5, 9, "180a0000")
+		rsFixtureRetainedRoute(t, rs, rsFixtureKey("10.0.0.9", 9, 109))
 		rs.dispatchCommandHook = func(string, []string, string) (string, json.RawMessage, error) {
 			return statusDone, json.RawMessage(data), nil
 		}

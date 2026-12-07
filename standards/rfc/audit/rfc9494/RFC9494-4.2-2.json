@@ -4,9 +4,9 @@
     "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked": "0f14d0d456655fe9",
     "internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired": "b3e02445bfc026d0",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "75fd43c28561b4b2"
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "63d1b930d371e8ca"
   },
-  "note": "Independent re-audit after 26d70dfa0d. Per-family LLST timers are still armed only in enterLLGRLocked (unchanged) at the GR deadline or immediately for omitted-GR families from onSessionDownPlan, whose only change adds preservedLLGRFams; restalePreservedLLGR arms no new timer for a family whose period runs, as RFC9494-4.2-9 requires. The new llgrFamilyActive reconnect guard sits after the timer is armed, so it cannot suppress the timer. Tagged roots unchanged and now run through the RIB's real answers: TestOnTimerExpired_WithLLGR, TestRFC9494RestartTimeThenLongLivedStaleTime and the three omitted-family positives require the per-family timer and its exact 1ns expiry; negatives TestOnSessionDown_ZeroGR_ZeroLLST, TestRFC9494BothTimesZeroRetainsNothing and TestLLGROmittedGRFamilyWithoutLLSTIsRemoved require no timer and no retention for a zero or unexchanged LLST.",
+  "note": "Independent re-audit against RFC 9494 Section 4.2 ('For each AFI/SAFI for which it has received a nonzero Long-Lived Stale Time, the helper router MUST start a timer for that Long-Lived Stale Time.') after onSessionDownPlan replaced append(newGRFamilies, immediate...) with slices.Concat(newGRFamilies, immediate). Per-family LLST timer arming in enterLLGRLocked (at GR expiry via handleTimerExpired or immediately for omitted-GR families in plan.completeDown) and preservation of running LLST timers are unchanged. All 8 tagged tests (gr_state_test.go, rfc9494_llgr_entry_test.go, rfc9494_omitted_gr_family_test.go) remain unchanged and prove per-family LLST timers are armed and expire at exact 1ns boundaries for nonzero exchanged LLSTs, while zero or unexchanged LLSTs arm no timer and retain no route.",
   "requirement_sha": "1f2696c1a36dff3c",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionDown_ZeroGR_ZeroLLST": "9f3429deeea442b3",

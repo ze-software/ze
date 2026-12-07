@@ -58,8 +58,8 @@ func newAdjSourcePolicyFixture(t *testing.T) *adjSourcePolicyFixture {
 	}
 	r.ribIn[receivedPeer{address: f.other, owner: 2}] = newSeqMap()
 	r.ribIn[receivedPeer{address: f.other, owner: 2}].Put(f.keys[0], 9, &RawRoute{ConnectionID: 41, Family: family.IPv4Unicast, AttrHex: "40010100", NLRIHex: "180a0100", MsgID: 200, SourcePolicyEpoch: 5, SourceOwner: 2})
-	r.recordPeerState(f.source, true, 1, 41)
-	r.recordPeerState(f.other, true, 2, 42)
+	r.recordPeerStateWithFacts(f.source, true, 1, 41, peerBusFacts{})
+	r.recordPeerStateWithFacts(f.other, true, 2, 42, peerBusFacts{})
 	return f
 }
 

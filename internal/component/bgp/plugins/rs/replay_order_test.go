@@ -39,7 +39,7 @@ func newReplayOrderFixture(t *testing.T) *replayOrderFixture {
 	}
 	t.Cleanup(func() { f.releaseOnce.Do(func() { close(f.release) }) })
 
-	replayRoute := rsFixtureRetainedRoute(t, f.rs, rsFixtureKey("10.0.0.9", 9, 109), 309, 5, 9, "180a0000")
+	replayRoute := rsFixtureRetainedRoute(t, f.rs, rsFixtureKey("10.0.0.9", 9, 109))
 	entered := make(chan struct{})
 	var enterOnce sync.Once
 	f.rs.dispatchCommandHook = func(cmd string, args []string, _ string) (string, json.RawMessage, error) {

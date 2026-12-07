@@ -85,7 +85,7 @@ func TestUnversionedDecisionAfterWithdrawLeavesReannouncementPending(t *testing.
 			require.False(t, p.r.routeEligible(first, 71), "initial route must wait in pending")
 
 			// Step 2: Peer withdraws the route while still pending.
-			p.withdraw(1701, 41, 72, 0)
+			p.withdraw(41, 72)
 			require.False(t, p.r.routePresent(first))
 
 			// Step 3: Late unversioned accept arrives for the withdrawn prefix.

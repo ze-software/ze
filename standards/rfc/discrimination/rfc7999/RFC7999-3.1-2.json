@@ -14,12 +14,12 @@
     "rid": "RFC7999-3.1-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceUnicastWithBlackholeCommunityNarrowsToAgreedPeers",
-    "unit-sha": "a67fa746f62c76e2",
+    "unit-sha": "32432e98f807eac1",
     "claim-sha": "5f8191cb46034b64",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/cmd/announce/blackhole_agreement.go::agreedSelector",
     "producer-sha": "b1499c56f14eb9b8",
-    "break": "body of agreedSelector replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of agreedSelector replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC7999-3.1-2",

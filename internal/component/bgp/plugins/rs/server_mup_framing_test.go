@@ -79,7 +79,7 @@ func TestMUPInventoryCommandRoundTrip(t *testing.T) {
 						t.Fatalf("inventory record %d = %+v, want native %s", i, record, routes[i])
 					}
 				}
-				rsFixtureOriginalRecords(records, source, 301, 5)
+				rsFixtureOriginalRecords(records, source)
 				rs.applyNLRIRecords("10.0.0.1", records)
 				returnNLRIRecords(records)
 				first, err := hex.DecodeString(routes[0])
@@ -90,7 +90,7 @@ func TestMUPInventoryCommandRoundTrip(t *testing.T) {
 				if records == nil {
 					t.Fatal("native withdrawal extraction returned nil")
 				}
-				rsFixtureOriginalRecords(records, source, 301, 5)
+				rsFixtureOriginalRecords(records, source)
 				rs.applyNLRIRecords("10.0.0.1", records)
 				returnNLRIRecords(records)
 				entries := rs.withdrawals.Peer("10.0.0.1")

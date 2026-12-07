@@ -42,8 +42,14 @@ func rsFixtureUpdate(key workerKey, receipt, epoch, msgID uint64, body string) s
 // rsFixtureRetainedRoute creates a known native row for a unit replay question.
 // The caller provides every original numeric fact; the existing SDK lease
 // operation runs against the test's evaluator before any retained state exists.
-func rsFixtureRetainedRoute(t *testing.T, rs *routeServer, key workerKey, receipt, epoch, message uint64, nlri string) rpc.StoredRoute {
+func rsFixtureRetainedRoute(t *testing.T, rs *routeServer, key workerKey) rpc.StoredRoute {
 	t.Helper()
+	const (
+		receipt uint64 = 309
+		epoch   uint64 = 5
+		message uint64 = 9
+		nlri           = "180a0000"
+	)
 	rs.mu.Lock()
 	if rs.peers[key] == nil {
 		rs.peers[key] = &PeerState{Address: key.address.String(), Up: true, RSClient: true, StateSeen: true}
@@ -118,18 +124,18 @@ func rsFixtureNativeOperation(_ context.Context, method string, value any) (any,
 
 // rsFixtureNativeActors supplies the original source and its actual useful
 // recipient before direct native inventory operations. No address selects IDs.
-func rsFixtureNativeActors(rs *routeServer, source workerKey, target workerKey, session uint64) {
+func rsFixtureNativeActors(rs *routeServer, source, target workerKey, session uint64) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	rs.peers[source] = &PeerState{Address: source.address.String(), Up: true, RSClient: true, StateSeen: true}
 	rs.peers[target] = &PeerState{Address: target.address.String(), Up: true, RSClient: true, StateSeen: true, DestinationSession: session, SessionGeneration: 3}
 }
 
-func rsFixtureOriginalRecords(records *nlriRecords, source workerKey, receipt, epoch uint64) {
+func rsFixtureOriginalRecords(records *nlriRecords, source workerKey) {
 	records.sourceOwner = source.owner
 	records.sourceConnection = source.connectionID
-	records.sourceReceipt = receipt
-	records.sourcePolicyEpoch = epoch
+	records.sourceReceipt = 301
+	records.sourcePolicyEpoch = 5
 }
 
 // rsFixtureCurrentFlowSpec is the original current receive membership for a

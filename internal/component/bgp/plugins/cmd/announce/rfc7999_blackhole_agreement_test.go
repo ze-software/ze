@@ -87,7 +87,7 @@ func newReg() *Registry {
 
 // carriesBlackhole reports whether a dispatched batch tags the route with
 // 65535:666, read back off the built attribute bytes.
-func carriesBlackhole(t *testing.T, batch bgptypes.NLRIBatch) bool {
+func carriesBlackhole(t *testing.T, batch *bgptypes.NLRIBatch) bool {
 	t.Helper()
 	require.NotNil(t, batch.Attrs)
 	wire := batch.Attrs.Build()
@@ -109,7 +109,7 @@ func TestAnnounceBlackholeReachesAnAgreedPeer(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Len(t, rctr.batches, 1, "the agreed peer must receive exactly one batch")
-	assert.True(t, carriesBlackhole(t, rctr.batches[0]), "the advertised route does not carry 65535:666")
+	assert.True(t, carriesBlackhole(t, &rctr.batches[0]), "the advertised route does not carry 65535:666")
 	assert.True(t, rctr.sels[0].Matches(agreedAddr), "the agreed peer was not selected")
 }
 
@@ -181,7 +181,7 @@ func TestAnnounceUnicastWithBlackholeCommunityNarrowsToAgreedPeers(t *testing.T)
 	require.NoError(t, err)
 
 	require.Len(t, rctr.batches, 1, "the agreed peer must receive exactly one batch")
-	assert.True(t, carriesBlackhole(t, rctr.batches[0]), "the advertised route does not carry 65535:666")
+	assert.True(t, carriesBlackhole(t, &rctr.batches[0]), "the advertised route does not carry 65535:666")
 	assert.True(t, rctr.sels[0].Matches(agreedAddr), "the agreed peer was not selected")
 	assert.False(t, rctr.sels[0].Matches(unagreedAddr),
 		"the un-agreed peer is inside the unicast announcement's selector: 65535:666 reaches its wire")
@@ -319,7 +319,7 @@ func TestAnnounceBlackholeReachesAMemberOfADynamicGroup(t *testing.T) {
 
 	require.NoError(t, err, "the group's agreement did not reach the member built from it")
 	require.Len(t, rctr.batches, 1)
-	assert.True(t, carriesBlackhole(t, rctr.batches[0]), "the advertised route does not carry 65535:666")
+	assert.True(t, carriesBlackhole(t, &rctr.batches[0]), "the advertised route does not carry 65535:666")
 	assert.True(t, rctr.sels[0].Matches(member), "the member was not selected")
 }
 

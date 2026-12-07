@@ -97,6 +97,8 @@ func SetLogger(l *slog.Logger) {
 }
 
 const (
+	grEventState = "state"
+
 	openDecodeWarnWindow = time.Minute
 	openDecodeWarnMax    = 1024
 
@@ -724,13 +726,13 @@ func (gp *grPlugin) handleEvent(event string) error {
 	message, _ := payload["message"].(map[string]any)
 	kind, _ := message["type"].(string)
 	if kind != "open" {
-		if kind != "state" {
+		if kind != grEventState {
 			if kind != "eor" {
 				return nil
 			}
 		}
 	}
-	if kind == "state" {
+	if kind == grEventState {
 		if state, _ := payload["state"].(string); state == "down" {
 			if reason, _ := payload["reason"].(string); reason == rpc.ReasonPeerRemoved {
 				peer, err := grJSONPeer(payload)
@@ -753,7 +755,7 @@ func (gp *grPlugin) handleEvent(event string) error {
 			return nil
 		}
 		gp.handleOpenEvent(source, payload)
-	case "state":
+	case grEventState:
 		gp.handleStateEvent(source, payload)
 	case "eor":
 		gp.handleEOREvent(source, payload)
@@ -1043,9 +1045,7 @@ func (gp *grPlugin) dispatchCommandAnswer(peer, command string, args ...string) 
 		gp.reportRIBCommandFailed(peer, command, args, fmt.Errorf("%w (status=%s)", errGRSourceCommandRefused, status))
 		return nil, false
 	}
-	{
-		logger().Debug("gr: dispatch ok", "command", command, "args", args, "status", status)
-	}
+	logger().Debug("gr: dispatch ok", "command", command, "args", args, "status", status)
 	return answer, true
 }
 

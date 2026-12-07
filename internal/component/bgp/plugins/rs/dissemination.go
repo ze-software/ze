@@ -9,10 +9,10 @@ const disseminationRole = "bgp-selected-output"
 func disseminationDecls() []rpc.DisseminationDecl {
 	return []rpc.DisseminationDecl{{
 		Namespace: "bgp", Role: disseminationRole,
-		SourceReceive: []string{"update-received", "state"},
+		SourceReceive: []string{"update-received", eventState},
 		// OPEN supplies the destination ASN and families used by replay and
 		// forwarding; refresh requests read that same authorized state.
-		DestinationReceive: []string{"state", "open-received", "refresh"},
+		DestinationReceive: []string{eventState, "open-received", "refresh"},
 		DestinationSend:    []string{"update"},
 	}}
 }

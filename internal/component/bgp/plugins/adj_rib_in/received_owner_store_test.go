@@ -24,11 +24,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// withdraw runs the actual wire UPDATE producer on the same original source
-// facts as receive, including real format.AppendMessage for the JSON rail.
-func (p *adjOwnerProducer) withdraw(owner, connection, msgID uint64, octet byte) {
+// withdraw runs the actual wire UPDATE producer for the primary test owner
+// (1701) on the same original source facts as receive, including real
+// format.AppendMessage for the JSON rail.
+func (p *adjOwnerProducer) withdraw(connection, msgID uint64) {
 	p.t.Helper()
-	body := []byte{0, 4, 24, 10, 77, octet, 0, 0}
+	const owner uint64 = 1701
+	body := []byte{0, 4, 24, 10, 77, 0, 0, 0}
 	update := wireu.NewWireUpdate(body, p.context)
 	attrs, err := update.Attrs()
 	require.NoError(p.t, err)
@@ -62,7 +64,7 @@ func TestAdjStoreSamePrefixOwnersAndReconnectBothRails(t *testing.T) {
 			p.state(1701, 43, true)
 			current := p.receive(1701, 43, 73, 0)
 			p.receive(1701, 41, 74, 0)
-			p.withdraw(1701, 41, 75, 0)
+			p.withdraw(41, 75)
 			require.False(t, p.r.routePresent(old))
 			require.True(t, p.r.routeEligible(current, 73))
 			require.True(t, p.r.routeEligible(sibling, 72))
@@ -73,7 +75,7 @@ func TestAdjStoreSamePrefixOwnersAndReconnectBothRails(t *testing.T) {
 				generations[route.MsgID] = route.NLRIHex
 			}
 			require.Equal(t, map[uint64]string{72: "180a4d00", 73: "180a4d00"}, generations)
-			p.withdraw(1701, 43, 76, 0)
+			p.withdraw(43, 76)
 			require.False(t, p.r.routePresent(current))
 			require.True(t, p.r.routeEligible(sibling, 72), "matching withdrawal preserves useful sibling")
 		})
@@ -143,7 +145,7 @@ func TestAdjReplayPathKeepsOriginalSourceBothRails(t *testing.T) {
 			p.state(1702, 42, true)
 			gone := p.receive(1701, 41, 71, 0)
 			sibling := p.receive(1702, 42, 72, 0)
-			p.withdraw(1701, 41, 73, 0)
+			p.withdraw(41, 73)
 			require.False(t, p.r.routePresent(gone))
 			require.True(t, p.r.routeEligible(sibling, 72))
 			args := []string{"192.0.2.189", p.address.String(), "ipv4/unicast", "10.77.0.0/24", "0", "1701", "41"}

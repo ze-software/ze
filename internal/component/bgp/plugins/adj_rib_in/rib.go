@@ -1319,7 +1319,7 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 
 // handleState processes peer state changes.
 // On peer-up: marks peer as up, then replays all known routes from other
-// source peers. Replay runs after recordPeerState released mutationMu and the
+// source peers. Replay runs after recordPeerStateWithFacts released mutationMu and the
 // RIB locks, because relayRoutes waits on the engine and a mutation must not
 // wait behind it.
 // Only processes "up" and "down" states; unknown/intermediate FSM states are ignored.
@@ -1389,13 +1389,6 @@ func (r *AdjRIBInManager) handleState(event *bgp.Event) {
 		r.runPeerUpReplay(peer, event.GetPeerAddress(), event.PeerOwner, initialReplay)
 	}
 	r.signalSessionReady(peer, event.GetPeerAddress(), initialReplay)
-}
-
-// recordPeerState applies one peer's up or down under the mutation owner and
-// releases it, and answers whether it was admitted. A peer going down loses its
-// installed and pending routes. The caller's replay MUST run after this returns.
-func (r *AdjRIBInManager) recordPeerState(peerAddr netip.Addr, isUp bool, owner, connectionID uint64) bool {
-	return r.recordPeerStateWithFacts(peerAddr, isUp, owner, connectionID, peerBusFacts{})
 }
 
 // recordPeerStateWithFacts applies one peer's up or down together with the

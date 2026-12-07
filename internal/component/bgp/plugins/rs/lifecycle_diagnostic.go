@@ -49,11 +49,11 @@ func (rs *routeServer) lifecycleDoctorCheck(name string) ([]rpc.DoctorCheckDiagn
 	for key, actor := range rs.peers {
 		scope := fmt.Sprintf("Route-server peer %s owner %d connection %d: ", key.address, key.owner, key.connectionID)
 		if actor.replayFailure != nil {
-			rows = append(rows, rpc.DoctorCheckDiagnostic{Code: lifecycleDoctorCode, Severity: "error",
+			rows = append(rows, rpc.DoctorCheckDiagnostic{Code: lifecycleDoctorCode, Severity: statusError,
 				Message: scope + actor.replayFailure.Error(), Fix: lifecycleDoctorFix})
 		}
 		if actor.sourceReleaseOwed {
-			rows = append(rows, rpc.DoctorCheckDiagnostic{Code: lifecycleDoctorCode, Severity: "error",
+			rows = append(rows, rpc.DoctorCheckDiagnostic{Code: lifecycleDoctorCode, Severity: statusError,
 				Message: scope + "the original source lease release has not completed", Fix: lifecycleDoctorFix})
 		}
 	}
@@ -61,11 +61,11 @@ func (rs *routeServer) lifecycleDoctorCheck(name string) ([]rpc.DoctorCheckDiagn
 	rs.outputMu.Lock()
 	for target, cause := range rs.unknownOutputs {
 		scope := fmt.Sprintf("Route-server destination %s owner %d session %d: ", target.Destination, target.DestinationOwner, target.DestinationSession)
-		rows = append(rows, rpc.DoctorCheckDiagnostic{Code: lifecycleDoctorCode, Severity: "error",
+		rows = append(rows, rpc.DoctorCheckDiagnostic{Code: lifecycleDoctorCode, Severity: statusError,
 			Message: scope + cause.Error(), Fix: lifecycleDoctorFix})
 	}
 	if rs.settlementOwed != nil {
-		rows = append(rows, rpc.DoctorCheckDiagnostic{Code: lifecycleDoctorCode, Severity: "error",
+		rows = append(rows, rpc.DoctorCheckDiagnostic{Code: lifecycleDoctorCode, Severity: statusError,
 			Message: "Route-server settlement remains owed: " + rs.settlementOwed.Error(), Fix: lifecycleDoctorFix})
 	}
 	rs.outputMu.Unlock()

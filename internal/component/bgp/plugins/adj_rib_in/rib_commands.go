@@ -22,7 +22,10 @@ import (
 // key is named once so the show, dump and validation payloads cannot drift.
 const (
 	routeKeyPeer            = "peer"
+	routeKeyPeerName        = "peer-name"
+	routeKeyPeerOwner       = "peer-owner"
 	routeKeyFamily          = "family"
+	routeKeyPrefix          = "prefix"
 	routeKeyPathID          = "path-id"
 	routeKeyConnectionID    = "connection-id"
 	routeKeyAttrHex         = "attr-hex"
@@ -419,13 +422,13 @@ func (r *AdjRIBInManager) show(selectorStr string) any {
 				keyStr += ":" + textbuf.StringUint32(key.PathID)
 			}
 			routeMap := map[string]any{
-				routeKeyFamily:  rt.Family.String(),
-				"key":           keyStr,
-				routeKeyNHopHex: rt.NHopHex,
-				routeKeyAttrHex: rt.AttrHex,
-				routeKeyNLRIHex: rt.NLRIHex,
-				"seq-index":     seq,
-				"peer-owner":    textbuf.StringUint(rt.SourceOwner), routeKeyConnectionID: textbuf.StringUint(rt.ConnectionID),
+				routeKeyFamily:    rt.Family.String(),
+				"key":             keyStr,
+				routeKeyNHopHex:   rt.NHopHex,
+				routeKeyAttrHex:   rt.AttrHex,
+				routeKeyNLRIHex:   rt.NLRIHex,
+				"seq-index":       seq,
+				routeKeyPeerOwner: textbuf.StringUint(rt.SourceOwner), routeKeyConnectionID: textbuf.StringUint(rt.ConnectionID),
 				routeKeyValidationState: rt.ValidationState,
 				routeKeyIneligible:      rt.Ineligible,
 				routeKeyFiltered:        rt.ImportFiltered,
@@ -738,7 +741,7 @@ func (r *AdjRIBInManager) revalidateCommand(args []string) (string, any, error) 
 			routes = append(routes, map[string]any{
 				routeKeyPeer:            peer.address.String(),
 				routeKeyFamily:          famStr,
-				"prefix":                key.routeName(),
+				routeKeyPrefix:          key.routeName(),
 				routeKeyAttrHex:         rt.AttrHex,
 				routeKeyNHopHex:         rt.NHopHex,
 				routeKeyNLRIHex:         rt.NLRIHex,
@@ -746,7 +749,7 @@ func (r *AdjRIBInManager) revalidateCommand(args []string) (string, any, error) 
 				routeKeyIneligible:      rt.Ineligible,
 				routeKeyPathID:          rt.PathID,
 				"msg-id":                rt.MsgID,
-				"peer-owner":            textbuf.StringUint(rt.SourceOwner), routeKeyConnectionID: textbuf.StringUint(rt.ConnectionID),
+				routeKeyPeerOwner:       textbuf.StringUint(rt.SourceOwner), routeKeyConnectionID: textbuf.StringUint(rt.ConnectionID),
 				"source-receipt": textbuf.StringUint(rt.SourceReceipt),
 			})
 			return true

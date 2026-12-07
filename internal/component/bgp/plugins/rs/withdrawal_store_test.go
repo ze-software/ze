@@ -25,8 +25,8 @@ func hasPointerField(t reflect.Type) bool {
 	case reflect.Array:
 		return hasPointerField(t.Elem())
 	case reflect.Struct:
-		for i := range t.NumField() {
-			if hasPointerField(t.Field(i).Type) {
+		for field := range t.Fields() {
+			if hasPointerField(field.Type) {
 				return true
 			}
 		}

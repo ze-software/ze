@@ -18,8 +18,9 @@ import (
 
 // receiptEnvelope models the protocol-owned envelope, never route metadata.
 // Its fields bind the receipt to the message the formatter actually rendered.
-func receiptEnvelope(t *testing.T, message *bgptypes.RawMessage, peer string, change func(map[string]any)) string {
+func receiptEnvelope(t *testing.T, message *bgptypes.RawMessage, change func(map[string]any)) string {
 	t.Helper()
+	const peer = "10.0.0.1"
 	payload := string(format.AppendMessage(nil, &plugin.PeerInfo{
 		Address: netip.MustParseAddr(peer), PeerAS: rpc.RemoteASOf(65001), PeerOwner: message.SourceOwner, ConnectionID: message.SourceConnectionID,
 	}, message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
@@ -74,7 +75,7 @@ func TestRSFastReceiptSkippedAndReplayTargets(t *testing.T) {
 			if transport == "structured" {
 				rs.dispatchStructured(source, message)
 			} else {
-				rs.dispatchText(receiptEnvelope(t, message, source, nil))
+				rs.dispatchText(receiptEnvelope(t, message, nil))
 			}
 			rs.workers.Stop()
 			var item workItem
@@ -136,7 +137,7 @@ func TestRSFastReceiptRejectsMismatchedIdentity(t *testing.T) {
 			rs.mu.Lock()
 			rs.peers[rsFixtureKey("10.0.0.1", 1, 101)] = &PeerState{Address: "10.0.0.1", Up: true, RSClient: true, StateSeen: true}
 			rs.mu.Unlock()
-			rs.dispatchText(receiptEnvelope(t, message, "10.0.0.1", nil))
+			rs.dispatchText(receiptEnvelope(t, message, nil))
 			select {
 			case item := <-items:
 				if item.msgID != 40 {
@@ -145,7 +146,7 @@ func TestRSFastReceiptRejectsMismatchedIdentity(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("useful original receipt did not reach worker")
 			}
-			rs.dispatchText(receiptEnvelope(t, message, "10.0.0.1", func(metadata map[string]any) {
+			rs.dispatchText(receiptEnvelope(t, message, func(metadata map[string]any) {
 				if field == "peer" {
 					metadata[field] = "10.0.0.99"
 					return

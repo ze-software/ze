@@ -190,7 +190,7 @@ func (s *watchdogServer) handleBusEvent(eventStr string) {
 // bus:participant-exit JSON event (bare payload or wrapped in EventEnvelope).
 func parseParticipantExitEvent(raw string) (string, bool) {
 	trimmed := strings.TrimSpace(raw)
-	if len(trimmed) == 0 {
+	if trimmed == "" {
 		return "", false
 	}
 	if trimmed[0] != '{' {

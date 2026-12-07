@@ -226,8 +226,7 @@ func TestRFC4724RestartingSpeakerForwardingState(t *testing.T) {
 		t.Fatalf("emit SelectionDeferred: %v", err)
 	}
 
-	sweepCtx, sweepCancel := context.WithCancel(context.Background())
-	defer sweepCancel()
+	sweepCtx := t.Context()
 	sweepReady := make(chan struct{})
 	sweepDone := make(chan struct{})
 	go func() {

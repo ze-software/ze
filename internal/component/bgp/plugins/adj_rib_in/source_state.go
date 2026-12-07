@@ -27,12 +27,6 @@ type sourceLive struct {
 	ribToDisable   bool
 }
 
-// recordSourceStateLocked applies captured physical state with default bus facts.
-// Caller MUST hold mu and finish with unlockValidation.
-func (r *AdjRIBInManager) recordSourceStateLocked(address netip.Addr, up bool, owner, connectionID uint64) bool {
-	return r.recordSourceStateWithFactsLocked(address, up, owner, connectionID, peerBusFacts{})
-}
-
 // recordSourceStateWithFactsLocked applies captured physical state and records
 // the session's bus rib-direction facts. Address-only legacy DOWN clears only
 // unowned observations; it cannot clear an authenticated source, authorize

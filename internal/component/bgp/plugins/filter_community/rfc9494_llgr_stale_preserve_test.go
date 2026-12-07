@@ -41,6 +41,7 @@ func TestRFC9494LLGRStaleNotRemovedOnEgress(t *testing.T) {
 	withoutLLGR := buildFullCommunityAttr(buildCommunityValues(otherComm))
 
 	t.Run("suppress-preserves-llgr-stale", func(t *testing.T) {
+		t.Parallel()
 		ops := []filterapi.AttrOp{{Code: byte(attribute.AttrCommunity), Action: filterapi.AttrModSuppress}}
 		out, ok := planHandlerBytes(communityAttrModHandler, byte(attribute.AttrCommunity), withLLGR, ops)
 		require.True(t, ok, "COMMUNITIES carrying LLGR_STALE must not be dropped by suppress")
@@ -53,6 +54,7 @@ func TestRFC9494LLGRStaleNotRemovedOnEgress(t *testing.T) {
 	})
 
 	t.Run("remove-preserves-llgr-stale", func(t *testing.T) {
+		t.Parallel()
 		rmBoth := buildCommunityValues(otherComm, llgrStale)
 		ops := []filterapi.AttrOp{{Code: byte(attribute.AttrCommunity), Action: filterapi.AttrModRemove, Buf: rmBoth}}
 		out, ok := planHandlerBytes(communityAttrModHandler, byte(attribute.AttrCommunity), withLLGR, ops)
@@ -66,6 +68,7 @@ func TestRFC9494LLGRStaleNotRemovedOnEgress(t *testing.T) {
 	})
 
 	t.Run("set-preserves-llgr-stale", func(t *testing.T) {
+		t.Parallel()
 		ops := []filterapi.AttrOp{{
 			Code:   byte(attribute.AttrCommunity),
 			Action: filterapi.AttrModSet,

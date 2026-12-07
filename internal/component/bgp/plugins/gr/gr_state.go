@@ -363,7 +363,7 @@ func (m *grStateManager) onSessionDownPlan(source grSource, cap *grPeerCap, llgr
 		} else {
 			state.restartDeadline = time.Time{}
 		}
-		plan.markStaleFams = append(newGRFamilies, immediate...)
+		plan.markStaleFams = slices.Concat(newGRFamilies, immediate)
 		plan.preservedLLGRFams = make([]family.Family, 0, len(preservedLLGR))
 		for fam := range preservedLLGR {
 			plan.preservedLLGRFams = append(plan.preservedLLGRFams, fam)

@@ -194,7 +194,12 @@ func (rs *routeServer) releaseParkedValidations(key workerKey) {
 	for len(batch.parked) > 0 {
 		parked := batch.parked[0]
 		batch.parked = slices.Delete(batch.parked, 0, 1)
-		if !reported {
+		if reported {
+			logger().Warn("FlowSpec rule relayed before its UPDATE was forwarded: the source sent nothing more within the worker idle timeout",
+				"code", codeDoctorBGPRSFlowSpecOutOfOrder,
+				"source-peer", key.address.String(), "msg-id", parked.msgID, "handled-msg-id", batch.processed,
+				"fix", lifecycleDoctorFix)
+		} else {
 			reported = true
 			reportErr := rs.reportFlowSpecOutOfOrder(key.address.String(), count, parked.msgID, batch.processed)
 			logger().Warn("FlowSpec rule relayed before its UPDATE was forwarded: the source sent nothing more within the worker idle timeout",
@@ -202,11 +207,6 @@ func (rs *routeServer) releaseParkedValidations(key workerKey) {
 				"source-peer", key.address.String(), "msg-id", parked.msgID, "handled-msg-id", batch.processed,
 				"fix", lifecycleDoctorFix,
 				issuequeue.Outcome(reportErr))
-		} else {
-			logger().Warn("FlowSpec rule relayed before its UPDATE was forwarded: the source sent nothing more within the worker idle timeout",
-				"code", codeDoctorBGPRSFlowSpecOutOfOrder,
-				"source-peer", key.address.String(), "msg-id", parked.msgID, "handled-msg-id", batch.processed,
-				"fix", lifecycleDoctorFix)
 		}
 		rs.replayValidation(key, parked.route, false)
 	}

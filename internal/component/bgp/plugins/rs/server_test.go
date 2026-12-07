@@ -1298,7 +1298,7 @@ func buildTestUpdate(source workerKey, msgID uint64) string {
 // PREVENTS: Thundering herd from ROUTE-REFRESH to all peers.
 func TestHandleStateUpReplay(t *testing.T) {
 	rs := newTestRouteServer(t)
-	replayRoute := rsFixtureRetainedRoute(t, rs, rsFixtureKey("10.0.0.9", 9, 109), 309, 5, 9, "180a0000")
+	replayRoute := rsFixtureRetainedRoute(t, rs, rsFixtureKey("10.0.0.9", 9, 109))
 
 	var mu sync.Mutex
 	var dispatchCmds []dispatchCall
@@ -1467,7 +1467,7 @@ func TestReplayingPeerIncludedInForwardTargets(t *testing.T) {
 // PREVENTS: Missing routes from the gap between full replay and joining forward targets.
 func TestHandleStateUpDelta(t *testing.T) {
 	rs := newTestRouteServer(t)
-	replayRoute := rsFixtureRetainedRoute(t, rs, rsFixtureKey("10.0.0.9", 9, 109), 309, 5, 9, "180a0000")
+	replayRoute := rsFixtureRetainedRoute(t, rs, rsFixtureKey("10.0.0.9", 9, 109))
 
 	var mu sync.Mutex
 	var dispatchCmds []dispatchCall

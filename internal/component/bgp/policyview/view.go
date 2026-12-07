@@ -43,30 +43,31 @@ var ErrNoUpdate = errors.New("policy view holds no UPDATE")
 
 // Session is what the view needs to know about the session the UPDATE came
 // from, beyond its encoding context. The reactor fills it from the peer.
+// Fields are ordered largest-alignment-first to keep the value compact.
 type Session struct {
-	// EBGP is true when the peer is in another AS (the protocol field).
-	EBGP bool
-	// Sender is the AS of the peer that sent the route, valid only when
-	// SenderKnown is set: on import, where the route arrived from the peer.
-	// On export the session's peer is the destination, so no sender is known.
-	Sender      uint32
-	SenderKnown bool
 	// Peer holds the facts of the session's peer, valid only when PeerKnown:
 	// the sender on import, the destination on export (ImportSession,
 	// ExportSession). The session fact fields read it (session.go).
-	Peer      filterapi.PeerFilterInfo
-	PeerKnown bool
+	Peer filterapi.PeerFilterInfo
 	// Source holds the facts of the peer an exported route came from, valid
 	// only when SourceKnown: the source-peer-* fields read it.
-	Source      filterapi.PeerFilterInfo
-	SourceKnown bool
+	Source filterapi.PeerFilterInfo
 	// meta is the route's metadata map, which the metadata fields read
 	// (metadata.go): on import the map the ingress pass's steps share, which
 	// a metadata set writes (View.SetMetadata) and the received event
 	// carries; on export the received route's map, which every destination
 	// shares and so no set writes. Nil answers every metadata field absent.
 	// metaWritable marks the import map (WithImportMetadata).
-	meta         map[string]any
+	meta map[string]any
+	// Sender is the AS of the peer that sent the route, valid only when
+	// SenderKnown is set: on import, where the route arrived from the peer.
+	// On export the session's peer is the destination, so no sender is known.
+	Sender uint32
+	// EBGP is true when the peer is in another AS (the protocol field).
+	EBGP         bool
+	SenderKnown  bool
+	PeerKnown    bool
+	SourceKnown  bool
 	metaWritable bool
 	// receiving marks a session ImportSession built: the received path fills
 	// every fact of Peer, llgr-advertised included.

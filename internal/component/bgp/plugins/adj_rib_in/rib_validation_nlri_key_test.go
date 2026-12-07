@@ -45,7 +45,7 @@ func storeNLRIKeyVPN(t *testing.T, r *AdjRIBInManager, source netip.Addr) compac
 	require.NoError(t, err)
 	_, stored := r.ribIn[receivedPeer{address: source, owner: 1}].Get(key)
 	require.True(t, stored, "the VPN route is stored under its NLRI identity")
-	r.recordPeerState(source, true, 1, 41)
+	r.recordPeerStateWithFacts(source, true, 1, 41, peerBusFacts{})
 	return key
 }
 

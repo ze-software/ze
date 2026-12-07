@@ -42,7 +42,7 @@ func TestRSFastReceiptRequiresExplicitFields(t *testing.T) {
 			message.MessageID = 0
 			message.SourcePolicyEpoch = 0
 			message.ReactorForwarded = false
-			rs.dispatchText(receiptEnvelope(t, message, source, func(metadata map[string]any) {
+			rs.dispatchText(receiptEnvelope(t, message, func(metadata map[string]any) {
 				if test.field == "" {
 					return
 				}

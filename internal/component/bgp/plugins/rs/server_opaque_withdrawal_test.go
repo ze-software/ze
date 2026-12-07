@@ -102,7 +102,7 @@ func TestPeerDownWithdrawsOpaqueNLRIAsWireCommand(t *testing.T) {
 	records := wireNLRIRecords(t, bgplsRawMessage(t))
 	require.NotNil(t, records)
 	rs.withdrawalMu.Lock()
-	rsFixtureOriginalRecords(records, source, 301, 5)
+	rsFixtureOriginalRecords(records, source)
 	rs.applyNLRIRecords("10.0.0.1", records)
 	entries := rs.withdrawals.Peer("10.0.0.1")
 	rs.withdrawalMu.Unlock()

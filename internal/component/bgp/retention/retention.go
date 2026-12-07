@@ -202,12 +202,13 @@ func (l *Ledger) Take(peerOwner, connectionID uint64) (map[family.Family]bool, e
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	lifetime, active := l.verdicts[peerOwner]
+	// refuse-by-default: guards Begin -- an un-admitted or already-ended owner retains no families on DOWN.
 	if !active {
-		return nil, nil
+		return nil, nil //nolint:nilnil // a nil map is the empty retained-family set
 	}
 	// A delayed original DOWN cannot consume a successor's valid verdict.
 	if lifetime.connectionID != connectionID {
-		return nil, nil
+		return nil, nil //nolint:nilnil // a nil map is the empty retained-family set
 	}
 	delete(l.verdicts, peerOwner)
 	return lifetime.families, nil

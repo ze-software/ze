@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/retention"
@@ -131,14 +132,7 @@ func (rs *routeServer) settleRetainedEvents(ctx context.Context) (result error) 
 	rs.departureMu.Lock()
 	departures := rs.departures
 	for key := range rs.departureRevisions {
-		found := false
-		for _, old := range keys {
-			if old == key {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.Contains(keys, key) {
 			keys = append(keys, key)
 		}
 	}

@@ -1452,53 +1452,53 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 	// and the reactor sends them.
 	replay, replayErr := replayFromMeta(ctx.Meta)
 	if replayErr != nil {
-		return updateRouteAdmissionFailure(warnings, admissions, replayErr)
+		return updateRouteAdmissionFailure(replayErr)
 	}
 	recoverySource, recoveryGeneration, recoveryErr := recoveryFromMeta(ctx.Meta)
 	if recoveryErr != nil {
-		return updateRouteAdmissionFailure(warnings, admissions, recoveryErr)
+		return updateRouteAdmissionFailure(recoveryErr)
 	}
 	recoveryOwner, recoveryOwnerErr := recoveryOwnerFromMeta(ctx.Meta)
 	if recoveryOwnerErr != nil {
-		return updateRouteAdmissionFailure(warnings, admissions, recoveryOwnerErr)
+		return updateRouteAdmissionFailure(recoveryOwnerErr)
 	}
 	sentOwnerMessage, ownerErr := sentOwnerMessageFromMeta(ctx.Meta)
 	if ownerErr != nil {
-		return updateRouteAdmissionFailure(warnings, admissions, ownerErr)
+		return updateRouteAdmissionFailure(ownerErr)
 	}
 	destinationOwner, destinationErr := destinationOwnerFromMeta(ctx.Meta)
 	if destinationErr != nil {
-		return updateRouteAdmissionFailure(warnings, admissions, destinationErr)
+		return updateRouteAdmissionFailure(destinationErr)
 	}
 	initial, initialErr := initialReplayFromMeta(ctx.Meta, sentOwnerMessage)
 	if initialErr != nil {
-		return updateRouteAdmissionFailure(warnings, admissions, initialErr)
+		return updateRouteAdmissionFailure(initialErr)
 	}
 	if initial.InitialReplay != 0 {
 		for _, group := range groups {
 			if len(group.Withdraw) > 0 {
 				err := errors.New("initial replay cannot withdraw routes")
-				return updateRouteAdmissionFailure(warnings, admissions, err)
+				return updateRouteAdmissionFailure(err)
 			}
 		}
 	}
 	replayControl, replayCtrlErr := replayControlFromMeta(ctx.Meta, sentOwnerMessage, groups)
 	if replayCtrlErr != nil {
-		return updateRouteAdmissionFailure(warnings, admissions, replayCtrlErr)
+		return updateRouteAdmissionFailure(replayCtrlErr)
 	}
 	reconcile, reconcileErr := reconcileFromMeta(ctx.Meta, replay, sentOwnerMessage)
 	if reconcileErr != nil {
-		return updateRouteAdmissionFailure(warnings, admissions, reconcileErr)
+		return updateRouteAdmissionFailure(reconcileErr)
 	}
 	if reconcile {
 		if replayControl.Action != bgptypes.ReplayActionNone {
 			err := errors.New(`meta["reconcile"] reconciles a held announcement and cannot ride a replay control`)
-			return updateRouteAdmissionFailure(warnings, admissions, err)
+			return updateRouteAdmissionFailure(err)
 		}
 		for _, group := range groups {
 			if len(group.Withdraw) > 0 {
 				err := errors.New(`meta["reconcile"] reconciles a held announcement and cannot ride a withdrawal`)
-				return updateRouteAdmissionFailure(warnings, admissions, err)
+				return updateRouteAdmissionFailure(err)
 			}
 		}
 	}
@@ -1508,13 +1508,13 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 	// policy first read beside the sent block, and the reactor picks the view.
 	prePolicy, prePolicyMeta, prePolicyErr := prePolicyFromMeta(ctx.Meta, replay.IsReplay(), sentOwnerMessage, replayControl.Action)
 	if prePolicyErr != nil {
-		return updateRouteAdmissionFailure(warnings, admissions, prePolicyErr)
+		return updateRouteAdmissionFailure(prePolicyErr)
 	}
 	if prePolicy.Recorded() {
 		for _, group := range groups {
 			if len(group.Withdraw) > 0 {
 				err := errors.New("an export input (pre-policy-*) restates an announcement and cannot ride a withdrawal")
-				return updateRouteAdmissionFailure(warnings, admissions, err)
+				return updateRouteAdmissionFailure(err)
 			}
 		}
 	}
@@ -1523,7 +1523,7 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 	// does. The members are provenance the reactor verifies, never authority.
 	replaySource, replaySourceErr := replaySourceFromMeta(ctx.Meta, prePolicy)
 	if replaySourceErr != nil {
-		return updateRouteAdmissionFailure(warnings, admissions, replaySourceErr)
+		return updateRouteAdmissionFailure(replaySourceErr)
 	}
 
 	// Pure replay controls (status, cancel, ack, commit, renew) carry no route
@@ -1572,7 +1572,7 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 			continue
 		}
 		if err := bgpReactor.SelectedPeersCarry(sel, uint16(group.Family.AFI), uint8(group.Family.SAFI), ctx.Sender); err != nil {
-			return updateRouteAdmissionFailure(warnings, admissions, err)
+			return updateRouteAdmissionFailure(err)
 		}
 	}
 

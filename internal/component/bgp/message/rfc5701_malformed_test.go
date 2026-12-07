@@ -41,6 +41,7 @@ func TestRFC5701MalformedIPv6ExtCommunity(t *testing.T) {
 		{"two communities (40 octets)", 40},
 	} {
 		t.Run("valid/"+tc.name, func(t *testing.T) {
+			t.Parallel()
 			attrs := updateWith(optAttr(0xc0, 0x19, make([]byte, tc.length)))
 			result := ValidateUpdateRFC7606(attrs, true, false, false)
 			require.Equal(t, RFC7606ActionNone, result.Action)
@@ -57,6 +58,7 @@ func TestRFC5701MalformedIPv6ExtCommunity(t *testing.T) {
 		{"30 octets", 30},
 	} {
 		t.Run("malformed/"+tc.name, func(t *testing.T) {
+			t.Parallel()
 			attrs := updateWith(optAttr(0xc0, 0x19, make([]byte, tc.length)))
 			result := ValidateUpdateRFC7606(attrs, true, false, false)
 			require.Equal(t, RFC7606ActionTreatAsWithdraw, result.Action)

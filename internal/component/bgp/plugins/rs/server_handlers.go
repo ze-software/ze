@@ -1003,13 +1003,14 @@ func (rs *routeServer) sendEOR(ctx context.Context, key workerKey, gen, initialR
 			cancel()
 			return admitErr
 		}
-		defer finish()
 		_, _, err := rs.plugin.UpdateRouteRequest(output, rpc.UpdateRouteInput{PeerSelector: target.Destination, Command: command, Meta: map[string]any{bgptypes.ReplayEORMeta: true}, DestinationOwner: target.DestinationOwner, DestinationSession: target.DestinationSession})
 		cancel()
 		if err != nil {
 			rs.rememberUnknownOutput([]rpc.ForwardTarget{target}, err)
+			finish()
 			return err
 		}
+		finish()
 	}
 	return rs.signalSessionReady(ctx, target, initialReplay)
 }
@@ -1244,7 +1245,7 @@ func (rs *routeServer) peerStatus() any {
 	rows := make([]map[string]any, 0, len(keys))
 	for _, key := range keys {
 		p := rs.peers[key]
-		row := map[string]any{tokenAddress: p.Address, "remote": map[string]any{"as": p.ASN}, "up": p.Up, "peer-owner": textbuf.StringUint(key.owner), "connection-id": textbuf.StringUint(key.connectionID)}
+		row := map[string]any{tokenAddress: p.Address, "remote": map[string]any{"as": p.ASN}, "up": p.Up, "peer-owner": textbuf.StringUint(key.owner), tokenConnectionID: textbuf.StringUint(key.connectionID)}
 		if p.Up {
 			if p.Families != nil {
 				row["families"] = recordedFamilyNames(p.Families)

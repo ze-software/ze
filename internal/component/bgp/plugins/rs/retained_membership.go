@@ -149,7 +149,7 @@ func storedKey(route rpc.StoredRoute, addPath bool) (withdrawalKey, error) {
 			return withdrawalKey{}, err
 		}
 	case rpc.NLRIFramingUnrecorded:
-		fallthrough
+		return withdrawalKey{}, errors.New("route-server stored route has no original framing")
 	default:
 		// The framing arrives over the plugin protocol, so the set is open.
 		return withdrawalKey{}, errors.New("route-server stored route has no original framing")

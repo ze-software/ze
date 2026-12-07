@@ -85,7 +85,7 @@ func newReplayQuestion(t *testing.T, relay func(context.Context, []rpc.StoredRou
 			case rpc.SourceLeaseRelease:
 				leased = false
 			case rpc.SourceLeaseUnspecified:
-				fallthrough
+				return nil, true, fmt.Errorf("unknown source action")
 			default:
 				return nil, true, fmt.Errorf("unknown source action")
 			}

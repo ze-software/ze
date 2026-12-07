@@ -112,14 +112,15 @@ const (
 	eventRefresh = "refresh"
 
 	// Text format field tokens used in text event parsing.
-	tokenRemote   = "remote"
-	tokenAddress  = "address"
-	tokenAS       = "as"
-	tokenCap      = "cap"
-	tokenRouterID = "router-id"
-	tokenOpenASN  = "asn"
-	tokenHoldTime = "hold-time"
-	tokenFamily   = "family"
+	tokenRemote       = "remote"
+	tokenAddress      = "address"
+	tokenAS           = "as"
+	tokenCap          = "cap"
+	tokenRouterID     = "router-id"
+	tokenOpenASN      = "asn"
+	tokenHoldTime     = "hold-time"
+	tokenFamily       = "family"
+	tokenConnectionID = "connection-id"
 
 	// NLRI action tokens from text UPDATE parsing — shared with textparse.
 	actionAdd = textparse.KWAdd

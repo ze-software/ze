@@ -115,7 +115,7 @@ func TestWithdrawOnePathKeepsTheOther(t *testing.T) {
 			t.Fatal("no records extracted")
 		}
 		rs.withdrawalMu.Lock()
-		rsFixtureOriginalRecords(records, source, 301, 5)
+		rsFixtureOriginalRecords(records, source)
 		rs.applyNLRIRecords("10.0.0.1", records)
 		rs.withdrawalMu.Unlock()
 		returnNLRIRecords(records)

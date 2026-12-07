@@ -126,7 +126,7 @@ func rsApplyVPN(t *testing.T, rs *routeServer, fam family.Family, addPath bool, 
 		t.Fatal("VPN extraction returned no records")
 	}
 	defer returnNLRIRecords(records)
-	rsFixtureOriginalRecords(records, rsFixtureKey(rsLabeledPeer, 1, 101), 301, 5)
+	rsFixtureOriginalRecords(records, rsFixtureKey(rsLabeledPeer, 1, 101))
 	rs.applyNLRIRecords(rsLabeledPeer, records)
 }
 

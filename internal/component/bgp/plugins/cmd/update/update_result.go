@@ -13,11 +13,10 @@ import (
 )
 
 // updateRouteAdmissionFailure answers a command refused before any of its
-// routes was sent: no route was announced or withdrawn yet, so its counts are
-// zero, and the failure cannot erase the warnings or admitted loser receipts
-// gathered so far.
-func updateRouteAdmissionFailure(warnings []string, admissions []rpc.RouteAdmission, cause error) (*plugin.Response, error) {
-	return updateRouteReplayFailure(0, 0, warnings, admissions, nil, cause)
+// routes was sent: no route was announced or withdrawn yet, so its counts,
+// warnings, and admissions are empty.
+func updateRouteAdmissionFailure(cause error) (*plugin.Response, error) {
+	return updateRouteReplayFailure(0, 0, nil, nil, nil, cause)
 }
 
 // updateRouteReplayFailure preserves partial counts, warnings, admissions, and

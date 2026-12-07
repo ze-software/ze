@@ -178,8 +178,8 @@ func (v *prePolicyView) addSession(session *prePolicySession, fam family.Family,
 	if !session.snapshotFromOpen && state == "awaiting-initial-routes" {
 		state = "awaiting-full-refresh"
 	}
-	v.coverage = append(v.coverage, map[string]any{routeKeyPeer: identity.Address.String(), "peer-name": identity.Name,
-		"peer-owner": identity.Owner, routeKeyConnectionID: identity.Connection, routeKeyFamily: fam.String(), "status": state, "retained-paths": paths})
+	v.coverage = append(v.coverage, map[string]any{routeKeyPeer: identity.Address.String(), routeKeyPeerName: identity.Name,
+		routeKeyPeerOwner: identity.Owner, routeKeyConnectionID: identity.Connection, routeKeyFamily: fam.String(), "status": state, "retained-paths": paths})
 	if routes == nil {
 		return
 	}
@@ -235,10 +235,10 @@ func (s *prePolicyStore) show(peer string, pipes []sdk.PipeOperation) (any, erro
 
 func (held prePolicyViewPath) row() map[string]any {
 	path := held.path
-	row := map[string]any{routeKeyPeer: held.peer.Address.String(), "peer-name": held.peer.Name, "peer-owner": held.peer.Owner,
+	row := map[string]any{routeKeyPeer: held.peer.Address.String(), routeKeyPeerName: held.peer.Name, routeKeyPeerOwner: held.peer.Owner,
 		routeKeyConnectionID: held.peer.Connection, routeKeyFamily: held.family.String()}
 	if held.prefix.IsValid() {
-		row["prefix"] = held.prefix.String()
+		row[routeKeyPrefix] = held.prefix.String()
 	} else {
 		row["destination"] = hex.EncodeToString([]byte(held.key.identity))
 	}
