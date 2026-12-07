@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-04 |
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -81,9 +81,10 @@ trailing one asks the question rather than starting work. It does not touch any
   → Constraint: "Decision: the debt is a ledger, never an allowlist": an unconverted site may only be tracked as a named debt entry that the gate prints and counts (`flagdebt.go`), never silently allowed.
 
 **Key insights:** (minimal context to resume after compaction)
-- `./le cli grammar` already reports flag-register violations as F1 to F4 (`FlagRegisterHit`, `internal/le/cligrammar/report.go`), so the gate has a home and a report shape already.
-- Correction 2026-12-04: the package is now `internal/le/cli/grammar` (`flags.go`, `flagdebt.go`, `report.go`).
-- Census 2026-12-04: 115 `flag.NewFlagSet` sites outside tests (98 ContinueOnError, 16 ExitOnError, 1 with a computed name). The sixteen ExitOnError sites are exactly the ones the Task names.
+- `./le cli grammar` already reports flag-register violations as F1 to F4 (`FlagRegisterHit`, `internal/le/cli/grammar/report.go`), so the gate has a home and a report shape already. `functionFlagSets` (`flags.go`) already resolves each `flag.NewFlagSet` site and its receiver identifier per function, so a call on that receiver (`Parse`, `PrintDefaults`) is one more AST match.
+- Census 2026-12-07 (HEAD `c9e1e892d2`): 121 `flag.NewFlagSet` calls in 111 non-test files under `cmd/`, `internal/`, `pkg/`, across the 39 directories `## Subsystems changed` lists for adoption; 16 `flag.ExitOnError` sites, exactly the Task's list; 15 non-test importers of `internal/test/commandflag`, all under `internal/test`.
+- A-5 is answered by the owner rule in `ai/rules/cli.md`: "`-help` MUST NOT be read as a second spelling of `--help`" and "This binds `ze`, `le test`, `ze-installer`, `ze-serial-shell` and `le` alike". `IsHelpArg`'s comment claims an owner ruling for `-help` that was never found; the written rule is the later and binding statement.
+- The other hand-rolled readers already obey the rule: `appliance/cmd_sign.go` refuses a dash-leading keyword and a dash-leading value by name, `config/schema/cli/main.go` `commandArguments` refuses every dash-leading token, `doctor/answer.go` refuses a dash-leading path except a lone `-`. Only `yang_data.go` `optionGiven` accepts the one-dash spelling. `iface/cli/migrate.go` no longer exists.
 - `internal/test/commandflag.Parse` already wraps `fs.Parse` and returns a `ReportedError` with the exit code (0 for help, 2 otherwise). 15 test-tool files use it. It is the seed of the shared parser, but it lives under `internal/test` and checks nothing about dashes.
 - Go's `flag` cannot parse a short-option cluster (`-av`), stops at the first operand, and its `PrintDefaults` prints every flag with one dash. All three disagree with GNU syntax.
 - Real callers already type single-dash long names: ten `.ci` files (`le test fixture managed/... -plugin-port`), `internal/test/perfrunner/run.go` (`-sender-first`), `docs/guide/benchmarking.md`, and one product test asserting the old form is accepted (`internal/component/l2tp/cli/show_test.go`, "single-dash long form").
@@ -93,7 +94,7 @@ trailing one asks the question rather than starting work. It does not touch any
 
 **Source files read:**
 - [ ] `internal/appliance/cmd_initrd.go` - one `flag.NewFlagSet` per command, no shared parser
-- [ ] `internal/le/cligrammar/report.go` - the existing flag-register findings (now `internal/le/cli/grammar/report.go`)
+- [ ] `internal/le/cli/grammar/report.go` - the existing flag-register findings (`FlagRegisterHit`: file, line, command, rule, flag, message)
 - [ ] `internal/le/cli/grammar/flags.go` - feeder 7: AST scan of every `flag.NewFlagSet` site and its declared flags; F1-F4 judge root-as-flag, daemon-bound flag, rendering flag, and registry disagreement
 - [ ] `internal/le/cli/grammar/flagdebt.go` - the F4 ledger: offline paths whose flags `RegisterCommandFlags` does not declare
 - [ ] `internal/component/command/registry/flags.go` - `FlagSpec` (Name as the full token, e.g. `--family`; ValueHint says whether it takes a value) and `RegisterCommandFlags`; 11 registering files, used for completion
@@ -106,6 +107,10 @@ trailing one asks the question rather than starting work. It does not touch any
 - [ ] `internal/plugins/exabgp/main.go` - `ze exabgp plugin` passes `fs.Args()` to the child as its command line
 - [ ] `cmd/ze-installer`, `cmd/ze-serial-shell` - `main` calls `disk.RunInitrd()` and `run()`; neither `cmd/` package reads `os.Args` (grepped, the packages they call not yet traced)
 - [ ] `cmd/ze-docker-host/main.go` - a fourth `cmd/` program: as `systemctl` it hands `os.Args[1:]` to `dockerhost.RunShim`, whose supervisor (`internal/appliance/dockerhost/systemctl.go` `dispatch`) silently skips every dash-leading word
+- [ ] `cmd/ze/ze_core_dispatch.go` `zeParseGlobalFlags` (read 2026-12-07) - the loop runs while the word starts with `--` or is `-d`, `-V` or `-f`; `-f`, `--server`, `--name`, `--token`, `--connect-timeout`, `--plugin`, `--pprof`, `--chaos-seed`, `--chaos-rate` each take the next word as their value whatever it starts with, and a missing value answers exit 1
+- [ ] `internal/component/l2tp/cli/show.go` `clientFlags` (read 2026-12-07) - declares `user` and `u`, answers 0 for help and 1 for a malformed option, and refuses a dash-leading operand other than `-` itself with exit 1
+- [ ] `internal/le/le/action/parameter.go` `trailingAsksForHelp` (read 2026-12-07) - a trailing help word asks for help where the next keyword would stand (`placeGrammar`), and, when it is dash-leading, at the end of a lone positional argv (`placeArgv`); in a keyword's value slot it is data, and a dash-leading word there is refused with exit 2 by `parseArguments`
+- [ ] `internal/le/le/root/dispatch.go` `asksForUsage` (read 2026-12-07) - answers help for a trailing help word, asking the area's table which place the word stands in; dispatch refuses to start while any area holds no table (`requireEveryAreaHasATable`), so the not-declared branch serves only a name no area registered. Its comment lists `-help` among the four help spellings
 
 The readers above marked "grepped" were located by search and read only around the match; the design phase reads each one it changes in full.
 
@@ -120,7 +125,8 @@ The readers above marked "grepped" were located by search and read only around t
 - `-long` stops being accepted as `--long`.
 - A dash-leading token is refused where a value is expected.
 - The sixteen ExitOnError sets return to their entrypoint instead of exiting the process.
-- Proposed, not yet approved: a short-option cluster (`-av`) read as `-a -v`; help pages printing long options with two dashes (Go's `PrintDefaults` prints one); a dash-leading operand refused unless the command forwards its operands.
+- Decided by this design, from the GNU convention `ai/rules/cli.md` names: a short-option cluster (`-av`) read as `-a -v`; help pages printing long options with two dashes (Go's `PrintDefaults` prints one); a dash-leading operand refused unless the command forwards its operands; `--` ends options.
+- `-help` stops being help everywhere: Go's `flag` answers it as help in every flag set that does not declare `help`, and le's `IsHelpArg` answers it too.
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -129,11 +135,141 @@ The readers above marked "grepped" were located by search and read only around t
 | Test-tool flag result helper | `internal/test/commandflag/parse.go` `Parse`, `ReportedError` | Parses a ContinueOnError set and hands help or a refusal back with its exit code, for 15 test-tool files | Extends: it becomes the shared parser, moved out of `internal/test` so product code may import it, and gains the GNU checks |
 | Offline flag registry | `internal/component/command/registry/flags.go` `RegisterCommandFlags`, `FlagSpec` | Declares each offline path's flags (full token, value hint) for completion; F4 compares it with the parser | Does not apply as the parser: it covers 11 files of 115 and only describes flags. It stays the completion source |
 | Grammar gate feeder 7 | `internal/le/cli/grammar/flags.go` `scanGoSurface`, `flagdebt.go` | Resolves every `flag.NewFlagSet` site by AST and judges F1-F4, with a debt ledger | Extends: gains the check that every site parses through the shared parser (AC-5), with any unconverted site tracked as named debt |
-| le's option vocabulary | `internal/le/le/action/leaction.go` `IsOption`, `IsHelpArg`; `parameter.go` `trailingAsksForHelp` | Refuses a dash-leading value inside le's own grammar; forwarded argv is the child's | Does not apply directly: shipped `ze` never links `internal/le` (`TestNormalZeLinksNoInternalLe`). Its rule for what is an option and for forwarded argv is the model the shared parser follows, and le may later call the shared parser for `IsOption` |
-| ze's process-option loop | `cmd/ze/ze_core_dispatch.go` `zeParseGlobalFlags` | Hand-parses `--server`, `--name`, `--token` and `-d`, `-V`, `-f` before the verb | Extends: already GNU-shaped (no single-dash long name); gains the dash-leading-value refusal for `-f`, `--server`, `--name`, `--token` |
-| Sub-command dispatcher | `internal/core/subdispatch/subdispatch.go` `Dispatch` | Answers `help`, `-h`, `--help`; passes other dash-leading first words to the default handler | Does not change: the default handler's flag set judges the word |
-| L2TP client flag helper | `internal/component/l2tp/cli/show.go` `clientFlags` | Uses `flag.NewFlagSet("ze l2tp "+verb, flag.ContinueOnError)` + `fs.Parse(args)` (accepting `-user bob` via Go's `flag`) followed by a manual trailing-flag loop over `fs.Args()` rejecting dash-leading tokens other than `"-"` | Replaces `fs.Parse(args)` with the shared GNU parser (which also rejects single-dash long names and trailing dash-leading operands, superseding the manual loop) |
-| Hand-rolled option readers | `yang_data.go` `optionGiven`, `appliance/cmd_sign.go`, `config/schema/cli/main.go`, `iface/cli/migrate.go`, `doctor/answer.go`, others found by the census | Each reads dashes its own way; `optionGiven` accepts `-name` as `--name` | Replaces where they parse options (each goes through the shared parser or its option test); left alone where the dash test only validates a name |
+| le's option vocabulary | `internal/le/le/action/leaction.go` `IsOption`, `IsHelpArg`; `parameter.go` `trailingAsksForHelp` | Refuses a dash-leading value inside le's own grammar; forwarded argv is the child's; answers `-help` as help | Extends: `IsHelpArg` loses `-help` (A-5, decided by `ai/rules/cli.md`), and a trailing dash-leading word in a lone positional argv that is not a help spelling is refused. le keeps its own table grammar: shipped `ze` never links `internal/le` (`TestNormalZeLinksNoInternalLe`), and le's actions declare keywords, not flags. le's own `flag.FlagSet` sites (`internal/le/cli/grammar`, `internal/le/interoplab/bgp`) adopt the seam like every other |
+| ze's process-option loop | `cmd/ze/ze_core_dispatch.go` `zeParseGlobalFlags` | Hand-parses `--server`, `--name`, `--token`, `--connect-timeout`, `--plugin`, `--pprof`, `--chaos-seed`, `--chaos-rate` and `-d`, `-V`, `-f` before the verb | Extends: already GNU-shaped (no single-dash long name reaches the loop); gains the dash-leading-value refusal for every option that takes a value, with the loop's existing exit status 1. It stays hand-written because it consumes options only up to the verb and hands the rest on, which a whole-argv parser does not model |
+| Sub-command dispatcher | `internal/core/subdispatch/subdispatch.go` `Dispatch` | Answers `help`, `-h`, `--help`; passes other dash-leading first words to the default handler | Does not change: the default handler's flag set judges the word through the seam |
+| L2TP client flag helper | `internal/component/l2tp/cli/show.go` `clientFlags` | Uses `flag.NewFlagSet` and `fs.Parse(args)` (accepting `-user bob` via Go's `flag`) followed by a manual trailing-flag loop over `fs.Args()` rejecting dash-leading tokens other than `-` | Replaces: `fs.Parse(args)` becomes the seam, which refuses the single-dash long name and the trailing dash-leading operand, so the manual loop is deleted (no layering). Exit statuses 0 and 1 kept |
+| Hand-rolled option readers | `yang_data.go` `optionGiven`; `appliance/cmd_sign.go`, `config/schema/cli/main.go` `commandArguments`, `doctor/answer.go` | `optionGiven` accepts `-name` as `--name`; the other three already refuse every dash-leading keyword or value by name | Replaces `optionGiven`'s one-dash match with the two-dash spelling only. The other three already obey the rule and do not change |
+| systemctl shim | `internal/appliance/dockerhost/systemctl.go` `dispatch` | Skips every dash-leading word (`--system`, `--quiet`, `--no-block`) | Does not apply: the shim answers systemctl's argv, written by Lima's and Colima's scripts against systemctl's own option set, not Ze's register; its options have no effect on the guest by design |
+
+## Design documents
+
+The pages are derived by `./le spec design documents` from `## Subsystems changed` (213 pages, 117 decision rows on 30 pages). Most rows are reached only because an adopting directory's files name the page in a `// Design:` header or a source anchor; each is judged against what this design changes, which is how argv options are parsed and refused, and nothing else.
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/rules/cli.md` | CLI Grammar: Keywords Before Values | owner rule, the rule this spec enforces | "MUST NOT be read as a second spelling of" | agrees | `-help` is refused as a malformed cluster in every program, le included (AC-4); `--help` and `-h` stay help |
+| `ai/rules/cli.md` | CLI Grammar: Keywords Before Values | owner rule | "A dash-leading token in the trailing position asks a question, and it MUST NOT start work." | agrees | The seam refuses a dash-leading operand after the first operand unless the command declares its operands forwarded (AC-3, R-5) |
+| `docs/architecture/cli/command-namespacing.md` | What a `--flag` is never | page this spec modifies (Documentation row 12) | "name the token in the error and exit non-zero" | agrees | Every refusal names the offending token and exits 2; the page gains the two spellings, one dash for a short cluster and two for a long option |
+| `docs/architecture/cli/root-namespace-grammar.md` | Decision: a seventh feeder for which register a token belongs to | derived | "the gate collects the populations they judge by parsing every Go source under" | agrees | The new finding is computed in the same single AST pass over `cmd/ze` and `internal` that already resolves every flag set |
+| `docs/architecture/cli/root-namespace-grammar.md` | Decision: the debt is a ledger, never an allowlist | derived | "gate prints the whole ledger and its count on every run" | agrees | An unconverted site can only be a named, counted ledger entry; this spec converts every site, so the ledger for the new finding is empty at closure |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | derived | "BGP family selection uses" | agrees | No command-grammar token changes; only process options are parsed differently |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | derived | "The BGP Egress Peer Engineering and link-state exporter configuration paths" | agrees | No configuration path changes |
+| `docs/architecture/core-design.md` | Design decisions | derived | "so that mixed setups remain possible once VRFs are added" | agrees | Unrelated: no data-plane verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | derived | "by one verdict that is the same at each" | agrees | Unrelated: the mismatch verdict is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The VPP firewall verifier, not a YANG annotation, decides whether" | agrees | Unrelated: no verifier or annotation changes |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Every data-plane selector names the plane it programs" | agrees | Unrelated: no selector value changes |
+| `docs/architecture/core-design.md` | Design decisions | derived | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | Unrelated: no filter chain change |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Egress export chains configure next-hop rewriting through one underlying" | agrees | Unrelated: no policy syntax change |
+| `docs/architecture/core-design.md` | Design decisions | derived | "are BGP engine steps compiled into" | agrees | Unrelated: no engine step change |
+| `docs/architecture/core-design.md` | Design decisions | derived | "use standard last-write-wins folding" | agrees | Unrelated: no next-hop folding change |
+| `docs/architecture/core-design.md` | Design decisions | derived | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | Unrelated: no next-hop set change |
+| `docs/architecture/core-design.md` | Design decisions | derived | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | Unrelated: no route origination change |
+| `docs/architecture/core-design.md` | Design decisions | derived | "is published through one queryable implied-filter seam" | agrees | Unrelated: no implied-filter change |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Ze always starts. The configuration of one service never makes" | agrees | A malformed argv option refuses the command before any service exists; no service configuration is judged by the seam |
+| `docs/architecture/core-design.md` | Design decisions | derived | "is superseded for the start" | agrees | Unrelated: start-time data-plane handling untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The two rows of 2026-11-26 above hold for the additional services only" | agrees | Unrelated: essential-service boot policy untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "ze keeps only the management plane running" | agrees | Unrelated: mandatory-plugin boot failure handling untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "reaches the peers without the reactor lock" | agrees | Unrelated: no reactor change |
+| `docs/architecture/core-design.md` | Design decisions | derived | "An incomplete BGP peer definition, an undecodable peer family" | agrees | Unrelated: no peer failure reporting change |
+| `docs/architecture/core-design.md` | Design decisions | derived | "An accepted configuration commit retries every BGP neighbour" | agrees | Unrelated: no commit retry change |
+| `docs/architecture/core-design.md` | Design decisions | derived | "are leaf-lists, so the config editor adds, removes and places one member at a time" | agrees | Unrelated: no YANG change |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Table-0 MPLS ingress pushes flow through" | agrees | Unrelated: no MPLS change |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | `internal/le/interoplab/bgp` only parses its flags through the seam; capability selection is untouched |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "End the historical 4.2 api-flow comparison" | agrees | Unrelated: no comparison change |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "Repair the scoped VPN helper startup race in spec #4" | agrees | Unrelated: no helper change |
+| `docs/contributing/running-commands.md` | Design decisions | derived | "keeps its temp dirs in one directory on the drive that holds the per-user cache" | agrees | Unrelated: no temp directory change |
+| `docs/contributing/running-commands.md` | Design decisions | derived | "The age floor below which the store trim" | agrees | Unrelated: no cache trim change |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "The pipe wins: a command path names the subject and stops" | agrees | Options stay process options; no option becomes a scope or rendering selector |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "A pipe operation works on the answer of the command before it" | agrees | Unrelated: no pipe change |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "reserve storage for its restart marker before it is needed" | agrees | Unrelated: no graceful-restart change |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "a record holding scalar keys beside a nested list" | agrees | Unrelated: no rendering change |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "views are declared command-owned pipe operations" | agrees | Unrelated: no BGP view change |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "and interface/IP migration are declarative through configuration editing and" | agrees | Unrelated: `internal/component/iface/cli` only parses its existing flags through the seam; no interface command is added |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived | "An install of Ze that is not a package lives under /usr/local" | agrees | Unrelated: no install layout change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived | "The launcher runs the latest installed version, unless an environment variable" | agrees | Unrelated: version selection untouched |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived | "The systemd unit that ze install systemd writes runs the launcher" | agrees | Unrelated: unit content untouched |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived | "Old versions are kept: installing a version removes no other" | agrees | Unrelated: removal policy untouched |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived | "The version commands take the spelling the CLI grammar requires" | agrees | The same principle, applied to options: every program takes the spelling `ai/rules/cli.md` requires, with no exception kept |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived | "There is no install.sh" | agrees | Unrelated: no installer script added |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived | "Ze does not require root to run" | agrees | Unrelated: privileges untouched |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived | "A first-release version directory holds ze alone" | agrees | Unrelated: directory content untouched |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | derived | "the generated ze.service unit emits the root-privileged kernel-module loading pre-step" | agrees | Unrelated: unit generation untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived | "The proposed alarm defaults apply together" | agrees | Unrelated: no alarm change |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived | "for Resource high at reconnect" | agrees | Unrelated: no alarm change |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived | "When a critical alarm becomes visible again after its cause clears" | agrees | Unrelated: no toast change |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived | "For Force complete on a staged rollout" | agrees | Unrelated: no rollout change |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived | "The post-release device page offers the same authorized alarm rows" | agrees | Unrelated: no page change |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived | "Do not build the fleet interface in ze by default" | agrees | Unrelated: no build tag change; `cmd/ze` changes only `zeParseGlobalFlags` |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "it keeps the line intact and places an inline" | agrees | Unrelated: no implied display change |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "Everything on the bus is a participant named by its configuration path" | agrees | Unrelated: no bus change |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "written on a participant replaces the destinations its messages have by registration" | agrees | Unrelated: no bus change |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "limits who may address a participant" | agrees | Unrelated: no bus change |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "A send and a receive allow-list of message names" | agrees | Unrelated: no bus change |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "compile into one filter per participant" | agrees | Unrelated: no bus change |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "The bus does not arbitrate between participants" | agrees | Unrelated: no bus change |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "One display shows every registered default beside what the operator wrote" | agrees | Unrelated: no display change |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "Keep allowing plaintext gNMI on loopback" | agrees | Unrelated: no listener change |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "Route distribution that is not normal BGP distribution is controlled on the bus only" | agrees | Unrelated: no RIB switch change |
+| `docs/architecture/fleet-config.md` | Design decisions | derived | "installs it on the running listener at that reload" | agrees | Unrelated: no reload change |
+| `docs/architecture/fleet-config.md` | Design decisions | derived | "An authorized operator can commit the first or a later version of a declared device" | agrees | Unrelated: no fleet editing change |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "refuse to start Looking Glass unless auth-mode" | agrees | Unrelated: no looking-glass change |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "Login form + session cookie (matching the web UI)" | agrees | Unrelated: no login change |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "Gate the JSON API under the same per-user authentication as HTML pages" | agrees | Unrelated: no API gating change |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "Enforce each authenticated user's RBAC profile" | agrees | Unrelated: no RBAC change |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "is sent to the login page and returned to the page it asked for after login" | agrees | Unrelated: no redirect change |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "The shared-secret authentication mode, and the leaf that holds its value" | agrees | Unrelated: no leaf renamed; a third-party flag the row names is not Ze's |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "The looking glass is a public service that needs neither TLS nor authentication" | agrees | Unrelated: no TLS change |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | Unrelated: no API transport change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "store the hash of the yang we pre-compiled" | agrees | Unrelated: no YANG cache change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A fresh download generates the built-in YANG cache on its first build" | agrees | Unrelated: no generated file tracked |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The interactive CLI and config editor follow shell key conventions" | agrees | Unrelated: the editor's keys are untouched; only `ze cli` argv parsing changes |
+| `docs/architecture/config/syntax.md` | Design decisions | derived | "The short form at the edge of the tree is a screen display only" | agrees | `ze config fmt` keeps its declared short option `-w`; no printed form changes |
+| `docs/architecture/config/syntax.md` | Design decisions | derived | "A list the printer groups into one multi-entry block prints its entry on the" | agrees | Unrelated: no printer change |
+| `docs/architecture/config/syntax.md` | Design decisions | derived | "A validation hint whose line is the line that opens a context" | agrees | Unrelated: no hint change |
+| `docs/architecture/config/syntax.md` | Design decisions | derived | "A deactivated list entry never shares its key with another entry of the same list" | agrees | Unrelated: no key handling change |
+| `docs/architecture/storage-backends.md` | Design decisions | derived | "Configuration restore uses the active saved filter records in an existing backup" | agrees | Unrelated: restore logic untouched; its command parses its flags through the seam |
+| `docs/architecture/storage-backends.md` | Design decisions | derived | "During a live configuration restore, stage the selected configuration with its filter inputs" | agrees | Unrelated: staging untouched |
+| `docs/architecture/storage-backends.md` | Design decisions | derived | "Keep the BGP graceful-restart marker beside the database" | agrees | Unrelated: marker untouched |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Every engine operation names the message it carries" | agrees | Unrelated: no engine operation change |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | Unrelated: no delivery change |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "a plugin that only an optional dependency edge loads" | agrees | Unrelated: no boot policy change |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "mints one internal, non-wire boolean grant" | agrees | The `ze exabgp plugin` run line keeps its two-dash options, so the endpoint the grant verifies is spelled as today; no grant is widened |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived | "The looking glass may serve plain HTTP, because what it publishes is public" | agrees | Unrelated: no listener change |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived | "The web and looking glass use the shared" | agrees | Unrelated: no certificate selection change |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived | "A certificate that cannot be presented never stops ze from starting" | agrees | Unrelated: argv refusal happens before any listener exists |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived | "and the people calling it choose which to use" | agrees | Unrelated: no API transport change |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived | "starts each declared external program in query mode, never its run loop" | agrees | Query mode is selected by `ze.plugin.mode=declare` in the environment, not by an option; nothing changes there |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | derived | "run on a disk that already holds a finished Ze install, updates it" | agrees | Unrelated: install behaviour untouched |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | derived | "The ext4 format of the persistent partition carries metadata checksums" | agrees | Unrelated: no format change |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | derived | "installs the A/B layout: a boot partition, two root slots and one shared persistent partition" | agrees | Unrelated: no layout change |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | derived | "An installer never reformats the persistent partition without telling the operator first" | agrees | The answer option stays one long option of one spelling; the seam only refuses a one-dash spelling of it or a dash-leading value |
+| `docs/architecture/vpp-host-tuning.md` | Design decisions | derived | "it warns and still starts VPP" | agrees | Unrelated: no VPP change |
+| `docs/features/interfaces.md` | Design decisions | derived | "claims every discovered device by default" | agrees | `ze init --confirm` keeps its two-dash spelling; the one-dash spelling is refused |
+| `docs/features/interfaces.md` | Design decisions | derived | "takes only an explicit answer" | agrees | Unrelated: the confirmation prompt reads stdin, not argv |
+| `docs/features/interfaces.md` | Design decisions | derived | "MAC address, and interface/IP migration are declarative through configuration editing" | agrees | Unrelated: no interface command added |
+| `docs/architecture/route-selection.md` | Design decisions | derived | "resolves next hops against directly connected networks" | agrees | Unrelated: no RIB change |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | derived | "Record the exact count, latest reason and time for each peer and route refusal class" | agrees | Unrelated: no refusal accounting change |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived | "answers a route refresh the way ExaBGP does" | agrees | Unrelated: no refresh change |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived | "Use the 5.0 format for API 4 neighbor inspection" | agrees | Unrelated: no format change |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | The wrapper stays the one runner; it declares its operands forwarded, so the script's own argv reaches it untouched |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived | "The routes of a migrated ExaBGP script skip the RIB" | agrees | Unrelated: migration output untouched apart from option spelling it already writes with two dashes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived | "ExaBGP wrapper endpoints request" | agrees | Unrelated: no event transport change |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | derived | "The RIB owes no order between different prefixes it sends together" | agrees | Unrelated: no RIB change |
+| `docs/architecture/fleet-alarms.md` | Design decisions | derived | "For a declared device that has never connected" | agrees | Unrelated: no alarm change |
+| `docs/guide/graceful-restart.md` | Design decisions | derived | "Graceful Restart and Long-Lived Graceful Restart use symmetric" | agrees | Unrelated: no YANG change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support" | agrees | Unrelated: no dampening added |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived | "runs the first flip immediately" | agrees | Unrelated: no re-advertisement change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived | "The unit of an interface or neighbor change re-advertisement is the candidate family" | agrees | Unrelated: no re-advertisement change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived | "is published by the watch fan-out, the configuration reload and the establishment" | agrees | Unrelated: no link scope change |
+| `docs/architecture/update-building.md` | Design decisions | derived | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission" | agrees | Unrelated: no session leaf change |
+| `docs/architecture/update-building.md` | Design decisions | derived | "A condition-flip rebuild of a direct row" | agrees | Unrelated: no rebuild change |
+| `docs/architecture/config/system-update.md` | Design decisions | derived | "A Ze release is named by calendar version with a two-digit year" | agrees | Unrelated: no release naming change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived | "D-1, a VPP API loss with the process alive, is resolved by the VPP lifecycle rules" | agrees | Unrelated: no VPP lifecycle change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived | "When Ze adopts the VPP, retained owners are read back by exact identity" | agrees | Unrelated: no adoption change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived | "This narrows the row" | agrees | Unrelated: no adoption change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived | "resolves on the VPP lifecycle" | agrees | Unrelated: no recovery change |
+| `docs/architecture/appliance/self-update.md` | Design decisions | derived | "The automatic update is for Linux only" | agrees | Unrelated: no update change |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -169,25 +305,45 @@ The readers above marked "grepped" were located by search and read only around t
 | same | writer | External operators and scripts (outside repository) invoking `ze`, `le`, `ze-installer`, `ze-serial-shell`, `ze-docker-host` | Supply `--long`, single-letter short flags, lone `-`, and forwarded child operands (`ze exabgp plugin <cmd> [args]`) | Preserve `--long`, single-letter short flags, lone `-`, and forwarded operands; refuse `-long` and dash-leading flag values |
 | same | reader | 115 `flag.NewFlagSet` call sites across `cmd/ze/`, `internal/component/*/cli/`, `internal/appliance/`, `internal/test/cli/`, `internal/test/fixture/`, `internal/plugins/local/`, `internal/perf/cli/`, `internal/le/` (including 16 `flag.ExitOnError` sites, 15 `internal/test/commandflag.Parse` callers, and `internal/component/l2tp/cli/show.go` `clientFlags`) | Parse argv with Go's `flag.FlagSet.Parse`, which accepts `-long` as `--long` and swallows dash-leading values | Adopt the shared GNU option parser at every site; convert all 16 `ExitOnError` sites to return exit codes to their entrypoints |
 | same | reader | `cmd/ze/ze_core_dispatch.go` `zeParseGlobalFlags` | Hand-parses `--server`, `--name`, `--token`, `-d`, `-V`, `-f` before the verb (already rejects single-dash long names) | Extend with dash-leading-value refusal for `-f`, `--server`, `--name`, `--token` |
-| same | reader | `internal/le/le/action/leaction.go` (`IsOption`, `IsHelpArg`, `TrailingWordAsksForHelp`) and `parameter.go` (`trailingIsValue`, `trailingAsksForHelp`) | Refuses dash-leading values inside `le`'s action grammar and preserves forwarded argv; `IsHelpArg` currently accepts `-help` | Align `-help` behavior once Thomas resolves A-5; keep forwarded-argv passthrough |
-| same | reader | Hand-rolled option readers: `internal/component/config/yang/cli/yang_data.go` `optionGiven`, `internal/appliance/cmd_sign.go`, `internal/component/config/schema/cli/main.go`, `internal/component/iface/cli/migrate.go`, `internal/component/doctor/answer.go`, `internal/appliance/dockerhost/systemctl.go` `dispatch` | Read dash-prefixed tokens manually (`optionGiven` matches `-name` and `--name`; `systemctl.go` skips dash-leading tokens) | Replace with the shared parser or its option predicate where they parse options; preserve where dash checks only validate a name |
+| same | reader | `internal/le/le/action/leaction.go` (`IsOption`, `IsHelpArg`, `TrailingWordAsksForHelp`) and `parameter.go` (`trailingIsValue`, `trailingAsksForHelp`) | Refuses dash-leading values inside `le`'s action grammar and preserves forwarded argv; `IsHelpArg` currently accepts `-help` | Drop `-help` from `IsHelpArg` (A-5, decided by `ai/rules/cli.md`); keep forwarded-argv passthrough |
+| same | reader | Hand-rolled option readers: `internal/component/config/yang/cli/yang_data.go` `optionGiven`, `internal/appliance/cmd_sign.go`, `internal/component/config/schema/cli/main.go`, `internal/component/doctor/answer.go`, `internal/appliance/dockerhost/systemctl.go` `dispatch` | `optionGiven` matches `-name` and `--name`; `cmd_sign.go`, `commandArguments` and `answer.go` refuse dash-leading tokens by name; `systemctl.go` skips dash-leading tokens | Convert `optionGiven` to the two-dash spelling; preserve the three that already refuse; preserve the systemctl shim, whose argv is systemctl's |
 | same | reader | Child programs spawned by forwarding commands (`internal/plugins/exabgp/main.go` passing `fs.Args()` to child argv) | Receive every token after the first operand verbatim (including child options such as `--edited`) | Preserve: forwarding commands stop option parsing at the first operand and pass the remainder untouched |
 | `go test binary argv` | writer | Developer or CI invoking `go test` with `-update`, `-update-golden`, `-golden-output`, `-port-ref` | Passes Go test-binary flags alongside Go's own `-run`/`-v`/`-race` | Preserve unchanged: `go test` binaries are not shipped programs (presented to Thomas) |
 | same | reader | `flag.CommandLine` in `internal/test/golden` | Registers and parses test-binary flags through Go's `testing` flag set | Preserve unchanged: Go's `testing` harness owns `flag.CommandLine` |
 
 ### Integration Points
-- Proposed: the shared parser (`commandflag` moved out of `internal/test`); every `flag.FlagSet` in cmd/ and internal/ parses through it.
-- Feeder 7 of `./le cli grammar`: names any set that does not.
+- `internal/core/cliopt` `Parse`: every `flag.FlagSet` under `cmd/` and `internal/` parses through it, in place of `fs.Parse` and `commandflag.Parse`.
+- Feeder 7 of `./le cli grammar`: names any set that does not, any `flag.ExitOnError`, and any `PrintDefaults` outside `internal/core/cliopt`.
+
+### The seam's contract
+
+| Input | Answer |
+|-------|--------|
+| `--name` or `--name=value` where `name` is declared | Accepted as today; a value-taking flag takes the next word or the text after `=` |
+| `-x` where `x` is a declared one-letter flag | Accepted as today |
+| `-abc` where every letter is a declared one-letter flag | Read as `-a -b -c`; a value-taking letter takes the rest of the word (`-p4`) or, when it is last, the next word (`-vp 4`) |
+| `-word` where `--word` is a declared long name of the same set | Refused, exit 2, naming the token and `--word` as the fix, even when every letter is a declared one-letter flag (A-7) |
+| `-word` where some letter is undeclared | Refused, exit 2, naming the token and the first undeclared letter |
+| `-help` | Refused, exit 2: `e`, `l`, `p` are undeclared letters; the refusal names `--help`. No work starts |
+| A value (next word or `=value`) that begins with a dash and is not a lone `-` | Refused, exit 2, naming the option and the value, stating a value never begins with a dash |
+| A lone `-` | A value or an operand, as today (stdin or stdout through `internal/core/cliio`) |
+| `--` | Ends options; every later word is an operand, a dash-leading one included (the GNU end-of-options marker, R-2) |
+| `--help` or `-h`, anywhere before `--` | Help: the set's usage is printed to stderr, exit 0, no work |
+| A dash-leading word after the first operand, in a set not declared forwarding | Refused, exit 2, naming the token, unless it is `--help` or `-h` (help, exit 0) |
+| Any word after the first operand, in a set declared forwarding (`ze exabgp plugin`) | Passed to the caller untouched |
+| An undeclared `--word` | Refused, exit 2, naming the token (as Go's `flag` does today) |
+
+The seam judges the words against the set's own declarations (`VisitAll`), so no flag name is listed anywhere but where the command declares it. It then hands the normalised words to `fs.Parse`, so every declared type, default and `flag.Value` keeps its parsing. Its option listing prints each declared flag as `--name` (or `-x` for a one-letter flag) with its usage text and default, replacing `PrintDefaults` at every call site. Its result keeps `commandflag`'s contract: a reported error whose text is already on stderr and whose exit code is 0 for help and 2 otherwise; a caller whose command already answers another status for a malformed option (`clientFlags`, 1) maps it as it does today.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | |
-| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | No | |
+| No bypassed layers (data flows through the intended path) | Yes | Every flag set parses through `cliopt.Parse`, and feeder 7 refuses one that does not (AC-5) |
+| No unintended coupling (components stay isolated) | Yes | `internal/core/cliopt` imports the standard library and `internal/core` only; it has no config lifecycle and no registry, so it is core (`ai/doors/system.md`, "Where a package lives"), and product code may import it, unlike `internal/test/commandflag` or `internal/le` |
+| No duplicated functionality (extends existing, does not recreate) | Yes | `commandflag` is moved into the seam and deleted; `flag.FlagSet` stays the declaration surface; the manual loop in `clientFlags` is deleted |
+| Zero-copy preserved where applicable (refs, not copies) | N-A | argv parsing at process start, off every hot path |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | The seam names no command; each command passes its own set and, for `ze exabgp plugin`, its own forwarding choice |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes | The declared letters and long names come from the set itself (`VisitAll`); the gate finds sites by AST over the same population feeder 7 already resolves; `registry.RegisterCommandFlags` keeps its tokens (`--name`) unchanged |
 
 ## Risks & Assumptions
 
@@ -198,7 +354,9 @@ The readers above marked "grepped" were located by search and read only around t
 | A-2 | One shared parser can serve all 110 sites | they all construct a bare `flag.FlagSet` today | The change is 110 edits rather than one seam plus 110 adoptions | read a sample across the ten areas | holds 2026-12-04: 115 sites, all `flag.FlagSet`; 98 already ContinueOnError and 15 already call `commandflag.Parse`, so adoption is a one-line change at each `fs.Parse` call plus the 16 ExitOnError conversions |
 | A-3 | No programmatic caller passes `-long` to a ze binary | nothing measured yet | A script or test breaks silently | grep every `exec.Command` naming a ze binary, and every `.ci` fixture | broken 2026-12-04: ten `.ci` files, one fixture, the perf runner, one guide and one product test do (Changed-Wire Census). All are converted in the same work |
 | A-4 | No operator workflow depends on Go's single-dash spelling of a product command | the product docs (`docs/guide/`) write `--long` everywhere the census looked; only `benchmarking.md` (an le tool) uses one dash | An operator's script breaks after upgrade | the census above over `docs/` | holds 2026-12-04 for the product; Ze is pre-release, so no shipped user exists |
-| A-5 | `-help` is not help anywhere | `ai/rules/cli.md` and AC-4 say `-help` is the cluster `-h -e -l -p`, and no work starts | le's `IsHelpArg` (`internal/le/le/action/leaction.go`) answers `-help` as a help request "on an owner ruling, and because Go's own tools take it"; the ruling was not found in `plan/learned/037-le-cli-usability.md` | put to Thomas: does `-help` print the help page (exit 0) or refuse as a malformed cluster (exit 2)? | conflict, open |
+| A-5 | `-help` is not help anywhere | `ai/rules/cli.md` and AC-4 say `-help` is the cluster `-h -e -l -p`, and no work starts | le's `IsHelpArg` (`internal/le/le/action/leaction.go`) answers `-help` as a help request "on an owner ruling, and because Go's own tools take it"; the ruling was not found in `plan/learned/037-le-cli-usability.md` | the owner rule in `ai/rules/cli.md` ("`-help` MUST NOT be read as a second spelling of `--help`", "This binds ... `le` alike") | resolved 2026-12-07 by that rule, not a question for Thomas: `-help` refuses as a malformed cluster (exit 2) in every program, le included. le's `IsHelpArg` drops it |
+| A-6 | After `IsHelpArg` drops `-help`, a trailing `-help` in le reaches `parseArguments` and is refused with exit 2 in every place but a lone positional argv | `trailingPlaceOf` answers `placeGrammar` for a word that is not a declared keyword, and `parseArguments` refuses such a word; `placeValue` is refused already | le starts an action with `-help` as its data | `TestLeTrailingSingleDashHelpIsRefused` over one area per place (grammar, value, lone argv, forwarded argv) | open until the test runs; the lone-argv place gains its own refusal in this spec, so the assumption covers only the grammar and value places |
+| A-7 | A one-dash spelling of a declared long name is never also a valid cluster an operator meant | not measured; the design removes the dependence: a one-dash word equal to a declared long name of the same set is refused naming `--<name>`, even when each of its letters is a declared one-letter flag | A one-dash long spelling would be read as a cluster and change behaviour silently | `TestAOneDashLongNameIsRefusedEvenWhenItsLettersAreDeclared` | holds by design |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -209,6 +367,9 @@ The readers above marked "grepped" were located by search and read only around t
 | R-4 | A set parsed through the seam keeps printing one-dash help (`PrintDefaults` is called directly in at least 5 files; how the other sets render help is not yet measured) | a help page showing `-name` | The seam owns the defaults printer; the gate or a test refuses a `PrintDefaults` call outside it |
 | R-5 | Go stops at the first operand, so `ze cmd file -x` hands `-x` to the command as an operand and work starts | a trailing dash-leading word reaching a command as data | The seam refuses a dash-leading operand unless the command declares its operands forwarded |
 | R-6 | A short-option cluster with a value letter (`-p4`, `-vp 4`) is misread | a cluster test failing | The seam reads a cluster left to right; a value-taking letter takes the rest of the word or the next word, as getopt does |
+| R-7 | A help page written by hand (a `helpfmt.Page`, a usage string) still spells an option with one dash | a help page or doc example showing `-name` | Adoption reads every set's `Usage` function and the help text it prints; `TestEveryHelpPageSpellsLongOptionsWithTwoDashes` runs each adopted set's help through the seam and refuses a one-dash multi-letter token in it |
+| R-8 | A process-exiting set converted to return its code loses its help page or its distinct post-parse status | a command answering a different status after conversion | AC-6: each of the sixteen keeps its help text and statuses; the conversion changes only who exits, proven per command |
+| R-9 | Refusing a dash-leading operand breaks a command whose operand legitimately begins with a dash | a command refusing real input | `--` ends options (GNU); A-1 found no such operand outside forwarding commands, which declare forwarding |
 
 ## Blast Radius
 
@@ -225,6 +386,8 @@ The readers above marked "grepped" were located by search and read only around t
 | `ze appliance build -verbose` | → | the shared option parser | `TestASingleDashLongNameIsRefused` |
 | a flag value given `-something` | → | the same parser's value check | `TestADashLeadingTokenIsNotAValue` |
 | a new `flag.NewFlagSet` added anywhere | → | the `./le cli grammar` feeder | `TestEveryFlagSetGoesThroughTheSharedParser` |
+| `ze config show --help`, `ze config show -help` (a former process-exiting set) | → | the seam, then the handler's return to `cmd/ze/main.go` | `test/ui/cli-gnu-option-syntax.ci` |
+| `le test fixture managed/fleet-status --plugin-port <n>` | → | the seam in `internal/test/fixture` | `test/managed/fleet-status.ci` (converted) |
 
 ## Acceptance Criteria
 
@@ -233,8 +396,11 @@ The readers above marked "grepped" were located by search and read only around t
 | AC-1 | `-long` where `--long` is declared, in any shipped program | Refused with non-zero exit status, writing an error to stderr that names the offending token and distinguishes single-dash short options from double-dash long options | Declared single-letter short flags (such as `-h`, `-v`, `-V`, `-d`, `-f`, `-u`) and valid short-option clusters remain accepted because single-dash short options are valid GNU syntax; Go test-binary flags on `flag.CommandLine` (`internal/test/golden`) remain untouched because `go test` binaries are not shipped programs |
 | AC-2 | `--long` | Accepted with the same parsed value and behavior as today, in both `--long value` and `--long=value` forms | All existing double-dash long options across every shipped program remain accepted; no double-dash spelling is removed |
 | AC-3 | A dash-leading token where a value is expected | Refused with non-zero exit status in every program, writing an error to stderr that names the offending token and states that option values cannot begin with a dash | A lone `-` remains accepted as stdin/stdout (`internal/core/cliio`), and words after the first operand of a forwarding command (`ze exabgp plugin <cmd> [args]`, `le` forwarded argv) pass through verbatim because they belong to the child program |
-| AC-4 | `-help` at any program | Treated as the malformed short-option cluster `-h -e -l -p` with a refusal on stderr and non-zero exit status, and no command work starts (pending owner resolution of A-5 for `le`'s `IsHelpArg`) | Explicit help spellings (`--help`, `-h`, and subcommand `help`) remain accepted with exit 0 as the canonical help register; no single-dash multi-letter help spelling survives once A-5 is settled |
-| AC-5 | A `flag.NewFlagSet` constructed without the shared parser | `./le cli grammar` reports the site by file and symbol and fails the gate unless tracked in the named debt ledger | Sites explicitly listed in `internal/le/cli/grammar/flagdebt.go` remain reported with count and reason during incremental migration; no silent allowlist or untracked bare `flag.NewFlagSet` site survives |
+| AC-4 | `-help` at any program | Treated as the malformed short-option cluster `-h -e -l -p` with a refusal on stderr and non-zero exit status, and no command work starts, in `le` too (A-5, decided by `ai/rules/cli.md`); the refusal names `--help` as the fix | Explicit help spellings (`--help`, `-h`, and subcommand `help`) remain accepted with exit 0 as the canonical help register; no single-dash multi-letter help spelling survives |
+| AC-5 | A `flag.FlagSet` parsed by `fs.Parse` or `commandflag.Parse` instead of the seam, a `flag.ExitOnError` set, or a `PrintDefaults` call outside `internal/core/cliopt` | `./le cli grammar` reports the site by file and line, with the fix (parse through `cliopt.Parse`), and fails the gate unless tracked in the named debt ledger; a converted site is not reported | The ledger in `internal/le/cli/grammar/flagdebt.go` may hold named entries while adoption is in progress, printed with count and reason; at closure it holds none for this finding, because this spec converts every site. `flag.CommandLine` in Go test binaries (`internal/test/golden`) is not a shipped program and is not judged |
+| AC-7 | `ze --server -x start`, `ze -f -x start`, and every other process option of `zeParseGlobalFlags` given a dash-leading value | Refused on stderr naming the option and the value, exit 1 (the loop's existing status), nothing starts | `ze -f - start` keeps reading the config from stdin, a lone `-` being a path |
+| AC-8 | A trailing option after an operand: `ze l2tp show tunnels --user alice` | Refused by the seam naming the token, exit 1 (the command's existing status), before any daemon round trip; `ze l2tp show --user alice tunnels` and `-u alice` still work | `--help` and `-h` after an operand still answer help with exit 0 |
+| AC-9 | `ze exabgp plugin --family ipv4/unicast ./script --edited -x` | The script is started with `--edited -x` as its own argv | Nothing after the first operand of a forwarding set is judged |
 | AC-6 | Help and a malformed option at the shipped command entrypoints backed by the sixteen identified process-exiting parsers | Each handler returns its result with the command-specific help or error. Verify return for each caller and complete diagnostic output at a real product process exit. Valid options retain their interpretation and post-parse failures retain their distinct statuses | No `flag.ExitOnError` call survives among the sixteen shipped flag sets in `internal/component/`; non-shipped test binaries outside those entrypoints are outside this criterion |
 
 ## 🧪 TDD Test Plan
@@ -242,9 +408,23 @@ The readers above marked "grepped" were located by search and read only around t
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestASingleDashLongNameIsRefused` | [fill during design] | AC-1 | |
-| `TestADashLeadingTokenIsNotAValue` | [fill during design] | AC-3 | |
-| `TestEveryFlagSetGoesThroughTheSharedParser` | `internal/le/cligrammar/` | AC-5 | |
+| `TestASingleDashLongNameIsRefused` | `internal/core/cliopt` | AC-1: `-verbose` refused, exit 2, stderr names `-verbose` and `--verbose` | |
+| `TestAOneDashLongNameIsRefusedEvenWhenItsLettersAreDeclared` | `internal/core/cliopt` | A-7: a set declaring `a`, `b` and `ab` refuses `-ab` naming `--ab` | |
+| `TestALongOptionKeepsBothValueForms` | `internal/core/cliopt` | AC-2: `--out x` and `--out=x` give the same value | |
+| `TestAShortClusterIsReadLetterByLetter` | `internal/core/cliopt` | R-6: `-av`, `-p4`, `-vp 4` | |
+| `TestSingleDashHelpIsAMalformedCluster` | `internal/core/cliopt` | AC-4: `-help` exit 2, stderr names `--help`; `--help` and `-h` exit 0 | |
+| `TestADashLeadingTokenIsNotAValue` | `internal/core/cliopt` | AC-3: `--out -verbose` and `--out=-x` refused exit 2; `--out -` accepted | |
+| `TestTheEndOfOptionsMarkerPassesDashOperands` | `internal/core/cliopt` | R-2: `-- -x` gives operand `-x` | |
+| `TestATrailingDashWordAfterAnOperandIsRefused` | `internal/core/cliopt` | R-5: `file -x` refused; `file --help` is help | |
+| `TestAForwardingSetPassesItsOperandsUntouched` | `internal/core/cliopt` | AC-9: words after the first operand are returned as given | |
+| `TestTheOptionListingSpellsLongOptionsWithTwoDashes` | `internal/core/cliopt` | R-4: the listing prints `--name` and `-x` | |
+| `TestEveryHelpPageSpellsLongOptionsWithTwoDashes` | `cmd/ze` | R-7: each adopted command's help page holds no one-dash multi-letter option token | |
+| `TestEveryFlagSetGoesThroughTheSharedParser` | `internal/le/cli/grammar` | AC-5: a fixture source with `fs.Parse`, `flag.ExitOnError` and `PrintDefaults` gives three findings; one parsed by `cliopt.Parse` gives none | |
+| `TestZeProcessOptionRefusesADashLeadingValue` | `cmd/ze` | AC-7: `--server -x`, `-f -x` refused exit 1; `-f -` accepted | |
+| `TestLeTrailingSingleDashHelpIsRefused` | `internal/le/le/action` | AC-4 and A-6 for le, one area per place | |
+| `TestOptionGivenReadsOnlyTheTwoDashSpelling` | `internal/component/config/yang/cli` | `-name` no longer counts as `--name` | |
+| `TestClientFlagsRefusesATrailingOption` | `internal/component/l2tp/cli` | AC-8, and `TestCmdShowUserFlag`'s one-dash case reversed to a refusal (judged by `ze-test-judge`) | |
+| `TestEachFormerExitOnErrorCommandReturnsItsCode` | each of the four packages | AC-6: help returns 0 and a malformed option 2 from the handler, nothing exits | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -254,44 +434,150 @@ The readers above marked "grepped" were located by search and read only around t
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| [fill during design] | `test/` | an operator types a single-dash long name and is told which register it belongs to | |
+| `cli-gnu-option-syntax` | `test/ui/cli-gnu-option-syntax.ci` | an operator runs the real `ze` binary: `ze config show -help` exits 2 naming `--help`; `ze config show --help` exits 0 with the whole help page on stderr; a one-dash long name and a dash-leading value are refused by name | |
+| the ten converted `.ci` files | `test/managed/`, `test/plugin/` | the fixtures start with `--plugin-port` and the other two-dash spellings, and pass as before | |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
 | N-A | Scope is cli, no wire-visible change | N-A | N-A | |
 
-## Files to Modify
-- the 110 `flag.NewFlagSet` call sites, or the seam they adopt
-- `internal/le/cligrammar/` - the feeder that keeps a new site from regressing
-- `docs/architecture/cli/command-namespacing.md` - state the two registers
+## Subsystems changed
 
-## Files to Create
-- [fill during design: the shared option parser]
+The seam, the gate and the two hand-written option loops:
+- `internal/core/cliopt` - new core leaf: the shared GNU option parser over a declared `flag.FlagSet`, its reported result with the exit code, the GNU-form option listing for help pages, and the forwarded-operands mode
+- `internal/test/commandflag` - deleted: its 15 callers move to `internal/core/cliopt` (no layering, no second parser)
+- `internal/le/cli/grammar` - feeder 7 gains the finding that names a flag set parsed outside the seam, a process-exiting flag set, or an option listing printed outside the seam
+- `internal/le/le/action` - `IsHelpArg` drops `-help`, so a trailing `-help` reaches `parseArguments` and is refused by name with exit 2; at the end of a lone positional argv (`placeArgv`) a dash-leading word that is not `--help` or `-h` is refused rather than taken as data; the comments that bless `-help` are rewritten
+- `internal/le/le/root` - the `asksForUsage` comment drops `-help` from the help spellings (no behaviour change beyond what `IsHelpArg` answers)
+- `cmd/ze` - `zeParseGlobalFlags` refuses a dash-leading value for every process option that takes one
+
+The adoption, one mechanical change per flag set (parse through the seam; the sixteen process-exiting sets also return their code):
+- `internal/analyze`
+- `internal/appliance`
+- `internal/chaos/fuzz`
+- `internal/chaos/orchestrator`
+- `internal/component/bgp/cli`
+- `internal/component/cli/client`
+- `internal/component/config/cli`
+- `internal/component/config/yang/cli` - also `optionGiven` stops matching the one-dash spelling
+- `internal/component/iface/cli`
+- `internal/component/kernelcap/loader`
+- `internal/component/l2tp/cli` - the manual trailing-option loop in `clientFlags` is deleted, the seam refuses that word
+- `internal/component/plugin/cli`
+- `internal/component/resolve/cli`
+- `internal/component/tacacs/cli`
+- `internal/le/interoplab/bgp`
+- `internal/perf/cli`
+- `internal/plugins/diag`
+- `internal/plugins/env`
+- `internal/plugins/exabgp` - declares its operands forwarded
+- `internal/plugins/host`
+- `internal/plugins/init`
+- `internal/plugins/isis/cli`
+- `internal/plugins/local`
+- `internal/plugins/ospf/cli`
+- `internal/plugins/passwd`
+- `internal/plugins/provision`
+- `internal/plugins/signal`
+- `internal/plugins/systemd`
+- `internal/test/cli`
+- `internal/test/dnsquery`
+- `internal/test/fixture` - also the generated `run` line spells `--out`
+- `internal/test/mock` - the eight mock servers, and the `irr` usage text
+- `internal/test/perfrunner` - passes `--sender-first`
+
+The callers that spell a long option with one dash (Changed-Wire Census):
+- `test/managed` - seven `.ci` files
+- `test/plugin` - three `pki-local-ca-*.ci` files
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| CLI commands/flags | Yes | every shipped program |
-| CLI grammar (keyword before value) | Yes | `./le cli grammar` is the gate |
+| YANG schema (new RPCs/config) | N-A | no config or RPC changes |
+| YANG validation constraints | N-A | no leaf changes |
+| YANG custom validators | N-A | no leaf changes |
+| CLI commands/flags | Yes | every flag set in the 39 adoption directories; `cmd/ze` process options |
+| CLI grammar (keyword before value) | Yes | `./le cli grammar` feeder 7 is the gate (AC-5) |
+| Editor autocomplete | N-A | completion reads `registry.RegisterCommandFlags`, whose tokens are already `--name`; unchanged |
+| Functional test for new RPC/API | N-A | no RPC; the CLI functional test is `test/ui/cli-gnu-option-syntax.ci` |
 | Pipe completeness | N-A | no answer shape changes |
+| Env var registration | N-A | no env var |
+| Doctor check for runtime dependencies | N-A | no runtime dependency: the seam reads argv only |
+| Doctor code per problem class | N-A | the one problem class is an argv refusal on stderr before any work or state exists, which `ze doctor` has nothing to observe; each refusal names the token, why, and the spelling that fixes it (`ai/rules/user-facing-errors.md`) |
+| Prometheus counters/metrics | N-A | no observable state |
+| BGP family surface (new SAFI / capability / attribute) | N-A | no BGP change |
 
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 3 | CLI command added/changed? | Yes | `docs/guide/command-reference.md` |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/cli/command-namespacing.md` |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | N-A | a correction of option parsing, no feature level changes |
+| 2 | Config syntax changed? | N-A | none |
+| 3 | CLI command added/changed? | Yes | `docs/guide/command-reference.md`: state the GNU option spelling once and correct any one-dash example |
+| 4 | API/RPC added/changed? | N-A | none |
+| 5 | Plugin added/changed? | N-A | none |
+| 6 | Has a user guide page? | Yes | `docs/guide/benchmarking.md`: `--sender-first` |
+| 7 | Wire format changed? | N-A | argv only |
+| 8 | Plugin SDK/protocol changed? | N-A | none |
+| 9 | RFC behavior implemented, changed, or newly proven? | N-A | none |
+| 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/runner-architecture.md`: `commandflag` is replaced by `internal/core/cliopt` (its Facts row on the process-exiting baseline is updated when the sixteen sets return) |
+| 11 | Affects daemon comparison? | N-A | none |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/cli/command-namespacing.md` "Which register a token belongs to": one dash is a short cluster, two dashes one long option, no value begins with a dash; `docs/architecture/cli/root-namespace-grammar.md`: the new feeder-7 finding |
+| 13 | Route metadata keys added/changed? | N-A | none |
+| 14 | Prometheus counters added/changed? | N-A | none |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | N-A | none |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | DERIVED: `./le spec citation anchors spec plan/release/fixes/spec-gnu-option-syntax-across-every-program.md` |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | every one-dash long option in `docs/` the Changed-Wire Census found (`docs/guide/benchmarking.md`) is converted |
+
+## Design presentation
+
+### What changes
+
+Every program Ze ships reads its options the GNU way through one shared parser, `internal/core/cliopt`. Two dashes introduce one long option, one dash a cluster of one-letter options, and no option value may begin with a dash. `-verbose` is no longer a second spelling of `--verbose`: it is refused, and the refusal names `--verbose`. `-help` is refused as a malformed cluster in every program, `le` included, and names `--help`. A dash-leading word where a value belongs, or after the first operand, is refused by name before any work starts, except in a command that forwards its operands to a child (`ze exabgp plugin`). Help pages list long options with two dashes. The sixteen config, plugin, BGP plugin and CLI client commands that exited the process from inside the parser now return their status to `cmd/ze/main.go`, so their output is flushed. `./le cli grammar` refuses a new flag set that bypasses the parser.
+
+### Before and after
+
+1. `ze appliance build -verbose`: before, accepted as `--verbose`. After, `error: "-verbose" is not an option: one dash starts one-letter options; use --verbose`, exit 2.
+2. `ze appliance build --verbose`: unchanged.
+3. `ze config show -help`: before, Go printed the help and exited inside the parser. After, refused as the cluster `-h -e -l -p`, naming `--help`, exit 2. `ze config show --help` prints the help page and returns 0 to `main`.
+4. A value-taking option given `--output -verbose`: before, `-verbose` became the path. After, `error: --output cannot take "-verbose": a value never begins with a dash`, exit 2. `--output -` still means stdout.
+5. `ze l2tp show tunnels --user alice`: before, refused by the command's own loop. After, refused by the shared parser with the same status; `ze l2tp show --user alice tunnels` works as before.
+6. `le test fixture managed/fleet-status -plugin-port 1790` in a `.ci` file: converted to `--plugin-port 1790` in the same work.
+7. `ze --server -x start`: before, `-x` became the hub address. After, refused naming `--server` and `-x`, exit 1.
+8. `le test stress-repro run suite -help`: refused with exit 2 before and after; `le <area> -help` where it asked for help before now refuses naming `--help`.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| Replace `flag.FlagSet` with a hand-written getopt at 121 sites | Rewrites every declaration for no gain: the declared set already says which names exist and which take values, which is all the GNU checks need |
+| Adopt `github.com/spf13/pflag` | A third-party dependency that also changes every declaration, under the owner's dependency rules, to get what a check in front of `fs.Parse` gives |
+| A gate-only fix that bans one-dash spellings in source | Cannot see argv, so it cannot refuse a dash-leading value or a one-dash spelling an operator types |
+| Keep `-help` as help in `le` | `ai/rules/cli.md` forbids it by name and binds `le` |
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | none: every choice this design makes is answered by `ai/rules/cli.md`, the GNU convention it names, or the preservation list | - | - |
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** -- the gate names every unconverted site
+1. **Phase: Wiring (MANDATORY FIRST)** -- the gate names every site that bypasses the seam
    - Tests: `TestEveryFlagSetGoesThroughTheSharedParser`
-   - Files: `internal/le/cligrammar/`
-   - Verify: the gate is red, naming all 110
-2. **Phase: the seam** -- one parser that refuses a single-dash long name and a dash-leading value
-3. **Phase: adoption** -- area by area, largest first, the gate shrinking each time
-4. **Phase: the documentation states the two registers**
+   - Subsystem: `internal/le/cli/grammar`
+   - Verify: the gate is red, naming the 121 parse sites, the 16 `ExitOnError` sets and the `PrintDefaults` callers
+2. **Phase: the seam** -- `internal/core/cliopt`: `Parse`, the reported result, the option listing, the forwarding mode; `commandflag`'s 15 callers move to it and `internal/test/commandflag` is deleted
+   - Tests: the `internal/core/cliopt` rows of the TDD plan
+3. **Phase: the sixteen process-exiting sets** -- converted to the seam, each returning its code to its entrypoint (AC-6)
+4. **Phase: adoption** -- directory by directory, largest first, the gate shrinking each time; `optionGiven`, `clientFlags`, `ze exabgp plugin` forwarding; the census callers (`.ci`, fixture, perf runner, mock usage) converted in the same commit as the parser they call
+5. **Phase: `cmd/ze` and `le`** -- `zeParseGlobalFlags` refuses dash-leading values (AC-7); `IsHelpArg` drops `-help` and the lone-argv refusal lands (AC-4, A-6)
+
+Each phase carries its own page edit (`ai/rules/documentation.md`): phase 1 `root-namespace-grammar.md`, phase 2 `runner-architecture.md`, phase 4 `command-reference.md` and `benchmarking.md`, phase 5 `command-namespacing.md` ("Which register a token belongs to").
 
 ## Owned journal rows
 
@@ -300,7 +586,9 @@ The readers above marked "grepped" were located by search and read only around t
 | `output-lost-to-an-exit-past-the-flush` | 2026-11-30 | Sixteen shipped flag-set constructors in config, plugin, BGP plugin and interactive CLI client packages |
 
 ## Known Limitations
-- [fill during design]
+- Options after the first operand are refused rather than permuted as GNU `getopt_long` does: `ai/rules/cli.md` makes a trailing dash-leading word a question that must not start work, and Go's `flag` never permuted, so no caller relies on it.
+- The systemctl shim in `internal/appliance/dockerhost` keeps skipping dash-leading words: its argv is systemctl's, written by Lima's and Colima's scripts.
+- `go test` binary flags (`-update`, `-run`) on `flag.CommandLine` stay Go's: a test binary is not a shipped program.
 
 ## Checklist
 
@@ -309,16 +597,16 @@ The readers above marked "grepped" were located by search and read only around t
 - [ ] `ai/INDEX.md` keyword table checked
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
+- [ ] Subsystems changed names feature code, not only tests
 - [ ] Current Behavior and Data Flow sections completed
 - [ ] AC-N rows carry testable assertions
 - [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
 - [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-5 all demonstrated
+- [ ] AC-1..AC-9 all demonstrated
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] `./le verify worktree` passes
+- [ ] The scoped tests of every package and functional suite the change reaches pass (no whole-tree verification: GitHub CI runs it)
 - [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
 - [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
 - [ ] Architectural Verification table filled, including registration over hardcoding
