@@ -177,7 +177,10 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 			cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
 			defer stop()
 			select {
-			case <-ended:
+			case err := <-ended:
+				if err != nil {
+					t.Logf("cleanup replacement lifecycle exit: %v", err)
+				}
 			case <-cleanup.Done():
 				t.Error("replacement lifecycle worker did not join cleanup")
 			}

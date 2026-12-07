@@ -1100,7 +1100,15 @@ func TestDeliveryEdgeOrigins(t *testing.T) {
 	}
 }
 
-func buildAllocationTestBus(tb testing.TB) (*CompiledBus, *TagInterner, events.NamespaceID, events.EventTypeID, events.EventTypeID, []BusTagValue) {
+type allocationTestFixture struct {
+	bus      *CompiledBus
+	nsProto  events.NamespaceID
+	etUpdate events.EventTypeID
+	etRC     events.EventTypeID
+	msgTags  []BusTagValue
+}
+
+func buildAllocationTestBus(tb testing.TB) allocationTestFixture {
 	tb.Helper()
 	registerTestBusMessages(tb)
 
@@ -1147,7 +1155,13 @@ func buildAllocationTestBus(tb testing.TB) (*CompiledBus, *TagInterner, events.N
 		interner.InternTagValue("source", "proto"),
 		interner.InternTagValue("scope", "global"),
 	}
-	return bus, interner, nsProto, etUpdate, etRC, tags
+	return allocationTestFixture{
+		bus:      bus,
+		nsProto:  nsProto,
+		etUpdate: etUpdate,
+		etRC:     etRC,
+		msgTags:  tags,
+	}
 }
 
 // TestBusDeliveryAllocatesNothing asserts 0.0 allocs/op across broadcast
@@ -1156,7 +1170,8 @@ func buildAllocationTestBus(tb testing.TB) (*CompiledBus, *TagInterner, events.N
 // VALIDATES: AC-17, S24, AC-44.
 // PREVENTS: Per-message heap allocations or path parsing leaking onto the delivery hot path.
 func TestBusDeliveryAllocatesNothing(t *testing.T) {
-	bus, _, nsProto, etUpdate, etRC, msgTags := buildAllocationTestBus(t)
+	f := buildAllocationTestBus(t)
+	bus, nsProto, etUpdate, etRC, msgTags := f.bus, f.nsProto, f.etUpdate, f.etRC, f.msgTags
 	scratch := make([]string, 0, 8)
 
 	broadcastAllocs := testing.AllocsPerRun(1000, func() {
@@ -1203,7 +1218,8 @@ func TestBusDeliveryAllocatesNothing(t *testing.T) {
 // BenchmarkBusDelivery measures throughput and allocations of broadcast
 // delivery, addressed delivery, send checks, and interned tag-filtered delivery.
 func BenchmarkBusDelivery(b *testing.B) {
-	bus, _, nsProto, etUpdate, etRC, msgTags := buildAllocationTestBus(b)
+	f := buildAllocationTestBus(b)
+	bus, nsProto, etUpdate, etRC, msgTags := f.bus, f.nsProto, f.etUpdate, f.etRC, f.msgTags
 	scratch := make([]string, 0, 8)
 
 	b.Run("Broadcast", func(b *testing.B) {

@@ -635,8 +635,8 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	// An input operation enrolls its owner independently of the section diff.
 	var affected []affectedPlugin
 	inputOwners := make(map[string]bool, len(inputOperations))
-	for _, op := range inputOperations {
-		inputOwners[op.Owner] = true
+	for i := range inputOperations {
+		inputOwners[inputOperations[i].Owner] = true
 	}
 
 	pm := s.procManager.Load()

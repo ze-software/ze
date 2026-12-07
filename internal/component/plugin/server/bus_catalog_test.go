@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -167,7 +168,9 @@ func TestStage2BusCatalogDelivery(t *testing.T) {
 	assert.Equal(t, []string{"warn", "crit"}, foundExt.Tags[0].Values)
 	assert.True(t, foundCompiled, "Stage 2 BusCatalog missing compiled-in message resolve:dns")
 
-	<-pluginErrCh
+	if err := <-pluginErrCh; err != nil && !errors.Is(err, context.Canceled) {
+		require.NoError(t, err)
+	}
 }
 
 // VALIDATES: onReady activates subscriptions from Stage 1 Receives (including

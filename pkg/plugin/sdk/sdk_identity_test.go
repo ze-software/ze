@@ -30,7 +30,10 @@ func TestInstanceNameAcknowledgedBeforeConfigure(t *testing.T) {
 			t.Error(err)
 		}
 		select {
-		case <-ended:
+		case err := <-ended:
+			if err != nil {
+				t.Logf("identity runner exited: %v", err)
+			}
 		case <-time.After(5 * time.Second):
 			t.Error("identity runner did not join")
 		}

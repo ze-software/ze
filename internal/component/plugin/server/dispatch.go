@@ -545,12 +545,12 @@ func (s *Server) deliverEventCaptured(ctx context.Context, emitter *process.Proc
 		if capture != nil && slices.Contains(procs, emitter) {
 			return 0, eventAppliedSelfRefusal()
 		}
-		if stampedSender != "" {
-			procs = filterReceiversByCompiledSender(s.DeliveryGraph().Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
-		} else {
+		if stampedSender == "" {
 			compiled := s.DeliveryGraph().Compiled()
 			procs = filterReceiversByEngineReceive(compiled, busMsg, procs)
 			procs = filterReceiversByInboundTags(compiled, nsID, etID, payload, procs)
+		} else {
+			procs = filterReceiversByCompiledSender(s.DeliveryGraph().Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
 		}
 	} else if g := s.DeliveryGraph(); stampedSender != "" && g.Compiled() != nil && g.Compiled().Filter(stampedSender) != nil && !g.PeerDeclaresSend(peerAddress, nsID, etID) {
 		// Endpoint-emitted peer-scoped events (such as bgp:rpki from bgp-rpki
@@ -564,10 +564,10 @@ func (s *Server) deliverEventCaptured(ctx context.Context, emitter *process.Proc
 		procs = filterReceiversByCompiledSender(g.Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
 	} else {
 		procs = s.PeerScopedProcs(nsID, etID, dirID, peerAddress, "")
-		if stampedSender != "" {
-			procs = filterReceiversByCompiledSender(s.DeliveryGraph().Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
-		} else {
+		if stampedSender == "" {
 			procs = filterReceiversByInboundTags(s.DeliveryGraph().Compiled(), nsID, etID, payload, procs)
+		} else {
+			procs = filterReceiversByCompiledSender(s.DeliveryGraph().Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
 		}
 	}
 	if capture != nil {

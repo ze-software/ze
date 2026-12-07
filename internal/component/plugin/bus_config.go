@@ -208,7 +208,7 @@ func (c BusConfig) Clone() BusConfig {
 	var out BusConfig
 	if len(c.Endpoints) > 0 {
 		out.Endpoints = make(map[string]BusBlock, len(c.Endpoints))
-		for k, v := range c.Endpoints {
+		for k, v := range c.Endpoints { //nolint:gocritic // rangeValCopy: a map value cannot be addressed; Clone copies each entry once
 			out.Endpoints[k] = v.Clone()
 		}
 	}

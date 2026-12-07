@@ -61,12 +61,13 @@ func publishSchemaSubject(t *testing.T) []yang.ExternalModule {
 // schemaChangedWarning answers the doctor-plugin-schema-changed warning about
 // the plugin named name.
 func schemaChangedWarning(name string) (report.Issue, bool) {
-	for _, issue := range report.Warnings() {
-		if issue.Code != CodeDoctorPluginSchemaChanged {
+	warnings := report.Warnings()
+	for i := range warnings {
+		if warnings[i].Code != CodeDoctorPluginSchemaChanged {
 			continue
 		}
-		if issue.Subject == name {
-			return issue, true
+		if warnings[i].Subject == name {
+			return warnings[i], true
 		}
 	}
 	return report.Issue{}, false

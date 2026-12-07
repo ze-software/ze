@@ -86,9 +86,10 @@ func reportingProcess(name string) *process.Process {
 
 // findWarning answers the active warning of source, code and subject.
 func findWarning(source, code, subject string) (report.Issue, bool) {
-	for _, issue := range report.Warnings() {
-		if issue.Source == source && issue.Code == code && issue.Subject == subject {
-			return issue, true
+	warnings := report.Warnings()
+	for i := range warnings {
+		if warnings[i].Source == source && warnings[i].Code == code && warnings[i].Subject == subject {
+			return warnings[i], true
 		}
 	}
 	return report.Issue{}, false
@@ -262,11 +263,12 @@ func TestReportIssueRaiseRate(t *testing.T) {
 // refusalsOf answers the doctor-plugin-request-refused events on the bus
 // whose subject is plugin, and counts those under doctor-internal-defect.
 func refusalsOf(plugin string) (refused []report.Issue, defects int) {
-	for _, issue := range report.Errors(0) {
-		if issue.Code == diagnostic.CodeDoctorPluginRequestRefused && issue.Subject == plugin {
-			refused = append(refused, issue)
+	issues := report.Errors(0)
+	for i := range issues {
+		if issues[i].Code == diagnostic.CodeDoctorPluginRequestRefused && issues[i].Subject == plugin {
+			refused = append(refused, issues[i])
 		}
-		if issue.Code == diagnostic.CodeDoctorInternalDefect {
+		if issues[i].Code == diagnostic.CodeDoctorInternalDefect {
 			defects++
 		}
 	}
@@ -658,9 +660,10 @@ func TestAdHocSessionEndClearsItsReports(t *testing.T) {
 	p.OnStarted(func(ctx context.Context) error {
 		raiseErr = p.RaiseIssue(ctx, sdk.Issue{Severity: rpc.ReportWarning, Code: diagnostic.CodeDoctorInternalDefect,
 			Subject: "adhoc", Message: "raised by an ad-hoc session"})
-		for _, issue := range report.Warnings() {
-			if strings.HasPrefix(issue.Source, "cli-debug-") {
-				source = issue.Source
+		warnings := report.Warnings()
+		for i := range warnings {
+			if strings.HasPrefix(warnings[i].Source, "cli-debug-") {
+				source = warnings[i].Source
 			}
 		}
 		return p.Close()
@@ -668,7 +671,8 @@ func TestAdHocSessionEndClearsItsReports(t *testing.T) {
 	_ = p.Run(context.Background(), &sdk.Registration{}) // closed from OnStarted: Run's error carries nothing
 
 	select {
-	case <-sessionDone:
+	case err := <-sessionDone:
+		require.NoError(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("HandleAdHocPluginSession did not return")
 	}

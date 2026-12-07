@@ -54,11 +54,7 @@ func (s *Server) signalAPIReady(proc *process.Process) {
 	if s.reactor == nil {
 		return
 	}
-	if !s.startupComplete() {
-		if !s.apiShares.settle(proc.Name()) {
-			return
-		}
-	} else {
+	if s.startupComplete() {
 		// A selected process can finish its handshake after the startup
 		// timeout. Restrict the record to boot names; reloads add no entries.
 		s.apiShares.mu.Lock()
@@ -69,6 +65,10 @@ func (s *Server) signalAPIReady(proc *process.Process) {
 			s.apiShares.settled[proc.Name()] = true
 		}
 		s.apiShares.mu.Unlock()
+	} else {
+		if !s.apiShares.settle(proc.Name()) {
+			return
+		}
 	}
 	s.reactor.SignalAPIReady()
 }

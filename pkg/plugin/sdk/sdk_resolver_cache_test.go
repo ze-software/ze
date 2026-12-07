@@ -40,7 +40,7 @@ func TestOnResolverCacheClear_DeclaresAndAnswers(t *testing.T) {
 	require.NoError(t, json.Unmarshal(req.Params, &sent))
 	assert.Equal(t, []string{rpc.ResolverCacheIRR, rpc.ResolverCachePeeringDB}, sent.ResolverCaches)
 	cancel()
-	<-errCh
+	require.ErrorIs(t, <-errCh, context.Canceled)
 
 	p.mu.Lock()
 	callback := p.callbacks[rpc.MethodResolverCacheClear]

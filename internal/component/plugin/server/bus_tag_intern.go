@@ -343,10 +343,5 @@ func busTagRuleMatches(rule *busTagRule, tags []BusTagValue) bool {
 }
 
 func busTagValueAllowed(allowed []TagValueID, value TagValueID) bool {
-	for i := range allowed {
-		if allowed[i] == value {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(allowed, value)
 }

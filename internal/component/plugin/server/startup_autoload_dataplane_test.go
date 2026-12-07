@@ -180,7 +180,7 @@ func registerReloadWriterFixtures(t *testing.T) reloadFixtureNames {
 
 	run := func(_ net.Conn) int { return 0 }
 	cli := func([]string) int { return 0 }
-	for _, reg := range []registry.Registration{
+	regs := []registry.Registration{
 		{
 			Name: f.producerA, Description: "test producer A", RunEngine: run, CLIHandler: cli,
 			NeedsDataPlane: true, ConfigRoots: []string{f.producerARoot},
@@ -216,8 +216,9 @@ func registerReloadWriterFixtures(t *testing.T) reloadFixtureNames {
 		{
 			Name: f.observerB, Description: "test observer B", RunEngine: run, CLIHandler: cli,
 		},
-	} {
-		require.NoError(t, registry.Register(reg))
+	}
+	for i := range regs {
+		require.NoError(t, registry.Register(regs[i]))
 	}
 	return f
 }
@@ -250,8 +251,8 @@ func newReloadWriterTestServer(
 
 func autoLoadedNames(entries []AutoLoadedEndpoint) []string {
 	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Config.Name)
+	for i := range entries {
+		names = append(names, entries[i].Config.Name)
 	}
 	return names
 }

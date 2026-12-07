@@ -520,7 +520,7 @@ func TestManagedApplyRemovesOnlyDeclarationsWithoutHistory(t *testing.T) {
 		Clients: map[string]string{testClientName: testClientSecret, saved: "saved-secret", unreadable: "unreadable-secret"},
 	}}
 	t.Run("reload", func(t *testing.T) {
-		s := startApplyTest(t, ManagedServerConfig{Authority: newTestCA(t), Store: store, Listeners: services})
+		s := startApplyTest(t, &ManagedServerConfig{Authority: newTestCA(t), Store: store, Listeners: services})
 		for range 2 {
 			device, err := s.registryDevice(testClientName)
 			require.NoError(t, err)
@@ -538,7 +538,7 @@ func TestManagedApplyRemovesOnlyDeclarationsWithoutHistory(t *testing.T) {
 		}
 		applyManaged(t, s, nil, "")
 	}) // Stop flushes every pending change before the store is reopened by the next server.
-	restarted := startApplyTest(t, ManagedServerConfig{Store: store})
+	restarted := startApplyTest(t, &ManagedServerConfig{Store: store})
 	rows := restarted.snapshotDevices()
 	require.Len(t, rows, 2)
 	require.Equal(t, saved, rows[0].Name)

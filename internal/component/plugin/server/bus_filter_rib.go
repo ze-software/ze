@@ -89,11 +89,10 @@ func (b *CompiledBus) PeerRIBFromDisabled(addr netip.Addr) bool {
 
 func secondaryPathIPAddr(path string) (netip.Addr, bool) {
 	const ipSeg = "/ip/"
-	idx := strings.Index(path, ipSeg)
-	if idx < 0 {
+	_, raw, found := strings.Cut(path, ipSeg)
+	if !found {
 		return netip.Addr{}, false
 	}
-	raw := path[idx+len(ipSeg):]
 	if raw == "" {
 		return netip.Addr{}, false
 	}
@@ -121,19 +120,19 @@ func makeRIBRankLayer(source string, cfg plugin.BusRIBConfig) busRIBRankLayer {
 func mergeSameRankRIBLayer(srcA string, a plugin.BusRIBConfig, srcB string, b plugin.BusRIBConfig) busRIBRankLayer {
 	out := makeRIBRankLayer(srcA, a)
 	if b.To != "" {
-		if out.block.To != "" {
-			out.toSources = appendUniqueSource(out.toSources, srcB)
-		} else {
+		if out.block.To == "" {
 			out.block.To = b.To
 			out.toSources = []string{srcB}
+		} else {
+			out.toSources = appendUniqueSource(out.toSources, srcB)
 		}
 	}
 	if b.From != "" {
-		if out.block.From != "" {
-			out.fromSources = appendUniqueSource(out.fromSources, srcB)
-		} else {
+		if out.block.From == "" {
 			out.block.From = b.From
 			out.fromSources = []string{srcB}
+		} else {
+			out.fromSources = appendUniqueSource(out.fromSources, srcB)
 		}
 	}
 	return out

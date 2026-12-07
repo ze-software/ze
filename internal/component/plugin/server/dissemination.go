@@ -260,7 +260,7 @@ func (s *Server) disseminationGraphForPeers(namespace string, peers []DeliveryPe
 // preserving all original source nodes even when peers share an IP address.
 // This is a cold lifecycle lookup: it acquires process-manager locks and MUST
 // NOT run under a socket writer lock, reactor lock or peer lock.
-func (s *Server) ResolveDisseminationOwnerForPeer(peer DeliveryPeer, role string) (DisseminationOwner, error) {
+func (s *Server) ResolveDisseminationOwnerForPeer(peer DeliveryPeer, role string) (DisseminationOwner, error) { //nolint:gocritic // hugeParam: cold lifecycle lookup; value parameter matches Server dissemination API and isolates destination normalization
 	owner, _, err := s.ResolveDisseminationOwnerWithRIB(peer, role)
 	return owner, err
 }
@@ -271,7 +271,7 @@ func (s *Server) ResolveDisseminationOwnerForPeer(peer DeliveryPeer, role string
 // source-only dynamic group templates) even when peers share an IP address.
 // This is a cold lifecycle lookup and MUST NOT run under a socket writer lock,
 // reactor lock, or peer lock.
-func (s *Server) ResolveDisseminationOwnerWithRIB(peer DeliveryPeer, role string) (DisseminationOwner, PeerRIBState, error) {
+func (s *Server) ResolveDisseminationOwnerWithRIB(peer DeliveryPeer, role string) (DisseminationOwner, PeerRIBState, error) { //nolint:gocritic // hugeParam: cold lifecycle lookup; value copy isolates local destination normalization from caller
 	graph := s.DeliveryGraph()
 	ns := graph.namespace
 	if ns == "" {
@@ -279,7 +279,8 @@ func (s *Server) ResolveDisseminationOwnerWithRIB(peer DeliveryPeer, role string
 	}
 	peers := make([]DeliveryPeer, 0, len(graph.disseminationPeers)+1)
 	var tb textbuf.Buffer
-	for i, source := range graph.disseminationPeers {
+	for i := range graph.disseminationPeers {
+		source := graph.disseminationPeers[i]
 		if peer.Path != "" && source.Path == peer.Path {
 			continue
 		}
@@ -355,16 +356,16 @@ func (s *Server) ResolveDisseminationOwnersWithRIB(
 	}
 	owners := make(map[string]DisseminationOwner, len(peers))
 	ribStates := make(map[string]PeerRIBState, len(peers))
-	for _, peer := range peers {
-		if peer.SourceOnly {
+	for i := range peers {
+		if peers[i].SourceOnly {
 			continue
 		}
-		owner, err := graph.ResolveDisseminationOwner(peer.Addr, role, processes)
+		owner, err := graph.ResolveDisseminationOwner(peers[i].Addr, role, processes)
 		if err != nil {
 			return nil, nil, err
 		}
-		owners[peer.Addr] = owner
-		ribStates[peer.Addr] = graph.PeerRIBState(peer.Addr)
+		owners[peers[i].Addr] = owner
+		ribStates[peers[i].Addr] = graph.PeerRIBState(peers[i].Addr)
 	}
 	return owners, ribStates, nil
 }

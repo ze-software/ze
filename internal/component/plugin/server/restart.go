@@ -465,9 +465,9 @@ func (s *Server) runUnbarrieredStartupHandshake(ctx context.Context, proc *proce
 }
 
 // restartHandshake brings a respawned process into the engine: it runs the
-// 5-stage handshake, clears any owed OPEN-policy record, restores the plugin's
-// loaded mark (which a prior retire or rollback cleared), and starts the
-// runtime handler that serves the plugin's engine-bound RPCs.
+// 5-stage handshake, clears any prior stop record and owed OPEN-policy record,
+// restores the plugin's loaded mark (which a prior retire or rollback cleared),
+// and starts the runtime handler that serves the plugin's engine-bound RPCs.
 //
 // Without it a respawn produces a process the engine never speaks to. Stage 1
 // is what records the plugin's registration, Stage 2 is what delivers its config
@@ -498,6 +498,11 @@ func (s *Server) restartHandshake(ctx context.Context, proc *process.Process, bu
 		return err
 	}
 
+	// Clear the prior stop record synchronously before returning so callers
+	// observing the completed restart cannot race with superviseProcess startup.
+	if pm := s.procManager.Load(); pm != nil {
+		pm.ClearStoppedForRunning(proc)
+	}
 	s.clearOpenPolicyOwedForRunning(proc)
 	s.markPluginConfigLoaded(proc.Config())
 	s.wg.Go(func() { s.superviseProcess(proc) })

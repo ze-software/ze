@@ -28,7 +28,9 @@ func TestEventSettlementPanicEndsLoop(t *testing.T) {
 		t.Cleanup(func() {
 			cancel()
 			if !joined {
-				<-terminal
+				if err := <-terminal; err != nil {
+					t.Logf("cleanup loop exit: %v", err)
+				}
 			}
 		})
 		if !bridged {

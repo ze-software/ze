@@ -124,9 +124,10 @@ func waitForNotifyDropped(t *testing.T, client string) report.Issue {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		for _, issue := range report.Errors(0) {
-			if issue.Code == CodeDoctorManagedClientNotifyDropped && issue.Subject == client {
-				return issue
+		issues := report.Errors(0)
+		for i := range issues {
+			if issues[i].Code == CodeDoctorManagedClientNotifyDropped && issues[i].Subject == client {
+				return issues[i]
 			}
 		}
 		time.Sleep(10 * time.Millisecond)

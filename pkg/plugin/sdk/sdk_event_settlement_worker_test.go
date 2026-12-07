@@ -206,6 +206,8 @@ func TestEventSettlementDeclarationFollowsHandler(t *testing.T) {
 			t.Error("Run changed the caller's declaration")
 		}
 		cancel()
-		<-done
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled Run returned %v, want context.Canceled", err)
+		}
 	}
 }

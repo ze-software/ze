@@ -261,7 +261,7 @@ func TestRuntimeInspectBypassesDeadlockedEventLoop(t *testing.T) {
 			close(release)
 			require.NoError(t, <-cmdDone)
 			cancel()
-			<-loopDone
+			require.NoError(t, <-loopDone)
 		})
 	}
 }
@@ -462,7 +462,7 @@ func TestRuntimeInspectFaultIsolation(t *testing.T) {
 			}
 
 			cancel()
-			<-loopDone
+			require.NoError(t, <-loopDone)
 		})
 	}
 

@@ -211,7 +211,9 @@ func exitCleanupExternalJoin(t *testing.T, handler *SubsystemHandler) {
 
 func exitCleanupExternalIssue(t *testing.T, cause string) report.Issue {
 	t.Helper()
-	for _, issue := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		issue := &warnings[i]
 		if issue.Code != exitCleanupExternalCode {
 			continue
 		}
@@ -224,7 +226,7 @@ func exitCleanupExternalIssue(t *testing.T, cause string) report.Issue {
 		if issue.Fix != "ze show warnings" {
 			t.Fatalf("cleanup next command=%q", issue.Fix)
 		}
-		return issue
+		return *issue
 	}
 	t.Fatalf("no retained original fork cleanup contains %q: %+v", cause, report.Warnings())
 	return report.Issue{}

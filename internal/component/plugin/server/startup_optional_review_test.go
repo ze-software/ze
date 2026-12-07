@@ -66,11 +66,11 @@ func TestBootFailsWhenAnOptionalOnlyPluginRefusesALoadedChain(t *testing.T) {
 	t.Cleanup(func() { registry.SetFilterDeclarationCheck(previous) })
 	var familyStarts atomic.Int32
 	running := runningStartupPlugin(optFamOwner)
-	registerOptionalStub(t, registry.Registration{
+	registerOptionalStub(t, &registry.Registration{
 		Name: optOwner, ConfigRoots: []string{optOwnerRoot}, OptionalDependencies: []string{optProvider},
 	})
-	registerOptionalStub(t, registry.Registration{Name: optProvider, RunEngine: filterDeclaringStartupPlugin(optProvider)})
-	registerOptionalStub(t, registry.Registration{
+	registerOptionalStub(t, &registry.Registration{Name: optProvider, RunEngine: filterDeclaringStartupPlugin(optProvider)})
+	registerOptionalStub(t, &registry.Registration{
 		Name: optFamOwner, Families: []string{optFamily},
 		RunEngine: func(conn net.Conn) int {
 			familyStarts.Add(1)
@@ -140,15 +140,15 @@ func TestFailedFamilyPhaseReportsNoLeftOutPluginWhenCompletionRefuses(t *testing
 	snap := registry.Snapshot()
 	registry.Reset()
 	t.Cleanup(func() { registry.Restore(snap) })
-	registerOptionalStub(t, registry.Registration{
+	registerOptionalStub(t, &registry.Registration{
 		Name:                 optFamOwner,
 		Families:             []string{optFamily},
 		Dependencies:         []string{optFamHelper},
 		OptionalDependencies: []string{optFamProvider},
 		RunEngine:            refusingStartupPlugin(optFamOwner),
 	})
-	registerOptionalStub(t, registry.Registration{Name: optFamHelper})
-	registerOptionalStub(t, registry.Registration{Name: optFamProvider, RunEngine: refusingStartupPlugin(optFamProvider)})
+	registerOptionalStub(t, &registry.Registration{Name: optFamHelper})
+	registerOptionalStub(t, &registry.Registration{Name: optFamProvider, RunEngine: refusingStartupPlugin(optFamProvider)})
 	reactor := &startupRefusingReactor{mockReactor: &mockReactor{}, refusal: errors.New("the reactor refuses the loaded config")}
 	logs := captureServerWarnLogs(t)
 
@@ -173,11 +173,11 @@ func TestBootLeftOutLineNamesThePluginThatRunsWithoutIt(t *testing.T) {
 	snap := registry.Snapshot()
 	registry.Reset()
 	t.Cleanup(func() { registry.Restore(snap) })
-	registerOptionalStub(t, registry.Registration{
+	registerOptionalStub(t, &registry.Registration{
 		Name: optOwner, ConfigRoots: []string{optOwnerRoot}, OptionalDependencies: []string{optLater},
 	})
-	registerOptionalStub(t, registry.Registration{Name: optLater, Dependencies: []string{optProvider}})
-	registerOptionalStub(t, registry.Registration{Name: optProvider, RunEngine: refusingStartupPlugin(optProvider)})
+	registerOptionalStub(t, &registry.Registration{Name: optLater, Dependencies: []string{optProvider}})
+	registerOptionalStub(t, &registry.Registration{Name: optProvider, RunEngine: refusingStartupPlugin(optProvider)})
 	logs := captureServerWarnLogs(t)
 
 	_, pm, err := bootOptionalStartup(t, []string{optOwnerRoot}, nil, nil)

@@ -89,16 +89,17 @@ func switchableStartupPlugin(name string, refuse *atomic.Bool) func(net.Conn) in
 	}
 }
 
-func registerOptionalStub(t *testing.T, reg registry.Registration) {
+func registerOptionalStub(t *testing.T, reg *registry.Registration) {
 	t.Helper()
-	if reg.Description == "" {
-		reg.Description = "optional startup test plugin"
+	r := *reg
+	if r.Description == "" {
+		r.Description = "optional startup test plugin"
 	}
-	if reg.RunEngine == nil {
-		reg.RunEngine = runningStartupPlugin(reg.Name)
+	if r.RunEngine == nil {
+		r.RunEngine = runningStartupPlugin(r.Name)
 	}
-	reg.CLIHandler = func([]string) int { return 0 }
-	require.NoError(t, registry.Register(reg))
+	r.CLIHandler = func([]string) int { return 0 }
+	require.NoError(t, registry.Register(r))
 }
 
 // registerOptionalStartupFixture registers, in an isolated registry, an owner
@@ -136,14 +137,14 @@ func registerOptionalStartupFixtureWith(t *testing.T, hardEdge bool, providerEng
 		owner.Dependencies = []string{optProvider}
 		owner.OptionalDependencies = []string{optProviderUser}
 	}
-	registerOptionalStub(t, owner)
-	registerOptionalStub(t, registry.Registration{Name: optSibling, ConfigRoots: []string{optSiblingRoot}})
-	registerOptionalStub(t, registry.Registration{
+	registerOptionalStub(t, &owner)
+	registerOptionalStub(t, &registry.Registration{Name: optSibling, ConfigRoots: []string{optSiblingRoot}})
+	registerOptionalStub(t, &registry.Registration{
 		Name: optProvider, ConfigRoots: []string{optProviderRoot}, RunEngine: providerEngine,
 	})
-	registerOptionalStub(t, registry.Registration{Name: optProviderUser, Dependencies: []string{optProvider}})
-	registerOptionalStub(t, registry.Registration{Name: optLater, ConfigRoots: []string{optLaterRoot}})
-	registerOptionalStub(t, registry.Registration{
+	registerOptionalStub(t, &registry.Registration{Name: optProviderUser, Dependencies: []string{optProvider}})
+	registerOptionalStub(t, &registry.Registration{Name: optLater, ConfigRoots: []string{optLaterRoot}})
+	registerOptionalStub(t, &registry.Registration{
 		Name: optLaterUser, ConfigRoots: []string{optLaterUseRoot}, OptionalDependencies: []string{optProvider},
 	})
 }
@@ -330,15 +331,15 @@ func TestBootFamilyPhaseTakesEachShareBackOnce(t *testing.T) {
 	snap := registry.Snapshot()
 	registry.Reset()
 	t.Cleanup(func() { registry.Restore(snap) })
-	registerOptionalStub(t, registry.Registration{
+	registerOptionalStub(t, &registry.Registration{
 		Name:                 optFamOwner,
 		Families:             []string{optFamily},
 		Dependencies:         []string{optFamHelper},
 		OptionalDependencies: []string{optFamProvider},
 		RunEngine:            refusingStartupPlugin(optFamOwner),
 	})
-	registerOptionalStub(t, registry.Registration{Name: optFamHelper})
-	registerOptionalStub(t, registry.Registration{Name: optFamProvider, RunEngine: refusingStartupPlugin(optFamProvider)})
+	registerOptionalStub(t, &registry.Registration{Name: optFamHelper})
+	registerOptionalStub(t, &registry.Registration{Name: optFamProvider, RunEngine: refusingStartupPlugin(optFamProvider)})
 	reactor := newAPICountReactor()
 
 	_, pm, _ := bootOptionalStartup(t, nil, []string{optFamily}, reactor)
@@ -434,17 +435,17 @@ func TestBootFamilyPhaseSkipsAPluginPhaseOneLeftOut(t *testing.T) {
 	t.Cleanup(func() { registry.Restore(snap) })
 	var providerStarts atomic.Int32
 	refusing := refusingStartupPlugin(optProvider)
-	registerOptionalStub(t, registry.Registration{
+	registerOptionalStub(t, &registry.Registration{
 		Name: optOwner, ConfigRoots: []string{optOwnerRoot}, OptionalDependencies: []string{optProvider},
 	})
-	registerOptionalStub(t, registry.Registration{
+	registerOptionalStub(t, &registry.Registration{
 		Name: optProvider,
 		RunEngine: func(conn net.Conn) int {
 			providerStarts.Add(1)
 			return refusing(conn)
 		},
 	})
-	registerOptionalStub(t, registry.Registration{
+	registerOptionalStub(t, &registry.Registration{
 		Name: optFamOwner, Families: []string{optFamily}, OptionalDependencies: []string{optProvider},
 	})
 	reactor := newAPICountReactor()

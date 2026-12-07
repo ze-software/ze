@@ -17,9 +17,9 @@ import (
 func issueOf(t *testing.T, issues []report.Issue, code string) report.Issue {
 	t.Helper()
 	var found []report.Issue
-	for _, issue := range issues {
-		if issue.Code == code {
-			found = append(found, issue)
+	for i := range issues {
+		if issues[i].Code == code {
+			found = append(found, issues[i])
 		}
 	}
 	require.Len(t, found, 1, "issues of %s", code)

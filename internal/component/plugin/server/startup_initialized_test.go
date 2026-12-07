@@ -83,7 +83,9 @@ func TestStartupJoinsDeclaredInitializer(t *testing.T) {
 					t.Fatal(err)
 				}
 				cancel()
-				<-pluginDone
+				if err := <-pluginDone; err != nil {
+					t.Fatal(err)
+				}
 			})
 		})
 	}

@@ -367,19 +367,15 @@ func TestRefreshDeliveryGraphDoesNotClobberConcurrentPeerPublish(t *testing.T) {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		for range 4 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				<-start
 				s.RefreshDeliveryGraph()
-			}()
+			})
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			require.NoError(t, s.SetDeliveryGraph(graphNS, peers))
-		}()
+		})
 		close(start)
 		wg.Wait()
 

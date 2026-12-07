@@ -14,7 +14,7 @@ import (
 // address-keyed daemon graph which may contain a sibling at another port. The
 // runtime declaration is authoritative, including an empty declaration. The
 // caller MUST authenticate and recheck the Process lifetime separately.
-func (s *Server) CheckDisseminationSource(proc *process.Process, peer DeliveryPeer, namespace, role string) error {
+func (s *Server) CheckDisseminationSource(proc *process.Process, peer DeliveryPeer, namespace, role string) error { //nolint:gocritic // hugeParam: cold lifecycle check; value parameter matches Server dissemination API
 	if proc == nil {
 		return opererr.New("Source lease has no selecting process", "The request cannot be authenticated", "ze show plugin list")
 	}

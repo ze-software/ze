@@ -736,12 +736,12 @@ func (s *Server) autoLoadForReload(
 
 	pm := s.procManager.Load()
 	var immediate []AutoLoadedEndpoint
-	for _, entry := range entries {
-		if pm != nil && preflightStopped[entry.Config.Name] && pm.GetProcess(entry.Config.Name) != nil {
-			deferred = append(deferred, entry)
+	for i := range entries {
+		if pm != nil && preflightStopped[entries[i].Config.Name] && pm.GetProcess(entries[i].Config.Name) != nil {
+			deferred = append(deferred, entries[i])
 			continue
 		}
-		immediate = append(immediate, entry)
+		immediate = append(immediate, entries[i])
 	}
 	if len(immediate) == 0 {
 		return nil, deferred, nil

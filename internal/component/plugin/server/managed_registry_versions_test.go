@@ -186,7 +186,7 @@ func TestRegistryForgetDuringConfigRead(t *testing.T) {
 				s.drainDeviceRecords()
 				if replace {
 					s.mu.Lock()
-					s.devices[name] = &managedDevice{ManagedDeviceRecord: ManagedDeviceRecord{Name: name}, declared: true}
+					s.devices[name] = &managedDevice{Name: name, declared: true}
 					s.mu.Unlock()
 				}
 				return nil, errors.New("read from the forgotten record")

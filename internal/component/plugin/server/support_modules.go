@@ -306,13 +306,13 @@ func (s *Server) collectSupportReloadHistory(opts *supportreg.CollectOptions) (a
 	gen, outcome, at, opID := s.ReloadStatusWithOp()
 	all := s.ReloadHistory(maxReloadHistory, "")
 	entries := make([]ReloadRecord, 0, len(all))
-	for _, rec := range all {
+	for i := range all {
 		if !since.IsZero() {
-			if rec.FinishedAt.Before(since) {
+			if all[i].FinishedAt.Before(since) {
 				continue
 			}
 		}
-		entries = append(entries, rec)
+		entries = append(entries, all[i])
 	}
 
 	lastReloadAt := ""

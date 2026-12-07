@@ -282,9 +282,9 @@ type CompiledParticipantFilter struct {
 	ReceiveFromPaths        []string                           `json:"receive-from-paths,omitempty"`
 	ReceiveFromOrigin       BusRuleOrigin                      `json:"receive-from-origin"`
 	ReceiveRules            map[string]*BusCompiledReceiveRule `json:"receive-rules,omitempty"`
-	RIB                     plugin.BusRIBConfig                `json:"rib,omitempty"`
-	RIBToOrigin             BusRuleOrigin                      `json:"rib-to-origin,omitempty"`
-	RIBFromOrigin           BusRuleOrigin                      `json:"rib-from-origin,omitempty"`
+	RIB                     plugin.BusRIBConfig                `json:"rib,omitzero"`
+	RIBToOrigin             BusRuleOrigin                      `json:"rib-to-origin,omitzero"`
+	RIBFromOrigin           BusRuleOrigin                      `json:"rib-from-origin,omitzero"`
 	ExtraSendTargets        []BusExtraSendTarget               `json:"extra-send-targets,omitempty"`
 	DormantReceptions       []BusDormantReception              `json:"dormant-receptions,omitempty"`
 }
@@ -621,10 +621,10 @@ func (b *CompiledBus) Receivers(
 		if r.TagFilter != nil && !r.TagFilter.Matches(msgTags) {
 			continue
 		}
-		if r.EndpointName != "" {
-			dst = append(dst, r.EndpointName)
-		} else {
+		if r.EndpointName == "" {
 			dst = append(dst, r.Path)
+		} else {
+			dst = append(dst, r.EndpointName)
 		}
 	}
 	return dst
@@ -1142,8 +1142,8 @@ func buildFullLayerStack(
 			break
 		}
 		seen[parentIndex] = true
-		for _, layer := range selfLayers[parentIndex] {
-			inherited := layer
+		for i := range selfLayers[parentIndex] {
+			inherited := selfLayers[parentIndex][i]
 			inherited.origin = BusOriginInherited
 			stack = append(stack, inherited)
 		}
@@ -1370,8 +1370,8 @@ func compileParticipantFilter(
 		allowed := sendMessageAdmitted(msg, sendAllow)
 		if allowed {
 			allowedSends = append(allowedSends, msg)
-			if strings.HasPrefix(msg, busCLIPrefix) {
-				allowedCLI = append(allowedCLI, strings.TrimPrefix(msg, busCLIPrefix))
+			if suffix, ok := strings.CutPrefix(msg, busCLIPrefix); ok {
+				allowedCLI = append(allowedCLI, suffix)
 			}
 		}
 
@@ -1485,11 +1485,11 @@ func compileParticipantFilter(
 		// reception dormant rather than refusing commit (AC-8).
 		if rtTags := p.RuntimeReceiveTags[msg]; len(rtTags) > 0 {
 			narrowed, dormantReason := intersectWithRuntimeTags(effectiveTags, rtTags)
-			if dormantReason != "" {
+			if dormantReason == "" {
+				effectiveTags = narrowed
+			} else {
 				rule.Dormant = true
 				dormantMsgs[msg] = dormantReason
-			} else {
-				effectiveTags = narrowed
 			}
 		}
 
@@ -1830,16 +1830,17 @@ func validateMessageTagRules(
 			continue
 		}
 		for _, val := range configured[tagName] {
-			if !slices.Contains(closedVals, val) {
-				var problem, why, fix textbuf.Buffer
-				problem.Str(participantPath).Str(busSepArrow).Str(dirName).Str(busSepArrow).
-					Str(busLabelMsg).Str(msg).Str(busSepArrow).Str(busLabelTag).Str(tagName).
-					Str(": invalid value ").Quoted(val)
-				why.Str("tag ").Quoted(tagName).Str(" on ").Quoted(msg).
-					Str(" accepts only closed values: ").Join(closedVals, ", ")
-				fix.Str("choose a value from: ").Join(closedVals, ", ")
-				return opererr.New(problem.String(), why.String(), fix.String())
+			if slices.Contains(closedVals, val) {
+				continue
 			}
+			var problem, why, fix textbuf.Buffer
+			problem.Str(participantPath).Str(busSepArrow).Str(dirName).Str(busSepArrow).
+				Str(busLabelMsg).Str(msg).Str(busSepArrow).Str(busLabelTag).Str(tagName).
+				Str(": invalid value ").Quoted(val)
+			why.Str("tag ").Quoted(tagName).Str(" on ").Quoted(msg).
+				Str(" accepts only closed values: ").Join(closedVals, ", ")
+			fix.Str("choose a value from: ").Join(closedVals, ", ")
+			return opererr.New(problem.String(), why.String(), fix.String())
 		}
 	}
 	return nil
@@ -2238,10 +2239,10 @@ func compileDeliveryAndSendIndices(
 		if !hasFilter {
 			names := make([]string, len(entry.receivers))
 			for i := range entry.receivers {
-				if entry.receivers[i].EndpointName != "" {
-					names[i] = entry.receivers[i].EndpointName
-				} else {
+				if entry.receivers[i].EndpointName == "" {
 					names[i] = entry.receivers[i].Path
+				} else {
+					names[i] = entry.receivers[i].EndpointName
 				}
 			}
 			entry.endpointOnly = names

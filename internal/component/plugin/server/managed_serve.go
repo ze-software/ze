@@ -268,14 +268,18 @@ type managedBound struct {
 // chain against a CA it holds: the public CA that issued the named certificate,
 // or the daemon root the operator exported into the client's pki ca block. The
 // root outlives a restart, so a reissued leaf needs no client change.
-func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) {
+func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolint:gocritic // hugeParam: cold startup constructor; value copy isolates local defaults from caller and preserves exported signature
 	if cfg.ReadConfig == nil {
 		return nil, errors.New("managed server: ReadConfig is required")
 	}
 	if cfg.LoadAuthority != nil {
 		cfg.LoadAuthority = cachedManagedAuthority(cfg.LoadAuthority)
 	}
-	source, certErr := managedCertificate(cfg, nil)
+	var source *managedCertSource
+	var certErr error
+	if len(cfg.Listeners) > 0 {
+		source, certErr = managedCertificate(&cfg, nil)
+	}
 	if errors.Is(certErr, errManagedAuthorityLoad) {
 		return nil, managedAuthorityFailure(certErr)
 	}
@@ -434,9 +438,9 @@ func cachedManagedAuthority(load func() (plugin.Authority, error)) func() (plugi
 // lives keeps presenting a valid certificate. The root is presented after the
 // leaf (withAuthority). No authority is an error too: a
 // self-signed leaf is one no client can validate and no operator can rotate.
-func managedCertificate(cfg ManagedServerConfig, current *managedCertSource) (*managedCertSource, error) {
+func managedCertificate(cfg *ManagedServerConfig, current *managedCertSource) (*managedCertSource, error) {
 	if len(cfg.Listeners) == 0 {
-		return nil, nil // No socket needs a certificate.
+		return nil, errors.New("managed server: cannot resolve certificate without listeners")
 	}
 	if cfg.Certificate != "" {
 		if cfg.TLSMaterialResolver == nil {

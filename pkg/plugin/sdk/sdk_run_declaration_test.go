@@ -67,7 +67,7 @@ func TestRunCopiesRegistration(t *testing.T) {
 	assert.False(t, reg.DrainHandler, "Run wrote the derived field into the caller's declaration")
 
 	cancel()
-	<-errCh
+	require.ErrorIs(t, <-errCh, context.Canceled)
 }
 
 // VALIDATES: RunOrDeclare refuses a nil declaration before activation.

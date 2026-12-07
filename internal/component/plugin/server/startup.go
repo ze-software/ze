@@ -52,7 +52,6 @@ type tierGraphSync struct {
 	deferValidation bool
 	validateOnce    sync.Once
 	validateErr     error
-	validateOwner   *process.Process
 	refreshOnce     sync.Once
 }
 
@@ -779,6 +778,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 		if pm.GetProcess(proc.Name()) != proc {
 			continue
 		}
+		pm.ClearStoppedForRunning(proc)
 		s.clearOpenPolicyOwedForRunning(proc)
 		s.wg.Go(func() {
 			s.superviseProcess(proc)
@@ -1324,18 +1324,29 @@ func (s *Server) runStage1DisseminationValidation(proc *process.Process) error {
 func (e *engineStartupSink) finishStage1TierBarrier() bool {
 	if e.tier.deferValidation {
 		e.tier.validateOnce.Do(func() {
-			e.tier.validateErr = e.s.runStage1DisseminationValidation(e.proc)
-			if e.tier.validateErr != nil {
-				e.tier.validateOwner = selectDisseminationErrorOwner(e.tier.procs, e.tier.validateErr)
+			err := e.s.runStage1DisseminationValidation(e.proc)
+			if err == nil {
+				return
+			}
+			wrapped := fmt.Errorf("dissemination grants: %w", err)
+			e.tier.validateErr = wrapped
+			// Attribute the tier's validation refusal to its owning process
+			// before validateOnce.Do returns: once any sibling calls
+			// coord.PluginFailed below, the owner can abort inside
+			// stageTransition and never enter finishStage1TierBarrier.
+			// Process.SetStartupError keeps its first non-nil cause, so
+			// handleProcessStartupWithinTier's errStartupBarrierAborted will
+			// not overwrite this diagnosed refusal.
+			owner := selectDisseminationErrorOwner(e.tier.procs, err)
+			if owner == nil {
+				e.proc.SetStartupError(wrapped)
+			} else {
+				owner.SetStartupError(wrapped)
 			}
 		})
 		if e.tier.validateErr != nil {
-			wrapped := fmt.Errorf("dissemination grants: %w", e.tier.validateErr)
-			if e.proc == e.tier.validateOwner {
-				e.proc.SetStartupError(wrapped)
-			}
 			if e.coord != nil {
-				e.coord.PluginFailed(e.proc.Index(), wrapped.Error())
+				e.coord.PluginFailed(e.proc.Index(), e.tier.validateErr.Error())
 			}
 			e.proc.Stop()
 			return false

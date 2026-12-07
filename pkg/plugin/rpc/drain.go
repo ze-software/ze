@@ -53,11 +53,11 @@ func (k DrainKind) String() string {
 	case DrainKindRestart:
 		return "restart"
 	case DrainKindUnspecified:
-		return "unspecified"
+		return wireUnspecified
 	}
 	// The value arrives from outside on decode only through UnmarshalText,
 	// which refuses an unknown name, so this is a value no decode produced.
-	return "unspecified"
+	return wireUnspecified
 }
 
 // MarshalText encodes the kind as its wire name. Unspecified is refused, so

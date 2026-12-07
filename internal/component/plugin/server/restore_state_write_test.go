@@ -50,7 +50,9 @@ func TestFilterRestoreDrainsAdmittedStateWrite(t *testing.T) {
 	require.NoError(t, err)
 	result, err := s.opStatePut(withStateReadConnection(ctx, rpc.MethodStatePut, conn), proc, params)
 	require.NoError(t, err)
-	require.Equal(t, rpc.StateOK, result.(rpc.StateOutput).Status)
+	stateOut, ok := result.(rpc.StateOutput)
+	require.True(t, ok, "expected rpc.StateOutput, got %T", result)
+	require.Equal(t, rpc.StateOK, stateOut.Status)
 	var release func()
 	select {
 	case release = <-joined:

@@ -131,7 +131,11 @@ func (s *ManagedServer) prepareManagedListeners(
 	s.mu.Unlock()
 	cfg := s.certConfig
 	cfg.Listeners, cfg.Certificate = listens, certificate
-	source, err := managedCertificate(cfg, current)
+	var source *managedCertSource
+	var err error
+	if len(listens) > 0 {
+		source, err = managedCertificate(&cfg, current)
+	}
 	if err != nil && certificate != "" {
 		return nil, managedNamedCertificateRefusal(listens, certificate, err)
 	}

@@ -84,7 +84,7 @@ func TestCurrentSelectionBypassesBlockedOrdinaryLoop(t *testing.T) {
 			close(release)
 			require.NoError(t, <-commandDone)
 			cancel()
-			<-loopDone
+			require.NoError(t, <-loopDone)
 		})
 	}
 }

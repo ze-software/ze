@@ -450,7 +450,7 @@ func ResolveSinglePeer(ctx *CommandContext, action string) (netip.Addr, *plugin.
 	if parsed.IsExclude() || strings.HasPrefix(strings.TrimSpace(sel), "!") {
 		var tb textbuf.Buffer
 		msg := tb.Str(action).Str(": selector ").Quoted(sel).
-			Str(" excludes peers instead of naming one; this command acts on a single peer, so give its address or configured name (see `show bgp peer list`)").String()
+			Str(" excludes peers instead of naming one; this command acts on a single peer, so give its address or configured name (see `show bgp peer`)").String()
 		return netip.Addr{}, &plugin.Response{Status: plugin.StatusError, Error: msg}, errExcludePeerSelector
 	}
 
@@ -482,7 +482,7 @@ func ResolveSinglePeer(ctx *CommandContext, action string) (netip.Addr, *plugin.
 		}
 		var tb textbuf.Buffer
 		msg := tb.Str(action).Str(": no peer matches selector ").Quoted(sel).
-			Str("; use a peer address or a configured peer name (see `show bgp peer list`)").String()
+			Str("; use a peer address or a configured peer name (see `show bgp peer`)").String()
 		return netip.Addr{}, &plugin.Response{Status: plugin.StatusError, Error: msg}, errNoPeerMatchesSelector
 	default:
 		var tb textbuf.Buffer
@@ -532,38 +532,46 @@ func SenderCLIToAll(ctx *CommandContext) bool {
 // for operator or internal-RPC senders and for non-CLI dispatch paths such as
 // update-route (which enforces peer targets through BGP's send permission gate).
 func PermitSenderPeer(ctx *CommandContext, addr netip.Addr) (*plugin.Response, error) {
+	senderPath, peerPath, rule, refused := findSenderPeerRefusal(ctx, addr)
+	if refused {
+		return refuseSenderPeerTarget(ctx, senderPath, peerPath, rule)
+	}
+	return nil, nil //nolint:nilnil // permitted peer carries no error response or error; callers branch on err != nil
+}
+
+func findSenderPeerRefusal(ctx *CommandContext, addr netip.Addr) (string, string, *BusCompiledSendRule, bool) {
 	if ctx == nil {
-		return nil, nil
+		return "", "", nil, false
 	}
 	if ctx.Server == nil {
-		return nil, nil
+		return "", "", nil, false
 	}
 	if ctx.BusCLIMessage == "" {
-		return nil, nil
+		return "", "", nil, false
 	}
 	procName, isProc := ctx.Sender.Process()
 	// refuse-by-default: guards ResolveSinglePeer -- non-process callers (operator or internal RPC) are outside plugin bus target scoping.
 	if !isProc {
-		return nil, nil
+		return "", "", nil, false
 	}
 	compiled := ctx.Server.DeliveryGraph().Compiled()
 	if compiled == nil {
-		return nil, nil
+		return "", "", nil, false
 	}
 	senderPath := plugin.EndpointPath(procName)
 	f := compiled.Filter(senderPath)
 	if f == nil {
-		return nil, nil
+		return "", "", nil, false
 	}
 	peerPath := "/bgp/ip/" + addr.String()
 	ok, reason := compiled.MaySend(senderPath, ctx.BusCLIMessage, peerPath)
 	if ok {
-		return nil, nil
+		return "", "", nil, false
 	}
 	if reason == SendRefusedDestination {
 		if canonPath := ctx.Server.DeliveryGraph().ParticipantPathForAddr(addr.String()); canonPath != "" && canonPath != peerPath {
 			if canonOK, _ := compiled.MaySend(senderPath, ctx.BusCLIMessage, canonPath); canonOK {
-				return nil, nil
+				return "", "", nil, false
 			}
 		}
 	}
@@ -571,11 +579,11 @@ func PermitSenderPeer(ctx *CommandContext, addr netip.Addr) (*plugin.Response, e
 	if reason == SendRefusedDestination {
 		if _, known := compiled.pathToIdx[peerPath]; !known {
 			if rule != nil && rule.ToAll && !rule.ToNone {
-				return nil, nil
+				return "", "", nil, false
 			}
 		}
 	}
-	return refuseSenderPeerTarget(ctx, senderPath, peerPath, rule)
+	return senderPath, peerPath, rule, true
 }
 
 // RefuseSenderAllPeers builds the Reason 3 refusal when a restricted plugin CLI

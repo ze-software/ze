@@ -131,8 +131,9 @@ func makeAlarmSampleReport(readings ...fleet.SampleReading) fleet.SampleReport {
 }
 
 func hasActiveReportWarning(code string) bool {
-	for _, w := range report.Warnings() {
-		if w.Code == code {
+	warnings := report.Warnings()
+	for i := range warnings {
+		if warnings[i].Code == code {
 			return true
 		}
 	}

@@ -178,14 +178,14 @@ func ValidateAllEngineOps() error {
 func FormatBusTargetRefusal(senderPath, targetPath, msg, listSource string) *opererr.Error {
 	var problem, why, fix textbuf.Buffer
 	problem.Str("participant ").Str(senderPath).Str(" cannot send ").Str(msg).Str(" to ").Str(targetPath)
-	if listSource != "" {
-		why.Str("the target list at ").Str(listSource).Str(" does not cover delivery of ").
-			Str(msg).Str(" from ").Str(senderPath).Str(" to ").Str(targetPath)
-		fix.Str("update ").Str(listSource).Str(" to cover ").Str(targetPath)
-	} else {
+	if listSource == "" {
 		why.Str("the compiled send > to or receive > from list does not cover delivery of ").
 			Str(msg).Str(" from ").Str(senderPath).Str(" to ").Str(targetPath)
 		fix.Str("update send > to on ").Str(senderPath).Str(" or receive > from on ").Str(targetPath)
+	} else {
+		why.Str("the target list at ").Str(listSource).Str(" does not cover delivery of ").
+			Str(msg).Str(" from ").Str(senderPath).Str(" to ").Str(targetPath)
+		fix.Str("update ").Str(listSource).Str(" to cover ").Str(targetPath)
 	}
 	return opererr.New(problem.String(), why.String(), fix.String())
 }
@@ -213,10 +213,10 @@ func formatBusAllowListRefusal(participantPath, endpointName, msg string, origin
 
 func formatBusSetAllowFix(endpointName, participantPath, direction, msg string) string {
 	var fix textbuf.Buffer
-	if endpointName != "" {
-		fix.Str("set bus endpoint ").Str(endpointName)
-	} else {
+	if endpointName == "" {
 		fix.Str("set bus participant ").Str(participantPath)
+	} else {
+		fix.Str("set bus endpoint ").Str(endpointName)
 	}
 	fix.Byte(' ').Str(direction).Str(" allow ")
 	if strings.ContainsAny(msg, " \t") {
@@ -683,7 +683,7 @@ func extractClaimedSenderFromJSON(payload any) (string, error) {
 		raw = string(rm)
 	}
 	trimmed := strings.TrimSpace(raw)
-	if len(trimmed) == 0 {
+	if trimmed == "" {
 		return "", nil
 	}
 	if trimmed[0] != '{' {
@@ -706,7 +706,7 @@ func stampSenderInJSON(eventJSON, stampedSender string) string {
 		return eventJSON
 	}
 	trimmed := strings.TrimSpace(eventJSON)
-	if len(trimmed) == 0 {
+	if trimmed == "" {
 		return eventJSON
 	}
 	if trimmed[0] != '{' {

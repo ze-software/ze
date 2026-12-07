@@ -448,7 +448,9 @@ func populatePeerDeliveryFromCompiled(
 	procMeta := make(map[string]*processDelivery)
 	ensureProc := func(epName, epPath string, origin BusEdgeOrigin) *processDelivery {
 		pm, ok := procMeta[epName]
-		if !ok {
+		if ok {
+			pm.origin = strongerEdgeOrigin(pm.origin, origin)
+		} else {
 			pm = &processDelivery{
 				name:        epName,
 				path:        epPath,
@@ -457,8 +459,6 @@ func populatePeerDeliveryFromCompiled(
 				sendOrigins: make(map[string]BusEdgeOrigin),
 			}
 			procMeta[epName] = pm
-		} else {
-			pm.origin = strongerEdgeOrigin(pm.origin, origin)
 		}
 		return pm
 	}
@@ -1234,7 +1234,12 @@ func (g *DeliveryGraph) InspectEdges() []DeliveryEdge {
 		if ce.Origin == BusOriginRegistered && ce.SenderPath != "" && (recvEP == "" || senderEP != "") && sendRule != nil && sendRule.ToOrigin.Origin == BusOriginRegistered {
 			key := regEdgeGroupKey{senderPath: ce.SenderPath, message: ce.Message}
 			grp, exists := regGroups[key]
-			if !exists {
+			if exists {
+				grp.single = nil
+				if !slices.Contains(grp.destinations, ce.ReceiverPath) {
+					grp.destinations = append(grp.destinations, ce.ReceiverPath)
+				}
+			} else {
 				edgeCopy := DeliveryEdge{
 					SenderPath:       ce.SenderPath,
 					SenderEndpoint:   senderEP,
@@ -1260,11 +1265,6 @@ func (g *DeliveryGraph) InspectEdges() []DeliveryEdge {
 				}
 				regGroups[key] = grp
 				regGroupOrder = append(regGroupOrder, key)
-			} else {
-				grp.single = nil
-				if !slices.Contains(grp.destinations, ce.ReceiverPath) {
-					grp.destinations = append(grp.destinations, ce.ReceiverPath)
-				}
 			}
 			continue
 		}
@@ -1921,7 +1921,7 @@ func extractSingletonBusBlock(cfgTree map[string]any, singletonPath string) (plu
 		return plugin.BusBlock{}, ""
 	}
 	cur := cfgTree
-	for _, seg := range strings.Split(trimmed, "/") {
+	for seg := range strings.SplitSeq(trimmed, "/") {
 		if seg == "" {
 			continue
 		}

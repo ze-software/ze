@@ -13,8 +13,10 @@ import (
 // serverEventOf answers the error event the plugin server raised under code,
 // or nil when the bus holds none.
 func serverEventOf(code string) *report.Issue {
-	for _, issue := range report.Errors(0) {
-		if issue.Source == serverEventSource && issue.Code == code {
+	issues := report.Errors(0)
+	for i := range issues {
+		if issues[i].Source == serverEventSource && issues[i].Code == code {
+			issue := issues[i]
 			return &issue
 		}
 	}

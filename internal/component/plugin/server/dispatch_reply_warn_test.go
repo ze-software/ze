@@ -91,10 +91,11 @@ func (c *closeErrorConn) Close() error {
 }
 
 func reportIssuesByCode(code string) []report.Issue {
+	all := report.Errors(0)
 	var issues []report.Issue
-	for _, issue := range report.Errors(0) {
-		if issue.Code == code {
-			issues = append(issues, issue)
+	for i := range all {
+		if all[i].Code == code {
+			issues = append(issues, all[i])
 		}
 	}
 	return issues

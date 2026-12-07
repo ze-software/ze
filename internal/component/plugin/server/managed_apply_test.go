@@ -95,10 +95,11 @@ func applyTestBlock(addr string) ManagedListener {
 	return ManagedListener{Addr: addr, Clients: map[string]string{testClientName: testClientSecret}}
 }
 
-func startApplyTest(t *testing.T, cfg ManagedServerConfig) *ManagedServer {
+func startApplyTest(t *testing.T, cfg *ManagedServerConfig) *ManagedServer {
 	t.Helper()
-	cfg.ReadConfig = func(string) ([]byte, error) { return []byte(testClientConfig), nil }
-	s, err := NewManagedServer(cfg)
+	copyCfg := *cfg
+	copyCfg.ReadConfig = func(string) ([]byte, error) { return []byte(testClientConfig), nil }
+	s, err := NewManagedServer(copyCfg)
 	require.NoError(t, err)
 	require.NoError(t, s.Start(t.Context()))
 	t.Cleanup(s.Stop)
@@ -107,7 +108,7 @@ func startApplyTest(t *testing.T, cfg ManagedServerConfig) *ManagedServer {
 
 func TestManagedApplyAddsClient(t *testing.T) {
 	blk := applyTestBlock("127.0.0.1:0")
-	s := startApplyTest(t, ManagedServerConfig{Authority: newTestCA(t), Listeners: []ManagedListener{blk}})
+	s := startApplyTest(t, &ManagedServerConfig{Authority: newTestCA(t), Listeners: []ManagedListener{blk}})
 	addr := s.Addrs()[0].String()
 	mc := dialTestClient(t, addr, testClientName, testClientSecret)
 	fetch(t, mc, "")
@@ -176,7 +177,7 @@ func assertManagedAuthRefused(t *testing.T, s *ManagedServer, addr, name, secret
 
 func TestManagedApplyBindsNewAddress(t *testing.T) {
 	ca := newTestCA(t)
-	s := startApplyTest(t, ManagedServerConfig{Authority: ca})
+	s := startApplyTest(t, &ManagedServerConfig{Authority: ca})
 	require.Empty(t, s.Addrs())
 	applyManaged(t, s, []ManagedListener{applyTestBlock("127.0.0.1:0")}, "")
 	require.Len(t, s.Addrs(), 1)
@@ -188,7 +189,7 @@ func TestManagedApplyBindsNewAddress(t *testing.T) {
 
 func TestManagedApplyNewAddressVerifiesAgainstRoot(t *testing.T) {
 	ca := newTestCA(t)
-	s := startApplyTest(t, ManagedServerConfig{Authority: ca})
+	s := startApplyTest(t, &ManagedServerConfig{Authority: ca})
 	applyManaged(t, s, []ManagedListener{applyTestBlock("127.0.0.2:0")}, "")
 	require.NoError(t, dialAnchored(t, s, ca.CertificatePEM()).VerifyHostname("127.0.0.2"))
 }
@@ -196,7 +197,7 @@ func TestManagedApplyNewAddressVerifiesAgainstRoot(t *testing.T) {
 func TestManagedApplySecondAddressKeepsSessions(t *testing.T) {
 	ca := newTestCA(t)
 	first := applyTestBlock("127.0.0.1:0")
-	s := startApplyTest(t, ManagedServerConfig{Authority: ca, Listeners: []ManagedListener{first}})
+	s := startApplyTest(t, &ManagedServerConfig{Authority: ca, Listeners: []ManagedListener{first}})
 	addr := s.Addrs()[0].String()
 	mc := dialTestClient(t, addr, testClientName, testClientSecret)
 	fetch(t, mc, "")
@@ -212,7 +213,7 @@ func TestManagedApplySecondAddressKeepsSessions(t *testing.T) {
 
 func TestManagedApplyFirstBindServesNamedCertificate(t *testing.T) {
 	cert, key := hubCertMaterial(t)
-	s := startApplyTest(t, ManagedServerConfig{Authority: newTestCA(t), TLSMaterialResolver: func(string) ([]byte, []byte, error) { return cert, key, nil }})
+	s := startApplyTest(t, &ManagedServerConfig{Authority: newTestCA(t), TLSMaterialResolver: func(string) ([]byte, []byte, error) { return cert, key, nil }})
 	applyManaged(t, s, []ManagedListener{applyTestBlock("127.0.0.1:0")}, "fleet-hub")
 	want, _ := pem.Decode(cert)
 	require.Equal(t, want.Bytes, dialAnchored(t, s, cert).Raw)
@@ -221,7 +222,7 @@ func TestManagedApplyFirstBindServesNamedCertificate(t *testing.T) {
 func TestManagedApplySameNameNewMaterialNextHandshake(t *testing.T) {
 	cert, key := hubCertMaterial(t)
 	blk := applyTestBlock("127.0.0.1:0")
-	s := startApplyTest(t, ManagedServerConfig{Certificate: "fleet-hub", Listeners: []ManagedListener{blk}, TLSMaterialResolver: func(string) ([]byte, []byte, error) { return cert, key, nil }})
+	s := startApplyTest(t, &ManagedServerConfig{Certificate: "fleet-hub", Listeners: []ManagedListener{blk}, TLSMaterialResolver: func(string) ([]byte, []byte, error) { return cert, key, nil }})
 	before := dialAnchored(t, s, cert)
 	cert, key = hubCertMaterial(t)
 	applyManaged(t, s, []ManagedListener{blk}, "fleet-hub")
@@ -246,7 +247,7 @@ func TestManagedApplyLeafIssueFailureLeavesAddressUnbound(t *testing.T) {
 	ca := &failingApplyCA{testCA: newTestCA(t)}
 	first := applyTestBlock("127.0.0.1:0")
 	next := applyTestBlock("127.0.0.2:0")
-	s := startApplyTest(t, ManagedServerConfig{Authority: ca, Listeners: []ManagedListener{first}})
+	s := startApplyTest(t, &ManagedServerConfig{Authority: ca, Listeners: []ManagedListener{first}})
 	before := dialAnchored(t, s, ca.CertificatePEM())
 	ca.failure = errors.New("authority is offline")
 	applyManaged(t, s, []ManagedListener{first, next}, "")
@@ -268,7 +269,7 @@ func TestManagedStartUnresolvedCertificateBindsNothingThenReloadBinds(t *testing
 	var cert, key []byte
 	blk := applyTestBlock("127.0.0.1:0")
 	blk.Block, blk.Certificate = "central", "fleet-hub"
-	s := startApplyTest(t, ManagedServerConfig{Authority: newTestCA(t), Certificate: "fleet-hub", Listeners: []ManagedListener{blk},
+	s := startApplyTest(t, &ManagedServerConfig{Authority: newTestCA(t), Certificate: "fleet-hub", Listeners: []ManagedListener{blk},
 		TLSMaterialResolver: func(string) ([]byte, []byte, error) {
 			if cert == nil {
 				return nil, nil, errors.New("undefined")
@@ -298,7 +299,7 @@ func TestManagedReloadKeepsLeafThatCoversHosts(t *testing.T) {
 	clk := sim.NewFakeClock(time.Now())
 	first := applyTestBlock("127.0.0.1:0")
 	second := applyTestBlock("127.0.0.2:0")
-	s := startApplyTest(t, ManagedServerConfig{Authority: ca, Clock: clk, Listeners: []ManagedListener{first}})
+	s := startApplyTest(t, &ManagedServerConfig{Authority: ca, Clock: clk, Listeners: []ManagedListener{first}})
 	before := dialAnchored(t, s, ca.CertificatePEM())
 	applyManaged(t, s, []ManagedListener{first}, "")
 	require.Equal(t, before.Raw, dialAnchored(t, s, ca.CertificatePEM()).Raw)
@@ -320,10 +321,10 @@ func TestManagedReloadCertificateMatchesStart(t *testing.T) {
 	for _, addr := range []string{"127.0.0.1:0", "127.0.0.2:0"} {
 		for _, name := range []string{"", "fleet-hub"} {
 			cfg := ManagedServerConfig{Authority: ca, TLSMaterialResolver: func(string) ([]byte, []byte, error) { return cert, key, nil }}
-			reloaded := startApplyTest(t, cfg)
+			reloaded := startApplyTest(t, &cfg)
 			cfg.Certificate = name
 			cfg.Listeners = []ManagedListener{applyTestBlock(addr)}
-			boot := startApplyTest(t, cfg)
+			boot := startApplyTest(t, &cfg)
 			applyManaged(t, reloaded, cfg.Listeners, name)
 			startPair, err := boot.getCertificate(nil)
 			require.NoError(t, err)
@@ -348,7 +349,7 @@ func TestManagedReloadCertificateMatchesStart(t *testing.T) {
 func TestManagedApplyConflictingBlocksKeepAdmissionScoped(t *testing.T) {
 	first := applyTestBlock("127.0.0.1:0")
 	first.Block = "east"
-	s := startApplyTest(t, ManagedServerConfig{Authority: newTestCA(t), Listeners: []ManagedListener{first}})
+	s := startApplyTest(t, &ManagedServerConfig{Authority: newTestCA(t), Listeners: []ManagedListener{first}})
 	// Claim the actual port twice. Port zero itself asks for a fresh port
 	// on every bind and does not conflict with another port-zero request.
 	addr := s.Addrs()[0].String()
@@ -373,7 +374,7 @@ func TestManagedApplyEphemeralSocketsFollowNamedBlocks(t *testing.T) {
 	first := applyTestBlock("127.0.0.1:0")
 	first.Block = "east"
 	second := ManagedListener{Block: "west", Addr: first.Addr, Clients: map[string]string{testClient2Name: testClient2Secret}}
-	s := startApplyTest(t, ManagedServerConfig{Authority: newTestCA(t), Listeners: []ManagedListener{first, second}})
+	s := startApplyTest(t, &ManagedServerConfig{Authority: newTestCA(t), Listeners: []ManagedListener{first, second}})
 	addrs := s.Addrs()
 	require.Len(t, addrs, 2)
 	east, west := addrs[0].String(), addrs[1].String()
@@ -428,7 +429,7 @@ func TestManagedReloadAuthorityRefusalPreservesCause(t *testing.T) {
 	ca := &failingApplyCA{testCA: newTestCA(t)}
 	block := applyTestBlock("127.0.0.1:0")
 	block.Block = "central"
-	s := startApplyTest(t, ManagedServerConfig{Certificate: "custom", Authority: ca, Listeners: []ManagedListener{block},
+	s := startApplyTest(t, &ManagedServerConfig{Certificate: "custom", Authority: ca, Listeners: []ManagedListener{block},
 		TLSMaterialResolver: func(string) ([]byte, []byte, error) { return cert, key, nil }})
 	ca.failure = errors.New("authority failure")
 	_, err := s.PrepareManagedListeners([]ManagedListener{block}, "")
@@ -444,7 +445,7 @@ func TestManagedAuthorityRetryAndReuse(t *testing.T) {
 	ca := newTestCA(t)
 	cert, key := hubCertMaterial(t)
 	var loads int
-	s := startApplyTest(t, ManagedServerConfig{
+	s := startApplyTest(t, &ManagedServerConfig{
 		LoadAuthority: func() (plugin.Authority, error) {
 			loads++
 			if loads == 1 {
@@ -465,7 +466,7 @@ func TestManagedAuthorityRetryAndReuse(t *testing.T) {
 	applyManaged(t, s, first, "")
 	require.Len(t, s.Addrs(), 1)
 	require.Empty(t, s.doctor.snapshot().Unbound)
-	expanded := append(first, applyTestBlock("127.0.0.2:0"))
+	expanded := []ManagedListener{first[0], applyTestBlock("127.0.0.2:0")}
 	applyManaged(t, s, expanded, "")
 	require.NoError(t, dialAnchored(t, s, ca.CertificatePEM()).VerifyHostname("127.0.0.2"))
 	applyManaged(t, s, expanded, "custom")

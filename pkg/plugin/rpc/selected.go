@@ -94,7 +94,7 @@ const (
 func (o SelectedRouteOutcome) String() string {
 	switch o {
 	case SelectedOutcomeUnspecified:
-		return "unspecified"
+		return wireUnspecified
 	case SelectedWritten:
 		return "written"
 	case SelectedSuppressed:

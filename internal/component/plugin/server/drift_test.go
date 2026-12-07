@@ -239,7 +239,7 @@ func TestDriftCheckOverMuxConn(t *testing.T) {
 	cancelRun()
 	_ = engineSide.Close()
 	_ = pluginSide.Close()
-	<-pluginErrCh
+	require.NoError(t, <-pluginErrCh)
 
 	// Stopping the server unregisters the remote collector and lister cleanly.
 	s.Stop()

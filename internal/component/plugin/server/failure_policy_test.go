@@ -301,8 +301,9 @@ func TestFatalPluginExitDuringAStopIsNotItsCause(t *testing.T) {
 // crashReported reports whether the report bus holds the crash report
 // applyFailurePolicy raises for plugin name (ProcessManager.ReportCrash).
 func crashReported(name string) bool {
-	for _, issue := range report.Errors(0) {
-		if issue.Code == diagnostic.CodeDoctorPluginCrashed && issue.Subject == name {
+	issues := report.Errors(0)
+	for i := range issues {
+		if issues[i].Code == diagnostic.CodeDoctorPluginCrashed && issues[i].Subject == name {
 			return true
 		}
 	}

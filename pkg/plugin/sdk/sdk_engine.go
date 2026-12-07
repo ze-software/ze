@@ -119,8 +119,7 @@ func updateRouteRequestError(work context.Context, err error) error {
 	if work.Err() == nil {
 		return err
 	}
-	var unsettled *rpc.CancellationUnsettledError
-	if errors.As(err, &unsettled) {
+	if _, ok := errors.AsType[*rpc.CancellationUnsettledError](err); ok {
 		return err
 	}
 	return work.Err()

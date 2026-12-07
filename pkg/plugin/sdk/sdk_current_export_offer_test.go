@@ -131,6 +131,6 @@ func TestSDKCurrentExportOfferWorkerDirectAndFramed(t *testing.T) {
 
 		cancel()
 		_ = p.Close()
-		<-runDone
+		require.NoError(t, <-runDone)
 	})
 }

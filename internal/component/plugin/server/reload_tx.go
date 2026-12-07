@@ -386,8 +386,8 @@ func recordReloadTransaction(ctx context.Context, txID string, affected []affect
 			pending.transactions[participant.proc.Name()] = txID
 		}
 	}
-	for _, op := range inputOperations {
-		pending.transactions[op.Owner] = txID
+	for i := range inputOperations {
+		pending.transactions[inputOperations[i].Owner] = txID
 	}
 }
 

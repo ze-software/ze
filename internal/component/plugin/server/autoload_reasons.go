@@ -537,10 +537,8 @@ func appendOfflineDataPlaneWriter(
 	}
 	producer := producers[producerIndex]
 
-	for _, name := range *needed {
-		if registry.ProgramsFIB(name) {
-			return
-		}
+	if slices.ContainsFunc(*needed, registry.ProgramsFIB) {
+		return
 	}
 	for name := range explicitNames {
 		if registry.ProgramsFIB(name) {
@@ -1150,8 +1148,7 @@ func collectOfflineBlockTargets(block plugin.BusBlock) []string {
 }
 
 func graphNodeIDForOfflineBusPath(path string) string {
-	if strings.HasPrefix(path, plugin.BusEndpointPathPrefix) {
-		name := strings.TrimPrefix(path, plugin.BusEndpointPathPrefix)
+	if name, ok := strings.CutPrefix(path, plugin.BusEndpointPathPrefix); ok {
 		if name == "" {
 			return ""
 		}

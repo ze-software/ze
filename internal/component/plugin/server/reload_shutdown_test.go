@@ -73,7 +73,10 @@ func TestStopWaitsForInFlightReload(t *testing.T) {
 	close(r.release)
 
 	select {
-	case <-reloadDone:
+	case err := <-reloadDone:
+		if err != nil {
+			t.Logf("in-flight reload ended during stop: %v", err)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("reload did not finish")
 	}
