@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -161,6 +161,34 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "One display shows every registered default beside what the operator wrote, the defaults a written list replaced, and the line that produced each effective entry" | agrees | Does not touch bus defaults display |
 | `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-23 | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in (`session { flowspec-redirect-next-hop true; }`, default `false`), written automatically by `ze exabgp migrate` when a migrated neighbor uses Simpson actions or serves an API process on a FlowSpec family" | agrees | Does not touch FlowSpec next-hop emission |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-11-23 | "With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration" | agrees | Does not touch offline external plugin query mode |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "The short form at the edge of the tree is a screen display only" | agrees | Not touched: the change is to command arguments, and no config printer or saved form changes |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups into one multi-entry block prints its entry on the list's own line" | agrees | Not touched: no grouped config list or its printing changes |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line is the line that opens a context" | agrees | Not touched: no config validation hint or editor view changes |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A deactivated list entry never shares its key with another entry of the same list" | agrees | Not touched: no config list key handling changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | Not touched: no data-plane verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "is refused at daemon start as well as at commit, reload" | agrees | Not touched: no data-plane verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "The VPP firewall verifier, not a YANG annotation" | agrees | Not touched: no `ze:backend` annotation or firewall verifier changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every data-plane selector names the plane it programs" | agrees | Not touched: no backend selector or plane name changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | Not touched: `request bgp rib inject` gains declared leaves for the attributes it already takes and adds no next-hop rewrite surface |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "Egress export chains configure next-hop rewriting through one underlying" | agrees | Not touched: no policy statement or chain reference changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "are BGP engine steps compiled into" | agrees | Not touched: no policy chain step changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "use standard last-write-wins folding" | agrees | Not touched: no next-hop folding changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | Not touched: no next-hop set or import-chain refusal changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | `send bgp <sel> update` and `request bgp rib inject` keep the next hop the operator writes; only how their arguments are read changes, and the export chain treats those routes as it does today |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every automatic filter-chain member Ze inserts" | agrees | Not touched: no filter-chain member is inserted or hidden |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "Ze always starts. The configuration of one service never makes" | agrees | The duplicate-leaf refusal judges the shipped YANG modules at build and test time (`TestArgDeclaredOnce`), so no operator configuration and no new start-time check can stop `ze start` |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "is superseded for the start: ze starts, that feature stays off" | agrees | Not touched: no data-plane mismatch handling changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-29 | "The two rows of 2026-11-26 above hold for the additional services only" | agrees | Not touched: the `rib`, `healthcheck`, `rpki` and `filter-irr` plugins keep their registrations and boot role; the new builtin proxy forwarders add command routes only |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "ze keeps only the management plane running" | agrees | Not touched: no plugin's `mandatory` value or management-plane declaration changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "reaches the peers without the reactor lock" | agrees | Not touched: `handleTeardown` and `handlePeerDisable` change how they read their arguments, not how they reach the reactor or its peers |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An incomplete BGP peer definition, an undecodable peer family" | agrees | Not touched: no peer configuration failure handling changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An accepted configuration commit retries every BGP neighbour" | agrees | Not touched: `request commit` is the BGP route-batch command, unrelated to configuration commits; no neighbour retry changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "are leaf-lists, so the config editor adds, removes and places one member at a time" | agrees | Not touched: no firewall leaf changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-28 | "Table-0 MPLS ingress pushes flow through" | agrees | Not touched: no MPLS or system-RIB path changes |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 | "installs it on the running listener at that reload" | agrees | Not touched: no managed listener or certificate handling changes |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 | "can commit the first or a later version of a declared device" | agrees | Not touched: no fleet web editing changes; the web admin form for the owned BGP commands only gains the leaves their `-cmd` containers declare |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-11-22 | "Graceful Restart and Long-Lived Graceful Restart use symmetric" | agrees | Not touched: no graceful-restart configuration changes |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | decision of 2026-12-01 | "Record the exact count, latest reason and time for each peer and route refusal class" | agrees | Not touched: `injectRoute` reads its arguments by keyword, and no route refusal accounting changes |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -289,52 +317,29 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 ### Interop Tests (Scope: protocol)
 N-A: Command argument schema and handler binding only; no BGP protocol wire change.
 
-## Files to Modify
-- `internal/component/config/yang/command.go` - add `CheckNoDuplicateCommandArgLeaves` refusing any leaf declared on both a `-cmd` container and its linked `-api` RPC `input`
-- `internal/component/config/yang/rpc_publish.go` - update `PublishedRPCs` to populate `RPCMeta.Input` from matching `-cmd` `ArgDefs` (`PathToArgDefs`) whenever `-cmd` declares leaves, preserving input metadata for `aihelp`, `yang/cli`, and `schema/cli`
-- `internal/component/config/yang/rpc_test.go` - add `TestPublishedRPCsPopulatesInputFromCmdLeaves`
-- `internal/component/config/yang/command_test.go` - add `TestArgDeclaredOnce`; update `TestSimpleCmdModules` and `TestCommitNoEditShortcut` for the 7 `request/commit/*` (`ze-bgp:commit-*`) nodes
-- `internal/component/config/schema/cli/main_test.go` - update `TestBuildSchemaRegistryRPCs` from `ze-bgp:commit` to `ze-bgp:commit-*`
-- `internal/component/iface/yang/api_rpc_input_test.go` - update `TestAPIRPCInputMatchesCommandTree` to assert zero duplicate RPC `input` leaves while `-cmd` and `PublishedRPCs` cover every `ze-iface` parameter
-- `internal/component/iface/yang/ze-iface-api.yang` - remove duplicate RPC `input` leaves already declared on `ze-iface-cmd.yang`
-- `internal/core/ipc/yang/ze-system-api.yang` - remove duplicate RPC `input` leaves already declared on `-cmd` containers
-- `internal/core/ipc/yang/ze-plugin-api.yang` - remove duplicate RPC `input` leaves already declared on `-cmd` containers
-- `internal/component/bgp/yang/ze-bgp-api.yang` - remove duplicate RPC `input` leaves (including `rpc commit` `input { leaf name }`) already declared on `-cmd` containers (plus any remaining `-api.yang` files among the 25 duplicate commands)
-- `internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang` - add `leaf message` with `ze:rest-of-line` on `teardown` and add `ze:rest-of-line` to `disable` `leaf message`
-- `internal/component/bgp/plugins/cmd/peer/peer.go` - update `handleTeardown` to read `cease-subcode` and `message` via `ValidatedArgs.Keyed`/`PositionalTokens`
-- `internal/component/bgp/plugins/cmd/peer/admin.go` - update `handlePeerDisable` to read `message` via `ValidatedArgs.Keyed`/`PositionalTokens`
-- `internal/component/bgp/plugins/cmd/raw/raw.go` - update `handleRaw` to read `encoding`, `data`, and `type` via `ValidatedArgs`
-- `internal/component/bgp/plugins/cmd/update/update_text.go` - update `handleUpdate` to read `encoding` via `ValidatedArgs` and pass remaining tokens to `ParseUpdateText`/`ParseUpdateWire`/`handleUpdateCursor`
-- `internal/component/bgp/plugins/cmd/commit/yang/ze-cli-commit-cmd.yang` - split `container commit` into 7 typed `ze:command` sub-containers (`list`, `start`, `end`, `eor`, `rollback`, `show`, `withdraw`, wire methods `ze-bgp:commit-*`, pointing `ze:rpc "ze-bgp-api:commit"`) declaring mandatory `name` and `route` leaves
-- `internal/component/bgp/plugins/cmd/commit/commit.go` - register the 7 `ze-bgp:commit-*` handlers reading `name` and `route` via `ValidatedArgs.Value` and retire the deprecated `<name> <action>` branch
-- `internal/component/bgp/plugins/cmd/commit/commit_test.go` - update unit tests to drive the 7 typed handlers with `ValidatedArgs` (positional and keyword forms) and assert retired `<name> <action>` fails
-- `internal/component/bgp/plugins/cmd/commit/commit_report_test.go` - update helper calls from single `handleCommit` to typed `handleCommitStart`/`handleCommitWithdraw`/`handleCommitEnd`/`handleCommitEOR`
-- `internal/component/bgp/plugins/cmd/commit/dispatch_test.go` - update `TestDispatchBGPCommitStartEnd` from deprecated `<name> <action>` to canonical `request commit start test-dispatch` / `request commit end test-dispatch` plus keyword form
-- `internal/test/fixture/plugin_fixture_01_api.go` - update `plugin01APICommitLifecycle` and `plugin01APICommitWorkflow` from deprecated `<name> <action>` to canonical `request commit <action> <name>`
-- `internal/test/fixture/plugin_fixture_04_cli.go` - update `grammarActionFirst04` to assert canonical positional and `name <name>` forms succeed and retired `<name> <action>` is refused
-- `test/plugin/cli-grammar-action-first.ci` - update validation comment to match retired reversed grammar and canonical positional/keyword forms
-- `internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang` - declare typed leaves on `request bgp rib inject` (`peer`, `family`, `prefix`, optional attributes) and `show bgp rib rpf` (`family`, `address`)
-- `internal/component/bgp/plugins/cmd/rib/rib.go` - update `forwardRibInject` and `forwardRibRPF` to read bound leaves from `ValidatedArgs` and forward canonical keyword-value pairs
-- `internal/component/bgp/plugins/rib/rib_commands.go` - update `injectRoute` and `rpfLookup` to accept declared keyword-value form
-- `internal/component/bgp/plugins/filter_irr/cmd_irr.go` - update `forwardShowIRRPrefix` and `forwardShowIRRCheck` to read bound `peer`/`prefix` leaves from `ValidatedArgs` and forward canonical keyword-value pairs
-- `internal/component/bgp/plugins/filter_irr/command.go` - update `showIRRPrefix` and `showIRRCheck` to read keyword-value form (`peer`, `prefix`) matching `ze-filter-irr-cmd.yang`
-- `internal/component/bgp/plugins/healthcheck/healthcheck.go` - update `handleShow` to accept declared keyword-value `name <probe>`
-- `internal/component/bgp/plugins/rpki/rpki.go` - update `aspaCommand` and `roaCommand` to accept declared keyword-value `customer <asn>` and `prefix <prefix>`
-- `internal/component/plugin/all/testdata/wire-methods.snapshot` - regenerate snapshot for `ze-bgp:commit-*`, `ze-bgp:show-healthcheck`, `ze-bgp:show-rpki-aspa`, and `ze-bgp:show-rpki-roa`
-- `internal/le/site/testdata/published-command-paths.txt` - update published paths for `request commit {end,eor,list,rollback,show,start,withdraw}`, `show bgp healthcheck`, `show bgp rpki aspa`, and `show bgp rpki roa`
-- `docs/architecture/config/yang-config-design.md` - update section 2 (`ze:rpc` table row and "API Schemas") to reflect that `-cmd` container leaves are the single input declaration and `PublishedRPCs` populates `RPCMeta.Input` from `-cmd`
-- `docs/architecture/api/commands.md` - document single `-cmd` argument declaration rule and leaf-name reading for owned commands
-- `docs/architecture/cli/command-verbs.md` - retire T-5 (`peer raw` arguments) once `handleRaw` reads its declared leaves via `ValidatedArgs`
-- `docs/architecture/api/ipc_protocol.md` - update the Commits table (lines 1023-1028) from retired `<name> <action>` to canonical `request commit <action> <name>`
-- `docs/guide/command-reference.md` - update documented spellings for `request bgp rib inject`, `show bgp rib rpf`, `show bgp healthcheck`, `show bgp rpki aspa`, `show bgp rpki roa`, and `request commit`
-- `ai/doors/commands-cli.md` - retire the resolved double-declaration trap note once landed
-
-## Files to Create
-- `internal/component/bgp/plugins/healthcheck/yang/ze-healthcheck-cmd.yang` - declare `show bgp healthcheck` (`ze:command "ze-bgp:show-healthcheck"`) container and optional `leaf name` (`ze:keyword-only`)
-- `internal/component/bgp/plugins/healthcheck/cmd_healthcheck.go` - register builtin proxy forwarder `ze-bgp:show-healthcheck` (`PluginCommand: "show bgp healthcheck"`) reading `name` via `ValidatedArgs.Value` and forwarding to `bgp-healthcheck` so `command-contract` reports no `OrphanYANG`
-- `internal/component/bgp/plugins/rpki/yang/ze-rpki-cmd.yang` - declare `show bgp rpki aspa` (`ze:command "ze-bgp:show-rpki-aspa"`, optional `leaf customer`) and `show bgp rpki roa` (`ze:command "ze-bgp:show-rpki-roa"`, optional `leaf prefix`) containers with `ze:keyword-only`
-- `internal/component/bgp/plugins/rpki/cmd_rpki.go` - register builtin proxy forwarders `ze-bgp:show-rpki-aspa` and `ze-bgp:show-rpki-roa` reading `customer`/`prefix` via `ValidatedArgs.Value` and forwarding to `bgp-rpki` so `command-contract` reports no `OrphanYANG`
-- `test/plugin/rib-inject-named-args.ci` - functional test invoking `request bgp rib inject` with keyword-value arguments
+## Subsystems changed
+<!-- One bullet per directory the product change lands in, the narrowest that holds it; the implementation finds the files.
+     The test-only changes are the planned tests of the TDD Test Plan and Implementation Steps (the commit fixtures in
+     `internal/test/fixture/`, `test/plugin/rib-inject-named-args.ci` and `cli-grammar-action-first.ci`,
+     `TestBuildSchemaRegistryRPCs`) and the snapshots `./le repo update` regenerates (`wire-methods.snapshot`,
+     `published-command-paths.txt`), so no directory is declared for them.
+     The `-api` modules below come from a scan of every `ze:rpc` link on 2026-12-07 for a leaf name that the pointing
+     `-cmd` container and the linked rpc `input` both declare; `TestArgDeclaredOnce` is the authority on the full set. -->
+- `internal/component/config/yang/` - the schema build refuses a leaf that a `-cmd` container declares or inherits and that the rpc its `ze:rpc` names declares again on `input`, naming both; `PublishedRPCs` takes `RPCMeta.Input` from the pointing `-cmd` node's `ArgDefs` and falls back to the rpc `input` only when that node declares no leaf
+- `internal/core/ipc/yang/` - the `ze-system-api` and `ze-plugin-api` rpc `input` leaves that a `-cmd` container already declares are deleted (`command-help` `name`, `command-complete` `partial`, `session-peer-ready` `session`)
+- `internal/component/iface/yang/` - the `ze-iface-api` rpc `input` leaves duplicated on `ze-iface-cmd` containers are deleted, and `TestAPIRPCInputMatchesCommandTree` asserts that none remains while `-cmd` and `PublishedRPCs` supply every parameter
+- `internal/component/l2tp/yang/` - the `ze-l2tp-api` `outgoing-call` rpc `input` leaves `remote` and `called`, duplicated on the `request l2tp outgoing-call` container, are deleted
+- `internal/component/resolve/yang/` - the `ze-resolve-api` `cymru-asn-name`, `peeringdb-max-prefix` and `peeringdb-as-set` rpc `input` leaf `asn`, duplicated on the `ze-resolve-cmd` containers, is deleted
+- `internal/component/bgp/yang/` - the `ze-bgp-api` rpc `input` leaves duplicated on `-cmd` containers are deleted (`peer-create`, `peer-notify`, `peer-disable`, `peer-raw`, `peer-update`, `rib-clear-advertised`), and so is `rpc commit`'s `input { leaf name }`
+- `internal/component/bgp/plugins/cmd/peer/` - `teardown` gains `leaf message` with `ze:rest-of-line` and `disable`'s `message` gains `ze:rest-of-line`; `handleTeardown` and `handlePeerDisable` read `cease-subcode` and `message` by leaf name
+- `internal/component/bgp/plugins/cmd/raw/` - `handleRaw` reads `encoding`, `data` and `type` through `ValidatedArgs`
+- `internal/component/bgp/plugins/cmd/update/` - `handleUpdate` reads `encoding` by leaf name and passes the trailing route expression on as data to `ParseUpdateText`, `ParseUpdateWire` and `handleUpdateCursor`
+- `internal/component/bgp/plugins/cmd/commit/` - `container commit` splits into seven typed `ze:command` children (`ze-bgp:commit-{list,start,end,eor,rollback,show,withdraw}`, each `ze:rpc "ze-bgp-api:commit"`) declaring `name` and `route`; the handlers read them by name and the reversed `<name> <action>` grammar is removed
+- `internal/component/bgp/plugins/cmd/rib/` - `inject` declares `peer`, `family`, `prefix` and its optional attributes and `rpf` declares `family` and `address`; `forwardRibInject` and `forwardRibRPF` forward canonical keyword-value tokens from `ValidatedArgs`
+- `internal/component/bgp/plugins/rib/` - `injectRoute` and `rpfLookup` read the keyword-value form; the `ze-rib-api` `clear-out` and `clear-out-excluding-owner` rpc `input` leaves duplicated on `ze-rib-cmd` (`family`, `owner`) are deleted
+- `internal/component/bgp/plugins/filter_irr/` - `forwardShowIRRPrefix` and `forwardShowIRRCheck` forward the bound `peer` and `prefix`, and `showIRRPrefix` and `showIRRCheck` read them by keyword
+- `internal/component/bgp/plugins/healthcheck/` - a new `-cmd` module declares `show bgp healthcheck` (`ze-bgp:show-healthcheck`) with an optional `name`, a builtin proxy forwarder registers it through `pluginserver.RegisterRPCs`, and `handleShow` reads `name <probe>`
+- `internal/component/bgp/plugins/rpki/` - a new `-cmd` module declares `show bgp rpki aspa` (`customer`) and `show bgp rpki roa` (`prefix`), builtin proxy forwarders register `ze-bgp:show-rpki-aspa` and `ze-bgp:show-rpki-roa`, and `aspaCommand` and `roaCommand` read the keyword-value form
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -502,7 +507,7 @@ none
 - [ ] `ai/INDEX.md` keyword table checked
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
+- [ ] Subsystems changed names the directories of the feature code, not only tests
 - [ ] Current Behavior and Data Flow sections completed
 - [ ] AC-N rows carry testable assertions
 - [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
