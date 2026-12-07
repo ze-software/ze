@@ -66,8 +66,11 @@ Host `ze doctor` includes the `appliance-signing-key` pre-config check
 the appliance directory and warning with `Fix: ze appliance key generate <name>`
 whenever `secrets/image-signing.pub` is missing or holds no valid
 `ecdsa-sha2-nistp384` or `ssh-mldsa-87` public key. Both local-key and
-SSH-agent-key instances satisfy this check.
-<!-- source: internal/appliance/sbom.go -- writeImageSBOM, inspectSquashFSRoot -->
+SSH-agent-key instances satisfy this check. `WriteBinarySBOM` exports the same
+pure-Go `debug/buildinfo` SPDX 2.3 builder with an explicit deterministic
+`createdAt` timestamp so `./le build release` emits byte-identical per-binary
+`ze_<tag>_linux_<arch>.spdx.json` SBOMs without external tools.
+<!-- source: internal/appliance/sbom.go -- writeImageSBOM, WriteBinarySBOM, inspectSquashFSRoot -->
 <!-- source: internal/appliance/statement.go -- writeImageStatement, verifyImageStatement -->
 <!-- source: internal/appliance/doctor_checks.go -- checkApplianceSigningKeys -->
 

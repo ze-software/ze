@@ -47,7 +47,10 @@ not change at runtime.
 
 **Doctor checks are platform-aware and install-method-aware.** An update-check
 config present on gokrazy raises a warning (`doctor-config-platform-mismatch`),
-because gokrazy ignores it. On non-gokrazy hosts, `install-method` reports the
+because gokrazy ignores it. On package-managed installs (`deb`, `rpm`,
+`homebrew`), enabling `system { update-check { auto-apply true; } }` warns under
+`doctor-update-package-managed` because the system package manager owns binary
+upgrades (`update-backend-config`). On non-gokrazy hosts, `install-method` reports the
 installation method (`deb`, `rpm`, `homebrew`, or `direct` when absent) under
 `doctor-install-method`, and fails with `doctor-install-method-unknown` when the
 marker is unrecognized or unreadable. The retired writable-binary-parent probe
@@ -63,7 +66,8 @@ neither `trusted-key` entries nor compiled-in release keys are present. On
 gokrazy, `checkImageVerification` probes `/update/features` (parsing both
 gokrazy's comma-separated `"features"` string and legacy feature maps) and emits
 `doctor-image-verification-inactive` whenever `ze-signed` is absent.
-<!-- source: internal/component/config/system/doctor.go -- checkInstallMethod, checkZeHomeWritable, checkLauncherOutdated -->
+<!-- source: internal/component/config/system/doctor.go -- checkUpdateBackendConfig, checkInstallMethod, checkZeHomeWritable, checkLauncherOutdated -->
+<!-- source: internal/component/config/system/register_doctor_codes.go -- codeUpdatePackageManaged -->
 
 ## The version check
 

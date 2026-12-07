@@ -143,6 +143,8 @@
 1 internal/plugins/firewall/nft/lower_linux.go
 1 internal/plugins/flowexport/config.go
 2 internal/plugins/geodns/config.go
+# lookupZeServiceUID parses the Unix numeric UID from user.Lookup, not an AS number.
+1 internal/plugins/init/automatic.go
 # readSeconds reads system irr refresh-interval, a number of seconds, not an AS number.
 1 internal/plugins/irr/config.go
 1 internal/plugins/ospf/config.go

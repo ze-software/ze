@@ -54,11 +54,13 @@ into a dot-prefixed staging directory under `<prefix>/lib/ze/`, atomically
 renames the version directory into place, and restarts through the launcher.
 `internal/component/config/system/doctor.go` checks install-method validity
 (`doctor-install-method`, `doctor-install-method-unknown`), Ze home writability
-(`doctor-ze-home-not-writable`), and launcher freshness
-(`doctor-launcher-outdated`).
+(`doctor-ze-home-not-writable`), launcher freshness (`doctor-launcher-outdated`),
+and package-managed auto-apply conflicts (`doctor-update-package-managed` when
+`system/update-check/auto-apply` is enabled on a package-managed host).
 <!-- source: internal/component/config/system/backend.go -- NewBackend, BackendPackageManaged -->
 <!-- source: internal/component/config/system/backend_package.go -- packageManagedBackend, newPackageManagedBackend -->
-<!-- source: internal/component/config/system/doctor.go -- checkInstallMethod, checkZeHomeWritable, checkLauncherOutdated -->
+<!-- source: internal/component/config/system/doctor.go -- checkInstallMethod, checkZeHomeWritable, checkLauncherOutdated, checkUpdateBackendConfig -->
+<!-- source: internal/component/config/system/register_doctor_codes.go -- codeUpdatePackageManaged -->
 <!-- source: internal/component/config/system/selfupdate.go -- selfUpdater -->
 
 ### Release build tooling and site key publication
@@ -69,21 +71,35 @@ tree, signed tag, UTC date <= today, green `verify.yml`, fresh output dir),
 clean `git archive` compilation with `CGO_ENABLED=0`, `-trimpath`,
 `-buildvcs=false`, `feature-gates.txt` daemon tags, and pinned `GOAMD64`,
 `GOARM`, `GOARM64`, and `GO386` (`build.go`), deterministic USTAR `.tar.gz` /
-`.zip` assembly (`archive.go`), deterministic `.deb` (stdlib GNU `ar` + USTAR
-`tar` + zero-`ModTime` `gzip`) and `.rpm` (`github.com/google/rpmpack@v0.7.1`
-with embedded maintainer scripts under `scripts/`) packaging (`packages.go`,
-whose `PackageUnitContent` renders `/usr/lib/systemd/system/ze.service` via
+`.zip` assembly (`archive.go`), deterministic pure-Go SPDX 2.3 binary SBOMs
+(`ze_<T>_linux_<arch>.spdx.json` via `appliance.WriteBinarySBOM` stamped with
+`meta.CommitTime`), deterministic `.deb` (stdlib GNU `ar` + USTAR
+`tar` + zero-`ModTime` `gzip`) and `.rpm` (`github.com/google/rpmpack@v0.7.1`)
+packaging (`packages.go`, `completions.go`, `scripts.go`, and embedded POSIX
+`/bin/sh` maintainer scripts under `scripts/{preinstall,postinstall,preremove,postremove}.sh`).
+`PackageUnitContent` renders `/usr/lib/systemd/system/ze.service` via
 `systemd.BuildUnitFile` with `WritableZeHome: ""` and
 `LoadKernelModulesPreStep: true` so root-owned `/usr` package installs run
 `ExecStartPre=+/usr/bin/ze kernel module load` and the matching `ExecReload`
-pre-step before SIGHUP while keeping the daemon unprivileged),
-GPG detached signing + per-target `ssh-agent` SSHSIG update statements
-(`sign.go`), RPM signature-header-skipping hashing and CI hash-list comparison
-(`compare.go`), sorted SHA-256 `checksums.txt` (`checksums.go`), Homebrew
-`ze.rb` rendering derived from the target table (`formula.go`), news-fragment
-`CHANGELOG.md` generation (`changelog.go`), GitHub `draft`/`publish` + Contents
-API Homebrew tap update (`github.go`), and Debian 12 / Fedora 45 / macOS
-formula smoke verification (`smoke.go`). Maintainer runbook:
+pre-step before SIGHUP while keeping the daemon unprivileged. Both `.deb` and
+`.rpm` packages ship `/usr/lib/sysusers.d/ze.conf`, `/usr/lib/tmpfiles.d/ze.conf`
+and `ze-package.conf`, bash/zsh/fish vendor completions generated from a
+host-native tagged `ze` binary (`completions.go`, never from `le`), dependency
+headers (`Depends`/`Requires`), and crash-safe maintainer scripts that snapshot
+prior systemd state into `/var/lib/ze-package/transaction.json` (`0600 root:root`,
+`schema=1`), run `ze init --automatic` on fresh install, preserve `/etc/ze`,
+admin drop-ins, `/dev/null` masks, `policy-rc.d`, and RPM presets across
+install/upgrade/downgrade/retry/remove, and delete `/etc/ze` only on DEB purge;
+`.rpm` packages also ship `/usr/lib/systemd/system-preset/50-ze.preset` and
+`/usr/share/licenses/ze/LICENSE` (`%license`). Release builds emit GPG detached
+signatures + per-target `ssh-agent` SSHSIG update statements (`sign.go`), RPM
+signature-header-skipping hashing and CI hash-list comparison (`compare.go`),
+sorted SHA-256 `checksums.txt{,.asc}`, closed `release-manifest.json{,.asc}`,
+`SHA256SUMS{,.asc}`, and `VerifyReleaseEnvelope` (`checksums.go`, `envelope.go`),
+Homebrew `ze.rb` rendering derived from the target table (`formula.go`),
+news-fragment `CHANGELOG.md` generation (`changelog.go`), GitHub `draft`/`publish`
++ Contents API Homebrew tap update (`github.go`), and Debian 12 / Fedora 45 /
+macOS formula smoke verification (`smoke.go`). Maintainer runbook:
 [docs/contributing/releasing.md](../../contributing/releasing.md).
 
 `internal/le/site/build.go` (`publishReleaseKey`) stages
@@ -92,12 +108,16 @@ when present and excludes retired `install.sh` (`internal/le/site/paths.go`).
 <!-- source: internal/le/build/release/actions.go -- Actions, Answer -->
 <!-- source: internal/le/build/release/targets.go -- AllTargets, SupportedTargets -->
 <!-- source: internal/le/build/release/gate.go -- CheckReleaseGate -->
-<!-- source: internal/le/build/release/build.go -- Build, Rebuild -->
+<!-- source: internal/le/build/release/build.go -- Build, Rebuild, BinarySBOMName -->
 <!-- source: internal/le/build/release/archive.go -- WriteArchive -->
+<!-- source: internal/le/build/release/completions.go -- GeneratePackageCompletions -->
 <!-- source: internal/le/build/release/packages.go -- PackageUnitContent, WriteDebPackage, WriteRPMPackage -->
-<!-- source: internal/le/build/release/sign.go -- SignChecksums, EmitUpdateStatements -->
+<!-- source: internal/le/build/release/scripts.go -- MaintainerScripts -->
+<!-- source: internal/le/build/release/sign.go -- SignChecksums, SignDetachedASCII, EmitUpdateStatements -->
 <!-- source: internal/le/build/release/compare.go -- HashRPMWithoutSignatureHeader, CompareHashLists -->
-<!-- source: internal/le/build/release/checksums.go -- WriteChecksums -->
+<!-- source: internal/le/build/release/checksums.go -- WriteChecksums, WriteSHA256SUMS -->
+<!-- source: internal/le/build/release/envelope.go -- WriteReleaseManifest, VerifyReleaseEnvelope -->
+<!-- source: internal/appliance/sbom.go -- WriteBinarySBOM -->
 <!-- source: internal/le/build/release/formula.go -- RenderFormula -->
 <!-- source: internal/le/build/release/changelog.go -- GenerateChangelog -->
 <!-- source: internal/le/build/release/github.go -- Draft, Publish -->
@@ -127,10 +147,10 @@ verification evidence or source inspection that settled it.
 | Once a GitHub immutable release (GA 2025-10-28) is published, its assets cannot be added, changed, or deleted and its tag cannot move, so uploading assets to a draft release before publishing is the supported flow. | https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases 2025-10-28 immutable-releases | unverified: settles during the Phase 13 scratch GitHub repository rehearsal with immutable releases enabled | 2026-12-03 |
 | Only a Homebrew formula supports a service do block (brew services / launchd on macOS) and per-OS/per-arch URL and hash blocks in one file; Homebrew casks have no service block and apply macOS Gatekeeper quarantine to downloads, blocking unsigned binaries, whereas formula downloads are not quarantined. | https://docs.brew.sh/Formula-Cookbook 2026-01-01 Formula-Cookbook, https://goreleaser.com/deprecations/ 2026-01-01 homebrew-casks | unverified: formula rendering is unit-tested in TestFormulaCoversSupportedTargets; settles in the macOS Homebrew formula smoke test and Phase 13 rehearsal | 2026-12-03 |
 | During a package upgrade, dpkg and rpm unpack the new package's files before removing obsolete files from the old version and run the post-install script after unpacking, so both version directories can exist briefly before post-install restarts a running service. | https://www.debian.org/doc/debian-policy/ch-maintainerscripts.html 4.7.0.0 ch-maintainerscripts, https://rpm-software-management.github.io/rpm/manual/scriptlets.html 6.0 scriptlets | verified: on 2026-12-03, Debian 12 (`dpkg -i`) and Fedora 45 (`rpm -U`) upgrade smoke tests cleanly upgraded `26.12.03` to `26.12.03.1`, removing `/usr/lib/ze/26.12.03` and activating `/usr/lib/ze/26.12.03.1` | 2026-12-03 |
-| Filesystem Hierarchy Standard 3.0 places locally installed software not managed by the system package manager under /usr/local (binaries in /usr/local/bin, package libraries and private binaries in /usr/local/lib/<pkg>), vendor-packaged binaries under /usr/bin, private libraries under /usr/lib/<pkg>, architecture-independent data under /usr/share/<pkg>, and host-specific configuration under /etc/<pkg>. | https://refspecs.linuxfoundation.org/FHS_3.0/fhs/index.html 3.0 ch04s09, https://refspecs.linuxfoundation.org/FHS_3.0/fhs/index.html 3.0 ch03s07 | unverified: no copy of FHS 3.0 is held in this repository (standards/fhs/short/fhs-3.0.md); live Debian 12 and Fedora 45 install/tarball smoke tests verified all runtime paths | 2026-12-03 |
-| Debian Policy places vendor systemd unit files in /usr/lib/systemd/system/, copyright files in /usr/share/doc/<package>/copyright, preserves configuration files under /etc/ on package removal (deleting them only on purge), and treats a hyphen in a Debian package version string as the separator before the Debian revision (and RPM forbids hyphens in the Version tag), whereas dot-separated numeric suffixes like YY.MM.DD.N compare numerically in both dpkg and rpm. | https://www.debian.org/doc/debian-policy/ch-controlfields.html 4.7.0.0 version-numbering, https://www.debian.org/doc/debian-policy/ch-files.html 4.7.0.0 ch-files, https://rpm-software-management.github.io/rpm/manual/spec.html 6.0 version-tag | verified: on 2026-12-03, Debian 12 (`dpkg -i`/`dpkg -r`) and Fedora 45 (`rpm -i`/`rpm -U`/`rpm -e`) smoke tests verified `26.12.03` -> `26.12.03.1` numeric upgrade ordering, unit/copyright placement, and `/etc/ze` + `ze` user preservation on remove | 2026-12-03 |
-| Vendored `github.com/google/rpmpack@v0.7.1` exposes `(*RPM).AddPrein`, `AddPostin`, `AddPreun`, `AddPostun`, `RPMMetaData.Requires` (`Relations`), and `rpmpack.LicenceFile` (`FileType`) for deterministic RPM scriptlets, dependency headers, and `%license` file flags. | vendor/github.com/google/rpmpack/rpm.go, vendor/github.com/google/rpmpack/file_types.go | verified: source read on 2026-12-06; live `rpm -qp --scripts --requires --licensefiles` verification settles in Phase 4/5 | 2026-12-06 |
-| On systemd Linux hosts, `[ -d /run/systemd/system ]` distinguishes a live PID-1 systemd runtime from chroots and non-PID1 containers, `/usr/lib/sysusers.d/*.conf` and `/usr/lib/tmpfiles.d/*.conf` declare vendor system accounts and state directories, `/usr/lib/systemd/system-preset/*.preset` governs RPM vendor enablement presets, a symlink `/etc/systemd/system/ze.service -> /dev/null` masks the unit (`LoadState=masked`), Debian `policy-rc.d` (exit 101) suppresses service starts, and `systemctl show --property=<P> ze.service` outputs one `Key=Value` line per requested property. | https://www.freedesktop.org/software/systemd/man/latest/systemctl.html 255 systemctl-show, https://www.freedesktop.org/software/systemd/man/latest/sysusers.d.html 255 sysusers.d, https://www.freedesktop.org/software/systemd/man/latest/tmpfiles.d.html 255 tmpfiles.d, https://www.freedesktop.org/software/systemd/man/latest/systemd.preset.html 255 systemd.preset | unverified: settles during Phase 5 container and booted Debian 12, Ubuntu 24.04, Rocky 9, and Fedora KVM VM verification | 2026-12-06 |
-| Debian `dpkg` invokes `preinst` (`install`, `upgrade`, `abort-upgrade`), `postinst` (`configure`, `abort-upgrade`, `abort-remove`, `abort-deconfigure`), `prerm` (`remove`, `upgrade`, `deconfigure`, `failed-upgrade`), and `postrm` (`remove`, `purge`, `upgrade`, `failed-upgrade`, `abort-install`, `abort-upgrade`, `disappear`); RPM invokes `%pre`, `%post`, `%preun`, and `%postun` with `$1=1` on fresh install, `$1>=2` on upgrade/reinstall/downgrade (`%pre`/`%post`) and `$1>=1` on upgrade (`%preun`/`%postun`), and `$1=0` on final erase. | https://www.debian.org/doc/debian-policy/ch-maintainerscripts.html 4.7.0.0 ch-maintainerscripts, https://rpm-software-management.github.io/rpm/manual/scriptlets.html 6.0 scriptlets | unverified: settles during Phase 4 POSIX script transaction tests and Phase 5 booted Debian 12, Ubuntu 24.04, Rocky 9, and Fedora KVM VM verification | 2026-12-06 |
-| SPDX 2.3 JSON documents require `spdxVersion: "SPDX-2.3"`, `dataLicense: "CC0-1.0"`, `SPDXID: "SPDXRef-DOCUMENT"`, `creationInfo.created` (RFC 3339 UTC), and `documentNamespace`; passing a deterministic commit timestamp (rather than wall-clock `time.Now`) makes `internal/appliance/sbom.go` output byte-identical across repeated builds. | https://spdx.github.io/spdx-spec/v2.3/document-creation-information/ v2.3 document-creation-information, internal/appliance/sbom.go | verified: `internal/appliance/sbom.go` inspected on 2026-12-06; `WriteBinarySBOM` determinism settles in Phase 3 unit tests | 2026-12-06 |
-| Linux package vendor shell completion drop-ins live at `/usr/share/bash-completion/completions/ze` (bash) and `/usr/share/fish/vendor_completions.d/ze.fish` (fish) on both DEB and RPM, `/usr/share/zsh/vendor-completions/_ze` on Debian/Ubuntu, and `/usr/share/zsh/site-functions/_ze` on Rocky/Fedora. | https://github.com/scop/bash-completion 2.11 README.md, https://fishshell.com/docs/current/completions.html 3.7 completions, https://zsh.sourceforge.io/Doc/Release/Completion-System.html 5.9 Completion-System | unverified: settles during Phase 4 package payload tests and Phase 5 Debian 12, Ubuntu 24.04, Rocky 9, and Fedora VM checks | 2026-12-06 |
+| Filesystem Hierarchy Standard 3.0 places locally installed software not managed by the system package manager under /usr/local (binaries in /usr/local/bin, package libraries and private binaries in /usr/local/lib/<pkg>), vendor-packaged binaries under /usr/bin, private libraries under /usr/lib/<pkg>, architecture-independent data under /usr/share/<pkg>, and host-specific configuration under /etc/<pkg>. | https://refspecs.linuxfoundation.org/FHS_3.0/fhs/index.html 3.0 ch04s09, https://refspecs.linuxfoundation.org/FHS_3.0/fhs/index.html 3.0 ch03s07 | verified: on 2026-12-07 at commit 790264d3bd, booted KVM VMs on Debian 12, Ubuntu 24.04.5, Rocky Linux 9.9, and Fedora 41 installed `/usr/bin/ze`, `/usr/lib/ze/<release>/ze`, `/usr/share/ze/install-method`, and `/etc/ze` cleanly with `ze doctor --json` reporting `ready: true` (summary in `standards/fhs/short/fhs-3.0.md`) | 2026-12-07 |
+| Debian Policy places vendor systemd unit files in /usr/lib/systemd/system/, copyright files in /usr/share/doc/<package>/copyright, preserves configuration files under /etc/ on package removal (deleting them only on purge), and treats a hyphen in a Debian package version string as the separator before the Debian revision (and RPM forbids hyphens in the Version tag), whereas dot-separated numeric suffixes like YY.MM.DD.N compare numerically in both dpkg and rpm. | https://www.debian.org/doc/debian-policy/ch-controlfields.html 4.7.0.0 version-numbering, https://www.debian.org/doc/debian-policy/ch-files.html 4.7.0.0 ch-files, https://rpm-software-management.github.io/rpm/manual/spec.html 6.0 version-tag | verified: on 2026-12-03 and 2026-12-07, booted Debian 12, Ubuntu 24.04.5, Rocky Linux 9.9, and Fedora 41 VMs verified `26.12.06` <-> `26.12.06.1` numeric upgrade/downgrade ordering, unit/copyright placement, `/etc/ze` + `ze` user preservation on remove, and `/etc/ze` deletion only on DEB purge | 2026-12-07 |
+| Vendored `github.com/google/rpmpack@v0.7.1` exposes `(*RPM).AddPrein`, `AddPostin`, `AddPreun`, `AddPostun`, `RPMMetaData.Requires` (`Relations`), and `rpmpack.LicenceFile` (`FileType`) for deterministic RPM scriptlets, dependency headers, and `%license` file flags. | vendor/github.com/google/rpmpack/rpm.go, vendor/github.com/google/rpmpack/file_types.go | verified: on 2026-12-06/07 at commit 790264d3bd via `TestDebAndRPMPayloadAndScriptsComplete` and live `rpm -qp --scripts -l -L` + install/upgrade/downgrade/erase on `rockylinux:9`, `fedora:41`, and booted Rocky 9.9 & Fedora 41 KVM VMs | 2026-12-07 |
+| On systemd Linux hosts, `[ -d /run/systemd/system ]` distinguishes a live PID-1 systemd runtime from chroots and non-PID1 containers, `/usr/lib/sysusers.d/*.conf` and `/usr/lib/tmpfiles.d/*.conf` declare vendor system accounts and state directories, `/usr/lib/systemd/system-preset/*.preset` governs RPM vendor enablement presets, a symlink `/etc/systemd/system/ze.service -> /dev/null` masks the unit (`LoadState=masked`), Debian `policy-rc.d` (exit 101) suppresses service starts, and `systemctl show --property=<P> ze.service` outputs one `Key=Value` line per requested property. | https://www.freedesktop.org/software/systemd/man/latest/systemctl.html 255 systemctl-show, https://www.freedesktop.org/software/systemd/man/latest/sysusers.d.html 255 sysusers.d, https://www.freedesktop.org/software/systemd/man/latest/tmpfiles.d.html 255 tmpfiles.d, https://www.freedesktop.org/software/systemd/man/latest/systemd.preset.html 255 systemd.preset | verified: on 2026-12-06/07 at commit 790264d3bd across 4 non-PID1 containers (`debian:12`, `ubuntu:24.04`, `rockylinux:9`, `fedora:41`) and 4 booted PID-1 KVM VMs (Debian 12 systemd 252, Ubuntu 24.04.5 systemd 255, Rocky 9.9 systemd 252, Fedora 41 systemd 256); note Debian 12 merged-usr reports `FragmentPath=/lib/systemd/system/ze.service` resolving to `/usr/lib/systemd/system/ze.service` | 2026-12-07 |
+| Debian `dpkg` invokes `preinst` (`install`, `upgrade`, `abort-upgrade`), `postinst` (`configure`, `abort-upgrade`, `abort-remove`, `abort-deconfigure`), `prerm` (`remove`, `upgrade`, `deconfigure`, `failed-upgrade`), and `postrm` (`remove`, `purge`, `upgrade`, `failed-upgrade`, `abort-install`, `abort-upgrade`, `disappear`); RPM invokes `%pre`, `%post`, `%preun`, and `%postun` with `$1=1` on fresh install, `$1>=2` on upgrade/reinstall/downgrade (`%pre`/`%post`) and `$1>=1` on upgrade (`%preun`/`%postun`), and `$1=0` on final erase. | https://www.debian.org/doc/debian-policy/ch-maintainerscripts.html 4.7.0.0 ch-maintainerscripts, https://rpm-software-management.github.io/rpm/manual/scriptlets.html 6.0 scriptlets | verified: on 2026-12-06/07 at commit 790264d3bd via `TestMaintainerScriptsPOSIXAndTransactions` (`dash -n`/`sh -n`), 4 non-PID1 containers, and 4 booted KVM VMs (Debian 12, Ubuntu 24.04.5, Rocky 9.9, Fedora 41) exercising fresh install, active upgrade, stopped downgrade, interrupted transaction retry, remove/erase, and DEB purge | 2026-12-07 |
+| SPDX 2.3 JSON documents require `spdxVersion: "SPDX-2.3"`, `dataLicense: "CC0-1.0"`, `SPDXID: "SPDXRef-DOCUMENT"`, `creationInfo.created` (RFC 3339 UTC), and `documentNamespace`; passing a deterministic commit timestamp (rather than wall-clock `time.Now`) makes `internal/appliance/sbom.go` output byte-identical across repeated builds. | https://spdx.github.io/spdx-spec/v2.3/document-creation-information/ v2.3 document-creation-information, internal/appliance/sbom.go | verified: on 2026-12-06/07 at commit 790264d3bd via `TestWriteBinarySBOMDeterministic`, `TestBuildEmitsSBOMAndClosedEnvelope`, and two real Linux/amd64 builds producing byte-identical `ze_26.12.06_linux_amd64.spdx.json` (`d4da4b5a...`) | 2026-12-07 |
+| Linux package vendor shell completion drop-ins live at `/usr/share/bash-completion/completions/ze` (bash) and `/usr/share/fish/vendor_completions.d/ze.fish` (fish) on both DEB and RPM, `/usr/share/zsh/vendor-completions/_ze` on Debian/Ubuntu, and `/usr/share/zsh/site-functions/_ze` on Rocky/Fedora. | https://github.com/scop/bash-completion 2.11 README.md, https://fishshell.com/docs/current/completions.html 3.7 completions, https://zsh.sourceforge.io/Doc/Release/Completion-System.html 5.9 Completion-System | verified: on 2026-12-06/07 at commit 790264d3bd via `TestDebAndRPMPayloadAndScriptsComplete` and live package installation on booted Debian 12, Ubuntu 24.04.5, Rocky 9.9, and Fedora 41 KVM VMs | 2026-12-07 |

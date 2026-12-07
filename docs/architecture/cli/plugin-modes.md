@@ -517,14 +517,23 @@ set `TimeoutStopSec=90` (derived from `rpc.DrainCeilingSeconds +
 rpc.DrainTeardownMarginSeconds`: 60 s drain ceiling plus 30 s teardown margin)
 and `KillMode=mixed` so systemd sends `SIGTERM` to `ze` alone rather than
 killing external plugins before the drain runs, while still sending `SIGKILL`
-to the whole cgroup on timeout. `ze doctor` checks `ExecStartPre`, `ExecStart`,
-and `ExecReload` executables and inspects the effective unit values
-(`systemctl show -p TimeoutStopUSec -p KillMode ze`) and warns under
-`doctor-service-stop` if `TimeoutStopUSec` is below 90 s or `KillMode` is not
-`mixed`. Without a service manager, or with `--no-service`, installation prints
-the foreground start command.
+to the whole cgroup on timeout. `ze doctor` inspects systemd's effective unit and ordered drop-ins via a single
+bounded 12-property `systemctl show` call (2 s timeout, 64 KiB cap) covering
+`LoadState`, `FragmentPath`, `DropInPaths`, `ExecStart`, `User`, `Group`,
+`TimeoutStopUSec`, `KillMode`, `Restart`, `SuccessExitStatus`,
+`RestartForceExitStatus`, and `RestartPreventExitStatus`. It merges
+`FragmentPath` and ordered `DropInPaths` through `parseServiceUnitInto` (parsing
+`ExecStartPre`, `ExecStart`, `ExecReload`, `ReadWritePaths`, `WorkingDirectory`,
+`Environment=ZE_CONFIG_DIR`, `User`, and `Group`) to check `ExecStartPre`,
+`ExecStart`, `ExecReload`, `User`, `Group`, `/usr/local/bin/ze` shadow
+warnings, stop settings (`doctor-service-stop` if `TimeoutStopUSec` is below
+90 s or `KillMode` is not `mixed`), and restart policy (`doctor-service-restart`),
+while reporting bounded query failures under `doctor-service-query` and honoring
+`LoadState=masked` without unmasking. Without a service manager, or with
+`--no-service`, installation prints the foreground start command.
 <!-- source: internal/plugins/systemd/unit.go -- UnitSpec, BuildUnitFile, KernelModuleLoadCommand, stopTimeoutSeconds, stopKillMode -->
-<!-- source: internal/plugins/systemd/doctor.go -- checkServiceExecutable, checkServiceStop, checkServiceStopOutput -->
+<!-- source: internal/plugins/systemd/doctor.go -- checkServiceInstall, systemctlShowUnit, parseServiceUnitInto, checkServiceExecutable, checkServiceStop, checkServiceStopOutput -->
+<!-- source: internal/plugins/systemd/register_doctor_codes.go -- codeDoctorServiceQuery -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Available, nativeService.Preflight, nativeService.Running, nativeService.ActiveExecutable, nativeService.Stop, nativeService.installSelected, nativeStoppedService.Restore -->
 <!-- source: internal/plugins/local/native_replace.go -- nativeRuntime.recoverInstall -->
 <!-- source: internal/plugins/local/native.go -- nativeRuntime.selectedService, nativeRuntime.install -->

@@ -3474,6 +3474,7 @@ are durable. An existing tree or blob refuses initialization.
 
 ```
 ze init                          # Interactive setup
+ze init --automatic              # Noninteractive package bootstrap (loopback-only)
 ze init --confirm                # Ask before writing each discovered interface
 ze init --managed                # Fleet mode
 ze init --managed --hub-ca hub-root.pem   # Fleet mode, with the hub's root
@@ -3497,6 +3498,7 @@ is written.
 
 | Flag | Purpose |
 |------|---------|
+| `--automatic` | Noninteractive package bootstrap: generates a 32-byte CSPRNG password for `admin` (stored hashed only, never written in plaintext), validates a loopback-only `127.0.0.1:2222` configuration through `config.ReadConfig`, and atomically populates `/etc/ze/database` (`0700`/`0600`). On re-run, validates existing safe state byte-identically without mutating it. Refused with `--confirm`, `--managed`, `--hub-ca`, `--hub-trust-first-use`, `--force`, `--yes`, `--from`, `--sha256`, `--seed`, `--web-cert`, or `--web-cert-name`, and refuses symlinks or corrupt state without mutation |
 | `--managed` | Enable managed configuration |
 | `--hub-ca <file>` | With `--managed`: the hub's root, one PEM certificate of a certificate authority. The client checks its hub against it |
 | `--hub-trust-first-use` | With `--managed`: keep the certificate authority the hub presents on the first connection. Cannot be given with `--hub-ca` |
@@ -3528,6 +3530,7 @@ stays and the error names it, because the recovery command
 Replacement refuses a live store owner, regardless of the selected SSH target.
 Run maintenance as the store owner, including when you have root access.
 <!-- source: internal/plugins/init/main.go -- Run, runInit, runImport, runFetchImport, defaultHost, defaultPort -->
+<!-- source: internal/plugins/init/automatic.go -- runAutomatic, validateExistingAutomaticDir -->
 <!-- source: internal/core/fetch/scheme.go -- Resolve, Schemes -->
 <!-- source: internal/component/iface/discover.go -- DiscoverInterfaces -->
 <!-- source: internal/component/iface/emit.go -- EmitConfig -->

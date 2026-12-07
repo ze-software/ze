@@ -48,6 +48,61 @@ Once `ze` is installed, `ze create agent skill` sets Claude Code or Codex up
 to test it: see [Use Ze with an AI agent](ai-agent.md).
 <!-- source: internal/plugins/skills/agent_skill.go -- harnesses, localRun -->
 
+## Linux Packages (.deb and .rpm)
+
+Linux `.deb` (Debian 12+, Ubuntu 24.04+) and GPG-signed `.rpm` (Rocky Linux 9+,
+Fedora 41+) packages install Ze under `/usr` (`/usr/bin/ze` launcher,
+`/usr/lib/ze/<release>/ze`, `/usr/lib/systemd/system/ze.service`,
+`/usr/share/ze/install-method`, `sysusers.d`, `tmpfiles.d`, vendor bash/zsh/fish
+completions, and RPM `50-ze.preset` + `%license`).
+
+Verify the release envelope (`SHA256SUMS.asc` or `release-manifest.json.asc`)
+against the Ze release signing key before installing, then install or upgrade
+with the system package manager:
+
+```bash
+# Verify downloaded package integrity
+gpgv --keyring ./ze-release.gpg SHA256SUMS.asc SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+
+# Debian / Ubuntu
+sudo apt install ./ze_<version>_<arch>.deb
+
+# Rocky Linux / Fedora (import ze-release.asc first with: sudo rpm --import ze-release.asc)
+sudo dnf install ./ze-<version>-1.<arch>.rpm
+```
+
+On fresh installation, the package creates the locked `ze:ze` system account,
+runs `/usr/bin/ze init --automatic` (bootstrapping a loopback-only `127.0.0.1:2222`
+store in `/etc/ze` with a 32-byte CSPRNG `admin` credential stored hashed only),
+enables `ze.service` (respecting `/usr/sbin/policy-rc.d` on Debian/Ubuntu and
+`/etc/systemd/system-preset/` on RPM hosts), and starts the service unless
+masked (`/etc/systemd/system/ze.service -> /dev/null`) or running without PID 1
+systemd. Inspect readiness on a packaged host as user `ze`:
+
+```bash
+sudo runuser -u ze -- ze doctor
+systemctl status ze.service
+```
+
+Package upgrades and downgrades snapshot prior service state atomically into
+`/var/lib/ze-package/transaction.json` (`0600 root:root`), preserve `/etc/ze`,
+administrator drop-ins under `/etc/systemd/system/ze.service.d/`, and `/dev/null`
+masks byte-identically, restart `ze.service` only if it was active before the
+transaction, and survive interrupted-transaction retries. Removing the package
+(`apt remove ze` / `dnf remove ze`) stops the service while keeping `/etc/ze`
+and user `ze`; only `dpkg --purge ze` / `apt purge ze` removes `/etc/ze` and
+`/var/lib/ze-package`. Because the package manager owns binary upgrades,
+`system { update-check { auto-apply true; } }` emits
+`doctor-update-package-managed` and `update system firmware` refuses in-place
+replacement.
+<!-- source: internal/le/build/release/packages.go -- WriteDebPackage, WriteRPMPackage, PackageUnitContent -->
+<!-- source: internal/le/build/release/scripts.go -- MaintainerScripts -->
+<!-- source: internal/le/build/release/envelope.go -- WriteReleaseManifest, VerifyReleaseEnvelope -->
+<!-- source: internal/plugins/init/automatic.go -- runAutomatic, validateExistingAutomaticDir -->
+<!-- source: internal/component/config/system/backend_package.go -- packageManagedBackend -->
+<!-- source: internal/component/config/system/doctor.go -- checkUpdateBackendConfig -->
+
 ## Local Installation
 
 A standalone Linux installation uses a versioned directory layout under

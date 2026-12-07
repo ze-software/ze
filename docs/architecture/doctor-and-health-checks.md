@@ -869,7 +869,13 @@ The offline `ze kernel module load [--config <path>]` command invokes the same
 returns structured `KernelModuleLoadAnswer` (`ResponseData`) supporting pipe
 rendering (`| json`, `| yaml`, `| table`), and exits `0` even when a module
 fails to load (leaving refusal to the daemon's capability gate) while exiting
-non-zero on usage or config-parse errors.
+non-zero on usage or config-parse errors. When invoked as root on Linux (for
+example from `ExecStartPre=+/usr/bin/ze kernel module load` or `sudo ze kernel
+module load`) against a `0700` `ze:ze`-owned store, `readStoredActiveConfig`
+verifies `<storeDir>/database` ownership and mode, temporarily switches
+effective credentials to `ze:ze` (clearing `CapEff` while keeping `CapPrm`),
+reads the active config through the unchanged `storage.OpenReadOnly` check, and
+restores root before running `modprobe`.
 
 The `kernel-module-loader` post-config doctor check (order 730, component `kernelcap`)
 inspects vendor-kernel readiness without executing any binary: on a `-ze` kernel
@@ -895,6 +901,7 @@ and unrecognised `/etc/os-release` families emit `SeverityWarning` under
 <!-- source: internal/component/kernelcap/loader/vendor.go -- DetectVendor -->
 <!-- source: internal/component/kernelcap/loader/register_cmd.go -- init -->
 <!-- source: internal/component/kernelcap/loader/cmd_kernel_module.go -- runKernel, runKernelModuleLoad, KernelModuleLoadAnswer -->
+<!-- source: internal/component/kernelcap/loader/store_read_linux.go -- readStoredActiveConfig, dropEffectiveToService, restoreEffectiveRoot -->
 <!-- source: internal/core/kernelrelease/kernelrelease.go -- Suffix, Classify, IsZe -->
 
 ### Four callers, one verdict
@@ -2599,14 +2606,15 @@ automatic updates cleanly:
 | `install-method` | detected install method (`deb`, `rpm`, `homebrew`, or `direct` when `<prefix>/share/ze/install-method` is absent) on non-gokrazy hosts; unknown or unreadable marker file fails closed | info / error | `doctor-install-method`, `doctor-install-method-unknown` | `ze show system update` (info), or reinstall Ze from its package / repair or remove the invalid marker (error) |
 | `ze-home-writable` | `<prefix>/lib/ze` on a direct versioned install is not writable by the `ze` service (skipped on gokrazy and on `deb`/`rpm`/`homebrew` installs), naming the directory and its owner | warning | `doctor-ze-home-not-writable` | `sudo ze install systemd` (when user `ze` is absent) or `sudo chown -R ze:ze <zeHome>` |
 | `launcher-version` | `<prefix>/bin/ze` on a non-gokrazy versioned install differs from the running release's embedded `installlayout.LauncherScript` (for example after an unprivileged self-update installed a newer release directory) | warning | `doctor-launcher-outdated` | root refresh command (`sudo ze install release ze_<release>_<os>_<arch>.tar.gz`, or package reinstall command for package-managed installs) |
+| `update-backend-config` | `system { update-check { auto-apply true; } }` is enabled on a package-managed install (`deb`, `rpm`, `homebrew`), or `system/update-check` is configured on gokrazy | warning | `doctor-update-package-managed`, `doctor-config-platform-mismatch` | disable `system update-check auto-apply` and upgrade through the system package manager (or remove `system update-check` on gokrazy) |
 
 The retired `system/update-check/auto-apply` binary-parent writability branch in
 `internal/component/doctor/checks_storage.go` (`checkWritableDestinations`) is
 removed because a versioned binary sits inside `<prefix>/lib/ze/<release>/`
 rather than `<prefix>/lib/ze/` and package-managed installs refuse self-update.
-<!-- source: internal/component/config/system/doctor.go -- systemDoctorChecks, checkInstallMethod, checkZeHomeWritable, checkLauncherOutdated -->
+<!-- source: internal/component/config/system/doctor.go -- systemDoctorChecks, checkUpdateBackendConfig, checkInstallMethod, checkZeHomeWritable, checkLauncherOutdated -->
 <!-- source: internal/component/config/system/doctor_owner_unix.go -- defaultProbeZeHomeWritable -->
-<!-- source: internal/component/config/system/register_doctor_codes.go -- codeInstallMethod, codeInstallMethodUnknown, codeZeHomeNotWritable, codeLauncherOutdated, doctorDiagnosticCodes -->
+<!-- source: internal/component/config/system/register_doctor_codes.go -- codeUpdatePackageManaged, codeInstallMethod, codeInstallMethodUnknown, codeZeHomeNotWritable, codeLauncherOutdated, doctorDiagnosticCodes -->
 <!-- test: internal/component/config/system/doctor_test.go TestDoctorReportsInstallMethod -->
 <!-- test: internal/component/config/system/doctor_test.go TestDoctorReportsUnwritableHome -->
 <!-- test: internal/component/config/system/doctor_test.go TestDoctorReportsOlderLauncher -->

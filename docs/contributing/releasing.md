@@ -126,21 +126,31 @@ tag and tagged commit's UTC committer time.
   supported) carrying the final-path versioned layout (`usr/local/bin/ze`
   launcher + `usr/local/lib/ze/<T>/ze`, `LICENSE`, `README.md`; no `vpp/` and
   no `install.sh`)
-- Per-Linux-target `.deb` and GPG-signed `.rpm` packages built with nFPM
-  (`/usr/bin/ze` launcher, `/usr/lib/ze/<T>/ze`, `/usr/lib/systemd/system/ze.service`
-  from `internal/plugins/systemd`, `/usr/share/ze/install-method`, copyright)
+- Per-Linux-target `.deb` (pure-Go stdlib `ar` + USTAR `tar` + zero-`ModTime`
+  `gzip`) and GPG-signed `.rpm` (vendored `rpmpack`) packages (`/usr/bin/ze`
+  launcher, `/usr/lib/ze/<T>/ze`, `/usr/lib/systemd/system/ze.service` from
+  `internal/plugins/systemd`, `/usr/share/ze/install-method`, `sysusers.d`,
+  `tmpfiles.d`, RPM `50-ze.preset` and `%license`, bash/zsh/fish completions
+  generated from tagged `ze`, copyright, and crash-safe POSIX maintainer scripts)
+- Per-Linux-target deterministic SPDX 2.3 binary SBOMs
+  (`ze_<T>_linux_<arch>.spdx.json` via `appliance.WriteBinarySBOM`)
 - Per-target signed update statements (`ze_<T>_<os>_<arch>.ze-update.json` and
   `.sig`) signed via `ssh-agent`
 - `ze.rb` (Homebrew formula covering every supported macOS and Linux target)
 - `CHANGELOG.md` (generated from `website/changes/fragments/*.md` added since
   the previous release tag, grouped by topic — never commit subjects)
-- `checksums.txt` and `checksums.txt.asc` (GPG-signed SHA-256 of every other
-  asset)
+- Closed release envelope: `release-manifest.json` (+ `.asc`), `SHA256SUMS`
+  (+ `.asc`), and `checksums.txt` (+ `.asc`), validated by `VerifyReleaseEnvelope`
 <!-- source: internal/le/build/release/gate.go -- CheckReleaseGate -->
 <!-- source: internal/le/build/release/archive.go -- WriteArchive -->
+<!-- source: internal/le/build/release/packages.go -- PackageUnitContent, WriteDebPackage, WriteRPMPackage -->
+<!-- source: internal/le/build/release/completions.go -- GeneratePackageCompletions -->
+<!-- source: internal/le/build/release/scripts.go -- MaintainerScripts -->
+<!-- source: internal/appliance/sbom.go -- WriteBinarySBOM -->
 <!-- source: internal/le/build/release/formula.go -- RenderFormula -->
 <!-- source: internal/le/build/release/changelog.go -- GenerateChangelog -->
-<!-- source: internal/le/build/release/checksums.go -- WriteChecksums -->
+<!-- source: internal/le/build/release/checksums.go -- WriteChecksums, WriteSHA256SUMS -->
+<!-- source: internal/le/build/release/envelope.go -- WriteReleaseManifest, VerifyReleaseEnvelope -->
 
 ### 3. Upload the draft GitHub release
 

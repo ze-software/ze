@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | strongest tier |
-| Updated | 2026-12-06 |
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -217,13 +217,14 @@ Hosted APT/DNF repositories, GitHub Apps, online signing subkeys, isolated VPS p
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| CLI ↔ `internal/plugins/init` | `RegisterCommandFlags` + `MustRegisterRootHandler` (`ze init --automatic`) | No |
-| `internal/plugins/init` ↔ `internal/component/config` | `config.ReadConfig` (read-only validation without `PublishEnvironment`) | No |
-| `internal/plugins/systemd` ↔ host `systemd` | Single bounded 12-property `systemctl show` subprocess (2 s timeout, 64 KiB stdout cap) + `FragmentPath`/`DropInPaths` file reads | No |
-| `internal/component/config/system` ↔ `internal/plugins/update-cmd` | `system.ActiveBackend()` / `ActiveExtendedUpdateStatus()` + YANG schema help | No |
-| `internal/le/build/release` ↔ `internal/appliance` | Go function call `appliance.WriteBinarySBOM` (allowed: `le` imports `internal/appliance`, never reverse) | No |
-| `internal/le/build/release` ↔ host-native tagged `ze` | Subprocess `<workDir-ze> completion bash\|zsh\|fish` (build tooling only; governed outside `ai/allowed-system-commands.md`) | No |
-| Package maintainer scripts ↔ host OS & `ze` | POSIX `/bin/sh` invoking `getent`, `groupadd`/`useradd`, `systemd-sysusers`, `systemd-tmpfiles`, `systemctl`, `invoke-rc.d`/`policy-rc.d`, `/usr/bin/ze init --automatic`, and atomic JSON state file `/var/lib/ze-package/transaction.json` | No |
+| CLI ↔ `internal/plugins/init` | `RegisterCommandFlags` + `MustRegisterRootHandler` (`ze init --automatic`) | Yes |
+| `internal/plugins/init` ↔ `internal/component/config` | `config.ReadConfig` (read-only validation without `PublishEnvironment`) | Yes |
+| `internal/plugins/systemd` ↔ host `systemd` | Single bounded 12-property `systemctl show` subprocess (2 s timeout, 64 KiB stdout cap) + `FragmentPath`/`DropInPaths` file reads | Yes |
+| `internal/component/config/system` ↔ `internal/plugins/update-cmd` | `system.ActiveBackend()` / `ActiveExtendedUpdateStatus()` + YANG schema help | Yes |
+| `internal/component/kernelcap/loader` ↔ `internal/component/config/storage` | `readStoredActiveConfig` drops effective UID/GID/groups to `ze:ze` when invoked as root against a verified `0700 ze:ze` `/etc/ze/database`, reads via unchanged `storage.OpenReadOnly`, and restores root before `modprobe` | Yes |
+| `internal/le/build/release` ↔ `internal/appliance` | Go function call `appliance.WriteBinarySBOM` (allowed: `le` imports `internal/appliance`, never reverse) | Yes |
+| `internal/le/build/release` ↔ host-native tagged `ze` | Subprocess `<workDir-ze> completion bash\|zsh\|fish` (build tooling only; governed outside `ai/allowed-system-commands.md`) | Yes |
+| Package maintainer scripts ↔ host OS & `ze` | POSIX `/bin/sh` invoking `getent`, `groupadd`/`useradd`, `systemd-sysusers`, `systemd-tmpfiles`, `systemctl`, `invoke-rc.d`/`policy-rc.d`, `/usr/bin/ze init --automatic`, and atomic JSON state file `/var/lib/ze-package/transaction.json` | Yes |
 
 ### Changed-Wire Census
 
@@ -272,11 +273,11 @@ Hosted APT/DNF repositories, GitHub Apps, online signing subkeys, isolated VPS p
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | `cmd/ze/hub/main_system.go` (`startBackend`) already retains `packageManagedBackend` when `cfg.URL` is empty | Direct read of `cmd/ze/hub/main_system.go` | Hub would clear `ActiveBackend` on packaged installs with no update URL | Unit + `.ci` functional test (`doctor-update-package-managed.ci`) | unvalidated |
-| A-2 | Vendored `github.com/google/rpmpack@v0.7.1` supports `AddPrein`, `RPMMetaData.Requires`, and `rpmpack.LicenceFile` | Direct read of `vendor/github.com/google/rpmpack/rpm.go` and `file_types.go` | Need custom RPM header tag handling | Confirmed from source on 2026-12-06; live `rpm -qp --scripts --requires --licensefiles` runs in Phase 4/5 | confirmed |
-| A-3 | Zero `ze` root commands are OS-specific, so running host-native tagged `ze completion bash\|zsh\|fish` (built from `srcDir` with `feature-gates.txt`) produces byte-identical completion files across Darwin and Linux builders | Grep of `MustRegisterRootHandler`/`RegisterRoot` across `*_linux.go` returned zero hits on 2026-12-06 | Would need OS-neutral completion snapshot | Reproducibility test comparing Darwin/arm64 and Linux/x86_64 builds in Phase 4/5 | unvalidated |
-| A-4 | Booted KVM VMs for Debian 12, Ubuntu 24.04, Rocky 9, and Fedora can run on Linux host `claude` via QEMU/KVM | `ai/owner/machines.md` + prior Alpine KVM VM proof on `claude` | Fix image fetch/boot setup on `claude` before closing | Live booted VM suite execution on `claude` | unvalidated |
-| A-5 | Direct local package upgrade commands (`sudo apt install ./ze_<version>_<arch>.deb`, `sudo dnf install ./ze-<version>-1.<arch>.rpm`) stay in `backend_package.go` until post-release repositories exist | Owner decision 2026-12-06 (`C-2(a)`) | Would have to change `backend_package.go` strings | Confirmed by owner on 2026-12-06 | confirmed |
+| A-1 | `cmd/ze/hub/main_system.go` (`startBackend`) already retains `packageManagedBackend` when `cfg.URL` is empty | Direct read of `cmd/ze/hub/main_system.go` | Hub would clear `ActiveBackend` on packaged installs with no update URL | `TestDoctorUpdatePackageManagedWiring` and `test/install/doctor-update-package-managed.ci` plus booted 4-distro VM `ze doctor --json` runs | confirmed |
+| A-2 | Vendored `github.com/google/rpmpack@v0.7.1` supports `AddPrein`, `RPMMetaData.Requires`, and `rpmpack.LicenceFile` | Direct read of `vendor/github.com/google/rpmpack/rpm.go` and `file_types.go` | Need custom RPM header tag handling | Confirmed from source (`de79874bf6`), `TestDebAndRPMPayloadAndScriptsComplete`, and live `rpm -qp --scripts -l -L` on Rocky Linux 9.9 and Fedora 41 VMs | confirmed |
+| A-3 | Zero `ze` root commands are OS-specific, so running host-native tagged `ze completion bash\|zsh\|fish` (built from `srcDir` with `feature-gates.txt`) produces byte-identical completion files across Darwin and Linux builders | Grep of `MustRegisterRootHandler`/`RegisterRoot` across `*_linux.go` returned zero hits on 2026-12-06 | Would need OS-neutral completion snapshot | `TestGeneratePackageCompletionsCleanEnvAndLEGuard`, `TestBuildReusesOrCompilesHostBinaryForCompletions`, and two full `linux/amd64` release rebuilds at `790264d3bd` producing byte-identical `.deb` (`ece34067...`) and `.rpm` (`9a537fd0...`) | confirmed |
+| A-4 | Booted KVM VMs for Debian 12, Ubuntu 24.04, Rocky 9, and Fedora can run on Linux host `claude` via QEMU/KVM | `ai/owner/machines.md` + prior Alpine KVM VM proof on `claude` | Fix image fetch/boot setup on `claude` before closing | Live booted KVM VM runs on `claude` at `790264d3bd` passed checks A–I on Debian 12, Ubuntu 24.04.5, Rocky Linux 9.9, and Fedora 41 | confirmed |
+| A-5 | Direct local package upgrade commands (`sudo apt install ./ze_<version>_<arch>.deb`, `sudo dnf install ./ze-<version>-1.<arch>.rpm`) stay in `backend_package.go` until post-release repositories exist | Owner decision 2026-12-06 (`C-2(a)`) | Would have to change `backend_package.go` strings | Confirmed by owner on 2026-12-06 and verified in `test/install/doctor-update-package-managed.ci` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -331,16 +332,18 @@ Hosted APT/DNF repositories, GitHub Apps, online signing subkeys, isolated VPS p
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestInitAutomaticWiring` | `ze init --automatic` registered flag, `admin` / `127.0.0.1:2222` loopback bootstrap, `config.ReadConfig` validation, and zero plaintext secret written | |
-| `TestInitAutomaticIdempotentAndSafety` | Byte-identical re-run on valid state; rejection without mutation on conflicting flags, symlink, non-regular file, bad mode, corrupt config/zefs, short entropy (<32 bytes) | |
-| `TestDoctorServiceEffectiveUnitWiring` | Single bounded 12-property `systemctl show` call resolves vendor unit + ordered drop-ins through `parseServiceUnit`; preserves all 6 stop/restart + unit-directive checks and masked-unit handling | |
-| `TestDoctorServiceQueryFailures` | Non-zero exit, 2 s timeout, and >64 KiB stdout cap emit registered `doctor-service-query` with fix; existing `ze.test.doctor.service-unit` and `ze.test.doctor.service-stop` seams remain green | |
-| `TestDoctorUpdatePackageManagedWiring` | `system/update-check/auto-apply` on `package-managed` emits registered `doctor-update-package-managed` warning; non-auto-apply and non-package installs stay clean | |
-| `TestWriteBinarySBOMDeterministic` | `appliance.WriteBinarySBOM` with fixed `createdAt` produces byte-identical SPDX 2.3 JSON with Go module packages and binary SHA-256 | |
-| `TestBuildEmitsSBOMAndClosedEnvelope` | `Rebuild` / `Build` emits `ze_<tag>_linux_<goarch>.spdx.json`, `release-manifest.json`, `SHA256SUMS`, byte-reproducible across two runs | |
-| `TestVerifyReleaseEnvelopeNegatives` | `VerifyReleaseEnvelope` rejects missing, extra, unsafe-path, self-referencing, and digest-mismatched payload or envelope files | |
-| `TestDebAndRPMPayloadAndScriptsComplete` | `.deb` and `.rpm` contain exact declared paths/modes/deps/license/preset/completions/sysusers/tmpfiles, zero VPP/repo/config files, zero `le` completion verbs, byte-identical across builds | |
-| `TestMaintainerScriptsPOSIXAndTransactions` | `sh -n` / `dash -n` clean; transaction state machine handles fresh, upgrade, downgrade, mask, policy-rc.d, preset denial, non-PID1, abort/unwind, retry, remove/erase, and DEB purge | |
+| `TestInitAutomaticWiring` | `ze init --automatic` registered flag, `admin` / `127.0.0.1:2222` loopback bootstrap, `config.ReadConfig` validation, and zero plaintext secret written | PASS |
+| `TestInitAutomaticIdempotentAndSafety` | Byte-identical re-run on valid state; rejection without mutation on conflicting flags, symlink, non-regular file, bad mode, corrupt config/zefs, short entropy (<32 bytes) | PASS |
+| `TestDoctorServiceEffectiveUnitWiring` | Single bounded 12-property `systemctl show` call resolves vendor unit + ordered drop-ins through `parseServiceUnitInto`; preserves all 6 stop/restart + unit-directive checks and masked-unit handling | PASS |
+| `TestDoctorServiceQueryFailures` | Non-zero exit, 2 s timeout, and >64 KiB stdout cap emit registered `doctor-service-query` with fix; existing `ze.test.doctor.service-unit` and `ze.test.doctor.service-stop` seams remain green | PASS |
+| `TestDoctorUpdatePackageManagedWiring` | `system/update-check/auto-apply` on `package-managed` emits registered `doctor-update-package-managed` warning; non-auto-apply and non-package installs stay clean | PASS |
+| `TestReadStoredActiveConfigAsRootDropsToZeAndRestores` | Root `ze kernel module load` drops effective credentials to `ze:ze` for verified `0700 ze:ze` `/etc/ze/database`, reads via `storage.OpenReadOnly`, and restores root | PASS |
+| `TestReadStoredActiveConfigRefusesForeignOwnerOrLooseMode` | Root `ze kernel module load` refuses foreign-owned or permissive `/etc/ze/database` without credential drop | PASS |
+| `TestWriteBinarySBOMDeterministic` | `appliance.WriteBinarySBOM` with fixed `createdAt` produces byte-identical SPDX 2.3 JSON with Go module packages and binary SHA-256 | PASS |
+| `TestBuildEmitsSBOMAndClosedEnvelope` | `Rebuild` / `Build` emits `ze_<tag>_linux_<goarch>.spdx.json`, `release-manifest.json`, `SHA256SUMS`, byte-reproducible across two runs | PASS |
+| `TestVerifyReleaseEnvelopeNegatives` | `VerifyReleaseEnvelope` rejects missing, extra, unsafe-path, self-referencing, and digest-mismatched payload or envelope files | PASS |
+| `TestDebAndRPMPayloadAndScriptsComplete` | `.deb` and `.rpm` contain exact declared paths/modes/deps/license/preset/completions/sysusers/tmpfiles, zero VPP/repo/config files, zero `le` completion verbs, byte-identical across builds | PASS |
+| `TestMaintainerScriptsPOSIXAndTransactions` | `sh -n` / `dash -n` clean; transaction state machine handles fresh, upgrade, downgrade, mask, policy-rc.d, preset denial, non-PID1, abort/unwind, retry, remove/erase, and DEB purge | PASS |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -353,10 +356,10 @@ Hosted APT/DNF repositories, GitHub Apps, online signing subkeys, isolated VPS p
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `init-automatic` | `test/install/init-automatic.ci` (drafted in `test/draft/install/`) | Fresh `ze init --automatic`, idempotent re-run, flag conflict rejection, and symlink/corrupt safety rejection | |
-| `init-automatic-help` | `test/ui/init-automatic-help.ci` (drafted in `test/draft/ui/`) | `ze init --help` documents `--automatic` and `update system firmware` / `show system update` help states package-manager ownership | |
-| `doctor-service-effective-unit` | `test/install/doctor-service-effective-unit.ci` (drafted in `test/draft/install/`) | `ze doctor --json` evaluates effective vendor unit + drop-ins, reports `doctor-service-query` on bounded query failure, and `ze show diagnostic doctor-service-query` explains it | |
-| `doctor-update-package-managed` | `test/install/doctor-update-package-managed.ci` (drafted in `test/draft/install/`) | `ze doctor --json` emits `doctor-update-package-managed` when `system { update-check { auto-apply true; } }` is set on a package-managed install and `ze show diagnostic doctor-update-package-managed` explains it | |
+| `init-automatic` | `test/install/init-automatic.ci` | Fresh `ze init --automatic`, idempotent re-run, flag conflict rejection, and symlink/corrupt safety rejection | PASS (macOS + Linux) |
+| `init-automatic-help` | `test/ui/init-automatic-help.ci` | `ze init --help` documents `--automatic` and `update system firmware` / `show system update` help states package-manager ownership | PASS (macOS + Linux) |
+| `doctor-service-effective-unit` | `test/install/doctor-service-effective-unit.ci` | `ze doctor --json` evaluates effective vendor unit + drop-ins, reports `doctor-service-query` on bounded query failure, and `ze show diagnostic doctor-service-query` explains it | PASS (macOS + Linux) |
+| `doctor-update-package-managed` | `test/install/doctor-update-package-managed.ci` | `ze doctor --json` emits `doctor-update-package-managed` when `system { update-check { auto-apply true; } }` is set on a package-managed install and `ze show diagnostic doctor-update-package-managed` explains it | PASS (macOS + Linux) |
 
 ### Interop Tests (Scope: protocol)
 N-A: Scope is `plugin` (package lifecycle, doctor checks, and release tooling); no BGP/IGP/network protocol wire behavior changes.
@@ -574,3 +577,207 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/delivery/spec-release-package-lifecycle.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Noninteractive package bootstrap (`internal/plugins/init`, commits `de79874bf6`, `c7671e28d6`)**: Registered `--automatic` in `register.go` (`MustRegisterRootHandler`, `RegisterCommandFlags`) and `main.go` (`Run`), and implemented `automatic.go` (`runAutomaticCommand`, `checkAutomaticArgs`, `runAutomatic`, `inspectAutomaticTarget`, `validateExistingAutomaticDir`, `bootstrapAutomaticDir`, `generateAutomaticPasswordHash`, `buildAutomaticConfig`, `populateAutomaticStore`, `enforceAutomaticPermissions`, `cleanupAutomaticPartial`). Generates an exact 32-byte CSPRNG `admin` password hashed with bcrypt (zero plaintext persistence), validates loopback-only `127.0.0.1:2222` config through `config.ReadConfig`, atomically populates `/etc/ze/database` (`0700`/`0600`), verifies existing safe state byte-identically (supporting both invoking UID and `ze` service owner when invoked as root), and refuses conflicting flags, symlinks, non-regular files, loose permissions, corrupt frames, and stray files without mutation.
+- **Bounded 12-property systemd effective-unit doctor (`internal/plugins/systemd`, commit `de79874bf6`)**: Upgraded `doctor.go` (`checkServiceInstall`, `checkEffectiveServiceUnit`, `systemctlShowUnit`, `runBoundedCommand`, `parseServiceShowProperties`, `parseServiceUnitInto`, `checkLocalBinaryShadow`) to issue one bounded 12-property `systemctl show` call (2 s timeout, 64 KiB cap), merge `FragmentPath` and ordered `DropInPaths`, preserve all 6 stop/restart and unit-directive checks plus offline `ze.test.doctor.service-unit` / `ze.test.doctor.service-stop` seams and new `ze.test.doctor.service-query` seam, honor `LoadState=masked`, warn on `/usr/local/bin/ze` shadow, and register `doctor-service-query` in `register_doctor_codes.go` and `serviceDoctorCheck().Codes`. Updated `ai/allowed-system-commands.md` with Thomas's `C-4 (a)` authorization.
+- **Package-managed `auto-apply` diagnostic & YANG help (`internal/component/config/system`, `internal/plugins/update-cmd/yang`, commit `de79874bf6`)**: Extended `checkUpdateBackendConfig` (`internal/component/config/system/doctor.go`) and `register_doctor_codes.go` (`codeUpdatePackageManaged`) to emit `doctor-update-package-managed` warning with `Fix: delete system update-check auto-apply` while preserving direct local package upgrade commands (`backend_package.go`), and updated `ze-update-firmware-cmd.yang` and `ze-update-show-cmd.yang` help descriptions.
+- **Root-to-`ze` effective credential drop for `ze kernel module load` (`internal/component/kernelcap/loader`, commit `790264d3bd`)**: Added `store_read_linux.go` (`readStoredActiveConfig`, `readStoredActiveConfigWithHooks`, `databaseOwnedByService`, `lookupServiceIdentity`, `statStoreDatabase`, `dropEffectiveToService`, `restoreEffectiveRoot`) and `store_read_other.go` so `ExecStartPre=+/usr/bin/ze kernel module load` running as UID 0 verifies `0700 ze:ze` `/etc/ze/database`, drops effective UID/GID/groups to `ze:ze`, reads via unchanged `storage.OpenReadOnly`, and restores root before `modprobe`.
+- **Deterministic SPDX 2.3 binary SBOM & closed release envelope (`internal/appliance`, `internal/le/build/release`, commit `de79874bf6`)**: Exported pure-Go `WriteBinarySBOM(binaryPath, outPath, version, createdAt)` from `internal/appliance/sbom.go` (using explicit `meta.CommitTime`), wired per-Linux-target `ze_<tag>_linux_<goarch>.spdx.json` in `internal/le/build/release/build.go`, added `WriteReleaseManifest` + `VerifyReleaseEnvelope` (`envelope.go`), `WriteSHA256SUMS` (`checksums.go`), `SignDetachedASCII` (`sign.go`), and updated `isSignatureOrMetaFile` (`compare.go`).
+- **Full DEB/RPM payload, tagged `ze` completions, and crash-safe POSIX maintainer scripts (`internal/le/build/release`, commits `de79874bf6`, `e7b15d83d1`, `c7671e28d6`)**: Added `completions.go` (`GeneratePackageCompletions`, `ValidatePackageCompletions` running host-native tagged `ze completion bash|zsh|fish` with zero `le` roots), extended `packages.go` with `Depends`/`Requires`, `sysusers.d`, `tmpfiles.d`, RPM `50-ze.preset`, RPM `%license`, distro vendor bash/zsh/fish completions, and upgraded embedded POSIX `/bin/sh` scripts (`scripts/preinstall.sh`, `scripts/postinstall.sh`, `scripts/preremove.sh`, `scripts/postremove.sh`) tracking atomic `/var/lib/ze-package/transaction.json` (`0600 root:root`, `schema=1`).
+- **Promoted functional tests (`test/install/`, `test/ui/`, commit `de79874bf6`)**: Added `test/install/init-automatic.ci`, `test/install/doctor-service-effective-unit.ci`, `test/install/doctor-update-package-managed.ci`, and `test/ui/init-automatic-help.ci`.
+
+### Bugs Found/Fixed
+- **Sandbox test PATH leak on Linux (`e7b15d83d1`)**: `internal/le/build/release/scripts_test.go` included host `/bin:/usr/bin` in `PATH`, allowing removed mock binaries (`systemd-sysusers`, `systemd-tmpfiles`, `systemctl`, `setpriv`) to fall through to real Linux host binaries; fixed with `populateHostPOSIXBinDir` exposing only standard POSIX utilities, verified in `TestMaintainerScriptsPOSIXAndTransactions`.
+- **Minimal container privilege drop & root-owned store check (`c7671e28d6`)**: Added `chroot --userspec` fallback in `internal/le/build/release/scripts/postinstall.sh` (`run_ze_init_automatic`) and root+`ze` UID allowance in `internal/plugins/init/automatic.go` (`checkUnixOwner`, `lookupZeServiceUID`) when root verifies a `ze`-owned store, verified in `TestInitAutomaticIdempotentAndSafety` and `TestMaintainerScriptsPOSIXAndTransactions`.
+- **Root `ExecStartPre=+` vs `0700 ze:ze` `/etc/ze/database` (`790264d3bd`)**: Caught during live booted Debian 12 KVM VM verification when `ExecStartPre=+/usr/bin/ze kernel module load` failed `storage.OpenReadOnly` (`st.Uid != os.Geteuid()`); fixed in `internal/component/kernelcap/loader/store_read_linux.go` (`readStoredActiveConfig`) without weakening `storage.OpenReadOnly`, covered by `TestReadStoredActiveConfigAsRootDropsToZeAndRestores`, `TestReadStoredActiveConfigRefusesForeignOwnerOrLooseMode`, and all 4 booted KVM VMs.
+- **Closure review catches (this commit)**: Added justified UID parse entry for `internal/plugins/init/automatic.go` (`lookupZeServiceUID`) to `internal/le/repo/numberparse-allowlist.txt` (clearing `./le repo check`); fixed stale source anchor symbol `validateExistingAutomaticStore` to `validateExistingAutomaticDir` in `docs/guide/command-reference.md`, `docs/guide/ze-install.md`, and `features/installation.md` (clearing `./le doc check all` anchor check); refined `docs/architecture/cli/plugin-modes.md` `parseServiceUnitInto` description and anchor; updated spec `## Design documents` verbatim spans and widened `## Subsystems changed` + `AC-8` for `internal/component/kernelcap/loader`.
+
+### Documentation Updates
+- `ai/allowed-system-commands.md`: expanded `systemctl` row for `internal/plugins/systemd/doctor.go` (`systemctlShowUnit`) and replaced spec path with bare stem `spec-release-package-lifecycle`.
+- `docs/architecture/appliance/release-build.md`: documented pure-Go SPDX 2.3 binary SBOMs (`appliance.WriteBinarySBOM`), `completions.go` (`GeneratePackageCompletions`), full DEB/RPM payload and maintainer scripts (`scripts.go`), closed envelope (`envelope.go`, `checksums.go`, `sign.go`), `doctor-update-package-managed`, and marked all 7 Facts rows verified with 4-distro booted KVM VM evidence.
+- `docs/architecture/cli/plugin-modes.md`: documented bounded 12-property `systemctl show` effective-unit doctor check (`checkServiceInstall`, `systemctlShowUnit`, `parseServiceUnitInto`, `codeDoctorServiceQuery`).
+- `docs/architecture/config/system-update.md`: documented `doctor-update-package-managed` in `checkUpdateBackendConfig` (`codeUpdatePackageManaged`).
+- `docs/architecture/doctor-and-health-checks.md`: documented `readStoredActiveConfig` (`dropEffectiveToService`, `restoreEffectiveRoot`) in `internal/component/kernelcap/loader/store_read_linux.go` and added `update-backend-config` (`doctor-update-package-managed`) row to the system doctor table.
+- `docs/architecture/appliance/build-artifacts.md` (via `hunks`): documented `WriteBinarySBOM` deterministic per-binary SPDX 2.3 SBOM generation (`internal/appliance/sbom.go`).
+- `docs/contributing/releasing.md`: updated release build outputs for pure-Go `.deb`/`.rpm` packages, binary SPDX SBOMs, `completions.go`, `scripts.go`, `release-manifest.json`, `SHA256SUMS`, and `VerifyReleaseEnvelope`.
+- `docs/guide/command-reference.md` (via `hunks`): documented `ze init --automatic` usage, flag table entry, and source anchor (`internal/plugins/init/automatic.go -- runAutomatic, validateExistingAutomaticDir`).
+- `docs/guide/ze-install.md` (via `hunks`): added `## Linux Packages (.deb and .rpm)` operator guide with GPG/SHA256SUMS verification, `apt`/`dnf` install, `ze doctor`, upgrade/downgrade/mask/drop-in/remove/purge behavior, and source anchors.
+- `features/installation.md` and `features/system-readiness.md`: added promoted `.ci` real-path tests, updated `Doc review` and descriptions with source anchors.
+- `plan/release/delivery/spec-release-distribution.md`: cleared closed spec path citations to bare stem `spec-release-package-lifecycle`.
+- `website/changes/fragments/release-package-lifecycle.md`: added operator-facing news fragment (`topic: Installer`, `feature: installation`).
+- `./le doc check all`: zero source anchor or link errors in any file touched by this spec (the only remaining failures in the shared tree are unrelated concurrent-session items: `docs/guide/dataplane-features.md`, `cmd/ze/help_command.go`, and `handleBgpPeerDetail` in BGP peer docs).
+
+### Deviations from Plan
+- Added root-to-`ze` effective credential drop in `internal/component/kernelcap/loader/store_read_linux.go` (`790264d3bd`) to satisfy AC-7's live `ExecStartPre=+/usr/bin/ze kernel module load` requirement after booted Debian 12 KVM VM testing exposed `storage.OpenReadOnly` refusing UID 0 against `0700 ze:ze` `/etc/ze/database`; Thomas's approved design text (`512f0762b610`) was left intact and the VM fix is recorded here and in the Audit and Pre-Commit Verification tables.
+- Added `internal/le/repo/numberparse-allowlist.txt` entry for `internal/plugins/init/automatic.go` (`lookupZeServiceUID`) after `./le repo check` flagged the Unix UID `strconv.ParseUint(..., 10, 32)` parse.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `internal/le/build/release/scripts_test.go` passed `/bin:/usr/bin` in sandbox `PATH` | On Linux hosts with real systemd binaries installed, removing mock stubs fell through to host `systemctl`/`systemd-sysusers` | Linux `claude` unit test run | Isolated sandbox `PATH` via `populateHostPOSIXBinDir` in commit `e7b15d83d1` |
+| approach | Packaged `ExecStartPre=+/usr/bin/ze kernel module load` ran as UID 0 directly into `storage.OpenReadOnly` | `storage.OpenReadOnly` intentionally requires `st.Uid == os.Geteuid()` even for root, so root pre-step failed against `0700 ze:ze` `/etc/ze/database` | Booted Debian 12 KVM VM verification | Added verified root-to-`ze` effective credential drop in `internal/component/kernelcap/loader/store_read_linux.go` (`790264d3bd`) |
+| escalation | Uncommitted doc edits wrote `validateExistingAutomaticStore` in 3 source anchors and omitted `internal/plugins/init/automatic.go` from `numberparse-allowlist.txt` | The declared symbol in `internal/plugins/init/automatic.go` is `validateExistingAutomaticDir`, and `lookupZeServiceUID` uses 32-bit `ParseUint` | Closure review (`./le doc check all` and `./le repo check`) | Fixed all 3 source anchors (plus hunk patches) and added allowlist line in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Noninteractive package bootstrap (`ze init --automatic`) | Done | `internal/plugins/init/automatic.go` (`runAutomatic`, `bootstrapAutomaticDir`, `validateExistingAutomaticDir`), `register.go`, `main.go` | Verified by unit tests + `test/install/init-automatic.ci` + 4 booted KVM VMs |
+| 2. Effective-unit service doctor & package-managed update diagnostics | Done | `internal/plugins/systemd/doctor.go` (`checkEffectiveServiceUnit`, `systemctlShowUnit`), `register_doctor_codes.go`, `internal/component/config/system/doctor.go` (`checkUpdateBackendConfig`), `internal/plugins/update-cmd/yang/` | Verified by unit tests + `doctor-service-effective-unit.ci` + `doctor-update-package-managed.ci` + `init-automatic-help.ci` + 4 booted KVM VMs |
+| 3. Deterministic SPDX 2.3 binary SBOM & closed direct-release envelope | Done | `internal/appliance/sbom.go` (`WriteBinarySBOM`), `internal/le/build/release/envelope.go` (`WriteReleaseManifest`, `VerifyReleaseEnvelope`), `checksums.go` (`WriteSHA256SUMS`), `build.go` | Verified by unit tests + 100% byte-identical double `linux/amd64` rebuild at `790264d3bd` |
+| 4. Full DEB/RPM payload & crash-safe package transaction lifecycle | Done | `internal/le/build/release/packages.go`, `completions.go`, `scripts.go`, `scripts/{preinstall,postinstall,preremove,postremove}.sh` | Verified by `TestDebAndRPMPayloadAndScriptsComplete`, `TestMaintainerScriptsPOSIXAndTransactions`, `sh -n`/`dash -n`, 4 containers, and 4 booted KVM VMs |
+| 5. Multi-distro container & booted KVM VM lifecycle verification + docs | Done | Booted Debian 12, Ubuntu 24.04.5, Rocky Linux 9.9, Fedora 41 VMs + `internal/component/kernelcap/loader/store_read_linux.go` + updated docs | All checks A–I passed on all 4 distros at `790264d3bd` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestInitAutomaticWiring`, `test/install/init-automatic.ci`, booted 4-distro VMs | 32-byte CSPRNG bcrypt credential, loopback `127.0.0.1:2222`, `config.ReadConfig`, `0700`/`0600` |
+| AC-2 | Done | `TestInitAutomaticIdempotentAndSafety`, `test/install/init-automatic.ci` | Byte-identical re-run; non-mutating refusal on conflicts, symlinks, bad mode/owner, corrupt zefs, short entropy |
+| AC-3 | Done | `TestDoctorServiceEffectiveUnitWiring`, `TestDoctorServiceQueryFailures`, `test/install/doctor-service-effective-unit.ci`, booted 4-distro VMs | Bounded 12-property 2 s / 64 KiB `systemctl show`, drop-in merge, `doctor-service-query`, masked handling, shadow warning |
+| AC-4 | Done | `TestDoctorUpdatePackageManagedWiring`, `test/install/doctor-update-package-managed.ci`, `test/ui/init-automatic-help.ci` | `doctor-update-package-managed` warning, `ze show diagnostic`, direct local `apt`/`dnf`/`brew` commands preserved, YANG help updated |
+| AC-5 | Done | `TestWriteBinarySBOMDeterministic`, `TestBuildEmitsSBOMAndClosedEnvelope`, `TestVerifyReleaseEnvelopeNegatives`, double `linux/amd64` rebuild at `790264d3bd` | All 10 artifacts byte-identical across `dist-v1a` and `dist-v1b`; `VerifyReleaseEnvelope` and `sha256sum -c SHA256SUMS` pass |
+| AC-6 | Done | `TestDebAndRPMPayloadAndScriptsComplete`, `TestGeneratePackageCompletionsCleanEnvAndLEGuard`, `TestBuildReusesOrCompilesHostBinaryForCompletions`, live `dpkg -c`/`rpm -ql` | Exact paths/modes, `Depends`/`Requires`, `sysusers.d`, `tmpfiles.d`, `50-ze.preset`, `%license`, completions with zero `le` roots, zero VPP/repo/config files |
+| AC-7 (incl. VM `ExecStartPre=+` fix) | Done | `TestMaintainerScriptsPOSIXAndTransactions`, `TestReadStoredActiveConfigAsRootDropsToZeAndRestores`, `TestReadStoredActiveConfigRefusesForeignOwnerOrLooseMode`, 4 non-PID1 containers (`debian:12`, `ubuntu:24.04`, `rockylinux:9`, `fedora:41`), 4 booted KVM VMs (Debian 12, Ubuntu 24.04.5, Rocky 9.9, Fedora 41) | Fresh install, `ze.service` start (with root-to-`ze` store read in `store_read_linux.go` `790264d3bd`), `ze doctor --json` `ready: true`, `127.0.0.1:2222`, active upgrade, stopped downgrade, mask/drop-in/preset/policy-rc.d, retry, remove/erase, DEB purge |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestInitAutomaticWiring` | Done | `internal/plugins/init/automatic_test.go` | PASS (macOS + Linux `-race`) |
+| `TestInitAutomaticIdempotentAndSafety` | Done | `internal/plugins/init/automatic_test.go` | PASS (macOS + Linux `-race`) |
+| `TestDoctorServiceEffectiveUnitWiring` | Done | `internal/plugins/systemd/doctor_effective_test.go` | PASS (macOS + Linux `-race`) |
+| `TestDoctorServiceQueryFailures` | Done | `internal/plugins/systemd/doctor_effective_test.go` | PASS (macOS + Linux `-race`) |
+| `TestDoctorUpdatePackageManagedWiring` | Done | `internal/component/config/system/doctor_test.go` | PASS (macOS + Linux `-race`) |
+| `TestReadStoredActiveConfigAsRootDropsToZeAndRestores` | Done | `internal/component/kernelcap/loader/store_read_linux_test.go` | PASS (Linux `-race`) |
+| `TestReadStoredActiveConfigRefusesForeignOwnerOrLooseMode` | Done | `internal/component/kernelcap/loader/store_read_linux_test.go` | PASS (Linux `-race`) |
+| `TestWriteBinarySBOMDeterministic` | Done | `internal/appliance/sbom_binary_test.go` | PASS (macOS + Linux `-race`) |
+| `TestBuildEmitsSBOMAndClosedEnvelope` | Done | `internal/le/build/release/build_test.go` | PASS (macOS + Linux `-race`) |
+| `TestVerifyReleaseEnvelopeNegatives` | Done | `internal/le/build/release/envelope_test.go` | PASS (macOS + Linux `-race`) |
+| `TestDebAndRPMPayloadAndScriptsComplete` | Done | `internal/le/build/release/packages_test.go` | PASS (macOS + Linux `-race`) |
+| `TestMaintainerScriptsPOSIXAndTransactions` | Done | `internal/le/build/release/scripts_test.go` | PASS (macOS + Linux `-race`) |
+| `test/install/init-automatic.ci` | Done | `test/install/init-automatic.ci` | PASS (macOS + Linux) |
+| `test/ui/init-automatic-help.ci` | Done | `test/ui/init-automatic-help.ci` | PASS (macOS + Linux) |
+| `test/install/doctor-service-effective-unit.ci` | Done | `test/install/doctor-service-effective-unit.ci` | PASS (macOS + Linux) |
+| `test/install/doctor-update-package-managed.ci` | Done | `test/install/doctor-update-package-managed.ci` | PASS (macOS + Linux) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/init/{automatic.go,automatic_test.go,main.go,register.go}` | Done | Landed in `de79874bf6`, `c7671e28d6` |
+| `internal/plugins/systemd/{doctor.go,doctor_effective_test.go,doctor_test.go,register_doctor_codes.go}` | Done | Landed in `de79874bf6` |
+| `internal/component/config/system/{doctor.go,doctor_test.go,register_doctor_codes.go}` | Done | Landed in `de79874bf6` |
+| `internal/component/kernelcap/loader/{cmd_kernel_module.go,store_read_linux.go,store_read_other.go,store_read_linux_test.go}` | Done | Landed in `790264d3bd` (widened scope for VM defect) |
+| `internal/plugins/update-cmd/yang/{ze-update-firmware-cmd.yang,ze-update-show-cmd.yang}` | Done | Landed in `de79874bf6` |
+| `internal/appliance/{sbom.go,sbom_binary_test.go}` | Done | Landed in `de79874bf6` |
+| `internal/le/build/release/{build,checksums,compare,completions,envelope,packages,scripts,sign}.go` + tests + `scripts/{preinstall,postinstall,preremove,postremove}.sh` | Done | Landed in `de79874bf6`, `e7b15d83d1`, `c7671e28d6` |
+| `test/install/{init-automatic,doctor-service-effective-unit,doctor-update-package-managed}.ci`, `test/ui/init-automatic-help.ci` | Done | Landed in `de79874bf6` |
+| `internal/le/repo/numberparse-allowlist.txt`, docs, features, news fragment, spec citer cleanup | Done | Carried in Commit A |
+
+### Audit Summary
+- **Total items:** 28 (5 Task requirements, 7 ACs, 16 TDD unit/functional tests)
+- **Done:** 28
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (widened scope for `internal/component/kernelcap/loader` `AC-8` and `internal/le/repo/numberparse-allowlist.txt`, recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 1. Noninteractive package bootstrap (`ze init --automatic`) | Functional `.ci` + unit + booted KVM VMs | `test/install/init-automatic.ci` (PASS on macOS + Linux), `TestInitAutomaticWiring`, `TestInitAutomaticIdempotentAndSafety`, and live `/usr/bin/ze init --automatic` fresh install + byte-identical upgrade preservation on Debian 12, Ubuntu 24.04.5, Rocky Linux 9.9, and Fedora 41 KVM VMs |
+| 2. Effective-unit service doctor & package-managed update diagnostics | Functional `.ci` + unit + booted KVM VMs | `test/install/doctor-service-effective-unit.ci`, `test/install/doctor-update-package-managed.ci`, `test/ui/init-automatic-help.ci` (all PASS on macOS + Linux), `TestDoctorServiceEffectiveUnitWiring`, `TestDoctorServiceQueryFailures`, `TestDoctorUpdatePackageManagedWiring`, and live `ze doctor --json` reporting `ready: true` across all 4 booted KVM VMs (including Fedora 41 multi-dropin override) |
+| 3. Deterministic SPDX 2.3 binary SBOM & closed direct-release envelope | Reproducibility rebuild + negative unit tests | `TestWriteBinarySBOMDeterministic`, `TestBuildEmitsSBOMAndClosedEnvelope`, `TestVerifyReleaseEnvelopeNegatives`, plus double `linux/amd64` release rebuild at `790264d3bd` (`dist-v1a` vs `dist-v1b`, empty `diff -u`): all 10 artifacts byte-identical (`ze_26.12.06_linux_amd64.spdx.json` = `d4da4b5ad63a8f2877bb663f9a0e2be4628a3f33789c4eade9d2bb6819500f12`, `release-manifest.json` = `558d1b0e444e86fbf1f4a772b87e7e19ea2c0bb5d8ed3fcf26aaf90d95ac389b`, `SHA256SUMS` = `b62f0f8c545be1d24fcdd2e51a254a7d261684fdca4fda83c8ef715c9418fed6`), `VerifyReleaseEnvelope` and `sha256sum -c SHA256SUMS` PASS |
+| 4. Full DEB/RPM payload & crash-safe package transaction lifecycle | Package inspection + POSIX script harness + container matrix | `TestDebAndRPMPayloadAndScriptsComplete`, `TestMaintainerScriptsPOSIXAndTransactions` (`sh -n`/`dash -n` exit 0), double rebuild byte-identical `ze_26.12.06_amd64.deb` (`ece3406777f2801b0c8fe1cfe1405fd82076f7167bfcf3a3d1daf17c98cd0de2`) and `ze-26.12.06-1.x86_64.rpm` (`9a537fd00414cf757a7bcfa8849f461b8804e4c6fd8745dad45382ed1a53eb0b`), plus 4 non-PID1 containers (`debian:12`, `ubuntu:24.04`, `rockylinux:9`, `fedora:41`) passing all 7 checks |
+| 5. Multi-distro booted KVM VM lifecycle verification & docs | Live booted KVM VM matrix + doc checks | At `790264d3bd`, all checks A–I passed on booted KVM VMs: Debian 12 (kernel `6.1.0-57-cloud-amd64`, systemd 252), Ubuntu 24.04.5 LTS (kernel `6.8.0-147-generic`, systemd 255), Rocky Linux 9.9 (kernel `5.14.0-741.22.1.el9_9.x86_64`, systemd 252, SELinux active, preset deny verified), Fedora 41 (kernel `6.11.4-301.fc41.x86_64`, systemd 256, multi-dropin verified); live `ExecStartPre=+/usr/bin/ze kernel module load` OK, `ready: true`, `127.0.0.1:2222`; `./le spec citation` exits 0 and Thomas's approved design digest (`512f0762b610`) stays intact |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Hosted APT/DNF repositories, GitHub Apps, online signing subkeys, isolated VPS publisher, and nightly channels | Explicitly deferred post-release by Thomas on 2026-12-06 (`C-1(b)`, `C-2(a)`) | `plan/post-release/features/spec-release-repositories-and-nightlies.md` |
+| Release-evidence-gate integration, GitHub release workflow checks, direct-release retention/runbooks, and first public activation | Remaining parent-spec obligations blocked on `spec-release-evidence-gate.md` and `spec-release-audit-0-umbrella.md` (`C-3(a)`) | `plan/release/delivery/spec-release-distribution.md` |
+| VPP runtime files (`/usr/lib/ze/<release>/vpp/`) inside Linux packages | VPP is post-release (`ai/META-DECISIONS.md`) and excluded from first-release packages | `plan/post-release/features/spec-vpp-embedded-runtime.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/release-package-lifecycle-734285aa-e119-47e0-ba37-595f17086854.md` |
+| `./le spec review check` | clean |
+| Rounds | 1 |
+| Reviewer lenses used | wiring+logic+completeness (`/ze-review-spec`), security+edge-cases+file-publication, design-documents lens (58 decision rows), Go style 7-question pass (`docs/contributing/ze-go-style.md`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | ISSUE | `./le repo check` flagged `internal/plugins/init/automatic.go` (`lookupZeServiceUID` 32-bit `strconv.ParseUint` for Unix UID) missing from allowlist | `internal/le/repo/numberparse-allowlist.txt` | Added justified `1 internal/plugins/init/automatic.go` entry; verified `./le repo check` reports 0 hits for `automatic.go` |
+| 2 | ISSUE | Source anchor named undeclared symbol `validateExistingAutomaticStore` instead of `validateExistingAutomaticDir` | `docs/guide/command-reference.md`, `docs/guide/ze-install.md`, `features/installation.md` (and session hunk patches) | Replaced with `validateExistingAutomaticDir` in working tree and hunk patches |
+| 3 | NOTE | `docs/architecture/cli/plugin-modes.md` overstated `WorkingDirectory`/`ZE_CONFIG_DIR` as checked diagnostics rather than parsed by `parseServiceUnitInto` | `docs/architecture/cli/plugin-modes.md` | Clarified `parseServiceUnitInto` parsing vs `checkEffectiveServiceUnit` checks and updated source anchor |
+| 4 | NOTE | `internal/component/kernelcap/loader` VM fix (`790264d3bd`) satisfied AC-7 (`ExecStartPre=+` on booted VMs) outside the original pre-implementation subsystem list | `plan/release/delivery/spec-release-package-lifecycle.md` | Recorded in Deviations from Plan, Boundaries Crossed, Implementation Audit, and Pre-Commit Verification while preserving Thomas's approved design digest (`512f0762b610`) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/init/automatic.go` | Yes | `-rw-r--r--@ 1 thomas staff 30400 6 Dec 22:56 internal/plugins/init/automatic.go` |
+| `internal/plugins/init/automatic_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 39188 6 Dec 22:56 internal/plugins/init/automatic_test.go` |
+| `internal/plugins/systemd/doctor_effective_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 20030 6 Dec 22:16 internal/plugins/systemd/doctor_effective_test.go` |
+| `internal/component/kernelcap/loader/store_read_linux.go` | Yes | `-rw-r--r--@ 1 thomas staff 5776 6 Dec 23:59 internal/component/kernelcap/loader/store_read_linux.go` |
+| `internal/component/kernelcap/loader/store_read_other.go` | Yes | `-rw-r--r--@ 1 thomas staff 260 6 Dec 23:53 internal/component/kernelcap/loader/store_read_other.go` |
+| `internal/component/kernelcap/loader/store_read_linux_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 4041 6 Dec 23:55 internal/component/kernelcap/loader/store_read_linux_test.go` |
+| `internal/appliance/sbom_binary_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 7818 6 Dec 20:33 internal/appliance/sbom_binary_test.go` |
+| `internal/le/build/release/completions.go` | Yes | `-rw-r--r--@ 1 thomas staff 6962 6 Dec 20:54 internal/le/build/release/completions.go` |
+| `internal/le/build/release/envelope.go` | Yes | `-rw-r--r--@ 1 thomas staff 15579 6 Dec 21:17 internal/le/build/release/envelope.go` |
+| `internal/le/build/release/envelope_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 12880 6 Dec 21:27 internal/le/build/release/envelope_test.go` |
+| `internal/le/build/release/scripts/preinstall.sh` | Yes | `-rw-r--r--@ 1 thomas staff 7574 6 Dec 20:48 internal/le/build/release/scripts/preinstall.sh` |
+| `test/install/init-automatic.ci` | Yes | `-rw-r--r--@ 1 thomas staff 8798 6 Dec 21:32 test/install/init-automatic.ci` |
+| `test/install/doctor-service-effective-unit.ci` | Yes | `-rw-r--r--@ 1 thomas staff 3755 6 Dec 20:46 test/install/doctor-service-effective-unit.ci` |
+| `test/install/doctor-update-package-managed.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2804 6 Dec 21:32 test/install/doctor-update-package-managed.ci` |
+| `test/ui/init-automatic-help.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1262 6 Dec 20:46 test/ui/init-automatic-help.ci` |
+| `website/changes/fragments/release-package-lifecycle.md` | Yes | `-rw-r--r--@ 1 thomas staff 2138 7 Dec 00:38 website/changes/fragments/release-package-lifecycle.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `ze init --automatic` 32-byte CSPRNG bcrypt bootstrap, `config.ReadConfig`, `0700`/`0600` | Verified in `internal/plugins/init/automatic.go` (`generateAutomaticPasswordHash`, `buildAutomaticConfig`, `populateAutomaticStore`, `enforceAutomaticPermissions`), `TestInitAutomaticWiring`, and `test/install/init-automatic.ci` PASS |
+| AC-2 | Byte-identical idempotent re-run and non-mutating conflict/symlink/corrupt refusals | Verified in `internal/plugins/init/automatic.go` (`checkAutomaticArgs`, `inspectAutomaticTarget`, `validateExistingAutomaticDir`), `TestInitAutomaticIdempotentAndSafety`, and `test/install/init-automatic.ci` PASS |
+| AC-3 | Bounded 12-property `systemctl show` (2 s / 64 KiB), drop-in merge, `doctor-service-query`, masked handling, shadow warning | Verified in `internal/plugins/systemd/doctor.go` (`checkEffectiveServiceUnit`, `systemctlShowUnit`, `runBoundedCommand`, `parseServiceUnitInto`, `checkLocalBinaryShadow`), `register_doctor_codes.go`, `TestDoctorServiceEffectiveUnitWiring`, `TestDoctorServiceQueryFailures`, and `test/install/doctor-service-effective-unit.ci` PASS |
+| AC-4 | `doctor-update-package-managed` warning, direct local upgrade commands preserved, YANG help updated | Verified in `internal/component/config/system/doctor.go` (`checkUpdateBackendConfig`), `register_doctor_codes.go`, `backend_package.go`, `internal/plugins/update-cmd/yang/*.yang`, `TestDoctorUpdatePackageManagedWiring`, `test/install/doctor-update-package-managed.ci`, and `test/ui/init-automatic-help.ci` PASS |
+| AC-5 | Deterministic SPDX 2.3 binary SBOM, `release-manifest.json`, `SHA256SUMS`, `VerifyReleaseEnvelope` | Verified in `internal/appliance/sbom.go` (`WriteBinarySBOM`), `internal/le/build/release/{build,checksums,envelope}.go`, `TestWriteBinarySBOMDeterministic`, `TestBuildEmitsSBOMAndClosedEnvelope`, `TestVerifyReleaseEnvelopeNegatives`, and byte-identical `dist-v1a` vs `dist-v1b` rebuild at `790264d3bd` |
+| AC-6 | Full `.deb`/`.rpm` payload paths/modes, deps, completions without `le`, `%license`, `50-ze.preset`, zero VPP/repo/config | Verified in `internal/le/build/release/{packages,completions,scripts}.go`, `TestDebAndRPMPayloadAndScriptsComplete`, `TestGeneratePackageCompletionsCleanEnvAndLEGuard`, `TestBuildReusesOrCompilesHostBinaryForCompletions`, and live `dpkg`/`rpm` package inspection |
+| AC-7 | Multi-distro container and booted KVM VM lifecycle (fresh, live `ExecStartPre=+` root-to-`ze` store read, active upgrade, stopped downgrade, mask/drop-in/preset/policy-rc.d, retry, remove/erase, DEB purge) | Verified in `internal/le/build/release/scripts/{preinstall,postinstall,preremove,postremove}.sh`, `internal/component/kernelcap/loader/store_read_linux.go` (`readStoredActiveConfig`, `dropEffectiveToService`, `restoreEffectiveRoot`), `TestMaintainerScriptsPOSIXAndTransactions`, `TestReadStoredActiveConfigAsRootDropsToZeAndRestores`, `TestReadStoredActiveConfigRefusesForeignOwnerOrLooseMode`, 4 non-PID1 containers, and 4 booted KVM VMs (Debian 12, Ubuntu 24.04.5, Rocky Linux 9.9, Fedora 41) at `790264d3bd` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze init --automatic` CLI root command | `test/install/init-automatic.ci` | Yes (read file: invokes `ze init --automatic` on fresh/existing/conflict/symlink/loose-mode/corrupt/stray/crash-dir paths) |
+| `ze init --help` and `update system firmware` / `show system update` help | `test/ui/init-automatic-help.ci` | Yes (read file: invokes `ze init --help`, `ze update system firmware help`, `ze show system update help`) |
+| `ze doctor --json` effective systemd unit & `ze show diagnostic doctor-service-query` | `test/install/doctor-service-effective-unit.ci` | Yes (read file: invokes `ze doctor --json` with vendor unit + drop-in, missing query, 65537-byte overcap, and `ze show diagnostic doctor-service-query`) |
+| `ze doctor --json` package-managed `auto-apply` & `ze show diagnostic doctor-update-package-managed` | `test/install/doctor-update-package-managed.ci` | Yes (read file: sets up real launcher prefix + `deb` marker, runs `ze doctor --json` / `ze doctor` with `auto-apply true` and `false`, and `ze show diagnostic doctor-update-package-managed`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `cmd/ze/hub/main_system.go` (`startBackend`) retains `packageManagedBackend` with empty `cfg.URL`; proven by `test/install/doctor-update-package-managed.ci` and live 4-distro VM `ze doctor --json` |
+| A-2 | confirmed | `vendor/github.com/google/rpmpack/rpm.go` (`AddPrein`, `RPMMetaData.Requires`) and `file_types.go` (`LicenceFile`) verified in `TestDebAndRPMPayloadAndScriptsComplete` and live Rocky 9.9 & Fedora 41 `rpm -qp --scripts -l -L` |
+| A-3 | confirmed | Host-native tagged `ze completion bash|zsh|fish` verified in `TestGeneratePackageCompletionsCleanEnvAndLEGuard` and double `linux/amd64` rebuild at `790264d3bd` producing byte-identical `.deb` and `.rpm` |
+| A-4 | confirmed | Live QEMU/KVM booted VMs on `claude` at `790264d3bd` passed checks A–I on Debian 12, Ubuntu 24.04.5, Rocky Linux 9.9, and Fedora 41 |
+| A-5 | confirmed | Owner decision 2026-12-06 (`C-2(a)`) preserved direct local `apt`/`dnf`/`brew` upgrade commands in `internal/component/config/system/backend_package.go`, asserted by `test/install/doctor-update-package-managed.ci` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declarations (`features/installation.md`, `features/system-readiness.md`) | Updated real-path tests, Doc review, descriptions, and `<!-- source: ... -->` anchors (`validateExistingAutomaticDir`, `checkServiceInstall`, `checkUpdateBackendConfig`, `readStoredActiveConfig`) | Yes |
+| CLI reference (`docs/guide/command-reference.md`) | Added `ze init --automatic` usage, flag table row, and `internal/plugins/init/automatic.go -- runAutomatic, validateExistingAutomaticDir` anchor (in working tree + `hunks-command-reference.patch`) | Yes |
+| User guide (`docs/guide/ze-install.md`) | Added `## Linux Packages (.deb and .rpm)` operator section with GPG/SHA256SUMS, install, doctor, upgrade/downgrade/mask/remove/purge docs and verified source anchors (working tree + `hunks-ze-install.patch`) | Yes |
+| Architecture & contributor docs (`release-build.md`, `plugin-modes.md`, `system-update.md`, `doctor-and-health-checks.md`, `build-artifacts.md`, `releasing.md`) | Updated every touched surface with verified `<!-- source: ... -->` anchors; `./le doc check all` reports 0 anchor errors and `./le doc check links` reports 0 new broken links across all touched docs | Yes |
+| Generic diagnostics doc (`docs/features/ai-first.md`) | Read `## Structured Diagnostics`: describes `ze show diagnostic <code>` and `diagnostic.Register` generically with no stale anchor or code enumeration | Yes |
+| Authorized system command register (`ai/allowed-system-commands.md`) | Updated `systemctl` row for `internal/plugins/systemd/doctor.go` (`systemctlShowUnit`) with Thomas's `C-4 (a)` approval and bare stem `spec-release-package-lifecycle` | Yes |
+| Spec path citers & news fragment | `git grep -n "plan/release/delivery/spec-release-package-lifecycle.md"` returns 0 live external citers (`spec-release-distribution.md` repointed to bare stem); `website/changes/fragments/release-package-lifecycle.md` passes schema with valid `topic: Installer` (`website/data/topics.json`) | Yes |
