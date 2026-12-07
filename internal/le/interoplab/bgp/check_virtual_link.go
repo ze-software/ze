@@ -239,8 +239,8 @@ func decodeVirtualLinkMetrics(answer, remote string, v6 bool) (virtualLinkObserv
 		out    *float64
 	}{
 		{prefix + "_virtual_link_cost", endpoint, &observation.Cost},
-		{prefix + "_virtual_links", map[string]string{transitAreaLabel: virtualLinkTransitArea, "state": "up"}, &observation.Up},
-		{prefix + "_virtual_links", map[string]string{transitAreaLabel: virtualLinkTransitArea, "state": "down"}, &observation.Down},
+		{prefix + "_virtual_links", map[string]string{transitAreaLabel: virtualLinkTransitArea, fieldState: "up"}, &observation.Up},
+		{prefix + "_virtual_links", map[string]string{transitAreaLabel: virtualLinkTransitArea, fieldState: "down"}, &observation.Down},
 		{changesName, changesLabels, &observation.Changes},
 	} {
 		value, err := virtualLinkMetric(families[wanted.name], wanted.labels)

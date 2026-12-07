@@ -35,7 +35,7 @@ func (lab *partialBitTestLab) Query(_ context.Context, peer string, command []st
 		return lab.capture, nil
 	}
 	if strings.Contains(query, "show bgp peer list") {
-		return fmt.Sprintf(`{"peers":{"%s":{"state":"established","peer-state":"established"},"%s":{"state":"established","peer-state":"established"}}}`,
+		return fmt.Sprintf(`{"peers":{%q:{"state":"established","peer-state":"established"},%q:{"state":"established","peer-state":"established"}}}`,
 			strings.Replace(lab.zeAddr, ".2", ".9", 1), lab.speaker2Addr), nil
 	}
 	if strings.Contains(query, "show bgp neighbor") {

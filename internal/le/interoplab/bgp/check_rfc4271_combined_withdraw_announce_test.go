@@ -39,7 +39,7 @@ func (lab *combinedWithdrawAnnounceTestLab) Query(_ context.Context, peer string
 		return lab.capture, nil
 	}
 	if strings.Contains(query, "show bgp peer list") {
-		return fmt.Sprintf(`{"peers":{"%s":{"state":"established","peer-state":"established"},"%s":{"state":"established","peer-state":"established"}}}`,
+		return fmt.Sprintf(`{"peers":{%q:{"state":"established","peer-state":"established"},%q:{"state":"established","peer-state":"established"}}}`,
 			lab.injectorAddr, lab.speaker2Addr), nil
 	}
 	if strings.Contains(query, "show bgp neighbor") {

@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+const exabgpCommandShutdown = "shutdown"
+
 type exaProfile struct {
 	startup, between, wait time.Duration
 	commands               []string
@@ -74,7 +76,10 @@ func runExaProfile(input io.Reader, output io.Writer, profile exaProfile) error 
 	for {
 		select {
 		case line, open := <-lines:
-			if !open || strings.Contains(line, "shutdown") {
+			if !open {
+				return nil
+			}
+			if strings.Contains(line, exabgpCommandShutdown) {
 				return nil
 			}
 		case <-timer.C:
@@ -113,7 +118,10 @@ func runExaBGPEcho(input io.Reader, output, diagnostic io.Writer) error {
 			_, _ = fmt.Fprintf(diagnostic, "[exabgp_echo] json parse error: %v\n", err)
 			continue
 		}
-		if event["type"] == "shutdown" || mode == "noop" {
+		if event["type"] == exabgpCommandShutdown {
+			break
+		}
+		if mode == "noop" {
 			break
 		}
 		if mode == "log" {
@@ -259,7 +267,7 @@ func exaPauseInput(lines <-chan string, wake <-chan time.Time) (<-chan string, b
 				lines = nil
 				continue
 			}
-			if strings.Contains(line, "shutdown") {
+			if strings.Contains(line, exabgpCommandShutdown) {
 				return lines, true
 			}
 		case <-wake:
@@ -288,7 +296,7 @@ var exaProfiles = map[string]exaProfile{
 	"api-ipv6":             p(200*time.Millisecond, 200*time.Millisecond, 5*time.Second, "announce ipv6 unicast fc00:1::/64 next-hop 2001::11 local-preference 200", "withdraw ipv6 unicast fc00:1::/64 next-hop 2001::11 local-preference 200", "announce ipv6 mup mup-isd 2001::/64 rd 100:100 next-hop 2001::2 extended-community [ target:10:10 ] bgp-prefix-sid-srv6 ( l3-service 2001:db8:1:1:: 0x47 [64,24,16,0,0,0] )", "withdraw ipv6 mup mup-isd 2001::/64 rd 100:100 next-hop 2001::2 extended-community [ target:10:10 ] bgp-prefix-sid-srv6 ( l3-service 2001:db8:1:1:: 0x47 [64,24,16,0,0,0] )"),
 	"api-manual-eor":       p(time.Second, 100*time.Millisecond, 5*time.Second, "announce eor", "announce eor ipv6 unicast", "announce eor ipv4 unicast"),
 	"api-multi-neighbor":   p(200*time.Millisecond, 0, 5*time.Second, "neighbor 127.0.0.1 announce route 1.1.0.0/24 next-hop 101.1.101.1", "neighbor 127.0.0.1 router-id 1.2.3.4, neighbor 127.0.0.1 announce route 1.1.0.0/25 next-hop 101.1.101.1", "withdraw route 1.1.0.0/24 next-hop 101.1.101.1"),
-	"api-multiple-private": p(time.Second, 0, 5*time.Second, "announce route 2.2.2.2/32 next-hop 127.0.0.1", "shutdown"),
+	"api-multiple-private": p(time.Second, 0, 5*time.Second, "announce route 2.2.2.2/32 next-hop 127.0.0.1", exabgpCommandShutdown),
 	"api-multiple-public":  p(200*time.Millisecond, 0, 5*time.Second, "announce route 1.1.1.1/32 next-hop 127.0.0.1", "announce route 3.3.3.3/32 next-hop 127.0.0.1"),
 	"api-multisession":     p(200*time.Millisecond, 0, 5*time.Second, "announce route 1.0.0.0/24 next-hop 101.1.101.1 med 200 community [2:1]", "neighbor 127.0.0.1 announce route 1.1.0.0/24 next-hop 101.1.101.1", "neighbor 127.0.0.1 local-as 1 family-allowed ipv4-unicast announce route 1.2.0.0/24 next-hop 101.1.101.1", "neighbor 127.0.0.1 local-as 1 family-allowed in-open announce route 9.9.9.9/24 next-hop 101.1.101.1", "neighbor 127.0.0.1 local-as 1 peer-as 1 local-ip 127.0.0.1 router-id 1.2.3.4 announce route 1.3.0.0/24 next-hop 101.1.101.1"),
 	"api-mvpn":             p(0, 100*time.Millisecond, 17*time.Second, mvpnCommands()...),
@@ -299,13 +307,13 @@ var exaProfiles = map[string]exaProfile{
 	"api-no-respawn-2":     p(200*time.Millisecond, 200*time.Millisecond, 5*time.Second, "announce route 2.2.2.2/32 next-hop 22.22.22.22", "announce route 3.3.3.3/32 next-hop 33.33.33.33"),
 	"api-notification":     p(200*time.Millisecond, 0, 5*time.Second, "announce route 1.2.3.4 next-hop 5.6.7.8"),
 	"api-open":             p(0, 0, 5*time.Second, "announce route 1.1.1.1/32 next-hop 101.1.101.1 med 200"),
-	"api-peer-lifecycle":   p(time.Second, 200*time.Millisecond, time.Second, "create neighbor 127.0.0.1 local-address 127.0.0.1 local-as 1 peer-as 1 router-id 1.2.3.4 api peer-lifecycle", "announce route 1.1.0.0/24 next-hop 101.101.101.101", "announce route 999.999.999.999/32 next-hop 1.1.1.1", "shutdown"),
+	"api-peer-lifecycle":   p(time.Second, 200*time.Millisecond, time.Second, "create neighbor 127.0.0.1 local-address 127.0.0.1 local-as 1 peer-as 1 router-id 1.2.3.4 api peer-lifecycle", "announce route 1.1.0.0/24 next-hop 101.101.101.101", "announce route 999.999.999.999/32 next-hop 1.1.1.1", exabgpCommandShutdown),
 	"api-reload":           p(2*time.Second, 200*time.Millisecond, 5*time.Second, "announce route 3.0.0.0/24 next-hop 4.0.0.0"),
 	"api-rib":              p(time.Second, 100*time.Millisecond, 7*time.Second, ribCommands()...),
 	"api-rr-rib":           p(time.Second, 100*time.Millisecond, 7*time.Second, ribCommands()...),
 	"api-rr":               p(200*time.Millisecond, 200*time.Millisecond, 15*time.Second, "announce route 192.168.0.0/32 next-hop 10.0.0.0", "announce route 192.168.0.1/32 next-hop 10.0.0.1", "announce route-refresh ipv4 unicast", "announce route 192.168.0.2/32 next-hop 10.0.0.1"),
 	"api-silence-ack":      p(200*time.Millisecond, 100*time.Millisecond, 5*time.Second, "announce route 2.1.0.0/24 next-hop 102.1.102.1", "silence-ack", "announce route 2.2.0.0/24 next-hop 102.1.102.1", "enable-ack", "announce route 2.3.0.0/24 next-hop 102.1.102.1"),
-	"api-simple":           p(time.Second, 0, time.Second, "version", "ping", exabgpCommandStatus, "shutdown"),
+	"api-simple":           p(time.Second, 0, time.Second, "version", "ping", exabgpCommandStatus, exabgpCommandShutdown),
 	"api-teardown":         p(200*time.Millisecond, 200*time.Millisecond, 5*time.Second, "announce route 1.1.0.0/16 next-hop 1.1.1.1", "neighbor 127.0.0.1 teardown 4", "announce route 2.2.0.0/16 next-hop 2.2.2.2", "announce route 3.3.0.0/16 next-hop 3.3.3.3"),
 	"api-v6-comprehensive": p(500*time.Millisecond, 0, 2*time.Second, comprehensiveCommands()...),
 	"api-vpls":             p(200*time.Millisecond, 200*time.Millisecond, 5*time.Second, "neighbor 127.0.0.1 announce vpls endpoint 5 base 10702 offset 1 size 8 rd 192.168.201.1:123 next-hop 192.168.201.1 origin igp as-path [ 30740 30740 30740 30740 30740 30740 30740 ] local-preference 100 med 2000 community [ 54591:123] extended-community [ target:54591:6 l2info:19:0:1500:111] originator-id 192.168.22.1 cluster-list [ 3.3.3.3 192.168.201.1 ]", "neighbor 127.0.0.1 withdraw vpls endpoint 5 base 10702 offset 1 size 8 rd 192.168.201.1:123 next-hop 192.168.201.1"),
@@ -334,7 +342,7 @@ func mvpnCommands() []string {
 }
 
 func comprehensiveCommands() []string {
-	return []string{"system version", "system help", "system api version", "system queue-status", "session ping", "session ack enable", "session sync enable", "session sync disable", "session reset", cmdShowStatus, "show bgp peer list", "peer 127.0.0.1 show", "peer 127.0.0.1 show summary", "peer 127.0.0.1 announce route 10.0.0.0/24 next-hop 1.2.3.4", "peer 127.0.0.1 announce ipv4 unicast 10.0.1.0/24 next-hop 1.2.3.4", "peer 127.0.0.1 announce eor ipv4 unicast", "peer 127.0.0.1 announce route-refresh ipv4 unicast", "peer 127.0.0.1 withdraw route 10.0.0.0/24", "peer 127.0.0.1 withdraw ipv4 unicast 10.0.1.0/24", "rib show in", "rib show out", "rib clear in", "rib clear out *", "invalid_command_xyz_12345", "request invalid_action_xyz", "peer 999.999.999.999 show", "# this is a comment", "peer 127.0.0.1 announce route 255.255.255.255/32 next-hop 255.255.255.255", "request shutdown"}
+	return []string{"system version", "system help", "system api version", "system queue-status", "session ping", "session ack enable", "session sync enable", "session sync disable", "session reset", cmdShowStatus, "show bgp peer", "peer 127.0.0.1 show", "peer 127.0.0.1 show summary", "peer 127.0.0.1 announce route 10.0.0.0/24 next-hop 1.2.3.4", "peer 127.0.0.1 announce ipv4 unicast 10.0.1.0/24 next-hop 1.2.3.4", "peer 127.0.0.1 announce eor ipv4 unicast", "peer 127.0.0.1 announce route-refresh ipv4 unicast", "peer 127.0.0.1 withdraw route 10.0.0.0/24", "peer 127.0.0.1 withdraw ipv4 unicast 10.0.1.0/24", "rib show in", "rib show out", "rib clear in", "rib clear out *", "invalid_command_xyz_12345", "request invalid_action_xyz", "peer 999.999.999.999 show", "# this is a comment", "peer 127.0.0.1 announce route 255.255.255.255/32 next-hop 255.255.255.255", "request shutdown"}
 }
 
 const (
@@ -391,7 +399,7 @@ func runComprehensiveProfile(input io.Reader, output io.Writer, profile exaProfi
 			if !open {
 				return nil
 			}
-			if strings.Contains(line, "shutdown") {
+			if strings.Contains(line, exabgpCommandShutdown) {
 				return nil
 			}
 		case <-timer.C:
@@ -420,8 +428,8 @@ func readComprehensiveCommandReply(lines <-chan string, timeout time.Duration) (
 			if trimmed == fieldError {
 				return payloads, fieldError, nil
 			}
-			if trimmed == "shutdown" {
-				return payloads, "shutdown", nil
+			if trimmed == exabgpCommandShutdown {
+				return payloads, exabgpCommandShutdown, nil
 			}
 			var obj map[string]any
 			if json.Unmarshal([]byte(trimmed), &obj) == nil {
@@ -464,7 +472,7 @@ func validateComprehensivePeerShowPayloads(payloads []string, wantAddr string) e
 }
 
 func hasPeerShowLiveKeys(row map[string]any) bool {
-	for _, key := range []string{"state", "duration", "fsm", exabgpShowKeyLocal, "peer", "messages", "prefixes"} {
+	for _, key := range []string{fieldState, "duration", "fsm", exabgpShowKeyLocal, "peer", "messages", "prefixes"} {
 		if _, ok := row[key]; !ok {
 			return false
 		}

@@ -107,11 +107,11 @@ func readMEDWholeSetLocEpoch(output string, router netip.Addr) (medWholeSetLocEp
 		if row.Peer != netip.AddrFrom4([4]byte{}) {
 			continue
 		}
-		if row.Message == "peer_up" {
+		if row.Message == pmacctBMPPeerUp {
 			epoch = medWholeSetLocEpoch{peerUp: &row}
 			continue
 		}
-		if row.Message != "route_monitor" {
+		if row.Message != pmacctBMPRouteMonitor {
 			continue
 		}
 		if row.Prefix != prefix {

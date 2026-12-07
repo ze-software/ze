@@ -119,11 +119,11 @@ func requireMEDWholeSetInput(output string, want *medWholeSetCandidate) error {
 		if row.RIB != medWholeSetAdjIn {
 			continue
 		}
-		if row.Message == "peer_up" {
+		if row.Message == pmacctBMPPeerUp {
 			peerUp, route = &row, nil
 			continue
 		}
-		if row.Message != "route_monitor" {
+		if row.Message != pmacctBMPRouteMonitor {
 			continue
 		}
 		if row.Prefix != prefix {

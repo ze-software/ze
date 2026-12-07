@@ -249,8 +249,13 @@ func rejectForbiddenLocRIBIdentity(row *bmpLocRIBPMACCTRRow, rowNum int) error {
 	return nil
 }
 
+const (
+	pmacctBMPPeerUp       = "peer_up"
+	pmacctBMPRouteMonitor = "route_monitor"
+)
+
 func isMatchingLocRIBPeerUp(row *bmpLocRIBPMACCTRRow, wantBGPID string) bool {
-	if row.Message != "peer_up" {
+	if row.Message != pmacctBMPPeerUp {
 		return false
 	}
 	if row.PeerType == nil {
@@ -275,7 +280,7 @@ func isMatchingLocRIBPeerUp(row *bmpLocRIBPMACCTRRow, wantBGPID string) bool {
 }
 
 func isLocRIBRouteMonitor(row *bmpLocRIBPMACCTRRow) bool {
-	if row.Message != "route_monitor" {
+	if row.Message != pmacctBMPRouteMonitor {
 		return false
 	}
 	if row.RIB != bmpLocRIBRIBType {
