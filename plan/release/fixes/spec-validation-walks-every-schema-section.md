@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -110,6 +110,10 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 | `ai/doors/commands-cli.md` | Boundaries | the door covering internal/component/cli/validator.go; the door covering internal/component/cli/validator_section_test.go | "**Help, usage and completion are derived** from the owner's registration and schema, never written in a second place." | agrees | Wiring `config.YANGValidator()` into `NewConfigValidator()` and switching `AddressFamilyValidator().CompleteFn` to `registry.AllFamilies()` derives both editor validation and completion from the shared schema and validator registry rather than a registry-less validator copy or plugin-only map. |
 | `docs/architecture/bgp/filter-path-asn.md` | Constraints | a page this spec modifies | "The 512-character `length` on `regex` is reported by `ValidateTreeAllModules`, and `bgp` is deliberately outside the `validatedSections` list that `ValidateCustomSections` walks (`internal/component/config/validate_sections.go`)." | departs | Deleting `validatedSections` and iterating `(*Validator).Sections()` brings `bgp` (and `policy`) into `ValidateCustomSections`, so YANG `length` bounds under `bgp` are now enforced by the shared walk in addition to the plugin's own config parse. This spec updates `Constraints` in `docs/architecture/bgp/filter-path-asn.md` in the same change. |
 | `ai/doors/le-tooling.md` | Boundaries | the door covering test/parse/validate-walks-every-section.ci | "**A bare `go test` omits the feature tags**, so plugins do not register and unrelated tests fail. Run one package through `./le test unit pkg path <dir>/ [run <regex>] [vet]`, which takes the tags from the toolchain." | agrees | Unit verification runs through `./le test unit pkg` with the full feature tag set so `TestEveryValidatorSectionIsWalked` links every gated plugin's YANG, and the new `.ci` functional test under `test/parse/` needs no Linux kernel feature and runs via `./le test functional parse`. |
+| `docs/architecture/config/system-update.md` | Design decisions | decision of 2026-11-28 | "A Ze release is named by" | agrees | Not touched: this spec changes which sections the one validation walk covers and which families `AddressFamilyValidator` accepts; `ValidateFetchURL` and release version naming stay as this row rules |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "we should use/store the hash of" | agrees | Not touched: this spec edits no `.yang` source and no cache; the compiled YANG cache and its source hash check stay as this row rules |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "A fresh download generates the built-in" | agrees | Not touched: this spec edits no `.yang` source; cache generation on first build stays as this row rules |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | "The interactive CLI and config editor" | agrees | The editor's `commit` and `commit verify` now report the same `bgp` failures `ze config validate` reports; no key binding of the CLI or the editor changes |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
