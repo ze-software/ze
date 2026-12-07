@@ -216,37 +216,16 @@ All producers read at HEAD on 2026-11-26:
 | Planned `test/plugin/iface-ra-forwarding-doctor-mac-match.ci` (`option=needs-linux`): `ze doctor` on an RA interface bound by `mac/match` reports the IPv6 forwarding state of the kernel device carrying that MAC, and a selector with no binding is reported as unbound | AC-3 |
 | Planned `test/plugin/iface-mirror-destination-absent-retry.ci` (`option=needs-linux`): a commit whose mirror destination link is absent succeeds, `show warnings` lists `doctor-iface-mirror-destination-absent`, and once the destination link is created the tc mirred filter is installed and the warning clears | AC-10 |
 
-## Files to Modify
-- `internal/plugins/iface/netlink/manage_linux.go`
-- `internal/plugins/iface/netlink/monitor_linux.go`
-- `internal/plugins/iface/netlink/mirror_linux.go`
-- `internal/plugins/iface/netlink/show_linux.go` (`ListInterfaces` and `GetLink` live here; `ListLinks` is added beside them. The spec named `query_linux.go`, which does not exist)
-- `internal/component/iface/backend.go`
-- `internal/component/iface/dispatch.go`
-- `internal/component/iface/resolve.go`
-- `internal/component/iface/address_owner.go`
-- `internal/component/iface/device_owner.go`
-- `internal/component/iface/config_apply.go`
-- `internal/component/iface/config_mirror.go`
-- `internal/component/iface/register.go`
-- `internal/component/iface/cmd/show_interface.go`
-- `internal/component/iface/cmd/monitor_netlink_linux.go`
-- `internal/plugins/iface/ra/doctor.go`
-- `internal/plugins/iface/dhcp/dhcp_v4_linux.go`
-- `internal/plugins/iface/dhcp/dhcp_v4_exchange_linux.go`
-- `internal/plugins/iface/dhcp/dhcp_v6_linux.go`
-- `internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go`
-- `internal/plugins/iface/vpp/query.go` (the VPP `ListLinks`, AC-6)
-- `internal/plugins/traffic/netlink/backend_linux.go`
-- `internal/plugins/fib/kernel/mplsentry_integration_linux_test.go`
-- `docs/features/interfaces.md`
-- `docs/architecture/iface/logical-name-resolution.md`
-- `docs/architecture/iface/netlink-monitor.md`
-- `standards/rfc/short/rfc2131.md`
+## Subsystems changed
 
-## Files to Create
-- `internal/plugins/iface/dhcp/rfc2131_overload_linux_test.go`
-- `test/interop/scenarios/dhcpv4-client-option-overload-dnsmasq/` (scenario files for AC-15)
+- `internal/component/iface/` — the `Backend` interface and its dispatch gain the link-only `ListLinks` (AC-6), and every in-package fake that implements `Backend` whole gains it too (fakes elsewhere embed `iface.Backend` and need nothing); the resolver's link-event fan-out stops losing a burst (AC-2) and its `mac/match` scan reads `ListLinks` (AC-6); the owned-address and owned-macvlan registries resolve logical names through `ResolveDevice` and fail closed on an unbound selector (AC-3); `applyMirror` keeps an absent destination pending, reports it under `doctor-iface-mirror-destination-absent` and retries it when the link appears (AC-10); the route-metric state exposes the effective metric that DHCPv4 teardown removes at (AC-12).
+- `internal/component/iface/cmd/` — `show interface counters` reads through `GetLink` (AC-6); `monitor system netlink` names route and address events from a per-stream link table with a delete tombstone, never from `LinkByIndex` after the fact (AC-14).
+- `internal/plugins/iface/netlink/` — route add takes the `RouteAdd`-then-ownership path (AC-1); the netlink monitor survives `ENOBUFS` by resubscribing and resyncing (AC-8) and emits up and down only on a state change (AC-9); the kernel backend implements `ListLinks` (AC-6); the mirror setup reports an absent destination as not-found for AC-10 to defer.
+- `internal/plugins/iface/vpp/` — the VPP backend implements `ListLinks` so the `Backend` change compiles there (AC-6); no VPP behaviour changes.
+- `internal/plugins/iface/ra/` — the IPv6 forwarding doctor check resolves `mac/match` entries through `SelectedNetDevice` (AC-3).
+- `internal/plugins/iface/dhcp/` — DHCPv6 exchanges abort on a link flap (AC-5) and gain a config-to-wire PD test (AC-11); DHCPv4 teardown removes its default route at the effective metric (AC-12); the DHCPv4 client decodes RFC 2131 option 52 overload from the raw reply (AC-15).
+- `internal/plugins/traffic/netlink/` — the kernel traffic-control backend resolves logical names through `ResolveDevice` and refuses an unbound one, keeping the no-op fallback on restore (AC-3).
+- `internal/plugins/fib/kernel/` — the MPLS egress pop with no next hop is diagnosed in Ze's QEMU guest and fixed at its cause, or refused at install with the cause and fix (AC-4).
 
 ### Integration Checklist
 - [ ] Every kernel integration test carries `//go:build linux` and `userns.Enter(t)`
@@ -358,6 +337,19 @@ All producers read at HEAD on 2026-11-26:
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 on `docs/architecture/core-design.md` | An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment | agrees | No BGP neighbour retry change |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 on `docs/architecture/core-design.md` | A firewall term's `source-address` and `destination-address` are leaf-lists | agrees | No firewall YANG change |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-28 on `docs/architecture/core-design.md` | `(mpls-fib, entry)` carries only `AF_MPLS` transit `OpSwap`/`OpPop` entries | agrees | AC-4 proves or fixes the kernel's delivery of an `OpPop` entry with no next hop, which stays on `(mpls-fib, entry)` as this row keeps it; no table-0 ingress push is touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 on `docs/architecture/config/yang-config-design.md` | store the hash of the yang we pre-compiled | agrees | No YANG module changes here, so no precompiled schema or its hash is touched; AC-10's doctor code is a registration, not a schema node |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 on `docs/architecture/config/yang-config-design.md` | A fresh download generates the built-in YANG cache on its first build | agrees | No generated YANG file is added or tracked; no fix here touches the YANG cache |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 on `docs/architecture/config/yang-config-design.md` | follow shell key conventions | agrees | No CLI or config-editor key handling changes; AC-6 and AC-14 change what two commands read, not the editor |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/fleet-config.md` | installs it on the running listener at that reload | agrees | No managed listener or certificate handling is touched; the `iface` fleet samples are not changed |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 on `docs/architecture/fleet-config.md` | commit the first or a later version of a declared device | agrees | No fleet web editing or device configuration storage is touched |
+| `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-23 on `docs/architecture/update-building.md` | Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission | agrees | No BGP UPDATE building or FlowSpec next-hop emission is touched; the `iface` neighbour table this page anchors is not changed |
+| `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-30 on `docs/architecture/update-building.md` | A condition-flip rebuild of a direct row (`refeed-local`) | agrees | No BGP refeed, replay or sent-receipt handling is touched |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-02 on `docs/architecture/bgp/interface-event-reactions.md` | Ze excludes BGP route-flap dampening (RFC 2439) | agrees | AC-9 suppresses only `EventUp`/`EventDown` repeats that carry no state change; it suppresses no real flap and adds no flap-history suppression |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-22 on `docs/architecture/bgp/interface-event-reactions.md` | runs the first flip immediately, then coalesces bursts behind a per-peer cooldown | agrees | AC-9 still emits every real up/down transition at once, so the first flip reaches BGP without delay; AC-8's resync after `ENOBUFS` re-announces current state, which the per-peer cooldown already coalesces; no settle delay is added |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 on `docs/architecture/bgp/interface-event-reactions.md` | The unit of an interface or neighbor change re-advertisement is the candidate family | agrees | No BGP re-advertisement unit or family selection is touched |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 on `docs/architecture/bgp/interface-event-reactions.md` | A peer's link scope is published by the watch fan-out | agrees | The address and neighbour watch the reactor reads (`readLinkTables`, `scopePublishMu`) is not changed; AC-8 changes the `iface` monitor's subscriptions, not the reactor's watch |
+| `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | decision of 2026-12-04 on `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | fib-kernel itself rewrites each protected kernel route | agrees | AC-4 touches only the AF_MPLS pop with no next hop; backup takeover is not changed, and AC-9 drops only up/down repeats that carry no state change, so every real link-down transition is still emitted to any consumer of it |
+| `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | decision of 2026-12-04 on `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Fast-reroute metrics are split by layer | agrees | No fast-reroute metric is added, renamed or moved |
 
 ## Design presentation
 
@@ -421,6 +413,8 @@ none
 | | | | AC-4: not reproducible without the QEMU run the spec plans; its journal row stays open |
 
 Every target resolved at HEAD and no commit since the spec's last edit (`993da23f6b`, 2026-12-02) does the work. What moved under it is the design pages' decision rows: the 2026-12-04 rewording of the next-hop rows, the 2026-11-30 rewrite of the pipe row on `api/commands.md`, the 2026-11-28 VPP packaging rows, and new rows on `core-design.md`, `api/commands.md`, `api/process-protocol.md` and `features/interfaces.md`. Each now carries a verbatim verdict. The 2026-11-29 ruling that the interfaces hold the boot moved AC-10's footing off the "Ze always starts" row; the design itself did not change, and a risk row now names the boot path AC-3 and AC-10 must keep. The spec still names its files under `## Files to Modify`, the legacy form the tooling accepts; converting it to `## Subsystems changed` widens the derived pages and is left to the next editor of the design.
+
+Later on 2026-12-07 (after `2751b5ca35`) the file lists were replaced by `## Subsystems changed`, as `ai/META-DECISIONS.md` requires. The wider derivation added five pages with decision rows (`config/yang-config-design.md`, `fleet-config.md`, `update-building.md`, `bgp/interface-event-reactions.md`, `ospf/ospf-ext-6-ti-lfa.md`); each row got an `agrees` verdict, and none showed the design breaking it, so the design is unchanged.
 
 ## Checklist
 
