@@ -125,3 +125,70 @@ one was missed: the next-hop fragment said it corrected nothing. One
 fragment, graceful restart, claimed the kernel keeps preserved routes until
 selection ends, which its open follow-up contradicts; that sentence was left
 out.
+
+## 73533a90a3a046a739b642e80cea7ae37200052d..11a7e14a5d6f74a0f7236a030422b2274bc25472
+
+| Item | Before | Corrects | Exposure | Upstream | Asked by | Fragment |
+|------|--------|----------|----------|----------|----------|----------|
+| Composable `policy { statement }` rules (updates 25 October) | fragment | research | n/a | n/a | n/a | policy-composable-statement-rules |
+| CLI selectors moved into pipes (updates 12 October) | failed | research | n/a | n/a | n/a | fixit-selector-narrows-through-a-pipe |
+| gNMI, looking glass and MCP `auth-mode` and `secret` renames | fragment | n/a | fragment | n/a | n/a | login-identity-for-looking-glass-and-gnmi |
+| `show bgp peer` FSM `state`, `peer-state`, `state-reason` (updates 3 August, 12 October) | fragment | research | n/a | n/a | n/a | bgp-peer-state-fsm-and-reason |
+| `ze exabgp migrate` refuses untranslated nodes (corrects 31 August) | fragment | research | n/a | n/a | n/a | exabgp-bridge-refuses-untranslated |
+| Signed self-update statements and appliance images | failed | n/a | fragment | n/a | n/a | selfupdate-manifest-authenticity |
+| Archive credentials moved out of URLs and remote HTTP refused | fragment | n/a | fragment | n/a | n/a | config-archive-location-credentials |
+| Privilege drop order under `ze.user` | fragment | n/a | fragment | n/a | n/a | ze-user-store-ownership-and-drop-order |
+| Privilege drop retains Linux capabilities | fragment | n/a | n/a | n/a | n/a | privilege-drop-keeps-capabilities |
+| BGP Role fails closed when `bgp-role` is down | fragment | n/a | fragment | n/a | n/a | single-owner-lifecycle-1-plugin-process |
+| `BLACKHOLE` egress guard covers export-policy tags (updates 12 October) | fragment | research | fragment | n/a | n/a | bgp-one-off-defects-2-bgp-plugins |
+| Bus peer-inspection scope enforced | fragment | n/a | fragment | n/a | n/a | exabgp-bridge-show-neighbor |
+| ExaBGP bridge `show neighbor` and `peer show` | fragment | n/a | n/a | n/a | n/a | exabgp-bridge-show-neighbor |
+| Coordinated routing drain on shutdown (replaces `ospf max-metric on-shutdown`) | fragment | n/a | n/a | n/a | n/a | daemon-drain-before-stop |
+| Bus `rib` opt-out and external `on-exit` disposition | failed | fragment | fragment | n/a | n/a | exabgp-origin-intake-compatibility |
+| Export policy reload reconciles advertised routes | fragment | n/a | n/a | n/a | n/a | bgp-export-policy-reload-readvertise |
+| ROUTE-REFRESH re-applies current export policy | fragment | n/a | n/a | n/a | n/a | bgp-refresh-reapplies-export-policy |
+| MPLS in-label ownership and `rib { distance { rsvp-te } }` | fragment | n/a | n/a | n/a | n/a | fib-kernel-label-ownership |
+| BMP Loc-RIB dump order (corrects 27 July) | fragment | fragment | n/a | n/a | n/a | bmp-locrib-dump-end-of-rib-before-routes |
+| IPv6 link-local next-hop re-advertisement (RFC 2545) | fragment | n/a | n/a | n/a | n/a | rfc2545-readvertise-on-condition-flip |
+| Relayed withdraw+announce ordering (corrects 27 July) | fragment | research | n/a | n/a | n/a | bgp-one-off-defects-1-bgp-engine |
+| `.deb`/`.rpm` package lifecycle, `ze init --automatic`, SBOMs | fragment | n/a | n/a | n/a | n/a | release-package-lifecycle |
+| Versioned installs (`ze show version list`, `install release`, `uninstall`) | fragment | n/a | fragment | n/a | n/a | release-build |
+| Automatic kernel module loading on vendor kernels | fragment | n/a | n/a | n/a | n/a | ze-loads-kernel-modules-on-vendor-kernels |
+| `pki local-ca` location and encrypted blob storage | fragment | n/a | n/a | n/a | n/a | fixit-ca-root-location |
+| `ze doctor` live BGP engine health | fragment | n/a | n/a | n/a | n/a | doctor-coverage-6-bgp-engine |
+| Single-config restore restores IRR and DNS records (corrects 21 September) | fragment | fragment | n/a | n/a | n/a | config-restore-filter-inputs |
+| PPPoE LCP renegotiation, `show ipsec` rekey uptime, NetFlow/sFlow boot uptime | fragment | n/a | n/a | n/a | n/a | lifecycle-invariants |
+| RFC counting separates non-RFC contracts (updates 23 November) | fragment | research | n/a | n/a | n/a | rfc-counting-history-separate-contracts |
+| `show bgp <afi>` shorthands retired for `show bgp family <afi> <safi>` | research | n/a | n/a | n/a | n/a | none |
+| Plain `ssh` logins default to operational mode; `Ctrl+C`/`Ctrl+D` CLI conventions | research | n/a | n/a | n/a | n/a | none |
+| SSH drops SHA-1 KEX and `ssh-rsa`; fresh ECDSA P-384 host keys | research | n/a | n/a | n/a | n/a | none |
+| Imperative `request interface` commands removed | research | n/a | n/a | n/a | n/a | none |
+| Go execution flight recorder off by default | research | n/a | n/a | n/a | n/a | none |
+| `bgp-epe` and `bgp-ls-export` nested under `bgp` | research | n/a | n/a | n/a | n/a | none |
+| `rib distance connected` default 5 and Linux `RTA_PRIORITY` | research | n/a | n/a | n/a | n/a | none |
+| Firewall holds boot on invalid config or data-plane mismatch (clarifies 23 November) | research | research | n/a | n/a | n/a | none |
+| Web UI and looking glass open redirect fix | research | n/a | research | n/a | n/a | none |
+| TLS PQ hybrid KEX, ECDSA P-384 defaults, ML-DSA PKI and SSH keys | research | n/a | n/a | n/a | n/a | none |
+| Edit-authorised config editors see restorable password hashes (updates 10 August) | research | research | n/a | n/a | n/a | none |
+| Opt-in pre-policy Adj-RIB-In, BGP summary, RIB pipes, bulk resets | research | n/a | n/a | n/a | n/a | none |
+| Kernel FIB link-flap route recovery and ECMP repair | research | n/a | n/a | n/a | n/a | none |
+| `LLGR_STALE` preserved on stale re-advertisements | research | n/a | n/a | n/a | n/a | none |
+| Firewall multi-prefix lists, `@ifname` sets, `hop-limit`, interval overlap doctor | research | n/a | n/a | n/a | n/a | none |
+| Exponential backoff on repeated `WARN`/`ERROR` logs | research | n/a | n/a | n/a | n/a | none |
+| `ze doctor` VRRPv3 checksum mismatch and BGP plugin health | research | n/a | n/a | n/a | n/a | none |
+| Large nftables `ENOBUFS` fix and port `65535` wrap fix | research | n/a | n/a | n/a | n/a | none |
+| Static IPv6 link-flap restoration and `ze doctor` `EADDRINUSE` self-conflict fix | research | n/a | n/a | n/a | n/a | none |
+| Upstream `kl2tpd` v0.1.8 concurrent map write fix (`katalix/go-l2tp` PR #11) | research | n/a | n/a | research | n/a | none |
+
+Of 49 published items, 20 had no fragment, including the SSH/TLS/PKI algorithm
+changes, plain SSH login-mode default, firewall boot-hold and multi-prefix
+updates, the web UI / looking glass open-redirect fix, kernel FIB link-flap
+recovery, and the upstream `kl2tpd` PR. Three fragments carried claims refuted at
+`release-to`: `selfupdate-manifest-authenticity` named `ssh-ed25519` after a
+later commit switched verification to `ecdsa-sha2-nistp384` and `ssh-mldsa-87`;
+`fixit-selector-narrows-through-a-pipe` claimed peers may be named `history` or
+`rib` when `reservedPeerNames` still forbids both; and
+`exabgp-origin-intake-compatibility` claimed `on-exit` defaults to `keep` when
+`respawn` is `false`. Of 12 published updates or corrections of earlier posts,
+three came from fragments and nine came from research. Eight added fragments
+were omitted from the post as internal or minor.

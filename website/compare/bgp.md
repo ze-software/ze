@@ -127,35 +127,48 @@ chains for hitless rotation and sequence-number replay protection.
 
 ## Policy & Route Manipulation
 
-Ze uses plugin filters to manipulate routes in ordered import and export policies.
-Each direction lists named filter instances or explicit `<plugin>:<filter>`
-references under `filters` and requires `final accept;` or `final reject;`.
+Ze uses composable in-process `policy { statement <name> }` blocks, alongside
+built-in `next-hop:*` steps and optional external `<plugin>:<filter>` plugins,
+to filter and modify routes in ordered import and export chains across BGP,
+Loc-RIB, IGP export, and `redistribute`. Each direction lists chain members
+under `filters` and requires `final accept;` or `final deny;`.
 
 ```text
 policy {
-    match CUSTOMERS-IN {
-        prefix-list CUSTOMERS;
+    statement ALLOW-X-AND-Y {
+        rule match-xy {
+            when {
+                prefix-list X;
+                as-path Y;
+            }
+            set {
+                local-preference 200;
+            }
+            action accept;
+        }
     }
 }
 filter {
     import {
-        filters [ CUSTOMERS-IN ];
-        final accept;
+        filters [ ALLOW-X-AND-Y ];
+        final deny;
     }
 }
 ```
 
-An `accept` response continues the chain, and a `reject` response drops the route
-immediately. A `modify` response supplies attribute changes for the next filter.
-After the filters pass, the configured final decides whether the route proceeds.
-A raw payload rewrite stops later filters but does not bypass that final decision.
-Built-in filter plugins shipped with Ze include prefix-list matching (ge/le
-bounds), AS-path regex filtering, community presence matching
-(standard/large/extended), route attribute modification (local-preference, MED,
-origin, next-hop, AS-path prepend), community tag/strip, and RFC 9234 role
-enforcement.
+Each `statement` holds ordered `rule <name>` entries with optional `when`
+conditions (inline `prefix <cidr> { ge; le; }` alongside `prefix-list`,
+`as-path-list`, `community-match`, `reject-asn`, `as-path-length`, inline
+communities, RPKI validation state, and route-source fields), optional
+`set`/`del`/`increment`/`decrement` edits, and one of four actions: `accept`,
+`deny`, `next`, or `continue`. Because `default` defaults to `continue`,
+global `deny` guards, group taggers, and peer allow statements compose cleanly
+in ordered chains, with multi-prefix UPDATE splitting when prefixes in one
+UPDATE match rules with different attribute edits. External `<plugin>:<filter>`
+members speak the versioned, batched `filter-update` RPC contract.
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
-<!-- source: internal/component/bgp/reactor/filter_chain.go -- PolicyFilterChain -->
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list statement -->
+<!-- source: internal/component/bgp/policychain/chain.go -- Chain.run, rawOutcome, endFinal -->
 
 | Feature | Ze | <span class="concept-software">BIRD 3</span> | <span class="concept-software">BIRD 2</span> | <span class="concept-software">FRR</span> | <span class="concept-software">OpenBGPd</span> | <span class="concept-software">GoBGP</span> | <span class="concept-software">bio-rd</span> | <span class="concept-software">ExaBGP</span> | <span class="concept-software">RustyBGP</span> | <span class="concept-software">rustbgpd</span> | <span class="concept-software">freeRtr</span> |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -236,7 +249,7 @@ without maintaining a second protocol stack to do it.
 
 | Feature | Ze | <span class="concept-software">BIRD 3</span> | <span class="concept-software">BIRD 2</span> | <span class="concept-software">FRR</span> | <span class="concept-software">OpenBGPd</span> | <span class="concept-software">GoBGP</span> | <span class="concept-software">bio-rd</span> | <span class="concept-software">ExaBGP</span> | <span class="concept-software">RustyBGP</span> | <span class="concept-software">rustbgpd</span> | <span class="concept-software">freeRtr</span> |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| gNMI | Yes | No | No | Partial | No | No | No | No | No | No | No |
+| gNMI | Yes (`auth-mode user` AAA/RBAC default, `secret`, loopback `none`) | No | No | Partial | No | No | No | No | No | No | No |
 | gRPC API | Yes | No | No | Partial | No | Yes | Yes | No | Yes | Yes | No |
 | REST API | Yes | No | No | Partial | No | No | No | No | No | Partial | No |
 | YANG model | Yes | No | No | Partial | No | No | No | No | No | No | No |
@@ -271,10 +284,23 @@ The shared-definitions row describes how a command, configuration node, plugin, 
 | Sysctl management | Yes | No | No | Partial | Partial | No | No | No | No | No | No |
 | Route server mode | Yes | Yes | Yes | Yes | Yes | Yes | Yes | No | No | Yes | Yes |
 | Dynamic neighbors | Yes | Yes | Yes | Yes | No | Yes | No | No | Yes | No | Yes |
-| Looking glass | Yes | Yes | Yes | No | Yes | No | Yes | No | No | Yes | Yes |
+| Looking glass | Yes (explicit `open`, `secret`, or `user` AAA/RBAC with TLS enforcement) | Yes | Yes | No | Yes | No | Yes | No | No | Yes | Yes |
 | BFD integration | Partial | Yes | Yes | Yes | No | No | No | No | No | No | Yes |
 | Firewall (nftables) | Yes | No | No | Yes | Yes | No | No | No | No | No | Yes |
 | Config commit/rollback (candidate + active) | Yes | No | No | No | No | No | No | No | No | No | No |
+| Daemon-wide routing drain on SIGTERM/stop (BGP, OSPF, IS-IS) | Yes | No | No | No | No | No | ? | ? | ? | ? | ? |
+
+**Daemon-wide routing drain on SIGTERM/stop:** Ze runs an opt-in pre-stop drain
+phase across BGP (`bgp drain-on-shutdown`, RFC 8326 `GRACEFUL_SHUTDOWN` plus
+iBGP `LOCAL_PREF 0`), OSPF (`ospf drain-on-shutdown`, RFC 6987 `MaxLinkMetric`
+plus raised external and stub metrics, or RFC 3623 Grace-LSAs on `restart`),
+and IS-IS (`isis drain-on-shutdown`, RFC 3787 overload bit plus raised IP
+reachability metrics) before tearing down sessions, bounded by a 60 s daemon
+ceiling with second-signal abort and systemd `TimeoutStopSec=90` /
+`KillMode=mixed`. All waits default to `0`. Open-source routing peers checked
+(FRR, BIRD 2/3, OpenBGPd, GoBGP) tear sessions down immediately on `SIGTERM`
+rather than running a coordinated stop-time drain. The remaining columns read `?`
+because they were not checked for stop-time drain.
 
 **Update groups:** Ze automatically groups peers by encoding context and
 builds each UPDATE once per group, fanning out the wire bytes to all
@@ -378,7 +404,7 @@ reading ten tables.
 - **Privilege separation is missing.** At least one other implementation in this table has it.
 - **BFD integration is partial.** Several other implementations here have full support. Ze does carry BFD strict mode (draft-ietf-idr-bgp-bfd-strict-mode, capability 74), which holds a BGP session out of Established until the BFD session is Up.
 - **Embeddable library mode is missing.** At least two other implementations in this table offer one.
-- **Custom filter language is missing.** Ze relies on plugin chains instead.
+- **Custom filter language is missing.** Ze uses composable `policy { statement }` rules and plugin chains instead.
 - **Multi-Topology IS-IS (RFC 5120) is missing.** Ze's IS-IS matches the single-topology default other implementations ship, but not their optional multi-topology extension.
 - **Ze is pre-release.** The first release is planned for 2026, and this table includes implementations with years to decades of production hardening.
 - **Performance has not been benchmarked under route-server-size load.** Go carries an estimated 10-15% CPU overhead versus C/Rust implementations; this has not been measured under load. See [Performance](../../performance/).

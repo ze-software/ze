@@ -15,7 +15,7 @@ A cell reads `?` when nobody has checked that daemon for that row. It is not a
 `No`: it says the answer is unknown, and it is written rather than left out so a
 reader can see which cells the table has not been verified for.
 
-Last updated: 2026-09-20
+Last updated: 2026-12-07
 
 ## Overview
 
@@ -316,8 +316,8 @@ and the large `RS:101:X` to `RS:103:X` prepend request) and removes every one of
 them, standard and large, before a client receives the route.
 <!-- source: internal/component/bgp/wireu/community.go -- RSPrepend, StripControlCommunities, StripLargeControlCommunities -->
 
-A `modify` policy carries its own `match` container over standard, large
-and extended communities, so one policy changes only the routes that carry a
+A `policy { statement }` rule carries its own `when` conditions over standard, large
+and extended communities, so one rule changes only the routes that carry a
 stated value and passes the rest through unchanged. Its `del { med; }` directive
 is the mechanism RFC 4271 Section 5.1.4 requires, and it works on import chains
 only.
@@ -932,7 +932,8 @@ After the detail tables above: the gaps, stated plainly, not buried in a
 - **No privilege separation** — a signature feature of at least one other implementation in this table.
 - **BFD integration is "Partial"** — several other implementations here have full support. Ze does carry BFD strict mode (draft-ietf-idr-bgp-bfd-strict-mode, capability 74), which holds a BGP session out of Established until the BFD session is Up; Junos, IOS-XR and Nokia are the other implementations the draft's Appendix A lists.
 - **No embeddable library mode** — at least two other implementations in this table offer one.
-- **No custom filter language** — several implementations here have their own filter DSL; Ze relies on plugin chains instead.- **No Confederation, no Multi-Topology IS-IS (RFC 5120)** — Ze's IS-IS matches the single-topology default other implementations ship, but not their optional multi-topology extension.
+- **No custom filter language** — several implementations here have their own filter DSL; Ze uses composable `policy { statement }` rules and plugin chains instead.
+- **No Confederation, no Multi-Topology IS-IS (RFC 5120)** — Ze's IS-IS matches the single-topology default other implementations ship, but not their optional multi-topology extension.
 - **Pre-release, first release 2026** — sitting in the same table as implementations with years to decades of production hardening (one dates to 1998).
 - **Performance is not yet benchmarked at scale.** Go carries an estimated 10-15% CPU overhead versus C/Rust implementations; this has not been measured under load. See [Performance Trade-offs](DESIGN.md#performance-trade-offs).
 
