@@ -44,7 +44,8 @@ func TestCommitCreateHelpRendersEveryLiveKeyword(t *testing.T) {
 	}
 	want := []string{keywordSubject, keywordBody, keywordFile, keywordFileList, keywordHunks, keywordRemove,
 		keywordRemoveList, keywordReplace, keywordAppend, keywordScript, keywordSession, keywordTag, keywordAttest,
-		keywordLedgerCarried, keywordNoTest, keywordReviewOverride, keywordRFCChangeOK, keywordDryRun, keywordRFCApproval}
+		keywordLedgerCarried, keywordNoTest, keywordNoCompile, keywordReviewOverride, keywordRFCChangeOK, keywordDryRun,
+		keywordRFCApproval}
 	page, held := list.ActionPage("le", "create")
 	if !held {
 		t.Fatal("the commit listing renders no create page")

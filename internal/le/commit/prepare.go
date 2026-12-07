@@ -44,6 +44,9 @@ type Options struct {
 	// see no change. newsFragmentRefusal judges it and Create writes it as the
 	// No-news: trailer.
 	NoNews string `json:"no-news,omitempty"`
+	// NoCompile is the reason the commit is prepared without the scoped
+	// compile of the packages it reaches (compileRefusal).
+	NoCompile string `json:"no-compile,omitempty"`
 	// DecisionChange is Thomas's words for a commit that changes or removes a
 	// decision row, admitted only from his terminal (requireOwnerTerminal). The
 	// decision-row check accepts the change on them, and Create writes one
@@ -72,6 +75,7 @@ type Prepared struct {
 	Message     string                 `json:"message"`
 	Script      string                 `json:"script"`
 	Verify      VerificationState      `json:"verify"`
+	Compile     CompileState           `json:"compile,omitzero"`
 	Review      *ReviewResult          `json:"review,omitempty"`
 	NoTest      string                 `json:"no-test,omitempty"`
 	DryRun      bool                   `json:"dry-run"`
@@ -353,6 +357,13 @@ func Create(root string, options *Options) (Prepared, error) {
 			return result, err
 		}
 		result.Trailers = append(result.Trailers, carried...)
+		// The one gate that runs a compiler comes last, so a commit an
+		// earlier gate refuses pays for none. It refuses only a package the
+		// commit itself stops compiling (compilegate.go).
+		result.Compile, err = compileRefusal(root, options, paths, removed, wholePaths, hunkPaths, content)
+		if err != nil {
+			return result, err
+		}
 	default:
 		if len(options.LedgerCarried) != 0 {
 			return result, refusedKeywords(errors.New("ledger-carried refused: this tree is not the Ze checkout, and only the Ze checkout carries the ledger"))

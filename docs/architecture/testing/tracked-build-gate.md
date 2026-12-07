@@ -223,10 +223,12 @@ tests of the packages it reaches (`ai/rules/precommit-verify.md`). Its red refus
 (`ai/META-DECISIONS.md`, "Ze is pre-release"), so the commit that lands the
 missing producer clears it, and the release check owes it green.
 
-Running it during `./le commit create` against a prospective tree was rejected.
-One generated script can hold several commit blocks, and an overlay of a later
-block's paths onto HEAD omits an earlier block's producer. That produces a false
-red and makes the gate untrustworthy.
+Running this whole-tree gate during `./le commit create` was rejected, and it
+still does not run there. One generated script can hold several commit blocks,
+and an overlay of a later block's paths onto HEAD omits an earlier block's
+producer, which produces a false red. A scoped compile runs there since
+2026-12-06 and answers that reason and the next section's ("The scoped compile
+at commit time", below).
 
 ### Why a commit-time refusal on this red deadlocked
 
@@ -236,6 +238,39 @@ one landing the missing producer. When the commit gate refused for a red, it
 refused exactly that commit, and a dedicated `broken-head-fix` admission had to
 let it through. The gate and the admission are both gone: no red refuses a
 commit.
+
+### The scoped compile at commit time
+
+`./le commit create` compiles the packages a commit's Go files reach, in an
+export of the tree the commit produces, and refuses the commit when one of
+them compiled before it and does not after it (`JudgeChange`, called by the
+commit gate `compileRefusal`). It was added after commit ce33b20113 carried
+reactor test files that called a signature whose production half stayed
+uncommitted: HEAD did not compile those test packages, and six Staticcheck
+pieces and three nightlies went red (verify run 47505024609).
+
+It answers the two reasons a commit-time compile was rejected before:
+
+- **The multi-block overlay.** The tree it exports is the commit gate's
+  prospective tree, built from HEAD, the earlier blocks of the same script in
+  order, then this block's snapshots, hunks and removals. An earlier block's
+  producer is in it.
+- **The deadlock.** It never refuses a red. A package that fails after the
+  commit is compiled again as the commit finds it, in the same export, cache
+  and environment, and only one that compiled there is the commit's break. A
+  package already broken is reported and the commit is prepared, so the commit
+  that lands a missing producer is never the one refused. A run that cannot
+  answer refuses nothing either.
+
+It is scoped where this gate is whole: the changed packages and their direct
+importers, each with its tests, one tag set (`ze_core` plus every gate tag),
+the host's operating system, nothing linked. So it does not replace this gate,
+which compiles every package in every flavor on the pushed commit. What it
+reports and what it misses is in `docs/contributing/committing.md`, "What the
+command refuses".
+<!-- source: internal/le/repo/compiles/change.go -- JudgeChange, splitFailing -->
+<!-- source: internal/le/commit/compilegate.go -- compileRefusal -->
+<!-- source: internal/le/commit/snapshot.go -- prospectiveTree -->
 
 ## Failure diagnostics and selftest deadlines
 
@@ -282,7 +317,9 @@ even when the working tree holds its fix.
 
 - `_test.go` files are outside the gate forever, because `go build` never
   compiles them. A test file committed without its fixture producer stays
-  invisible here.
+  invisible here. The scoped compile at commit time compiles the test files of
+  the packages a commit reaches, so it refuses that shape when the commit
+  introduces it.
 - Adding a binary flavor outside `internal/le/repo/compiles/matrix.go` does not
   extend the gate. `TestEveryFlavorNamesATagGatedAnchorFile` requires each
   shipped row to name the tag-gated file it exists to compile.

@@ -54,10 +54,11 @@ Write a bullet as `body "* item"`, or put a word before the dash, as in
 | `script` | no | The script to append to. `create` with no `script` always gets a distinct path |
 | `session` | no | The eight-hex commit namespace. `./le commit session` creates or reuses this harness session's |
 | `tag` | no | The block tag inside the script |
-| `attest` | no | Two values: a commit and the owner's words, `attest <commit> "<owner words>"`. Prepares an EMPTY commit (its parent's tree) whose message carries `Owner-attested: <stable patch-id>: <owner words>`, which answers every person act the named commit owes. Takes no `file` or `remove`: an attestation that changed the tree would carry code the owner never judged. Takes no `no-test`, `review-override`, `rfc-change-ok` or `ledger-carried` either: each acts on a commit that changes files, and an attestation changes none and runs no gate, so the value would be recorded nowhere. The refusal is derived from the create grammar (`createParameters`) and its policy (`createPolicy`), so a keyword added to the grammar is refused with `attest` until its policy declares it allowed. Refused for a commit already on the upstream, one not on this branch, and one carrying no owed trailer |
+| `attest` | no | Two values: a commit and the owner's words, `attest <commit> "<owner words>"`. Prepares an EMPTY commit (its parent's tree) whose message carries `Owner-attested: <stable patch-id>: <owner words>`, which answers every person act the named commit owes. Takes no `file` or `remove`: an attestation that changed the tree would carry code the owner never judged. Takes no `no-test`, `no-compile`, `review-override`, `rfc-change-ok` or `ledger-carried` either: each acts on a commit that changes files, and an attestation changes none and runs no gate, so the value would be recorded nowhere. The refusal is derived from the create grammar (`createParameters`) and its policy (`createPolicy`), so a keyword added to the grammar is refused with `attest` until its policy declares it allowed. Refused for a commit already on the upstream, one not on this branch, and one carrying no owed trailer |
 | `ledger-carried` | yes | Only on the ledger-deletion commit (`remove` paths, no `file`): `"<sha> <gate key>: <reason>"`, the gate key `review-override` or `rfc-change-ok`. Writes one `Ledger-carried:` trailer. A row on a commit already on the upstream carries no patch-id and is audit only; a row on an unpushed commit carries that commit's stable patch-id, computed here and never given, and holds the push until it is answered |
 | `no-test` | no | The reason a commit carries no test evidence |
 | `no-news` | no | The reason a spec closure carries no news fragment, because operators see no change: `no-news "tooling: no operator-visible change"`. Given on commit B, the commit that removes the spec, it writes the `No-news: <reason>` trailer just before `Spec-work:`. Outside the Ze checkout it records nothing. "What the command refuses" names the fragment a closure owes otherwise |
+| `no-compile` | no | The reason the commit is prepared without the scoped compile of the packages it reaches: `no-compile "the gate is what this commit repairs"`. The report prints `compile=SKIPPED (no-compile: <reason>)`. It exists for a defect of that gate, which would otherwise refuse its own repair; a break the gate found is fixed by carrying the missing file. "What the command refuses" describes the compile |
 | `decision-change` | no | Thomas's words, `decision-change "<what he said>"`, for a commit that changes or removes a row of a page's `## Design decisions` section outside a spec. Admitted only from his terminal, as `attest` is. The decision-row check then accepts the change, and the message carries one `Decision-changed: <page>: <his words>` trailer per page whose rows changed. Refused when the commit changes no decision row, when the words span lines, with `attest`, and outside the Ze checkout |
 | `rfc-change-ok` | no | The reason a commit changes an RFC-tagged test unit the owner has not approved yet. Instead of refusing, the message carries one `RFC-approval-owed: <package>.<TestName>: <reason>` trailer per unapproved unit, and the push derivation holds the push until the owner answers |
 <!-- source: internal/le/commit/actions.go -- createParameters, createPolicy -->
@@ -290,6 +291,14 @@ structural red check took, `structural-red-ok` and `broken-head-fix`, are
 refused as retired keywords naming that replacement.
 <!-- source: internal/le/commit/actions.go -- createParameters, redsInTheBody -->
 
+The scoped compile ("What the command refuses", `compileRefusal`) is not a red
+check, and `no-compile` is not an admission for a red. A red is a failure the
+tree already holds, and the compile never refuses one: a package that did not
+compile before the commit is reported and the commit is prepared. It refuses
+only a package the commit itself stops compiling, which judges what the commit
+adds, as the weakening and journal gates do.
+<!-- source: internal/le/commit/compilegate.go -- compileRefusal -->
+
 ## Committing some hunks of a shared file
 
 Sessions share one checkout and routinely edit the same files. When the affected
@@ -396,8 +405,10 @@ hunks because its manifest hashes working-tree files.
 After the commit lands, the script's shared-index repair
 (`renderSharedIndexRepair`) writes HEAD's entry for every named path, hunks
 paths included, into the shared index, so the other session's hunks show as
-unstaged changes against the new commit. What the commit holds is compiled by
-CI's verify run on the pushed commit, as for any commit.
+unstaged changes against the new commit. The packages the commit reaches were
+compiled when it was prepared, on HEAD plus the patch, as for any commit
+(`compileRefusal`, "What the command refuses"), and the whole tree it holds is
+compiled by CI's verify run on the pushed commit.
 <!-- source: internal/le/commit/hunks/hunks.go -- Apply, Selection -->
 <!-- source: internal/le/commit/hunks_select.go -- selectHunks -->
 <!-- source: internal/le/commit/review.go -- hunksReviewRefusal -->
@@ -528,7 +539,7 @@ pass. The checks registered today:
 | `commit refusal-advice` | a newly added guard or gate refusal message advising banned commands, loose `tmp/` paths or retired scripts | `internal/le/commit/refusal_advice.go` |
 | `commit secrets` | newly added credential files, private keys outside test fixtures, API token prefixes, live secret-named environment values, or the committer's local home directory path (a deliberate synthetic fixture marks that line with `secret-scan: allow`) | `ai/rules/git-safety.md` |
 | `deps credits` | a third-party dependency change whose `website/data/dependencies.json` or generated `internal/core/credits/data/` is missing or stale | `docs/contributing/dependency-approval.md`, "What a new dependency owes" |
-| `doc consistency` | in a carried or removed `.md` page's `## Design decisions` section: a row whose cells break the page format, or a shape problem (wrong columns, a repeated heading, no row) the parent's side did not hold; and a row present at the parent that the commit changes or removes, unless `decision-change` carries Thomas's words or an approved `departs` row of a spec names the page and the row. A row the commit leaves alone is never judged, and adding or reordering rows needs nobody | `docs/architecture/README.md`, "Page format" |
+| `doc consistency` | in a carried or removed `.md` page's `## Design decisions` section: a row whose cells break the page format, or a shape problem (wrong columns, a repeated heading, no row) the parent's side did not hold; and a row present at the parent that the commit changes or removes, unless `decision-change` carries Thomas's words or an approved `departs` row of a spec names the page and the row. A row the commit leaves alone is never judged, and adding or reordering rows needs nobody. The same one check judges the `## Facts` section of a carried page under `docs/`: a fact row the commit adds or changes that breaks the page format, or a shape problem the parent's side did not hold; changing or removing a well-formed fact row needs nobody | `docs/architecture/README.md`, "Page format" |
 | `repo go-style` | an un-gofmt'd or mis-grouped Go file, or newly added shipped Go lines carrying banned patterns (`fmt.Sprintf/Printf/Fprintf`, `strconv.FormatInt/FormatUint`, legacy `log.*`, `os.Exit` outside entrypoints including registration files, direct `os.Getenv("ZE_*")`, `.String() ==`, fake `BufHandle`, `switch args[0]`, `go func`, `init()` outside `register*/init/all`, or unexplained `//nolint`) | `docs/contributing/ze-go-style.md` |
 | `rfc` | an RFC proof record under `standards/rfc/discrimination/` that verifies against the parent and no longer verifies against what the commit leaves, because the commit changed its tagged unit or its claim, or deleted it while its tag stays (a commit that changes only a producer the record broke stales nothing: the proof belongs to its test); the refusal names each record, why, and the `./le rfc record` line that re-takes it | `docs/contributing/rfc-conformance-gates.md`, "The commit carries the record it stales" |
 
@@ -540,6 +551,8 @@ pass. The checks registered today:
 <!-- source: internal/le/arch/doctorcoverage/report.go -- judgeChange -->
 <!-- source: internal/le/arch/errorinventory/report.go -- judgeChange -->
 <!-- source: internal/le/doc/consistency/decisionschange.go -- judgeDecisionRows, approvedDeparture -->
+<!-- source: internal/le/doc/consistency/register.go -- judgeDocRows -->
+<!-- source: internal/le/doc/consistency/factschange.go -- judgeFactRows -->
 <!-- source: internal/le/repo/gostyle.go -- CheckAddedGoStyle -->
 <!-- source: internal/le/commit/changechecks.go -- changeCheckRefusal -->
 <!-- source: internal/le/commit/secrets/secrets.go -- judgeChange -->
@@ -631,6 +644,100 @@ other four.
 <!-- source: internal/le/commit/newsfragment.go -- newsFragmentRefusal, newsHeadings, newsFragmentOwed, newsFragmentWrittenBySpec, newsFragmentClosureProblem -->
 <!-- source: internal/le/commit/newsfragment.go -- newsFragmentsCarried, parseNewsFragment, newsFoundBy -->
 <!-- source: internal/le/site/topics/topics.go -- Parse -->
+
+`compileRefusal` (`internal/le/commit/compilegate.go`) runs last, after every
+gate that starts no compiler, so a commit another gate refuses pays for no
+compile. It refuses a commit that breaks a package: one that compiles in the
+tree the commit starts from and does not compile in the tree the commit
+produces. Both are the prospective trees the content gates read, so the
+earlier blocks of the same script, `hunks` blobs and removals are in them, and
+the working tree is never compiled. It is the check behind "the committed
+snapshot includes the dependencies it needs" (`ai/rules/git-safety.md`):
+commit ce33b20113 carried test files that called a signature whose production
+half stayed uncommitted, and HEAD did not compile those test packages until
+CI reported it.
+
+The compile is scoped to what the commit reaches. A commit that carries and
+removes no Go file starts nothing. Otherwise `JudgeChange`
+(`internal/le/repo/compiles/change.go`) exports the tree the commit produces
+with `export.Commit`, writes its generated YANG glue, and lists the module's
+packages once. It judges the packages a carried or removed Go file sits in,
+and the packages that import one of those from their compiled or their test
+files. Each is compiled with its tests by `go list -export -test`, which links
+and runs nothing, under `ze_core` and every gate tag the exported
+`feature-gates.txt` declares, for the host's operating system, on the shared
+build cache. Only when a package fails does the gate rewrite the commit's
+paths in the export to what the starting tree holds and compile the failing
+packages again. A package that fails there too was already broken: the report
+names it, and the commit is prepared. A package that compiled there is the
+commit's break. A package the commit adds whole has no earlier state: it is
+the commit's break when the compiler or the loader names an error with it,
+and the refusal marks it `(added by this commit, and it does not compile)`.
+That holds even when the error comes from a package HEAD already fails to
+load, because what the commit adds is a package that does not compile.
+
+The refusal names each broken package with the compiler's words and ends with
+the create line that repairs it:
+
+```
+this commit breaks 1 package(s) that compile without it: <import path>
+<why>: <the compiler's words>
+fix: ./le commit create ... file <missing path>
+```
+
+The missing files are found by compiling, never guessed. The gate takes the Go
+files the working tree changed that neither this commit carries whole or
+removes, nor an earlier block of the same script carries or removes, in the
+broken packages' directories and in the directories of the packages they import, writes them over the export
+and compiles the broken packages again. When they compile, each file is taken
+back out in turn and stays out if they still compile, so the files named are
+the ones needed; above six candidates the set is named whole and said to be
+enough rather than minimal. A `hunks` path whose working-tree file holds the
+missing piece is named too, with the advice to replace `hunks <path> <patch>`
+with `file <path>` or add the hunk to the patch. When no unselected file
+repairs the break, as for a removal an importer still needs, the fix line asks
+for the files the named packages need.
+
+The create report carries the answer on its `compile=` line:
+
+| `compile=` | Meaning |
+|------------|---------|
+| `OK (...)` | The count of packages compiled with their tests. It also names each reached package that did not compile before the commit either, on this host and tag set (name a real red among them in the body), and each carried Go file no package compiled on this host or under its tags |
+| `NOT-APPLICABLE (...)` | The commit carries no Go file, or none in a package this host compiles under the tags |
+| `NOT-JUDGED (...)` | The compile could not answer, and the commit is prepared. The reasons: the commit changes `go.mod`, `go.sum` or `vendor/`, which reaches every package; it reaches more than 150 packages; the 4-minute bound ended the run; the tree holds no `feature-gates.txt`; the export, the YANG generator or the Go toolchain failed |
+| `SKIPPED (no-compile: <reason>)` | `no-compile` was given |
+
+A run that cannot answer never refuses, because it has found nothing the
+commit adds, and a wide or slow compile is CI's: a repo-wide compile is a
+whole-tree check no commit pays (`ai/META-DECISIONS.md`, "How agents work").
+A change to a package many others import recompiles each importer, so on a
+cold build cache it often ends as `NOT-JUDGED`. A commit that reaches a few
+packages on a warm cache adds about ten to thirty seconds: the export, the
+glue, one listing and one compile.
+
+The export is not a second place where work happens. Nothing in it is edited
+or tested, no test binary is linked or run, and it is removed before `create`
+answers. It is the tree the commit will hold, read once to judge that commit,
+as `./le repo compiles check` reads an export of HEAD
+(`docs/architecture/testing/tracked-build-gate.md`).
+
+What the gate does not see:
+
+- A file for another operating system, or behind a tag outside `ze_core` plus
+  the gate tags. From macOS that is every `//go:build linux` file; the `OK`
+  line names each such carried file.
+- The other tag sets: a build with one feature left out, `ze_distro`,
+  `ze_appliance`, `ze_setup`, `ze_installer`, `ze_le`.
+- A package that breaks without importing a changed package, through a type
+  another package re-exports.
+- A new error added to a package that was already broken.
+- A break that comes from a file that is not Go: a YANG source, an embedded
+  file, `go.mod`.
+
+Each of these is still found by CI's verify run on the pushed commit.
+<!-- source: internal/le/commit/compilegate.go -- compileRefusal, compileBreak, unselectedPaths -->
+<!-- source: internal/le/repo/compiles/change.go -- JudgeChange, changeDeadline, changeReachMax, missingExactMax -->
+<!-- source: internal/le/commit/actions.go -- Prepared.Text -->
 
 A list keyword buys one thing: a population too large to type stays explicit. It
 broadens nothing else. Every line is validated as its own path, and the script
@@ -960,10 +1067,14 @@ from, and the push authorisation apply in every tree.
 ## After the script runs
 
 A commit carrying Go, module, or vendor paths owes the scoped tests of the
-packages it reaches, run before the script, and nothing wider. The
-committed-tree compile, `./le repo compiles check`, is a repo-wide compile:
-GitHub CI runs it in the verify workflow on the pushed commit, and no session
-starts it on its own initiative after a commit.
+packages it reaches, run before the script, and nothing wider. `create` has
+already compiled those packages, with their tests, on HEAD plus the selection
+(`compileRefusal`, "What the command refuses"), so a file the change needs and
+the selection left out is refused before the script exists. The
+committed-tree compile of every package in every flavor,
+`./le repo compiles check`, is a repo-wide compile: GitHub CI runs it in the
+verify workflow on the pushed commit, and no session starts it on its own
+initiative after a commit.
 
 Report the commit SHA, the included files, the message file, the script path,
 the push status, and the verification evidence or the skip reason.

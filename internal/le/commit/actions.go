@@ -81,6 +81,10 @@ const (
 	// commit that changes or removes a row of a page's Design decisions
 	// section: one Decision-changed: trailer per page (designapproval.go).
 	keywordDecisionChange = "decision-change"
+	// keywordNoCompile gives the reason a commit is prepared without the
+	// scoped compile of what it reaches (compilegate.go). It is the way past
+	// a defect of that gate, which would otherwise refuse its own repair.
+	keywordNoCompile = "no-compile"
 )
 
 // The commit message trailers that record a person act or an admission. Each
@@ -517,6 +521,7 @@ var createParameters = []leaction.Parameter{
 	reasonParameter(keywordReviewOverride, "why a closure commits with no clean review (Review-owed:)"),
 	reasonParameter(keywordRFCChangeOK, "why the commit changes an unapproved RFC-tagged test unit"),
 	reasonParameter(keywordNoNews, "why a spec closure carries no news fragment (No-news:)"),
+	reasonParameter(keywordNoCompile, "why the commit skips the compile of the packages it reaches"),
 	{Keyword: keywordDecisionChange, Kind: leaction.KindString, Value: "owner words", Requirement: leaction.Optional,
 		Help: "Thomas's words for a changed decision row"},
 	{Keyword: keywordDryRun, Kind: leaction.KindSwitch, Help: "print the message and the script and write neither"},
@@ -568,6 +573,7 @@ var createPolicy = map[string]keywordPolicy{
 	keywordReviewOverride: {Given: givenText(func(o *Options) string { return o.ReviewOverride })},
 	keywordRFCChangeOK:    {Given: givenText(func(o *Options) string { return o.RFCChangeOK })},
 	keywordNoNews:         {Given: givenText(func(o *Options) string { return o.NoNews })},
+	keywordNoCompile:      {Given: givenText(func(o *Options) string { return o.NoCompile })},
 	keywordDecisionChange: {Given: givenText(func(o *Options) string { return o.DecisionChange })},
 	keywordDryRun:         {Given: func(o *Options) bool { return o.DryRun }, WithAttest: true},
 	keywordAttest:         {Given: givenText(func(o *Options) string { return o.Attest }), WithAttest: true},
@@ -631,6 +637,7 @@ func optionsOf(args leaction.Arguments) (Options, error) {
 		ReviewOverride: args.One(keywordReviewOverride),
 		RFCChangeOK:    args.One(keywordRFCChangeOK), DryRun: args.Has(keywordDryRun),
 		NoNews:         args.One(keywordNoNews),
+		NoCompile:      args.One(keywordNoCompile),
 		DecisionChange: args.One(keywordDecisionChange),
 		Attest:         attest[0], AttestWords: attest[1], LedgerCarried: args.Values(keywordLedgerCarried),
 		RFCApprovalSelections: approvals,
@@ -642,6 +649,9 @@ func (p *Prepared) Text() string {
 	var text textbuf.Buffer
 	text.Str("session=").Str(p.Session).Str("\nmessage=").Str(p.Message).
 		Str("\nscript=").Str(p.Script).Str("\nverify=").Str(p.Verify.label()).Byte('\n')
+	if p.Compile.State != "" {
+		text.Str("compile=").Str(p.Compile.label()).Byte('\n')
+	}
 	if p.NoTest != "" {
 		text.Str("no-test=").Str(p.NoTest).Byte('\n')
 	}
