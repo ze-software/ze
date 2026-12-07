@@ -26,7 +26,7 @@ Parent umbrella: `plan/release/fixes/spec-single-owner-reload-reconcile.md` (Fam
 **Goal.**
 
 1. Run `config.VerifyPluginConfigMapTransition(running, newTree)` in `Server.reloadConfig` before it starts any plugin (before `restartDownPluginsForReload` and `autoLoadForReload`), refusing invalid newly added roots on reload without changing `LoadConfigForStart` (preserving the 2026-11-26 "Ze always starts" rule).
-2. Add a conformance fixture registration on `registry.Registration` (or a sibling registration seam in `internal/component/plugin/registry`) and a conformance test in `internal/component/plugin/all/reload_conformance_test.go` (`TestEveryParticipantRoundTripsApplyRollbackRestart`) that iterates every registered plugin declaring `ConfigRoots`. Any participant declaring no fixture fails the test by name; every participant declaring a fixture is driven through apply A, apply B, rollback to A, and restart, asserting observed state equals a fresh apply of the expected tree at every step.
+2. Add a conformance fixture registration on `registry.Registration` (or a sibling registration seam in `internal/component/plugin/registry`) and a conformance test in `internal/component/plugin/all/reload_conformance_test.go` (`TestEveryParticipantRoundTripsApplyRollbackRestart`) that iterates every registered plugin declaring `ConfigRoots`. Any participant declaring no fixture fails the test by name; every participant declaring a fixture is driven through apply A, apply B, rollback to A, and restart, asserting observed state equals a fresh apply of the expected tree at every step. The one exemption is a participant the `ze_vpp` gate carries (`registry.GatedPluginTags` names `ze_vpp` for it, today `vpp` and `fib-vpp`): VPP is post-release, and VPP work must not hold the first release (`docs/research/vpp-deployment-reference.md`, decision of 2026-11-28), so their fixtures are post-release work (Work Not Done) and the runner names each exempted participant rather than passing it in silence.
 
 **Why it matters for shipping.** Operators adding a subsystem for the first time via reload must get the exact refusal `ze config validate` gives before any plugin starts or touches the dataplane, and every config-owning plugin must prove rollback and restart parity automatically without a hand-kept test list.
 
@@ -71,7 +71,7 @@ Verified at the producers on 2026-11-26, and again at HEAD on 2026-12-07.
 
 **Behavior to change:**
 - `Server.reloadConfig` runs `config.VerifyPluginConfigMapTransition(running, newTree)` right after `reactor.VerifyConfig` and before `restartDownPluginsForReload` and `autoLoadForReload`, refusing any invalid candidate root (including newly added roots whose plugin is not running yet) before starting any plugin.
-- Every registered plugin with `ConfigRoots` declares a reload conformance fixture (or explicit harness factory) exercised by `TestEveryParticipantRoundTripsApplyRollbackRestart` in `internal/component/plugin/all/reload_conformance_test.go`.
+- Every registered plugin with `ConfigRoots` declares a reload conformance fixture (or explicit harness factory) exercised by `TestEveryParticipantRoundTripsApplyRollbackRestart` in `internal/component/plugin/all/reload_conformance_test.go`, except a participant the `ze_vpp` gate carries, which the runner exempts by name (AC-5).
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -81,6 +81,7 @@ Verified at the producers on 2026-11-26, and again at HEAD on 2026-12-07.
 | Reload coordinator, held-down restart and auto-load | `internal/component/plugin/server/reload.go` `Server.reloadConfig`, `restartDownPluginsForReload`, `autoLoadForReload` | Diffs running vs candidate, verifies reactor and bus config, restarts held-down plugins, auto-loads plugins for newly added roots, then runs `TxCoordinator` | Extends: adds the in-process verifier gate right after `reactor.VerifyConfig`, ahead of the first plugin start |
 | Plugin registration | `internal/component/plugin/registry/registry.go` `Registration` (`ConfigRoots`, `ConfigReads`, `InProcessConfigVerifier`) | Declares every compiled-in config-owning plugin; iterated by tests in `internal/component/plugin/all/` | Extends: adds a `ReloadConformance` fixture registration seam so every config-owning participant is discovered by registration without a hand-kept list |
 | Config transaction coordinator and SDK tx gate | `internal/component/config/transaction/orchestrator.go` `TxCoordinator`; `pkg/plugin/sdk/config_tx_gate.go` `configTxGate` | Drives verify, apply, commit and rollback events over live participants | Does not replace: the conformance harness drives each participant through its existing config lifecycle (configure, verify, apply, rollback, restart) |
+| Generated gated-plugin table | `internal/component/plugin/registry/gated_plugins.go` `GatedPluginTags`, over the table `./le repo update` generates from `feature-gates.txt` | Answers, in every build, the build tags a plugin name needs | Extends: the runner asks it which participants the `ze_vpp` gate carries and exempts exactly those, by name, so the exemption is derived from the one declaration of the gates and no plugin is named in the test |
 | External declaration refusal on reload | `cmd/ze/hub/main_reload.go` `parseReloadConfigText`; `internal/component/plugin/server/reload_declarations.go` `RefuseChangedDeclarations` | Refuses reloads that change external plugin declarations (owner decision 2026-11-24) | Does not apply: AC-10 of the umbrella was dropped and superseded by this mechanism |
 | Compiler-enforced single writer | `spec-single-owner-lifecycle` (closed) D1; `docs/contributing/ze-go-style.md` "One type per lifecycle state" | Unexported fields in a package/type of its own enforce a single writer at compile time | Extends: conformance fixtures assert round-trip parity without adding an annotation gate |
 
@@ -94,26 +95,26 @@ Verified at the producers on 2026-11-26, and again at HEAD on 2026-12-07.
 1. `Server.reloadConfig` computes the diff of `running` against `newTree` (`config.DiffConfigViews`).
 2. After `plugin.ExtractBusConfigFromMap(newTree)`, `RefuseChangedEndpointRIBTo` and `s.reactor.VerifyConfig(newTree)`, and BEFORE `restartDownPluginsForReload` and `autoLoadForReload`, `reloadConfig` calls `config.VerifyPluginConfigMapTransition(running, newTree)`.
 3. If any verifier returns an error, `reloadConfig` returns the joined error immediately (via `config.JoinPluginConfigVerifyErrors`), raises reload refused under `CodeDoctorConfigReloadRefused`, starts no plugin, and leaves running state untouched.
-4. In `TestEveryParticipantRoundTripsApplyRollbackRestart`, the test walks `registry.All()` for every registration with non-empty `ConfigRoots`.
-5. If a participant has no registered conformance fixture, the test fails naming that plugin.
+4. In `TestEveryParticipantRoundTripsApplyRollbackRestart`, the test walks `registry.All()` for every registration with non-empty `ConfigRoots`. A registration for which `registry.GatedPluginTags` holds `ze_vpp` is exempt: the runner logs its name and the reason (VPP is post-release) and drives nothing for it.
+5. If any other participant has no registered conformance fixture, the test fails naming that plugin.
 6. For each participant with a fixture, the harness runs: fresh apply of tree A (recording baseline state A), fresh apply of tree B (recording baseline state B), then on one instance: apply A -> assert state equals baseline A -> apply B -> assert state equals baseline B -> rollback to A -> assert state equals baseline A -> restart fresh instance with tree A -> assert state equals baseline A. The runner refuses a fixture whose baselines A and B are equal or empty, so no fixture passes by observing nothing.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| `plugin/server` -> `config` | Calls `config.VerifyPluginConfigMapTransition(running, newTree)` (import already exists in `reload.go`) | Yes, existing import |
+| `plugin/server` -> `config` | Calls `config.VerifyPluginConfigMapTransition(running, newTree)` (`plugin/server` already imports `config`) | Yes, existing import |
 | `plugin/all` test -> `plugin/registry` | Reads `registry.All()` and each participant's registered conformance fixture | Yes, same pattern as `all_test.go` |
 
 ### Changed-Wire Census
 
 No wire format, RPC message, EventBus event, YANG leaf, or persisted state format changes in this spec.
 
-**Search evidence:** `internal/component/plugin/server/reload.go` calls the existing in-process `config.VerifyPluginConfigMapTransition`; `internal/component/plugin/registry/registry.go` adds a Go-only test fixture registration hook that never crosses `pkg/plugin/rpc` or Stage 1 declarations; `internal/component/plugin/all/reload_conformance_test.go` is test-only.
+**Search evidence:** the gate in `plugin/server` calls the existing in-process `config.VerifyPluginConfigMapTransition`, whose input is the same `running` and candidate maps `reloadConfig` already holds; the fixture seam in `plugin/registry` is a Go-only registration that never crosses `pkg/plugin/rpc` or the Stage 1 declaration (no field of `rpc.DeclareRegistrationInput` changes); `reload_conformance_test.go` is test-only.
 
 ### Integration Points
-- `internal/component/plugin/server/reload.go`: pre-start verification gate.
-- `internal/component/plugin/registry/registry.go`: `ReloadConformance` fixture type and registration helper (keeps `pkg/plugin/rpc` untouched and generic).
-- `internal/component/plugin/all/reload_conformance_test.go`: registered population conformance test (avoids the `plugin/all -> config/transaction` import cycle).
+- `Server.reloadConfig` in `plugin/server`: the pre-start verification gate.
+- `plugin/registry`: the `ReloadConformance` fixture type and its registration helper (keeps `pkg/plugin/rpc` untouched and generic).
+- `plugin/all`: the registered-population conformance test (avoids the `plugin/all -> config/transaction` import cycle).
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -139,7 +140,8 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 |----|------|--------------|------------|
 | R-1 | A fixture asserts nothing, so a participant passes the round trip vacuously | Baseline A equals baseline B, or either is empty | The runner refuses equal or empty baselines and names the plugin |
 | R-2 | The participant population is large, and a plugin whose state lives in the kernel needs a harness that observes it | Phase 3 stalls on kernel-backed plugins | The fixture observes the state the plugin's backend interface records (its fake or in-memory backend), the same seam its own unit tests use; a plugin with no such seam gains one in its own package |
-| R-3 | Placing the gate after the held-down restart would still start a plugin before verification | A held-down plugin restarts on a refused reload | The gate sits immediately after `reactor.VerifyConfig`, before both start paths; `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` asserts no plugin start |
+| R-3 | Placing the gate after the held-down restart would still start a plugin before verification | A held-down plugin restarts on a refused reload | The gate sits immediately after `reactor.VerifyConfig`, before both start paths; `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` asserts no plugin start. The no-diff path, which restarts held-down plugins and returns before the diff is judged, changes no config root, so it owes no verification |
+| R-4 | The VPP exemption widens into a general skip, so a non-VPP participant escapes the round trip | The exempt set holds a name `GatedPluginTags` does not tie to `ze_vpp`, or the runner gains a second exemption | The exemption is one predicate over `GatedPluginTags`, never a list of names; `TestConformanceExemptsOnlyVPPGatedParticipants` asserts the exempt set equals the participants whose tags hold `ze_vpp`, and the post-release work that writes the VPP fixtures deletes the predicate (no-layering) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 | Entry Point | -> | Feature Code | Test |
@@ -150,8 +152,9 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 ## Acceptance Criteria
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | A plugin registers with non-empty `ConfigRoots` and declares no reload conformance fixture | `TestEveryParticipantRoundTripsApplyRollbackRestart` fails and reports the missing plugin's registered name | Registered plugins with empty `ConfigRoots` (read-only `ConfigReads` or config-free plugins) remain permitted without a reload conformance fixture because they own no config root |
-| AC-2 | Every registered plugin declaring `ConfigRoots` runs through: apply A, apply B, rollback to A, restart with A | Observed state after each step equals the state produced by a fresh apply of the expected tree, and baselines A and B differ | None; every compiled-in plugin declaring non-empty `ConfigRoots` must pass apply, change, rollback, and restart parity with zero skipped participants |
+| AC-1 | A plugin registers with non-empty `ConfigRoots` and declares no reload conformance fixture | `TestEveryParticipantRoundTripsApplyRollbackRestart` fails and reports the missing plugin's registered name | Registered plugins with empty `ConfigRoots` (read-only `ConfigReads` or config-free plugins) remain permitted without a reload conformance fixture because they own no config root; a participant the `ze_vpp` gate carries is permitted without one under AC-5 |
+| AC-2 | Every registered plugin declaring `ConfigRoots` runs through: apply A, apply B, rollback to A, restart with A | Observed state after each step equals the state produced by a fresh apply of the expected tree, and baselines A and B differ | Only the participants AC-5 exempts, because VPP is post-release; every other compiled-in plugin declaring non-empty `ConfigRoots` must pass apply, change, rollback, and restart parity with zero skipped participants |
+| AC-5 | The runner meets a participant for which `registry.GatedPluginTags` holds `ze_vpp` (today `vpp` and `fib-vpp`) | It drives no round trip for it, does not fail for its missing fixture, and logs its registered name with the reason; the exempt set equals exactly the participants whose gate tags hold `ze_vpp` | The VPP participants, whose fixtures are post-release work (`docs/research/vpp-deployment-reference.md`, decision of 2026-11-28); no participant outside the `ze_vpp` gate is exempt, whatever its other tags |
 | AC-3 | A daemon running without a `traffic` block receives a SIGHUP/reload whose candidate adds `traffic control` on the default kernel backend with a `tbf` qdisc that also declares a class | `Server.ReloadConfig` returns the same refusal `ze config validate` prints for that candidate (the kernel traffic verifier's "tbf is classless; set the root qdisc rate and remove classes and default-class"), raises `CodeDoctorConfigReloadRefused`, keeps the active running configuration intact, and starts no plugin | Valid newly added config roots that pass `VerifyPluginConfigMapTransition` remain permitted to auto-load and apply on reload; external-plugin declaration changes remain refused by `RefuseChangedDeclarations` |
 | AC-4 | `ze start` boots with an invalid service block (`LoadConfigForStart`) | `ze start` boots the daemon with the remaining healthy services, excludes the invalid service block under its doctor code per the 2026-11-26 "Ze always starts" ruling, and runs the new pre-start verifier gate only on reload (never on `LoadConfigForStart`) | Healthy service blocks in the startup config remain started and served while the invalid service block stays excluded and reported by `ze doctor`, because `ze start` must bring up networking |
 
@@ -162,6 +165,7 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 |------|------|-----------|--------|
 | `TestEveryParticipantRoundTripsApplyRollbackRestart` | `internal/component/plugin/all/reload_conformance_test.go` | AC-1, AC-2 | |
 | `TestConformanceTestFailsNamingUnregisteredParticipant` | `internal/component/plugin/all/reload_conformance_test.go` | AC-1 | |
+| `TestConformanceExemptsOnlyVPPGatedParticipants` | `internal/component/plugin/all/reload_conformance_test.go` | AC-5 | |
 | `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` | `internal/component/plugin/server/reload_test.go` | AC-3, AC-4 | |
 
 ### Boundary Tests (numeric inputs)
@@ -183,17 +187,95 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- add the `ReloadConformance` fixture registration seam in `internal/component/plugin/registry/` and `TestEveryParticipantRoundTripsApplyRollbackRestart` in `internal/component/plugin/all/reload_conformance_test.go` (red for every participant lacking a fixture), plus `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` (red before the pre-start check).
 2. **Phase: Pre-start reload verification** -- call `config.VerifyPluginConfigMapTransition(running, newTree)` in `Server.reloadConfig` right after `reactor.VerifyConfig`, joining and returning any refusal; add `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci`.
-3. **Phase: Participant fixtures** -- register a conformance fixture for every compiled-in plugin declaring `ConfigRoots` so `TestEveryParticipantRoundTripsApplyRollbackRestart` turns green across the full registry under all feature tags.
+3. **Phase: Participant fixtures** -- register a conformance fixture for every compiled-in plugin declaring `ConfigRoots`, each in its own package (the participant bullets of `## Subsystems changed`), so `TestEveryParticipantRoundTripsApplyRollbackRestart` turns green across the full registry under all feature tags, with only AC-5's `ze_vpp` participants exempt by name.
 
-## Files to Modify
-- `internal/component/plugin/server/reload.go`
-- `internal/component/plugin/server/reload_test.go`
-- `internal/component/plugin/registry/registry.go`
-- Participant `register.go` (or sibling `conformance_fixture.go` files) for compiled-in plugins declaring `ConfigRoots`
+## Subsystems changed
 
-## Files to Create
-- `internal/component/plugin/all/reload_conformance_test.go`
-- `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci`
+The gate, the seam and the runner:
+
+- `internal/component/plugin/server` - `Server.reloadConfig` calls `config.VerifyPluginConfigMapTransition(running, newTree)` right after `reactor.VerifyConfig` and before the held-down restart and the auto-load
+- `internal/component/plugin/registry` - the reload conformance fixture a registration declares (trees A and B and the observer of the participant's applied state), registered from `init()` before `registry.Seal`
+- `internal/component/plugin/all` - the runner over `registry.All()` (the planned `reload_conformance_test.go`)
+
+The participants: every package whose registration declares non-empty `ConfigRoots` at HEAD, found by its `ConfigRoots` literal outside tests, with `internal/le/` and the test-only plugins under `internal/test/plugins/` left out because the production composition root does not link them, and the two participants the `ze_vpp` gate carries (`vpp` in `internal/component/vpp`, `fib-vpp` in `internal/plugins/fib/vpp`) left out because VPP is post-release (AC-5, and `docs/research/vpp-deployment-reference.md`, decision of 2026-11-28). Each registers its own conformance fixture from its own `init()`, observing the state its backend interface records (its fake or in-memory backend), and gains that seam in its own package where it has none (R-2). The implementation re-derives this population from `registry.All()`; a participant registered after this list was written is owed a fixture all the same, because the runner fails it by name (AC-1).
+
+- `internal/component/bfd` - conformance fixture
+- `internal/component/bgp/plugin` - conformance fixture
+- `internal/component/bgp/plugins/adj_rib_in` - conformance fixture
+- `internal/component/bgp/plugins/bmp` - conformance fixture
+- `internal/component/bgp/plugins/epe` - conformance fixture
+- `internal/component/bgp/plugins/filter_aspath` - conformance fixture
+- `internal/component/bgp/plugins/filter_aspath_length` - conformance fixture
+- `internal/component/bgp/plugins/filter_community` - conformance fixture
+- `internal/component/bgp/plugins/filter_community_match` - conformance fixture
+- `internal/component/bgp/plugins/filter_family` - conformance fixture
+- `internal/component/bgp/plugins/filter_irr` - conformance fixture
+- `internal/component/bgp/plugins/filter_path_asn` - conformance fixture
+- `internal/component/bgp/plugins/filter_prefix` - conformance fixture
+- `internal/component/bgp/plugins/filter_remove_private_as` - conformance fixture
+- `internal/component/bgp/plugins/gr` - conformance fixture
+- `internal/component/bgp/plugins/healthcheck` - conformance fixture
+- `internal/component/bgp/plugins/hostname` - conformance fixture
+- `internal/component/bgp/plugins/llnh` - conformance fixture
+- `internal/component/bgp/plugins/ls_export` - conformance fixture
+- `internal/component/bgp/plugins/rib` - conformance fixture
+- `internal/component/bgp/plugins/role` - conformance fixture
+- `internal/component/bgp/plugins/route_refresh` - conformance fixture
+- `internal/component/bgp/plugins/rpki` - conformance fixture
+- `internal/component/bgp/plugins/rs` - conformance fixture
+- `internal/component/bgp/plugins/softver` - conformance fixture
+- `internal/component/bgp/plugins/watchdog` - conformance fixture
+- `internal/component/firewall` - conformance fixture of the firewall component's own registration
+- `internal/component/firewall/plugins/domain` - conformance fixture
+- `internal/component/firewall/plugins/irr` - conformance fixture
+- `internal/component/iface` - conformance fixture
+- `internal/component/ike/engine` - conformance fixture
+- `internal/component/l2tp/plugins/authlocal` - conformance fixture
+- `internal/component/l2tp/plugins/authradius` - conformance fixture
+- `internal/component/l2tp/plugins/pool` - conformance fixture
+- `internal/component/l2tp/plugins/shaper` - conformance fixture
+- `internal/component/policy` - conformance fixture
+- `internal/component/sysctl` - conformance fixture
+- `internal/component/sysrib` - conformance fixture
+- `internal/component/traffic` - conformance fixture
+- `internal/plugins/anomaly/detect` - conformance fixture
+- `internal/plugins/anomaly/observe` - conformance fixture
+- `internal/plugins/anomaly/shape` - conformance fixture
+- `internal/plugins/as112` - conformance fixture
+- `internal/plugins/connected` - conformance fixture
+- `internal/plugins/container` - conformance fixture
+- `internal/plugins/copp` - conformance fixture
+- `internal/plugins/cos` - conformance fixture
+- `internal/plugins/ddos/detect` - conformance fixture
+- `internal/plugins/ddos/flowspec` - conformance fixture
+- `internal/plugins/ddos/flowtriq` - conformance fixture
+- `internal/plugins/ddos/local` - conformance fixture
+- `internal/plugins/ddos/observe` - conformance fixture
+- `internal/plugins/dhcpserver` - conformance fixture
+- `internal/plugins/dnsresolver` - conformance fixture
+- `internal/plugins/fib/dummy` - conformance fixture
+- `internal/plugins/fib/kernel` - conformance fixture
+- `internal/plugins/fib/p4` - conformance fixture
+- `internal/plugins/flowexport` - conformance fixture
+- `internal/plugins/geodns` - conformance fixture
+- `internal/plugins/imageserver` - conformance fixture
+- `internal/plugins/irr` - conformance fixture
+- `internal/plugins/isis` - conformance fixture
+- `internal/plugins/kernel` - conformance fixture
+- `internal/plugins/ldp` - conformance fixture
+- `internal/plugins/mrt` - conformance fixture
+- `internal/plugins/ntp` - conformance fixture
+- `internal/plugins/ospf` - conformance fixture
+- `internal/plugins/policyroute` - conformance fixture
+- `internal/plugins/redistribute` - conformance fixture
+- `internal/plugins/routingtable` - conformance fixture
+- `internal/plugins/rsvpte` - conformance fixture
+- `internal/plugins/static` - conformance fixture
+- `internal/plugins/tftpserver` - conformance fixture
+- `internal/plugins/trafficusage` - conformance fixture
+- `internal/plugins/vrrp` - conformance fixture
+
+The planned functional test `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci` is named in the TDD Test Plan.
 
 ## Owned journal rows
 
@@ -204,6 +286,7 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 ## Work Not Done
 
 Sibling children of `plan/release/fixes/spec-single-owner-reload-reconcile.md` carry the remaining reload/reconcile work behind their own subsystem doors:
+- `plan/post-release/features/spec-finish-vpp-stub.md` (the reload conformance fixtures of the two participants the `ze_vpp` gate carries, `vpp` and `fib-vpp`, observed through the VPP binary-API emulator that spec extends, and the deletion of AC-5's exemption once they exist; VPP is post-release, decision of 2026-11-28 in `docs/research/vpp-deployment-reference.md`)
 - `plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md` (iface owed-apply guard, VPP learned-address proof, carrier resync epoch, DHCPv6 `IFLA_CARRIER_CHANGES`)
 - `plan/post-release/features/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md` (nftables `NFTA_TABLE_USERDATA` ownership marker and restart reclaim)
 - `plan/release/fixes/spec-single-owner-reload-reconcile-4-web-form-atomic-save.md` (atomic web form save in `EditorManager.ApplyFormEdits` and `cli.Editor`)
@@ -249,12 +332,98 @@ Sibling children of `plan/release/fixes/spec-single-owner-reload-reconcile.md` c
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups into" | agrees | The printer is untouched. |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line is" | agrees | Editor validation hints are untouched. |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A deactivated list entry never shares" | agrees | The parser's refusal of a deactivated entry sharing a key runs before reload, unchanged. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28, a section this design relies on | "VPP is post-release. The first release ships the Linux kernel data plane and carries no VPP" | agrees | AC-5 keeps VPP work out of the first release: the `vpp` and `fib-vpp` fixtures are post-release work in `spec-finish-vpp-stub.md`, and the runner exempts exactly the `ze_vpp` participants by name, so no VPP fixture or test can hold the release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Ze refuses to run VPP unmanaged" | agrees | VPP supervision is untouched; the VPP participants are exempt from the runner (AC-5). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "through a systemd unit, or by starting the binary directly" | agrees | VPP restart methods are untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "After a failure, when the VPP process is alive, forwarding continued" | agrees | VPP recovery is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "When VPP could have crashed or stopped forwarding, Ze reflects it in its own model" | agrees | VPP failure reporting is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "One timer: the alive test and the loss declaration use the same time" | agrees | VPP loss timing is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "As soon as a loss is declared, Ze makes sure the process is terminal" | agrees | The VPP kill and restart sequence is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Any mismatch means form (1) failed" | agrees | VPP recovery forms are untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Routes are withdrawn (VPP-backed interfaces down" | agrees | Route withdrawal on VPP loss is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "so it detects the settings and adapts" | agrees | VPP systemd unit handling is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "A second, separate limit then bounds the reconnect-and-verify attempt" | agrees | VPP reconnect limits are untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Form (1) adopts on the presence of data" | agrees | VPP adoption is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "A recovery deadline and a crash-loop limit (N restarts inside a window) bound recovery" | agrees | VPP recovery bounds are untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "After a withdrawal Ze keeps retrying recovery with a growing backoff" | agrees | VPP retry after withdrawal is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "The VPP loss itself triggers no withdrawal" | agrees | Protocol timers during VPP recovery are untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "whose pidfd does not resolve to the configured systemd unit is reported, never refused or killed" | agrees | The foreign-process report is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "On the appliance the image build places the built VPP bundle as files" | agrees | VPP packaging is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Ze starts only its own VPP, the one installed with Ze" | agrees | Which VPP binary is started is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Every Ze patch is ported to VPP version 26" | agrees | The VPP version is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "test images included, by one path and with no setting that leaves it out" | agrees | Appliance image content is untouched. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "nFPM stays the tool that assembles the package" | agrees | Packaging is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | The data-plane verdict runs in the loader before reload reaches the new gate, unchanged; the gate adds the in-process verifiers, never a second data-plane judgement. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "by one verdict that is the same at each" | agrees | The gate makes reload run the same in-process verifiers `ze config validate` runs, so the two answer one verdict for a newly added root (AC-3). |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "The VPP firewall verifier, not a YANG annotation" | agrees | Which verifier refuses a VPP firewall match is untouched; the gate only runs the registered verifiers earlier on reload. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every data-plane selector names the plane it programs" | agrees | AC-3 selects the backend by its plane word, `kernel`, the default of `traffic control backend`; no selector is added. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | Next-hop rewriting is untouched; a BGP fixture writes no `session { next-hop }`. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "through one underlying `policychain.Sets` next-hop intent" | agrees | Export chain authoring forms are untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "are BGP engine steps compiled into `policychain.Chain`" | agrees | The built-in next-hop steps are untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "use standard last-write-wins folding" | agrees | Next-hop folding is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | Explicit next-hop addresses are untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | Trailing `next-hop:auto` scope is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "is published through one queryable implied-filter seam" | agrees | The implied-filter seam is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "is superseded for the start: ze starts, that feature stays off" | agrees | The start keeps leaving a mismatched feature off; the gate runs on reload only, where the row keeps the refusal. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-29 | "The two rows of 2026-11-26 above hold for the additional services only" | agrees | Which plugin holds the boot is untouched; the gate never runs at boot. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "ze keeps only the management plane running" | agrees | A corrected config the verifiers accept still reaches the transaction, so a commit that corrects a boot failure keeps bringing ze into service; the management-plane declarations are untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "reaches the peers without the reactor lock" | agrees | The gate calls the in-process verifiers only and takes no reactor lock. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An incomplete BGP peer definition" | agrees | BGP peer failure reporting is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An accepted configuration commit retries every BGP neighbour" | agrees | An accepted reload still reaches the transaction and its neighbour retries; the gate refuses only a candidate a verifier refuses. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "are leaf-lists, so the config editor adds, removes and places one member at a time" | agrees | The firewall fixture writes its addresses as leaf-list members; the schema is untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-28 | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib`" | agrees | MPLS install paths are untouched; the fixtures observe each participant's own recorded state. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "No default: refuse to start Looking Glass unless auth-mode" | agrees | Looking-glass authentication is untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Login form + session cookie (matching the web UI)" | agrees | Looking-glass login is untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Gate the JSON API under the same per-user authentication" | agrees | Looking-glass API authentication is untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Enforce each authenticated user's RBAC profile" | agrees | Looking-glass RBAC is untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "A browser that presents no credential to the web UI" | agrees | Web login redirects are untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "are both named `secret` on every surface with an `auth-mode` leaf" | agrees | Authentication mode names are untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The looking glass is a public service that needs neither TLS nor authentication" | agrees | Looking-glass transport rules are untouched. |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | The RFC 8522 API transport is untouched. |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 | "installs it on the running listener at that reload" | agrees | A reload that changes the managed certificate passes the gate unless a verifier refuses it, and its listener update is untouched. |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 | "An authorized operator can commit the first or a later version" | agrees | Fleet web editing is untouched. |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | decision of 2026-12-04 | "The RIB owes no order between different prefixes it sends together" | agrees | The RIB fixture compares observed state, never a wire order between prefixes. |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init` claims every discovered device by default" | agrees | `ze init` is untouched. |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init --confirm` takes only an explicit answer" | agrees | `ze init --confirm` is untouched. |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-12-06 | "or `MigrateInterface` RPC exists" | agrees | No interface command or RPC is added; the iface fixture changes interfaces through config trees only. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "store the hash of the yang we pre-compiled" | agrees | The YANG cache check is untouched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "A fresh download generates the built-in YANG cache on its first build" | agrees | The YANG cache generation is untouched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | "follow shell key conventions" | agrees | CLI key handling is untouched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-04 | "A peer with `rib from disable` answers a route refresh the way ExaBGP does" | agrees | Route-refresh answers are untouched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-03 | "Use the 5.0 format for API 4 neighbor inspection" | agrees | ExaBGP neighbor output is untouched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-23 | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | No config root or runner is added for ExaBGP; an external endpoint is no registration with `ConfigRoots` and owes no fixture. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-05 | "The routes of a migrated ExaBGP script skip the RIB" | agrees | The bus `rib` switch and migration are untouched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-27 | "ExaBGP wrapper endpoints request `base64`" | agrees | UPDATE delivery format is untouched. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "BGP family selection uses `show bgp family <afi> <safi>`" | agrees | No command is added. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "configuration paths are `bgp epe` and `bgp ls-export`" | agrees | The `epe` and `ls_export` fixtures write their trees under `bgp epe` and `bgp ls-export`; no top-level block is added. |
+| `docs/architecture/fleet-alarms.md` | Design decisions | decision of 2026-11-25 | "After the configured offline grace period from declaration" | agrees | Fleet alarm timing is untouched; an unrelated reload, refused or accepted, restarts no grace period. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 | "The looking glass may serve plain HTTP, because what it publishes is public" | agrees | Looking-glass listener protocols are untouched. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 | "use the shared `listenerTLSMaterial` precedence" | agrees | Certificate selection is untouched. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-26 | "A certificate that cannot be presented never stops ze from starting" | agrees | Start is untouched, and the row's "A reload whose config cannot be served stays refused" is what the gate does for a root a verifier refuses. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-30 | "In `open` mode the RFC 8522 API under" | agrees | The RFC 8522 API transport is untouched. |
+| `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-23 | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission" | agrees | FlowSpec next-hop emission is untouched. |
+| `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-30 | "A condition-flip rebuild of a direct row" | agrees | RIB rebuild and replay receipts are untouched; the RIB fixture compares state after each step, never receipts. |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-11-22 | "use symmetric `short-lived` and `long-lived` containers inside `graceful-restart`" | agrees | The `gr` fixture writes its trees in that form; the schema is untouched. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "An install of Ze that is not a package lives under /usr/local" | agrees | Install layout is untouched. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The launcher runs the latest installed version" | agrees | Version selection is untouched. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The systemd unit that ze install systemd writes runs the launcher" | agrees | The systemd unit is untouched. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "Old versions are kept: installing a version removes no other" | agrees | Version removal is untouched. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The version commands take the spelling the CLI grammar requires" | agrees | No version command is added. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "There is no install.sh" | agrees | Release artifacts are untouched. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "Ze does not require root to run" | agrees | Privileges are untouched; the fixtures observe fake or in-memory backends and need no root. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "A first-release version directory holds ze alone" | agrees | Release directories are untouched. |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-12-06 | "emits the root-privileged kernel-module loading pre-step" | agrees | The systemd pre-step is untouched. |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "checks only the kernel capabilities it actually requires" | agrees | No interop suite is added or changed. |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "End the historical 4.2 api-flow comparison" | agrees | The 4.2 api-flow comparison is untouched. |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "Repair the scoped VPN helper startup race in spec #4" | agrees | The VPN helper is untouched. |
+| `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | decision of 2026-12-04 | "fib-kernel itself rewrites each protected kernel route" | agrees | Backup takeover is untouched; the `fib-kernel` fixture observes its in-memory route state after each config step. |
+| `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | decision of 2026-12-04 | "Fast-reroute metrics are split by layer" | agrees | Fast-reroute metrics are untouched. |
 
 ## Design presentation
 
 ### What changes
 - `Server.reloadConfig` runs `config.VerifyPluginConfigMapTransition(running, newTree)` right after `reactor.VerifyConfig`, before it restarts held-down plugins or auto-loads new ones, closing the gap where a newly added config root bypassed its `InProcessConfigVerifier` on reload.
-- `registry.Registration` gains a reload conformance fixture registration seam, and `internal/component/plugin/all/reload_conformance_test.go` runs apply A, apply B, rollback to A, and restart against every registered plugin with `ConfigRoots`, failing by name if any participant omits a fixture.
+- `registry.Registration` gains a reload conformance fixture registration seam, and `internal/component/plugin/all/reload_conformance_test.go` runs apply A, apply B, rollback to A, and restart against every registered plugin with `ConfigRoots`, failing by name if any participant omits a fixture. The two participants the `ze_vpp` gate carries (`vpp`, `fib-vpp`) are exempt by one predicate over `registry.GatedPluginTags` and named in the runner's log, because VPP is post-release; their fixtures are post-release work.
 
 ### Before and after
 - **Before:** Booting without `traffic` and sending SIGHUP with a candidate that adds `traffic control` with a `tbf` qdisc declaring a class bypassed `verifyTrafficConfig`: `autoLoadForReload` started `traffic` with Stage 2 `OnConfigure` first. New config-owning plugins had no automated apply/rollback/restart conformance test.
@@ -263,6 +432,7 @@ Sibling children of `plan/release/fixes/spec-single-owner-reload-reconcile.md` c
 ### Alternatives set aside
 - **Calling `VerifyPluginConfigMapTransition` inside `config.LoadConfig` for both start and reload:** Rejected because `LoadConfigForStart` must keep the 2026-11-26 "Ze always starts" service-block exclusion behavior; running the gate in `Server.reloadConfig` keeps reload strict without adding any refusal to `ze start`.
 - **Putting the conformance test inside `internal/component/config/transaction/`:** Rejected because `plugin/all` imports `plugin/server` which imports `config/transaction`, so importing `plugin/all` from `config/transaction` creates a Go import cycle. Placing the test in `internal/component/plugin/all/` matches the repository's existing all-plugins tests (`all_test.go`, `registrations_held_test.go`).
+- **Writing the `vpp` and `fib-vpp` fixtures in this spec, with no exemption:** Rejected because a VPP fixture is VPP work and its red would hold the first release, which the decision of 2026-11-28 in `docs/research/vpp-deployment-reference.md` forbids. Exempting the two by a predicate over the generated gated-plugin table keeps every other participant owed, and the post-release spec that writes their fixtures deletes the predicate.
 - **Maintaining a hand-kept list of participants in the conformance test:** Rejected under `ai/doors/system.md` ("Registration over enumeration"): iterating `registry.All()` guarantees every new `ConfigRoots` participant is caught automatically.
 
 ### Documents departed from
@@ -283,7 +453,7 @@ none
 - [ ] No code snippets
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1 to AC-4 each proven by a named test
+- [ ] AC-1 to AC-5 each proven by a named test
 - [ ] Wiring Test table complete
 - [ ] Targeted tests pass in the main checkout: `./le test unit pkg path ./internal/component/plugin/server/`, `./le test unit pkg path ./internal/component/plugin/all/`, and `./le test functional reload`
 
