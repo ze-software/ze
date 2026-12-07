@@ -7,10 +7,11 @@
 // Package specmove re-files a spec in another queue directory. It writes the
 // spec at the same file name under the new directory, re-points every tracked
 // citation of the old path outside the files it never rewrites (unrewritten),
-// and answers the commit that lands the move. It runs in process, so a spec too large for one Write tool call moves
-// too, and nothing is copied through an agent's context. Every text it writes passes
-// specstatus.Relocated first, the rule the write hooks and the commit gate ask,
-// so the move it prepares is one those gates read as a relocation.
+// and answers the commit that lands the move. It runs in process, so a spec
+// too large for one Write tool call moves too, and nothing is copied through
+// an agent's context. Every text it writes passes specstatus.Relocated first,
+// the rule the write hooks and the commit gate ask, so the move it prepares
+// is one those gates read as a relocation.
 package specmove
 
 import (
@@ -643,9 +644,9 @@ var unrewritten = [...]struct {
 // citersOf answers every tracked text file, other than the spec itself, that
 // holds the spec's file name, in path order, and apart from them each such
 // file of a class the move never rewrites (unrewritten). git grep searches
-// exactly the tracked files git
-// ls-files lists, as they stand in the working tree, and recite then keeps
-// only the matches of the reference expression that name the spec. The
+// exactly the tracked files git ls-files lists, as they stand in the working
+// tree, and recite then keeps only the matches of the reference expression
+// that name the spec. The
 // citation baseline lists targets already gone, and a derived artifact is
 // rebuilt from its sources, so neither is rewritten or reported.
 func citersOf(root, from string) ([]string, []heldBack, error) {

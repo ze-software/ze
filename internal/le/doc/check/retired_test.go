@@ -1,6 +1,7 @@
 package doccheck
 
 import (
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -640,6 +641,29 @@ func TestRetiredCommandGateGoesRedOnAnInjectedName(t *testing.T) {
 	})
 	if _, code := runRetiredCheck(clean); code != 0 {
 		t.Errorf("a tree naming only new forms answered %d, want 0", code)
+	}
+}
+
+func TestRetiredCommandGateAnswersTwoOutsideAGitCheckout(t *testing.T) {
+	// VALIDATES: `le doc check retired-commands` answers 2 with an errorReport
+	// naming the failed listing when git cannot list the tracked files of
+	// root, here a directory that is not a git checkout.
+	// PREVENTS: a gate that reads a failed listing as an empty tree and
+	// answers 0, or reports the failure under the verdict of a finding.
+	root := t.TempDir()
+	// Stop git's discovery at root, so a temporary directory inside some
+	// checkout is still not read as part of it.
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(root))
+	answer, code := runRetiredCheck(root)
+	if code != 2 {
+		t.Fatalf("runRetiredCheck outside a git checkout exited %d, want 2 (answer=%v)", code, answer)
+	}
+	report, ok := answer.(errorReport)
+	if !ok {
+		t.Fatalf("the gate answered %T, want errorReport", answer)
+	}
+	if !strings.Contains(report.Error, "listing tracked citation population") {
+		t.Errorf("the error does not name the failed listing: %q", report.Error)
 	}
 }
 

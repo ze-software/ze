@@ -250,6 +250,29 @@ func TestRetiredSelectorGateAnswersOneOnAFindingAndZeroOnACleanTree(t *testing.T
 	}
 }
 
+func TestRetiredSelectorGateAnswersTwoOutsideAGitCheckout(t *testing.T) {
+	// VALIDATES: AC-20. `le doc check retired-selector-values` answers 2 with
+	// an errorReport naming the failed listing when git cannot list the
+	// tracked files of root, here a directory that is not a git checkout.
+	// PREVENTS: a gate that reads a failed listing as an empty tree and
+	// answers 0, or reports the failure under the verdict of a finding.
+	root := t.TempDir()
+	// Stop git's discovery at root, so a temporary directory inside some
+	// checkout is still not read as part of it.
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(root))
+	answer, code := runRetiredSelectorCheck(root)
+	if code != 2 {
+		t.Fatalf("runRetiredSelectorCheck outside a git checkout exited %d, want 2 (answer=%v)", code, answer)
+	}
+	report, ok := answer.(errorReport)
+	if !ok {
+		t.Fatalf("the gate answered %T, want errorReport", answer)
+	}
+	if !strings.Contains(report.Error, "listing tracked citation population") {
+		t.Errorf("the error does not name the failed listing: %q", report.Error)
+	}
+}
+
 func TestRetiredSelectorValueSweepPassesTheTree(t *testing.T) {
 	// VALIDATES: AC-20 -- every whole-word occurrence of netlink, nft or tc in
 	// the tracked repository checkout is covered by a declared class or line
