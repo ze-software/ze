@@ -1,0 +1,409 @@
+# Test: starting `ze start <file>` as root with `environment { daemon { user "sshd"; } }`
+#       on disk storage drops privileges before crashlog init, store creation/open,
+#       external plugin fork, and PID file creation; restarts cleanly against the
+#       existing `sshd`-owned store; and refuses a root-owned store without changing
+#       its ownership.
+#
+# QUESTION: when `ze start cfg/running.conf` runs as root on Linux with real disk
+# storage (`option=storage:value=disk`), `environment { daemon { user "sshd"; pid ...; } }`,
+# and a declared external plugin (`bus { endpoint extprobe { external { run ...; } } }`),
+# does Ze drop to `sshd` retaining exact `DaemonCapabilities` (`0000008000003400`)
+# before initializing crash logging, opening or creating `cfg/database/` (`0700`) and
+# `cfg/database.lock` (`0600`), forking the external plugin, and writing `cfg/daemon.pid`
+# so that (1) every store, lock, crash, audit, and PID inode is owned by `sshd`,
+# (2) the daemon threads and forked external plugin run as `sshd` with exact
+# `0000008000003400`, (3) `show doctor | json` reports zero
+# `doctor-daemon-capability-missing` findings and a live store write (`update data key`)
+# persists cleanly post-drop, (4) clean stop removes `cfg/daemon.pid`, (5) a second
+# root start against the existing `sshd`-owned store succeeds cleanly, and
+# (6) `ZE_USER=sshd ze start rootcfg/running.conf` against a root-owned
+# `rootcfg/database/` exits non-zero with a permission error while leaving
+# `rootcfg/database/` owned by uid 0?
+# A unit test cannot decide this because the path spans real `ze start`, Linux
+# multi-thread `setgroups`/`setgid`/`setuid` + ambient capability retention,
+# real disk `secureNode` ownership checks, real `crashlog.Init()`, real
+# `joinDeclaredPlugins` / `eng.Start` external process fork, live SSH `show doctor`
+# and `update data key`, PID file removal at SIGTERM, and restart against an existing
+# disk store.
+#
+# VALIDATES: spec-ze-user-store-ownership-and-drop-order AC-1, AC-2, AC-3, AC-4, Wiring Test.
+# PREVENTS: `cmdStart` opening or creating `database/` or crash `.pending` as uid 0
+#           before `privilege.Drop`, `joinDeclaredPlugins`/`eng.Start` forking external
+#           plugins as uid 0, post-drop `secureNode` rejecting writes with
+#           `ErrPermissions`, stale PID files surviving shutdown, or ordinary starts
+#           transferring ownership of a root-owned store.
+
+option=storage:value=disk
+option=needs-linux:caps=net-admin,net-raw,net-bind,bpf
+option=timeout:value=90s
+option=env:var=ZE_CRASH_DIR:value=cli-crash
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=cfg/running.conf:terminator=EOF_CFG_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	daemon {
+		user "sshd";
+		pid "cfg/daemon.pid";
+	}
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint extprobe {
+		external {
+			run "ze exabgp plugin --family ipv4/unicast ./cfg/extprobe.sh";
+		}
+		encoding json;
+	}
+}
+EOF_CFG_CONF
+
+tmpfs=cfg/extprobe.sh:mode=755:terminator=EOF_EXTPROBE
+#!/bin/sh
+set -eu
+# Write child status first and plugin status second so the runner's wait on
+# extprobe-plugin.status guarantees both files are atomically complete.
+out_dir=$(dirname "$0")
+cat /proc/self/status > "${out_dir}/extprobe-child.status.tmp"
+mv "${out_dir}/extprobe-child.status.tmp" "${out_dir}/extprobe-child.status"
+cat "/proc/$PPID/status" > "${out_dir}/extprobe-plugin.status.tmp"
+mv "${out_dir}/extprobe-plugin.status.tmp" "${out_dir}/extprobe-plugin.status"
+while IFS= read -r _; do
+	:
+done
+EOF_EXTPROBE
+
+tmpfs=rootcfg/running.conf:terminator=EOF_ROOT_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_ROOT_CONF
+
+tmpfs=setup.sh:mode=755:terminator=EOF_SETUP
+#!/bin/sh
+set -eu
+
+want_pair=$(awk -F: '$1 == "sshd" { print $3, $4; exit }' /etc/passwd)
+if [ -z "$want_pair" ]; then
+	echo "FAIL: sshd account not found in /etc/passwd" >&2
+	exit 1
+fi
+set -- $want_pair
+want_uid=$1
+want_gid=$2
+if [ "$want_uid" = "0" ] || [ "$want_gid" = "0" ]; then
+	echo "FAIL: sshd resolved to root ($want_uid:$want_gid)" >&2
+	exit 1
+fi
+
+# Allow sshd to read and traverse the runner's root:root workDir (matching
+# /etc or /var/lib at 0755) so zefs can verify each ancestor directory with
+# O_RDONLY|O_DIRECTORY|O_NOFOLLOW without granting write access.
+chmod 755 .
+
+abs_cfg=$(pwd -P)/cfg
+sed -e "s|pid \"cfg/daemon.pid\";|pid \"${abs_cfg}/daemon.pid\";|" \
+	-e "s|./cfg/extprobe.sh|${abs_cfg}/extprobe.sh|" \
+	cfg/running.conf > cfg/running.conf.tmp
+mv cfg/running.conf.tmp cfg/running.conf
+
+mkdir -p cfg/crash
+chown "$want_uid:$want_gid" cfg cfg/running.conf cfg/extprobe.sh cfg/crash
+chmod 700 cfg cfg/crash
+chmod 600 cfg/running.conf
+chmod 755 cfg/extprobe.sh
+
+mkdir -p cli-crash
+chmod 700 cli-crash
+
+mkdir -p rootcfg/database rootcfg/crash
+chown 0:0 rootcfg rootcfg/database rootcfg/running.conf rootcfg/crash
+chmod 755 rootcfg
+chmod 700 rootcfg/database rootcfg/crash
+chmod 644 rootcfg/running.conf
+
+echo "OK: setup uid=$want_uid gid=$want_gid"
+EOF_SETUP
+
+tmpfs=start-ze.sh:mode=755:terminator=EOF_START_ZE
+#!/bin/sh
+set -eu
+abs_cfg=$(pwd -P)/cfg
+ZE_CONFIG_DIR="$abs_cfg" XDG_DATA_HOME="$abs_cfg" ZE_CRASH_DIR="${abs_cfg}/crash" exec ze start cfg/running.conf
+EOF_START_ZE
+
+tmpfs=run-cli.sh:mode=755:terminator=EOF_RUN_CLI
+#!/bin/sh
+set -eu
+ZE_CONFIG_DIR="$(pwd -P)/cli-crash" exec ze cli -c "$1"
+EOF_RUN_CLI
+
+tmpfs=check-first-start.sh:mode=755:terminator=EOF_CHECK_FIRST
+#!/bin/sh
+set -eu
+
+want_pair=$(awk -F: '$1 == "sshd" { print $3, $4; exit }' /etc/passwd)
+if [ -z "$want_pair" ]; then
+	echo "FAIL: sshd account not found in /etc/passwd" >&2
+	exit 1
+fi
+set -- $want_pair
+want_uid=$1
+want_gid=$2
+
+# privilege.DaemonCapabilities bitmask:
+# CAP_NET_BIND_SERVICE (10) | CAP_NET_ADMIN (12) | CAP_NET_RAW (13) | CAP_BPF (39)
+want_mask="0000008000003400"
+
+check_status_file() {
+	status_file=$1
+	if [ ! -f "$status_file" ]; then
+		echo "FAIL: missing status file $status_file" >&2
+		exit 1
+	fi
+	awk -v uid="$want_uid" -v gid="$want_gid" -v mask="$want_mask" -v path="$status_file" '
+		/^Uid:/ {
+			seen_uid = 1
+			if ($2 != uid || $3 != uid || $4 != uid || $5 != uid) {
+				printf "FAIL: %s Uid=%s %s %s %s want %s\n", path, $2, $3, $4, $5, uid > "/dev/stderr"
+				bad = 1
+			}
+		}
+		/^Gid:/ {
+			seen_gid = 1
+			if ($2 != gid || $3 != gid || $4 != gid || $5 != gid) {
+				printf "FAIL: %s Gid=%s %s %s %s want %s\n", path, $2, $3, $4, $5, gid > "/dev/stderr"
+				bad = 1
+			}
+		}
+		/^CapInh:/ { seen_inh = 1; if ($2 != mask) { printf "FAIL: %s CapInh=%s want %s\n", path, $2, mask > "/dev/stderr"; bad = 1 } }
+		/^CapPrm:/ { seen_prm = 1; if ($2 != mask) { printf "FAIL: %s CapPrm=%s want %s\n", path, $2, mask > "/dev/stderr"; bad = 1 } }
+		/^CapEff:/ { seen_eff = 1; if ($2 != mask) { printf "FAIL: %s CapEff=%s want %s\n", path, $2, mask > "/dev/stderr"; bad = 1 } }
+		/^CapAmb:/ { seen_amb = 1; if ($2 != mask) { printf "FAIL: %s CapAmb=%s want %s\n", path, $2, mask > "/dev/stderr"; bad = 1 } }
+		END {
+			if (!seen_uid || !seen_gid || !seen_inh || !seen_prm || !seen_eff || !seen_amb) {
+				printf "FAIL: %s missing credential/capability fields\n", path > "/dev/stderr"
+				exit 1
+			}
+			if (bad) {
+				exit 1
+			}
+		}
+	' "$status_file"
+}
+
+check_owner_and_mode() {
+	path=$1
+	want_perm=$2
+	meta=$(ls -ldn "$path")
+	got_perm=$(printf '%s\n' "$meta" | awk '{print substr($1, 1, 10)}')
+	got_uid=$(printf '%s\n' "$meta" | awk '{print $3}')
+	got_gid=$(printf '%s\n' "$meta" | awk '{print $4}')
+	if [ -n "$want_perm" ] && [ "$got_perm" != "$want_perm" ]; then
+		echo "FAIL: $path mode=$got_perm want $want_perm" >&2
+		exit 1
+	fi
+	if [ "$got_uid" != "$want_uid" ] || [ "$got_gid" != "$want_gid" ]; then
+		echo "FAIL: $path owner=$got_uid:$got_gid want $want_uid:$want_gid" >&2
+		exit 1
+	fi
+}
+
+check_tree_owner() {
+	root=$1
+	find "$root" | while IFS= read -r entry; do
+		got_uid=$(ls -ldn "$entry" | awk '{print $3}')
+		if [ "$got_uid" != "$want_uid" ]; then
+			echo "FAIL: $entry owned by uid $got_uid, want $want_uid" >&2
+			exit 1
+		fi
+	done
+}
+
+# 1. Verify daemon PID file, threads, and capabilities.
+if [ ! -f cfg/daemon.pid ]; then
+	echo "FAIL: cfg/daemon.pid not found" >&2
+	exit 1
+fi
+check_owner_and_mode cfg/daemon.pid ""
+pid=$(cat cfg/daemon.pid)
+if [ -z "$pid" ] || [ ! -d "/proc/$pid" ]; then
+	echo "FAIL: daemon pid '$pid' is not running under /proc" >&2
+	exit 1
+fi
+check_status_file "/proc/$pid/status"
+threads=0
+for task_status in /proc/"$pid"/task/*/status; do
+	[ -f "$task_status" ] || continue
+	check_status_file "$task_status"
+	threads=$((threads + 1))
+done
+if [ "$threads" -eq 0 ]; then
+	echo "FAIL: no threads found under /proc/$pid/task" >&2
+	exit 1
+fi
+
+# 2. Verify forked external plugin (ze exabgp plugin) and its child ran as sshd
+#    with exact DaemonCapabilities, never as uid 0.
+check_status_file cfg/extprobe-plugin.status
+check_status_file cfg/extprobe-child.status
+
+# 3. Verify disk store, lock file, crash pending dir, and audit log are owned by sshd.
+if [ ! -d cfg/database ]; then
+	echo "FAIL: cfg/database directory missing" >&2
+	exit 1
+fi
+if [ ! -f cfg/database.lock ]; then
+	echo "FAIL: cfg/database.lock missing" >&2
+	exit 1
+fi
+check_owner_and_mode cfg/database "drwx------"
+check_owner_and_mode cfg/database.lock "-rw-------"
+check_tree_owner cfg/database
+
+if [ ! -d cfg/crash/.pending ]; then
+	echo "FAIL: cfg/crash/.pending directory missing" >&2
+	exit 1
+fi
+check_owner_and_mode cfg/crash/.pending "drwx------"
+pending_logs=$(find cfg/crash/.pending -maxdepth 1 -type f -name 'run-*.log' | wc -l | tr -d ' ')
+if [ "$pending_logs" -lt 1 ]; then
+	echo "FAIL: expected at least one pending crash log under cfg/crash/.pending" >&2
+	exit 1
+fi
+check_tree_owner cfg/crash
+
+if [ -e cfg/running.audit.jsonl ]; then
+	check_owner_and_mode cfg/running.audit.jsonl ""
+fi
+
+echo "OK: first-start pid=$pid uid=$want_uid gid=$want_gid threads=$threads caps=$want_mask"
+EOF_CHECK_FIRST
+
+tmpfs=check-after-stop.sh:mode=755:terminator=EOF_CHECK_STOP
+#!/bin/sh
+set -eu
+
+want_pair=$(awk -F: '$1 == "sshd" { print $3, $4; exit }' /etc/passwd)
+set -- $want_pair
+want_uid=$1
+
+if [ -e cfg/daemon.pid ]; then
+	echo "FAIL: cfg/daemon.pid still exists after clean stop" >&2
+	exit 1
+fi
+
+if [ ! -f cfg/database/meta/test/drop-write ]; then
+	echo "FAIL: live post-drop store write cfg/database/meta/test/drop-write missing" >&2
+	exit 1
+fi
+
+find cfg/database | while IFS= read -r entry; do
+	got_uid=$(ls -ldn "$entry" | awk '{print $3}')
+	if [ "$got_uid" != "$want_uid" ]; then
+		echo "FAIL: post-stop $entry owned by uid $got_uid, want $want_uid" >&2
+		exit 1
+	fi
+done
+
+# Clear plugin status markers so the second start proves fresh external plugin execution.
+rm -f cfg/extprobe-plugin.status cfg/extprobe-child.status
+
+echo "OK: pid-removed-and-store-written"
+EOF_CHECK_STOP
+
+tmpfs=check-root-store-refused.sh:mode=755:terminator=EOF_CHECK_ROOT_REFUSED
+#!/bin/sh
+set -eu
+
+if ZE_USER=sshd ZE_CRASH_DIR="$(pwd -P)/rootcfg/crash" ze start rootcfg/running.conf >root-start.out 2>root-start.err; then
+	echo "FAIL: ZE_USER=sshd ze start rootcfg/running.conf unexpectedly succeeded against root-owned database" >&2
+	exit 1
+fi
+
+if ! grep -Eqi 'unsafe store permissions|permission denied|cannot be opened' root-start.err; then
+	echo "FAIL: expected permission error in stderr, got:" >&2
+	cat root-start.err >&2
+	exit 1
+fi
+
+meta=$(ls -ldn rootcfg/database)
+got_perm=$(printf '%s\n' "$meta" | awk '{print substr($1, 1, 10)}')
+got_uid=$(printf '%s\n' "$meta" | awk '{print $3}')
+if [ "$got_uid" != "0" ] || [ "$got_perm" != "drwx------" ]; then
+	echo "FAIL: rootcfg/database changed to uid=$got_uid perm=$got_perm (want uid=0 drwx------)" >&2
+	exit 1
+fi
+
+echo "OK: root-store-refused"
+EOF_CHECK_ROOT_REFUSED
+
+cmd=foreground:seq=1:exec=./setup.sh:exit=0
+expect=stdout:contains=OK: setup uid=
+
+cmd=background:seq=2:name=daemon1:exec=./start-ze.sh:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=unsafe store permissions
+
+cmd=foreground:seq=3:exec=le test fixture plugin/bus-wait-file cfg/extprobe-plugin.status:exit=0
+
+cmd=foreground:seq=4:exec=./check-first-start.sh:exit=0
+expect=stdout:contains=OK: first-start
+expect=stdout:contains=caps=0000008000003400
+
+cmd=foreground:seq=5:exec=./run-cli.sh "show doctor | json":exit=0
+expect=stdout:contains="schema-version":
+expect=stdout:contains="diagnostics":
+reject=stdout:contains=doctor-daemon-capability-missing
+
+cmd=foreground:seq=6:exec=./run-cli.sh "update data key meta/test/drop-write content Z3JlZW4=":exit=0
+
+cmd=stop:seq=7:name=daemon1:signal=term
+
+cmd=foreground:seq=8:exec=./check-after-stop.sh:exit=0
+expect=stdout:contains=OK: pid-removed-and-store-written
+
+cmd=background:seq=9:name=daemon2:exec=./start-ze.sh:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=unsafe store permissions
+
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-wait-file cfg/extprobe-plugin.status:exit=0
+
+cmd=foreground:seq=11:exec=./run-cli.sh "show doctor | json":exit=0
+expect=stdout:contains="schema-version":
+expect=stdout:contains="diagnostics":
+reject=stdout:contains=doctor-daemon-capability-missing
+
+cmd=stop:seq=12:name=daemon2:signal=term
+
+cmd=foreground:seq=13:exec=./check-root-store-refused.sh:exit=0:timeout=15s
+expect=stdout:contains=OK: root-store-refused
