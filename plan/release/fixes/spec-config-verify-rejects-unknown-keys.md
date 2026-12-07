@@ -1,15 +1,8 @@
 # Spec: config-verify-rejects-unknown-keys
 
-<!-- DESIGN-TIME template: everything that must exist BEFORE code is written.
-     The closure half (Implementation Summary, Audit, Goal Validation, Review
-     Gate, Pre-Commit Verification, Mistake Log) lives in
-     plan/templates/TEMPLATE-CLOSURE.md and is APPENDED by /ze-close at step 1.
-     Do not copy it in advance: sections copied 300 lines ahead of their use
-     reach closure untouched, the ones created when needed get filled. -->
-
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | design |
 | Priority | P1 |
 | Subsystem | config-cli |
 | Release reason | Accepted strict config-fidelity scope must reject unknown keys without rejecting legitimate module contributions. |
@@ -17,361 +10,380 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-09-19 |
-
-<!-- Handoff: `verify` splits the work over two sessions -- the implementation session commits and stops at Status `verification`, a later session reviews that commit and closes, on Opus when the model is an Anthropic one. `-` closes in the same session. -->
-
-<!-- Scope drives which optional blocks below apply. Say which one this is, so
-     an absent section reads as "inapplicable" rather than "skipped".
-     The file's DIRECTORY carries the release bucket: plan/immediate/ for a defect
-     an operator meets, plan/pre-release/ for work the release cannot go out
-     without, plan/ for everything else (plan/README.md). -->
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Own the accepted strict unknown-key rejection remainder from child 7 of
-`plan/post-release/engineering/spec-improve-0-umbrella.md`, recorded there on 2026-08-29 and inherited
-from the retired improve-7 deferral row. Config verification must reject a
-written key absent from the applicable schema rather than silently accepting it.
-This is existing accepted scope, not authorisation for a new configuration feature.
+A key the applicable schema does not declare must be refused where it is
+written, with the closest valid key, and never accepted or dropped in silence
+(`ai/rules/config.md`). This spec owns that obligation, inherited from child 7
+of `plan/post-release/engineering/spec-improve-0-umbrella.md`.
 
-Source reading on 2026-09-19 found that `validateContainerEntry` in
-`internal/component/config/yang/validator.go` validates a data key only when it
-exists in `entry.Dir`; an unknown key reaches the function's successful return.
-That is a helper-level observation. No runtime reproduction was run, and the
-full operator-facing verify path, including parsing and all callers of this
-helper, still needs tracing before design or a claim about every config input.
+The skeleton of 2026-09-19 named `validateContainerEntry` as the place an
+unknown key gets through. Reading the producers on 2026-12-07 shows a different
+picture.
 
-The design must preserve nodes contributed by other loaded modules.
-`ValidateTreeAllModules` walks each contributing module separately, so rejecting
-all keys absent from one module would reject valid configuration. It must also
-preserve the documented `ze:allow-unknown-fields` containers
-(`docs/architecture/config/yang-config-design.md`) and legitimate list-key and
-metadata handling. Derive the accepted set from the applicable schema rather
-than adding a second hand-maintained list.
+1. That function is dead. Only `Validator.ValidateContainer` calls it, only
+   the block reader in `internal/component/config/reader.go` calls that, and
+   `newReader` has no caller outside its own tests. No operator input reaches
+   it.
+2. The live guard is the parser. The file parser refuses an unknown key at the
+   root, in a container, in a list entry and at an editor context, and the set
+   and set-meta parsers refuse it too, each with the closest key. `ze config
+   validate`, the daemon load and the editor all parse through them.
+3. Two arms of the file parser still let an unknown key through. Both serve
+   node kinds a module selects with `ze:syntax`, which today only the ExaBGP
+   migration schema uses, and which a third-party plugin's module may use.
+   - A named block of a flex node (`vpls site5 { ... }`): `parseFlexValue`
+     adds a line to the parser's warnings, skips the statement and goes on.
+     `ParseExaBGPConfig` and the daemon load never read the warnings, so the
+     field is dropped with no message. The migration's consumption ledger
+     cannot refuse it, because the field never reaches the tree it walks.
+   - The one-line form of an inline-list entry (`route 10.0.0.0/24 next-hop
+     192.0.2.1 bogus 5;`): `parseInlineList` stores any attribute name without
+     asking the schema.
+4. The block forms of the same two node kinds refuse an unknown field but
+   name no closest key, which the rule requires at every level.
 
-At design, read the configuration architecture and producing verify functions,
-trace a concrete unknown key through an operator entry point, and define the
-refusal evidence alongside valid cross-module and allow-unknown-fields cases.
-The immediate bucket records the accepted config-fidelity obligation; the
-source observation alone is not proof of a current end-to-end defect on every
-entry point.
+The fix closes the two arms, gives every unknown-field refusal of the file
+parser the closest key, deletes the dead reader (`ai/rules/no-layering.md`:
+it is a second route from config text to validated data, and the live route
+is the one above), and corrects the two comments that name the dead code as
+the guard.
+
+The validation walk keeps skipping a key the module it is walking does not
+declare. `ValidateTreeAllModules` walks each contributing module alone, so a
+key another module contributes to the same section is legitimate there. The
+containers marked `ze:allow-unknown-fields` keep accepting any key.
+
+One more defect of the same family is carried here because it is small and
+sits on the same path: `ParseExaBGPConfig` discards the parser's warnings, so
+the warning that a freeform block holds a nested block whose data may be lost
+never reaches the operator who runs `ze exabgp migrate`.
+
+## Disposition
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-07 |
+| Checked at | 2f0d41480d |
+| Verdict | REWORK |
+| Evidence | `newReader` (`internal/component/config/reader.go`) has no caller outside the reader's own tests; a search of `internal`, `cmd` and `pkg` finds `ValidateContainer` called only from that file |
+| Evidence | `parseContainer`, `parseListFieldBlock` and `parseBody` (`internal/component/config/parser.go`, `parser_list.go`) and `SetParser.unknownField` (`setparser.go`) refuse an unknown key with a hint |
+| Evidence | `parseFlexValue` (`internal/component/config/parser_freeform.go`), named-block arm: an unknown field is appended to the warnings and skipped |
+| Evidence | `parseInlineList` (same file), one-line arm: the attribute is stored whether or not the node declares it |
+| Evidence | `ParseExaBGPConfig` (`internal/exabgp/migration/schema.go`) and `parseTreeWithYANG` (`internal/component/config/loader.go`) never read `Parser.Warnings` |
+
+The goal holds: an unknown key must be refused. The design the skeleton
+pointed at does not fit `main`, because the function it names runs for no
+operator, and a refusal added to the per-module walk would refuse the keys of
+every other module that contributes to a section. The guard already exists at
+the parser, and the work that remains is the two parser arms that do not apply
+it, the missing hint on two refusals, and the removal of the dead route. No
+landed commit or other spec does this work.
 
 ## Required Reading
 
-<!-- NEVER tick [ ] to [x] -- these checkboxes are template markers, not progress.
-     Capture what you learned as -> Decision: / -> Constraint: annotations, which
-     survive compaction; track reading progress in the session state file. -->
+- [ ] `ai/doors/config-yang.md` - the config and YANG boundaries
+  → Constraint: config text changes through a parsed tree or `set` lines only, so the parsers are the one place a written name meets the schema.
+  → Constraint: the schema is spread across components, and several modules may contribute to one top-level section.
+- [ ] `ai/rules/config.md`
+  → Constraint: "An unknown key MUST fail at every level with the closest valid key suggested, and MUST NOT be ignored."
+- [ ] `docs/architecture/config/syntax.md`, "Unknown keys"
+  → Decision: every unknown-key refusal names the closest key valid at that position, with the distance `suggest.Command` uses; a retired keyword gets its replacement, and a name close to no key gets no hint.
+- [ ] `docs/exabgp/exabgp-migration.md`, "Config Migration"
+  → Constraint: a node `ze exabgp migrate` cannot translate is refused, never dropped in silence. The flex named-block arm breaks this today.
+- [ ] `ai/META-DECISIONS-SITUATIONAL.md`, "ExaBGP compatibility"
+  → Constraint: ExaBGP compatibility lives only in the bridge and the migration. Refusing a field the migration schema does not hold is not Ze being stricter than ExaBGP about a config ExaBGP accepts: it is the migration saying it cannot translate what it read.
+- [ ] `ai/rules/no-layering.md`
+  → Constraint: the dead reader is deleted, not wired beside the live load.
 
-### Architecture Docs
-- [ ] `docs/architecture/<doc>.md` - [why relevant]
-  → Decision: [specific architectural decision that constrains this spec]
-  → Constraint: [specific rule from the doc that applies here]
+## Current Behavior
 
-### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfcNNNN.md` - [why relevant]
-  → Constraint: [specific RFC rule that applies here]
+**Source files read:**
+- [ ] `internal/component/config/parser.go` - `parseBody` refuses an unknown keyword at the root and at a `ParseAt` context with `KeywordHint`; `parseContainer` refuses an unknown field with a relocated, retired, misplaced or closest-key hint, unless the container is `AllowUnknown` (then `parseUnknownField` stores `key value;`) or the parse is a first pass skipping outside its projection (`SkipUnknownRoots`). `Parser.Warnings` answers the warnings of the last parse.
+- [ ] `internal/component/config/parser_list.go` - `parseListFieldBlock` refuses an unknown field of a list entry with the same hints.
+- [ ] `internal/component/config/parser_freeform.go` - `parseFlex` (block with no name) and the block arm of `parseInlineList` refuse an unknown field with no hint. `parseFlexValue` (named block) warns and skips. The one-line arm of `parseInlineList` validates an attribute only when the node declares it and stores it either way. `parseFreeform` stores every statement by design and warns when it skips a nested block.
+- [ ] `internal/component/config/setparser.go` - `SetParser.unknownField` refuses with `unknownFieldHint`. In pre-migration mode (`SetPreMigration`) an unknown field is skipped and recorded.
+- [ ] `internal/component/config/loader.go` - `parseTreeWithYANG` parses the daemon's config with the file parser or `parseSetConfig`. `parseSetConfig` uses the pre-migration parse only after the strict parse refused, to name every unknown field in one refusal, and never returns its tree.
+- [ ] `internal/component/config/retired.go` - `UnknownKeywordHint` answers a retired keyword's replacement, else the closest name, else nothing.
+- [ ] `internal/component/config/compiled_out_root.go` - `KeywordHint` adds the build tag of a compiled-out plugin's root before falling back to `UnknownKeywordHint`.
+- [ ] `internal/component/config/cli/cmd_validate.go` - `ze config validate` parses with `ParseDiagnostics` or `ParseSetDiagnostics` and prints parser warnings only when the parse had no error.
+- [ ] `internal/component/config/yang/validator.go` - `walkTree` skips a data key the walked module does not declare, with a comment that says the config reader handles it. `ValidateTreeAllModules` walks each module that declares the section. `ValidateContainer`, `validateContainerEntry` and `applyContainerCustomValidators` are reached only from the dead reader.
+- [ ] `internal/component/config/validate_sections.go` - `ValidateCustomSections` is the live walk; it calls `ValidateTreeAllModules`.
+- [ ] `internal/component/config/reader.go` - a block reader with its own tokenizer and set-parser front ends, a handler map and a block diff. `newReader` has no production caller.
+- [ ] `internal/component/hub/yang/ze-hub-conf.yang` - the two containers marked `ze:allow-unknown-fields` (per-subsystem log levels and syslog facilities).
+- [ ] `internal/component/cli/editor_draft.go` - `parseConfigLenient` opens a draft the strict parse refused, with unknown fields skipped, so the editor can show a tree.
+- [ ] `internal/exabgp/migration/schema.go` - `ParseExaBGPConfig` parses with the migration schema and answers the tree and the error; the warnings are not read.
+- [ ] `internal/exabgp/migration/yang/exabgp.yang` - the only module that uses `ze:syntax` flex, inline-list and freeform. A search of every other `.yang` file in the tree finds only `ze:syntax "bracket"`.
+- [ ] `internal/exabgp/migration/migrate_ledger.go` - `consumptionLedger.check` refuses the first node of the parsed tree no translator consumed.
+- [ ] `internal/plugins/exabgp/migration_bytes.go` - `migrationConfigBytes` prints the converter's warnings as diagnostic lines, for the local command and the daemon route.
+- [ ] `internal/le/config/claims/configclaims.go` - the package comment says nothing rejects an unclaimed path "because validateContainerEntry validates only the keys it already knows".
 
-**Key insights:** (minimal context to resume after compaction)
-- [insight from docs]
+**Behavior to preserve:**
+- Every refusal a parser gives today, with its text. A refusal that gains a hint keeps the words before it, so `TestFreeformUnknownFieldIsAnUnknownName` still holds.
+- A container marked `ze:allow-unknown-fields` accepts any `key value;` statement.
+- A freeform node accepts any statement: that is what the syntax declares.
+- The per-module walk reports the findings it reports today and no new one.
+- The first-pass parse (`SkipUnknownRoots`), the pre-migration parse and the editor's lenient open keep skipping: none of their trees is loaded, saved or validated as the operator's config.
+- Every ExaBGP config the repository carries still migrates to the same Ze text.
+- The parser's warnings stay for their two other producers.
 
-## Current Behavior (MANDATORY)
+**Behavior to change:**
+- A named flex block refuses an unknown field.
+- A one-line inline-list entry refuses an attribute the node does not declare.
+- The flex and inline-list refusals name the closest key.
+- `ze exabgp migrate` prints the parser's warnings.
+- The dead reader and the validator entry point only it used are gone.
 
-**Source files read:** (must read BEFORE you write this spec)
-- [ ] `path/to/file.go` - [what it currently does]
+## Existing Mechanisms
 
-**Behavior to preserve:** (unless the user explicitly said to change it)
-- [output format, function signature, or `.ci` expectation callers depend on]
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| The file parser's unknown-field refusal | `internal/component/config/parser.go`, `parseContainer` and `parseBody`; `parser_list.go`, `parseListFieldBlock` | Refuses a name the schema node does not hold, with the line and a hint | Extends: the named flex block and the one-line inline-list entry apply the same refusal instead of a warning or a blind store |
+| The closest-key hint | `internal/component/config/retired.go`, `UnknownKeywordHint`; `compiled_out_root.go`, `KeywordHint` | Answers a retired keyword's replacement or the closest valid key | Extends: the flex and inline-list refusals carry it, so no arm writes a refusal without it |
+| The set parser's refusal | `internal/component/config/setparser.go`, `SetParser.unknownField` | Refuses an unknown field of a set or set-meta line with a hint | Does not change: it already holds the rule |
+| Arbitrary keys by declaration | `internal/component/config/parser.go`, `parseUnknownField`, read from `ContainerNode.AllowUnknown` | Stores `key value;` under a container marked `ze:allow-unknown-fields` | Does not change: the declared exception stays, and gains a test of both sides |
+| The per-module section walk | `internal/component/config/yang/validator.go`, `ValidateTreeAllModules` and `walkTree` | Judges the values of the keys one module declares and skips the rest | Does not apply a refusal: a skipped key may belong to another module of the same section. Its comment is corrected to name the parser as the guard |
+| The migration's consumption ledger | `internal/exabgp/migration/migrate_ledger.go`, `consumptionLedger.check` | Refuses a parsed node no translator consumed | Does not change: it judges what reached the tree. The parser fix is what stops a field from being dropped before the ledger can see it |
+| Parser warnings | `internal/component/config/parser.go`, `Parser.Warnings` | Carries the nested-block warning of a freeform node and the ignored `inactive:` prefix | Extends: `ze exabgp migrate` prints them. The flex arm stops using them for a refusal |
+| The block reader | `internal/component/config/reader.go`, `newReader`; `internal/component/config/yang/validator.go`, `Validator.ValidateContainer` | A second route from config text to validated blocks, reached by no caller | Replaces by deletion: the live route is the parser and `ValidateCustomSections`. Wiring it would put two loaders side by side |
+| The lenient parses | `internal/component/config/setparser.go`, `SetPreMigration`; `parser.go`, `SkipUnknownRoots` | Skip an unknown field to name them all, to read a projection, or to show a draft | Does not change: their trees are never the operator's config |
+| The claim gate | `internal/le/config/claims/configclaims.go` | Fails when a writable config subtree is delivered to nobody | Does not change: only its comment, which names the deleted function, is corrected |
 
-**Behavior to change:** (only what the user asked for)
-- [list, or "None - preserve all existing behavior"]
+## Design documents
 
-## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
+Four rows say something about this change: the door's rule on messages, the door's rule on how config text changes, the page that states the unknown-key rule, and the page that says the migration never drops a node in silence. The decision rows of the derived pages decide subjects this change does not reach, and each of those rows says in a few words why the change stays clear of what the row forbids.
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | One schema, one command registry, every interface | the door every change reads | "**Every message a user sees names the problem, why, and the exact fix**" | agrees | Each new refusal names the line, the node, the unknown name and the closest key (AC-1 to AC-3). |
+| `ai/doors/config-yang.md` | Boundaries | the door of `internal/component/config` | "**Config text changes through a parsed tree or `set` lines only.**" | agrees | The parsers stay the one place a written name meets the schema, which is why the refusal lives there and not in a second guard. |
+| `docs/architecture/config/syntax.md` | Unknown keys | the section this design relies on | "the closest key valid at that position" | agrees | The flex and inline-list refusals join the rule the section states for every other refusal; the section is extended to name them (AC-10). |
+| `docs/exabgp/exabgp-migration.md` | Config Migration | the section this design relies on | "for is **refused** rather than dropped silently" | agrees | The named flex block is the one place a field is dropped before the ledger sees it; refusing it at the parse makes the sentence true (AC-1). |
+| `docs/architecture/config/syntax.md` | Design decisions | derived for `internal/component/config` | "Repeated members of a leaf-list are values, not entries, and keep their own rule" | agrees | No list key and no entry rule is touched. An inline list whose entries differ in `path-information` keeps its entries; only an attribute name the node does not declare is refused. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived for `internal/component/config` | "The short form at the edge of the tree is a screen display only" | agrees | No printer changes, and the parser accepts both forms as before. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived for `internal/component/config` | "A list the printer groups into one multi-entry block" | agrees | Grouped lists and their one-line form are not touched; an inline list of the migration schema is not a grouped list of the printer. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived for `internal/component/config` | "is not shown in the view under that context's path" | agrees | Where a hint is drawn is unchanged; the new refusals are parse errors with a line. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "The configuration of one service never makes `ze start` exit or refuse to start" | agrees | What a start does with a file that does not parse is not changed. No module Ze ships uses a flex or inline-list node (A-3), so no shipped config gains a parse refusal. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "are leaf-lists, so the config editor adds, removes and places one member at a time" | agrees | No leaf-list and no editor command is touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "is superseded for the start" | agrees | The data-plane mismatch verdict is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "The two rows of 2026-11-26 above hold for the additional services only" | agrees | Which services hold the boot is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "ze keeps only the management plane running" | agrees | Plugin boot failure handling is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | The data-plane gate is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "by one verdict that is the same at each" | agrees | The data-plane verdict is not touched. The unknown-key refusal is likewise one parser rule that validate, load and commit share. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "The VPP firewall verifier, not a YANG annotation" | agrees | No `ze:backend` annotation and no verifier is touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "Every data-plane selector names the plane it programs" | agrees | No selector value is touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | No BGP session or filter configuration is touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "exposed in two authoring forms" | agrees | The policy statement and built-in chain references are not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "are BGP engine steps compiled into `policychain.Chain`" | agrees | The export chain's built-in steps are not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "use standard last-write-wins folding" | agrees | Next-hop folding is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | Next-hop address support is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | Route origination is not touched; a migrated ExaBGP route keeps the next hop its file wrote. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "is published through one queryable implied-filter seam" | agrees | Implied members are shown beside what the operator wrote and never pass through a parser as written keys. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "reaches the peers without the reactor lock `r.mu`" | agrees | The reactor is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "is reported for the affected peers" | agrees | Peer definition failures are not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "retries every BGP neighbour whose effective definition requires re-establishment" | agrees | Commit-time peer retry is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "flow through `locrib` and `sysrib` in the hybrid router model" | agrees | MPLS route installation is not touched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived for `internal/component/config` | "use/store the hash of the yang we pre-compiled" | agrees | A YANG input changes only if the migration schema gains a node under R-1, and then through the normal regeneration, so no stale compiled schema is used. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived for `internal/component/config` | "A fresh download generates the built-in YANG cache on its first build" | agrees | No generated YANG file is added to Git. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived for `internal/component/config` | "follow shell key conventions" | agrees | No key binding is touched. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "The pipe wins" | agrees | No command or pipe is added or changed. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "A pipe operation works on the answer of the command before it" | agrees | No pipe operation is touched. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "reserve storage for its restart marker before it is needed" | agrees | The restart marker is not touched. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "renders its scalar key-value block above" | agrees | No renderer is touched. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "are declared command-owned pipe operations" | agrees | No BGP peer view is touched. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "no `request interface` command" | agrees | No command is added. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived for `internal/component/config` | "Every engine operation names the message it carries" | agrees | No engine operation is added. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived for `internal/component/config` | "never drops events on queue overflow" | agrees | Event delivery is not touched. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived for `internal/component/config` | "is dropped when it fails, and ze starts without it" | agrees | Plugin boot is not touched. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived for `internal/component/config` | "mints one internal, non-wire boolean grant" | agrees | No grant is touched. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived for `internal/component/config` | "starts each declared external program in query mode" | agrees | Offline validation still joins a declared external plugin's schema first; a flex or inline-list node that schema declares is then parsed by the same rule offline and in the daemon. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "it keeps the line intact and places an inline `# implied: ...` comment" | agrees | The implied display is not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "Everything on the bus is a participant named by its configuration path" | agrees | Bus participants are not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "replaces the destinations its messages have by registration" | agrees | What a written `send > to` list means is not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "limits who may address a participant" | agrees | The meaning of an absent or empty list is not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "A send and a receive allow-list of message names" | agrees | The allow-lists are not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "compile into one filter per participant" | agrees | Filter compilation is not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "The bus does not arbitrate between participants" | agrees | No arbitration is added. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "One display shows every registered default beside what the operator wrote" | agrees | The display is not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "Keep allowing plaintext gNMI on loopback" | agrees | Listener TLS rules are not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "is controlled on the bus only, never on a BGP peer" | agrees | No RIB distribution setting is added anywhere, and the lines the migration writes for it are unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "refuse to start Looking Glass unless auth-mode" | agrees | Looking-glass authentication is not touched. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "Login form + session cookie" | agrees | No login surface is touched. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "Gate the JSON API under the same per-user authentication" | agrees | No API route is touched. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "Enforce each authenticated user's RBAC profile" | agrees | Authorization is not touched. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "is sent to the login page and returned to the page it asked for after login" | agrees | No redirect is touched. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "are both named `secret` on every surface" | agrees | No leaf is renamed. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "The looking glass is a public service that needs neither TLS nor authentication" | agrees | Looking-glass transport is not touched. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | The API's transport rule is not touched. |
+| `docs/architecture/storage-backends.md` | Design decisions | derived for `internal/component/config` | "uses the active saved filter records in an existing backup" | agrees | Restore is not touched. A restored config is parsed by the same parsers a load uses. |
+| `docs/architecture/storage-backends.md` | Design decisions | derived for `internal/component/config` | "stage the selected configuration with its filter inputs" | agrees | Restore staging is not touched. |
+| `docs/architecture/storage-backends.md` | Design decisions | derived for `internal/component/config` | "Keep the BGP graceful-restart marker beside the database" | agrees | The marker is not touched. |
+| `docs/architecture/fleet-config.md` | Design decisions | derived for `internal/component/config` | "installs it on the running listener at that reload" | agrees | Managed listener reload is not touched. |
+| `docs/architecture/fleet-config.md` | Design decisions | derived for `internal/component/config` | "while it is offline, through the post-release fleet web surface" | agrees | Fleet device editing is not touched. |
+| `docs/architecture/testing/interop.md` | Design decisions | derived for `test/parse` | "checks only the kernel capabilities it actually requires" | agrees | No interop suite is touched; the new functional test needs no kernel feature. |
+| `docs/architecture/testing/interop.md` | Design decisions | derived for `test/parse` | "End the historical 4.2 api-flow comparison" | agrees | No historical fixture is changed. A fixture that R-1 names gains a schema node, never an edit of the fixture. |
+| `docs/architecture/testing/interop.md` | Design decisions | derived for `test/parse` | "Repair the scoped VPN helper startup race in spec #4" | agrees | That repair is not touched. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived for `internal/component/config` | "The looking glass may serve plain HTTP" | agrees | Listener protocol choice is not touched. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived for `internal/component/config` | "use the shared `listenerTLSMaterial` precedence" | agrees | Certificate selection is not touched. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived for `internal/component/config` | "A certificate that cannot be presented never stops ze from starting" | agrees | Certificate handling at start is not touched. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived for `internal/component/config` | "answers on every listener the operator configures, HTTP or HTTPS, and the people calling it choose which to use" | agrees | The API's transport is not touched. |
+| `docs/architecture/route-selection.md` | Design decisions | derived for `internal/component/config` | "resolves next hops against directly connected networks" | agrees | Implied plugin loading is not touched. |
+| `docs/architecture/fleet-alarms.md` | Design decisions | derived for `internal/component/config` | "After the configured offline grace period from declaration" | agrees | Fleet alarms are not touched. |
+| `docs/architecture/config/system-update.md` | Design decisions | derived for `internal/component/config` | "is named by calendar version with a two-digit year" | agrees | Release naming is not touched. |
+| `docs/architecture/appliance/self-update.md` | Design decisions | derived for `internal/component/config` | "The automatic update is for Linux only" | agrees | Self-update is not touched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "answers a route refresh the way ExaBGP does" | agrees | Route refresh is not touched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "Use the 5.0 format for API 4 neighbor inspection" | agrees | Neighbor inspection is not touched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | No config root and no runner is added; the endpoints the migration writes are unchanged. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "The routes of a migrated ExaBGP script skip the RIB" | agrees | The `rib` lines the migration writes are unchanged: the text it produces for a config it accepts is the text it produces today. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "request `base64` (`plugin.FormatBase64`) UPDATE delivery" | agrees | The wrapper's transport is not touched. |
+| `docs/architecture/update-building.md` | Design decisions | derived for `internal/exabgp/migration` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in" | agrees | The opt-in the migration writes is unchanged. |
+| `docs/architecture/update-building.md` | Design decisions | derived for `internal/exabgp/migration` | "is a same-session write that carries the stored sent receipt and no replay marker" | agrees | Rebuild and replay are not touched. |
+
+## Data Flow
 
 ### Entry Point
-- [Where data enters: wire bytes, API command, config, plugin message]
-- [Format at entry]
+- A Ze config: `ze config validate <file>`, the daemon at start and on reload, a `set` line or a loaded fragment in the editor.
+- An ExaBGP config: `ze exabgp migrate <file>`, and `show exabgp migration config content` through the daemon.
 
 ### Transformation Path
-1. [Stage 1: for example "Wire parsing in internal/component/bgp/message/"]
-2. [Stage 2: ...]
+1. The parser of the format reads a name and asks the schema node at that position for it.
+2. A name the node does not hold is refused there, with the line, the node, the name and the closest key. A container marked `ze:allow-unknown-fields` and a freeform node store it instead.
+3. A tree that parsed holds only names the schema declares, so the section walk and the migration's ledger judge every statement the operator wrote.
+4. `ze exabgp migrate` prints the parser's warnings with the converter's own.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine ↔ Plugin | [JSON format, command syntax] | No |
+| Config text to tree | `Parser.Parse`, `Parser.ParseAt`, `SetParser.Parse` | No |
+| ExaBGP text to tree | `ParseExaBGPConfig`, which gains the warnings in its answer | No |
+| Tree to validator | `Tree.ToMap` into `ValidateTreeAllModules` | No |
 
 ### Integration Points
-- [Existing function/type this connects to] - [how it integrates]
-
-### Architectural Verification
-| Check | Holds? | Evidence |
-|-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | |
-| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | No | |
+- `parseFlexValue` and `parseInlineList`: the two arms that gain the refusal.
+- `UnknownKeywordHint` over the node's own children: the hint.
+- `migrationConfigBytes`: the one production caller of `ParseExaBGPConfig`, which prints the warnings as it prints the converter's.
 
 ## Risks & Assumptions
 
-<!-- LIVE: written during RESEARCH/DESIGN, statuses updated during implementation.
-     Gate answers from /ze-spec (assumption challenge, Failure Mode Analysis)
-     land HERE, not only in conversation. -->
+| ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
+|----|-------------------|----------------------|-------------------------|--------|
+| A-1 | Every writer of an operator's config tree resolves each name through the schema first, so a tree that parsed holds no undeclared key outside an `AllowUnknown` container and a freeform node | The file, set and set-meta parsers were read; the editor's and the web editor's own writers were not | `TestUnknownKeyRefusedOnEveryParsePath`. If a writer stores a name the schema does not hold, the fix is in that writer, under this spec | unvalidated |
+| A-2 | A flex node and an inline-list node list their children, so the hint can be computed from the node | `FlexNode` is walked as a child provider by the editor; `InlineListNode` was not checked | `TestFlexAndInlineRefusalsNameClosestKey` | unvalidated |
+| A-3 | No module Ze ships uses flex, inline-list or freeform syntax, so no Ze config changes verdict | The search recorded under Current Behavior: every `ze:syntax` outside `exabgp.yang` is `bracket` | The scoped tests of `internal/component/config` and the `parse` suite stay green | unvalidated |
+| A-4 | An undeclared attribute of a one-line route is refused today by the consumption ledger after the parse, with no closest key | Inferred from `consumptionLedger.check`; the route translators were not read | Not relied on: the parser refusal holds whatever the ledger does | unvalidated |
+| R-1 | An ExaBGP config the repository carries writes, in a named flex block or a one-line route, an attribute `exabgp.yang` does not declare, and migrates today only because nothing asked the schema | A new refusal in the tests of `internal/exabgp/migration` or the `exabgp-compat` suites | The migration schema gains the node, because the fixture is a config ExaBGP accepts, and the translator consumes it or the ledger refuses it by name. The commit body names each node | open |
+| R-2 | Deleting the reader's tests removes the only test of a validator behavior | A validator function left with no test | The deletion is a test change `ze-test-judge` judges; a behavior of the live walk those tests alone proved is re-proven through `ValidateTreeAllModules` first | open |
+| R-3 | A plugin outside the repository whose module uses a flex or inline-list node ships a config that relied on the drop | A load refusal naming the field | Intended: the field was never delivered to the plugin. The refusal names the line and the closest key | open |
+| R-4 | The hint offers Ze's retired-keyword replacement inside an ExaBGP file | A `write ... instead` sentence in a migration refusal | The container arm already gives the same hint under the migration schema; the hint function stays one for every arm, and a wrong sentence found by the tests is fixed in the hint | open |
 
-### Assumptions
-<!-- Every row needs a validation method. `unvalidated` is not a valid final
-     status: closure re-checks each one. A broken assumption also gets a
-     Mistake Log row and a Deviations entry. -->
-| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
-|----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | [what this design assumes] | [where the assumption comes from] | [impact on design] | [test/grep/user confirmation] | unvalidated |
+## Wiring Test
 
-### Risks
-| ID | Risk | Early signal | Mitigation / fallback |
-|----|------|--------------|----------------------|
-| R-1 | [what goes wrong] | [how we notice it] | [what we do about it] |
-
-## Blast Radius
-
-<!-- What a wrong landing costs, and how to get out. A reviewer reads this first. -->
-| Question | Answer |
-|----------|--------|
-| What breaks if this is wrong? | [live sessions dropped / routes mis-encoded / config rejected / nothing user-visible] |
-| How is it reverted? | [single commit revert / needs config migration / not revertible once peers see it] |
-| Who else touches this path? | [other plugins, components, or specs working the same files] |
-
-## Wiring Test (MANDATORY -- NOT deferrable)
-
-<!-- BLOCKING: proves the feature is reachable from its intended entry point.
-     Without it the feature exists in isolation: unit tests pass, nothing calls it.
-     Every row needs a concrete test name. "Deferred"/"TODO"/empty is rejected
-     by `internal/le/hookruntime/lifecycle.go`, which is the point: an unedited row fails. -->
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| [config/CLI/event that triggers it] | → | [function that actually runs] | [test name proving the chain] |
+| `ze exabgp migrate <file>` with an unknown field in a named `vpls` block | → | `parseFlexValue`, through `ParseExaBGPConfig` | `test/parse/cli-exabgp-migrate-unknown-field-refused.ci` |
+| `ze exabgp migrate <file>` with an undeclared attribute on a one-line `route` | → | `parseInlineList`, one-line arm | `TestParseExaBGPConfigRefusesUndeclaredRouteAttribute` |
+| `ze exabgp migrate <file>` with a nested block in a freeform node | → | `Parser.Warnings`, through `migrationConfigBytes` | `TestMigrationConfigBytesPrintsParserWarnings` |
+| `ze config validate <file>` with an unknown key in a container | → | `parseContainer` | `test/parse/l2tp-unknown-field.ci` (exists) |
+| Daemon load of a set-format file with an unknown key | → | `parseSetConfig` | `TestSetFormatRejectsUnknownFieldFailClosed` (exists) |
 
 ## Acceptance Criteria
 
-<!-- Define BEFORE implementation. Each row is a testable assertion, stated as
-     observable behavior, never as the mechanism used to reach it. -->
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-1 | [what triggers the behavior] | [observable outcome] |
-
-## End-to-End User Stories
-
-<!-- One row per user-facing operation the feature enables. ACs verify that
-     components work; stories verify the chain is connected. A broken link in a
-     path is a spec gap: add the missing component to ACs, Files, and Test Plan
-     before proceeding. Delete this section when Scope is tooling or docs. -->
-| # | User does | Path through system | Test proving it works |
-|---|-----------|--------------------|-----------------------|
-| 1 | [for example "receives SR-Policy UPDATE from peer"] | [wire -> mpnlri -> splitter -> Parse -> RIB] | [test name] |
+| AC-1 | An ExaBGP config whose named flex block holds a field the node does not declare (`vpls site5 { endpint 5; base 10732; }`) | `ze exabgp migrate` exits non-zero and prints no converted text. The message names the line, the block, the field and the closest key (`endpoint`). Permitted survivor: the same block with every field declared, which migrates to the text it produces today, because only a name the schema lacks is judged. |
+| AC-2 | A one-line inline-list entry with an attribute the node does not declare (`route 10.0.0.0/24 next-hop 192.0.2.1 bogus 5;`) | Refused at parse with the line, the list, the attribute and the closest key when one is close. Permitted survivor: every attribute the node declares, in any order, a flag with no value included, because the schema declares them. |
+| AC-3 | An unknown field in a flex block with no name, and in the block form of an inline-list entry | The refusal that exists today also names the closest key. Permitted survivor: a name close to no declared key keeps the refusal with no hint, the rule `docs/architecture/config/syntax.md` states for every unknown key. |
+| AC-4 | An unknown key written at each place a Ze config is parsed: the root of a file, a container, a list entry, a fragment loaded at an editor context, a set line, a set-meta line | Each is refused with the line and the closest key, and no tree is answered as the operator's config. Permitted survivors: the first-pass parse, the pre-migration parse and the editor's lenient open, which skip by design and whose trees are never loaded, saved or validated. |
+| AC-5 | A container marked `ze:allow-unknown-fields` holding a key no module declares (`environment { log { bgp.routes debug; } }`) | Parses, validates and loads, and the key is in the tree. The same key in a container without the mark is refused. Permitted survivor: only a container that carries the mark. |
+| AC-6 | A section two modules contribute to, holding valid keys of both | `ValidateTreeAllModules` reports no finding for a key because the other module declares it, and still reports a bad value under either module's key once. Permitted survivor: a key some loaded module declares at that position; a key no module declares cannot be in the tree (AC-4). |
+| AC-7 | A freeform node holding a nested block, in an ExaBGP config | `ze exabgp migrate` prints the parser's warning naming the line and the node, beside the converter's own warnings, on the local command and through the daemon. Permitted survivor: a freeform block with no nested block prints no warning. |
+| AC-8 | The source tree after the change | The block reader, `Validator.ValidateContainer` and the two functions only it reached are gone with their tests, and the scoped tests of `internal/component/config` and `internal/component/config/yang` pass. Permitted survivor: every validator entry point a production caller reaches. |
+| AC-9 | A reader of `walkTree` and of the claim gate's package comment | Each comment names the parser as the place an unknown key is refused, and `walkTree`'s says why the walk skips a key its module does not declare. Neither names a function that no longer exists. |
+| AC-10 | `docs/architecture/config/syntax.md`, "Unknown keys"; `docs/exabgp/exabgp-migration.md`, "Config Migration"; `docs/architecture/config/yang-config-design.md` | The first states the rule for flex and inline-list nodes; the second states that an unknown field is refused at the parse and that parser warnings are printed; the third no longer points at a config reader. |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
-| Test | File | Validates | Status |
-|------|------|-----------|--------|
-| `TestXxx` | `internal/.../xxx_test.go` | [description] | |
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestFlexNamedBlockRefusesUnknownField` (`internal/component/config`) | A named flex block with an undeclared field is an unknown-node refusal naming line, block and field, and adds no warning. Red today: the parse succeeds | |
+| `TestInlineListOneLineRefusesUndeclaredAttribute` (`internal/component/config`) | AC-2 on a hand-built schema, and a declared flag attribute still parses. Red today | |
+| `TestFlexAndInlineRefusalsNameClosestKey` (`internal/component/config`) | AC-3, both block forms, with and without a close key. Red today | |
+| `TestUnknownKeyRefusedOnEveryParsePath` (`internal/component/config`) | AC-4, one row per parse path. Proof of the guard A-1 rests on | |
+| `TestAllowUnknownContainerKeepsArbitraryKey` (`internal/component/config`) | AC-5, both sides | |
+| `TestWalkSkipsKeyOfAnotherModuleAndJudgesItsOwn` (`internal/component/config/yang`) | AC-6 | |
+| `TestParseExaBGPConfigRefusesUnknownFieldInNamedBlock` (`internal/exabgp/migration`) | AC-1 through the migration schema | |
+| `TestParseExaBGPConfigRefusesUndeclaredRouteAttribute` (`internal/exabgp/migration`) | AC-2 through the migration schema | |
+| `TestMigrateNamedVPLSBlockKeepsEveryField` (`internal/exabgp/migration`) | The survivor of AC-1: each field of the named block of `test/exabgp-compat/etc/conf-l2vpn.conf` is in the migrated text | |
+| `TestMigrationConfigBytesPrintsParserWarnings` (`internal/plugins/exabgp`) | AC-7. Red today | |
 
-### Boundary Tests (numeric inputs)
-| Field | Range | Last Valid | Invalid Below | Invalid Above |
-|-------|-------|------------|---------------|---------------|
-| [field] | [min-max] | [value] | [value or N/A] | [value or N/A] |
-
-### Functional Tests
-<!-- REQUIRED: a unit test proves the algorithm, a .ci proves the user can reach
-     the feature. New RPCs/APIs are never covered by unit tests alone.
-     Structure: ai/patterns/functional-test.md -->
+### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `test-xxx` | `test/.../*.ci` | [what the user expects to happen] | |
+| `cli-exabgp-migrate-unknown-field-refused` | `test/parse/cli-exabgp-migrate-unknown-field-refused.ci` | An operator migrates an ExaBGP file with a misspelled field in a named block, reads which line, which block and which key was meant, corrects it, and the file migrates | |
 
-### Interop Tests (Scope: protocol)
-<!-- REQUIRED when wire-visible behavior changes. See
-     ai/rules/interop-and-goal-validation.md, including the vacuity traps: prove
-     the test FAILS when the behavior under test is reverted. -->
-| Scenario | Directory | Peer Daemon | What It Proves | Status |
-|----------|-----------|-------------|----------------|--------|
-| `NN-feature-peer` | `test/interop/scenarios/` | [FRR/BIRD/GoBGP/strongSwan] | [protocol behavior validated] | |
-
-## Files to Modify
-<!-- MUST include feature code (internal/*, cmd/*), not only test files.
-     Check each file's // Design: annotation: if the change alters behavior the
-     referenced architecture doc describes, list that doc here too. -->
-- `internal/...` - [feature changes]
-
-## Files to Create
-- `internal/...` - [new feature file]
-- `test/.../*.ci` - [functional test for end-user behavior]
+## Subsystems changed
+- `internal/component/config` - the named flex block and the one-line inline-list entry refuse an undeclared name; the flex and inline-list refusals carry the closest key; the block reader and its tests are removed.
+- `internal/component/config/yang` - the validator entry point only the block reader used is removed; the walk's comment names its guard.
+- `internal/exabgp/migration` - the parse answers the parser's warnings; the migration schema gains any node R-1 finds; tests.
+- `internal/plugins/exabgp` - the migration command prints the parser's warnings.
+- `internal/le/config/claims` - the package comment only.
+- `test/parse` - the functional test.
 
 ### Integration Checklist
-<!-- Answer every row Yes / No / N-A. Never leave a bare marker: an unanswered
-     row is indistinguishable from a forgotten one. N-A needs a reason. -->
-| Integration Point | Applies? | File / reason |
-|-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | | `internal/component/<name>/yang/` or the owning plugin's `yang/`. Read `ai/rules/config.md` (YANG vs env var) and `ai/rules/config.md` (naming) |
-| YANG validation constraints | | Every leaf takes maximum native validation: `range`, `length`, `pattern`, `enumeration`, `type` from `ze-types.yang`. See `ai/patterns/config-option.md` |
-| YANG custom validators | | Where native constraints are insufficient: `ze:validate` + `ValidateFn` + `CompleteFn` for completion |
-| CLI commands/flags | | `cmd/ze/*/main.go` or subcommand files |
-| CLI grammar (keyword before value) | | `ai/rules/cli.md` |
-| Editor autocomplete | | Automatic for YANG enum/type leaves. Dynamic values need `CompleteFn` |
-| Functional test for new RPC/API | | `test/plugin/*.ci` or `test/decode/*.ci` |
-| Pipe completeness | | Route output through `ApplyPipes`/`ProcessPipes` per `ai/rules/cli.md` |
-| Env var registration | | YANG leaves under `environment/` need a matching `ze.<name>.<leaf>` via `env.MustRegister()` |
-| Doctor check for runtime dependencies | | Any new file path, socket, service, kernel module, listen port, procfs/sysctl, netlink socket, binary, or certificate: owning-package check + `internal/core/diagnostic/codes.go` + unit and functional test (`ai/rules/repo-maintenance.md`) |
-| Prometheus counters/metrics | | Observable state: define, register, and list the metric names and labels here |
-| BGP family surface (new SAFI / capability / attribute) | | The 12-section checklist in `ai/patterns/bgp-family.md` -- read it and record the answers there, not inline |
+- [ ] YANG schema: N-A, no Ze node is added; the migration schema gains a node only under R-1. CLI grammar: N-A, no command or flag changes. Runtime dependency and its check: N-A, none is added and no new log line; the refusals are parse errors on paths that already report. Functional test: `cli-exabgp-migrate-unknown-field-refused`.
 
-### Documentation Update Checklist (BLOCKING)
-<!-- Answer every row Yes / No / N-A. A No must be backed by a source-aware
-     check, not a guess: at minimum grep docs/ for source anchors pointing at the
-     files you changed. Any factual doc change carries a source anchor. -->
-| # | Question | Applies? | File to update |
-|---|----------|----------|---------------|
-| 1 | New user-facing feature? | | `docs/features.md` |
-| 2 | Config syntax changed? | | `docs/guide/configuration.md`, `docs/architecture/config/syntax.md` |
-| 3 | CLI command added/changed? | | `docs/guide/command-reference.md` |
-| 4 | API/RPC added/changed? | | `docs/architecture/api/commands.md` |
-| 5 | Plugin added/changed? | | `docs/guide/plugins.md` |
-| 6 | Has a user guide page? | | `docs/guide/<topic>.md` |
-| 7 | Wire format changed? | | `docs/architecture/wire/*.md` |
-| 8 | Plugin SDK/protocol changed? | | `ai/rules/plugins.md`, `docs/architecture/api/process-protocol.md` |
-| 9 | RFC behavior implemented, changed, or newly proven? | | `rfc/short/rfcNNNN.md` and the `docs/features/rfc-status.md` row, with source anchors |
-| 10 | Test infrastructure changed? | | `docs/functional-tests.md` |
-| 11 | Affects daemon comparison? | | `docs/comparison.md` |
-| 12 | Internal architecture changed? | | `docs/architecture/core-design.md` or subsystem doc |
-| 13 | Route metadata keys added/changed? | | `docs/architecture/meta/README.md`, `docs/architecture/meta/<plugin>.md` |
-| 14 | Prometheus counters added/changed? | | `docs/plugin-development/metrics.md` or subsystem telemetry doc |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | | `docs/plugin-overview.md`, `docs/features/plugins.md`, `docs/guide/status.md` |
-| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED, do not answer from memory: `./le spec citation anchors spec plan/<this-spec>.md` lists them. A doc DECLARED by a changed file's `// Design:` header BLOCKS until named here; a doc that only `<!-- source: -->` mentions it is advisory. Naming it as unaffected, with the reason, satisfies the check |
-| 17 | Existing docs show config/CLI/API examples for this area? | | Verify examples against YANG/parser/handler and update stale syntax |
+### Documentation Update Checklist
+- [ ] `docs/architecture/config/syntax.md`, "Unknown keys": add the flex and inline-list forms. `docs/exabgp/exabgp-migration.md`, "Config Migration": the parse refuses an unknown field, and parser warnings are printed. `docs/architecture/config/yang-config-design.md`: the opening note that points at a config reader. Each in the phase that changes the code. `./le spec citation anchors spec plan/release/fixes/spec-config-verify-rejects-unknown-keys.md` names the anchored claims, the removed reader's included.
+
+## Design presentation
+
+### What changes
+- A misspelled field in a named block or a one-line route of an ExaBGP config is refused by `ze exabgp migrate` with the closest key. Today the named-block field is dropped with no message, and the migrated config is missing it.
+- The same two node kinds refuse an undeclared name under any schema, so a plugin's module that uses them gets the rule every other node already has.
+- The unused second config reader is deleted.
+
+### Before and after
+- **Before:** an ExaBGP file holds `vpls site5 { endpint 5; base 10732; }`. `ze exabgp migrate` exits 0 and writes a VPLS route with no endpoint. Nothing is printed about `endpint`.
+- **After:** the same command exits non-zero and says, in substance: line 3, unknown field in vpls site5: endpint (did you mean endpoint?). With the word corrected, the output is what it is today.
+- **Before:** `route 10.0.0.0/24 next-hop 192.0.2.1 bogus 5;` is parsed and `bogus` is stored.
+- **After:** it is refused at that line as an unknown field of `route`.
+- **Unchanged:** `environment { log { bgp.routes debug; } }` loads; a Ze config with a mistyped key is refused as today (`unknown field in bgp: router-idd (did you mean router-id?)`).
+
+### Alternatives set aside
+- Refuse in the validation walk, where the skeleton pointed. The walk visits one module at a time, so it would need the union of every contributing module at each level, and it reads only the sections the load walks. It would be a second guard for a tree the parsers cannot produce, and it would never see the flex field, which is dropped before any tree exists.
+- Keep the warning and print it from every caller. Three callers print warnings today and two do not; a caller added later would drop it again, and a warning still lets a config load or migrate without what the operator wrote.
+- Wire the block reader into the load. It would be a second route from text to validated data beside the provider's, with its own front ends and diff (`ai/rules/no-layering.md`).
+
+### Documents departed from
+none
+
+### Choices for Thomas
+none
 
 ## Implementation Steps
 
-<!-- Concrete phases of work, not a restatement of the /ze-implement stages
-     (those live in the skill). Phase 1 is ALWAYS wiring. Order by dependency:
-     schema before resolution, resolution before CLI. Each phase follows TDD
-     (write test -> fail -> implement -> pass) and ends with a self-critical
-     review; fix what it finds before starting the next phase. -->
+1. **Phase: Parser arms** -- write `TestFlexNamedBlockRefusesUnknownField`, `TestInlineListOneLineRefusesUndeclaredAttribute` and `TestFlexAndInlineRefusalsNameClosestKey` red; make the two arms refuse and give the four flex and inline-list refusals the hint; green. Write the proof tests of AC-4, AC-5 and AC-6.
+2. **Phase: Migration** -- write the three migration tests and `TestMigrationConfigBytesPrintsParserWarnings`; carry the warnings from the parse to the printed diagnostics; run the migration and `exabgp-compat` tests and add to the migration schema each node R-1 names. Promote the functional test through `/ze-test`.
+3. **Phase: Dead route and words** -- have `ze-test-judge` judge the removal of the reader's tests (R-2); delete the reader and the validator functions only it reached; correct the two comments; update the three pages.
 
-1. **Phase: Wiring (MANDATORY FIRST)** -- register entry points, write failing wiring tests
-   - Tests: [wiring test names from the Wiring Test table]
-   - Files: [register.go, handler skeleton, route registration]
-   - Verify: the entry point exists and is reachable. The wiring test fails because the feature is a stub
-2. **Phase: [name]** -- [what to implement]
-   - Tests: [test names from the TDD Plan]
-   - Files: [files from Files to Modify]
-   - Verify: tests fail → implement → tests pass → wiring test progresses
+## Owned journal rows
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
 
-### Critical Review Checklist
+## Review Gate
 
-<!-- Feature-SPECIFIC checks. The generic ones in ai/rules/quality.md always
-     apply and are not repeated here. A row that would read the same on any spec
-     is not worth a row. -->
-| Check | What to verify for this spec |
-|-------|------------------------------|
-| Completeness | Every AC-N has an implementation at file:line |
-| Feature completeness | Every user story has a working path, no broken links |
-| Correctness | [feature-specific, for example "merge order correct", "error messages name the offending value"] |
-| Naming | [feature-specific, for example "JSON keys kebab-case", "YANG leaf matches env var leaf"] |
-| Data flow | [feature-specific, for example "resolution in X only, reactor unaware of Y"] |
-| Rule: [relevant rule] | [what to check] |
-
-### Deliverables Checklist
-
-<!-- Every deliverable with a command that proves it. "Looks done" is not a
-     verification method. -->
-| Deliverable | Verification method |
-|-------------|---------------------|
-| [concrete thing that must exist] | [grep/ls/test command] |
-
-### Security Review Checklist
-
-<!-- Feature-specific: untrusted input, injection, resource exhaustion, error
-     leakage, authorization that could fail open. -->
-| Check | What to look for |
-|-------|-----------------|
-| Input validation | [what inputs need validation and how] |
-
-### Failure Routing
-
-| Failure | Route To |
-|---------|----------|
-| Compilation error | Fix in the phase that introduced it |
-| Test fails for the wrong reason | Fix the test assertion or setup |
-| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
-| Lint failure | Fix inline. If architectural → DESIGN |
-| Functional test fails | Check the AC: wrong AC → DESIGN, correct AC → IMPLEMENT |
-| Audit finds a missing AC | Back to the relevant phase and implement |
-| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
-
-## Design Insights
-<!-- LIVE: write immediately when you learn something. Route each lesson to its
-     governing surface under ai/rules/planning.md. A problem-class journal row
-     is appropriate only when no surface governs the lesson yet; closure alone
-     requires no lesson artifact. -->
-
-## Key Design Decisions
-<!-- "Chose X over Y because Z." The rejected alternative is the valuable half. -->
-| Decision | Alternatives Considered | Rationale |
-|----------|------------------------|-----------|
-
-## Known Limitations
-<!-- Deliberate scope boundaries. Anything here that is actually outstanding work
-     is not a limitation: write it as its own spec, in the bucket that item
-     belongs to, and name that spec here (ai/rules/planning.md). -->
-- [What was deliberately not done and why]
-
-## RFC Documentation (Scope: protocol)
-
-Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code.
-MUST document: validation rules, error conditions, state transitions, timer
-constraints, message ordering, and every MUST/MUST NOT.
+| Run | Scope | Lenses | BLOCKER | ISSUE | NOTE | Verdict |
+|-----|-------|--------|---------|-------|------|---------|
 
 ## Checklist
 
-### Pre-Spec Verification (before the design is presented)
-- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
-- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
-- [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
-- [ ] Current Behavior and Data Flow sections completed
-- [ ] AC-N rows carry testable assertions
-- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
-- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
-- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
-
-### Goal Gates (MUST pass)
-- [ ] AC-1..AC-N all demonstrated
-- [ ] Every user story has a working path and a passing test (N-A when Scope is tooling or docs, which delete that section)
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] `./le verify worktree` passes. It runs every stage against a COMMIT in a throwaway worktree, which is the pre-commit gate (`ai/rules/git-safety.md`). An in-place `./le verify current` is void the moment the tree moves under it
-- [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
-- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
-- [ ] Architectural Verification table filled, including registration over hardcoding
-- [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied: lint fixed rather than disabled, the focused check for the changed behavior run once with its OUTPUT PASTED, and any red named with the one-line reason it is scaffolding
-- [ ] Every A-N confirmed or broken, none `unvalidated`
-- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
-
-### TDD
 - [ ] Tests written
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs (or N-A when the feature takes none)
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features (or N-A with a reason)
-
-### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/session/review.go`
-- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
-- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+- [ ] Scoped verification run by main thread: `./le test unit pkg path ./internal/component/config/`, `./le test unit pkg path ./internal/component/config/yang/`, `./le test unit pkg path ./internal/exabgp/migration/`, `./le test unit pkg path ./internal/plugins/exabgp/` and the changed-code lint of each
+- [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove <spec-path>`)
