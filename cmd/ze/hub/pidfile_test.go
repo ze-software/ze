@@ -125,12 +125,13 @@ func TestWritePIDFilePermissionErrorGuidesOperator(t *testing.T) {
 	}
 
 	t.Run("opener permission error returns operator guidance", func(t *testing.T) {
-		pidPath := filepath.Join("/", "var", "run", "ze.pid")
+		pidDir := filepath.Join(t.TempDir(), "run")
+		pidPath := filepath.Join(pidDir, "ze.pid")
 		failingOpen := func(name string, _ int, _ os.FileMode) (*os.File, error) {
 			return nil, &os.PathError{Op: "open", Path: name, Err: os.ErrPermission}
 		}
 		wrote, err := writePIDFileWithOpener(pidPath, failingOpen)
-		assertPIDPermissionError(t, wrote, err, filepath.Join("/", "var", "run"))
+		assertPIDPermissionError(t, wrote, err, pidDir)
 	})
 
 	if os.Geteuid() != 0 {
