@@ -63,8 +63,6 @@ test/interop-pppoe/
                        that the suite preflight cross-compiles)
   Dockerfile.accel     accel-ppp access-concentrator image
   Dockerfile.client    pppd and rp-pppoe client image
-bin/interop-pppoe/
-  ze-linux             the staged daemon, git-ignored and rewritten each run
   scenarios/
     01-pppoe-chap-ipv4/         Ze client, accel-ppp concentrator
     02-ze-ac-pppd-client/       Ze concentrator, pppd client
@@ -77,6 +75,8 @@ bin/interop-pppoe/
     pppoe-padr-replay/         Ze concentrator, pppd client, max-sessions-per-mac 1
     ipv6cp-zero-identifier/    Ze concentrator, pppd session, zero IPv6CP identifier replayed
     ipv6cp-missing-option/     Ze concentrator, pppd client whose IPv6CP request carries no identifier option
+bin/interop-pppoe/
+  ze-linux             the staged daemon, git-ignored and rewritten each run
 internal/le/interoplab/pppoe/
   pppoe.go             Native images, preflight, selection, and lifecycle
   scenarios.go         Role-selected container plans and mounts

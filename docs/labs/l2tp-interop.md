@@ -21,8 +21,6 @@ test/interop-l2tp/
   Dockerfile.lac       LAC image (Alpine + xl2tpd + ppp + iproute2)
   daemons              FRR daemons config (zebra + bgpd)
   vtysh.conf           FRR vtysh config
-bin/interop-l2tp/      git-ignored staged binaries, rewritten each run:
-                       ze-linux, le-linux, ze-scale-linux, avp-relay-linux
   scenarios/
     01-ppp-ipv4/       PPP IPv4 dataplane proof
     02-ppp-bgp-redistribute-frr/   BGP route redistribution proof
@@ -44,6 +42,8 @@ bin/interop-l2tp/      git-ignored staged binaries, rewritten each run:
     l2tp-lns-chap-only-xl2tpd/   PAP Nak refused before authentication
     l2tp-proxy-mru-transmit-cap/   accepted proxy AVPs, kernel MTU, and ICMP
     l2tp-radius-acct-wire-fixture/ original accounting fixture regression
+bin/interop-l2tp/      git-ignored staged binaries, rewritten each run:
+                       ze-linux, le-linux, ze-scale-linux, avp-relay-linux
 internal/le/interoplab/l2tp/
   l2tp.go              Native topology, images, selection, and lifecycle
   checkers.go          Typed protocol assertions for the scenarios
