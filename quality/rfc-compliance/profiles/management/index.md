@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/management.json](../.
 
 ## Figures
 
-- **MUST bar**: Ze verified 37, Not assessed 14, Not built 81
-- **Overview bar**: Ze MUST verified 37, Not owed 4, Not assessed 38, Not built 81
+- **MUST bar**: Ze verified 62, Not built 70
+- **Overview bar**: Ze MUST verified 62, Not owed 4, Not assessed 24, Not built 70
 
 | Figure | Rows |
 |---|---|
@@ -18,13 +18,13 @@ Figures as of the last build, read from [data/rfc/profiles/management.json](../.
 | Mandatory requirements complete | not complete |
 | MUST rows | 136 |
 | MUST rows kept (the MUST bar) | 132 |
-| Ze verified | 37 |
+| Ze verified | 62 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
-| Not assessed | 14 |
-| Not built | 81 |
+| Not assessed | 0 |
+| Not built | 70 |
 | MUST rows not owed | 4 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -53,7 +53,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
 | [RFC 7950](../../rfc7950/) | The YANG 1.1 Data Modeling Language | Ze verified 37, Not built 54 | Ze MUST verified 37, Not built 54 |
-| [OPENCONFIG-GNMI-AUTHENTICATION](../../openconfig-gnmi-authentication/) | gNMI Authentication and Encryption | Not assessed 8, Not built 12 | Not assessed 11, Not built 12 |
+| [OPENCONFIG-GNMI-AUTHENTICATION](../../openconfig-gnmi-authentication/) | gNMI Authentication and Encryption | Ze verified 15, Not built 5 | Ze MUST verified 15, Not assessed 3, Not built 5 |
 
 ### Level 2
 
@@ -65,6 +65,6 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 6585](../../rfc6585/) | Additional HTTP Status Codes | Not built 4 | Not assessed 8, Not built 4 |
-| [RFC 7235](../../rfc7235/) | Hypertext Transfer Protocol (HTTP/1.1): Authentication | Not assessed 2, Not built 1 | Not owed 4, Not assessed 10, Not built 1 |
-| [RFC 7617](../../rfc7617/) | The 'Basic' HTTP Authentication Scheme | Not assessed 4, Not built 2 | Not assessed 9, Not built 2 |
+| [RFC 6585](../../rfc6585/) | Additional HTTP Status Codes | Ze verified 1, Not built 3 | Ze MUST verified 1, Not assessed 8, Not built 3 |
+| [RFC 7235](../../rfc7235/) | Hypertext Transfer Protocol (HTTP/1.1): Authentication | Ze verified 3 | Ze MUST verified 3, Not owed 4, Not assessed 8 |
+| [RFC 7617](../../rfc7617/) | The 'Basic' HTTP Authentication Scheme | Ze verified 6 | Ze MUST verified 6, Not assessed 5 |

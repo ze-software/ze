@@ -1,6 +1,6 @@
 # Command Equivalents
 
-654 live Ze commands. 49 have vendor CLI today. 101 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
+639 live Ze commands. 49 have vendor CLI today. 99 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
 
 ## Commands with vendor CLI
 
@@ -40,8 +40,8 @@ These rows have at least one listed vendor command.
 | `show dns cache stats` | Read-only | - | - | - | `show dns` | [details](show-dns-cache-stats/) |
 | `show dns lookup` | Read-only | - | - | - | `show dns` | [details](show-dns-lookup/) |
 | `show errors` | Read-only | - | - | - | `show log` | [details](show-errors/) |
+| `show interface` | read-only, offline | - | - | - | `show interfaces <name>` | [details](show-interface/) |
 | `show interface brief` | Read-only | - | - | - | `show interfaces` | [details](show-interface-brief/) |
-| `show interface name detail` | Read-only | - | - | - | `show interfaces <name>` | [details](show-interface-name-detail/) |
 | `show log recent` | Read-only | - | - | - | `show log` | [details](show-log-recent/) |
 | `show neighbor` | Read-only | - | - | - | `show ipv6 neighbors` | [details](show-neighbor/) |
 | `show ping` | read-only, offline | - | - | `ping <target>` | `ping <target>` | [details](show-ping/) |
@@ -281,11 +281,6 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `request fleet divergence name revert` | daemon, offline | - | - | - | - | [details](request-fleet-divergence-name-revert/) |
 | `request fleet enable` | daemon, offline | - | - | - | - | [details](request-fleet-enable/) |
 | `request halt` | Daemon | - | - | - | `poweroff` | [details](request-halt/) |
-| `request interface down` | Daemon | - | - | - | - | [details](request-interface-down/) |
-| `request interface mac` | Daemon | - | - | - | - | [details](request-interface-mac/) |
-| `request interface migrate` | Daemon | - | - | - | - | [details](request-interface-migrate/) |
-| `request interface mtu` | Daemon | - | - | - | - | [details](request-interface-mtu/) |
-| `request interface up` | Daemon | - | - | - | - | [details](request-interface-up/) |
 | `request l2tp outgoing-call remote called` | Daemon | - | - | - | - | [details](request-l2tp-outgoing-call-remote-called/) |
 | `request log level` | Daemon | - | - | - | - | [details](request-log-level/) |
 | `request mrt dump-rib` | Daemon | - | - | - | - | [details](request-mrt-dump-rib/) |
@@ -372,7 +367,6 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show as112` | Read-only | - | - | - | - | [details](show-as112/) |
 | `show audit` | Read-only | - | - | - | - | [details](show-audit/) |
 | `show bfd profile` | Read-only | - | - | - | - | [details](show-bfd-profile/) |
-| `show bfd profile name` | Read-only | - | - | - | - | [details](show-bfd-profile-name/) |
 | `show bfd session address` | Read-only | - | - | - | - | [details](show-bfd-session-address/) |
 | `show bfd sessions` | Read-only | - | - | - | - | [details](show-bfd-sessions/) |
 | `show bgp` | Read-only | `show bgp summary` | `show bgp ipv4 unicast summary`<br>`show bgp summary` | `show router bgp summary` | `show bgp ipv4 summary`<br>`show ip bgp summary` | [details](show-bgp/) |
@@ -387,15 +381,11 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show bgp irr` | Read-only | - | - | - | - | [details](show-bgp-irr/) |
 | `show bgp irr check` | Read-only | - | - | - | - | [details](show-bgp-irr-check/) |
 | `show bgp irr prefix` | Read-only | - | - | - | - | [details](show-bgp-irr-prefix/) |
-| `show bgp peer capabilities` | Read-only | - | - | - | - | [details](show-bgp-peer-capabilities/) |
-| `show bgp peer detail` | Read-only | - | - | - | - | [details](show-bgp-peer-detail/) |
+| `show bgp peer` | Read-only | - | - | - | - | [details](show-bgp-peer/) |
 | `show bgp peer history` | Read-only | - | - | - | - | [details](show-bgp-peer-history/) |
-| `show bgp peer list` | Read-only | - | - | - | - | [details](show-bgp-peer-list/) |
 | `show bgp peer rib` | Read-only | `show route advertising-protocol bgp <peer>`<br>`show route receive-protocol bgp <peer>` | - | - | - | [details](show-bgp-peer-rib/) |
-| `show bgp peer statistics` | Read-only | - | - | - | - | [details](show-bgp-peer-statistics/) |
 | `show bgp reject-asn` | Read-only | - | - | - | - | [details](show-bgp-reject-asn/) |
 | `show bgp reject-asn known transit-free` | Read-only | - | - | - | - | [details](show-bgp-reject-asn-known-transit-free/) |
-| `show bgp reject-asn name` | Read-only | - | - | - | - | [details](show-bgp-reject-asn-name/) |
 | `show bgp rib` | Read-only | - | - | - | - | [details](show-bgp-rib/) |
 | `show bgp rib best` | Read-only | `show route <prefix> protocol bgp`<br>`show route protocol bgp` | `show bgp ipv4 unicast`<br>`show bgp ipv4 unicast <prefix>` | - | `show ip bgp <prefix>` | [details](show-bgp-rib-best/) |
 | `show bgp rib best status` | Read-only | - | - | - | - | [details](show-bgp-rib-best-status/) |
@@ -513,14 +503,14 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show firewall ruleset` | Read-only | - | - | - | - | [details](show-firewall-ruleset/) |
 | `show firewall trace` | Read-only | - | - | - | - | [details](show-firewall-trace/) |
 | `show fleet alarm` | Read-only | - | - | - | - | [details](show-fleet-alarm/) |
-| `show fleet alarm history device` | Read-only | - | - | - | - | [details](show-fleet-alarm-history-device/) |
+| `show fleet alarm history` | Read-only | - | - | - | - | [details](show-fleet-alarm-history/) |
 | `show fleet audit` | Read-only | - | - | - | - | [details](show-fleet-audit/) |
-| `show fleet device health name` | Read-only | - | - | - | - | [details](show-fleet-device-health-name/) |
-| `show fleet device inventory name` | Read-only | - | - | - | - | [details](show-fleet-device-inventory-name/) |
-| `show fleet device name` | Read-only | - | - | - | - | [details](show-fleet-device-name/) |
+| `show fleet device` | Read-only | - | - | - | - | [details](show-fleet-device/) |
+| `show fleet device health` | Read-only | - | - | - | - | [details](show-fleet-device-health/) |
+| `show fleet device inventory` | Read-only | - | - | - | - | [details](show-fleet-device-inventory/) |
 | `show fleet devices` | Read-only | - | - | - | - | [details](show-fleet-devices/) |
+| `show fleet divergence` | read-only, offline | - | - | - | - | [details](show-fleet-divergence/) |
 | `show fleet divergence list` | read-only, offline | - | - | - | - | [details](show-fleet-divergence-list/) |
-| `show fleet divergence name` | read-only, offline | - | - | - | - | [details](show-fleet-divergence-name/) |
 | `show fleet health` | Read-only | - | - | - | - | [details](show-fleet-health/) |
 | `show fleet sample latest` | Read-only | - | - | - | - | [details](show-fleet-sample-latest/) |
 | `show fleet sample series` | Read-only | - | - | - | - | [details](show-fleet-sample-series/) |
@@ -542,16 +532,14 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show host storage` | Read-only | - | - | - | - | [details](show-host-storage/) |
 | `show host thermal` | Read-only | - | - | - | - | [details](show-host-thermal/) |
 | `show host trend` | Read-only | - | - | - | - | [details](show-host-trend/) |
-| `show interface` | read-only, offline | - | - | - | - | [details](show-interface/) |
+| `show interface` | read-only, offline | - | - | - | `show interfaces <name>` | [details](show-interface/) |
 | `show interface brief` | Read-only | - | - | - | `show interfaces` | [details](show-interface-brief/) |
+| `show interface counters` | Read-only | - | - | - | - | [details](show-interface-counters/) |
 | `show interface delegated-prefix` | Read-only | - | - | - | - | [details](show-interface-delegated-prefix/) |
 | `show interface errors` | Read-only | - | - | - | - | [details](show-interface-errors/) |
-| `show interface name counters` | Read-only | - | - | - | - | [details](show-interface-name-counters/) |
-| `show interface name detail` | Read-only | - | - | - | `show interfaces <name>` | [details](show-interface-name-detail/) |
 | `show interface pppoe-client` | Read-only | - | - | - | - | [details](show-interface-pppoe-client/) |
 | `show interface rate` | Read-only | - | - | - | - | [details](show-interface-rate/) |
 | `show interface scan` | Read-only | - | - | - | - | [details](show-interface-scan/) |
-| `show interface type` | Read-only | - | - | - | - | [details](show-interface-type/) |
 | `show irr` | Read-only | - | - | - | - | [details](show-irr/) |
 | `show isis database` | Read-only | - | - | - | - | [details](show-isis-database/) |
 | `show isis database detail` | Read-only | - | - | - | - | [details](show-isis-database-detail/) |
@@ -569,25 +557,23 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show l2tp listeners` | Read-only | - | - | - | - | [details](show-l2tp-listeners/) |
 | `show l2tp observer` | Read-only | - | - | - | - | [details](show-l2tp-observer/) |
 | `show l2tp observer all` | Read-only | - | - | - | - | [details](show-l2tp-observer-all/) |
-| `show l2tp observer id` | Read-only | - | - | - | - | [details](show-l2tp-observer-id/) |
 | `show l2tp pool` | Read-only | - | - | - | - | [details](show-l2tp-pool/) |
 | `show l2tp reliable` | Read-only | - | - | - | - | [details](show-l2tp-reliable/) |
-| `show l2tp session history id` | Read-only | - | - | - | - | [details](show-l2tp-session-history-id/) |
-| `show l2tp session id` | Read-only | - | - | - | - | [details](show-l2tp-session-id/) |
+| `show l2tp session` | Read-only | - | - | - | - | [details](show-l2tp-session/) |
+| `show l2tp session history` | Read-only | - | - | - | - | [details](show-l2tp-session-history/) |
 | `show l2tp session traffic` | Read-only | - | - | - | - | [details](show-l2tp-session-traffic/) |
-| `show l2tp session traffic id` | Read-only | - | - | - | - | [details](show-l2tp-session-traffic-id/) |
 | `show l2tp sessions` | Read-only | - | - | - | - | [details](show-l2tp-sessions/) |
 | `show l2tp shaper` | Read-only | - | - | - | - | [details](show-l2tp-shaper/) |
 | `show l2tp statistics` | Read-only | - | - | - | - | [details](show-l2tp-statistics/) |
+| `show l2tp tunnel` | Read-only | - | - | - | - | [details](show-l2tp-tunnel/) |
 | `show l2tp tunnel history` | Read-only | - | - | - | - | [details](show-l2tp-tunnel-history/) |
-| `show l2tp tunnel id` | Read-only | - | - | - | - | [details](show-l2tp-tunnel-id/) |
 | `show l2tp tunnels` | Read-only | - | - | - | - | [details](show-l2tp-tunnels/) |
 | `show ldp binding` | Read-only | - | - | - | - | [details](show-ldp-binding/) |
 | `show ldp neighbor` | Read-only | - | - | - | - | [details](show-ldp-neighbor/) |
 | `show log levels` | Read-only | - | - | - | - | [details](show-log-levels/) |
 | `show log recent` | Read-only | - | - | - | `show log` | [details](show-log-recent/) |
+| `show metrics` | Read-only | - | - | - | - | [details](show-metrics/) |
 | `show metrics list` | Read-only | - | - | - | - | [details](show-metrics-list/) |
-| `show metrics name` | Read-only | - | - | - | - | [details](show-metrics-name/) |
 | `show metrics pool` | Read-only | - | - | - | - | [details](show-metrics-pool/) |
 | `show metrics values` | Read-only | - | - | - | - | [details](show-metrics-values/) |
 | `show mpls forwarding` | Read-only | - | - | - | - | [details](show-mpls-forwarding/) |
@@ -645,23 +631,23 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show ospf te-database` | Read-only | - | - | - | - | [details](show-ospf-te-database/) |
 | `show ospf virtual-links` | Read-only | - | - | - | - | [details](show-ospf-virtual-links/) |
 | `show ping` | read-only, offline | - | - | `ping <target>` | `ping <target>` | [details](show-ping/) |
-| `show pki certificate name` | Read-only | - | - | - | - | [details](show-pki-certificate-name/) |
-| `show pki certificate name bundle pem` | Read-only | - | - | - | - | [details](show-pki-certificate-name-bundle-pem/) |
-| `show pki certificate name fingerprint` | Read-only | - | - | - | - | [details](show-pki-certificate-name-fingerprint/) |
-| `show pki certificate name pem` | Read-only | - | - | - | - | [details](show-pki-certificate-name-pem/) |
+| `show pki certificate` | Read-only | - | - | - | - | [details](show-pki-certificate/) |
+| `show pki certificate bundle pem` | Read-only | - | - | - | - | [details](show-pki-certificate-bundle-pem/) |
+| `show pki certificate fingerprint` | Read-only | - | - | - | - | [details](show-pki-certificate-fingerprint/) |
+| `show pki certificate pem` | Read-only | - | - | - | - | [details](show-pki-certificate-pem/) |
 | `show pki certificates` | Read-only | - | - | - | - | [details](show-pki-certificates/) |
 | `show pki local-ca pem` | Read-only | - | - | - | - | [details](show-pki-local-ca-pem/) |
 | `show plugin conformance run` | read-only, offline | - | - | - | - | [details](show-plugin-conformance-run/) |
 | `show plugin declarations` | read-only, offline | - | - | - | - | [details](show-plugin-declarations/) |
 | `show plugin declarations config` | read-only, offline | - | - | - | - | [details](show-plugin-declarations-config/) |
 | `show plugin list` | read-only, offline | - | - | - | - | [details](show-plugin-list/) |
-| `show policy chain peer` | Read-only | - | - | - | - | [details](show-policy-chain-peer/) |
+| `show policy chain` | Read-only | - | - | - | - | [details](show-policy-chain/) |
 | `show policy list` | Read-only | - | - | - | - | [details](show-policy-list/) |
 | `show policy routes` | Read-only | - | - | - | - | [details](show-policy-routes/) |
-| `show policy test peer` | Read-only | - | - | - | - | [details](show-policy-test-peer/) |
+| `show policy test` | Read-only | - | - | - | - | [details](show-policy-test/) |
 | `show pppoe` | Read-only | - | - | - | - | [details](show-pppoe/) |
 | `show pppoe interfaces` | Read-only | - | - | - | - | [details](show-pppoe-interfaces/) |
-| `show pppoe session id` | Read-only | - | - | - | - | [details](show-pppoe-session-id/) |
+| `show pppoe session` | Read-only | - | - | - | - | [details](show-pppoe-session/) |
 | `show pppoe sessions` | Read-only | - | - | - | - | [details](show-pppoe-sessions/) |
 | `show pppoe statistics` | Read-only | - | - | - | - | [details](show-pppoe-statistics/) |
 | `show probe-round` | Read-only | - | - | - | - | [details](show-probe-round/) |
@@ -691,7 +677,6 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show status` | Read-only | - | - | - | - | [details](show-status/) |
 | `show storage smart` | Read-only | - | - | - | - | [details](show-storage-smart/) |
 | `show subscriber` | Read-only | - | - | - | - | [details](show-subscriber/) |
-| `show subscriber id detail` | Read-only | - | - | - | - | [details](show-subscriber-id-detail/) |
 | `show sysctl` | Read-only | - | - | - | - | [details](show-sysctl/) |
 | `show sysctl key` | Read-only | - | - | - | - | [details](show-sysctl-key/) |
 | `show sysctl keys` | Read-only | - | - | - | - | [details](show-sysctl-keys/) |
@@ -730,10 +715,11 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show traffic usage` | Read-only | - | - | - | - | [details](show-traffic-usage/) |
 | `show uptime` | Read-only | - | - | - | `show system uptime` | [details](show-uptime/) |
 | `show version` | read-only, offline | - | - | - | `show system uptime` | [details](show-version/) |
+| `show version list` | read-only, offline | - | - | - | - | [details](show-version-list/) |
 | `show vpn ipsec dataplane drift` | Read-only | - | - | - | - | [details](show-vpn-ipsec-dataplane-drift/) |
 | `show vpn ipsec dataplane policy` | Read-only | - | - | - | - | [details](show-vpn-ipsec-dataplane-policy/) |
 | `show vpn ipsec dataplane sa` | Read-only | - | - | - | - | [details](show-vpn-ipsec-dataplane-sa/) |
-| `show vpn ipsec peer name` | Read-only | - | - | - | - | [details](show-vpn-ipsec-peer-name/) |
+| `show vpn ipsec peer` | Read-only | - | - | - | - | [details](show-vpn-ipsec-peer/) |
 | `show vpn ipsec sa` | Read-only | - | - | - | - | [details](show-vpn-ipsec-sa/) |
 | `show vpn ipsec status` | Read-only | - | - | - | - | [details](show-vpn-ipsec-status/) |
 | `show vpp runtime` | Read-only | - | - | - | - | [details](show-vpp-runtime/) |
@@ -742,7 +728,6 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show vpp trace start` | Read-only | - | - | - | - | [details](show-vpp-trace-start/) |
 | `show vrrp` | Read-only | - | - | - | - | [details](show-vrrp/) |
 | `show vrrp interface` | Read-only | - | - | - | - | [details](show-vrrp-interface/) |
-| `show vrrp interface name` | Read-only | - | - | - | - | [details](show-vrrp-interface-name/) |
 | `show vrrp statistics` | Read-only | - | - | - | - | [details](show-vrrp-statistics/) |
 | `show warnings` | Read-only | - | - | - | `show log` | [details](show-warnings/) |
 | `show yang completion` | read-only, offline | - | - | - | - | [details](show-yang-completion/) |

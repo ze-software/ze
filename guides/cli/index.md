@@ -6,11 +6,11 @@ Ze provides an interactive CLI and single-command execution for runtime queries 
 ## Usage
 
 ```bash
-ze cli                              # Interactive CLI with tab completion
-ze cli -c "show bgp peer list"              # Execute single command and exit
-ze show bgp peer upstream1 detail           # Read-only query (safe for scripts)
-ze cli -c "request peer upstream1 teardown 2" # One-shot command (full access)
-ze start --cli                              # Start the daemon and attach a console
+ze cli                                                          # Interactive CLI with tab completion
+ze cli -c "show bgp peer"                                       # Execute single command and exit
+ze cli -c "show bgp peer | limit peer upstream1 | extensive"    # Read-only query (safe for scripts)
+ze cli -c "request peer upstream1 teardown 2"                   # One-shot command (full access)
+ze start --cli                                                  # Start the daemon and attach a console
 ```
 
 ### Modes
@@ -36,6 +36,36 @@ period, so an active terminal or monitor can stay connected beyond that duration
 <!-- source: internal/component/ssh/ssh.go -- Server.Start -->
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- environment/ssh/idle-timeout -->
 
+### SSH login mode
+
+A plain `ssh` login to the daemon opens on the operational prompt (`ze>`).
+To open logins in the configuration editor (`ze#`) instead, set:
+
+```
+set environment ssh login-mode configuration
+commit
+```
+
+The web interface offers the same choice as Login Mode on its Services > SSH
+page.
+<!-- source: internal/component/web/page_services.go -- sshLoginModeField -->
+
+The setting is read at each login, so a commit applies to the next one and
+sessions already open keep their mode. The `ze.ssh.login-mode` environment
+variable (`ZE_SSH_LOGIN_MODE`), set before ze starts, overrides the
+configured value. A value that names no mode is not used: the login opens
+operational and its welcome screen says which value was refused and how to fix
+it.
+
+`ze cli` always opens operational and `ze config edit` always opens the
+editor, whatever this setting says, because each asks the daemon for its mode.
+From the operational prompt, an editing command such as `set` opens the
+editor.
+<!-- source: internal/component/ssh/login_mode.go -- ResolveLoginMode -->
+<!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory, configuredLoginMode -->
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- environment/ssh/login-mode -->
+<!-- source: internal/component/cli/model_mode.go -- ShouldEnterConfigMode -->
+
 ### The attached console
 
 `ze start --cli` starts the daemon and attaches an interactive console to it.
@@ -57,14 +87,15 @@ what `show | blame` reports for the changes the console commits.
 
 | Command | Description |
 |---------|-------------|
-| `show bgp peer list` | List all peers (brief) |
-| `show bgp peer <sel> detail` | Show peer details and statistics |
+| `show bgp peer` | List all peers (brief; narrow with `\| limit peer <sel>`) |
+| `show bgp peer \| extensive` | Show peer details and statistics (narrow with `\| limit peer <sel>`) |
 | `request peer <sel> teardown <code>` | Graceful session closure with NOTIFICATION |
 | `delete bgp peer <name>` | Remove peer |
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <sel> pause` | Pause reading from peer (flow control) |
 | `request peer <sel> resume` | Resume reading from peer |
-| `show bgp peer <sel> capabilities` | Show negotiated capabilities |
+| `show bgp peer \| limit peer <sel> \| capabilities` | Show negotiated capabilities (also `show bgp \| capabilities`) |
+| `show bgp peer \| limit peer <sel> \| statistics` | Show per-peer update statistics with rates (also `show bgp \| statistics`) |
 | `show bgp` | BGP summary table |
 
 **Peer selector:** `*` (all), exact IP, glob patterns (`192.168.*.*`), exclusion (`!addr`), or peer name.
@@ -76,8 +107,8 @@ what `show | blame` reports for the changes the console commits.
 |---------|-------------|
 | `send bgp <sel> update text <attrs> (nlri | mp <family>) <op> <prefix>` | Text-format UPDATE |
 | `send bgp <sel> update hex <hex>` | Hex-format UPDATE |
-| `show bgp rib \| received [\| peer <selector>] [\| family <family>]` | Show Adj-RIB-In |
-| `show bgp rib \| advertised [\| peer <selector>] [\| family <family>]` | Show Adj-RIB-Out |
+| `show bgp rib \| received [\| limit peer <selector>] [\| family <family>]` | Show Adj-RIB-In |
+| `show bgp rib \| advertised [\| limit peer <selector>] [\| family <family>]` | Show Adj-RIB-Out |
 | `show bgp rib \| received \| covering <address>` | Show every received route whose prefix contains the address, most specific first within each peer (IPv4 and IPv6 prefix families) |
 | `show bgp rib \| received \| exact <prefix>` | Show the received routes of exactly that prefix, every ADD-PATH path of it, from every selected peer (IPv4 and IPv6 prefix families) |
 | `show bgp rib \| path <pattern>` | Show the routes whose AS path matches the pattern: AS numbers joined by commas, with `^` first to tie them to the start of the path and `$` last to tie them to its end |
@@ -264,7 +295,8 @@ In `ze cli` interactive mode:
   Storage failures remain visible in the session's close result; reconnect after
   checking the disk holding the configuration store to restore saved recall.
   <!-- source: internal/component/cli/history.go -- Save, Close -->
-- **Ctrl-C** cancels current command, **Ctrl-D** exits
+- **Ctrl-C** cancels an active monitor, overlay, or confirmation and clears the input line without quitting; **Ctrl-D** on an empty line acts like `exit` (returning to operational mode from config mode, or exiting the session from operational mode) and deletes forward when text is present; **Ctrl-U**, **Ctrl-W**, and **Ctrl-K** delete before the cursor, the previous word, and after the cursor
+  <!-- source: internal/component/cli/model_keys.go -- handleKeyMsg, clearInputLine, exitSession -->
 
 ### Keys that reveal help
 
@@ -289,6 +321,8 @@ one carries the summary.
 | Escape, with the explanation on the screen | Removes the explanation. The typed command stays, and so does a menu under it |
 | Escape, with the menu open | Closes the menu |
 | Escape, with nothing revealed | Clears the typed command. An empty input asks to quit |
+| Ctrl-C | Cancels any overlay, confirmation, or running monitor and clears the typed command without quitting |
+| Ctrl-D, on an empty input | Acts like `exit`: leaves config mode for operational mode, or exits the session from operational mode (prompting when changes are pending) |
 | Any text key, or Backspace | Removes the menu or the explanation. The key still reaches the input |
 <!-- source: internal/component/cli/model_keys.go -- handleTab, revealExplanation, revealCandidateExplanation, handleEnter, cursorInQuote -->
 <!-- source: internal/component/cli/model_render.go -- warningText -->

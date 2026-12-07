@@ -1,16 +1,16 @@
 # `show l2tp observer`
 
-Show recent events for a session \(debug aid\)\.
+Show recent events for a session \(narrow with \| limit id \<id\>\)\.
 
 ## Ze command
 
 - Registry path: `show l2tp observer`
-- Usage: `show l2tp observer`
+- Usage: `show l2tp observer [expected-id <expected-id>] [listener <listener>] [tunnel-id <tunnel-id>]`
 - Mode: Read\-only
 - Wire method: `ze-l2tp:observer`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: `all`, `id`
+- Subcommands: `all`
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
@@ -18,14 +18,18 @@ Show recent events for a session \(debug aid\)\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit id <value>`: Narrow L2TP display output by local tunnel or session ID
 - Pipe aliases: none
 
-Returns the event ring buffer for one session ID or \'all\'\. Use it to find why a session failed to establish\.
+Returns the summary of all current event rings when run bare\, or the bounded event ring of one captured original when narrowed with \'\| limit id \<id\>\' and optional tunnel\-id\/listener qualifiers\.
 
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `expected-id` | string | no | any value of this type | Require the displayed immutable session reference\. | Require the displayed immutable original reference\. An ended original refuses instead of selecting a replacement with the same numeric IDs\. |
+| `listener` | string | no | any value of this type | Configured listener name or bound IP\:port\. | Configured listener name or bound IP\:port from the listener inventory\. Equal session and tunnel IDs on different listeners require this qualifier\. |
+| `tunnel-id` | string | no | any value of this type | Original local tunnel ID\. | Restrict selection to the local tunnel carrying the original session\. A session ID shared by several tunnels requires this qualifier\. |
 
 ## Mapping intents
 

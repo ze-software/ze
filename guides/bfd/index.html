@@ -528,7 +528,7 @@ Established until the BFD session to that neighbour is Up.</p>
 </tr>
 <tr>
 <td>Withholds KEEPALIVE while BFD is pending</td>
-<td>When both OPENs negotiate strict mode and BFD is neither Up nor AdminDown, Ze waits in OpenSent, or in Connect/Active if the OPEN arrived during DelayOpen. <code>show bgp peer list</code> and <code>show bgp peer detail</code> carry the corresponding <code>bfd-sub-state</code> while it waits</td>
+<td>When both OPENs negotiate strict mode and BFD is neither Up nor AdminDown, Ze waits in OpenSent, or in Connect/Active if the OPEN arrived during DelayOpen. <code>show bgp peer</code> and <code>show bgp peer | extensive</code> carry the corresponding <code>bfd-sub-state</code> while it waits</td>
 </tr>
 </tbody>
 </table>
@@ -968,7 +968,7 @@ what the refusal does to the session:</p>
 <p>The transport refuses a single-hop packet whose interface no longer resolves
 or whose peer is on none of that interface's subnets (RFC 5881 §6). The fix of
 a session bound to an interface is therefore
-<code>ze show interface name &lt;interface&gt; detail</code>, which shows the addresses the
+<code>ze cli -c "show interface | limit name &lt;interface&gt; | extensive"</code>, which shows the addresses the
 peer must share a subnet with; the fix of any other session is
 <code>ze show bfd session address &lt;peer&gt;</code>. Each packet kind is raised on its own,
 and its warning clears when a packet of that kind is sent again, when the
@@ -1275,7 +1275,7 @@ document for the full gap list and the intended follow-up order.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

@@ -99,7 +99,7 @@ bgp {
 <p>Validate and start the sender, then confirm family negotiation:</p>
 <pre><code class="language-console">ze config validate flowspec-sender.conf
 ze start flowspec-sender.conf
-ze cli -c "show bgp peer flowspec-client capabilities"
+ze cli -c "show bgp peer flowspec-client detail | capabilities"
 </code></pre>
 <p>In a lab, inject a discard rule for TCP destination port 443:</p>
 <pre><code class="language-console">ze cli -c "send bgp flowspec-client update text extended-community [rate-limit:0] nhop self mp ipv4/flow add destination-ipv4 203.0.113.0/24 protocol tcp destination-port =443"
@@ -131,7 +131,7 @@ review fails. This prevents clients from observing a partial mitigation policy.<
 <p>A controller must be able to withdraw every rule it installs. Do not rely on process exit as cleanup.</p>
 <h2 id="verification">Verification</h2>
 <p>After injection:</p>
-<pre><code class="language-console">ze cli -c "show bgp peer flowspec-client capabilities"
+<pre><code class="language-console">ze cli -c "show bgp peer flowspec-client detail | capabilities"
 ze cli -c "show bgp rib status"
 ze cli -c "show warnings"
 ze cli -c "show errors"
@@ -191,7 +191,7 @@ ze cli -c "show errors"
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

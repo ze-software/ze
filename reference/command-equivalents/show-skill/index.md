@@ -1,11 +1,11 @@
 # `show skill`
 
-Fetch one bundled agent skill by name\.
+Fetch one bundled agent skill narrowed with \| limit name \<name\>\.
 
 ## Ze command
 
 - Registry path: `show skill`
-- Usage: `show skill <name> [full]`
+- Usage: `show skill [full]`
 - Mode: read\-only\, offline
 - Wire method: `ze-skills:show-skill`
 - Backends: any backend
@@ -18,16 +18,15 @@ Fetch one bundled agent skill by name\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Select one bundled agent skill by name
 - Pipe aliases: none
 
-Prints the named skill\'s Markdown document\.
+Prints one bundled skill\'s Markdown document\. Select a skill name printed by show skills using \| limit name \<name\>\. An unknown name is refused\.
 
 ## Arguments
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
-| `name` | string | yes | any value of this type | Skill name\. | A skill name as show skills prints it\. An unknown name is refused\. |
 | `full` | flag | no | any value of this type | Return expanded content \(with examples and patterns\)\. | Print the expanded document\, with examples and patterns\, where the skill carries one\. |
 
 ## Mapping intents

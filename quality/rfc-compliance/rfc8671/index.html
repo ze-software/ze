@@ -486,8 +486,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.2 - Pre-policy</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8671-5.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L89" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L182" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L88" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L181" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8671-5.2-2">RFC8671-5.2-2</code></td><td colspan="3"><span class="rfc-subject">All mandatory attributes, such as next hop, MUST be either zero or have an empty length if they are unknown at the pre-policy phase completion. (§5.2)</span></td></tr>
@@ -495,7 +495,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.2 - Pre-policy</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8671-5.2-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L239" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L238" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L387" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals</code></a></span></div>
 </div></td>
 </tr>
@@ -531,9 +531,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>7.2 - Changes to Existing BMP Session</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8671-7.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L849" title="internal/component/bgp/plugins/bmp/rfc8671_test.go" target="_blank" rel="noopener"><code>TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L1023" title="internal/component/bgp/plugins/bmp/rfc8671_test.go" target="_blank" rel="noopener"><code>TestRFC8671RemovingEveryCollectorBouncesTheSession</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L968" title="internal/component/bgp/plugins/bmp/rfc8671_test.go" target="_blank" rel="noopener"><code>TestRFC8671UnrelatedBGPChangeBouncesNothing</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L850" title="internal/component/bgp/plugins/bmp/rfc8671_test.go" target="_blank" rel="noopener"><code>TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L1024" title="internal/component/bgp/plugins/bmp/rfc8671_test.go" target="_blank" rel="noopener"><code>TestRFC8671RemovingEveryCollectorBouncesTheSession</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L969" title="internal/component/bgp/plugins/bmp/rfc8671_test.go" target="_blank" rel="noopener"><code>TestRFC8671UnrelatedBGPChangeBouncesNothing</code></a></span></div>
 </div></td>
 </tr>
 </tbody>
@@ -587,7 +587,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8671-x-3"><code>RFC8671-x-3</code></a></h3>
 <p>Peer Up and Down Notifications convey BGP peering session state to BMP receivers.  The state is independent of whether or not route monitoring or route mirroring messages will be sent for Adj-RIB-In, Adj-RIB-Out, or both. (§6.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB, internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerUpDoesNotDependOnTheMonitoredRIB moved. Re-judged 2026-10-23. TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB changed by one fixture line: PeerAS is now rpc.RemoteASOf(65001), the type StructuredEvent.PeerAS became, with the same known AS, so the event takes the same mirror path. The comparison of presence, per-peer header, reason and data across pre-policy, post-policy and all is unchanged and runs through handleSenderState. The other two units are unchanged. {single-polarity: positive} holds.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-23. TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB changed by one fixture line: PeerAS is now rpc.RemoteASOf(65001), the type StructuredEvent.PeerAS became, with the same known AS, so the event takes the same mirror path. The comparison of presence, per-peer header, reason and data across pre-policy, post-policy and all is unchanged and runs through handleSenderState. The other two units are unchanged. {single-polarity: positive} holds.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -612,7 +612,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8671-4-1"><code>RFC8671-4-1</code></a></h3>
 <p>The existing flags are defined in Section 4.2 of [RFC7854], and the remaining bits are reserved for future use.  They MUST be transmitted as 0, and their values MUST be ignored on receipt. (§4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671ReservedPeerFlagsIgnoredOnReceipt, internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671ReservedPeerFlagsTransmittedAsZero moved. Re-read 2026-10-23 after peerHeaderFromEvent became (PeerHeader, error). Transmit clause: TestRFC8671ReservedPeerFlagsTransmittedAsZero, over a known AS and through mustPeerHeader (fatal on any error), still fails if peerHeaderFromEvent, locRIBPeerHeader or the byte writePeerHeader puts on the wire carries a reserved bit, for IPv4 and IPv6, both directions. Receipt clause: TestRFC8671ReservedPeerFlagsIgnoredOnReceipt fails if a header with every reserved bit set is refused or changes a defined flag, over two bases. The unit edits are the AS type change only; no assertion moved.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-read 2026-10-23 after peerHeaderFromEvent became (PeerHeader, error). Transmit clause: TestRFC8671ReservedPeerFlagsTransmittedAsZero, over a known AS and through mustPeerHeader (fatal on any error), still fails if peerHeaderFromEvent, locRIBPeerHeader or the byte writePeerHeader puts on the wire carries a reserved bit, for IPv4 and IPv6, both directions. Receipt clause: TestRFC8671ReservedPeerFlagsIgnoredOnReceipt fails if a header with every reserved bit set is refused or changes a defined flag, over two bases. The unit edits are the AS type change only; no assertion moved.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -657,18 +657,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8671-5.2-1"><code>RFC8671-5.2-1</code></a></h3>
 <p>The L flag MUST be set to 0 to indicate pre-policy (§5.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 8671 Section 5.2 (&#39;The L flag MUST be set to 0 to indicate pre-policy&#39;) at HEAD. peerHeaderFromEvent (bmp_events.go) sets PeerFlagO and clears PeerFlagL for EventKindUpdatePrePolicyOut; replayPeerLocked (bmp_replay.go) emits cached pre-policy routes and pre-policy Adj-RIB-Out EORs with O=1, L=0. Positive TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero drives reload enabling adj-rib-out-pre-policy (asserting bounced pre-policy EOR has PeerFlagO), live handleStructuredEvent over net.Pipe (asserting O=1, L=0, reserved=0), and primeSender replay (asserting replayed route carries O=1, L=0). Negative TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff verifies YANG default false, confirms disabled senders emit nothing for pre-policy Adj-RIB-Out, and confirms post-policy Adj-RIB-Out keeps O=1, L=1 and Adj-RIB-In keeps O=0, L=0 whether pre-policy out is off or on.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 8671 Section 5.2 (&#34;The L flag MUST be set to 0 to indicate pre-policy&#34;). Re-read standards/rfc/full/rfc8671.txt Section 5.2 and internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go (commit dcd5ce5bfb). TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero dropped redundant uint8() casts on uint8 constants PeerFlagO/PeerFlagL; TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff updated the YANG boolean kind comparison from retired gyang.Ybool to compiled model.TypeBoolean and dropped redundant uint8() casts. All positive assertions (O=1, L=0, reserved=0 on live pipe and primeSender replay) and negative assertions (YANG boolean default false, disabled sender emits nothing, post-policy keeps O=1, L=1 and Adj-RIB-In keeps O=0, L=0) are preserved verbatim. Verdict unchanged: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L182" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L181" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L89" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L88" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -677,7 +677,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8671-5.2-2"><code>RFC8671-5.2-2</code></a></h3>
 <p>All mandatory attributes, such as next hop, MUST be either zero or have an empty length if they are unknown at the pre-policy phase completion. (§5.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 8671 Section 5.2 (&#39;All mandatory attributes, such as next hop, MUST be either zero or have an empty length if they are unknown at the pre-policy phase completion.&#39;) at HEAD. normalizePrePolicyAdjRIBOutBody (bmp_pre_policy_out.go), called on both live handleSenderPrePolicyOut and cacheAdjUpdate, encodes missing ORIGIN/AS_PATH with empty length 0, zero-fills unknown/missing IPv4 NEXT_HOP as 0.0.0.0, encodes unknown MP_REACH_NLRI next hop with length 0 via appendMPReachEmptyNextHop while keeping AFI/SAFI/reserved/NLRI intact, and leaves withdrawals unchanged. Positive TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs verifies all four paths (IPv4 unknown next hop, missing ORIGIN/AS_PATH/NEXT_HOP, IPv6 MP_REACH empty next hop, and primeSender replay) on decoded wire frames. Negative TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals proves known IPv4/IPv6 mandatory attributes are preserved byte-for-byte verbatim and withdrawal-only UPDATEs gain no mandatory attributes.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 8671 Section 5.2 (&#34;All mandatory attributes, such as next hop, MUST be either zero or have an empty length if they are unknown at the pre-policy phase completion.&#34;). Re-read standards/rfc/full/rfc8671.txt Section 5.2 and internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go. In TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs, redundant uint8() casts on PeerFlagO were dropped and the replay subtest added a disconnected sender session (`senders: []*senderSession{newTestSession(t, &#34;disconnected&#34;, nil)}`) so caching executes with a configured collector. TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals is unchanged. All positive assertions (zeroed IPv4 NEXT_HOP 0.0.0.0, empty-length missing ORIGIN/AS_PATH, IPv6 MP_REACH empty next-hop length 0, primeSender replay keeping zeroed NEXT_HOP) and negative assertions (known attributes conveyed verbatim, withdrawal-only UPDATE gains no mandatory attributes) remain exact. Verdict unchanged: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -688,7 +688,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L239" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L238" title="internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go" target="_blank" rel="noopener"><code>TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -697,7 +697,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8671-6.1-1"><code>RFC8671-6.1-1</code></a></h3>
 <p>The O flag MUST be set accordingly to indicate if the route monitor or route mirroring message conveys Adj-RIB-In or Adj-RIB-Out. (§6.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671OFlagClearOnAdjRIBInMessages, internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671OFlagSetOnAdjRIBOutMessages moved. Re-read 2026-09-27. Forbidden: O not matching the RIB conveyed on Route Monitoring or Route Mirroring. TestRFC8671OFlagSetOnAdjRIBOutMessages fails if either message for a sent UPDATE lacks O; TestRFC8671OFlagClearOnAdjRIBInMessages fails if either for a received UPDATE carries it. Both read off the collector pipe after handleStructuredEvent.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-read 2026-09-27. Forbidden: O not matching the RIB conveyed on Route Monitoring or Route Mirroring. TestRFC8671OFlagSetOnAdjRIBOutMessages fails if either message for a sent UPDATE lacks O; TestRFC8671OFlagClearOnAdjRIBInMessages fails if either for a received UPDATE carries it. Both read off the collector pipe after handleStructuredEvent.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -752,23 +752,23 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8671-7.2-1"><code>RFC8671-7.2-1</code></a></h3>
 <p>In case of any change that results in the alteration of behavior of an existing BMP session (i.e., changes to filtering and table names), the session MUST be bounced with a Peer Down/Peer Up sequence. (§7.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession, internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671RemovingEveryCollectorBouncesTheSession, internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671UnrelatedBGPChangeBouncesNothing moved. Re-read 2026-09-27. Forbidden: a behaviour-altering change (the RFC&#39;s i.e.: filtering, table names) without a Peer Down/Peer Up per peer. Filtering: TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession fails unless each of two peers gets exactly one Peer Down then one Peer Up after a route-monitoring-policy change through the engine reload rail. Table names: the Loc-RIB table name is the constant locRIBTableName, so no change can occur. Negatives: TestRFC8671UnrelatedBGPChangeBouncesNothing, TestRFC8671RemovingEveryCollectorBouncesTheSession. Not asserted: that other behavior leaves (route-mirroring, loc-rib) also bounce.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-read 2026-09-27. Forbidden: a behaviour-altering change (the RFC&#39;s i.e.: filtering, table names) without a Peer Down/Peer Up per peer. Filtering: TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession fails unless each of two peers gets exactly one Peer Down then one Peer Up after a route-monitoring-policy change through the engine reload rail. Table names: the Loc-RIB table name is the constant locRIBTableName, so no change can occur. Negatives: TestRFC8671UnrelatedBGPChangeBouncesNothing, TestRFC8671RemovingEveryCollectorBouncesTheSession. Not asserted: that other behavior leaves (route-mirroring, loc-rib) also bounce.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L1023" title="internal/component/bgp/plugins/bmp/rfc8671_test.go" target="_blank" rel="noopener"><code>TestRFC8671RemovingEveryCollectorBouncesTheSession</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L1024" title="internal/component/bgp/plugins/bmp/rfc8671_test.go" target="_blank" rel="noopener"><code>TestRFC8671RemovingEveryCollectorBouncesTheSession</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L968" title="internal/component/bgp/plugins/bmp/rfc8671_test.go" target="_blank" rel="noopener"><code>TestRFC8671UnrelatedBGPChangeBouncesNothing</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L969" title="internal/component/bgp/plugins/bmp/rfc8671_test.go" target="_blank" rel="noopener"><code>TestRFC8671UnrelatedBGPChangeBouncesNothing</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L849" title="internal/component/bgp/plugins/bmp/rfc8671_test.go" target="_blank" rel="noopener"><code>TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L850" title="internal/component/bgp/plugins/bmp/rfc8671_test.go" target="_blank" rel="noopener"><code>TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1007,7 +1007,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

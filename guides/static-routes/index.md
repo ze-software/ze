@@ -18,7 +18,7 @@ routing table:
 static {
     table default {
         route 0.0.0.0/0 {
-            next { hop 10.0.0.1 { } }
+            next hop 10.0.0.1
         }
     }
 }
@@ -39,7 +39,7 @@ routing-table {
 static {
     table lns {
         route 0.0.0.0/0 {
-            next { interface tun100 { } }
+            next interface tun100
         }
     }
 }
@@ -73,11 +73,39 @@ the interface itself:
 static {
     table default {
         route 0.0.0.0/0 {
-            next { interface pppoe0 { } }
+            next interface pppoe0
         }
     }
 }
 ```
+
+This short form is what you type, and it is what the editor's `show`, `show
+config` and the web config view display for a route through one interface.
+`ze config fmt`, `show | compare`, the editor's change view and a saved file
+in the hierarchical form never use the short form. They print the full block form:
+
+```
+static {
+    table default {
+        route 0.0.0.0/0 {
+            next {
+                interface {
+                    pppoe0
+                }
+            }
+        }
+    }
+}
+```
+
+Both forms read back to the same route, so you can type either one. The same
+holds for `next hop 192.0.2.1`, which the full block form writes as a `hop
+192.0.2.1` block inside `next`. A value after the interface name is its
+weight, so `next interface pppoe0 3` is the one interface with weight 3. Two
+interfaces print as one `interface` block with one row each, `interface {
+pppoe0 3; pppoe1 1; }`, on the screen and in the file.
+<!-- source: internal/component/config/serialize.go -- Serialize, Form, FormFile, FormScreen, Form.Serialize -->
+<!-- source: internal/component/config/parser_list.go -- parseListInlineEntry -->
 
 When the interface is a `pppoe-client` the configuration declares, the route
 waits for the session rather than failing. It is committed while the session is
@@ -116,7 +144,7 @@ static {
         route 0.0.0.0/0 {
             next {
                 hop 10.0.0.1 { weight 3; }
-                interface pppoe0 { weight 1; }
+                interface pppoe0 1
             }
         }
     }
@@ -137,9 +165,9 @@ static {
     table default {
         route 10.0.0.0/8 {
             next {
-                hop 192.168.1.1 { }
-                hop 192.168.1.2 { }
-                hop 192.168.1.3 { }
+                hop 192.168.1.1
+                hop 192.168.1.2
+                hop 192.168.1.3
             }
         }
     }
@@ -246,7 +274,7 @@ outgoing interface:
 static {
     table default {
         route 2001:db8::/32 {
-            next { hop 2001:db8::1 { } }
+            next hop 2001:db8::1
         }
         route 2001:db8:1::/48 {
             next {
@@ -268,7 +296,7 @@ static {
             description "internal networks"
             metric 100
             tag 42
-            next { hop 10.0.0.1 { } }
+            next hop 10.0.0.1
         }
     }
 }
@@ -281,18 +309,18 @@ static {
 The tag is not programmed to the kernel, because Linux has no route tag
 attribute. It travels with the route into redistribution, where it does two
 things. A `redistribute { destination <proto> { import static { filters [ T ];
-final accept; } } }` rule whose `policy { match T { tag [ N ]; } }` instance
-reads the tag imports only the routes carrying `N`. And when the route reaches OSPF, Ze
+final deny; } } }` rule whose `policy { statement T { rule allow-tag { when { tag [ N ]; } action accept; } } }`
+statement reads the tag imports only the routes carrying `N`. And when the route reaches OSPF, Ze
 writes the tag into the External Route Tag of the AS-external LSA (RFC 2328
-Appendix A.4.5), unless a `modify` instance on the `ospf filter export` chain
-sets another tag with `set tag`.
+Appendix A.4.5), unless a `statement` rule on the `ospf filter export` chain
+sets another tag with `set { tag ...; }`.
 [OSPF redistribution](../ospf/index.md) shows the chain.
 
 <!-- source: internal/plugins/static/inject.go -- emitRouteChangeID -->
 
 The tag also rides on the path the route installs in the Loc-RIB, so a
-`static filter import` or `rib filter import` chain can match it: a `match`
-instance with `action reject; tag [ 4242 ];` hides every static route tagged
+`static filter import` or `rib filter import` chain can match it: a `statement`
+rule with `when { tag [ 4242 ]; } action deny;` hides every static route tagged
 4242 and leaves the others selected. A route with no `tag` leaf carries no
 tag, so it never meets a `tag` condition; `tag 0` is a real tag.
 [Route Policy at the Loc-RIB](https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md) covers the chains.
@@ -380,7 +408,7 @@ static {
     table default {
         route 10.0.0.0/8 {
             distance 3
-            next { hop 192.0.2.1 { } }
+            next hop 192.0.2.1
         }
     }
 }

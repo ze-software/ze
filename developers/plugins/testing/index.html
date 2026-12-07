@@ -185,10 +185,12 @@ rows to learn what is still unproven.</p>
 <p>The next rows are the daemon's own Stage 1 checks, run over the declaration the
 program wrote. The checker and the daemon read one table, so a row that fails
 here is a declaration the daemon refuses, with the daemon's own reason. These
-rows carry stage <code>1</code>: <code>protocol-version</code>, <code>dissemination</code>,
+rows carry stage <code>1</code>: <code>protocol-version</code>, <code>replay-fence</code>, <code>dissemination</code>,
 <code>filter-declarations</code>, <code>filter-insertions</code>, <code>filter-insertion-paths</code>, <code>drain</code>,
-<code>resolver-caches</code>, <code>doctor-checks</code>, <code>enrichers</code>, <code>pipe-aliases</code>,
-<code>answer-shapes</code>, <code>help-texts</code> and <code>command-nodes-served</code>. The row
+<code>resolver-caches</code>, <code>doctor-checks</code>, <code>drift-subsystems</code>, <code>enrichers</code>,
+<code>pipe-aliases</code>, <code>answer-shapes</code>, <code>help-texts</code>, <code>command-failures</code>,
+<code>command-timeouts</code>, <code>participant-nodes</code>, <code>bus-sends</code>, <code>bus-receives</code> and
+<code>command-nodes-served</code>. The row
 <code>command-names</code> carries stage <code>5</code>. The daemon applies that rule at Stage 5,
 where a bad name refuses the command and keeps the plugin.</p>
 <p><code>command-nodes-served</code> joins the YANG modules of the declaration to ze's own,
@@ -324,6 +326,7 @@ exits-clean                  declare    pass
 declaration-line             declare    pass
 declaration-decodes          declare    pass
 protocol-version             1          pass
+replay-fence                 1          pass
 dissemination                1          pass
 filter-declarations          1          pass
 filter-insertions            1          pass
@@ -331,14 +334,23 @@ filter-insertion-paths       1          pass
 drain                        1          pass
 resolver-caches              1          pass
 doctor-checks                1          pass
+drift-subsystems             1          pass
 enrichers                    1          pass
 pipe-aliases                 1          pass
 answer-shapes                1          pass
 help-texts                   1          pass
+command-failures             1          pass
+command-timeouts             1          pass
+participant-nodes            1          pass
+bus-sends                    1          pass
+bus-receives                 1          pass
 command-nodes-served         1          pass
 command-names                5          pass
 ambiguous-registration       1          not-judged
+terminal-cleanup-agreement   1          not-judged
+drained-by                   1          not-judged
 doctor-check-declared-twice  1          not-judged
+bus-declaration-agreement    1          not-judged
 respawn-agreement            1          not-judged
 schema-unchanged             1          not-judged
 dependencies                 1          not-judged
@@ -720,7 +732,7 @@ p.OnEvent(func(event string) error {
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 17:35 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

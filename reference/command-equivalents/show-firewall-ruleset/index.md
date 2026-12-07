@@ -1,11 +1,11 @@
 # `show firewall ruleset`
 
-Show the live firewall ruleset with per\-term counters\.
+Show live firewall rulesets with per\-term counters\.
 
 ## Ze command
 
 - Registry path: `show firewall ruleset`
-- Usage: `show firewall ruleset <name>`
+- Usage: `show firewall ruleset`
 - Mode: Read\-only
 - Wire method: `ze-firewall:show-ruleset`
 - Backends: `kernel`
@@ -18,16 +18,14 @@ Show the live firewall ruleset with per\-term counters\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Narrow firewall rulesets by table name
 - Pipe aliases: none
 
-Joins applied desired state with kernel counters from the kernel backend\.
+Joins applied desired state with kernel counters from the kernel backend\. Without a pipe filter\, returns every applied table\. Narrow to one table with \'show firewall ruleset \| limit name \<name\>\' \(the bare table name without the ze\_ backend prefix\)\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `name` | string | yes | any value of this type | Firewall table name | The table name as the configuration spells it\, without the ze prefix the backend adds\. A name no applied table carries is an error that lists the tables applied\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

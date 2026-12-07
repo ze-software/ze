@@ -21,9 +21,9 @@
     "cli-dashboard": {
       "assets": {
         "cast": {
-          "bytes": 13287,
+          "bytes": 13725,
           "path": "cli-dashboard.cast",
-          "sha256": "ded54531e5d330c6b52b90c04bb9e078d0c00f98681ea4ec39ee725332e9673b"
+          "sha256": "964160968ef37a1c2adbf6d8d2fea3eb700d25c54cc1f37e14c89a01eed8fc09"
         },
         "transcript": {
           "bytes": 258,
@@ -31,10 +31,10 @@
           "sha256": "86542601ebff2186dc62874ec3cd82a7730d3be27988972ce3d42cdafe4438b3"
         }
       },
-      "binary-sha256": "27f1d78193dd8f5d8e56ba783350df3ae2ec25acd13b413c44ee9aeb2b74d697",
-      "definition-sha256": "bc507ea80e7645e43276fe7cc18fea5bcfa0c025f4297c93cf83c71e2c9cee94",
-      "release": "26.11.20",
-      "source-sha256": "7f5c3b45e7d5899715e253a38de98f30b2b6cb68a9b8a4d761138265234c5740"
+      "binary-sha256": "9d2754d1c336e8e7e71360369237abda9f9de034ea218c1712b5215df37fd7a9",
+      "definition-sha256": "175702f87be663f8583646d047509b89361dabb178bb336a5cb715e117155e39",
+      "release": "dev-26.12.03",
+      "source-sha256": "fdd4b1b2e70d9f224e07c3807c913cf3c8ab71bfc4841e2bc9ad3d3994e953a9"
     },
     "commit-confirmed": {
       "assets": {
@@ -255,20 +255,20 @@
     "showcase": {
       "assets": {
         "cast": {
-          "bytes": 670639,
+          "bytes": 682616,
           "path": "showcase.cast",
-          "sha256": "f7b16356eab62ec9e9358bcde6f571f9cf1293b1c11a94528ab219bd70eb675b"
+          "sha256": "5467b91040a654f63693108d76ea7a84b84c6c4a8c1c7f3ae3caf501a1beb809"
         },
         "transcript": {
-          "bytes": 8217,
+          "bytes": 8296,
           "path": "showcase.txt",
-          "sha256": "0efc0de27da00e42dbf7dde2eca1810ad5d3728932665826f2800964d6b23959"
+          "sha256": "93d50f400c672793678b58e3a56749907976a5ee3922f7c2de9673d9380b4dc6"
         }
       },
-      "binary-sha256": "27f1d78193dd8f5d8e56ba783350df3ae2ec25acd13b413c44ee9aeb2b74d697",
-      "definition-sha256": "2c43a569d22d922beff4e1d68d879e6dced842e656a35f89b1a87882a84f429f",
-      "release": "26.11.20",
-      "source-sha256": "e01af9b4cdc8c98c22490c45e709c236bd5842ffe2b90abe1e7a3f33746f4bf0"
+      "binary-sha256": "9d2754d1c336e8e7e71360369237abda9f9de034ea218c1712b5215df37fd7a9",
+      "definition-sha256": "b9ea113eb2557fe65f3a6397d541014e195411c05773085f8a650a6cce48cb29",
+      "release": "dev-26.12.03",
+      "source-sha256": "91e3d3ba4b14cc5ae17e30f4882d9d6387352d6489e9cc637db37c1f69a5af14"
     },
     "traceroute": {
       "assets": {

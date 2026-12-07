@@ -59,17 +59,23 @@
 <div><dt>Wire method</dt><dd><code>ze-iface:show-interface</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>brief</code> <code>delegated-prefix</code> <code>errors</code> <code>name</code> <code>pppoe-client</code> <code>rate</code> <code>scan</code> <code>type</code></dd></div>
+<div><dt>Subcommands</dt><dd><code>brief</code> <code>counters</code> <code>delegated-prefix</code> <code>errors</code> <code>pppoe-client</code> <code>rate</code> <code>scan</code></dd></div>
 <div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
 <div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>extensive</code>: Show full detail for matched interfaces<br><code>limit &lt;name|type&gt; &lt;value&gt;</code>: Narrow interfaces by name or type</dd></div>
 </dl>
-<h3>Description</h3><p>Without arguments, returns all interfaces with full detail.<br>Subcommands: brief, type &lt;t&gt;, errors, rate [&lt;name&gt;], pppoe-client,<br>delegated-prefix, name &lt;name&gt; detail, name &lt;name&gt; counters.</p>
+<h3>Description</h3><p>Without arguments, returns all interfaces with full detail.<br>Narrow with &#39;| limit name &lt;name&gt;&#39; or &#39;| limit type &lt;type&gt;&#39;, and request full<br>detail with &#39;| extensive&#39;. Subcommands: brief, counters, errors, rate [&lt;name&gt;],<br>scan, pppoe-client, delegated-prefix.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
-<article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
+<article class="cmd-detail-card"><h2>Mapping intents</h2>
+<section class="cmd-intent"><h3>Detailed interface state</h3>
+<p><strong>Category:</strong> Interfaces</p>
+<p>Use | extensive (and | limit name &lt;name&gt;) for detailed interface state.</p>
+</section>
+</article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
 <p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
 </article>
@@ -80,7 +86,9 @@
 <p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
 </article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>VyOS</h2>
-<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
+<section class="cmd-vendor-intent"><h3>Detailed interface state</h3>
+<div class="cmd-vendor-line"><code>show interfaces &lt;name&gt;</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://docs.vyos.io/en/1.4/cli.html" target="_blank" rel="noopener">Command Line Interface</a></span></div>
+</section>
 </article>
 </div></section>
             <aside class="page-sidebar" aria-label="Related page links">
@@ -132,7 +140,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

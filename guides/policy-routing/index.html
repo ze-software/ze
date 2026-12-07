@@ -89,7 +89,7 @@ port list. The set is declared in a <code>firewall</code> table, as any firewall
 <code>destination-address</code> take an <code>ipv4</code> or <code>ipv6</code> set; <code>source-port</code> and
 <code>destination-port</code> take an <code>inet-service</code> set. nftables resolves a set only
 inside its own table, so Ze copies the set, with its type, flags and elements,
-into the policy-routing table <code>ze_pr</code>, and <code>show firewall ruleset pr</code> lists
+into the policy-routing table <code>ze_pr</code>, and <code>show firewall ruleset | limit name pr</code> lists
 that copy. A commit that changes the <code>firewall</code> or the <code>policy route</code> section
 takes the copy again from the firewall section, so a commit that changes a
 referenced set's elements updates the copy too.</p>
@@ -472,7 +472,7 @@ the shared firewall table registry.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

@@ -442,13 +442,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1 - Encoding the Label Stack</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3032-2.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L135" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelPenultimatePop</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc3032_mplsentry_test.go#L70" title="internal/plugins/fib/kernel/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestHandleMPLSEntryPushImplicitNull</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L137" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelPenultimatePop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc3032_mplsentry_test.go#L92" title="internal/plugins/fib/kernel/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestHandleMPLSEntryPushImplicitNull</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_fsm_test.go#L70" title="internal/plugins/rsvpte/rfc3032_fsm_test.go" target="_blank" rel="noopener"><code>TestLSPTableAllocateSkipsReservedLabels</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_implicit_null_test.go#L77" title="internal/plugins/rsvpte/rfc3032_implicit_null_test.go" target="_blank" rel="noopener"><code>TestRFC3032ImplicitNullBypassLabelNotStacked</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_implicit_null_test.go#L30" title="internal/plugins/rsvpte/rfc3032_implicit_null_test.go" target="_blank" rel="noopener"><code>TestRFC3032ImplicitNullResvProgramsPop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_implicit_null_test.go#L55" title="internal/plugins/rsvpte/rfc3032_implicit_null_test.go" target="_blank" rel="noopener"><code>TestRFC3032IngressNeverPushesImplicitNull</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L109" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelSwapProgramsBothStackPositions</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L111" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelSwapProgramsBothStackPositions</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_implicit_null_test.go#L66" title="internal/plugins/rsvpte/rfc3032_implicit_null_test.go" target="_blank" rel="noopener"><code>TestRFC3032IngressPushesOrdinaryLabel</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_implicit_null_test.go#L90" title="internal/plugins/rsvpte/rfc3032_implicit_null_test.go" target="_blank" rel="noopener"><code>TestRFC3032OrdinaryResvLabelSwapped</code></a></span></div>
 </div></td>
@@ -458,8 +458,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.2 - Determining the Network Layer Protocol</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3032-2.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L156" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelEgressPopLooksUp</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L157" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelEgressPopLooksUp</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L158" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelEgressPopLooksUp</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L159" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelEgressPopLooksUp</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3032-2.2-2">RFC3032-2.2-2</code></td><td colspan="3"><span class="rfc-subject">Therefore, when the first label is pushed onto a network layer packet, either the label must be one which is used ONLY for packets of a particular network layer, or the label must be one which is used ONLY for a specified set of network layer protocols, where packets of the specified network layers can be distinguished by inspection of the network layer header. (S2.2)</span></td></tr>
@@ -513,7 +513,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>2.4.3 - IP-dependent rules</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3032-2.4.3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc3032_push_ttl_linux_test.go#L95" title="internal/plugins/fib/kernel/rfc3032_push_ttl_linux_test.go" target="_blank" rel="noopener"><code>TestBuildRichRoutePushCarriesNoTTL</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L211" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelTTLUniform</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L213" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelTTLUniform</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysctl/rfc3032_ttl_propagate_linux_test.go#L45" title="internal/component/sysctl/rfc3032_ttl_propagate_linux_test.go" target="_blank" rel="noopener"><code>TestVerifyRefusesMPLSTTLNoPropagate</code></a></span></div>
 </div></td>
 </tr>
@@ -737,13 +737,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC3032-1-1, so there is no linked test.</p>
 <h3><a href="#rfc3032-2.1-1"><code>RFC3032-2.1-1</code></a></h3>
 <p>A value of 3 represents the &#34;Implicit NULL Label&#34;. This is a label that an LSR may assign and distribute, but which never actually appears in the encapsulation. When an LSR would otherwise replace the label at the top of the stack with a new label, but the new label is &#34;Implicit NULL&#34;, the LSR will pop the stack instead of doing the replacement. Although this value may never appear in the encapsulation, it needs to be specified in the Label Distribution Protocol, so a value is reserved. v. Values 4-15 are reserved. (§2.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-11-11 (independent judge) after the fib-vpp tag move, against rfc/full/rfc3032.txt Section 2.1 iv: &#34;When an LSR would otherwise replace the label at the top of the stack with a new label, but the new label is &#34;Implicit NULL&#34;, the LSR will pop the stack instead of doing the replacement.&#34; fib-vpp positive TestFibVPPLabelPenultimatePop: an OpPop with a next hop reaches VPP as the S=1 and S=0 routes, each with exactly one path carrying exactly the literal label stack {3} in uniform mode toward the IPv6 next hop; recorded break of swapOrPopStack (empty stack) reds it. fib-vpp negative TestFibVPPLabelSwapProgramsBothStackPositions: swaps to ordinary stacks {200} and {300,301} impose exactly that stack on both S routes, never label 3; recorded break (swapOrPopStack always returning Implicit NULL) reds it. Claims match the bodies. Earlier units unchanged and still enforce item iv at the rsvpte imposing sites and fib-kernel empty push, and item v (TestLSPTableAllocateSkipsReservedLabels). The VPP units prove what Ze sends; VPP&#39;s own reading of out label 3 as a pop is not proven against a running VPP. Not covered: that VPP run, the transit backup stack that empties to a pop, and TestMPLSIntegration_PushImplicitNull in the QEMU guest.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after spec-fib-kernel-label-ownership moved table-0 OpPush off (mpls-fib, entry) onto sysrib, against standards/rfc/full/rfc3032.txt Section 2.1 iv (&#34;A value of 3 represents the &#39;Implicit NULL Label&#39;. This is a label that an LSR may assign and distribute, but which never actually appears in the encapsulation. When an LSR would otherwise replace the label at the top of the stack with a new label, but the new label is &#39;Implicit NULL&#39;, the LSR will pop the stack instead of doing the replacement.&#34;) and v (&#34;Values 4-15 are reserved.&#34;). Updated positive TestHandleMPLSEntryPushImplicitNull now proves both remaining ingress paths: (a) a table-0 Implicit NULL route arriving via sysrib (f.processEvent with empty Labels) installs as a plain IP route via nh with mb.richAdded and f.mplsInstalled empty (no MPLS encap or label 3), and (b) a private-table OpPush (TableID 0x5a000001) with empty OutLabels via handleMPLSEntry installs without error (ackErr nil) with Labels empty and NextHop nh; a fresh revert discrimination record on addMPLSEntryLocked was observed red. All eight other tagged units (fib-vpp penultimate pop and swap, rsvpte reserved-label allocator skip, and rsvpte ingress/bypass/transit Implicit NULL vs ordinary label tests) are unchanged and still enforce items iv and v. Uncovered note preserved: VPP&#39;s own execution of out label 3 as a pop is not proven against a running VPP.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L109" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelSwapProgramsBothStackPositions</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L111" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelSwapProgramsBothStackPositions</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -758,12 +758,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc3032_mplsentry_test.go#L70" title="internal/plugins/fib/kernel/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestHandleMPLSEntryPushImplicitNull</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc3032_mplsentry_test.go#L92" title="internal/plugins/fib/kernel/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestHandleMPLSEntryPushImplicitNull</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L135" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelPenultimatePop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L137" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelPenultimatePop</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -798,12 +798,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L157" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelEgressPopLooksUp</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L159" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelEgressPopLooksUp</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L156" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelEgressPopLooksUp</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L158" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelEgressPopLooksUp</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -848,7 +848,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L211" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelTTLUniform</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L213" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelTTLUniform</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1289,7 +1289,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

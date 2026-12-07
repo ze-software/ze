@@ -168,10 +168,12 @@ reservation succeeds, repeat the original restart, reboot or restore command.
 1. **Peer goes down** -- unless the session ended by a NOTIFICATION, sent or received. RFC 4724 Section 4 says "the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message", so that down (reason `notification`) retains nothing. Ze never advertises the RFC 8538 N bit, so no NOTIFICATION is graceful. A session whose received UPDATEs Ze could not publish to its plugins retains nothing either: Ze ends it with a Cease (Out of Resources), and when that Cease did not reach the peer, or the session had already ended, the down carries reason `adj-rib-in-invalid`, because the routes it holds are known to be incomplete or already withdrawn. For any other down (`tcp-failure`, `local-close`) the GR plugin sends `retain-routes` with the received GR families plus exchanged LLGR families whose received LLST is nonzero
 2. **RIB marks routes as stale** -- routes kept in forwarding but flagged
 3. **Restart timer starts** -- countdown from `restart-time` seconds
-4. **Peer reconnects** -- new session established, fresh routes received. A family whose Forwarding State bit is clear in the new OPEN, a family the new capability omits, and every family when the new OPEN carries no Graceful Restart Capability at all, are purged with `purge-stale` at once (RFC 4724 Section 4.2)
+4. **Peer reconnects** -- new session established, fresh routes received. A family whose Forwarding State bit is clear in the new OPEN, a family the new capability omits, and every family when the new OPEN carries no Graceful Restart Capability at all, are purged with `purge-stale` at once (RFC 4724 Section 4.2). When re-establishment purges every remaining retained family, the GR plugin also dispatches `release-routes` so `bgp-rib` clears its `gr-state`, safety timer, and `retainedPeers` entry immediately
 5. **Fresh routes replace stale** -- each new route implicitly clears its stale flag
-6. **End-of-RIB received** -- GR plugin sends `purge-stale` to RIB
-7. **Remaining stale routes removed** -- any route not refreshed is withdrawn
+6. **End-of-RIB received** -- GR plugin sends `purge-stale` to RIB for that family
+7. **Remaining stale routes removed** -- any route not refreshed is withdrawn; once the final retained family completes End-of-RIB, the GR plugin dispatches `release-routes` across the retained original connections so `bgp-rib` clears its `gr-state`, safety timer, and `retainedPeers` entry immediately
+<!-- source: internal/component/bgp/plugins/gr/gr.go -- handleStructuredState, handleEOREvent -->
+<!-- source: internal/component/bgp/plugins/gr/gr_state.go -- onSessionReestablishedComplete, onEORReceivedComplete -->
 
 The RIB retains only those families: a negotiated family with neither a GR
 period nor an enabled LLGR period is removed from the received inventory as
@@ -191,7 +193,12 @@ operation's arguments. `retain-routes` takes `on-down families <afi/safi>...`;
 further. `attach-community` and `delete-with-community` take both `family` and
 `community <eight-hex-digits>`. These commands match received source references
 and sent provenance, so an old connection's cleanup cannot touch a new physical
-connection or a different configured Peer at the same address.
+connection or a different configured Peer at the same address. When a stale
+route or one of its sent copies cannot take the community, `attach-community`
+still decorates the others, then answers an error that counts the routes left
+without it and names `request bgp rib source purge-stale` for that connection
+and family as the fix. The GR plugin reports that error under
+`doctor-bgp-gr-rib-command-failed`.
 
 Retention uses the existing active GR state and original source leases. Family
 cleanup can empty that cycle before LLGR's next operation; its active state
@@ -323,7 +330,8 @@ boundary, so `bgp-gr`, `bgp-rs` and `bgp-rr` may each run in a child process
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- emitRetention -->
 <!-- source: internal/component/plugin/process/delivery.go -- deliverMixedBatch -->
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- runRouteReflector, stopDepartures -->
-<!-- source: internal/component/bgp/server/events.go -- sortByReverseDependencyTier -->
+<!-- source: internal/component/bgp/server/events.go -- sortByReverseDependencyTier, compiledRegistryTiers, deliverPeerState, endFailedStateRecipient -->
+<!-- source: internal/component/plugin/server/stage1_cycle.go -- refuseStage1DependencyCycle -->
 <!-- source: internal/component/bgp/plugins/rs/server.go -- RunRouteServer -->
 <!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- handleStateDown, enqueueDeparture, stopDepartures -->
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- handleStateDown, enqueueDeparture -->
@@ -463,7 +471,10 @@ removes the community Ze attached during retention; an original-wire cache hit
 must not leave that local decoration on the refreshed route.
 
 The RIB also replaces its owned sent-attribute reference before readvertising
-LLGR_STALE. It retains unrelated attributes, including unknown transitive ones,
+LLGR_STALE, and the export input it kept from the first send with it: the
+community is on both views of the sent copy, so the readvertisement carries it
+whether the engine restates the sent attributes or runs export policy again
+over the input. It retains unrelated attributes, including unknown transitive ones,
 and does not edit shared pool bytes. NO_LLGR deletion, End-of-RIB purge, and
 expiry remove only advertisements owned by that received source route and send
 withdrawals to their recorded destinations. This applies to native NLRIs as
@@ -479,12 +490,34 @@ State and End-of-RIB events run in reverse implementation-dependency order:
 alias such as `gr` or `rib`. This lets GR request retention before the RIB
 processes peer-down. An external program does not inherit a compiled-in
 plugin's dependency edges merely by sharing its name: it is ordered by the
-edges its own Stage 1 declaration carries. `bgp-gr` declares the same edges
-at Stage 1 as in its registration, so the order a forked `bgp-gr` would take
-a DOWN in is the internal one: before `bgp-rr`, `bgp-rs` and `bgp-rib`, with
-its retention verdict queued ahead of their DOWN. The same order-only edges
-place GR ahead of `bgp-adj-rib-in` and `bgp-rpki` when either is loaded; enabling
-GR does not load optional receive validation.
+edges its own Stage 1 declaration carries, and Stage 1 refuses any declaration
+whose `dependencies`, `optional-dependencies`, or `start-after` edges close a
+dependency cycle with the daemon's selected plugins. `bgp-gr` declares the same
+edges at Stage 1 as in its registration, so the order a forked `bgp-gr` takes a
+DOWN in is the internal one: before `bgp-rr`, `bgp-rs` and `bgp-rib`, with its
+retention verdict queued ahead of their DOWN. The same order-only edges place
+GR ahead of `bgp-adj-rib-in` and `bgp-rpki` when either is loaded; enabling GR
+does not load optional receive validation.
+
+If a peer-state delivery to `bgp-gr` (or any other state-event recipient) fails
+while the daemon is running — because a forked plugin did not answer within
+`ze.plugin.delivery.timeout` (default `5s`), or because its handler returned an
+error or panicked — `deliverPeerState` logs a `Warn` naming the plugin, the
+peer, the missed state event, and `ze.plugin.delivery.timeout`, raises
+`doctor-bgp-plugin-events-undelivered`, and stops that failed plugin generation
+(`Process.Stop`). Stopping the generation triggers the plugin supervisor to
+raise the crash report (`ze doctor`) and apply the plugin's declared failure
+policy (`restart`, `ignore`, or `fatal`). Delivery then continues to the
+remaining recipients: when `bgp-gr` failed on a peer-down, `bgp-rib`, `bgp-rr`,
+and `bgp-rs` receive the DOWN without a retention verdict and release the
+peer's routes for that event, because holding routes stale with no live
+`bgp-gr` would leave nothing to purge them. Until `bgp-gr` is running again,
+subsequent peer-downs are not retained. Failures during daemon stop, or a
+refused enqueue for a plugin already stopping, end nothing. Peer-state ordering
+never falls back to ascending process name order: if a cycle still reaches
+`sortByReverseDependencyTier`, Ze logs an `Error` naming the recipients and
+orders them using the startup-verified compiled-in registry edges alone,
+leaving out external declared edges.
 
 A retained route keeps its original received validation outcome and cache
 revalidation inputs through the original GR family lifetime. Retention does not
@@ -505,7 +538,8 @@ attributes, including a community added by the import policy.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/retained_validation.go -- handleRetainedValidationEvent, cleanupValidationConnectionLocked -->
 <!-- source: internal/component/plugin/server/emit_event_applied.go -- emitEventApplied -->
 <!-- source: internal/component/bgp/plugins/gr/register.go -- grDependencies, grOptionalDependencies, grStartAfter -->
-<!-- source: internal/component/bgp/server/events.go -- sortByReverseDependencyTier -->
+<!-- source: internal/component/bgp/server/events.go -- sortByReverseDependencyTier, compiledRegistryTiers, deliverPeerState, endFailedStateRecipient -->
+<!-- source: internal/component/plugin/server/stage1_cycle.go -- refuseStage1DependencyCycle -->
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- handleStructuredState -->
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- commandDecls declares the LLGR community mutation commands -->
 
@@ -588,11 +622,31 @@ out` command keeps its selector grammar, including peers literally named
 
 The replay captures every remaining destination's current UP receipt. Ordinary
 destinations use the selected-route worker and its final End receipt; auxiliary
-destinations replay immutable SENT attributes with bound Begin, route and End
-requests. Replacing a destination refuses its remaining old-session output.
-The command reports refreshed and refused destination counts and returns an
-error if any captured operation remains unresolved. It sends no initial
-readiness report for this same-session replay.
+destinations keep the captured-session bracket with bound Begin, route, and End
+requests. On an auxiliary target, a fresh or whole-chain policy pass consumes
+the original export input, while an opted-only stale pass consumes the sent
+view; a stale route whose destination's export list holds no `readvertise`
+member is judged over the export input too. Both views of a route the RIB
+marked LLGR-stale hold LLGR_STALE, so each pass sends it with the community.
+Source exclusion still matches the exact owner. A previously
+policy-withdrawn auxiliary route has no SENT bytes and is included in the
+captured family only while its source lease and denial token W remain current.
+Full policy can restore it on that same session; continued denial sends no
+further withdrawal, and source or destination retirement removes it. An
+unchanged authenticated output cut permits a conditional restore; a cut gap
+refuses the old proof and requires a fresh current-owner offer. Continued churn, an overtaken row that does not settle within the command's
+30 s budget, or an unknown outcome withholds EoRR (RFC 7313 Section 4). On an
+overtaken-receipt cancellation (transactional replay) or warning
+(non-transactional fallback), the resend waits 1 s, re-reads the current SENT
+row under the same destination session, and retries inside the open bracket
+(skipping any row that was withdrawn meanwhile) until every surviving row is
+written or the budget ends. Replacing a destination refuses its remaining
+old-session output. On success the command reports refreshed and refused
+destination counts; on any failed destination it returns one operator error
+counting the failed destinations, listing each failed peer, family, and cause,
+and naming the repair command on the last line, and `bgp-gr` reports the
+failure without dispatching a second resend. It sends no initial readiness
+report for this same-session replay.
 <!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- capture, resend, resendExcludedSent -->
 
 A neighbor that sends ROUTE-REFRESH while a restarting peer's routes are

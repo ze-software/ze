@@ -15,12 +15,9 @@ route redistribution from a live PPP session.
 
 ```
 test/interop-l2tp/
-  Dockerfile.ze        Ze LNS image (Alpine + tini + iproute2 + ppp; copies the
-                       ze-linux the suite preflight cross-compiles)
-  ze-linux             the staged daemon, git-ignored and rewritten each run
+  Dockerfile.ze        Ze LNS image (Alpine + tini + iproute2 + ppp; copies
+                       bin/interop-l2tp/ze-linux and le-linux that preflight cross-compiles)
   Dockerfile.ze-scale  maintained Ze runtime with the scale-only staged daemon
-  ze-scale-linux       isolated allocator build, git-ignored
-  avp-relay-linux      host-staged relay package, git-ignored
   Dockerfile.lac       LAC image (Alpine + xl2tpd + ppp + iproute2)
   daemons              FRR daemons config (zebra + bgpd)
   vtysh.conf           FRR vtysh config
@@ -45,6 +42,8 @@ test/interop-l2tp/
     l2tp-lns-chap-only-xl2tpd/   PAP Nak refused before authentication
     l2tp-proxy-mru-transmit-cap/   accepted proxy AVPs, kernel MTU, and ICMP
     l2tp-radius-acct-wire-fixture/ original accounting fixture regression
+bin/interop-l2tp/      git-ignored staged binaries, rewritten each run:
+                       ze-linux, le-linux, ze-scale-linux, avp-relay-linux
 internal/le/interoplab/l2tp/
   l2tp.go              Native topology, images, selection, and lifecycle
   checkers.go          Typed protocol assertions for the scenarios
@@ -138,20 +137,32 @@ enables cgo for this third-party peer. The runtime remains the maintained
 Alpine LAC image. Ze and the relay retain their own build settings.
 <!-- source: test/interop-l2tp/Dockerfile.kl2tpd -->
 
-The v0.1.8 peer includes one build-time diff for autonomous HELLOs. Upstream
-`sendHelloMessage` bypasses the ACK queue, so a genuine ACK cannot complete
-the send. The stock peer retried an acknowledged HELLO and closed its
-sessions after three retry attempts in the real guest. The diff sends HELLO
-through the existing reliable queue.
+The v0.1.8 peer includes two build-time diffs:
+
+1. **Autonomous HELLO queueing**: upstream `sendHelloMessage` bypasses the ACK
+   queue, so a genuine ACK cannot complete the send. The stock peer retried an
+   acknowledged HELLO and closed its sessions after three retry attempts in the
+   real guest. The diff sends HELLO through the existing reliable queue
+   ([transport.go](https://github.com/katalix/go-l2tp/blob/v0.1.8/l2tp/transport.go),
+   `sendHelloMessage`).
+2. **Event-handler mutex**: `l2tp.Context` invokes `HandleEvent` concurrently
+   from per-tunnel and per-session goroutines, while upstream `application.HandleEvent`
+   and `instantiatePPPPseudowire` read and write `app.sessionPW` with no lock
+   (causing `fatal error: concurrent map writes` under 16 concurrent sessions
+   per tunnel). The diff guards `HandleEvent` with `sessionPWMu`, removes the
+   duplicate map write in `instantiatePPPPseudowire`, and guards `SessionUpEvent`
+   against a concurrent `TunnelDownEvent` deleting the tunnel's map
+   ([kl2tpd.go](https://github.com/katalix/go-l2tp/blob/v0.1.8/cmd/kl2tpd/kl2tpd.go),
+   `HandleEvent` and `instantiatePPPPseudowire`).
 
 The five-second HELLO inputs, retry
 settings and all scale assertions remain required. The builder checks the
-original and patched source hashes, applies the diff with zero fuzz, and
-builds from that source. The runtime image retains the diff and pinned
+original and patched source hashes, applies each diff with zero fuzz, and
+builds from that source. The runtime image retains both diffs and the pinned
 module-download identity under `/usr/local/share/ze/`.
-[Pinned peer source](https://github.com/katalix/go-l2tp/blob/v0.1.8/l2tp/transport.go#L628-L651).
 <!-- source: test/interop-l2tp/Dockerfile.kl2tpd -->
 <!-- source: test/interop-l2tp/kl2tpd-v0.1.8-hello-queue.patch -->
+<!-- source: test/interop-l2tp/kl2tpd-v0.1.8-event-mutex.patch -->
 <!-- source: test/interop-l2tp/Dockerfile.kl2tpd.dockerignore -->
 
 The independent control decoder requires the omitted Receive Window Size AVP
@@ -577,14 +588,14 @@ The client does not set an MTU cap. In pppd 2.5.5, `lcp_addci` omits the MRU
 option at the default 1500, but emits an explicit 1493. `lcp_nakci` accepts
 Ze's suggestion of 1492. This input makes the promised Nak observable.
 The client's receive MRU and Ze's receive MRU remain distinct facts. In particular,
-`show l2tp session id <id>` reports the **peer receive MRU**, which is
+`show l2tp session | limit id <id>` reports the **peer receive MRU**, which is
 separate from the local transmit cap and configured local receive request.
 The checker reaches the running daemon through the token-guarded REST
 command dispatcher and requires:
 
 - `show l2tp config`: `mru` 1492 and `authentication-allow` `[chap-md5]`.
 - `show l2tp sessions`: exactly one live session with a nonzero ID.
-- `show l2tp session id <id>`: the same session, username `alice`, assigned
+- `show l2tp session | limit id <id>`: the same session, username `alice`, assigned
   address `10.100.0.2`, actual negotiated `mru` 1492 and `auth-method`
   `chap-md5`. Missing or unknown negotiation state fails the assertion.
 
@@ -658,7 +669,7 @@ credential request, and traffic through the session. It measures Ze's own
 <!-- source: internal/le/interoplab/l2tp/lns_negotiated_mru.go -- checkLNSNegotiatedMRU, lnsDistinctMRUEvidence -->
 
 The daemon's effective configuration must still report 1492. Both
-`show l2tp sessions` and the selected `show l2tp session id <id>` must report
+`show l2tp sessions` and the selected `show l2tp session | limit id <id>` must report
 the negotiated peer receive MRU of 1400 and `chap-md5`. Returning the
 configured 1492 in either session view fails this proof, even when traffic
 succeeds. The different values make a configuration copy distinguishable

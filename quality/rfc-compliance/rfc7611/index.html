@@ -457,8 +457,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7611-2.3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L82" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611AcceptOwnConfigDefaultsDisabled</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L83" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611AcceptOwnConfigDefaultsDisabled</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L80" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611AcceptOwnConfigDefaultsDisabled</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L81" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611AcceptOwnConfigDefaultsDisabled</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7611-2.3-2">RFC7611-2.3-2</code></td><td colspan="3"><span class="rfc-subject">When ACCEPT_OWN is disabled by configuration (either explicitly or by default), the router MUST NOT apply the special route acceptance rules detailed in Section 2.1. (§2.3)</span></td></tr>
@@ -475,8 +475,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7611-3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L164" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611DecisionStepOnlyForVPNIPRoutes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L165" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611DecisionStepOnlyForVPNIPRoutes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L162" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611DecisionStepOnlyForVPNIPRoutes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L163" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611DecisionStepOnlyForVPNIPRoutes</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7611-2-1">RFC7611-2-1</code></td><td colspan="3"><span class="rfc-subject">Processing of the ACCEPT_OWN community SHOULD be controlled by configuration. The functionality SHOULD default to being disabled, as further specified in Section 2.3. (§2)</span></td></tr>
@@ -558,18 +558,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7611-2.3-1"><code>RFC7611-2.3-1</code></a></h3>
 <p>ACCEPT_OWN handling SHOULD be controlled by configuration, and if controlled by configuration, it MUST default to being disabled (§2.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent audit against RFC 7611 Section 2.3 (configuration control MUST default to disabled). TestRFC7611AcceptOwnConfigDefaultsDisabled covers both polarities on the runtime RIBManager/ConfigTx boundary: positive proves an unconfigured RIBManager and Stage 2 Configure omitting bgp/accept-own default acceptOwn to false and select the shorter-AS_PATH VPN-IPv4 path over an ACCEPT_OWN candidate, reload omitting accept-own restores false, and explicit string &#34;false&#34; disables it; negative proves Verify/Apply with accept-own:true enables acceptOwn and flips VPN-IPv4 SelectBest to prefer the ACCEPT_OWN path, Rollback restores the prior running state (note: lines 135-141 roll back true-&gt;false back to true, whereas the tag comment says &#39;rollback restores disabled&#39;), and invalid non-boolean values (&#34;maybe&#34;, 123, []) are refused at Verify without mutating running state and fail Apply with ErrConfigApplyUnverified. YANG schema default (bgp/accept-own boolean default false in ze-bgp-conf.yang) is verified separately by untagged TestSchemaAcceptOwnDefaultsDisabled; the raw config tree omits unset leaves so extractAcceptOwnConfig and RIBManager.acceptOwn enforce the runtime default. Both discrimination records in rfc/discrimination/rfc7611/RFC7611-2.3-1.json are body-panic reverts on extractAcceptOwnConfig (proving producer reachability, not normal-return semantic mutation); semantic enforcement is established by source review.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 7611 Section 2.3 (&#39;ACCEPT_OWN handling SHOULD be controlled by configuration, and if controlled by configuration, it MUST default to being disabled.&#39;) after extractAcceptOwnConfig replaced string literals &#34;true&#34;/&#34;false&#34; with package constants configBoolTrue (&#34;true&#34;) and configBoolFalse (&#34;false&#34;) from rib_srv6_resolvability_config.go. Runtime behavior is byte-for-byte equivalent: nil map, absent leaf, nil value, false, and &#34;false&#34; return (false, nil); true and &#34;true&#34; return (true, nil); non-boolean values return an error. TestRFC7611AcceptOwnConfigDefaultsDisabled (both polarities) remains unchanged and proves unconfigured RIBManager, Stage 2 Configure omitting bgp/accept-own, reload omitting accept-own, and explicit &#34;false&#34; keep acceptOwn disabled (shorter AS_PATH beats ACCEPT_OWN in VPN-IPv4 SelectBest), while configuring accept-own:true enables it and flips VPN-IPv4 selection to ACCEPT_OWN, Rollback restores prior state, and non-boolean values (&#34;maybe&#34;, 123, []) are refused at Verify without mutating running state and fail Apply with ErrConfigApplyUnverified.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L83" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611AcceptOwnConfigDefaultsDisabled</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L81" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611AcceptOwnConfigDefaultsDisabled</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L82" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611AcceptOwnConfigDefaultsDisabled</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L80" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611AcceptOwnConfigDefaultsDisabled</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -604,12 +604,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L165" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611DecisionStepOnlyForVPNIPRoutes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L163" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611DecisionStepOnlyForVPNIPRoutes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L164" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611DecisionStepOnlyForVPNIPRoutes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L162" title="internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go" target="_blank" rel="noopener"><code>TestRFC7611DecisionStepOnlyForVPNIPRoutes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -801,7 +801,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

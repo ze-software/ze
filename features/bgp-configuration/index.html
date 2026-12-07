@@ -234,7 +234,12 @@ refused, even when a group would supply its value at run time.</p>
 and labeled withdrawals ignore the Compatibility field while retaining VPN RD
 and negotiated ADD-PATH identity. Both count modes use registered withdrawal
 framing. See <a href="../../guides/configuration-model/#what-the-count-holds-offered-or-installed">what the count holds</a>.</p>
-<p>A peer stopped by a prefix limit STAYS DOWN by default. Its state reads <code>idle-hold</code>, <code>ze show warnings</code> carries a <code>doctor-bgp-prefix-hold</code> warning that names the family, and the log line says <code>peer held down</code>. The peer comes back when an operator recreates it: change that peer's config and commit, or delete and add the peer. This is what Cisco and Juniper do for the same event.</p>
+<p>A peer stopped by a prefix limit stays down by default. Peer commands report
+<code>state: idle</code> and <code>peer-state: idle-hold</code>. <code>ze show warnings</code> carries a
+<code>doctor-bgp-prefix-hold</code> warning that names the family, and the log line says
+<code>peer held down</code>. The peer comes back when an operator recreates it by changing
+its configuration and committing, or by deleting and adding the peer. This is
+what Cisco and Juniper do for the same event.</p>
 <p><code>reconnect backoff</code> asks for the opposite: the peer comes back on its usual connect backoff, 5 to 60 seconds. <code>reconnect timer</code>, or an <code>idle-timeout</code> above 0, waits idle-timeout x 2^(N-1), capped at 1 hour. The wait comes from the family that exceeded its maximum, and resets on a stable session. A <code>reconnect</code> value that contradicts <code>idle-timeout</code> in the same block is a config error.</p>
 <p><strong>PeeringDB integration:</strong> <code>resolve peeringdb max-prefix &lt;asn&gt;</code> queries PeeringDB for a peer's ASN and updates prefix maximums automatically. A configurable margin (default 10%) is added to PeeringDB values. The PeeringDB URL is configurable under <code>system { peeringdb { url; margin; } }</code> for private mirrors. Staleness warnings appear when prefix data is older than 6 months.</p>
 <p><strong>Prometheus metrics:</strong> <code>ze_bgp_prefix_count</code>, <code>ze_bgp_prefix_maximum</code>, <code>ze_bgp_prefix_warning</code>, <code>ze_bgp_prefix_warning_exceeded</code>, <code>ze_bgp_prefix_ratio</code>, <code>ze_bgp_prefix_maximum_exceeded_total</code>, <code>ze_bgp_prefix_teardown_total</code>, <code>ze_bgp_prefix_stale</code>.</p>
@@ -504,7 +509,7 @@ No reporting helper creates the displayed relationships. The command filters Ze&
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

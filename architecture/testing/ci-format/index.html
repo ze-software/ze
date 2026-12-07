@@ -951,7 +951,7 @@ protocol message and the remote close.</p>
 <tr>
 <td><code>needs-build-tag</code></td>
 <td><code>value=&lt;feature-tag&gt;:state=present|absent</code></td>
-<td>Run when the selected DUT has the declared feature state. Repeat for a conjunction over distinct tags. Names come from this CI checkout's <code>feature-gates.txt</code>. A known mismatch reports SKIP; unreadable, missing, empty, duplicate or malformed Go build-tag metadata reports FAIL.</td>
+<td>Run when the selected DUT has the declared feature state. Repeat for a conjunction over distinct tags. Names come from this CI checkout's <code>feature-gates.txt</code> or <code>developmentBuildTags</code> (<code>ze_fleet_ui</code>, <code>ze_fleet_ui_sample</code>). A known mismatch reports SKIP; unreadable, missing, empty, duplicate or malformed Go build-tag metadata reports FAIL.</td>
 </tr>
 <tr>
 <td><code>needs-path</code></td>
@@ -974,9 +974,10 @@ protocol message and the remote close.</p>
 <p><code>needs-build-tag</code> is supported by the generic <code>.ci</code> and parse runners, and by
 the web runner for <code>.wb</code> cases (<code>ParseDUTOption</code>, admitted through
 <code>DUTAdmission</code> against the ze the web suite built). Besides the manifest's
-tags it accepts the development tags no shipped build sets
-(<code>developmentBuildTags</code>, today <code>ze_fleet_ui_sample</code>), which a run adds with
-<code>env ze.tags=&lt;tag&gt;</code>; a missing tag's skip reason names that command. It reads
+tags it accepts the opt-in and review tags no default shipped <code>ze</code> build sets
+(<code>developmentBuildTags</code>, today <code>ze_fleet_ui</code> and <code>ze_fleet_ui_sample</code>), which a
+run adds with <code>env ze.tags=&lt;tags&gt;</code>; a missing tag's skip reason names that
+command. It reads
 the final selected DUT's embedded Go <code>-tags</code> setting once per run, only when a
 selected case with valid declarations has passed its existing host admission.
 Declare each feature once; an unknown feature name, state, key or repeated
@@ -1028,7 +1029,12 @@ sets one variable in the environment of the daemon under test, ze and
 <code>--dut exabgp</code> alike, appended after the runner's own variables so a case can
 override one: <code>api-version-env.ci</code> writes <code>option=env:exabgp.api.version=4</code> to
 hold every script to API 4 from its start. A line naming no key or no <code>=</code> is
-refused at discovery. A helper a configuration runs as <code>le ...</code>
+refused at discovery. Any <code>option=</code> directive outside the union of runner-owned
+keys (<code>file:</code>, <code>tcp_connections:</code>, <code>serial</code>, <code>env:</code>, <code>allowed:</code>, <code>allowed-error:</code>,
+<code>allowed-wire:</code>, <code>allowed-wire-window:</code>) and mock-BGP-owned directives (<code>asn:</code>,
+<code>bind:ipv6</code>, <code>frames:none</code>, <code>notification:send-notification</code>, <code>open:*</code>,
+<code>timeout:</code>, <code>update:send-default-route</code>) is also refused at discovery, naming
+the file, line, unknown option, and fix. A helper a configuration runs as <code>le ...</code>
 reaches the le that runs the suite: that le's directory is first on the daemon's
 PATH, then the ze under test's, and <code>ZE_LE_BUILD_NAME</code> is removed, so the named
 build of <code>./le --name &lt;name&gt;</code> accepts the call. Those populations are chosen
@@ -1037,7 +1043,7 @@ that intentionally submit invalid Ze configuration remain in the gate: their
 <code>.ci</code> itself must still parse.
 The shared draft boundary also excludes <code>test/draft</code> before discovery; a
 malformed unpromoted fixture must not redden repository gates.</p>
-<!-- test: internal/test/cli/cmd_exabgp_test.go -- TestParseExaBGPCIEnvOption -->
+<!-- test: internal/test/cli/cmd_exabgp_test.go -- TestParseExaBGPCIEnvOption, TestParseExaBGPCIRefusesUnknownOption -->
 <h4 id="observer-completion-barriers">Observer completion barriers</h4>
 <p>A peer's last wire expectation is not the observer's completion barrier. In
 <code>cursor-replay.ci</code>, the observer starts injecting only after <code>eor-sent</code>; the
@@ -2013,6 +2019,14 @@ config-validation fixture names a routable one (<code>local { ip 192.0.2.1 }</co
 daemon exits before it binds anything, and <code>./le setup install</code> adds no such
 address. The <code>local-link-local fe80::1</code> leaf that sits beside <code>local-address</code> in
 an exabgp-compat config is left alone for the same reason.</p>
+<p>Before starting the mock server or daemon for an exabgp-compat case,
+<code>runOneExaBGPTest</code> also runs <code>ensureExaBGPPythonModule</code> over the helper scripts
+referenced by the case's <code>option=file:</code> configs. When any helper script imports
+Python's <code>exabgp</code> package (such as <code>api-healthcheck-module.run</code>, distinct from
+local helper modules like <code>exabgp_api</code>), the runner probes <code>python3 -c "import exabgp"</code> up front and refuses the case immediately with the
+<code>./le test functional exabgp</code> / <code>uv run</code> fix rather than letting the script
+crash repeatedly until the session times out.</p>
+<!-- test: internal/test/cli/cmd_exabgp_test.go -- TestEnsureExaBGPPythonModule -->
 <p>An exabgp-compat case runs TWO processes, ze and the mock BGP server, and its
 verdict names which one ended the case:</p>
 <ul>
@@ -2033,6 +2047,9 @@ its exit status does not exist until it has one. How the suite's forks are
 created and canceled is in
 <code>docs/architecture/testing/runner-architecture.md</code>, "How a suite's child
 processes end".</p>
+<p>The Ze client uses its private migrated configuration directory as its working
+directory, including when started with <code>--client</code>. Migration resolves relative
+script paths against the directory of the original ExaBGP configuration.</p>
 <h2 id="expectations">Expectations</h2>
 <pre><code>expect=&lt;type&gt;:key=value[:key=value...]
 </code></pre>
@@ -2054,9 +2071,16 @@ the received message, and one message may consume several consecutive needles,
 each matched at an advancing offset (so order inside a packed message is
 enforced too). Use <code>ordered=</code> instead of per-message <code>contains=</code> when the
 sender may legally pack several NLRIs into one UPDATE (the forward rail's
-bucket merge): per-message framing is not a property ze owes, but delivery
-order is. A message whose content matches only a non-front needle consumes
-nothing and is reported as a mismatch.</p>
+bucket merge): on the forward rail per-message framing is not a property ze
+owes, but delivery order is. A message whose content matches only a non-front
+needle consumes nothing and is reported as a mismatch.</p>
+<p>That delivery order belongs to the forward rail. The RIB's selected output
+owes no order between UPDATEs for different prefixes to one destination
+(<code>docs/architecture/plugin/rib-storage-design.md</code>, "Design decisions"). A test
+of that output puts different prefixes the RIB can hold pending together for
+one destination in one <code>seq</code> group, never in <code>ordered=</code> needles or consecutive
+groups. Prefixes produced by steps a barrier separates (a receipt the test
+waits for before its next step) keep their own groups.</p>
 <p>A received message that meets no expectation fails the test with <code>message mismatch</code>, reported against the first expectation still owed. A <code>hex=</code>
 expectation is a whole message, so both messages are decoded and their
 attributes compared. Every other form holds part of a message, so the report
@@ -2067,7 +2091,10 @@ MP_REACH_NLRI's NLRI field. <code>withdrawn=</code> matches only in Withdrawn Ro
 MP_UNREACH_NLRI's NLRI field. Neither searches path attributes or next hops.
 Several scoped checks in one <code>seq</code> may match one packed UPDATE or separate
 UPDATEs; they never consume checks from the next sequence. Keep a fence in its
-own later sequence when ordering is the subject.</p>
+own later sequence when ordering is the subject and the path owes that order.
+On the RIB's selected output, a fence of a different prefix that the RIB can
+hold pending with the routes it follows shares their group, because that
+output owes no order between those prefixes.</p>
 <p>Add <code>attribute=&lt;decimal-type-code&gt;,&lt;hex-value-bytes&gt;</code> to a scoped expectation to
 require both the NLRI and a value in the named path attribute in the same
 UPDATE. For example, the LLGR timer receiver uses
@@ -3667,7 +3694,7 @@ expect=completion:contains=router-id,local-as,peer
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

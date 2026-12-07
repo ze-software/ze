@@ -5,7 +5,7 @@ Show one environment variable in detail\.
 ## Ze command
 
 - Registry path: `show env get`
-- Usage: `show env get <name>`
+- Usage: `show env get`
 - Mode: read\-only\, offline
 - Wire method: `ze-env:show-get`
 - Backends: any backend
@@ -18,16 +18,14 @@ Show one environment variable in detail\.
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Select one registered environment variable by name
 - Pipe aliases: none
 
-Returns the variable name\, current value\, default\, and what it controls\.
+Returns the variable name\, current value\, default\, and what it controls\. Narrow to one registered variable name using \| limit name \<name\>\. A name Ze never declared is refused\, even when the process inherited it\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `name` | string | yes | any value of this type | Environment variable name | The variable\'s full name as Ze registered it\, matched exactly\. A name Ze never declared is refused\, even when the process inherited it\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

@@ -887,11 +887,12 @@ one no operator can lift.</p>
 <p><strong>What each end of the plugin does to a live FlowSpec announcement.</strong> A commit
 is not the only way the plugin ends. Where the plugin can still reach the BGP
 engine, it withdraws the rule on its way out. Where it cannot, the rule stays
-recorded and the next start retries the withdrawal. In-daemon operation subscribes
-the responder to the detector's events. A compiled endpoint configured with
-<code>internal ddos-flowspec; process separate;</code> can start and read the stored
-announcement. Its subscriptions use a bus local to that process, so detector
-events emitted on the daemon's bus do not reach them. A foreign program named
+recorded and the next start retries the withdrawal. The plugin declares the
+detector's four events (<code>attack-detected</code>, <code>attack-characterized</code>,
+<code>attack-ongoing</code>, <code>attack-cleared</code>) as bus receptions, and the daemon delivers
+them to it over the plugin protocol, so the responder acts on an attack the
+same way in the daemon and as its own process
+(<code>internal ddos-flowspec; process separate;</code>). A foreign program named
 <code>ddos-flowspec</code> receives no grant to read the compiled plugin's record.
 Once the connection to the engine closes, the responder cannot send a withdrawal
 on that connection. The engine keeps the connection open for the removal
@@ -1177,7 +1178,7 @@ silences it, because a disabled detector subscribes to no feed.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

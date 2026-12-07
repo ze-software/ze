@@ -446,7 +446,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2308-3-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> neither answering plugin signs a zone, so a signed zone&#39;s negative answer with its NXT (now NSEC) and SIG (now RRSIG) records is never produced; internal/plugins/geodns/server.go::answerQuestions and internal/plugins/as112/zones.go::answerQuestions add the SOA alone</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> this clause applies when an authoritative server answers from a signed zone. GeoDNS and AS112 serve unsigned zones and put the SOA in their negative replies (internal/plugins/geodns/server.go::answerQuestions and internal/plugins/as112/zones.go::answerQuestions). The LAN forwarder owns no zone. RFC 4035 Sections 3.1.3.1 and 3.1.3.2 specify the NSEC and RRSIG proof for modern signed negative replies. Serving signed zones would activate this obligation.</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2308-5-1">RFC2308-5-1</code></td><td colspan="3"><span class="rfc-subject">This TTL decrements in a similar manner to a normal cached answer and upon reaching zero (0) indicates the cached negative answer MUST NOT be used again. (§5)</span></td></tr>
 <tr><td></td>
@@ -603,7 +603,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tbody>
 <tr><td><a href="#rfc2308-3-2"><code>RFC2308-3-2</code></a> If the containing zone is signed [RFC2065] the SOA and appropriate NXT and SIG records MUST be added. (§3)</td>
 <td>{gap}, no test</td>
-<td>neither answering plugin signs a zone, so a signed zone&#39;s negative answer with its NXT (now NSEC) and SIG (now RRSIG) records is never produced; internal/plugins/geodns/server.go::answerQuestions and internal/plugins/as112/zones.go::answerQuestions add the SOA alone</td>
+<td>this clause applies when an authoritative server answers from a signed zone. GeoDNS and AS112 serve unsigned zones and put the SOA in their negative replies (internal/plugins/geodns/server.go::answerQuestions and internal/plugins/as112/zones.go::answerQuestions). The LAN forwarder owns no zone. RFC 4035 Sections 3.1.3.1 and 3.1.3.2 specify the NSEC and RRSIG proof for modern signed negative replies. Serving signed zones would activate this obligation.</td>
 </tr>
 <tr><td><a href="#rfc2308-5-2"><code>RFC2308-5-2</code></a> The NXT record, if it exists in the authority section of a negative answer received, MUST be stored such that it can be be located and returned with SOA record in the authority section (§5)</td>
 <td>{gap}, no test</td>
@@ -1000,7 +1000,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 4 December 2026 09:37 UTC</span>
                 </div>
             </div>
         </footer>

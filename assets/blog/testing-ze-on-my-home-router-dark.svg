@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc" viewBox="0 0 1200 675">
+  <title id="title">Working internet on first boot, with bugs left to fix.</title>
+  <desc id="desc">Three-stage hardware test loop on an Intel N100 appliance showing YANG validation and bootable UEFI ISO creation, working internet on the first try via PPPoE, NAT, DHCP and br0 with WireGuard and Prometheus untested, and the CLI, doctor and IPsec bugs left to fix alongside upstream bugs found in Go, netlink and goyang.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#0b1524"/>
+      <stop offset="0.5" stop-color="#131e33"/>
+      <stop offset="1" stop-color="#11262c"/>
+    </linearGradient>
+    <linearGradient id="rail" x1="0" x2="1">
+      <stop offset="0" stop-color="#b990ff"/>
+      <stop offset="0.5" stop-color="#5bc4f0"/>
+      <stop offset="1" stop-color="#42d8bd"/>
+    </linearGradient>
+    <filter id="shadow" x="-16%" y="-20%" width="132%" height="148%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#040911" flood-opacity="0.45"/>
+    </filter>
+    <marker id="arrow-sky" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#5bc4f0"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#ffda63"/>
+    </marker>
+    <style>
+      text { font-family: Lato, "Avenir Next", sans-serif; fill: #edf4fc; }
+      .eyebrow { font-family: Poppins, Avenir, sans-serif; font-size: 13px; font-weight: 800; letter-spacing: 1.8px; fill: #9badc1; }
+      .headline { font-family: Poppins, Avenir, sans-serif; font-size: 36px; font-weight: 800; letter-spacing: -0.8px; }
+      .step { font-family: Poppins, Avenir, sans-serif; font-size: 12px; font-weight: 800; letter-spacing: 1.4px; }
+      .card-title { font-family: Poppins, Avenir, sans-serif; font-size: 22px; font-weight: 800; }
+      .body { font-size: 15px; font-weight: 700; fill: #b2c0d2; }
+      .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 12.5px; font-weight: 700; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="675" rx="40" fill="url(#bg)"/>
+  <circle cx="1090" cy="108" r="150" fill="#7c4de6" opacity="0.18"/>
+  <circle cx="110" cy="590" r="170" fill="#1676ce" opacity="0.16"/>
+
+  <g filter="url(#shadow)">
+    <rect x="54" y="48" width="1092" height="579" rx="34" fill="#111d2d" stroke="#29394d" stroke-width="2"/>
+    <rect x="54" y="48" width="1092" height="10" rx="5" fill="url(#rail)"/>
+  </g>
+
+  <text x="90" y="98" class="eyebrow">HARDWARE TEST · INTEL N100 APPLIANCE</text>
+  <text x="90" y="150" class="headline">Working internet on first boot, with bugs left to fix.</text>
+
+  <g transform="translate(86 196)">
+    <rect width="310" height="316" rx="24" fill="#1b1930" stroke="#b990ff" stroke-width="2.5"/>
+    <text x="24" y="38" class="step" fill="#b990ff">1 · CONFIG &amp; ISO</text>
+    <text x="24" y="72" class="card-title">Validate and build</text>
+    <text x="24" y="100" class="body">One YANG-checked ze.conf</text>
+
+    <rect x="24" y="122" width="262" height="46" rx="12" fill="#111d2d" stroke="#7654a0" stroke-width="1.5"/>
+    <text x="38" y="150" class="mono" fill="#d8b4fe">ze config validate</text>
+
+    <rect x="24" y="182" width="262" height="46" rx="12" fill="#111d2d" stroke="#7654a0" stroke-width="1.5"/>
+    <text x="38" y="210" class="mono" fill="#d8b4fe">ze appliance key generate</text>
+
+    <rect x="24" y="242" width="262" height="46" rx="12" fill="#111d2d" stroke="#7654a0" stroke-width="1.5"/>
+    <text x="38" y="270" class="mono" fill="#b2c0d2">162 MB bootable UEFI ISO</text>
+  </g>
+
+  <path d="M402 354 H438" fill="none" stroke="#5bc4f0" stroke-width="4.5" stroke-linecap="round" marker-end="url(#arrow-sky)"/>
+
+  <g transform="translate(445 196)">
+    <rect width="310" height="316" rx="24" fill="#132e2c" stroke="#42d8bd" stroke-width="2.5"/>
+    <text x="24" y="38" class="step" fill="#42d8bd">2 · WORKED FIRST TIME</text>
+    <text x="24" y="72" class="card-title">Internet on bare metal</text>
+    <text x="24" y="100" class="body">Moved DHCP to .2.0/24</text>
+
+    <rect x="24" y="122" width="262" height="46" rx="12" fill="#091322" stroke="#42d8bd" stroke-width="1.5"/>
+    <text x="38" y="150" class="mono" fill="#60d6a2">PPPoE, NAT, DHCP, br0</text>
+
+    <rect x="24" y="182" width="262" height="46" rx="12" fill="#091322" stroke="#42d8bd" stroke-width="1.5"/>
+    <text x="38" y="210" class="mono" fill="#60d6a2">Own SSH, CLI &amp; Web UI</text>
+
+    <rect x="24" y="242" width="262" height="46" rx="12" fill="#091322" stroke="#42d8bd" stroke-width="1.5"/>
+    <text x="38" y="270" class="mono" fill="#b2c0d2">wg0 &amp; Prom untested</text>
+  </g>
+
+  <path d="M761 354 H797" fill="none" stroke="#5bc4f0" stroke-width="4.5" stroke-linecap="round" marker-end="url(#arrow-sky)"/>
+
+  <g transform="translate(804 196)">
+    <rect width="310" height="316" rx="24" fill="#2a2216" stroke="#ffda63" stroke-width="2.5"/>
+    <text x="24" y="38" class="step" fill="#ffda63">3 · STILL TO FIX</text>
+    <text x="24" y="72" class="card-title">CLI and known bugs</text>
+    <text x="24" y="100" class="body">Hit on first SSH login</text>
+
+    <rect x="24" y="122" width="262" height="46" rx="12" fill="#111d2d" stroke="#b78a2e" stroke-width="1.5"/>
+    <text x="38" y="150" class="mono" fill="#ffe087">show | compare failed</text>
+
+    <rect x="24" y="182" width="262" height="46" rx="12" fill="#111d2d" stroke="#b78a2e" stroke-width="1.5"/>
+    <text x="38" y="210" class="mono" fill="#ffe087">doctor noise &amp; loop0-7</text>
+
+    <rect x="24" y="242" width="262" height="46" rx="12" fill="#111d2d" stroke="#b78a2e" stroke-width="1.5"/>
+    <text x="38" y="270" class="mono" fill="#ffe087">ipsec peer 0 &amp; paste bug</text>
+  </g>
+
+  <path d="M959 518 V556 H241 V522" fill="none" stroke="#ffda63" stroke-width="3" stroke-dasharray="9 6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-amber)"/>
+  <rect x="315" y="541" width="570" height="28" rx="14" fill="#111d2d" stroke="#ffda63" stroke-width="1.5"/>
+  <text x="600" y="560" text-anchor="middle" class="step" fill="#ffe087">TESTS ALSO CATCH BUGS IN NETLINK, GOYANG, L2TP &amp; GO</text>
+</svg>

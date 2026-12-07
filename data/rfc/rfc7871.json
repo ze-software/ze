@@ -8,13 +8,13 @@
   "must": {
     "total": 38,
     "kept": 38,
-    "ze-proven": 12,
+    "ze-proven": 11,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 26,
+    "not-built": 27,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -31,10 +31,11 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 12
+    "unit": 11
   },
   "unmet": [
     "RFC7871-11.1-2",
+    "RFC7871-11.2-1",
     "RFC7871-11.3-4",
     "RFC7871-12.1-3",
     "RFC7871-6-1",

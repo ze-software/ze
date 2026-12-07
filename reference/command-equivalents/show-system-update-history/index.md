@@ -21,7 +21,7 @@ Show recent firmware update activity\.
 - Command pipes: none
 - Pipe aliases: none
 
-Lists the last 20 update events\: checks\, downloads\, installs\, and rollbacks with timestamps and outcomes\.
+Lists the last 20 update events \(checks\, downloads\, installs\, and rollbacks\) with timestamps and outcomes\. Package\-managed DEB\, RPM\, and Homebrew installs keep package upgrade history in the host package manager\.
 
 ## Arguments
 

@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02 requirements and tests - Ze</title>
+        <meta name="description" content="DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02: BGP Flow-Spec Extended Community for Traffic Redirect to IP Next Hop. 3 mandatory requirements included in automatic checks, 1 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:title" content="DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02 requirements and tests - Ze" />
+        <meta property="og:description" content="DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02: BGP Flow-Spec Extended Community for Traffic Redirect to IP Next Hop. 3 mandatory requirements included in automatic checks, 1 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02 requirements and tests - Ze" />
+        <meta name="twitter:description" content="DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02: BGP Flow-Spec Extended Community for Traffic Redirect to IP Next Hop. 3 mandatory requirements included in automatic checks, 1 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/quality/rfc-compliance/draft-simpson-idr-flowspec-redirect-02/" />
+        <meta property="og:url" content="https://ze-software.net/quality/rfc-compliance/draft-simpson-idr-flowspec-redirect-02/" />
+        <link rel="stylesheet" href="../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../#top">Ze</a>
+                    <a href="../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section aria-labeledby="rfc-detail-title" class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">BGP FlowSpec redirect/mirror to IP next-hop (0x0800)</span>
+    <h1 id="rfc-detail-title">DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02 - BGP Flow-Spec Extended Community for Traffic Redirect to IP Next Hop</h1>
+    <p>Every requirement listed for DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02, the tests linked to it, and their recorded reviews. This summary is included in the automatic compliance check, ./le rfc check.</p>
+</div>
+<style>
+.rfc-table-wrap { overflow-x: auto; }
+.rfc-id-list { margin: .6rem 0; line-height: 1.9; }
+.rfc-verdict { margin: 1rem 0 1.6rem; padding: 1rem 1.2rem; border-radius: 18px; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-verdict p { margin: 0 0 .4rem; color: var(--muted); }
+.rfc-verdict p:last-child { margin-bottom: 0; }
+.rfc-verdict span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-verdict strong { display: block; margin: .2rem 0 .5rem; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1; color: var(--text); }
+.rfc-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1.25rem 0 .8rem; }
+.rfc-card { display: block; border-radius: 18px; padding: 1rem 1.1rem; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-card span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-card strong { display: block; margin: .3rem 0 .15rem; font-size: clamp(1.75rem, 4vw, 2.55rem); line-height: 1; color: var(--text); }
+.rfc-card b { display: block; margin: 0; color: var(--text); font-size: .9rem; font-weight: 700; }
+.rfc-card p { margin: .5rem 0 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
+.rfc-card.rfc-total-card { grid-column: 1 / -1; display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
+.rfc-card.rfc-total-card span, .rfc-card.rfc-total-card strong, .rfc-card.rfc-total-card b { grid-column: 1; }
+.rfc-card.rfc-total-card p { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+@media (max-width: 760px) {
+  .rfc-card-grid { grid-template-columns: minmax(0, 1fr); }
+  .rfc-card.rfc-total-card { display: block; }
+  .rfc-card.rfc-total-card p { margin: .5rem 0 0; }
+}
+.rfc-ok { border-left: 7px solid var(--green); }
+.rfc-neutral { border-left: 7px solid var(--line-strong); }
+.rfc-warn { border-left: 7px solid var(--amber); }
+.rfc-bad { border-left: 7px solid var(--danger-deep); }
+.rfc-card.rfc-total-card { background: var(--bg-soft); border: 1px solid var(--line-strong); box-shadow: none; }
+.rfc-tape { display: flex; height: 1.5rem; margin: 1rem 0 .8rem; overflow: hidden; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel); box-shadow: inset 0 0 0 1px rgba(255,255,255,.75); }
+.rfc-tape span { width: var(--w); min-width: 0; display: block; }
+.rfc-tape-key { display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.rfc-tape-key li { display: flex; align-items: center; gap: .45rem; }
+.rfc-swatch { display: inline-block; width: .85rem; height: .85rem; border-radius: .25rem; border: 1px solid var(--line-strong); vertical-align: -.1rem; }
+.rfc-tape-both_polarities { background: var(--teal-chip); }
+.rfc-tape-single_polarity { background: var(--sky-chip); }
+.rfc-tape-not_applicable { background: var(--grape-chip); }
+.rfc-tape-feature_declined { background: var(--pink-chip); }
+.rfc-tape-lower_layer { background: var(--mint-chip); }
+.rfc-tape-linux_limit { background: var(--muted); }
+.rfc-tape-rollup { background: var(--tangerine-chip); }
+.rfc-tape-gap { background: var(--gold-chip); }
+.rfc-tape-partial-scope { background: var(--danger-deep); }
+.rfc-tape-one_polarity_unexcused { background: var(--amber); }
+.rfc-tape-missing_unexcused { background: var(--danger-deep); }
+.rfc-swatch.rfc-ok { background: var(--green); }
+.rfc-swatch.rfc-neutral { background: var(--line-strong); }
+.rfc-swatch.rfc-warn { background: var(--amber); }
+.rfc-swatch.rfc-bad { background: var(--danger-deep); }
+.rfc-swatch.rfc-total-card { background: var(--bg-soft); }
+.rfc-total td { border-top: 2px solid var(--line-strong); }
+.rfc-prose { max-width: 46rem; }
+ul.rfc-prose { margin: .5rem 0 1rem; padding-left: 1.2rem; }
+ul.rfc-prose li { margin: .35rem 0; line-height: 1.6; }
+p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
+.rfc-fold { margin: .6rem 0; }
+.rfc-fold > summary { cursor: pointer; font-weight: 700; }
+.rfc-span > td { padding-bottom: .2rem; border-bottom: 0; }
+.rfc-table td:first-child { font-weight: 400; }
+.rfc-table .rfc-span > td { padding-top: .9rem; }
+.rfc-subject-id { white-space: nowrap; vertical-align: top; }
+.rfc-subject { display: block; max-width: 52rem; }
+.rfc-tests { display: grid; gap: .15rem .8rem; }
+.rfc-tests-row { display: grid; grid-template-columns: 5rem 9.5rem minmax(0, 1fr); gap: .8rem; align-items: baseline; }
+.rfc-tests-row > span:first-child { color: var(--muted); font-size: .88rem; }
+.rfc-mark { margin: .45rem 0 0; color: var(--muted); max-width: 52rem; }
+@media (max-width: 760px) {
+  .rfc-tests-row { grid-template-columns: 1fr; gap: 0; padding-bottom: .35rem; }
+}
+.rfc-text > summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.rfc-text > p { margin: .35rem 0 0; max-width: 44rem; }
+.rfc-note-box { margin: 1rem 0; padding: 1rem 1.2rem; border-radius: 16px; background: var(--gold-tint); border: 1px solid var(--gold-chip); }
+.rfc-note-box h3 { margin-top: 0; }
+.rfc-note-box ul { margin-bottom: 0; }
+.rfc-check-ok strong { color: var(--green); }
+.rfc-check-bad strong { color: var(--danger-deep); }
+</style>
+<section><h2>Overview</h2>
+<h3>Positive</h3>
+<p>what Ze has</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>2</strong><b>of 3 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 3 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 3 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
+<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 3 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>6</strong><b>6 of 6 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+</div>
+<h3>Negative</h3>
+<p>what Ze owes</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>1</strong><b>of 3 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>3</strong><b>of 3 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+</div>
+<h3>Neutral</h3>
+<p>measures that are neither good news nor bad</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 3 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
+<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 3 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>0</strong><b>of 3 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer&#39;s behavior on the state Ze installs, with a recorded break, and an OS testing gap until then</p></article>
+<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 3 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 3 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
+</div>
+<h3>Totals</h3>
+<p>what the cards above are counted against</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>3</strong><b>of 7 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
+</div>
+<p>The 9 counts marked as a part above are the whole of the 3 mandatory requirements: they add up to 3. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
+<details class="rfc-fold"><summary>How to read the colors</summary>
+<p>A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Card</th><th>Tone here</th><th>Why that color</th></tr></thead>
+<tbody>
+<tr><td>Out of scope</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Tested both ways</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: a test pair is the outcome this gate exists to produce, and the count under the label is what says how far Ze has got</td>
+</tr>
+<tr><td>One polarity plus reason</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it</td>
+</tr>
+<tr><td>One polarity, unexcused</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: one test direction is missing without a recorded reason</td>
+</tr>
+<tr><td>Partial test coverage</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: testing one clause does not verify the whole requirement</td>
+</tr>
+<tr><td>Declared gap or no test</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated</td>
+</tr>
+<tr><td>Not applicable</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Met below Ze</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze&#39;s own tests verify</td>
+</tr>
+<tr><td>Optional feature declined</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC&#39;s own status row, as an implementation gap a later scope decision can revisit</td>
+</tr>
+<tr><td>Linux cannot do this</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption</td>
+</tr>
+<tr><td>Tests shown to detect a fault</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
+</tr>
+<tr><td>Audit verdicts</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td><span class="rfc-swatch rfc-total-card"></span> outlined</td>
+<td>outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad</td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</section>
+<section><h2>At a glance</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Public row</td>
+<td>BGP FlowSpec redirect/mirror to IP next-hop (0x0800)</td>
+</tr>
+<tr><td>Automatic checks</td>
+<td>Included</td>
+</tr>
+<tr><td>Requirements</td>
+<td>7</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td>3</td>
+</tr>
+<tr><td>Not applicable, so out of scope</td>
+<td>0</td>
+</tr>
+<tr><td>Declared gaps</td>
+<td>1</td>
+</tr>
+<tr><td>Declared gaps a test demonstrates</td>
+<td>0</td>
+</tr>
+<tr><td>Mandatory requirements with no test and no annotation</td>
+<td>0</td>
+</tr>
+<tr><td>Nightly-only evidence</td>
+<td>0</td>
+</tr>
+<tr><td>Test tags</td>
+<td>6</td>
+</tr>
+<tr><td>Tests linked to requirements</td>
+<td>6</td>
+</tr>
+<tr><td>Recorded audit verdicts</td>
+<td>3</td>
+</tr>
+<tr><td>Fault test records</td>
+<td>6</td>
+</tr>
+<tr><td>Summary</td>
+<td><code>standards/rfc/short/draft-simpson-idr-flowspec-redirect-02.md</code></td>
+</tr>
+<tr><td>Requirement table</td>
+<td><code>standards/rfc/requirements/draft-simpson-idr-flowspec-redirect-02.md</code></td>
+</tr>
+<tr><td>RFC text</td>
+<td><code>standards/rfc/drafts/draft-simpson-idr-flowspec-redirect-02.txt</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Automatic checks</h2>
+<p>Included in automatic checks: Section 3 defines the 0x0800 Flow-spec redirect/mirror to IP next-hop extended community, its default EBGP next-hop-origin validation check, and the per-EBGP-session disable switch. Ze implements 0x0800 encoding and detection (`FlowSpecActionKeyword`, `FlowSpecRedirectsToNextHop` in `internal/core/bgp/attribute/flowspec_action.go`), opt-in MP_REACH_NLRI next-hop carriage (`session { flowspec-redirect-next-hop true; }`), the default EBGP origin-AS check (`flowSpecRedirectRefused` in `internal/component/bgp/plugins/rib/rib_flowspec_redirect.go`) with action stripping and next-hop zeroing on refusal, and the per-session disable switch (`parseFlowSpecRedirectConfig`, `flowspec-redirect-check` in `internal/component/bgp/plugins/rib/yang/ze-rib.yang`). Dataplane packet redirection and mirroring (3-1) is not implemented in `flowspec-firewall` and is recorded as a `{gap}`.</p>
+</section>
+<section><h2>Published support status</h2>
+<p><strong>Area:</strong> BGP FlowSpec redirect/mirror to IP next-hop (0x0800)</p>
+<p><strong>Test verification:</strong> 2 of 3 MUST proven</p>
+<p><strong>Evidence:</strong> functional 2</p>
+<p><strong>Unmet:</strong> DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1</p>
+
+</section>
+<section><h2>Coverage</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
+<tbody>
+<tr><td>Positive and negative tests</td>
+<td><strong>2</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Annotated (including scoped evidence)</td>
+<td><strong>1</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Only a positive or negative test</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>No test and no annotation</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Partial test coverage (subset of annotated; zero whole-requirement credit)</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Evidence that runs nightly only</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Derived from other rows</td>
+<td><strong>0</strong></td>
+<td>excluded from the total: each summarizes the status of other requirements, which are already counted above</td>
+</tr>
+<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>3</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
+</tbody>
+</table>
+</div>
+<p class="rfc-id-list"><strong>Positive and negative tests (2):</strong> <a href="#draft-simpson-idr-flowspec-redirect-02-3-2"><code>DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-2</code></a>, <a href="#draft-simpson-idr-flowspec-redirect-02-3-3"><code>DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (1):</strong> <a href="#draft-simpson-idr-flowspec-redirect-02-3-1"><code>DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1</code></a></p>
+</section>
+<section><h2>Figures</h2>
+<p><strong>MUST bar</strong></p>
+<div data-ze-rfc-bar="draft-simpson-idr-flowspec-redirect-02:must">Ze verified 2, Not built 1</div>
+<p><strong>Overview bar</strong></p>
+<div data-ze-rfc-bar="draft-simpson-idr-flowspec-redirect-02:overview">Ze MUST verified 2, Not assessed 4, Not built 1</div>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Figure</th><th>Rows</th></tr></thead>
+<tbody>
+<tr><td>RFCs</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:rfcs">1</span></td>
+</tr>
+<tr><td>Requirements not reviewed</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:not-walked">0</span></td>
+</tr>
+<tr><td>Mandatory requirements complete</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:register">not complete</span></td>
+</tr>
+<tr><td>MUST rows</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.total">3</span></td>
+</tr>
+<tr><td>MUST rows kept (the MUST bar)</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.kept">3</span></td>
+</tr>
+<tr><td>Ze verified</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.ze-proven">2</span></td>
+</tr>
+<tr><td>OS verified</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.os-verified">0</span></td>
+</tr>
+<tr><td>Tests awaiting verification</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.proof-pending">0</span></td>
+</tr>
+<tr><td>OS testing gap</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.os-gap">0</span></td>
+</tr>
+<tr><td>Exclusion unchecked</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>Not assessed</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.not-assessed">0</span></td>
+</tr>
+<tr><td>Not built</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.not-built">1</span></td>
+</tr>
+<tr><td>MUST rows not owed</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.not-owed">0</span></td>
+</tr>
+<tr><td>MUST not owed: feature-declined</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>MUST not owed: linux-limit</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>MUST not owed: not-applicable</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:must.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD / MAY rows</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:should.total">4</span></td>
+</tr>
+<tr><td>SHOULD verified</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:should.proven">0</span></td>
+</tr>
+<tr><td>SHOULD OS verified</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:should.os-verified">0</span></td>
+</tr>
+<tr><td>SHOULD OS testing gap</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:should.os-gap">0</span></td>
+</tr>
+<tr><td>SHOULD not owed</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:should.not-owed">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: feature-declined</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:should.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: linux-limit</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:should.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: not-applicable</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:should.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD tests awaiting verification</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:should.proof-pending">0</span></td>
+</tr>
+<tr><td>SHOULD exclusion unchecked</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:should.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>SHOULD not assessed</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:should.not-assessed">4</span></td>
+</tr>
+<tr><td>SHOULD not built</td>
+<td><span data-ze-rfc="draft-simpson-idr-flowspec-redirect-02:should.not-built">0</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.</p>
+
+</section>
+<section><h2>Requirements</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>Level</th><th>Section</th><th>Tests</th></tr></thead>
+<tbody>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-simpson-idr-flowspec-redirect-02-3-1">DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1</code></td><td colspan="3"><span class="rfc-subject">More specifically: if an IPv4 [or IPv6] packet with destination address D that is normally forwarded to a next-hop A matches a filter entry of the type described above it MUST instead be redirected (C=0) or mirrored (C=1) to next-hop B, where B is found by FIB lookup of the IPv4 [or IPv6] address contained in the MP_REACH_NLRI next-hop field (i.e. a longest-prefix-match lookup). (§3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3 - Redirect to IP Extended Community</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> Ze installs no dataplane packet redirection or mirroring rule for the 0x0800 redirect-to-IP extended community; internal/plugins/flowspec-firewall/translate.go::parseExtendedCommunities lowers only rate-limit, traffic-action, mark, and discard into firewall actions and does not translate 0x0800 into FIB-resolved redirect or mirror forwarding</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-simpson-idr-flowspec-redirect-02-3-2">DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-2</code></td><td colspan="3"><span class="rfc-subject">BGP speakers that support the redirect-to-IP extended community MUST also, by default, enforce the following check when receiving a flow-spec route from an EBGP peer: . If the flow-spec route has an IP next-hop X and includes a redirect-to-IP extended community, then the BGP speaker SHOULD discard the redirect-to-ip extended community (and not propagate it further with the flow-spec route) if the last AS in the AS_PATH or AS4_PATH attribute of the longest prefix match for X does not match the AS of the EBGP peer. (§3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3 - Redirect to IP Extended Community</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L42" title="internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go" target="_blank" rel="noopener"><code>TestDraftSimpsonFlowSpecRedirectEBGPCheckAllowsPeerOrigin</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L126" title="internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go" target="_blank" rel="noopener"><code>TestDraftSimpsonFlowSpecRedirectEBGPCheckRefusesOtherOrigin</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/flowspec-redirect-check-refused.ci#L1" title="test/plugin/flowspec-redirect-check-refused.ci" target="_blank" rel="noopener"><code>flowspec-redirect-check-refused.ci</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-simpson-idr-flowspec-redirect-02-3-3">DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3</code></td><td colspan="3"><span class="rfc-subject">It MUST be possible to disable this additional validation check on a per-EBGP session basis. (§3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3 - Redirect to IP Extended Community</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L213" title="internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go" target="_blank" rel="noopener"><code>TestDraftSimpsonFlowSpecRedirectPerSessionDisable</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L272" title="internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go" target="_blank" rel="noopener"><code>TestDraftSimpsonFlowSpecRedirectPerSessionDisableRejectsInvalidAndIsolatesPeers</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/flowspec-redirect-check-disabled.ci#L1" title="test/plugin/flowspec-redirect-check-disabled.ci" target="_blank" rel="noopener"><code>flowspec-redirect-check-disabled.ci</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-simpson-idr-flowspec-redirect-02-3-4">DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-4</code></td><td colspan="3"><span class="rfc-subject">When a flow-spec route with this community is advertised to an EBGP peer the next-hop address in the MP_REACH_NLRI SHOULD be reset to an address of the advertising router by default, per normal BGP procedures. (§3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3 - Redirect to IP Extended Community</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-simpson-idr-flowspec-redirect-02-3-5">DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-5</code></td><td colspan="3"><span class="rfc-subject">The validation check described in [RFC 5575] and revised in [VALIDATE] SHOULD be applied by default to received flow-spec routes with the redirect-to-IP extended community, as it is to all types of flow-spec routes. (§3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3 - Redirect to IP Extended Community</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-simpson-idr-flowspec-redirect-02-3-6">DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-6</code></td><td colspan="3"><span class="rfc-subject">This means that a flow-spec route with a destination prefix subcomponent SHOULD NOT be accepted from an EBGP peer unless that peer also advertised the best path for the matching unicast route. (§3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>3 - Redirect to IP Extended Community</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-simpson-idr-flowspec-redirect-02-3-7">DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-7</code></td><td colspan="3"><span class="rfc-subject">Alternatively, the advertising router MAY be configured to keep the next-hop unchanged, if it is known that the destination AS has a valid route to the next-hop address. (§3)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>3 - Redirect to IP Extended Community</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Gaps and untested MUSTs</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><a href="#draft-simpson-idr-flowspec-redirect-02-3-1"><code>DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1</code></a> More specifically: if an IPv4 [or IPv6] packet with destination address D that is normally forwarded to a next-hop A matches a filter entry of the type described above it MUST instead be redirected (C=0) or mirrored (C=1) to next-hop B, where B is found by FIB lookup of the IPv4 [or IPv6] address contained in the MP_REACH_NLRI next-hop field (i.e. a longest-prefix-match lookup). (§3)</td>
+<td>{gap}, no test</td>
+<td>Ze installs no dataplane packet redirection or mirroring rule for the 0x0800 redirect-to-IP extended community; internal/plugins/flowspec-firewall/translate.go::parseExtendedCommunities lowers only rate-limit, traffic-action, mark, and discard into firewall actions and does not translate 0x0800 into FIB-resolved redirect or mirror forwarding</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Test status</h2>
+<p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior.</p>
+<h3><a href="#draft-simpson-idr-flowspec-redirect-02-3-1"><code>DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1</code></a></h3>
+<p>More specifically: if an IPv4 [or IPv6] packet with destination address D that is normally forwarded to a next-hop A matches a filter entry of the type described above it MUST instead be redirected (C=0) or mirrored (C=1) to next-hop B, where B is found by FIB lookup of the IPv4 [or IPv6] address contained in the MP_REACH_NLRI next-hop field (i.e. a longest-prefix-match lookup). (§3)</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Independent audit against draft-simpson-idr-flowspec-redirect-02 Section 3 (&#39;if an IPv4 [or IPv6] packet with destination address D that is normally forwarded to a next-hop A matches a filter entry of the type described above it MUST instead be redirected (C=0) or mirrored (C=1) to next-hop B, where B is found by FIB lookup of the IPv4 [or IPv6] address contained in the MP_REACH_NLRI next-hop field&#39;). Verified against internal/plugins/flowspec-firewall/translate.go::parseExtendedCommunities and internal/component/bgp/plugins/rib/rib_flowspec_validation.go::emitFlowSpecChanges: FlowSpecChange does not carry the MP_REACH_NLRI next hop, and parseExtendedCommunities translates only rate-limit, traffic-action, mark, and discard into firewall actions without lowering 0x0800 into FIB-resolved dataplane redirect or mirror forwarding. The {gap} annotation accurately discloses the missing dataplane behavior and names the real producing boundary. Source-level judgment only.</p>
+<p>No test carries DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1, so there is no linked test.</p>
+<h3><a href="#draft-simpson-idr-flowspec-redirect-02-3-2"><code>DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-2</code></a></h3>
+<p>BGP speakers that support the redirect-to-IP extended community MUST also, by default, enforce the following check when receiving a flow-spec route from an EBGP peer: . If the flow-spec route has an IP next-hop X and includes a redirect-to-IP extended community, then the BGP speaker SHOULD discard the redirect-to-ip extended community (and not propagate it further with the flow-spec route) if the last AS in the AS_PATH or AS4_PATH attribute of the longest prefix match for X does not match the AS of the EBGP peer. (§3)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent audit against draft-simpson-idr-flowspec-redirect-02 Section 3 (&#39;BGP speakers that support the redirect-to-IP extended community MUST also, by default, enforce the following check when receiving a flow-spec route from an EBGP peer: If the flow-spec route has an IP next-hop X and includes a redirect-to-IP extended community, then the BGP speaker SHOULD discard the redirect-to-ip extended community (and not propagate it further with the flow-spec route) if the last AS in the AS_PATH or AS4_PATH attribute of the longest prefix match for X does not match the AS of the EBGP peer.&#39;). Verified producers (rib_flowspec_redirect.go::flowSpecRedirectRefused, stripFlowSpecRedirect, flowSpecRedirectChecked, rib_flowspec_validation.go::reconcileFlowSpecs, reactor/forward_validation.go::flowSpecRuleBatch, reactor/forward_next_hop.go::discardRedirectAction) and all three tagged tests. Positive TestDraftSimpsonFlowSpecRedirectEBGPCheckAllowsPeerOrigin asserts empty config defaults to enabled (base=true, flowSpecRedirectChecked=true) and flowSpecRedirectRefused returns false when the longest matching unicast prefix for X originates in the peer AS (/24 peer match and /32 peer match beating /24 other AS). Negative TestDraftSimpsonFlowSpecRedirectEBGPCheckRefusesOtherOrigin asserts flowSpecRedirectRefused returns true for other-AS /24, other-AS /32 beating peer /24, missing covering route, and lastAS==0 (AS_SET/empty path), and asserts stripFlowSpecRedirect removes both C=0 and C=1 0x0800 communities while preserving sibling rate-limit. Negative test/plugin/flowspec-redirect-check-refused.ci exercises the live daemon EBGP default path with an RFC 8955/9117-valid FlowSpec rule (isolating the redirect check from base FlowSpec validation) whose next hop 192.0.2.77 resolves to 192.0.2.0/24 originated by AS 65009 != peer AS 65002, asserting exact wire propagation without 0x0800 and with MP_REACH next-hop length 0 plus an explicit reject pattern for 0x0800. Q1-Q4 satisfied; polarity pairs intact. Source-level judgment only.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L126" title="internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go" target="_blank" rel="noopener"><code>TestDraftSimpsonFlowSpecRedirectEBGPCheckRefusesOtherOrigin</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/flowspec-redirect-check-refused.ci#L1" title="test/plugin/flowspec-redirect-check-refused.ci" target="_blank" rel="noopener"><code>flowspec-redirect-check-refused.ci</code></a></td>
+<td>functional/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L42" title="internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go" target="_blank" rel="noopener"><code>TestDraftSimpsonFlowSpecRedirectEBGPCheckAllowsPeerOrigin</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#draft-simpson-idr-flowspec-redirect-02-3-3"><code>DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3</code></a></h3>
+<p>It MUST be possible to disable this additional validation check on a per-EBGP session basis. (§3)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent audit against draft-simpson-idr-flowspec-redirect-02 Section 3 (&#39;It MUST be possible to disable this additional validation check on a per-EBGP session basis.&#39;). Verified producers (rib/yang/ze-rib.yang flowspec-redirect-check-fields, rib_flowspec_redirect.go::parseFlowSpecRedirectConfig, flowSpecRedirectLevel, flowSpecRedirectChecked, config_tx.go, rib_flowspec_validation.go::reconcileFlowSpecs) and all three tagged tests. Positive TestDraftSimpsonFlowSpecRedirectPerSessionDisable proves setting flowspec-redirect-check enabled false on one peer overrides a group-level enabled true while leaving a sibling EBGP peer in the same group checked. Negative TestDraftSimpsonFlowSpecRedirectPerSessionDisableRejectsInvalidAndIsolatesPeers proves flowSpecRedirectLevel rejects non-boolean values (&#39;maybe&#39;, 42, &#39;yes&#39;) with an error rather than silently disabling validation and proves disabling one peer leaves another EBGP session enabled. Positive test/plugin/flowspec-redirect-check-disabled.ci runs the identical live EBGP exchange as flowspec-redirect-check-refused.ci with flowspec-redirect-check { enabled false } on the source peer (and flowspec-redirect-next-hop true on the receiver) and asserts exact wire hex on the receiver carrying MP_REACH next hop 192.0.2.77 (04 C000024D) and EXT_COMMUNITY 0x0800 (C01008 0800000000000000), proving the per-session disable switch reaches the RIB check in the running daemon. Q1-Q4 satisfied; polarity pairs intact. Source-level judgment only.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L272" title="internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go" target="_blank" rel="noopener"><code>TestDraftSimpsonFlowSpecRedirectPerSessionDisableRejectsInvalidAndIsolatesPeers</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L213" title="internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go" target="_blank" rel="noopener"><code>TestDraftSimpsonFlowSpecRedirectPerSessionDisable</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/flowspec-redirect-check-disabled.ci#L1" title="test/plugin/flowspec-redirect-check-disabled.ci" target="_blank" rel="noopener"><code>flowspec-redirect-check-disabled.ci</code></a></td>
+<td>functional/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Requirement list review</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Reviewer</td>
+<td>spec-bgp-one-off-defects-3-tests-and-interop Wave A agent</td>
+</tr>
+<tr><td>Signed off</td>
+<td>2026-12-06</td>
+</tr>
+<tr><td>Register</td>
+<td>rfc2119</td>
+</tr>
+<tr><td>Source</td>
+<td>standards/rfc/drafts/draft-simpson-idr-flowspec-redirect-02.txt</td>
+</tr>
+<tr><td>Source fingerprint</td>
+<td>700917a70b1b8adc</td>
+</tr>
+<tr><td>Record</td>
+<td>standards/rfc/extraction/draft-simpson-idr-flowspec-redirect-02.json</td>
+</tr>
+<tr><td>Mapped sentences</td>
+<td>3</td>
+</tr>
+<tr><td>Declined as scope</td>
+<td>0</td>
+</tr>
+<tr><td>Relocated to a spec, which Ze OWES</td>
+<td>0</td>
+</tr>
+<tr><td>Unclassified</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Sections</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Section</th><th>Name</th><th>Sites</th><th>Disposition</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><code>front</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>skipped (front-matter)</td>
+<td>Title block, Status of this Memo, Copyright Notice, Abstract, and Table of Contents. Contains no capitalized RFC 2119 obligations.</td>
+</tr>
+<tr><td><code>1</code></td>
+<td>Introduction</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Introduction. Background on FlowSpec redirect-to-VRF and motivation for redirect-to-IP; imposes no obligations.</td>
+</tr>
+<tr><td><code>2</code></td>
+<td>Terminology</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Terminology. Standard RFC 2119 keywords boilerplate; excluded by boilerplate filter and imposes no protocol obligations.</td>
+</tr>
+<tr><td><code>3</code></td>
+<td>Redirect to IP Extended Community</td>
+<td>3</td>
+<td>reviewed</td>
+<td>Redirect to IP Extended Community. All three capitalized MUST sites (3:1 dataplane redirect/mirror, 3:2 default EBGP next-hop-origin check, 3:3 per-EBGP-session disable switch) are mapped 1-to-1 to DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1 through -3-3.</td>
+</tr>
+<tr><td><code>4</code></td>
+<td>Security Considerations</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Security Considerations. Describes DDoS amplification risk across AS boundaries and references Section 3 validation; imposes no new MUST-level obligations.</td>
+</tr>
+<tr><td><code>5</code></td>
+<td>IANA Considerations</td>
+<td>0</td>
+<td>skipped (iana)</td>
+<td>IANA Considerations. Requests reference update for BGP Extended Communities Type 0x0800; binds IANA, not a BGP speaker.</td>
+</tr>
+<tr><td><code>6</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>skipped (references)</td>
+<td>References (6.1 Normative References and 6.2 Informative References).</td>
+</tr>
+<tr><td><code>7</code></td>
+<td>Acknowledgments and Authors&#39; Addresses</td>
+<td>0</td>
+<td>skipped (acknowledgements)</td>
+<td>Acknowledgments and Authors&#39; Addresses.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Excluded sentences</h3>
+<p>The review of DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02 excluded no sentences: every sentence identified as an obligation is linked to a requirement.</p>
+</section>
+<section><h2>Superseded</h2>
+<p>No document obsoletes DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02, so its obligations are stated where they were written.</p>
+</section>
+<script src="../../../assets/rfc-figures.js" defer></script>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Debugging</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Quality hub</h2>
+                    <a class="page-sidebar-link" href="../../../quality/">
+                        <span class="page-sidebar-link-label">Quality overview</span>
+                        <small>Return to the verification map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../quality/rfc-map/">
+                        <span class="page-sidebar-link-label">RFC dependency map</span>
+                        <small>Explore standards, release layers, and associated specifications.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../quality/verify-debugging/">
+                        <span class="page-sidebar-link-label">Verify debugging</span>
+                        <small>How to investigate failed checks using their logs.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../guides/production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Symptom-led debugging for running systems.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

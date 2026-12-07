@@ -24,9 +24,9 @@ the same configuration and demonstration fragments as this continuous recording.
 
 Migrate ExaBGP, operate the BGP dashboard, then configure, prove, diagnose and repair eight features in one continuous session without restarting Ze.
 
-[Download the asciicast recording](../../assets/demos/showcase.cast?v=f7b16356ea) · [Plain-text transcript](../../assets/demos/showcase.txt?v=0efc0de27d)
+[Download the asciicast recording](../../assets/demos/showcase.cast?v=5467b91040) · [Plain-text transcript](../../assets/demos/showcase.txt?v=93d50f400c)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 21 minutes 57 seconds.
+Recorded with Ze dev-26.12.03 in a Linux namespace lab using Ze recorder. Duration: 22 minutes 5 seconds.
 
 ```console
 One running router, eight live configuration topics
@@ -39,6 +39,7 @@ One running router, eight live configuration topics
 1. Connect to the base lab over SSH. Exit configuration mode, open monitor bgp,
    press s to sort by ASN, then q to return to the operational prompt.
    The transit and FRR peers are established before any feature is committed.
+   The customer at 127.0.0.4 shows Idle and connect-refused before it starts.
 
 2. RPKI: add cache and validation binding live. Compare Valid, NotFound and
    Invalid routes; explain the ROA, stop the cache, diagnose and restore it.
@@ -189,18 +190,19 @@ $ ze cli -c 'show traffic usage name traffic0 | no-more'
 
 Confirmed commit rollback and explicit acceptance:
 $ ze-demo card topic-commit-confirmed lab
+ze# show system
 ze# load file absolute merge topics/commit-confirmed/1-trial-host.conf
 ze# show | compare
 ze# commit confirmed 15
-ze# show system host
-ze# show system host
+ze# show system
+ze# show system
 ze# show | compare
 ze# show | changes
 ze# load file absolute merge topics/commit-confirmed/2-confirmed-host.conf
 ze# show | compare
 ze# commit confirmed 15
 ze# commit accept
-ze# show system host
+ze# show system
 ze# exit
 ze> exit
 $ ze cli -c "show config history $ZE_CONFIG_DIR/ze.conf | yaml | no-more"
@@ -235,9 +237,9 @@ Press Escape to move back through the menu and return to the shell.
 
 Connect to Ze over SSH, open the live BGP dashboard, sort peers, and inspect one session.
 
-[Download the asciicast recording](../../assets/demos/cli-dashboard.cast?v=ded54531e5) · [Plain-text transcript](../../assets/demos/cli-dashboard.txt?v=86542601eb)
+[Download the asciicast recording](../../assets/demos/cli-dashboard.cast?v=964160968e) · [Plain-text transcript](../../assets/demos/cli-dashboard.txt?v=86542601eb)
 
-Recorded with Ze 26.11.20 on macOS and Linux using Ze recorder. Duration: 37 seconds.
+Recorded with Ze dev-26.12.03 on macOS and Linux using Ze recorder. Duration: 37 seconds.
 
 ```console
 $ ssh ze-demo

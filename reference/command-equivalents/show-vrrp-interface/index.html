@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show vrrp interface - Command Equivalents - Ze</title>
-        <meta name="description" content="Show the VRRP virtual routers hosted on one interface." />
+        <meta name="description" content="Show the VRRP virtual routers hosted on one parent interface." />
         <meta property="og:title" content="show vrrp interface - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show the VRRP virtual routers hosted on one interface." />
+        <meta property="og:description" content="Show the VRRP virtual routers hosted on one parent interface." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show vrrp interface - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show the VRRP virtual routers hosted on one interface." />
+        <meta name="twitter:description" content="Show the VRRP virtual routers hosted on one parent interface." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,24 +48,25 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show vrrp interface</h1>
-    <p>Show the VRRP virtual routers hosted on one interface.</p>
+    <p>Show the VRRP virtual routers hosted on one parent interface.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show vrrp interface</code></dd></div>
-<div><dt>Usage</dt><dd><code>show vrrp interface name &lt;interface&gt;</code></dd></div>
+<div><dt>Usage</dt><dd><code>show vrrp interface</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
-<div><dt>Wire method</dt><dd><code>not listed</code></dd></div>
+<div><dt>Wire method</dt><dd><code>ze-vrrp:show-interface</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>name</code></dd></div>
+<div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
 <div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
 <div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit name &lt;value&gt;</code>: Select one parent interface by name</dd></div>
 </dl>
-<h3>Description</h3><p>One interface can host several virtual routers. Each one has its own<br>VRID and its own election. This view can therefore report more than<br>one state for one link.</p>
+<h3>Description</h3><p>One interface can host several virtual routers. Each one has its own<br>VRID and its own election. Select the parent interface with<br>&#39;show vrrp interface | limit name &lt;interface&gt;&#39;.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -132,7 +133,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

@@ -5,7 +5,15 @@
         <link>https://ze-software.net/blog/</link>
         <description>Editorial articles on Ze.</description>
         <language>en</language>
-        <lastBuildDate>Fri, 27 Nov 2026 00:00:00 +0000</lastBuildDate>
+        <lastBuildDate>Mon, 07 Dec 2026 00:00:00 +0000</lastBuildDate>
+        <item>
+            <title>Putting Ze on my home router hardware</title>
+            <link>https://ze-software.net/blog/testing-ze-on-my-home-router/</link>
+            <guid isPermaLink="true">https://ze-software.net/blog/testing-ze-on-my-home-router/</guid>
+            <pubDate>Mon, 07 Dec 2026 00:00:00 +0000</pubDate>
+            <dc:creator>Thomas Mangin</dc:creator>
+            <description>Taking a VyOS home router configuration onto an Intel N100 appliance, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze's testing catches upstream.</description>
+        </item>
         <item>
             <title>How better models and repository rules accelerated Ze</title>
             <link>https://ze-software.net/blog/a-year-of-building-ze-with-ai/</link>

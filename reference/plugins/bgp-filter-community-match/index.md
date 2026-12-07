@@ -13,11 +13,11 @@ Named community match filter (ordered entries, first match wins, accept/reject)
 
 ## Configuration
 
-`bgp`
+`policy/community-match`
 
 ## Dependencies
 
-- Required: [`bgp`](../bgp/index.md), [`policy`](../policy/index.md)
+- Required: [`policy`](../policy/index.md)
 - Optional: None
 
 ## Used by

@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show subscriber - Command Equivalents - Ze</title>
-        <meta name="description" content="Show a summary of all subscriber sessions." />
+        <meta name="description" content="Show subscriber sessions (narrow with | limit id &lt;id&gt;, full detail with | extensive)." />
         <meta property="og:title" content="show subscriber - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show a summary of all subscriber sessions." />
+        <meta property="og:description" content="Show subscriber sessions (narrow with | limit id &lt;id&gt;, full detail with | extensive)." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show subscriber - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show a summary of all subscriber sessions." />
+        <meta name="twitter:description" content="Show subscriber sessions (narrow with | limit id &lt;id&gt;, full detail with | extensive)." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show subscriber</h1>
-    <p>Show a summary of all subscriber sessions.</p>
+    <p>Show subscriber sessions (narrow with | limit id &lt;id&gt;, full detail with | extensive).</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -59,13 +59,14 @@
 <div><dt>Wire method</dt><dd><code>ze-l2tp:subscriber-summary</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>id</code></dd></div>
+<div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
 <div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
 <div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>extensive</code>: Show full detail for subscriber sessions<br><code>limit id &lt;value&gt;</code>: Narrow subscriber sessions by subscriber ID</dd></div>
 </dl>
-<h3>Description</h3><p>Counts by access type (PPPoE, L2TP, IPoE) with totals. It<br>is the quick way to see how many subscribers are online.</p>
+<h3>Description</h3><p>Counts by access type (PPPoE, L2TP, IPoE) with lightweight session rows.<br>Narrow to one session with &#39;| limit id &lt;id&gt;&#39; and request full per-session detail<br>(assigned addresses, DNS, authentication state, rates, and accounting session ID)<br>with &#39;| extensive&#39;.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -132,7 +133,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

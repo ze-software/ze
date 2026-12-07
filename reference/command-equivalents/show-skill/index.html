@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show skill - Command Equivalents - Ze</title>
-        <meta name="description" content="Fetch one bundled agent skill by name." />
+        <meta name="description" content="Fetch one bundled agent skill narrowed with | limit name &lt;name&gt;." />
         <meta property="og:title" content="show skill - Command Equivalents - Ze" />
-        <meta property="og:description" content="Fetch one bundled agent skill by name." />
+        <meta property="og:description" content="Fetch one bundled agent skill narrowed with | limit name &lt;name&gt;." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show skill - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Fetch one bundled agent skill by name." />
+        <meta name="twitter:description" content="Fetch one bundled agent skill narrowed with | limit name &lt;name&gt;." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,13 +48,13 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show skill</h1>
-    <p>Fetch one bundled agent skill by name.</p>
+    <p>Fetch one bundled agent skill narrowed with | limit name &lt;name&gt;.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show skill</code></dd></div>
-<div><dt>Usage</dt><dd><code>show skill &lt;name&gt; [full]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show skill [full]</code></dd></div>
 <div><dt>Mode</dt><dd>read-only, offline</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-skills:show-skill</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
@@ -64,11 +64,11 @@
 <div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit name &lt;value&gt;</code>: Select one bundled agent skill by name</dd></div>
 </dl>
-<h3>Description</h3><p>Prints the named skill&#39;s Markdown document.</p>
+<h3>Description</h3><p>Prints one bundled skill&#39;s Markdown document. Select a skill name printed<br>by show skills using | limit name &lt;name&gt;. An unknown name is refused.</p>
 <h3>Arguments</h3>
 <table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>name</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Skill name.</td><td>A skill name as show skills prints it. An unknown name is refused.</td></tr>
 <tr><td><code>full</code></td><td>flag</td><td>no</td><td>any value of this type</td><td>Return expanded content (with examples and patterns).</td><td>Print the expanded document, with examples and patterns, where the skill
 carries one.</td></tr>
 </tbody></table>
@@ -136,7 +136,7 @@ carries one.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

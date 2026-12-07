@@ -102,7 +102,7 @@ the same configuration and demonstration fragments as this continuous recording.
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/showcase.cast?v=f7b16356ea"
+      data-cast-src="../../assets/demos/showcase.cast?v=5467b91040"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
@@ -110,13 +110,13 @@ the same configuration and demonstration fragments as this continuous recording.
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/showcase.cast?v=f7b16356ea">Download the asciicast</a> or
-      <a href="../../assets/demos/showcase.txt?v=0efc0de27d">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/showcase.cast?v=5467b91040">Download the asciicast</a> or
+      <a href="../../assets/demos/showcase.txt?v=93d50f400c">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze 26.11.20</span><span>21 minutes 57 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/showcase.txt?v=0efc0de27d">Plain-text transcript</a>
+    <span>Ze dev-26.12.03</span><span>22 minutes 5 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/showcase.txt?v=93d50f400c">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -130,6 +130,7 @@ the same configuration and demonstration fragments as this continuous recording.
 1. Connect to the base lab over SSH. Exit configuration mode, open monitor bgp,
    press s to sort by ASN, then q to return to the operational prompt.
    The transit and FRR peers are established before any feature is committed.
+   The customer at 127.0.0.4 shows Idle and connect-refused before it starts.
 
 2. RPKI: add cache and validation binding live. Compare Valid, NotFound and
    Invalid routes; explain the ROA, stop the cache, diagnose and restore it.
@@ -280,18 +281,19 @@ $ ze cli -c &#39;show traffic usage name traffic0 | no-more&#39;
 
 Confirmed commit rollback and explicit acceptance:
 $ ze-demo card topic-commit-confirmed lab
+ze# show system
 ze# load file absolute merge topics/commit-confirmed/1-trial-host.conf
 ze# show | compare
 ze# commit confirmed 15
-ze# show system host
-ze# show system host
+ze# show system
+ze# show system
 ze# show | compare
 ze# show | changes
 ze# load file absolute merge topics/commit-confirmed/2-confirmed-host.conf
 ze# show | compare
 ze# commit confirmed 15
 ze# commit accept
-ze# show system host
+ze# show system
 ze# exit
 ze&gt; exit
 $ ze cli -c &#34;show config history $ZE_CONFIG_DIR/ze.conf | yaml | no-more&#34;
@@ -363,7 +365,7 @@ Press Escape to move back through the menu and return to the shell.</code></pre>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/cli-dashboard.cast?v=ded54531e5"
+      data-cast-src="../../assets/demos/cli-dashboard.cast?v=964160968e"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
@@ -371,12 +373,12 @@ Press Escape to move back through the menu and return to the shell.</code></pre>
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/cli-dashboard.cast?v=ded54531e5">Download the asciicast</a> or
+      page's own player. <a href="../../assets/demos/cli-dashboard.cast?v=964160968e">Download the asciicast</a> or
       <a href="../../assets/demos/cli-dashboard.txt?v=86542601eb">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze 26.11.20</span><span>37 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
+    <span>Ze dev-26.12.03</span><span>37 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
     <a href="../../assets/demos/cli-dashboard.txt?v=86542601eb">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
@@ -1572,7 +1574,7 @@ No reporting helper creates the displayed relationships. The command filters Ze&
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

@@ -474,7 +474,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3209-4.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_build_test.go#L75" title="internal/plugins/rsvpte/rfc3209_build_test.go" target="_blank" rel="noopener"><code>TestBuildResvRoundTrip</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L465" title="internal/plugins/rsvpte/rfc3209_engine_test.go" target="_blank" rel="noopener"><code>TestEngineResvWithoutLabelRejected</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L469" title="internal/plugins/rsvpte/rfc3209_engine_test.go" target="_blank" rel="noopener"><code>TestEngineResvWithoutLabelRejected</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3209-4.1-2">RFC3209-4.1-2</code></td><td colspan="3"><span class="rfc-subject">Labels MAY be carried in Resv messages (S4.1)</span></td></tr>
@@ -491,8 +491,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.3.4.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3209-4.3.4-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L293" title="internal/plugins/rsvpte/rfc3209_engine_test.go" target="_blank" rel="noopener"><code>TestEngineTransitForwarding</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L511" title="internal/plugins/rsvpte/rfc3209_engine_test.go" target="_blank" rel="noopener"><code>TestEngineTransitNoUsableERONextHop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L297" title="internal/plugins/rsvpte/rfc3209_engine_test.go" target="_blank" rel="noopener"><code>TestEngineTransitForwarding</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L515" title="internal/plugins/rsvpte/rfc3209_engine_test.go" target="_blank" rel="noopener"><code>TestEngineTransitNoUsableERONextHop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_signaling_test.go#L88" title="internal/plugins/rsvpte/rfc3209_signaling_test.go" target="_blank" rel="noopener"><code>TestRFC3209TransitNotAdjacentToSecondSubobject</code></a></span></div>
 </div></td>
 </tr>
@@ -1228,7 +1228,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L465" title="internal/plugins/rsvpte/rfc3209_engine_test.go" target="_blank" rel="noopener"><code>TestEngineResvWithoutLabelRejected</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L469" title="internal/plugins/rsvpte/rfc3209_engine_test.go" target="_blank" rel="noopener"><code>TestEngineResvWithoutLabelRejected</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1268,7 +1268,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L511" title="internal/plugins/rsvpte/rfc3209_engine_test.go" target="_blank" rel="noopener"><code>TestEngineTransitNoUsableERONextHop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L515" title="internal/plugins/rsvpte/rfc3209_engine_test.go" target="_blank" rel="noopener"><code>TestEngineTransitNoUsableERONextHop</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1278,7 +1278,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L293" title="internal/plugins/rsvpte/rfc3209_engine_test.go" target="_blank" rel="noopener"><code>TestEngineTransitForwarding</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L297" title="internal/plugins/rsvpte/rfc3209_engine_test.go" target="_blank" rel="noopener"><code>TestEngineTransitForwarding</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -2511,7 +2511,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

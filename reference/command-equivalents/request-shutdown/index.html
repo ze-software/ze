@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>request shutdown - Command Equivalents - Ze</title>
-        <meta name="description" content="Gracefully shutdown: drain connections, close peers, exit." />
+        <meta name="description" content="Gracefully shutdown: drain routing protocols (when configured), close peers, exit." />
         <meta property="og:title" content="request shutdown - Command Equivalents - Ze" />
-        <meta property="og:description" content="Gracefully shutdown: drain connections, close peers, exit." />
+        <meta property="og:description" content="Gracefully shutdown: drain routing protocols (when configured), close peers, exit." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="request shutdown - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Gracefully shutdown: drain connections, close peers, exit." />
+        <meta name="twitter:description" content="Gracefully shutdown: drain routing protocols (when configured), close peers, exit." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">request shutdown</h1>
-    <p>Gracefully shutdown: drain connections, close peers, exit.</p>
+    <p>Gracefully shutdown: drain routing protocols (when configured), close peers, exit.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -65,7 +65,7 @@
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
-<h3>Description</h3><p>Ze writes the accepted answer first and stops after, so teardown cannot close<br>the requesting connection under its own reply. The answer message is &#39;shutdown<br>initiated&#39;. A daemon with no reactor uses the same signal-based teardown that<br>SIGTERM triggers.</p>
+<h3>Description</h3><p>Ze writes the accepted answer (&#39;shutdown initiated&#39;) first so teardown cannot<br>close the requesting connection under its own reply, then fences config reloads<br>and runs the stop drain for every plugin with a configured drain-on-shutdown wait<br>(BGP RFC 8326 GRACEFUL_SHUTDOWN, OSPF RFC 6987 MaxLinkMetric and raised<br>injected-prefix metrics, IS-IS RFC 3787 overload and raised prefix metrics)<br>before tearing down sessions and sending BGP Cease. With all waits at 0,<br>teardown starts immediately. A daemon with no reactor uses the same hub stop<br>sequence that SIGTERM triggers.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -138,7 +138,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 4 December 2026 09:37 UTC</span>
                 </div>
             </div>
         </footer>

@@ -125,7 +125,7 @@ show capture interface eth0 tcp port 179 duration 10s format pcap
 ### 3. BGP Routes Not Received
 
 ```
-show bgp peer <selector> detail
+show bgp peer | limit peer <selector> | extensive
 show capture raw action start protocol bgp
 show capture raw action dump protocol bgp format json
 ```
@@ -135,7 +135,7 @@ Check UPDATE messages in the capture for the expected NLRI.
 ### 4. BGP Routes Not Advertised
 
 ```
-show bgp peer <selector> detail
+show bgp peer | limit peer <selector> | extensive
 ```
 
 Check advertised route counts, filter configuration, and export policy.
@@ -306,7 +306,7 @@ unexpectedly short-lived records.
 **Inspect a specific cached name:**
 
 ```
-show dns cache record <hostname>
+show dns cache record | limit name <hostname>
 ```
 
 **Flush and start fresh:**
@@ -407,7 +407,7 @@ show errors
 ### 17. Telemetry / Metrics Gaps
 
 ```
-show metrics name ze_peer_state
+show metrics | limit name ze_peer_state
 show system sockets
 show system profile cpu duration 5s
 ```
@@ -480,7 +480,7 @@ Unavailable sections return `available: false` with a reason instead of failing 
 
 ## Flight Recorder
 
-Ze runs Go's execution trace flight recorder continuously with a 10-second, 4 MiB rolling window and a 4-snapshot ring buffer. Automatic captures run under a 30-second cooldown when Ze detects recovered task panics, slow plugin deliveries, hung command handlers, or watchdog stalls.
+By default, Ze runs Go's execution trace flight recorder with a 10-second, 4 MiB rolling window and a 4-snapshot ring buffer. Disable it with `environment { flight-recorder false; }` (or `ze.flight-recorder=false`, default `true`) when you want to avoid runtime execution-trace overhead. Automatic captures run under a 30-second cooldown when Ze detects recovered task panics, slow plugin deliveries, hung command handlers, or watchdog stalls.
 
 ```
 show system trace
@@ -611,7 +611,7 @@ ze request support archive --exclude crashes
 ze request support archive --since 1h
 ```
 
-When run locally, the command writes the archive to disk and reports `archive-path`. When run over a remote surface (SSH, MCP, REST, or gRPC), the daemon stores the archive in its database and returns `archive-key`. Retrieve the stored archive with `show data cat <key>`.
+When run locally, the command writes the archive to disk and reports `archive-path`. When run over a remote surface (SSH, MCP, REST, or gRPC), the daemon stores the archive in its database and returns `archive-key`. Retrieve the stored archive with `show data cat | limit key <key>`.
 <!-- source: internal/component/support/register.go -- init -->
 <!-- source: internal/component/support/runtime_collectors.go -- collectLogRing, collectReport, collectHealth, collectWatchdog, collectBadPackets, collectDrift, collectGoroutines -->
 <!-- source: internal/component/plugin/server/support_modules.go -- registerSupportModules -->

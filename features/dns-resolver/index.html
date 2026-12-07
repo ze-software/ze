@@ -96,7 +96,7 @@ The client side shares no configuration and no cache with any of them.</p>
 </tr>
 <tr>
 <td>Query types</td>
-<td>A, AAAA, TXT, PTR, CNAME, MX, NS, SRV</td>
+<td>A, AAAA, TXT, PTR, CNAME, MX, NS, SRV. Address lookups through aliases return the addresses and respect the aliases' TTLs.</td>
 </tr>
 <tr>
 <td>LRU cache</td>
@@ -581,7 +581,7 @@ JSON form of a record is in <code>docs/architecture/api/process-protocol.md</cod
 <p><strong>Inspection:</strong></p>
 <pre><code>show dns cache stats                            # Hit/miss/eviction counters + rates
 show dns cache list                             # All non-expired entries (sorted by TTL)
-show dns cache record example.com               # Entries for a specific name
+show dns cache record | limit name example.com  # Entries for a specific name
 </code></pre>
 <p><strong>Clearing:</strong></p>
 <pre><code>clear dns cache all                             # Flush all entries and reset counters (bare `clear dns cache` is refused)
@@ -657,7 +657,7 @@ them needs a process restart.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

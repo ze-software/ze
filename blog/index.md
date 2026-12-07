@@ -16,6 +16,7 @@ Memory reuse, wire formats, and configuration design inside Ze.
 
 How Ze establishes protocol compliance, chaos resilience, and reproducible failure proofs.
 
+- [Putting Ze on my home router hardware](testing-ze-on-my-home-router/index.md) (2026-12-07): Taking a VyOS home router configuration onto an Intel N100 appliance, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze's testing catches upstream.
 - [Deterministic simulation testing for BGP](deterministic-simulation-testing-bgp/index.md) (2026-11-27): How Ze adapts TigerBeetle VOPR-style swarm fuzzing, wire-level stream faults, white-box reactor checks and automatic shrinking for BGP in Go, and where standard Go differs from a deterministic hypervisor like Antithesis.
 - [Breaking BGP on purpose with Le Chaos](le-chaos/index.md) (2026-11-27): How Le Chaos tests BGP routing under deterministic faults, from virtual-clock simulations and a live HTMX dashboard to Linux netlink interface flaps and synchronous MCP control.
 - [The proof is the expensive part](the-proof-is-the-expensive-part/index.md) (2026-08-06): Ze aims to meet every applicable mandatory RFC requirement. Interoperability labs and tests tied to the RFC text help establish what the running router does and which claims remain unverified.

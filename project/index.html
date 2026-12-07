@@ -62,9 +62,9 @@
     <section class="project-latest" aria-labelledby="project-latest-title">
         <p class="project-eyebrow">Recent work</p>
         <h2 id="project-latest-title">Latest development</h2>
-        <p class="project-report-date">2026-11-23 – 2026-11-30 (8 days)</p>
-<p>Plugins are declared on the bus, BGP next-hop rewriting moved into export policy, EAP-TLS checks the peer&#39;s…</p>
-<a class="project-text-link" href="../project/changes/2026-11-23/">Read the latest update <span aria-hidden="true">→</span></a>
+        <p class="project-report-date">2026-11-30 – 2026-12-07 (8 days)</p>
+<p>Composable route policy, piped CLI selectors, signed updates and coordinated routing drain on shutdown.</p>
+<a class="project-text-link" href="../project/changes/2026-11-30/">Read the latest update <span aria-hidden="true">→</span></a>
         <p class="project-secondary-link"><a href="changes/">Browse all update reports</a></p>
     </section>
     <section class="project-release" aria-labelledby="project-release-title">
@@ -99,9 +99,9 @@
     <h2 id="project-history-title">How we got here</h2>
     <p>These recent landmarks mark capabilities that arrived in Ze. The full timeline and project history explain how the system developed.</p>
     <ol class="project-landmarks">
+<li><time datetime="2026-11-30">2026-11-30</time><h3>Daemon-wide routing drain on stop</h3><p>Opt-in pre-stop routing drain across BGP (`GRACEFUL_SHUTDOWN`, RFC 8326), OSPF/OSPFv3 (`MaxLinkMetric`, RFC 6987, and planned Graceful Restart on restart), and IS-IS (overload bit, RFC 3787), coordinated by the hub under a 60-second ceiling and verified against FRR.</p></li>
 <li><time datetime="2026-11-09">2026-11-09</time><h3>BGP route aggregation</h3><p>`bgp { aggregate &lt;prefix&gt; { ... } }` builds an aggregate route from the more specific routes it covers (RFC 4271 Section 9.2.2.2). It has not yet been tested against another implementation.</p></li>
 <li><time datetime="2026-10-25">2026-10-25</time><h3>LAN caching DNS resolver</h3><p>`service dns-resolver` answers DNS queries from allowed LAN and subscriber prefixes over UDP and TCP, caches answers, and forwards cache misses to configured upstream servers. DNSSEC validation is still pending.</p></li>
-<li><time datetime="2026-10-25">2026-10-25</time><h3>Shared route policy</h3><p>Named filters move into a shared `policy` tree, with import chains at the Loc-RIB and export chains for IS-IS and OSPF redistribution.</p></li>
 </ol>
     <div class="project-links">
         <a href="milestones/">Explore the milestone timeline <span aria-hidden="true">→</span></a>
@@ -141,7 +141,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../license/">Ze is AGPLv3 open source.</a>
                     <a href="../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

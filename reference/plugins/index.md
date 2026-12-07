@@ -1,6 +1,6 @@
 # Plugin catalog
 
-98 runtime plugins generated from `data/plugin-registry.json`. 78 runtime plugins declare configuration roots and 80 ship YANG modules.
+97 runtime plugins generated from `data/plugin-registry.json`. 77 runtime plugins declare configuration roots and 79 ship YANG modules.
 
 The HTML page includes browser-side search across name, purpose, config roots, dependencies, YANG files, and source directories. Clicking a plugin opens its generated local detail page.
 
@@ -32,11 +32,11 @@ Generated group for registry entries mapped to the BGP area. Config roots: `bgp`
 | [`bgp`](bgp/index.md) | BGP routing daemon | `bgp` | `policy` | `internal/component/bgp/plugin` |
 | [`bgp-adj-rib-in`](bgp-adj-rib-in/index.md) | Adj-RIB-In storage (raw hex replay) | `bgp/pre-policy-rib` | None | `internal/component/bgp/plugins/adj_rib_in` |
 | [`bgp-aigp`](bgp-aigp/index.md) | Accumulated IGP Metric (RFC 7311) | None | None | `internal/component/bgp/plugins/aigp` |
-| [`bgp-bmp`](bgp-bmp/index.md) | BMP receiver and sender (RFC 7854, 8671) | `bgp`, `environment/bmp` | None | `internal/component/bgp/plugins/bmp` |
+| [`bgp-bmp`](bgp-bmp/index.md) | BMP receiver and sender (RFC 7854, 8671) | `bgp/bmp`, `environment/bmp` | None | `internal/component/bgp/plugins/bmp` |
 | [`bgp-capa`](bgp-capa/index.md) | Core BGP capability decoding (multiprotocol, asn4, add-path, paths-limit, extended-nexthop, extended-message) | None | None | `internal/component/bgp/plugins/capa` |
 | [`bgp-epe`](bgp-epe/index.md) | Native BGP Egress Peer Engineering segments | `bgp/epe` | None | `internal/component/bgp/plugins/epe` |
 | [`bgp-gr`](bgp-gr/index.md) | Graceful Restart capability and mechanism plugin | `bgp` | `bgp`, `bgp-rib`, `policy` | `internal/component/bgp/plugins/gr` |
-| [`bgp-healthcheck`](bgp-healthcheck/index.md) | Service healthcheck plugin with watchdog route control | `bgp` | `bgp`, `bgp-watchdog` | `internal/component/bgp/plugins/healthcheck` |
+| [`bgp-healthcheck`](bgp-healthcheck/index.md) | Service healthcheck plugin with watchdog route control | `bgp/healthcheck` | `bgp`, `bgp-watchdog` | `internal/component/bgp/plugins/healthcheck` |
 | [`bgp-hostname`](bgp-hostname/index.md) | FQDN capability decoding | `bgp` | `bgp` | `internal/component/bgp/plugins/hostname` |
 | [`bgp-llnh`](bgp-llnh/index.md) | Link-Local Next-Hop capability plugin | `bgp` | `bgp` | `internal/component/bgp/plugins/llnh` |
 | [`bgp-ls-export`](bgp-ls-export/index.md) | Export native routing databases through BGP-LS | `bgp/ls-export` | `bgp-nlri-ls` | `internal/component/bgp/plugins/ls_export` |
@@ -54,22 +54,24 @@ Generated group for registry entries mapped to the BGP area. Config roots: `bgp`
 - [`bgp-gr`](bgp-gr/index.md): Start after `bgp-rr`, `bgp-adj-rib-in`, `bgp-rpki` (order only).
 ## BGP Filter
 
-Generated group for registry entries mapped to the BGP Filter area. Config roots: `bgp`. Source area: `internal/component/bgp`.
+Generated group for registry entries mapped to the BGP Filter area. Config roots: `bgp`, `policy`. Source area: `internal/component/bgp`.
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
-| [`bgp-filter-aspath`](bgp-filter-aspath/index.md) | Named AS-path regex filter (ordered entries, first match wins, accept/reject) | `bgp` | `bgp`, `policy` | `internal/component/bgp/plugins/filter_aspath` |
-| [`bgp-filter-aspath-length`](bgp-filter-aspath-length/index.md) | Named AS-path length filter (accept/reject based on hop count) | `bgp` | `bgp`, `policy` | `internal/component/bgp/plugins/filter_aspath_length` |
+| [`bgp-filter-aspath`](bgp-filter-aspath/index.md) | Named AS-path regex filter (ordered entries, first match wins, accept/reject) | `policy/as-path-list` | `policy` | `internal/component/bgp/plugins/filter_aspath` |
+| [`bgp-filter-aspath-length`](bgp-filter-aspath-length/index.md) | Named AS-path length filter (accept/reject based on hop count) | `policy/as-path-length` | `policy` | `internal/component/bgp/plugins/filter_aspath_length` |
 | [`bgp-filter-community`](bgp-filter-community/index.md) | Community tag/strip filter (standard, large, extended) | `bgp` | `bgp` | `internal/component/bgp/plugins/filter_community` |
-| [`bgp-filter-community-match`](bgp-filter-community-match/index.md) | Named community match filter (ordered entries, first match wins, accept/reject) | `bgp` | `bgp`, `policy` | `internal/component/bgp/plugins/filter_community_match` |
-| [`bgp-filter-family`](bgp-filter-family/index.md) | Named address-family policy filter: remove a family's NLRI or tear down the session | `bgp` | `bgp`, `policy` | `internal/component/bgp/plugins/filter_family` |
+| [`bgp-filter-community-match`](bgp-filter-community-match/index.md) | Named community match filter (ordered entries, first match wins, accept/reject) | `policy/community-match` | `policy` | `internal/component/bgp/plugins/filter_community_match` |
+| [`bgp-filter-family`](bgp-filter-family/index.md) | Named address-family policy filter: remove a family's NLRI or tear down the session | `policy/family-filter` | `policy` | `internal/component/bgp/plugins/filter_family` |
 | [`bgp-filter-irr`](bgp-filter-irr/index.md) | IRR-based prefix-list filter for eBGP peers | `bgp` | `bgp`, `irr` | `internal/component/bgp/plugins/filter_irr` |
-| [`bgp-filter-modify`](bgp-filter-modify/index.md) | Named route attribute modifier (set local-preference, med, origin, next-hop) | `bgp` | `bgp`, `policy` | `internal/component/bgp/plugins/filter_modify` |
-| [`bgp-filter-path-asn`](bgp-filter-path-asn/index.md) | Named reject-asn list: rejects a route whose AS_PATH carries a listed ASN at a listed position | `bgp` | `bgp`, `policy` | `internal/component/bgp/plugins/filter_path_asn` |
-| [`bgp-filter-prefix`](bgp-filter-prefix/index.md) | Named prefix-list filter (CIDR + ge/le + accept/reject) | `bgp` | `bgp`, `policy` | `internal/component/bgp/plugins/filter_prefix` |
-| [`bgp-filter-remove-private-as`](bgp-filter-remove-private-as/index.md) | Named AS-path action filter that removes RFC 6996 Private Use ASNs | `bgp` | `bgp`, `policy` | `internal/component/bgp/plugins/filter_remove_private_as` |
+| [`bgp-filter-path-asn`](bgp-filter-path-asn/index.md) | Named reject-asn list: rejects a route whose AS_PATH carries a listed ASN at a listed position | `policy/reject-asn` | `policy` | `internal/component/bgp/plugins/filter_path_asn` |
+| [`bgp-filter-prefix`](bgp-filter-prefix/index.md) | Named prefix-list filter (CIDR + ge/le + accept/reject) | `policy/prefix-list` | `policy` | `internal/component/bgp/plugins/filter_prefix` |
+| [`bgp-filter-remove-private-as`](bgp-filter-remove-private-as/index.md) | Named AS-path action filter that removes RFC 6996 Private Use ASNs | `policy/remove-private-as` | `policy` | `internal/component/bgp/plugins/filter_remove_private_as` |
 | [`loop`](loop/index.md) | Route loop detection (RFC 4271 S9, RFC 4456 S8) | None | `policy` | `internal/component/bgp/reactor/filter` |
 
+- [`bgp-filter-family`](bgp-filter-family/index.md): Start after `bgp` (order only).
+- [`bgp-filter-path-asn`](bgp-filter-path-asn/index.md): Start after `bgp` (order only).
+- [`bgp-filter-remove-private-as`](bgp-filter-remove-private-as/index.md): Start after `bgp` (order only).
 ## BGP NLRI
 
 Generated group for registry entries mapped to the BGP NLRI area. Source area: `internal/component/bgp`.

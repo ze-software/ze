@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>4</strong><b>of 5 mandatory requirements reviewed</b><p>3 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>4</strong><b>of 5 mandatory requirements reviewed</b><p>3 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -475,9 +475,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4 - Interaction with Local Cache</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC6811-4-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc6811_origin_tracker_test.go#L45" title="internal/component/bgp/plugins/rpki/rfc6811_origin_tracker_test.go" target="_blank" rel="noopener"><code>TestHandleROAChangeReValidates</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go#L375" title="internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go" target="_blank" rel="noopener"><code>TestReValidationAppliesToInstalledRoutes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go#L376" title="internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go" target="_blank" rel="noopener"><code>TestReValidationAppliesToInstalledRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc6811_origin_tracker_test.go#L48" title="internal/component/bgp/plugins/rpki/rfc6811_origin_tracker_test.go" target="_blank" rel="noopener"><code>TestHandleROAChangeReValidates</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go#L378" title="internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go" target="_blank" rel="noopener"><code>TestReValidationAppliesToInstalledRoutes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go#L379" title="internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go" target="_blank" rel="noopener"><code>TestReValidationAppliesToInstalledRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/rpki-revalidate-late-sync.ci#L3" title="test/plugin/rpki-revalidate-late-sync.ci" target="_blank" rel="noopener"><code>rpki-revalidate-late-sync.ci</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/rpki-revalidate-selected-route.ci#L3" title="test/plugin/rpki-revalidate-selected-route.ci" target="_blank" rel="noopener"><code>rpki-revalidate-selected-route.ci</code></a></span></div>
 </div></td>
@@ -634,13 +634,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc6811-4-1"><code>RFC6811-4-1</code></a></h3>
 <p>When a mapping is added or deleted, the implementation MUST re-validate any affected prefixes and run the BGP decision process if needed (Section 4)</p>
-<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), stale-unit: test/plugin/rpki-revalidate-late-sync.ci, test/plugin/rpki-revalidate-selected-route.ci moved. Independent re-judgment at HEAD against RFC 6811 Section 4 (&#39;When a mapping is added or deleted, the implementation MUST re-validate any affected prefixes and run the BGP decision process if needed.&#39;). Verified producers (rpki/rpki.go::handleROAChange, adj_rib_in/rib_validation.go::applyToInstalled) and all 4 tagged test files (6 tags): TestHandleROAChangeReValidates tests only rp.cache.Add and unchanged-cache negative; TestReValidationAppliesToInstalledRoutes tests direct ValidationDecision rewrites and unknown-prefix buffering; test/plugin/rpki-revalidate-late-sync.ci tests VRP addition into adj-rib-in only; test/plugin/rpki-revalidate-selected-route.ci tests VRP addition removing an Invalid route from BGP best/Loc-RIB while keeping a Valid control selected (and explicitly notes mapping deletion is unproven). Q4 fails: no tagged test exercises mapping DELETION (removing a VRP and verifying re-validation and BGP decision process re-run for affected prefixes), so the requirement remains weak.</p>
+<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Independent re-judgment against RFC 6811 Section 4 (&#39;When a mapping is added or deleted, the implementation MUST re-validate any affected prefixes and run the BGP decision process if needed.&#39;). Verified producers (rpki/rpki.go::handleROAChange, rpki/origin_tracker.go::revalidate, adj_rib_in/rib_validation.go::applyDecision and applyToInstalled) and all 4 tagged test files (6 tags): TestReValidationAppliesToInstalledRoutes verifies direct ValidationDecision rewrites/removals on installed routes (preserving replay sequence) and its updated negative subtest verifies an unversioned (MsgID==0) decision for an unknown prefix is dropped without buffering and installs nothing; TestHandleROAChangeReValidates tests rp.cache.Add and unchanged-cache negative; test/plugin/rpki-revalidate-late-sync.ci tests VRP addition into Adj-RIB-In only; test/plugin/rpki-revalidate-selected-route.ci tests VRP addition removing an Invalid route from BGP best, Loc-RIB candidates, and system view while keeping a Valid control selected. Q4 fails: no tagged test exercises mapping DELETION (removing a VRP and verifying re-validation and BGP decision process re-run for affected prefixes), so the verdict remains weak.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go#L378" title="internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go" target="_blank" rel="noopener"><code>TestReValidationAppliesToInstalledRoutes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go#L379" title="internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go" target="_blank" rel="noopener"><code>TestReValidationAppliesToInstalledRoutes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -650,7 +650,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go#L375" title="internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go" target="_blank" rel="noopener"><code>TestReValidationAppliesToInstalledRoutes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go#L376" title="internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go" target="_blank" rel="noopener"><code>TestReValidationAppliesToInstalledRoutes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -839,7 +839,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 4 December 2026 09:37 UTC</span>
                 </div>
             </div>
         </footer>

@@ -5,7 +5,7 @@ Show DNS cache entries for one record name\.
 ## Ze command
 
 - Registry path: `show dns cache record`
-- Usage: `show dns cache record <name>`
+- Usage: `show dns cache record`
 - Mode: Read\-only
 - Wire method: `ze-resolve:show-dns-cache-record`
 - Backends: any backend
@@ -18,16 +18,14 @@ Show DNS cache entries for one record name\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Select one DNS cache record by exact cache key name
 - Pipe aliases: none
 
-The name must match the cache key exactly\, and a reverse lookup is held under its in\-addr\.arpa or ip6\.arpa name\. A name that is not cached answers an empty list and a count of zero\.
+Select one cache key with \'show dns cache record \| limit name \<name\>\'\. The name must match the cache key exactly\, and a reverse lookup is held under its in\-addr\.arpa or ip6\.arpa name\. A name that is not cached answers an empty list and a count of zero\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `name` | string | yes | any value of this type | Record name to inspect\. | The cache key\, compared as an exact string\. Each entry reported under it carries the name\, the type\, the records and the seconds of TTL left\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

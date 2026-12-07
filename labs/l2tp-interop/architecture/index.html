@@ -87,12 +87,9 @@ LCP/IPCP, kernel <code>pppN</code> interface creation, dataplane connectivity, a
 route redistribution from a live PPP session.</p>
 <h2 id="layout">Layout</h2>
 <pre><code>test/interop-l2tp/
-  Dockerfile.ze        Ze LNS image (Alpine + tini + iproute2 + ppp; copies the
-                       ze-linux the suite preflight cross-compiles)
-  ze-linux             the staged daemon, git-ignored and rewritten each run
+  Dockerfile.ze        Ze LNS image (Alpine + tini + iproute2 + ppp; copies
+                       bin/interop-l2tp/ze-linux and le-linux that preflight cross-compiles)
   Dockerfile.ze-scale  maintained Ze runtime with the scale-only staged daemon
-  ze-scale-linux       isolated allocator build, git-ignored
-  avp-relay-linux      host-staged relay package, git-ignored
   Dockerfile.lac       LAC image (Alpine + xl2tpd + ppp + iproute2)
   daemons              FRR daemons config (zebra + bgpd)
   vtysh.conf           FRR vtysh config
@@ -117,6 +114,8 @@ route redistribution from a live PPP session.</p>
     l2tp-lns-chap-only-xl2tpd/   PAP Nak refused before authentication
     l2tp-proxy-mru-transmit-cap/   accepted proxy AVPs, kernel MTU, and ICMP
     l2tp-radius-acct-wire-fixture/ original accounting fixture regression
+bin/interop-l2tp/      git-ignored staged binaries, rewritten each run:
+                       ze-linux, le-linux, ze-scale-linux, avp-relay-linux
 internal/le/interoplab/l2tp/
   l2tp.go              Native topology, images, selection, and lifecycle
   checkers.go          Typed protocol assertions for the scenarios
@@ -187,17 +186,29 @@ interface-bound traffic.</p>
 Its builder installs GCC, musl development headers and Linux headers, then
 enables cgo for this third-party peer. The runtime remains the maintained
 Alpine LAC image. Ze and the relay retain their own build settings.</p>
-<p>The v0.1.8 peer includes one build-time diff for autonomous HELLOs. Upstream
-<code>sendHelloMessage</code> bypasses the ACK queue, so a genuine ACK cannot complete
-the send. The stock peer retried an acknowledged HELLO and closed its
-sessions after three retry attempts in the real guest. The diff sends HELLO
-through the existing reliable queue.</p>
+<p>The v0.1.8 peer includes two build-time diffs:</p>
+<ol>
+<li><strong>Autonomous HELLO queueing</strong>: upstream <code>sendHelloMessage</code> bypasses the ACK
+queue, so a genuine ACK cannot complete the send. The stock peer retried an
+acknowledged HELLO and closed its sessions after three retry attempts in the
+real guest. The diff sends HELLO through the existing reliable queue
+(<a href="https://github.com/katalix/go-l2tp/blob/v0.1.8/l2tp/transport.go" target="_blank" rel="noopener">transport.go</a>,
+<code>sendHelloMessage</code>).</li>
+<li><strong>Event-handler mutex</strong>: <code>l2tp.Context</code> invokes <code>HandleEvent</code> concurrently
+from per-tunnel and per-session goroutines, while upstream <code>application.HandleEvent</code>
+and <code>instantiatePPPPseudowire</code> read and write <code>app.sessionPW</code> with no lock
+(causing <code>fatal error: concurrent map writes</code> under 16 concurrent sessions
+per tunnel). The diff guards <code>HandleEvent</code> with <code>sessionPWMu</code>, removes the
+duplicate map write in <code>instantiatePPPPseudowire</code>, and guards <code>SessionUpEvent</code>
+against a concurrent <code>TunnelDownEvent</code> deleting the tunnel's map
+(<a href="https://github.com/katalix/go-l2tp/blob/v0.1.8/cmd/kl2tpd/kl2tpd.go" target="_blank" rel="noopener">kl2tpd.go</a>,
+<code>HandleEvent</code> and <code>instantiatePPPPseudowire</code>).</li>
+</ol>
 <p>The five-second HELLO inputs, retry
 settings and all scale assertions remain required. The builder checks the
-original and patched source hashes, applies the diff with zero fuzz, and
-builds from that source. The runtime image retains the diff and pinned
-module-download identity under <code>/usr/local/share/ze/</code>.
-<a href="https://github.com/katalix/go-l2tp/blob/v0.1.8/l2tp/transport.go#L628-L651" target="_blank" rel="noopener">Pinned peer source</a>.</p>
+original and patched source hashes, applies each diff with zero fuzz, and
+builds from that source. The runtime image retains both diffs and the pinned
+module-download identity under <code>/usr/local/share/ze/</code>.</p>
 <p>The independent control decoder requires the omitted Receive Window Size AVP
 in each SCCRQ. Three genuine cumulative ACK advances warm the window before
 the relay holds Nr alone. The assertion requires five distinct
@@ -521,14 +532,14 @@ RADIUS Access-Request, and a ping across the live PPP session.</p>
 option at the default 1500, but emits an explicit 1493. <code>lcp_nakci</code> accepts
 Ze's suggestion of 1492. This input makes the promised Nak observable.
 The client's receive MRU and Ze's receive MRU remain distinct facts. In particular,
-<code>show l2tp session id &lt;id&gt;</code> reports the <strong>peer receive MRU</strong>, which is
+<code>show l2tp session | limit id &lt;id&gt;</code> reports the <strong>peer receive MRU</strong>, which is
 separate from the local transmit cap and configured local receive request.
 The checker reaches the running daemon through the token-guarded REST
 command dispatcher and requires:</p>
 <ul>
 <li><code>show l2tp config</code>: <code>mru</code> 1492 and <code>authentication-allow</code> <code>[chap-md5]</code>.</li>
 <li><code>show l2tp sessions</code>: exactly one live session with a nonzero ID.</li>
-<li><code>show l2tp session id &lt;id&gt;</code>: the same session, username <code>alice</code>, assigned
+<li><code>show l2tp session | limit id &lt;id&gt;</code>: the same session, username <code>alice</code>, assigned
 address <code>10.100.0.2</code>, actual negotiated <code>mru</code> 1492 and <code>auth-method</code>
 <code>chap-md5</code>. Missing or unknown negotiation state fails the assertion.</li>
 </ul>
@@ -586,7 +597,7 @@ pppd's decoded trace, followed by CHAP success, an independent RADIUS
 credential request, and traffic through the session. It measures Ze's own
 <code>pppN</code> transmit MTU as 1400.</p>
 <p>The daemon's effective configuration must still report 1492. Both
-<code>show l2tp sessions</code> and the selected <code>show l2tp session id &lt;id&gt;</code> must report
+<code>show l2tp sessions</code> and the selected <code>show l2tp session | limit id &lt;id&gt;</code> must report
 the negotiated peer receive MRU of 1400 and <code>chap-md5</code>. Returning the
 configured 1492 in either session view fails this proof, even when traffic
 succeeds. The different values make a configuration copy distinguishable
@@ -772,7 +783,7 @@ specific to this protocol.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

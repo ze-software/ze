@@ -28,7 +28,13 @@ An OS env var is never overwritten by a config value.
 | `ze.bgp.announce.delay` | Duration to block between reactor Ready and first UPDATE |
 | `exabgp.api.ack` | ExaBGP bridge: emit `done`/`error` ack lines on plugin stdin |
 | `ze.web.certificate` | PKI store entry the web HTTPS listener serves. Empty means self-signed |
+| `ze.gnmi.auth-mode` | gNMI authentication mode: `user` (default), `secret`, or `none` |
+| `ze.gnmi.secret` | gNMI shared secret when `auth-mode` is `secret` (replaces `ze.gnmi.token`, no alias) |
+| `ze.looking-glass.auth-mode` | Looking glass authentication mode: `open`, `secret`, or `user` (required when enabled) |
+| `ze.looking-glass.secret` | Looking glass shared secret when `auth-mode` is `secret` (replaces `ze.looking-glass.token`, no alias) |
 | `ze.looking-glass.certificate` | PKI store entry the looking glass serves. Empty means self-signed |
+| `ze.mcp.auth-mode` | MCP authentication mode: `none`, `secret`, `secret-list`, or `oauth` |
+| `ze.mcp.secret` | MCP shared secret for `auth-mode=secret` (replaces `ze.mcp.token`, no alias) |
 
 ## Config Block Syntax
 

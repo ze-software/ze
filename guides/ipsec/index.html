@@ -134,7 +134,7 @@ routing into one SSH candidate on a running router. A hidden Ze responder
 protects the other host. Kernel SPIs and increasing <code>packets-in</code> after a
 protected-host ping distinguish installed forwarding from negotiated state.</p>
 <p>The failure changes only ESP to a cipher the responder does not offer.
-<code>show vpn ipsec peer name responder</code> can still report established IKE with no
+<code>show vpn ipsec peer | limit name responder</code> can still report established IKE with no
 Child SA. <code>show log recent level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml</code>
 shows the latest refusal with <code>notify: NO_PROPOSAL_CHOSEN</code> and <code>peer: responder</code>
 in the same entry's structured attributes, without unrelated warnings scrolling
@@ -2665,7 +2665,7 @@ warning naming the interface and the reason. That warning's fix is a step on the
 peer, so its message carries it (on strongSwan, set <code>encap = yes</code> in the
 connection and run <code>swanctl --load-conns</code>), or routing the traffic over an
 interface of a type the fast path serves. Its fix line is the command that shows
-the interface, <code>ze show interface name &lt;interface&gt; detail</code>, or <code>ze show interface</code>
+the interface, <code>ze cli -c "show interface | limit name &lt;interface&gt; | extensive"</code>, or <code>ze show interface</code>
 when the interface's name cannot be typed as one command word. A fast path
 whose state Ze could not read is the same warning, with the command that lists
 the warnings naming the cause.</p>
@@ -2830,7 +2830,7 @@ state changes, so neither an nft rule nor the configuration editor changes it
 for long. The warning names the plugin and what decides its rules, and the fix
 is the command that shows that state: <code>show bgp rib best | family ipv4/flow</code>
 for the flowspec-firewall plugin's <code>ze_flowspec</code>, or
-<code>show firewall ruleset ipsec_source_guard</code> for the IKE engine's tunnel-source
+<code>show firewall ruleset | limit name ipsec_source_guard</code> for the IKE engine's tunnel-source
 guard. The rule changes only with that state.</p>
 </li>
 <li>
@@ -3440,7 +3440,7 @@ the truth is that nobody asked the kernel.</p>
 <p>Drift compares expected SA identities: SPI, destination, protocol, and XFRM
 interface ID. Extra kernel SAs are permitted during rekey. RFC 7296 Section 2.8
 permits the old and new Child SAs to coexist until cleanup.</p>
-<p><code>show vpn ipsec sa</code> and <code>show vpn ipsec peer name &lt;name&gt;</code> carry the kernel counters in each
+<p><code>show vpn ipsec sa</code> and <code>show vpn ipsec peer | limit name &lt;name&gt;</code> carry the kernel counters in each
 child SA object: <code>bytes-in</code>, <code>packets-in</code>, <code>bytes-out</code>, and <code>packets-out</code>. They come from
 the kernel because the IKE engine never sees ESP payload. A failed or changing
 observation sets <code>counters-known: false</code> and all counters to null. A stable SAD
@@ -3481,7 +3481,7 @@ and carries no traffic.</p>
 <td>Active IKE and Child SAs, including algorithms, kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role</td>
 </tr>
 <tr>
-<td><code>show vpn ipsec peer name &lt;name&gt;</code></td>
+<td><code>show vpn ipsec peer | limit name &lt;name&gt;</code></td>
 <td>Detail for one configured peer</td>
 </tr>
 <tr>
@@ -3534,7 +3534,7 @@ object whose value is an array:</p>
 <td><code>[]</code> when there is no drift; drift is a command error</td>
 </tr>
 <tr>
-<td><code>show vpn ipsec peer name &lt;name&gt;</code></td>
+<td><code>show vpn ipsec peer | limit name &lt;name&gt;</code></td>
 <td>Object with <code>peer-name</code> and the <code>ike-sas</code> array</td>
 </tr>
 <tr>
@@ -3776,7 +3776,7 @@ request reached (RFC 7296 Section 2.11; tracked by
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

@@ -575,7 +575,7 @@ option=<type>:key=value[:key=value...]
 | `skip-os` | `value=<os>[,<os>]` | Skip test on listed GOOS values (e.g., `darwin`, `linux`) |
 | `needs-arch` | `value=<goarch>[,<goarch>]` | Run only on a host whose CPU arch (`GOARCH`) is in the list. On any other host the test is SKIPPED, and the SKIP line names both arches: `SKIP ... -- needs-arch=arm64, host GOARCH=amd64: ...`. A test that builds or boots for a target arch carries it (owner decision 2026-10-13: a target arch is tested only on a CPU of that arch), because Ze builds every kernel on a host of its own arch, with no CPU emulation. Each token must be an arch the kernel builder supports (`kernelbuilder.SupportedArches`, today `amd64` and `arm64`): an empty token, a typo such as `amd46`, a kernel spelling such as `x86_64` or `aarch64`, a missing `value=` or any other key is a parse error on every host. A fixture whose arch is incidental to what it asserts asks for the host's arch instead (`hostKernelArch`, `internal/test/fixture/install_fixture.go`), so it runs everywhere. The `test/parse` suite has its own parser and does not take `needs-arch`. |
 | `needs-linux` | `[caps=<tok>[,<tok>]][:lacks-caps=<tok>[,<tok>]]` | Linux-only test. It skips on non-Linux hosts and runs in the QEMU guest through `./le test qemu all`; the skip reason ends with the host command that runs that one test there, `./le test qemu ci test <path>`. `caps=` declares required capabilities such as `net-admin`, `net-raw`, `net-bind`, `bpf`, `sys-time` and `sys-admin`; an unavailable capability produces a visible skip. `lacks-caps=` takes the same tokens for capabilities the daemon must NOT hold, and skips when ze would hold one (see "Capabilities the daemon must not hold"). An unknown token, an unknown key, an empty `caps=` or `lacks-caps=`, or a token in both lists is refused on every host. |
-| `needs-build-tag` | `value=<feature-tag>:state=present\|absent` | Run when the selected DUT has the declared feature state. Repeat for a conjunction over distinct tags. Names come from this CI checkout's `feature-gates.txt`. A known mismatch reports SKIP; unreadable, missing, empty, duplicate or malformed Go build-tag metadata reports FAIL. |
+| `needs-build-tag` | `value=<feature-tag>:state=present\|absent` | Run when the selected DUT has the declared feature state. Repeat for a conjunction over distinct tags. Names come from this CI checkout's `feature-gates.txt` or `developmentBuildTags` (`ze_fleet_ui`, `ze_fleet_ui_sample`). A known mismatch reports SKIP; unreadable, missing, empty, duplicate or malformed Go build-tag metadata reports FAIL. |
 | `needs-path` | `value=<repo-rel-path>[:hint=<cmd>]` | Declares an optional heavyweight artifact. The runner resolves the path against the repository root and prints the native `hint` when the artifact is absent. A malformed or escaping path is a parse error. |
 | `netns-link` | `name=<if>[:address=<cidr>]` | Provisions a dummy interface inside the per-test namespace. The test skips outside the `./le test qemu netns` path because the named link must never be created on the host. |
 | `exclusive` | `group=<name>` | Never run concurrently with another test carrying the same group name. Tests outside the group are unaffected and keep running alongside, so this costs far less wall-clock than dropping a whole suite to `-p 1`. Use it when tests contend for a kernel-global observation surface that unique names or addresses cannot partition: the ddos tests (`group=ddos-flood`) all flood the same loopback interface, and each daemon's detector picks its victim by top-destination-bytes over that interface's counters, so a sibling's concurrent flood is indistinguishable from the test's own. Applies on every platform and in every runner mode, because the contention is a property of the tests rather than of the host. |
@@ -591,9 +591,10 @@ option=<type>:key=value[:key=value...]
 `needs-build-tag` is supported by the generic `.ci` and parse runners, and by
 the web runner for `.wb` cases (`ParseDUTOption`, admitted through
 `DUTAdmission` against the ze the web suite built). Besides the manifest's
-tags it accepts the development tags no shipped build sets
-(`developmentBuildTags`, today `ze_fleet_ui_sample`), which a run adds with
-`env ze.tags=<tag>`; a missing tag's skip reason names that command. It reads
+tags it accepts the opt-in and review tags no default shipped `ze` build sets
+(`developmentBuildTags`, today `ze_fleet_ui` and `ze_fleet_ui_sample`), which a
+run adds with `env ze.tags=<tags>`; a missing tag's skip reason names that
+command. It reads
 the final selected DUT's embedded Go `-tags` setting once per run, only when a
 selected case with valid declarations has passed its existing host admission.
 Declare each feature once; an unknown feature name, state, key or repeated
@@ -654,7 +655,12 @@ sets one variable in the environment of the daemon under test, ze and
 `--dut exabgp` alike, appended after the runner's own variables so a case can
 override one: `api-version-env.ci` writes `option=env:exabgp.api.version=4` to
 hold every script to API 4 from its start. A line naming no key or no `=` is
-refused at discovery. A helper a configuration runs as `le ...`
+refused at discovery. Any `option=` directive outside the union of runner-owned
+keys (`file:`, `tcp_connections:`, `serial`, `env:`, `allowed:`, `allowed-error:`,
+`allowed-wire:`, `allowed-wire-window:`) and mock-BGP-owned directives (`asn:`,
+`bind:ipv6`, `frames:none`, `notification:send-notification`, `open:*`,
+`timeout:`, `update:send-default-route`) is also refused at discovery, naming
+the file, line, unknown option, and fix. A helper a configuration runs as `le ...`
 reaches the le that runs the suite: that le's directory is first on the daemon's
 PATH, then the ze under test's, and `ZE_LE_BUILD_NAME` is removed, so the named
 build of `./le --name <name>` accepts the call. Those populations are chosen
@@ -665,8 +671,8 @@ The shared draft boundary also excludes `test/draft` before discovery; a
 malformed unpromoted fixture must not redden repository gates.
 <!-- source: internal/test/runner/peer_asn_corpus_test.go -- peerASCorpus, TestPeerASCorpusRejectsNativeParseFailures, TestPeerASCorpusUsesExecutionParsers -->
 <!-- source: internal/test/runner/decoding_ci.go -- DecodingTests.parseCIFile -->
-<!-- source: internal/test/cli/cmd_exabgp.go -- parseExaBGPCI, exaBGPClientEnv -->
-<!-- test: internal/test/cli/cmd_exabgp_test.go -- TestParseExaBGPCIEnvOption -->
+<!-- source: internal/test/cli/cmd_exabgp.go -- parseExaBGPCI, isKnownExaBGPMockOption, exaBGPClientEnv -->
+<!-- test: internal/test/cli/cmd_exabgp_test.go -- TestParseExaBGPCIEnvOption, TestParseExaBGPCIRefusesUnknownOption -->
 
 #### Observer completion barriers
 
@@ -1622,6 +1628,17 @@ an exabgp-compat config is left alone for the same reason.
 <!-- source: internal/test/runner/loopback_bsd.go -- SIOCAIFADDR on macOS and FreeBSD -->
 <!-- source: internal/le/setup/actions.go -- Answer -->
 
+Before starting the mock server or daemon for an exabgp-compat case,
+`runOneExaBGPTest` also runs `ensureExaBGPPythonModule` over the helper scripts
+referenced by the case's `option=file:` configs. When any helper script imports
+Python's `exabgp` package (such as `api-healthcheck-module.run`, distinct from
+local helper modules like `exabgp_api`), the runner probes `python3 -c "import
+exabgp"` up front and refuses the case immediately with the
+`./le test functional exabgp` / `uv run` fix rather than letting the script
+crash repeatedly until the session times out.
+<!-- source: internal/test/cli/cmd_exabgp.go -- runOneExaBGPTest, ensureExaBGPPythonModule, exabgpScriptsRequiringPythonModule -->
+<!-- test: internal/test/cli/cmd_exabgp_test.go -- TestEnsureExaBGPPythonModule -->
+
 An exabgp-compat case runs TWO processes, ze and the mock BGP server, and its
 verdict names which one ended the case:
 
@@ -1645,6 +1662,11 @@ created and canceled is in
 `docs/architecture/testing/runner-architecture.md`, "How a suite's child
 processes end".
 <!-- source: internal/test/cli/cmd_exabgp.go -- runOneExaBGPTest, the two defers -->
+
+The Ze client uses its private migrated configuration directory as its working
+directory, including when started with `--client`. Migration resolves relative
+script paths against the directory of the original ExaBGP configuration.
+<!-- source: internal/test/cli/cmd_exabgp.go -- startExaBGPClient, runExaBGPClientForeground, absoluteBridgeRun -->
 
 ## Expectations
 
@@ -1674,9 +1696,17 @@ the received message, and one message may consume several consecutive needles,
 each matched at an advancing offset (so order inside a packed message is
 enforced too). Use `ordered=` instead of per-message `contains=` when the
 sender may legally pack several NLRIs into one UPDATE (the forward rail's
-bucket merge): per-message framing is not a property ze owes, but delivery
-order is. A message whose content matches only a non-front needle consumes
-nothing and is reported as a mismatch.
+bucket merge): on the forward rail per-message framing is not a property ze
+owes, but delivery order is. A message whose content matches only a non-front
+needle consumes nothing and is reported as a mismatch.
+
+That delivery order belongs to the forward rail. The RIB's selected output
+owes no order between UPDATEs for different prefixes to one destination
+(`docs/architecture/plugin/rib-storage-design.md`, "Design decisions"). A test
+of that output puts different prefixes the RIB can hold pending together for
+one destination in one `seq` group, never in `ordered=` needles or consecutive
+groups. Prefixes produced by steps a barrier separates (a receipt the test
+waits for before its next step) keep their own groups.
 <!-- source: internal/test/peer/checker.go -- parseExpectRule, consumeMatches, consumeOrdered -->
 
 A received message that meets no expectation fails the test with `message
@@ -1694,7 +1724,10 @@ MP_REACH_NLRI's NLRI field. `withdrawn=` matches only in Withdrawn Routes or an
 MP_UNREACH_NLRI's NLRI field. Neither searches path attributes or next hops.
 Several scoped checks in one `seq` may match one packed UPDATE or separate
 UPDATEs; they never consume checks from the next sequence. Keep a fence in its
-own later sequence when ordering is the subject.
+own later sequence when ordering is the subject and the path owes that order.
+On the RIB's selected output, a fence of a different prefix that the RIB can
+hold pending with the routes it follows shares their group, because that
+output owes no order between those prefixes.
 
 Add `attribute=<decimal-type-code>,<hex-value-bytes>` to a scoped expectation to
 require both the NLRI and a value in the named path attribute in the same

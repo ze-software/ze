@@ -57,7 +57,7 @@ Copy the snapshot key returned by `show config history` before running `cat`:
 ```console
 ze cli -c "show config history"
 ze cli -c "show config diff"
-ze cli -c "show config cat <snapshot-key>"
+ze cli -c "show config cat | limit id <snapshot-key>"
 ze cli -c "request config archive"
 ```
 

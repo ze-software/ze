@@ -174,8 +174,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 |---|---|---|---|
 | negative | [`TestRFC8212Section3AbsentImportRejectsOnEBGP`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8212_default_reject_test.go#L156) | unit/verify | mutant, verified |
 | negative | [`checkRFC8212DefaultRejectFRR`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc8212_default_reject.go#L77) | interop/nightly | mutant, verified |
-| negative | [`rfc8212-ebgp-no-import-policy.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc8212-ebgp-no-import-policy.ci#L33) | functional/verify | mutant, verified |
-| positive | [`rfc8212-ebgp-no-import-policy.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc8212-ebgp-no-import-policy.ci#L36) | functional/verify | mutant, verified |
+| negative | [`rfc8212-ebgp-no-import-policy.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc8212-ebgp-no-import-policy.ci#L33) | functional/verify | revert, verified |
+| positive | [`rfc8212-ebgp-no-import-policy.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc8212-ebgp-no-import-policy.ci#L36) | functional/verify | revert, verified |
 
 ### [`RFC8212-3-2`](#rfc8212-3-2)
 
@@ -186,8 +186,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8212Section3AbsentExportRejectsOnEBGP`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8212_default_reject_test.go#L209) | unit/verify | mutant, verified |
-| negative | [`rfc8212-ebgp-no-export-policy.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc8212-ebgp-no-export-policy.ci#L35) | functional/verify | mutant, verified |
-| positive | [`rfc8212-ebgp-no-export-policy.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc8212-ebgp-no-export-policy.ci#L39) | functional/verify | mutant, verified |
+| negative | [`rfc8212-ebgp-no-export-policy.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc8212-ebgp-no-export-policy.ci#L35) | functional/verify | revert, verified |
+| positive | [`rfc8212-ebgp-no-export-policy.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc8212-ebgp-no-export-policy.ci#L39) | functional/verify | revert, verified |
 | positive | [`rfc8212-explicit-policy-reload.ci`](https://github.com/ze-software/ze/blob/main/test/reload/rfc8212-explicit-policy-reload.ci#L30) | functional/verify | mutant, verified |
 
 ## Requirement list review

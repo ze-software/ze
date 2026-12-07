@@ -134,6 +134,7 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_attr_pool_intern_total` | GaugeVec | pool | bgp-rib |
 | `ze_attr_pool_dedup_hits_total` | GaugeVec | pool | bgp-rib |
 | `ze_attr_pool_slots_used` | GaugeVec | pool | bgp-rib |
+| `ze_peer_fsm_state` | GaugeVec | peer | bgp reactor: RFC 4273 `bgpPeerState` (1=idle, 2=connect, 3=active, 4=opensent, 5=openconfirm, 6=established), labeled by remote host and port <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, bindPeerFSMStateGauge --> |
 | `ze_bgp_paths_limit_refused_total` | CounterVec | peer, family | bgp reactor (receive ceiling): one per received path refused over Ze's advertised PATHS-LIMIT |
 | `ze_bgp_paths_limit_election_failed_total` | CounterVec | peer, family | bgp reactor (send admission): one per contested prefix whose paths no RIB could rank under the peer's PATHS-LIMIT, so arrival order stood |
 | `ze_bgp_attr_mod_remove_buffer_refused_total` | CounterVec | attribute | bgp reactor (filterapi) |
@@ -546,7 +547,7 @@ for these counters. The command process must not publish a second copy of
 daemon-owned observations.
 <!-- source: internal/plugins/crashes/register.go -- init -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/register.go -- init -->
-<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- setMetricsRegistry, recordReject -->
+<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- setMetricsRegistry, rejectCounter -->
 
 
 ### A plugin run in its own process
@@ -713,7 +714,7 @@ series count with the session count.
 
 <!-- source: internal/component/bgp/plugins/role/metrics.go -- recordDrop -->
 <!-- source: internal/component/bgp/plugins/role/otc.go -- decideOTCIngress, OTCEgressFilter -->
-<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- recordReject -->
+<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- rejectCounter -->
 
 A filter that rewrites a received route is the same case again: the route is
 the only trace of the rewrite. `bgp-filter-community` counts the values its

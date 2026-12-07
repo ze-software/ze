@@ -429,7 +429,7 @@ A few consequences of this mechanism are worth knowing:
 | Command | Shows |
 |---------|-------|
 | `show vrrp` | Every group: state, priority, vrid, virtual addresses. |
-| `show vrrp interface name eth0` | Only the groups on one interface. |
+| `show vrrp interface \| limit name eth0` | Only the groups on one interface. |
 | `show vrrp statistics` | Per-group counters, including rejected packets and why. |
 | `clear vrrp statistics all` | Resets every group's counters. `clear vrrp statistics` alone is refused. |
 
@@ -551,6 +551,7 @@ filters link-local multicast will break the election.
 | Code | Meaning |
 |------|---------|
 | `doctor-vrrp-config-invalid` | A cross-leaf rule was broken (for example `accept-mode` with `version 2`, or `track` on the address-owner group). |
+| `doctor-vrrp-checksum-mismatch` | An IPv4 VRRPv3 group discarded advertisements whose checksum verified under the opposite mode (`rfc5798-compatible` vs `rfc9568`), such as a keepalived or VyOS peer sending the RFC 5798 pseudo-header checksum while Ze defaults to RFC 9568. |
 | `doctor-vrrp-raw-socket` | The raw socket VRRP needs cannot be opened, usually missing `CAP_NET_RAW`. On a host that is not Linux the transport cannot run at all, and the message names the host's OS. |
 
 A VPP-backed tree carrying a VRRP group is reported under `doctor-dataplane-mismatch` by the config component's data-plane check. Run `ze show diagnostic <code>` for the remediation.

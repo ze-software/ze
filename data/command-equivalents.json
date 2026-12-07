@@ -150,7 +150,7 @@
       "category": "BGP",
       "intent": "BGP peer list",
       "ze": [
-        "show bgp peer list"
+        "show bgp peer"
       ],
       "vendors": {
         "junos-mx": [],
@@ -164,28 +164,30 @@
       "category": "BGP",
       "intent": "Detailed BGP peer state",
       "ze": [
-        "show bgp peer detail"
+        "show bgp peer"
       ],
       "vendors": {
         "junos-mx": [],
         "cisco-ios-xr": [],
         "nokia-sros": [],
         "vyos": []
-      }
+      },
+      "notes": "Use | extensive (and | limit peer <selector>) for detailed peer state."
     },
     {
       "id": "bgp-peer-capabilities",
       "category": "BGP",
       "intent": "Negotiated BGP capabilities for a peer",
       "ze": [
-        "show bgp peer capabilities"
+        "show bgp peer"
       ],
       "vendors": {
         "junos-mx": [],
         "cisco-ios-xr": [],
         "nokia-sros": [],
         "vyos": []
-      }
+      },
+      "notes": "Use | capabilities (and | limit peer <selector>) for negotiated BGP capabilities."
     },
     {
       "id": "bgp-rib-in",
@@ -585,7 +587,7 @@
       "category": "Interfaces",
       "intent": "Detailed interface state",
       "ze": [
-        "show interface name detail"
+        "show interface"
       ],
       "vendors": {
         "junos-mx": [],
@@ -601,14 +603,15 @@
             ]
           }
         ]
-      }
+      },
+      "notes": "Use | extensive (and | limit name <name>) for detailed interface state."
     },
     {
       "id": "interface-counters",
       "category": "Interfaces",
       "intent": "Interface counters and error counters",
       "ze": [
-        "show interface name counters",
+        "show interface counters",
         "show interface errors"
       ],
       "vendors": {
@@ -1027,7 +1030,7 @@
       "ze": [
         "show metrics list",
         "show metrics values",
-        "show metrics name"
+        "show metrics"
       ],
       "vendors": {
         "junos-mx": [],
@@ -1248,7 +1251,7 @@
       "intent": "Certificate inventory",
       "ze": [
         "show pki certificates",
-        "show pki certificate name"
+        "show pki certificate"
       ],
       "vendors": {
         "junos-mx": [],

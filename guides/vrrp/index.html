@@ -541,7 +541,7 @@ has no such race (Neighbor Solicitation is not a broadcast).</li>
 <td>Every group: state, priority, vrid, virtual addresses.</td>
 </tr>
 <tr>
-<td><code>show vrrp interface name eth0</code></td>
+<td><code>show vrrp interface | limit name eth0</code></td>
 <td>Only the groups on one interface.</td>
 </tr>
 <tr>
@@ -709,6 +709,10 @@ filters link-local multicast will break the election.</p>
 <td>A cross-leaf rule was broken (for example <code>accept-mode</code> with <code>version 2</code>, or <code>track</code> on the address-owner group).</td>
 </tr>
 <tr>
+<td><code>doctor-vrrp-checksum-mismatch</code></td>
+<td>An IPv4 VRRPv3 group discarded advertisements whose checksum verified under the opposite mode (<code>rfc5798-compatible</code> vs <code>rfc9568</code>), such as a keepalived or VyOS peer sending the RFC 5798 pseudo-header checksum while Ze defaults to RFC 9568.</td>
+</tr>
+<tr>
 <td><code>doctor-vrrp-raw-socket</code></td>
 <td>The raw socket VRRP needs cannot be opened, usually missing <code>CAP_NET_RAW</code>. On a host that is not Linux the transport cannot run at all, and the message names the host's OS.</td>
 </tr>
@@ -767,7 +771,7 @@ filters link-local multicast will break the election.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

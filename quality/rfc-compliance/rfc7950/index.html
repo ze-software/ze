@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>4</strong><b>of 91 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>50</strong><b>of 91 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>40</strong><b>of 91 mandatory requirements reviewed</b><p>13 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>40</strong><b>of 91 mandatory requirements reviewed</b><p>13 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -2394,7 +2394,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7950-8.3.3-2"><code>RFC7950-8.3.3-2</code></a></h3>
 <p>If the datastore is &#34;running&#34; or &#34;startup&#34;, these constraints MUST be enforced at the end of the &lt;edit-config&gt; or &lt;copy-config&gt; operation. (§8.3.3)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. RFC 7950 Section 8.3.3 requires enforcing all validation constraints at the end of a running or startup datastore edit or copy. LoadConfig runs the refusal walk, validateStagedTree invokes injected pre-commit validation, and sectionErrors invokes ValidateCustomSections on a pruned clone. Its compiled-schema helper still checks registered validation, mandatory leaves and whole-tree references. It does not add validation of when, unique or choice exclusivity. The shipped interface schema declares unique mac/address, which the schema converter carries but this walk does not enforce. The end-of-operation gap still stands under spec-config-yang-when-unique-choice.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Independent re-judgment against RFC 7950 Section 8.3.3 (&#34;If the datastore is &#34;running&#34; or &#34;startup&#34;, these constraints MUST be enforced at the end of the &lt;edit-config&gt; or &lt;copy-config&gt; operation.&#34;). Re-read standards/rfc/full/rfc7950.txt Section 8.3.3, internal/component/cli/validator.go::sectionErrors, and internal/component/config/validate_sections.go::ValidateCustomSections and validateCustomSectionsSchema. Recent diffs in validator.go and validate_sections.go cover pruned activeConfig/candidateKeys addressing, coded GNMI/LG errors, and secret redaction only. None of LoadConfig, validateStagedTree, sectionErrors, or ValidateCustomSections evaluates YANG when, unique, or choice exclusivity constraints, while shipped modules declare unique. The gap under plan/release/fixes/spec-config-yang-when-unique-choice.md stands. All five guard keys retained. Verdict unchanged: unimplemented.</p>
 <p>No test carries RFC7950-8.3.3-2, so there is no linked test.</p>
 <h3><a href="#rfc7950-9.1-1"><code>RFC7950-9.1-1</code></a></h3>
 <p>Implementations MUST support all lexical representations specified in this document. (§9.1)</p>
@@ -2846,7 +2846,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC7950-11-2, so there is no linked test.</p>
 <h3><a href="#rfc7950-11-3"><code>RFC7950-11-3</code></a></h3>
 <p>In statements that have any data definition statements as substatements, those data definition substatements MUST NOT be reordered. (§11)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), stale-unit: internal/le/yang/glue/compiled.go::compileFiles, internal/le/yang/glue/compiled_manifest.go::CheckDaemonYANGInputs moved. The rule governs ordering across revisions of published YANG modules. The built-in generator compiles one current source snapshot. It preserves that snapshot&#39;s declaration order and does not compare it to previous revisions, so a reordered revision can still build. The authoring-checks spec continues to carry the gap.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Independent re-judgment against RFC 7950 Section 11 (&#34;In statements that have any data definition statements as substatements, those data definition substatements MUST NOT be reordered.&#34;). Re-read standards/rfc/full/rfc7950.txt Section 11 and recent diffs in internal/le/yang/glue/compiled.go::compileFiles and compiled_manifest.go::CheckDaemonYANGInputs. Recent changes pass participantTargets to CompileWithBusParticipants and validate checkoutGeneratorManifestFormat; neither compares data definition statement ordering against prior published revisions. The gap under plan/post-release/engineering/spec-config-yang-authoring-checks.md stands. Both guard keys retained. Verdict unchanged: unimplemented.</p>
 <p>No test carries RFC7950-11-3, so there is no linked test.</p>
 <h3><a href="#rfc7950-7.2.2-1"><code>RFC7950-7.2.2-1</code></a></h3>
 <p>A submodule MUST only be included by either the module to which it belongs or another submodule that belongs to that module. (§7.2.2)</p>
@@ -5161,7 +5161,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

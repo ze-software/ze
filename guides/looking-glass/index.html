@@ -47,7 +47,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Guide</span>
     <h1 id="looking-glass">Looking Glass</h1>
-    <p>Ze includes a built-in looking glass that provides public, read-only access to BGP session state and route information. It runs as a separate HTTP server from the authenticated web UI.</p>
+    <p>Ze includes a built-in looking glass that provides read-only access to BGP session state and route information in <code>open</code> (public), <code>secret</code> (shared secret), or <code>user</code> (per-user AAA with RBAC) mode. It runs as a separate HTTP server from the authenticated web UI.</p>
 </div>
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
@@ -55,7 +55,7 @@
 <ol>
 <li><a href="#http-and-https">HTTP and HTTPS</a></li>
 <li><a href="#serve-your-own-certificate">Serve your own certificate</a></li>
-<li><a href="#optional-bearer-token">Optional bearer token</a></li>
+<li><a href="#authentication-modes">Authentication modes</a></li>
 </ol></li>
 <li><a href="#web-ui">Web UI</a>
 <ol>
@@ -72,10 +72,11 @@
 <li><a href="#security">Security</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="configuration">Configuration</h2>
-<p>Add the <code>looking-glass</code> block under <code>environment</code> in your Ze config:</p>
+<p>Add the <code>looking-glass</code> block under <code>environment</code> in your Ze config and declare an explicit <code>auth-mode</code> (<code>open</code>, <code>secret</code>, or <code>user</code> — there is no default when enabled):</p>
 <pre><code>environment {
     looking-glass {
         enabled true
+        auth-mode open
         server main {
             ip 0.0.0.0
             port 8443
@@ -104,6 +105,11 @@
 <td>Enable the looking glass server.</td>
 </tr>
 <tr>
+<td><code>auth-mode</code></td>
+<td><em>(required when enabled)</em></td>
+<td>Authentication mode: <code>open</code> (public read-only), <code>secret</code> (<code>Authorization: Bearer &lt;secret&gt;</code>), or <code>user</code> (AAA login form + <code>ze-lg-session</code> cookie or HTTP Basic Auth). No default; omitting it is refused by <code>ze config validate</code>/reload (<code>config-lg-invalid</code>) and leaves the looking glass unstarted at <code>ze start</code> (<code>doctor-service-not-started</code>).</td>
+</tr>
+<tr>
 <td><code>server &lt;name&gt; { ip }</code></td>
 <td><code>0.0.0.0</code></td>
 <td>Listen address. Set to <code>127.0.0.1</code> to restrict to local access.</td>
@@ -116,7 +122,7 @@
 <tr>
 <td><code>server &lt;name&gt; { tls }</code></td>
 <td><code>true</code></td>
-<td>This endpoint serves HTTPS. Set <code>false</code> to serve plain HTTP on it. See <a href="#http-and-https">HTTP and HTTPS</a>.</td>
+<td>This endpoint serves HTTPS. Set <code>false</code> to serve plain HTTP where permitted (<code>open</code> mode, or loopback endpoints in <code>secret</code>/<code>user</code> mode). Non-loopback endpoints in <code>secret</code> or <code>user</code> mode require TLS. See <a href="#http-and-https">HTTP and HTTPS</a>.</td>
 </tr>
 <tr>
 <td><code>certificate</code></td>
@@ -124,9 +130,9 @@
 <td>Name of a <code>pki { certificate &lt;name&gt; }</code> entry to serve on every HTTPS endpoint. Empty selects a self-signed certificate in the live store.</td>
 </tr>
 <tr>
-<td><code>token</code></td>
+<td><code>secret</code></td>
 <td>(empty)</td>
-<td>Bearer token. When set, every <code>Authorization: Bearer &lt;token&gt;</code>. Empty leaves the looking glass open. <span class="ev-src"><span class="ev-ref"><code>/api/</code></span><span class="ev-ref"><code>/lg/</code></span></span></td>
+<td>Shared secret checked on every <code>auth-mode</code> is <code>secret</code>. Must be non-empty in <code>secret</code> mode and unset in <code>open</code> or <code>user</code> mode. <span class="ev-src"><span class="ev-ref"><code>/api/</code></span><span class="ev-ref"><code>/lg/</code></span><span class="ev-ref"><code>/.well-known/looking-glass/</code></span></span></td>
 </tr>
 <tr>
 <td><code>next-hop-range &lt;prefix&gt; { name }</code></td>
@@ -135,14 +141,13 @@
 </tr>
 </tbody>
 </table>
-<p>Environment variable overrides: <code>ze.looking-glass.listen=ip:port</code>, <code>ze.looking-glass.enabled=true</code>, <code>ze.looking-glass.token=&lt;token&gt;</code>, <code>ze.looking-glass.certificate=&lt;name&gt;</code>. No environment variable chooses HTTP or HTTPS: write <code>tls</code> in the <code>server</code> entry.</p>
+<p>Environment variable overrides: <code>ze.looking-glass.listen=ip:port</code>, <code>ze.looking-glass.enabled=true</code>, <code>ze.looking-glass.auth-mode=open|secret|user</code>, <code>ze.looking-glass.secret=&lt;secret&gt;</code>, <code>ze.looking-glass.certificate=&lt;name&gt;</code>. No environment variable chooses HTTP or HTTPS: write <code>tls</code> in the <code>server</code> entry.</p>
 <h3 id="http-and-https">HTTP and HTTPS</h3>
-<p>What a looking glass publishes is public, so you choose for each endpoint
-whether it serves HTTPS or plain HTTP, and one looking glass serves both at the
-same time:</p>
+<p>In <code>auth-mode open</code>, you can choose for each endpoint whether it serves HTTPS or plain HTTP, and one looking glass serves both at the same time:</p>
 <pre><code>environment {
     looking-glass {
         enabled true
+        auth-mode open
         server public {
             ip 0.0.0.0
             port 80
@@ -155,6 +160,7 @@ same time:</p>
     }
 }
 </code></pre>
+<p>In <code>auth-mode secret</code> or <code>auth-mode user</code>, every non-loopback endpoint <strong>requires TLS</strong>: both explicit <code>tls false</code> and storeless HTTP fallback are refused off loopback (<code>config-lg-invalid</code> on validate/reload; the unsafe endpoint stays down at <code>ze start</code> while loopback endpoints still serve). Loopback plaintext (<code>127.0.0.1</code>, <code>::1</code>) remains permitted in all modes.</p>
 <table>
 <thead>
 <tr>
@@ -169,15 +175,15 @@ same time:</p>
 </tr>
 <tr>
 <td>Plain HTTP</td>
-<td>Write <code>tls false</code> in the entry, for port 80 or behind a proxy that terminates TLS. The other entries are not affected.</td>
+<td>Permitted on any address in <code>auth-mode open</code> (for port 80 or behind a reverse proxy that terminates TLS), and on loopback addresses (<code>127.0.0.1</code> /) in <code>secret</code> and <code>user</code> modes. Refused off loopback in <code>secret</code> and <code>user</code> modes. <span class="ev-src"><span class="ev-ref"><code>::1</code></span></span></td>
 </tr>
 <tr>
 <td class="cell-no">✕</td>
-<td>HTTPS needs a named <code>certificate</code> or the live store, where Ze keeps its self-signed certificate. With neither, an entry that left <code>tls</code> unset serves plain HTTP, and Ze prints a warning that names the entry: run <code>ze init</code> and restart for HTTPS, or write <code>tls false</code> to serve HTTP on purpose. An entry that says <code>tls true</code> cannot be served: Ze starts, leaves that entry down, and serves the other entries. The log names the entry at error level with the fix, under <code>doctor-lg-tls-unservable</code>. A reload of such a config is refused, with the same message, and the running entries keep what they serve. A <code>certificate</code> that cannot be presented is treated the same way: Ze starts, every entry that asks for TLS stays down, and the <code>tls false</code> entries serve. Ze never stops over the looking glass, so that you can still reach it and correct the configuration. <code>ze doctor</code> reports each case before you start, as <code>doctor-lg-plain-http</code>, <code>doctor-lg-tls-unservable</code> and <code>doctor-tls-reference</code>. An explicit-file start creates a live store.</td>
+<td>HTTPS needs a named <code>certificate</code> or the live store, where Ze keeps its self-signed certificate. With neither, in <code>auth-mode open</code> an entry that left <code>tls</code> unset serves plain HTTP with a warning (<code>doctor-lg-plain-http</code>); in <code>secret</code> or <code>user</code> mode off loopback, storeless HTTP fallback is refused (<code>config-lg-invalid</code>). An entry that says <code>tls true</code> cannot be served without a certificate or store: Ze starts, leaves that entry down (<code>doctor-lg-tls-unservable</code>), and serves permitted sibling entries. A reload of such a config is refused, and the running entries keep what they serve. A <code>certificate</code> that cannot be presented is treated the same way. <code>ze doctor</code> reports each case before you start (<code>doctor-lg-plain-http</code>, <code>doctor-lg-tls-unservable</code>, <code>doctor-tls-reference</code>, <code>config-lg-invalid</code>). An explicit-file start creates a live store.</td>
 </tr>
 <tr>
 <td>Reload</td>
-<td>Change <code>tls</code> on an entry, add an entry, or remove one, and reload. An endpoint that stays keeps its socket: open connections finish on the protocol they started with, and the next connection takes the new one. A reload serves what a restart with the same config serves.</td>
+<td>Change <code>tls</code> on an entry, add an entry, or remove one, and reload (while <code>auth-mode</code> and <code>secret</code> stay unchanged). An endpoint that stays keeps its socket: open connections finish on the protocol they started with, and the next connection takes the new one. Changing <code>auth-mode</code> or <code>secret</code> on a running looking glass is refused before anything is applied and requires a restart of <code>ze</code>.</td>
 </tr>
 <tr>
 <td><code>ze.looking-glass.listen</code></td>
@@ -185,7 +191,7 @@ same time:</p>
 </tr>
 <tr>
 <td>RFC 8522 API</td>
-<td>answers on HTTPS endpoints only. See <a href="#rfc-8522-looking-glass-command-set-api">RFC 8522</a>. <span class="ev-src"><span class="ev-ref"><code>/.well-known/looking-glass/</code></span></span></td>
+<td>serves on every configured HTTP and HTTPS listener in <code>open</code> mode and on loopback in <code>secret</code>/<code>user</code> mode; non-loopback <code>secret</code> and <code>user</code> endpoints require TLS. See <a href="#rfc-8522-looking-glass-command-set-api">RFC 8522</a>. <span class="ev-src"><span class="ev-ref"><code>/.well-known/looking-glass/</code></span></span></td>
 </tr>
 </tbody>
 </table>
@@ -197,6 +203,7 @@ and every intermediate the entry holds, on every endpoint that serves HTTPS:</p>
 <pre><code>environment {
     looking-glass {
         enabled     true
+        auth-mode   open
         certificate lan
     }
 }
@@ -251,15 +258,39 @@ and every intermediate the entry holds, on every endpoint that serves HTTPS:</p>
 </tr>
 </tbody>
 </table>
-<h3 id="optional-bearer-token">Optional bearer token</h3>
-<p>A looking glass is normally public and read-only, so <code>token</code> is off by default.
-Set it to require a bearer token on every route. Ze compares the token
-constant-time over SHA-256 digests. A request with no token, a wrong token, or
-an <code>Authorization</code> header that is not <code>Bearer &lt;token&gt;</code> gets <code>401</code>.</p>
+<h3 id="authentication-modes">Authentication modes</h3>
+<p>The looking glass requires an explicit <code>auth-mode</code> whenever it is enabled (<code>open</code>, <code>secret</code>, or <code>user</code>):</p>
+<ul>
+<li><strong><code>auth-mode open</code></strong>: Public read-only access with no authentication. Requests run under the shared <code>api</code> identity (<code>ReadOnly=true</code>) so authorization profiles do not break open mode.</li>
+<li><strong><code>auth-mode secret</code></strong>: Requires <code>Authorization: Bearer &lt;secret&gt;</code> matching <code>environment looking-glass secret</code> (<code>ze.looking-glass.secret</code>), compared in constant time over SHA-256 digests. Missing or invalid credentials return HTTP <code>401</code> with <code>WWW-Authenticate: Bearer realm="looking glass"</code> (JSON on <code>/api/looking-glass/*</code>, JSend on <code>/.well-known/looking-glass/*</code>).</li>
+<li><strong><code>auth-mode user</code></strong>: Authenticates named users against Ze's live AAA chain (local users, TACACS+, RADIUS) with <code>Service: "looking-glass"</code>, enforcing <code>system authorization login-service</code> sets:
+<ul>
+<li><strong>Browser login (<code>/lg/*</code>)</strong>: An unauthenticated request redirects (<code>303 See Other</code>, or <code>HX-Redirect</code> for HTMX requests) to <code>/lg/login?return_to=&lt;sanitized&gt;</code>. <code>GET /lg/login</code> renders the sign-in form; <code>POST /lg/login</code> validates credentials, issues an <code>HttpOnly</code>, <code>SameSite=Strict</code> <code>ze-lg-session</code> cookie (with <code>Secure</code> on HTTPS), and redirects back to <code>return_to</code>. Refused form logins redirect back to <code>/lg/login?failed=1</code> with one fixed notice (<code>Invalid username or password.</code>). <code>POST /lg/logout</code> invalidates the session and clears the cookie.</li>
+<li><strong>API &amp; Basic Auth (<code>/api/looking-glass/*</code>, <code>/.well-known/looking-glass/*</code>)</strong>: Accepts either a valid <code>ze-lg-session</code> cookie or per-request <code>Authorization: Basic &lt;base64(user:pass)&gt;</code> (which creates no cookie). Missing or refused credentials answer HTTP <code>401</code> with <code>WWW-Authenticate: Basic realm="looking glass"</code> and a JSON or JSend error body. HTTP Basic Auth is also accepted on <code>/lg/*</code> routes; refused Basic credentials return <code>401</code> with the Basic challenge.</li>
+<li><strong>Per-command RBAC</strong>: Every command the looking glass dispatches is checked against the authenticated caller's authorization profile. Denied commands return HTTP <code>403 Forbidden</code> across HTML pages, HTMX fragments, <code>/api/looking-glass/*</code> JSON, <code>/.well-known/looking-glass/*</code> JSend, and <code>/lg/events</code> SSE. One graceful exception: if <code>resolve cymru asn-name</code> is denied, the looking glass degrades cleanly to bare AS numbers without failing the page or graph.</li>
+<li><strong>SSE stream revocation (<code>/lg/events</code>)</strong>: Open <code>/lg/events</code> streams for local users are re-checked continuously against live local users (<code>UserGeneration</code>) and <code>login-service</code> sets. Removing a user, rotating its credentials/profiles, or excluding <code>looking-glass</code> from its <code>login-service</code> set (except for the exempt local recovery account) terminates the SSE stream promptly without delivering post-reload updates. Remote AAA streams are re-checked only against their <code>login-service</code> set.</li>
+</ul>
+</li>
+<li><strong>Refused-login rate limiting &amp; audit</strong>: In <code>secret</code> and <code>user</code> modes, refused logins record <code>auth-fail</code> audit entries under surface <code>looking-glass</code> (never logging passwords or secrets) and increment <code>ze_lg_login_refused_total{reason="credential"}</code>. After 10 failures per minute from one remote IP (<code>internal/core/authlimit</code>), subsequent attempts are rejected before calling AAA with HTTP <code>429 Too Many Requests</code>, <code>Retry-After</code>, and <code>Cache-Control: no-store</code>, incrementing <code>ze_lg_login_refused_total{reason="limit"}</code>.</li>
+<li><strong>Reload</strong>: Changing <code>auth-mode</code> or <code>secret</code> on a running looking glass is refused pre-apply and requires restarting <code>ze</code>. User, profile, and <code>login-service</code> edits take effect live on reload, and an unchanged <code>open</code>-mode looking glass can still migrate its listen addresses live.</li>
+</ul>
+<p>Example <code>auth-mode user</code> configuration:</p>
+<pre><code>environment {
+    looking-glass {
+        enabled true
+        auth-mode user
+        certificate lan
+        server main {
+            ip 0.0.0.0
+            port 8443
+        }
+    }
+}
+</code></pre>
 <p>When the <code>looking-glass</code> block is absent, no HTTP server is started and no resources are consumed.</p>
 <h2 id="web-ui">Web UI</h2>
 <p>The HTMX web UI is available at <code>https://&lt;host&gt;:&lt;port&gt;/lg/</code> (<code>http://</code> on an
-endpoint whose entry says <code>tls false</code>). No authentication is required unless you set <code>token</code>.</p>
+endpoint whose entry says <code>tls false</code>). Access depends on <code>auth-mode</code> (<code>open</code> requires no login; <code>secret</code> requires <code>Authorization: Bearer &lt;secret&gt;</code>; <code>user</code> redirects browsers to <code>/lg/login</code>).</p>
 <table>
 <thead>
 <tr>
@@ -347,6 +378,8 @@ exchange LAN or to a transit link. Name the ranges once in the config, and the
 looking glass shows the name beside each next hop inside them:</p>
 <pre><code>environment {
     looking-glass {
+        enabled true
+        auth-mode open
         next-hop-range 198.51.100.0/24 {
             name ams-ix-lan
         }
@@ -409,8 +442,8 @@ of the description cell and a <code>Group</code> entry in the header of
 <code>/lg/peer/{address}</code>. The birdwatcher API answers the same text in its
 <code>description</code> field.</p>
 <p>A peer's description and the names of your next-hop ranges are public where
-the looking glass is public. Write nothing in them that a visitor must not
-read, or set <code>token</code>.</p>
+the looking glass runs in <code>auth-mode open</code>. Write nothing in them that a
+visitor must not read, or select <code>auth-mode user</code> or <code>auth-mode secret</code>.</p>
 <h3 id="route-age">Route age</h3>
 <p>Every route table has an Age column, the last one: how long ago the route last
 changed. The search results and a peer's route table show it, and so does the
@@ -595,12 +628,12 @@ length to read all of its traces.</p>
 <p>The live stream (<code>/lg/events</code>) sends the whole rows, so the two columns of an
 open peers page follow the sessions: a drop appears on the next message, at
 most five seconds later.</p>
-<p><strong>The last error is public where the looking glass is public.</strong> Anyone who can
+<p><strong>The last error is public where the looking glass runs in <code>auth-mode open</code>.</strong> Anyone who can
 open <code>/lg/peer/{address}</code> reads why each session last closed. The text holds
 only names Ze knows for the NOTIFICATION code and subcode, or fixed words for
 a session Ze closed itself. It never holds bytes the peer sent: an unknown
-code is shown as <code>Unknown(N)</code>. Set <code>token</code> when the reason your sessions close
-is not for everyone to read.</p>
+code is shown as <code>Unknown(N)</code>. Select <code>auth-mode user</code> or <code>auth-mode secret</code>
+when the reason your sessions close is not for everyone to read.</p>
 <p>The prefix field of the search, the graph and the API's <code>prefix</code> parameter
 read the value the same way:</p>
 <table>
@@ -795,7 +828,7 @@ again from zero when the daemon restarts. The normative statement is Section
 <tr>
 <td><code>GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}</code></td>
 <td>Optional</td>
-<td>Returns BGP peer details (<code>show bgp peer &lt;addr&gt; detail</code>).</td>
+<td>Returns BGP peer details (<code>show bgp peer | limit peer &lt;addr&gt; | extensive</code>).</td>
 </tr>
 <tr>
 <td><code>GET /.well-known/looking-glass/v1/routers</code></td>
@@ -814,7 +847,7 @@ again from zero when the daemon restarts. The normative statement is Section
 </tr>
 </tbody>
 </table>
-<p>HTTPS is required for <code>/.well-known/looking-glass/</code> per RFC 8522 Section 6: plaintext HTTP requests are refused with HTTP <code>400</code> and a JSend error envelope, on every endpoint whose entry says <code>tls false</code>, while <code>/api/looking-glass/</code> and <code>/lg/</code> answer there. Requests are rate-limited per client IP (default 60 requests per minute, HTTP <code>429</code> when exceeded). Supported query parameters are <code>protocol</code>, <code>router</code>, <code>routerindex</code>, <code>random</code> (ignored), <code>vrf</code>, <code>runtime</code> (seconds, default 30, 0 disables), and <code>format</code> (<code>text/plain</code> or <code>application/json</code>).</p>
+<p>By default every looking-glass server entry serves <code>/.well-known/looking-glass/</code> over HTTPS (<code>tls</code> defaults to <code>true</code>, matching RFC 8522 Section 6). In <code>auth-mode open</code>, an entry that sets <code>tls false</code> (or falls back to HTTP without a <code>database/</code> store) serves <code>/.well-known/looking-glass/</code> over plain HTTP alongside <code>/api/looking-glass/</code> and <code>/lg/</code>; in <code>secret</code> and <code>user</code> modes, non-loopback endpoints require TLS. Requests are rate-limited per client IP (default 60 requests per minute, HTTP <code>400</code> when exceeded). Supported query parameters are <code>protocol</code>, <code>router</code>, <code>routerindex</code>, <code>random</code> (ignored), <code>vrf</code>, <code>runtime</code> (seconds, default 30, 0 disables), and <code>format</code> (<code>text/plain</code> or <code>application/json</code>).</p>
 <h2 id="alice-lg-integration">Alice-LG Integration</h2>
 <p>To use Ze as a data source for <a href="https://github.com/alice-lg/alice-lg" target="_blank" rel="noopener">Alice-LG</a>, point Alice-LG's birdwatcher source configuration at the looking glass API:</p>
 <pre><code class="language-yaml">sources:
@@ -823,9 +856,18 @@ again from zero when the daemon restarts. The normative statement is Section
     birdwatcher:
       api: "https://ze-host:8443/api/looking-glass"
 </code></pre>
-<h2 id="security">Security</h2>
-<p>The looking glass is designed for public IXP deployment. It is read-only, and open unless you set <code>token</code>. Security measures include:</p>
+<p>Alice-LG's birdwatcher source has no bearer-token or credential configuration field:</p>
 <ul>
+<li><strong><code>auth-mode open</code></strong>: Works as shown above.</li>
+<li><strong><code>auth-mode secret</code></strong>: Not supported by Alice-LG (Alice-LG does not send <code>Authorization: Bearer</code> headers).</li>
+<li><strong><code>auth-mode user</code></strong>: The only route is embedding HTTP Basic credentials in the <code>api</code> URL (<code>https://user:pass@ze-host:8443/api/looking-glass</code>); this has not been tested against a live Alice-LG instance.</li>
+</ul>
+<h2 id="security">Security</h2>
+<p>The looking glass is always read-only and requires an explicit <code>auth-mode</code> (<code>open</code>, <code>secret</code>, or <code>user</code>). Security measures include:</p>
+<ul>
+<li>Non-loopback endpoints in <code>secret</code> and <code>user</code> modes require TLS (no plaintext credential exposure).</li>
+<li>Per-IP refused-login rate limiting (10 failures/min, HTTP <code>429</code> with <code>Retry-After</code> and <code>Cache-Control: no-store</code>) and <code>auth-fail</code> audit logging under surface <code>looking-glass</code> without credential bytes.</li>
+<li>Per-command RBAC in <code>auth-mode user</code> returning HTTP <code>403</code> on denied commands, plus live <code>/lg/events</code> SSE revocation on user removal or <code>login-service</code> exclusion.</li>
 <li>Strict input validation on all query parameters (character allowlists, length limits).</li>
 <li><code>Content-Security-Policy</code>, <code>X-Frame-Options: DENY</code>, <code>X-Content-Type-Options: nosniff</code> headers.</li>
 <li><code>X-Ze-Version</code> names the exact build. Write <code>environment { hide-version true; }</code> to keep it off the looking glass and the web interface together.</li>
@@ -886,7 +928,7 @@ serves a self-signed certificate when that leaf is unset.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

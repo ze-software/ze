@@ -48,7 +48,7 @@ non-loopback address, with authentication required. See
 ## Authentication
 
 <!-- source: internal/component/mcp/auth.go -- AuthMode enum + Identity -->
-<!-- source: internal/component/mcp/bearer.go -- bearer / bearer-list strategies -->
+<!-- source: internal/component/mcp/bearer.go -- secret / secret-list strategies -->
 <!-- source: internal/component/mcp/oauth.go -- OAuth 2.1 resource-server strategy -->
 
 MCP supports four authentication modes selected by `environment.mcp.auth-mode`:
@@ -56,13 +56,13 @@ MCP supports four authentication modes selected by `environment.mcp.auth-mode`:
 | Mode | Use case | Config |
 |------|----------|--------|
 | `none` | Loopback dev / tunnel-only deployments | No extra leaves |
-| `bearer` | Single shared secret, one trusted caller | `token` leaf (+ TLS on non-loopback) |
-| `bearer-list` | Per-identity tokens, many callers, per-identity scopes | `identity[]` list (+ TLS on non-loopback) |
+| `secret` | Single shared secret, one trusted caller | `secret` leaf (+ TLS on non-loopback) |
+| `secret-list` | Per-identity secrets, many callers, per-identity scopes | `identity[]` list (+ TLS on non-loopback) |
 | `oauth` | OAuth 2.1 resource server, external AS manages identities | `oauth` container (+ TLS on non-loopback) |
 
 Identity is established per request: every POST presents its own credential and
 every POST is checked. There is no session identifier that can serve as a second
-bearer credential. OAuth tokens are validated locally, so revocation at the
+credential. OAuth tokens are validated locally, so revocation at the
 authorization server is not an immediate per-token revocation mechanism in Ze.
 
 <!-- source: internal/component/mcp/streamable.go -- authenticate, called from handlePOST -->
@@ -73,39 +73,39 @@ same uniform code path.
 
 <!-- source: internal/component/mcp/bearer.go -- noneAuthenticator.Authenticate -->
 
-### bearer (legacy single token)
+### secret (single shared secret)
 
 ```
 environment {
     mcp {
         enabled true;
-        auth-mode bearer;
-        token my-secret-token;
+        auth-mode secret;
+        secret my-shared-secret;
         server main { ip 127.0.0.1; port 9718; }
     }
 }
 ```
 
-Env var `ze.mcp.token` and CLI flag `--mcp-token` still work. The token leaf
-is `ze:sensitive` -- masked in `show config` output. A token set without an
-explicit `auth-mode` infers `bearer` for operators upgrading from pre-Phase-2
-configs.
+Env var `ze.mcp.secret` and CLI flag `--mcp-token` supply the same shared
+secret. Clients send it in the RFC 6750 header `Authorization: Bearer <secret>`.
+The `secret` leaf is `ze:sensitive` -- masked in `show config` output. A
+`secret` leaf set without an explicit `auth-mode` infers `secret`.
 
-### bearer-list (per-identity tokens)
+### secret-list (per-identity secrets)
 
 ```
 environment {
     mcp {
         enabled true;
-        auth-mode bearer-list;
-        identity alice { token alice-token; scope [ mcp.read mcp.write ]; }
-        identity bob   { token bob-token;   scope [ mcp.read ]; }
+        auth-mode secret-list;
+        identity alice { secret alice-secret; scope [ mcp.read mcp.write ]; }
+        identity bob   { secret bob-secret;   scope [ mcp.read ]; }
         server main { ip 127.0.0.1; port 9718; }
     }
 }
 ```
 
-Each identity's token is compared constant-time. The matching entry's name and
+Each identity's secret is compared constant-time. The matching entry's name and
 scopes become the authenticated identity for that one request. When an identity
 declares one or more `scope` entries, Ze enforces them on requests with `"method": "tools/call"` before
 running any command or starting a background task: `mcp.read` authorizes
@@ -114,7 +114,7 @@ commands, and `mcp.admin` authorizes both. A call lacking the required scope
 returns HTTP `403` with `WWW-Authenticate: Bearer ... error="insufficient_scope"`.
 An identity with no `scope` entries imposes no scope restriction. The
 `oauth required-scopes` list applies in `oauth` mode only, and it never gates a
-bearer-list identity. Changing an identity, its token or its scopes requires a
+secret-list identity. Changing an identity, its secret or its scopes requires a
 daemon restart.
 
 Ze decides the scope from the command the call runs. For a generated tool that
@@ -182,7 +182,7 @@ only the older appended discovery path cannot be used with this configuration.
 <!-- source: internal/component/mcp/as_metadata.go -- fetchASMetadata, asMetadataURL -->
 
 `ze config validate` and config reloads refuse inconsistent MCP configurations
-(`bearer`, `bearer-list`, or `oauth` without TLS on a remote bind, `oauth`
+(`secret`, `secret-list`, or `oauth` without TLS on a remote bind, `oauth`
 without `authorization-server`, or `bind-remote` without authentication). At
 `ze start`, an unparseable `ze.mcp.listen` or an inconsistent `environment mcp`
 block leaves only MCP down while Ze and its other services keep running. A
@@ -224,20 +224,20 @@ response-signing keys or algorithms.
 
 ### Constant-time comparison
 
-Bearer tokens (both `bearer` and `bearer-list`) use `subtle.ConstantTimeCompare`
+Shared secrets (both `secret` and `secret-list`) use `subtle.ConstantTimeCompare`
 so response timing does not reveal which entry matched (or whether any did).
-The bearer-list scan visits every entry regardless of early match.
+The `secret-list` scan visits every entry regardless of early match.
 
 ### Configuration reload
 
 MCP listen addresses can migrate on a configuration reload. Authentication,
 OAuth discovery settings and TLS material are fixed when the listener starts.
-A reload that changes them, even a token rotation within the same auth mode,
+A reload that changes them, even a secret rotation within the same auth mode,
 is rejected with a restart-required error before listener migration. Changing
 the `enabled` leaf on a running listener also requires a restart.
 
-A token supplied by a flag or environment variable keeps its startup
-precedence over the config-file token. Removing the entire MCP block leaves
+A secret supplied by a flag or environment variable keeps its startup
+precedence over the config-file secret. Removing the entire MCP block leaves
 the existing listener and its credentials in place.
 
 <!-- source: cmd/ze/hub/mgmt_auth_reload.go -- mcpAuthReloader, mcpFixedSettings -->
@@ -589,7 +589,7 @@ Offline commands for agent-driven config validation and repair:
 | `ze show diagnostic [--json] <code>` | Explain a diagnostic code |
 | `ze config fix --plan <file>` | Plan-only repair candidates |
 | `ze show skills [--json]` | List bundled agent skills |
-| `ze show skill <name> [--full]` | Load version-matched skill content |
+| `ze cli -c "show skill [full] \| limit name <name>"` | Load version-matched skill content |
 | `ze show agent context` | The Ze version, whether the daemon answers, and the guide to read |
 | `ze create agent skill`, `ze show agent skill`, `ze delete agent skill [agent <name\|all>]` | Install, report and remove the `ze` stub skill in the caller's agent harnesses |
 
@@ -606,7 +606,7 @@ read and write nothing on the daemon's host, and answer the files to place
 default path relative to the home directory (`~/.claude/skills/ze/SKILL.md`,
 `~/.agents/skills/ze/SKILL.md`), the state `not-inspected` and, for create
 and show, the stub's content. That stub tells the agent to ask the Ze system
-it is connected to for `show skill ze` over the connection it already uses,
+it is connected to for `show skill | limit name ze` over the connection it already uses,
 and the answer holds no session-start hook, which would need a local `ze`.
 <!-- source: internal/plugins/skills/agent_skill.go -- remoteAnswer, stubText, agentPlan -->
 

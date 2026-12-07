@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>RFC 6585 requirements and tests - Ze</title>
-        <meta name="description" content="RFC 6585: Additional HTTP Status Codes. 4 mandatory requirements included in automatic checks, 4 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="description" content="RFC 6585: Additional HTTP Status Codes. 4 mandatory requirements included in automatic checks, 3 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:title" content="RFC 6585 requirements and tests - Ze" />
-        <meta property="og:description" content="RFC 6585: Additional HTTP Status Codes. 4 mandatory requirements included in automatic checks, 4 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:description" content="RFC 6585: Additional HTTP Status Codes. 4 mandatory requirements included in automatic checks, 3 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="RFC 6585 requirements and tests - Ze" />
-        <meta name="twitter:description" content="RFC 6585: Additional HTTP Status Codes. 4 mandatory requirements included in automatic checks, 4 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:description" content="RFC 6585: Additional HTTP Status Codes. 4 mandatory requirements included in automatic checks, 3 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -45,7 +45,7 @@
         <main id="top" class="has-page-sidebar" tabindex="-1">
             <section aria-labeledby="rfc-detail-title" class="md-content reveal cat-observe">
 <div class="journey-hero reveal">
-    <span class="journey-eyebrow">HTTP status codes 429 and 431: the looking glass request-rate limit, the web UI monitor controls and the Go net/http header limit</span>
+    <span class="journey-eyebrow">HTTP status codes 429 and 431: the looking glass refused-login limit, the web UI monitor controls and the Go net/http header limit</span>
     <h1 id="rfc-detail-title">RFC 6585 - Additional HTTP Status Codes</h1>
     <p>Every requirement listed for RFC 6585, the tests linked to it, and their recorded reviews. This summary is included in the automatic compliance check, ./le rfc check.</p>
 </div>
@@ -129,15 +129,15 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>0</strong><b>of 4 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
-<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 4 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>1</strong><b>of 4 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 4 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 4 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>0</strong><b>0 of 0 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>2</strong><b>2 of 2 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>4</strong><b>of 4 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>3</strong><b>of 4 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -223,7 +223,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Field</th><th>Value</th></tr></thead>
 <tbody>
 <tr><td>Public row</td>
-<td>HTTP status codes 429 and 431: the looking glass request-rate limit, the web UI monitor controls and the Go net/http header limit</td>
+<td>HTTP status codes 429 and 431: the looking glass refused-login limit, the web UI monitor controls and the Go net/http header limit</td>
 </tr>
 <tr><td>Automatic checks</td>
 <td>Included</td>
@@ -238,7 +238,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Declared gaps</td>
-<td>4</td>
+<td>3</td>
 </tr>
 <tr><td>Declared gaps a test demonstrates</td>
 <td>0</td>
@@ -250,16 +250,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>0</td>
+<td>2</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>0</td>
+<td>2</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>0</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>0</td>
+<td>2</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc6585.md</code></td>
@@ -275,13 +275,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: Defines the status codes 428, 429, 431 and 511. Ze is an origin server that sends 429: the RFC 8522 request-rate limit of the looking glass and the monitor control queue of the web UI. Go&#39;s net/http server, under every Ze HTTP listener, sends 431 for an oversized request header. Ze sends no 428 and no 511. The four MUST-level sentences, one per status code, bind a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of their sections scopes them to a role; Ze runs no HTTP cache, and each is recorded as a gap that owes a test. The walk is recorded in standards/rfc/extraction/rfc6585.json. Enrolled 2026-11-29.</p>
+<p>Included in automatic checks: Defines the status codes 428, 429, 431 and 511. Ze is an origin server that sends 429: the looking glass refused-login rate limit (internal/component/lg/auth.go) and the monitor control queue of the web UI (internal/component/web/cli_view.go). Go&#39;s net/http server, under every Ze HTTP listener, sends 431 for an oversized request header. Ze sends no 428 and no 511. The four MUST-level sentences, one per status code, bind a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of their sections scopes them to a role; Ze runs no HTTP cache, and the three remaining cache rows (428, 431, 511) are recorded as gaps that owe a test while 429 is proven on the origin-server side via Cache-Control: no-store. The walk is recorded in standards/rfc/extraction/rfc6585.json. Enrolled 2026-11-29.</p>
 </section>
 <section><h2>Published support status</h2>
-<p><strong>Area:</strong> HTTP status codes 429 and 431: the looking glass request-rate limit, the web UI monitor controls and the Go net/http header limit</p>
-<p><strong>Test verification:</strong> 0 of 4 MUST proven</p>
-<p><strong>Evidence:</strong> -</p>
-<p><strong>Unmet:</strong> RFC6585-3-1, RFC6585-4-1, RFC6585-5-1, RFC6585-6-1</p>
+<p><strong>Area:</strong> HTTP status codes 429 and 431: the looking glass refused-login limit, the web UI monitor controls and the Go net/http header limit</p>
+<p><strong>Test verification:</strong> 1 of 4 MUST proven</p>
+<p><strong>Evidence:</strong> unit 1</p>
+<p><strong>Unmet:</strong> RFC6585-3-1, RFC6585-5-1, RFC6585-6-1</p>
 
 </section>
 <section><h2>Coverage</h2>
@@ -325,9 +325,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc6585:must">Not built 4</div>
+<div data-ze-rfc-bar="rfc6585:must">Ze verified 1, Not built 3</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc6585:overview">Not assessed 8, Not built 4</div>
+<div data-ze-rfc-bar="rfc6585:overview">Ze MUST verified 1, Not assessed 8, Not built 3</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -348,7 +348,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc6585:must.kept">4</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc6585:must.ze-proven">0</span></td>
+<td><span data-ze-rfc="rfc6585:must.ze-proven">1</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc6585:must.os-verified">0</span></td>
@@ -366,7 +366,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc6585:must.not-assessed">0</span></td>
 </tr>
 <tr><td>Not built</td>
-<td><span data-ze-rfc="rfc6585:must.not-built">4</span></td>
+<td><span data-ze-rfc="rfc6585:must.not-built">3</span></td>
 </tr>
 <tr><td>MUST rows not owed</td>
 <td><span data-ze-rfc="rfc6585:must.not-owed">0</span></td>
@@ -441,9 +441,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC6585-4-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc6585_auth_test.go#L35" title="internal/component/lg/rfc6585_auth_test.go" target="_blank" rel="noopener"><code>TestLGRefusedLoginLimitAnswerIsNoStore</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/web/rfc6585_cli_view_http_test.go#L21" title="internal/component/web/rfc6585_cli_view_http_test.go" target="_blank" rel="noopener"><code>TestWebCLIViewQueueFullAnswerIsNoStore</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 4 scopes it to a role, so it is recorded and owes a test; Ze is the origin server of the 429 that internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522 and internal/component/web/cli_view.go::CLIViewTransport.action send, the looking glass answer carries neither Cache-Control nor Expires, the web UI answer carries Cache-Control: no-store from internal/component/web/auth.go::addSecurityHeaders when authentication is on and neither header under --insecure-web, where internal/component/web/auth.go::InsecureMiddleware sets none, and no Ze package is an HTTP cache, which no test shows yet; owned by plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md (AC-27), under which every 429 Ze sends carries Cache-Control: no-store and a tagged test shows it; docs/contributing/rfc-conformance-gates.md</p></td>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> no Ze package is an HTTP cache, so the origin server&#39;s Cache-Control: no-store directive is the one testable side; every Ze 429 carries Cache-Control: no-store — the web UI 429 from internal/component/web/cli_view.go::CLIViewTransport.action via internal/component/web/auth.go::addSecurityHeaders under both AuthMiddlewareWithAudit and InsecureMiddleware (proven by internal/component/web/rfc6585_cli_view_http_test.go), and the looking glass refused-login 429 from internal/component/lg/auth.go::setRateLimitHeaders across secret mode, user Basic Auth, and POST /lg/login (proven by internal/component/lg/rfc6585_auth_test.go)</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc6585-5-1">RFC6585-5-1</code></td><td colspan="3"><span class="rfc-subject">Responses with the 431 status code MUST NOT be stored by a cache. (§5)</span></td></tr>
 <tr><td></td>
@@ -548,10 +549,6 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>{gap}, no test</td>
 <td>the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 3 scopes it to a role, so it is recorded and owes a test; Ze sends no 428 and no Ze package is an HTTP cache, which no test shows yet; docs/contributing/rfc-conformance-gates.md</td>
 </tr>
-<tr><td><a href="#rfc6585-4-1"><code>RFC6585-4-1</code></a> Responses with the 429 status code MUST NOT be stored by a cache. (§4)</td>
-<td>{gap}, no test</td>
-<td>the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 4 scopes it to a role, so it is recorded and owes a test; Ze is the origin server of the 429 that internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522 and internal/component/web/cli_view.go::CLIViewTransport.action send, the looking glass answer carries neither Cache-Control nor Expires, the web UI answer carries Cache-Control: no-store from internal/component/web/auth.go::addSecurityHeaders when authentication is on and neither header under --insecure-web, where internal/component/web/auth.go::InsecureMiddleware sets none, and no Ze package is an HTTP cache, which no test shows yet; owned by plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md (AC-27), under which every 429 Ze sends carries Cache-Control: no-store and a tagged test shows it; docs/contributing/rfc-conformance-gates.md</td>
-</tr>
 <tr><td><a href="#rfc6585-5-1"><code>RFC6585-5-1</code></a> Responses with the 431 status code MUST NOT be stored by a cache. (§5)</td>
 <td>{gap}, no test</td>
 <td>the row binds a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of Section 5 scopes it to a role, so it is recorded and owes a test; the Go net/http server sends the 431 under every Ze HTTP listener and no Ze package is an HTTP cache, which no test shows yet; docs/contributing/rfc-conformance-gates.md</td>
@@ -573,7 +570,23 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3><a href="#rfc6585-4-1"><code>RFC6585-4-1</code></a></h3>
 <p>Responses with the 429 status code MUST NOT be stored by a cache. (§4)</p>
 <p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries RFC6585-4-1, so there is no linked test.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc6585_auth_test.go#L35" title="internal/component/lg/rfc6585_auth_test.go" target="_blank" rel="noopener"><code>TestLGRefusedLoginLimitAnswerIsNoStore</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/web/rfc6585_cli_view_http_test.go#L21" title="internal/component/web/rfc6585_cli_view_http_test.go" target="_blank" rel="noopener"><code>TestWebCLIViewQueueFullAnswerIsNoStore</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h3><a href="#rfc6585-5-1"><code>RFC6585-5-1</code></a></h3>
 <p>Responses with the 431 status code MUST NOT be stored by a cache. (§5)</p>
 <p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
@@ -785,7 +798,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 4 December 2026 09:37 UTC</span>
                 </div>
             </div>
         </footer>

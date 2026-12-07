@@ -5,7 +5,7 @@ Show FSM state transitions for a peer over time\.
 ## Ze command
 
 - Registry path: `show bgp peer history`
-- Usage: `show bgp peer <selector> history`
+- Usage: `show bgp peer history`
 - Mode: Read\-only
 - Wire method: `ze-bgp:peer-history`
 - Backends: any backend
@@ -18,16 +18,14 @@ Show FSM state transitions for a peer over time\.
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit peer <value>`: Narrow peers by selector
 - Pipe aliases: none
 
-Each row reads as a sentence\: when the transition happened\, the state it left\, the state it reached\, and the reason\. Only the first matched peer is read\, so a wildcard selector with no argument is refused with \'no peer specified\'\. A peer whose transitions were never recorded answers \'no history for peer\'\.
+Each row reads as a sentence\: when the transition happened\, the state it left\, the state it reached\, and the reason\. Narrow to one peer with \'\| limit peer \<selector\>\'\. A missing selector or one that matches multiple peers is refused\. A peer whose transitions were never recorded answers \'no history for peer\'\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `selector` | string | yes | any value of this type | \* for every peer\, or an address\, a peer name or an AS pattern | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. Every command under \'show bgp peer\' reads the peers it matches\, except \'list\'\, which reads every peer\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

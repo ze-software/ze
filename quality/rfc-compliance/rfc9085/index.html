@@ -431,7 +431,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9085-2.1.2-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L42" title="internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go" target="_blank" rel="noopener"><code>TestRFC9085CapabilitiesReceiptIgnoresFlagsAndReserved</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L78" title="internal/plugins/ospf/rfc9085_bgpls_export_test.go" target="_blank" rel="noopener"><code>TestRFC9085OSPFOriginatedCapabilitiesFlagsReservedZero</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L933" title="internal/component/bgp/plugins/nlri/ls/attr_test.go" target="_blank" rel="noopener"><code>TestRFC9085SRCapabilitiesIgnoresReservedAndUndefinedFlags</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L956" title="internal/component/bgp/plugins/nlri/ls/attr_test.go" target="_blank" rel="noopener"><code>TestRFC9085SRCapabilitiesIgnoresReservedAndUndefinedFlags</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L96" title="internal/plugins/ospf/rfc9085_bgpls_export_test.go" target="_blank" rel="noopener"><code>TestRFC9085OSPFSourceReservedNeverOriginated</code></a></span></div>
 </div></td>
 </tr>
@@ -443,7 +443,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L43" title="internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go" target="_blank" rel="noopener"><code>TestRFC9085CapabilitiesReceiptIgnoresFlagsAndReserved</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L78" title="internal/plugins/isis/rfc9085_bgpls_export_test.go" target="_blank" rel="noopener"><code>TestRFC9085ISISOriginatedCapabilitiesReservedZero</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L79" title="internal/plugins/ospf/rfc9085_bgpls_export_test.go" target="_blank" rel="noopener"><code>TestRFC9085OSPFOriginatedCapabilitiesFlagsReservedZero</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L943" title="internal/component/bgp/plugins/nlri/ls/attr_test.go" target="_blank" rel="noopener"><code>TestRFC9085SRCapabilitiesIgnoresReservedAndUndefinedFlags</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L966" title="internal/component/bgp/plugins/nlri/ls/attr_test.go" target="_blank" rel="noopener"><code>TestRFC9085SRCapabilitiesIgnoresReservedAndUndefinedFlags</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L96" title="internal/plugins/isis/rfc9085_bgpls_export_test.go" target="_blank" rel="noopener"><code>TestRFC9085ISISAllOnesSourceNeverReachesReserved</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L97" title="internal/plugins/ospf/rfc9085_bgpls_export_test.go" target="_blank" rel="noopener"><code>TestRFC9085OSPFSourceReservedNeverOriginated</code></a></span></div>
 </div></td>
@@ -524,7 +524,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>2.1.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9085-2.1.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L112" title="internal/plugins/isis/rfc9085_bgpls_export_test.go" target="_blank" rel="noopener"><code>TestRFC9085OriginatedSRGBLabelTwentyBits</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L891" title="internal/component/bgp/plugins/nlri/ls/attr_test.go" target="_blank" rel="noopener"><code>TestRFC9085SIDLabelMasksLeftmostFourBits</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L914" title="internal/component/bgp/plugins/nlri/ls/attr_test.go" target="_blank" rel="noopener"><code>TestRFC9085SIDLabelMasksLeftmostFourBits</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L125" title="internal/plugins/isis/rfc9085_bgpls_export_test.go" target="_blank" rel="noopener"><code>TestRFC9085OriginatedSRGBLabelHighBitsCleared</code></a></span></div>
 </div></td>
 </tr>
@@ -605,7 +605,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L933" title="internal/component/bgp/plugins/nlri/ls/attr_test.go" target="_blank" rel="noopener"><code>TestRFC9085SRCapabilitiesIgnoresReservedAndUndefinedFlags</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L956" title="internal/component/bgp/plugins/nlri/ls/attr_test.go" target="_blank" rel="noopener"><code>TestRFC9085SRCapabilitiesIgnoresReservedAndUndefinedFlags</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -640,7 +640,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L943" title="internal/component/bgp/plugins/nlri/ls/attr_test.go" target="_blank" rel="noopener"><code>TestRFC9085SRCapabilitiesIgnoresReservedAndUndefinedFlags</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L966" title="internal/component/bgp/plugins/nlri/ls/attr_test.go" target="_blank" rel="noopener"><code>TestRFC9085SRCapabilitiesIgnoresReservedAndUndefinedFlags</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -875,7 +875,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L891" title="internal/component/bgp/plugins/nlri/ls/attr_test.go" target="_blank" rel="noopener"><code>TestRFC9085SIDLabelMasksLeftmostFourBits</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L914" title="internal/component/bgp/plugins/nlri/ls/attr_test.go" target="_blank" rel="noopener"><code>TestRFC9085SIDLabelMasksLeftmostFourBits</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1281,7 +1281,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

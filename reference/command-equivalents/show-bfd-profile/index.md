@@ -10,7 +10,7 @@ Show BFD timer profiles with effective values\.
 - Wire method: `ze-bfd:show-profile`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: `name`
+- Subcommands: none: this command takes no subcommand
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
@@ -18,10 +18,10 @@ Show BFD timer profiles with effective values\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Narrow BFD profiles by profile name
 - Pipe aliases: none
 
-Returns min\-tx\, min\-rx\, and detect\-multiplier after inheritance\. Use \'show bfd profile\' for every profile or \'show bfd profile name \<name\>\' for one profile\.
+Returns min\-tx\, min\-rx\, and detect\-multiplier after inheritance\. Use \'show bfd profile\' for every profile or \'show bfd profile \| limit name \<name\>\' for one profile\.
 
 ## Arguments
 

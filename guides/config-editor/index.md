@@ -247,7 +247,16 @@ and a `fix:` line you can type where you are. At the root the fix is
 of a leaf-list gets `delete <path> <member>` instead. A missing mandatory leaf
 names its `set` in brackets the same way, with `top` in front inside a
 context. `commit verify` and `show | errors` give the same list and apply
-nothing. The web terminal and the web CLI bar run the same validation and
+nothing. They judge the configuration the daemon loads, without its
+deactivated entries: a deactivated peer beside an active one at the same
+remote address is no duplicate, and a list entry written beside a deactivated
+one under the same key is judged under that key. The editor's own messages
+and their `fix:` lines name such an entry by the key you reach it by at the
+prompt: the active `peer edge` written after `inactive: peer edge` is
+`peer edge#1`, so `fix: set bgp peer edge#1 session asn remote <value>` sets
+the active peer, never its deactivated twin. A plugin's own refusal names the
+entry as written.
+The web terminal and the web CLI bar run the same validation and
 answer with the same text, the CLI bar as an error notification, and a
 refused commit leaves your changes pending there too.
 
@@ -309,7 +318,50 @@ view, including a deactivated leaf whose value is unchanged. A change between
 active and inactive is still marked as a change in the gutter. Container and
 list-entry openings retain their activation markers too. `show confirmed`
 continues to display the last committed state until the candidate is committed.
+
+`show` prints a statement at the edge of the tree in a short form, to keep the
+screen easy to read. A `next` block that holds one hop with no options shows as
+`next hop 192.0.2.1`, and one weighted interface shows as `next interface ppp0
+2`. Only the screens you read use the short form: `show`, `show config` and
+the web config view. `show | compare`, the change view, a saved file in the
+hierarchical form and `ze config fmt` print the full block form. You can type
+either form. For example, the route that `show` displays as:
+
+```
+route 10.0.0.0/8 {
+	next hop 192.0.2.1
+}
+```
+
+is written to a saved file in the hierarchical form, and printed by
+`ze config fmt`, as:
+
+```
+route 10.0.0.0/8 {
+	next {
+		hop 192.0.2.1 {
+		}
+	}
+}
+```
+
+The change view and a tree comparison (`show | compare` with a target, below)
+show a removed statement as removed lines inside the full block that held it. Deleting one of two hops shows
+`hop 192.0.2.1 {` and its `}` as removed lines inside `next`'s block. Dropping
+a hop's weight shows `weight 5` as a removed line inside the block of
+`hop 192.0.2.1`.
 <!-- source: internal/component/cli/diff_tree.go -- diffLeaf, diffMultiLeaf, diffBracketLeaf, diffValueOrArray, diffContainer, diffListEntry -->
+<!-- source: internal/component/config/serialize.go -- Serialize, Form, FormFile, FormScreen, Form.Serialize -->
+
+`show <path>`, `show confirmed <path>` and `show saved <path>` show the
+candidate, the committed configuration or the saved draft at that path. A path
+that ends on a leaf, such as `show confirmed bgp router-id`, shows that one
+statement. A path the source does not hold shows `(empty configuration)`, never
+the whole configuration. A secret leaf shows its placeholder, never its value. A
+path the configuration schema does not define is refused, and the refusal names
+the nearest path that exists.
+<!-- source: internal/component/cli/editor_mask.go -- serializeView, serializeLeafAtPath -->
+<!-- source: internal/component/cli/model_commands_show.go -- refuseUnknownShowPath -->
 
 The web interface's CLI page uses these same editor command producers without
 an SSH connection. `show | blame`, `show | changes`, `show | history`,
@@ -350,7 +402,27 @@ reserving memory for the requested count.
 Inline validation hints follow the highlighted configuration line; they never
 replace it. An invalid intermediate edit, such as copying a peer before changing
 its duplicate remote IP, therefore keeps the peer's configuration visible.
-<!-- source: internal/component/cli/model_render.go -- highlightValidationIssues -->
+While you have pending changes, the view at the root prints full blocks, and a
+hint sits on the line of the statement it names: on `hop 192.0.2.1 {` for a
+route the plain `show` prints as `next hop 192.0.2.1`.
+
+A `show` inside an `edit` context, and a `show` of a path such as `show bgp
+peer`, place their hints the same way: each hint sits on the row of the
+statement it names, the row `top show` marks. Two cases show no hint in such
+a view:
+
+- A hint on the line that opens the context itself, such as `peer edge {` for
+  a missing mandatory field. The view starts after that line. `show | errors`
+  lists the issue, and `top show` and `show bgp peer` draw it on its line.
+- A context the editor cannot place in the validated text: a candidate whose
+  text does not parse for a reason other than a value (a broken structure, a
+  list key out of its type), and a block that is not written statement by
+  statement. `top show` shows those hints. A value out of its type or range,
+  such as `receive-hold-time 1` set through the API, does not stop the
+  placement: its hint sits on its statement's row.
+<!-- source: internal/component/cli/model_render.go -- highlightValidationIssues, Model.validationLineMapping, Model.validationLinePlacer -->
+<!-- source: internal/component/cli/validated_span.go -- Editor.validatedSpanAt -->
+<!-- source: internal/component/cli/line_fold.go -- unfolding -->
 
 In the SSH editor and the web terminal, `commit now` is refused when your
 change conflicts with another user's pending change (LIVE) or with a value
@@ -931,11 +1003,16 @@ Tab completion is driven by registered YANG schemas. The editor suggests:
   term's `jump` and `goto` chain; a geodns source's `host-set`; a policy match
   instance's `prefix-list`; and every PKI certificate or CA name a web, looking
   glass, plugin, IPsec, RPKI, geodns or AS112 block carries. Completion and commit run the same
-  check, so commit accepts every value offered; with none configured, Tab
-  shows the type hint
+  check over the active configuration, so commit accepts every value offered:
+  an entry that is deactivated is not offered, and one written beside a
+  deactivated entry under the same name is offered under that name. The block
+  you are typing in counts as active, so Tab inside a deactivated block offers
+  what its references name once you activate it: `../slot/id` offers the
+  block's own active slots, never another block's or a deactivated one. With
+  none configured, Tab shows the type hint
 - Inside a leaf-list's brackets, the next value: `set filters [ P ` completes
   a second filter
-<!-- source: internal/component/cli/completer.go -- valueCompletions, referenceCompletions, validateCompletions, listKeyCompletions, completeSetPath -->
+<!-- source: internal/component/cli/completer.go -- valueCompletions, referenceCompletions, data, activateLeafBlocks, yieldRepeats, validateCompletions, listKeyCompletions, completeSetPath -->
 <!-- source: internal/component/config/yang/reference_instances.go -- ReferenceInstances -->
 <!-- source: internal/component/policy/reference_source.go -- filterReference -->
 
@@ -1106,10 +1183,11 @@ writes the file and names `ze init`; `commit now` still works there.
 
 The demonstration uses the running daemon's SSH editor, not file mode. It
 load-merges a trial hostname and uses `commit confirmed 15`. After the
-unaccepted window expires, it checks the restored `edge-original` hostname
-and an empty `show | compare`, followed by `show | changes` reporting no
-pending changes. A second change, committed with `commit confirmed 15`,
-uses `commit accept` and stays `edge-confirmed` beyond its deadline. After leaving the editor, it runs
+unaccepted window expires, `show system` shows the restored `edge-original`
+hostname. `show | compare` is empty and `show | changes` reports no pending
+changes. A second change uses `commit confirmed 15` and `commit accept`.
+`show system` still shows `edge-confirmed` after the deadline. After leaving
+the editor, the demo runs
 `ze cli -c "show config history $ZE_CONFIG_DIR/ze.conf | yaml | no-more"`
 to read the running lab's stored revisions. History is a local read and
 resolves the supplied file's folder: a bare `ze.conf` selects the shell's
@@ -1117,7 +1195,7 @@ current folder, even when `ZE_CONFIG_DIR` points at the daemon's store.
 The explicit path selects that store without creating another one. The
 live validator reads the same history as JSON and requires at least two
 stored revisions after the automatic rollback, before testing acceptance.
-<!-- source: demos/terminal/topics/commit-confirmed/configure.tape -- live eight-second probation -->
+<!-- source: demos/terminal/topics/commit-confirmed/configure.tape -- live fifteen-second probation -->
 <!-- source: demos/terminal/topics/commit-confirmed/show.tape -- rollback, acceptance and history -->
 <!-- source: internal/le/site/terminaldemo/validate_commit_confirmed.go -- checkTopicCommitConfirmed -->
 

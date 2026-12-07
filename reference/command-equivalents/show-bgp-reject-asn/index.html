@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show bgp reject-asn - Command Equivalents - Ze</title>
-        <meta name="description" content="Show every reject-asn list." />
+        <meta name="description" content="Show reject-asn lists." />
         <meta property="og:title" content="show bgp reject-asn - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show every reject-asn list." />
+        <meta property="og:description" content="Show reject-asn lists." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show bgp reject-asn - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show every reject-asn list." />
+        <meta name="twitter:description" content="Show reject-asn lists." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show bgp reject-asn</h1>
-    <p>Show every reject-asn list.</p>
+    <p>Show reject-asn lists.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -59,14 +59,15 @@
 <div><dt>Wire method</dt><dd><code>ze-bgp:show-reject-asn</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>known</code> <code>name</code></dd></div>
+<div><dt>Subcommands</dt><dd><code>known</code></dd></div>
 <div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save, match, count, first, last, display, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit name &lt;value&gt;</code>: Narrow reject-asn listing by list name</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Column order</dt><dd>name, import-peers, export-peers, entries, patterns; asn, positions, network</dd></div>
 </dl>
-<h3>Description</h3><p>Lists each configured reject-asn list with every ASN it holds, the<br>effective position set for that ASN, the network the curated table<br>names for it, and how many peers name the list on import and on<br>export. An ASN the curated table does not know prints with no<br>annotation.</p>
+<h3>Description</h3><p>Lists each configured reject-asn list with every ASN it holds, the<br>effective position set for that ASN, the network the curated table<br>names for it, and how many peers name the list on import and on<br>export. Narrow to one list with &#39;show bgp reject-asn | limit name &lt;name&gt;&#39;.<br>An ASN the curated table does not know prints with no annotation.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -133,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

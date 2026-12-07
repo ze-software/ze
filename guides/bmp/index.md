@@ -186,7 +186,7 @@ checks syntax independently of this runtime capability.
 | Command | Description |
 |---------|-------------|
 | `ze show bmp sessions` | Show receiver sessions, identity, uptime and ordered `initiation-strings` |
-| `ze show bmp peers` | Show monitored peers, OPEN address families, ordered information strings, and each peer's `rib-peer`: the key its routes are stored under, which `show bgp rib protocol bmp \| peer <key>` takes |
+| `ze show bmp peers` | Show monitored peers, OPEN address families, ordered information strings, and each peer's `rib-peer`: the key its routes are stored under, which `show bgp rib protocol bmp \| limit peer <key>` takes |
 | `ze show bmp collectors` | Show sender collector connection status |
 
 ## Protocol Details
@@ -242,13 +242,23 @@ Ze handles all 7 BMP message types defined in RFC 7854:
 
 ### Sender Behavior
 
-If a Loc-RIB update cannot be queued for a connected collector, Ze logs a
-warning with the collector and the original error, and continues sending to the
-other collectors. It also retains the failure as an error event under
-`doctor-recent-events`. `show errors` and the daemon's `show doctor` expose
-that event even if the collector later reconnects. Run `ze show bmp collectors`
-to inspect the collector sessions.
+If a Loc-RIB update cannot be encoded or queued for a connected collector, Ze
+logs a warning with the collector and the original error, and continues sending
+to the other collectors. It also raises a coded error event through the plugin
+report route (`doctor-bmp-sender-delivery-failed` for a delivery failure,
+`doctor-bmp-loc-rib-inert` when Loc-RIB monitoring cannot encode or start),
+which `show errors` and the daemon's `show doctor` expose even when `bgp-bmp`
+runs in a separate process. Live receiver and sender state—including unbound
+receiver listeners (`doctor-bmp-receiver-not-listening`), sessions refused at
+`max-sessions` (`doctor-bmp-receiver-full`), collectors down past their initial
+connect attempt (`doctor-bmp-collector-down`), aborted initial Adj-RIB
+snapshots (`doctor-bmp-snapshot-aborted`), inert Loc-RIB monitoring
+(`doctor-bmp-loc-rib-inert`), and established peers not reported to collectors
+(`doctor-bmp-peer-not-reported`)—is reported directly by `bgp-bmp`'s runtime
+doctor check (`bgp-bmp-runtime`). Run `ze show bmp collectors` or
+`ze show bmp sessions` to inspect the sessions.
 <!-- source: internal/component/bgp/plugins/bmp/bmp_locrib.go -- BMPPlugin.handleBestChange -->
+<!-- source: internal/component/bgp/plugins/bmp/doctor_runtime.go -- BMPPlugin.runtimeDoctorCheck, bmpDoctorDeclarations -->
 <!-- source: internal/component/doctor/checks_recent_events.go -- checkRecentEvents, recentEventsDiagnostic -->
 
 If writing or queuing a BMP sender message fails for a collector, Ze increments
@@ -608,7 +618,7 @@ BMP-monitored routes, and `ze show bmp rib` excludes real BGP routes.
 
 The `{name}` parameter is a name `protocols/bmp` lists, which is the peer's
 `rib-peer` from `ze show bmp peers`. The looking glass passes it unchanged to
-`show bgp rib protocol bmp | peer <name>`. Its forms are the route keys below:
+`show bgp rib protocol bmp | limit peer <name>`. Its forms are the route keys below:
 `10.0.0.1:12345:192.168.1.1` for a peer on an IPv4 router,
 `[2001:db8::8]:4000:2001:db8::1` on an IPv6 router, and
 `10.0.0.1:12345:loc-rib:0:16909060` for a Loc-RIB instance, and

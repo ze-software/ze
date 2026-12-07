@@ -128,7 +128,7 @@
     "name": "bgp-bmp",
     "description": "BMP receiver and sender (RFC 7854, 8671)",
     "config_roots": [
-      "bgp",
+      "bgp/bmp",
       "environment/bmp"
     ],
     "dependencies": [],
@@ -168,10 +168,9 @@
     "name": "bgp-filter-aspath",
     "description": "Named AS-path regex filter (ordered entries, first match wins, accept/reject)",
     "config_roots": [
-      "bgp"
+      "policy/as-path-list"
     ],
     "dependencies": [
-      "bgp",
       "policy"
     ],
     "optional_dependencies": [],
@@ -185,10 +184,9 @@
     "name": "bgp-filter-aspath-length",
     "description": "Named AS-path length filter (accept/reject based on hop count)",
     "config_roots": [
-      "bgp"
+      "policy/as-path-length"
     ],
     "dependencies": [
-      "bgp",
       "policy"
     ],
     "optional_dependencies": [],
@@ -218,10 +216,9 @@
     "name": "bgp-filter-community-match",
     "description": "Named community match filter (ordered entries, first match wins, accept/reject)",
     "config_roots": [
-      "bgp"
+      "policy/community-match"
     ],
     "dependencies": [
-      "bgp",
       "policy"
     ],
     "optional_dependencies": [],
@@ -235,14 +232,15 @@
     "name": "bgp-filter-family",
     "description": "Named address-family policy filter: remove a family's NLRI or tear down the session",
     "config_roots": [
-      "bgp"
+      "policy/family-filter"
     ],
     "dependencies": [
-      "bgp",
       "policy"
     ],
     "optional_dependencies": [],
-    "start_after": [],
+    "start_after": [
+      "bgp"
+    ],
     "source_dir": "internal/component/bgp/plugins/filter_family",
     "yang_files": [
       "internal/component/bgp/plugins/filter_family/yang/ze-filter-family.yang"
@@ -267,34 +265,18 @@
     ]
   },
   {
-    "name": "bgp-filter-modify",
-    "description": "Named route attribute modifier (set local-preference, med, origin, next-hop)",
-    "config_roots": [
-      "bgp"
-    ],
-    "dependencies": [
-      "bgp",
-      "policy"
-    ],
-    "optional_dependencies": [],
-    "start_after": [],
-    "source_dir": "internal/component/bgp/plugins/filter_modify",
-    "yang_files": [
-      "internal/component/bgp/plugins/filter_modify/yang/ze-filter-modify.yang"
-    ]
-  },
-  {
     "name": "bgp-filter-path-asn",
     "description": "Named reject-asn list: rejects a route whose AS_PATH carries a listed ASN at a listed position",
     "config_roots": [
-      "bgp"
+      "policy/reject-asn"
     ],
     "dependencies": [
-      "bgp",
       "policy"
     ],
     "optional_dependencies": [],
-    "start_after": [],
+    "start_after": [
+      "bgp"
+    ],
     "source_dir": "internal/component/bgp/plugins/filter_path_asn",
     "yang_files": [
       "internal/component/bgp/plugins/filter_path_asn/yang/ze-filter-path-asn-cmd.yang",
@@ -305,10 +287,9 @@
     "name": "bgp-filter-prefix",
     "description": "Named prefix-list filter (CIDR + ge/le + accept/reject)",
     "config_roots": [
-      "bgp"
+      "policy/prefix-list"
     ],
     "dependencies": [
-      "bgp",
       "policy"
     ],
     "optional_dependencies": [],
@@ -322,14 +303,15 @@
     "name": "bgp-filter-remove-private-as",
     "description": "Named AS-path action filter that removes RFC 6996 Private Use ASNs",
     "config_roots": [
-      "bgp"
+      "policy/remove-private-as"
     ],
     "dependencies": [
-      "bgp",
       "policy"
     ],
     "optional_dependencies": [],
-    "start_after": [],
+    "start_after": [
+      "bgp"
+    ],
     "source_dir": "internal/component/bgp/plugins/filter_remove_private_as",
     "yang_files": [
       "internal/component/bgp/plugins/filter_remove_private_as/yang/ze-filter-remove-private-as.yang"
@@ -363,7 +345,7 @@
     "name": "bgp-healthcheck",
     "description": "Service healthcheck plugin with watchdog route control",
     "config_roots": [
-      "bgp"
+      "bgp/healthcheck"
     ],
     "dependencies": [
       "bgp",

@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>update system firmware apply - Command Equivalents - Ze</title>
-        <meta name="description" content="Full upgrade: download, verify, stage, and restart." />
+        <meta name="description" content="Run full upgrade or report package-manager upgrade ownership." />
         <meta property="og:title" content="update system firmware apply - Command Equivalents - Ze" />
-        <meta property="og:description" content="Full upgrade: download, verify, stage, and restart." />
+        <meta property="og:description" content="Run full upgrade or report package-manager upgrade ownership." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="update system firmware apply - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Full upgrade: download, verify, stage, and restart." />
+        <meta name="twitter:description" content="Run full upgrade or report package-manager upgrade ownership." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">update system firmware apply</h1>
-    <p>Full upgrade: download, verify, stage, and restart.</p>
+    <p>Run full upgrade or report package-manager upgrade ownership.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -65,7 +65,7 @@
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
-<h3>Description</h3><p>Runs the complete update cycle in one command. Only available on platforms<br>where Ze owns the update lifecycle (e.g. gokrazy). The box will reboot into<br>the new version.</p>
+<h3>Description</h3><p>Runs the complete update cycle in one command on platforms where Ze owns<br>the update lifecycle (direct Linux installs and gokrazy). On DEB, RPM, and<br>Homebrew installs, package-manager ownership applies: in-place binary mutations<br>are refused and the host package-manager upgrade command is returned.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -132,7 +132,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

@@ -22,7 +22,7 @@ To see how complete each use case is, the [completion by use case](../quality/rf
 | [Site-to-site IPsec and WireGuard VPN](site-to-site-vpn/) | Route-based IKEv2 IPsec on Linux XFRM VTI interfaces or kernel WireGuard tunnels | strongSwan 6.1.0 responder or WireGuard peer | strongSwan interop scenarios, QEMU kernel cipher proofs, and reload `.ci` tests |
 | [Campus and IGP edge](igp-edge/) | OSPFv2 + single-hop BFD or dual-stack IS-IS with VRRPv3 and uplink tracking | FRR IGP peers and keepalived VRRPv3 standby router | FRR OSPF/IS-IS/BFD interop and keepalived VRRPv3 Docker and QEMU labs |
 | [Fleet configuration management](fleet-management/) | Central TLS hub enrolling managed devices, pushing live configs, and resolving divergence | Managed Ze devices booting from hub or local cache | 32 managed-fleet `.ci` tests covering enrollment, freeze, live push, adopt, and revert |
-| [Immutable appliance A/B lifecycle](appliance-lifecycle/) | Gokrazy read-only appliance with `--testboot` A/B OTA, `commit confirmed`, and ZeFS backups | Operator workstation running `./ze-host` over HTTPS and SSH | QEMU `appliance-ota` and `appliance-config` labs plus commit-confirmed and backup `.ci` tests |
+| [Immutable appliance A/B lifecycle](appliance-lifecycle/) | Gokrazy read-only appliance with `--testboot` A/B OTA, `commit confirmed`, and ZeFS backups | Operator workstation running `./bin/ze-host` over HTTPS and SSH | QEMU `appliance-ota` and `appliance-config` labs plus commit-confirmed and backup `.ci` tests |
 
 ## What belongs here
 

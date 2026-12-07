@@ -13,17 +13,24 @@ Named AS-path action filter that removes RFC 6996 Private Use ASNs
 
 ## Configuration
 
-`bgp`
+`policy/remove-private-as`
 
 ## Dependencies
 
-- Required: [`bgp`](../bgp/index.md), [`policy`](../policy/index.md)
+- Required: [`policy`](../policy/index.md)
 - Optional: None
 
 ## Used by
 
 - Required dependency for: None
 - Optional dependency for: None
+
+## Startup ordering
+
+Order only when both plugins are selected; never auto-loads a plugin.
+
+- Start after: [`bgp`](../bgp/index.md)
+- Starts before: None
 
 ## Repository artifacts
 

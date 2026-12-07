@@ -270,6 +270,30 @@ This page is the infrastructure it is owed against.</p>
 <td>verified: read the image package list, the bounded GNU timeout and tcpdump invocation, and the activation probe that reads the Ze container’s capture log</td>
 <td>2026-11-30</td>
 </tr>
+<tr>
+<td>In BIRD 3's BGP Graceful Restart implementation, <code>bgp_handle_graceful_restart</code> decides per channel (a channel whose <code>gr_ready</code> is set starts a refresh cycle and keeps its routes, any other is flushed at once, and the timer is the peer's restart time clamped by configuration), <code>bgp_prepare_capabilities</code> lists a channel in the GR capability only when the channel is <code>gr_able</code> and sets the Restart flag only when the process is in <code>gr_recovery</code>, and the configuration default is <code>BGP_GR_AWARE</code>; per-channel <code>gr_able</code> derivation under <code>graceful restart on</code> and confirmation against the lab's pinned BIRD 3.4.0 remain to be verified before writing <code>bgp-gr-retention-bird</code>.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.0 proto/bgp/bgp.c bgp_handle_graceful_restart, https://gitlab.nic.cz/labs/bird v3.4.0 proto/bgp/bgp.c bgp_postconfig, https://gitlab.nic.cz/labs/bird v3.4.0 proto/bgp/packets.c bgp_prepare_capabilities, https://gitlab.nic.cz/labs/bird v3.4.0 proto/bgp/packets.c bgp_rx_end_mark, https://gitlab.nic.cz/labs/bird v3.4.0 proto/bgp/config.Y, test/interop/Dockerfile.bird</td>
+<td>verified: read BIRD v3.4.0 at pinned commit c3669497e3949b942d86d07e343092cc439b4659: config.Y sets default gr_mode = BGP_GR_AWARE, <code>graceful restart on</code> sets BGP_GR_ABLE, and channel gr_able defaults to 0xff; bgp_postconfig derives undefined channel gr_able as (cf-&gt;gr_mode == BGP_GR_ABLE); bgp_prepare_capabilities advertises each gr_able channel and sets both BGP_GRF_RESTART and per-AF BGP_GRF_FORWARDING only when started in recovery mode (<code>-R</code>, p-&gt;p.gr_recovery); bgp_handle_graceful_restart keeps gr_ready channels and flushes non-gr_ready channels immediately; bgp_rx_end_mark unlocks channel GR recovery on End-of-RIB</td>
+<td>2026-12-03</td>
+</tr>
+<tr>
+<td>FRR 10.3.1 answers a 6-octet Label-Index TLV in a BGP Prefix-SID attribute with NOTIFICATION 3/5 (Attribute Length Error) on every family including IPv4 VPN, whereas RFC 8669 Section 3.1 requires ignoring Label-Index off labeled unicast; <code>bgp-prefix-sid-malformed-frr</code> therefore uses a valid SRv6 L3 Service TLV without Label-Index as its VPN control frame and proves the ignored-off-LU case in. <span class="ev-src"><span class="ev-ref"><code>test/plugin/prefixsid-malformed-receive.ci</code></span></span></td>
+<td>test/interop/scenarios/bgp-prefix-sid-malformed-frr/inject.msg, 3ea95435e8, plan/journal/requirement-applied-outside-the-case-it-names.md</td>
+<td>verified: observed in the 2026-10-20 Linux interop run on FRR 10.3.1 recorded in 3ea95435e8 and documented in inject.msg; whether FRR 10.7.1 retains this behavior is not separately asserted here</td>
+<td>2026-12-06</td>
+</tr>
+<tr>
+<td>In <code>bgp-labeled-withdraw-compatibility-frr</code>, FRR 10.7.1 logged <code>nexthop_set failed, local: 172.30.0.3:... remote: 172.30.0.2:179 update_if: (None) resetting connection - intf eth0</code> and sent NOTIFICATION FSM Error (5/0) on every <code>TCP_connection_open</code> because <code>address-family ipv6 vpn</code> was active on the IPv4 peer while <code>needsIPv6</code> (<code>prepare.go</code>) had provisioned an IPv4-only Docker bridge with no IPv6 address on <code>eth0</code>; adding <code>ipv6 route 2001:db8:9::9/128 fd00:1e:0::2</code> to <code>frr.conf</code> enables dual-stack underlay and resolves the VPNv6 next hop so the scenario passes live.</td>
+<td>test/interop/scenarios/bgp-labeled-withdraw-compatibility-frr/frr.conf, internal/le/interoplab/bgp/prepare.go needsIPv6, internal/le/interoplab/bgp/check_labeled_withdraw.go checkLabeledWithdrawCompatibility, plan/journal/session-never-establishes-with-the-peer.md</td>
+<td>verified: captured FRR 10.7.1 debug stdout (<code>[P90Z5-FP0GJ][EC 33554461] nexthop_set failed ... intf eth0</code>, <code>%NOTIFICATION: sent to neighbor 172.30.0.2 5/0</code>), added dual-stack <code>ipv6 route 2001:db8:9::9/128 fd00:1e:0::2</code>, and observed <code>bgp-labeled-withdraw-compatibility-frr: pass (3m1s)</code> in Ze-kernel QEMU docker-lab</td>
+<td>2026-12-06</td>
+</tr>
+<tr>
+<td><code>plugin/rfc2545-joint-subnet-frr</code> is a QEMU/Linux Go plugin fixture registered in (not a Docker interop scenario); <code>jointSubnetFRRAccount</code> selects <code>frr:&lt;group&gt;</code> and chowns <code>runtimeDir</code> when <code>frr</code> and <code>frrvty</code> exist on the system (falling back to <code>root:root</code> otherwise), <code>jointSubnetFRRCommand</code> separates <code>vtysh</code> stderr from JSON stdout, and <code>jointSubnetFRRZeConfig</code> uses RFC 8212 explicit policy, <code>rs-client true</code>, and local AS <code>65002</code> so stays an ordinary transitive completion marker; both <code>same-link</code> and <code>split-link</code> pass in FRR 10.7.1 on Ze's <code>7.3.0-ze</code> docker-host QEMU guest. <span class="ev-src"><span class="ev-ref"><code>internal/test/fixture/register_rfc2545_joint_subnet_linux.go</code></span><span class="ev-ref"><code>65001:7</code></span></span></td>
+<td>internal/test/fixture/register_rfc2545_joint_subnet_linux.go init, internal/test/fixture/plugin_fixture_rfc2545_joint_subnet_frr_linux.go jointSubnetFRRAccount and runJointSubnetFRR, internal/test/fixture/plugin_fixture_rfc2545_joint_subnet_frr_oracle_linux.go jointSubnetFRRZeConfig and jointSubnetFRRCommand, plan/journal/test-against-broken-path.md</td>
+<td>verified: ran both <code>same-link</code> and <code>split-link</code> against on Ze's <code>7.3.0-ze</code> docker-host QEMU guest (<code>TOPOLOGY-PASSED</code> and <code>FRR-PASSED</code>, exit 0 on both cases). <span class="ev-src"><span class="ev-ref"><code>quay.io/frrouting/frr:10.7.1</code></span></span></td>
+<td>2026-12-06</td>
+</tr>
 </tbody>
 </table>
 <h2 id="the-suites-one-per-protocol-area">The suites, one per protocol area</h2>
@@ -690,22 +714,23 @@ FRR's <a href="https://github.com/FRRouting/frr/blob/frr-10.3.1/bgpd/bgp_packet.
 writes each peer's native <code>local_id</code> into its OPEN.</p>
 <p>No test route is originated from the producer's startup configuration. The checker
 first requires both native FRR sessions to be <code>Established</code> and both Ze peers
-to report <code>established</code> through <code>show bgp peer list | json</code>. These two-sided
-observations share one 60-second readiness deadline. Only then does it originate
-the baseline once through FRR's existing <code>vtysh</code> path and require its decoded path
-at the consumer. Large and later control routes follow through the same origin
-path. This is a first-origination barrier, not a route retry or session replacement.
+to report <code>peer-state: established</code> through <code>show bgp peer list | json</code>. These
+two-sided observations share one 60-second readiness deadline. Only then does
+it originate the baseline once through FRR's existing <code>vtysh</code> path and require
+its decoded path at the consumer. Large and later control routes follow
+through the same origin path. This is a first-origination barrier, not a route
+retry or session replacement.
 The source relay starts before the sink relay. A startup <code>network</code> announcement
 could therefore reach <code>reactorForwardRSSection</code> before the sink has live
 <code>forwardFacts</code>, when that destination is correctly skipped. These live fast-path
 fixtures do not attach the route-server/Adj-RIB-In event consumers for retained
 peer-up replay, so waiting for the sink afterward cannot recover that earlier
 announcement. FRR's Established state alone is insufficient: FRR can receive Ze's
-initial KEEPALIVE before Ze processes FRR's KEEPALIVE. Ze's peer-list producer
-<code>handleBgpPeerList</code> serializes <code>reactorAPIAdapter.Peers</code>'s <code>Peer.State()</code>, not the
-raw session FSM state. <code>Peer.runOnce</code> publishes negotiated encoding contexts and
-forwarding facts before publishing <code>PeerStateEstablished</code>, so that peer state
-is the local admission barrier. The checker reuses <code>waitZePeerState</code> for each
+initial KEEPALIVE before Ze processes FRR's KEEPALIVE. Ze's peer list reports
+the session FSM under <code>state</code> and <code>Peer.State()</code> under <code>peer-state</code>.
+<code>Peer.runOnce</code> publishes negotiated encoding contexts and forwarding facts
+before publishing <code>PeerStateEstablished</code>, so <code>zePeerState</code> reads <code>peer-state</code>
+as the local admission barrier. The checker reuses <code>waitZePeerState</code> for each
 original relay peer and retains the independent FRR observations. It changes
 neither AS-loop policy nor capability permissions.</p>
 <p>The FRR-facing Extended Message relays start only after the native configuration probes pass.
@@ -1811,7 +1836,7 @@ It refuses when:</p>
 </tr>
 <tr>
 <td class="cell-no">✕</td>
-<td>every such row by subsystem, <code>CONFIG_</code> symbol, state and reason, the daemon's kernel release, and the next step for the platform (<code>DockerKernelRoute</code>, owner D-6), its command on a line of its own: on Linux a kernel with every feature or <code>./le setup docker kernel install</code> and a reboot; on a daemon whose kernel release already ends in <code>-ze</code> (Ze's <code>CONFIG_LOCALVERSION</code>: the QEMU guest of <code>./le test qemu docker-lab</code>, or a host after the install), on any client system but macOS, Ze's runtime kernel's own fix instead (<code>dockerKernelRouteFor</code>: add the options to <code>runtime.require</code>, then rebuild the kernel cache entry with <code>./le build host-driver</code> and <code>./ze-host appliance kernel --target runtime --arch &lt;arch&gt;</code>); on macOS the <code>ze</code> Colima profile, which boots Ze's docker-host image on Ze's runtime kernel: unset a DOCKER_HOST that names another daemon, or add the options to <code>runtime.require</code> and rebuild the image with <code>./le setup docker host build</code>, then <code>./le setup docker host start</code>; on any other system the refused run's own le words against the Docker daemon of the Ze-kernel QEMU guest, <code>./le test qemu docker-lab lab '&lt;the words&gt;'</code> printed with the words filled in, followed by <code>env '&lt;NAME=value&gt;'</code> with each scenario selector variable the suite declared to <code>ReadEnvironment</code> and the run set (<code>IPSEC_INTEROP_SCENARIO=mobike-responder</code>, for example), so the guest reruns the one scenario rather than the whole suite; or <code>./le test qemu docker-lab</code> (boot and check only) when the process is not le or a word or an assignment holds white space or a quote. A <code>denied</code> row adds, on a daemon applying AppArmor, <code>./le setup docker kernel apparmor confirm ze-kernel-probe</code>; on any other daemon it says the policy the row names must grant the probe its steps, and under SELinux names <code>sudo ausearch -m avc -ts recent</code> to read the denial. <span class="ev-src"><span class="ev-ref"><code>gokrazy/kernel/runtime.config</code></span><span class="ev-ref"><code>gokrazy/kernel/runtime.config</code></span></span></td>
+<td>every such row by subsystem, <code>CONFIG_</code> symbol, state and reason, the daemon's kernel release, and the next step for the platform (<code>DockerKernelRoute</code>, owner D-6), its command on a line of its own: on Linux a kernel with every feature or <code>./le setup docker kernel install</code> and a reboot; on a daemon whose kernel release already ends in <code>-ze</code> (Ze's <code>CONFIG_LOCALVERSION</code>: the QEMU guest of <code>./le test qemu docker-lab</code>, or a host after the install), on any client system but macOS, Ze's runtime kernel's own fix instead (<code>dockerKernelRouteFor</code>: add the options to <code>runtime.require</code>, then rebuild the kernel cache entry with <code>./le build host-driver</code> and <code>./bin/ze-host appliance kernel --target runtime --arch &lt;arch&gt;</code>); on macOS the <code>ze</code> Colima profile, which boots Ze's docker-host image on Ze's runtime kernel: unset a DOCKER_HOST that names another daemon, or add the options to <code>runtime.require</code> and rebuild the image with <code>./le setup docker host build</code>, then <code>./le setup docker host start</code>; on any other system the refused run's own le words against the Docker daemon of the Ze-kernel QEMU guest, <code>./le test qemu docker-lab lab '&lt;the words&gt;'</code> printed with the words filled in, followed by <code>env '&lt;NAME=value&gt;'</code> with each scenario selector variable the suite declared to <code>ReadEnvironment</code> and the run set (<code>IPSEC_INTEROP_SCENARIO=mobike-responder</code>, for example), so the guest reruns the one scenario rather than the whole suite; or <code>./le test qemu docker-lab</code> (boot and check only) when the process is not le or a word or an assignment holds white space or a quote. A <code>denied</code> row adds, on a daemon applying AppArmor, <code>./le setup docker kernel apparmor confirm ze-kernel-probe</code>; on any other daemon it says the policy the row names must grant the probe its steps, and under SELinux names <code>sudo ausearch -m avc -ts recent</code> to read the denial. <span class="ev-src"><span class="ev-ref"><code>gokrazy/kernel/runtime.config</code></span><span class="ev-ref"><code>gokrazy/kernel/runtime.config</code></span></span></td>
 </tr>
 <tr>
 <td>the container fails, or prints no JSON</td>
@@ -1865,7 +1890,7 @@ through the BGP lab's own staging whenever the selected build or test includes
 Ze (every DUT, or <code>ze</code> named). That staging cross-compiles the same three
 binaries <code>test/interop/Dockerfile.ze</code> consumes: <code>ze-linux</code>, <code>le-linux</code> and
 <code>ze-le-linux</code>. A test then makes the same kernel check with the staged
-<code>test/interop/ze-linux</code> before the benchmark starts. A build-only invocation
+<code>bin/interop/ze-linux</code> before the benchmark starts. A build-only invocation
 stages before image construction, but starts no Ze and does not probe the
 runtime kernel. Selecting only other DUTs neither stages Ze nor probes for it.</p>
 <p>Every route refuses a staged ze path that holds no file, or holds a directory,
@@ -3232,8 +3257,12 @@ subsystem's level without changing the shared default.</p>
 <p><code>out-of-sa-request-notified-over-sa</code> proves RFC 7296 Section 2.21.4 against
 strongSwan. Once the PSK tunnel is up, strongSwan sends Ze, from its own
 address and port 4500, a header-only IKE datagram whose SPI pair names no IKE SA.
-<code>rawprobe -p udp -x</code> (<code>test/interop-ipsec/rawprobe.c</code>) writes it through a raw IP
-socket, as <code>craftedProbe</code> writes its probes.
+<code>rawprobe -p udp -s 4500 -d 4500 -x &lt;hex&gt; -B</code> (<code>test/interop-ipsec/rawprobe.c</code>) writes it through a raw IP
+socket with a per-socket outbound <code>IP_XFRM_POLICY</code> bypass (<code>XFRM_POLICY_OUT</code>,
+<code>XFRM_POLICY_ALLOW</code>, zero selector and no templates), so the datagram leaves
+strongSwan in the clear outside the <code>0.0.0.0/0</code> tunnel-mode Child SA just as a
+real out-of-SA IKE packet on UDP 4500 does, while <code>craftedProbe</code> omits <code>-B</code> so
+its inner-checksum probes traverse ESP.
 charon logs a <code>parsed INFORMATIONAL request</code> line only for a message it
 decrypted under an IKE SA, so a line carrying <code>N(INVAL_IKE_SPI)</code> shows that Ze's
 notice arrived protected over the existing SA. A copy marked as a response goes
@@ -3761,8 +3790,13 @@ to fd00:db8:2::/64 to <code>vti0</code> (if_id 7); strongSwan's child names the 
 IPv4 and IPv6 to cross the tunnel both ways, each Ze-initiated round trip counted
 by all four simplex SAs: Linux looks Ze's packet up at if_id 0 first, where the
 DISCARD catch-all would drop it, so only the selection entries hand it to <code>vti0</code>'s
-SPD. It requires <code>vti0</code>'s SPD to hold a BLOCK at priority 4294967295 in, out and
-fwd for both families. Last it pings 10.255.9.1 and fd00:db8:9::1, which ze.conf
+SPD. It requires <code>vti0</code>'s SPD to hold exactly one BLOCK at priority 4294967295 in
+and out for each family, and no fwd entry at its if_id: the XFRM backend closes fwd
+with the namespace FWD default instead (<code>interfaceForwardDefault</code>), because an
+explicit fwd entry there would decide a forwarded ICMP error before
+<code>xfrm_in_fwd_icmp</code> reads its payload, and the default covers every if_id's fwd
+lookup. So it also requires <code>ip xfrm policy getdefault</code> to print one <code>fwd: block</code>
+line. Last it pings 10.255.9.1 and fd00:db8:9::1, which ze.conf
 routes into <code>vti0</code> outside every selector: every echo must be lost, <code>vti0</code>'s
 <code>tx_errors</code> must rise (<code>xfrmi_xmit</code> counts the failed lookup), and
 <code>XfrmOutPolBlock</code> must rise, so the drop happened inside <code>vti0</code>'s SPD rather than
@@ -5377,6 +5411,15 @@ off the run fails at the RIB wait, the accepted aggregate never arriving), the
 RFC 8669 Section 6 repeated Prefix-SID TLV (<code>bgp-prefix-sid-duplicate-tlv-frr</code> gives ze an SRv6
 L3VPN route whose Prefix-SID carries the SRv6 L3 Service TLV twice, and requires FRR, whose own
 parser refuses a repeated type-5 TLV, to hold the route with the first SID only), the
+RFC 8669 Sections 3.1, 4.1 and 6 / RFC 9252 Section 7 malformed Prefix-SID matrix
+(<code>bgp-prefix-sid-malformed-frr</code> sends IPv4 labeled-unicast routes carrying a 6-octet Label-Index TLV
+and an Originator-SRGB-only Prefix-SID that Ze must attribute-discard, a valid Label-Index control,
+and an IPv4 VPN route whose overrunning SRv6 L3 Service TLV Ze must treat-as-withdraw; FRR 10.3.1
+checks Label-Index TLV length on every family including IPv4 VPN and answers a 6-octet Label-Index
+TLV with NOTIFICATION 3/5 (Attribute Length Error), whereas RFC 8669 Section 3.1 requires ignoring
+Label-Index off labeled unicast, so Ze keeps RFC 8669 Section 3.1 MUST-ignore, the scenario's VPN
+control frame carries a valid SRv6 L3 Service TLV without Label-Index, and the ignored-off-LU case
+is proved in <code>test/plugin/prefixsid-malformed-receive.ci</code>), the
 Software Version capability (<code>frr-software-version</code> holds two sessions to one FRR: peer <code>legacy</code>
 sends the length-prefixed form over IPv4 and must reach Established with FRR showing ze's version,
 while peer <code>draft</code> sends the draft's bare form over IPv6 and must be refused, with ze recording
@@ -6081,8 +6124,56 @@ is not packet-forwarding evidence.</p>
 <tr>
 <td>72</td>
 <td>bgp-route-refresh-prepend-frr</td>
-<td>Ze (bgp-rib, bgp-route-refresh, bgp-filter-modify), FRR 10.7.1</td>
-<td>A ROUTE-REFRESH answer runs the export policy once over the route's original input (RFC 2918 Section 4). The announce-routes process originates 10.10.0.0/24 with AS_PATH 64900, and Ze (AS 65001) exports it through <code>as-path-prepend 1</code>, so FRR holds <code>65001 65001 64900</code> after the first send. Three rounds of <code>clear bgp ipv4 unicast &lt;ze&gt; soft in</code> follow. FRR 10.7.1 answers each with a normal ROUTE-REFRESH because the neighbor has no <code>soft-reconfiguration inbound</code> (<code>peer_clear_soft</code>). Each round waits on FRR's <code>messageStats</code> for ze rather than on time. <code>routeRefreshSent</code> must rise by one, <code>routeRefreshRecv</code> by two (Ze's BoRR and EoRR), and <code>updatesRecv</code> by one, on unchanged <code>connectionsEstablished</code> and <code>connectionsDropped</code>. FRR counts each message in <code>bgp_process_packet</code> on the thread that answers vtysh, so the counted EoRR means the UPDATE before it is in FRR's table. The checker then requires exactly one path whose <code>aspath.string</code> is still <code>65001 65001 64900</code>. A refresh that runs the chain again over the bytes Ze sent shows a third 65001. A restarted session would re-send the first path, and an empty bracket would leave the old one, so both are refused before the AS_PATH is read. <span class="ev-src"><span class="ev-ref"><code>bgpd/bgpd.c</code></span></span></td>
+<td>Ze (bgp-rib, bgp-route-refresh, policy statement), FRR 10.7.1</td>
+<td>A ROUTE-REFRESH answer runs the export policy once over the route's original input (RFC 2918 Section 4). Peer <code>peer1</code> originates 10.10.0.0/24 as a configured static <code>update</code> route with <code>as-path [ 64900 ]</code> (so ROUTE-REFRESH replays it from <code>bgp-rib</code>'s <code>ribOut</code> via <code>replayConfiguredSent</code> rather than <code>selectedDispatch</code>'s origin table), and Ze (AS 65001) exports it through <code>as-path-prepend 1</code>, so FRR holds <code>65001 65001 64900</code> after the first send. Three rounds of <code>clear bgp ipv4 unicast &lt;ze&gt; soft in</code> follow. FRR 10.7.1 answers each with a normal ROUTE-REFRESH because the neighbor has no <code>soft-reconfiguration inbound</code> (<code>peer_clear_soft</code>). Each round waits on FRR's <code>messageStats</code> for ze rather than on time. <code>routeRefreshSent</code> must rise by one, <code>routeRefreshRecv</code> by two (Ze's BoRR and EoRR), and <code>updatesRecv</code> by one, on unchanged <code>connectionsEstablished</code> and <code>connectionsDropped</code>. FRR counts each message in <code>bgp_process_packet</code> on the thread that answers vtysh, so the counted EoRR means the UPDATE before it is in FRR's table. The checker then requires exactly one path whose <code>aspath.string</code> is still <code>65001 65001 64900</code>. A refresh that runs the chain again over the bytes Ze sent shows a third 65001. A restarted session would re-send the first path, and an empty bracket would leave the old one, so both are refused before the AS_PATH is read. Results, 2026-12-02/03, Docker lab on <code>claude</code> (Linux x86_64): discriminated RED when <code>newSentInput</code> (<code>rib_sent_input.go</code>) stores post-policy <code>ribOutInputSharesSent</code> instead of distinct pre-policy bytes (<code>sha256:d699e1da3695</code>, assertion 5 round 1: <code>route 10.10.0.0/24 AS_PATH is "65001 65001 65001 64900", want "65001 65001 64900"</code>); restored PASS at <code>f6c7b8b7c8</code> (<code>5m32s</code>, <code>1 passed, 0 failed</code>, ze image). <span class="ev-src"><span class="ev-ref"><code>bgpd/bgpd.c</code></span><span class="ev-ref"><code>sha256:7525e0efff1a</code></span></span></td>
+</tr>
+<tr>
+<td>73</td>
+<td>bgp-graceful-shutdown-drain-frr</td>
+<td>Ze (bgp-rib), FRR bgpd, alternate speaker</td>
+<td>Stop-time BGP drain (RFC 8326 Section 4.2): on SIGTERM (<code>opSignal</code>) with <code>bgp drain-on-shutdown</code> set, FRR receives Ze's paths tagged with <code>GRACEFUL_SHUTDOWN</code> (<code>LOCAL_PREF 0</code> on iBGP) and shifts best path to the alternate speaker before Cease 6/2 arrives. <span class="ev-src"><span class="ev-ref"><code>65535:0</code></span></span></td>
+</tr>
+<tr>
+<td>74</td>
+<td>ospf-drain-on-shutdown-frr</td>
+<td>Ze, FRR ospfd</td>
+<td>Stop-time OSPFv2 drain (RFC 6987 + Q-8): on SIGTERM with <code>ospf drain-on-shutdown</code> set, FRR's LSDB holds Ze's Router-LSA with metric <code>65535</code> on non-stub and stub links and Ze's injected Type-5 externals at <code>16777214</code> (type 2) and <code>8388607</code> (type 1) while the adjacency stays Full; FRR's routing table still holds both prefixes through Ze (steered, not withdrawn), and clearing the adjacency mid-wait preserves metric <code>65535</code> after re-formation</td>
+</tr>
+<tr>
+<td>75</td>
+<td>ospfv3-drain-on-shutdown-frr</td>
+<td>Ze, FRR ospf6d</td>
+<td>Stop-time OSPFv3 drain (RFC 6987 + Q-8): on SIGTERM with <code>ospf drain-on-shutdown</code> set, FRR's LSDB holds Ze's OSPFv3 Router-LSA interface metrics and Router-referencing Intra-Area-Prefix-LSA prefixes at <code>65535</code> and Ze's injected AS-External-LSAs at <code>16777214</code> (type 2) and <code>8388607</code> (type 1) while the adjacency stays Full, and FRR's IPv6 routing table keeps both prefixes routable through Ze</td>
+</tr>
+<tr>
+<td>76</td>
+<td>ospf-graceful-restart-on-restart-frr</td>
+<td>Ze, FRR ospfd (helper enabled)</td>
+<td>Restart-kind OSPF drain (RFC 3623 Section 2.1): on <code>ze signal --user interop restart</code> with the restarter role enabled, Ze originates a Grace-LSA (reason 1, software restart) and waits for FRR's acknowledgement; FRR enters helper mode for Ze before the adjacency drops, with no <code>65535</code> MaxLinkMetric Router-LSA originated</td>
+</tr>
+<tr>
+<td>77</td>
+<td>isis-drain-on-shutdown-frr</td>
+<td>Ze (L1-L2), FRR isisd (L1 narrow), FRR-sink isisd (L2 transition)</td>
+<td>Stop-time IS-IS drain (RFC 3787 Section 4 + Q-8): on SIGTERM with <code>isis drain-on-shutdown</code> set, FRR observes the overload bit on Ze's LSP 0, wide IPv4/IPv6 IP reachability at metric <code>2130706432</code> (<code>0x7f000000</code>), and leaked narrow IP reachability at <code>63</code> while adjacencies stay Up; FRR-sink keeps every prefix (including Ze's loopback) routable through Ze, and clearing the adjacency mid-wait preserves the overload bit after re-formation</td>
+</tr>
+<tr>
+<td>78</td>
+<td>bgp-export-policy-reload-readvertise-frr</td>
+<td>Ze (bgp-rib, policy statement), FRR 10.7.1. <span class="ev-src"><span class="ev-ref"><code>quay.io/frrouting/frr@sha256:e995beaa50fdc9edb35eadcfefa29b7f062cc06f2b812613789b68fa541554d2</code></span></span></td>
+<td>Committed export-policy reload reconciliation without session restart (RFC 4271 Sections 3.1 and 9.1.3; <code>spec-bgp-export-policy-reload-readvertise</code> AC-2, AC-3). Peer <code>frr</code> originates two peer-configured static <code>update</code> routes through <code>[ EXPORT-PREFIX EXPORT-ATTRS next-hop:self ]</code>, initially permitting both with MED <code>100</code> and community. Both <code>update</code> blocks remain byte-identical in <code>ze-reload.conf</code>; SIGHUP changes only <code>policy</code> (<code>statement EXPORT-ATTRS</code> MED <code>100 -&gt; 200</code> and community <code>65001:1 -&gt; 65001:2</code>, and <code>prefix-list EXPORT-ALLOW</code> dropping). FRR 10.7.1 (<code>route_vty_out_detail</code>, <code>bgp_show_table</code>, <code>bgp_show_peer</code>, <code>bgp_process_packet</code>) observes updated in place to MED <code>200</code> and community <code>show bgp ipv4 unicast json</code> beside the surviving, and continuous session identity (<code>bgpState: Established</code>, <code>connectionsEstablished: 1</code>, <code>connectionsDropped: 0</code>, <code>opensRecv: 1</code>, monotonic <code>bgpTimerUpMsec</code>, strictly increased <code>updatesRecv</code>). Verified on <code>claude</code> (2026-12-03): GREEN in 3m52s (<code>1 passed, 0 failed</code>); revert discrimination (early return in <code>Reactor.reconcilePeerExportPolicy</code>) RED at assertion 6 (<code>route 10.85.1.0/24 MED is 100, want 200</code>, community). <span class="ev-src"><span class="ev-ref"><code>10.85.1.0/24</code></span><span class="ev-ref"><code>10.85.2.0/24</code></span><span class="ev-ref"><code>65001:1</code></span><span class="ev-ref"><code>10.85.2.0/24</code></span><span class="ev-ref"><code>10.85.1.0/24</code></span><span class="ev-ref"><code>65001:2</code></span><span class="ev-ref"><code>10.85.2.0/24</code></span><span class="ev-ref"><code>10.85.1.0/24</code></span><span class="ev-ref"><code>65001:1</code></span></span></td>
+</tr>
+<tr>
+<td>79</td>
+<td>bgp-gr-retention-bird</td>
+<td>Ze (bgp-gr, bgp-rib), BIRD 3.4.0</td>
+<td>Receiving Speaker route retention, stale marking, refresh and End-of-RIB stale purge against BIRD 3.4.0 (RFC 4724 Section 4.2; <code>spec-single-owner-lifecycle-3-bgp-plugins</code> AC-15). BIRD starts with <code>graceful restart on</code>, <code>graceful restart time 120</code>, and three static IPv4 unicast routes; <code>bgp_postconfig</code> derives <code>gr_able = 1</code> per channel. After Ze establishes the session and holds all three fresh routes, the checker stages <code>bird-after.conf</code> (announcing only) and a recovery flag file, then kills BIRD with <code>SIGKILL</code> (no BGP NOTIFICATION). Ze must leave Established with zero received or sent NOTIFICATIONs (<code>messages.received.notifications: 0</code>, <code>messages.sent.notifications: 0</code>, no <code>last-notification</code>, <code>session closed</code> with <code>reason=tcp-failure</code>), and hold all three routes marked stale in both <code>show bgp rib status</code> (<code>routes-in: 3</code>, <code>stale-routes: 3</code>, <code>gr-state</code> entry with <code>restart-time: 120</code>) and <code>show bgp rib | received</code> (<code>stale: true</code>, <code>stale-level: 1</code>). Restarting the BIRD container runs <code>bird -f -R</code> (recovery mode, setting <code>BGP_GRF_RESTART</code> and <code>BGP_GRF_FORWARDING</code> in <code>bgp_prepare_capabilities</code>) with <code>bird-after.conf</code>; after re-establishment and End-of-RIB (<code>eor-received</code> raised), Ze must hold only fresh (<code>routes-in: 2</code>, <code>stale-routes: 0</code>, <code>gr-state</code> absent) with deleted. Verified on <code>claude</code> (2026-12-03): GREEN in 4m24s (<code>1 passed, 0 failed</code>, <code>ze: sha256:faeec844af814d3580dabf8fa134f072084eace6adce36c32f7b5c7a451157f7</code>, <code>bird: sha256:694d0f9b1c32043cb73127de835d33a3a2f4827ab3cb9c5c8163d19c0d66b06b</code>); mutant discrimination (<code>r.retainedPeers[source.owner] = false</code> in <code>retainPhysicalSourceCommand</code>, <code>ze: sha256:3cbce5881ff341fbdf6e42b5204dd1b26a679a71642a25dc19fab7c292ce079b</code>) RED at assertion 6 (<code>routes-in = 0, want 3</code>, <code>stale-routes: 0</code>). <span class="ev-src"><span class="ev-ref"><code>10.47.1.0/24</code></span><span class="ev-ref"><code>10.47.2.0/24</code></span><span class="ev-ref"><code>10.47.3.0/24</code></span><span class="ev-ref"><code>10.47.1.0/24</code></span><span class="ev-ref"><code>10.47.2.0/24</code></span><span class="ev-ref"><code>10.47.1.0/24</code></span><span class="ev-ref"><code>10.47.2.0/24</code></span><span class="ev-ref"><code>10.47.3.0/24</code></span></span></td>
+</tr>
+<tr>
+<td>80</td>
+<td>refresh-rib-from-disable</td>
+<td>Ze (bgp-rib, bgp-route-refresh, direct-origin external helper), FRR 10.7.1</td>
+<td>Reactor-answered ROUTE-REFRESH for a peer with <code>bus { participant /bgp/peer/peer1 { rib { from disable; } } }</code> (RFC 2918 Section 4, RFC 7313 Section 4; <code>spec-exabgp-origin-intake-compatibility</code> AC-20). Even with <code>bgp-rib</code> loaded, <code>bgp-rib</code> sends nothing to <code>peer1</code> and <code>Reactor.ResendDirectAndConfiguredForPeer</code> answers <code>peer1</code> directly. Three IPv4 unicast routes populate <code>peer1</code>'s Adj-RIB-Out: configured static <code>default-originate</code>, and standing direct-origin announced by the external <code>direct-origin</code> helper on peer-UP. FRR 10.7.1 runs with <code>log file /tmp/frr.log debugging</code>, <code>debug bgp updates in</code>, and no <code>soft-reconfiguration inbound</code>, so <code>clear bgp ipv4 unicast &lt;ze&gt; soft in</code> queues a normal ROUTE-REFRESH (<code>peer_clear_soft</code>, <code>bgp_route_refresh_send</code>). After confirming all three routes in FRR's BGP table and initial, the checker snapshots FRR's <code>messageStats</code> and, triggers the soft clear, and requires FRR's counters (<code>refreshAnswered</code>) to show <code>routeRefreshSent</code> raised, <code>routeRefreshRecv</code> raised by at least two (BoRR + EoRR), <code>updatesRecv</code> raised, and unchanged <code>connectionsEstablished</code> / <code>connectionsDropped</code>; FRR's post-clear tail (<code>manualEORLogAfter</code>) must decode accepted announcements (<code>bgp_update</code>) for all three prefixes, and FRR's BGP table must retain all three routes across EoRR on the same session. (Assertions only; live Docker lab run owed.). <span class="ev-src"><span class="ev-ref"><code>198.51.100.0/24</code></span><span class="ev-ref"><code>0.0.0.0/0</code></span><span class="ev-ref"><code>203.0.113.0/24</code></span><span class="ev-ref"><code>bgpd/bgpd.c</code></span><span class="ev-ref"><code>bgpd/bgp_packet.c</code></span><span class="ev-ref"><code>/tmp/frr.log</code></span><span class="ev-ref"><code>/tmp/frr.log</code></span><span class="ev-ref"><code>/tmp/frr.log</code></span><span class="ev-ref"><code>bgpd/bgp_route.c</code></span><span class="ev-ref"><code>198.51.100.0/24</code></span><span class="ev-ref"><code>0.0.0.0/0</code></span><span class="ev-ref"><code>203.0.113.0/24</code></span></span></td>
 </tr>
 </tbody>
 </table>
@@ -6103,9 +6194,9 @@ written into the build context (<code>internal/le/interoplab/zebuild.go</code>,
 <code>StageBinaries</code>). Each lab declares the binaries it needs beside the images it
 needs, and the bgp lab declares three. Its scenarios also run the harness
 from inside the container: a linux <code>le</code> built by <code>internal/le/linuxle</code>
-(<code>linuxle.Base</code>), staged at <code>test/interop/le-linux</code> and copied to
+(<code>linuxle.Base</code>), staged at <code>bin/interop/le-linux</code> and copied to
 <code>/usr/local/bin/le</code>. The third is the daemon built with <code>ze_le</code> added to
-<code>DaemonBase</code>, staged at <code>test/interop/ze-le-linux</code> and copied to
+<code>DaemonBase</code>, staged at <code>bin/interop/ze-le-linux</code> and copied to
 <code>/usr/local/lib/ze-le/ze</code>, outside <code>PATH</code>: only a scenario holding a
 <code>ze-le-daemon</code> file runs it (see "Optional sidecars"). Harness peers start with entrypoint <code>le</code> and a command that
 begins <code>test</code> (<code>le test interop-bgp speaker ...</code>). The image holds no program
@@ -6120,7 +6211,7 @@ staged binaries from the selected images' registrations. Its full
 <p>The IPsec suite also gets its staged binaries from the image registrations.
 Its strongSwan image declares <code>ipsec-peerform</code>, built from
 <code>./internal/le/interoplab/ipsec/peerform</code> at
-<code>test/interop-ipsec/ipsec-peerform-linux</code>. The image copies that staged binary
+<code>bin/interop-ipsec/ipsec-peerform-linux</code>. The image copies that staged binary
 to <code>/usr/bin/ipsec-peerform</code>.</p>
 <p>A declaring lab can supply <code>PrepareOverlay</code> for one binary. It returns a Go
 overlay path and cleanup function. Staging runs cleanup after the compile,
@@ -6437,10 +6528,12 @@ such as a CA certificate (<code>OneShotContainer.Mounts</code>). The machine sta
 table below are handled as <code>Start</code> handles them; a run the docker client did
 not finish (<code>interoplab.OneShotDidNotExit</code>), or an exit code <code>docker run</code> keeps
 for its own failure (125 to 127), fails the test. The gNMI server tests run
-gnmic this way (<code>internal/component/gnmi/gnmic_docker_test.go</code>, tag <code>docker</code>):
-Capabilities, Get, Subscribe ONCE and Set over TLS with a bearer token,
-decoded from gnmic's protojson output, and a request with no token or a wrong
-one refused <code>Unauthenticated</code>.</p>
+gnmic this way (<code>internal/component/gnmi/gnmic_docker_test.go</code>, tag <code>docker</code>),
+exercising both authentication modes over CA-verified TLS: in <code>auth-mode secret</code> (<code>--token</code>), Capabilities, Get, Subscribe ONCE (<code>subscribe --mode once</code>), and Set decoded from gnmic's protojson output, plus missing-secret and
+wrong-secret requests refused <code>Unauthenticated</code>; and in <code>auth-mode user</code>
+(<code>--username</code>/<code>--password</code>), <code>capabilities</code>, <code>get</code>, <code>subscribe --mode once</code>,
+and <code>set</code> (asserting the committed value and <code>audit.ActionConfigCommit</code> actor),
+plus a wrong-password request refused <code>Unauthenticated</code>.</p>
 <p><code>labtest</code> runs no Docker host kernel check: Ze runs in the test process on the
 host, and that check guards a containerised Ze. A peer that needs a Ze-kernel
 feature belongs in an <code>interoplab.Suite</code> lab. Only a <code>_test.go</code> file, or tooling
@@ -6677,6 +6770,12 @@ ExaBGP compat covers wire encoding for all supported address families.</p>
 <td>bgp-ipv6-ebgp-bird</td>
 <td>Add <code>multihop;</code> to BIRD config to disable the directly-connected next-hop check.</td>
 </tr>
+<tr>
+<td>FRR (observed at 10.3.1; not separately re-asserted at 10.7.1)</td>
+<td>Enforces the 7-octet Label-Index TLV length check on every family including IPv4 VPN and resets the session with NOTIFICATION 3/5 (Attribute Length Error) on a 6-octet Label-Index TLV, whereas RFC 8669 Section 3.1 requires ignoring Label-Index off labeled unicast (<code>RFC8669-3.1-2</code>).</td>
+<td>bgp-prefix-sid-malformed-frr</td>
+<td>Keep Ze RFC 8669 Section 3.1 compliant (never imitate FRR's reset); use a valid SRv6 L3 Service TLV without Label-Index as the VPN control frame (c) in <code>bgp-prefix-sid-malformed-frr</code> and prove the ignored-off-LU case in. <span class="ev-src"><span class="ev-ref"><code>test/plugin/prefixsid-malformed-receive.ci</code></span></span></td>
+</tr>
 </tbody>
 </table>
 <h2 id="related-documents">Related Documents</h2>
@@ -6699,7 +6798,7 @@ ExaBGP compat covers wire encoding for all supported address families.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

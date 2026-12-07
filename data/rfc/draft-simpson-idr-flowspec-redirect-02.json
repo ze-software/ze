@@ -1,0 +1,39 @@
+{
+  "stem": "draft-simpson-idr-flowspec-redirect-02",
+  "title": "BGP Flow-Spec Extended Community for Traffic Redirect to IP Next Hop",
+  "walked": true,
+  "requirements": 7,
+  "implementer": "ze",
+  "implemented": true,
+  "must": {
+    "total": 3,
+    "kept": 3,
+    "ze-proven": 2,
+    "os-verified": 0,
+    "os-gap": 0,
+    "proof-pending": 0,
+    "exclusion-unchecked": 0,
+    "not-assessed": 0,
+    "not-built": 1,
+    "not-owed": 0,
+    "not-owed-by-kind": {}
+  },
+  "should": {
+    "total": 4,
+    "proven": 0,
+    "os-verified": 0,
+    "os-gap": 0,
+    "not-owed": 0,
+    "proof-pending": 0,
+    "exclusion-unchecked": 0,
+    "not-assessed": 4,
+    "not-built": 0,
+    "not-owed-by-kind": {}
+  },
+  "proven-by-kind": {
+    "functional": 2
+  },
+  "unmet": [
+    "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-1"
+  ]
+}

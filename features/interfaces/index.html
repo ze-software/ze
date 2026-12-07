@@ -999,7 +999,7 @@ alone (<code>GetLink</code>), as are the MTU and admin state the undo puts back:
 address read cannot make a present device read as absent. Only the backend's
 "no such device" answer is absence: a link read that fails (a socket that does
 not open, ENOBUFS, a dump interrupted on every retry) fails the commit, naming
-the device and <code>ze show interface &lt;name&gt;</code>, rather than reading as absent and
+the device and <code>ze show interface | limit name &lt;name&gt; | extensive</code>, rather than reading as absent and
 creating a present device again. A device that existed is kept,
 and the undo of a failed apply leaves it in place. A create that fails for a
 device that did not exist fails the commit, even when the backend left a
@@ -1067,7 +1067,7 @@ a backend that does not report a setting (the VPP backend reports no STP state,
 no QoS maps, and no WireGuard fwmark or preshared key) keeps writing it. A
 failed read of a device's link state is logged at warning and raised on the
 report bus under <code>doctor-iface-state-unread</code>, so <code>show doctor</code> names the
-device, the backend's answer and <code>ze show interface name &lt;device&gt; detail</code>; a
+device, the backend's answer and <code>ze show interface | limit name &lt;device&gt; | extensive</code>; a
 later apply whose read of that device answers clears it. A failed read of a
 WireGuard device's keys and peers is raised the same way under the subject
 <code>&lt;device&gt; wireguard</code>, so the link read of the same device does not clear it.
@@ -1287,6 +1287,12 @@ device appears, and a config is validated on machines that will never run it.</p
 <td>plan/records/ruling-ze-init-claims-discovered-devices.md</td>
 <td>2026-11-22</td>
 </tr>
+<tr>
+<td>Interface admin state (<code>up</code>/<code>down</code>), MTU, MAC address, and interface/IP migration are declarative through configuration editing and <code>commit</code>; no <code>request interface</code> mutation command (<code>migrate</code>, <code>up</code>, <code>down</code>, <code>mtu</code>, <code>mac</code>) or <code>MigrateInterface</code> RPC exists</td>
+<td>Any <code>request interface</code> (<code>migrate</code>, <code>up</code>, <code>down</code>, <code>mtu</code>, <code>mac</code>), <code>ze interface migrate</code>, <code>ze-iface:interface-*</code> mutation RPC (<code>migrate</code>, <code>up</code>, <code>down</code>, <code>mtu</code>, <code>mac</code>), <code>rpc interface-migrate</code>, or <code>iface.MigrateInterface</code> command or API</td>
+<td>plan/records/ruling-no-request-interface-mutations.md</td>
+<td>2026-12-06</td>
+</tr>
 </tbody>
 </table>
 <h2 id="key-design-decisions">Key Design Decisions</h2>
@@ -1299,7 +1305,9 @@ OS-specific operations live in backend plugins (<code>ifacenetlink</code> for Li
 <code>backend</code> leaf selects the backend (default: <code>kernel</code>). DHCP is a separate plugin
 (<code>ifacedhcp</code>) that uses the backend for address operations.</li>
 <li><strong>Pure netlink API, no shell-outs.</strong> The kernel backend uses <code>github.com/vishvananda/netlink</code>.</li>
-<li><strong>Event-driven.</strong> Monitor publishes to bus; consumers subscribe and react. No polling.</li>
+<li><strong>Event-driven.</strong> The monitor publishes to the bus, and consumers react to
+those events. The rate tracker also samples interfaces for counters, route
+metric recovery and missing configured IPv6 addresses.</li>
 <li><strong>Per-family addresses.</strong> Addresses live inside <code>ipv4 { address [...]; }</code> and
 <code>ipv6 { address [...]; }</code> containers within each unit, following the Junos/Nokia model.</li>
 <li><strong>DAD-aware.</strong> IPv6 addresses with <code>IFA_F_TENTATIVE</code> flag are held until DAD completes.</li>
@@ -3015,7 +3023,7 @@ available through ordinary interface discovery without gaining this lease.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

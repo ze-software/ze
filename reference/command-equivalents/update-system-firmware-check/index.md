@@ -21,7 +21,7 @@ Check for a new firmware version right now\.
 - Command pipes: none
 - Pipe aliases: none
 
-Bypasses the scheduled interval timer and contacts the update server immediately\. Compare the result with \'show system update\'\.
+Bypasses the scheduled interval timer and contacts the update server immediately on direct or gokrazy installs\. Package\-managed DEB\, RPM\, and Homebrew installs keep package\-manager ownership\, refuse the check\, and return the host package\-manager upgrade command\. Compare with \'show system update\'\.
 
 ## Arguments
 

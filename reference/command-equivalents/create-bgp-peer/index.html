@@ -54,7 +54,7 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>create bgp peer</code></dd></div>
-<div><dt>Usage</dt><dd><code>create bgp peer &lt;selector&gt; &lt;asn&gt; [local-as &lt;local-as&gt;] [local-address &lt;local-address&gt;] [router-id &lt;router-id&gt;] [receive-hold-time &lt;receive-hold-time&gt;] [send-hold-time &lt;send-hold-time&gt;] [connect-retry &lt;connect-retry&gt;] [connect &lt;true|false&gt;] [accept &lt;true|false&gt;] [family &lt;family&gt;] [graceful-restart &lt;graceful-restart&gt;] [group-updates &lt;true|false&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>create bgp peer &lt;selector&gt; &lt;asn&gt; [local-as &lt;local-as&gt;] [local-address &lt;local-address&gt;] [router-id &lt;router-id&gt;] [receive-hold-time &lt;receive-hold-time&gt;] [send-hold-time &lt;send-hold-time&gt;] [connect-retry &lt;connect-retry&gt;] [connect &lt;true|false&gt;] [accept &lt;true|false&gt;] [family &lt;family&gt;] [graceful-restart &lt;graceful-restart&gt;] [group-updates &lt;true|false&gt;] [endpoint &lt;endpoint&gt;]</code></dd></div>
 <div><dt>Mode</dt><dd>Daemon</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-bgp:peer-create</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
@@ -101,6 +101,9 @@ the graceful restart capability of its OPEN. Absent, the session advertises none
 <tr><td><code>group-updates</code></td><td>enum</td><td>no</td><td><code>true</code> <code>false</code></td><td>Group this peer&#39;s UPDATEs with other peers, default true</td><td>The value is true or false and nothing else. Packing reduces the number
 of UPDATE messages from one per route to one per set of path attributes. Use false for a
 peer that requires one prefix per UPDATE.</td></tr>
+<tr><td><code>endpoint</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Bus endpoint names granted send access, comma separated</td><td>One or more bus endpoint names, comma separated, granted send access
+to the created peer beside their written send rules. Every named endpoint MUST exist in
+the running configuration, or the command is refused and no peer is created.</td></tr>
 </tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
@@ -166,7 +169,7 @@ peer that requires one prefix per UPDATE.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

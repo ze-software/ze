@@ -153,14 +153,15 @@ Verify login and routing after the restart. Package-managed binaries must be
 updated through their package manager. <a href="../ze-install/#upgrading">Upgrading</a>
 gives the command, what the installer refuses, and the checks to run after it.</p>
 <h3 id="remove-ze">Remove Ze</h3>
-<pre><code class="language-bash"># Remove the service and executable, retaining configuration and credentials.
-sudo /usr/local/bin/ze uninstall
+<pre><code class="language-bash"># Stop the service, then remove the service, version directories, and launcher, retaining configuration.
+sudo systemctl stop ze.service
+sudo /usr/local/bin/ze uninstall all
 </code></pre>
-<p>Removal stops the service before deleting the executable. State is retained by
-default; add <code>--purge</code> only when you intend to discard the selected installation's
-state. <a href="../ze-install/#uninstalling">Uninstalling</a> lists the flags, the prefix
-choice and the package-ownership refusals. For reloads, backups and recovery, see
-<a href="../lifecycle/">Lifecycle</a>.</p>
+<p>Removal refuses while the service is running so state is not disrupted in
+flight. Configuration is retained by default; add <code>--purge</code> only when you
+intend to discard the selected installation's state. <a href="../ze-install/#uninstalling">Uninstalling</a>
+lists the flags, the prefix choice and the package-ownership refusals. For
+reloads, backups and recovery, see <a href="../lifecycle/">Lifecycle</a>.</p>
 <h2 id="manual-setup-install-only-the-binary">Manual setup: install only the binary</h2>
 <p>The remaining sections explain the separate steps for operators who need to
 control bootstrap and RBAC before first service start. Use this workflow instead
@@ -387,7 +388,7 @@ describes. To roll back configuration, see
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

@@ -1,12 +1,40 @@
 {
   "stem": "rfc8326",
   "title": "Graceful BGP Session Shutdown",
-  "walked": false,
-  "requirements": 1,
+  "walked": true,
+  "requirements": 6,
   "implementer": "ze",
-  "implemented": false,
-  "must": null,
-  "should": null,
-  "proven-by-kind": null,
-  "unmet": []
+  "implemented": true,
+  "must": {
+    "total": 0,
+    "kept": 0,
+    "ze-proven": 0,
+    "os-verified": 0,
+    "os-gap": 0,
+    "proof-pending": 0,
+    "exclusion-unchecked": 0,
+    "not-assessed": 0,
+    "not-built": 0,
+    "not-owed": 0,
+    "not-owed-by-kind": {}
+  },
+  "should": {
+    "total": 6,
+    "proven": 1,
+    "os-verified": 0,
+    "os-gap": 0,
+    "not-owed": 2,
+    "proof-pending": 0,
+    "exclusion-unchecked": 0,
+    "not-assessed": 1,
+    "not-built": 2,
+    "not-owed-by-kind": {
+      "not-applicable": 2
+    }
+  },
+  "proven-by-kind": {},
+  "unmet": [
+    "RFC8326-4-1",
+    "RFC8326-x-1"
+  ]
 }

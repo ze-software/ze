@@ -123,7 +123,7 @@ cannot support, by name, before the command runs:
 
 ```
 show bgp rib status | count
-count cannot apply here: this command answers one document, and count acts on rows
+count cannot apply here: this command answers one document, and count acts on rows; to act on the rendered lines instead, use | text | count
 ```
 
 `ze help command "<path>" --json` lists the operators a declared command
@@ -266,17 +266,17 @@ ze cli -c "monitor traceroute 8.8.8.8 | log | resolve"
 <!-- source: internal/component/cli/model_ping_test.go -- parsePingMonitorArgs -->
 <!-- source: internal/component/cli/model_traceroute_test.go -- parseTracerouteMonitorArgs -->
 
-**Live peer dashboard:** `monitor bgp` in the interactive CLI opens a live dashboard showing router identity, a sortable colour-coded peer table with update rates, and a drill-down detail view. It refreshes every second. Use j/k to move, s/S to sort, Enter for detail, and Esc to exit. The state column renders green for `established`, yellow for the transitional states, and red for `stopped`, `idle`, and `idle-hold`. `idle-hold` is the state a prefix limit leaves a peer in when the family that overflowed asked for no reconnect, so it needs an operator and is coloured like the other down states.
+**Live peer dashboard:** `monitor bgp` in the interactive CLI opens a live dashboard showing router identity, a sortable colour-coded peer table with update rates, and a drill-down detail view. It refreshes every second. Use j/k to move, s/S to sort, Enter for detail, and Esc to exit. The State column shows Established in green, Connect, Active, OpenSent and OpenConfirm in yellow, and Idle in red. Reason shows the code and, when a retry is pending, a countdown such as `connect-refused (retry 12s)`. A prefix limit that stops a session with no reconnect configured shows Idle with reason `prefix-limit`. The peer commands report its lifecycle as `idle-hold`.
 <!-- source: internal/component/cli/model_dashboard.go -- isDashboardCommand -->
-<!-- source: internal/component/cli/model_dashboard_render.go -- stateStyled -->
+<!-- source: internal/component/cli/model_dashboard_render.go -- dashboardStateName, stateColor, dashboardReason -->
 
 ### Demo: Operate BGP from the live dashboard
 
 Connect to Ze over SSH, open the live BGP dashboard, sort peers, and inspect one session.
 
-[Download the asciicast recording](../../assets/demos/cli-dashboard.cast?v=ded54531e5) · [Plain-text transcript](../../assets/demos/cli-dashboard.txt?v=86542601eb)
+[Download the asciicast recording](../../assets/demos/cli-dashboard.cast?v=964160968e) · [Plain-text transcript](../../assets/demos/cli-dashboard.txt?v=86542601eb)
 
-Recorded with Ze 26.11.20 on macOS and Linux using Ze recorder. Duration: 37 seconds.
+Recorded with Ze dev-26.12.03 on macOS and Linux using Ze recorder. Duration: 37 seconds.
 
 ```console
 $ ssh ze-demo
@@ -314,8 +314,8 @@ owners keep the documented whole-snapshot overwrite behavior.
 **Login warnings:** When an operator connects via SSH, ze checks for conditions requiring attention and displays warnings in the welcome area. Each warning includes a message and an actionable command. Currently checks for stale prefix data (peers with `prefix-updated` older than 6 months); run `update bgp peer * prefix` to refresh from PeeringDB.
 <!-- source: internal/component/ssh/session.go -- createSessionModel login warning collection -->
 
-**Fleet device registry, reporting, metric history, and alarms:** On a hub serving managed clients, `show fleet devices` lists every declared or recorded device with its connection state, configuration state, labels, versions, and timestamps; `show fleet devices | label <key>=<value>` narrows the table by declared label; `show fleet device name <name>` returns one device's full detail document; `show fleet device inventory name <name>` returns its last reported hardware and software summary; `show fleet device health name <name>` returns its last reported per-component health; `show fleet health` summarizes healthy, degraded, down, and unreported counts across declared devices; `show fleet sample latest` returns latest per-device metric observations (with `device`, `label`, `figure`, `reduce`, and `rank` pipes); `show fleet sample series` returns dual-resolution time series (with `device`, `label`, `figure`, `from`, `until`, `reduce`, and `points` pipes); `show fleet sample storage` reports hub-wide history budgets, retention, checkpoint health, and caller-scoped device byte usage; `show fleet alarm` returns bounded pages of open hub-derived alarms (with derived `hidden-behind` cause IDs, `severity`, `kind`, `device`, `hidden`, `cursor`, and `limit` pipes plus full authorized counts); and `show fleet alarm history device <name>` returns bounded pages of one device's retained alarm openings and clearings (with derived `hidden`, `hidden-behind`, and `hidden-unknown` overlap markers and `cursor`/`limit` pipes). All ten commands are builtin RPCs served identically on CLI, SSH, MCP, REST, gRPC, and the web command line, with caller-scoped local device visibility and tab-completion over known device names on the per-device commands.
-<!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice, completeFleetDevices -->
+**Fleet device registry, reporting, metric history, and alarms:** On a hub serving managed clients, `show fleet devices` lists every declared or recorded device with its connection state, configuration state, labels, versions, and timestamps; `show fleet devices | label <key>=<value>` narrows the table by declared label; `show fleet device | limit name <name>` returns one device's full detail document; `show fleet device inventory | limit name <name>` returns its last reported hardware and software summary; `show fleet device health | limit name <name>` returns its last reported per-component health; `show fleet health` summarizes healthy, degraded, down, and unreported counts across declared devices; `show fleet sample latest` returns latest per-device metric observations (with `device`, `label`, `figure`, `reduce`, and `rank` pipes); `show fleet sample series` returns dual-resolution time series (with `device`, `label`, `figure`, `from`, `until`, `reduce`, and `points` pipes); `show fleet sample storage` reports hub-wide history budgets, retention, checkpoint health, and caller-scoped device byte usage; `show fleet alarm` returns bounded pages of open hub-derived alarms (with derived `hidden-behind` cause IDs, `severity`, `kind`, `device`, `hidden`, `cursor`, and `first` pipes plus full authorized counts); and `show fleet alarm history | limit name <name>` returns bounded pages of one device's retained alarm openings and clearings (with derived `hidden`, `hidden-behind`, and `hidden-unknown` overlap markers and `cursor`/`first` pipes). All eleven commands are builtin RPCs served identically on CLI, SSH, MCP, REST, gRPC, and the web command line, with caller-scoped local device visibility and key completion (`name`) after `| limit ` on the per-device commands.
+<!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice, requireFleetDeviceLimit -->
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 <!-- source: internal/component/managed/cmd_history.go -- handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
 <!-- source: internal/component/managed/cmd_alarms.go -- handleFleetAlarm, handleFleetAlarmHistory -->

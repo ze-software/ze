@@ -514,7 +514,7 @@ never validated fails closed instead.</p>
 <ol>
 <li>Ze connects to configured RTR cache servers and downloads VRPs</li>
 <li>A BGP UPDATE arrives from a peer</li>
-<li>The adj-rib-in plugin stores the route as "pending"</li>
+<li>The adj-rib-in plugin stores the route as "pending" — except for a peer whose compiled <code>bus { participant &lt;path&gt; }</code> filter sets <code>rib { to disable; }</code>, which stores no routes in <code>bgp-adj-rib-in</code>, ignores validation decisions for that session, and bypasses the store's empty-table ineligibility check so live forwarding is not blocked</li>
 <li>The rpki plugin extracts the origin AS (rightmost AS in final AS_SEQUENCE segment)</li>
 <li>For each NLRI prefix, the rpki plugin looks up covering VRPs and computes the validation state</li>
 <li>The configured actions determine eligibility. Rejected routes retain their received data and validation state, but cannot be selected or exported.</li>
@@ -1220,7 +1220,7 @@ requested serial and checks the resulting received-route and socket state.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

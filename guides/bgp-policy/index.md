@@ -6,13 +6,22 @@ Ze applies ordered import and export filter chains to BGP updates. Define named 
 
 Policy has two parts:
 
-1. Named filter instances under the top-level `policy { ... }` root.
-2. Direction policies under `filter`, each with ordered `filters` and a required `final accept` or `final reject`.
+1. Named policy objects under the top-level `policy { ... }` root (`statement` blocks, pure-data `prefix-list`/`as-path-list`/`community-match` sets, `loop-detection`, `reject-asn`, `as-path-length`, `family-filter`, and external plugin filters).
+2. Direction policies under `filter`, each with ordered `filters` and a required `final accept` or `final deny`.
 
 ```text
 policy {
     loop-detection no-self-as {
         allow-own-as 0
+    }
+    prefix-list customer-prefixes {
+        entry cust-net { prefix 198.51.100.0/24; }
+    }
+    statement customer-export {
+        rule allow-customer {
+            when { prefix-list customer-prefixes; }
+            action accept;
+        }
     }
 }
 
@@ -31,7 +40,7 @@ bgp {
     group customers {
         filter {
             import { filters [ community:scrub ]; final accept; }
-            export { filters [ prefix:customer-export ]; final accept; }
+            export { filters [ customer-export ]; final deny; }
         }
     }
 }
@@ -57,7 +66,7 @@ must state its own final, even if it has no references. Use `insert` in the
 editor when order matters.
 
 For example, `filter { import { filters [ name ]; final accept; } export {
-final reject; } }` runs `name` on import and rejects every export that reaches
+final deny; } }` runs `name` on import and denies every export that reaches
 the policy final. With no explicit policy at any level, EBGP rejects routes
 in that direction (RFC 8212 Section 3). On IBGP, ordinary selected output needs
 an export policy for a learned route. Explicit local announcements and routes
@@ -134,10 +143,21 @@ families on that path require `bgp-adj-rib-in` attached to their sources.
 FlowSpec restoration reads the selecting RIB's currently authorized paths
 through the same owner's grant, so a FlowSpec-only destination needs no optional
 receive store. A failed required reconciliation returns an error and rolls back
-the policy. Explicit withdrawals remain effective under `final reject`.
-Arbitrary filter-definition changes do not generally re-evaluate existing routes.
-<!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, policyReplayOwner -->
+the policy. Explicit withdrawals remain effective under `final deny`.
+
+Committed non-`final` export-policy edits (filter chains, built-in `next-hop:*`
+steps, compiled conditions, or `defaults attribute`) and external egress
+filter-definition edits reconcile previously advertised routes on affected
+established peers asynchronously and keep sessions up. Reconciliation covers
+configured local routes, ordinary selected destinations (`bgp-rib`),
+non-selected RS/RR destinations (`bgp-adj-rib-in` for ordinary families plus
+FlowSpec), and non-selected local `bgp-rib` `ribOut` entries. Import-policy
+edits still apply only to routes received after the reload. Rolled-back reloads
+send no UPDATEs or withdrawals, and unaffected peers stay silent.
+<!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, replayNonSelectedRoutes, policyReplayOwner -->
 <!-- source: internal/component/bgp/reactor/policy_final_kinds.go -- exportFinalDisposition, reconcileSelectedExport -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, CompleteExportReconcileTx -->
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged -->
 <!-- source: internal/component/bgp/reactor/origin_grants.go -- replayPeerOrigins -->
 
 ## A chain that names a plugin filter
@@ -200,18 +220,107 @@ cannot use these variables, and an unknown variable is refused at load.
 <!-- source: internal/component/bgp/config/templated_chain.go -- checkTemplatedMember, templatedChain.CompileResolved -->
 <!-- source: internal/component/bgp/config/external_filters.go -- judgeExternalChainTemplate, judgeExternalChainDeclaration -->
 
+## Policy statements and multi-prefix UPDATE grouping
+
+A `policy { statement <name> }` block holds ordered `rule <name>` entries that
+evaluate in process over BGP import and export chains. Each rule pairs optional
+`when` conditions (including inline `prefix <cidr> { ge; le; }` alongside
+pure-data `prefix-list`, `as-path-list`, `community-match`, inline BGP
+communities, `as-path-length`, `reject-asn`, and `rpki-validation-state`) with
+optional `set`/`del`/`increment`/`decrement` edits and a mandatory `action`:
+
+- `accept`: apply the rule's edits and accept immediately across the chain. On
+  export, trailing auto-appended `next-hop:auto`, RFC 4271 Section 5 attribute
+  rules, RFC 1997 well-known community suppression, RFC 9494 `llgr-egress` final
+  judges, and RFC 8893 post-policy RPKI validation still run after acceptance.
+- `deny`: drop the route immediately across the chain.
+- `next`: apply the rule's edits (making them visible to later rules in the
+  same statement through the route overlay) and step to the next rule, or into
+  the statement's `default` after the last rule.
+- `continue`: apply the rule's edits, exit the statement past `default`, and
+  advance to the next member in `filters [ ... ]`.
+
+An omitted `default` defaults to `continue`, so global safety guards, group
+taggers, and peer allow statements compose without boilerplate:
+
+```text
+policy {
+    prefix-list BOGONS {
+        entry rfc1918-10 { prefix 10.0.0.0/8; le 32; }
+        entry doc-net { prefix 192.0.2.0/24; }
+    }
+    statement SAFETY-IN {
+        rule drop-bogons {
+            when { prefix-list BOGONS; }
+            action deny;
+        }
+    }
+    statement ISP1-IN {
+        rule default-route {
+            when { prefix 0.0.0.0/0; }
+            set { local-preference 200; }
+            action accept;
+        }
+        rule regional {
+            when { prefix 198.51.100.0/22 { le 24; } }
+            set {
+                local-preference 150;
+                community-add [ 65001:100 ];
+            }
+            action accept;
+        }
+        default deny;
+    }
+}
+```
+
+When a single received or forwarded BGP UPDATE carries multiple CIDR prefixes
+(IPv4 legacy NLRI and/or `MP_REACH_NLRI`) and a prefix-reading statement
+produces distinct folded attribute edits across them, Ze partitions accepted
+prefixes by identical attribute delta (`Sets.Equal`) and emits one rewritten
+UPDATE per distinct group (capped strictly to the received UPDATE's prefix
+count):
+
+- Prefixes that produce identical folded edits collapse into one UPDATE; a
+  single-prefix or single-outcome UPDATE stays on the zero-allocation fast path.
+- Explicit withdrawals (`Withdrawn Routes` / `MP_UNREACH_NLRI`) travel once on
+  the first emitted group and are stripped from additional split groups so
+  withdrawals are never duplicated.
+- Denied prefixes on import are extracted once into the pre-policy denied
+  withdrawal/retention rail (`deniedPayload`).
+- When the received UPDATE carries `ATOMIC_AGGREGATE`, every split group is
+  checked for marker preservation (`atomicAggregatePolicyAllowed`) and only
+  omitted source prefixes absent from every accepted group are retired
+  (`atomicAggregatePolicyRemovalsMulti`).
+- Each statement still writes one decision line per UPDATE, counting the
+  prefixes that reached it (`route-policy.md`, "Decision lines on a BGP
+  chain").
+<!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement, runStatementMember -->
+<!-- source: internal/component/bgp/policychain/statement_group.go -- Chain.NeedsPrefixSplit, Chain.RunGrouped -->
+<!-- source: internal/component/bgp/policychain/sets.go -- Sets.Equal -->
+<!-- source: internal/component/bgp/reactor/filter_library.go -- runLibraryChain, materializeGroupedLibraryChain -->
+<!-- source: internal/component/bgp/reactor/filter_atomic_subset.go -- atomicAggregatePolicyRemovalsMulti -->
+
 ## Filter outcomes
 
-A filter can:
+An in-process `policy { statement }` rule can return `accept` (apply edits and
+accept immediately across the chain, while post-policy RFC egress guards and
+trailing `next-hop:auto` still run), `deny` (drop immediately across the chain),
+`next` (apply edits and step to the next rule or `default`), or `continue`
+(apply edits and advance past `default` to the next member in `filters [ ... ]`).
 
-- accept the update unchanged;
-- reject it and stop the chain;
+An external `<plugin>:<filter>` member over `filter-update` RPC can:
+
+- accept the update unchanged (maps to `continue`, advancing to the next chain member);
+- reject it and stop the chain immediately;
 - modify selected attributes and pass the changed update onward.
 
-A filter's `accept` means continue, not bypass the remaining policy. After the
-last active reference, Ze applies `final`. An empty policy, or one whose
-references are all inactive, still applies it. A raw full-UPDATE rewrite stops
-later filters, but still receives the policy final. An earlier reject,
+For external plugin filters, `accept` means continue, not bypass the remaining
+policy; use a `statement` rule's `action accept` when you want immediate chain
+acceptance. After the last active reference continues, Ze applies `final`
+(`final accept` or `final deny`). An empty policy, or one whose references are
+all inactive, still applies `final`. A raw full-UPDATE rewrite stops later
+filters, but still receives the policy final. An earlier `deny`/reject,
 fail-closed error, or teardown cannot be turned into acceptance by `final accept`.
 
 If a chain's original input carries ATOMIC_AGGREGATE, these restrictions apply
@@ -255,22 +364,40 @@ effective result decides which source routes are left out.
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- owesWithdrawal -->
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- recoveryOwedFor, run, decide -->
 
-A `match` instance naming a `prefix-list` judges each prefix of the UPDATE,
-announced and withdrawn, as the `prefix-list` filter does: an UPDATE with no
-prefix, or none the list denies, passes; one whose every prefix is denied is
-rejected; otherwise the denied prefixes are dropped and the rest passes on. A
-FlowSpec rule is judged by its destination prefix, and a denied or absent
-destination rejects the whole UPDATE.
+A `statement` rule naming a `prefix-list` (or inline `prefix`) judges each
+prefix the UPDATE announces: an UPDATE that announces no prefix passes
+unmatched, one whose every announced prefix is denied is rejected, and when
+different prefixes match different rules the denied prefixes are dropped while
+accepted prefixes are grouped by identical folded edits. A FlowSpec rule is
+judged by its destination prefix, and a denied or absent destination rejects
+the whole UPDATE.
 
-```
+**A statement never judges a withdrawal.** The prefixes an UPDATE withdraws
+pass every statement unjudged: no rule matches them, no line counts them, and
+no verdict drops them. A rule reads the path attributes of the UPDATE, which
+describe the announced prefixes only, and a withdrawal that a policy dropped
+would leave the peer's earlier route in place (RFC 4271 Section 9). An UPDATE a
+statement rejects still withdraws every route it names.
+<!-- source: internal/component/bgp/policychain/statement.go -- runStatementPerPrefix, singlePrefixEntry, runStatementMultiPrefix -->
+<!-- source: internal/component/bgp/policychain/statement_group.go -- collectAnnouncedCIDREntries, buildWithdrawalOnlyGroup -->
+<!-- test: internal/component/bgp/policychain/statement_withdrawn_test.go TestStatementJudgesNoWithdrawnPrefix, TestRunGroupedAndRunAgreeBesideWithdrawals -->
+
+```text
 policy {
-    prefix-list CUSTOMERS { entry 10.0.0.0/8 { ge 16; le 24; action accept; } }
-    match customers-only { prefix-list CUSTOMERS; }
+    prefix-list CUSTOMERS {
+        entry cust-block { prefix 10.0.0.0/8; ge 16; le 24; }
+    }
+    statement customers-only {
+        rule allow-customers {
+            when { prefix-list CUSTOMERS; }
+            action accept;
+        }
+    }
 }
-bgp { peer p1 { filter { import { filters [ customers-only ]; final accept; } } } }
+bgp { peer p1 { filter { import { filters [ customers-only ]; final deny; } } } }
 ```
 
-<!-- source: internal/component/bgp/policychain/match.go -- matchWalk -->
+<!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement, runStatementMember -->
 <!-- source: internal/component/bgp/plugins/filter_prefix/condition.go -- compileBGPCondition -->
 
 Each plugin declares whether an internal error fails open or closed. Security filters should normally reject on failure. Operational policy should make that choice explicit rather than depending on an unavailable external service.
@@ -292,20 +419,31 @@ not doubled. A withdrawal decision remains a withdrawal. Writer ownership,
 message-size limits and origination admission still apply.
 
 The exception is a route sent before the peer's export policy last changed,
-whether by a reload that changed it or by the peer being restarted, and a route
-whose earlier send cannot be identified. It runs the whole export policy and its
-final, because the policy that passed it is no longer the one in force, the members
-that opted in running last. A reload that leaves the export policy as it was does
-not trigger this. A rejection withdraws the route from the peer, since leaving it
-would keep a copy with no LLGR_STALE mark until the purge. A route whose earlier send
-cannot be identified is withdrawn only while the prefix holds a route this router
-originated: a fresher route another source put under the same prefix stays.
+whether by a reload that changed it, by an external filter plugin emitting
+`bgp:filter-definition-changed` for a member the peer's export chain runs, or
+by the peer being restarted, and a route whose earlier send cannot be
+identified. During apply and rollback, filter plugins emit
+`bgp:filter-definition-changed` with `phase: "apply"` or `"rollback"`
+synchronously. That notice advances matching peers' export watermarks and sends
+no UPDATEs. Once the reload commits, those plugins emit `phase: "commit"`
+(optionally narrowed to affected peers or groups) to enqueue post-commit export
+reconciliation on affected established peers. A bare legacy notice with no
+`phase` does both.
 
-Known defects, owned by
-[`spec-bgp-refresh-reapplies-export-policy`](https://github.com/ze-software/ze/blob/main/plan/release/fixes/spec-bgp-refresh-reapplies-export-policy.md):
-this run goes over the bytes already sent, so a non-idempotent set such as AS-path
-prepend applies a second time to that route, and a change inside an external
-plugin's own data is not seen as an export policy change and does not trigger it.
+On a stale readvertisement pass, a route older than the watermark runs the
+whole export policy and its final once over its recorded pre-policy export
+input rather than over already-sent bytes. The members that opted in run last,
+and additive edits such as AS-path prepend never double. A reload that leaves
+the export policy as it was does not trigger this. A rejection withdraws the
+route from the peer when a sent receipt identifies the held route, since
+leaving it would keep a copy with no LLGR_STALE mark until the purge. A stale
+route whose earlier send cannot be identified (`SentOwnerMessage == 0`) fails
+closed and emits no withdrawal, sparing whatever route holds the prefix
+(received, selected local, or originated).
+<!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish, DefinitionPublisher.Committed -->
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- Reactor.onFilterDefinitionChanged -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy -->
+<!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainForBatch, evaluateStaleForwardWholeChain -->
 
 When `bgp-gr` runs, its required `llgr-egress` member answers again on a route
 RFC 9494 Section 4.3 binds, one Ze advertised the LLGR Capability for or attached
@@ -360,13 +498,17 @@ a peer, and states WHERE in the AS_PATH each one is unacceptable. A peer that
 leaks its transit sends paths that run through its upstream, and this list drops
 those routes while the session stays up.
 
-```
+```text
 policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ];
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT;
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
 }
 bgp {
@@ -413,15 +555,23 @@ Use the [IRR filtering](../irr-filtering/index.md) and [RPKI](../rpki/index.md) 
 
 ## Attribute changes
 
-Attribute modification belongs in an explicit export or import chain. Keep each named modifier narrow, then compose it with other filters. Typical operations include setting local preference or MED, changing next hop, and adding or removing communities.
+Attribute modification runs in process inside `policy { statement }` rules via
+`set`, `del`, `increment`, and `decrement` blocks attached to an explicit import
+or export chain. Typical operations include setting or adjusting `local-preference`,
+`med`, or `aigp`, deleting `med` on import (RFC 4271 Section 5.1.4), setting
+`origin` or `next-hop`, prepending `as-path`, and adding or removing standard,
+large, or extended communities.
 
-Inspect the live plugin documentation before using increment or decrement operations. Attribute ranges and missing-attribute behaviour are validated by the owning plugin.
+Attribute ranges, attachment restrictions, and missing-attribute defaults
+(`bgp defaults attribute local-preference` and `med`) are validated at config
+load. See [Configuration guide](../configuration-model/index.md#policy-statements) for the full
+operation table.
 
 ### Egress and ingress next-hop policy
 
 All BGP egress next-hop rewriting lives in the export filter chain (`session { next-hop }` is removed so there is only one place that modifies outbound routes). Two authoring forms drive the same `policychain.NextHopIntent`:
 
-1. **Built-in peer-wide references** (`next-hop:self`, `next-hop:unchanged`, `next-hop:auto`) written directly in an export `filters` list with no `modify` wrapper block and zero RPC overhead:
+1. **Built-in peer-wide references** (`next-hop:self`, `next-hop:unchanged`, `next-hop:auto`) written directly in an export `filters` list with no `statement` wrapper block and zero RPC overhead:
 
 ```text
 bgp {
@@ -440,17 +590,23 @@ bgp {
 }
 ```
 
-2. **Conditional or explicit `policy { modify }` rules**, accepting `self`, `unchanged`, `auto`, an IPv4 address, or a global IPv6 address (validated via `attribute.ValidateGlobalNextHop`):
+2. **Conditional or explicit `policy { statement }` rules**, accepting `self`, `unchanged`, `auto`, an IPv4 address, or a global IPv6 address (validated via `attribute.ValidateGlobalNextHop`):
 
 ```text
 policy {
-    modify rtbh-v4 {
-        match { community [ 65000:666 ]; }
-        set { next-hop 192.0.2.66; }
+    statement rtbh-v4 {
+        rule set-nh {
+            when { community [ 65000:666 ]; }
+            set { next-hop 192.0.2.66; }
+            action continue;
+        }
     }
-    modify rtbh-v6 {
-        match { community [ 65000:666 ]; }
-        set { next-hop 2001:db8::66; }
+    statement rtbh-v6 {
+        rule set-nh {
+            when { community [ 65000:666 ]; }
+            set { next-hop 2001:db8::66; }
+            action continue;
+        }
     }
 }
 ```
@@ -458,13 +614,14 @@ policy {
 Key rules:
 
 - **Auto-appended `next-hop:auto`:** When an export chain does not already contain an unconditional `next-hop:self`, `next-hop:unchanged`, or `next-hop:auto`, Ze appends `next-hop:auto` at the tail (`appendDefaultExportFilters`). On ordinary eBGP it rewrites to this speaker's session address (RFC 4271 Section 5.1.3); on iBGP and route-server clients it preserves the received next hop. Use `next-hop:unchanged` to keep third-party next hops on eBGP; `inactive:next-hop:auto` is refused at config load.
-- **Precedence:** Explicit next-hop actions use last-write-wins folding. The auto-appended trailing `next-hop:auto` fills only when no earlier member set a next hop, so a conditional `modify` (such as `rtbh-v4` above) wins for matching routes while unmatched routes on the same eBGP peer still rewrite to self.
+- **Precedence:** Explicit next-hop actions use last-write-wins folding. The auto-appended trailing `next-hop:auto` fills only when no earlier member set a next hop — including after a statement rule's immediate `action accept` — so a conditional rule (such as `rtbh-v4` above) wins for matching routes while unmatched routes on the same eBGP peer still rewrite to self.
 - **Raw override provenance:** When a raw full-UPDATE export filter returns replacement bytes, trailing `next-hop:auto` compares each emitted next-hop field (`NEXT_HOP` and `MP_REACH_NLRI`) against the received UPDATE (matching MED provenance). Trailing `auto` skips only fields whose next-hop bytes the raw override changed (or when an earlier member already selected `unchanged`, `self`, or an explicit address).
-- **Originated vs. forwarded routes:** Auto-appended trailing `next-hop:auto` applies only to forwarded routes, preserving explicit next hops on locally originated routes (static config routes, ExaBGP `announce`, API announcements). Explicit export-chain next-hop actions (`next-hop:self`, `modify { set { next-hop ... } }`) apply uniformly to both forwarded and originated routes.
-- **Import-chain rules:** Explicit IPv4 and global IPv6 addresses in `policy { modify { set { next-hop <ip>; } } }` work on both import and export chains. Egress-only modes (`self`, `unchanged`, `auto`) — whether written as built-in `next-hop:*` refs or inside `policy { modify }` — are refused on import chains at config load.
+- **Originated vs. forwarded routes:** Auto-appended trailing `next-hop:auto` applies only to forwarded routes, preserving explicit next hops on locally originated routes (static config routes, ExaBGP `announce`, API announcements). Explicit export-chain next-hop actions (`next-hop:self`, `statement { rule { set { next-hop ... } } }`) apply uniformly to both forwarded and originated routes.
+- **Import-chain rules:** Explicit IPv4 and global IPv6 addresses in `policy { statement { rule { set { next-hop <ip>; } } } }` work on both import and export chains. Egress-only modes (`self`, `unchanged`, `auto`) — whether written as built-in `next-hop:*` refs or inside `policy { statement }` — are refused on import chains at config load.
 <!-- source: internal/component/bgp/policychain/nexthop.go -- BuiltinNextHopMode, NextHopIntent, foldNextHopIntent -->
-<!-- source: internal/component/bgp/config/peers.go -- appendDefaultExportFilters, validateBuiltinNextHopRef, checkImportModifyNextHop -->
-<!-- source: internal/component/bgp/plugins/filter_modify/config.go -- validateNextHop -->
+<!-- source: internal/component/bgp/config/peers.go -- appendDefaultExportFilters, validateBuiltinNextHopRef -->
+<!-- source: internal/component/bgp/config/statement_checks.go -- checkImportStatementNextHop -->
+<!-- source: internal/component/bgp/policychain/statement_ops.go -- parseStatementNextHop -->
 
 ## Well-known communities (RFC 1997)
 
@@ -600,20 +757,30 @@ operator. Discarding the traffic is a different feature: see [blackhole
 honoring](../configuration-model/index.md#blackhole-honoring-rfc-7999). RFC 7999 Section 3.1
 makes ignoring the community conformant, so `none` is a supported state.
 
-**A received BLACKHOLE route reaches an eBGP peer only if that peer agreed.**
+**A BLACKHOLE route (received or tagged on export) reaches an eBGP peer only if that peer agreed.**
 RFC 7999 Section 3.1: "In a bilateral peering relationship, use of the BLACKHOLE
 community MUST be agreed upon by the two networks before advertising it." The
 agreement is the peer's `blackhole` container listing `blackhole` (65535:666).
-On egress, a route carrying BLACKHOLE is withheld from an eBGP peer whose
-container does not list it, and when the peer held an earlier generation of the
-route it is withdrawn. iBGP sessions (an RFC 7705 migration session included)
-and route-server clients still receive it: an iBGP session is one network, and
-Section 3.1 hands the multilateral case to the operator's policy. A reload that
-changes a `blackhole` container takes effect on the next UPDATE of the route;
-it does not re-judge what a peer already holds.
+On egress, a route whose transmitted COMMUNITIES will carry BLACKHOLE — whether
+learned from a peer or added by an export `policy { statement }` or egress
+community tag — is withheld from an eBGP peer whose container does not list it,
+and when the peer held an earlier generation of the route it is withdrawn. iBGP
+sessions (an RFC 7705 migration session included) and route-server clients still
+receive it: an iBGP session is one network, and Section 3.1 hands the
+multilateral case to the operator's policy.
 
-<!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholeReadvertiseRefused -->
-<!-- source: internal/component/bgp/plugins/filter_community/filter_community.go -- egressFilter, newCommunityConfigTx, publishCommunityConfig -->
+When a committed reload edits a peer's or dynamic group's `blackhole`
+container, `bgp-filter-community` emits a scoped
+`bgp:filter-definition-changed` (`phase: "commit"`) notice (or an unscoped
+notice for a global `bgp`-level `blackhole` edit). The reactor then re-judges
+what affected established peers already hold. It withdraws BLACKHOLE routes
+when agreement is removed and advertises eligible routes when agreement is
+added. A rolled-back reload advances watermarks on apply and rollback and sends
+no UPDATEs or withdrawals.
+
+<!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholeReadvertiseRefused, blackholeCommunitiesRefused, blackholeEgressRefused -->
+<!-- source: internal/component/bgp/plugins/filter_community/community_filter.go -- communityFilterDecls, evaluateCommunityFilter -->
+<!-- source: internal/component/bgp/plugins/filter_community/filter_community.go -- egressFilter, egressFilterWithCommunities, newCommunityConfigTx, publishCommunityConfig, changedCommunityExports -->
 <!-- source: internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang -- community-filter-fields -->
 <!-- source: internal/component/bgp/plugins/filter_community/filter.go -- applyIngressFilter, applyRelationTag -->
 <!-- source: internal/component/bgp/plugins/filter_community/scrub.go -- scrubOwnGACommunities -->
@@ -703,7 +870,7 @@ See [Route filters and redistribution](../redistribution/index.md) for the curre
 
 ## Verify policy
 
-`show policy chain peer <selector> [import|export]` reports each effective direction as an object containing
+`show policy chain [import|export] | limit peer <selector>` reports each effective direction as an object containing
 `filters` and `final`, including a configured direction with no filters.
 Peer detail reports the same policy under `import-policy` and `export-policy`,
 and `show policy test` reports it under `policy`. The `final` is the one the
@@ -711,9 +878,9 @@ session applies when the chain ends:
 
 | Policy and session | `final` | `final-source` |
 |--------------------|---------|----------------|
-| Configured policy | the configured `accept` or `reject` | omitted |
-| No policy, EBGP session | `reject` | `rfc8212` |
-| No policy, ordinary learned export on IBGP | `reject` | `learned-export-policy` |
+| Configured policy | the configured `accept` or `deny` | omitted |
+| No policy, EBGP session | `deny` | `rfc8212` |
+| No policy, ordinary learned export on IBGP | `deny` | `learned-export-policy` |
 | No policy, other IBGP direction or explicit role output | omitted; the direction is omitted when it has no automatic filters | omitted |
 | No policy, dynamic peer not yet established | `undetermined` | omitted |
 
@@ -736,7 +903,7 @@ level=WARN msg="RFC 8212: this EBGP peer has no export policy, so Ze sends it no
 A peer in a group gets `set bgp group <group> peer <name> ...`. A dynamic peer
 gets `set bgp group <group> ...`, because it exists only through its group.
 `final accept` passes every route: write the filters you want in front of it,
-or use `final reject` when that direction must stay closed, which also stops
+or use `final deny` when that direction must stay closed, which also stops
 the warning. Every new session warns again while the direction stays absent.
 An internal peer with an eligible ordinary selecting owner and no export policy
 gets a distinct warning: Ze sends it no routes learned from other peers, while
@@ -769,9 +936,15 @@ role determines the answer. The argument is refused on import, and any value
 other than `learned` or `local` is refused. Import keeps its existing default.
 
 With a rejecting final, a pure withdrawal remains `accept` with unchanged resulting
-text. A mixed announcement and withdrawal reports `modify`, with only its explicit
-withdrawals in the resulting text. A filter execution failure or teardown still
-reports `reject` without resulting text; neither is a successful withdrawal.
+text. On export, a mixed announcement and withdrawal reports `modify`, with only
+its explicit withdrawals in the resulting text, and a filter execution failure
+reports `reject` without resulting text. On import, the dry-run shows what the
+session does with a denied UPDATE: the UPDATE replaces the routes the peer sent
+before, so any UPDATE that announces a route, mixed or not, reports `withdraw`,
+and its resulting text withdraws every route it names, its explicit withdrawals
+first (`nlri del 10.82.200.0/24 10.82.1.0/24`). A filter execution failure on
+import is such a denial too. A teardown reports `reject` without resulting text
+in both directions; it is not a successful withdrawal.
 
 A chain that names a library filter instance runs in the dry-run exactly as on
 the session, without counting or logging a failure: a member's trace entry
@@ -808,10 +981,10 @@ uses `final-source: learned-export-policy`, distinct from `rfc8212`.
 Use the same route at each boundary:
 
 ```console
-ze cli -c "show bgp rib | peer transit-a"
+ze cli -c "show bgp rib | limit peer transit-a"
 ze cli -c "show bgp rib best"
 ze cli -c "show bgp irr check peer transit-a prefix 192.0.2.0/24"
-ze cli -c "show bgp peer transit-b rib"
+ze cli -c "show bgp peer rib | limit peer transit-b"
 ```
 
 Confirm:

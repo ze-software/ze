@@ -420,6 +420,12 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>bgp-rib</td>
 </tr>
 <tr>
+<td><code>ze_peer_fsm_state</code></td>
+<td>GaugeVec</td>
+<td>peer</td>
+<td>bgp reactor: RFC 4273 <code>bgpPeerState</code> (1=idle, 2=connect, 3=active, 4=opensent, 5=openconfirm, 6=established), labeled by remote host and port</td>
+</tr>
+<tr>
 <td><code>ze_bgp_paths_limit_refused_total</code></td>
 <td>CounterVec</td>
 <td>peer, family</td>
@@ -1881,7 +1887,7 @@ The publisher keeps no released label sets in its custody map.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

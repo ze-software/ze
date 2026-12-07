@@ -214,7 +214,7 @@ Local-handler discovery reads `cmd/ze/main.go`, the `register.go` and non-test
 recursively under `internal/`. Test files, source backups and other Go
 filenames do not declare handlers for this census. A registration source that
 cannot be read or parsed fails the check.
-<!-- source: internal/le/doc/yangcontract/contract.go -- localCommandRegistryFiles, localCommandRegistrySource, scanLocalHandlers -->
+<!-- source: internal/le/doc/yangcontract/contract.go -- localCommandRegistryFiles, LocalCommandRegistrySource, scanLocalHandlers -->
 
 ### `./le doc yang-contract help-shape`
 

@@ -622,7 +622,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior.</p>
 <h3><a href="#rfc5575-4-1"><code>RFC5575-4-1</code></a></h3>
 <p>Implementations wishing to exchange flow specification rules MUST use BGP&#39;s Capability Advertisement facility to exchange the Multiprotocol Extension Capability Code (Code 1) as defined in RFC 4760 [RFC4760]. (§4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/reactor_api_batch.go::buildBatchAnnounceUpdate, internal/component/bgp/reactor/session_negotiate.go::buildOpenFromSnapshot moved. Independent re-judgment at HEAD (audit-b). RFC 5575 Section 4: &#34;Implementations wishing to exchange flow specification rules MUST use BGP&#39;s Capability Advertisement facility to exchange the Multiprotocol Extension Capability Code (Code 1) as defined in RFC 4760 [RFC4760].&#34; Superseded annotation (restated RFC8955-4-1) matches RFC 8955 Section 4. All 4 tagged tests (5 tags) verified: literal code-1 OPEN wire check and code-250 rejection in multiprotocol_application_code_test.go, plugin registration, and TestRFC5575OpenCapabilityMatchesTransmittedFlowFamily proving matched OPEN delivers exact MP_REACH while mismatched SAFI returns ErrNoPeersAcceptedFamily with zero wire bytes. Updated AnnounceNLRIBatch producer path from reactor_api_batch.go to origin_intake.go.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 5575 Section 4 (restated RFC8955-4-1). Read standards/rfc/full/rfc5575.txt Section 4, standards/rfc/short/rfc5575.md, all 4 tagged tests (5 tags), and changed producers. buildBatchAnnounceUpdate (reactor_api_batch.go) only changed its batch parameter to *bgptypes.NLRIBatch and dereferences *batch into buildBatchAnnounceOutcome; buildOpenFromSnapshot (session_negotiate.go) delegates to buildOpenMessage (RFC 8654 4096-octet OPEN check and per-peer attached plugin families), leaving Code 1 Multiprotocol capability encoding, intersection, and AnnounceNLRIBatch family gating intact. All tagged tests remain unchanged and enforce literal Code 1 OPEN advertisement, Code 250 rejection, and negotiated-family-only MP_REACH emission vs ErrNoPeersAcceptedFamily.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1183,7 +1183,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

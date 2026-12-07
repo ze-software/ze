@@ -164,8 +164,12 @@ direction supplies the final decision, and an absent child inherits it.</p>
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ]
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
 }
 
@@ -395,7 +399,14 @@ provider set is derived.</p>
 </tr>
 </tbody>
 </table>
-<p><code>reconnect</code> with no value means <code>timer</code> when <code>idle-timeout</code> is above zero, and <code>never</code> when it is zero. A family that configured nothing therefore stays down after a teardown, and the peer state reads <code>idle-hold</code> until an operator restarts it. <code>ze show warnings</code> carries the prefix-hold warning for the whole hold.</p>
+<p><code>reconnect</code> with no value means <code>timer</code> when <code>idle-timeout</code> is above zero, and
+<code>never</code> when it is zero. With neither setting configured, the peer stays down
+after a teardown. The peer commands report <code>state: idle</code>,
+<code>peer-state: idle-hold</code>, and <code>state-reason: prefix-limit</code> until an operator
+restarts it. <code>reason-detail</code> names the family, such as <code>ipv4/unicast</code>. A peer
+waiting on a prefix reconnect timer reports the same reason and includes
+<code>next-retry</code>. <code>ze show warnings</code> carries the prefix-hold warning for the
+whole hold.</p>
 <p>Both reconnect waits forget their history after a stable session. Ze waits 5 seconds before it redials a peer whose session failed, and doubles the wait after each new failure, up to 60 seconds. A <code>timer</code> wait doubles the same way, up to one hour. When a session stayed established for at least 60 seconds before it ended, the next wait starts again from 5 seconds, and the <code>timer</code> wait from <code>idle-timeout</code>. A session that ends sooner keeps the longer wait, so a peer that flaps is still slowed down. A teardown you request and an inbound connection from the peer still redial at once.</p>
 <p>The teardown NOTIFICATION and the log line name the family that exceeded its maximum.</p>
 <h2 id="message-bus-delivery">Message bus delivery</h2>
@@ -451,13 +462,13 @@ second connection waits for its OPEN before collision arbitration; it cannot
 displace the held connection merely by connecting.</p>
 <p>With <code>connection { bfd { enabled true; strict true; } }</code> and strict mode
 negotiated by both peers, an early OPEN sends Ze's OPEN but withholds KEEPALIVE
-until BFD permits the session. <code>show bgp peer detail</code> reports a Connect or Active
+until BFD permits the session. <code>show bgp peer | extensive</code> reports a Connect or Active
 DelayOpen BFD pending sub-state. A nonzero negotiated HoldTimer bounds that wait;
 zero hold uses the configured BFD <code>hold-time</code> instead.</p>
 <h3 id="hold-timer-expiry">Hold timer expiry</h3>
 <p>When the hold timer expires, Ze runs the full RFC 4271 Section 8.2.2 Event 10 action list. It sends NOTIFICATION Hold Timer Expired (error 4), releases the session resources, moves the FSM to Idle, and increases the ConnectRetryCounter.</p>
 <p>Ze granted one reprieve on a hold expiry until 2026-08-03. That grace is removed. Event 10 does not permit it, and worst-case dead-peer detection falls from two hold times to one. A daemon whose CPU is saturated now drops sessions that the grace used to keep.</p>
-<p>ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as <code>connect-retry-counter</code> in <code>show bgp peer &lt;name&gt; detail</code>, or as the <code>ze_bgp_connect_retry_counter</code> gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.</p>
+<p>ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as <code>connect-retry-counter</code> in <code>show bgp peer | limit peer &lt;name&gt; | extensive</code>, or as the <code>ze_bgp_connect_retry_counter</code> gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.</p>
 <h3 id="a-second-open-is-refused">A second OPEN is refused</h3>
 <p>An OPEN that arrives while the connection is already in Established or OpenConfirm is refused with NOTIFICATION Cease (error 6). Ze does not process it, so a peer cannot rewrite the negotiated capability set of a live session. The <code>ze_bgp_open_in_established_total</code> counter names the peer that tried.</p>
 <h3 id="the-session-always-ends-when-the-read-loop-ends">The session always ends when the read loop ends</h3>
@@ -469,8 +480,8 @@ zero hold uses the configured BFD <code>hold-time</code> instead.</p>
 <h2 id="verify-the-session">Verify the session</h2>
 <pre><code class="language-console">ze cli -c "show bgp"
 ze cli -c "show bgp family ipv4 unicast | summary"
-ze cli -c "show bgp peer transit-a detail"
-ze cli -c "show bgp peer transit-a capabilities"
+ze cli -c "show bgp peer | limit peer transit-a | extensive"
+ze cli -c "show bgp peer | limit peer transit-a | capabilities"
 ze cli -c "show bgp rib status"
 ze cli -c "show bgp adj-rib-in pre-policy | peer transit-a"
 </code></pre>
@@ -485,6 +496,10 @@ ze cli -c "show bgp adj-rib-in pre-policy | peer transit-a"
 <li>Capabilities such as ADD-PATH, Graceful Restart, and BGP Role were negotiated rather than merely configured locally.</li>
 <li><code>show warnings</code> and <code>show errors</code> are clean.</li>
 </ol>
+<p>If the session is down, run <code>show bgp peer | limit peer transit-a | extensive | json</code> and read
+<code>state-reason</code>. For example, <code>connect-refused</code> includes the socket error and
+the deadline while Ze waits to retry. <code>operator-shutdown</code> includes the
+message supplied when the hold began, when one was supplied.</p>
 <p>If the daemon reports <code>doctor-bgp-peers-not-started</code> in <code>show doctor</code>, read
 the configured family, the peer list and the editor command in the finding.
 Correct the family or load its decoder, then commit. The accepted correction
@@ -546,7 +561,7 @@ cleared.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 17:35 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

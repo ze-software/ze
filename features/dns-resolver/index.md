@@ -24,7 +24,7 @@ The client side shares no configuration and no cache with any of them.
 | Router resolver selection | One rule picks the router's servers: the configured `name-server` list when it has an entry, else every learned record (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS), and the host's `/etc/resolv.conf` only while none of those lists a server |
 | resolv.conf writer | Writes the router's servers to resolv-conf-path, and rewrites it whenever a source changes |
 | Learned DNS | Under the default list, static servers take priority over the servers a DHCP lease, a PPPoE session or a router advertisement supplied |
-| Query types | A, AAAA, TXT, PTR, CNAME, MX, NS, SRV |
+| Query types | A, AAAA, TXT, PTR, CNAME, MX, NS, SRV. Address lookups through aliases return the addresses and respect the aliases' TTLs. |
 | LRU cache | O(1) operations, configurable size and max TTL |
 | TTL-aware | Respects response TTL, caps at configured maximum, honors TTL=0 (do not cache) |
 | Concurrent safe | Mutex-protected cache, safe for multi-goroutine use |
@@ -371,7 +371,7 @@ The DNS cache can be inspected and managed at runtime via CLI commands.
 ```
 show dns cache stats                            # Hit/miss/eviction counters + rates
 show dns cache list                             # All non-expired entries (sorted by TTL)
-show dns cache record example.com               # Entries for a specific name
+show dns cache record | limit name example.com  # Entries for a specific name
 ```
 
 **Clearing:**

@@ -21,7 +21,7 @@ List the keys in the selected store\.
 - Command pipes: none
 - Pipe aliases: none
 
-Lists the keys in the selected store\. Use \'show data cat \<key\>\' to read one value\.
+Lists the keys in the selected store\. Use \'show data cat \| limit key \<key\>\' to read one value\.
 
 ## Arguments
 

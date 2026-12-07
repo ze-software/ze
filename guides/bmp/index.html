@@ -308,7 +308,7 @@ checks syntax independently of this runtime capability.</p>
 </tr>
 <tr>
 <td><code>ze show bmp peers</code></td>
-<td>Show monitored peers, OPEN address families, ordered information strings, and each peer's <code>rib-peer</code>: the key its routes are stored under, which <code>show bgp rib protocol bmp | peer &lt;key&gt;</code> takes</td>
+<td>Show monitored peers, OPEN address families, ordered information strings, and each peer's <code>rib-peer</code>: the key its routes are stored under, which <code>show bgp rib protocol bmp | limit peer &lt;key&gt;</code> takes</td>
 </tr>
 <tr>
 <td><code>ze show bmp collectors</code></td>
@@ -397,12 +397,21 @@ termination, or session end also log a warning and raise
 <code>doctor-bmp-rib-sync-failed</code>. Clean plugin shutdown skips these warnings</li>
 </ul>
 <h3 id="sender-behavior">Sender Behavior</h3>
-<p>If a Loc-RIB update cannot be queued for a connected collector, Ze logs a
-warning with the collector and the original error, and continues sending to the
-other collectors. It also retains the failure as an error event under
-<code>doctor-recent-events</code>. <code>show errors</code> and the daemon's <code>show doctor</code> expose
-that event even if the collector later reconnects. Run <code>ze show bmp collectors</code>
-to inspect the collector sessions.</p>
+<p>If a Loc-RIB update cannot be encoded or queued for a connected collector, Ze
+logs a warning with the collector and the original error, and continues sending
+to the other collectors. It also raises a coded error event through the plugin
+report route (<code>doctor-bmp-sender-delivery-failed</code> for a delivery failure,
+<code>doctor-bmp-loc-rib-inert</code> when Loc-RIB monitoring cannot encode or start),
+which <code>show errors</code> and the daemon's <code>show doctor</code> expose even when <code>bgp-bmp</code>
+runs in a separate process. Live receiver and sender state—including unbound
+receiver listeners (<code>doctor-bmp-receiver-not-listening</code>), sessions refused at
+<code>max-sessions</code> (<code>doctor-bmp-receiver-full</code>), collectors down past their initial
+connect attempt (<code>doctor-bmp-collector-down</code>), aborted initial Adj-RIB
+snapshots (<code>doctor-bmp-snapshot-aborted</code>), inert Loc-RIB monitoring
+(<code>doctor-bmp-loc-rib-inert</code>), and established peers not reported to collectors
+(<code>doctor-bmp-peer-not-reported</code>)—is reported directly by <code>bgp-bmp</code>'s runtime
+doctor check (<code>bgp-bmp-runtime</code>). Run <code>ze show bmp collectors</code> or
+<code>ze show bmp sessions</code> to inspect the sessions.</p>
 <p>If writing or queuing a BMP sender message fails for a collector, Ze increments
 <code>ze_bmp_message_drops_total{collector,message,reason}</code>. This covers Peer Up,
 Peer Down, Route Monitoring, Route Mirroring, Loc-RIB Peer Up, Loc-RIB Route
@@ -723,7 +732,7 @@ BMP-monitored routes, and <code>ze show bmp rib</code> excludes real BGP routes.
 </table>
 <p>The <code>{name}</code> parameter is a name <code>protocols/bmp</code> lists, which is the peer's
 <code>rib-peer</code> from <code>ze show bmp peers</code>. The looking glass passes it unchanged to
-<code>show bgp rib protocol bmp | peer &lt;name&gt;</code>. Its forms are the route keys below:
+<code>show bgp rib protocol bmp | limit peer &lt;name&gt;</code>. Its forms are the route keys below:
 <code>10.0.0.1:12345:192.168.1.1</code> for a peer on an IPv4 router,
 <code>[2001:db8::8]:4000:2001:db8::1</code> on an IPv6 router, and
 <code>10.0.0.1:12345:loc-rib:0:16909060</code> for a Loc-RIB instance, and
@@ -815,7 +824,7 @@ selected peer, next hop and metrics remain the same.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 17:35 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

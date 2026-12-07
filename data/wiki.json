@@ -722,7 +722,7 @@
         {
           "title": "iface-netlink",
           "slug": "iface-netlink",
-          "summary": "Netlink backend for the iface component."
+          "summary": "Kernel backend for the iface component."
         },
         {
           "title": "sysrib",

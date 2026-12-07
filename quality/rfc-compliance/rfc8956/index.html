@@ -698,7 +698,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8956-3.1-3"><code>RFC8956-3.1-3</code></a></h3>
 <p>If length = 0 and offset = 0, this component matches every address; otherwise, length MUST be in the range offset &lt; length &lt; 129 or the component is malformed. (§3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-16: both units changed only by package qualification. The plugin unit now calls core flowspec.ParseFlowSpec and flowspec.KwDestinationIPv6; the firewall unit names the IPv6 FlowSpec family as a family.Family literal. RFC 8956 Section 3.1: &#34;If length = 0 and offset = 0, this component matches every address; otherwise, length MUST be in the range offset &lt; length &lt; 129 or the component is malformed.&#34; First clause: flowspec-firewall TestRFC8956ZeroLengthZeroOffsetMatchesEveryAddress parses 03 01 00 00 and 03 02 00 00 and requires the firewall matches to be exactly MatchDestinationAddress{::/0} and MatchSourceAddress{::/0}. Its containment loop checks the constant and adds nothing, so the require.Equal is the proof. Second clause: TestIPv6FlowPrefixRejectsMalformedBounds requires parse errors for 0/1, 64/64, 63/64, 129/0 and a truncated pattern, and config refusal for /64/64, /64/65 and /0/1. It also requires 80/64 to encode and compare equal to its received form.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-06 against RFC 8956 Section 3.1 (&#34;If length = 0 and offset = 0, this component matches every address; otherwise, length MUST be in the range offset &lt; length &lt; 129 or the component is malformed.&#34;). Commit 18383f4eb6 updated TestRFC8956ZeroLengthZeroOffsetMatchesEveryAddress in internal/plugins/flowspec-firewall/rfc8956_zero_prefix_test.go from MatchDestinationAddress{Prefix: everyAddress} / MatchSourceAddress{Prefix: everyAddress} to Prefixes: []netip.Prefix{everyAddress} to match the leaf-list struct change. Both wire inputs 03 01 00 00 and 03 02 00 00 (length 0, offset 0) are still parsed without error and asserted to produce exact MatchDestinationAddress{Prefixes: [::/0]} and MatchSourceAddress{Prefixes: [::/0]}. TestIPv6FlowPrefixRejectsMalformedBounds in internal/component/bgp/plugins/nlri/flowspec/rfc8956_prefix_test.go is unchanged and enforces refusal of 0/1, 64/64, 63/64, 129/0, truncated patterns, and invalid config bounds, plus exact 80/64 round-trip.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1023,7 +1023,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

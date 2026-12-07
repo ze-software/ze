@@ -47,7 +47,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Feature</span>
     <h1 id="looking-glass">Looking Glass</h1>
-    <p>Ze includes a built-in looking glass that exposes BGP session state and route information via both an HTMX web UI and a birdwatcher-compatible REST API. The looking glass runs as a separate HTTP server on its own port (default 8443). It is read-only and open by default, because a looking glass is a public surface. It serves TLS by default, with a self-signed certificate unless the <code>certificate</code> leaf names an entry in the PKI store. An optional bearer <code>token</code> gates every route when you set one.</p>
+    <p>Ze includes a built-in looking glass that exposes BGP session state and route information via an HTMX web UI, a birdwatcher-compatible REST API, and an RFC 8522 Command Set API. The looking glass runs as a separate HTTP server on its own port (default 8443). It is read-only and requires an explicit <code>auth-mode</code> whenever enabled (<code>open</code> for public access, <code>secret</code> for a shared bearer secret, or <code>user</code> for AAA login with per-command RBAC). It serves TLS by default (required off loopback in <code>secret</code> and <code>user</code> modes), with a self-signed certificate unless the <code>certificate</code> leaf names an entry in the PKI store.</p>
 </div>
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
@@ -126,8 +126,12 @@
 <td>A commit that changes the name installs the new chain on the running server. The listener keeps its socket, and the next handshake serves the new chain. A looking glass serving plaintext takes no rotation, and a restart is what puts a certificate on the wire</td>
 </tr>
 <tr>
+<td>Authentication &amp; RBAC</td>
+<td>Explicit <code>auth-mode</code> (<code>open</code>, <code>secret</code>, or <code>user</code>; no default). <code>secret</code> checks <code>Authorization: Bearer &lt;secret&gt;</code> in constant time; <code>user</code> authenticates AAA users via <code>/lg/login</code> (<code>ze-lg-session</code> cookie) or HTTP Basic Auth, enforces per-command RBAC (HTTP 403, degrading <code>resolve cymru asn-name</code> to bare ASNs), revokes <code>/lg/events</code> SSE streams on local-user removal or <code>login-service</code> exclusion, audits <code>auth-fail</code> under <code>looking-glass</code>, and enforces per-IP refused-login rate limiting (HTTP 429 with <code>Retry-After</code> and <code>Cache-Control: no-store</code>, <code>ze_lg_login_refused_total</code>)</td>
+</tr>
+<tr>
 <td>YANG configuration</td>
-<td><code>environment/looking-glass</code> block with enabled, server (ip, port, tls default true), certificate, token, and the <code>next-hop-range</code> list</td>
+<td><code>environment/looking-glass</code> block with <code>enabled</code>, <code>auth-mode</code> (<code>open</code>, <code>secret</code>, <code>user</code>), <code>server</code> (<code>ip</code>, <code>port</code>, <code>tls</code> default <code>true</code>), <code>certificate</code>, <code>secret</code>, and the <code>next-hop-range</code> list</td>
 </tr>
 </tbody>
 </table>
@@ -209,7 +213,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 17:35 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

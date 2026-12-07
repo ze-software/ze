@@ -134,6 +134,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 4 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 4 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>20</strong><b>20 of 39 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>7</strong><b>of 4 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -201,7 +202,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -532,10 +533,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD NOT</td>
 <td>4 - Vendor Implementation Recommendations</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7999-4-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go#L191" title="internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go" target="_blank" rel="noopener"><code>TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc7999_statement_match_test.go#L82" title="internal/component/bgp/policychain/rfc7999_statement_match_test.go" target="_blank" rel="noopener"><code>TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go#L161" title="internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go" target="_blank" rel="noopener"><code>TestBlackholeNotStampedWhenNoCommunityAgreedButAuthorizationExists</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go#L135" title="internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go" target="_blank" rel="noopener"><code>TestBlackholeNotStampedWithoutAgreement</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go#L165" title="internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go" target="_blank" rel="noopener"><code>TestBlackholeCommunityRewritesNextHopWhenAgreed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc7999_statement_match_test.go#L20" title="internal/component/bgp/policychain/rfc7999_statement_match_test.go" target="_blank" rel="noopener"><code>TestBlackholeCommunityRewritesNextHopWhenAgreed</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7999-6-1">RFC7999-6-1</code></td><td colspan="3"><span class="rfc-subject">In order to further limit the impact of unauthorized BGP announcements carrying the BLACKHOLE community, the receiving BGP speaker SHOULD verify by applying strict filtering (see Section 6.2.1.1.2 of [RFC7454]) that the peer announcing the prefix is authorized to do so. (§6)</span></td></tr>
@@ -603,7 +604,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior.</p>
 <h3><a href="#rfc7999-3.1-2"><code>RFC7999-3.1-2</code></a></h3>
 <p>In a bilateral peering relationship, use of the BLACKHOLE community MUST be agreed upon by the two networks before advertising it. (§3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-21 (independent auditor, second pass after TestAnnounceUnicastWithBlackholeCommunityNarrowsToAgreedPeers was added). RFC 7999 Section 3.1: &#34;In a bilateral peering relationship, use of the BLACKHOLE community MUST be agreed upon by the two networks before advertising it.&#34; Both origination verbs and re-advertisement are gated and each is proven both ways. send bgp blackhole (handleAnnounceBlackhole): TestAnnounceBlackholeReachesAnAgreedPeer and TestAnnounceBlackholeReachesAMemberOfADynamicGroup assert the agreed session gets a batch carrying 65535:666; TestAnnounceBlackholeIsWithheldFromAPeerThatDidNotAgree asserts the unagreed peer is outside the selector while the agreed one is served; TestAnnounceBlackholeIsWithheldFromASessionOutsideTheGroup asserts refusal with no batch. send bgp unicast ... community 65535:666 (handleAnnounceUnicast, `sel, err = agreedSelector(...)`): TestAnnounceUnicastWithBlackholeCommunityMeetsTheSameGate asserts refusal and no batch when nobody agreed; TestAnnounceUnicastWithBlackholeCommunityNarrowsToAgreedPeers asserts, with 192.0.2.1 agreed and 192.0.2.2 not, one batch carrying 65535:666 whose selector matches 192.0.2.1 and not 192.0.2.2. The auditor verified the mutant that drops the narrowed selector (`_, err = agreedSelector(...)`, a one-line diff applied by go test -overlay) turns only that unit red, every other announce unit green; the stored records are agreedSelector reverts. Re-advertisement (filter_community egressFilter, blackholeReadvertiseRefused): TestRFC7999ReadvertiseWithheldWithoutAgreement and TestRFC7999ReadvertiseReachesAgreedAndExemptDestinations. Residual weakness, not a gap: the refusal units assert require.Error without errors.Is errNoAgreedPeer.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 7999 Section 3.1 (&#39;In a bilateral peering relationship, use of the BLACKHOLE community MUST be agreed upon by the two networks before advertising it.&#39;) after commit e861e1c4a9 changed carriesBlackhole to take *bgptypes.NLRIBatch and updated the three call sites in TestAnnounceBlackholeReachesAnAgreedPeer, TestAnnounceUnicastWithBlackholeCommunityNarrowsToAgreedPeers, and TestAnnounceBlackholeReachesAMemberOfADynamicGroup from rctr.batches[0] to &amp;rctr.batches[0] (pure hugeParam lint fix). Read standards/rfc/full/rfc7999.txt Section 3.1, standards/rfc/short/rfc7999.md, and rfc7999_blackhole_agreement_test.go in full. All assertions, inputs, and both origination and re-advertisement polarities are unchanged and continue to prove bilateral BLACKHOLE agreement gating on send bgp blackhole, send bgp unicast ... community 65535:666, dynamic group members, and filter_community egress re-advertisement.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -778,7 +779,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7999-3.2-1"><code>RFC7999-3.2-1</code></a></h3>
 <p>A BGP speaker receiving an announcement tagged with the BLACKHOLE community SHOULD add the NO_ADVERTISE or NO_EXPORT community as defined in [RFC1997], or a similar community, to prevent propagation of the prefix outside the local AS. (§3.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/community-blackhole-noexport-forked.ci, test/plugin/community-blackhole-noexport.ci moved. Re-judged 2026-11-14 by an independent auditor who authored none of the change. RFC 7999 Section 3.2: &#34;A BGP speaker receiving an announcement tagged with the BLACKHOLE community SHOULD add the NO_ADVERTISE or NO_EXPORT community as defined in [RFC1997], or a similar community, to prevent propagation of the prefix outside the local AS.&#34; The only edit to test/plugin/community-blackhole-noexport-forked.ci since the last judgement is ca5abaf0db, which rewrites the two comment lines above option=env:var=ze_log_bgp_filter_community:value=info to say the forked plugin also receives the dotted key; the option line itself and every input, expect, reject and requirement-tag line are unchanged. The other four tagged units are byte-identical to the last judgement. What the file proves is unchanged: the forked bgp-filter-community answers the ingress chain member and the stored route carries both 65535:666 and 65535:65281. Verdict unchanged: enforced. This is a source rejudgment; the .ci was not re-run by this auditor.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 7999 Section 3.2 (&#34;A BGP speaker receiving an announcement tagged with the BLACKHOLE community SHOULD add the NO_ADVERTISE or NO_EXPORT community as defined in [RFC1997], or a similar community, to prevent propagation of the prefix outside the local AS.&#34;). Re-read standards/rfc/full/rfc7999.txt Section 3.2 and diffs since the prior verdict. test/plugin/community-blackhole-noexport.ci and community-blackhole-noexport-forked.ci changed only by migrating legacy plugin/attach config to bus { endpoint ... } (keeping process separate in the forked twin); all peer wire inputs, expect/reject assertions, and all three tagged Go unit tests in internal/component/bgp/plugins/filter_community/ are unchanged. Verdict unchanged: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -838,18 +839,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7999-4-1"><code>RFC7999-4-1</code></a></h3>
 <p>Without an explicit configuration directive set by the operator, network elements SHOULD NOT discard traffic destined towards IP prefixes that are tagged with the BLACKHOLE community. (§4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment at HEAD against RFC 7999 Section 4 (&#39;Without an explicit configuration directive set by the operator, network elements SHOULD NOT discard traffic destined towards IP prefixes that are tagged with the BLACKHOLE community.&#39;). Verified blackholeRouteTypeForBest/blackholeRouteType (rib_blackhole.go) return routetype.Type(0) when unconfigured or when no community is agreed, and filter_modify/match.go::matchCond.matches fires only on explicitly configured communities. Positives assert exact routetype.Type(0) on both rails for an unconfigured peer (TestBlackholeNotStampedWithoutAgreement) and an authorized peer with no agreed community (TestBlackholeNotStampedWhenNoCommunityAgreedButAuthorizationExists), plus FilterAccept with zero Sets when modify matches only 65001:100 (TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement). Negative proves the counter-case: with explicit match community blackhole configured, filter_modify rewrites next-hop (TestBlackholeCommunityRewritesNextHopWhenAgreed). Q1-Q4 pass.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 7999 Section 4 (&#34;Without an explicit configuration directive set by the operator, network elements SHOULD NOT discard traffic destined towards IP prefixes that are tagged with the BLACKHOLE community.&#34;). Re-read standards/rfc/full/rfc7999.txt Section 4, internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go, and the migrated policy-statement tests in internal/component/bgp/policychain/rfc7999_statement_match_test.go (replacing retired filter_modify). Positives assert exact routetype.Type(0) on both RIB rails for an unconfigured peer and an authorized peer with no agreed community, plus OutcomeAccept and zero ModAccumulator ops in policychain when a statement matches only 65001:100 while the UPDATE carries 65535:666. Negative asserts the counter-case: explicit `when { community [ blackhole ] }` or `65535:666` with `set { next-hop 192.0.2.1 }` rewrites AttrNextHop to 192.0.2.1. Q1-Q4 and polarity isolation pass. Verdict unchanged: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go#L165" title="internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go" target="_blank" rel="noopener"><code>TestBlackholeCommunityRewritesNextHopWhenAgreed</code></a></td>
-<td>unit/verify</td>
-<td>revert, verified</td>
-</tr>
-<tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go#L191" title="internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go" target="_blank" rel="noopener"><code>TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc7999_statement_match_test.go#L20" title="internal/component/bgp/policychain/rfc7999_statement_match_test.go" target="_blank" rel="noopener"><code>TestBlackholeCommunityRewritesNextHopWhenAgreed</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -862,6 +858,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go#L135" title="internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go" target="_blank" rel="noopener"><code>TestBlackholeNotStampedWithoutAgreement</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc7999_statement_match_test.go#L82" title="internal/component/bgp/policychain/rfc7999_statement_match_test.go" target="_blank" rel="noopener"><code>TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1050,7 +1051,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

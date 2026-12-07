@@ -160,7 +160,7 @@ addresses, or report-bus warnings.
 | **Platform** | Pluggable backend interface | have | |
 | | Linux kernel backend (default) | have | |
 | | YANG `backend` leaf (config-driven selection) | have | `backend vpp` starts the VPP component with the interface plugin. A build without `ze_vpp` refuses it when the config is validated, committed or booted, naming the leaf and the tag, rather than at apply |
-| | VPP backend (ifacevpp, via GoVPP) | have | Works behind `ze_vpp`, not supported in the first release. Implements lifecycle, addressing, bridge ports, VLANs, GRE/GRETAP/IPIP/VXLAN tunnels, WireGuard, SPAN mirroring, LCP TAP pairs, IPv4 uRPF, MPLS input, ResetCounters via `sw_interface_clear_stats`, ListKernelRoutes via `ip_route_v2_dump`, RouteLookup via `IPRouteLookupV2` (VPP FIB is authoritative), and ListNeighbors via `ip_neighbor_dump`. STP and stats-socket readback remain unimplemented <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- Backend implementation --> <!-- source: internal/plugins/iface/vpp/tunnel.go -- CreateTunnel --> <!-- source: internal/plugins/iface/vpp/vxlan.go -- CreateVXLAN --> <!-- source: internal/plugins/iface/vpp/wireguard.go -- CreateWireguardDevice --> <!-- source: internal/plugins/iface/vpp/mirror.go -- SetupMirror --> <!-- source: internal/plugins/iface/vpp/lcp.go -- SetupLCPPair --> |
+| | VPP backend (ifacevpp, via GoVPP) | have | Works behind `ze_vpp`, not supported in the first release. Implements lifecycle, addressing, bridge ports, VLANs, GRE/GRETAP/IPIP/VXLAN tunnels, WireGuard, SPAN mirroring, LCP TAP pairs, IPv4 uRPF, MPLS input, ResetCounters via `sw_interface_clear_stats`, ListKernelRoutes via `ip_route_v2_dump`, RouteLookup via `IPRouteLookupV2` (VPP FIB is authoritative), and ListNeighbors via `ip_neighbor_dump`. STP and stats-socket readback remain unimplemented <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- Backend implementation --> <!-- source: internal/plugins/iface/vpp/tunnel.go -- CreateTunnel --> <!-- source: internal/plugins/iface/vpp/vxlan.go -- createVxlanTunnel --> <!-- source: internal/plugins/iface/vpp/wireguard.go -- CreateWireguardDevice --> <!-- source: internal/plugins/iface/vpp/mirror.go -- SetupMirror --> <!-- source: internal/plugins/iface/vpp/lcp.go -- SetupLCPPair --> |
 | | macOS / Darwin | missing | lower |
 | | FreeBSD / OpenBSD | missing | lower |
 | | systemd-networkd | missing | lower |
@@ -194,7 +194,6 @@ close the access and its backend.
 <!-- source: internal/component/l2tp/pppoe/dataplane/kernel/prepare.go -- Prepare, kernelAccessOwner.Open, kernelAccessOwner.Close -->
 
 <!-- source: internal/component/iface/iface.go — bus topics, payload types, InterfaceStats -->
-<!-- source: internal/component/iface/migrate_linux.go — MigrateInterface 5-phase protocol -->
 <!-- source: internal/plugins/iface/netlink/manage_linux.go — CreateDummy, CreateVeth, CreateBridge, etc. -->
 <!-- source: internal/plugins/iface/netlink/tunnel_linux.go — CreateTunnel for 8 tunnel kinds via Gretun/Gretap/Iptun/Sittun/Ip6tnl -->
 <!-- source: internal/plugins/iface/netlink/wireguard_linux.go — CreateWireguardDevice (via netlink), ConfigureWireguardDevice and GetWireguardDevice (wgctrl) -->
@@ -220,7 +219,7 @@ alone (`GetLink`), as are the MTU and admin state the undo puts back: a failed
 address read cannot make a present device read as absent. Only the backend's
 "no such device" answer is absence: a link read that fails (a socket that does
 not open, ENOBUFS, a dump interrupted on every retry) fails the commit, naming
-the device and `ze show interface <name>`, rather than reading as absent and
+the device and `ze show interface | limit name <name> | extensive`, rather than reading as absent and
 creating a present device again. A device that existed is kept,
 and the undo of a failed apply leaves it in place. A create that fails for a
 device that did not exist fails the commit, even when the backend left a
@@ -254,7 +253,7 @@ a backend that does not report a setting (the VPP backend reports no STP state,
 no QoS maps, and no WireGuard fwmark or preshared key) keeps writing it. A
 failed read of a device's link state is logged at warning and raised on the
 report bus under `doctor-iface-state-unread`, so `show doctor` names the
-device, the backend's answer and `ze show interface name <device> detail`; a
+device, the backend's answer and `ze show interface | limit name <device> | extensive`; a
 later apply whose read of that device answers clears it. A failed read of a
 WireGuard device's keys and peers is raised the same way under the subject
 `<device> wireguard`, so the link read of the same device does not clear it.
@@ -510,6 +509,7 @@ device appears, and a config is validated on machines that will never run it.
 |----------|------------|--------|------|
 | `ze init` claims every discovered device by default, including the ones another program owns. `ze init --confirm` asks about each discovered device and writes only the ones the operator confirms | Leaving a discovered device out of the default `ze init` config by kind, membership, alias or any other ownership guess; asking about devices without `--confirm`; writing a device `--confirm` did not get a yes for | plan/records/ruling-ze-init-claims-discovered-devices.md | 2026-11-22 |
 | `ze init --confirm` takes only an explicit answer: `yes`, `y`, `no` or `n`. Anything else, an empty line included, is not accepted, and the same device is asked again | A default answer, an empty line read as no, refusing the whole init over an answer that is not accepted, and moving on to the next device before an explicit answer | plan/records/ruling-ze-init-claims-discovered-devices.md | 2026-11-22 |
+| Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing and `commit`; no `request interface` mutation command (`migrate`, `up`, `down`, `mtu`, `mac`) or `MigrateInterface` RPC exists | Any `request interface` (`migrate`, `up`, `down`, `mtu`, `mac`), `ze interface migrate`, `ze-iface:interface-*` mutation RPC (`migrate`, `up`, `down`, `mtu`, `mac`), `rpc interface-migrate`, or `iface.MigrateInterface` command or API | plan/records/ruling-no-request-interface-mutations.md | 2026-12-06 |
 
 ## Key Design Decisions
 
@@ -521,7 +521,9 @@ device appears, and a config is validated on machines that will never run it.
   `backend` leaf selects the backend (default: `kernel`). DHCP is a separate plugin
   (`ifacedhcp`) that uses the backend for address operations.
 - **Pure netlink API, no shell-outs.** The kernel backend uses `github.com/vishvananda/netlink`.
-- **Event-driven.** Monitor publishes to bus; consumers subscribe and react. No polling.
+- **Event-driven.** The monitor publishes to the bus, and consumers react to
+  those events. The rate tracker also samples interfaces for counters, route
+  metric recovery and missing configured IPv6 addresses.
 - **Per-family addresses.** Addresses live inside `ipv4 { address [...]; }` and
   `ipv6 { address [...]; }` containers within each unit, following the Junos/Nokia model.
 - **DAD-aware.** IPv6 addresses with `IFA_F_TENTATIVE` flag are held until DAD completes.

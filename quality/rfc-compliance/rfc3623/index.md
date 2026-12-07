@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 5 | of 13 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 13 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 13 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 29 | 29 of 30 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 30 | 30 of 31 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -77,10 +77,10 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 30 |
-| Tests linked to requirements | 30 |
+| Test tags | 31 |
+| Tests linked to requirements | 31 |
 | Recorded audit verdicts | 9 |
-| Fault test records | 29 |
+| Fault test records | 30 |
 | Summary | `standards/rfc/short/rfc3623.md` |
 | Requirement table | `standards/rfc/requirements/rfc3623.md` |
 | RFC text | `standards/rfc/full/rfc3623.txt` |
@@ -120,7 +120,7 @@ Included in automatic checks: Graceful OSPF Restart (RFC 3623): restarter + help
 ## Figures
 
 - **MUST bar**: Ze verified 9, Not built 3
-- **Overview bar**: Ze MUST verified 9, Not owed 1, Not assessed 13, Not built 3
+- **Overview bar**: Ze MUST verified 9, SHOULD verified 1, Not owed 1, Not assessed 12, Not built 3
 
 | Figure | Rows |
 |---|---|
@@ -141,7 +141,7 @@ Included in automatic checks: Graceful OSPF Restart (RFC 3623): restarter + help
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 1 |
 | SHOULD / MAY rows | 13 |
-| SHOULD verified | 0 |
+| SHOULD verified | 1 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
@@ -150,7 +150,7 @@ Included in automatic checks: Graceful OSPF Restart (RFC 3623): restarter + help
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 13 |
+| SHOULD not assessed | 12 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -175,7 +175,7 @@ Source: [data/rfc/rfc3623.json](../../../data/rfc/rfc3623.json).
 | `RFC3623-3.1-1` | Router Y examines the link-state retransmission list for X over the associated network segment. - If there are any LSAs with LS types 1-5,7 on the list, then they all must be periodic refreshes. - If there are instead LSAs on the list whose contents have changed (see Section 3.3 of [7]), Y must refuse to enter helper mode. (§3.1) | MUST | 3.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the helper entry decision has an lsdb-changed branch, but the production caller hardcodes lsdbUnchanged=true, so no production path refuses entry on a changed retransmission-list LSA; the permissive entry is only mitigated by the Section 3.2 strict-checking exit (internal/plugins/ospf/gr_helper.go:40, :128) |
 | `RFC3623-3.2-1` | If Router Y aggregated adjacencies with Router X when entering helper mode (as described in section 3.1), it must also exit helper mode for all adjacencies with Router X when any one of the exit events occurs for an adjacency with Router X. (§3.2) | MUST | 3.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** gap in proof: internal/plugins/ospf/gr.go::helperKey meets it, since ze keys each helper relationship by interface and restarting router and never aggregates adjacencies across segments, so no aggregated exit is owed; no test asserts it |
 | `RFC3623-2.1-2` | In order to avoid the restarting router's LSAs from aging out, the grace period should not exceed LSRefreshTime (1800 second) [1]. (§2.1) | SHOULD NOT | 2.1 | **positive:** no positive test. **negative:** no negative test |
-| `RFC3623-2.1-3` | If Router X wants to ensure that its neighbors receive the grace- LSAs, it should retransmit the grace-LSAs until they are acknowledged (i.e., perform standard OSPF reliable flooding of the grace-LSAs). (§2.1) | SHOULD | 2.1 | **positive:** no positive test. **negative:** no negative test |
+| `RFC3623-2.1-3` | If Router X wants to ensure that its neighbors receive the grace- LSAs, it should retransmit the grace-LSAs until they are acknowledged (i.e., perform standard OSPF reliable flooding of the grace-LSAs). (§2.1) | SHOULD | 2.1 | **positive:** `interop/nightly` [`checkOSPFGracefulRestartOnRestartFRR`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_drain.go#L437). **negative:** no negative test. **nightly-only:** every test bound to this requirement runs in the scheduled workflow alone, so these tests are not run as part of the checks before integration |
 | `RFC3623-2.1-4` | After the grace-LSAs have been sent, the router should store the fact that it is performing graceful restart along with the length of the requested grace period in non-volatile storage. (§2.1) | SHOULD | 2.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC3623-2.3-1` | The router should reoriginate its router-LSAs for all attached areas in order to make sure they have the correct contents. (§2.3) | SHOULD | 2.3 | **positive:** no positive test. **negative:** no negative test |
 | `RFC3623-2.3-2` | The router should reoriginate network-LSAs on all segments where it is the Designated Router. (§2.3) | SHOULD | 2.3 | **positive:** no positive test. **negative:** no negative test |
@@ -213,7 +213,7 @@ No test carries RFC3623-A-1, so there is no linked test.
 
 Grace Period (Type=1, length=4). The number of seconds that the router's neighbors should continue to advertise the router as fully adjacent, regardless of the state of database synchronization between the router and its neighbors. Since this time period began when grace-LSA's LS age was equal to 0, the grace period terminates when either: a) the LS age of the grace-LSA exceeds the value of a Grace Period or b) the grace-LSA is flushed. See Section 3.2 for other conditions that terminate graceful restart. This TLV must always appear in a grace-LSA. (§A)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. c23 re-judge (independent judge). Positive: TestRFC3623OriginatedGraceLSATLVOctets drives grOriginateGraceLSAs (the OSPFv2 origination, grV4Body) over running p2p eth0 and broadcast eth1 and compares the installed link-scope body with literal octets 00 01 00 04 00 00 00 78 (Type 1, Length 4, 120 s), read without the codec; an overlay GraceTLVPeriod=4 reds it while TestGraceLSARoundTrip and TestGraceLSAv4* stay green (scratch/c23/o1). Negative under owner ruling 2 (RFC 3623 prescribes no handling; the helper cannot run a window it was not given, so ignore): TestRFC3623HelperIgnoresGraceLSAMissingMandatoryTLV feeds a reason-only body through graceOnReceive while helping X and asserts the session survives with an unchanged grace end; the control with both TLVs moves it to now+600, so the input is isolated to the missing TLV. Decoder overlay without the hasPeriod check reds only missing-grace-period (o3). Both units hold observed-red revert records (EncodeGraceLSA, DecodeGraceLSA). The HEAD codec units stay supplementary.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited 2026-12-03 after OSPF drain Phase 5 (0c593b2a42): TestRFC3623OriginatedGraceLSATLVOctets updated len(ifs) to countInstalledGraceLSAs(ifs) for the new []graceOriginationResult return (strictly stronger: requires Installed=true) while preserving the literal Type=1 Length=4 120s octet check (00 01 00 04 00 00 00 78) and negative helper missing-TLV test.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -226,7 +226,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. c23 
 
 Graceful restart reason (Type=2, length=1). Encodes the reason for the router restart as one of the following: 0 (unknown), 1 (software restart), 2 (software reload/upgrade) or 3 (switch to redundant control processor). This TLV must always appear in a grace-LSA. (§A)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. c23 re-judge (independent judge). Positive: TestRFC3623OriginatedGraceLSATLVOctets asserts the originated OSPFv2 Grace-LSA carries 00 02 00 01 02 00 00 00 (Type 2, Length 1, reason 2, padded) at octets 8..15 on both p2p and broadcast, and the p2p body is exactly these 16 octets; overlay GraceTLVReason=5 reds it, old units green (o2). Negative under owner ruling 2: a period-only body (600) through graceOnReceive is ignored, same session, same grace end, control with both TLVs applied; decoder overlay without the hasReason check reds only missing-restart-reason (o4). Observed-red revert records on EncodeGraceLSA and DecodeGraceLSA. HEAD codec units supplementary.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited 2026-12-03 after OSPF drain Phase 5 (0c593b2a42): TestRFC3623OriginatedGraceLSATLVOctets updated len(ifs) to countInstalledGraceLSAs(ifs) for []graceOriginationResult while preserving the literal Type=2 Length=1 reason=2 octet check (00 02 00 01 02 00 00 00) and negative helper missing-TLV test.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -239,7 +239,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. c23 
 
 IP interface address (Type=3, length=4). The router's IP interface address on the subnet associated with the grace-LSA. Required on broadcast, NBMA and Point-to-MultiPoint segments, where the helper uses the IP interface address to identify the restarting router (see Section 3.1). (§A)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-21. Origination: TestRFC3623GraceLSANeverOmitsAddressOnSharedMedia requires the type-3 TLV with the address for broadcast, NBMA and P2MP through grSharedMedia. Use: gr_helper.go graceRestarterV4 matches body.InterfaceAddr against FloodNeighbors on shared media, refuses a missing TLV or unknown address, and uses the Advertising Router elsewhere. TestRFC3623HelperIdentifiesRestarterByInterfaceAddress now loops broadcast, NBMA and P2MP: Grace-LSA from A naming B's address helps B, not A, exactly one session; on P2P it helps A. TestRFC3623HelperRefusesUnmatchedInterfaceAddress: unknown address or no TLV gives zero sessions on all three. TestRFC3623HelperFlushExitsNamedRestarter: a flush from A naming B's address ends B's session and keeps A's, on all three. Keying on the Advertising Router reddens every one; the earlier broadcast-only limitation is gone.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited 2026-12-03 after OSPF drain Phase 5 (0c593b2a42): TestRFC3623SharedMediaGraceLSACarriesInterfaceAddress and TestRFC3623OriginatedGraceLSATLVOctets updated len(ifs) to countInstalledGraceLSAs(ifs) for []graceOriginationResult while preserving all broadcast/NBMA/P2MP Type=3 IP interface address origination and helper-identity assertions.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -265,7 +265,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 In preparation for the graceful restart, Router X must perform the following actions before its software is restarted/reloaded: (Note that common OSPF shutdown procedures are *not* performed, since we want the other OSPF routers to act as if Router X remains in continuous service. For example, Router X does not flush its locally originated LSAs, since we want them to remain in other routers' link-state databases throughout the restart period.) 1) Router X must ensure that its forwarding table(s) is/are up- to-date and will remain in place across the restart. (§2.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-21. TestPrepareRestartRetainsFIB now claims only the gate (suppressInstall after prepareRestart) and its record is on prepareRestart. Retention proof: TestRFC3623PreparedRestartKeepsRoutesSPFNoLongerComputes installs a route through SPF, prepares, withdraws it from the LSDB, reruns SPF and still finds it in the Loc-RIB; TestRFC3623PrepareInstallsPendingSPFAndKeepsIt (record grRefreshFIB) makes the table up to date first. Single-polarity positive.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited 2026-12-03 after OSPF drain Phase 5 (0c593b2a42): TestRFC3623PreparedRestartKeepsRoutesSPFNoLongerComputes, TestPrepareRestartRetainsFIB, and TestRFC3623PrepareInstallsPendingSPFAndKeepsIt only discard the new []graceOriginationResult first return from prepareRestart while keeping every FIB-update and FIB-retention assertion unchanged. Single-polarity positive.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -302,7 +302,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 The grace-LSAs are encapsulated in Link State Update Packets and sent out to all interfaces, even though the restarted router has no adjacencies and no knowledge of previous adjacencies. (§5)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Producer change re-read: floodLink now sends floodCopy(lsa, TransmitDelay) (RFC 2328 13.3 (5) age bump) on the restart branch instead of the database copy; the branch condition and destination (allSPFRoutersFor) are unchanged. floodLink sends a Grace-LSA originated in restart in a Link State Update even when no neighbor qualified for the retransmit list. TestRFC3623RestartGraceLSAFloodedToAllSPFRouters asserts one send with no neighbor while restarting and none outside restart; revert record on lsdb/link_scope.go::floodLink re-recorded against the new body and observed red. TestUnplannedGraceLSAPerActiveInterface pins one Grace-LSA per active interface. Single-polarity positive per the row annotation.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited 2026-12-03 after OSPF drain Phase 5 (0c593b2a42): floodLink added recordSelfGraceQueued inside the neighbor retransmit loop while leaving the zero-adjacency restartGrace LSU send to allSPFRoutersFor unchanged; TestUnplannedGraceLSAPerActiveInterface strengthened its check to require res.Installed on eth0/eth1 while excluding passive0. Single-polarity positive.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -343,6 +343,16 @@ If Router Y aggregated adjacencies with Router X when entering helper mode (as d
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
 No test carries RFC3623-3.2-1, so there is no linked test.
+
+### [`RFC3623-2.1-3`](#rfc3623-2.1-3)
+
+If Router X wants to ensure that its neighbors receive the grace- LSAs, it should retransmit the grace-LSAs until they are acknowledged (i.e., perform standard OSPF reliable flooding of the grace-LSAs). (§2.1)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`checkOSPFGracefulRestartOnRestartFRR`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_drain.go#L437) | interop/nightly | revert, verified |
 
 ## Requirement list review
 

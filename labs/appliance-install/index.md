@@ -10,7 +10,7 @@ Four native QEMU actions exercise the installer end to end: the PXE/HTTP chain b
 
 Until a release publishes an appliance image, build one with the appliance guide. The current amd64 installation ISO is under 150 MB. The `prod` build with the hardware kernel profile on October 1, 2026 produced `ze-20261001-142644.iso`: 128,933,888 bytes (128.93 MB) for the complete ISO.
 
-From the source checkout, prepare the build-host command with `./le build host-driver`, then use `./ze-host appliance kernel` to build the installer kernel. Set `ZE_INSTALL_KERNEL` to its printed path for these QEMU tests. The appliance guide covers the image and native-architecture build prerequisites.
+From the source checkout, prepare the build-host command with `./le build host-driver`, then use `./bin/ze-host appliance kernel` to build the installer kernel. Set `ZE_INSTALL_KERNEL` to its printed path for these QEMU tests. The appliance guide covers the image and native-architecture build prerequisites.
 
 - **What this lab tests:** A passing action verifies its selected install, fault, pinning, or rescue path in QEMU
 - **Environment:** The boot checks use QEMU; building their kernel or image also needs a supported build backend. The installer initrd is pure Go.

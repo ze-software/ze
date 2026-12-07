@@ -76,7 +76,7 @@
 <tbody>
 <tr>
 <td><code>config-commit</code></td>
-<td>SSH/CLI config editor, web config editor, REST config sessions, gRPC config sessions, gNMI Set</td>
+<td>SSH/CLI config editor, web config editor, REST config sessions, gRPC config sessions, gNMI Set (audited under the authenticated caller's username in <code>auth-mode user</code>, or <code>api</code> in <code>auth-mode secret</code>, never a hardcoded <code>"gnmi"</code> actor)</td>
 </tr>
 <tr>
 <td><code>config-discard</code></td>
@@ -104,11 +104,11 @@
 </tr>
 <tr>
 <td><code>pki-private-key-export</code></td>
-<td><code>show pki certificate name &lt;name&gt; bundle pem confirm</code> through the daemon on any surface. Records <code>success</code>, <code>denied</code> (authorization refusal or missing <code>confirm</code>), and <code>error</code> outcomes with redacted command detail and zero private-key bytes</td>
+<td><code>show pki certificate bundle pem confirm | limit name &lt;name&gt;</code> through the daemon on any surface. Records <code>success</code>, <code>denied</code> (authorization refusal or missing <code>confirm</code>), and <code>error</code> outcomes with redacted command detail and zero private-key bytes</td>
 </tr>
 <tr>
 <td><code>auth-fail</code></td>
-<td>SSH, web, REST, gRPC, gNMI, MCP</td>
+<td>SSH, web, REST, gRPC, gNMI (<code>gnmi</code>), looking glass (<code>looking-glass</code>), MCP. Records the attempted username for named-user logins and an empty actor for shared-secret refusals; password and secret bytes are never written to the audit log</td>
 </tr>
 </tbody>
 </table>
@@ -149,7 +149,7 @@ ze show audit since 2026-05-24T10:00:00Z until 2026-05-24T11:00:00Z
 <p>The response is structured data with <code>entries</code> and <code>count</code>. Filters can be combined. Time filters use RFC 3339 timestamps.</p>
 <h2 id="authorization-notes">Authorization Notes</h2>
 <p>Web config mutations now use the same profile authorizer as SSH, API, and MCP command dispatch. A read-only user can still open <code>/show/</code> pages, but <code>POST /config/set/</code>, add, delete, rename, commit, and discard are denied before the draft is changed.</p>
-<p>REST and gRPC without a configured token or per-user authenticator use the built-in <code>api</code> identity in read-only mode. Read commands work. Command writes and config sessions return 403. Likewise, unauthenticated loopback gNMI allows <code>Capabilities</code>, <code>Get</code>, and <code>Subscribe</code>, and refuses <code>Set</code> with <code>PermissionDenied</code>.</p>
+<p>REST and gRPC without a configured token or per-user authenticator use the built-in <code>api</code> identity in read-only mode. Read commands work. Command writes and config sessions return 403. Likewise, loopback gNMI in <code>auth-mode none</code> allows <code>Capabilities</code>, <code>Get</code>, and <code>Subscribe</code>, and refuses <code>Set</code> with <code>PermissionDenied</code>, while <code>auth-mode user</code> enforces <code>show config running</code> on <code>Get</code>/<code>Subscribe</code> and <code>config edit</code>/<code>set</code>/<code>delete</code>/<code>commit</code> on <code>Set</code>. The looking glass is always read-only; in <code>auth-mode user</code>, every dispatched command is checked against the caller's authorization profile and returns HTTP 403 when denied (except <code>resolve cymru asn-name</code>, which degrades gracefully to bare ASNs).</p>
 <h2 id="fleet-audit-trail">Fleet Audit Trail</h2>
 <p>A Ze hub maintains a centralized, append-only fleet audit log in its live ZeFS
 store. Each entry carries a monotonic sequence number (<code>seq</code>), UTC <code>event-time</code>
@@ -256,7 +256,7 @@ ze show fleet audit | device edge-01 | json compact
 </code></pre>
 <h3 id="per-device-authorization">Per-Device Authorization</h3>
 <p>To read fleet audit rows, a user profile must allow both <code>show fleet audit</code> and
-<code>show fleet device name &lt;device&gt;</code> for each device the user can inspect. Ze
+<code>show fleet device | limit name &lt;device&gt;</code> for each device the user can inspect. Ze
 enforces per-device authorization before it applies pipe filters or counts. A
 restricted user never sees rows for unauthorized devices or hub-wide events.
 Filtering by a denied device returns the same empty result as an unknown device.</p>
@@ -347,7 +347,7 @@ outbox overflowed its 1,024-entry ceiling or failed to decode.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

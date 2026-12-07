@@ -64,7 +64,10 @@
 <ol>
 <li><a href="#via-ssh-preferred">Via SSH (preferred)</a></li>
 <li><a href="#via-unix-signals">Via Unix Signals</a></li>
-<li><a href="#stopping">Stopping</a></li>
+<li><a href="#stopping">Stopping</a>
+<ol>
+<li><a href="#draining-before-stop">Draining before stop</a></li>
+</ol></li>
 <li><a href="#exit-codes-signal-command">Exit Codes (signal command)</a></li>
 </ol></li>
 <li><a href="#health-checks">Health Checks</a>
@@ -324,10 +327,10 @@ sends that same request to its owner. The local command confirms the source,
 digest, byte count and restart status in the acceptance receipt before reporting
 success. This confirms acceptance; completion still follows clean teardown.</p>
 <h3 id="connection">Connection</h3>
-<pre><code class="language-bash">ze cli                         # interactive CLI
-ze cli -c "show bgp peer list"  # single command
-ze show bgp peer list                # read-only shorthand
-ze cli -c "request peer transit teardown 2" # one-shot command
+<pre><code class="language-bash">ze cli                                       # interactive CLI
+ze cli -c "show bgp peer"                    # single command
+ze show bgp peer                             # read-only shorthand
+ze cli -c "request peer transit teardown 2"  # one-shot command
 </code></pre>
 <p>An operator can use a standalone or downloaded Ze binary without creating a
 local database. Supply the remote endpoint and username explicitly, with the
@@ -437,7 +440,8 @@ sends SIGHUP before ze is ready. Details: <code>docs/architecture/behavior/signa
 policy. Ze first lets a config commit already running finish, then runs the
 stop drain: each plugin that declared a drain budget is asked, in parallel, to
 make Ze unattractive to its neighbours before the sessions close, and Ze waits
-for the answers. The wait ends at the latest 60 s after the stop began. Only
+for the answers, for each plugin no longer than the budget it declared. The
+wait ends at the latest 60 s after the stop began. Only
 then does teardown start, and BGP sends Cease (Administrative Shutdown) to every
 peer. With no drain-registered plugin the stop is as fast as it was.</p>
 <p><code>ze start</code> exits 0 after an ordinary clean stop. An intentional in-place restart
@@ -491,6 +495,37 @@ start.</p>
 </table>
 <p>After <code>request shutdown</code> the first signal is the one that aborts the drain. Once
 the drain has begun the stop is final: a plugin that exits is not restarted.</p>
+<h4 id="draining-before-stop">Draining before stop</h4>
+<p>Each routing protocol enables stop drain with its own <code>drain-on-shutdown</code> leaf
+(all default to <code>0</code> seconds, so stops stay fast until configured, and commit
+verification refuses values above the 60 s daemon drain ceiling):</p>
+<ul>
+<li><code>bgp drain-on-shutdown &lt;seconds&gt;</code>: tags covered routes with RFC 8326
+<code>GRACEFUL_SHUTDOWN</code> (<code>65535:0</code>, plus <code>LOCAL_PREF 0</code> on iBGP copies) and
+replays <code>bgp-rib</code> before Cease 6/2; stays silent on <code>request restart</code>,
+<code>ze signal restart</code>, <code>request reboot</code>, and <code>ze signal reboot</code>.</li>
+<li><code>ospf drain-on-shutdown &lt;seconds&gt;</code>: advertises RFC 6987 <code>MaxLinkMetric</code>
+(<code>0xffff</code>) across OSPFv2/OSPFv3 plus raised external (<code>0xfffffe</code> E2,
+<code>0x7fffff</code> E1) and stub (<code>0xffff</code>) metrics; on <code>restart</code>/<code>reboot</code> with the
+restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1
+<code>in-place</code>, reason 2 <code>reboot</code>) and waits for neighbour acknowledgements.</li>
+<li><code>isis drain-on-shutdown &lt;seconds&gt;</code>: sets RFC 3787 overload in LSP 0 plus
+raised IP reachability metrics (<code>0x7f000000</code> wide, <code>63</code> narrow) on both
+<code>stop</code> and <code>restart</code>.</li>
+</ul>
+<p><code>systemctl stop ze</code> and <code>systemctl restart ze</code> both send <code>SIGTERM</code> and therefore
+run the stop drain before stopping the daemon; use <code>request restart</code> or
+<code>ze signal restart</code> when you want BGP graceful restart without draining. When
+BGP graceful restart is combined with an IGP <code>drain-on-shutdown</code> wait during
+<code>request restart</code> or <code>request reboot</code>, size BGP's graceful-restart <code>restart-time</code>
+above the longest IGP drain wait plus teardown and start time, because BGP
+sessions are already dropped silently before the IGP drain runs.</p>
+<p>For systemd deployments, <code>ze install systemd</code> writes <code>TimeoutStopSec=90</code> (60 s
+drain ceiling plus 30 s teardown margin) and <code>KillMode=mixed</code> so <code>SIGTERM</code> goes
+to <code>ze</code> alone rather than killing external plugins mid-drain. <code>ze doctor</code>
+verifies the effective unit settings (<code>systemctl show -p TimeoutStopUSec -p KillMode ze</code>)
+and warns under <code>doctor-service-stop</code> if <code>TimeoutStopUSec</code> is below 90 s or
+<code>KillMode</code> is not <code>mixed</code>.</p>
 <h3 id="exit-codes-signal-command">Exit Codes (signal command)</h3>
 <table>
 <thead>
@@ -506,7 +541,7 @@ the drain has begun the stop is final: a plugin that exits is not restarted.</p>
 </tr>
 <tr>
 <td>1</td>
-<td>Daemon not running</td>
+<td>The command line was refused: no command, an unknown command, or a word after it that is not an option</td>
 </tr>
 <tr>
 <td>2</td>
@@ -514,15 +549,22 @@ the drain has begun the stop is final: a plugin that exits is not restarted.</p>
 </tr>
 <tr>
 <td>4</td>
-<td>Signal delivery failed</td>
+<td>Signal delivery failed, including no daemon listening at the address</td>
 </tr>
 </tbody>
 </table>
+<p><code>ze signal</code> and <code>ze status</code> dial the address <code>ze cli</code> dials: <code>--host</code> and
+<code>--port</code> first (each before or after the command), then the
+<code>ze.ssh.host</code> / <code>ze.ssh.port</code> pair, then the address <code>ze init</code> stored with the
+login, then <code>127.0.0.1:2222</code>. A daemon <code>ze init</code> set up on another port is
+reached with no flag.</p>
 <h2 id="health-checks">Health Checks</h2>
 <h3 id="liveness">Liveness</h3>
 <pre><code class="language-bash">ze status                      # exit 0 = running, exit 1 = not running
 </code></pre>
-<p>This dials the SSH port without completing a handshake. Suitable for systemd watchdog or load balancer TCP check.</p>
+<p>This dials the SSH port without completing a handshake. Suitable for systemd watchdog or load balancer TCP check.
+Exit 2 means the address stored with the login could not be read; <code>--host</code>
+with <code>--port</code> dials without reading it.</p>
 <h3 id="scripting">Scripting</h3>
 <pre><code class="language-bash">if ze status --host 127.0.0.1 --port 2222; then
     echo "ze is running"
@@ -531,7 +573,7 @@ else
 fi
 </code></pre>
 <h3 id="peer-health">Peer Health</h3>
-<pre><code class="language-bash">ze cli -c "show bgp peer list"  # brief peer list with state
+<pre><code class="language-bash">ze cli -c "show bgp peer"       # brief peer list with state
 ze cli -c "show bgp"            # summary table with uptime and prefix counts
 </code></pre>
 <p>Run <code>ze show doctor</code> against the running daemon when a peer is missing routes.
@@ -771,20 +813,20 @@ protected prefix such as <code>/opt/ze</code>, or select <code>--no-service</cod
 prefix. Installation refuses conflicting runtime units, masks, indirect
 configuration sources and unsupported service execution overrides before
 changing files or service state.</p>
-<p>To remove the default installation, run:</p>
-<pre><code class="language-bash">sudo ze uninstall
+<p>To remove a standalone installation completely, stop the service first and run:</p>
+<pre><code class="language-bash">sudo systemctl stop ze.service
+sudo ze uninstall all
 </code></pre>
-<p>Removal asks for confirmation, stops and removes the selected service, and
-removes the executable. It retains <code>/etc/ze</code> and the service account.
-A stop failure retains the executable and service. Use the installation's
-prefix when removing a custom installation. <code>--yes</code> confirms removal in scripts.</p>
-<p>A foreground process that still owns the selected store also refuses removal.
-The installer takes the store lock before disabling or deleting the unit.
-That refusal preserves the previous service policy and resumes only a service
-that was active before the attempt.</p>
+<p>Removal asks for confirmation, removes the selected service, every installed
+version directory, and the launcher. It retains <code>/etc/ze</code> and the service
+account. Use <code>ze uninstall version &lt;release&gt;</code> to remove a single installed
+release instead, and pass <code>--prefix</code> when targeting a custom installation.
+<code>--yes</code> confirms removal in scripts.</p>
+<p>A running service or a foreground process that still owns the selected store
+refuses removal before changing files or unit state.</p>
 <p>Explicit purge also removes the selected config directory, including its
 backups. Copy required backups elsewhere first. The service account remains.</p>
-<pre><code class="language-bash">sudo ze uninstall --prefix /opt/ze --purge
+<pre><code class="language-bash">sudo ze uninstall all --prefix /opt/ze --purge
 </code></pre>
 <h3 id="upgrade-and-recover-a-standalone-installation">Upgrade and recover a standalone installation</h3>
 <p>Keep the previous executable and a live store backup before upgrading:</p>
@@ -801,12 +843,12 @@ sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze \
   ze cli -c "show version"
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze doctor
 </code></pre>
-<p>The installer stops an active managed service before replacement and starts it
-afterward. A previously inactive service remains inactive. It retains the store
-and compatible administrator service settings. A failed replacement restores
-the prior executable and resumes a service that was previously active.
-The existing binary is replaced atomically. Preserve the backup executable
-until the new version and required routes are verified.</p>
+<p>The launcher keeps previous releases under <code>/usr/local/lib/ze/</code>. Install a new
+release tarball beside existing versions, restart <code>ze.service</code>, and verify
+routes; if a service install step fails after stopping an active service,
+recovery resumes the previously active service. To roll back to the previous
+release, stop <code>ze.service</code>, run <code>sudo ze uninstall version &lt;bad-release&gt;</code>, and
+start <code>ze.service</code>.</p>
 <p>To restore the previous executable with the current configuration, run its
 installer:</p>
 <pre><code class="language-bash">sudo /var/tmp/ze-before-upgrade install
@@ -1079,7 +1121,7 @@ ze show crashes latest   # display most recent crash report
 <pre><code class="language-bash">ze --version                   # ze version
 ze config validate config.conf        # config validity
 ze status                      # daemon state
-ze cli -c "show bgp peer list"  # peer states
+ze cli -c "show bgp peer"       # peer states
 ze cli -c "show bgp"            # session summary
 ze env list -v                 # effective configuration
 ze signal quit                 # goroutine dump (kills daemon!)
@@ -1133,7 +1175,7 @@ ze signal quit                 # goroutine dump (kills daemon!)
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

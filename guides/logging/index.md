@@ -89,6 +89,15 @@ Narrow results with `level <debug|info|warn|err>`, `component <name>`, `count <N
 <!-- source: internal/plugins/log/cmd/handlers.go -- handleLogRecent, inspectPluginLogRecent -->
 <!-- source: internal/core/slogutil/ring.go -- LogRing, defaultLogRingCapacity, defaultFaultRingCapacity, SnapshotWithOp -->
 
+### Repeated Warning and Error Backoff
+
+Identical `warn` and `err` records match on level, message, and structured attributes. The first occurrence emits immediately. Later repeats back off exponentially so a fault does not flood the console or evict earlier entries from the fault ring. Each subsystem logger tracks up to 256 distinct recent messages, from a 2-second interval up to 15 minutes.
+
+When a message emits again after Ze suppresses repeats, it carries `suppressed=<N>` with the skipped repeat count. After a quiet period of one minute or twice the current interval, whichever is longer, the interval resets so a later outage logs immediately. `info` records are not throttled. The `debug` level (at startup or via `request log level <subsystem> debug`) bypasses backoff and clears prior suppression state. Multi-line plugin panic dumps relayed through `plugin.relay` bypass backoff so identical stack frames stay intact.
+<!-- source: internal/core/slogutil/backoff.go -- backoffHandler, WithoutBackoff, defaultBackoffInitial, defaultBackoffMax, defaultBackoffQuietReset, defaultBackoffMaxEntries -->
+<!-- source: internal/core/slogutil/slogutil.go -- createHandler, PluginLogger -->
+<!-- source: internal/component/plugin/process/process.go -- Process.relayStderrFrom -->
+
 ## Priority Order
 
 Most specific wins, environment beats config:

@@ -10,29 +10,29 @@ Figures as of the last build, read from [data/rfc/profiles/dns.json](../../../..
 
 ## Figures
 
-- **MUST bar**: Ze verified 119, Not assessed 60, Not built 117
-- **Overview bar**: Ze MUST verified 119, SHOULD verified 1, Not owed 32, Tests awaiting verification 1, Not assessed 289, Not built 119
+- **MUST bar**: Ze verified 117, Not assessed 60, Not built 118
+- **Overview bar**: Ze MUST verified 117, SHOULD verified 2, Not owed 32, Tests awaiting verification 1, Not assessed 289, Not built 120
 
 | Figure | Rows |
 |---|---|
 | RFCs | 13 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 328 |
-| MUST rows kept (the MUST bar) | 296 |
-| Ze verified | 119 |
+| MUST rows | 327 |
+| MUST rows kept (the MUST bar) | 295 |
+| Ze verified | 117 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 60 |
-| Not built | 117 |
+| Not built | 118 |
 | MUST rows not owed | 32 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 32 |
-| SHOULD / MAY rows | 233 |
-| SHOULD verified | 1 |
+| SHOULD / MAY rows | 234 |
+| SHOULD verified | 2 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
@@ -82,9 +82,9 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 7534](../../rfc7534/) (cycle with rfc7535) | AS112 Nameserver Operations | Ze verified 2 | Ze MUST verified 2, Tests awaiting verification 1, Not assessed 13 |
+| [RFC 7534](../../rfc7534/) (cycle with rfc7535) | AS112 Nameserver Operations | Ze verified 1 | Ze MUST verified 1, SHOULD verified 1, Tests awaiting verification 1, Not assessed 13 |
 | [RFC 7535](../../rfc7535/) (cycle with rfc7534) | AS112 Redirection Using DNAME | no rows | Not assessed 6 |
-| [RFC 7871](../../rfc7871/) | Client Subnet in DNS Queries | Ze verified 12, Not built 26 | Ze MUST verified 12, Not assessed 52, Not built 26 |
+| [RFC 7871](../../rfc7871/) | Client Subnet in DNS Queries | Ze verified 11, Not built 27 | Ze MUST verified 11, Not assessed 52, Not built 27 |
 
 ### Level 7
 

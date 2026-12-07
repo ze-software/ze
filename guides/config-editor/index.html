@@ -330,7 +330,16 @@ and a <code>fix:</code> line you can type where you are. At the root the fix is
 of a leaf-list gets <code>delete &lt;path&gt; &lt;member&gt;</code> instead. A missing mandatory leaf
 names its <code>set</code> in brackets the same way, with <code>top</code> in front inside a
 context. <code>commit verify</code> and <code>show | errors</code> give the same list and apply
-nothing. The web terminal and the web CLI bar run the same validation and
+nothing. They judge the configuration the daemon loads, without its
+deactivated entries: a deactivated peer beside an active one at the same
+remote address is no duplicate, and a list entry written beside a deactivated
+one under the same key is judged under that key. The editor's own messages
+and their <code>fix:</code> lines name such an entry by the key you reach it by at the
+prompt: the active <code>peer edge</code> written after <code>inactive: peer edge</code> is
+<code>peer edge#1</code>, so <code>fix: set bgp peer edge#1 session asn remote &lt;value&gt;</code> sets
+the active peer, never its deactivated twin. A plugin's own refusal names the
+entry as written.
+The web terminal and the web CLI bar run the same validation and
 answer with the same text, the CLI bar as an error notification, and a
 refused commit leaves your changes pending there too.</p>
 <p>A <code>set</code> or <code>insert</code> the schema refuses (a value outside an enumeration, a
@@ -373,6 +382,37 @@ view, including a deactivated leaf whose value is unchanged. A change between
 active and inactive is still marked as a change in the gutter. Container and
 list-entry openings retain their activation markers too. <code>show confirmed</code>
 continues to display the last committed state until the candidate is committed.</p>
+<p><code>show</code> prints a statement at the edge of the tree in a short form, to keep the
+screen easy to read. A <code>next</code> block that holds one hop with no options shows as
+<code>next hop 192.0.2.1</code>, and one weighted interface shows as <code>next interface ppp0 2</code>. Only the screens you read use the short form: <code>show</code>, <code>show config</code> and
+the web config view. <code>show | compare</code>, the change view, a saved file in the
+hierarchical form and <code>ze config fmt</code> print the full block form. You can type
+either form. For example, the route that <code>show</code> displays as:</p>
+<pre><code>route 10.0.0.0/8 {
+	next hop 192.0.2.1
+}
+</code></pre>
+<p>is written to a saved file in the hierarchical form, and printed by
+<code>ze config fmt</code>, as:</p>
+<pre><code>route 10.0.0.0/8 {
+	next {
+		hop 192.0.2.1 {
+		}
+	}
+}
+</code></pre>
+<p>The change view and a tree comparison (<code>show | compare</code> with a target, below)
+show a removed statement as removed lines inside the full block that held it. Deleting one of two hops shows
+<code>hop 192.0.2.1 {</code> and its <code>}</code> as removed lines inside <code>next</code>'s block. Dropping
+a hop's weight shows <code>weight 5</code> as a removed line inside the block of
+<code>hop 192.0.2.1</code>.</p>
+<p><code>show &lt;path&gt;</code>, <code>show confirmed &lt;path&gt;</code> and <code>show saved &lt;path&gt;</code> show the
+candidate, the committed configuration or the saved draft at that path. A path
+that ends on a leaf, such as <code>show confirmed bgp router-id</code>, shows that one
+statement. A path the source does not hold shows <code>(empty configuration)</code>, never
+the whole configuration. A secret leaf shows its placeholder, never its value. A
+path the configuration schema does not define is refused, and the refusal names
+the nearest path that exists.</p>
 <p>The web interface's CLI page uses these same editor command producers without
 an SSH connection. <code>show | blame</code>, <code>show | changes</code>, <code>show | history</code>,
 <code>show | active</code>, <code>show | inactive</code> and <code>show | errors</code> retain their editor
@@ -400,7 +440,24 @@ as a separate action. Commands run in their entered order, including navigation.
 reserving memory for the requested count.</p>
 <p>Inline validation hints follow the highlighted configuration line; they never
 replace it. An invalid intermediate edit, such as copying a peer before changing
-its duplicate remote IP, therefore keeps the peer's configuration visible.</p>
+its duplicate remote IP, therefore keeps the peer's configuration visible.
+While you have pending changes, the view at the root prints full blocks, and a
+hint sits on the line of the statement it names: on <code>hop 192.0.2.1 {</code> for a
+route the plain <code>show</code> prints as <code>next hop 192.0.2.1</code>.</p>
+<p>A <code>show</code> inside an <code>edit</code> context, and a <code>show</code> of a path such as <code>show bgp peer</code>, place their hints the same way: each hint sits on the row of the
+statement it names, the row <code>top show</code> marks. Two cases show no hint in such
+a view:</p>
+<ul>
+<li>A hint on the line that opens the context itself, such as <code>peer edge {</code> for
+a missing mandatory field. The view starts after that line. <code>show | errors</code>
+lists the issue, and <code>top show</code> and <code>show bgp peer</code> draw it on its line.</li>
+<li>A context the editor cannot place in the validated text: a candidate whose
+text does not parse for a reason other than a value (a broken structure, a
+list key out of its type), and a block that is not written statement by
+statement. <code>top show</code> shows those hints. A value out of its type or range,
+such as <code>receive-hold-time 1</code> set through the API, does not stop the
+placement: its hint sits on its statement's row.</li>
+</ul>
 <p>In the SSH editor and the web terminal, <code>commit now</code> is refused when your
 change conflicts with another user's pending change (LIVE) or with a value
 committed since you made it (STALE). <code>commit now force</code> applies your change
@@ -911,8 +968,13 @@ peer's or remote-access gateway's <code>ike-group</code> and <code>esp-group</co
 term's <code>jump</code> and <code>goto</code> chain; a geodns source's <code>host-set</code>; a policy match
 instance's <code>prefix-list</code>; and every PKI certificate or CA name a web, looking
 glass, plugin, IPsec, RPKI, geodns or AS112 block carries. Completion and commit run the same
-check, so commit accepts every value offered; with none configured, Tab
-shows the type hint</li>
+check over the active configuration, so commit accepts every value offered:
+an entry that is deactivated is not offered, and one written beside a
+deactivated entry under the same name is offered under that name. The block
+you are typing in counts as active, so Tab inside a deactivated block offers
+what its references name once you activate it: <code>../slot/id</code> offers the
+block's own active slots, never another block's or a deactivated one. With
+none configured, Tab shows the type hint</li>
 <li>Inside a leaf-list's brackets, the next value: <code>set filters [ P </code> completes
 a second filter</li>
 </ul>
@@ -1062,10 +1124,11 @@ which reverts from the record. The countdown never shows a negative number.</p>
 writes the file and names <code>ze init</code>; <code>commit now</code> still works there.</p>
 <p>The demonstration uses the running daemon's SSH editor, not file mode. It
 load-merges a trial hostname and uses <code>commit confirmed 15</code>. After the
-unaccepted window expires, it checks the restored <code>edge-original</code> hostname
-and an empty <code>show | compare</code>, followed by <code>show | changes</code> reporting no
-pending changes. A second change, committed with <code>commit confirmed 15</code>,
-uses <code>commit accept</code> and stays <code>edge-confirmed</code> beyond its deadline. After leaving the editor, it runs
+unaccepted window expires, <code>show system</code> shows the restored <code>edge-original</code>
+hostname. <code>show | compare</code> is empty and <code>show | changes</code> reports no pending
+changes. A second change uses <code>commit confirmed 15</code> and <code>commit accept</code>.
+<code>show system</code> still shows <code>edge-confirmed</code> after the deadline. After leaving
+the editor, the demo runs
 <code>ze cli -c "show config history $ZE_CONFIG_DIR/ze.conf | yaml | no-more"</code>
 to read the running lab's stored revisions. History is a local read and
 resolves the supplied file's folder: a bare <code>ze.conf</code> selects the shell's
@@ -1262,7 +1325,7 @@ ze config archive prod config.conf # Archive to named destination
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

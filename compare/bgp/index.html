@@ -828,30 +828,42 @@ Per-interface authentication covers simple password, keyed-MD5 (RFC 2328),
 HMAC-SHA (RFC 5709), and the RFC 7474 extended-sequence variant, with key
 chains for hitless rotation and sequence-number replay protection.</p>
 <h2 id="policy-route-manipulation">Policy &amp; Route Manipulation</h2>
-<p>Ze uses plugin filters to manipulate routes in ordered import and export policies.
-Each direction lists named filter instances or explicit <code>&lt;plugin&gt;:&lt;filter&gt;</code>
-references under <code>filters</code> and requires <code>final accept;</code> or <code>final reject;</code>.</p>
+<p>Ze uses composable in-process <code>policy { statement &lt;name&gt; }</code> blocks, alongside
+built-in <code>next-hop:*</code> steps and optional external <code>&lt;plugin&gt;:&lt;filter&gt;</code> plugins,
+to filter and modify routes in ordered import and export chains across BGP,
+Loc-RIB, IGP export, and <code>redistribute</code>. Each direction lists chain members
+under <code>filters</code> and requires <code>final accept;</code> or <code>final deny;</code>.</p>
 <pre><code class="language-text">policy {
-    match CUSTOMERS-IN {
-        prefix-list CUSTOMERS;
+    statement ALLOW-X-AND-Y {
+        rule match-xy {
+            when {
+                prefix-list X;
+                as-path Y;
+            }
+            set {
+                local-preference 200;
+            }
+            action accept;
+        }
     }
 }
 filter {
     import {
-        filters [ CUSTOMERS-IN ];
-        final accept;
+        filters [ ALLOW-X-AND-Y ];
+        final deny;
     }
 }
 </code></pre>
-<p>An <code>accept</code> response continues the chain, and a <code>reject</code> response drops the route
-immediately. A <code>modify</code> response supplies attribute changes for the next filter.
-After the filters pass, the configured final decides whether the route proceeds.
-A raw payload rewrite stops later filters but does not bypass that final decision.
-Built-in filter plugins shipped with Ze include prefix-list matching (ge/le
-bounds), AS-path regex filtering, community presence matching
-(standard/large/extended), route attribute modification (local-preference, MED,
-origin, next-hop, AS-path prepend), community tag/strip, and RFC 9234 role
-enforcement.</p>
+<p>Each <code>statement</code> holds ordered <code>rule &lt;name&gt;</code> entries with optional <code>when</code>
+conditions (inline <code>prefix &lt;cidr&gt; { ge; le; }</code> alongside <code>prefix-list</code>,
+<code>as-path-list</code>, <code>community-match</code>, <code>reject-asn</code>, <code>as-path-length</code>, inline
+communities, RPKI validation state, and route-source fields), optional
+<code>set</code>/<code>del</code>/<code>increment</code>/<code>decrement</code> edits, and one of four actions: <code>accept</code>,
+<code>deny</code>, <code>next</code>, or <code>continue</code>. Because <code>default</code> defaults to <code>continue</code>,
+global <code>deny</code> guards, group taggers, and peer allow statements compose cleanly
+in ordered chains, with multi-prefix UPDATE splitting when prefixes in one
+UPDATE match rules with different attribute edits. External <code>&lt;plugin&gt;:&lt;filter&gt;</code>
+members speak the versioned, batched <code>filter-update</code> RPC contract.</p>
 <table>
 <thead>
 <tr>
@@ -1995,8 +2007,33 @@ without maintaining a second protocol stack to do it.</p>
 <td class="cell-no">✕</td>
 <td class="cell-no">✕</td>
 </tr>
+<tr>
+<td>Daemon-wide routing drain on SIGTERM/stop (BGP, OSPF, IS-IS)</td>
+<td class="cell-yes">✓</td>
+<td class="cell-no">✕</td>
+<td class="cell-no">✕</td>
+<td class="cell-no">✕</td>
+<td class="cell-no">✕</td>
+<td class="cell-no">✕</td>
+<td>?</td>
+<td>?</td>
+<td>?</td>
+<td>?</td>
+<td>?</td>
+</tr>
 </tbody>
 </table>
+<p><strong>Daemon-wide routing drain on SIGTERM/stop:</strong> Ze runs an opt-in pre-stop drain
+phase across BGP (<code>bgp drain-on-shutdown</code>, RFC 8326 <code>GRACEFUL_SHUTDOWN</code> plus
+iBGP <code>LOCAL_PREF 0</code>), OSPF (<code>ospf drain-on-shutdown</code>, RFC 6987 <code>MaxLinkMetric</code>
+plus raised external and stub metrics, or RFC 3623 Grace-LSAs on <code>restart</code>),
+and IS-IS (<code>isis drain-on-shutdown</code>, RFC 3787 overload bit plus raised IP
+reachability metrics) before tearing down sessions, bounded by a 60 s daemon
+ceiling with second-signal abort and systemd <code>TimeoutStopSec=90</code> /
+<code>KillMode=mixed</code>. All waits default to <code>0</code>. Open-source routing peers checked
+(FRR, BIRD 2/3, OpenBGPd, GoBGP) tear sessions down immediately on <code>SIGTERM</code>
+rather than running a coordinated stop-time drain. The remaining columns read <code>?</code>
+because they were not checked for stop-time drain.</p>
 <p><strong>Update groups:</strong> Ze automatically groups peers by encoding context and
 builds each UPDATE once per group, fanning out the wire bytes to all
 members. No configuration needed -- one other implementation in this table
@@ -2334,7 +2371,7 @@ reading ten tables.</p>
 <li><strong>Privilege separation is missing.</strong> At least one other implementation in this table has it.</li>
 <li><strong>BFD integration is partial.</strong> Several other implementations here have full support. Ze does carry BFD strict mode (draft-ietf-idr-bgp-bfd-strict-mode, capability 74), which holds a BGP session out of Established until the BFD session is Up.</li>
 <li><strong>Embeddable library mode is missing.</strong> At least two other implementations in this table offer one.</li>
-<li><strong>Custom filter language is missing.</strong> Ze relies on plugin chains instead.</li>
+<li><strong>Custom filter language is missing.</strong> Ze uses composable <code>policy { statement }</code> rules and plugin chains instead.</li>
 <li><strong>Multi-Topology IS-IS (RFC 5120) is missing.</strong> Ze's IS-IS matches the single-topology default other implementations ship, but not their optional multi-topology extension.</li>
 <li><strong>Ze is pre-release.</strong> The first release is planned for 2026, and this table includes implementations with years to decades of production hardening.</li>
 <li><strong>Performance has not been benchmarked under route-server-size load.</strong> Go carries an estimated 10-15% CPU overhead versus C/Rust implementations; this has not been measured under load. See <a href="../../performance/">Performance</a>.</li>
@@ -2399,8 +2436,8 @@ has been actively developed since 2012 with 4000+ functional test cases. It
 has no programmatic API, YANG model, or structured logging.</p>
 <h2 id="faq">FAQ</h2>
 <p><strong>Ze is pre-release. Why trust it yet?</strong></p>
-<p>Do not take that on faith: it is backed by <span data-ze-stat="tests.unit_display">55,900+</span> Go test functions,
-<span data-ze-stat="tests.e2e_display">3,400+</span> end-to-end tests, <span data-ze-stat="tests.fuzz_display">120+</span> fuzz targets, and
+<p>Do not take that on faith: it is backed by <span data-ze-stat="tests.unit_display">57,500+</span> Go test functions,
+<span data-ze-stat="tests.e2e_display">3,600+</span> end-to-end tests, <span data-ze-stat="tests.fuzz_display">120+</span> fuzz targets, and
 <span data-ze-stat="interop.target_display">13</span> test images in the main shared suite’s recorded set.
 That set covers routing and network services; other labs and tools use additional
 images, including pmacct. That evidence can be checked. It is not a promise. Ze
@@ -2514,7 +2551,7 @@ embeddable library mode. The full-router comparison belongs on the
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 3 December 2026 17:44 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

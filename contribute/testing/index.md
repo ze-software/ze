@@ -243,9 +243,13 @@ A `go test` that `./le job run` starts as its direct child, and the one
 at the process boundary, including Go's optional leading `-C` directory option.
 The admission process retains its root and job identity; only the test child's
 checkout/build identity is removed. The test child also gets `GOTMPDIR` set to
-the test temp dir on the home device, as every le-started test does
+the Go temp dir beside the per-user cache, `~/.cache/zt`, as every Go command
+le starts does, and so does a direct `go build`, `go vet`, `go list` or
+`go run` child, which keeps the rest of its environment
 ([running-commands.md](https://github.com/ze-software/ze/blob/main/docs/contributing/running-commands.md), "Where a Go test keeps its temp
-dirs").
+dirs"). Each of these five also gets `-trimpath` added to its `GOFLAGS`,
+composed from what the go its argv names would read, as a native action's Go
+command does.
 <!-- source: internal/le/job/process.go -- commandEnvironment, RunProcess -->
 <!-- source: internal/le/job/job.go -- Admission.stream -->
 
@@ -581,6 +585,15 @@ it under `GOOS=linux` for an architecture a pass builds for, with every
 project tag and `cgo` free. A file a Linux build could select that no pass
 linted still fails the run, including one that needs a tag no pass sets.
 
+For a scoped run (`./le go lint run scope "<pkg>"` over bounded
+checkout-relative patterns), the planner runs the two base `go list` passes
+first and checks the remaining unclaimed source files on disk against each
+additional flavor's `GOOS`, `GOARCH`, and effective build tags through
+`go/build`. Any flavor that cannot select an unclaimed file is skipped without
+spawning `go list`, preserving the full matrix order and falling back to
+querying every flavor when a pattern is unbounded or a file cannot be matched.
+<!-- source: internal/le/go/lint/scopeprune.go -- collectScopedCandidates, flavorCanSelectAny, selectScopedFlavors, planScopedPasses -->
+
 ### Waiting for the linter's own lock
 
 <!-- source: internal/le/go/lint/verifylint.go -- passPlan, allowSerial -->
@@ -674,7 +687,8 @@ read-only, so the word of `cd` names the file, as it does in `cd pkg && sed
 A command that does not parse names nothing, and the code-0 line says the
 command could not be read and how to check what it changed. So does a line
 whose tree names fewer commands than bash runs (`treeMisreadsLine`, read by
-`commandUnread` in `internal/le/hookruntime/postbash.go`): a comment that ends
+`commandUnread` in `internal/le/hookruntime/postbash.go`): a carriage return or
+NUL byte, which the parser drops while bash keeps them, a comment that ends
 in a backslash, which the parser joins to the next line while bash runs that
 line, and a `$` followed by a backslash-newline. Such a tree would read
 `echo a # x \` then `gofmt -w x.go` as one read-only echo, so the check does

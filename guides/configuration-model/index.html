@@ -58,6 +58,7 @@
 <li><a href="#inheritance">Inheritance</a></li>
 <li><a href="#peer-settings">Peer Settings</a></li>
 <li><a href="#startup-convergence-hold-update-delay">Startup Convergence Hold (update-delay)</a></li>
+<li><a href="#stop-drain-bgp-drain-on-shutdown">Stop Drain (bgp drain-on-shutdown)</a></li>
 <li><a href="#as-number-notation">AS Number Notation</a></li>
 <li><a href="#as-migration-local-as">AS Migration (local-as)</a></li>
 <li><a href="#internal-as-migration-rfc-7705-section-42">Internal AS Migration (RFC 7705 Section 4.2)</a></li>
@@ -93,12 +94,12 @@
 <li><a href="#route-filters">Route Filters</a></li>
 <li><a href="#cross-protocol-redistribute">Cross-Protocol Redistribute</a>
 <ol>
-<li><a href="#prefix-list-filter">Prefix-List Filter</a></li>
+<li><a href="#prefix-list-pure-data">Prefix-List (Pure Data)</a></li>
 <li><a href="#irr-prefix-list-filter">IRR Prefix-List Filter</a></li>
-<li><a href="#as-path-filter">AS-Path Filter</a></li>
+<li><a href="#as-path-list-pure-data">AS-Path List (Pure Data)</a></li>
 <li><a href="#reject-asn-filter">Reject-ASN Filter</a></li>
-<li><a href="#community-match-filter">Community Match Filter</a></li>
-<li><a href="#route-attribute-modifier">Route Attribute Modifier</a></li>
+<li><a href="#community-match-list-pure-data">Community Match List (Pure Data)</a></li>
+<li><a href="#policy-statements">Policy Statements</a></li>
 </ol></li>
 <li><a href="#fib-programming">FIB Programming</a>
 <ol>
@@ -151,8 +152,10 @@
 <li><a href="#traffic-usage">Traffic Usage</a></li>
 <li><a href="#environment-block">Environment Block</a>
 <ol>
+<li><a href="#local-certificate-authority">Local certificate authority</a></li>
 <li><a href="#tls-certificates-from-the-pki-store">TLS Certificates From the PKI Store</a></li>
 <li><a href="#named-next-hop-ranges-of-the-looking-glass">Named next-hop ranges of the looking glass</a></li>
+<li><a href="#management-service-authentication-modes-gnmi-looking-glass-mcp">Management Service Authentication Modes (gnmi, looking-glass, mcp)</a></li>
 <li><a href="#named-listeners">Named Listeners</a>
 <ol>
 <li><a href="#port-conflict-detection">Port Conflict Detection</a></li>
@@ -406,13 +409,15 @@ either ASN of a migrating pair an iBGP peer, so the Section 2.2 identifier check
 binds it exactly as it binds a peer in the same AS.</p>
 <h2 id="loc-rib-import-filters">Loc-RIB Import Filters</h2>
 <p><code>isis</code>, <code>ospf</code>, <code>static</code> and <code>connected</code> each accept a
-<code>filter { import { filters [ ... ]; final accept|reject; } }</code> block that judges
+<code>filter { import { filters [ ... ]; final accept|deny; } }</code> block that judges
 the routes the protocol offers to the Loc-RIB. The same block under <code>rib</code>
 judges routes from every source, after the protocol's own chain. The names in
 <code>filters</code> are filter instances defined under <code>policy {}</code>, such as a
-<code>prefix-list</code>.</p>
-<p>A filter's accept passes the route to the next filter, and <code>final</code> decides a
-route that passed them all. A rejected route is kept as a hidden path: it is
+<code>statement</code> or <code>family-filter</code>.</p>
+<p>A statement rule's <code>action accept</code> or <code>action deny</code> ends the chain immediately,
+<code>action next</code> steps to the next rule (or <code>default</code>), and <code>action continue</code>
+passes the route to the next filter; <code>final</code> decides a route that continues
+past every filter. A rejected route is kept as a hidden path: it is
 not selected and does not reach the FIB, while the protocol's LSDB keeps it. A
 commit that relaxes the chain installs it again with no protocol event. A chain
 with no <code>final</code>, a <code>&lt;plugin&gt;:&lt;filter&gt;</code> reference, or a filter type that cannot
@@ -630,14 +635,17 @@ normal IPv6 areas, or OSPFv3 NSSA-LSAs for attached IPv6 NSSA areas.
 <code>destination bgp { import ospf }</code> exports OSPF routes. <code>import ospf</code> into OSPF
 itself is a runtime no-op (loop prevention).</p>
 <pre><code>policy {
-    modify ospf-export-connected {
-        match {
-            protocol [ connected ]
-        }
-        set {
-            metric 20
-            metric-type type-2
-            tag 100
+    statement ospf-export-connected {
+        rule tag-connected {
+            when {
+                protocol [ connected ];
+            }
+            set {
+                metric 20;
+                metric-type type-2;
+                tag 100;
+            }
+            action continue;
         }
     }
 }
@@ -693,6 +701,18 @@ redistribute {
 RIB; <code>always true</code> advertises it unconditionally. The <code>redistribute</code> source list
 accepts <code>connected</code>, <code>static</code>, <code>kernel</code>, <code>bgp</code>, and <code>isis</code>; the
 <code>default-information</code> and per-source <code>metric</code> are bound to <code>0..16777215</code>.</p>
+<p><code>ospf { drain-on-shutdown &lt;seconds&gt;; }</code> (default <code>0</code>, replacing the removed
+<code>max-metric router-lsa on-shutdown</code> leaf) enables OSPF's pre-stop drain across
+both OSPFv2 and OSPFv3. Before daemon teardown, OSPF re-originates its
+Router-LSAs with RFC 6987 <code>MaxLinkMetric</code> (<code>0xffff</code>), raises OSPFv2 stub links
+and OSPFv3 Router-referencing Intra-Area-Prefix-LSA prefixes to <code>0xffff</code>, and
+raises Ze-injected external LSAs (Type 5 and Type 7, defaults included) to
+<code>0xfffffe</code> for type 2 and <code>0x7fffff</code> for type 1, then waits up to the configured
+seconds (bounded by the 60 s daemon drain ceiling; larger values are refused at
+commit). A non-zero value also raises the RFC 7770 stub-router capability bit
+and is reported as <code>drain-on-shutdown-seconds</code> in <code>show ospf</code>. On <code>restart</code> or
+<code>reboot</code>, OSPF with the graceful-restart restarter role instead originates
+RFC 3623/5187 Grace-LSAs and waits for neighbour acknowledgements.</p>
 <p>Each <code>import</code> is scoped to the <code>destination</code> protocol that encloses it: an
 <code>import connected</code> under <code>destination bgp</code> feeds only BGP, and does NOT also leak
 into OSPF or IS-IS. To feed the same source into two protocols, list it under both
@@ -934,6 +954,18 @@ restarted, and requires the configurable upper bound <code>max-delay</code> supp
 <p>Keep <code>max-delay</code> below the Restart Time Ze advertises in its graceful-restart
 capability. A neighbor whose own restart timer expires first discards the routes
 it was holding for Ze, which is the outcome the hold exists to avoid.</p>
+<h2 id="stop-drain-bgp-drain-on-shutdown">Stop Drain (<code>bgp drain-on-shutdown</code>)</h2>
+<p><code>bgp { drain-on-shutdown &lt;seconds&gt;; }</code> (default <code>0</code>, <code>uint32</code> seconds) enables
+RFC 8326 <code>GRACEFUL_SHUTDOWN</code> (<code>65535:0</code>) re-advertisement before daemon stop.
+When non-zero, before tearing down sessions and sending Cease 6/2, Ze tags
+covered eBGP, originated, and eBGP-to-iBGP paths with <code>65535:0</code> (and sets
+<code>LOCAL_PREF 0</code> on tagged iBGP copies), replays <code>bgp-rib</code>'s Adj-RIB-Out, and
+waits up to the configured seconds (bounded by the 60 s daemon drain ceiling;
+values above the BGP drain budget are refused at commit). Reflected paths
+(RFC 4456 Section 10) and learned paths sent to route-server clients (RFC 7947
+Section 2.2.4) stay untagged, and per-peer <code>send-community</code> suppression is
+honoured. On <code>request restart</code>, <code>request reboot</code>, or SSH <code>restart</code>/<code>reboot</code>,
+BGP stays silent to preserve RFC 4724 graceful restart.</p>
 <h2 id="as-number-notation">AS Number Notation</h2>
 <p>RFC 5396 Section 2 names three ways to write an AS number. Ze accepts all three
 wherever an AS number is configured, whatever <code>as-notation</code> says:</p>
@@ -978,7 +1010,7 @@ back in another names the same AS.</p>
 <p>The notation reaches every AS number an operator reads:</p>
 <ul>
 <li><code>show bgp rib</code></li>
-<li><code>show bgp</code> and <code>show bgp peer detail</code></li>
+<li><code>show bgp</code>, <code>show bgp peer</code>, and <code>show bgp peer | extensive</code></li>
 <li><code>show bgp rpki roa</code> and <code>show bgp rpki aspa</code></li>
 <li><code>show bgp irr</code></li>
 <li>the CLI dashboard</li>
@@ -1050,7 +1082,7 @@ question.</p>
 <tr>
 <td class="cell-no">✕</td>
 <td>inbound, from this peer</td>
-<td>The legacy AS is not added to a route received from this peer. Ze never adds an AS to a received AS_PATH, so this is already what Ze does, and the option states it. It does not change what this peer receives. Pairing <code>no-prepend</code> with an active import <code>policy { modify }</code> carrying <code>as-path-prepend</code> is refused at config load (export <code>as-path-prepend</code> remains allowed)</td>
+<td>The legacy AS is not added to a route received from this peer. Ze never adds an AS to a received AS_PATH, so this is already what Ze does, and the option states it. It does not change what this peer receives. Pairing <code>no-prepend</code> with an active import <code>policy { statement }</code> carrying <code>as-path-prepend</code> is refused at config load (export <code>as-path-prepend</code> remains allowed)</td>
 </tr>
 </tbody>
 </table>
@@ -1297,17 +1329,21 @@ untouched.</p>
 <pre><code>send bgp * unicast 192.0.2.1/32 community 65001:666
 </code></pre>
 <h3 id="a-blackhole-on-a-community-ze-does-not-read">A blackhole on a community Ze does not read</h3>
-<p>The knob above answers the standard case. For anything else, a policy modifier
-conditioned on a community rewrites whatever attribute the operator chooses,
+<p>The knob above answers the standard case. For anything else, a <code>policy { statement }</code>
+rule conditioned on a community rewrites whatever attribute the operator chooses,
 and a next-hop rewrite toward an address routed to a discard is the vendor
 two-step form of the same idea:</p>
-<pre><code>policy {
-    match AUTHORIZED-IN {
-        prefix-list AUTHORIZED;
-    }
-    modify RTBH {
-        match { community 65001:666; }
-        set { next-hop 192.0.2.1; }
+<pre><code class="language-text">policy {
+    statement RTBH-IN {
+        rule allow-authorized {
+            when { prefix-list AUTHORIZED; community [ 65001:666 ]; }
+            set { next-hop 192.0.2.1; }
+            action accept;
+        }
+        rule allow-normal {
+            when { prefix-list AUTHORIZED; }
+            action accept;
+        }
     }
 }
 
@@ -1319,7 +1355,7 @@ bgp {
         }
     }
     peer transit-a {
-        filter { import { filters [ AUTHORIZED-IN modify:RTBH ]; final accept; } }
+        filter { import { filters [ RTBH-IN ]; final deny; } }
     }
 }
 </code></pre>
@@ -1370,10 +1406,11 @@ the exemption does nothing, and Ze logs that at configure time naming the peer.<
 <h2 id="holding-a-peer-administratively-down">Holding a peer administratively down</h2>
 <p>The peer <code>shutdown</code> container holds the peer down while it is present. Ze opens
 no session, answers an inbound connection with Cease subcode 5 (Connection
-Rejected, RFC 4486 Section 4), and the peer state reads <code>idle-hold</code>. A commit
-that adds the container to a peer whose session is up closes it with Cease
-subcode 2 (Administrative Shutdown) carrying <code>message</code> as the RFC 9003
-Shutdown Communication. A commit that removes it lets the peer connect.</p>
+Rejected, RFC 4486 Section 4), and reports <code>state: idle</code> and
+<code>peer-state: idle-hold</code>. A commit that adds the container to a peer whose
+session is up closes it with Cease subcode 2 (Administrative Shutdown)
+carrying <code>message</code> as the RFC 9003 Shutdown Communication. A commit that
+removes it lets the peer connect.</p>
 <pre><code>peer edge1 {
     ...
     shutdown {
@@ -1483,9 +1520,11 @@ the one Ze itself owns: static routes, <code>default-originate</code> and the pe
 <code>update {}</code> block. A process attached to the peer does not hold the marker back
 (owner ruling, 2026-09-18), and routes it pushes after the marker are delivered
 as ordinary updates.</p>
-<p>A loaded plugin changes what Ze advertises. When the config declares no family,
-Ze advertises every family the loaded plugins can decode, and the session
-negotiates those.</p>
+<p>A decode plugin attached to the peer changes what Ze advertises. When the
+config declares no family, Ze advertises the families decoded by plugins
+attached to that peer, and the session negotiates those; if no decode plugin
+is attached to that peer, Ze sends no Multiprotocol capability and falls back
+to implicit <code>ipv4/unicast</code>.</p>
 <p>Declare the block for any other family. The block replaces the implicit family,
 so it must name IPv4 unicast too when the peer carries it:</p>
 <pre><code>peer transit-a {
@@ -1677,11 +1716,11 @@ it counts a set, so a withdrawal of something the set does not hold moves
 nothing.</p>
 </blockquote>
 <h4 id="after-a-prefix-teardown-the-peer-stays-down">After a prefix teardown, the peer stays down</h4>
-<p>A session stopped by a prefix limit does not come back on its own. The peer
-state reads <code>idle-hold</code>, <code>ze show warnings</code> names the family that stopped it,
-and the log says <code>peer held down</code>. An operator brings the peer back by
-recreating it: raise that family's <code>maximum</code> and commit, or delete and add the
-peer.</p>
+<p>A session stopped by a prefix limit does not come back on its own. Peer
+commands report <code>state: idle</code> and <code>peer-state: idle-hold</code>. <code>ze show warnings</code>
+names the family that stopped it, and the log says <code>peer held down</code>. To
+recreate the peer, raise that family's <code>maximum</code> and commit, or delete and add
+the peer.</p>
 <p>This is the default because a peer that reconnects into the same limit exceeds
 it again and flaps. To ask for the reconnect anyway:</p>
 <pre><code>peer transit-a {
@@ -1966,6 +2005,33 @@ example <code>rpki:update-rpki</code> from <code>bgp-rpki-decorator</code>). Com
 item, dynamic members included. A member that writes a field replaces only that
 field from its group. <code>show event delivery</code> prints the edges the running config
 produces, peer by peer.</p>
+<p>Control whether a bus participant exchanges routes with the RIB using the <code>rib</code>
+block (<code>to enable|disable;</code> and <code>from enable|disable;</code>, both <code>enable</code> by
+default) on <code>bus { endpoint &lt;name&gt; { ... } }</code> or centrally on
+<code>bus { participant &lt;path&gt; { ... } }</code>:</p>
+<pre><code>bus {
+    endpoint script-a {
+        rib { to disable; from enable; }
+        ...
+    }
+    participant /bgp/peer/transit-a {
+        rib { to disable; from enable; }
+    }
+}
+</code></pre>
+<p>The <code>rib</code> block is a bus setting and is refused inside a <code>bgp</code> peer or group
+block (the error points to <code>bus { participant &lt;path&gt; { rib { ... } } }</code>). On an
+endpoint, <code>rib { to disable; }</code> sends originated routes straight to the direct
+rail (bypassing RIB best-path election, carrying caller withdrawal attributes
+and batch packing as written) and <code>rib { from disable; }</code> blocks messages from
+the RIB. On a BGP peer, <code>rib { to disable; }</code> keeps received routes out of both
+<code>bgp-rib</code> and <code>bgp-adj-rib-in</code> (while scripts subscribed to the peer still
+receive them), and <code>rib { from disable; }</code> stops <code>bgp-rib</code> and <code>bgp-adj-rib-in</code>
+from sending or replaying learned routes to that peer while the reactor answers
+its <code>ROUTE-REFRESH</code> and <code>clear bgp rib out</code> from configured routes and the
+direct record. Changing a peer's <code>rib</code> lines on reload re-establishes that
+peer; changing a running endpoint's <code>rib to</code> is refused and requires restarting
+<code>ze</code>.</p>
 <h3 id="opt-in-pre-policy-adj-rib-in-pre-policy-rib">Opt-in Pre-Policy Adj-RIB-In (<code>pre-policy-rib</code>)</h3>
 <p>Configure <code>bgp { pre-policy-rib { ... } }</code> to keep an independent read-only copy of received routes before inbound import filters change or reject them. The pool shares <code>maximum-paths</code> (<code>1..262144</code>, default <code>32768</code>) and <code>maximum-wire-bytes</code> (<code>1024..268435456</code>, default <code>33554432</code>) across the listed peers and families.</p>
 <pre><code>bgp {
@@ -1982,7 +2048,7 @@ produces, peer by peer.</p>
 <h2 id="route-filters">Route Filters</h2>
 <p>Route filtering is configured via <code>filter</code> blocks at bgp, group, or peer level.
 Each direction is a presence container with an ordered <code>filters</code> list and a
-required <code>final accept</code> or <code>final reject</code>. References name instances from
+required <code>final accept</code> or <code>final deny</code>. References name instances from
 the top-level <code>policy</code> block or explicit <code>&lt;plugin&gt;:&lt;filter&gt;</code> plugin filters.</p>
 <pre><code>bgp {
     filter {
@@ -2014,9 +2080,12 @@ the top-level <code>policy</code> block or explicit <code>&lt;plugin&gt;:&lt;fil
 present direction supplies the effective final; an absent child inherits.
 Every explicitly configured layer needs its own final, even if a child sets
 one or the layer has no peers. Old list-only direction syntax is refused.</p>
-<p>A filter's accept continues the chain, and reject stops it. A route that passes
+<p>In a <code>statement</code> rule, <code>action accept</code> and <code>action deny</code> end the chain
+immediately, <code>action next</code> steps to the next rule (or <code>default</code>), and
+<code>action continue</code> moves to the next chain member; an external plugin filter's
+accept continues the chain and reject stops it. A route that continues past
 all filters receives the final decision. An empty policy such as
-<code>export { final reject; }</code> rejects without calling a filter.</p>
+<code>export { final deny; }</code> rejects without calling a filter.</p>
 <p>Without a configured policy at any level, EBGP rejects announcements in that
 direction under RFC 8212. The session can still establish. IBGP keeps its
 existing behavior when policy is absent. Automatic <code>loop-detection</code> import
@@ -2057,16 +2126,26 @@ dispatches accepted routes to the matching consumer.</p>
 </tr>
 </tbody>
 </table>
-<pre><code>policy {
-    match redistribute-bgp-ebgp { family [ ipv4/unicast ipv4/vpn ]; }
-    match redistribute-bgp-connected { family [ ipv4/unicast ]; }
+<pre><code class="language-text">policy {
+    statement redistribute-bgp-ebgp {
+        rule allow-families {
+            when { family [ ipv4/unicast ipv4/vpn ]; }
+            action accept;
+        }
+    }
+    statement redistribute-bgp-connected {
+        rule allow-v4 {
+            when { family [ ipv4/unicast ]; }
+            action accept;
+        }
+    }
 }
 redistribute {
     destination bgp {
-        import ebgp { filters [ redistribute-bgp-ebgp ]; final accept; }    # intra-BGP ACL
-        import l2tp;                                          # egress, all families
-        import connected { filters [ redistribute-bgp-connected ]; final accept; }         # egress, IPv4 unicast only
-        import isis;                                          # IS-IS SPF routes into BGP
+        import ebgp { filters [ redistribute-bgp-ebgp ]; final deny; }         # intra-BGP ACL
+        import l2tp;                                                         # egress, all families
+        import connected { filters [ redistribute-bgp-connected ]; final deny; }  # egress, IPv4 unicast only
+        import isis;                                                         # IS-IS SPF routes into BGP
     }
     destination isis {
         import connected;                                    # connected/static/BGP into
@@ -2089,25 +2168,34 @@ config (it claims <code>ConfigRoots: ["redistribute"]</code>). No <code>bus { en
 the <code>redistribute</code> block: a rule states which routes move BETWEEN protocols, and
 gating BGP's own Adj-RIB-In on one dropped every received route, so the
 <code>bgp-redistribute</code> ingress plugin was removed.</p>
-<h3 id="prefix-list-filter">Prefix-List Filter</h3>
-<p>Named prefix-list filters live under <code>policy { prefix-list NAME { ... } }</code>
-and are invoked via peer filter chains. Each list is an ordered sequence
-of match entries, first-match-wins, with an implicit deny on no match.</p>
-<pre><code>policy {
+<h3 id="prefix-list-pure-data">Prefix-List (Pure Data)</h3>
+<p>Named pure-data prefix sets live under <code>policy { prefix-list NAME { ... } }</code>
+and are referenced from <code>policy { statement }</code> rules via <code>when { prefix-list NAME; }</code>.
+Each list holds ordered named <code>entry</code> blocks carrying a CIDR <code>prefix</code> and
+optional <code>ge</code>/<code>le</code> bounds. Entries carry no <code>action</code>: a route prefix belongs to
+the list when any entry matches it, and the referencing <code>statement</code> rule decides
+whether to <code>accept</code>, <code>deny</code>, <code>next</code>, or <code>continue</code>.</p>
+<pre><code class="language-text">policy {
     prefix-list CUSTOMERS {
-        entry 10.0.0.0/8 {
-            ge 16
-            le 24
-            action accept
-        }
-        entry 192.168.0.0/16 {
-            ge 24
-            le 24
-            action reject
+        entry block-a {
+            prefix 10.0.0.0/8;
+            ge 16;
+            le 24;
         }
     }
-    match CUSTOMERS-IN {
-        prefix-list CUSTOMERS;
+    prefix-list BAD-LENGTH-V4 {
+        entry too-big   { prefix 0.0.0.0/0; le 7; }
+        entry too-small { prefix 0.0.0.0/0; ge 25; }
+    }
+    statement CUSTOMERS-IN {
+        rule drop-bad-len {
+            when { prefix-list BAD-LENGTH-V4; }
+            action deny;
+        }
+        rule allow-customers {
+            when { prefix-list CUSTOMERS; }
+            action accept;
+        }
     }
 }
 
@@ -2124,11 +2212,16 @@ bgp {
             }
         }
         filter {
-            import { filters [ CUSTOMERS-IN ]; final accept; }
+            import { filters [ CUSTOMERS-IN ]; final deny; }
         }
     }
 }
 </code></pre>
+<p>Keying <code>entry</code> by name lets multiple length ranges on the same base CIDR (such
+as <code>0.0.0.0/0 le 7</code> and <code>0.0.0.0/0 ge 25</code>) coexist in one <code>prefix-list</code>. For
+single-prefix or single-range rules, you can also write
+<code>when { prefix 0.0.0.0/0 { le 7; } }</code> inline inside a statement rule without a
+<code>prefix-list</code> wrapper.</p>
 <p>Each <code>entry</code> has:</p>
 <table>
 <thead>
@@ -2140,40 +2233,37 @@ bgp {
 </thead>
 <tbody>
 <tr>
+<td><code>prefix</code></td>
+<td>IPv4 or IPv6 CIDR (mandatory)</td>
+<td>Base network prefix to match.</td>
+</tr>
+<tr>
 <td><code>ge</code></td>
-<td>uint</td>
-<td>Minimum prefix length (inclusive). Defaults to the entry's own CIDR length.</td>
+<td>uint8</td>
+<td>Minimum prefix length (inclusive). Must be at least the entry's prefix length and at most <code>le</code> (or 32/128).</td>
 </tr>
 <tr>
 <td><code>le</code></td>
-<td>uint</td>
-<td>Maximum prefix length (inclusive). Defaults to 32 (IPv4) / 128 (IPv6).</td>
-</tr>
-<tr>
-<td><code>action</code></td>
-<td>enum</td>
-<td><code>accept</code> or <code>reject</code>.</td>
+<td>uint8</td>
+<td>Maximum prefix length (inclusive). Must be at least <code>ge</code> (or the entry's prefix length) and at most 32 (IPv4) / 128 (IPv6).</td>
 </tr>
 </tbody>
 </table>
-<p>A route matches an entry when its address is contained in the entry's CIDR
-AND its prefix length satisfies <code>ge &lt;= length &lt;= le</code>. Entries are evaluated
-in the order they appear; the first match determines the action. A route
-that matches no entry is implicitly rejected.</p>
-<p><strong>Multi-prefix UPDATEs.</strong> When an UPDATE carries several prefixes and the
-prefix-list accepts some but rejects others, the match drops the rejected
-prefixes: the UPDATE carries on with only the accepted prefixes in each
-rewritable section, legacy NLRI and MP_REACH/MP_UNREACH alike. A rejected
-prefix in a section that cannot be rewritten, such as a FlowSpec destination
-component, rejects the whole UPDATE. The result still receives the policy's
-final decision; a drop does not grant acceptance.</p>
-<p>Filter instance names are globally unique under the <code>policy</code> root. A BGP peer
-chain names the <code>match</code> instance (<code>CUSTOMERS-IN</code> above), never the prefix-list:
-a BGP chain naming <code>CUSTOMERS</code> or <code>prefix-list:CUSTOMERS</code> is refused at
-commit, because no BGP filter serves the prefix-list type, and
-<code>bgp-filter-prefix:CUSTOMERS</code> is refused at config load (<code>ze config validate</code>
-included), because that compiled-in plugin serves no policy filter. A Loc-RIB import chain judges a
-prefix-list itself (<a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md" target="_blank" rel="noopener">Route Policy at the Loc-RIB</a>).</p>
+<p>Length-bound defaults:</p>
+<ul>
+<li><strong>Neither <code>ge</code> nor <code>le</code> set:</strong> exact match (<code>prefix-length..prefix-length</code>).</li>
+<li><strong><code>ge</code> set alone:</strong> <code>ge..32</code> (IPv4) or <code>ge..128</code> (IPv6).</li>
+<li><strong><code>le</code> set alone:</strong> <code>prefix-length..le</code>.</li>
+<li><strong>Both <code>ge</code> and <code>le</code> set:</strong> <code>ge..le</code>.</li>
+</ul>
+<p><strong>Multi-prefix UPDATEs.</strong> When a BGP UPDATE carries several prefixes that hit
+different rules in a <code>statement</code>, denied prefixes are dropped and accepted
+prefixes are partitioned by identical folded attribute edits, emitting one
+rewritten UPDATE per distinct group. A denied prefix in a section that cannot
+be rewritten, such as a FlowSpec destination component, rejects the whole UPDATE.</p>
+<p>Pure-data <code>prefix-list</code> instances are never placed directly in <code>filters [ ... ]</code>:
+reference them inside a <code>statement</code> rule's <code>when { prefix-list NAME; }</code> block
+on BGP, Loc-RIB, IGP export, and <code>redistribute</code> chains alike.</p>
 <h3 id="irr-prefix-list-filter">IRR Prefix-List Filter</h3>
 <p>The <code>bgp-filter-irr</code> plugin generates prefix-list filters from IRR (Internet
 Routing Registry) data and applies them as import filters, replacing the
@@ -2259,21 +2349,25 @@ survive restarts and the filter enforces the stored lists with no query at start
 </table>
 <p>A route that the filter rejected before its list arrived, or that the old list did not hold, is evaluated again when a new list authorizes it. The filter asks the peer for the route with a ROUTE-REFRESH, which <code>bgp-filter-irr</code> registers on the message bus by default — no per-peer attachment is required (if you narrow a peer's <code>bus</code> block, keep <code>bgp:refresh</code> admitted from <code>/bus/endpoint/bgp-filter-irr</code>).</p>
 <p>The page <a href="../irr-filtering/">IRR filtering</a> describes how this works.</p>
-<h3 id="as-path-filter">AS-Path Filter</h3>
-<p>Named AS-path regex filters live under <code>policy { as-path-list NAME { ... } }</code>.
-Each list is an ordered sequence of regex entries with accept/reject action.
-The AS-path is converted to a space-separated decimal string and matched
-using Go RE2 (linear time, inherently ReDoS-safe). Use <code>[0-9]</code> instead of
-<code>\d</code> in regex strings (ze's config parser interprets backslash as escape).</p>
-<pre><code>policy {
+<h3 id="as-path-list-pure-data">AS-Path List (Pure Data)</h3>
+<p>Named pure-data AS-path regex sets live under <code>policy { as-path-list NAME { ... } }</code>.
+Each list holds ordered regex entries with no per-entry <code>action</code>: a route
+matches <code>when { as-path NAME; }</code> in a <code>statement</code> rule when any entry's regex
+matches its space-separated decimal AS path. Matching uses Go RE2 (linear time,
+inherently ReDoS-safe). Use <code>[0-9]</code> instead of <code>\d</code> in regex strings (ze's
+config parser interprets backslash as escape).</p>
+<pre><code class="language-text">policy {
     as-path-list ALLOW-PEER {
-        entry "^65001" { action accept }
+        entry "^65001";
     }
-    match ALLOW-PEER-IN {
-        as-path ALLOW-PEER;
+    statement ALLOW-PEER-IN {
+        rule allow-direct {
+            when { as-path ALLOW-PEER; }
+            action accept;
+        }
     }
     as-path-list TRANSIT {
-        entry "^[0-9]+( [0-9]+)+" { action accept }
+        entry "^[0-9]+( [0-9]+)+";
     }
 }
 
@@ -2285,7 +2379,7 @@ bgp {
         }
     }
     peer customer-a {
-        filter { import { filters [ ALLOW-PEER-IN ]; final accept; } }
+        filter { import { filters [ ALLOW-PEER-IN ]; final deny; } }
     }
 }
 </code></pre>
@@ -2295,16 +2389,20 @@ A list names the ASNs that must not appear in the AS_PATH of a route exchanged
 with a peer, and the keyword each ASN is written under says where in the path it
 is unacceptable. A route matching any of them is rejected and the session stays
 up.</p>
-<pre><code>policy {
+<pre><code class="language-text">policy {
     reject-asn NO-TRANSIT {
-        indirect [ 174 3356 ]
-        origin [ 65535 ]
+        indirect [ 174 3356 ];
+        origin [ 65535 ];
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
     reject-asn SHAPES {
-        regex [ "^3356 174 " ]
+        regex [ "^3356 174 " ];
     }
 }
 
@@ -2379,10 +2477,10 @@ while peering with one of them directly stays fine. An export chain is told the
 destination peer rather than the sender, so nothing is <code>direct</code> there and
 <code>indirect</code> covers the whole path.</p>
 <p>The same ASN under two keywords unions rather than replacing, so <code>indirect</code> plus
-<code>direct</code> is <code>anywhere</code>. A BGP chain reaches a list through a <code>match</code> instance
-whose <code>reject-asn</code> condition names it
-(<code>policy { match NO-TRANSIT-IN { reject-asn NO-TRANSIT; } }</code>); a chain naming
-the list itself is refused at commit.</p>
+<code>direct</code> is <code>anywhere</code>. A BGP chain reaches a list through a <code>statement</code> rule
+whose <code>when { reject-asn NO-TRANSIT; }</code> condition names it (the condition holds
+for clean routes that the list does not reject, so pair <code>action continue;</code> with
+<code>default deny;</code>); a chain naming the list itself is refused at commit.</p>
 <p>In the config editor, Tab inside a <code>reject-asn</code> list offers all seven keywords
 with what each one covers, and Tab on any ASN leaf-list offers the well-known
 transit-free ASNs with their network names. <strong>Both are suggestions and neither is a constraint:</strong> every
@@ -2394,20 +2492,25 @@ network added to it changes nothing until you type the number.</p>
 paste inside a <code>reject-asn</code> list, with the sources and the curated date as
 comments. <code>show bgp reject-asn</code> then lists what each configured list holds, with
 the network name for each ASN it recognizes.</p>
-<h3 id="community-match-filter">Community Match Filter</h3>
-<p>Named community-match filters live under <code>policy { community-match NAME { ... } }</code>.
-Each entry checks for presence of a specific community value in the route's
-standard, large, or extended community attributes.</p>
-<pre><code>policy {
+<h3 id="community-match-list-pure-data">Community Match List (Pure Data)</h3>
+<p>Named pure-data community sets live under <code>policy { community-match NAME { ... } }</code>.
+Each entry names a community value (<code>type</code> <code>standard</code>, <code>large</code>, or <code>extended</code>,
+defaulting to <code>standard</code>) with no per-entry <code>action</code>: a route matches
+<code>when { community-match NAME; }</code> in a <code>statement</code> rule when any listed community
+is present in its matching attribute.</p>
+<pre><code class="language-text">policy {
     community-match BLOCK-NO-EXPORT {
-        entry no-export { type standard; action reject }
+        entry no-export { type standard; }
     }
-    match community-BLOCK-NO-EXPORT {
-        community BLOCK-NO-EXPORT
+    statement BLOCK-NO-EXPORT-IN {
+        rule drop-no-export {
+            when { community-match BLOCK-NO-EXPORT; }
+            action deny;
+        }
     }
     community-match ALLOW-CUSTOMER {
-        entry 65001:100 { type standard; action accept }
-        entry 65001:100:200 { type large; action accept }
+        entry 65001:100 { type standard; }
+        entry 65001:100:200 { type large; }
     }
 }
 
@@ -2419,34 +2522,56 @@ bgp {
         }
     }
     peer transit-a {
-        filter { import { filters [ community-BLOCK-NO-EXPORT ]; final accept; } }
+        filter { import { filters [ BLOCK-NO-EXPORT-IN ]; final accept; } }
     }
 }
 </code></pre>
-<h3 id="route-attribute-modifier">Route Attribute Modifier</h3>
-<p>Named modifier definitions live under <code>policy { modify NAME { ... } }</code>.
-Operations use <code>set</code>, <code>del</code>, <code>increment</code>, or <code>decrement</code> containers.
-Only present leaves are applied; undeclared attributes pass through unchanged.
-A definition applies to every route that reaches it. A definition that states a
-<code>match</code> container applies its operations only to the routes that meet the
-condition, and every other route leaves the filter unchanged. Use a match filter
-earlier in the chain when you want the rest dropped, because a rejected route
-leaves the pipe.</p>
-<p>An attribute change does not accept the route. Both attribute deltas and full
-payload rewrites receive the policy's final decision. A full rewrite ends filter
-traversal, but it does not bypass <code>final reject</code>.</p>
-<pre><code>policy {
-    match CUSTOMERS-IN {
-        prefix-list CUSTOMERS;
-    }
-    modify PREFER-LOCAL {
-        set {
-            local-preference 200
+<h3 id="policy-statements">Policy Statements</h3>
+<p>Named composable policy statements live under <code>policy { statement NAME { ... } }</code>
+and run in process across BGP, Loc-RIB, IGP export, and <code>redistribute</code> chains.
+Each statement holds ordered <code>rule &lt;name&gt;</code> entries evaluated top to bottom, and
+an optional <code>default</code> (<code>continue</code> when omitted, or <code>accept</code> / <code>deny</code>).</p>
+<p>Each rule has:</p>
+<ul>
+<li>optional <code>when { ... }</code> conditions (every named condition must hold; values
+within one condition are alternatives; omitted <code>when</code> matches every route).
+On BGP chains, <code>when</code> accepts inline <code>prefix &lt;cidr&gt; { ge; le; }</code>, <code>prefix-list</code>,
+<code>as-path</code>, <code>as-path-length</code>, <code>reject-asn</code>, <code>community-match</code>, inline
+<code>community</code>, <code>large-community</code>, <code>extended-community</code>, <code>rpki-validation-state</code>,
+<code>family</code>, <code>protocol</code>, and <code>next-hop</code>.</li>
+<li>optional <code>set</code>, <code>del</code>, <code>increment</code>, or <code>decrement</code> operations. Only present
+leaves are applied; undeclared attributes pass through unchanged.</li>
+<li>mandatory <code>action</code>:
+<ul>
+<li><code>accept</code> — apply edits and accept immediately across the chain (post-policy
+RFC egress guards and trailing <code>next-hop:auto</code> still run on BGP export).</li>
+<li><code>deny</code> — drop immediately across the chain.</li>
+<li><code>next</code> — apply edits (visible to later rules in the same statement) and step
+to the next rule, or into <code>default</code> after the last rule.</li>
+<li><code>continue</code> — apply edits, exit the statement past <code>default</code>, and advance to
+the next member in <code>filters [ ... ]</code>.</li>
+</ul>
+</li>
+</ul>
+<p><code>ze config validate</code> and <code>ze doctor</code> warn (<code>doctor-policy-next-into-default-deny</code>)
+when the last rule of a <code>default deny</code> statement uses <code>action next</code>, because
+matching routes would fall into <code>default deny</code>.</p>
+<pre><code class="language-text">policy {
+    statement CUSTOMERS-IN {
+        rule allow-customers {
+            when { prefix-list CUSTOMERS; }
+            set {
+                local-preference 200;
+            }
+            action accept;
         }
     }
-    modify PREPEND-3 {
-        set {
-            as-path-prepend 3
+    statement PREPEND-3 {
+        rule prepend {
+            set {
+                as-path-prepend 3;
+            }
+            action continue;
         }
     }
 }
@@ -2460,8 +2585,8 @@ bgp {
     }
     peer transit-a {
         filter {
-            import { filters [ CUSTOMERS-IN modify:PREFER-LOCAL ]; final accept; }
-            export { filters [ modify:PREPEND-3 ]; final accept; }
+            import { filters [ CUSTOMERS-IN ]; final deny; }
+            export { filters [ PREPEND-3 ]; final accept; }
         }
     }
 }
@@ -2477,13 +2602,13 @@ bgp {
 </thead>
 <tbody>
 <tr>
-<td><code>local-preference</code></td>
+<td><code>set/local-preference</code></td>
 <td>uint32</td>
 <td>0-4294967295</td>
 <td>Set LOCAL_PREF</td>
 </tr>
 <tr>
-<td><code>med</code></td>
+<td><code>set/med</code></td>
 <td>uint32</td>
 <td>0-4294967295</td>
 <td>Set MED</td>
@@ -2492,31 +2617,55 @@ bgp {
 <td><code>del/med</code></td>
 <td>empty</td>
 <td>present</td>
-<td>Remove MULTI_EXIT_DISC from the route</td>
+<td>Remove MULTI_EXIT_DISC from the route (import chains only; refused on export)</td>
 </tr>
 <tr>
-<td><code>origin</code></td>
+<td><code>set/origin</code></td>
 <td>enum</td>
 <td>igp, egp, incomplete</td>
 <td>Set ORIGIN</td>
 </tr>
 <tr>
-<td><code>next-hop</code></td>
+<td><code>set/next-hop</code></td>
 <td>union (<code>self</code>, <code>unchanged</code>, <code>auto</code>, IPv4, or global IPv6)</td>
 <td>IPv4, global IPv6, or egress-only mode</td>
 <td>Set NEXT_HOP (attr 3) or MP_REACH_NLRI next hop; <code>self</code>, <code>unchanged</code>, and <code>auto</code> are allowed on export chains only (refused on import at config load)</td>
 </tr>
 <tr>
-<td><code>as-path-prepend</code></td>
+<td><code>set/as-path-prepend</code></td>
 <td>uint8</td>
 <td>1-32</td>
-<td>Prepend local AS N times. On an import filter chain, attaching a modifier with <code>as-path-prepend</code> to a route-server client (<code>session { rs-client true; }</code>, RFC 7947 Section 2.2.2.1) or to a peer with <code>session { asn { local-options [ no-prepend ]; } }</code> is refused at config load (export chains remain allowed). In an export filter it is not applied toward an internal peer (peer AS equals local AS, or the configured migration AS, RFC 7705 Section 4.2): RFC 4271 Section 5.1.2 forbids modifying the AS_PATH of a route advertised to one, so the route leaves with its AS_PATH unchanged and the rest of the filter's answer still applies</td>
+<td>Prepend local AS N times. On an import filter chain, attaching a statement with <code>as-path-prepend</code> to a route-server client (<code>session { rs-client true; }</code>, RFC 7947 Section 2.2.2.1) or to a peer with <code>session { asn { local-options [ no-prepend ]; } }</code> is refused at config load (export chains remain allowed). In an export filter it is not applied toward an internal peer (peer AS equals local AS, or the configured migration AS, RFC 7705 Section 4.2): RFC 4271 Section 5.1.2 forbids modifying the AS_PATH of a route advertised to one, so the route leaves with its AS_PATH unchanged and the rest of the rule still applies</td>
+</tr>
+<tr>
+<td><code>set/community-add</code>, <code>community-remove</code></td>
+<td>leaf-list (string)</td>
+<td><code>ASN:VAL</code> or well-known names</td>
+<td>Add or remove standard communities (RFC 1997)</td>
+</tr>
+<tr>
+<td><code>set/large-community-add</code>, <code>large-community-remove</code></td>
+<td>leaf-list (string)</td>
+<td><code>GA:LD1:LD2</code></td>
+<td>Add or remove large communities (RFC 8092)</td>
+</tr>
+<tr>
+<td><code>set/extended-community-add</code>, <code>extended-community-remove</code></td>
+<td>leaf-list (string)</td>
+<td><code>target:ASN:NN</code>, <code>origin:ASN:NN</code>, or 16-hex-digit</td>
+<td>Add or remove extended communities (RFC 4360)</td>
+</tr>
+<tr>
+<td><code>increment</code>/<code>decrement</code></td>
+<td><code>local-preference</code>, <code>med</code>, <code>aigp</code></td>
+<td>1-4294967295</td>
+<td>Saturating add or 0-floored subtract (mutually exclusive with <code>set</code> on the same attribute in the same rule)</td>
 </tr>
 </tbody>
 </table>
 <p><code>increment</code> and <code>decrement</code> compute from the value the route carries. When the
 route carries none, they start from <code>bgp { defaults { attribute { } } }</code>:</p>
-<pre><code>bgp {
+<pre><code class="language-text">bgp {
     router-id 192.0.2.1;
     session {
         asn {
@@ -2535,22 +2684,22 @@ route carries none, they start from <code>bgp { defaults { attribute { } } }</co
 They govern this arithmetic alone. A changed <code>med</code> does not move the Decision
 Process, which compares an absent MULTI_EXIT_DISC as 0 whatever the leaf holds.
 There is no <code>aigp</code> leaf, because RFC 7311 Section 4.1 removes a route with no
-AIGP TLV from consideration rather than scoring it. The full table is
-<a href="../plugins/#route-attribute-modifier-bgp-filter-modify">Route Attribute Modifier</a>.</p>
+AIGP TLV from consideration rather than scoring it.</p>
 <p><code>del { med; }</code> is the mechanism RFC 4271 Section 5.1.4 requires a speaker to
-implement. It takes effect on an <code>import</code> chain only. That section requires the
+implement. It applies on an <code>import</code> chain only: that section requires the
 removal before Decision Process phases 1 and 2, and the import chain is the only
-chain that runs there. On an <code>export</code> chain, the removal is ignored with a logged
-warning, and the definition's other operations still apply.
-It is mutually exclusive with <code>set med</code>, <code>increment med</code>, and <code>decrement med</code>.
-The configuration is refused when removal and one of these operations are both stated.</p>
+chain that runs there. Attaching a statement carrying <code>del { med; }</code> to an
+<code>export</code> chain is refused at config load (and reported by <code>ze doctor</code> under
+<code>doctor-bgp-modify-med-ignored</code>). It is mutually exclusive with <code>set med</code>,
+<code>increment med</code>, and <code>decrement med</code> in the same rule.</p>
 <p>A metric received from one neighboring AS is already kept off a session toward
 another with no configuration at all, which is the same section's propagation
 rule. <code>del { med; }</code> is for the operator who wants the metric gone from the route
 itself.</p>
-<p>The <code>match</code> container holds three leaf-lists, <code>community</code>, <code>large-community</code> and
-<code>extended-community</code>. Values across all three are alternatives: any one present
-in the route satisfies the condition.</p>
+<p>Inline community conditions inside <code>when</code> (<code>community</code>, <code>large-community</code>, and
+<code>extended-community</code>) are leaf-lists: within one leaf-list, values are
+alternatives; across different conditions in the same <code>when</code> block, every named
+condition must hold.</p>
 <h2 id="fib-programming">FIB Programming</h2>
 <p>The system RIB selects one route for each prefix, then publishes it to the FIB.
 The <code>fib-withhold</code> leaf-list names the protocols whose selected routes ze does
@@ -2789,6 +2938,13 @@ rejected (no adjacency, not stored) and <code>ze_isis_auth_failures_total</code>
 See <a href="../isis/"><code>docs/guide/isis.md</code></a> for the full authentication behaviour.
 Adjacency, LSDB, SPF, and route install are delivered by the runtime IS-IS
 feature set; this release wires the component, config, and circuits.</p>
+<p><code>isis { drain-on-shutdown &lt;seconds&gt;; }</code> (default <code>0</code>, <code>uint32</code> seconds) enables
+IS-IS pre-stop drain on both <code>stop</code> and <code>restart</code>. Before teardown, IS-IS sets
+the RFC 3787 overload bit in LSP 0, raises advertised IP reachability metrics in
+originated LSPs (<code>0x7f000000</code> for wide TLV 135/236 and <code>63</code> for narrow TLV
+128/130 so prefixes stay routable while preferring alternates), floods the
+updated LSPs, and waits up to the configured seconds (bounded by the 60 s daemon
+drain ceiling; values above the IS-IS drain budget are refused at commit).</p>
 <h2 id="pki-certificate-store">PKI Certificate Store</h2>
 <p>The <code>pki {}</code> top-level container holds CA and device certificates for IPsec,
 TLS, and other certificate-based features.</p>
@@ -3338,14 +3494,15 @@ restored.</p>
 <p>The leaf defaults to 254. A default route ze learns from the network (a DHCP lease,
 a PPPoE session) is installed at that metric, so it ranks below a static route and
 below every route a routing protocol produces. The number matches the order
-<code>rib distance</code> uses for protocols: connected 0, static 10, ebgp 20, ospf 110,
-isis 115, ibgp 200. Those six are declared in one place and every protocol reads
-its own from there:</p>
+<code>rib distance</code> uses for protocols: connected 5, static 10, ebgp 20, rsvp-te 100,
+ospf 110, isis 115, ibgp 200. Those seven are declared in one place and every
+protocol reads its own from there:</p>
 <pre><code>rib {
     distance {
-        connected 0;
+        connected 5;
         static 10;
         ebgp 20;
+        rsvp-te 100;
         ospf 110;
         isis 115;
         ibgp 200;
@@ -3355,8 +3512,12 @@ its own from there:</p>
 <p>The block is optional and the values above apply whether or not you write it.
 Administrative distance ranks one protocol against another for the same prefix,
 and the lower value wins; it is not an IGP metric and not the IGP distance to a
-next hop. Only <code>connected</code> accepts 0, because 0 is the best possible value and a
-protocol set to it would beat a directly connected route. <code>admin-distance</code> was
+next hop. <code>connected</code> defaults to 5 so an explicit static route or import filter
+at distance 1..4 can override an interface route when needed; only <code>connected</code>
+accepts 0 in this container. On Linux, <code>fib-kernel</code> also writes each programmed
+route's resolved administrative distance as its kernel metric (<code>RTA_PRIORITY</code>),
+so Ze routes rank above <code>route-priority 254</code> and Linux RA/DHCPv6 defaults (1024)
+and coexist with them instead of colliding. <code>admin-distance</code> was
 the former spelling, and a config still using it is refused with a message
 naming the replacement. It is also the administrative distance a Cisco IOS DHCP client
 gives the default route it learns, which is the same ranking decision on another
@@ -4045,7 +4206,7 @@ write access.</p>
 <p>Config commits, discards, daemon reloads, and failed logins are recorded in
 the local audit log. See <a href="../audit/">audit.md</a> for storage and query details.</p>
 <h3 id="login-service-authorization">Login-service authorization</h3>
-<p>Named <code>login-service</code> sets under <code>system authorization</code> restrict which doors (<code>ssh</code>, <code>web</code>, <code>rest</code>, <code>grpc</code>, <code>mcp</code>) an account can log in through. Local users (<code>system authentication user</code>), TACACS+ privilege mappings (<code>system authentication tacacs-profile</code>), and RADIUS admin config (<code>system authentication radius</code>) each take an optional <code>login-service</code> leafref pointing at a declared set.</p>
+<p>Named <code>login-service</code> sets under <code>system authorization</code> restrict which doors (<code>ssh</code>, <code>web</code>, <code>looking-glass</code>, <code>rest</code>, <code>grpc</code>, <code>gnmi</code>, <code>mcp</code>) an account can log in through. Local users (<code>system authentication user</code>), TACACS+ privilege mappings (<code>system authentication tacacs-profile</code>), and RADIUS admin config (<code>system authentication radius</code>) each take an optional <code>login-service</code> leafref pointing at a declared set.</p>
 <pre><code>system {
     authorization {
         login-service api-only {
@@ -4427,6 +4588,9 @@ traffic). TCX requires Linux &gt;= 6.6 with <code>CAP_BPF</code> and <code>CAP_N
 <h2 id="environment-block">Environment Block</h2>
 <p>Global settings outside BGP:</p>
 <pre><code>environment {
+    daemon {
+        load-kernel-modules true;  # load missing kernel modules on vendor kernels
+    }
     hide-version true;     # keep X-Ze-Version off every HTTP response
     tcp {
         attempts 3;        # connection retry attempts
@@ -4446,6 +4610,15 @@ traffic). TCX requires Linux &gt;= 6.6 with <code>CAP_BPF</code> and <code>CAP_N
     }
 }
 </code></pre>
+<p>The <code>daemon { load-kernel-modules }</code> leaf controls whether Ze runs <code>modprobe</code> at
+startup on a standard distribution kernel to load missing kernel modules
+declared by configured features. The default is <code>true</code>. On Ze's own <code>-ze</code> kernel
+Ze builds networking features in and loads nothing regardless of this leaf. Set
+it to <code>false</code> (or export <code>ze.daemon.load-kernel-modules=false</code>) on hosts that
+manage kernel modules externally: Ze executes no <code>modprobe</code>, starts normally
+when required modules are already loaded or built in, and refuses absent
+non-degrading capabilities with the exact <code>sudo modprobe -- &lt;module&gt;</code> commands.
+Ze reads the leaf at startup, so a new value applies at the next daemon start.</p>
 <p>The <code>hide-version</code> leaf keeps the <code>X-Ze-Version</code> response header off the web
 interface and the looking glass together. The header names the release, the git
 commit, the Go version and the OS, so it tells a client the exact build it
@@ -4484,6 +4657,31 @@ neither is set, <code>show mtu</code> refuses to run and names both leaves; `sho
 <address>` measures one host and needs no reference. The environment variable
 `ze.mtu.reference-address` overrides the leaf. The command is described in
 `docs/architecture/diagnostics/path-mtu.md`.
+<h3 id="local-certificate-authority">Local certificate authority</h3>
+<p>Ze normally keeps its local CA in the daemon store. To choose an existing
+pair or preserve the CA outside the store, set an absolute directory path.</p>
+<pre><code>pki {
+    local-ca {
+        type location;
+        location "/etc/ze/local-ca";
+    }
+}
+</code></pre>
+<p>Use a directory with mode <code>0700</code>, owned by the daemon's startup account. Put the
+certificate in <code>ca-cert.pem</code> and the matching ECDSA PKCS#8 private key in
+<code>ca-key.pem</code>, with mode <code>0600</code> on both. A secure empty directory is eligible for
+initial generation. If one file is missing, restore its matching half from a
+verified backup before starting. Keep the surviving file.</p>
+<p><code>type blob</code> takes the same two PEM blocks in the <code>blob</code> leaf. Treat every copy
+of this configuration as private because it carries the signing key, including
+copies serialized with <code>$9$</code>.</p>
+<p>Run <code>ze config validate &lt;config-file&gt;</code> and <code>ze doctor config &lt;config-file&gt;</code> on
+the target as its startup user to check directory readiness. The checks do not
+create files. <code>show doctor</code> on the running daemon reports the authority it
+accepted at start. If a remote request names a different directory, host
+readiness is unverified. To change the CA selection, start Ze explicitly with
+the validated file and distribute the new public CA from <code>show pki local-ca pem</code>
+to clients that trust this router.</p>
 <h3 id="tls-certificates-from-the-pki-store">TLS Certificates From the PKI Store</h3>
 <p>Four TLS listeners can serve a certificate held in the <code>pki {}</code> store instead
 of a self-signed one: the web/API HTTPS listener, the looking glass, and the
@@ -4511,6 +4709,7 @@ environment {
     }
     looking-glass {
         enabled true;
+        auth-mode open;
         certificate lan;
     }
 }
@@ -4546,7 +4745,7 @@ no intermediate serves the leaf alone.</p>
 </tr>
 <tr>
 <td>Plain HTTP</td>
-<td>Each looking-glass <code>server</code> entry chooses HTTPS or plain HTTP in its own <code>tls</code> leaf (default true), so one looking glass serves both at once. An entry with <code>tls false</code> presents no certificate. When every entry says <code>tls false</code> the <code>certificate</code> leaf is inert: the daemon starts and reloads with the name unread, rather than failing over a name nothing serves.</td>
+<td>Each looking-glass <code>server</code> entry chooses HTTPS or plain HTTP in its own <code>tls</code> leaf (default true), so one <code>auth-mode open</code> looking glass serves both at once. An entry with <code>tls false</code> presents no certificate. In <code>auth-mode secret</code> or <code>auth-mode user</code>, non-loopback entries require TLS (<code>tls false</code> and storeless HTTP fallback are refused off loopback; loopback plaintext remains allowed). When every entry says <code>tls false</code> the <code>certificate</code> leaf is inert: the daemon starts and reloads with the name unread, rather than failing over a name nothing serves.</td>
 </tr>
 <tr>
 <td>Mutually exclusive</td>
@@ -4591,6 +4790,8 @@ beside a next hop inside the range, in its route tables and in its next-hop
 graph.</p>
 <pre><code>environment {
     looking-glass {
+        enabled true;
+        auth-mode open;
         next-hop-range 198.51.100.0/24 {
             name ams-ix-lan
         }
@@ -4633,6 +4834,71 @@ graph.</p>
 </table>
 <p>The guide to the pages is <a href="../looking-glass/">Looking Glass</a>, "Names for next
 hops and peers".</p>
+<h3 id="management-service-authentication-modes-gnmi-looking-glass-mcp">Management Service Authentication Modes (<code>gnmi</code>, <code>looking-glass</code>, <code>mcp</code>)</h3>
+<p>gNMI, the looking glass, and MCP each declare an explicit <code>auth-mode</code> enumeration leaf and a <code>secret</code> leaf (marked <code>ze:sensitive</code>) under <code>environment</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Path</th>
+<th><code>auth-mode</code> values</th>
+<th>Default</th>
+<th>Shared secret leaf</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>gNMI</td>
+<td><code>environment gnmi</code></td>
+<td><code>user</code>, <code>secret</code>, <code>none</code></td>
+<td><code>user</code></td>
+<td><code>environment gnmi secret</code> (<code>ze.gnmi.secret</code>); required in <code>secret</code>, forbidden in <code>user</code>/<code>none</code></td>
+</tr>
+<tr>
+<td>Looking glass</td>
+<td><code>environment looking-glass</code></td>
+<td><code>open</code>, <code>secret</code>, <code>user</code></td>
+<td><em>(required when enabled)</em></td>
+<td><code>environment looking-glass secret</code> (<code>ze.looking-glass.secret</code>); required in <code>secret</code>, forbidden in <code>open</code>/<code>user</code></td>
+</tr>
+<tr>
+<td>MCP</td>
+<td><code>environment mcp</code></td>
+<td><code>none</code>, <code>secret</code>, <code>secret-list</code>, <code>oauth</code></td>
+<td><code>secret</code> if <code>secret</code> is set, else <code>none</code></td>
+<td><code>environment mcp secret</code> (<code>ze.mcp.secret</code>) for <code>secret</code>, or <code>identity &lt;name&gt; secret</code> for <code>secret-list</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>gNMI (<code>environment gnmi</code>)</strong>: <code>auth-mode user</code> (default) authenticates <code>username</code>/<code>password</code> gRPC metadata via the live AAA chain (<code>Service: "gnmi"</code>). <code>auth-mode secret</code> verifies <code>authorization: Bearer &lt;secret&gt;</code> in constant time. <code>auth-mode none</code> is loopback-only and read-only (<code>Set</code> returns <code>PermissionDenied</code>). Non-loopback listeners require <code>user</code> or <code>secret</code> and TLS (<code>environment gnmi tls cert</code> and <code>key</code>).</li>
+<li><strong>Looking glass (<code>environment looking-glass</code>)</strong>: <code>auth-mode</code> has no default when enabled; omitting it fails validation (<code>config-lg-invalid</code>) and leaves the looking glass unstarted at <code>ze start</code>. <code>open</code> serves public read-only pages and APIs; <code>secret</code> requires <code>Authorization: Bearer &lt;secret&gt;</code>; <code>user</code> authenticates AAA users via browser login form (<code>ze-lg-session</code> cookie) or HTTP Basic Auth and enforces per-command RBAC. Non-loopback endpoints in <code>secret</code> or <code>user</code> mode require TLS.</li>
+<li><strong>MCP (<code>environment mcp</code>)</strong>: uses <code>secret</code> (one shared secret in <code>environment mcp secret</code>) or <code>secret-list</code> (per-identity <code>identity &lt;name&gt; secret</code> entries) alongside <code>oauth</code> and loopback-only <code>none</code>. Non-loopback binds (<code>bind-remote true</code>) require an authenticating mode and TLS (<code>environment mcp tls cert</code> and <code>key</code>).</li>
+</ul>
+<pre><code>environment {
+    gnmi {
+        enabled true;
+        auth-mode user;
+        tls {
+            cert /etc/ze/gnmi.pem;
+            key /etc/ze/gnmi.key;
+        }
+        server main {
+            ip 0.0.0.0;
+            port 9339;
+        }
+    }
+    looking-glass {
+        enabled true;
+        auth-mode user;
+        certificate lan;
+        server main {
+            ip 0.0.0.0;
+            port 8443;
+        }
+    }
+}
+</code></pre>
 <h3 id="named-listeners">Named Listeners</h3>
 <p>Every service that accepts inbound connections models its listen endpoints
 as a named YANG list:</p>
@@ -4922,7 +5188,13 @@ replace binary only between 2 AM and 6 AM, restart at 3 AM.</p>
 <td><code>url</code></td>
 <td>string</td>
 <td>(none)</td>
-<td>HTTPS URL serving version manifest JSON. HTTP allowed only for localhost.</td>
+<td>HTTPS URL serving a signed binary update manifest JSON envelope. HTTP allowed only for localhost.</td>
+</tr>
+<tr>
+<td><code>trusted-key</code></td>
+<td>leaf-list string</td>
+<td>(none)</td>
+<td>Up to 16 plain OpenSSH <code>ssh-ed25519</code> public key lines used to verify update statements. When configured, replaces compiled-in Ze release keys.</td>
 </tr>
 <tr>
 <td><code>interval</code></td>
@@ -4968,8 +5240,8 @@ replace binary only between 2 AM and 6 AM, restart at 3 AM.</p>
 </tr>
 </tbody>
 </table>
-<p>When <code>auto-apply</code> is false (default), ze only checks for new versions and reports via <code>show system update</code> and <code>show warnings</code>. No binary is downloaded.</p>
-<p>When <code>auto-apply</code> is true, the server manifest must include a <code>sha256</code> field. Ze refuses to auto-download binaries without a checksum. Manual commands (<code>update system firmware apply</code>) warn but proceed without verification.</p>
+<p>When <code>auto-apply</code> is false (default), ze only verifies signed manifests for new versions and reports via <code>show system update</code> (including <code>signing-key-fingerprint</code>) and <code>show warnings</code>. No binary is downloaded.</p>
+<p>Every update path — passive checks, <code>auto-apply</code>, and manual <code>update system firmware download</code> / <code>apply</code> — verifies an OpenSSH <code>ssh-ed25519</code> SSHSIG signature over the signed statement before accepting or downloading a binary. Unsigned or untrusted manifests are refused and reported under <code>doctor-update-signature-invalid</code>.</p>
 <p>See the <a href="../self-update/">Self-Update Guide</a> for server setup and fleet deployment details.</p>
 <h3 id="lan-dns-resolver">LAN DNS Resolver</h3>
 <p><code>service { dns-resolver { } }</code> runs a caching DNS resolver for the hosts behind
@@ -6341,7 +6613,7 @@ match criteria, actions, reserved ranges, and CLI usage.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 17:35 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

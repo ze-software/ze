@@ -69,12 +69,12 @@
 </thead>
 <tbody>
 <tr>
-<td><code>show bgp peer list</code></td>
-<td>List peers (brief)</td>
+<td><code>show bgp peer</code></td>
+<td>List peers (brief; narrow with <code>| limit peer &lt;sel&gt;</code>)</td>
 </tr>
 <tr>
-<td><code>show bgp peer &lt;sel&gt; detail</code></td>
-<td>Show peer details and statistics</td>
+<td><code>show bgp peer | extensive</code></td>
+<td>Show peer details and statistics (narrow with <code>| limit peer &lt;sel&gt;</code>)</td>
 </tr>
 <tr>
 <td><code>request peer &lt;addr&gt; teardown &lt;code&gt;</code></td>
@@ -101,8 +101,12 @@
 <td>Resume reading from peer</td>
 </tr>
 <tr>
-<td><code>show bgp peer &lt;addr&gt; capabilities</code></td>
-<td>Show negotiated capabilities</td>
+<td><code>show bgp peer | limit peer &lt;addr&gt; | capabilities</code></td>
+<td>Show negotiated capabilities (also <code>show bgp | capabilities</code>)</td>
+</tr>
+<tr>
+<td><code>show bgp peer | limit peer &lt;addr&gt; | statistics</code></td>
+<td>Show per-peer update statistics with rates (also <code>show bgp | statistics</code>)</td>
 </tr>
 <tr>
 <td><code>show bgp</code></td>
@@ -142,11 +146,11 @@
 </thead>
 <tbody>
 <tr>
-<td><code>show bgp rib | received [| peer &lt;selector&gt;] [| family &lt;family&gt;]</code></td>
+<td><code>show bgp rib | received [| limit peer &lt;selector&gt;] [| family &lt;family&gt;]</code></td>
 <td>Show Adj-RIB-In</td>
 </tr>
 <tr>
-<td><code>show bgp rib | sent [| peer &lt;selector&gt;] [| family &lt;family&gt;]</code></td>
+<td><code>show bgp rib | sent [| limit peer &lt;selector&gt;] [| family &lt;family&gt;]</code></td>
 <td>Show Adj-RIB-Out</td>
 </tr>
 <tr>
@@ -326,7 +330,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

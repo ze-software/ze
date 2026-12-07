@@ -134,6 +134,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 29 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 29 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>93</strong><b>93 of 112 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>30</strong><b>of 29 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -201,7 +202,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -692,9 +693,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8955-3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/rfc8955_flowspec_test.go#L13" title="internal/component/bgp/plugins/filter_prefix/rfc8955_flowspec_test.go" target="_blank" rel="noopener"><code>TestPrefixPolicyFiltersFlowSpecDestination</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go#L14" title="internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go" target="_blank" rel="noopener"><code>TestRFC8955CommunityPolicyAcceptsAPermittedFlowSpecRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go#L17" title="internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go" target="_blank" rel="noopener"><code>TestRFC8955CommunityPolicyAcceptsAPermittedFlowSpecRoute</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/rfc8955_flowspec_test.go#L14" title="internal/component/bgp/plugins/filter_prefix/rfc8955_flowspec_test.go" target="_blank" rel="noopener"><code>TestPrefixPolicyFiltersFlowSpecDestination</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go#L32" title="internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go" target="_blank" rel="noopener"><code>TestRFC8955CommunityPolicyRejectsADeniedFlowSpecRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go#L36" title="internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go" target="_blank" rel="noopener"><code>TestRFC8955CommunityPolicyRejectsADeniedFlowSpecRoute</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8955-6-5">RFC8955-6-5</code></td><td colspan="3"><span class="rfc-subject">Although the forwarding attributes of two routes for the same Flow Specification prefix may be the same, BGP is still required to perform its path selection algorithm in order to select the correct set of attributes to advertise. (§6)</span></td></tr>
@@ -939,7 +940,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior.</p>
 <h3><a href="#rfc8955-4-1"><code>RFC8955-4-1</code></a></h3>
 <p>Implementations wishing to exchange Flow Specification MUST use BGP&#39;s Capability Advertisement facility to exchange the Multiprotocol Extension Capability Code (Code 1) (§4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/session_negotiate.go::buildOpenFromSnapshot moved. Independent re-judgment at HEAD (audit-b). RFC 8955 Section 4: &#34;Implementations wishing to exchange Flow Specification MUST use BGP&#39;s Capability Advertisement facility to exchange the Multiprotocol Extension Capability Code (Code 1), as defined in [RFC4760].&#34; TestMultiprotocolApplicationsAdvertiseLiteralCodeOne parses raw OPEN optional parameters without production decoder/constants and asserts literal byte 1 for ipv4/flow (1/133) and ipv4/flow-vpn (1/134); TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode proves code-250 payloads do not negotiate FlowSpec while genuine code-1 IPv4 unicast succeeds; TestIPv4FlowSpecNegotiatesMultiprotocolCapability verifies plugin registration. All 4 producers verified at HEAD.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit at HEAD against RFC 8955 Section 4: &#34;Implementations wishing to exchange Flow Specification MUST use BGP&#39;s Capability Advertisement facility to exchange the Multiprotocol Extension Capability Code (Code 1), as defined in [RFC4760].&#34; Verified buildOpenFromSnapshot after 65ea005da5 (which added the RFC 8654 OPEN size guard and passed per-peer pluginFamilies into offeredMultiprotocol without altering Multiprotocol Code 1 emission) and all three tagged tests. TestMultiprotocolApplicationsAdvertiseLiteralCodeOne parses raw OPEN optional parameters without production constants to assert literal byte 1 for ipv4/flow (1/133) and ipv4/flow-vpn (1/134); TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode proves code-250 payloads do not negotiate FlowSpec while genuine code-1 IPv4 unicast succeeds; TestIPv4FlowSpecNegotiatesMultiprotocolCapability verifies plugin family registration. Verdict remains enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1389,7 +1390,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8955-7.3-1"><code>RFC8955-7.3-1</code></a></h3>
 <p>These bits MUST be set to 0 on encoding and MUST be ignored during decoding. (§7.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/community-attributes-json.ci, test/plugin/community-attributes-json.ci#2 moved. encode: config actions leave octets 2-6 zero and only 0x03 in the last octet; decode: every reserved bit set renders the same as clear for all four S/T combinations, and a pair differing only in S changes the render, so a renderer reading no bit fails; the .ci repeats it end to end to a plugin</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit at HEAD against RFC 8955 Section 7.3: &#34;These bits MUST be set to 0 on encoding and MUST be ignored during decoding.&#34; test/plugin/community-attributes-json.ci migrated from plugin/attach to bus { endpoint ... } (b1eba99cf9) while keeping the identical wire payload (8007000000000003 and 8007FFFFFFFFFFFF both decoding as traffic-action:sample-terminal). Unit tests (TestRFC8955TrafficActionUnusedBitsZero, TestRFC8955TrafficActionUnusedBitsIgnoredOnDecode, TestRFC8955TrafficActionBitsDecoded) continue to verify zeroed unused bits on encode and ignored unused bits across all four S/T combinations on decode. Verdict remains enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1434,7 +1435,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8955-7.5-1"><code>RFC8955-7.5-1</code></a></h3>
 <p>reserved (r): MUST be set to 0 on encoding and MUST be ignored during decoding (§7.5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/community-attributes-json.ci, test/plugin/community-attributes-json.ci#2 moved. encode through config and EncodeRoute pins every reserved octet and the two reserved bits zero for DSCP 0, 46, 63, and refuses 64 and above; decode renders 0xEE as mark:46 and 0x40 as mark:0; the .ci carries the reserved-bit community to a plugin</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit at HEAD against RFC 8955 Section 7.5: &#34;reserved (r): MUST be set to 0 on encoding and MUST be ignored during decoding&#34;. test/plugin/community-attributes-json.ci migrated from plugin/attach to bus { endpoint ... } (b1eba99cf9) while keeping the identical wire payload (80090000000000EE carrying both reserved bits set above DSCP 46, decoded as mark:46). Unit tests across config, flowspec encode, and attribute decode continue to pin zeroed reserved octets/bits on encode (refusing DSCP &gt;= 64) and ignored reserved bits on decode. Verdict remains enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1583,13 +1584,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8955-3-1"><code>RFC8955-3-1</code></a></h3>
 <p>Standard BGP policy mechanisms, such as UPDATE filtering by NLRI prefix as well as community matching, must apply to the Flow specification defined NLRI-type. (§3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-02 by an independent auditor who authored none of the changes named. RFC 8955 Section 3: &#34;Standard BGP policy mechanisms, such as UPDATE filtering by NLRI prefix as well as community matching, must apply to the Flow specification defined NLRI-type.&#34; d34463329d rewrote all four tagged units from plugin text input to wire UPDATEs judged by a compiled policychain over a registry holding the list and a match filter naming it (judgeWire, matchChain), the path the engine now runs. Community half: SAFI 133 and 134 FlowSpec-only UPDATEs (no IPv4 NLRI field) carrying 65001:100 must accept; 65001:666 beside 65001:100 and 64496:1 alone must reject with final accept, so the reject comes from the list&#39;s first match and implicit deny, not the final. Prefix half: ipv4/flow and flow-vpn destination 10.1.0.0/24 must accept with no MP_REACH NLRI drop; /25, 192.0.2.0/24, a rule with only a source component, and a mixed permitted/denied pair must reject. The old text case &#39;invalid&#39; became &#39;no destination&#39;, its wire counterpart. Stronger than before: wire bytes and the real chain rather than plugin text. Still no daemon .ci drives a FlowSpec UPDATE through a configured filter. Verdict unchanged: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit at HEAD against RFC 8955 Section 3: &#34;Standard BGP policy mechanisms, such as UPDATE filtering by NLRI prefix as well as community matching, must apply to the Flow specification defined NLRI-type.&#34; In d937919084, internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go migrated from per-entry list actions to pure-data community-match lists evaluated through statement rules (deny-bad for 65001:666 -&gt; deny, allow-good for 65001:100 -&gt; accept with default deny, final accept). Both tests still drive FlowSpec-only SAFI 133 and 134 UPDATEs (no IPv4 NLRI) through policychain.Chain.Run: 65001:100 accepts while 65001:666 beside 65001:100 and unlisted 64496:1 reject. Prefix filtering in filter_prefix/rfc8955_flowspec_test.go::TestPrefixPolicyFiltersFlowSpecDestination continues to accept permitted SAFI 133/134 destinations with no MP_REACH drops and reject out-of-range, missing-destination, and mixed rules. Verdict remains enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go#L32" title="internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go" target="_blank" rel="noopener"><code>TestRFC8955CommunityPolicyRejectsADeniedFlowSpecRoute</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go#L36" title="internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go" target="_blank" rel="noopener"><code>TestRFC8955CommunityPolicyRejectsADeniedFlowSpecRoute</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1599,7 +1600,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go#L14" title="internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go" target="_blank" rel="noopener"><code>TestRFC8955CommunityPolicyAcceptsAPermittedFlowSpecRoute</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go#L17" title="internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go" target="_blank" rel="noopener"><code>TestRFC8955CommunityPolicyAcceptsAPermittedFlowSpecRoute</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -2307,7 +2308,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
                 </div>
             </div>
         </footer>

@@ -196,12 +196,16 @@ new secret.</li>
 sessions already open; an undefined certificate name refuses the reload and
 keeps the running configuration.</li>
 </ul>
-<p>Start the hub with <code>ze start</code>. It also needs the root of its certificate
-authority later, in step 3. Print it now and save it to a file:</p>
+<p>Start the hub with <code>ze start</code>. A managed listener with no configured
+<code>certificate</code> uses this daemon's local CA. Export that CA's public certificate
+for provisioning in step 3.</p>
 <pre><code class="language-bash">ze show pki local-ca pem &gt; hub-root.pem
 </code></pre>
-<p>The hub makes this authority at its first start and keeps it. The root is
-public: it holds no private key.</p>
+<p>Ze keeps the default authority in its store. To retain the same CA when
+moving a hub to another host, select a protected directory with the existing
+matching certificate and key. Use the public certificate for clients. If the
+listener names a <code>certificate</code>, provide the CA that issued that named
+certificate instead. See <a href="../configuration-model/#local-certificate-authority">Local certificate authority</a>.</p>
 <h2 id="2-write-each-clients-configuration">2. Write Each Client's Configuration</h2>
 <p>The hub stores one full configuration for each client, under the name
 <code>client-&lt;name&gt;.conf</code>. Write it as you write any Ze configuration, and add the
@@ -602,7 +606,7 @@ ze show fleet status
 </code></pre>
 <p><code>ze doctor</code> reports <code>doctor-managed-diverged</code>, and its fix names the hub
 commands that end the hold, with the client's name and the hash of the
-configuration it runs: <code>show fleet divergence name &lt;client&gt;</code>, then adopt or
+configuration it runs: <code>show fleet divergence | limit name &lt;client&gt;</code>, then adopt or
 revert. For a configuration larger than 1 MiB, which the client does not send
 its hub, it names the two manual routes of "End the Hold" instead.
 <code>show fleet status</code> shows the hash of the configuration the client runs, the
@@ -621,7 +625,7 @@ does not keep is listed under <code>doctor-managed-client-rejected</code> instea
 reason starts with <code>holding:</code> and gives the same two hashes.</p>
 <p>To see what the client changed, on the hub:</p>
 <pre><code class="language-bash">ze show fleet divergence list
-ze show fleet divergence name edge-01
+ze cli -c "show fleet divergence | limit name edge-01"
 </code></pre>
 <p>The list gives each client whose copy the hub keeps, its two hashes, when the
 client's configuration was written and when the hub received the copy, and
@@ -636,7 +640,7 @@ and revert still work.</p>
 keep the client's change on the hub with adopt, or discard it with revert.</p>
 <p><strong>Keep the client's configuration.</strong> Adopt the copy the hub keeps. Read
 its hash in the show, then give that hash to adopt, on the hub:</p>
-<pre><code class="language-bash">ze show fleet divergence name edge-01
+<pre><code class="language-bash">ze cli -c "show fleet divergence | limit name edge-01"
 ze update fleet divergence name edge-01 adopt version &lt;device-version&gt;
 </code></pre>
 <p><code>&lt;device-version&gt;</code> is the <code>device-version</code> the show answered. The hub makes
@@ -680,7 +684,7 @@ the <code>doctor-managed-client-rejected</code> row of that client from <code>sh
 Read the two hashes in the show, the copy's <code>device-version</code> and the
 <code>hub-version</code> of the configuration the hub serves the client, then give both
 to revert, on the hub:</p>
-<pre><code class="language-bash">ze show fleet divergence name edge-01
+<pre><code class="language-bash">ze cli -c "show fleet divergence | limit name edge-01"
 ze request fleet divergence name edge-01 revert version &lt;device-version&gt; hub-version &lt;hub-version&gt;
 </code></pre>
 <p>The hub stores your decision with its copy and tells the client. At its next
@@ -753,9 +757,9 @@ MCP, REST, gRPC, and the web command line), scoped locally to the devices the
 authenticated operator is authorized to read:</p>
 <pre><code>show fleet devices
 show fleet devices | label site=lon
-show fleet device name edge-01
-show fleet device inventory name edge-01
-show fleet device health name edge-01
+show fleet device | limit name edge-01
+show fleet device inventory | limit name edge-01
+show fleet device health | limit name edge-01
 show fleet health
 show fleet sample latest
 show fleet sample latest | rank cpu-used | first 10
@@ -765,10 +769,10 @@ show fleet sample storage
 show fleet alarm
 show fleet alarm | hidden false
 show fleet alarm | hidden true
-show fleet alarm | severity critical | limit 100
+show fleet alarm | severity critical | first 100
 show fleet alarm | kind device-offline | device edge-01
-show fleet alarm history device edge-01
-show fleet alarm history device edge-01 | limit 50
+show fleet alarm history | limit name edge-01
+show fleet alarm history | limit name edge-01 | first 50
 show fleet audit
 show fleet audit | device edge-01 | type config.fetch
 show fleet audit | since 2026-11-28T00:00:00Z | until 2026-11-29T00:00:00Z
@@ -1019,6 +1023,10 @@ and last-seen device names.</li>
 </ol>
 </li>
 </ul>
+<p>Changing <code>pki local-ca</code> requires an explicit restart. To move an existing CA to a
+new source, verify the same public certificate and matching key before restarting
+the hub. To change the CA itself, arrange trust updates for all affected devices
+before they reconnect.</p>
 <h2 id="troubleshooting">Troubleshooting</h2>
 <p>Start with <code>show doctor</code> on the hub, and <code>ze doctor</code> on the client.</p>
 <table>
@@ -1446,7 +1454,7 @@ MIIB...
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
                 </div>
             </div>
         </footer>

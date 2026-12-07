@@ -1,0 +1,328 @@
+[
+  {
+    "path": "request bgp adj-rib-in replay-routes",
+    "owner": "bgp-adj-rib-in",
+    "short-help": "Answer one page of stored routes for one target peer, optionally scoped to one address family.",
+    "failures": [
+      {
+        "message": "request bgp adj-rib-in replay-routes requires \u003ctarget\u003e \u003cfrom-index\u003e [\u003cmax-msg-id\u003e]",
+        "why": "Supply a target peer IP address and cursor, with optional max-msg-id or trailing family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e \u003ccursor\u003e [\u003cmax-msg-id\u003e] [family \u003cafi/safi\u003e]"
+      },
+      {
+        "message": "adj-rib-in replay-routes: invalid target peer address \u003ctarget\u003e (expected an IP address)",
+        "why": "The target peer argument must parse as an IPv4 or IPv6 address.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e \u003ccursor\u003e [\u003cmax-msg-id\u003e] [family \u003cafi/safi\u003e]"
+      },
+      {
+        "message": "adj-rib-in replay-routes: source-progress requires exact form \u003ctarget\u003e 0 source-progress \u003cjson\u003e",
+        "why": "The source-progress projection takes exactly four arguments and cannot be combined with a family suffix.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e 0 source-progress \u003cjson\u003e"
+      },
+      {
+        "message": "adj-rib-in replay-routes: invalid from-index \u003cfrom-index\u003e (expected a non-negative integer)",
+        "why": "The sequence cursor must parse as an unsigned 64-bit integer.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e \u003cfrom-index\u003e [\u003cmax-msg-id\u003e]"
+      },
+      {
+        "message": "adj-rib-in replay-routes: family requires \u003cafi/safi\u003e",
+        "why": "The trailing family selector must name a registered address family.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e 0|\u003cmsg-id\u003e:\u003cstore-sequence\u003e [\u003cmax-msg-id\u003e] family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "adj-rib-in replay-routes: invalid max-msg-id \u003cmax-msg-id\u003e (expected a non-negative integer)",
+        "why": "The upper message ID cut must parse as an unsigned 64-bit integer.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e \u003ccursor\u003e \u003cmax-msg-id\u003e [family \u003cafi/safi\u003e]"
+      },
+      {
+        "message": "adj-rib-in replay-routes: invalid family replay cursor \u003ccursor\u003e (expected 0 or \u003cmsg-id\u003e:\u003cstore-sequence\u003e)",
+        "why": "A family-scoped replay cursor must be 0 or two nonzero unsigned integers separated by a colon.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e 0|\u003cmsg-id\u003e:\u003cstore-sequence\u003e [\u003cmax-msg-id\u003e] family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "adj-rib-in replay-routes: unknown family \u003cafi/safi\u003e",
+        "why": "The requested address family is not registered.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e 0|\u003cmsg-id\u003e:\u003cstore-sequence\u003e [\u003cmax-msg-id\u003e] family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "adj-rib-in replay-routes: eligible \u003cafi/safi\u003e route from source \u003csource\u003e has no receive message ID",
+        "why": "Family-scoped replay orders routes by ascending receive message ID and cannot order a route without one.",
+        "fix": "ze show bgp adj-rib-in status"
+      },
+      {
+        "message": "adj-rib-in replay source progress requires cursor zero",
+        "why": "The source-progress projection reads committed source progress rather than resuming a route cursor.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e 0 source-progress \u003cjson\u003e"
+      },
+      {
+        "message": "decode adj-rib-in replay sources: invalid JSON payload",
+        "why": "The source-progress payload must be a JSON array of ReplaySource objects.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e 0 source-progress \u003cjson\u003e"
+      },
+      {
+        "message": "adj-rib-in replay source progress batch exceeds its limit",
+        "why": "One source-progress request may inspect at most ReplaySourceBatchMax sources at once.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e 0 source-progress \u003cjson\u003e"
+      },
+      {
+        "message": "adj-rib-in replay source progress requires a source address",
+        "why": "Each source-progress entry must carry a valid IP address.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e 0 source-progress \u003cjson\u003e"
+      },
+      {
+        "message": "adj-rib-in replay source progress requires an original peer owner",
+        "why": "Each source-progress entry must carry a nonzero original peer owner.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e 0 source-progress \u003cjson\u003e"
+      },
+      {
+        "message": "adj-rib-in replay source progress requires an original physical connection",
+        "why": "Each source-progress entry must carry a nonzero connection ID.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e 0 source-progress \u003cjson\u003e"
+      },
+      {
+        "message": "adj-rib-in replay source progress requires a received UPDATE ID",
+        "why": "Each source-progress entry must carry a nonzero received message ID.",
+        "fix": "ze request bgp adj-rib-in replay-routes \u003cpeer\u003e 0 source-progress \u003cjson\u003e"
+      },
+      {
+        "message": "adj-rib-in replay source progress: receive store was removed",
+        "why": "The Adj-RIB-In store was removed and can no longer report committed source progress.",
+        "fix": "ze show doctor"
+      },
+      {
+        "message": "adj-rib-in replay source progress: receive store entered terminal state",
+        "why": "The Adj-RIB-In store stopped or failed terminally and can no longer report committed source progress.",
+        "fix": "ze request restart"
+      },
+      {
+        "message": "adj-rib-in replay source progress names a different original address",
+        "why": "The source-progress request named a different IP address than the live session recorded for that original peer owner.",
+        "fix": "ze show bgp adj-rib-in status"
+      }
+    ]
+  },
+  {
+    "path": "request bgp rib refeed-local",
+    "owner": "bgp-rib",
+    "short-help": "Rebuild direct local Adj-RIB-Out rows for one captured session and family",
+    "failures": [
+      {
+        "message": "request bgp rib refeed-local: expected 7 arguments (\u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e)",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refeed-local \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refeed-local: peer address is not a valid IP address",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refeed-local \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refeed-local: expected keyword \"owner\" before peer owner",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refeed-local \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refeed-local: peer owner must be an unsigned integer",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refeed-local \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refeed-local: peer owner must be nonzero",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refeed-local \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refeed-local: expected keyword \"session\" before destination session",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refeed-local \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refeed-local: destination session must be an unsigned integer",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refeed-local \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refeed-local: destination session must be nonzero",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refeed-local \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refeed-local: expected keyword \"family\" before address family",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refeed-local \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refeed-local: unknown address family \u003cafi/safi\u003e",
+        "why": "The requested address family is not registered.",
+        "fix": "ze request bgp rib refeed-local \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "the captured destination session is no longer current",
+        "why": "Direct-row refeed must preserve the destination's live captured owner and session.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "direct-row refeed has no bound update-route sender",
+        "why": "The RIB process cannot issue bound rebuild requests without an engine RPC sender.",
+        "fix": "ze request plugin restart \u003cconfigured-name\u003e"
+      },
+      {
+        "message": "direct-row refeed did not complete before the deadline: \u003ccause\u003e",
+        "why": "The command deadline expired before every direct row was rebuilt.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "the captured destination session has ended",
+        "why": "The destination session ended before direct-row refeed completed; its replacement session advertises current routes from scratch.",
+        "fix": "ze show bgp peer | limit peer \u003cpeer\u003e | extensive"
+      },
+      {
+        "message": "direct row \u003cprefix\u003e has no stored sent receipt",
+        "why": "A bound Expected rebuild requires the row's stored sent message receipt.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "the captured destination session has ended: \u003ccause\u003e",
+        "why": "The destination session retired before direct-row refeed completed; its replacement session advertises current routes from scratch.",
+        "fix": "ze show bgp peer | limit peer \u003cpeer\u003e | extensive"
+      },
+      {
+        "message": "direct-row refeed request failed: \u003ccause\u003e",
+        "why": "The bound rebuild request for \u003cprefix\u003e failed on the engine or transport.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "direct-row refeed received no bound update-route output",
+        "why": "The bound rebuild for \u003cprefix\u003e returned no writer output.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "direct-row refeed failed for \u003cprefix\u003e: \u003cfailure\u003e",
+        "why": "The engine refused the bound rebuild for this direct row.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "direct row \u003cprefix\u003e was not rebuilt: \u003cwarnings\u003e",
+        "why": "The final writer left the bound rebuild off the wire because its sent receipt was overtaken or its path is no longer current.",
+        "fix": "ze show bgp rib status"
+      }
+    ]
+  },
+  {
+    "path": "request bgp rib refresh-selected",
+    "owner": "bgp-rib",
+    "short-help": "Run a settled selected-output refresh for one captured ordinary session and family",
+    "failures": [
+      {
+        "message": "request bgp rib refresh-selected: expected 7 arguments (\u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e)",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refresh-selected \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refresh-selected: peer address is not a valid IP address",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refresh-selected \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refresh-selected: expected keyword \"owner\" before peer owner",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refresh-selected \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refresh-selected: peer owner must be an unsigned integer",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refresh-selected \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refresh-selected: peer owner must be nonzero",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refresh-selected \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refresh-selected: expected keyword \"session\" before destination session",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refresh-selected \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refresh-selected: destination session must be an unsigned integer",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refresh-selected \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refresh-selected: destination session must be nonzero",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refresh-selected \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refresh-selected: expected keyword \"family\" before address family",
+        "why": "Supply a peer IP address followed by owner \u003cnonzero-owner\u003e, session \u003cnonzero-session\u003e, and family \u003cafi/safi\u003e.",
+        "fix": "ze request bgp rib refresh-selected \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "request bgp rib refresh-selected: unknown address family \u003cafi/safi\u003e",
+        "why": "The requested address family is not registered.",
+        "fix": "ze request bgp rib refresh-selected \u003cpeer\u003e owner \u003cpeer-owner\u003e session \u003cdestination-session\u003e family \u003cafi/safi\u003e"
+      },
+      {
+        "message": "an ordinary destination has no deciding refresh worker",
+        "why": "Selected family refresh requires an active deciding refresh dispatcher.",
+        "fix": "ze request plugin restart \u003cconfigured-name\u003e"
+      },
+      {
+        "message": "the captured ordinary destination session is no longer current",
+        "why": "Selected refresh must preserve the destination's live captured owner and session.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "selected family refresh was refused: selected refresh dispatcher has stopped; reconnect the deciding process",
+        "why": "The deciding dispatcher could not queue a refresh for the captured destination and family.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "selected family refresh was refused: selected refresh names no admitted destination Session; use its current ordinary UP receipt",
+        "why": "The deciding dispatcher could not queue a refresh for the captured destination and family.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "selected family refresh was refused: selected refresh owner differs from its captured destination; preserve the original Peer owner",
+        "why": "The deciding dispatcher could not queue a refresh for the captured destination and family.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "selected family refresh was refused: selected output to \u003cpeer\u003e Session \u003cdestination-session\u003e was refused because the engine retired that Session (\u003ccause\u003e); its routes leave with the Session's DOWN and its successor Session sends its own initial sync, so repeat the operation once the peer is established again",
+        "why": "The deciding dispatcher could not queue a refresh for the captured destination and family.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "selected family refresh was refused: selected refresh family was not registered for this captured Session; use a family from its OPEN",
+        "why": "The deciding dispatcher could not queue a refresh for the captured destination and family.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "selected family refresh was refused: selected refresh marker writer is unavailable; bind the SDK refresh operation before admitting destinations",
+        "why": "The deciding dispatcher could not queue a refresh for the captured destination and family.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "selected family refresh was refused: selected refresh owner differs from the active captured Session; preserve the original peer owner",
+        "why": "The deciding dispatcher could not queue a refresh for the captured destination and family.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "selected family refresh was refused: selected refresh owner differs from the queued captured Session; preserve the original peer owner",
+        "why": "The deciding dispatcher could not queue a refresh for the captured destination and family.",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "the selected refresh dispatcher failed fatally: \u003ccause\u003e",
+        "why": "The dispatcher stopped deciding output for every destination, so no refresh can settle.",
+        "fix": "ze request plugin restart \u003cconfigured-name\u003e"
+      },
+      {
+        "message": "selected family refresh did not settle: \u003ccause\u003e",
+        "why": "The destination refresh did not finish before the command deadline or its captured session ended.",
+        "fix": "ze show bgp rib status"
+      }
+    ]
+  }
+]

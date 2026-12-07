@@ -69,9 +69,9 @@ environment {
 }
 ```
 
-Environment variable overrides: `ze.mcp.listen=ip:port`, `ze.mcp.enabled=true`, `ze.mcp.token=<secret>`. Defaults to `127.0.0.1:8080` (security: local-only unless explicitly overridden via `ze.mcp.listen`). Bearer token auth available via `--mcp-token` flag, `ze.mcp.token` env var, or the config `token` leaf.
+Environment variable overrides: `ze.mcp.listen=ip:port`, `ze.mcp.enabled=true`, `ze.mcp.secret=<secret>`. Defaults to `127.0.0.1:8080` (security: local-only unless explicitly overridden via `ze.mcp.listen`). Shared-secret auth is available via `--mcp-token` flag, `ze.mcp.secret` env var, or the config `secret` leaf.
 
-A token is not enough for a listener off loopback. A non-loopback MCP listener needs authentication (`auth-mode` `bearer`, `bearer-list` or `oauth`; a token alone selects `bearer`) and TLS: set `tls cert` and `tls key` in the `environment mcp` block. The rule is the one gNMI follows: at start the daemon leaves any exposed listener down and reports it under `doctor-service-not-started` while safe addresses and ze keep running, and `ze config validate` and `ze doctor` print the same refusal and fix for the same config. With `auth-mode bearer-list`, an identity that lists `scopes` may call only what they grant (an identity with no scopes is not restricted): `mcp.read` allows read-only commands and `ze_reference`, `mcp.write` allows commands that change state and provider tools, and `mcp.admin` allows everything, including any tool with no scope rule of its own. `mcp.write` does not include `mcp.read`, so an identity that both reads and writes lists both.
+A secret is not enough for a listener off loopback. A non-loopback MCP listener needs authentication (`auth-mode` `secret`, `secret-list` or `oauth`; a `secret` leaf alone selects `secret`) and TLS: set `tls cert` and `tls key` in the `environment mcp` block. The rule is the one gNMI follows: at start the daemon leaves any exposed listener down and reports it under `doctor-service-not-started` while safe addresses and ze keep running, and `ze config validate` and `ze doctor` print the same refusal and fix for the same config. With `auth-mode secret-list`, an identity that lists `scopes` may call only what they grant (an identity with no scopes is not restricted): `mcp.read` allows read-only commands and `ze_reference`, `mcp.write` allows commands that change state and provider tools, and `mcp.admin` allows everything, including any tool with no scope rule of its own. `mcp.write` does not include `mcp.read`, so an identity that both reads and writes lists both.
 <!-- source: internal/component/mcp/streamable_tools.go -- enforcesIdentityScopes, identityHasToolScope, checkHandcraftedScope, checkProviderScope -->
 <!-- source: internal/component/config/loader_extract.go -- MCPListenConfig.Validate, MCPListenConfig.Refusals, MCPExposure -->
 <!-- source: cmd/ze/hub/mgmt_guard.go -- mcpMgmtListener, filterMgmtListener -->
@@ -98,9 +98,9 @@ explanations are maintained text, not a guarantee that every example is current.
 An AI assistant connected via MCP can:
 
 1. Read `tools/list` and call `ze_reference` to discover this daemon's commands. <!-- doc-links: ignore (MCP method name, not a path) -->
-2. Call `ze_execute` with `show bgp peer list` to inspect configured peers.
+2. Call `ze_execute` with `show bgp peer` to inspect configured peers.
 3. Announce through `ze_execute` with `send bgp * update text origin igp next-hop 10.0.0.1 nlri add 10.0.0.0/24`.
-4. Call `ze_execute` with `show bgp rib | sent | peer peer1 | family ipv4/unicast` to inspect that peer's sent routes.
+4. Call `ze_execute` with `show bgp rib | sent | limit peer peer1 | family ipv4/unicast` to inspect that peer's sent routes.
 5. If withdrawal is needed, use the current `send bgp` withdrawal grammar through `ze_execute`, rather than assuming a `ze_withdraw` tool exists.
 
 Current results use MCP text-content envelopes. JSON references and rendered
