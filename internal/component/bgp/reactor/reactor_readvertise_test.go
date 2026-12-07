@@ -458,6 +458,9 @@ func TestRFC2545SentReceiptSelectedAndExpectedRevision(t *testing.T) {
 // advancing revision without updating its caller state.
 func TestRFC2545ExpectedNonReplayCallerCensus(t *testing.T) {
 	allowed := map[string]bool{
+		"origin_direct.go":         true, // direct-origin rebuild (origin_direct.go:1020): ReplayRefresh on refresh, ReplayNone on condition-flip reading live adjOut.slotRevision
+		"peer_initial_sync.go":     true, // initial-sync refresh replay (peer_initial_sync.go:1426,1454): ReplayRefresh
+		"peer_static_wire.go":      true, // static-wire refresh replay (peer_static_wire.go:1178): ReplayRefresh
 		"reactor_api_batch.go":     true, // initBatchOwner / queueBehindForwards (caller-controlled Replay)
 		"reactor_api_forward.go":   true, // fenceHeld (forward-rail refresh replay)
 		"relay_retire_original.go": true, // withdrawal-only original retirement
@@ -977,7 +980,7 @@ func TestRFC2545StaleScopeWriteStartsPass(t *testing.T) {
 // PREVENTS: a bound replay silently treating an overtaken, absent, zero-receipt,
 // or recovery-owed key as written without telling the caller.
 func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
-	newBoundFixture := func(t *testing.T) (*Reactor, *Peer, *reactorAPIAdapter, uint64, adjOutKey) {
+	newBoundFixture := func(t *testing.T) (*Peer, *reactorAPIAdapter, uint64, adjOutKey) {
 		t.Helper()
 		peer, _ := newInitialSyncPeer(t, true, family.IPv4Unicast)
 		negotiateForwardTestFamilies(peer, family.IPv4Unicast)
@@ -1014,7 +1017,7 @@ func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
 		}
 		peer.adjOut.mu.Unlock()
 		require.NotZero(t, receipt)
-		return r, peer, adapter, receipt, key
+		return peer, adapter, receipt, key
 	}
 
 	makeBatch := func(t *testing.T, pfxWire []byte, destOwner, destSession, sentMsg uint64) (bgptypes.NLRIBatch, plugin.Sender) {
@@ -1042,7 +1045,7 @@ func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
 	}
 
 	t.Run("case-1-absent-record-and-no-released-receipt", func(t *testing.T) {
-		_, peer, adapter, receipt, _ := newBoundFixture(t)
+		peer, adapter, receipt, _ := newBoundFixture(t)
 		// 198.51.101.0/24 is absent from adjOut and has no released receipt.
 		batch, sender := makeBatch(t, []byte{24, 198, 51, 101}, peer.sourceOwner, peer.session.initialReplay.Load(), receipt)
 		out, err := adapter.AnnounceNLRIBatchResult(t.Context(), selector.All(), batch, sender)
@@ -1053,7 +1056,7 @@ func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
 	})
 
 	t.Run("case-2-overtaken-revision", func(t *testing.T) {
-		_, peer, adapter, oldReceipt, key := newBoundFixture(t)
+		peer, adapter, oldReceipt, key := newBoundFixture(t)
 		// Overwrite 198.51.100.0/24 with a newer direct write so entry.revision advances.
 		ub := message.GetUpdateBuilder(65000, false, true, false)
 		newerUpd, err := ub.BuildUnicast(&message.UnicastParams{
@@ -1087,7 +1090,7 @@ func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
 	})
 
 	t.Run("case-3-zero-sent-owner-message", func(t *testing.T) {
-		_, peer, _, _, _ := newBoundFixture(t)
+		peer, _, _, _ := newBoundFixture(t)
 		ub := message.GetUpdateBuilder(65000, false, true, false)
 		upd, err := ub.BuildUnicast(&message.UnicastParams{
 			Prefix:  netip.MustParsePrefix("198.51.100.0/24"),
@@ -1112,7 +1115,7 @@ func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
 	})
 
 	t.Run("case-4-key-owed-to-recovery", func(t *testing.T) {
-		_, peer, adapter, receipt, key := newBoundFixture(t)
+		peer, adapter, receipt, key := newBoundFixture(t)
 		peer.adjOut.mu.Lock()
 		if peer.adjOut.owed == nil {
 			peer.adjOut.owed = make(map[adjOutKey]*adjOutOwed)
@@ -1129,7 +1132,7 @@ func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
 	})
 
 	t.Run("negative-control-policy-exclusion-emits-no-warning", func(t *testing.T) {
-		_, peer, adapter, receipt, _ := newBoundFixture(t)
+		peer, adapter, receipt, _ := newBoundFixture(t)
 		peer.mu.Lock()
 		peer.settings.ExportPolicy = mustPolicy(t, nil, routepolicy.FinalReject)
 		peer.mu.Unlock()
@@ -1143,7 +1146,7 @@ func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
 	})
 
 	t.Run("negative-control-unbound-expected-emits-no-warning", func(t *testing.T) {
-		_, _, adapter, receipt, _ := newBoundFixture(t)
+		_, adapter, receipt, _ := newBoundFixture(t)
 		// Absent key, but UNBOUND (DestinationOwner == 0, DestinationSession == 0).
 		batch, sender := makeBatch(t, []byte{24, 198, 51, 101}, 0, 0, receipt)
 		out, err := adapter.AnnounceNLRIBatchResult(t.Context(), selector.All(), batch, sender)

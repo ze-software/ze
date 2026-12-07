@@ -10,6 +10,9 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
+// dryRunRouteKindLocal selects locally originated export simulation.
+const dryRunRouteKindLocal = "local"
+
 // dryRunExportKind converts only the command's read-only simulation choice.
 // The caller MUST NOT pass its result to a live route writer; live output MUST
 // derive its kind from its authenticated source and dissemination owner.
@@ -17,7 +20,7 @@ func dryRunExportKind(value string) (filterapi.ExportKind, error) {
 	switch value {
 	case "", "learned":
 		return filterapi.ExportOrdinaryLearned, nil
-	case "local":
+	case dryRunRouteKindLocal:
 		return filterapi.ExportExplicit, nil
 	default:
 		return filterapi.ExportUnknown, opererr.New(

@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/events"
 )
 
@@ -34,7 +35,11 @@ func (a *reactorAPIAdapter) HoldRestoreImports(ctx context.Context, candidate ma
 		return nil, errors.New("BGP restore import admission requires an absolute deadline")
 	}
 	deadline := completion.Add(-sourcePolicyReserve)
-	if !time.Now().Before(deadline) {
+	clk := a.r.clock
+	if clk == nil {
+		clk = clock.RealClock{}
+	}
+	if !clk.Now().Before(deadline) {
 		return nil, fmt.Errorf("BGP restore import admission cannot spare the %s completion reserve: %w", sourcePolicyReserve, context.DeadlineExceeded)
 	}
 	if err := ctx.Err(); err != nil {

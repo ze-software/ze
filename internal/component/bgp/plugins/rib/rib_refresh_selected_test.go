@@ -477,12 +477,15 @@ func TestRIBRefreshSelectedCommand(t *testing.T) {
 	})
 }
 
+const testConfiguredRIBInstanceName = "rib-west"
+
 // newTestRIBManagerWithInstanceName returns a RIBManager whose SDK plugin has
-// completed Stage 1 declare-registration with the given engine-acknowledged
-// configured instance name, so advertiseRepair returns
-// "ze request plugin restart <instanceName>".
-func newTestRIBManagerWithInstanceName(t *testing.T, instanceName string) *RIBManager {
+// completed Stage 1 declare-registration with the engine-acknowledged
+// configured instance name testConfiguredRIBInstanceName, so advertiseRepair
+// returns "ze request plugin restart " + testConfiguredRIBInstanceName.
+func newTestRIBManagerWithInstanceName(t *testing.T) *RIBManager {
 	t.Helper()
+	instanceName := testConfiguredRIBInstanceName
 	registerBuiltinCommands()
 	pluginEnd, engineEnd := net.Pipe()
 	p := sdk.NewWithConn(pluginName, pluginEnd)
@@ -671,7 +674,7 @@ func ownerExcludedWhyLineMatchesTag(line, causeTag string) bool {
 // failure metadata.
 func TestRIBCommandFailureDeclarations(t *testing.T) {
 	family.RegisterTestFamilies()
-	const configuredName = "rib-west"
+	const configuredName = testConfiguredRIBInstanceName
 	wantRestartFix := "ze request plugin restart " + configuredName
 
 	// 1. Validate Stage 1 declarations and confirm registry + BuildCommandHelp parity.
@@ -723,7 +726,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 		setupOrdinary := func(t *testing.T, bindRefresh bool, holdEnd chan struct{}) (*RIBManager, *selectedDispatch) {
 			t.Helper()
 			ctx := selectedDispatchContext(t)
-			r := newTestRIBManagerWithInstanceName(t, configuredName)
+			r := newTestRIBManagerWithInstanceName(t)
 			r.peerUp[owner] = true
 			r.peerMeta[owner] = &peerMetadata{
 				Address: peer, Session: session,
@@ -761,67 +764,67 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 
 		cases := []failureCase{
 			{name: "wrong_arg_count", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefreshSelectedCommand, "", []string{peer.String()})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "bad_peer_ip", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefreshSelectedCommand, "", []string{"not-an-ip", "owner", "1250", "session", "2250", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "bad_owner_keyword", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefreshSelectedCommand, "", []string{peer.String(), "wrong", "1250", "session", "2250", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "bad_owner_uint", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefreshSelectedCommand, "", []string{peer.String(), "owner", "abc", "session", "2250", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "zero_owner", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefreshSelectedCommand, "", []string{peer.String(), "owner", "0", "session", "2250", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "bad_session_keyword", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefreshSelectedCommand, "", []string{peer.String(), "owner", "1250", "wrong", "2250", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "bad_session_uint", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefreshSelectedCommand, "", []string{peer.String(), "owner", "1250", "session", "abc", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "zero_session", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefreshSelectedCommand, "", []string{peer.String(), "owner", "1250", "session", "0", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "bad_family_keyword", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefreshSelectedCommand, "", []string{peer.String(), "owner", "1250", "session", "2250", "wrong", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "unknown_family", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefreshSelectedCommand, "", []string{peer.String(), "owner", "1250", "session", "2250", "family", "ipv99/bogus"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "nil_selected_dispatcher", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				r.peerUp[owner] = true
 				r.peerMeta[owner] = &peerMetadata{Address: peer, Session: session, refreshOwner: owner, refreshSession: session, refreshOrdinary: true}
 				st, _, err := r.handleCommand(ribevents.RefreshSelectedCommand, "", validArgs)
@@ -981,7 +984,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 
 		setupDirect := func(t *testing.T, msgIDs ...uint64) *RIBManager {
 			t.Helper()
-			r := newTestRIBManagerWithInstanceName(t, configuredName)
+			r := newTestRIBManagerWithInstanceName(t)
 			r.peerUp[owner] = true
 			r.peerMeta[owner] = &peerMetadata{
 				Address: peer, Session: session,
@@ -1016,61 +1019,61 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 		}
 		cases := []failureCase{
 			{name: "wrong_arg_count", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefeedLocalCommand, "", []string{peer.String()})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "bad_peer_ip", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefeedLocalCommand, "", []string{"bad-ip", "owner", "1251", "session", "2251", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "bad_owner_keyword", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefeedLocalCommand, "", []string{peer.String(), "bad", "1251", "session", "2251", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "bad_owner_uint", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefeedLocalCommand, "", []string{peer.String(), "owner", "abc", "session", "2251", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "zero_owner", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefeedLocalCommand, "", []string{peer.String(), "owner", "0", "session", "2251", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "bad_session_keyword", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefeedLocalCommand, "", []string{peer.String(), "owner", "1251", "bad", "2251", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "bad_session_uint", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefeedLocalCommand, "", []string{peer.String(), "owner", "1251", "session", "abc", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "zero_session", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefeedLocalCommand, "", []string{peer.String(), "owner", "1251", "session", "0", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "bad_family_keyword", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefeedLocalCommand, "", []string{peer.String(), "owner", "1251", "session", "2251", "bad", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
 			}},
 			{name: "unknown_family", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				st, _, err := r.handleCommand(ribevents.RefeedLocalCommand, "", []string{peer.String(), "owner", "1251", "session", "2251", "family", "ipv99/bogus"})
 				require.Equal(t, statusError, st)
 				return err
@@ -1203,7 +1206,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 	t.Run("out_excluding_owner", func(t *testing.T) {
 		newAuxFixture := func(t *testing.T, owners ...uint64) *RIBManager {
 			t.Helper()
-			r := newTestRIBManagerWithInstanceName(t, configuredName)
+			r := newTestRIBManagerWithInstanceName(t)
 			r.peerUp[701] = true
 			r.peerMeta[701] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.69"), refreshOwner: 701, refreshSession: 41}
 			for i, ow := range owners {
@@ -1231,7 +1234,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 		setupOrdinaryExcluded := func(t *testing.T, bindRefresh bool, holdEnd chan struct{}) (*RIBManager, *selectedDispatch, netip.Addr) {
 			t.Helper()
 			ctx := selectedDispatchContext(t)
-			r := newTestRIBManagerWithInstanceName(t, configuredName)
+			r := newTestRIBManagerWithInstanceName(t)
 			peer := netip.MustParseAddr("192.0.2.79")
 			r.peerUp[701] = true
 			r.peerMeta[701] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.69"), refreshOwner: 701, refreshSession: 41}
@@ -1371,7 +1374,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				return err
 			}},
 			{name: "g2_ordinary_nil_dispatcher", run: func(t *testing.T) error {
-				r := newTestRIBManagerWithInstanceName(t, configuredName)
+				r := newTestRIBManagerWithInstanceName(t)
 				r.peerUp[709] = true
 				r.peerMeta[709] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.79"), refreshOwner: 709, refreshSession: 49, refreshOrdinary: true}
 				st, _, err := r.handleCommand(ownerExcludedResendCommand, "*", []string{"owner", "701", "family", "ipv4/unicast"})

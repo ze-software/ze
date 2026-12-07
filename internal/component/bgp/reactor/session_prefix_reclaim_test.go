@@ -58,11 +58,13 @@ func mpReachIPv6Body(nlri []byte) []byte {
 	mpLen := 21 + len(nlri)
 	attrLen := 4 + mpLen
 	body := make([]byte, 0, 4+attrLen)
-	body = append(body, 0, 0)
-	body = append(body, byte(attrLen>>8), byte(attrLen))
-	body = append(body, 0x90, 14, byte(mpLen>>8), byte(mpLen))
-	body = append(body, 0x00, 0x02, 0x01, 16)
-	body = append(body, 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0)
+	body = append(body,
+		0, 0,
+		byte(attrLen>>8), byte(attrLen),
+		0x90, 14, byte(mpLen>>8), byte(mpLen),
+		0x00, 0x02, 0x01, 16,
+		0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
+	)
 	return append(body, nlri...)
 }
 
@@ -72,10 +74,12 @@ func mpUnreachIPv6Body(nlri []byte) []byte {
 	mpLen := 3 + len(nlri)
 	attrLen := 4 + mpLen
 	body := make([]byte, 0, 4+attrLen)
-	body = append(body, 0, 0)
-	body = append(body, byte(attrLen>>8), byte(attrLen))
-	body = append(body, 0x90, 15, byte(mpLen>>8), byte(mpLen))
-	body = append(body, 0x00, 0x02, 0x01)
+	body = append(body,
+		0, 0,
+		byte(attrLen>>8), byte(attrLen),
+		0x90, 15, byte(mpLen>>8), byte(mpLen),
+		0x00, 0x02, 0x01,
+	)
 	return append(body, nlri...)
 }
 
@@ -86,25 +90,29 @@ func mpMixedIPv6Body(announced, withdrawn []byte) []byte {
 	reachLen := 21 + len(announced)
 	attrLen := (4 + unreachLen) + (4 + reachLen)
 	body := make([]byte, 0, 4+attrLen)
-	body = append(body, 0, 0)
-	body = append(body, byte(attrLen>>8), byte(attrLen))
-	body = append(body, 0x90, 15, byte(unreachLen>>8), byte(unreachLen), 0x00, 0x02, 0x01)
+	body = append(body,
+		0, 0,
+		byte(attrLen>>8), byte(attrLen),
+		0x90, 15, byte(unreachLen>>8), byte(unreachLen), 0x00, 0x02, 0x01,
+	)
 	body = append(body, withdrawn...)
-	body = append(body, 0x90, 14, byte(reachLen>>8), byte(reachLen), 0x00, 0x02, 0x01, 16)
-	body = append(body, 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0)
+	body = append(body,
+		0x90, 14, byte(reachLen>>8), byte(reachLen), 0x00, 0x02, 0x01, 16,
+		0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
+	)
 	return append(body, announced...)
 }
 
 // addPathIPv4Slash32Body builds an IPv4 unicast ADD-PATH UPDATE announcing or
-// withdrawing 198.51.100.<octet>/32 with the given 4-octet Path ID (9-byte key).
-func addPathIPv4Slash32Body(announce bool, pathID uint32, octet byte) []byte {
+// withdrawing 198.51.100.10/32 with the given 4-octet Path ID (9-byte key).
+func addPathIPv4Slash32Body(announce bool, pathID uint32) []byte {
 	var nlri [9]byte
 	binary.BigEndian.PutUint32(nlri[:4], pathID)
 	nlri[4] = 32
 	nlri[5] = 198
 	nlri[6] = 51
 	nlri[7] = 100
-	nlri[8] = octet
+	nlri[8] = 10
 	if announce {
 		body := make([]byte, 4, 13)
 		return append(body, nlri[:]...)
@@ -359,30 +367,30 @@ func TestLongPrefixSetIPv6AndAddPathIPv4(t *testing.T) {
 			capability.PeerIdentity{LocalASN: ps.LocalAS, PeerASN: ps.PeerAS})
 
 		// Two Path IDs for the same /32 prefix (9-byte keys -> sets).
-		checkOK(t, s, addPathIPv4Slash32Body(true, 1, 10))
-		checkOK(t, s, addPathIPv4Slash32Body(true, 2, 10))
+		checkOK(t, s, addPathIPv4Slash32Body(true, 1))
+		checkOK(t, s, addPathIPv4Slash32Body(true, 2))
 		assert.Equal(t, int64(2), s.prefixCounts.counts[ipv4UKey])
 		assert.Len(t, s.prefixCounts.sets[ipv4UKey], 2)
 		assert.Nil(t, s.prefixCounts.shortSets, "9-byte ADD-PATH /32 keys must use sets, not shortSets")
 
 		// Duplicate re-announce of Path ID 1 is a no-op.
-		checkOK(t, s, addPathIPv4Slash32Body(true, 1, 10))
+		checkOK(t, s, addPathIPv4Slash32Body(true, 1))
 		assert.Equal(t, int64(2), s.prefixCounts.counts[ipv4UKey])
 
 		// Third Path ID overflows maximum=2 and rolls back cleanly.
-		notif, drop := s.checkPrefixLimits(testWireUpdate(addPathIPv4Slash32Body(true, 3, 10)))
+		notif, drop := s.checkPrefixLimits(testWireUpdate(addPathIPv4Slash32Body(true, 3)))
 		assert.Nil(t, notif)
 		assert.True(t, drop)
 		assert.Equal(t, int64(2), s.prefixCounts.counts[ipv4UKey])
 		assert.Len(t, s.prefixCounts.sets[ipv4UKey], 2)
 
 		// Withdraw Path ID 1 frees exactly one slot.
-		checkOK(t, s, addPathIPv4Slash32Body(false, 1, 10))
+		checkOK(t, s, addPathIPv4Slash32Body(false, 1))
 		assert.Equal(t, int64(1), s.prefixCounts.counts[ipv4UKey])
 		assert.Len(t, s.prefixCounts.sets[ipv4UKey], 1)
 
 		// Path ID 3 now fits.
-		checkOK(t, s, addPathIPv4Slash32Body(true, 3, 10))
+		checkOK(t, s, addPathIPv4Slash32Body(true, 3))
 		assert.Equal(t, int64(2), s.prefixCounts.counts[ipv4UKey])
 		assert.Len(t, s.prefixCounts.sets[ipv4UKey], 2)
 	})

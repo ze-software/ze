@@ -24,6 +24,7 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -129,7 +130,11 @@ func (r *Reactor) DrainOnShutdown() time.Duration {
 // "Adj-RIB-Out replay not completed: <err>" on the finished line, and returns
 // nil so the daemon stop proceeds to teardown (AC-26, AC-36).
 func (r *Reactor) RunStopDrain(ctx context.Context, generation uint64, waitDuration time.Duration, deadline time.Time) error {
-	started := time.Now()
+	clk := r.clock
+	if clk == nil {
+		clk = clock.RealClock{}
+	}
+	started := clk.Now()
 	peers := r.snapshotPeersLockFree()
 	before := make(map[*Peer]peerDrainCounts, len(peers))
 	for _, p := range peers {
@@ -212,19 +217,19 @@ func (r *Reactor) RunStopDrain(ctx context.Context, generation uint64, waitDurat
 	}
 
 	// Step 8: wait min(waitDuration, deadline-now) while honoring ctx.Done().
-	wait := bgpDrainWaitDuration(waitDuration, deadline, time.Now())
+	wait := bgpDrainWaitDuration(waitDuration, deadline, clk.Now())
 	var cancelErr error
 	if wait > 0 {
-		timer := time.NewTimer(wait)
+		timer := clk.NewTimer(wait)
 		select {
-		case <-timer.C:
+		case <-timer.C():
 		case <-ctx.Done():
 			timer.Stop()
 			cancelErr = ctx.Err()
 		}
 	}
 
-	r.logDrainFinished(peers, before, time.Since(started), replayErr, cancelErr)
+	r.logDrainFinished(peers, before, clk.Now().Sub(started), replayErr, cancelErr)
 	return cancelErr
 }
 

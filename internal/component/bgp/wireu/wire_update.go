@@ -361,11 +361,14 @@ type SentOrigin struct {
 	SourceReceipt      uint64
 	SourceConnectionID uint64
 	Local              bool
-	// ConfigStatic, NextHopSelf and Selected are send-scoped receipt booleans
-	// populated under writeMu without allocating a generic metadata map.
+	// ConfigStatic, NextHopSelf, Selected, and DirectOrigin are send-scoped
+	// receipt booleans populated under writeMu without allocating a generic
+	// metadata map. DirectOrigin is true only when the route is held in the
+	// reactor's directOriginTable and replayed by the reactor on peer-up.
 	ConfigStatic bool
 	NextHopSelf  bool
 	Selected     bool
+	DirectOrigin bool
 	Paths        []SentPathSource
 	// PrePolicyRail, PrePolicyASN4 and PrePolicyAttributes name the export
 	// input of this write: the producer that judged it, the AS_PATH width and

@@ -17,9 +17,9 @@ import (
 
 // TestPeerPathsLimitOutputAbsence defends the operator distinction between an
 // enforced maximum and no limit. Real negotiation is projected through the peer
-// fact producer, both command handlers, and the standard text/JSON renderers.
-// The positive, different-valued directions are exercised over live SSH by
-// fixture plugin/paths-limit-live before its independent receiver exits.
+// fact producer, both peer inspection views, and the standard text/JSON
+// renderers. The positive, different-valued directions are exercised over live
+// SSH by fixture plugin/paths-limit-live before its independent receiver exits.
 func TestPeerPathsLimitOutputAbsence(t *testing.T) {
 	for _, state := range []string{"absent", "zero", "disconnected"} {
 		t.Run(state, func(t *testing.T) {
@@ -43,36 +43,51 @@ func TestPeerPathsLimitOutputAbsence(t *testing.T) {
 			r.peers[p.Settings().PeerKey()] = p
 			srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, &reactorAPIAdapter{r: r})
 			require.NoError(t, err)
-			ctx := &pluginserver.CommandContext{Server: srv}
+			ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
 
-			for _, surface := range []string{"capabilities", "detail"} {
-				t.Run(surface, func(t *testing.T) {
+			for _, surface := range []struct {
+				name string
+				pipe string
+			}{
+				{name: "capabilities", pipe: "capabilities"},
+				{name: "detail", pipe: "extensive"},
+			} {
+				t.Run(surface.name, func(t *testing.T) {
 					var handler pluginserver.Handler
 					for _, reg := range pluginserver.AllBuiltinRPCs() {
-						if reg.WireMethod == "ze-bgp:peer-"+surface {
+						if reg.WireMethod == "ze-bgp:peer-list" {
 							handler = reg.Handler
 							break
 						}
 					}
 					require.NotNil(t, handler)
-					response, err := handler(ctx, commandtest.Args(p.Settings().Address.String()))
+					args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+						{Name: "limit", Args: []string{"peer", p.Settings().Address.String()}},
+						{Name: surface.pipe},
+					})
+					response, err := handler(ctx, args)
 					require.NoError(t, err)
 					require.Equal(t, plugin.StatusDone, response.Status)
 					payload, err := json.Marshal(response.Data)
 					require.NoError(t, err)
 
 					for _, format := range []string{"json", "text"} {
-						_, render, refusal := command.ProcessPipesDefaultFormatChecked("show bgp peer "+surface+" | "+format, "")
+						_, render, refusal := command.ProcessPipesDefaultFormatChecked(
+							"show bgp peer | limit peer "+p.Settings().Address.String()+" | "+surface.pipe+" | "+format,
+							"",
+						)
 						require.Empty(t, refusal)
 						answer := render(string(payload))
 						assert.NotContains(t, answer, "paths-limit", "%s must not look enforced in %s", state, format)
 						if format == "json" {
 							var row map[string]any
-							if surface == "capabilities" {
-								var peers []map[string]any
-								require.NoError(t, json.Unmarshal([]byte(answer), &peers))
-								require.Len(t, peers, 1)
-								row = peers[0]
+							if surface.pipe == "capabilities" {
+								var decoded struct {
+									Peers []map[string]any `json:"peers"`
+								}
+								require.NoError(t, json.Unmarshal([]byte(answer), &decoded))
+								require.Len(t, decoded.Peers, 1)
+								row = decoded.Peers[0]
 							} else {
 								var decoded struct {
 									Peers json.RawMessage `json:"peers"`

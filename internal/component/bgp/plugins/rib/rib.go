@@ -30,6 +30,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -85,6 +86,8 @@ const (
 	jsonKeyWithdrawn = "withdrawn"
 	jsonKeyExisted   = "existed"
 	jsonKeyWarning   = "warning"
+	jsonKeyPeers     = "peers"
+	jsonKeyPeerOwner = "peer-owner"
 )
 
 const (
@@ -92,6 +95,8 @@ const (
 	// dependency it declares. A misspelling leaves the plugin configured with
 	// nothing rather than refused.
 	configRootBGP = "bgp"
+	// configRootRIB is the rib config subtree this plugin reads for origin distances.
+	configRootRIB = "rib"
 	// protocolNameBGP is the protocol a redistribute route carries. It is the
 	// name an operator writes, not the config root, even where they agree.
 	protocolNameBGP = "bgp"
@@ -1096,7 +1101,7 @@ func runRIBPlugin(conn net.Conn) int {
 	p.OnEventSettlement(r.settleEvents)
 	err := p.Run(ctx, &sdk.Registration{
 		// Receive BGP policy and system distances at Stage 2 and on reload.
-		WantsConfig:         []string{configRootBGP, "rib"},
+		WantsConfig:         []string{configRootBGP, configRootRIB},
 		Commands:            commandDecls(),
 		Dissemination:       disseminationDecls(),
 		Sends:               ribBusSends(),
@@ -1337,6 +1342,7 @@ func (r *RIBManager) handleSent(event *Event) {
 	configStatic, _ := event.RouteMeta[bgptypes.ConfigStaticMeta].(bool)
 	nextHopSelf, _ := event.RouteMeta[bgptypes.NextHopSelfMeta].(bool)
 	selected, _ := event.RouteMeta[bgptypes.SelectedMeta].(bool)
+	directOrigin, _ := event.RouteMeta[bgptypes.DirectOriginMeta].(bool)
 	_, replay := event.RouteMeta[metaKeyReplay]
 	_, recovery := event.RouteMeta[bgptypes.RecoveryWriteMeta]
 
@@ -1358,7 +1364,7 @@ func (r *RIBManager) handleSent(event *Event) {
 			warnSentRawUndecodable(address, fam, err)
 			continue
 		}
-		template := ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, SourceMessageID: sourceMessageID,
+		template := ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: sourceMessageID,
 			SourcePolicyEpoch: event.SourcePolicyEpoch,
 			NextHop:           sentFamilyNextHop(event, fam), SourceID: sourceID, SourceOwner: sourceOwner, SourceConnectionID: sentSourceConnection(event.RouteMeta),
 			LocalOrigin: localOrigin}
@@ -1398,6 +1404,7 @@ func (r *RIBManager) handleSent(event *Event) {
 						ConfigStatic:       configStatic,
 						NextHopSelf:        nextHopSelf,
 						Selected:           selected,
+						DirectOrigin:       directOrigin,
 						AddPath:            event.AddPath[fam] || sentNLRIHasPathID(nlriVal),
 						NextHop:            op.NextHop,
 						SourcePeer:         sourcePeer,
@@ -2252,7 +2259,7 @@ const (
 func commandDecls() []sdk.CommandDecl {
 	registerBuiltinCommands()
 
-	decls := []sdk.CommandDecl{
+	decls := slices.Concat([]sdk.CommandDecl{
 		// Unified show with pipeline (scope + filters + terminals)
 		{Name: "show bgp rib status"},
 		{Name: "show bgp rib"},
@@ -2303,9 +2310,7 @@ func commandDecls() []sdk.CommandDecl {
 		{Name: "show bgp rib events", Shape: shapeMap},
 		// Zero-copy forward-handle fast path (rib-arch-6)
 		{Name: "request bgp rib fastpath"},
-	}
-
-	decls = append(decls, sourceCommandDecls()...)
+	}, sourceCommandDecls())
 	for index := range decls {
 		decls[index].ShortHelp = commandSummary(decls[index].Name)
 	}

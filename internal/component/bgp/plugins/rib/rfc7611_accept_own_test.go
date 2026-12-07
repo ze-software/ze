@@ -51,12 +51,10 @@ func buildAcceptOwnTestAttrs(nextHop [4]byte, localPref uint32, asPath []uint32,
 }
 
 func vpnv6NLRI(label uint32, rd [8]byte, pfxBytes ...byte) []byte {
-	var nlri []byte
 	// Bit length = 24 (label) + 64 (RD) + 8*len(pfxBytes)
 	bitLen := byte(24 + 64 + 8*len(pfxBytes))
-	nlri = append(nlri, bitLen)
 	// Label with BoS bit set.
-	nlri = append(nlri, byte(label>>12), byte(label>>4), byte((label<<4)|1))
+	nlri := []byte{bitLen, byte(label >> 12), byte(label >> 4), byte((label << 4) | 1)}
 	nlri = append(nlri, rd[:]...)
 	nlri = append(nlri, pfxBytes...)
 	return nlri

@@ -112,7 +112,7 @@ func sourceCommandDecls() []sdk.CommandDecl {
 }
 
 func physicalSourceAnswer(source ribPhysicalSource, key string, count int) (string, any, error) {
-	return statusDone, map[string]any{"peer-owner": strconv.FormatUint(source.owner, 10), "connection-id": strconv.FormatUint(source.connection, 10), key: count}, nil
+	return statusDone, map[string]any{jsonKeyPeerOwner: textbuf.StringUint(source.owner), "connection-id": textbuf.StringUint(source.connection), key: count}, nil
 }
 
 // retainPhysicalSourceCommand prepares only the captured source before DOWN.
@@ -181,7 +181,7 @@ func retainedSourceAnswer(source ribPhysicalSource, earlier []uint64) (string, a
 		connections = append(connections, textbuf.StringUint(connection))
 	}
 	return statusDone, map[string]any{
-		"peer-owner":                textbuf.StringUint(source.owner),
+		jsonKeyPeerOwner:            textbuf.StringUint(source.owner),
 		"connection-id":             textbuf.StringUint(source.connection),
 		"retained-peers":            1,
 		answerKeyEarlierConnections: connections,
@@ -439,7 +439,7 @@ func parsePhysicalSourceFamily(args []string) (*family.Family, error) {
 	if len(args) != 2 {
 		return nil, sourceCommandRefused("The source family selection has an unbound argument")
 	}
-	if args[0] != "family" {
+	if args[0] != kwBoundFamily {
 		return nil, sourceCommandRefused("The source family keyword is missing")
 	}
 	selected, known := family.LookupFamily(args[1])

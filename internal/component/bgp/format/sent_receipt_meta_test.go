@@ -55,6 +55,7 @@ func TestAppendSentMessageTypedReceiptProvenanceAndSpoofRejection(t *testing.T) 
 		msg.ConfigStatic = true
 		msg.NextHopSelf = true
 		msg.Selected = true
+		msg.DirectOrigin = true
 
 		encoded := AppendSentMessage(nil, &peer, &msg, content)
 		var doc struct {
@@ -67,6 +68,7 @@ func TestAppendSentMessageTypedReceiptProvenanceAndSpoofRejection(t *testing.T) 
 		assert.Equal(t, true, doc.BGP.RouteMeta[bgptypes.ConfigStaticMeta])
 		assert.Equal(t, true, doc.BGP.RouteMeta[bgptypes.NextHopSelfMeta])
 		assert.Equal(t, true, doc.BGP.RouteMeta[bgptypes.SelectedMeta])
+		assert.Equal(t, true, doc.BGP.RouteMeta[bgptypes.DirectOriginMeta])
 	})
 
 	t.Run("omitted-when-false-and-spoofed-meta-ignored", func(t *testing.T) {
@@ -75,6 +77,7 @@ func TestAppendSentMessageTypedReceiptProvenanceAndSpoofRejection(t *testing.T) 
 			bgptypes.ConfigStaticMeta: true,
 			bgptypes.NextHopSelfMeta:  true,
 			bgptypes.SelectedMeta:     true,
+			bgptypes.DirectOriginMeta: true,
 			"tag.keep":                "ok",
 		}
 
@@ -88,6 +91,7 @@ func TestAppendSentMessageTypedReceiptProvenanceAndSpoofRejection(t *testing.T) 
 		assert.NotContains(t, doc.BGP.RouteMeta, bgptypes.ConfigStaticMeta)
 		assert.NotContains(t, doc.BGP.RouteMeta, bgptypes.NextHopSelfMeta)
 		assert.NotContains(t, doc.BGP.RouteMeta, bgptypes.SelectedMeta)
+		assert.NotContains(t, doc.BGP.RouteMeta, bgptypes.DirectOriginMeta)
 		assert.Equal(t, "ok", doc.BGP.RouteMeta["tag.keep"])
 	})
 }

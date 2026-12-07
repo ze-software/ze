@@ -417,7 +417,7 @@ type sourceApplied struct {
 // applied. Message IDs grow in receipt order, so the highest is kept. The
 // entry lives as long as peerUp's: one per configured source owner. Caller MUST hold
 // peerMu.
-func (r *RIBManager) noteReceivedLocked(source uint64, message uint64) {
+func (r *RIBManager) noteReceivedLocked(source, message uint64) {
 	applied := r.sourceApplied[source]
 	if message <= applied.received {
 		return
@@ -446,7 +446,7 @@ func (r *RIBManager) fenceSentLifecycleLocked(source uint64) {
 // and one lookup per section and no inventory walk. A
 // write with no source (a local origination) or no received message answers
 // false. Caller MUST hold peerMu.
-func (r *RIBManager) lifecycleFollowedLocked(source uint64, message uint64) bool {
+func (r *RIBManager) lifecycleFollowedLocked(source, message uint64) bool {
 	if message == 0 {
 		return false
 	}

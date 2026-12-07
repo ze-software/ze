@@ -460,10 +460,12 @@ type Session struct {
 	// until the Established callback starts it and for a peer with no reactor.
 	recovery    atomic.Pointer[recoveryWorker]
 	sentForward *fwdItem
-	// sentConfigStatic and sentNextHopSelf are send-scoped attribution booleans
-	// carried into wireu.SentOrigin under writeMu without allocating a metadata map.
+	// sentConfigStatic, sentNextHopSelf, and sentDirectOrigin are send-scoped
+	// attribution booleans carried into wireu.SentOrigin under writeMu without
+	// allocating a metadata map.
 	sentConfigStatic bool
 	sentNextHopSelf  bool
+	sentDirectOrigin bool
 	// sentScopeGeneration carries the builder's link-scope generation stamp into
 	// Session.noteLinkScopeWrite under writeMu. Zero means unstamped (took no
 	// next hop from the link scope).

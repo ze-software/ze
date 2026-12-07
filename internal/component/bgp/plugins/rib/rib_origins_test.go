@@ -237,13 +237,14 @@ func TestRIBOriginCancellationJoinsActualWrite(t *testing.T) {
 	writes := make(chan rpc.SelectRoutesInput, 16)
 	d, err := newSelectedDispatch(ctx, func(work context.Context, in rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
 		for _, route := range in.Routes {
-			if route.OriginReceipt == 908 {
-				close(entered)
-				<-work.Done()
-				close(canceled)
-				<-release
-				return nil, work.Err()
+			if route.OriginReceipt != 908 {
+				continue
 			}
+			close(entered)
+			<-work.Done()
+			close(canceled)
+			<-release
+			return nil, work.Err()
 		}
 		writes <- in
 		return selectedDispatchAnswer(in, rpc.SelectedWritten), nil

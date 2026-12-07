@@ -601,7 +601,7 @@ func TestUnownedStaleExplicitWithdrawalInModifyBodySparesRoutes(t *testing.T) {
 
 			before := len(aigpSocketBodies(t, f.conn))
 			var out rpc.UpdateRouteOutput
-			err = adapter.writeDirectAnnounceNLRIBatch(t.Context(), []*Peer{f.destination}, batch, plugin.Sender{}, nil, nil, nil, 0, PeerState(0), &out, plugin.SelectedOwner{}, nil)
+			err = adapter.writeDirectAnnounceNLRIBatch(t.Context(), []*Peer{f.destination}, &batch, plugin.Sender{}, nil, nil, PeerState(0), &out)
 			require.NoError(t, err)
 			require.True(t, gateCalled, "non-opted stale batch must reach the ordinary egress gate")
 

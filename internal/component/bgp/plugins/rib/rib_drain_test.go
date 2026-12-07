@@ -50,12 +50,12 @@ func buildDrainTestBody(attrs, nlri []byte) []byte {
 func makeDrainTestAttrs(localPref uint32) []byte {
 	var lp [4]byte
 	binary.BigEndian.PutUint32(lp[:], localPref)
-	var attrs []byte
-	attrs = append(attrs, 0x40, 1, 1, 0)                          // ORIGIN IGP
-	attrs = append(attrs, 0x40, 2, 0)                             // AS_PATH empty
-	attrs = append(attrs, 0x40, 3, 4, 192, 0, 2, 1)               // NEXT_HOP 192.0.2.1
-	attrs = append(attrs, 0x40, 5, 4, lp[0], lp[1], lp[2], lp[3]) // LOCAL_PREF
-	return attrs
+	return []byte{
+		0x40, 1, 1, 0, // ORIGIN IGP
+		0x40, 2, 0, // AS_PATH empty
+		0x40, 3, 4, 192, 0, 2, 1, // NEXT_HOP 192.0.2.1
+		0x40, 5, 4, lp[0], lp[1], lp[2], lp[3], // LOCAL_PREF
+	}
 }
 
 // TestRIBDrainReplayCommand verifies the hidden command declaration, write-lock

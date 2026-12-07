@@ -11,13 +11,15 @@ import (
 // policyCompilationFindings reads the installed policies and group templates from
 // the same settings generation. An unresolved template waits for the first OPEN.
 func (p *Peer) policyCompilationFindings(settings *PeerSettings, importTemplate, exportTemplate filterapi.Policy, rows []diagnostic.Diagnostic) []diagnostic.Diagnostic {
-	for _, attachment := range [...]struct {
+	attachments := [...]struct {
 		direction        string
 		policy, template filterapi.Policy
 	}{
 		{directionImport, settings.ImportPolicy, importTemplate},
 		{directionExport, settings.ExportPolicy, exportTemplate},
-	} {
+	}
+	for i := range attachments {
+		attachment := &attachments[i]
 		policy := attachment.policy
 		if policy.Templated() {
 			continue

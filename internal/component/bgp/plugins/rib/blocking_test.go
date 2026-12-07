@@ -77,6 +77,23 @@ func TestRIBPluginSentEventsSurviveReplay(t *testing.T) {
 	require.Equal(t, "ze-plugin-engine:ready", stage5Req.Method)
 	require.NoError(t, mux.SendOK(ctx, stage5Req.ID))
 
+	firstUpdateRoute := make(chan struct{})
+	releaseReplay := make(chan struct{})
+	replayReady := make(chan struct{})
+	var replayReadyOnce sync.Once
+	var commandsMu sync.Mutex
+	var commands []string
+	handlerDone := make(chan struct{})
+	go serveBlockingTestEngine(t, ctx, mux, firstUpdateRoute, releaseReplay, replayReady, &replayReadyOnce, &commandsMu, &commands, handlerDone)
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-handlerDone:
+		case <-time.After(5 * time.Second):
+			t.Error("engine request handler did not exit after cancellation")
+		}
+	})
+
 	// ── Plugin is now in event loop ──────────────────────────────────────
 
 	// Step 0: Mark the peer as one this plugin has already seen a session for.
@@ -97,83 +114,6 @@ func TestRIBPluginSentEventsSurviveReplay(t *testing.T) {
 	// This is a "type":"sent" event — the rib plugin stores it in ribOut.
 	sentEvent := `{"type":"sent","peer-owner":1,"msg-id":1,"peer":{"address":"10.0.0.1","remote":{"address":"10.0.0.1","as":65001}},"route-meta":{"source-local":true,"selected":true},"origin":"igp","raw":{"pre-policy-rail":"announce","pre-policy-asn4":true},"ipv4/unicast":[{"next-hop":"1.1.1.1","action":"add","nlri":["10.0.0.0/24"]}]}`
 	deliverEventSync(t, ctx, mux, sentEvent)
-
-	firstUpdateRoute := make(chan struct{})
-	releaseReplay := make(chan struct{})
-	var commandsMu sync.Mutex
-	var commands []string
-	handlerDone := make(chan struct{})
-	go func() {
-		defer close(handlerDone)
-		first := true
-		for {
-			var req *rpc.Request
-			select {
-			case r, ok := <-mux.Requests():
-				if !ok {
-					return
-				}
-				req = r
-			case <-ctx.Done():
-				return
-			}
-			switch req.Method {
-			case "ze-plugin-engine:update-route":
-				var input rpc.UpdateRouteInput
-				if err := json.Unmarshal(req.Params, &input); err != nil {
-					t.Errorf("decode update-route: %v", err)
-					return
-				}
-				if input.PeerMarker != "" {
-					if err := mux.SendResult(ctx, req.ID, &rpc.UpdateRouteOutput{}); err != nil {
-						t.Errorf("answer update-route marker: %v", err)
-						return
-					}
-					continue
-				}
-				commandsMu.Lock()
-				commands = append(commands, input.Command)
-				commandsMu.Unlock()
-				if first {
-					first = false
-					close(firstUpdateRoute)
-					select {
-					case <-releaseReplay:
-					case <-ctx.Done():
-						return
-					}
-				}
-				if err := mux.SendResult(ctx, req.ID, &rpc.UpdateRouteOutput{Announced: 1}); err != nil {
-					t.Errorf("answer update-route: %v", err)
-					return
-				}
-			case rpc.MethodDispatchCommand, rpc.MethodDispatchCommandArgs:
-				if err := rpc.WriteDocumentAnswer(mux.AnswerWriter(ctx), req.ID, rpc.AnswerTail{}, nil); err != nil {
-					t.Errorf("answer command: %v", err)
-					return
-				}
-			case rpc.MethodEmitEvent:
-				// The RIB announces its FlowSpec gate and asks for the gate
-				// state at start; no subscriber exists here, as in
-				// internal/test/pluginengine.
-				if err := mux.SendResult(ctx, req.ID, &rpc.EmitEventOutput{}); err != nil {
-					t.Errorf("answer emit-event: %v", err)
-					return
-				}
-			default:
-				t.Errorf("unexpected engine request %q", req.Method)
-				return
-			}
-		}
-	}()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-handlerDone:
-		case <-time.After(5 * time.Second):
-			t.Error("engine request handler did not exit after cancellation")
-		}
-	})
 
 	stateUpEvent := `{"type":"state","peer-owner":1,"destination-session":"1","peer":{"address":"10.0.0.1","remote":{"address":"10.0.0.1","as":65001}},"state":"up","initial-replay":"1"}`
 	probeEvent := `{"type":"sent","peer-owner":1,"msg-id":2,"peer":{"address":"10.0.0.1","remote":{"address":"10.0.0.1","as":65001}},"route-meta":{"source-local":true},"origin":"igp","raw":{"pre-policy-rail":"announce","pre-policy-asn4":true},"ipv4/unicast":[{"next-hop":"2.2.2.2","action":"add","nlri":["10.0.1.0/24"]}]}`
@@ -206,6 +146,14 @@ func TestRIBPluginSentEventsSurviveReplay(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("sent-event delivery timed out")
 	}
+	// Peer-up replay runs asynchronously off the delivery loop (launchPeerUpReplay).
+	// Wait for its session-ready dispatch before resetting the command log so its
+	// replayed update-route cannot spill into the refresh observation below.
+	select {
+	case <-replayReady:
+	case <-ctx.Done():
+		t.Fatal("peer-up replay did not signal session ready")
+	}
 
 	// Start a separate consumer observation after both deliveries finish. Replay
 	// cursor commands are not evidence that either route survived in Adj-RIB-Out.
@@ -230,6 +178,93 @@ func TestRIBPluginSentEventsSurviveReplay(t *testing.T) {
 		{family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")},
 		{family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.1.0/24")},
 	}, routes, "refresh must retain both the replayed route and the later sent event")
+}
+
+func serveBlockingTestEngine(
+	t *testing.T,
+	ctx context.Context,
+	mux *rpc.MuxConn,
+	firstUpdateRoute chan struct{},
+	releaseReplay <-chan struct{},
+	replayReady chan struct{},
+	replayReadyOnce *sync.Once,
+	commandsMu *sync.Mutex,
+	commands *[]string,
+	handlerDone chan struct{},
+) {
+	defer close(handlerDone)
+	first := true
+	for {
+		var req *rpc.Request
+		select {
+		case r, ok := <-mux.Requests():
+			if !ok {
+				return
+			}
+			req = r
+		case <-ctx.Done():
+			return
+		}
+		switch req.Method {
+		case "ze-plugin-engine:update-route":
+			var input rpc.UpdateRouteInput
+			if err := json.Unmarshal(req.Params, &input); err != nil {
+				t.Errorf("decode update-route: %v", err)
+				return
+			}
+			if input.PeerMarker != "" {
+				if err := mux.SendResult(ctx, req.ID, &rpc.UpdateRouteOutput{}); err != nil {
+					t.Errorf("answer update-route marker: %v", err)
+					return
+				}
+				continue
+			}
+			commandsMu.Lock()
+			*commands = append(*commands, input.Command)
+			commandsMu.Unlock()
+			if first {
+				first = false
+				close(firstUpdateRoute)
+				select {
+				case <-releaseReplay:
+				case <-ctx.Done():
+					return
+				}
+			}
+			if err := mux.SendResult(ctx, req.ID, &rpc.UpdateRouteOutput{Announced: 1}); err != nil {
+				t.Errorf("answer update-route: %v", err)
+				return
+			}
+		case rpc.MethodDispatchCommand, rpc.MethodDispatchCommandArgs:
+			var command string
+			if req.Method == rpc.MethodDispatchCommand {
+				var input rpc.DispatchCommandInput
+				if err := json.Unmarshal(req.Params, &input); err != nil {
+					t.Errorf("decode dispatch-command: %v", err)
+					return
+				}
+				command = input.Command
+			}
+			if err := rpc.WriteDocumentAnswer(mux.AnswerWriter(ctx), req.ID, rpc.AnswerTail{}, nil); err != nil {
+				t.Errorf("answer command: %v", err)
+				return
+			}
+			if strings.Contains(command, "plugin session ready") {
+				replayReadyOnce.Do(func() { close(replayReady) })
+			}
+		case rpc.MethodEmitEvent:
+			// The RIB announces its FlowSpec gate and asks for the gate
+			// state at start; no subscriber exists here, as in
+			// internal/test/pluginengine.
+			if err := mux.SendResult(ctx, req.ID, &rpc.EmitEventOutput{}); err != nil {
+				t.Errorf("answer emit-event: %v", err)
+				return
+			}
+		default:
+			t.Errorf("unexpected engine request %q", req.Method)
+			return
+		}
+	}
 }
 
 // deliverEvent sends a deliver-event RPC on engine-to-plugin and waits for the response.

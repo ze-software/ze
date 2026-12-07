@@ -24,9 +24,11 @@ type peerOpenSnapshot struct {
 }
 
 // snapshotOpenSessions captures current, pending and typed inbound owners in
-// one p.mu hold. At most three Session pointers are deduplicated. A constructor
-// hidden behind pendingSocket must check the current store after construction
-// and before takeover; every earlier fresh check belongs to this census.
+// one p.mu hold. At most three Session pointers are deduplicated. A pending
+// candidate whose OPEN proposal has not been published yet is still captured so
+// shutdown sealing and reload census share one publication point;
+// reconcilePluginOffers defers judgment until proposal publication and takeover
+// rechecks (incomingCandidate.resolve, selectNegotiationEpoch).
 func (p *Peer) snapshotOpenSessions() peerOpenSnapshot {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -69,8 +71,19 @@ func (p *Peer) snapshotOpenSessions() peerOpenSnapshot {
 // Session is sealed rather than looking up whichever Session is current now.
 // Current-only epochs use the ordinary configuration-change teardown; typed
 // incoming receipts use Connection Rejected. Both retain their existing owner.
+//
+// A pending incoming candidate whose OPEN proposal has not been published yet
+// (for example, while Accept is inside prepareOpen) is left to its own OPEN
+// lifecycle: incomingCandidate.resolve and selectNegotiationEpoch recheck
+// pluginCapabilitiesKept once both local and remote OPENs exist, so a reload
+// during preparation does not reject an unchanged or unused offer prematurely.
 func (snapshot peerOpenSnapshot) reconcilePluginOffers() {
 	for _, epoch := range snapshot.sessions {
+		if epoch.candidate != nil {
+			if !epoch.session.hasProposal() {
+				continue
+			}
+		}
 		if epoch.session.pluginCapabilitiesKept() {
 			continue
 		}
@@ -82,6 +95,18 @@ func (snapshot peerOpenSnapshot) reconcilePluginOffers() {
 		epoch.session.refuseStalePluginOffer()
 		snapshot.peer.discardStaleInbound(epoch.candidate)
 	}
+}
+
+// hasProposal reports whether prepareOpen has published an immutable local OPEN
+// proposal for this session.
+func (s *Session) hasProposal() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	prepared := s.proposal != nil
+	s.mu.RUnlock()
+	return prepared
 }
 
 // discardStaleInbound consumes only the exact receipt this reload refused.

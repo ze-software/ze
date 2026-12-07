@@ -85,7 +85,7 @@ func (s BestStep) String() string {
 	case BestStepPathID:
 		return "path-id"
 	case BestStepPeerOwner:
-		return "peer-owner"
+		return jsonKeyPeerOwner
 	case BestStepEqual:
 		return "equal"
 	default:

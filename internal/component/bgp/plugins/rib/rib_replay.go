@@ -158,10 +158,12 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 			if peerUp && entry.ConfigStatic {
 				return true
 			}
-			if peerUp && entry.LocalOrigin && !entry.Selected {
-				// Direct local-origin rows are replayed at session up by the
-				// reactor from directOriginTable on every peer (spec design
-				// item 4). Legacy refresh (peerUp == false) keeps them.
+			if peerUp && entry.DirectOrigin {
+				// Reactor-tracked direct local-origin rows are replayed at session up
+				// by the reactor from directOriginTable (spec design item 4).
+				// Untracked local-origin rows (such as operator direct announces) are
+				// NOT in directOriginTable and stay in RIB peer-up replay.
+				// Legacy refresh (peerUp == false) keeps direct rows too.
 				return true
 			}
 			// One source lookup answers both: whether the copy is still current

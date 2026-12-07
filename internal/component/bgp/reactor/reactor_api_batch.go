@@ -191,6 +191,9 @@ type announceTarget struct {
 	// legacyOriginFallback marks a direct-rail target routed around an ordinary
 	// owner solely because that owner lacked OriginIntake support.
 	legacyOriginFallback bool
+	// directOrigin marks a direct-rail write tracked in reactor directOriginTable,
+	// so the reactor replays it on peer-up and bgp-rib skips it during peer-up replay.
+	directOrigin bool
 	// nextHopSelf records whether this target resolved its next hop from
 	// next-hop self intent (explicit NextHopSelf or NextHopDefault selecting self).
 	nextHopSelf bool
@@ -346,7 +349,7 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 // originated ownership or waive initial-replay admission.
 func (target announceTarget) initBatchOwner(ctx context.Context, owner *fwdItem, batch *bgptypes.NLRIBatch) error {
 	_, retirement := plugin.OriginRetirementFromContext(ctx)
-	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, allowASSet: batch.AllowASSet, nextHopSelf: target.nextHopSelf || batch.NextHop.IsSelf(), reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, scopeGeneration: target.scopeGeneration, registryRetirement: retirement, legacyOriginFallback: target.legacyOriginFallback, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, allowASSet: batch.AllowASSet, nextHopSelf: target.nextHopSelf || batch.NextHop.IsSelf(), directOrigin: target.directOrigin, reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, scopeGeneration: target.scopeGeneration, registryRetirement: retirement, legacyOriginFallback: target.legacyOriginFallback, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
 	if batch.SentOwnerMessage != 0 {
 		owner.authority = adjOutExpected
 		owner.expectedMessage = batch.SentOwnerMessage
@@ -694,30 +697,26 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 	if trackDirect {
 		directBuilds = captureDirectOriginBuilds(&batch)
 	}
-	return a.writeDirectAnnounceNLRIBatchWithFallback(ctx, peers, batch, sender, attrs, userASPath, initialSource, initialGeneration, initialState, output, directOwner, directBuilds, legacyFallback)
+	return a.writeDirectAnnounceNLRIBatchWithFallback(ctx, peers, &batch, sender, attrs, userASPath, initialSource, initialGeneration, initialState, output, directOwner, directBuilds, legacyFallback, false)
 }
 
 func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 	ctx context.Context,
 	peers []*Peer,
-	batch bgptypes.NLRIBatch,
+	batch *bgptypes.NLRIBatch,
 	sender plugin.Sender,
 	attrs []attribute.Attribute,
 	userASPath *attribute.ASPath,
-	initialSource *Peer,
-	initialGeneration uint64,
 	initialState PeerState,
 	output *rpc.UpdateRouteOutput,
-	directOwner plugin.SelectedOwner,
-	directBuilds []*originBuildValue,
 ) error {
-	return a.writeDirectAnnounceNLRIBatchWithFallback(ctx, peers, batch, sender, attrs, userASPath, initialSource, initialGeneration, initialState, output, directOwner, directBuilds, nil)
+	return a.writeDirectAnnounceNLRIBatchWithFallback(ctx, peers, batch, sender, attrs, userASPath, nil, 0, initialState, output, plugin.SelectedOwner{}, nil, nil, false)
 }
 
 func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 	ctx context.Context,
 	peers []*Peer,
-	batch bgptypes.NLRIBatch,
+	batch *bgptypes.NLRIBatch,
 	sender plugin.Sender,
 	attrs []attribute.Attribute,
 	userASPath *attribute.ASPath,
@@ -728,6 +727,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 	directOwner plugin.SelectedOwner,
 	directBuilds []*originBuildValue,
 	legacyFallback map[*Peer]struct{},
+	directOrigin bool,
 ) error {
 	var lastErr error
 	// acceptedCount is what went out: one for each peer whose operations were
@@ -783,19 +783,19 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 		// peerBatch is what this peer is sent directly. It is the whole batch
 		// unless the queueing gate opened partway through queueing it, and then
 		// it is the NLRIs the queue refused, which no update group shares.
-		peerBatch := batch
+		peerBatch := *batch
 		peerBuilds := directBuilds
 		partial := false
 		if queued {
 			if !queuedEVPNChecked && batch.Wire == nil &&
 				batch.Family == (family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN}) {
-				if err := validateQueuedEVPNOrigin(&batch, attrs); err != nil {
+				if err := validateQueuedEVPNOrigin(batch, attrs); err != nil {
 					return err
 				}
 				queuedEVPNChecked = true
 			}
 			// Session not established or queue draining: queue to preserve order.
-			refused, queueErr := a.queueAnnounceForPeerWithFallback(ctx, peer, &batch, attrs, userASPath, isIBGP, isLegacyFallback)
+			refused, queueErr := a.queueAnnounceForPeerWithFallback(ctx, peer, batch, attrs, userASPath, isIBGP, isLegacyFallback, directOrigin || hasDirectOriginBuild(directBuilds))
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -822,7 +822,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 				partial = true
 			}
 		}
-		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender, legacyOriginFallback: isLegacyFallback, expectedSkipped: &boundExpectedSkipped}
+		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender, legacyOriginFallback: isLegacyFallback, directOrigin: directOrigin || hasDirectOriginBuild(peerBuilds), expectedSkipped: &boundExpectedSkipped}
 		target.session = peer.currentSession()
 		if err := destinationCurrent(peer, target.session, sender); err != nil {
 			return err
@@ -952,7 +952,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 	// and the send invariant are announceBatchToPeers's, so a group of peers and
 	// a single peer cannot be framed differently.
 	for _, bg := range buildGroups {
-		n, sendErr := a.announceBatchToPeers(ctx, bg.targets, &batch, bg.facts, attrs, userASPath)
+		n, sendErr := a.announceBatchToPeers(ctx, bg.targets, batch, bg.facts, attrs, userASPath)
 		acceptedCount += n
 		if n > 0 {
 			for _, target := range bg.targets {
@@ -1472,10 +1472,10 @@ func (a *reactorAPIAdapter) handBackDisplacedPrefixes(ctx context.Context, peer 
 // because it keeps the queueing gate closed for up to `max-delay`
 // (update_delay.go).
 func (a *reactorAPIAdapter) queueAnnounceForPeer(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch, attrs []attribute.Attribute, userASPath *attribute.ASPath, isIBGP bool) (refused int, err error) {
-	return a.queueAnnounceForPeerWithFallback(ctx, peer, batch, attrs, userASPath, isIBGP, false)
+	return a.queueAnnounceForPeerWithFallback(ctx, peer, batch, attrs, userASPath, isIBGP, false, false)
 }
 
-func (a *reactorAPIAdapter) queueAnnounceForPeerWithFallback(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch, attrs []attribute.Attribute, userASPath *attribute.ASPath, isIBGP, legacyOriginFallback bool) (refused int, err error) {
+func (a *reactorAPIAdapter) queueAnnounceForPeerWithFallback(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch, attrs []attribute.Attribute, userASPath *attribute.ASPath, isIBGP, legacyOriginFallback, directOrigin bool) (refused int, err error) {
 	var nextHop netip.Addr
 	if !batch.NextHop.IsSelf() {
 		nextHop = batch.NextHop.Addr
@@ -1488,7 +1488,7 @@ func (a *reactorAPIAdapter) queueAnnounceForPeerWithFallback(ctx context.Context
 		ribRoute := rib.NewRouteWithASPath(n, nextHop, attrs, asPath)
 		// The accepted ID travels with the queued original, so its queued
 		// withdrawal can retire it (Peer.retireQueuedAcceptedLocked).
-		if err := peer.queueAnnounce(ribRoute, batch.NextHop.Policy, batch.Replay, batch.OriginAdmissionID, batch.AllowASSet, legacyOriginFallback); err != nil {
+		if err := peer.queueAnnounce(ribRoute, batch.NextHop.Policy, batch.Replay, batch.OriginAdmissionID, batch.AllowASSet, legacyOriginFallback, directOrigin); err != nil {
 			return i, err
 		}
 	}

@@ -136,7 +136,7 @@ func parseOwnerExcludedResend(args []string) (*ownerExcludedResend, error) {
 	}
 	request := &ownerExcludedResend{owner: owner}
 	if len(args) == 4 {
-		if args[2] != "family" {
+		if args[2] != kwBoundFamily {
 			return refuse()
 		}
 		fam, known := family.LookupFamily(args[3])

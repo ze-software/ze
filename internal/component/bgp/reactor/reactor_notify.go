@@ -866,6 +866,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 				msg.ConfigStatic = origin.ConfigStatic
 				msg.NextHopSelf = origin.NextHopSelf
 				msg.Selected = origin.Selected
+				msg.DirectOrigin = origin.DirectOrigin
 				msg.SentPathSources = origin.Paths
 				msg.ReplayTransition = origin.ReplayTransition
 				msg.ReplayPriorReceipt = origin.ReplayPriorReceipt

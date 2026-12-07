@@ -64,6 +64,7 @@ func BenchmarkReactorForwardRSMixedRetry(b *testing.B) {
 			for _, peer := range h.dests {
 				peer.settings.RSClient = true
 				peer.settings.PeerAS = 65002
+				peer.resolvedPeerAS.Store(65002)
 				peer.settings.ExportPolicy = accept
 				peer.negotiated.Load().families[family.IPv6Unicast] = true
 				peer.refreshForwardFacts()
@@ -137,6 +138,7 @@ func TestReactorForwardRSRetrySelection(t *testing.T) {
 	h.update.receivedGeneration = source.forwardGeneration.Load()
 	h.update.SourcePolicyEpoch = source.sourcePolicyEpoch.Load()
 	source.settings.PeerAS = source.settings.LocalAS
+	source.resolvedPeerAS.Store(source.settings.PeerAS)
 	source.settings.RouteReflectorClient = true
 	source.remoteRouterID.Store(0x0a000001)
 	source.refreshForwardFacts()

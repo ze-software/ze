@@ -31,9 +31,10 @@ func addPathKey(pathID uint32) []byte {
 	return []byte{byte(pathID >> 24), byte(pathID >> 16), byte(pathID >> 8), byte(pathID), 8, 10}
 }
 
-// newAddPathPeer registers an iBGP peer whose IPv4 unicast family is stored
-// with ADD-PATH.
-func newAddPathPeer(r *RIBManager, owner uint64, peer netip.Addr) *storage.PeerRIB {
+// newAddPathPeer registers an iBGP peer (owner 1) whose IPv4 unicast family is
+// stored with ADD-PATH.
+func newAddPathPeer(r *RIBManager, peer netip.Addr) *storage.PeerRIB {
+	const owner uint64 = 1
 	r.peerMeta[owner] = &peerMetadata{Address: peer, PeerASN: 65000, LocalASN: 65000}
 	rib := storage.NewPeerRIB(peer.String())
 	rib.SetAddPath(famV4, true)
@@ -53,7 +54,7 @@ func TestAddPathUnicastOneElectionPerPrefix(t *testing.T) {
 	r := newTestRIBManagerWithBus(newTestEventBus())
 	electionFixtureLocRIB(t, r, netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("10.0.0.2"))
 	peer := netip.MustParseAddr("192.0.2.31")
-	rib := newAddPathPeer(r, 1, peer)
+	rib := newAddPathPeer(r, peer)
 
 	rib.Insert(famV4, unicastAttrs([4]byte{10, 0, 0, 1}, 10, 100), addPathKey(7))
 	first, ok := r.checkBestPathChange(famV4, addPathKey(7), true, nil)
@@ -86,7 +87,7 @@ func TestAddPathMixedModeKeyNeverReadsAsAnotherPrefix(t *testing.T) {
 	electionFixtureLocRIB(t, r, netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("10.0.0.9"))
 	addPathPeer := netip.MustParseAddr("192.0.2.31")
 	plainPeer := netip.MustParseAddr("192.0.2.1")
-	newAddPathPeer(r, 1, addPathPeer).Insert(famV4, unicastAttrs([4]byte{10, 0, 0, 1}, 10, 100), addPathKey(7))
+	newAddPathPeer(r, addPathPeer).Insert(famV4, unicastAttrs([4]byte{10, 0, 0, 1}, 10, 100), addPathKey(7))
 	r.peerMeta[2] = &peerMetadata{Address: plainPeer, PeerASN: 65000, LocalASN: 65000}
 	r.bgpPeers[2] = storage.NewPeerRIB(plainPeer.String())
 	r.bgpPeers[2].Insert(famV4, unicastAttrs([4]byte{10, 0, 0, 9}, 0, 500), []byte{0})
@@ -111,7 +112,7 @@ func TestAddPathMixedModeKeyNeverReadsAsAnotherPrefix(t *testing.T) {
 func TestAddPathLocRIBHoldsOneBGPPath(t *testing.T) {
 	r := newTestRIBManagerWithBus(newTestEventBus())
 	electionFixtureLocRIB(t, r, netip.MustParseAddr("10.0.0.7"), netip.MustParseAddr("10.0.0.9"))
-	rib := newAddPathPeer(r, 1, netip.MustParseAddr("192.0.2.31"))
+	rib := newAddPathPeer(r, netip.MustParseAddr("192.0.2.31"))
 	pfx := netip.MustParsePrefix("10.0.0.0/8")
 
 	rib.Insert(famV4, unicastAttrs([4]byte{10, 0, 0, 9}, 10, 100), addPathKey(9))
@@ -143,7 +144,7 @@ func TestAddPathLocRIBHoldsOneBGPPath(t *testing.T) {
 func TestAddPathWithdrawalKeepsOrPromotes(t *testing.T) {
 	r := newTestRIBManagerWithBus(newTestEventBus())
 	electionFixtureLocRIB(t, r, netip.MustParseAddr("10.0.0.7"), netip.MustParseAddr("10.0.0.9"))
-	rib := newAddPathPeer(r, 1, netip.MustParseAddr("192.0.2.31"))
+	rib := newAddPathPeer(r, netip.MustParseAddr("192.0.2.31"))
 	rib.Insert(famV4, unicastAttrs([4]byte{10, 0, 0, 7}, 10, 100), addPathKey(7))
 	r.checkBestPathChange(famV4, addPathKey(7), true, nil)
 	rib.Insert(famV4, unicastAttrs([4]byte{10, 0, 0, 9}, 20, 100), addPathKey(9))

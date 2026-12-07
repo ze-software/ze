@@ -32,17 +32,20 @@ func TestAppendAttributeTextUnwrapsPartialCommunities(t *testing.T) {
 	// - EXTENDED_COMMUNITY (optional transitive Partial=1, flags 0xE0, code 16, len 8, 0x0002FDE900000064)
 	// - LARGE_COMMUNITY (optional transitive Partial=1, flags 0xE0, code 32, len 12, 65001:200:300)
 	var wire []byte
-	// ORIGIN = IGP
-	wire = append(wire, 0x40, byte(attribute.AttrOrigin), 1, 0)
-	// COMMUNITY = 65001:100 with Partial=1 (0xE0)
-	wire = append(wire, byte(attribute.FlagOptional|attribute.FlagTransitive|attribute.FlagPartial), byte(attribute.AttrCommunity), 4)
+	// ORIGIN = IGP, followed by COMMUNITY = 65001:100 header with Partial=1 (0xE0).
+	wire = append(wire,
+		0x40, byte(attribute.AttrOrigin), 1, 0,
+		byte(attribute.FlagOptional|attribute.FlagTransitive|attribute.FlagPartial), byte(attribute.AttrCommunity), 4,
+	)
 	wire = binary.BigEndian.AppendUint16(wire, 65001)
 	wire = binary.BigEndian.AppendUint16(wire, 100)
-	// EXTENDED_COMMUNITY = 0002fde900000064 with Partial=1 (0xE0)
-	wire = append(wire, byte(attribute.FlagOptional|attribute.FlagTransitive|attribute.FlagPartial), byte(attribute.AttrExtCommunity), 8,
-		0x00, 0x02, 0xfd, 0xe9, 0x00, 0x00, 0x00, 0x64)
-	// LARGE_COMMUNITY = 65001:200:300 with Partial=1 (0xE0)
-	wire = append(wire, byte(attribute.FlagOptional|attribute.FlagTransitive|attribute.FlagPartial), byte(attribute.AttrLargeCommunity), 12)
+	// EXTENDED_COMMUNITY = 0002fde900000064 with Partial=1 (0xE0), followed by
+	// LARGE_COMMUNITY = 65001:200:300 header with Partial=1 (0xE0).
+	wire = append(wire,
+		byte(attribute.FlagOptional|attribute.FlagTransitive|attribute.FlagPartial), byte(attribute.AttrExtCommunity), 8,
+		0x00, 0x02, 0xfd, 0xe9, 0x00, 0x00, 0x00, 0x64,
+		byte(attribute.FlagOptional|attribute.FlagTransitive|attribute.FlagPartial), byte(attribute.AttrLargeCommunity), 12,
+	)
 	wire = binary.BigEndian.AppendUint32(wire, 65001)
 	wire = binary.BigEndian.AppendUint32(wire, 200)
 	wire = binary.BigEndian.AppendUint32(wire, 300)

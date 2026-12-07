@@ -988,7 +988,7 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 
 	// refused names the routes the engine did not take, so an operator never
 	// reads a resend the engine rejected as delivered.
-	return map[string]any{"resent": resent, "refused": refused, "peers": len(peersToResend) + ordinaryPeers}
+	return map[string]any{"resent": resent, "refused": refused, jsonKeyPeers: len(peersToResend) + ordinaryPeers}
 }
 
 // resendFamiliesBracketed resends a peer's Adj-RIB-Out one family at a time,
@@ -1199,7 +1199,7 @@ func (r *RIBManager) statusWithPrefixCounts(famFilter string, distinct bool) map
 
 	result := map[string]any{
 		"running":               true,
-		"peers":                 len(r.peerUp),
+		jsonKeyPeers:            len(r.peerUp),
 		"routes-in":             routesIn,
 		"routes-out":            routesOut,
 		"stale-routes":          staleRoutes,

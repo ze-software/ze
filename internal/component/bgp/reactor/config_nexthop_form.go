@@ -39,6 +39,9 @@ func ValidatePeerGlobalNextHop(peer, leaf string, addr netip.Addr) error {
 	return nil
 }
 
+// configKeyLocal names the connection > local container in BGP peer config.
+const configKeyLocal = "local"
+
 // applyLocalAddress parses `connection > local > ip`, which is required and takes
 // either an address or "auto".
 //
@@ -50,7 +53,7 @@ func ValidatePeerGlobalNextHop(peer, leaf string, addr netip.Addr) error {
 func applyLocalAddress(ps *PeerSettings, name string, connMap map[string]any) error {
 	var localAddrStr string
 	if connMap != nil {
-		if connLocalMap, ok := mapMap(connMap, "local"); ok {
+		if connLocalMap, ok := mapMap(connMap, configKeyLocal); ok {
 			localAddrStr, _ = mapString(connLocalMap, "ip")
 		}
 	}
@@ -58,7 +61,7 @@ func applyLocalAddress(ps *PeerSettings, name string, connMap map[string]any) er
 		return &infra.BGPPeerRefusal{
 			Peer:    name,
 			Reason:  errors.New(`local ip is required (use IP address or "auto")`),
-			Setting: []string{"connection", "local", "ip"},
+			Setting: []string{"connection", configKeyLocal, "ip"},
 		}
 	}
 	if localAddrStr == valAuto {

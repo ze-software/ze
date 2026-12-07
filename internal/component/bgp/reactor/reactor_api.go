@@ -1405,7 +1405,7 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 
 	// Plugin declarations were atomically published before BGP reconciliation.
 	// Check every retained connection, including pending and inbound handoffs.
-	// Constructors still hidden in pendingSocket must check before takeover.
+	// Constructors whose OPEN proposal is still in flight are rechecked at takeover.
 	for key, snapshot := range openSnapshots {
 		if _, configured := newPeerSettings[key]; configured {
 			snapshot.reconcilePluginOffers()

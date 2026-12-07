@@ -101,7 +101,7 @@ func init() {
 		RFCs:                    []string{"4271"},
 		Features:                "yang",
 		ConfigRoots:             []string{configRootBGP},
-		ConfigReads:             []string{"rib", "policy"},
+		ConfigReads:             []string{configRootRIB, "policy"},
 		InProcessConfigVerifier: verifyRIBConfig,
 		YANG:                    ribyang.ZeRib,
 		RunEngine:               runRIBPlugin,

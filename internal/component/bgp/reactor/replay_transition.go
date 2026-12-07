@@ -20,7 +20,6 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -34,6 +33,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -633,6 +633,9 @@ func (slot *replaySlotState) toReplayResult(peer *Peer, session *Session, status
 	return res
 }
 
+// replayCallerLocal identifies an operator/local replay caller with no process sender.
+const replayCallerLocal = "local"
+
 func replayCallerIdentity(ctx context.Context, sender plugin.Sender) (string, plugin.SelectedOwner) {
 	owner, err := plugin.OriginProducerFromContext(ctx)
 	if err == nil && owner.Done() != nil {
@@ -644,7 +647,7 @@ func replayCallerIdentity(ctx context.Context, sender plugin.Sender) (string, pl
 	if name, ok := sender.Process(); ok && name != "" {
 		return "sender:" + name, plugin.SelectedOwner{}
 	}
-	return "local", plugin.SelectedOwner{}
+	return replayCallerLocal, plugin.SelectedOwner{}
 }
 
 func computeReplayDigest(
@@ -1703,6 +1706,14 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 	if ownerErr != nil {
 		return ownerErr
 	}
+	deadline, hasDeadline := ctx.Deadline()
+	if !hasDeadline {
+		clk := a.r.clock
+		if clk == nil {
+			clk = clock.RealClock{}
+		}
+		deadline = clk.Now().Add(rpc.CancellableRequestTimeout)
+	}
 	offerInput := rpc.CurrentExportOfferInput{
 		Destination:        peer.addrString,
 		DestinationOwner:   peer.sourceOwner,
@@ -1713,10 +1724,7 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 		KeyNLRI:            bytes.Clone(keyNLRI),
 		StaleLevel:         ctrl.StaleLevel,
 		ExcludedOwner:      ctrl.ExcludedOwner,
-		DeadlineMS:         time.Now().Add(rpc.CancellableRequestTimeout).UnixMilli(),
-	}
-	if deadline, hasDeadline := ctx.Deadline(); hasDeadline {
-		offerInput.DeadlineMS = deadline.UnixMilli()
+		DeadlineMS:         deadline.UnixMilli(),
 	}
 	var (
 		offerOut *rpc.CurrentExportOfferOutput

@@ -359,7 +359,7 @@ func (a *reactorAPIAdapter) offerOriginToPeer(ctx context.Context, producer orig
 	if joined {
 		return offer.wait(ctx)
 	}
-	stopDetach := context.AfterFunc(ctx, offer.detach)
+	stopDetach := context.AfterFunc(ctx, offer.detachInitiator)
 	var (
 		output   *rpc.UpdateRouteOutput
 		offerErr error
@@ -372,12 +372,14 @@ func (a *reactorAPIAdapter) offerOriginToPeer(ctx context.Context, producer orig
 			store.clearInFlightOffer(receipt, offer)
 		}
 	}()
-	output, offerErr = a.offerIssuedOrigin(offer.ctx, receipt, peer, owner, false)
+	output, offerErr = a.offerIssuedOriginWithOffer(offer.ctx, receipt, peer, owner, false, ctx, offer)
 	settled = true
 	offer.finish(output, offerErr)
 	store.clearInFlightOffer(receipt, offer)
-	if offerErr == nil && ctx.Err() != nil {
-		return nil, ctx.Err()
+	if offerErr == nil {
+		if offer.wasInitiatorDetached() {
+			return nil, ctx.Err()
+		}
 	}
 	return cloneUpdateRouteOutput(output), offerErr
 }
@@ -385,6 +387,10 @@ func (a *reactorAPIAdapter) offerOriginToPeer(ctx context.Context, producer orig
 // offerIssuedOrigin MUST enroll before reaching any provider mutation and MUST
 // release only after postvalidation and any bounded compensation have joined.
 func (a *reactorAPIAdapter) offerIssuedOrigin(ctx context.Context, receipt uint64, peer *Peer, owner plugin.SelectedOwner, keep bool) (*rpc.UpdateRouteOutput, error) {
+	return a.offerIssuedOriginWithOffer(ctx, receipt, peer, owner, keep, nil, nil)
+}
+
+func (a *reactorAPIAdapter) offerIssuedOriginWithOffer(ctx context.Context, receipt uint64, peer *Peer, owner plugin.SelectedOwner, keep bool, callerCtx context.Context, offer *inFlightOriginOffer) (*rpc.UpdateRouteOutput, error) {
 	store := a.r.originReceipts
 	store.mu.Lock()
 	record := store.receipts[receipt]
@@ -411,6 +417,16 @@ func (a *reactorAPIAdapter) offerIssuedOrigin(ctx context.Context, receipt uint6
 	defer cancel()
 	output, err := a.r.api.OriginIntake(work, owner, input)
 	if err == nil {
+		// Synchronize initiator cancellation before reading work.Err: AfterFunc
+		// runs detachInitiator in a separate goroutine, which can lag behind a
+		// fast provider return after the caller cancels ctx.
+		if offer != nil {
+			if callerCtx != nil {
+				if callerCtx.Err() != nil {
+					offer.detachInitiator()
+				}
+			}
+		}
 		err = work.Err()
 	}
 	if err == nil {
@@ -418,6 +434,16 @@ func (a *reactorAPIAdapter) offerIssuedOrigin(ctx context.Context, receipt uint6
 	}
 	if err == nil {
 		err = rpc.ValidateOriginIntakeOutput(input, output)
+	}
+	if err == nil {
+		if offer != nil {
+			if !offer.commit(callerCtx, output) {
+				err = offer.ctx.Err()
+				if err == nil {
+					err = context.Canceled
+				}
+			}
+		}
 	}
 	if err == nil {
 		return output, nil

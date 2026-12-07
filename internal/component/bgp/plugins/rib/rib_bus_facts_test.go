@@ -44,11 +44,12 @@ func TestSentHistoryReplayLeavesDirectRowsToReactor(t *testing.T) {
 	})
 	r.bgpPeers[2] = srcRIB
 
-	// Seed peer 1's Adj-RIB-Out with four distinct row classes:
-	//   198.51.100.0/24: direct LocalOrigin (Selected=false, ConfigStatic=false) -> skipped on peer-up, kept on refresh
+	// Seed peer 1's Adj-RIB-Out with five distinct row classes:
+	//   198.51.100.0/24: reactor-tracked direct LocalOrigin (DirectOrigin=true) -> skipped on peer-up, kept on refresh
 	//   198.51.101.0/24: ConfigStatic (LocalOrigin=true, ConfigStatic=true) -> skipped on peer-up, kept on refresh
 	//   198.51.102.0/24: forwarded from peer 2 -> kept on peer-up and refresh
 	//   198.51.103.0/24: selected LocalOrigin (Selected=true) -> kept on peer-up and refresh
+	//   198.51.104.0/24: untracked direct LocalOrigin (e.g. operator direct, DirectOrigin=false) -> kept on peer-up and refresh
 	r.peerMeta[1] = &peerMetadata{Address: destAddr}
 	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
@@ -56,12 +57,14 @@ func TestSentHistoryReplayLeavesDirectRowsToReactor(t *testing.T) {
 			"198.51.101.0/24": {MsgID: 11, Family: family.IPv4Unicast, Prefix: "198.51.101.0/24", NextHop: "192.0.2.1"},
 			"198.51.102.0/24": {MsgID: 12, Family: family.IPv4Unicast, Prefix: "198.51.102.0/24", NextHop: "192.0.2.20", SourcePeer: srcAddr.String()},
 			"198.51.103.0/24": {MsgID: 13, Family: family.IPv4Unicast, Prefix: "198.51.103.0/24", NextHop: "192.0.2.1"},
+			"198.51.104.0/24": {MsgID: 14, Family: family.IPv4Unicast, Prefix: "198.51.104.0/24", NextHop: "192.0.2.1"},
 		},
 	})
 	r.ribOut.UpdateFamily(1, family.IPv4Unicast, func(key ribOutKey, entry *ribOutEntry) (bool, bool) {
 		switch key.Prefix.String() {
 		case "198.51.100.0/24":
 			entry.LocalOrigin = true
+			entry.DirectOrigin = true
 		case "198.51.101.0/24":
 			entry.LocalOrigin = true
 			entry.ConfigStatic = true
@@ -71,6 +74,8 @@ func TestSentHistoryReplayLeavesDirectRowsToReactor(t *testing.T) {
 		case "198.51.103.0/24":
 			entry.LocalOrigin = true
 			entry.Selected = true
+		case "198.51.104.0/24":
+			entry.LocalOrigin = true
 		}
 		return true, false
 	})
@@ -87,14 +92,16 @@ func TestSentHistoryReplayLeavesDirectRowsToReactor(t *testing.T) {
 		return out
 	}
 	peerUpPrefixes := collectPrefixes(peerUpGroups)
-	assert.NotContains(t, peerUpPrefixes, "198.51.100.0/24", "direct non-selected LocalOrigin row must be left to reactor at session up")
+	assert.NotContains(t, peerUpPrefixes, "198.51.100.0/24", "reactor-tracked direct row must be left to reactor at session up")
 	assert.NotContains(t, peerUpPrefixes, "198.51.101.0/24", "config-static row must be left to reactor at session up")
 	assert.Contains(t, peerUpPrefixes, "198.51.102.0/24", "forwarded row must remain in peer-up replay")
 	assert.Contains(t, peerUpPrefixes, "198.51.103.0/24", "selected row must remain in peer-up replay")
+	assert.Contains(t, peerUpPrefixes, "198.51.104.0/24", "untracked operator direct row must remain in peer-up replay")
 
 	refreshPrefixes := collectPrefixes(refreshGroups)
 	assert.Contains(t, refreshPrefixes, "198.51.100.0/24", "legacy refresh (A-1) must keep direct rows")
 	assert.Contains(t, refreshPrefixes, "198.51.102.0/24")
+	assert.Contains(t, refreshPrefixes, "198.51.104.0/24")
 
 	// Now exercise a peer with `rib-from-disable`: UP sends zero routes,
 	// ROUTE-REFRESH (structured & JSON) sends nothing, and outboundResend skips it.

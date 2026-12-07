@@ -24,16 +24,11 @@ import (
 )
 
 // makeTestOwedKey constructs an adjOutKey for raw wire NLRI bytes in fam.
-func makeTestOwedKey(t *testing.T, fam family.Family, raw []byte, addPath bool) adjOutKey {
+func makeTestOwedKey(t *testing.T, fam family.Family, raw []byte) adjOutKey {
 	t.Helper()
 	var scratch [nlrisplit.PrefixKeyScratchSize]byte
-	key := adjOutKey{addPath: addPath}
-	body := raw
-	if addPath {
-		require.GreaterOrEqual(t, len(raw), 4)
-		body = raw[4:]
-	}
-	err := fwdPathKeyFor(&key.path, fam, 0, body, false, scratch[:])
+	var key adjOutKey
+	err := fwdPathKeyFor(&key.path, fam, 0, raw, false, scratch[:])
 	require.NoError(t, err)
 	return key
 }
@@ -49,9 +44,9 @@ func TestAdjOutOwedLazyDoneChannel(t *testing.T) {
 	session := NewSession(NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65000, 65001, 0x01020301))
 	table := &adjRIBOut{session: session}
 
-	k1 := makeTestOwedKey(t, family.IPv4Unicast, ipv4Slash24Wire(1), false)
-	k2 := makeTestOwedKey(t, family.IPv4Unicast, ipv4Slash24Wire(2), false)
-	k3 := makeTestOwedKey(t, family.IPv4Unicast, ipv4Slash24Wire(3), false)
+	k1 := makeTestOwedKey(t, family.IPv4Unicast, ipv4Slash24Wire(1))
+	k2 := makeTestOwedKey(t, family.IPv4Unicast, ipv4Slash24Wire(2))
+	k3 := makeTestOwedKey(t, family.IPv4Unicast, ipv4Slash24Wire(3))
 
 	table.mu.Lock()
 	r1 := table.owe(k1, session, family.IPv4Unicast, ipv4Slash24Wire(1))
@@ -241,7 +236,7 @@ func TestAdjOutOwedSlabReclaimAndAllocs(t *testing.T) {
 	raws := make([][]byte, bulkKeys)
 	for i := range bulkKeys {
 		raws[i] = ipv4Slash24Wire(i)
-		keys[i] = makeTestOwedKey(t, family.IPv4Unicast, raws[i], false)
+		keys[i] = makeTestOwedKey(t, family.IPv4Unicast, raws[i])
 	}
 
 	// Before this fix, 2,000 owes performed >= 6,000 allocations (2,000 structs
@@ -354,21 +349,21 @@ func TestRecoverySnapshotChunkMultiFamilyAndPartialClear(t *testing.T) {
 	table.mu.Lock()
 	for i := range v4Count {
 		raw := ipv4Slash24Wire(i)
-		key := makeTestOwedKey(t, family.IPv4Unicast, raw, false)
+		key := makeTestOwedKey(t, family.IPv4Unicast, raw)
 		rec := table.owe(key, session, family.IPv4Unicast, raw)
 		rec.announced = true
 		rec.movers = append(rec.movers, adjOutPath{received: uint32(i)})
 	}
 	for i := range v6Count {
 		raw := ipv6Slash48Wire(i)
-		key := makeTestOwedKey(t, family.IPv6Unicast, raw, false)
+		key := makeTestOwedKey(t, family.IPv6Unicast, raw)
 		rec := table.owe(key, session, family.IPv6Unicast, raw)
 		rec.announced = true
 		rec.movers = append(rec.movers, adjOutPath{received: uint32(i)})
 	}
 	// Inject a foreign-session record to verify snapshotChunk skips it.
 	foreignRaw := ipv4Slash24Wire(9999)
-	foreignKey := makeTestOwedKey(t, family.IPv4Unicast, foreignRaw, false)
+	foreignKey := makeTestOwedKey(t, family.IPv4Unicast, foreignRaw)
 	table.owe(foreignKey, otherSession, family.IPv4Unicast, foreignRaw)
 	table.mu.Unlock()
 
@@ -440,7 +435,7 @@ func TestRecoverySnapshotChunkMultiFamilyAndPartialClear(t *testing.T) {
 
 	// When tearingDown is set, snapshotChunk returns empty without touching owed.
 	raw := ipv4Slash24Wire(42)
-	key := makeTestOwedKey(t, family.IPv4Unicast, raw, false)
+	key := makeTestOwedKey(t, family.IPv4Unicast, raw)
 	table.mu.Lock()
 	table.owe(key, session, family.IPv4Unicast, raw)
 	table.mu.Unlock()
@@ -565,8 +560,8 @@ func TestRecoveryWorkerStuckKeysAndEarlyCancelRaceFree(t *testing.T) {
 
 		session := destination.currentSession()
 		table := &destination.adjOut
-		k0 := makeTestOwedKey(t, family.IPv4Unicast, p0, false)
-		k1 := makeTestOwedKey(t, family.IPv4Unicast, p1, false)
+		k0 := makeTestOwedKey(t, family.IPv4Unicast, p0)
+		k1 := makeTestOwedKey(t, family.IPv4Unicast, p1)
 		table.mu.Lock()
 		r0 := table.owe(k0, session, family.IPv4Unicast, p0)
 		r1 := table.owe(k1, session, family.IPv4Unicast, p1)
@@ -650,7 +645,7 @@ func TestRecoveryChunkStagingAndMergeAllocs(t *testing.T) {
 	table.mu.Lock()
 	for i := range totalKeys {
 		raw := ipv4Slash24Wire(i)
-		key := makeTestOwedKey(t, family.IPv4Unicast, raw, false)
+		key := makeTestOwedKey(t, family.IPv4Unicast, raw)
 		table.owe(key, session, family.IPv4Unicast, raw)
 	}
 	table.mu.Unlock()

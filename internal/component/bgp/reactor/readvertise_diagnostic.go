@@ -40,7 +40,7 @@ func registerReadvertiseDiagnostic() {
 		Phase:        diagnostic.DoctorPhaseRuntime,
 		Order:        737,
 		Component:    reportSourceBGP,
-		Dependencies: []string{"bgp-reactor"},
+		Dependencies: []string{doctorDepBGPReactor},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{CodeDoctorBGPNextHopReadvertise},
 		Check: func(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {

@@ -30,9 +30,9 @@ const (
 	transportOnly        = "10.2.0.0/24"
 )
 
-// transportStateUp is the JSON state event that brings peer's session up.
-func transportStateUp(peer string, as uint32, peerOwner, session uint64) string {
-	return fmt.Sprintf(`{"type":"state","peer-owner":%d,"destination-session":"%d","peer":{"address":%q,"remote":{"address":%q,"as":%d}},"state":"up"}`, peerOwner, session, peer, peer, as)
+// transportStateUp is the JSON state event that brings peer's session 1 up.
+func transportStateUp(peer string, as uint32, peerOwner uint64) string {
+	return fmt.Sprintf(`{"type":"state","peer-owner":%d,"destination-session":"1","peer":{"address":%q,"remote":{"address":%q,"as":%d}},"state":"up"}`, peerOwner, peer, peer, as)
 }
 
 // transportReceived is the format=full JSON event of one received UPDATE
@@ -69,9 +69,9 @@ func startRIBOverTransport(t *testing.T, ctx context.Context, transport pluginen
 	sourceReceipt := engine.IssueSource(transportSource, 1)
 	alternativeReceipt := engine.IssueSource(transportAlternative, 2)
 	for _, event := range []string{
-		transportStateUp(transportSource, 65001, 1, 1),
-		transportStateUp(transportAlternative, 65002, 2, 1),
-		transportStateUp(transportDestination, 65003, 4, 1),
+		transportStateUp(transportSource, 65001, 1),
+		transportStateUp(transportAlternative, 65002, 2),
+		transportStateUp(transportDestination, 65003, 4),
 		transportReceived(transportSource, 100, 1, sourceReceipt, transportShared, "180a0100"),
 		transportReceived(transportSource, 101, 1, sourceReceipt, transportOnly, "180a0200"),
 		transportReceived(transportAlternative, 102, 2, alternativeReceipt, transportShared, "180a0100"),

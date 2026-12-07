@@ -63,38 +63,40 @@ func parseBoundReplay(args []string) (boundReplayRequest, error) {
 	return boundReplayRequest{owner: owner, session: session, family: fam}, nil
 }
 
+const boundReplayResultSkipped = "skipped"
+
 func (r *RIBManager) replayBound(request boundReplayRequest) boundReplayResult {
 	r.peerMu.RLock()
 	meta := r.peerMeta[request.owner]
 	if meta == nil {
 		r.peerMu.RUnlock()
-		return boundReplayResult{Result: "skipped", Reason: "The RIB has no live capture of this peer."}
+		return boundReplayResult{Result: boundReplayResultSkipped, Reason: "The RIB has no live capture of this peer."}
 	}
 	if !r.peerUp[request.owner] {
 		r.peerMu.RUnlock()
-		return boundReplayResult{Result: "skipped", Reason: "The RIB has no live capture of this peer."}
+		return boundReplayResult{Result: boundReplayResultSkipped, Reason: "The RIB has no live capture of this peer."}
 	}
 	target, captured := r.replayDestinationLocked(request.owner, meta.Address)
 	if !captured {
 		r.peerMu.RUnlock()
-		return boundReplayResult{Result: "skipped", Reason: "The captured destination session no longer owns this replay."}
+		return boundReplayResult{Result: boundReplayResultSkipped, Reason: "The captured destination session no longer owns this replay."}
 	}
 	if target.session != request.session {
 		r.peerMu.RUnlock()
-		return boundReplayResult{Result: "skipped", Reason: "The captured destination session no longer owns this replay."}
+		return boundReplayResult{Result: boundReplayResultSkipped, Reason: "The captured destination session no longer owns this replay."}
 	}
 	if meta.refreshOrdinary {
 		queued := r.boundOrdinaryTargetLocked(target, request.family)
 		r.peerMu.RUnlock()
 		if r.selectedDispatch.requestLocalRefresh([]localOrdinaryRefreshTarget{queued}, request.family) == 0 {
-			return boundReplayResult{Result: "skipped", Reason: "The worker queued no refresh for this session and family."}
+			return boundReplayResult{Result: boundReplayResultSkipped, Reason: "The worker queued no refresh for this session and family."}
 		}
 		return boundReplayResult{Result: "queued", Reason: "The RIB queued a refresh on the captured session."}
 	}
 	groups := r.collectGroupedRibOutRoutesForFamily(request.owner, request.family)
 	r.peerMu.RUnlock()
 	if len(groups) == 0 {
-		return boundReplayResult{Result: "skipped", Reason: "The captured session has no advertised paths for this family."}
+		return boundReplayResult{Result: boundReplayResultSkipped, Reason: "The captured session has no advertised paths for this family."}
 	}
 	resent, refused := r.resendFamiliesBracketed(target, groups)
 	if refused != 0 {
@@ -102,7 +104,7 @@ func (r *RIBManager) replayBound(request boundReplayRequest) boundReplayResult {
 		return boundReplayResult{Result: "failed", Reason: reason.Str("Replayed ").Int(int64(resent)).Str(" paths; ").Int(int64(refused)).Str(" were refused.").String()}
 	}
 	if resent == 0 {
-		return boundReplayResult{Result: "skipped", Reason: "The captured session replay produced no paths."}
+		return boundReplayResult{Result: boundReplayResultSkipped, Reason: "The captured session replay produced no paths."}
 	}
 	return boundReplayResult{Result: "replayed"}
 }

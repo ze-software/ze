@@ -475,8 +475,8 @@ func (d *selectedDispatch) originBarrier(ctx context.Context, scope originScope,
 				continue
 			}
 			waiting := false
-			for _, item := range destination.inFlight {
-				if item.key == key {
+			for i := range destination.inFlight {
+				if destination.inFlight[i].key == key {
 					waiting = true
 					break
 				}
@@ -583,8 +583,8 @@ func (d *selectedDispatch) cancelOriginWritesLocked(scope originScope, receipt u
 		if destination.peer != scope.peer {
 			continue
 		}
-		for _, item := range destination.inFlight {
-			if item.route.OriginReceipt != receipt {
+		for i := range destination.inFlight {
+			if destination.inFlight[i].route.OriginReceipt != receipt {
 				continue
 			}
 			if destination.batchDone == nil {

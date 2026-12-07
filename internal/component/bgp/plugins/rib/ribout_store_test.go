@@ -28,8 +28,8 @@ func typeContainsPointer(t reflect.Type) bool {
 	case reflect.Array:
 		return typeContainsPointer(t.Elem())
 	case reflect.Struct:
-		for i := range t.NumField() {
-			if typeContainsPointer(t.Field(i).Type) {
+		for field := range t.Fields() {
+			if typeContainsPointer(field.Type) {
 				return true
 			}
 		}
@@ -84,6 +84,7 @@ func TestRibOutStoreRoundTrip(t *testing.T) {
 		ConfigStatic:       true,
 		NextHopSelf:        true,
 		Selected:           true,
+		DirectOrigin:       true,
 		AddPath:            true,
 		NextHop:            "192.0.2.1",
 		SourcePeer:         "192.0.2.10",

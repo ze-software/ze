@@ -43,7 +43,7 @@ func budgetExpire(t *testing.T, p *budgetPeer) {
 	}
 
 	select {
-	case <-p.runResult:
+	case <-p.runResult: //nolint:errcheck // Waiting for Session.Run exit; close cause is checked by the test.
 	case <-time.After(runExitDeadline):
 		t.Fatal("precondition: Run did not return after the write passed its budget")
 	}
@@ -167,7 +167,7 @@ func TestWriteFailureOtherThanBudgetIsNotAnExpiry(t *testing.T) {
 	require.Error(t, p.session.SendUpdate(budgetAnnounce(100)),
 		"precondition: a write after the peer end closed must fail")
 	select {
-	case <-p.runResult:
+	case <-p.runResult: //nolint:errcheck // Waiting for Session.Run exit; close cause is checked below.
 	case <-time.After(runExitDeadline):
 		t.Fatal("precondition: Run did not return after the peer end closed")
 	}
@@ -244,7 +244,7 @@ func TestRequestDeadlineIsNotABudgetExpiry(t *testing.T) {
 		t.Fatal("precondition: the writer was still blocked after its request's deadline")
 	}
 	select {
-	case <-p.runResult:
+	case <-p.runResult: //nolint:errcheck // Waiting for Session.Run exit; close cause is checked below.
 	case <-time.After(runExitDeadline):
 		t.Fatal("Run did not return after the request gave up a connection with a partial frame on it")
 	}
@@ -377,7 +377,7 @@ func TestBudgetExpiryInForwardFlushLogsOnce(t *testing.T) {
 		t.Fatal("precondition: the flush was still blocked after its write budget")
 	}
 	select {
-	case <-p.runResult:
+	case <-p.runResult: //nolint:errcheck // Waiting for Session.Run exit; coded log lines are checked below.
 	case <-time.After(runExitDeadline):
 		t.Fatal("precondition: Run did not return after the flush passed its budget")
 	}

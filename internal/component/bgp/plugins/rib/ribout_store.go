@@ -20,9 +20,10 @@ const (
 )
 
 const (
-	ribOutFlagConfigStatic uint8 = 1 << iota
+	ribOutFlagConfigStatic uint16 = 1 << iota
 	ribOutFlagNextHopSelf
 	ribOutFlagSelected
+	ribOutFlagDirectOrigin
 	ribOutFlagAddPath
 	ribOutFlagSourceAddPath
 	ribOutFlagLocalOrigin
@@ -72,7 +73,7 @@ type cidr6PrefixOnly struct {
 // Shared per-source/session fields live in the peer's refcounted provenance table
 // (provID); rare fields (NativeNLRI, InputMeta) live in a lazy side-table when
 // ribOutFlagHasExtra is set.
-// Layout: 8 + 8 + 4 + 4 + 4 + 4 + 1 + 1 + 1 + 1 (+ 4 pad) = 40 bytes, 0 GC pointers.
+// Layout: 8 + 8 + 4 + 4 + 4 + 4 + 2 + 1 + 1 + 1 (+ 3 pad) = 40 bytes, 0 GC pointers.
 type cidrOutEntry struct {
 	msgID           uint64
 	sourceMessageID uint64
@@ -80,7 +81,7 @@ type cidrOutEntry struct {
 	inputHandle     attrpool.Handle
 	provID          uint32
 	sourcePath      uint32
-	flags           uint8
+	flags           uint16
 	staleLevel      uint8
 	inputKind       ribOutInputKind
 	inputRail       wireu.PrePolicyRail
@@ -194,8 +195,8 @@ func provenanceFromEntry(e *ribOutEntry) ribOutProvenance {
 	}
 }
 
-func flagsFromEntry(e *ribOutEntry, hasExtra bool) uint8 {
-	var f uint8
+func flagsFromEntry(e *ribOutEntry, hasExtra bool) uint16 {
+	var f uint16
 	if e.ConfigStatic {
 		f |= ribOutFlagConfigStatic
 	}
@@ -204,6 +205,9 @@ func flagsFromEntry(e *ribOutEntry, hasExtra bool) uint8 {
 	}
 	if e.Selected {
 		f |= ribOutFlagSelected
+	}
+	if e.DirectOrigin {
+		f |= ribOutFlagDirectOrigin
 	}
 	if e.AddPath {
 		f |= ribOutFlagAddPath
@@ -445,6 +449,7 @@ func (p *peerRibOut) decodeCIDR(ce cidrOutEntry, extra ribOutExtra, hasExtra boo
 		ConfigStatic:       ce.flags&ribOutFlagConfigStatic != 0,
 		NextHopSelf:        ce.flags&ribOutFlagNextHopSelf != 0,
 		Selected:           ce.flags&ribOutFlagSelected != 0,
+		DirectOrigin:       ce.flags&ribOutFlagDirectOrigin != 0,
 		AddPath:            ce.flags&ribOutFlagAddPath != 0,
 		NextHop:            prov.nextHop,
 		SourcePeer:         prov.sourcePeer,
@@ -685,7 +690,8 @@ func (p *peerRibOut) updateFamilyEntries(f *familyRibOut, fn func(key ribOutKey,
 			f.v6[k] = p.encodeCIDR(&entry, provID, newHasExtra)
 		}
 	}
-	for k, entry := range f.opaque {
+	for k := range f.opaque {
+		entry := f.opaque[k]
 		updated, remove := fn(k, &entry)
 		if remove {
 			delete(f.opaque, k)
@@ -782,8 +788,8 @@ func (v ribOutFamilyView) Range(fn func(key ribOutKey, entry ribOutEntry) bool) 
 			return
 		}
 	}
-	for k, e := range v.family.opaque {
-		if !fn(k, e) {
+	for k := range v.family.opaque {
+		if !fn(k, v.family.opaque[k]) {
 			return
 		}
 	}
@@ -835,7 +841,8 @@ func (s *ribOutStore) peerForWrite(owner uint64) *peerRibOut {
 
 func (s *ribOutStore) peerFamilyForWrite(owner uint64, fam family.Family) (*peerRibOut, *familyRibOut) {
 	p := s.peerForWrite(owner)
-	return p, p.familyForWrite(fam)
+	f := p.familyForWrite(fam)
+	return p, f
 }
 
 func (s *ribOutStore) pruneFamily(owner uint64, p *peerRibOut, fam family.Family, f *familyRibOut) {
@@ -979,7 +986,8 @@ func (s *ribOutStore) ReleaseAndDeletePeer(owner uint64) {
 		for _, ce := range f.v6 {
 			releaseCIDRHandles(ce)
 		}
-		for _, e := range f.opaque {
+		for k := range f.opaque {
+			e := f.opaque[k]
 			e.release()
 		}
 	}
@@ -996,7 +1004,8 @@ func (s *ribOutStore) ReleaseAll() {
 			for _, ce := range f.v6 {
 				releaseCIDRHandles(ce)
 			}
-			for _, e := range f.opaque {
+			for k := range f.opaque {
+				e := f.opaque[k]
 				e.release()
 			}
 		}

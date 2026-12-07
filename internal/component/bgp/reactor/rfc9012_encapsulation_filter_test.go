@@ -137,7 +137,7 @@ func teReconfigureEmpty(ctx context.Context, t *testing.T, conn *ipc.PluginConn,
 	defer func() {
 		if waiting {
 			_ = conn.Close() //nolint:errcheck // the test already failed; the close only ends the pending call
-			<-answered
+			<-answered       //nolint:errcheck // the test already failed; draining only joins the pending call goroutine
 		}
 	}()
 	var notices []bgpevents.FilterDefinitionChanged

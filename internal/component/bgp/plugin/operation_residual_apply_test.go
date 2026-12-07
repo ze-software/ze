@@ -17,7 +17,7 @@ import (
 )
 
 // mixedApplyRoot is a bgp root the reactor loads: peer edge in group ixp,
-// whose import layer is importLayer, and peer transit in group transit at
+// whose import layer is importLayer, and peer upstream in group transit at
 // holdTime seconds. The group order sits beside the list under its reserved
 // key, the delivered shape (configorder): a multi-entry list without it has no
 // order, and the config tree rebuilt from it walks no group.
@@ -27,7 +27,7 @@ func mixedApplyRoot(importLayer, holdTime string) string {
 	}
 	return `{"bgp":{"router-id":"10.0.0.1","session":{"asn":{"local":"65000"}},"group":{` +
 		`"ixp":{` + importLayer + `"peer":{"edge":` + peer("203.0.113.1", "65001") + `}},` +
-		`"transit":{"timer":{"receive-hold-time":"` + holdTime + `"},"peer":{"transit":` + peer("203.0.113.2", "65002") + `}}},"@group":["ixp","transit"]}}`
+		`"transit":{"timer":{"receive-hold-time":"` + holdTime + `"},"peer":{"upstream":` + peer("203.0.113.2", "65002") + `}}},"@group":["ixp","transit"]}}`
 }
 
 // mixedPeerState is what the test reads back from the reactor.

@@ -529,7 +529,6 @@ func TestReactorMultiPrefixUpdateSplitsByRuleOutcome(t *testing.T) {
 		expPolicy := compileStatementExportPolicy(t,
 			[]routepolicy.Instance{expStmt},
 			[]policychain.Member{{Name: "ISP1-OUT"}, {Name: policychain.BuiltinNextHopAuto, AutoDefault: true}},
-			routepolicy.FinalReject,
 		)
 		nlri := encodeIPv4CIDRs(
 			netip.MustParsePrefix("198.51.100.0/24"),

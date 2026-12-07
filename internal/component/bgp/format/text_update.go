@@ -879,7 +879,7 @@ func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMe
 	// event carries what the ingress steps decided (docs/architecture/meta/README.md,
 	// Key Registry). A value of a type appendRouteMetaValue cannot write drops its
 	// key: only a Ze defect puts one there, never external input.
-	hasMeta := len(msg.Meta) > 0 || msg.SourcePeerStr != "" || msg.SourceOwner != 0 || msg.SourceConnectionID != 0 || msg.SourceLocal || msg.ConfigStatic || msg.NextHopSelf || msg.Selected || len(msg.SentPathSources) != 0
+	hasMeta := len(msg.Meta) > 0 || msg.SourcePeerStr != "" || msg.SourceOwner != 0 || msg.SourceConnectionID != 0 || msg.SourceLocal || msg.ConfigStatic || msg.NextHopSelf || msg.Selected || msg.DirectOrigin || len(msg.SentPathSources) != 0
 	if hasMeta {
 		buf = append(buf, `,"route-meta":{`...)
 		first := true
@@ -951,6 +951,13 @@ func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMe
 			buf = append(buf, `"selected":true`...)
 			first = false
 		}
+		if msg.DirectOrigin {
+			if !first {
+				buf = append(buf, ',')
+			}
+			buf = append(buf, `"direct-origin":true`...)
+			first = false
+		}
 		if len(msg.SentPathSources) != 0 {
 			if !first {
 				buf = append(buf, ',')
@@ -975,7 +982,7 @@ func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMe
 			switch k {
 			case "source-peer", "source-message-id", "source-id",
 				bgptypes.SourceConnectionMeta, bgptypes.SourceOwnerMeta, bgptypes.SourceLocalMeta, bgptypes.SentPathSourcesMeta,
-				bgptypes.ConfigStaticMeta, bgptypes.NextHopSelfMeta, bgptypes.SelectedMeta,
+				bgptypes.ConfigStaticMeta, bgptypes.NextHopSelfMeta, bgptypes.SelectedMeta, bgptypes.DirectOriginMeta,
 				"replay-transition", "replay-prior-receipt", "undrained-attributes":
 				continue // Transport provenance cannot be replaced by route policy.
 			}

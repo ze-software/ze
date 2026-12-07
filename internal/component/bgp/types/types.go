@@ -323,6 +323,7 @@ const (
 	ConfigStaticMeta         = "config-static"
 	NextHopSelfMeta          = "next-hop-self"
 	SelectedMeta             = "selected"
+	DirectOriginMeta         = "direct-origin"
 )
 
 // A replay of a held received route names the received revision it restates,

@@ -105,7 +105,7 @@ func (r *RIBManager) routeDetail(source pipelineIterator, scope, query string, w
 			paths = append(paths, path.row)
 		}
 		row := map[string]any{
-			"family":           fam,
+			rowKeyFamily:       fam,
 			"prefix":           detail.prefix.String(),
 			"path-count":       len(paths),
 			"paths":            paths,

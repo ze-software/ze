@@ -499,6 +499,15 @@ func captureDirectOriginBuilds(batch *bgptypes.NLRIBatch) []*originBuildValue {
 	return builds
 }
 
+func hasDirectOriginBuild(builds []*originBuildValue) bool {
+	for _, b := range builds {
+		if b != nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *reactorAPIAdapter) recordDirectOrigins(owner plugin.SelectedOwner, peer *Peer, nlris []nlri.NLRI, builds []*originBuildValue) {
 	if len(builds) == 0 {
 		return
@@ -563,7 +572,7 @@ func (a *reactorAPIAdapter) reannounceDirectOrigin(ctx context.Context, peer *Pe
 		attrs = append(attrs, attribute.OriginIGP)
 	}
 	var output rpc.UpdateRouteOutput
-	err := a.writeDirectAnnounceNLRIBatch(ctx, []*Peer{peer}, batch, plugin.OperatorSender(), attrs, userASPath, nil, 0, PeerState(0), &output, plugin.SelectedOwner{}, nil)
+	err := a.writeDirectAnnounceNLRIBatchWithFallback(ctx, []*Peer{peer}, &batch, plugin.OperatorSender(), attrs, userASPath, nil, 0, PeerState(0), &output, plugin.SelectedOwner{}, nil, nil, true)
 	if errors.Is(err, route.ErrNoPeersAcceptedFamily) {
 		return nil
 	}
@@ -1013,6 +1022,7 @@ func (p *Peer) sendDirectOriginEntries(
 				originated:      true,
 				allowASSet:      unit.AllowASSet,
 				nextHopSelf:     nextHopSelf,
+				directOrigin:    true,
 				scopeGeneration: scopeGen,
 			}
 			replay := bgptypes.ReplayNone

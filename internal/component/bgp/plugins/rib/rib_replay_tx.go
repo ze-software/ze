@@ -93,6 +93,7 @@ type replayInFlightStage struct {
 	configStatic       bool
 	nextHopSelf        bool
 	selected           bool
+	directOrigin       bool
 	localOrigin        bool
 
 	sourcePeer         string
@@ -197,6 +198,7 @@ func (s *replayInFlightStage) asRibOutEntry() ribOutEntry {
 		ConfigStatic:       s.configStatic,
 		NextHopSelf:        s.nextHopSelf,
 		Selected:           s.selected,
+		DirectOrigin:       s.directOrigin,
 		AddPath:            s.addPath,
 		NativeNLRI:         s.nativeNLRI,
 		NextHop:            s.nextHop,
@@ -498,6 +500,7 @@ func stageFromTransition(req *replayTransitionRequest, txID uint64, res *rpc.Rep
 		stage.configStatic = e.ConfigStatic
 		stage.nextHopSelf = e.NextHopSelf
 		stage.selected = e.Selected
+		stage.directOrigin = e.DirectOrigin
 		stage.localOrigin = e.LocalOrigin
 		stage.sourcePeer = e.SourcePeer
 		stage.sourceOwner = e.SourceOwner
@@ -540,6 +543,7 @@ func stageFromTransition(req *replayTransitionRequest, txID uint64, res *rpc.Rep
 		stage.configStatic = p.configStatic
 		stage.nextHopSelf = p.nextHopSelf
 		stage.selected = p.selected
+		stage.directOrigin = p.directOrigin
 		stage.localOrigin = p.localOrigin
 		stage.sourcePeer = p.sourcePeer
 		stage.sourceOwner = p.sourceOwner
@@ -1123,6 +1127,7 @@ func (r *RIBManager) applyCommittedStage(stage *replayInFlightStage, res *rpc.Re
 		ConfigStatic:       stage.configStatic,
 		NextHopSelf:        stage.nextHopSelf,
 		Selected:           stage.selected,
+		DirectOrigin:       stage.directOrigin,
 		AddPath:            stage.addPath,
 		NativeNLRI:         stage.nativeNLRI,
 		NextHop:            nextHop,

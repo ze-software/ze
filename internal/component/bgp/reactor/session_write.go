@@ -1258,6 +1258,7 @@ func (s *Session) writeUpdateBodyWithOptions(body []byte, raw, allowASSet bool, 
 			ConfigStatic:       s.sentConfigStatic,
 			NextHopSelf:        s.sentNextHopSelf,
 			Selected:           ownership.selected,
+			DirectOrigin:       s.sentDirectOrigin,
 			Paths:              ownership.pathSources,
 			ReplayTransition:   s.activeReplayTransition(),
 			ReplayPriorReceipt: s.activeReplayPriorReceipt(),
@@ -1499,16 +1500,19 @@ func (s *Session) sendUpdateCounted(ctx context.Context, update *message.Update,
 	if owner != nil {
 		s.sentConfigStatic = owner.configStatic
 		s.sentNextHopSelf = owner.nextHopSelf
+		s.sentDirectOrigin = owner.directOrigin
 		s.sentScopeGeneration = owner.scopeGeneration
 	} else {
 		s.sentConfigStatic = false
 		s.sentNextHopSelf = false
+		s.sentDirectOrigin = false
 		s.sentScopeGeneration = 0
 	}
 	defer func() {
 		s.sentForward = nil
 		s.sentConfigStatic = false
 		s.sentNextHopSelf = false
+		s.sentDirectOrigin = false
 		s.sentScopeGeneration = 0
 	}()
 

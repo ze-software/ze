@@ -528,8 +528,8 @@ func assertBracketMatchesAdjOut(t *testing.T, peer *Peer, bracket capturedBracke
 	t.Helper()
 
 	byKey := make(map[adjOutKey]capturedUpdateEntry, len(bracket.updates))
-	for _, u := range bracket.updates {
-		byKey[u.key] = u
+	for i := range bracket.updates {
+		byKey[bracket.updates[i].key] = bracket.updates[i]
 	}
 
 	// Verify every IPv6 unicast record in peer.adjOut.routes was announced inside
@@ -588,7 +588,7 @@ func waitV6EoRRSince(t *testing.T, peer *lowLivePeer, from int) {
 
 func showSentRowsForPeer(t *testing.T, srv *pluginserver.Server, peerAddr string) []map[string]any {
 	t.Helper()
-	raw := fixtureRIBCommand(t, srv, "show bgp rib | sent | peer "+peerAddr)
+	raw := fixtureRIBCommand(t, srv, "show bgp rib | sent | limit peer "+peerAddr)
 	var envelope struct {
 		Routes []map[string]any `json:"routes"`
 	}
@@ -613,16 +613,12 @@ func writeDirectV6SelfRow(t *testing.T, api *reactorAPIAdapter, dest *Peer, pfx 
 	err := api.writeDirectAnnounceNLRIBatch(
 		t.Context(),
 		[]*Peer{dest},
-		batch,
+		&batch,
 		plugin.OperatorSender(),
 		ab.ToAttributes(),
 		&attribute.ASPath{Segments: []attribute.ASPathSegment{{Type: attribute.ASSequence, ASNs: []uint32{65000}}}},
-		nil,
-		0,
 		PeerStateEstablished,
 		out,
-		plugin.SelectedOwner{},
-		nil,
 	)
 	require.NoError(t, err)
 	require.Equal(t, uint32(1), out.Announced)

@@ -174,10 +174,12 @@ type fwdItem struct {
 	// guard in Session.writeUpdateBodyWithOptions. Ignored unless originated is
 	// also true.
 	allowASSet bool
-	// configStatic and nextHopSelf carry send-scoped attribution into
-	// Session.sentConfigStatic and Session.sentNextHopSelf under writeMu.
+	// configStatic, nextHopSelf, and directOrigin carry send-scoped attribution
+	// into Session.sentConfigStatic, Session.sentNextHopSelf, and
+	// Session.sentDirectOrigin under writeMu.
 	configStatic bool
 	nextHopSelf  bool
+	directOrigin bool
 	// endOfRIB marks an End-of-RIB marker queued behind this destination's
 	// forwards (reactor_api_forward.go, AnnounceEOR). Its one update is the
 	// marker, and the worker meters or hands back its claim once the batch
@@ -424,6 +426,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 		session.sentForward = nil
 		session.sentConfigStatic = false
 		session.sentNextHopSelf = false
+		session.sentDirectOrigin = false
 		session.sentScopeGeneration = 0
 		session.commitAIGPWrites(false)
 	}()
@@ -493,6 +496,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 			session.sentForward = item
 			session.sentConfigStatic = item.configStatic
 			session.sentNextHopSelf = item.nextHopSelf
+			session.sentDirectOrigin = item.directOrigin
 			session.sentScopeGeneration = item.scopeGeneration
 			item.writeBody = 0
 			// RFC 4271 Section 9.1.3: admit source removals before output or

@@ -18,6 +18,9 @@ import (
 // bgpRuntimeCheckName names the reactor's runtime doctor check in the registry.
 const bgpRuntimeCheckName = "bgp-runtime"
 
+// doctorDepBGPReactor names the BGP reactor dependency shared by runtime doctor checks.
+const doctorDepBGPReactor = "bgp-reactor"
+
 // heldPeersNamedMax keeps each finding readable on a box with many held peers.
 const heldPeersNamedMax = 8
 
@@ -30,7 +33,7 @@ const heldPeersNamedMax = 8
 func init() {
 	if err := diagnostic.RegisterDoctorCheck(diagnostic.DoctorCheck{
 		Name: bgpRuntimeCheckName, Phase: diagnostic.DoctorPhaseRuntime, Order: 736,
-		Component: reportSourceBGP, Dependencies: []string{"bgp-reactor"},
+		Component: reportSourceBGP, Dependencies: []string{doctorDepBGPReactor},
 		Platforms: []string{diagnostic.DoctorPlatformAny},
 		Codes: []string{
 			bgpserver.CodeDoctorBGPPluginsNotReady,

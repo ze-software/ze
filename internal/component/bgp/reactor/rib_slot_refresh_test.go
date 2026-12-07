@@ -163,8 +163,8 @@ func TestSelectedWriteHeldBackOnDirectHeldSlot(t *testing.T) {
 		NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("192.0.2.200")),
 	}
 	var out rpc.UpdateRouteOutput
-	err = f.api.writeDirectAnnounceNLRIBatch(t.Context(), []*Peer{f.peer}, directBatch, plugin.OperatorSender(),
-		[]attribute.Attribute{attribute.OriginIGP}, nil, nil, 0, PeerState(0), &out, plugin.SelectedOwner{}, nil)
+	err = f.api.writeDirectAnnounceNLRIBatch(t.Context(), []*Peer{f.peer}, &directBatch, plugin.OperatorSender(),
+		[]attribute.Attribute{attribute.OriginIGP}, nil, PeerState(0), &out)
 	require.NoError(t, err)
 
 	f.peer.adjOut.mu.Lock()
@@ -336,8 +336,8 @@ func TestDirectWithdrawalHandsPrefixBackToRIB(t *testing.T) {
 				NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("192.0.2.200")),
 			}
 			var annOut rpc.UpdateRouteOutput
-			require.NoError(t, f.api.writeDirectAnnounceNLRIBatch(t.Context(), []*Peer{f.peer}, directBatch, plugin.OperatorSender(),
-				[]attribute.Attribute{attribute.OriginIGP}, nil, nil, 0, PeerState(0), &annOut, plugin.SelectedOwner{}, nil))
+			require.NoError(t, f.api.writeDirectAnnounceNLRIBatch(t.Context(), []*Peer{f.peer}, &directBatch, plugin.OperatorSender(),
+				[]attribute.Attribute{attribute.OriginIGP}, nil, PeerState(0), &annOut))
 
 			wireBefore := len(f.conn.written())
 			wdBatch := bgptypes.NLRIBatch{

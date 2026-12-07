@@ -78,9 +78,9 @@ type aggCapture struct {
 func (c *aggCapture) lastChangeFor(pfx netip.Prefix) (ribevents.BestChangeEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, change := range slices.Backward(c.changes) {
-		if change.Prefix == pfx {
-			return change, true
+	for i := len(c.changes) - 1; i >= 0; i-- {
+		if c.changes[i].Prefix == pfx {
+			return c.changes[i], true
 		}
 	}
 	return ribevents.BestChangeEntry{}, false

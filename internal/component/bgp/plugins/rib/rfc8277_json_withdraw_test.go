@@ -108,12 +108,13 @@ func testJSONWithdrawalReconcilesNativeIdentity(t *testing.T, fam family.Family,
 	if relabel.Action != routeaction.Update || relabel.NextHop != netip.MustParseAddr("10.0.0.1") {
 		t.Fatalf("same-winner relabel changed its action or next hop: %+v", relabel)
 	}
+	locFam, locInst := bgpLocRIBTarget(fam)
 	if fam == labeledFamily {
 		if !slices.Equal(relabel.Labels, []uint32{101}) {
 			t.Fatalf("relabel published labels %v, want [101]", relabel.Labels)
 		}
-		best, ok := loc.Best(fam, prefix)
-		if !ok || !slices.Equal(best.Labels, []uint32{101}) {
+		best, ok := loc.Best(locFam, prefix)
+		if !ok || best.Instance != locInst || !slices.Equal(best.Labels, []uint32{101}) {
 			t.Fatalf("relabel did not update Loc-RIB labels: %+v, present=%v", best, ok)
 		}
 	} else if !bytes.Equal(relabel.NLRI, first) {
@@ -157,8 +158,8 @@ func testJSONWithdrawalReconcilesNativeIdentity(t *testing.T, fam family.Family,
 		t.Fatalf("best records = %d, want %d", got, remainingBest)
 	}
 	if fam == labeledFamily {
-		best, ok := loc.Best(fam, prefix)
-		if !ok || best.NextHop != netip.MustParseAddr("10.0.0.2") {
+		best, ok := loc.Best(locFam, prefix)
+		if !ok || best.Instance != locInst || best.NextHop != netip.MustParseAddr("10.0.0.2") {
 			t.Fatalf("Loc-RIB retains withdrawn PE: %+v, present=%v", best, ok)
 		}
 	}
@@ -181,7 +182,7 @@ func testJSONWithdrawalReconcilesNativeIdentity(t *testing.T, fam family.Family,
 		t.Fatalf("stale best records = %d, want %d", got, remainingBest-1)
 	}
 	if fam == labeledFamily {
-		if _, ok := loc.Best(fam, prefix); ok {
+		if _, ok := loc.Best(locFam, prefix); ok {
 			t.Fatal("last withdrawn path remains in Loc-RIB")
 		}
 	}

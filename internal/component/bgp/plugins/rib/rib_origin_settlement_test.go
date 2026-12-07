@@ -149,17 +149,18 @@ func TestRIBOriginSDKFailedRestorationReleasesMutationAndShutdown(t *testing.T) 
 				t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
 				sender := func(work context.Context, input rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
 					for _, route := range input.Routes {
-						if route.OriginReceipt == heldReceipt {
-							mu.Lock()
-							ledger[input.Destination] = heldReceipt
-							mu.Unlock()
-							enteredOnce.Do(func() { close(entered) })
-							<-work.Done()
-							canceledOnce.Do(func() { close(canceled) })
-							<-release
-							refuseA.Store(true)
-							return nil, cause
+						if route.OriginReceipt != heldReceipt {
+							continue
 						}
+						mu.Lock()
+						ledger[input.Destination] = heldReceipt
+						mu.Unlock()
+						enteredOnce.Do(func() { close(entered) })
+						<-work.Done()
+						canceledOnce.Do(func() { close(canceled) })
+						<-release
+						refuseA.Store(true)
+						return nil, cause
 					}
 					if input.Destination == a.String() {
 						if refuseA.Load() {

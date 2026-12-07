@@ -635,6 +635,7 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	configStatic := msg.ConfigStatic
 	nextHopSelf := msg.NextHopSelf
 	selected := msg.Selected
+	directOrigin := msg.DirectOrigin
 	_, replay := se.Meta[metaKeyReplay]
 	_, recovery := se.Meta[bgptypes.RecoveryWriteMeta]
 	sourcePaths := msg.SentPathSources
@@ -696,7 +697,7 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	nlriData, err := wu.NLRI()
 	if err == nil && len(nlriData) > 0 {
 		addPath := ctx != nil && ctx.AddPath(ipv4Family)
-		template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, SourceMessageID: msg.SourceMessageID,
+		template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: msg.SourceMessageID,
 			SourcePolicyEpoch: msg.SourcePolicyEpoch,
 			SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin}
 		input.stamp(&template, ipv4Family)
@@ -715,7 +716,7 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 			if fam == ipv4Family {
 				ordinal = ipv4Ordinal
 			}
-			template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, SourceMessageID: msg.SourceMessageID,
+			template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: msg.SourceMessageID,
 				SourcePolicyEpoch: msg.SourcePolicyEpoch,
 				SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin}
 			input.stamp(&template, fam)

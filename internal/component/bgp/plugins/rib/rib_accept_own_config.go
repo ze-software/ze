@@ -35,10 +35,10 @@ func extractAcceptOwnConfig(bgp map[string]any) (bool, error) {
 	case bool:
 		return v, nil
 	case string:
-		if v == "true" {
+		if v == configBoolTrue {
 			return true, nil
 		}
-		if v == "false" {
+		if v == configBoolFalse {
 			return false, nil
 		}
 		return false, fmt.Errorf("bgp accept-own %q is not a boolean: "+

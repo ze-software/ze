@@ -82,8 +82,8 @@ func setTestRibOutMap(s *ribOutStore, owner uint64, fam family.Family, routes ma
 
 // setTestRibOutEntries installs pre-built ribOutEntry values under (owner, fam) in s.
 func setTestRibOutEntries(s *ribOutStore, owner uint64, fam family.Family, entries map[ribOutKey]ribOutEntry) {
-	for key, entry := range entries {
-		s.Set(owner, fam, key, entry)
+	for key := range entries {
+		s.Set(owner, fam, key, entries[key])
 	}
 }
 

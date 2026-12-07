@@ -228,7 +228,7 @@ func TestUnboundedWritersAreBounded(t *testing.T) {
 			}
 
 			select {
-			case <-p.runResult:
+			case <-p.runResult: //nolint:errcheck // Waiting for Session.Run exit; writeFailed is checked below.
 			case <-time.After(runExitDeadline):
 				t.Fatal("Run did not return within " + runExitDeadline.String() +
 					" of the write passing its budget: the session was not retired")

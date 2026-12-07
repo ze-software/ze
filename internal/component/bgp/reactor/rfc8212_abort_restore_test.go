@@ -30,7 +30,7 @@ func TestRFC8212AbortRestore(t *testing.T) {
 	t.Run("live-epoch-restored", func(t *testing.T) {
 		f, restore, _, e2 := rfc8212AbortFixture(t)
 		restore.SourcePolicyEpoch = e2
-		rfc8212SentOwnerAnnounce(t, f, restore)
+		rfc8212SentOwnerAnnounce(t, f, &restore)
 		rfc8212EpochMarker(t, f, "direct", 92)
 		rfc8212AbortHistory(t, f, "1 - 1")
 		owner, epoch, revision := rfc8212AbortEntry(t, f)
@@ -45,7 +45,7 @@ func TestRFC8212AbortRestore(t *testing.T) {
 		}
 		// The owner's later exact removal still names the restored entry.
 		restore.SourcePolicyEpoch = 0
-		rfc8212AbortWithdraw(t, f, restore)
+		rfc8212AbortWithdraw(t, f, &restore)
 		rfc8212EpochMarker(t, f, "direct", 93)
 		rfc8212AbortHistory(t, f, "1 - 1 -")
 	})
@@ -53,13 +53,13 @@ func TestRFC8212AbortRestore(t *testing.T) {
 		f, restore, e1, e2 := rfc8212AbortFixture(t)
 		for i, stale := range []uint64{restore.SourcePolicyEpoch, e1} {
 			restore.SourcePolicyEpoch = stale
-			rfc8212SentOwnerAnnounce(t, f, restore)
+			rfc8212SentOwnerAnnounce(t, f, &restore)
 			rfc8212EpochMarker(t, f, "direct", byte(92+i))
 			f.assertHistory(t, []byte{1}, 1)
 		}
 		// Positive control: the same receipt under the live epoch is written.
 		restore.SourcePolicyEpoch = e2
-		rfc8212SentOwnerAnnounce(t, f, restore)
+		rfc8212SentOwnerAnnounce(t, f, &restore)
 		rfc8212EpochMarker(t, f, "direct", 94)
 		rfc8212AbortHistory(t, f, "1 - 1")
 	})
@@ -67,9 +67,9 @@ func TestRFC8212AbortRestore(t *testing.T) {
 		f, restore, _, e2 := rfc8212AbortFixture(t)
 		rfc8212SentOwnerReplaceSource(f)
 		restore.SourcePolicyEpoch = e2
-		rfc8212SentOwnerAnnounce(t, f, restore)
+		rfc8212SentOwnerAnnounce(t, f, &restore)
 		restore.SourcePolicyEpoch = f.source.sourcePolicyEpoch.Load()
-		rfc8212SentOwnerAnnounce(t, f, restore)
+		rfc8212SentOwnerAnnounce(t, f, &restore)
 		rfc8212EpochMarker(t, f, "direct", 92)
 		f.assertHistory(t, []byte{1}, 1)
 	})
@@ -80,7 +80,7 @@ func TestRFC8212AbortRestore(t *testing.T) {
 		gone := rfc8212EpochAdmit(t, f, ownershipRailBody(family.IPv4Unicast, true, syncOrderPrefixWire, 0))
 		rfc8212EpochDispatch(t, f, "direct", gone)
 		restore.SourcePolicyEpoch = e2
-		rfc8212SentOwnerAnnounce(t, f, restore)
+		rfc8212SentOwnerAnnounce(t, f, &restore)
 		rfc8212EpochMarker(t, f, "direct", 92)
 		f.assertHistory(t, []byte{1}, 1)
 	})
@@ -98,7 +98,7 @@ func rfc8212AbortFixture(t *testing.T) (*ownershipRailFixture, bgptypes.NLRIBatc
 	// bgp-rib's apply-time removal carries the receipt and no epoch.
 	withdrawal := restore
 	withdrawal.SourcePolicyEpoch = 0
-	rfc8212AbortWithdraw(t, f, withdrawal)
+	rfc8212AbortWithdraw(t, f, &withdrawal)
 	rfc8212EpochMarker(t, f, "direct", 90)
 	f.assertHistory(t, []byte{1}, 1)
 	e2 := f.source.abortSourcePolicyWindow(e1)
@@ -109,11 +109,11 @@ func rfc8212AbortFixture(t *testing.T) (*ownershipRailFixture, bgptypes.NLRIBatc
 }
 
 // rfc8212AbortWithdraw is the update-route rail's withdraw call.
-func rfc8212AbortWithdraw(t *testing.T, f *ownershipRailFixture, batch bgptypes.NLRIBatch) {
+func rfc8212AbortWithdraw(t *testing.T, f *ownershipRailFixture, batch *bgptypes.NLRIBatch) {
 	t.Helper()
 	api := &reactorAPIAdapter{r: f.r}
 	sel := selector.ParseDefault(f.destination.Settings().Address.String())
-	if err := api.WithdrawNLRIBatch(t.Context(), sel, batch, plugin.OperatorSender()); err != nil {
+	if err := api.WithdrawNLRIBatch(t.Context(), sel, *batch, plugin.OperatorSender()); err != nil {
 		t.Fatal(err)
 	}
 }

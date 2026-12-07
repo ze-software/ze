@@ -25,14 +25,14 @@ func TestRFC8212SentOwnerEpochFence(t *testing.T) {
 	t.Run("live-epoch-admitted", func(t *testing.T) {
 		f, first, batch := rfc8212SentOwnerFixture(t)
 		batch.SourcePolicyEpoch = first.SourcePolicyEpoch
-		rfc8212SentOwnerAnnounce(t, f, batch)
+		rfc8212SentOwnerAnnounce(t, f, &batch)
 		rfc8212EpochMarker(t, f, "direct", 90)
 		f.assertHistory(t, []byte{1, 1}, 0)
 	})
 	t.Run("zero-epoch-refused", func(t *testing.T) {
 		f, _, batch := rfc8212SentOwnerFixture(t)
 		batch.SourcePolicyEpoch = 0
-		rfc8212SentOwnerAnnounce(t, f, batch)
+		rfc8212SentOwnerAnnounce(t, f, &batch)
 		rfc8212EpochMarker(t, f, "direct", 90)
 		f.assertHistory(t, []byte{1}, 0)
 	})
@@ -48,12 +48,12 @@ func TestRFC8212SentOwnerEpochFence(t *testing.T) {
 		f.await(t, 2, syncOrderPrefixWire)
 		batch := ownershipReplayBatch(t, f, body)
 		batch.SourcePolicyEpoch = staleEpoch
-		rfc8212SentOwnerAnnounce(t, f, batch)
+		rfc8212SentOwnerAnnounce(t, f, &batch)
 		rfc8212EpochMarker(t, f, "direct", 90)
 		f.assertHistory(t, []byte{1, 2}, 0)
 		// Positive control: the same receipt under the live epoch is sent.
 		batch.SourcePolicyEpoch = second.SourcePolicyEpoch
-		rfc8212SentOwnerAnnounce(t, f, batch)
+		rfc8212SentOwnerAnnounce(t, f, &batch)
 		rfc8212EpochMarker(t, f, "direct", 91)
 		f.assertHistory(t, []byte{1, 2, 2}, 0)
 	})
@@ -61,7 +61,7 @@ func TestRFC8212SentOwnerEpochFence(t *testing.T) {
 		f, first, batch := rfc8212SentOwnerFixture(t)
 		rfc8212SentOwnerReplaceSource(f)
 		batch.SourcePolicyEpoch = first.SourcePolicyEpoch
-		rfc8212SentOwnerAnnounce(t, f, batch)
+		rfc8212SentOwnerAnnounce(t, f, &batch)
 		rfc8212EpochMarker(t, f, "direct", 90)
 		f.assertHistory(t, []byte{1}, 0)
 	})
@@ -87,11 +87,11 @@ func TestRFC8212SentOwnerEpochFence(t *testing.T) {
 		// A local origin: the same attributes, no sent-owner receipt.
 		local := adjOutBatch(syncOrderPrefix, "10.0.0.1")
 		local.Wire = attribute.NewAttributesWire(parsed.PathAttributes, f.ctxID)
-		rfc8212SentOwnerAnnounce(t, f, local)
+		rfc8212SentOwnerAnnounce(t, f, &local)
 		f.await(t, 5, syncOrderPrefixWire)
 		replay := ownershipReplayBatch(t, f, body)
 		replay.SourcePolicyEpoch = 0
-		rfc8212SentOwnerAnnounce(t, f, replay)
+		rfc8212SentOwnerAnnounce(t, f, &replay)
 		rfc8212EpochMarker(t, f, "direct", 90)
 		f.assertHistory(t, []byte{5, 5}, 0)
 	})
@@ -124,11 +124,11 @@ func rfc8212SentOwnerFixture(t *testing.T) (*ownershipRailFixture, *ReceivedUpda
 }
 
 // rfc8212SentOwnerAnnounce is the update-route rail's announce call.
-func rfc8212SentOwnerAnnounce(t *testing.T, f *ownershipRailFixture, batch bgptypes.NLRIBatch) {
+func rfc8212SentOwnerAnnounce(t *testing.T, f *ownershipRailFixture, batch *bgptypes.NLRIBatch) {
 	t.Helper()
 	api := &reactorAPIAdapter{r: f.r}
 	sel := selector.ParseDefault(f.destination.Settings().Address.String())
-	if err := api.AnnounceNLRIBatch(t.Context(), sel, batch, plugin.OperatorSender()); err != nil {
+	if err := api.AnnounceNLRIBatch(t.Context(), sel, *batch, plugin.OperatorSender()); err != nil {
 		t.Fatal(err)
 	}
 }

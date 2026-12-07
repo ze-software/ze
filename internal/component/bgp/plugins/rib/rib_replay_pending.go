@@ -63,6 +63,7 @@ type pendingDesiredEntry struct {
 	configStatic       bool
 	nextHopSelf        bool
 	selected           bool
+	directOrigin       bool
 	localOrigin        bool
 
 	sourcePeer         string
@@ -124,6 +125,7 @@ func (p *pendingDesiredEntry) asRibOutEntry() ribOutEntry {
 		ConfigStatic:       p.configStatic,
 		NextHopSelf:        p.nextHopSelf,
 		Selected:           p.selected,
+		DirectOrigin:       p.directOrigin,
 		AddPath:            p.addPath,
 		NativeNLRI:         p.nativeNLRI,
 		NextHop:            p.nextHop,
@@ -286,6 +288,7 @@ func pendingDesiredFromRibOut(destOwner, destSession uint64, fam family.Family, 
 		configStatic:       entry.ConfigStatic,
 		nextHopSelf:        entry.NextHopSelf,
 		selected:           entry.Selected,
+		directOrigin:       entry.DirectOrigin,
 		localOrigin:        entry.LocalOrigin,
 		sourcePeer:         entry.SourcePeer,
 		sourceOwner:        entry.SourceOwner,

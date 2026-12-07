@@ -11,16 +11,17 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
-	// filter_community registers the code-8 (COMMUNITIES) AttrModHandler in its
-	// init(); linked here so the staleModify case's community add actually
-	// transforms the body (as it does in the full binary).
-	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_community"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+
+	// filter_community registers the code-8 (COMMUNITIES) AttrModHandler in its
+	// init(); linked here so the staleModify case's community add actually
+	// transforms the body (as it does in the full binary).
+	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_community"
 )
 
 // minimalAnnounceBody is a valid RFC 4271 §4.3 UPDATE body: withdrawn-len=0,

@@ -7,8 +7,6 @@
 package reactor
 
 import (
-	"time"
-
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -17,6 +15,7 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -167,13 +166,17 @@ func (r *Reactor) emitPrePolicyAdjRIBOut(peer *Peer, facts *peerForwardFacts, bo
 		peerInfo.RSClient = facts.rsClient
 		peerInfo.RouteReflectorClient = facts.rrClient
 	}
+	clk := r.clock
+	if clk == nil {
+		clk = clock.RealClock{}
+	}
 	bodyCopy := append([]byte(nil), body...)
 	rawMsg := bgptypes.RawMessage{
 		Type:                    msgtype.TypeUPDATE,
 		RawBytes:                bodyCopy,
 		WireUpdate:              wireu.NewWireUpdate(bodyCopy, ctxID),
 		Direction:               rpc.DirectionSent,
-		Timestamp:               time.Now(),
+		Timestamp:               clk.Now(),
 		PrePolicyOut:            true,
 		PrePolicyNextHopUnknown: nextHopUnknown,
 	}

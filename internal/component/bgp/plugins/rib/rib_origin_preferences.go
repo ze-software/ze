@@ -22,14 +22,14 @@ func originDefaultDistances() map[string]uint8 { return ribdistance.Bootstrap() 
 func parseOriginPreferences(sections []sdk.ConfigSection) (map[string]uint8, bool, error) {
 	table := originDefaultDistances()
 	for _, section := range sections {
-		if section.Root != "rib" {
+		if section.Root != configRootRIB {
 			continue
 		}
 		var data map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(section.Data), &data); err != nil {
 			return nil, false, fmt.Errorf("read origin distance declaration: %w", err)
 		}
-		subtree := data["rib"]
+		subtree := data[configRootRIB]
 		if len(subtree) == 0 {
 			subtree = []byte(section.Data)
 		}

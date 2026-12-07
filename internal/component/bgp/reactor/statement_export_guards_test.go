@@ -90,12 +90,11 @@ func compileStatementExportPolicy(
 	t testing.TB,
 	instances []routepolicy.Instance,
 	members []policychain.Member,
-	final routepolicy.Final,
 ) filterapi.Policy {
 	t.Helper()
 	reg, err := routepolicy.NewRegistry(instances...)
 	require.NoError(t, err)
-	chain, err := policychain.Compile(exportNHAttachment, reg, members, final, policychain.Bases{LocalPreference: 100})
+	chain, err := policychain.Compile(exportNHAttachment, reg, members, routepolicy.FinalReject, policychain.Bases{LocalPreference: 100})
 	require.NoError(t, err)
 	refs := make([]routepolicy.Ref, len(members))
 	for i, m := range members {
@@ -105,7 +104,7 @@ func compileStatementExportPolicy(
 			refs[i] = routepolicy.Ref{Name: m.Plugin + ":" + m.Name}
 		}
 	}
-	return mustPolicy(t, refs, final).WithLibrary(chain)
+	return mustPolicy(t, refs, routepolicy.FinalReject).WithLibrary(chain)
 }
 
 func stmtTestAttr(flags byte, code attribute.AttributeCode, value []byte) []byte {
@@ -186,7 +185,6 @@ func TestExportImmediateAcceptStillRunsAutoNextHopAndRFCGuards(t *testing.T) {
 				{Name: "ALLOW-LAN"},
 				{Name: policychain.BuiltinNextHopAuto, AutoDefault: true},
 			},
-			routepolicy.FinalReject,
 		)
 		f.destination.fwdFacts.Store(f.destination.buildForwardFacts())
 
@@ -214,7 +212,6 @@ func TestExportImmediateAcceptStillRunsAutoNextHopAndRFCGuards(t *testing.T) {
 				{Name: "ALLOW-LAN"},
 				{Name: policychain.BuiltinNextHopAuto, AutoDefault: true},
 			},
-			routepolicy.FinalReject,
 		)
 		f.destination.fwdFacts.Store(f.destination.buildForwardFacts())
 
@@ -254,7 +251,6 @@ func TestExportImmediateAcceptStillRunsAutoNextHopAndRFCGuards(t *testing.T) {
 				{Name: "STRIP-AND-ACCEPT"},
 				{Name: policychain.BuiltinNextHopAuto, AutoDefault: true},
 			},
-			routepolicy.FinalReject,
 		)
 		f.destination.fwdFacts.Store(f.destination.buildForwardFacts())
 
@@ -313,7 +309,6 @@ func TestExportImmediateAcceptStillRunsAutoNextHopAndRFCGuards(t *testing.T) {
 				{Name: "RPKI-DROP"},
 				{Name: policychain.BuiltinNextHopAuto, AutoDefault: true},
 			},
-			routepolicy.FinalReject,
 		)
 		f.destination.fwdFacts.Store(f.destination.buildForwardFacts())
 

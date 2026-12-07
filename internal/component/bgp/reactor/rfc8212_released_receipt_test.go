@@ -21,7 +21,7 @@ func TestRFC8212ReleasedReceiptAuthority(t *testing.T) {
 		f, first, batch := rfc8212SentOwnerFixture(t)
 		live := f.source.advanceSourcePolicyEpoch()
 		batch.SourcePolicyEpoch = live
-		rfc8212SentOwnerAnnounce(t, f, batch)
+		rfc8212SentOwnerAnnounce(t, f, &batch)
 		rfc8212EpochMarker(t, f, "direct", 90)
 		f.assertHistory(t, []byte{1}, 0)
 		_, epoch, _ := rfc8212AbortEntry(t, f)
@@ -35,7 +35,7 @@ func TestRFC8212ReleasedReceiptAuthority(t *testing.T) {
 		inv.window = f.source.openSourcePolicyWindow()
 		removal := restore
 		removal.SourcePolicyEpoch = 0
-		rfc8212AbortWithdraw(t, f, removal)
+		rfc8212AbortWithdraw(t, f, &removal)
 		rfc8212EpochMarker(t, f, "direct", 90)
 		f.assertHistory(t, []byte{1}, 1)
 		if held := rfc8212ReleasedCount(f.destination); held != 1 {
@@ -47,7 +47,7 @@ func TestRFC8212ReleasedReceiptAuthority(t *testing.T) {
 			t.Fatalf("finalize left %d released receipts", held)
 		}
 		restore.SourcePolicyEpoch = f.source.sourcePolicyEpoch.Load()
-		rfc8212SentOwnerAnnounce(t, f, restore)
+		rfc8212SentOwnerAnnounce(t, f, &restore)
 		rfc8212EpochMarker(t, f, "direct", 91)
 		f.assertHistory(t, []byte{1}, 1)
 	})
@@ -72,7 +72,7 @@ func TestRFC8212ReleasedReceiptDropped(t *testing.T) {
 			f.source.mu.Unlock()
 			f.source.openSourcePolicyWindow()
 			restore.SourcePolicyEpoch = 0
-			rfc8212AbortWithdraw(t, f, restore)
+			rfc8212AbortWithdraw(t, f, &restore)
 			rfc8212EpochMarker(t, f, "direct", 90)
 			if held := rfc8212ReleasedCount(f.destination); held != 1 {
 				t.Fatalf("the invalidation's removal kept %d released receipts, want 1", held)

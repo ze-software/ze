@@ -256,8 +256,6 @@ func TestSuccessorPendingSyncUntilOwnMarker(t *testing.T) {
 	first.release()
 	clk.awaitBarrier(t)
 
-	// From here on, the second session's sync is held before its static phase.
-	second := holdStaticPhase(t, n.peer)
 	backoffCease(t, firstConn)
 
 	// The first session ends. Without a join the run loop waits at once; with a
@@ -272,6 +270,10 @@ func TestSuccessorPendingSyncUntilOwnMarker(t *testing.T) {
 		fired = true
 		clk.awaitWait(t)
 	}
+	// Hold staticMu only once the first session's runOnce has entered the
+	// reconnect wait (after clearStaticWire released staticMu), so the second
+	// session's sync is held before its static phase.
+	second := holdStaticPhase(t, n.peer)
 	clk.release()
 
 	secondConn := n.accept(t)

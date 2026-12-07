@@ -1289,14 +1289,17 @@ const (
 // rfc2545Section3 names the section a withheld IPv6 next hop violates.
 const rfc2545Section3 = "RFC 2545 Section 3"
 
+// draftLinkLocalSection4 names the section a withheld link-local-only next hop violates.
+const draftLinkLocalSection4 = "draft-ietf-idr-linklocal-capability Section 4"
+
 // withholdGateText is the operator log line and the governing document of each
 // gate, indexed by the gate.
 var withholdGateText = [...]struct{ message, rfc string }{
 	withholdNextHopSelfAbsent:             {"withholding route: next-hop self is configured and the session has no local address", "RFC 4271 Section 5.1.3"},
 	withholdPeerOwn:                       {"withholding route: its next hop is this peer's own address", "RFC 4271 Section 5.1.3"},
-	withholdReflectedLinkLocalOnly:        {"withholding route: its next hop is link-local-only and this client is not on the advertiser's link-layer segment", "draft-ietf-idr-linklocal-capability Section 4"},
-	withholdLinkLocalOnlyOffLink:          {"withholding route: its next hop is link-local-only and this peer is more than one IP hop away", "draft-ietf-idr-linklocal-capability Section 4"},
-	withholdLinkLocalOnlyDifferentSegment: {"withholding route: its relayed link-local-only next hop was received from a peer on a different subnet", "draft-ietf-idr-linklocal-capability Section 4"},
+	withholdReflectedLinkLocalOnly:        {"withholding route: its next hop is link-local-only and this client is not on the advertiser's link-layer segment", draftLinkLocalSection4},
+	withholdLinkLocalOnlyOffLink:          {"withholding route: its next hop is link-local-only and this peer is more than one IP hop away", draftLinkLocalSection4},
+	withholdLinkLocalOnlyDifferentSegment: {"withholding route: its relayed link-local-only next hop was received from a peer on a different subnet", draftLinkLocalSection4},
 	withholdNoExtendedNextHop:             {"withholding route: its IPv6 next hop for IPv4 NLRI needs the Extended Next Hop capability this peer did not negotiate", "RFC 8950 Section 4"},
 	withholdLinkLocalOnlyRefused:          {"withholding route: its next hop is link-local-only and this peer did not negotiate the Link-Local Next Hop capability", "draft-ietf-idr-linklocal-capability Section 2"},
 	withholdUnusableGlobal:                {"withholding route: its IPv6 global next-hop slot has no usable global address", rfc2545Section3},

@@ -77,16 +77,17 @@ type originReceiptStore struct {
 //
 // Safe for concurrent use.
 type inFlightOriginOffer struct {
-	mu      sync.Mutex
-	build   *originBuildValue
-	source  *originSource
-	ctx     context.Context
-	cancel  context.CancelFunc
-	waiters int
-	settled bool
-	done    chan struct{}
-	result  *rpc.UpdateRouteOutput
-	err     error
+	mu                sync.Mutex
+	build             *originBuildValue
+	source            *originSource
+	ctx               context.Context
+	cancel            context.CancelFunc
+	waiters           int
+	initiatorDetached bool
+	settled           bool
+	done              chan struct{}
+	result            *rpc.UpdateRouteOutput
+	err               error
 }
 
 func newInFlightOriginOffer(parent context.Context, source *originSource, build *originBuildValue) *inFlightOriginOffer {
@@ -113,26 +114,93 @@ func (o *inFlightOriginOffer) attach() bool {
 
 func (o *inFlightOriginOffer) detach() {
 	o.mu.Lock()
+	if o.settled {
+		o.mu.Unlock()
+		return
+	}
 	if o.waiters > 0 {
 		o.waiters--
 	}
-	cancelNow := o.waiters == 0 && !o.settled
+	cancelNow := o.waiters == 0
 	o.mu.Unlock()
 	if cancelNow {
 		o.cancel()
 	}
 }
 
-func (o *inFlightOriginOffer) finish(result *rpc.UpdateRouteOutput, err error) {
+// detachInitiator idempotently removes the initiating caller's waiter slot.
+// Both context.AfterFunc and the synchronous post-RPC check call it so caller
+// cancellation cannot race ahead of compensation.
+func (o *inFlightOriginOffer) detachInitiator() {
 	o.mu.Lock()
 	if o.settled {
 		o.mu.Unlock()
 		return
 	}
+	if o.initiatorDetached {
+		o.mu.Unlock()
+		return
+	}
+	o.initiatorDetached = true
+	if o.waiters > 0 {
+		o.waiters--
+	}
+	cancelNow := o.waiters == 0
+	o.mu.Unlock()
+	if cancelNow {
+		o.cancel()
+	}
+}
+
+// commit atomically settles the offer with result when at least one waiter
+// remains attached. If callerCtx is already canceled, the initiator detaches
+// before checking waiters so a racing AfterFunc cannot let an abandoned offer
+// succeed. Returns false (without settling) when no waiters remain; the caller
+// MUST then compensate before calling finish.
+func (o *inFlightOriginOffer) commit(callerCtx context.Context, result *rpc.UpdateRouteOutput) bool {
+	o.mu.Lock()
+	if o.settled {
+		o.mu.Unlock()
+		return false
+	}
+	if callerCtx != nil {
+		if callerCtx.Err() != nil {
+			if !o.initiatorDetached {
+				o.initiatorDetached = true
+				if o.waiters > 0 {
+					o.waiters--
+				}
+			}
+		}
+	}
+	if o.waiters == 0 {
+		o.mu.Unlock()
+		o.cancel()
+		return false
+	}
 	o.settled = true
 	o.result = result
-	o.err = err
+	o.err = nil
 	close(o.done)
+	o.mu.Unlock()
+	return true
+}
+
+func (o *inFlightOriginOffer) wasInitiatorDetached() bool {
+	o.mu.Lock()
+	detached := o.initiatorDetached
+	o.mu.Unlock()
+	return detached
+}
+
+func (o *inFlightOriginOffer) finish(result *rpc.UpdateRouteOutput, err error) {
+	o.mu.Lock()
+	if !o.settled {
+		o.settled = true
+		o.result = result
+		o.err = err
+		close(o.done)
+	}
 	o.mu.Unlock()
 	o.cancel()
 }

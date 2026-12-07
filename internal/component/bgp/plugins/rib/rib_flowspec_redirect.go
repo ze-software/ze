@@ -91,10 +91,10 @@ func flowSpecRedirectLevel(level map[string]any, inherited bool, where string) (
 	case bool:
 		return v, nil
 	case string:
-		if v == "true" {
+		if v == configBoolTrue {
 			return true, nil
 		}
-		if v == "false" {
+		if v == configBoolFalse {
 			return false, nil
 		}
 	}

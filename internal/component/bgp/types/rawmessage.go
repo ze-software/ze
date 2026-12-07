@@ -54,6 +54,7 @@ type RawMessage struct {
 	ConfigStatic       bool                      // Send-scoped configured-origin provenance (static, default-originate, or restoration plugin routes).
 	NextHopSelf        bool                      // Send-scoped origination next-hop-self intent.
 	Selected           bool                      // True when the final writer's installed path record carries selected output authority.
+	DirectOrigin       bool                      // True when the route is held in the reactor's directOriginTable and replayed by the reactor on peer-up.
 	SentPathSources    []wireu.SentPathSource    // Owned conditional ADD-PATH sidecar for this emitted body.
 	// PrePolicy is the owned export input of a sent announcement: the bytes
 	// export policy read before it ran, so a refresh judges them once again

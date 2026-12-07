@@ -157,7 +157,7 @@ func (r *RIBManager) drainReplayWalk(req drainReplayRequest) (map[string]any, er
 		refused += peerRefused
 	}
 
-	return map[string]any{"resent": resent, "refused": refused, "peers": len(peersToResend)}, nil
+	return map[string]any{"resent": resent, "refused": refused, jsonKeyPeers: len(peersToResend)}, nil
 }
 
 // collectGroupedRibOutRoutesForDrainLocked collects every ribOut entry for

@@ -24,7 +24,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -33,6 +32,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/source"
@@ -631,28 +631,24 @@ func (a *reactorAPIAdapter) awaitRelayReadBuf(ctx context.Context, targets []*Pe
 			return nil
 		}
 
-		var timerC <-chan time.Time
-		var stopTimer func()
-		if a.r != nil && a.r.clock != nil {
-			timer := a.r.clock.NewTimer(readBufferRecheck)
-			timerC = timer.C()
-			stopTimer = func() { timer.Stop() }
-		} else {
-			timer := time.NewTimer(readBufferRecheck)
-			timerC = timer.C
-			stopTimer = func() { timer.Stop() }
+		var clk clock.Clock = clock.RealClock{}
+		if a.r != nil {
+			if a.r.clock != nil {
+				clk = a.r.clock
+			}
 		}
+		timer := clk.NewTimer(readBufferRecheck)
 
 		select {
 		case <-freed:
-			stopTimer()
-		case <-timerC:
-			stopTimer()
+			timer.Stop()
+		case <-timer.C():
+			timer.Stop()
 		case <-ctx.Done():
-			stopTimer()
+			timer.Stop()
 			return ctx.Err()
 		case <-rDone:
-			stopTimer()
+			timer.Stop()
 			return rctx.Err()
 		}
 	}

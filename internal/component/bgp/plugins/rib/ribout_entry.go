@@ -49,6 +49,7 @@ type ribOutEntry struct {
 	ConfigStatic       bool
 	NextHopSelf        bool
 	Selected           bool
+	DirectOrigin       bool
 	AddPath            bool
 	NativeNLRI         string
 	NextHop            string
