@@ -41,6 +41,12 @@ rule: it goes in the spec or commit it applies to.
 - Every RFC Ze implements gets full, correct coverage; an absent requirement of
   an implemented RFC is owed work, never a question. The only exception is a
   basic primitive Linux cannot provide, named with evidence.
+- RFC compliance is the line. Breaking an RFC requirement on Ze's default
+  path needs a strong reason stated with it, as for route flap damping, which
+  was found harmful and is now discouraged. A recorded owner ruling, a spec
+  decision or a design that would break an RFC with no such reason is read as
+  a misunderstanding or a mis-recording: Ze follows the RFC, the record is
+  corrected to say so, and the choice is never put to Thomas.
 - Release timing: shipped code must comply with the RFC requirements of the
   capabilities it implements. A missing RFC feature may wait until after the
   first release, and a partial implementation is never announced as full

@@ -382,6 +382,12 @@ by ending a sequence of separate lookups early.
 <!-- source: internal/component/bgp/reactor/peer.go -- pluginCapabilitySnapshot, capabilitySelectors -->
 <!-- source: internal/component/bgp/config/resolve.go -- resolveDynamicGroup -->
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|-----------|--------|------|
+| Follow the RFC, BIRD and FRR for a private-ASN OTC at the Internet edge: the route is withheld, and an OTC Attribute a route already carries is never rewritten or stripped. Non-compliance must have a justification, and this is not one | Rewriting a received OTC to `local-as`, stripping it, or any other change to an OTC Attribute already on a route, on any egress path | plan/records/ruling-otc-private-asn-follows-rfc-9234.md | 2026-12-07 |
+
 ## Facts
 
 | Fact | Source | Status | Date |
