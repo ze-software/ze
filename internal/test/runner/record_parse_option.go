@@ -260,6 +260,13 @@ func parseOptionNeedsLinux(r *Record, ciFile string, kv map[string]string) error
 		}
 	}
 	r.LacksCaps = lacks
+	// daemon=root is read before the GOOS early-return for the same reason as
+	// the tokens: a typo or a contradiction is a property of the file.
+	rootDaemon, err := parseDaemonKey(kv, lacks)
+	if err != nil {
+		return err
+	}
+	r.NetnsRootDaemon = rootDaemon
 	if runtime.GOOS != goosLinux {
 		var tb textbuf.Buffer
 		r.SkipReason = tb.Str("needs-linux: this host is GOOS=").Str(runtime.GOOS).
@@ -288,12 +295,33 @@ func parseOptionNeedsLinux(r *Record, ciFile string, kv map[string]string) error
 	return applyLacksCapsGate(r, caps, lacks)
 }
 
+// parseDaemonKey reads option=needs-linux's daemon= key. An absent key answers
+// false, the dropped netns-mode daemon; daemon=root answers true. Any other
+// value is refused, and so is daemon=root beside lacks-caps=: that test proves
+// what an unprivileged daemon meets, and a root daemon holds every capability.
+func parseDaemonKey(kv map[string]string, lacks []string) (bool, error) {
+	value, present := kv[keyDaemon]
+	if !present {
+		return false, nil
+	}
+	if value != daemonRoot {
+		return false, fmt.Errorf("option=needs-linux: daemon=%q is not a daemon credential the runner knows; "+
+			"write daemon=%s for a test whose ze must start as root in per-test netns mode, or drop the key", value, daemonRoot)
+	}
+	if len(lacks) > 0 {
+		return false, fmt.Errorf("option=needs-linux: daemon=%s contradicts lacks-caps=%s; a root daemon holds every "+
+			"capability, so drop daemon=%s or the lacks-caps= list", daemonRoot, strings.Join(lacks, ","), daemonRoot)
+	}
+	return true, nil
+}
+
 // parseCapsTokens reads the comma-separated capability tokens of one
 // option=needs-linux key. An absent key answers nil; a present but empty key,
 // or a token capsRequired does not hold, is refused on every host. need says
 // what the list names, for the empty-key refusal.
 func parseCapsTokens(kv map[string]string, key, need string) ([]string, error) {
 	raw, present := kv[key]
+	// refuse-by-default: guards parseOptionNeedsLinux -- an absent key declares no capability, so nil is that answer
 	if !present {
 		return nil, nil
 	}
@@ -374,9 +402,14 @@ func applyLacksCapsGate(r *Record, caps, lacks []string) error {
 // EPERM for an IPsec guard). The reason names each missing capability and the
 // declaration that grants it: netnsDaemonCapBits is derived from
 // privilege.DaemonCapabilities, the set the systemd unit grants. Off netns mode
-// the runner and ze share one credential, and hasCaps is the whole answer.
+// the runner and ze share one credential, and hasCaps is the whole answer; a
+// record that declared daemon=root keeps that shared credential in netns mode
+// too (NetnsRootDaemon), so hasCaps is its whole answer there as well.
 func applyNetnsDaemonCapsGate(r *Record, caps []string) error {
 	if !netnsActive() {
+		return nil
+	}
+	if r.NetnsRootDaemon {
 		return nil
 	}
 	missing, err := netnsDaemonMissing(caps)
@@ -497,6 +530,23 @@ func parseOptionNetnsLink(r *Record, _ string, kv map[string]string) error {
 	// The skip gate for this option is applied once, after every option is
 	// parsed (see parseAndAdd), so it does not depend on the order the .ci
 	// file lists its options in.
+	return nil
+}
+
+// parseOptionNetnsConntrack reads option=netns-conntrack.
+func parseOptionNetnsConntrack(r *Record, _ string, _ map[string]string) error {
+	// Make the per-test network namespace track connections before ze
+	// launches. A fresh namespace starts with nf_conntrack_acct at the module
+	// default (off) and with no conntrack hook registered, because the kernel
+	// registers those hooks per namespace only once a ruleset references ct, so
+	// a ctnetlink dump there reads an empty table. A test that reads flows from
+	// conntrack (flow-export's recent-flow ring) declares this; the runner then
+	// sets both inside the namespace (provisionNetnsConntrack).
+	//
+	// Consumed only under netns mode (ZE_TEST_NETNS); on the default host path
+	// the option is inert and never touches the host, and `./le test qemu all`
+	// prepares the guest root namespace itself (prepareConntrack).
+	r.NetnsConntrack = true
 	return nil
 }
 

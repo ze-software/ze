@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/le/population"
 	"github.com/ze-software/ze/internal/le/test/buildtag"
+	testintegration "github.com/ze-software/ze/internal/le/test/integration"
 )
 
 // treeRoot walks up from the working directory to the checkout holding go.mod.
@@ -153,6 +154,96 @@ func TestEveryNamedIntegrationPackageExists(t *testing.T) {
 		if !info.IsDir() {
 			t.Errorf("%s names %s, which is not a directory", pattern, rel)
 		}
+	}
+}
+
+// VALIDATES: the iface package is in the guest's integration population, not
+// excluded from it, and runs under the cap the `iface` row of
+// `./le test integration` declares (testintegration.Table), not a second one.
+// PREVENTS: its PPPoE client end-to-end tests reaching no verdict. They need
+// Ze's original-resource PPP support, so on the hosted runner's kernel they
+// skip and only this phase runs them, and the package outran the old guest-wide
+// 120 s cap (the iface row's comment in gates.go), which kills the binary with
+// no verdict.
+func TestIfaceIntegrationRunsInTheGuest(t *testing.T) {
+	const iface = "./internal/component/iface/..."
+	if !slices.Contains(integrationPackages, iface) {
+		t.Errorf("integrationPackages does not name %s; the iface integration tests then run nowhere", iface)
+	}
+	if reason, excluded := excludedIntegrationPackages[strings.TrimSuffix(strings.TrimPrefix(iface, "./"), "/...")]; excluded {
+		t.Errorf("excludedIntegrationPackages holds the iface package (%s); the iface integration tests then run nowhere", reason)
+	}
+
+	var declared *testintegration.KernelSuite
+	for _, action := range testintegration.Table() {
+		if action.Verb == "iface" {
+			declared = action.Kernel
+		}
+	}
+	if declared == nil {
+		t.Fatal("the iface row of `./le test integration` declares no kernel suite, so no cap for the package")
+	}
+	runs, err := vmFixture(t).integrationArgs()
+	if err != nil {
+		t.Fatalf("integrationArgs: %v", err)
+	}
+	carrying := 0
+	for _, run := range runs {
+		if !slices.Contains(run.Packages, iface) {
+			continue
+		}
+		carrying++
+		if run.Timeout != declared.Timeout {
+			t.Errorf("the guest runs %s under %v, but its `./le test integration iface` row declares %v",
+				iface, run.Timeout, declared.Timeout)
+		}
+		at := slices.Index(run.Argv, "-timeout")
+		if at < 0 || at+1 >= len(run.Argv) || run.Argv[at+1] != testintegration.GoTestTimeout(declared.Timeout) {
+			t.Errorf("the guest command for %s does not pass -timeout %s: %v",
+				iface, testintegration.GoTestTimeout(declared.Timeout), run.Argv)
+		}
+	}
+	if carrying != 1 {
+		t.Errorf("%d guest integration commands run %s, want exactly 1", carrying, iface)
+	}
+}
+
+// VALIDATES: the integration pass runs every package exactly once, in the
+// command of its own cap, each command passing that cap, and states one
+// planned phase per cap.
+// PREVENTS: one cap for the whole pass returning, a package run twice or
+// dropped when the pass splits by cap, and a cap's phase that runs without
+// being planned, which would read as a phase nobody expected.
+func TestEachIntegrationPackageRunsUnderItsOwnCap(t *testing.T) {
+	runs, err := vmFixture(t).integrationArgs()
+	if err != nil {
+		t.Fatalf("integrationArgs: %v", err)
+	}
+	planned := plannedPhases()
+	seen := map[string]int{}
+	for _, run := range runs {
+		if !slices.Contains(planned, integrationPhaseName(run.Timeout)) {
+			t.Errorf("the pass runs a %v phase the run does not plan: %v", run.Timeout, planned)
+		}
+		at := slices.Index(run.Argv, "-timeout")
+		if at < 0 || at+1 >= len(run.Argv) || run.Argv[at+1] != testintegration.GoTestTimeout(run.Timeout) {
+			t.Errorf("the %v command does not pass its cap: %v", run.Timeout, run.Argv)
+		}
+		for _, pkg := range run.Packages {
+			seen[pkg]++
+			if limit := integrationTimeout(pkg); limit != run.Timeout {
+				t.Errorf("%s runs in the %v command, but its cap is %v", pkg, run.Timeout, limit)
+			}
+		}
+	}
+	for _, pkg := range integrationPackages {
+		if seen[pkg] != 1 {
+			t.Errorf("%s runs in %d integration commands, want exactly 1", pkg, seen[pkg])
+		}
+	}
+	if len(runs) < 2 {
+		t.Errorf("the pass runs %d commands; the 600 s iface and gtsm caps and the %v default need at least 2",
+			len(runs), integrationTimeoutDefault)
 	}
 }
 

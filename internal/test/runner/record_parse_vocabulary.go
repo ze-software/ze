@@ -53,10 +53,14 @@ const (
 
 // The keys of option=needs-linux, named once so the entry's key list and
 // parseOptionNeedsLinux's reads are the same declaration: caps= names the
-// capabilities the test needs, lacks-caps= the ones the daemon must not hold.
+// capabilities the test needs, lacks-caps= the ones the daemon must not hold,
+// and daemon= who ze runs as in per-test netns mode (daemonRoot is the one
+// value).
 const (
 	keyCaps      = "caps"
 	keyLacksCaps = "lacks-caps"
+	keyDaemon    = "daemon"
+	daemonRoot   = "root"
 )
 
 // The vocabulary of the .ci directives record_parse.go reads, declared once per
@@ -129,8 +133,9 @@ var (
 		directiveTypeFile:   {keys: []string{"path"}, parse: parseOptionFile},
 		"needs-arch":        {keys: []string{keyValue}, parse: parseOptionNeedsArch},
 		optionNeedsBuildTag: {keys: []string{keyValue, "state"}, parse: parseOptionNeedsBuildTag, selectedDUT: true},
-		"needs-linux":       {keys: []string{keyCaps, keyLacksCaps}, parse: parseOptionNeedsLinux, resource: true},
+		"needs-linux":       {keys: []string{keyCaps, keyLacksCaps, keyDaemon}, parse: parseOptionNeedsLinux, resource: true},
 		"needs-path":        {keys: []string{keyValue, "hint"}, parse: parseOptionNeedsPath},
+		"netns-conntrack":   {parse: parseOptionNetnsConntrack},
 		"netns-link":        {keys: []string{"name", keyPeer, "address", "vlan"}, parse: parseOptionNetnsLink},
 		directiveTypeOpen:   {keys: []string{keyValue}, parse: parseOptionOpen},
 		"skip-env":          {keys: []string{keyVar, keyValue}, parse: parseOptionSkipEnv},

@@ -142,8 +142,9 @@ func TestEveryDeclaredSuiteIsEitherRunOrExcluded(t *testing.T) {
 	}
 }
 
-// phaseCount is the unit phase, the installer phase and the integration phase.
-const phaseCount = 3
+// phaseCount is the unit phase, the installer phase and one integration phase
+// per cap. integrationCaps reads only declarations, so the count stays exact.
+var phaseCount = 2 + len(integrationCaps())
 
 // preparationCommands counts namespace and conntrack setup before the suites.
 // Neither preparation is a test phase; both must succeed before a suite starts.
@@ -243,8 +244,16 @@ func TestASuiteRunsUnderTheWallClockCap(t *testing.T) {
 	run := vmFixture(t)
 	rec := &recorder{}
 	run.Run = rec.run
-	run.Execute()
+	report, code := run.Execute()
 
+	// A run refused before its first suite emits fewer commands than the index
+	// below reads. Report the refusal rather than panic on the index, which
+	// kills the test binary and every case after this one.
+	if len(rec.calls) <= preparationCommands {
+		t.Fatalf("the run emitted %d commands, none of them a suite (exit %d, failed %v);"+
+			" a run refused before it starts prints its refusal above",
+			len(rec.calls), code, report.Failed)
+	}
 	first := strings.Join(rec.calls[preparationCommands], " ")
 	want := filepath.Join(run.BinDir, leName) +
 		" test bgp encode --all -p 4"
@@ -387,26 +396,29 @@ const optionalUnderTest = "./internal/plugins/vrrp/transport/..."
 func TestAnOptionalTransportPackageIsAddedOnlyWhenItIsThere(t *testing.T) {
 	run := vmFixture(t)
 
-	without, err := run.integrationArgs()
+	withoutRuns, err := run.integrationArgs()
 	if err != nil {
 		t.Fatalf("integrationArgs: %v", err)
 	}
+	without := integrationArgv(withoutRuns)
 	if strings.Contains(strings.Join(without, " "), optionalUnderTest) {
 		t.Fatalf("an absent optional package is in the list: %v", without)
 	}
-	if len(without) != len(integrationPackages)+9 {
+	// Nine arguments of each command precede its packages.
+	if want := len(integrationPackages) + 9*len(withoutRuns); len(without) != want {
 		t.Fatalf("%d arguments with no optional package present, want exactly %d",
-			len(without), len(integrationPackages)+9)
+			len(without), want)
 	}
 
 	if err := os.MkdirAll(filepath.Join(run.Workspace,
 		strings.TrimSuffix(optionalUnderTest, "/...")), 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	with, err := run.integrationArgs()
+	withRuns, err := run.integrationArgs()
 	if err != nil {
 		t.Fatalf("integrationArgs: %v", err)
 	}
+	with := integrationArgv(withRuns)
 	if len(with) != len(without)+1 {
 		t.Fatalf("%d arguments with the optional package present, want %d",
 			len(with), len(without)+1)
@@ -414,6 +426,16 @@ func TestAnOptionalTransportPackageIsAddedOnlyWhenItIsThere(t *testing.T) {
 	if !strings.Contains(strings.Join(with, " "), optionalUnderTest) {
 		t.Errorf("the optional package is not in the list: %v", with)
 	}
+}
+
+// integrationArgv answers every argument of every integration command, in
+// run order.
+func integrationArgv(runs []integrationRun) []string {
+	var argv []string
+	for _, run := range runs {
+		argv = append(argv, run.Argv...)
+	}
+	return argv
 }
 
 // The PATH shim is what lets a test exec `ze-stripped` by name.

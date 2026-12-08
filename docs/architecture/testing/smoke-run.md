@@ -82,7 +82,12 @@ Once per run with at least one runnable case, `BuildRaceDUT` updates the YANG
 build cache and compiles one `-race` `ze` binary into session scratch
 (`CGO_ENABLED=1`). `smokeDUTTags` sets `ze_core`, `ze_distro`, `ze_setup`,
 `zetest`, every feature gate in `feature-gates.txt`, and `ZE_TAGS`.
+The race detector needs a C compiler, which the QEMU guest does not carry, so
+`./le test qemu all` lists `smoke` among its exclusions and the suite runs on
+the host (`docs/architecture/testing/qemu-integration.md`, "Suites the guest
+does not run").
 <!-- source: internal/le/test/smoke/build.go -- BuildRaceDUT, smokeDUTTags -->
+<!-- source: internal/le/test/qemu/alltests.go -- excludedSuites -->
 
 `RunSmoke` executes each runnable plugin in two process modes:
 

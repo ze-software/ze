@@ -210,6 +210,39 @@ func (s Suite) Budget() string {
 	return DefaultBudget
 }
 
+// concurrencyFlag is the runner flag a suite's own arguments pin its -p with.
+const concurrencyFlag = "-p"
+
+// BudgetConcurrency answers the -p this suite's Budget holds at: the -p its own
+// arguments pin, else ParallelFloor. Every other suite runs at least at the
+// floor (Parallel for a scaled suite, runner.DefaultSuiteConcurrency for the
+// rest), and the floor is the -p GitHub's 4-vCPU runner gave the suites whose
+// runtimes this file's header derives the budgets from. A run that gives a
+// suite less concurrency, as the QEMU guest does, scales the budget by the
+// ratio rather than declaring a second one.
+//
+// Suites is a literal table, so a -p with no positive whole number after it is
+// a Ze defect and panics.
+func (s Suite) BudgetConcurrency() int {
+	for i, arg := range s.Args {
+		if arg != concurrencyFlag {
+			continue
+		}
+		if i+1 == len(s.Args) {
+			panic("BUG: testfunctional: suite " + s.Name + " ends its arguments with -p and no value")
+		}
+		pinned, err := strconv.Atoi(s.Args[i+1])
+		if err != nil {
+			panic("BUG: testfunctional: suite " + s.Name + " pins -p " + s.Args[i+1] + ": " + err.Error())
+		}
+		if pinned <= 0 {
+			panic("BUG: testfunctional: suite " + s.Name + " pins a -p that is not positive: " + s.Args[i+1])
+		}
+		return pinned
+	}
+	return ParallelFloor
+}
+
 // KillAfter answers the grace `timeout` allows between its TERM and its KILL.
 func KillAfter() string {
 	if set := strings.TrimSpace(env.Get("ze.suite.kill.after")); set != "" {

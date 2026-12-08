@@ -180,14 +180,16 @@ func TestApplyWritesWhatItCannotRead(t *testing.T) {
 // read raised.
 func stateUnreadWarnings() []report.Issue {
 	var found []report.Issue
-	for _, issue := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		issue := &warnings[i]
 		if issue.Source != reportSourceIface {
 			continue
 		}
 		if issue.Code != codeDoctorIfaceStateUnread {
 			continue
 		}
-		found = append(found, issue)
+		found = append(found, *issue)
 	}
 	return found
 }

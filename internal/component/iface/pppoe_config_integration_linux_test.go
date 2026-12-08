@@ -11,14 +11,18 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/iface"
+	pppkernel "github.com/ze-software/ze/internal/component/l2tp/ppp/kernel"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/component/sysctl"
+	"github.com/ze-software/ze/internal/core/kernelrelease"
 )
 
 // pppoeOperatorConfig declares the client's source device zec0, which
@@ -114,8 +118,54 @@ func startInterfaceConfig(t *testing.T, input string) *pluginserver.Server {
 	return srv
 }
 
+// skipWithoutOriginalPPPSupport ends a PPPoE client test as a skip on a vendor
+// kernel that lacks Ze's original-resource PPP support, naming that support:
+// the client attaches its PPP channel through it, so the test cannot reach a
+// verdict there. It asks the probe the client's own start asks
+// (pppkernel.CheckOriginalPPPSupport), and a probe that answers nil lets the
+// test run. On Ze's kernel, which carries the support, any refusal fails the
+// test. On a vendor kernel, a refusal other than the support's absence (an
+// inspection that could not answer establishes no absence) fails it. A kernel
+// release that cannot be classified fails it too, since it names no kernel the
+// skip is for. The caller MUST have entered userns.
+func skipWithoutOriginalPPPSupport(t *testing.T) {
+	t.Helper()
+	err := pppkernel.CheckOriginalPPPSupport()
+	if err == nil {
+		return
+	}
+	var name unix.Utsname
+	if unameErr := unix.Uname(&name); unameErr != nil {
+		t.Fatalf("read the kernel release: %v\noriginal-resource PPP support: %v", unameErr, err)
+	}
+	release := unix.ByteSliceToString(name.Release[:])
+	identity := kernelrelease.Classify(release)
+	switch identity {
+	case kernelrelease.IdentityZe:
+		t.Fatalf("Ze kernel %s must carry original-resource PPP support:\n%v", release, err)
+	case kernelrelease.IdentityVendor:
+		if !pppkernel.OriginalPPPSupportAbsent(err) {
+			t.Fatalf("kernel %s: Ze could not inspect original-resource PPP support,"+
+				" which establishes no absence:\n%v", release, err)
+		}
+		t.Skipf("kernel %s lacks Ze's original-resource PPP support (PPPIOCGSUPPORT on /dev/ppp),"+
+			" which the PPPoE client attaches its channel through and only Ze's runtime kernel"+
+			" carries; this test reaches its verdict on Ze's kernel, in the QEMU guest of"+
+			" ./le test qemu all:\n%v", release, err)
+	case kernelrelease.IdentityUnknown, kernelrelease.IdentityUnspecified:
+		t.Fatalf("kernel release %q classifies as %s, so no skip applies;"+
+			" original-resource PPP support refused:\n%v", release, identity, err)
+	default:
+		t.Fatalf("kernel release %q: kernelrelease.Classify answered an invalid identity %d;"+
+			" original-resource PPP support refused:\n%v", release, uint8(identity), err)
+	}
+}
+
+// startPPPoEConfig starts a PPPoE client from operator config, after
+// skipWithoutOriginalPPPSupport has judged the kernel.
 func startPPPoEConfig(t *testing.T, input string) *pluginserver.Server {
 	t.Helper()
+	skipWithoutOriginalPPPSupport(t)
 	if _, _, observed := iface.PPPoEStartupCountsForTest(); observed {
 		t.Fatal("PPPoE startup observer already holds a delivery; use a fresh userns child")
 	}

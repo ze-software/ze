@@ -1910,7 +1910,7 @@ network namespace, so a test that reads them cannot tell its own SPIs and
 selectors from a sibling's. `./le test qemu all` runs each ipsec test in a
 namespace of its own, because a real-XFRM daemon's default SPD catch-all DISCARD
 would otherwise drop the run's SSH session
-(`docs/architecture/testing/qemu-integration.md`, "Ten suites do not run in the
+(`docs/architecture/testing/qemu-integration.md`, "Suites that do not run in the
 guest root namespace"); the group still serializes a run that shares one
 namespace, such as `./le test ipsec` on a Linux host. The two rekey
 tests watch the SPI set for a make-before-break replacement arriving, and
@@ -5185,7 +5185,18 @@ excluded from all normal test targets.
 ./le test integration fib
 ./le test integration firewall
 ./le test integration traffic
+./le test integration kernel-module
+./le test integration geodns
 ```
+
+`kernel-module` proves the vendor-kernel module loader runs the host's own
+`modprobe` to load `act_police`. It needs root on a distribution kernel and
+skips on Ze's runtime kernel, and when `act_police` is already loaded, so the
+QEMU guest, which boots Ze's kernel, does not run it. `geodns` queries the
+GeoDNS server with BIND's `dig`, which must be on `PATH`; the guest image does
+not carry it, so the guest does not run it either.
+<!-- source: internal/component/kernelcap/loader/loader_vendor_integration_linux_test.go -- TestLoaderLoadsActPoliceOnVendorKernel -->
+<!-- source: internal/plugins/geodns/rfc7871_dig_test.go -- TestGeoDNSClientSubnetWithDig -->
 
 The iface package's ten PPPoE client end-to-end tests attach PPP channels
 through Ze's original-resource PPP support, which only Ze's runtime kernel

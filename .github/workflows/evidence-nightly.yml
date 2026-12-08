@@ -115,10 +115,12 @@ jobs:
           if ! apt-cache show "$extra" >/dev/null 2>&1; then
             extra=""
           fi
+          # bind9-dnsutils carries dig, which the geodns row queries the
+          # GeoDNS server with (TestGeoDNSClientSubnetWithDig).
           sudo apt-get install -y --no-install-recommends \
-            build-essential git iproute2 iptables nftables $extra
+            bind9-dnsutils build-essential git iproute2 iptables nftables $extra
 
-      # The six actions below run as root, and a test that enters a namespace
+      # The eight actions below run as root, and a test that enters a namespace
       # of its own (internal/test/userns) re-executes its binary from
       # $HOME/.zt, which Ubuntu 24.04 creates 0750 and owned by runner. A root
       # parent maps every id into that namespace (idMappings), so its root
@@ -147,16 +149,27 @@ jobs:
             fi
           done
 
-      # These six actions need CAP_NET_ADMIN or CAP_NET_BIND_SERVICE. Preserve
-      # PATH across sudo so the Go toolchain remains available. Later actions
-      # still run after an earlier failure, yielding the whole nightly verdict.
+      # These actions need CAP_SYS_MODULE, CAP_NET_ADMIN or
+      # CAP_NET_BIND_SERVICE; geodns needs none and runs under sudo like its
+      # neighbours, so every row shares one owner of the Go build cache.
+      # Preserve PATH across sudo so the Go toolchain remains available. Later
+      # actions still run after an earlier failure, yielding the whole nightly
+      # verdict.
       #
+      # The kernel module loader proof loads act_police through this vendor
+      # kernel's own modprobe, which Ze's runtime kernel in the QEMU guest
+      # cannot answer for, and skips when act_police is already loaded. It
+      # therefore runs first, before the traffic and firewall rows whose
+      # policers can make the kernel load act_police.
+      - name: Kernel module loader integration
+        run: sudo -E env "PATH=$PATH" ./le test integration kernel-module
       # The iface package's ten PPPoE client end-to-end tests attach PPP
       # channels through Ze's original-resource PPP support, which the hosted
       # kernel lacks. They skip here, naming that support, and every other
       # iface test runs under -race; the ten run to a verdict in the Ze-kernel
       # guest, in the integration phase of `test qemu all` (qemu-nightly.yml).
       - name: Interface integration
+        if: ${{ !cancelled() }}
         run: sudo -E env "PATH=$PATH" ./le test integration iface
       - name: FIB integration
         if: ${{ !cancelled() }}
@@ -173,6 +186,11 @@ jobs:
       - name: AS112 integration
         if: ${{ !cancelled() }}
         run: sudo -E env "PATH=$PATH" ./le test integration as112
+      # The docker-host guest image carries no dig, so the GeoDNS client-subnet
+      # proof against BIND's dig runs here rather than in the QEMU guest.
+      - name: GeoDNS integration
+        if: ${{ !cancelled() }}
+        run: sudo -E env "PATH=$PATH" ./le test integration geodns
 
   # The Docker labs below run Ze in containers, so the kernel they test is the
   # Docker host's, and Ze enrolls features the hosted runner's kernel lacks

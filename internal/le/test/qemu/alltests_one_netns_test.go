@@ -11,6 +11,9 @@ import (
 // TestOnePluginSelectionUsesCanonicalNamespaceMetadata reaches the one-CI
 // consumer with real resource declarations and opaque embedded text. A link
 // requires namespace preparation, while BPF alone keeps the guest namespace.
+// The selection is a test of a guest-root suite (encode): the plugin suite,
+// which these tests once selected from, now runs every test per test, so only
+// a guest-root suite still decides its namespace from the selected file.
 func TestOnePluginSelectionUsesCanonicalNamespaceMetadata(t *testing.T) {
 	for _, test := range []struct {
 		name       string
@@ -42,7 +45,7 @@ func TestOnePluginSelectionUsesCanonicalNamespaceMetadata(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			run := vmFixture(t)
-			run.Test = "test/plugin/selected-resource.ci"
+			run.Test = "test/encode/selected-resource.ci"
 			writeFile(t, run.Workspace, run.Test, test.body+"cmd=foreground:seq=1:exec=ze doctor\n")
 			if test.skipRouted {
 				run.Skip = append(run.Skip, perTestSuites...)
@@ -83,7 +86,7 @@ func TestOnePluginSelectionRefusesUnreadableResourceMetadata(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			run := vmFixture(t)
-			run.Test = "test/plugin/selected-resource.ci"
+			run.Test = "test/encode/selected-resource.ci"
 			if test.body != "" {
 				writeFile(t, run.Workspace, run.Test, test.body)
 			}
@@ -103,7 +106,7 @@ func TestOnePluginSelectionRefusesUnreadableResourceMetadata(t *testing.T) {
 // without setcap even when every unrelated routed suite has been skipped.
 func TestOnePluginSelectionVerifiesItsOwnNamespaceTools(t *testing.T) {
 	run := vmFixture(t)
-	run.Test = "test/plugin/selected-resource.ci"
+	run.Test = "test/encode/selected-resource.ci"
 	writeFile(t, run.Workspace, run.Test, "option=netns-link:name=eth1\ncmd=foreground:seq=1:exec=ze doctor\n")
 	run.Skip = append(run.Skip, perTestSuites...)
 	look := run.Look

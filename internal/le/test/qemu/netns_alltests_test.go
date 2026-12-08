@@ -38,7 +38,16 @@ import (
 // in, out and fwd any-to-any, so in the guest root namespace it drops the run's
 // own SSH session, which ends with ssh's exit 255 once ServerAliveInterval
 // (run_exec.go) has gone unanswered.
-var perTestSuites = []string{"firewall", "policy", "ospf", "ospfv3", "pppoe", "ipsec"}
+//
+// reload, static, ui and managed are in it because the 2026-12-07 nightly met
+// the veths, dummies and routes earlier guest-root tests had left behind: the
+// daemon's stop removes only the devices an owning plugin marked, never the
+// ones its config declared (deleteOwnedDevicesOnStop,
+// internal/component/iface/owned_bridge_link.go). plugin is in it because its
+// own tests left most of those devices (zerd40, zerd41, zvmcap, zdd0); the
+// tests of it that needed the guest root namespace declare their needs instead
+// (TestThePluginTestsThatNeededTheGuestRootDeclareWhatTheirNamespaceNeeds).
+var perTestSuites = []string{"plugin", "reload", "static", "ui", "managed", "firewall", "policy", "ospf", "ospfv3", "pppoe", "ipsec"}
 
 // The mapping itself. An edit that moves a suite between namespaces has to
 // change this line, which is the point.

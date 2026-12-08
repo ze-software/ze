@@ -23,7 +23,10 @@ func TestOneTestRunsOnlyTheSuiteThatWalksItsDirectory(t *testing.T) {
 		wantCommand int // namespace (when needed), conntrack, then the suite
 	}{
 		{test: "test/policy/policy-boot-apply.ci", wantWords: []string{"policy", "policy-boot-apply"}, wantCommand: 3},
-		{test: "test/plugin/show-mtu-host.ci", wantWords: []string{"bgp", "plugin", "show-mtu-host"}, wantCommand: 2},
+		// The plugin suite runs per test, so its one test gets the namespace
+		// preparation too; a guest-root suite's gets conntrack and the suite only.
+		{test: "test/plugin/show-mtu-host.ci", wantWords: []string{"bgp", "plugin", "show-mtu-host"}, wantCommand: 3},
+		{test: "test/encode/encode-selected.ci", wantWords: []string{"bgp", "encode", "encode-selected"}, wantCommand: 2},
 		{test: "test/pppoe/pppoe-basic.ci", wantWords: []string{"pppoe", "pppoe-basic"}, wantCommand: 3},
 		// A real-XFRM ipsec test installs the SPD catch-all DISCARD, so it runs in
 		// its own namespace: namespace preparation, conntrack, then the suite.
@@ -32,7 +35,8 @@ func TestOneTestRunsOnlyTheSuiteThatWalksItsDirectory(t *testing.T) {
 		// runner discovers it from test/draft/<dir> and it gets that suite's
 		// namespace.
 		{test: "test/draft/ipsec/ipsec-follows-wan-address.ci", wantWords: []string{"ipsec", "--draft", "ipsec-follows-wan-address"}, wantCommand: 3},
-		{test: "test/draft/plugin/show-mtu-host.ci", wantWords: []string{"bgp", "plugin", "--draft", "show-mtu-host"}, wantCommand: 2},
+		{test: "test/draft/plugin/show-mtu-host.ci", wantWords: []string{"bgp", "plugin", "--draft", "show-mtu-host"}, wantCommand: 3},
+		{test: "test/draft/encode/encode-selected.ci", wantWords: []string{"bgp", "encode", "--draft", "encode-selected"}, wantCommand: 2},
 	} {
 		t.Run(tc.test, func(t *testing.T) {
 			run := vmFixture(t)

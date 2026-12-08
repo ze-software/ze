@@ -793,6 +793,7 @@ func TestEvidenceNightlyScheduleActionsAndPrivileges(t *testing.T) {
 		"test fuzz/run",
 		"test integration/iface", "test integration/fib", "test integration/firewall",
 		"test integration/traffic", "test integration/gtsm", "test integration/as112",
+		"test integration/kernel-module", "test integration/geodns",
 		"test integration/interop", "test integration/interop-ipsec", "test integration/interop-radius",
 		"test deployment/docker-l2tp-ppp", "test deployment/docker-pppoe-accel",
 		"test qemu/docker-lab", "setup docker kernel/check", "setup/appliance-modules",

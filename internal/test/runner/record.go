@@ -295,6 +295,22 @@ type Record struct {
 	// on the default host path and never touches the host.
 	NetnsLinks []NetnsLinkSpec
 
+	// NetnsConntrack asks the runner to make this test's per-test network
+	// namespace track connections (option=netns-conntrack) before spawning ze:
+	// accounting on and a ct-referencing hook registered, both of which a fresh
+	// namespace lacks (provisionNetnsConntrack). Consumed only under netns mode;
+	// on the default host path the option is inert and never touches the host.
+	NetnsConntrack bool
+
+	// NetnsRootDaemon keeps this test's ze at the runner's own credential in
+	// per-test netns mode (option=needs-linux:daemon=root): the runner does not
+	// drop it to ZE_TEST_UID or hand it the work directory, and the caps= gate
+	// judges the runner's capabilities rather than the dropped daemon's grant.
+	// A test declares it when what it proves is ze's own privilege drop from
+	// root, or when ze is started as root by a fixture. Outside netns mode ze
+	// already runs at the runner's credential, so it changes nothing there.
+	NetnsRootDaemon bool
+
 	// ExclusiveGroup names a set of tests that must never execute concurrently
 	// with EACH OTHER (option=exclusive:group=<name>). Tests outside the group are
 	// unaffected and still run alongside them, so this costs far less wall-clock

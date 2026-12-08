@@ -91,7 +91,7 @@ func hugepagesReviewInvocation(t *testing.T, phase string) (string, hugepagesRev
 	cmd.Env = append(os.Environ(), "HP_ROOT_ROLE=review-verb", "HP_ROOT_SELF="+self,
 		"HP_ROOT_WORK="+work, "HP_ROOT_BLOCK="+phase, "ZE_REPO_ROOT="+work,
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"DOCKER_HOST=unix:///nonexistent/hugepages-proof.sock")
+		"DOCKER_HOST=unix:///nonexistent/hugepages-proof.sock", hugepagesRootRaceEnv())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	plugin.KillGroupOnCancel(cmd)

@@ -54,7 +54,7 @@ func TestHugepagesVerbRootReachesEveryOwnedPhase(t *testing.T) {
 			cmd.Env = append(os.Environ(), "HP_ROOT_ROLE=verb", "HP_ROOT_SELF="+self,
 				"HP_ROOT_WORK="+work, "HP_ROOT_BLOCK="+phase, "ZE_REPO_ROOT="+work,
 				"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-				"DOCKER_HOST=unix:///nonexistent/hugepages-proof.sock")
+				"DOCKER_HOST=unix:///nonexistent/hugepages-proof.sock", hugepagesRootRaceEnv())
 			var output bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &output, &output
 			plugin.KillGroupOnCancel(cmd)
@@ -159,6 +159,17 @@ func TestHugepagesVerbRootReachesEveryOwnedPhase(t *testing.T) {
 			}
 		})
 	}
+}
+
+// hugepagesRootRaceEnv answers the GORACE entry of the verb fixture, which
+// every process below it inherits. A race-enabled binary sleeps
+// atexit_sleep_ms (1s by default) inside os.Exit(0). A normal invocation ends
+// eight fixture processes that way, one after the other, so under -race the
+// sleeps alone passed the ten-second bound on the verb before its teardown was
+// ever measured. The option goes last, so an inherited GORACE keeps every other
+// setting, and race detection stays on in each fixture.
+func hugepagesRootRaceEnv() string {
+	return "GORACE=" + strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0")
 }
 
 // hugepagesRootFixturesGone reads the entire task-owned socket population.

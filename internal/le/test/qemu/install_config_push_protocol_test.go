@@ -28,10 +28,19 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
 
+	// The product modules owning every path the seed and the push write:
+	// environment (hub), environment ssh and the users' public-keys (ssh),
+	// environment web (web), system host (system), and system authentication
+	// and authorization (authz). The push serializes against the product
+	// schema, so the proof runs against it rather than a fixture copy of it.
+	_ "github.com/ze-software/ze/internal/component/authz/yang"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	_ "github.com/ze-software/ze/internal/component/config/system/yang"
+	_ "github.com/ze-software/ze/internal/component/hub/yang"
+	_ "github.com/ze-software/ze/internal/component/ssh/yang"
+	_ "github.com/ze-software/ze/internal/component/web/yang"
 	"github.com/ze-software/ze/internal/core/configupload"
-	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -208,7 +217,6 @@ type configPushProtocolFixture struct {
 
 func newConfigPushProtocolFixture(t *testing.T) *configPushProtocolFixture {
 	t.Helper()
-	registerConfigPushSchema(t)
 	installer := installTestInstaller(t, InstallKindHTTP)
 	installer.Options.Arch, installer.Options.Image = runtime.GOARCH, ""
 	installer.Options.Accelerator = "kvm"
@@ -709,37 +717,4 @@ func (fixture *configPushProtocolFixture) close() {
 	}
 	fixture.mu.Unlock()
 	fixture.workers.Wait()
-}
-
-// This leaf package does not link the product composition root. Keep the
-// protocol fixture's schema limited to the canonical paths its seed needs.
-func registerConfigPushSchema(t *testing.T) {
-	t.Helper()
-	t.Cleanup(yangtest.UseModule(t, "ze-config-push-fixture-conf.yang", `module ze-config-push-fixture-conf {
- namespace "urn:ze:config-push-fixture";
- prefix proof;
- container environment {
-  container ssh {
-   leaf enabled { type boolean; }
-   leaf host-key { type string; }
-   list server { key "name"; leaf name { type string; } leaf ip { type string; } leaf port { type uint16; } }
-  }
-  container web { leaf enabled { type boolean; } }
- }
- container system {
-  leaf host { type string; }
-  container authentication {
-   list user {
-    key "name"; leaf name { type string; } leaf-list profile { type string; }
-    list public-keys { key "name"; leaf name { type string; } leaf type { type string; } leaf key { type string; } }
-   }
-  }
-  container authorization {
-   list profile { key "name"; leaf name { type string; }
-    container run { leaf default-action { type string; } }
-    container edit { leaf default-action { type string; } }
-   }
-  }
- }
-}`))
 }

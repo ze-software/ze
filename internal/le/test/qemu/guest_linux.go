@@ -426,7 +426,7 @@ func buildGuestZe(ctx context.Context, root, output string, overrideKeys ...stri
 }
 
 func prepareGuestYANG(ctx context.Context, root string, environ []string) error {
-	_, err := os.Stat(filepath.Join(root, "internal/le/yang/glue/cache.go"))
+	_, err := os.Stat(filepath.Join(root, "internal", "le", "yang", "glue", "cache.go"))
 	// refuse-by-default: guards buildGuestZe -- older source trees have no ensure command.
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

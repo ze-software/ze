@@ -16,13 +16,13 @@ developer host.
 | `./le test fuzz run` | `evidence-nightly.yml`, job `fuzz` | schedule `17 3 * * *` | advisory |
 | `./le test integration docker-peers`: every package test tagged `docker`, on the hosted runner's own Docker, since no container runs Ze | `evidence-nightly.yml`, job `docker-peers` | schedule | advisory |
 | `./le test integration live-rpki`, against a real stayrtr on the hosted runner's own Docker | `evidence-nightly.yml`, job `live-rpki` | schedule | advisory |
-| `./le test integration iface`, `fib`, `firewall`, `traffic`, `gtsm`, `as112` | `evidence-nightly.yml`, job `integration`, under `sudo` | schedule | advisory |
+| `./le test integration kernel-module`, `iface`, `fib`, `firewall`, `traffic`, `gtsm`, `as112`, `geodns`. `kernel-module` needs the hosted runner's vendor kernel and skips on Ze's, and `geodns` needs BIND's `dig`, which the QEMU guest image lacks | `evidence-nightly.yml`, job `integration`, under `sudo` | schedule | advisory |
 | `./le test integration interop`, inside `./le test qemu docker-lab` | `evidence-nightly.yml`, job `interop` | schedule | advisory |
 | `./le test integration interop-ipsec`, inside `./le test qemu docker-lab` | `evidence-nightly.yml`, job `ipsec-interop` | schedule | advisory |
 | `./le test integration interop-radius`, inside `./le test qemu docker-lab` | `evidence-nightly.yml`, job `radius-interop` | schedule | advisory |
 | `./le test deployment docker-l2tp-ppp`, inside `./le test qemu docker-lab` | `evidence-nightly.yml`, job `l2tp-interop` | schedule | advisory |
 | `./le test deployment docker-pppoe-accel`, inside `./le test qemu docker-lab` | `evidence-nightly.yml`, job `pppoe-interop` | schedule | advisory |
-| `./le test qemu all`, inside a guest booting the runtime kernel | `qemu-nightly.yml`, job `needs-linux` | schedule `43 4 * * *` | advisory |
+| `./le test qemu all`, inside a guest booting the runtime kernel. Its integration phase is where the iface package's PPPoE client end-to-end tests reach a verdict | `qemu-nightly.yml`, job `needs-linux` | schedule `43 4 * * *` | advisory |
 | The LDP, IS-IS and VRRP protocol labs, each inside `./le test qemu run` | `qemu-nightly.yml`, job `protocol-labs` | schedule | advisory |
 | The L2TP appliance proof, the accel-ppp lab and the traffic-usage eBPF proof, plus the PPPoE suite and the plugin namespace subset (ASPA, RFC 2545 replay, route policy and system-RIB placement) inside `./le test qemu docker-lab harness` | `qemu-nightly.yml`, job `runtime-kernel-labs` | schedule | advisory |
 | `./le perf track --check` against `test/perf/history/ze.ndjson` | `perf-nightly.yml`, job `perf-regression-check` | schedule `42 3 * * *` | advisory | <!-- doc-links: ignore (the history is recorded on the owner's Mac and committed when available; absent or empty history fails this job) -->
@@ -294,6 +294,29 @@ enrols every capability, and the interop harness checks that ze against the
 Docker kernel for every suite, so on the runner's kernel it would be refused.
 `docs/architecture/testing/qemu-integration.md`, "Docker labs on the
 docker-host image", is the guest path.
+
+The iface package runs in both places, each proving what its kernel can. On
+the hosted runner, `test integration iface` runs the whole package under
+`-race`. Its ten PPPoE client end-to-end tests attach PPP channels through
+Ze's original-resource PPP support, which only Ze's runtime kernel carries:
+on the hosted kernel they failed "The running kernel lacks required
+original-resource PPP support" (evidence-nightly, 2026-12-07). They now ask
+the client's own probe first (`skipWithoutOriginalPPPSupport`), and skip,
+naming that support, only on a vendor kernel (a release without Ze's `-ze`
+suffix) whose probe answers the support absent; on Ze's kernel, on a release
+that cannot be classified, or when the probe cannot inspect, they fail. They reach their verdict in the integration phase of `test qemu all`,
+which the `needs-linux` job of `qemu-nightly.yml` runs in the Ze-kernel
+guest, without `-race`, since the guest has no C compiler. There the package
+runs under the 600 s cap its `iface` row declares, the cap the hosted run
+takes too (`docs/architecture/testing/qemu-integration.md`, "The integration
+phase takes each package's own cap"). `TestIfaceIntegrationRunsInTheGuest`
+refuses an `integrationPackages` without the package, and a guest cap for it
+other than the row's.
+<!-- source: internal/component/iface/pppoe_config_integration_linux_test.go -- skipWithoutOriginalPPPSupport -->
+<!-- source: internal/component/l2tp/ppp/kernel/original_attachment_linux.go -- OriginalPPPSupportAbsent -->
+<!-- source: internal/core/kernelrelease/kernelrelease.go -- Classify -->
+<!-- source: internal/le/test/qemu/alltests.go -- integrationPackages, integrationTimeout -->
+<!-- source: internal/le/test/qemu/integration_coverage_test.go -- TestIfaceIntegrationRunsInTheGuest -->
 
 The RFC ledger credits a lab run this way to the workflow that schedules it.
 `docker-lab` declares its `lab` keyword of kind `words`

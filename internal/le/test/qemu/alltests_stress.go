@@ -180,7 +180,7 @@ func (a *allTestsRun) selectedStressPhase(suite vmSuite, environ []string) Phase
 		phase.Reason = "selected stress suite is excluded by ZE_QEMU_SKIP_SUITES"
 		return phase
 	}
-	timeout, err := a.suiteTimeout()
+	timeout, err := a.suiteTimeout(suite)
 	if err != nil {
 		phase.Code, phase.Reason = 1, err.Error()
 		return phase

@@ -39,6 +39,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -48,6 +49,7 @@ import (
 	"github.com/ze-software/ze/internal/le/population"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
 	testfunctional "github.com/ze-software/ze/internal/le/test/functional"
+	testintegration "github.com/ze-software/ze/internal/le/test/integration"
 	teststressrepro "github.com/ze-software/ze/internal/le/test/stressrepro"
 	"github.com/ze-software/ze/internal/test/ext4fixture"
 	"github.com/ze-software/ze/internal/test/runner"
@@ -62,10 +64,11 @@ const (
 )
 
 // These defaults belong to the native guest action. The host passes explicit
-// values when it needs a different concurrency, timeout, or skip set.
+// values when it needs a different concurrency or skip set. No suite cap is
+// declared here: each suite's cap derives from its functional budget
+// (suiteTimeout, alltests_deadline.go), unless ZE_QEMU_SUITE_TIMEOUT names one.
 const (
 	defaultParallel = "4"
-	defaultTimeout  = "900s"
 	defaultSkip     = functionalWeb
 )
 
@@ -174,26 +177,43 @@ type vmSuite struct {
 // enumeration: exempt (these are functional test suite names, not plugin names; the list being hand-written is its own defect, recorded in plan/journal/plugin-list-hardcoded.md)
 var vmSuites = []vmSuite{
 	{Name: "encode", Args: []string{bgpVerb, "encode", allTests}, Concurrency: scaledConcurrency, Namespace: guestRoot},
-	{Name: "plugin", Args: []string{bgpVerb, "plugin", allTests}, Concurrency: scaledConcurrency, Namespace: guestRoot},
+	{
+		Name: "plugin", Args: []string{bgpVerb, "plugin", allTests}, Concurrency: scaledConcurrency, Namespace: perTest,
+		Why: "its tests' own config declares veths and dummies (zerd40, zerd41, zvmcap, zdd0) that the" +
+			" daemon's stop does not remove, and in the guest root namespace they answered for later" +
+			" suites' routing reads (2026-12-07). The tests that needed that namespace declare what" +
+			" they need in their own: option=netns-conntrack for the conntrack recent-flow ring," +
+			" daemon=root for a ze that must start as root",
+	},
 	{Name: "parse", Args: []string{bgpVerb, "parse", allTests}, Concurrency: scaledConcurrency, Namespace: guestRoot},
 	{Name: "decode", Args: []string{bgpVerb, "decode", allTests}, Concurrency: scaledConcurrency, Namespace: guestRoot},
 	{
-		Name: "reload", Args: []string{bgpVerb, "reload", allTests}, Concurrency: serial, Namespace: guestRoot,
-		Why: "it shares the VM's one routing table with managed, and each asserts on the whole of it",
+		Name: "reload", Args: []string{bgpVerb, "reload", allTests}, Concurrency: serial, Namespace: perTest,
+		Why: "each test asserts on the whole routing table, so a device or route an earlier suite left" +
+			" in the guest root namespace answered for it (fib-dummy-reload-add, 2026-12-07); a fresh" +
+			" namespace holds only what its own test made. Serial as on the host",
 	},
 	{
-		Name: "static", Args: []string{"static", allTests}, Concurrency: serial, Namespace: guestRoot,
-		Why: "every test here programs kernel routes through netlink, so each needs CAP_NET_ADMIN" +
-			" and can only run as root; the tests share the VM's one routing table",
+		Name: "static", Args: []string{"static", allTests}, Concurrency: serial, Namespace: perTest,
+		Why: "every test programs kernel routes through netlink and reads the table back, so a veth" +
+			" or route an earlier suite left in the guest root namespace answered for it" +
+			" (static-kernel-weighted-multipath, 2026-12-07), and its own named-table devices" +
+			" leaked into later suites. Serial for firewall's reason",
 	},
-	{Name: "ui", Args: []string{"ui", allTests}, Concurrency: scaledConcurrency, Namespace: guestRoot},
+	{
+		Name: "ui", Args: []string{"ui", allTests}, Concurrency: scaledConcurrency, Namespace: perTest,
+		Why: "init-start-cli-answers met the devices and routes the plugin suite left in the guest" +
+			" root namespace (2026-12-07). Only ze drops to ZE_TEST_UID there: the le fixtures," +
+			" and the ze-stripped-flow they start, stay root",
+	},
 	{
 		Name: "editor", Args: []string{"editor"}, Concurrency: takeNoP, Namespace: guestRoot,
 		Why: "the .et editor suite takes the runner's own default",
 	},
 	{
-		Name: "managed", Args: []string{"managed", allTests}, Concurrency: serial, Namespace: guestRoot,
-		Why: "it shares the VM's one routing table with reload",
+		Name: "managed", Args: []string{"managed", allTests}, Concurrency: serial, Namespace: perTest,
+		Why: "reload's reason: a fresh namespace holds only the routes its own test made. Serial as" +
+			" on the host",
 	},
 	{Name: guestL2TP, Args: []string{guestL2TP, allTests}, Concurrency: scaledConcurrency, Namespace: guestRoot},
 	{
@@ -296,9 +316,17 @@ var vmSuites = []vmSuite{
 // omission. `web` is not here. It is listed above and held by the default skip
 // list. An operator who empties that list gets it.
 //
-// No suite is excluded today. TestEveryDeclaredSuiteIsEitherRunOrExcluded
-// refuses an entry for a suite vmSuites runs.
-var excludedSuites = map[string]string{}
+// TestEveryDeclaredSuiteIsEitherRunOrExcluded refuses an entry for a suite
+// vmSuites runs, and one for a suite no longer declared.
+var excludedSuites = map[string]string{
+	"smoke": "it builds its own race-instrumented ze before the first case (BuildRaceDUT," +
+		" internal/le/test/smoke/build.go: go build -race with CGO_ENABLED=1), and the guest" +
+		" carries no C compiler, which the race detector needs (unitPhase runs without -race" +
+		" for the same reason). It gates on the host instead: the functional gating run calls" +
+		" `./le test smoke run` (Gating, internal/le/test/functional/suites.go), and on a Linux" +
+		" host its option=needs-linux fixtures execute rather than skip" +
+		" (docs/architecture/testing/smoke-run.md)",
+}
 
 // integrationPackages are the linux-only test packages, the same set
 // `./le test qemu all` names.
@@ -410,6 +438,15 @@ var integrationPackages = []string{
 	// preserves restricted subsets, and refuses before setuid under locking
 	// securebits.
 	"./internal/core/privilege",
+	// Added 2026-12-08. TestEveryIntegrationPackageIsNamed named both once a
+	// panic no longer killed its binary before it ran. The image store's
+	// apply_owner_linux_test.go and apply_xattr_linux_test.go give applied
+	// entries other owners and a file capability, which only root can, and
+	// the CoS integration tests (ze_l2tp, a gate the integration tags carry)
+	// write and read back the kernel's CoS maps through the netlink backend in
+	// a namespace of their own (internal/test/userns): what this guest gives.
+	"./internal/plugins/container/imagestore",
+	"./internal/plugins/cos",
 }
 
 // excludedIntegrationPackages names a package that holds integration tests and
@@ -425,6 +462,15 @@ var excludedIntegrationPackages = map[string]string{
 		" docs/architecture/testing/qemu-integration.md#non-root-fixture-process-control-proof",
 	"internal/plugins/as112": "runs as its own verb, `./le test integration as112`" +
 		" (internal/le/test/integration/gates.go), so naming it here would run it twice",
+	"internal/component/kernelcap/loader": "TestLoaderLoadsActPoliceOnVendorKernel proves the host's modprobe" +
+		" on a distribution kernel and skips on Ze's runtime kernel, which this guest boots, so here it would" +
+		" prove nothing. It runs as its own verb, `./le test integration kernel-module`" +
+		" (internal/le/test/integration/gates.go), as root on the hosted runner's Ubuntu kernel in" +
+		" evidence-nightly.yml",
+	"internal/plugins/geodns": "TestGeoDNSClientSubnetWithDig queries the server with BIND's dig, which the" +
+		" docker-host guest image does not carry (deploy/appliance/docker-host/binaries.json). It runs as its own" +
+		" verb, `./le test integration geodns` (internal/le/test/integration/gates.go), on the hosted runner," +
+		" where evidence-nightly.yml installs bind9-dnsutils",
 	"internal/le/interoplab": "TestDockerKernelCheckOnThisHost judges the host Docker daemon's kernel, which" +
 		" the guest cannot stand in for; run it through ./le job run as documented in" +
 		" docs/architecture/testing/interop.md",
@@ -518,8 +564,9 @@ type allTestsRun struct {
 	SaveDir   string
 	Stress    *selectedStress
 	StressRun func(context.Context, string, teststressrepro.SelectedRequest) (teststressrepro.Report, int)
-	// Parallel is the concurrency a scaled suite takes, and Timeout the
-	// wall-clock cap each suite runs under.
+	// Parallel is the concurrency a scaled suite takes. Timeout is the
+	// operator's wall-clock cap for every suite (ZE_QEMU_SUITE_TIMEOUT); empty
+	// means each suite takes its own derived cap (suiteTimeout).
 	Parallel string
 	Timeout  string
 	// BuildCache and ModuleCache are passed directly in the child environment.
@@ -549,7 +596,7 @@ func newAllTests() *allTestsRun {
 		Skip:            splitList(envOr("ZE_QEMU_SKIP_SUITES", defaultSkip)),
 		LinuxOnly:       os.Getenv(linuxOnlyKey) == linuxOnlyValue,
 		Parallel:        envOr("ZE_QEMU_PARALLEL", defaultParallel),
-		Timeout:         envOr("ZE_QEMU_SUITE_TIMEOUT", defaultTimeout),
+		Timeout:         os.Getenv(suiteTimeoutKey),
 		BuildCache:      os.Getenv("GOCACHE"),
 		ModuleCache:     os.Getenv("GOMODCACHE"),
 	}
@@ -603,15 +650,23 @@ func (a *allTestsRun) look(name string) (string, error) {
 	return a.Look(name)
 }
 
-// The three phases that are not a functional suite. The names are constants
-// because the run states its whole population before the first child starts,
-// and a phase whose planned name and reported name disagree would read as one
-// that never ran.
+// The phases that are not a functional suite. The names are fixed before the
+// first child starts, because the run states its whole population then, and a
+// phase whose planned name and reported name disagree would read as one that
+// never ran.
 const (
-	unitPhaseName        = "unit tests (no -race, cacheable)"
-	installerPhaseName   = "installer initrd tests (-tags ze_core ze_installer)"
-	integrationPhaseName = "integration tests (-tags integration)"
+	unitPhaseName      = "unit tests (no -race, cacheable)"
+	installerPhaseName = "installer initrd tests (-tags ze_core ze_installer)"
 )
+
+// integrationPhaseName is the name of the integration phase that runs under
+// limit. The pass runs one phase per cap (integrationCaps), so each cap's
+// verdict stands on its own.
+func integrationPhaseName(limit time.Duration) string {
+	var tb textbuf.Buffer
+	return tb.Str("integration tests (-tags integration, -timeout ").
+		Str(testintegration.GoTestTimeout(limit)).Byte(')').String()
+}
 
 // suitePhaseName is the phase name one functional suite reports under.
 func suitePhaseName(suite string) string {
@@ -627,11 +682,16 @@ func suitePhaseName(suite string) string {
 // suites, the unit pass, the installer phase and the integration phase that
 // were still to come.
 func plannedPhases() []string {
-	planned := make([]string, 0, len(vmSuites)+3)
+	caps := integrationCaps()
+	planned := make([]string, 0, len(vmSuites)+2+len(caps))
 	for _, suite := range vmSuites {
 		planned = append(planned, suitePhaseName(suite.Name))
 	}
-	return append(planned, unitPhaseName, installerPhaseName, integrationPhaseName)
+	planned = append(planned, unitPhaseName, installerPhaseName)
+	for _, limit := range caps {
+		planned = append(planned, integrationPhaseName(limit))
+	}
+	return planned
 }
 
 // Execute runs every phase and returns the report and the process exit code.
@@ -679,12 +739,14 @@ func (a *allTestsRun) Execute() (AllTestsReport, int) {
 	report.add(unit)
 	report.add(a.installerPhase(environ))
 
-	integration, err := a.integrationPhase(environ)
+	integration, err := a.integrationPhases(environ)
 	if err != nil {
 		leaction.ReportError(err)
 		return report, 1
 	}
-	report.add(integration)
+	for _, phase := range integration {
+		report.add(phase)
+	}
 
 	if len(report.Failed) > 0 || len(report.Unreached()) > 0 {
 		return report, 1
@@ -706,13 +768,20 @@ func (a *allTestsRun) verify() error {
 				"./le test qemu all test test/<dir>/<name>.ci save tmp/<directory>")
 		}
 	}
-	timeout, err := a.suiteTimeout()
-	if err != nil {
+	if err := a.verifySuiteTimeouts(); err != nil {
 		return err
 	}
 	if a.Stress != nil {
 		if a.Test == "" {
 			return selectedStressError("stress requires test <path> naming one .ci")
+		}
+		suite, err := vmSuiteFor(a.Test)
+		if err != nil {
+			return err
+		}
+		timeout, err := a.suiteTimeout(suite)
+		if err != nil {
+			return err
 		}
 		if _, err := a.Stress.budget(timeout); err != nil {
 			return err
@@ -750,7 +819,7 @@ func (a *allTestsRun) verify() error {
 			return err
 		}
 	}
-	_, err = a.integrationArgs()
+	_, err := a.integrationArgs()
 	return err
 }
 
@@ -1045,7 +1114,7 @@ func (a *allTestsRun) suite(suite vmSuite, environ []string) PhaseResult {
 		Command:   argv,
 		Namespace: suite.Namespace.String(),
 		Counted:   true,
-		Code:      a.suiteChild(argv, a.suiteEnvironment(suite, environ), &tally),
+		Code:      a.suiteCode(suite, argv, a.suiteEnvironment(suite, environ), &tally),
 	}
 	result.Tests = tally.Tests
 	if tally.Seen {
@@ -1062,7 +1131,7 @@ func (a *allTestsRun) suite(suite vmSuite, environ []string) PhaseResult {
 
 // suiteCommand is the command line one suite runs under.
 //
-// suiteChild supplies the native deadline and owns the suite's process group.
+// suiteCode supplies the native deadline and owns the suite's process group.
 func (a *allTestsRun) suiteCommand(suite vmSuite) []string {
 	argv := make([]string, 0, len(suite.Args)+5)
 	argv = append(argv, filepath.Join(a.BinDir, leName), leTestWord)
@@ -1127,23 +1196,80 @@ func (a *allTestsRun) installerPhase(environ []string) PhaseResult {
 	return PhaseResult{Name: installerPhaseName, Command: argv, Code: a.child(argv, environ)}
 }
 
-// integrationPhase runs the linux-only, integration-tagged tests.
-func (a *allTestsRun) integrationPhase(environ []string) (PhaseResult, error) {
-	argv, err := a.integrationArgs()
+// integrationPhases runs the linux-only, integration-tagged tests: one phase
+// per cap, each a child that runs its packages under that cap. A cap whose
+// every package is an optional one absent from the workspace answers a
+// skipped phase, so the planned phase is still reached and says why it ran
+// nothing.
+func (a *allTestsRun) integrationPhases(environ []string) ([]PhaseResult, error) {
+	runs, err := a.integrationArgs()
 	if err != nil {
-		return PhaseResult{}, err
+		return nil, err
 	}
-	a.note(banner(integrationPhaseName))
-	return PhaseResult{Name: integrationPhaseName, Command: argv, Code: a.child(argv, environ)}, nil
+	phases := make([]PhaseResult, 0, len(runs))
+	for _, run := range runs {
+		name := integrationPhaseName(run.Timeout)
+		if len(run.Packages) == 0 {
+			phases = append(phases, PhaseResult{Name: name, Skipped: true,
+				Reason: "no package this cap covers is in the workspace"})
+			continue
+		}
+		a.note(banner(name))
+		phases = append(phases, PhaseResult{Name: name, Command: run.Argv, Code: a.child(run.Argv, environ)})
+	}
+	return phases, nil
 }
 
-// integrationArgs builds the integration command and refuses a package list
-// naming a path that is not there.
+// integrationRun is one child of the integration pass: the packages that run
+// under one cap, and the command that runs them. Argv is nil when Packages is
+// empty, because no command runs then.
+type integrationRun struct {
+	Timeout  time.Duration
+	Packages []string
+	Argv     []string
+}
+
+// integrationTimeoutDefault is the guest cap of an integration package that no
+// kernel suite of `./le test integration` shares a package with.
+const integrationTimeoutDefault = 120 * time.Second
+
+// integrationTimeout answers the cap pkg's test binary runs under in the guest:
+// the cap its kernel suite declares for `./le test integration <suite>`
+// (testintegration.IntegrationTimeout, the one declaration both runs read),
+// else integrationTimeoutDefault.
+//
+// `go test -timeout` bounds each package's test binary, so one cap for the
+// whole pass held iface to 120 s, where its suite declares 600 s.
+func integrationTimeout(pkg string) time.Duration {
+	if limit, ok := testintegration.IntegrationTimeout(pkg); ok {
+		return limit
+	}
+	return integrationTimeoutDefault
+}
+
+// integrationCaps answers every cap the integration pass runs under, ascending,
+// over integrationPackages and optionalPackages. It reads no workspace, so the
+// run states its integration phases before the first child.
+func integrationCaps() []time.Duration {
+	var caps []time.Duration
+	for _, pkg := range slices.Concat(integrationPackages, optionalPackages) {
+		limit := integrationTimeout(pkg)
+		if !slices.Contains(caps, limit) {
+			caps = append(caps, limit)
+		}
+	}
+	slices.Sort(caps)
+	return caps
+}
+
+// integrationArgs builds the integration commands, one per cap of
+// integrationCaps in its order, and refuses a package list naming a path that
+// is not there.
 //
 // A path typo is a bug in THIS file, not a test failure. `go test` reports a
 // missing directory as `FAIL <pkg> [setup failed]` among real results. Thus,
 // ./cmd/ze/doctor remained broken here when the phase only looked red.
-func (a *allTestsRun) integrationArgs() ([]string, error) {
+func (a *allTestsRun) integrationArgs() ([]integrationRun, error) {
 	tags, err := a.integrationTags()
 	if err != nil {
 		return nil, err
@@ -1168,10 +1294,25 @@ func (a *allTestsRun) integrationArgs() ([]string, error) {
 		}
 	}
 
-	argv := make([]string, 0, len(packages)+9)
-	argv = append(argv, "env", "CGO_ENABLED=0", "go", goTestVerb, tagsFlag, tags,
-		"-count=1", "-timeout", "120s")
-	return append(argv, packages...), nil
+	caps := integrationCaps()
+	runs := make([]integrationRun, 0, len(caps))
+	for _, limit := range caps {
+		run := integrationRun{Timeout: limit}
+		for _, pkg := range packages {
+			if integrationTimeout(pkg) == limit {
+				run.Packages = append(run.Packages, pkg)
+			}
+		}
+		if len(run.Packages) > 0 {
+			argv := make([]string, 0, len(run.Packages)+9)
+			argv = append(argv, "env", "CGO_ENABLED=0", "go", goTestVerb, tagsFlag, tags,
+				"-count=1", "-timeout", testintegration.GoTestTimeout(limit))
+			argv = append(argv, run.Packages...)
+			run.Argv = argv
+		}
+		runs = append(runs, run)
+	}
+	return runs, nil
 }
 
 // hasPackage reports whether a package pattern names a directory of the

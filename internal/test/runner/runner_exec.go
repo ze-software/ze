@@ -582,7 +582,14 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 	// netns. All of it is gated on netnsMode, so the default path is unchanged.
 	netnsMode := netnsModeActive()
 	var netnsHostInode uint64
-	netnsUID, netnsGID, netnsHasUID := 0, 0, false
+	var netnsUID, netnsGID int
+	var netnsHasUID bool
+	// netnsDropped is whether this test's ze is dropped to ZE_TEST_UID: in netns
+	// mode, unless the test declared daemon=root (NetnsRootDaemon), whose ze
+	// keeps the root runner's credential and whose work directory stays the
+	// runner's, exactly as in the guest root namespace. Every chown for the
+	// dropped user and the credential itself read this one answer.
+	netnsDropped := false
 	// Outside netns mode every child forks from plugin.StartChild's spawner
 	// thread, which lives as long as the runner, so its death signal fires only
 	// when the runner dies.
@@ -624,12 +631,24 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 			rec.FailureType = stateUnknown
 			return false
 		}
+		// A test that reads flows from conntrack (option=netns-conntrack) needs
+		// the fresh namespace to track them, which it does not by default. Set
+		// on this locked thread, so the sysctl and the ruleset land in the test's
+		// own namespace, before anything that could open a flow starts.
+		if rec.NetnsConntrack {
+			if ctErr := provisionNetnsConntrack(); ctErr != nil {
+				rec.Error = ctErr
+				rec.FailureType = stateUnknown
+				return false
+			}
+		}
+		netnsDropped = !rec.NetnsRootDaemon
 		// The ze daemon is dropped to a normal user; make it own the directory it
 		// runs in so it can chdir in, read config, and write daemon.ready (see
 		// chownTree). The work directory rather than the tmpfs one: every child
 		// runs there now, and a test that declares no tmpfs files still has a
 		// daemon that must write into it.
-		if netnsHasUID && rec.WorkDir != "" {
+		if netnsDropped && rec.WorkDir != "" {
 			if chErr := chownTree(rec.WorkDir, netnsUID, netnsGID); chErr != nil {
 				rec.Error = fmt.Errorf("prepare work dir for netns child: %w", chErr)
 				rec.FailureType = stateUnknown
@@ -808,7 +827,7 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 				rec.Error = fmt.Errorf("create daemon config directory: %w", err)
 				return false
 			}
-			if netnsMode && netnsHasUID {
+			if netnsDropped {
 				if err := os.Chown(configDir, netnsUID, netnsGID); err != nil {
 					rec.Error = fmt.Errorf("chown daemon config directory: %w", err)
 					return false
@@ -878,7 +897,7 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 			// created root-owned, so relying on world-read (umask 022) is
 			// fragile under a hardened umask (027/077 -> 0640/0600 -> EACCES).
 			// Own the file to the target uid so the read never depends on umask.
-			if netnsMode && netnsHasUID {
+			if netnsDropped {
 				if chErr := os.Chown(tmpFile.Name(), netnsUID, netnsGID); chErr != nil {
 					rec.Error = fmt.Errorf("chown config file for netns child: %w", chErr)
 					return false
@@ -1033,8 +1052,11 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 		// they can read nftables state and signal the daemon. The credential is set
 		// beside whatever attributes the command already carries, never in
 		// place of them; startWithETXTBSYRetry then lays the process group and
-		// the death signal over it.
-		if netnsMode && netnsHasUID && binName == binNameZe {
+		// the death signal over it. A test that declared daemon=root is not
+		// dropped (netnsDropped): what it proves is ze's own drop from root, which
+		// a ze already started as ZE_TEST_UID skips (privilege.Drop answers nil
+		// for a non-root caller).
+		if netnsDropped && binName == binNameZe {
 			if proc.SysProcAttr == nil {
 				proc.SysProcAttr = &syscall.SysProcAttr{}
 			}
@@ -1144,7 +1166,7 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 						waitReady(testCtx, readyPath, r.withParallelHeadroom(5*time.Second))
 					}
 					pidPath := filepath.Join(rec.WorkDir, "daemon.pid")
-					if err := publishDaemonPID(pidPath, owned.cmd.Process.Pid, netnsMode && netnsHasUID, netnsUID, netnsGID); err != nil {
+					if err := publishDaemonPID(pidPath, owned.cmd.Process.Pid, netnsDropped, netnsUID, netnsGID); err != nil {
 						rec.Error = fmt.Errorf("publish daemon PID: %w", err)
 						return false
 					}
@@ -1272,7 +1294,7 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 					waitReady(testCtx, readyPath, r.withParallelHeadroom(5*time.Second))
 				}
 				pidPath := filepath.Join(rec.WorkDir, "daemon.pid")
-				if err := publishDaemonPID(pidPath, owned.cmd.Process.Pid, netnsMode && netnsHasUID, netnsUID, netnsGID); err != nil {
+				if err := publishDaemonPID(pidPath, owned.cmd.Process.Pid, netnsDropped, netnsUID, netnsGID); err != nil {
 					rec.Error = fmt.Errorf("publish daemon PID: %w", err)
 					return false
 				}

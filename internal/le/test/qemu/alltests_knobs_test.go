@@ -61,9 +61,11 @@ func TestEveryKnobHasTheNativeDefault(t *testing.T) {
 	if run.Workspace != GuestWorkspace || run.BinDir != guestBinDir {
 		t.Errorf("the guest paths are %q and %q", run.Workspace, run.BinDir)
 	}
-	if run.Parallel != defaultParallel || run.Timeout != defaultTimeout {
-		t.Errorf("the defaults are %q and %q, want %q and %q",
-			run.Parallel, run.Timeout, defaultParallel, defaultTimeout)
+	// No operator cap: each suite then takes its own derived cap
+	// (TestEachSuiteCapDerivesFromItsFunctionalBudget).
+	if run.Parallel != defaultParallel || run.Timeout != "" {
+		t.Errorf("the defaults are %q and %q, want %q and no operator cap",
+			run.Parallel, run.Timeout, defaultParallel)
 	}
 	if len(run.Skip) != 1 || run.Skip[0] != defaultSkip {
 		t.Errorf("the default skip list is %v, want exactly [%s]", run.Skip, defaultSkip)

@@ -3,11 +3,14 @@
 
 package testqemu
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // conntrackSetupTimeout bounds kernel preparation separately from a suite's
 // budget. suiteChild retains the same fifteen-second TERM-to-KILL grace.
-const conntrackSetupTimeout = "30s"
+const conntrackSetupTimeout = 30 * time.Second
 
 // guestConntrackSetup owns only inet le_test_conntrack's output chain. The name
 // deliberately avoids the ze_ prefix the daemon's firewall reconciler owns.
@@ -51,14 +54,16 @@ fi
 printf 'CONNTRACK-SETUP: acct=%s\n%s\n' "$(cat "$acct")" "$installed"
 `
 
-// prepareConntrack establishes the flow source before either Execute path runs
-// a suite. The preparation child MUST retain suiteChild's native deadline and
+// prepareConntrack establishes the guest root namespace's flow source before
+// either Execute path runs a suite. Only a guest-root suite reads it: a fresh
+// per-test namespace starts with accounting off and no tracking hook, so a test
+// there that reads conntrack declares option=netns-conntrack and the .ci runner
+// sets both inside its own namespace (provisionNetnsConntrack,
+// internal/test/runner). The preparation child MUST retain suiteChild's native deadline and
 // sole-reaper ownership; a setup failure MUST stop the run before any verdict.
 func (a *allTestsRun) prepareConntrack(environ []string) error {
-	preparation := *a
-	preparation.Timeout = conntrackSetupTimeout
 	a.note(banner("guest conntrack preparation"))
-	if code := preparation.suiteChild([]string{"sh", "-c", guestConntrackSetup}, environ, nil); code != 0 {
+	if code := a.suiteChild(conntrackSetupTimeout, []string{"sh", "-c", guestConntrackSetup}, environ, nil); code != 0 {
 		return fmt.Errorf("qemu: conntrack preparation exited %d; the suites did not start. Fix: inspect the guest setup error above and repeat qemu all", code)
 	}
 	return nil

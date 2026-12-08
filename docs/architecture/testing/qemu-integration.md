@@ -453,7 +453,7 @@ binary for source listings.
 <!-- source: internal/le/test/qemu/run.go -- RunOptions.HardwareOnly, acceleration, qemuArgs -->
 <!-- source: internal/le/test/qemu/hugepages.go -- accelerator, Hardware -->
 
-### Ten suites do not run in the guest root namespace
+### Suites that do not run in the guest root namespace
 
 `test qemu all` runs inside an SSH session, and that session's transport lives in
 the guest ROOT network namespace. A suite that programs the firewall, the
@@ -488,8 +488,10 @@ test's own config declared outlives it. On 2026-12-07 the veths of the
 `dns-resolver-forward-*` and `dns-source-*` plugin tests (`zerd40`, `zerd41`),
 `zvmcap`, `zdd0` and the static suite's `zent171` stayed in that namespace and
 answered for later tests' routing reads (`static-kernel-weighted-multipath`,
-`fib-dummy-reload-add`, `init-start-cli-answers`). `reload`, `static`, `ui` and
-`managed` run per test for that reason.
+`fib-dummy-reload-add`, `init-start-cli-answers`). `plugin`, `reload`,
+`static`, `ui` and `managed` run per test for that reason: most of those
+devices came from the plugin suite's own tests, and the next plugin test met
+them as much as the next suite did.
 <!-- source: internal/component/iface/owned_bridge_link.go -- deleteOwnedDevicesOnStop -->
 
 Every row of `vmSuites` therefore states its namespace, and a row that states
@@ -498,7 +500,7 @@ none is refused before the run starts.
 | Namespace | Suites | What the child gets |
 |-----------|--------|---------------------|
 | `guest-root` | every other suite | the guest's own namespace, and ze as root |
-| `per-test` | `reload`, `static`, `ui`, `managed`, `firewall`, `policy`, `ospf`, `ospfv3`, `pppoe`, `ipsec` | a fresh namespace for each test, entered by the `.ci` runner before it spawns anything, and ze as uid 1000 holding file capabilities; the runner's other children, the `le` fixtures among them, stay root |
+| `per-test` | `plugin`, `reload`, `static`, `ui`, `managed`, `firewall`, `policy`, `ospf`, `ospfv3`, `pppoe`, `ipsec` | a fresh namespace for each test, entered by the `.ci` runner before it spawns anything, and ze as uid 1000 holding file capabilities, unless the test declares `daemon=root`; the runner's other children, the `le` fixtures among them, stay root |
 
 The runner enters the namespace itself, once per test (`enterTestNetns`,
 `internal/test/runner/netns_linux.go`), and only when `ZE_TEST_NETNS` is set
@@ -563,24 +565,48 @@ outlives the run.
 Routing a suite also un-skips its `option=netns-link` tests. Outside this mode
 the runner SKIPS them (`applyNetnsLinkGate`, `internal/test/runner/caps.go`),
 so eight `test/ospf` and three `test/ospfv3` tests ran in no VM phase at all.
-The `plugin` suite stays in the guest root namespace during whole-suite runs.
-Its ASPA `netns-link` cases are therefore skipped in that mode. Three of its
-tests cannot hold in a per-test namespace as they stand.
-`ddos-detect-characterize` and `ddos-incident-confidence` read flows from the
-conntrack recent-flow ring, which fills only where accounting is on and a
-`ct`-referencing hook is registered. Both are per-namespace, and
-`prepareConntrack` sets them in the guest root namespace alone; the test `ze`
-does not set them itself, because `ensureConntrackTracking` is compiled only
-under `ze_appliance`. `privilege-drop-disk-store-and-plugins` starts `ze` as
-root and asserts its drop to `sshd`, while this mode starts `ze` as uid 1000.
+The `plugin` suite runs per test, so its `netns-link` cases (the ASPA,
+route-policy and system-RIB ones below) run in `test qemu all` too. Some of
+its tests once held only in the guest root namespace, and none of them needs
+it: each declares what its own namespace must give it.
+
+- `ddos-detect-characterize` and `ddos-incident-confidence` read flows from
+  the conntrack recent-flow ring, which fills only where accounting is on and
+  a `ct`-referencing hook is registered. Both are per namespace: a new
+  namespace takes `nf_conntrack_acct` from the module default, off, and the
+  kernel registers the conntrack hooks in a namespace only once its ruleset
+  references ct. `prepareConntrack` sets them in the guest root namespace
+  alone, and the test `ze` does not set them itself, because
+  `ensureConntrackTracking` is compiled only under `ze_appliance`. Both tests
+  declare `option=netns-conntrack`, and the `.ci` runner sets both inside the
+  test's namespace before ze starts (`provisionNetnsConntrack`).
+- `privilege-drop-keeps-capabilities` runs `exec=ze start` and asserts its
+  drop to `sshd`, which this mode prevents by starting `ze` as uid 1000:
+  `privilege.Drop` answers nil for a caller that is not root.
+  `privilege-drop-disk-store-and-plugins` starts `ze` as root from its own
+  script, and its setup relies on the runner's own work directory, which this
+  mode hands to uid 1000. `storage-ntp-restart`'s fixture starts `ze` as root
+  to set the clock, and the `caps=sys-time` gate judged the dropped daemon's
+  grant, which lacks it, so the test was skipped. All three declare
+  `daemon=root`: the runner leaves their ze and work directory at its own
+  credential, and judges `caps=` by its own capabilities. A network namespace
+  does not scope credentials (the test's namespace belongs to the initial user
+  namespace), so root inside it holds every capability and can drop to `sshd`,
+  and the system clock is not per network namespace either.
 <!-- source: internal/plugins/flowexport/conntrack_setup_appliance_linux.go -- ensureConntrackTracking -->
 <!-- source: internal/le/test/qemu/alltests_conntrack.go -- allTestsRun.prepareConntrack -->
 <!-- source: internal/le/test/qemu/alltests.go -- vmSuites -->
+<!-- source: internal/test/runner/netns_conntrack_linux.go -- provisionNetnsConntrack -->
+<!-- source: internal/test/runner/record_parse_option.go -- parseDaemonKey, applyNetnsDaemonCapsGate -->
+<!-- source: internal/core/privilege/drop_linux.go -- Drop -->
+<!-- test: internal/le/test/qemu/plugin_namespace_needs_test.go -- TestThePluginTestsThatNeededTheGuestRootDeclareWhatTheirNamespaceNeeds -->
 
-A one-CI selection uses the runner's CI parser. A declared `option=netns-link`
-moves only that selected test into a per-test namespace, with its tools checked
-and binaries prepared. An option inside an embedded file is not a declaration.
-A BPF requirement without a link keeps the guest root namespace.
+A one-CI selection uses the runner's CI parser. A selected test of a per-test
+suite gets that suite's namespace. In a guest-root suite, a declared
+`option=netns-link` moves only that selected test into a per-test namespace,
+with its tools checked and binaries prepared. An option inside an embedded
+file is not a declaration. A BPF requirement without a link keeps the guest
+root namespace.
 <!-- source: internal/le/test/qemu/alltests.go -- allTestsRun.executeOne -->
 <!-- source: internal/test/runner/record_parse.go -- ParseCIFile -->
 <!-- source: internal/le/test/qemu/netns.go -- allTestsRun.verifyNamespaces, allTestsRun.prepareNamespace -->
@@ -597,22 +623,20 @@ forwarding and replay must retain the complete global/link-local pair on that
 common subnet. The fixture owns shutdown after both recipient assertions.
 It also includes `redistribute-chain-static-ospf`, which declares an `eth1`
 address of `10.0.0.1/24` because OSPFv2 opens no interface without an IPv4
-address; `test qemu all` skips it in the root namespace like the ASPA cases.
-It also includes `ddos-detect-internal-blind`, whose detector must see no
-received traffic for one baseline window: only a fresh namespace holding lo
-and a dummy `eth1` receives nothing, so it too is skipped in the root
-namespace during whole-suite runs.
+address. It also includes `ddos-detect-internal-blind`, whose detector must
+see no received traffic for one baseline window: only a fresh namespace
+holding lo and a dummy `eth1` receives nothing.
 It also includes the thirty route-policy and system-RIB placement cases
 (`connected-import-filter-hides`, `rib-import-central-bogons`,
 `rib-import-tag-*`, `static-import-filter-distance` and the `sysrib-*` cases,
 most with a `-forked` twin that runs the system RIB as an external
 `ze plugin rib`). Each declares `option=needs-linux:caps=net-admin` and a
-private unaddressed `netns-link`, so the runner skips it everywhere but this
-launcher, `test qemu all` included. Each programs the kernel FIB through
-`fib-kernel` and checks that a daemon stop flushes only Ze's routes, which a
-shared namespace would let one daemon do to another's.
+private unaddressed `netns-link`, so the runner skips it everywhere but a
+per-test namespace. Each programs the kernel FIB through `fib-kernel` and
+checks that a daemon stop flushes only Ze's routes, which a shared namespace
+would let one daemon do to another's. Since the whole `plugin` suite runs per
+test, `test qemu all` runs every case of this selection as well.
 <!-- source: internal/le/test/qemu/netns_linux.go -- netnsSelections -->
-The selector does not move the whole plugin suite into namespaces.
 
 `./le test qemu netns suites <names>` is the same launcher over a named subset,
 and it also asserts the guest root nft ruleset is unchanged by the run. It is
@@ -657,6 +681,25 @@ harness. A native prerequisite skip is not evidence for this subset.
 <!-- source: internal/le/test/qemu/alltests.go -- vmSuites, the Namespace of each row -->
 <!-- source: internal/le/test/qemu/netns_linux.go -- netnsSelections, runNetnsSuite -->
 <!-- source: .github/workflows/qemu-nightly.yml -- runtime-kernel-labs plugin namespace subset -->
+
+### Suites the guest does not run
+
+`test qemu all` accounts for every suite `testfunctional.Suites` declares: a
+suite is either a row of `vmSuites` or an entry of `excludedSuites` with a
+reason naming where it runs instead. A suite in neither refuses the run before
+its first child, with `qemu: a declared functional suite is neither run nor
+excluded: <name>` (`ErrIncompleteRun`), and an exclusion whose suite the VM
+runs, or that is no longer declared, refuses it too (`verifySuiteCoverage`).
+
+| Suite | Why the guest does not run it | Where it runs |
+|-------|-------------------------------|---------------|
+| `smoke` | Every run first builds its own race-instrumented `ze` (`BuildRaceDUT`: `go build -race` with `CGO_ENABLED=1`), and the guest carries no C compiler, which the race detector needs. The unit phase runs without `-race` for the same reason | On the host: the functional gating run calls `./le test smoke run`, and on a Linux host its `option=needs-linux` fixtures execute rather than skip (`smoke-run.md`) |
+
+`web` is not an exclusion: it is a `vmSuites` row the default skip list holds,
+so an operator who empties that list runs it.
+<!-- source: internal/le/test/qemu/alltests.go -- excludedSuites, suiteCoverage, verifySuiteCoverage -->
+<!-- source: internal/le/test/smoke/build.go -- BuildRaceDUT -->
+<!-- test: internal/le/test/qemu/alltests_test.go -- TestEveryDeclaredSuiteIsEitherRunOrExcluded -->
 
 ### A run says what it planned, what it reached, and how many tests ran
 
@@ -1129,8 +1172,11 @@ assigns `PATH` with that tree's `bin` first, `GOROOT`, `GOTOOLCHAIN=local`,
 the phases find `go` through `exec.LookPath`, and `sudo` reset the variable, so the
 command's own shell expands the assignment. A selected `.ci` compiles nothing and needs none of this. A test that shells out
 to a tool the image lacks (the image ships `ip`, `nft`, `setcap`, `getcap`, sudo,
-iptables and busybox) fails there: the fix is that test's dependency or the image,
-never a move back to another guest.
+iptables and busybox, and for the functional tests GNU `env`, `python3` and
+`exabgp`) fails there: the fix is that test's dependency or the image,
+never a move back to another guest. The test tools, their pins and what each
+test reaches them by are in `docs/architecture/appliance/docker-host.md`, "The
+functional tests' tools".
 <!-- source: internal/le/test/qemu/dockerlab_command.go -- dockerLabHarnessSetup, dockerLabRootCommand, runDockerLabCommand, GuestRuntimeKernel -->
 <!-- source: internal/le/test/qemu/dockerlab.go -- runDockerLab -->
 <!-- source: internal/le/test/qemu/run_admit.go -- admitQEMURun, dockerLabArgv -->

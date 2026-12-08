@@ -160,8 +160,7 @@ func checkOriginalAttachmentRequirements(required uint32) error {
 	case originalAttachmentUnavailable:
 		return originalAttachmentUnavailableRefusal(result.cause)
 	case originalAttachmentUnknown:
-		return opererr.Wrap(result.cause, "Ze cannot inspect the running kernel's PPP support declaration",
-			"Typed PPP admission is refused because support is Unknown. Inspect the daemon's device access and native capability grant; an inspection failure does not establish kernel absence.", "ze show doctor")
+		return originalAttachmentUnknownRefusal(result.cause)
 	case originalAttachmentUnspecified:
 		panic("BUG: original PPP support probe returned no classification")
 	default:
@@ -176,8 +175,34 @@ func originalAttachmentRefusal(cause error) error {
 		"The native operation refused this exact original pair. Check the retained cause for device access, namespace, syscall policy and resource lifetime; a compiled declaration grants no operation permission. Inspect support again before selecting a kernel rebuild.", "ze show doctor")
 }
 
+func originalAttachmentUnknownRefusal(cause error) error {
+	return opererr.Wrap(cause, "Ze cannot inspect the running kernel's PPP support declaration",
+		"Typed PPP admission is refused because support is Unknown. Inspect the daemon's device access and native capability grant; an inspection failure does not establish kernel absence.", "ze show doctor")
+}
+
+// originalSupportAbsence marks the cause of the Unavailable refusal, so a caller
+// tells a kernel that declares no support, or lacks a required feature bit, from
+// an inspection that could not answer (Unknown), which establishes no absence.
+// It renders and unwraps as its cause, so the refusal's text and chain stay the
+// cause's own.
+type originalSupportAbsence struct{ cause error }
+
+func (a *originalSupportAbsence) Error() string { return a.cause.Error() }
+
+func (a *originalSupportAbsence) Unwrap() error { return a.cause }
+
+// OriginalPPPSupportAbsent reports whether err carries the refusal
+// CheckOriginalPPPSupport answers when the running kernel lacks original-resource
+// PPP support: PPPIOCGSUPPORT answers ENOTTY, or the declaration lacks a required
+// feature bit. It answers false for every other error, Unknown included, so a
+// caller never reads a failed inspection as absence. Safe for concurrent use.
+func OriginalPPPSupportAbsent(err error) bool {
+	var absence *originalSupportAbsence
+	return errors.As(err, &absence)
+}
+
 func originalAttachmentUnavailableRefusal(cause error) error {
-	return opererr.Wrap(cause, "The running kernel lacks required original-resource PPP support",
+	return opererr.Wrap(&originalSupportAbsence{cause: cause}, "The running kernel lacks required original-resource PPP support",
 		"Build the matching Ze runtime kernel and have this platform's kernel image owner install and boot it before retrying. A binary self-update does not replace the kernel.", originalAttachmentFix())
 }
 

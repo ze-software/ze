@@ -62,7 +62,9 @@ var ownedDeviceDoctorCheck = diagnostic.DoctorCheck{
 // for concurrent use; it changes nothing.
 func checkOwnedDevices(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	var findings []diagnostic.Diagnostic
-	for _, issue := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		issue := &warnings[i]
 		if issue.Source != OwnedDeviceReportSource {
 			continue
 		}
@@ -126,7 +128,9 @@ func raiseOwnedReconcileFailure(owner string, err error) {
 // warning, even when the pass deleted it as an orphan, because the listing is
 // the only evidence read. The caller MUST hold reconcileMu.
 func clearOwnedDeviceWarnings(currentByName map[string]InterfaceInfo) {
-	for _, issue := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		issue := &warnings[i]
 		if issue.Source != OwnedDeviceReportSource {
 			continue
 		}

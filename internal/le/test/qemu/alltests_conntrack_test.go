@@ -10,9 +10,12 @@ import (
 )
 
 // TestQEMUAllPreparesConntrackBeforeSuites exercises both actual guest entry
-// paths. A complete run and a selected plugin CI must prepare the conntrack
-// source before any suite can observe it; successful fixture exit alone cannot
-// establish that a live recent-flow ring was available.
+// paths. A complete run and a selected CI must prepare the guest root
+// namespace's conntrack source before any suite can observe it; successful
+// fixture exit alone cannot establish that a live recent-flow ring was
+// available. The selected ddos CI itself now runs per test and gets its own
+// namespace's source from option=netns-conntrack
+// (TestThePluginTestsThatNeededTheGuestRootDeclareWhatTheirNamespaceNeeds).
 func TestQEMUAllPreparesConntrackBeforeSuites(t *testing.T) {
 	for _, selected := range []bool{false, true} {
 		name := "whole-run"
