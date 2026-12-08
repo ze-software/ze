@@ -1,9 +1,9 @@
 ---
 # Reference topology for the ze netlab daemon integration.
 #
-# It exercises every module contrib/netlab/ze.yml declares, so `netlab create`
+# It exercises every module deploy/netlab/ze.yml declares, so `netlab create`
 # has to find a configuration template for each one, and so the golden renders
-# under contrib/netlab/golden/ cover every branch of ze/ze.j2.
+# under deploy/netlab/golden/ cover every branch of ze/ze.j2.
 #
 #     r1 ---- internal ---- r2      AS 65001, iBGP + OSPF + IS-IS + BFD
 #      \
@@ -19,7 +19,7 @@
 #     ./le test netlab check
 #
 # Run it (needs netlab, containerlab, docker, and the local lab image first):
-#     docker build -f docker/Dockerfile.lab -t netlab/ze:latest .
+#     docker build -f deploy/docker/Dockerfile.lab -t netlab/ze:latest .
 #     ./le test netlab package directory /tmp/ze-lab
 #     cd /tmp/ze-lab
 #     netlab up topology.yml

@@ -143,7 +143,7 @@ func (c *Checker) Run(update bool) (report *Report, code int) {
 	if err != nil {
 		if errors.Is(err, errNoRenderedConfiguration) {
 			return c.fail(report, err.Error(),
-				"contrib/netlab/ze.yml must map the `ze` daemon_config key to a real file.")
+				"deploy/netlab/ze.yml must map the `ze` daemon_config key to a real file.")
 		}
 		return c.fail(report, err.Error())
 	}
@@ -237,15 +237,15 @@ func (c *Checker) buildLab(lab string) error {
 	if err := c.FS.MkdirAll(filepath.Join(lab, "templates"), 0o777); err != nil {
 		return fmt.Errorf("could not create netlab templates directory: %w", err)
 	}
-	source := filepath.Join(c.Root, "contrib", "netlab", "ze.yml")
+	source := filepath.Join(c.Root, "deploy", "netlab", "ze.yml")
 	target := filepath.Join(lab, "topology-defaults.yml")
 	if err := c.writeDaemonDefaults(source, target); err != nil {
 		return fmt.Errorf("could not read %s: %w", source, err)
 	}
-	if err := c.FS.CopyTree(filepath.Join(c.Root, "contrib", "netlab", "ze"), filepath.Join(lab, "templates", "ze")); err != nil {
+	if err := c.FS.CopyTree(filepath.Join(c.Root, "deploy", "netlab", "ze"), filepath.Join(lab, "templates", "ze")); err != nil {
 		return fmt.Errorf("could not copy netlab templates: %w", err)
 	}
-	if err := c.FS.CopyFile(filepath.Join(c.Root, "contrib", "netlab", "topology.yml"), filepath.Join(lab, "topology.yml")); err != nil {
+	if err := c.FS.CopyFile(filepath.Join(c.Root, "deploy", "netlab", "topology.yml"), filepath.Join(lab, "topology.yml")); err != nil {
 		return fmt.Errorf("could not copy netlab topology: %w", err)
 	}
 	return nil
@@ -274,11 +274,11 @@ func (c *Checker) runNetlabCreate(report *Report, netlab, lab string) bool {
 	}
 	fmt.Fprintln(&report.stderr, result.Stdout)
 	fmt.Fprintln(&report.stderr, result.Stderr)
-	message := "`netlab create` failed on contrib/netlab/topology.yml"
+	message := "`netlab create` failed on deploy/netlab/topology.yml"
 	report.Failures = append(report.Failures, message)
 	fmt.Fprintf(&report.stderr, "error: %s\n", message)
 	report.stderr.WriteString("  Every module the topology declares needs a daemon_config key in\n")
-	report.stderr.WriteString("  contrib/netlab/ze.yml and a template in contrib/netlab/ze/.\n")
+	report.stderr.WriteString("  deploy/netlab/ze.yml and a template in deploy/netlab/ze/.\n")
 	return true
 }
 
@@ -312,7 +312,7 @@ func (c *Checker) renderedConfigs(lab string) (map[string]string, error) {
 }
 
 func (c *Checker) compare(report *Report, rendered map[string]string, update bool) (int, error) {
-	golden := filepath.Join(c.Root, "contrib", "netlab", "golden")
+	golden := filepath.Join(c.Root, "deploy", "netlab", "golden")
 	if err := c.FS.MkdirAll(golden, 0o777); err != nil {
 		return 0, fmt.Errorf("could not create %s: %w", golden, err)
 	}
@@ -322,7 +322,7 @@ func (c *Checker) compare(report *Report, rendered map[string]string, update boo
 	for _, name := range names {
 		text := rendered[name]
 		path := filepath.Join(golden, name+".conf")
-		relative := filepath.Join("contrib", "netlab", "golden", name+".conf")
+		relative := filepath.Join("deploy", "netlab", "golden", name+".conf")
 		if update {
 			if err := c.FS.WriteFile(path, []byte(text), 0o666); err != nil {
 				return problems, fmt.Errorf("could not update %s: %w", path, err)
@@ -369,7 +369,7 @@ func (c *Checker) compare(report *Report, rendered map[string]string, update boo
 	slices.Sort(stale)
 	for _, name := range stale {
 		problems++
-		message := fmt.Sprintf("golden/%s.conf has no node in contrib/netlab/topology.yml", name)
+		message := "golden/" + name + ".conf has no node in deploy/netlab/topology.yml"
 		report.Failures = append(report.Failures, message)
 		fmt.Fprintf(&report.stderr, "FAIL: %s\n", message)
 	}
@@ -379,7 +379,7 @@ func (c *Checker) compare(report *Report, rendered map[string]string, update boo
 func (c *Checker) validateGolden(report *Report, ze string, rendered map[string]string) int {
 	problems := 0
 	for _, name := range sortedNames(rendered) {
-		path := filepath.Join(c.Root, "contrib", "netlab", "golden", name+".conf")
+		path := filepath.Join(c.Root, "deploy", "netlab", "golden", name+".conf")
 		result := c.Execute(Command{Argv: []string{ze, "config", "validate", path}, Env: c.Env})
 		if result.Code != 0 || result.Err != nil {
 			problems++
@@ -388,7 +388,7 @@ func (c *Checker) validateGolden(report *Report, ze string, rendered map[string]
 			fmt.Fprintf(&report.stderr, "FAIL: %s\n%s\n", message, result.Stdout+result.Stderr)
 			continue
 		}
-		relative := filepath.Join("contrib", "netlab", "golden", name+".conf")
+		relative := filepath.Join("deploy", "netlab", "golden", name+".conf")
 		fmt.Fprintf(&report.stdout, "ok: %s validates\n", relative)
 	}
 	return problems
@@ -399,7 +399,7 @@ func (c *Checker) fail(report *Report, message string, hints ...string) (*Report
 	fmt.Fprintf(&report.stderr, "error: %s\n", message)
 	if message == "netlab not found on PATH" {
 		hints = []string{
-			"This check renders the contrib/netlab templates with a real netlab;",
+			"This check renders the deploy/netlab templates with a real netlab;",
 			"it cannot verify them without one, and it will not pass silently.",
 			"Install networklab from https://netlab.tools/install/",
 			"Or point at an existing install: NETLAB=/path/to/netlab ./le test netlab check",

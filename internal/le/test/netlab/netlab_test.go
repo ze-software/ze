@@ -198,9 +198,9 @@ func TestRenderFailurePreservesProcessAndCleanupSemantics(t *testing.T) {
 		t.Errorf("render cwd = %q, want temporary lab", command.Dir)
 	}
 	wantError := "render stdout\n\nrender stderr\n\n" +
-		"error: `netlab create` failed on contrib/netlab/topology.yml\n" +
+		"error: `netlab create` failed on deploy/netlab/topology.yml\n" +
 		"  Every module the topology declares needs a daemon_config key in\n" +
-		"  contrib/netlab/ze.yml and a template in contrib/netlab/ze/.\n"
+		"  deploy/netlab/ze.yml and a template in deploy/netlab/ze/.\n"
 	if report.errorText() != wantError {
 		t.Errorf("render diagnostic mismatch:\ngot:\n%s\nwant:\n%s", report.errorText(), wantError)
 	}
@@ -228,7 +228,7 @@ func TestGoldenDriftFailsAndStillValidatesTheGolden(t *testing.T) {
 		t.Errorf("drift answered code=%d problems=%d clean=%v", code, report.Problems, report.Clean)
 	}
 	for _, want := range []string{
-		"FAIL: contrib/netlab/golden/r1.conf does not match the render\n",
+		"FAIL: deploy/netlab/golden/r1.conf does not match the render\n",
 		"--- golden/r1.conf\n+++ rendered/r1\n@@ -1 +1 @@\n-router-id: 192.0.2.1\n+router-id: 198.51.100.8\n",
 		"./le test netlab check FAILED (1 problem(s))",
 		"run `./le test netlab update` and review the diff",
@@ -240,7 +240,7 @@ func TestGoldenDriftFailsAndStillValidatesTheGolden(t *testing.T) {
 	if len(fixture.process.commands) != 2 {
 		t.Fatalf("drift started %d processes, want render and validation", len(fixture.process.commands))
 	}
-	wantValidate := []string{fixture.ze, "config", "validate", filepath.Join(fixture.root, "contrib", "netlab", "golden", "r1.conf")}
+	wantValidate := []string{fixture.ze, "config", "validate", filepath.Join(fixture.root, "deploy", "netlab", "golden", "r1.conf")}
 	if !reflect.DeepEqual(fixture.process.commands[1].Argv, wantValidate) {
 		t.Errorf("validation argv = %#v, want %#v", fixture.process.commands[1].Argv, wantValidate)
 	}
@@ -305,8 +305,8 @@ func TestAllCleanRunsTheCompleteNativeWorkflow(t *testing.T) {
 		t.Errorf("nodes = %#v, want r1", report.Nodes)
 	}
 	wantText := fmt.Sprintf("netlab: %s\n", fixture.netlab) +
-		"ok: contrib/netlab/golden/r1.conf matches the render\n" +
-		"ok: contrib/netlab/golden/r1.conf validates\n" +
+		"ok: deploy/netlab/golden/r1.conf matches the render\n" +
+		"ok: deploy/netlab/golden/r1.conf validates\n" +
 		"\n./le test netlab check OK (1 node(s))\n"
 	if report.Text() != wantText {
 		t.Errorf("clean output mismatch:\ngot:\n%s\nwant:\n%s", report.Text(), wantText)
@@ -337,7 +337,7 @@ func TestUpdateRewritesThenValidatesTheGolden(t *testing.T) {
 	if code != 0 || !report.Clean || !report.Updated {
 		t.Errorf("update answered code=%d clean=%v updated=%v", code, report.Clean, report.Updated)
 	}
-	path := filepath.Join(fixture.root, "contrib", "netlab", "golden", "r1.conf")
+	path := filepath.Join(fixture.root, "deploy", "netlab", "golden", "r1.conf")
 	body, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read updated golden: %v", err)
@@ -345,7 +345,7 @@ func TestUpdateRewritesThenValidatesTheGolden(t *testing.T) {
 	if string(body) != updated {
 		t.Errorf("updated golden = %q, want %q", body, updated)
 	}
-	if !strings.Contains(report.Text(), "updated contrib/netlab/golden/r1.conf\n") {
+	if !strings.Contains(report.Text(), "updated deploy/netlab/golden/r1.conf\n") {
 		t.Errorf("update output omitted rewritten path:\n%s", report.Text())
 	}
 	fixture.assertCleaned(t)

@@ -171,13 +171,13 @@ func TestTheWalkEntersNeitherVendorNorTestdata(t *testing.T) {
 		path string
 		want bool
 	}{
-		{"docker/Dockerfile", true},
+		{"deploy/docker/Dockerfile", true},
 		{"test/interop/Dockerfile.ze", true},
 		{"internal/le/verify/evidence/evidence.go", true},
 		{"vendor/example.com/other/Dockerfile", false},
 		{"internal/le/go/versionpin/testdata/drift/Dockerfile", false},
 		{"internal/le/go/versionpin/testdata/drift/image.go", false},
-		{"docker/compose.yaml", false},
+		{"deploy/docker/compose.yaml", false},
 		{"README.md", false},
 	} {
 		if got := walked(row.path); got != row.want {
@@ -358,14 +358,14 @@ func TestThisPackageIsSubtractedFromThePopulation(t *testing.T) {
 	}
 
 	kept := outside(self, []string{
-		"docker/Dockerfile",
+		"deploy/docker/Dockerfile",
 		"internal/le/verify/evidence/evidence.go",
 		self + "/selftest.go",
 		self + "/goversion_test.go",
 		self + "/testdata/drift/Dockerfile",
 		self + "/a-fixture-added-tomorrow.go",
 	})
-	want := []string{"docker/Dockerfile", "internal/le/verify/evidence/evidence.go"}
+	want := []string{"deploy/docker/Dockerfile", "internal/le/verify/evidence/evidence.go"}
 	if len(kept) != len(want) {
 		t.Fatalf("the population kept %v, want %v", kept, want)
 	}

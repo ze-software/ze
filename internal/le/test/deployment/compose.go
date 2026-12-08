@@ -4,7 +4,7 @@
 // Related: composereport.go -- the payload a run answers
 //
 // compose.go proves AC-5 of the deployment journeys: a container started from
-// the supplied docker/compose.yaml keeps an operator's authenticated
+// the supplied deploy/docker/compose.yaml keeps an operator's authenticated
 // configuration change and login across a new container on the same named
 // volume. Every step is a command the Docker guide gives a user: `compose
 // build`, `run --rm ze init`, `run --rm -T ze config import`, `up -d`, an SSH
@@ -23,7 +23,7 @@
 //
 // Two counterfactuals each fail at their own step: break-volume mounts no
 // volume, so init's store goes with its one-off container and the run fails
-// at import; break-commit imports docker/ze.conf again between the
+// at import; break-commit imports deploy/docker/ze.conf again between the
 // containers, so only second-login, the persistence assertion, goes red.
 
 package testdeployment
@@ -44,9 +44,9 @@ import (
 )
 
 const (
-	// composeService is the one service docker/compose.yaml declares.
+	// composeService is the one service deploy/docker/compose.yaml declares.
 	composeService = "ze"
-	// composeSSHPort is the listener docker/ze.conf enables in the container.
+	// composeSSHPort is the listener deploy/docker/ze.conf enables in the container.
 	composeSSHPort = 2222
 	// composeUser is the operator the proof initializes the store with.
 	composeUser = "operator"
@@ -63,7 +63,7 @@ const (
 	composeApplyTimeout = time.Minute
 )
 
-// composeEditPath is the leaf the operator sets: one docker/ze.conf does not
+// composeEditPath is the leaf the operator sets: one deploy/docker/ze.conf does not
 // set, so the committed value there can only come from the commit.
 var composeEditPath = []string{"environment", "log", "level"}
 
@@ -71,14 +71,14 @@ var composeEditPath = []string{"environment", "log", "level"}
 type composeProof struct {
 	root   string
 	docker *interoplab.Docker
-	// image is the prepared image to run; empty builds docker/Dockerfile from
+	// image is the prepared image to run; empty builds deploy/docker/Dockerfile from
 	// the checkout under a run-unique tag.
 	image string
 	// breakVolume is the counterfactual: the service mounts no volume, so the
 	// store lives in each container's own layer and nothing persists.
 	breakVolume bool
 	// breakCommit is the counterfactual for the persistence assertion itself:
-	// between the two containers docker/ze.conf is imported again over the
+	// between the two containers deploy/docker/ze.conf is imported again over the
 	// committed change, keeping the credential and the host key, so the run
 	// must fail at second-login and nowhere earlier.
 	breakCommit bool
@@ -87,7 +87,7 @@ type composeProof struct {
 	password    string
 }
 
-// composeVolume is the named volume docker/compose.yaml mounts at the store.
+// composeVolume is the named volume deploy/docker/compose.yaml mounts at the store.
 const composeVolume = "ze-data"
 
 // newComposeProof answers a run over the checkout at root with a fresh
@@ -133,7 +133,7 @@ func (p *composeProof) runImage() string {
 	return p.builtImage()
 }
 
-// override answers the Compose file merged over docker/compose.yaml. The
+// override answers the Compose file merged over deploy/docker/compose.yaml. The
 // named volume carries the owner labels, so a later proof run can judge
 // whether the run that made it is gone before naming it as left behind
 // (noticeEarlierVolumes); the lab cleanup never lists or removes a volume.
@@ -184,7 +184,7 @@ func (p *composeProof) Run(ctx context.Context) (report ComposeReport, err error
 		os.RemoveAll(scratch) //nolint:errcheck // the write failed
 		return report, err
 	}
-	p.project.Files = []string{filepath.Join(p.root, "docker", "compose.yaml"), overridePath}
+	p.project.Files = []string{filepath.Join(p.root, "deploy", "docker", "compose.yaml"), overridePath}
 
 	defer func() {
 		p.teardown(context.WithoutCancel(ctx), &report)
@@ -321,7 +321,7 @@ func (p *composeProof) build(ctx context.Context, _ *ComposeReport) (string, err
 	if err := p.docker.ComposeBuild(ctx, p.project, p.progress); err != nil {
 		return "", err
 	}
-	return "built docker/Dockerfile from the checkout as " + p.builtImage(), nil
+	return "built deploy/docker/Dockerfile from the checkout as " + p.builtImage(), nil
 }
 
 // initStore answers ze init's prompts on standard input: the operator, the
@@ -338,7 +338,7 @@ func (p *composeProof) initStore(ctx context.Context, _ *ComposeReport) (string,
 }
 
 func (p *composeProof) importConfig(ctx context.Context, _ *ComposeReport) (string, error) {
-	seed, err := os.Open(filepath.Join(p.root, "docker", "ze.conf"))
+	seed, err := os.Open(filepath.Join(p.root, "deploy", "docker", "ze.conf"))
 	if err != nil {
 		return "", err
 	}
@@ -349,11 +349,11 @@ func (p *composeProof) importConfig(ctx context.Context, _ *ComposeReport) (stri
 	if err != nil {
 		return "", err
 	}
-	return "imported docker/ze.conf over the seed", nil
+	return "imported deploy/docker/ze.conf over the seed", nil
 }
 
 // overwriteCommit is the commit counterfactual. With no container running it
-// imports docker/ze.conf again into the stored ze.conf. An import over an
+// imports deploy/docker/ze.conf again into the stored ze.conf. An import over an
 // existing config replaces it whole as a new active version and changes
 // nothing else in the store (cmdImportWithStorage, storage.RestoreConfig), so
 // the operator's credential and the SSH host key stay and only the committed
@@ -362,7 +362,7 @@ func (p *composeProof) overwriteCommit(ctx context.Context, report *ComposeRepor
 	if _, err := p.importConfig(ctx, report); err != nil {
 		return "", err
 	}
-	return "imported docker/ze.conf again over the committed change; the credential and host key stay", nil
+	return "imported deploy/docker/ze.conf again over the committed change; the credential and host key stay", nil
 }
 
 func (p *composeProof) start(ctx context.Context, report *ComposeReport) (string, error) {

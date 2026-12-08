@@ -179,7 +179,7 @@ func besideDirectory(directory, name string) string {
 
 var sourcePrefixes = [...]string{
 	"internal/", "cmd/", "pkg/", "test/", "standards/", "demos/",
-	"website/", "deploy/", "contrib/", "etc/", "examples/", ".github/",
+	"website/", "deploy/", "examples/", ".github/",
 }
 var sourceSuffixes = [...]string{
 	".go", ".ci", ".et", ".wb", ".yang", ".templ", ".json", ".yaml", ".yml", ".toml",

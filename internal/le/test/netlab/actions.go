@@ -23,14 +23,14 @@ type actionRunner func() (any, int)
 func actionTable(runCheck, runUpdate actionRunner, additional ...leaction.Action) leaction.Area {
 	base := make([]leaction.Action, 0, 2+len(additional))
 	base = append(base,
-		leaction.Action{Verb: "check", Heavy: true, Summary: "render netlab topologies and compare goldens", Why: "render contrib/netlab with the installed netlab, compare every node with its golden file," +
+		leaction.Action{Verb: "check", Heavy: true, Summary: "render netlab topologies and compare goldens", Why: "render deploy/netlab with the installed netlab, compare every node with its golden file," +
 			" and prove each golden is accepted by ze config validate",
 			Answer: runCheck},
 		leaction.Action{
 			Verb:    "update",
 			Heavy:   true,
 			Summary: "rewrite the netlab goldens from a real render",
-			Why:     "rewrite contrib/netlab/golden from a real netlab render, then validate every rewritten file",
+			Why:     "rewrite deploy/netlab/golden from a real netlab render, then validate every rewritten file",
 			Writes:  true,
 			Answer:  runUpdate,
 		},

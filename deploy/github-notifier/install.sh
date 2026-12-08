@@ -14,7 +14,7 @@ notifier_link=
 trap 'if [ -n "$notifier_record" ]; then rm -f "$notifier_record"; fi; if [ -n "$notifier_link" ]; then rm -f "$notifier_link"; fi' EXIT HUP INT TERM
 
 fail() { printf '%s\n' "$1" >&2; exit 1; }
-usage() { printf '%s\n' 'Usage: sudo sh contrib/github-notifier/install.sh --binary /absolute/path/le --revision <full-commit-id>'; }
+usage() { printf '%s\n' 'Usage: sudo sh deploy/github-notifier/install.sh --binary /absolute/path/le --revision <full-commit-id>'; }
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --binary|--revision)

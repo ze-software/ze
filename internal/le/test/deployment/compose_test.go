@@ -23,7 +23,7 @@ func fixtureComposeProof(t *testing.T, recorder *argvRecorder, image string, bre
 	if err != nil {
 		t.Fatalf("newComposeProof: %v", err)
 	}
-	proof.project.Files = []string{"/checkout/docker/compose.yaml", "/checkout/tmp/evidence/compose-x/override.yaml"}
+	proof.project.Files = []string{"/checkout/deploy/docker/compose.yaml", "/checkout/tmp/evidence/compose-x/override.yaml"}
 	return proof
 }
 
@@ -111,7 +111,7 @@ func TestComposeBreakCommitReimportsTheSeed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newComposeProof: %v", err)
 	}
-	proof.project.Files = []string{"/checkout/docker/compose.yaml"}
+	proof.project.Files = []string{"/checkout/deploy/docker/compose.yaml"}
 	if _, err := proof.overwriteCommit(t.Context(), &ComposeReport{}); err != nil {
 		t.Fatalf("overwriteCommit: %v", err)
 	}
@@ -244,7 +244,7 @@ func TestComposeTeardownRemovesOnlyWhatTheRunCreated(t *testing.T) {
 			joined = append(joined, strings.Join(argv, " "))
 		}
 		prefix := "docker compose --project-name " + proof.project.Name +
-			" --file /checkout/docker/compose.yaml --file /checkout/tmp/evidence/compose-x/override.yaml"
+			" --file /checkout/deploy/docker/compose.yaml --file /checkout/tmp/evidence/compose-x/override.yaml"
 		if joined[0] != prefix+" down --remove-orphans --volumes" {
 			t.Errorf("first teardown command = %q", joined[0])
 		}
@@ -404,7 +404,7 @@ func TestComposeExitCode(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-5's static half. docker/compose.yaml mounts its named volume at
+// VALIDATES: AC-5's static half. deploy/docker/compose.yaml mounts its named volume at
 // the ZE_CONFIG_DIR every step uses, runs bare `start`, publishes the ports the
 // Docker guide documents, adds no capability, and lifts the memlock limit; the
 // guide's plain-Docker form states the same settings.
@@ -412,7 +412,7 @@ func TestComposeExitCode(t *testing.T) {
 // the guide documenting a port, mount or privilege the Compose file lacks.
 func TestComposeFileMatchesTheDockerGuide(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..")
-	raw, err := os.ReadFile(filepath.Join(root, "docker", "compose.yaml"))
+	raw, err := os.ReadFile(filepath.Join(root, "deploy", "docker", "compose.yaml"))
 	if err != nil {
 		t.Fatalf("read compose.yaml: %v", err)
 	}

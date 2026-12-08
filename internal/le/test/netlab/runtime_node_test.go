@@ -16,9 +16,9 @@ import (
 // stream, so a full-checkout build or a second source build cannot pass.
 func TestLiveNodeImageUsesOnlyItsStagedBinary(t *testing.T) {
 	fixture := newCheckerFixture(t, fixtureConfig)
-	writeFixtureFile(t, filepath.Join(fixture.root, "contrib", "netlab", "ze.yml"), "daemon_config:\n  ze: /etc/ze/ze.conf\nclab:\n  image: netlab/ze:latest\n", 0o644)
-	writeFixtureFile(t, filepath.Join(fixture.root, "docker", "Dockerfile.runtime"), "FROM scratch AS lab\nCOPY ze /usr/local/bin/ze\n", 0o644)
-	writeFixtureFile(t, filepath.Join(fixture.root, "docker", "Dockerfile.lab"), "FROM scratch\nCOPY . .\n", 0o644)
+	writeFixtureFile(t, filepath.Join(fixture.root, "deploy", "netlab", "ze.yml"), "daemon_config:\n  ze: /etc/ze/ze.conf\nclab:\n  image: netlab/ze:latest\n", 0o644)
+	writeFixtureFile(t, filepath.Join(fixture.root, "deploy", "docker", "Dockerfile.runtime"), "FROM scratch AS lab\nCOPY ze /usr/local/bin/ze\n", 0o644)
+	writeFixtureFile(t, filepath.Join(fixture.root, "deploy", "docker", "Dockerfile.lab"), "FROM scratch\nCOPY . .\n", 0o644)
 	writeFixtureFile(t, filepath.Join(fixture.root, "test", "interop-stale", "ze-linux"), "another lab's binary", 0o755)
 	directory := t.TempDir()
 	if err := fixture.checker.buildLab(directory); err != nil {

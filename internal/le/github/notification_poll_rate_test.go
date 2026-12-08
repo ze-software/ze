@@ -664,7 +664,7 @@ func TestNotificationPollBudgetDoesNotChangeReportBudget(t *testing.T) {
 // TestNotificationPollHourlyTimerKeepsPersistence reads the shipped timer to
 // bind request savings to its actual hourly schedule, persistence and jitter.
 func TestNotificationPollHourlyTimerKeepsPersistence(t *testing.T) {
-	body, err := os.ReadFile("../../../contrib/github-notifier/ze-github-notifier.timer")
+	body, err := os.ReadFile("../../../deploy/github-notifier/ze-github-notifier.timer")
 	if err != nil {
 		t.Fatal(err)
 	}

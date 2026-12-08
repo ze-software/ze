@@ -23,12 +23,12 @@ func TestPreviewImagesReuseOnlyTheCheckedNativeBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := t.TempDir()
-	put(t, root, "docker/Dockerfile.runtime", "FROM scratch AS deployment\nCOPY ze /ze\nFROM scratch AS lab\nCOPY ze /usr/local/bin/ze\n")
-	sum, err := fileSum(filepath.Join(root, "docker", "Dockerfile.runtime"))
+	put(t, root, "deploy/docker/Dockerfile.runtime", "FROM scratch AS deployment\nCOPY ze /ze\nFROM scratch AS lab\nCOPY ze /usr/local/bin/ze\n")
+	sum, err := fileSum(filepath.Join(root, "deploy", "docker", "Dockerfile.runtime"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	source.Inputs = append(source.Inputs, Input{Path: "docker/Dockerfile.runtime", SHA256: sum})
+	source.Inputs = append(source.Inputs, Input{Path: "deploy/docker/Dockerfile.runtime", SHA256: sum})
 	source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
 	version := previewVersion(source)
 	put(t, root, "test/interop-stale/ze-linux", "must not enter image context")

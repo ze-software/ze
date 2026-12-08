@@ -36,11 +36,11 @@ source hashes and image version output remain in `manifest.json`.
 
 The optional `images` keyword packages the already inspected native binary for
 the Docker daemon's architecture in deployment and lab images. Each build
-receives only that binary and `docker/Dockerfile.runtime`; it compiles no Go and
+receives only that binary and `deploy/docker/Dockerfile.runtime`; it compiles no Go and
 sends no source checkout or other lab's staged artifacts. Both preview images
 carry the binary's exact selected tags, including `ze_distro` and its native
-installation commands. The source-building `docker/Dockerfile` and
-`docker/Dockerfile.lab` retain their own tag selection and do not add
+installation commands. The source-building `deploy/docker/Dockerfile` and
+`deploy/docker/Dockerfile.lab` retain their own tag selection and do not add
 `ze_distro`. Their commands and the preview images therefore have different
 inventories. The preview manifest records the exact tags, immutable IDs, local
 tags and architecture; each final image is exported as a Docker archive.
@@ -50,7 +50,7 @@ the captured recipe input. A later restoration of the checkout cannot hide a
 change already copied into a staged recipe.
 <!-- source: internal/le/build/preview/images.go -- prepareImages -->
 <!-- source: internal/le/interoplab/runtime_image.go -- StageRuntimeImage -->
-<!-- source: docker/Dockerfile.runtime -- deployment and lab -->
+<!-- source: deploy/docker/Dockerfile.runtime -- deployment and lab -->
 
 The checker binds every Docker archive to one image record. It checks the
 exported manifest/index or classic config identity, actual runtime OS and

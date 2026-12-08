@@ -493,11 +493,11 @@ var retiredProducers = []retiredProducer{
 	},
 	{
 		Target: "ze-docker-build",
-		Reason: "a wrapper: the recipe was `docker build -f docker/Dockerfile` with the version build arguments, and added nothing. The docker program is the producer",
+		Reason: "a wrapper: the recipe was `docker build -f deploy/docker/Dockerfile` with the version build arguments, and added nothing. The docker program is the producer",
 	},
 	{
 		Target: "ze-docker-lab-build",
-		Reason: "a wrapper: the recipe was `docker build -f docker/Dockerfile.lab` with the same build arguments, and added nothing. The docker program is the producer",
+		Reason: "a wrapper: the recipe was `docker build -f deploy/docker/Dockerfile.lab` with the same build arguments, and added nothing. The docker program is the producer",
 	},
 	{
 		Target: "ze-evidence-functional-test",

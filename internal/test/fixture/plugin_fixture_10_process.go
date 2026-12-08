@@ -172,7 +172,7 @@ func fixture10NetlabLabProfile(ctx context.Context, _ []string) error {
 	if root == "" {
 		return fmt.Errorf("ZE_REPO_ROOT is empty")
 	}
-	golden := filepath.Join(root, "contrib", "netlab", "golden", "r3.conf")
+	golden := filepath.Join(root, "deploy", "netlab", "golden", "r3.conf")
 	original, err := os.ReadFile(golden) //nolint:gosec // the path is the fixture's own scratch file
 	if err != nil {
 		return fmt.Errorf("read committed netlab render: %w", err)
@@ -181,7 +181,7 @@ func fixture10NetlabLabProfile(ctx context.Context, _ []string) error {
 	if validated.code != 0 {
 		return fmt.Errorf("committed netlab render is invalid: %s%s", validated.stdout, validated.stderr)
 	}
-	fmt.Fprintln(os.Stderr, "OK: AC-9 -- ze config validate accepts contrib/netlab/golden/r3.conf")
+	fmt.Fprintln(os.Stderr, "OK: AC-9 -- ze config validate accepts deploy/netlab/golden/r3.conf")
 
 	config := strings.ReplaceAll(string(original), "10.1.0.5", "127.0.0.1")
 	config = strings.ReplaceAll(config, "10.1.0.6", "127.0.0.1")

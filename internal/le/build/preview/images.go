@@ -32,9 +32,9 @@ func prepareImages(ctx context.Context, root, output, version string, source Sou
 }
 
 func prepareImagesWithDocker(ctx context.Context, root, output, version string, source Source, docker *interoplab.Docker) (artifacts []Artifact, images []Image, err error) {
-	index := slices.IndexFunc(source.Inputs, func(input Input) bool { return input.Path == "docker/Dockerfile.runtime" })
+	index := slices.IndexFunc(source.Inputs, func(input Input) bool { return input.Path == "deploy/docker/Dockerfile.runtime" })
 	if index < 0 {
-		return nil, nil, errors.New("runtime recipe docker/Dockerfile.runtime is missing from the captured source inputs; prepare a new bundle from the complete checkout")
+		return nil, nil, errors.New("runtime recipe deploy/docker/Dockerfile.runtime is missing from the captured source inputs; prepare a new bundle from the complete checkout")
 	}
 	arch, err := docker.ServerArchitecture(ctx)
 	if err != nil {
@@ -60,7 +60,7 @@ func prepareImagesWithDocker(ctx context.Context, root, output, version string, 
 			return nil, nil, err
 		}
 		if sum != source.Inputs[index].SHA256 {
-			return nil, nil, fmt.Errorf("%s runtime recipe differs from captured docker/Dockerfile.runtime; resolve the recipe change before preparing another bundle", recipe.role)
+			return nil, nil, fmt.Errorf("%s runtime recipe differs from captured deploy/docker/Dockerfile.runtime; resolve the recipe change before preparing another bundle", recipe.role)
 		}
 		build.Name = "preview-" + recipe.role
 		build.Tag = tag

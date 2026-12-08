@@ -32,7 +32,7 @@ import (
 
 func referenceNodeConfig(t *testing.T, node string) *config.Tree {
 	t.Helper()
-	path := filepath.Join("..", "..", "..", "..", "contrib", "netlab", "golden", node+".conf")
+	path := filepath.Join("..", "..", "..", "..", "deploy", "netlab", "golden", node+".conf")
 	body, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

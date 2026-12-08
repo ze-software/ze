@@ -36,7 +36,7 @@ func TestBuildTargetReachesDockerAsOneStageArgument(t *testing.T) {
 
 func TestRuntimeImageContextContainsOnlyRecipeAndStagedBinary(t *testing.T) {
 	root := t.TempDir()
-	writeContextFile(t, filepath.Join(root, "docker", "Dockerfile.runtime"), "FROM scratch AS deployment\nCOPY ze /ze\n", 0o644)
+	writeContextFile(t, filepath.Join(root, "deploy", "docker", "Dockerfile.runtime"), "FROM scratch AS deployment\nCOPY ze /ze\n", 0o644)
 	writeContextFile(t, filepath.Join(root, "test", "interop-stale", "ze-linux"), "unrelated large artifact", 0o755)
 	binary := filepath.Join(t.TempDir(), "ze-linux-arm64")
 	writeContextFile(t, binary, "already checked arm64 binary", 0o755)
@@ -69,7 +69,7 @@ func TestRuntimeImageContextContainsOnlyRecipeAndStagedBinary(t *testing.T) {
 }
 
 func TestRuntimeRecipeKeepsDeploymentAndLabContracts(t *testing.T) {
-	body, err := os.ReadFile(filepath.Join("..", "..", "..", "docker", "Dockerfile.runtime"))
+	body, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "docker", "Dockerfile.runtime"))
 	if err != nil {
 		t.Fatal(err)
 	}

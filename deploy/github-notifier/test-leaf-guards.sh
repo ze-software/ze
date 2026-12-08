@@ -5,7 +5,7 @@ set -eu
 notifier_test_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$notifier_test_directory/leaf-guards.sh"
 if [ "$#" -ne 2 ]; then
-    printf '%s\n' 'Usage: sudo sh contrib/github-notifier/test-leaf-guards.sh --scratch /absolute/task-scratch' >&2
+    printf '%s\n' 'Usage: sudo sh deploy/github-notifier/test-leaf-guards.sh --scratch /absolute/task-scratch' >&2
     exit 2
 fi
 if [ "$1" != --scratch ]; then printf '%s\n' 'Specify --scratch with the existing task-owned scratch directory.' >&2; exit 2; fi

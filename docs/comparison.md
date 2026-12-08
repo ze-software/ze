@@ -695,9 +695,9 @@ not.
 
 Every ze key is rendered and parsed by `./le test netlab check`. No key is
 validated against netlab's own integration tests, because a live lab was never started
-here. Ze's artifacts are in this repository at `contrib/netlab/` and are not upstream
+here. Ze's artifacts are in this repository at `deploy/netlab/` and are not upstream
 yet.
-<!-- source: contrib/netlab/ze.yml -- features, daemon_config -->
+<!-- source: deploy/netlab/ze.yml -- features, daemon_config -->
 <!-- source: netlab 26.08 (Python package netsim, __init__.py __version__) -- netsim/daemons/bird.yml features and clab.sw_version 2.19.1; netsim/devices/frr.yml features and clab.image; netsim/devices/openbsd.yml clab.image -->
 
 **Update groups:** Ze automatically groups peers by encoding context (ContextID) and builds each UPDATE once per group, fanning out the wire bytes to all members. No configuration needed. FRR requires explicit peer-group assignment for update group optimization. BIRD batches updates in its write loop but does not have a cross-peer build-sharing mechanism.

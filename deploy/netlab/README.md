@@ -39,9 +39,9 @@ netlab daemons usually build their own image. Ze does not, and `ze.yml` sets
 `clab.build: False` with `image: netlab/ze:latest`. Build that image from the ze
 tree first:
 
-    docker build -f docker/Dockerfile.lab -t netlab/ze:latest .
+    docker build -f deploy/docker/Dockerfile.lab -t netlab/ze:latest .
 
-It is a SECOND image, not the deployment one. `docker/Dockerfile` stays a static
+It is a SECOND image, not the deployment one. `deploy/docker/Dockerfile` stays a static
 binary on a scratch base. The lab image adds a shell and `iproute2`, because
 containerlab and netlab drive a node from the outside and exec `sh` and `ip`
 inside it. Both derive their feature tags from `feature-gates.txt`, so a defect
@@ -51,8 +51,8 @@ cannot reproduce in a lab and vanish in production.
 
 Copy the two artifacts into the netlab package:
 
-    cp contrib/netlab/ze.yml  <netlab>/netsim/daemons/ze.yml
-    cp -R contrib/netlab/ze   <netlab>/netsim/daemons/ze
+    cp deploy/netlab/ze.yml  <netlab>/netsim/daemons/ze.yml
+    cp -R deploy/netlab/ze   <netlab>/netsim/daemons/ze
 
 Or keep them out of the install and let a topology carry them. This is what
 `./le test netlab check` does. It needs two files beside the topology:
@@ -70,7 +70,7 @@ the local daemon definition and templates, so the installed netlab package needs
 no changes. The destination must not already exist:
 
     ./le test netlab package directory /tmp/ze-lab
-    docker build -f docker/Dockerfile.lab -t netlab/ze:latest .
+    docker build -f deploy/docker/Dockerfile.lab -t netlab/ze:latest .
     cd /tmp/ze-lab
     netlab up topology.yml
 
@@ -172,5 +172,5 @@ ze still RUNS what they emitted.
 - **No LLDP.** Ze sends and receives no LLDP frame, so a netlab validation that
   reads an LLDP table cannot pass. containerlab does not need LLDP. Its links
   are veths the topology names.
-- **No published image.** `docker build -f docker/Dockerfile.lab -t
+- **No published image.** `docker build -f deploy/docker/Dockerfile.lab -t
   netlab/ze:latest .` builds it locally. There is nothing to pull.

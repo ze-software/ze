@@ -26,7 +26,7 @@ func (c *Checker) Package(destination string) (err error) {
 		return err
 	}
 	for _, name := range []string{"Dockerfile.tools", "README.md"} {
-		if err := c.FS.CopyFile(filepath.Join(c.Root, "contrib", "netlab", name), filepath.Join(destination, name)); err != nil {
+		if err := c.FS.CopyFile(filepath.Join(c.Root, "deploy", "netlab", name), filepath.Join(destination, name)); err != nil {
 			return fmt.Errorf("package %s: %w", name, err)
 		}
 	}

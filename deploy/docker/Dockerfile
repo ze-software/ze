@@ -1,21 +1,15 @@
-# Lab image: ze on an Alpine base, for netlab and containerlab.
+# Deployment image: a static ze on a scratch base.
 #
-# It is NOT the deployment image. docker/Dockerfile stays a static binary on
-# scratch and is what a deployment runs; this one carries a shell and iproute2
-# because containerlab and netlab drive a node from the outside: they exec `sh`,
-# `ip` and `cat` inside the container to assign the interface addresses the
-# topology declares, and neither exists on a scratch base.
-#
-# Both images build the same binary features. That is deliberate: a defect must
-# not reproduce in a lab and disappear in production, or the reverse
-# (plan/spec-netlab-integration.md, R-8).
+# For a lab under netlab or containerlab, build deploy/docker/Dockerfile.lab instead:
+# those tools exec sh, ip and cat inside a node, and this image has none of them.
 
 # Build stage
 FROM golang:1.27-alpine AS builder
 
 # git applies Ze's standard-library patch when the build below generates the
 # patched GOROOT (docs/contributing/patching-the-standard-library.md).
-RUN apk add --no-cache git
+RUN apk add --no-cache git ca-certificates && \
+    mkdir -p /runtime-root/tmp && chmod 1777 /runtime-root/tmp
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -30,11 +24,17 @@ ARG ZE_BUILD_DATE
 # replacement for it.
 ARG ZE_TAGS
 
+# The personality tag alone is NOT enough: every compile-out-able feature is off
+# unless its tag is passed, and BGP itself is one of them (feature-gates.txt,
+# ze_bgp). An untagged build has no daemon personality at all, so `ze start` is
+# an unknown command, and a `-tags ze_core` build rejects the `bgp` config root
+# as an unknown top-level keyword.
+#
 # The default-on tags are DERIVED from feature-gates.txt through the one shell
-# reader of it, feature-tags, which the deployment image calls as well. A
-# hand-written list here is what makes the two images drift, and `ze_bgp` is one
-# of the gates: without it ze rejects the `bgp` config root as an unknown
-# top-level keyword, so a lab node would start with no BGP at all.
+# reader of it, feature-tags, so this image can never drift from the shipped
+# binary's feature set. Deriving here rather than taking the whole list as a
+# build arg keeps `docker compose build` (deploy/docker/compose.yaml passes no build
+# args) and a bare `docker build` correct.
 #
 # ze compiles only against Ze's patched crypto/tls, so the same RUN first
 # generates the patched GOROOT from the image's go (ENV cannot hold a command's
@@ -50,16 +50,12 @@ RUN . ./feature-tags && ZE_FEATURES="$(feature_tags feature-gates.txt ' ')" && \
     -o /ze ./cmd/ze
 
 # Runtime stage
-FROM alpine:3.24.3
+FROM scratch
 
-# tini forwards SIGTERM and SIGHUP to ze, which is the config-push contract: a
-# lab tool rewrites the file and signals the node (cmd/ze/hub/main_reload.go,
-# handleSIGHUPReload). iproute2 provides the `ip` netlab uses for addressing.
-RUN apk add --no-cache tini iproute2 ca-certificates
-
-COPY --from=builder /ze /usr/local/bin/ze
+COPY --from=builder /ze /ze
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=builder /runtime-root/ /
 
 EXPOSE 179 2222 8080
 
-ENTRYPOINT ["tini", "--"]
-CMD ["ze", "start", "/etc/ze/ze.conf"]
+ENTRYPOINT ["/ze"]

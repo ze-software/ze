@@ -1,8 +1,8 @@
 {#
   The image recipe netlab would use if it built the ze image itself.
 
-  It does not build it today: contrib/netlab/ze.yml sets `clab.build: False` and
-  names netlab/ze:latest, which `docker build -f docker/Dockerfile.lab -t
+  It does not build it today: deploy/netlab/ze.yml sets `clab.build: False` and
+  names netlab/ze:latest, which `docker build -f deploy/docker/Dockerfile.lab -t
   netlab/ze:latest .` builds from the ze tree. That is the right way round while
   ze is unpublished, because the lab image and the deployment image must carry
   the SAME feature set, and only the ze tree holds feature-gates.txt, the file
@@ -10,7 +10,7 @@
 
   This template is kept so the day netlab builds the image is a one-line change
   (`clab.build: True`). It expects the ze binary beside it, which is what
-  `netlab clab build ze` stages. It deliberately mirrors docker/Dockerfile.lab's
+  `netlab clab build ze` stages. It deliberately mirrors deploy/docker/Dockerfile.lab's
   runtime stage rather than restating it: tini forwards SIGTERM and SIGHUP to
   ze, which is the config-push contract, and iproute2 supplies the `ip` netlab
   runs inside the node to assign the addresses the topology declares.

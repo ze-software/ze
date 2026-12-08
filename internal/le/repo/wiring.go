@@ -77,7 +77,7 @@ var (
 )
 
 // searchDirs lists the first-party trees that can contain callers.
-var searchDirs = [...]string{"cmd", "demos", "docker", "internal", "pkg", "tools"}
+var searchDirs = [...]string{"cmd", "demos", "deploy", "internal", "pkg"}
 
 // dispatchSite names one package and one unexported receiver whose methods are
 // called by an external library through an interface it holds.

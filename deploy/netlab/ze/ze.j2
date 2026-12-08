@@ -3,7 +3,7 @@
 
   Ze has no include directive, so one template renders every module. The other
   templates in this directory write ignore files that nothing reads; the reason
-  is in contrib/netlab/ze.yml, beside the daemon_config map that needs them.
+  is in deploy/netlab/ze.yml, beside the daemon_config map that needs them.
 
   netlab hands this template one node's data model (host_vars/<node>/
   topology.json). The keys read here:
@@ -18,8 +18,8 @@
     bfd               min_tx, min_rx, multiplier, all in milliseconds
     routing.static[]  prefix and nexthop
 
-  `./le test netlab check` renders this against contrib/netlab/topology.yml,
-  compares the result with contrib/netlab/golden/, then runs
+  `./le test netlab check` renders this against deploy/netlab/topology.yml,
+  compares the result with deploy/netlab/golden/, then runs
   `ze config validate` on the golden files. A change here that ze would reject
   fails that check.
 #}
@@ -35,7 +35,7 @@
 {{ (interfaces|selectattr('ifindex','equalto',neighbor.ifindex)|first).ipv4.split('/')[0] }}
 {%- endif %}
 {%- endmacro %}
-# Rendered by netlab from contrib/netlab/ze/ze.j2. Edits are lost on the next
+# Rendered by netlab from deploy/netlab/ze/ze.j2. Edits are lost on the next
 # `netlab create`.
 
 # The lab login. This is a well-known lab credential in a throwaway container,
@@ -248,7 +248,7 @@ bgp {
 {#          netlab's next_hop_self carries 'ebgp' (rewrite only what eBGP taught
             us) as well as true. Ze's `next-hop:self` always rewrites, which is
             broader. It is the same thing in a netlab lab: netlab builds a full
-            iBGP mesh and contrib/netlab/ze.yml declares no route-reflector
+            iBGP mesh and deploy/netlab/ze.yml declares no route-reflector
             support, so no iBGP-learned route is ever re-advertised to another
             iBGP peer. #}
 				filters [ next-hop:self ];

@@ -13,7 +13,7 @@ const personalityTag = "ze_core"
 
 func repositoryRoot(t *testing.T) string {
 	t.Helper()
-	root, err := filepath.Abs("..")
+	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatalf("resolve repository root: %v", err)
 	}
@@ -80,9 +80,9 @@ func goBuildTagLists(text string) []string {
 
 func TestLabImageRecipesUseTheDefaultFeatureSet(t *testing.T) {
 	root := repositoryRoot(t)
-	paths := []string{"docker/Dockerfile", "docker/Dockerfile.lab"}
-	if info, err := os.Stat(filepath.Join(root, "docker", "Dockerfile.lab")); err != nil || !info.Mode().IsRegular() {
-		t.Fatalf("docker/Dockerfile.lab is missing: netlab and containerlab need a shell and network tools")
+	paths := []string{"deploy/docker/Dockerfile", "deploy/docker/Dockerfile.lab"}
+	if info, err := os.Stat(filepath.Join(root, "deploy", "docker", "Dockerfile.lab")); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("deploy/docker/Dockerfile.lab is missing: netlab and containerlab need a shell and network tools")
 	}
 
 	for _, path := range paths {
@@ -130,8 +130,8 @@ func TestLabImageRecipesUseTheDefaultFeatureSet(t *testing.T) {
 
 func TestDeploymentAndLabRecipesRemainDistinct(t *testing.T) {
 	root := repositoryRoot(t)
-	deploy := readRepositoryFile(t, root, "docker/Dockerfile")
-	lab := readRepositoryFile(t, root, "docker/Dockerfile.lab")
+	deploy := readRepositoryFile(t, root, "deploy/docker/Dockerfile")
+	lab := readRepositoryFile(t, root, "deploy/docker/Dockerfile.lab")
 	if !strings.Contains(deploy, "FROM scratch") {
 		t.Error("deployment recipe no longer ends in the scratch image")
 	}

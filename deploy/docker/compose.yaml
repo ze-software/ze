@@ -3,8 +3,8 @@ services:
     image: ze:local
     hostname: ze
     build:
-      context: ..
-      dockerfile: docker/Dockerfile
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
     # init, config import, and the daemon all use this one persistent store.
     command: ["start"]
     environment:

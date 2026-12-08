@@ -96,8 +96,8 @@ func TestLiveToolsBuildUsesItsPackagedDockerfile(t *testing.T) {
 // build result even after another run moves the shared netlab/ze:latest tag.
 func TestLiveNodeImageSurvivesAnotherBuildMovingSharedTag(t *testing.T) {
 	fixture := newCheckerFixture(t, fixtureConfig)
-	writeFixtureFile(t, filepath.Join(fixture.root, "contrib", "netlab", "ze.yml"), "daemon_config:\n  ze: /etc/ze/ze.conf\nclab:\n  image: netlab/ze:latest\n", 0o644)
-	writeFixtureFile(t, filepath.Join(fixture.root, "docker", "Dockerfile.runtime"), "FROM scratch AS lab\nCOPY ze /usr/local/bin/ze\n", 0o644)
+	writeFixtureFile(t, filepath.Join(fixture.root, "deploy", "netlab", "ze.yml"), "daemon_config:\n  ze: /etc/ze/ze.conf\nclab:\n  image: netlab/ze:latest\n", 0o644)
+	writeFixtureFile(t, filepath.Join(fixture.root, "deploy", "docker", "Dockerfile.runtime"), "FROM scratch AS lab\nCOPY ze /usr/local/bin/ze\n", 0o644)
 	runner := &imageContractRunner{}
 	docker := interoplab.NewFixtureDocker(runner)
 	var references []string

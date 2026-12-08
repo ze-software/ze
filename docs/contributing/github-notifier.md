@@ -11,7 +11,7 @@ The reviewed executable lives outside the development checkout; private receipt
 files survive each invocation and upgrades. GitHub/API uncertainty stops the
 affected work. An uncertain Discord POST stops that workflow until an operator
 reconciles its attempted event and channel; it is never retried automatically.
-<!-- source: contrib/github-notifier/ze-github-notifier.timer -- Timer -->
+<!-- source: deploy/github-notifier/ze-github-notifier.timer -- Timer -->
 <!-- source: internal/le/github/notification_poll.go -- notificationPollReady, process -->
 
 ## Build the exact reviewed revision
@@ -43,7 +43,7 @@ revision, dirty VCS record, or missing Linux/static-build metadata.
 Install with the Go tool on sudo's PATH. Substitute the reviewed full SHA:
 
 ```sh
-sudo env PATH="$PATH" sh contrib/github-notifier/install.sh \
+sudo env PATH="$PATH" sh deploy/github-notifier/install.sh \
   --binary "$PWD/bin/le-github-notifier-install/le" --revision <full-sha>
 ```
 
@@ -58,7 +58,7 @@ Before enabling an installation, run the production leaf-guard proof on Linux
 using an existing task-owned scratch directory:
 
 ```sh
-sudo sh contrib/github-notifier/test-leaf-guards.sh --scratch <absolute-task-scratch>
+sudo sh deploy/github-notifier/test-leaf-guards.sh --scratch <absolute-task-scratch>
 ```
 
 It exercises the same guards sourced by the installer against real isolated
@@ -225,7 +225,7 @@ reads. Completed work adds at most one snapshot recheck per affected workflow,
 one run-detail read per candidate, and all required job pages within the shared
 30-request bound. A detail response that has become active stops before jobs.
 <!-- source: internal/le/github/notification_poll.go -- discover, process, readPreview -->
-<!-- source: contrib/github-notifier/ze-github-notifier.timer -- OnCalendar -->
+<!-- source: deploy/github-notifier/ze-github-notifier.timer -- OnCalendar -->
 
 The request limit bounds one operation, not the shared source-IP quota. Other
 public clients, initialization, manual polls and persistent timer catch-up can
@@ -293,7 +293,7 @@ can each authorize the same message.
    succeeds. Keep the old timer disabled after the move.
 <!-- source: internal/le/github/notification_activation.go -- loadNotificationActivation, notificationActivation.initialize -->
 <!-- source: internal/le/github/notification_poll.go -- loadNotificationPoll, notificationPollReady -->
-<!-- source: contrib/github-notifier/ze-github-notifier.service -- User, WorkingDirectory -->
+<!-- source: deploy/github-notifier/ze-github-notifier.service -- User, WorkingDirectory -->
 
 Record the active host in the existing installation record. Keep the old private
 files only until the new host is verified and every attempted delivery is

@@ -53,7 +53,7 @@ func TestInputMovementStillRefusesAfterHEADMoves(t *testing.T) {
 					case "tags":
 						source.Tags = append(source.Tags, "ze_web")
 					case "recipe":
-						source.Inputs = append(source.Inputs, Input{Path: "docker/Dockerfile.runtime", SHA256: strings.Repeat("e", 64)})
+						source.Inputs = append(source.Inputs, Input{Path: "deploy/docker/Dockerfile.runtime", SHA256: strings.Repeat("e", 64)})
 					}
 					source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
 				}

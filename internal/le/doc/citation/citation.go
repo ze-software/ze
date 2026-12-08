@@ -32,7 +32,7 @@ var knownRoots = map[string]bool{
 	".github": true, "internal": true, "cmd": true, "pkg": true,
 	"test": true, "plan": true, "docs": true, "standards": true, "rfc": true, "tools": true,
 	"etc": true, "examples": true, "api": true, "contrib": true,
-	"gokrazy": true, "third_party": true, "parked": true, "vendor": true,
+	"deploy": true, "docker": true, "gokrazy": true, "third_party": true, "parked": true, "vendor": true,
 	"rules": true, "patterns": true,
 }
 

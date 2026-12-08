@@ -4,12 +4,12 @@
 # formatting through the running daemon.
 #
 # VALIDATES: spec-netlab-integration AC-9 and AC-10.
-#            AC-9  -- `ze config validate` accepts contrib/netlab/golden/r3.conf,
-#                     the committed render of contrib/netlab/ze/ze.j2.
+#            AC-9  -- `ze config validate` accepts deploy/netlab/golden/r3.conf,
+#                     the committed render of deploy/netlab/ze/ze.j2.
 #            AC-10 -- a daemon started from that render lets the user the render
 #                     declared log in over SSH, and
 #                     `ze cli -c "show bgp peer list | json compact"` -- the exact
-#                     string contrib/netlab/ze.yml puts in netlab_show_command --
+#                     string deploy/netlab/ze.yml puts in netlab_show_command --
 #                     returns output a JSON parser accepts.
 # PREVENTS:  two failures that look nothing alike and have the same cause, a
 #            contributed artifact nothing executes.

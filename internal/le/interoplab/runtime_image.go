@@ -33,7 +33,7 @@ func StageRuntimeImage(root, directory, binary, target string) (build ImageBuild
 			err = errors.Join(err, os.RemoveAll(directory))
 		}
 	}()
-	if err := copyRuntimeInput(filepath.Join(root, "docker", "Dockerfile.runtime"), filepath.Join(directory, "Dockerfile"), 0o644); err != nil {
+	if err := copyRuntimeInput(filepath.Join(root, "deploy", "docker", "Dockerfile.runtime"), filepath.Join(directory, "Dockerfile"), 0o644); err != nil {
 		return build, err
 	}
 	if err := copyRuntimeInput(binary, filepath.Join(directory, "ze"), 0o755); err != nil {

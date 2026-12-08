@@ -42,7 +42,7 @@ func captureSource(ctx context.Context, root string) (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
-	paths = append(paths, "go.mod", "go.sum", "vendor/modules.txt", "feature-gates.txt", "feature-tags", "LICENSE", "docker/Dockerfile", "docker/Dockerfile.lab", "docker/Dockerfile.runtime", ".dockerignore")
+	paths = append(paths, "go.mod", "go.sum", "vendor/modules.txt", "feature-gates.txt", "feature-tags", "LICENSE", "deploy/docker/Dockerfile", "deploy/docker/Dockerfile.lab", "deploy/docker/Dockerfile.runtime", ".dockerignore")
 	patches, err := gen.Patches(root)
 	if err != nil {
 		return Source{}, err

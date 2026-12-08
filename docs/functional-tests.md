@@ -229,7 +229,7 @@ support. `ZE_PPPOE_INTEROP_SCENARIO=<name>` selects one role. See
 `docs/labs/pppoe-interop.md`.
 
 `./le test deployment docker-compose` walks the [Docker guide](guide/docker.md)'s
-Compose journey with `docker/compose.yaml` itself. It builds `docker/Dockerfile`
+Compose journey with `deploy/docker/compose.yaml` itself. It builds `deploy/docker/Dockerfile`
 from the checkout under a run-unique tag (or runs a loaded image given as
 `image <reference>`, such as the local tag a loaded preview image was given),
 runs `ze init` and
@@ -263,7 +263,7 @@ Two counterfactuals each MUST answer `DEPLOYMENT-COMPOSE: FAIL` at their own
 step, so the action refuses them together. `break-volume` mounts no volume at
 the store path, so the store `ze init` wrote goes with its one-off container
 and the run fails at `import`. `break-commit` runs the whole journey, but
-imports `docker/ze.conf` again between `down` and the second `up`. An import
+imports `deploy/docker/ze.conf` again between `down` and the second `up`. An import
 over an existing config replaces it as a new active version and leaves the
 rest of the store alone, so the credential and host key survive and the run
 fails at `second-login`, the persistence assertion: `DEPLOYMENT-COMPOSE: FAIL
@@ -272,7 +272,7 @@ running configuration holds environment log level = , not the committed warn`.
 
 The live run proves persistence only. Its override drops the published
 `179:179`, so the documented port, capability and network settings are proven by
-a check of `docker/compose.yaml` against the Docker guide
+a check of `deploy/docker/compose.yaml` against the Docker guide
 (`TestComposeFileMatchesTheDockerGuide`), not by the run.
 <!-- source: internal/le/test/deployment/compose.go -- composeProof.steps, overwriteCommit, noticeEarlierVolumes, teardown -->
 <!-- source: internal/le/test/deployment/composeaction.go -- refuseCombinedCounterfactuals -->
@@ -1464,9 +1464,9 @@ harness in the guest".
 
 ### netlab template render check (`./le test netlab check`, out of Thomas's release check)
 
-`contrib/netlab/` mirrors the netlab daemon integration: the daemon definition, the
+`deploy/netlab/` mirrors the netlab daemon integration: the daemon definition, the
 Jinja2 templates that emit ze configuration, one reference topology, and the committed
-render under `contrib/netlab/golden/`. The check builds a scratch lab from that mirror
+render under `deploy/netlab/golden/`. The check builds a scratch lab from that mirror
 and runs `netlab create`. It then compares each rendered node configuration against its
 golden file, and runs `ze config validate` on each golden. It never writes to the
 golden file. `./le test netlab update` rewrites the golden files.
@@ -1477,7 +1477,7 @@ skip:** a check that passes without its dependency reports "no drift" about a re
 never performed. `NETLAB=/path/to/netlab` names a specific install.
 
 `test/plugin/netlab-lab-profile.ci` is the second half and runs inside the normal plugin
-suite, because it needs no netlab. It reads `contrib/netlab/golden/r3.conf` through
+suite, because it needs no netlab. It reads `deploy/netlab/golden/r3.conf` through
 `ZE_REPO_ROOT`, starts a daemon from it, logs in as the user that render declared, and
 parses `show bgp peer | json compact` with `json.loads`. The render check proves the
 templates still emit what ze accepts. The functional test proves ze still runs what they

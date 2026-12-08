@@ -15,7 +15,7 @@ pre-release software; start with an isolated lab.
 <!-- source: examples/quickstart/r1.conf -- local lab endpoints and originated prefix -->
 <!-- source: examples/quickstart/r2.conf -- local lab endpoints and originated prefix -->
 <!-- source: internal/plugins/local/native.go -- nativeRuntime.install -->
-<!-- source: docker/compose.yaml -- named volume and bare start -->
+<!-- source: deploy/docker/compose.yaml -- named volume and bare start -->
 <!-- source: internal/le/test/qemu/install_iso.go -- executeISO -->
 <!-- source: internal/le/test/netlab/live.go -- RunLive -->
 
@@ -31,8 +31,8 @@ these pages do not provide a public release download.
 <!-- source: internal/plugins/systemd/native.go -- nativeService.installSelected, nativeService.Uninstall -->
 <!-- source: internal/plugins/systemd/cmd_uninstall.go -- serviceRuntime.cmdUninstall -->
 <!-- source: internal/test/fixture/deployment_quickstart.go -- deploymentQuickstart -->
-<!-- source: docker/compose.yaml -- named volume and bare start -->
-<!-- source: docker/Dockerfile.runtime -- prepared runtime images -->
+<!-- source: deploy/docker/compose.yaml -- named volume and bare start -->
+<!-- source: deploy/docker/Dockerfile.runtime -- prepared runtime images -->
 <!-- source: internal/le/build/preview/preview.go -- prepare -->
 
 The appliance installation and update checks passed on amd64 with KVM. They

@@ -25,12 +25,12 @@ func TestEachImageRefusesChangedRuntimeRecipe(t *testing.T) {
 				t.Fatal(err)
 			}
 			const recipe = "FROM scratch AS deployment\nCOPY ze /ze\nFROM scratch AS lab\nCOPY ze /usr/local/bin/ze\n"
-			put(t, root, "docker/Dockerfile.runtime", recipe)
-			sum, err := fileSum(filepath.Join(root, "docker", "Dockerfile.runtime"))
+			put(t, root, "deploy/docker/Dockerfile.runtime", recipe)
+			sum, err := fileSum(filepath.Join(root, "deploy", "docker", "Dockerfile.runtime"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			source.Inputs = append(source.Inputs, Input{Path: "docker/Dockerfile.runtime", SHA256: sum})
+			source.Inputs = append(source.Inputs, Input{Path: "deploy/docker/Dockerfile.runtime", SHA256: sum})
 			source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
 			version := previewVersion(source)
 			output := t.TempDir()
@@ -38,7 +38,7 @@ func TestEachImageRefusesChangedRuntimeRecipe(t *testing.T) {
 				t.Fatal(err)
 			}
 			if changedRole == "deployment" {
-				put(t, root, "docker/Dockerfile.runtime", recipe+"# changed input\n")
+				put(t, root, "deploy/docker/Dockerfile.runtime", recipe+"# changed input\n")
 			}
 			id := "sha256:" + strings.Repeat("a", 64)
 			builds := 0
@@ -53,7 +53,7 @@ func TestEachImageRefusesChangedRuntimeRecipe(t *testing.T) {
 						return interoplab.ProcessResult{}, err
 					}
 					// A later restoration cannot make already staged changed bytes valid.
-					put(t, root, "docker/Dockerfile.runtime", recipe)
+					put(t, root, "deploy/docker/Dockerfile.runtime", recipe)
 					return interoplab.ProcessResult{Stdout: id}, nil
 				case slices.Contains(argv, "inspect"):
 					if slices.Contains(argv, "{{.Id}}") {
@@ -67,7 +67,7 @@ func TestEachImageRefusesChangedRuntimeRecipe(t *testing.T) {
 					index := slices.Index(argv, "--output")
 					err := os.WriteFile(argv[index+1], []byte("saved image"), 0o644)
 					if changedRole == "lab" {
-						put(t, root, "docker/Dockerfile.runtime", recipe+"# changed input\n")
+						put(t, root, "deploy/docker/Dockerfile.runtime", recipe+"# changed input\n")
 					}
 					return interoplab.ProcessResult{}, err
 				default:

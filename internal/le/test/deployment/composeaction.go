@@ -67,7 +67,7 @@ func runComposeHere(args leaction.Arguments) (any, int) {
 	root, err := lepath.Root()
 	if err != nil {
 		leaction.ReportError(opererr.Wrap(err, "the Compose persistence proof cannot find the Ze checkout",
-			"it builds docker/Dockerfile and reads docker/compose.yaml and docker/ze.conf from the checkout",
+			"it builds deploy/docker/Dockerfile and reads deploy/docker/compose.yaml and deploy/docker/ze.conf from the checkout",
 			"change to the Ze checkout, then run `"+composeRunCommand+"`"))
 		return nil, 1
 	}

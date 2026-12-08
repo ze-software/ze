@@ -321,10 +321,10 @@ func TestPythonExamplePluginsRemainPluginContractSubjects(t *testing.T) {
 
 // contribNotifierDir holds the host-side systemd installer and leaf-guard
 // shell scripts for the optional GitHub push notification unit.
-const contribNotifierDir = "contrib/github-notifier/"
+const contribNotifierDir = "deploy/github-notifier/"
 
 // contribNotifierScripts is the closed list of shell scripts under
-// contrib/github-notifier/ that TestNoPythonLeRemains does not refuse. They
+// deploy/github-notifier/ that TestNoPythonLeRemains does not refuse. They
 // install and exercise a Linux host systemd user unit rather than acting as le
 // development tooling. Adding another script is a deliberate edit of this
 // list, in a reviewed commit.
