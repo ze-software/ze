@@ -536,18 +536,33 @@ func (s *Session) endEvent() fsm.Event {
 	return fsm.EventTCPConnectionFails
 }
 
-// ceaseAfterPanic ends the session after the panic boundary of its read task
-// (Session.Run) recovered a panic. It MUST NOT block: the write path may be
+// ceaseAfterPanic ends the session after a panic boundary recovered a panic:
+// the one of its read task (Session.Run), and the forward worker's
+// (teardownPeerAfterForwardPanic). It MUST NOT block: the write path may be
 // held by a writer that is itself stuck, so it waits for writeMu no longer
 // than holdExpiryNotifyDeadline (tryNotificationWithin), and when the path
 // stays held the close routine closes the socket without the NOTIFICATION and
 // says so (closeConnWithin).
+//
+// It MUST NOT panic either: it runs inside its caller's recovery, where a
+// second panic ends the daemon. The NOTIFICATION and the close go through the
+// write path that may be the one that panicked, so each has a boundary of its
+// own (ceaseNotifyAfterPanic, closeAfterPanic in session_panic_teardown.go).
 func (s *Session) ceaseAfterPanic() {
 	conn := s.beginTeardown(fsm.EventAutomaticStop)
 	if conn == nil {
 		s.endTeardown(fsm.EventAutomaticStop)
 		return
 	}
+	s.ceaseNotifyAfterPanic(conn)
+	s.closeAfterPanic(conn, holdExpiryNotifyDeadline)
+	s.endTeardown(fsm.EventAutomaticStop)
+}
+
+// ceaseNotifyAfterPanic sends the Cease / Unspecific of ceaseAfterPanic. A
+// panic in the write stops here (containNotifyPanic).
+func (s *Session) ceaseNotifyAfterPanic(conn net.Conn) {
+	defer s.containNotifyPanic()
 
 	// A recovered panic is a Ze defect, not one of the fatal errors of RFC 4271
 	// Section 6, so the session ends with a Cease, as Event 8 (AutomaticStop).
@@ -561,8 +576,8 @@ func (s *Session) ceaseAfterPanic() {
 	err := s.tryNotificationWithin(conn, message.NotifyCease, message.NotifyCeaseUnspecific,
 		holdExpiryNotifyDeadline)
 	// A busy write path is not logged here: the sender left its mark, and the
-	// close below reports that no NOTIFICATION was sent and interrupts the
-	// writer without waiting for the path again.
+	// close that follows reports that no NOTIFICATION was sent and interrupts
+	// the writer without waiting for the path again.
 	if err != nil {
 		if !errors.Is(err, errWritePathBusy) {
 			sessionLogger().Warn("notification send failed",
@@ -574,8 +589,6 @@ func (s *Session) ceaseAfterPanic() {
 			)
 		}
 	}
-	s.closeConnWithin(holdExpiryNotifyDeadline)
-	s.endTeardown(fsm.EventAutomaticStop)
 }
 
 // beginTeardown seals the session, records stopEvent as the event that ends it

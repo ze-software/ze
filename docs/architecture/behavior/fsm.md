@@ -222,7 +222,7 @@ reached Established, however short. The table of every reset is in
 |-------|-------------|---------------------------------------------|
 | Event 3, `AutomaticStart` | `Session.startAutomatic`, from a reconnect cycle whose previous cycle reached Established | Event 3 runs Event 1's Idle action list, so it sets the ConnectRetryCounter to zero too: a session that reached Established ended the run of failures the counter recorded. It differs from Event 1 in who started it, which is the system |
 | Event 6, `AutomaticStart_with_DampPeerOscillations` | `Session.startDamped`, from a reconnect cycle whose previous cycle never reached Established | Event 1 (ManualStart) sets the ConnectRetryCounter to zero. Ze fires a start event per cycle because each cycle builds a new FSM, so Event 1 there would zero the counter on every retry |
-| Event 8, `AutomaticStop` | `Session.teardownAutomatic`, from a BFD session going down and from a forward-pool out-of-resources drop; `Session.ceaseAfterPanic`, from a panic recovered in the read loop | Event 2 (ManualStop) zeroes the counter; Event 8 increments it. The operator did not ask for this stop |
+| Event 8, `AutomaticStop` | `Session.teardownAutomatic`, from a BFD session going down and from a forward-pool out-of-resources drop; `Session.ceaseAfterPanic`, from a panic recovered in the read loop or in the destination's forward worker; `Session.teardownAfterPanic`, from a panic recovered in the initial sync | Event 2 (ManualStop) zeroes the counter; Event 8 increments it. The operator did not ask for this stop |
 | Event 23, `OpenCollisionDump` | `Session.CloseWithNotification`, whose only caller is RFC 4271 Section 6.8 collision resolution | Same difference as Event 8: a connection lost to a collision is an attempt that failed |
 
 <!-- source: internal/component/bgp/fsm/state.go -- EventAutomaticStart, EventAutomaticStartWithDampPeerOscillations, EventAutomaticStop, EventOpenCollisionDump -->
@@ -271,7 +271,7 @@ the OpenSent path.
 
 A sub-state is cleared by any transition out of its parent state in `FSM.change`,
 so no handler can leave one behind. `Peer.bfdSubState` reads `FSM.BfdSubState` and
-`show bgp peer` and `show bgp peer | extensive` render it as `bfd-sub-state`, which is the
+`show bgp` and `show bgp | extensive` render it as `bfd-sub-state`, which is the
 visibility Section 11 asks for. The key is written only while a session is
 waiting, so a peer that is not carries none.
 
@@ -299,10 +299,10 @@ KEEPALIVEs keep their existing fast path without this additional lock.
 <!-- source: internal/component/bgp/reactor/bfd_delay_open_test.go -- TestSessionBFDStrictDelayOpenRelease, TestSessionBFDStrictDelayOpenBoundedWait, TestPeerBFDStrictDelayOpenRelease -->
 
 <!-- source: internal/component/bgp/reactor/peer_bfd.go -- bfdSubState -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- buildPeerDetailResponse, fieldBFDSubState -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields, fieldBFDSubState -->
 
-`show bgp peer` and `show bgp peer | extensive` leave the `remote-as` field out of a peer's row while a dynamic peer's AS is not yet negotiated, as the JSON events omit `remote.as`, rather than showing AS 0. An AS selector matches no such peer.
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- setRemoteAS, handleBgpPeerList, filterPeersBySelectorValue -->
+`show bgp` and `show bgp | extensive` leave the `remote-as` field out of a peer's row while a dynamic peer's AS is not yet negotiated, as the JSON events omit `remote.as`, rather than showing AS 0. An AS selector matches no such peer.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- setRemoteAS, addPeerDetailFields, filterPeersBySelectorValue -->
 
 <!-- source: internal/component/bgp/fsm/state.go -- BfdSubState, SubStateOpenSentBfdUpPending, SubStateOpenSentConfirmedBfdUpPending -->
 <!-- source: internal/component/bgp/fsm/fsm.go -- EnterBfdUpPending, handleOpenSent -->
@@ -363,12 +363,12 @@ in each arm:
 
 ### Reading it
 
-`show bgp peer | limit peer <address> | extensive` carries it as `connect-retry-counter`, and
+`show bgp | limit peer <address> | extensive` carries it as `connect-retry-counter`, and
 Prometheus publishes it as the `ze_bgp_connect_retry_counter` gauge
 (`docs/guide/monitoring.md`). It is a gauge rather than a counter because the
 zeroing clauses make the value go down, which a Prometheus counter may not do.
 
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- buildPeerDetailResponse -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields -->
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- updatePeriodicMetrics -->
 
 ---

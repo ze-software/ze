@@ -101,8 +101,13 @@ Path IDs are locally significant:
 - Typically: incrementing counter, hash, or peer-derived
 
 Zero has no special wire meaning. Negotiated framing, not the identifier's
-numeric value, determines whether a Path Identifier is present.
-<!-- source: internal/component/bgp/reactor/forward_path_id.go -- fwdPathIDTable.mintLocked -->
+numeric value, determines whether a Path Identifier is present. A received 0
+names a path like any other value. Ze's forwarding allocator alone never issues
+0 for a path it re-advertises: it reserves 0 as the placeholder a forwarded
+withdrawal carries when ze holds no mapping for its path, so that withdrawal
+never equals an announcement in the same UPDATE. A local or API route may still
+carry an explicit 0 (`docs/architecture/bgp/structural-forwarding.md`).
+<!-- source: internal/component/bgp/reactor/forward_path_id.go -- fwdPathIDTable.mintLocked, fwdPathIDUnassigned -->
 
 RFC 7911 Section 2 makes assignment a local matter. A generated identifier may
 equal the received number. The RFC requires neither equal numbers across

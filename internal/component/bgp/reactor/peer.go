@@ -162,17 +162,26 @@ type peerOp struct {
 	Replay        bgptypes.ReplayKind    // Preserve the sent entry's origin when a refresh or drain replay is queued.
 	// Admission is the accepted redistribution ID a PeerOpAnnounce was admitted
 	// under, zero for every other announce. Retired is set under p.mu by the
-	// queued withdrawal of the same ID and route (QueueWithdraw), and both
+	// queued withdrawal of the same ID and route (queueWithdrawBatch), and both
 	// drains drop a retired announce instead of writing it.
-	Admission            uint64    // For PeerOpAnnounce
-	Retired              bool      // For PeerOpAnnounce
-	AllowASSet           bool      // For PeerOpAnnounce: bridge-granted RFC 9774 AS_SET origination
-	LegacyOriginFallback bool      // For PeerOpAnnounce: fallback around non-OriginIntake ordinary owner
-	DirectOrigin         bool      // For PeerOpAnnounce: route tracked in reactor directOriginTable
-	NLRI                 nlri.NLRI // For PeerOpWithdraw
+	Admission            uint64 // For PeerOpAnnounce
+	Retired              bool   // For PeerOpAnnounce
+	AllowASSet           bool   // For PeerOpAnnounce: bridge-granted RFC 9774 AS_SET origination
+	LegacyOriginFallback bool   // For PeerOpAnnounce: fallback around non-OriginIntake ordinary owner
+	DirectOrigin         bool   // For PeerOpAnnounce: route tracked in reactor directOriginTable
+	// Batch names the command call that queued a PeerOpAnnounce or a
+	// PeerOpWithdraw beside the other NLRIs of its batch, all under one p.mu
+	// hold (queueAnnounceBatch, queueWithdrawBatch), so a drain frames them in
+	// one UPDATE as the direct write would have (queuedAnnounceRunLocked,
+	// queuedWithdrawalRunLocked). Zero is a route queued on its own
+	// (QueueAnnounce): it is framed alone. A withdrawal always carries one.
+	Batch uint64 // For PeerOpAnnounce and PeerOpWithdraw
 	// Withdrawal is the command a PeerOpWithdraw came from, so the drain frames
-	// the same UPDATE the direct write would have (queuedWithdrawal).
+	// the same UPDATE the direct write would have (queuedWithdrawal), and Index
+	// the position of the entry's NLRI in that command's NLRIs
+	// (peerOp.withdrawnNLRI).
 	Withdrawal *queuedWithdrawal // For PeerOpWithdraw
+	Index      int               // For PeerOpWithdraw
 	Notice     teardownNotice    // For PeerOpTeardown: the NOTIFICATION it sends
 
 	// Automatic is set when the LOCAL SYSTEM chose this teardown rather than
@@ -526,6 +535,10 @@ type Peer struct {
 	opQueue           []peerOp
 	opQueueMax        int
 	opQueueFullWarned atomic.Bool
+	// opQueueBatch is the batch number queueAnnounceBatch gave the last command
+	// it queued (peerOp.Batch), so a drain can tell one command's routes from
+	// the next. Guarded by mu, under which each command is queued whole.
+	opQueueBatch uint64
 
 	// establishedSession is the session whose initial-sync gate the forward
 	// worker reads (forwardOrderHold), published without p.mu because that
@@ -2694,8 +2707,9 @@ func (s peerStop) run() {
 // teardown was silently dropped.
 var ErrOpQueueFull = errors.New("operation queue full")
 
-// errQueueGateOpen is QueueAnnounce's and QueueWithdraw's refusal when the
-// queueing gate opened after the caller's shouldQueue read: the initial sync
+// errQueueGateOpen is the queue's refusal (QueueAnnounce, queueAnnounceBatch,
+// queueWithdrawBatch) when the queueing gate opened after the caller's
+// shouldQueue read: the initial sync
 // drained the opQueue and finished, so nothing would ever drain an operation
 // appended now. The caller MUST send the operation directly instead.
 var errQueueGateOpen = errors.New("queueing gate open: send directly")
@@ -2879,7 +2893,7 @@ func (p *Peer) resetInitialSyncEOR() {
 // in either order.
 //
 // The answer is advisory: the gate can open between this read and a later
-// QueueAnnounce or QueueWithdraw, so those two re-ask under p.mu
+// QueueAnnounce, queueAnnounceBatch or queueWithdrawBatch, so those re-ask under p.mu
 // (queueGateClosedLocked) and refuse with errQueueGateOpen rather than park an
 // operation behind a drain that has already finished.
 func (p *Peer) shouldQueue() bool {
@@ -3211,17 +3225,11 @@ func handshakeInFlight(session *Session) bool {
 // NEVER, because the queue is the only path while the gate is closed, and a
 // caller that cannot tell a queued route from a dropped one reports success for
 // a RIB the peer will never receive (ai/rules/principles.md).
+//
+// The route is framed alone (peerOp.Batch zero). A command's NLRIs are queued
+// together through queueAnnounceBatch instead, which also carries the
+// accepted redistribution ID and the origination grants.
 func (p *Peer) QueueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPolicy, replay bgptypes.ReplayKind) error {
-	return p.queueAnnounce(route, nextHopPolicy, replay, 0, false, false, false)
-}
-
-// queueAnnounce is QueueAnnounce that also keeps the accepted redistribution
-// ID the announce was admitted under, so a later queued withdrawal of that
-// original can retire it before any drain writes it (peerOp.Admission), and
-// carries allowASSet for verified ExaBGP bridge AS_SET origination and
-// legacyOriginFallback for non-OriginIntake ordinary-owner fallback.
-// admission is zero for every other announce.
-func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPolicy, replay bgptypes.ReplayKind, admission uint64, allowASSet, legacyOriginFallback, directOrigin bool) error {
 	p.mu.Lock()
 	if !p.queueGateClosedLocked() {
 		p.mu.Unlock()
@@ -3234,7 +3242,7 @@ func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPol
 		p.raiseOpQueueFull(size, limit, "announcement")
 		return ErrOpQueueFull
 	}
-	p.opQueue = append(p.opQueue, peerOp{Type: PeerOpAnnounce, Route: route, NextHopPolicy: nextHopPolicy, Replay: replay, Admission: admission, AllowASSet: allowASSet, LegacyOriginFallback: legacyOriginFallback, DirectOrigin: directOrigin})
+	p.opQueue = append(p.opQueue, peerOp{Type: PeerOpAnnounce, Route: route, NextHopPolicy: nextHopPolicy, Replay: replay})
 	p.mu.Unlock()
 	return nil
 }
@@ -3283,40 +3291,6 @@ func (p *Peer) clearOpQueueFullIfWarned() {
 	if p.opQueueFullWarned.Swap(false) {
 		report.ClearWarning(reportSourceBGP, codeDoctorBGPOpQueueFull, p.addrString)
 	}
-}
-
-// QueueWithdraw queues a route withdrawal for when session establishes.
-// Used when session is not established to maintain operation order.
-// If queue is full, the operation is dropped with a warning.
-// Returns errQueueGateOpen when the gate opened after the caller's shouldQueue
-// read, and the caller sends the withdrawal directly.
-// Returns ErrOpQueueFull when the queue is at its cap and the withdrawal was
-// NOT queued. A dropped withdrawal is worse than a dropped announce: the peer
-// keeps forwarding to a prefix this speaker has taken back.
-// Returns errQueuedWithdrawalShape, queuing nothing, when w is nil: the drain
-// could not frame the withdrawal the command asked for.
-func (p *Peer) QueueWithdraw(n nlri.NLRI, w *queuedWithdrawal) error {
-	if w == nil {
-		return errQueuedWithdrawalShape
-	}
-	p.mu.Lock()
-	if !p.queueGateClosedLocked() {
-		p.mu.Unlock()
-		return errQueueGateOpen
-	}
-	if len(p.opQueue) >= p.opQueueMax {
-		size, limit := len(p.opQueue), p.opQueueMax
-		p.mu.Unlock()
-		routesLogger().Warn("opQueue full, dropping withdraw", "peer", p.settings.Address, "queueSize", size, "nlri", n, "code", codeDoctorBGPOpQueueFull)
-		p.raiseOpQueueFull(size, limit, "withdrawal")
-		return ErrOpQueueFull
-	}
-	if w.batch.OriginAdmissionID != 0 {
-		p.retireQueuedAcceptedLocked(w.batch.OriginAdmissionID, n)
-	}
-	p.opQueue = append(p.opQueue, peerOp{Type: PeerOpWithdraw, NLRI: n, Withdrawal: w})
-	p.mu.Unlock()
-	return nil
 }
 
 // retireQueuedAcceptedLocked marks every queued announce of the accepted

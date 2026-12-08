@@ -12,7 +12,7 @@
 # all the address families that were previously received in the Graceful
 # Restart Capability".
 # VALIDATES: the source sends 10.0.0.0/8 under Path Identifiers 11 and 12, ze
-# re-advertises both to the receiver under its own identifiers 0 and 1, and
+# re-advertises both to the receiver under its own identifiers 1 and 2, and
 # the source closes TCP with no NOTIFICATION. bgp-gr retains ipv4/unicast, so
 # bgp-rr hands no departure to the engine and the receiver is sent nothing.
 # The reconnected source then announces 172.16.0.0/16, and that announcement
@@ -20,7 +20,7 @@
 # PREVENTS: bgp-rr sending a retained family's routes to the engine's
 # source-DOWN recovery, which withdraws each destination's own identifier, so
 # the receiver lost both paths during the restart window. The receiver's
-# second UPDATE was then the withdrawal of identifiers 0 and 1.
+# second UPDATE was then the withdrawal of identifiers 1 and 2.
 
 # The await needle below is bgp-gr's debug line for the source's OPEN, which
 # the forked child logs at the --log-level its run line names.
@@ -60,9 +60,9 @@ option=timeout:value=60s
 option=asn:value=65000
 option=linger:value=true
 option=established-file:path=receiver-up
-# ze's own identifiers come from one counter in a fresh daemon: 0 and 1 for
+# ze's own identifiers come from one counter in a fresh daemon: 1 and 2 for
 # the two paths of 10.0.0.0/8.
-expect=bgp:conn=1:seq=1:announced=00000000080A00000001080A
+expect=bgp:conn=1:seq=1:announced=00000001080A00000002080A
 # ORIGIN IGP, empty AS_PATH, NEXT_HOP 192.0.2.2, LOCAL_PREF 100,
 # NLRI 198.51.100.0/24: the signal bgp-rr reflects to the source.
 action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C00002024005040000006418C63364

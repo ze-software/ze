@@ -112,30 +112,42 @@ func TestRFC9072OptionalParamsBoundary(t *testing.T) {
 }
 
 // TestBuildOpenRefusesCapabilitiesBeyondTheExtendedLength proves AC-1x at the
-// reactor: a capability set no OPEN encoding can describe makes buildOpen fail
-// with the packer's size error, so no OPEN goes out with capabilities missing.
+// reactor: a capability set no OPEN may carry makes buildOpen fail, so no OPEN
+// goes out with capabilities missing. The OPEN 4096-octet limit of RFC 8654
+// Section 4 (the Extended Message capability "applies to all messages except
+// for OPEN and KEEPALIVE") now bounds it, long before the two-octet Extended
+// Opt. Parm. Length of RFC 9072 would; the packer's own refusal still answers
+// first when the capabilities cannot be encoded at all.
 //
-// VALIDATES: capTotal 65532 (Extended Opt. Parm. Length 3 + 65532 = 65535, the
-// largest the two-octet field holds) builds an OPEN whose one type-2 parameter
-// carries every capability; capTotal 65533 returns no OPEN and an error that
-// wraps capability.ErrOptionalParamsTooLarge and names the size, 65536 octets,
-// and the limit, 65535.
-// PREVENTS: buildOpen dropping the packer's error and sending an OPEN whose
+// VALIDATES: capTotal 4061 (19 header + 13 RFC 9072 fixed fields + 3 type-2
+// parameter header + 4061 = 4096) builds a 4096-octet OPEN whose one type-2
+// parameter carries every capability; capTotal 4062 returns no OPEN and an
+// error that wraps ErrOpenTooLarge; capTotal 65533 returns no OPEN and an
+// error that wraps capability.ErrOptionalParamsTooLarge and names the size,
+// 65536 octets, and the limit, 65535.
+// PREVENTS: buildOpen dropping either error and sending an OPEN whose
 // Optional Parameters are empty or truncated, so the peer negotiates without
-// capabilities ze configured.
+// capabilities ze configured, or an OPEN longer than 4096 octets.
 //
 // Method: the same sized capabilities TestRFC9072OptionalParamsBoundary uses,
-// through Session.buildOpen, the function every OPEN ze sends is built by.
+// through Session.buildOpen, the function every OPEN ze sends is built by. The
+// packer's own 65532/65533 boundary is proven in
+// internal/core/bgp/capability/optional_params_test.go.
 func TestBuildOpenRefusesCapabilitiesBeyondTheExtendedLength(t *testing.T) {
 	settings := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65002, 0x01020301)
 	settings.DisableASN4 = true
 	s := NewSession(settings)
 
-	largest := capabilitiesTotaling(65532)
+	largest := capabilitiesTotaling(4061)
 	open, err := s.buildOpen(settings, largest)
-	require.NoError(t, err, "capTotal 65532 fits the Extended Opt. Parm. Length")
-	require.True(t, open.ExtendedParams, "capTotal 65532 uses the RFC 9072 form")
-	require.Len(t, open.OptionalParams, 3+65532, "one type-2 parameter carrying every capability")
+	require.NoError(t, err, "capTotal 4061 makes an OPEN of exactly 4096 octets")
+	require.True(t, open.ExtendedParams, "capTotal 4061 uses the RFC 9072 form")
+	require.Len(t, open.OptionalParams, 3+4061, "one type-2 parameter carrying every capability")
+	require.Equal(t, message.MaxMsgLen, open.Len(nil), "the OPEN is exactly 4096 octets")
+
+	open, err = s.buildOpen(settings, capabilitiesTotaling(4062))
+	require.ErrorIs(t, err, ErrOpenTooLarge)
+	require.Nil(t, open, "no OPEN is built when it would exceed 4096 octets")
 
 	open, err = s.buildOpen(settings, capabilitiesTotaling(65533))
 	require.ErrorIs(t, err, capability.ErrOptionalParamsTooLarge)

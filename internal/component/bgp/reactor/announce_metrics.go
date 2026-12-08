@@ -22,7 +22,7 @@ type announceMetrics struct {
 //
 // A package-level pointer rather than a field read off the Reactor, because
 // neither drop site can reach one. logAnnounceTooLarge and logRIBRouteTooLarge
-// are free functions, and the queued rail's whole builder, buildRIBRouteUpdate,
+// are free functions, and the queued rail's builder, buildQueuedRoutesUpdate,
 // takes no receiver either. This is the same shape, and the same reason, as
 // filterapi.SetAttrModMetricsRegistry.
 var announceMetricsPtr atomic.Pointer[announceMetrics]
@@ -46,7 +46,7 @@ func setAnnounceMetricsRegistry(reg metrics.Registry) {
 const (
 	// announceRailBatch is the API rail, reactorAPIAdapter.buildBatchAnnounceUpdate.
 	announceRailBatch = "batch"
-	// announceRailQueued is the RIB rail, buildRIBRouteUpdate.
+	// announceRailQueued is the RIB rail, buildQueuedRoutesUpdate (logRIBRouteRefusal).
 	announceRailQueued = "queued"
 )
 

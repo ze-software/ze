@@ -1780,6 +1780,12 @@ func (fp *fwdPool) safeBatchHandle(key fwdKey, items []fwdItem) {
 // Unspecific and closing the connection as Session.ceaseAfterPanic and
 // Peer.endSessionAfterSyncPanic do. No-op when the batch names no live session
 // or the panicked session has already been replaced.
+//
+// It runs inside the recovery of safeBatchHandle, on the worker's goroutine,
+// so it MUST NOT panic: a panic here ends the daemon for every peer. The
+// panic it follows is often the destination's own socket write, and the
+// NOTIFICATION goes to that socket again; ceaseAfterPanic contains that second
+// panic, closes the socket and logs it beside the first.
 func teardownPeerAfterForwardPanic(items []fwdItem) {
 	var (
 		peer        *Peer

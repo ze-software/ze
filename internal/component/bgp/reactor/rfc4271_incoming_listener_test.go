@@ -67,11 +67,22 @@ func incomingListenerPeer(t *testing.T, outbound bool, delay time.Duration, conf
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		peers := r.Peers()
 		r.Stop()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := r.Wait(ctx); err != nil {
 			t.Errorf("incoming listener reactor did not stop: %v", err)
+		}
+		// The reactor's cleanup waits its peers under a two-second deadline
+		// and drops the error, so a peer goroutine (its recovery work among
+		// them) can outlive r.Wait. One left running past this test would race
+		// the next test's swap of the pool globals, so each peer is joined
+		// here and a peer that does not stop fails the test.
+		for _, p := range peers {
+			if err := p.Wait(ctx); err != nil {
+				t.Errorf("incoming listener peer %s did not stop: %v", p.Settings().Address, err)
+			}
 		}
 	})
 	var session *Session

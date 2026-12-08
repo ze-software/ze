@@ -20,11 +20,10 @@ package reactor
 // initial update that never completed, or a duplicate of a frame the socket had
 // already taken. Whether the socket took them cannot be known after the panic,
 // so they are dropped, and the AIGP writes they carried are recorded as not
-// delivered, as a failed write records them (retireWrite). The initial sync's
-// and the read loop's recoveries then end the session with a Cease
-// (endSessionAfterSyncPanic, ceaseAfterPanic). The forward worker's recovery
-// keeps the session (fwdPool.safeBatchHandle), so there the dropped octets are
-// lost to the peer, as the rest of the batch that recovery abandons already is.
+// delivered, as a failed write records them (retireWrite). The initial sync's,
+// the read loop's and the forward worker's recoveries then end the session
+// with a Cease (endSessionAfterSyncPanic, ceaseAfterPanic,
+// teardownPeerAfterForwardPanic).
 //
 // A session whose bufWriter does not write through wireWriter has no socket
 // boundary to read, and keeps its octets: only a test wires one that way, since

@@ -18,6 +18,9 @@ import (
 // fwdOutputSection identifies a section before ownership filtering. The writer
 // MUST resolve these positions before compacting sections; the producer MUST
 // set writeBody before each writer call. Split bodies retain separate ordinals.
+// A span's positions index the source section with the withdrawals the
+// splitters' RFC 4271 Section 4.3 dedup drops already removed, because the
+// output bodies are an order-preserving chunking of that deduplicated section.
 type fwdOutputSection struct {
 	body          int
 	family        family.Family
@@ -43,20 +46,25 @@ type fwdProvenanceSection struct {
 // Each map and slice is bounded by the NLRIs in one extended UPDATE. The item
 // MUST release it exactly once; neither cache reuse nor overflow borrows it.
 type fwdProvenance struct {
-	spans                 map[fwdOutputSection]fwdProvenanceSpan
-	withdrawn             map[fwdPathKey]struct{}
+	spans     map[fwdOutputSection]fwdProvenanceSpan
+	withdrawn map[fwdPathKey]struct{}
+	// announced holds the routes a mixed-shape UPDATE announces, keyed as the
+	// splitters' dedup compares them. It stays empty for every other UPDATE.
+	announced             map[fwdPathKey]struct{}
 	sections              [4]fwdProvenanceSection
 	count                 int
 	synthesizedWithdrawal bool
 }
 
 var fwdProvenancePool = sync.Pool{New: func() any {
-	return &fwdProvenance{spans: make(map[fwdOutputSection]fwdProvenanceSpan), withdrawn: make(map[fwdPathKey]struct{})}
+	return &fwdProvenance{spans: make(map[fwdOutputSection]fwdProvenanceSpan),
+		withdrawn: make(map[fwdPathKey]struct{}), announced: make(map[fwdPathKey]struct{})}
 }}
 
 func (p *fwdProvenance) release() {
 	clear(p.spans)
 	clear(p.withdrawn)
+	clear(p.announced)
 	for i := range p.sections {
 		clear(p.sections[i].paths)
 		p.sections[i].paths = p.sections[i].paths[:0]
@@ -100,6 +108,14 @@ func (item *fwdItem) writePath(fam family.Family, _ []byte, withdraw, multiproto
 // its own Path Identifier to be associated with the re-advertised route."
 // The manifest therefore precedes the destination writer's identity lookup.
 // Callers MUST release it through releaseItem, including pre-dispatch errors.
+//
+// The output bodies bind to the source paths by position, so the source
+// sections MUST hold exactly the paths the bodies carry. A mixed-shape UPDATE
+// is where they can differ: the splitters drop a withdrawal whose route the
+// same UPDATE announces (message.DeduplicateSameUpdateWithdrawals and
+// Splitter.SplitCompliant), and the source sections drop the same ones here
+// (fwdCollectAnnounced). A section whose paths the bodies did not all consume
+// is refused, never bound off by the paths it lost.
 func prepareFwdProvenance(item *fwdItem, original, transformed *wireu.WireUpdate, synthesized bool) error {
 	ctx := bgpctx.Registry.Get(transformed.SourceCtxID())
 	if !synthesized {
@@ -150,6 +166,10 @@ func prepareFwdProvenance(item *fwdItem, original, transformed *wireu.WireUpdate
 	// never item: capturing item would leak the caller's stack fwdItem and cost
 	// every forwarded UPDATE one allocation, ADD-PATH or not.
 	source := item.receivedPeer
+	destCtx := bgpctx.Registry.Get(item.peer.sendContextID())
+	if err := fwdCollectAnnounced(p, transformed, ctx, destCtx, scratch[:]); err != nil {
+		return err
+	}
 	err := fwdBodySections(transformed.Payload(), func(data []byte, fam family.Family, withdraw, multiprotocol bool) error {
 		if p.count == len(p.sections) {
 			return fmt.Errorf("forward ownership: too many NLRI sections")
@@ -158,6 +178,17 @@ func prepareFwdProvenance(item *fwdItem, original, transformed *wireu.WireUpdate
 		section.family, section.withdraw, section.multiprotocol = fam, withdraw, multiprotocol
 		p.count++
 		return fwdProvenancePaths(data, fam, ctx, withdraw, func(raw []byte, received uint32, addPath bool) error {
+			if withdraw && len(p.announced) != 0 {
+				var key fwdPathKey
+				if err := fwdPathKeyFor(&key, fam, fwdDedupPathID(destCtx, fam, received), raw, true, scratch[:]); err != nil {
+					return err
+				}
+				// RFC 4271 Section 4.3: the splitters drop this withdrawal, so no
+				// output NLRI exists for it to bind.
+				if _, superseded := p.announced[key]; superseded {
+					return nil
+				}
+			}
 			path := adjOutPath{source: source, received: received, addPath: addPath}
 			if synthesized && withdraw {
 				var key fwdPathKey
@@ -174,7 +205,6 @@ func prepareFwdProvenance(item *fwdItem, original, transformed *wireu.WireUpdate
 	if err != nil {
 		return err
 	}
-	destCtx := bgpctx.Registry.Get(item.peer.sendContextID())
 	bodyIndex := 0
 	bind := func(data []byte, fam family.Family, withdraw, multiprotocol bool) error {
 		var section *fwdProvenanceSection
@@ -219,7 +249,61 @@ func prepareFwdProvenance(item *fwdItem, original, transformed *wireu.WireUpdate
 		}
 		bodyIndex++
 	}
+	// A path no body consumed means the bodies and the source sections disagree
+	// on which NLRIs leave, and the positional binding above has already named
+	// the wrong source path for every NLRI after the gap.
+	for i := range p.count {
+		section := &p.sections[i]
+		if section.consumed != len(section.paths) {
+			return fmt.Errorf("forward ownership: output omits %d of %d source paths for %s",
+				len(section.paths)-section.consumed, len(section.paths), section.family)
+		}
+	}
 	return nil
+}
+
+// fwdCollectAnnounced fills p.announced with the routes transformed announces
+// when transformed carries more than one NLRI-bearing field, the only shape in
+// which the splitters deduplicate. RFC 4271 Section 4.3: "A BGP speaker SHOULD
+// treat an UPDATE message of this form as though the WITHDRAWN ROUTES do not
+// contain the address prefix."
+//
+// The keys mirror message.DeduplicateSameUpdateWithdrawals: a withdrawal and an
+// announcement match within one family, the legacy fields counting as IPv4
+// unicast, on the family's prefix key plus the Path Identifier when the
+// destination frames one (fwdDedupPathID). fwdPathKey carries the family, so one
+// set answers the legacy, MP_REACH_NLRI and MP_UNREACH_NLRI pairings alike.
+func fwdCollectAnnounced(p *fwdProvenance, transformed *wireu.WireUpdate, ctx, destCtx *bgpctx.EncodingContext, scratch []byte) error {
+	if !transformed.MixesNLRIFields() {
+		return nil
+	}
+	return fwdBodySections(transformed.Payload(), func(data []byte, fam family.Family, withdraw, _ bool) error {
+		if withdraw {
+			return nil
+		}
+		return fwdProvenancePaths(data, fam, ctx, false, func(raw []byte, received uint32, _ bool) error {
+			var key fwdPathKey
+			if err := fwdPathKeyFor(&key, fam, fwdDedupPathID(destCtx, fam, received), raw, false, scratch); err != nil {
+				return err
+			}
+			p.announced[key] = struct{}{}
+			return nil
+		})
+	})
+}
+
+// fwdDedupPathID is the Path Identifier the splitters' dedup compares for one
+// path. Where the destination frames ADD-PATH for fam the route is the (prefix,
+// Path Identifier) pair (RFC 7911 Section 2), and the received identifier
+// stands for ze's own: the rewriters give two paths one identifier exactly when
+// they share the received one (fwdRegenerateRawPathIDs, fwdUpdateForDestination).
+// Where it frames none, the prefix alone names the route, so every path of one
+// prefix compares equal under the one placeholder identifier 0.
+func fwdDedupPathID(destCtx *bgpctx.EncodingContext, fam family.Family, received uint32) uint32 {
+	if destCtx.AddPath(fam) {
+		return received
+	}
+	return 0
 }
 
 // fwdProvenancePaths uses registered native framing, including withdrawal-only

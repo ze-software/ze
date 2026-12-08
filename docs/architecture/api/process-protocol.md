@@ -1659,19 +1659,23 @@ resolves it, because the daemon runs the chain.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `pipes[].command` | string | Command path the alias sits on. MUST be one of this plugin's own declared commands |
+| `pipes[].command` | string | Command path the alias or operation sits on. MUST be one of this plugin's own declared commands |
 | `pipes[].name` | string | The word an operator types after the pipe character (kebab-case, 1-64 chars) |
 | `pipes[].description` | string | The line completion and `command help` show beside the name |
 | `pipes[].expansion` | string | An alias: the operator chain the name stands for, as an operator would type it |
 | `pipes[].argument` | string | An operation: `none`, `optional`, `text`, `count`, `fields` or `path`, the words the name takes |
+| `pipes[].keys` | string[] | Keyed operation: 1-16 unique lowercase ASCII tokens (`[a-z][a-z0-9-]*`, 1-64 bytes) accepted as `<key>` in `\| <name> <key> <value>`. Permitted only when `argument` is `text` |
 
-An entry states exactly one of `expansion` and `argument`, and
-`validatePipeDecls` refuses one with both or neither by name, before any
-conversion, beside the shape and the ownership. An entry with `argument` is a
-pipe OPERATION: `registerPluginPipes` records it into the command's own
-operation set (`command.RegisterPluginPipeFilters`, the same registry an
-in-tree command's `RegisterPipeFilters` fills) and the engine sends it to the
-handler in the `pipe` list of `execute-command` (below). The aliases then go
+An entry states exactly one of `expansion` and `argument`.
+`validatePipeDecls` refuses both or neither by name, before any conversion,
+beside the shape, the `keys` bounds (`validatePipeKeys`), and the ownership.
+`keys` is valid only when `argument` is `text`. Stage 1 refuses `keys` on an
+alias or any other argument kind. It also refuses more than 16 keys, malformed
+keys, and duplicate keys.
+An entry with `argument` is a pipe OPERATION. `registerPluginPipes` forwards
+its `Keys` into `command.PipeFilter.Keys` and records it through
+`command.RegisterPluginPipeFilters`. The engine sends it to the handler in the
+`pipe` list of `execute-command` (below). The aliases then go
 into the alias registry, under `startupRegistrationMu`, between the registry
 row and the runtime families. One bad entry refuses the whole list and fails
 the plugin's startup, with a message naming the plugin, the command path and
@@ -1680,6 +1684,7 @@ them. `UnregisterPluginPipeFilters` and `UnregisterPluginAliases` take the
 declaration back when the plugin stops or its startup is rolled back, which is
 what lets a stopped plugin start again.
 <!-- source: internal/component/command/pipe_filter_plugin.go -- RegisterPluginPipeFilters, UnregisterPluginPipeFilters -->
+<!-- source: internal/component/plugin/server/startup.go -- validatePipeKeys, isValidPipeKey -->
 
 A pipe alias SELECTS and re-sequences an answer. It renames nothing, sums
 nothing and counts nothing, so a command that wants one MUST emit the aggregate
@@ -2671,7 +2676,7 @@ diagnostic exceeds that bound must provide an explicit bounded projection and
 an existing retrieval path for omitted live details; the SDK refuses an
 oversized failure instead of silently truncating it. The RIB names whole
 destination identities, states omitted counts and points to the current
-`selected-output` list in `ze show bgp rib status`.
+`selected-output` list in `ze show bgp rib | status`.
 
 A live export-final transition uses a targeted `state` event with state `up`,
 the existing `destination-session` and the recipient's

@@ -1,6 +1,6 @@
 // Design: docs/architecture/update-building.md -- the API rail's withdrawal framing
 // Related: reactor_api_batch.go -- queuedWithdrawal, buildBatchWithdrawUpdate
-// Related: peer_initial_sync.go -- sendQueuedWithdrawal, the drain that sends it
+// Related: peer_queued_withdraw.go -- sendQueuedWithdrawalRun, which both drains send it through
 
 package reactor
 

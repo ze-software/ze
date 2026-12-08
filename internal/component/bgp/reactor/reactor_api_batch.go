@@ -684,20 +684,30 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 		attrs = append(attrs, attribute.OriginIGP)
 	}
 
-	peers, legacyFallback, intakeErr := a.offerOriginBatchWithFallback(ctx, &batch, sender, peers, rpc.OriginIntakeAnnounce, output)
+	rails, intakeErr := a.offerOriginBatch(ctx, &batch, sender, peers, rpc.OriginIntakeAnnounce, output)
 	if intakeErr != nil {
 		return intakeErr
 	}
-	if len(peers) == 0 {
-		return nil
-	}
-
 	directOwner, trackDirect := directOriginOwner(ctx, &batch, sender)
-	var directBuilds []*originBuildValue
-	if trackDirect {
-		directBuilds = captureDirectOriginBuilds(&batch)
+	var directErr error
+	if len(rails.direct) != 0 {
+		var directBuilds []*originBuildValue
+		if trackDirect {
+			directBuilds = captureDirectOriginBuilds(&batch)
+		}
+		directErr = a.writeDirectAnnounceNLRIBatchWithFallback(ctx, rails.direct, &batch, sender, attrs, userASPath, initialSource, initialGeneration, initialState, output, directOwner, directBuilds, rails.legacyFallback, false)
 	}
-	return a.writeDirectAnnounceNLRIBatchWithFallback(ctx, peers, &batch, sender, attrs, userASPath, initialSource, initialGeneration, initialState, output, directOwner, directBuilds, legacyFallback, false)
+	if len(rails.pathDirect) == 0 {
+		return directErr
+	}
+	pathErr := a.writePathIDAnnounce(ctx, rails, &batch, sender, attrs, userASPath, initialSource, initialGeneration, initialState, output, directOwner, trackDirect)
+	if directErr == nil {
+		return pathErr
+	}
+	if pathErr == nil {
+		return directErr
+	}
+	return errors.Join(directErr, pathErr)
 }
 
 func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
@@ -780,11 +790,10 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 			queued = false
 		}
 		_, isLegacyFallback := legacyFallback[peer]
-		// peerBatch is what this peer is sent directly. It is the whole batch
-		// unless the queueing gate opened partway through queueing it, and then
-		// it is the NLRIs the queue refused, which no update group shares.
+		// peerBatch is what this peer is sent directly: the whole batch, which a
+		// queue whose gate opened before it was queued refused whole, or the
+		// stale readvertisement rewrite below, which no update group shares.
 		peerBatch := *batch
-		peerBuilds := directBuilds
 		partial := false
 		if queued {
 			if !queuedEVPNChecked && batch.Wire == nil &&
@@ -795,7 +804,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 				queuedEVPNChecked = true
 			}
 			// Session not established or queue draining: queue to preserve order.
-			refused, queueErr := a.queueAnnounceForPeerWithFallback(ctx, peer, batch, attrs, userASPath, isIBGP, isLegacyFallback, directOrigin || hasDirectOriginBuild(directBuilds))
+			_, queueErr := a.queueAnnounceForPeerWithFallback(ctx, peer, batch, attrs, userASPath, isIBGP, isLegacyFallback, directOrigin || hasDirectOriginBuild(directBuilds))
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -809,20 +818,12 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 				continue
 			}
 			// The initial sync drained the queue and opened the gate after
-			// shouldQueue answered: nothing drains an operation appended now, so
-			// the NLRIs the queue refused go out directly, after the ones the
-			// drain already sent.
-			if refused > 0 {
-				acceptedCount++ // The queued part counts as accepted.
-				a.recordDirectOrigins(directOwner, peer, batch.NLRIs[:refused], directBuilds)
-				peerBatch.NLRIs = batch.NLRIs[refused:]
-				if len(directBuilds) >= refused {
-					peerBuilds = directBuilds[refused:]
-				}
-				partial = true
-			}
+			// shouldQueue answered: nothing drains an operation appended now.
+			// The queue took none of the batch (Peer.queueAnnounceBatch reads
+			// the gate once for the whole command), so the whole batch goes out
+			// directly, never split between the queue and the direct write.
 		}
-		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender, legacyOriginFallback: isLegacyFallback, directOrigin: directOrigin || hasDirectOriginBuild(peerBuilds), expectedSkipped: &boundExpectedSkipped}
+		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender, legacyOriginFallback: isLegacyFallback, directOrigin: directOrigin || hasDirectOriginBuild(directBuilds), expectedSkipped: &boundExpectedSkipped}
 		target.session = peer.currentSession()
 		if err := destinationCurrent(peer, target.session, sender); err != nil {
 			return err
@@ -940,7 +941,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 			n, sendErr := a.announceBatchToPeers(ctx, targets[:], &peerBatch, facts, attrs, userASPath)
 			acceptedCount += n
 			if n > 0 {
-				a.recordDirectOrigins(directOwner, peer, peerBatch.NLRIs, peerBuilds)
+				a.recordDirectOrigins(directOwner, peer, peerBatch.NLRIs, directBuilds)
 			}
 			if sendErr != nil {
 				lastErr = retainAnnounceError(lastErr, sendErr)
@@ -1454,10 +1455,10 @@ func (a *reactorAPIAdapter) handBackDisplacedPrefixes(ctx context.Context, peer 
 	return unreplaced
 }
 
-// queueAnnounceForPeer queues batch's NLRIs on peer's opQueue, in order. It
-// answers the error that stopped it and the index of the NLRI it stopped at,
-// so a caller told errQueueGateOpen sends batch.NLRIs[refused:] directly: the
-// NLRIs before it were queued and the drain that opened the gate sent them.
+// queueAnnounceForPeer queues batch's NLRIs on peer's opQueue, in order, all
+// under one p.mu hold (Peer.queueAnnounceBatch). It answers the error that
+// stopped it and how many NLRIs it queued. errQueueGateOpen queues none, so a
+// caller told it sends batch.NLRIs[queued:], the whole batch, directly.
 //
 // A queued route keeps its policy and is resolved against the session that
 // drains it (resolveQueuedNextHop): only that session's negotiated capabilities
@@ -1465,34 +1466,64 @@ func (a *reactorAPIAdapter) handBackDisplacedPrefixes(ctx context.Context, peer 
 // for the same reason (iBGP vs eBGP); the established path builds it inside the
 // UPDATE wire bytes directly.
 //
+// Every NLRI of one call carries the same batch number (peerOp.Batch), and no
+// drain can run between two of them, so the drain frames them as the direct
+// write would have: one UPDATE for a peer that groups updates, split only at
+// the session's maximum message size, and one per NLRI for a peer that does
+// not (queuedAnnounceRunLocked). The command decides the framing, never
+// whether it arrived before or after the session's initial sync ended.
+//
 // A queue that is full DROPS the route rather than delaying it, and the caller
 // is told: past the cap this route never reaches the peer, so counting it as
 // accepted would report success for a RIB the peer will never receive. The
 // startup convergence hold is what made this reachable in normal operation,
 // because it keeps the queueing gate closed for up to `max-delay`
 // (update_delay.go).
-func (a *reactorAPIAdapter) queueAnnounceForPeer(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch, attrs []attribute.Attribute, userASPath *attribute.ASPath, isIBGP bool) (refused int, err error) {
+func (a *reactorAPIAdapter) queueAnnounceForPeer(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch, attrs []attribute.Attribute, userASPath *attribute.ASPath, isIBGP bool) (queued int, err error) {
 	return a.queueAnnounceForPeerWithFallback(ctx, peer, batch, attrs, userASPath, isIBGP, false, false)
 }
 
-func (a *reactorAPIAdapter) queueAnnounceForPeerWithFallback(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch, attrs []attribute.Attribute, userASPath *attribute.ASPath, isIBGP, legacyOriginFallback, directOrigin bool) (refused int, err error) {
+func (a *reactorAPIAdapter) queueAnnounceForPeerWithFallback(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch, attrs []attribute.Attribute, userASPath *attribute.ASPath, isIBGP, legacyOriginFallback, directOrigin bool) (queued int, err error) {
 	var nextHop netip.Addr
 	if !batch.NextHop.IsSelf() {
 		nextHop = batch.NextHop.Addr
 	}
 	asPath := a.buildBatchASPathAttr(userASPath, batch.OriginAS, isIBGP, peer.Settings().RSClient, localASPrependFor(peer.Settings()))
-	for i, n := range batch.NLRIs {
-		if err := ctx.Err(); err != nil {
-			return i, err
-		}
-		ribRoute := rib.NewRouteWithASPath(n, nextHop, attrs, asPath)
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return peer.queueAnnounceBatch(&queuedAnnounceBatch{
+		nlris: batch.NLRIs, nextHop: nextHop, attrs: attrs, asPath: asPath,
+		nextHopPolicy: batch.NextHop.Policy, replay: batch.Replay,
 		// The accepted ID travels with the queued original, so its queued
 		// withdrawal can retire it (Peer.retireQueuedAcceptedLocked).
-		if err := peer.queueAnnounce(ribRoute, batch.NextHop.Policy, batch.Replay, batch.OriginAdmissionID, batch.AllowASSet, legacyOriginFallback, directOrigin); err != nil {
-			return i, err
-		}
+		admission:  batch.OriginAdmissionID,
+		allowASSet: batch.AllowASSet, legacyOriginFallback: legacyOriginFallback, directOrigin: directOrigin,
+	})
+}
+
+// queueWithdrawForPeer queues batch's NLRIs on peer's opQueue as one command,
+// in order, all under one p.mu hold (Peer.queueWithdrawBatch), and answers how
+// many it queued and the error that stopped it. errQueueGateOpen queues none,
+// so a caller told it sends the whole batch directly. The drain frames the
+// command as the direct write would have (queuedWithdrawalRunLocked).
+//
+// The context is read once, before the queue is touched: a command is queued
+// whole or not at all.
+func (a *reactorAPIAdapter) queueWithdrawForPeer(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch) (int, error) {
+	// One shape for every NLRI of the command: its attributes frame them all,
+	// and each queue entry names its own NLRI by position (peerOp.Index).
+	_, retirement := plugin.OriginRetirementFromContext(ctx)
+	shape := &queuedWithdrawal{adapter: a, batch: *batch, registryRetirement: retirement}
+	// The queue outlives this call, and the drain reads the command's NLRIs
+	// from the shape, so the shape owns its slice: the caller's backing array
+	// may be reused once the call returns. The NLRI values are the same ones a
+	// per-NLRI queue entry held before the command was queued whole.
+	shape.batch.NLRIs = slices.Clone(batch.NLRIs)
+	if err := ctx.Err(); err != nil {
+		return 0, err
 	}
-	return len(batch.NLRIs), nil
+	return peer.queueWithdrawBatch(shape)
 }
 
 // WithdrawNLRIBatch withdraws a batch of NLRIs.
@@ -1536,25 +1567,45 @@ func (a *reactorAPIAdapter) withdrawNLRIBatch(ctx context.Context, sel *selector
 		offered.RestoreConfigured = false
 	}
 	originalPeers := peers
-	peers, intakeErr := a.offerOriginBatch(ctx, &offered, sender, peers, rpc.OriginIntakeWithdraw, output)
+	rails, intakeErr := a.offerOriginBatch(ctx, &offered, sender, peers, rpc.OriginIntakeWithdraw, output)
 	if intakeErr != nil {
 		return intakeErr
 	}
 	if batch.RestoreConfigured {
 		for _, peer := range originalPeers {
-			if slices.Contains(peers, peer) {
+			if slices.Contains(rails.direct, peer) {
+				continue
+			}
+			restored := batch.NLRIs
+			if slices.Contains(rails.pathDirect, peer) {
+				// The direct rail withdraws, and restores, the part that
+				// carries a Path Identifier (writePathIDWithdraw).
+				restored = nlrisWithoutPathID(batch.NLRIs)
+			}
+			if len(restored) == 0 {
 				continue
 			}
 			// The deciding plugin already joined this origin's removal. Give
 			// back the configured route through its existing original builder;
 			// do not send a second unowned withdrawal after that restoration.
-			peer.restoreConfigured(batch.NLRIs)
+			peer.restoreConfigured(restored)
 		}
 	}
-	if len(peers) == 0 {
-		return nil
+	var directErr error
+	if len(rails.direct) != 0 {
+		directErr = a.withdrawDirectWithOwnership(ctx, rails.direct, &batch, sender, output)
 	}
-	return a.withdrawDirectWithOwnership(ctx, peers, &batch, sender, output)
+	if len(rails.pathDirect) == 0 {
+		return directErr
+	}
+	pathErr := a.writePathIDWithdraw(ctx, rails, &batch, sender, output)
+	if directErr == nil {
+		return pathErr
+	}
+	if pathErr == nil {
+		return directErr
+	}
+	return errors.Join(directErr, pathErr)
 }
 
 // writeWithdrawNLRIBatch writes output withdrawals after source admission.
@@ -1598,9 +1649,10 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 		// instead, behind the replay (withdrawBatchFromPeers). An accepted
 		// redistribution withdrawal is the exception: its original was queued
 		// on the opQueue, so it follows there (destinationBatchQueues).
-		// peerBatch is what this peer is sent directly: the whole batch, or the
-		// NLRIs the queue refused once its gate opened partway through, which
-		// no update group shares.
+		// peerBatch is what this peer is sent directly: the whole batch, which a
+		// queue whose gate opened before it was queued refused whole, or the
+		// part the direct-withdrawal partition or a restored configured route
+		// left, which no update group shares.
 		peerBatch := *batch
 		partial := false
 		queued := destinationBatchQueues(peer, destinationOwner, batch.SentOwnerMessage, batch.OriginAdmissionID)
@@ -1652,20 +1704,9 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 			// A dropped withdrawal is worse than a dropped announce: the peer
 			// keeps forwarding to a prefix this speaker has taken back. Same
 			// contract as the announce rail above.
-			refused := len(peerBatch.NLRIs)
-			var queueErr error
-			// One shape for every NLRI this peer queues: the drain reads its
-			// attributes, never its NLRIs (queuedWithdrawal).
-			_, retirement := plugin.OriginRetirementFromContext(ctx)
-			shape := &queuedWithdrawal{adapter: a, batch: peerBatch, registryRetirement: retirement}
-			for k, n := range peerBatch.NLRIs {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				if err := peer.QueueWithdraw(n, shape); err != nil {
-					refused, queueErr = k, err
-					break
-				}
+			_, queueErr := a.queueWithdrawForPeer(ctx, peer, &peerBatch)
+			if err := ctx.Err(); err != nil {
+				return err
 			}
 			if queueErr == nil {
 				acceptedCount++ // Queued counts as accepted
@@ -1676,13 +1717,11 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 				continue
 			}
 			// The initial sync drained the queue and opened the gate after
-			// shouldQueue answered, as on the announce rail: the withdrawals
-			// the queue refused go out directly.
-			if refused > 0 {
-				acceptedCount++ // The queued part counts as accepted.
-				peerBatch.NLRIs = peerBatch.NLRIs[refused:]
-				partial = true
-			}
+			// shouldQueue answered: nothing drains an operation appended now.
+			// The queue took none of the batch (Peer.queueWithdrawBatch reads
+			// the gate once for the whole command), so the whole batch goes out
+			// directly, never split between the queue and the direct write, as
+			// on the announce rail.
 		}
 		// Check family negotiation
 		nc := peer.negotiated.Load()
@@ -2579,11 +2618,43 @@ func announceASPathASNs(dst []uint32, isIBGP bool, prepend localASPrepend, origi
 // never a new parameter. TestAnnounceBuildersTakePerPeerInputOnlyAsAnnounceFacts
 // pins this signature too.
 func (a *reactorAPIAdapter) buildBatchWithdrawUpdate(attrBuf, nlriBuf []byte, batch *bgptypes.NLRIBatch, facts announceFacts) *message.Update {
+	update, stage := a.writeBatchWithdrawUpdate(attrBuf, nlriBuf, batch, facts)
+	if update == nil {
+		logWithdrawRefusal(batch, stage, len(attrBuf), len(nlriBuf))
+	}
+	return update
+}
+
+// The buffer a withdrawal build did not fit, as writeBatchWithdrawUpdate
+// answers it and logWithdrawTooLarge names it: the NLRI buffer, or the
+// attribute buffer holding an IPv6 unicast MP_UNREACH_NLRI or another family's
+// planned attributes.
+const (
+	withdrawStageNLRI       = "nlri"
+	withdrawStageMPUnreach  = "mp-unreach"
+	withdrawStageAttributes = "attributes"
+)
+
+// logWithdrawRefusal logs the refusal writeBatchWithdrawUpdate answered with
+// stage, naming the size of the buffer that stage filled.
+func logWithdrawRefusal(batch *bgptypes.NLRIBatch, stage string, attrOctets, nlriOctets int) {
+	if stage == withdrawStageNLRI {
+		logWithdrawTooLarge(batch, nlriOctets, stage)
+		return
+	}
+	logWithdrawTooLarge(batch, attrOctets, stage)
+}
+
+// writeBatchWithdrawUpdate is buildBatchWithdrawUpdate without the log line: it
+// answers a nil update and the stage whose buffer the batch did not fit, and
+// the caller logs the build it keeps (logWithdrawRefusal). A caller that tries
+// a larger build first (Peer.sendQueuedWithdrawalRun) then logs once. A non-nil
+// update answers an empty stage.
+func (a *reactorAPIAdapter) writeBatchWithdrawUpdate(attrBuf, nlriBuf []byte, batch *bgptypes.NLRIBatch, facts announceFacts) (*message.Update, string) {
 	// Write NLRIs into caller-provided buffer
 	nlriOff := writeBatchNLRI(nlriBuf, batch.NLRIs, facts.addPath)
 	if nlriOff < 0 {
-		logWithdrawTooLarge(batch, len(nlriBuf), "nlri")
-		return nil
+		return nil, withdrawStageNLRI
 	}
 	nlriBytes := nlriBuf[:nlriOff]
 
@@ -2593,7 +2664,7 @@ func (a *reactorAPIAdapter) buildBatchWithdrawUpdate(attrBuf, nlriBuf []byte, ba
 		// for a withdrawal that named `next-hop self`.
 		return &message.Update{
 			WithdrawnRoutes: nlriBytes,
-		}
+		}, ""
 	}
 
 	// Non-IPv4 unicast: Use MP_UNREACH_NLRI (RFC 4760)
@@ -2609,13 +2680,12 @@ func (a *reactorAPIAdapter) buildBatchWithdrawUpdate(attrBuf, nlriBuf []byte, ba
 		// also the cheapest shape, and it is the one every large withdrawal takes
 		// (ai/rules/performance.md).
 		if attribute.AttrWireLen(mpUnreach) > len(attrBuf) {
-			logWithdrawTooLarge(batch, len(attrBuf), "mp-unreach")
-			return nil
+			return nil, withdrawStageMPUnreach
 		}
 		attrLen := attribute.WriteAttrTo(mpUnreach, attrBuf, 0)
 		return &message.Update{
 			PathAttributes: attrBuf[:attrLen],
-		}
+		}, ""
 	}
 
 	plan := getAnnouncePlan()
@@ -2625,19 +2695,18 @@ func (a *reactorAPIAdapter) buildBatchWithdrawUpdate(attrBuf, nlriBuf []byte, ba
 	plan.add(mpUnreach, nil)
 
 	n, ok := plan.emit(base, attrBuf)
-	// refuse-by-default: guards sendStaleWithdrawal -- logs size overflow and returns nil so callers report errWithdrawTooLarge
+	// refuse-by-default: guards sendStaleWithdrawal -- returns nil and the refused stage, which buildBatchWithdrawUpdate logs, so callers report errWithdrawTooLarge
 	if !ok {
 		// Every refusal reachable here is a size refusal. The one cause that is not,
 		// an attribute with no wire form, would belong to a NEXT_HOP, and
 		// planBatchAttrs contributes none for a family carried in MP_UNREACH_NLRI
 		// (buildBatchAnnounceUpdate carries the same reasoning for MP_REACH_NLRI,
 		// where the address is the operator's to fix).
-		logWithdrawTooLarge(batch, len(attrBuf), "attributes")
-		return nil
+		return nil, withdrawStageAttributes
 	}
 	return &message.Update{
 		PathAttributes: attrBuf[:n],
-	}
+	}, ""
 }
 
 // errQueuedWithdrawalShape refuses a withdrawal queued with no command to frame
@@ -2658,10 +2727,13 @@ var errQueuedWithdrawalShape = errors.New("BUG: a queued withdrawal names no com
 // is not required to carry any other path attributes", so both shapes conform,
 // and the command, not the timing, decides which one is sent.
 //
-// batch is read for its family and its attributes. Its NLRIs are not read: the
-// queue entry names its own (peerOp.NLRI), so one value serves every NLRI the
-// call queued. The facts are taken at drain time, from the session that sends
-// it, as a queued announce resolves its next hop (queueAnnounceForPeer).
+// batch is the whole command: its family, its attributes and its NLRIs, in
+// order. One value serves every NLRI the call queued, and each queue entry
+// names its own NLRI by position (peerOp.Index), so a drain frames a run of the
+// command's entries from a slice of batch.NLRIs with no copy
+// (Peer.sendQueuedWithdrawalRun). The facts are taken at drain time, from the
+// session that sends it, as a queued announce resolves its next hop
+// (queueAnnounceForPeer). Immutable once queued.
 type queuedWithdrawal struct {
 	adapter *reactorAPIAdapter
 	batch   bgptypes.NLRIBatch
@@ -2669,23 +2741,6 @@ type queuedWithdrawal struct {
 	// sends, captured only from the accepted-entry context before queueing.
 	// The shared shape is immutable; each drained NLRI keeps this restriction.
 	registryRetirement bool
-}
-
-// update frames the withdrawal of n toward p into attrBuf and nlriBuf, the
-// pooled pair buildBatchWithdrawUpdate writes into, and answers it with the
-// ADD-PATH framing it used. A nil update is a build the buffers refused,
-// already logged. MUST be called without p.mu held: withdrawFactsFor reads the
-// peer through its locking accessors.
-func (w *queuedWithdrawal) update(p *Peer, n nlri.NLRI, attrBuf, nlriBuf []byte) (*message.Update, bool, error) {
-	nc := p.negotiated.Load()
-	if nc == nil {
-		return nil, false, errQueuedWithdrawalNoSession
-	}
-	unit := w.batch
-	one := [1]nlri.NLRI{n}
-	unit.NLRIs = one[:]
-	facts := withdrawFactsFor(p, &unit, p.IsIBGP(), nc)
-	return w.adapter.buildBatchWithdrawUpdate(attrBuf, nlriBuf, &unit, facts), facts.addPath, nil
 }
 
 // errQueuedWithdrawalNoSession reports a drain that found no negotiated

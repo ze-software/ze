@@ -57,7 +57,6 @@ func startControllableOriginProvider(
 	f *selectedWriterFixture,
 	providerName string,
 	busCfg plugin.BusConfig,
-	extraPlugins []plugin.PluginConfig,
 	handler func(context.Context, rpc.OriginIntakeInput) (*rpc.UpdateRouteOutput, error),
 ) *pluginserver.Server {
 	t.Helper()
@@ -85,12 +84,8 @@ func startControllableOriginProvider(
 		},
 	}))
 
-	plugins := make([]plugin.PluginConfig, 0, 1+len(extraPlugins))
-	plugins = append(plugins, plugin.PluginConfig{Name: providerName, Run: providerName, Internal: true})
-	plugins = append(plugins, extraPlugins...)
-
 	host, err := pluginserver.NewServer(&pluginserver.ServerConfig{
-		Plugins: plugins,
+		Plugins: []plugin.PluginConfig{{Name: providerName, Run: providerName, Internal: true}},
 	}, f.api)
 	require.NoError(t, err)
 	if !busCfg.IsEmpty() {
@@ -136,7 +131,7 @@ func TestOfferOriginBatchKeepsRIBToDisabledSenderDirect(t *testing.T) {
 			},
 		},
 	}
-	host := startControllableOriginProvider(t, ctx, f, providerName, busCfg, nil,
+	host := startControllableOriginProvider(t, ctx, f, providerName, busCfg,
 		func(_ context.Context, in rpc.OriginIntakeInput) (*rpc.UpdateRouteOutput, error) {
 			intakeCalls.Add(1)
 			if in.Operation == rpc.OriginIntakeWithdraw {
@@ -193,20 +188,20 @@ func TestOfferOriginBatchKeepsRIBToDisabledSenderDirect(t *testing.T) {
 
 	batchDirect := participantBatch("10.10.0.0/24", "192.0.2.9", directOwner)
 	var out rpc.UpdateRouteOutput
-	directPeers, err := f.api.offerOriginBatch(ctx, &batchDirect, directSender, []*Peer{f.peer}, rpc.OriginIntakeAnnounce, &out)
+	directRails, err := f.api.offerOriginBatch(ctx, &batchDirect, directSender, []*Peer{f.peer}, rpc.OriginIntakeAnnounce, &out)
 	require.NoError(t, err)
-	assert.Equal(t, []*Peer{f.peer}, directPeers, "sender with rib to disable must keep peer on direct rail for announce")
+	assert.Equal(t, []*Peer{f.peer}, directRails.direct, "sender with rib to disable must keep peer on direct rail for announce")
 	assert.Zero(t, intakeCalls.Load(), "sender with rib to disable must not invoke OriginIntake on announce")
 
-	directPeers, err = f.api.offerOriginBatch(ctx, &batchDirect, directSender, []*Peer{f.peer}, rpc.OriginIntakeWithdraw, &out)
+	directRails, err = f.api.offerOriginBatch(ctx, &batchDirect, directSender, []*Peer{f.peer}, rpc.OriginIntakeWithdraw, &out)
 	require.NoError(t, err)
-	assert.Equal(t, []*Peer{f.peer}, directPeers, "sender with rib to disable must keep peer on direct rail for withdraw")
+	assert.Equal(t, []*Peer{f.peer}, directRails.direct, "sender with rib to disable must keep peer on direct rail for withdraw")
 	assert.Zero(t, intakeCalls.Load(), "sender with rib to disable must not invoke OriginIntake on withdraw")
 
 	batchNormal := participantBatch("10.10.1.0/24", "192.0.2.9", normalOwner)
-	normalDirect, err := f.api.offerOriginBatch(ctx, &batchNormal, normalSender, []*Peer{f.peer}, rpc.OriginIntakeAnnounce, &out)
+	normalRails, err := f.api.offerOriginBatch(ctx, &batchNormal, normalSender, []*Peer{f.peer}, rpc.OriginIntakeAnnounce, &out)
 	require.NoError(t, err)
-	assert.Empty(t, normalDirect, "sender without rib to disable must route ordinary destination through OriginIntake")
+	assert.Empty(t, normalRails.direct, "sender without rib to disable must route ordinary destination through OriginIntake")
 	assert.Equal(t, int32(1), intakeCalls.Load())
 }
 
@@ -233,7 +228,7 @@ func TestOfferOriginRepeatJoinsInFlightOffer(t *testing.T) {
 		blockAnnounce  = true
 	)
 
-	host := startControllableOriginProvider(t, ctx, f, providerName, plugin.BusConfig{}, nil,
+	host := startControllableOriginProvider(t, ctx, f, providerName, plugin.BusConfig{},
 		func(callCtx context.Context, in rpc.OriginIntakeInput) (*rpc.UpdateRouteOutput, error) {
 			mu.Lock()
 			if in.Operation == rpc.OriginIntakeWithdraw {
@@ -406,7 +401,7 @@ func TestOfferOriginWaitsForOwnerPeerUpDelivery(t *testing.T) {
 	var intakeCalls atomic.Int32
 	intakeEntered := make(chan struct{}, 4)
 
-	host := startControllableOriginProvider(t, ctx, f, providerName, plugin.BusConfig{}, nil,
+	host := startControllableOriginProvider(t, ctx, f, providerName, plugin.BusConfig{},
 		func(_ context.Context, in rpc.OriginIntakeInput) (*rpc.UpdateRouteOutput, error) {
 			intakeCalls.Add(1)
 			intakeEntered <- struct{}{}

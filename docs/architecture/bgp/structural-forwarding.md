@@ -419,6 +419,13 @@ spans. A synthesized withdrawal keeps its per-item mark (`fwdProvenance`
 `synthesizedWithdrawal`, read by recovery staging) through splitting,
 transcoding and overflow. Item release returns the manifest. Superseding cannot
 collapse different source/session generations, policy epochs or manifested ingress paths.
+Output NLRIs bind to source paths by position, so when a mixed-shape UPDATE
+withdraws a route it also announces, the manifest drops that withdrawal exactly
+as the splitters' RFC 4271 Section 4.3 dedup does (same family, prefix key, and
+Path Identifier where the destination frames one), both identifier rewriters
+resolve every announcement before any withdrawal so equal received identifiers
+leave as equal ones, and a source section the output bodies do not wholly
+consume is refused rather than bound off by the paths it lost.
 
 Final outbound AS-zero admission can turn an already encoded announcement into
 a withdrawal after those producer spans were bound. It copies the current
@@ -433,7 +440,23 @@ releases the temporary copy on every exit.
 <!-- test: internal/component/bgp/reactor/rfc7607_egress_provenance_review_test.go TestRFC7607ExportASZeroWithdrawsHeldForwardedPath -->
 
 Unknown ordinary withdrawals look up outgoing identifiers without minting new
-mappings. A retained replay can assign a path's first outgoing identifier after
+mappings. A withdrawal whose ingress path has no source mapping leaves both
+rewriters under the reserved identifier 0 (`fwdPathIDUnassigned`), which the
+allocator never issues. It therefore never equals an announcement's identifier
+in the same UPDATE, so the splitters' RFC 4271 Section 4.3 dedup, which compares
+outgoing identifiers, and the provenance mirror, which compares received ones,
+agree on what the output carries. Such a withdrawal is never dropped before the
+splitter: the final writer resolves it through the recipient's index below, and
+a forwarded withdrawal still carrying 0 after that lookup was never advertised
+to this recipient, so the writer drops it before it can stage a mover or touch
+a released receipt (`adjOutWrite.allow`, RFC 7911 Section 5). A local or API
+route may still carry an explicit identifier 0; the reservation covers only
+the identifiers ze generates for forwarded paths.
+<!-- source: internal/component/bgp/reactor/forward_path_id.go -- fwdPathIDUnassigned, mintLocked, lookupPath -->
+<!-- test: internal/component/bgp/reactor/forward_provenance_ownership_test.go TestRSWithdrawalOwnershipUnknownPairBesideAnnouncement -->
+<!-- test: internal/component/bgp/reactor/forward_provenance_ownership_test.go TestRSWithdrawalOwnershipEvictedPairBesideAnnouncement -->
+
+A retained replay can assign a path's first outgoing identifier after
 a live withdrawal was materialized but before the replay fence releases it.
 Final admission resolves that withdrawal through a derived ingress-identity
 index of the recipient's actual advertisements, not through the cache allocator.
@@ -600,6 +623,9 @@ ze holds one entry per pair.
 
 A locally assigned number may equal the received number: RFC 7911 Section 2
 makes assignment a local matter, not a requirement for numerical inequality.
+The allocator issues from 1 and skips 0 on every wrap: 0 is reserved as the
+placeholder of an unknown withdrawal. A received identifier 0 stays an
+ordinary value that names a path, and it is never the placeholder.
 The split-forwarding ownership test sends identical received identifiers for
 the same prefixes from two sources and checks that each corresponding pair
 leaves under distinct identifiers. This catches relaying received identifiers

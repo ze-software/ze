@@ -829,7 +829,8 @@ stored-route relays toward any peer whose compiled bus filter sets
 `rib from disable`, permitting only an explicit dissemination owner (such as a
 route-server or route-reflector process holding an explicit claim on that peer)
 so nothing writes forwarded routes outside the reactor's refresh bracket.
-<!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendQueuedWithdrawal, replayDirectOriginsForSession -->
+<!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- replayDirectOriginsForSession -->
+<!-- source: internal/component/bgp/reactor/peer_queued_withdraw.go -- sendQueuedWithdrawalRun -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- initBatchOwner, queueBehindForwards, writeWithdrawNLRIBatch, partitionDirectWithdrawals, handBackDisplacedPrefixes -->
 <!-- source: internal/component/bgp/reactor/forward_policy_removal.go -- policyRemovalItem -->
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- allow, isDirectOriginWrite -->
@@ -1347,6 +1348,52 @@ read it there: with `group-updates false` a batch of N prefixes leaves as N
 UPDATE messages carrying one prefix each.
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- nlriUnitLen, announceBatchToPeers, withdrawBatchFromPeers -->
 
+An announce or withdraw batch accepted while the peer's queueing gate is
+closed (the peer is not Established, or its initial sync still runs) is
+framed the same way when the sync drains it. The batch enters the peer's
+`opQueue` one entry per NLRI, all under one hold of the peer's lock and each
+carrying the batch number of the call that queued it, so no drain can take
+part of it; and the queue takes the whole batch or, when its gate has opened,
+none of it, which the rail then sends directly. Both drains build a run of
+consecutive entries of one batch into the same pair of pooled build buffers
+the direct write uses, the NLRIs in one and the attributes in the other, and
+send it through the same splitter at the session's maximum message size: the
+command decides the framing, never whether it arrived before or after the sync
+ended. A run holds announcements or withdrawals, never both, and ends at an
+entry another caller queued in between, so the queue's order holds and a
+withdrawal never overtakes the announcement it follows. Where the direct write
+refuses a whole batch the build buffers cannot hold, the drains send it in
+pieces instead: a run ends before the NLRI that would overflow the NLRI
+buffer. A run whose attributes do not fit the attribute buffer is built again
+with its first route alone: when that fails too, the attributes alone
+overflow, and the whole run is refused once, as the direct write refuses the
+whole batch; otherwise its MP_REACH_NLRI or MP_UNREACH_NLRI was the cause, and
+the run is halved until it fits. Only the piece that is finally built or
+refused is logged and counted. With `group-updates false`, and for a route
+queued on its own, every entry leaves alone. A failed send charges, and names
+in its log line, only the routes of the run the split had not yet written.
+<!-- source: internal/component/bgp/reactor/peer_queued_announce.go -- queueAnnounceBatch, queuedAnnounceRunLocked, buildQueuedAnnounceLocked, queuedSendSentOctets, queuedUnitUnsentLocked -->
+<!-- source: internal/component/bgp/reactor/peer_queued_withdraw.go -- queueWithdrawBatch, queuedWithdrawalRunLocked, sendQueuedWithdrawalRun, queuedWithdrawal.buildRun -->
+<!-- source: internal/component/bgp/reactor/peer_rib_routes.go -- buildQueuedRoutesUpdate, logRIBRouteRefusal -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- queueAnnounceForPeerWithFallback, queueWithdrawForPeer, writeBatchWithdrawUpdate -->
+<!-- test: internal/component/bgp/reactor/peer_queued_announce_test.go TestQueuedCommandBatchLeavesAsOneUpdate -->
+<!-- test: internal/component/bgp/reactor/peer_queued_announce_test.go TestQueuedCommandBatchUngroupedPeer -->
+<!-- test: internal/component/bgp/reactor/peer_queued_announce_test.go TestQueuedCommandNotSplitByDrain -->
+<!-- test: internal/component/bgp/reactor/peer_queued_announce_test.go TestQueueAnnounceBatchGateAndCap -->
+<!-- test: internal/component/bgp/reactor/peer_queued_announce_test.go TestQueuedCommandBatchFinalDrain -->
+<!-- test: internal/component/bgp/reactor/peer_queued_announce_test.go TestQueuedRunHalvesWhenAttributesOverflow -->
+<!-- test: internal/component/bgp/reactor/peer_queued_announce_test.go TestQueuedRunRefusedWholeWhenAttributesAloneOverflow -->
+<!-- test: internal/component/bgp/reactor/peer_queued_announce_test.go TestQueuedFailedSendChargesOnlyUnsentRoutes -->
+<!-- test: internal/component/bgp/reactor/peer_queued_announce_test.go TestQueuedRunIPv6MPReach -->
+<!-- test: internal/component/bgp/reactor/peer_queued_announce_test.go TestQueuedRunAddPathIDs -->
+<!-- test: internal/component/bgp/reactor/peer_queued_withdraw_test.go TestQueuedWithdrawCommandLeavesAsOneUpdate -->
+<!-- test: internal/component/bgp/reactor/peer_queued_withdraw_test.go TestQueuedWithdrawCommandNotSplitByDrain -->
+<!-- test: internal/component/bgp/reactor/peer_queued_withdraw_test.go TestQueuedWithdrawalOrderAcrossAnnounces -->
+<!-- test: internal/component/bgp/reactor/peer_queued_withdraw_test.go TestQueueWithdrawBatchGateAndCap -->
+<!-- test: internal/component/bgp/reactor/peer_queued_withdraw_test.go TestQueuedWithdrawalRunHalvesWhenMPUnreachOverflows -->
+<!-- test: internal/component/bgp/reactor/reactor_api_batch_gate_test.go TestAnnounceBatchSendsRefusedAfterGateOpens -->
+<!-- test: internal/component/bgp/reactor/reactor_api_batch_gate_test.go TestWithdrawBatchSendsRefusedAfterGateOpens -->
+
 The announce batch retains an `announceTarget` containing both peer and Session.
 Shared build facts include the destination family's ADD-PATH send mode from
 `peer.sendCtx`; receive mode does not decide outbound NLRI framing. Every split
@@ -1613,8 +1660,10 @@ On the direct rail, unicast is bare because the Withdrawn Routes field carries n
 
 Until 2026-09-06 every direct withdrawal took the bare shape, so `send bgp <selector> update text <attributes> nlri <family> del <nlri>` was acknowledged and the attributes never reached the wire.
 
-The rail is chosen by the producing bus participant's compiled `rib to` setting: a producer with `rib { to disable; }` writes directly to the peer on the direct rail, while a producer with `rib { to enable; }` (the default) enters the RIB's origin intake whenever the destination peer has an ordinary owner that takes origin intake, and takes the direct rail when no such owner feeds the peer (`docs/architecture/api/architecture.md`, Design decisions).
+The rail is chosen by the producing bus participant's compiled `rib to` setting: a producer with `rib { to disable; }` writes directly to the peer on the direct rail, while a producer with `rib { to enable; }` (the default) enters the RIB's origin intake whenever the destination peer has an ordinary owner that takes origin intake, and takes the direct rail when no such owner feeds the peer (`docs/architecture/api/architecture.md`, Design decisions). Within a `rib { to enable; }` command the rail is chosen per NLRI and per destination peer: an NLRI that carries an explicit `path-information`, 0 included, takes the direct rail toward a peer whose ADD-PATH capability offers send for its family, so RFC 7911 Section 5's prefix and Path Identifier stay the unit on the wire, while the rest of the command enters the RIB's origin intake; its withdrawal takes the same rail and leaves as that peer's direct-rail withdrawal shape (same page, the 2026-12-08 decision).
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- buildBatchWithdrawUpdate, planBatchAttrs -->
+<!-- source: internal/component/bgp/reactor/origin_intake.go -- originPathRail -->
+<!-- source: internal/component/bgp/reactor/origin_path_rail.go -- writePathIDAnnounce, writePathIDWithdraw -->
 <!-- source: internal/component/bgp/reactor/selected_flush.go -- writeSelectedWithdrawal -->
 <!-- source: internal/component/bgp/reactor/origin_intake.go -- offerOriginBatch -->
 

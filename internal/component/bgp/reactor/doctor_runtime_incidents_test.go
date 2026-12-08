@@ -140,7 +140,7 @@ func TestShowDoctorReportsDroppedRouteOperations(t *testing.T) {
 	}
 	require.ErrorIs(t, peer.QueueAnnounce(second, bgptypes.NextHopExplicit, bgptypes.ReplayNone), ErrOpQueueFull)
 	check("announcement")
-	require.ErrorIs(t, peer.QueueWithdraw(second.NLRI(), &queuedWithdrawal{}), ErrOpQueueFull)
+	require.ErrorIs(t, queueOneWithdrawal(peer, second.NLRI()), ErrOpQueueFull)
 	check("withdrawal")
 }
 

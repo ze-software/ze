@@ -14,7 +14,7 @@
     "rid": "RFC4724-4-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4724_rapid_reconnect_test.go::TestPredecessorSyncWritesNothingOnSuccessor",
-    "unit-sha": "c236dd92b4ea92fc",
+    "unit-sha": "d5b8318e2a8c1803",
     "claim-sha": "0be6d8505611ae0e",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/peer.go::waitPeerUpBarrier",

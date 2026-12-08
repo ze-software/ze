@@ -159,7 +159,7 @@ Filter      = one compiled filter per participant combining its registration,
 Everything that takes part in the bus is a participant: a BGP peer, a BGP group,
 a compiled-in plugin, a third-party external program, or an ExaBGP script.
 Events and commands are one thing: messages in a namespace (`bgp:state`,
-`bgp:update`, `system-rib:route-install`, `"cli:show bgp peer"`), each carrying
+`bgp:update`, `system-rib:route-install`, `"cli:show bgp"`), each carrying
 content and tags with a mandatory bus-stamped `sender` tag.
 
 A participant registers what it sends and receives at compile time
@@ -401,7 +401,7 @@ bgp {
 ```
 
 Messages are named in their subsystem namespace (`bgp:update`, `bgp:state`,
-`bgp:refresh`, `bgp:raw`, `system-rib:route-install`, `"cli:show bgp peer"`).
+`bgp:refresh`, `bgp:raw`, `system-rib:route-install`, `"cli:show bgp"`).
 Direction for BGP UPDATEs is carried as a tag (`tag direction [ received ]` or
 `[ sent ]`) rather than a separate token name. Every list uses `none` for
 "present and empty" (combining `none` with other entries is refused at commit).
@@ -2172,12 +2172,13 @@ not hold Ze's own marker (owner ruling, 2026-09-18).
    session-end defer joins the goroutine before it clears `Peer.session`.
 8. **drainAndCloseQueueGate:** the opQueue is drained and new work no longer
    joins the engine's initial-sync queue. An announce or withdrawal that read
-   `shouldQueue()` before this point and reaches `QueueAnnounce` or
-   `QueueWithdraw` after it is refused with `errQueueGateOpen`, because nothing
-   drains the queue again, and the batch rail sends it directly instead
-   (`queueGateClosedLocked`, `reactor_api_batch.go`). A queued withdrawal keeps
-   the command it came from (`queuedWithdrawal`) and the drain frames it at
-   send time through `buildBatchWithdrawUpdate`, so it is the same UPDATE,
+   `shouldQueue()` before this point and reaches `QueueAnnounce`,
+   `queueAnnounceBatch` or `queueWithdrawBatch` after it is refused with
+   `errQueueGateOpen`, because nothing drains the queue again, and the batch
+   rail sends the whole command directly instead (`queueGateClosedLocked`,
+   `reactor_api_batch.go`). A queued withdrawal keeps the command it came from
+   (`queuedWithdrawal`) and the drain frames the command's run of withdrawals
+   at send time through `writeBatchWithdrawUpdate`, so it is the same UPDATE,
    attributes included, that the direct write would have sent: one command
    never reaches the wire in two shapes chosen by timing. The separate live-forward replay fence
    remains held until its named reporters finish. A teardown queued during this
@@ -2385,4 +2386,5 @@ read at the version named. And what the bus does with a central
 | One display shows every registered default beside what the operator wrote, the defaults a written list replaced, and the line that produced each effective entry | An implied relationship that no display shows | plan/release/fixes/spec-explicit-plugin-and-attach-config.md | 2026-11-23 |
 | Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only, while continuing to require TLS on all non-loopback listeners. | Requiring TLS on a loopback gNMI listener; serving gNMI without TLS on a non-loopback listener | 0969ff2894 | 2026-11-24 |
 | Route distribution that is not normal BGP distribution is controlled on the bus only, never on a BGP peer. Each bus participant says, in a `rib` block of its `bus { endpoint <name> }` or `bus { participant <path> }` entry, whether it sends to the RIB (`to`) and whether it receives from the RIB (`from`), each `enable` or `disable`, both `enable` by default. A producer with `to disable` sends its commands to the peer as written, outside the RIB's election; a peer with `to disable` keeps what it receives out of the RIB; `from disable` means the RIB sends the participant nothing. Thomas: "You just decide if something goes to the rib or from the rib. The default being on" (voice-transcribed) | A RIB or distribution setting in the `bgp` block or on a BGP peer's own configuration, the `bus` block augmented onto a BGP node included; one direction implying the other; a default of `disable` | plan/release/fixes/spec-exabgp-origin-intake-compatibility.md | 2026-12-04 |
+| An origin NLRI that carries an explicit `path-information` (Path Identifier 0 included) goes to a destination peer on the direct rail, outside the RIB's election, when that peer advertises ADD-PATH send for the NLRI's family, so two paths of one prefix reach it as two (RFC 7911 Section 5). Every other NLRI of the same command, and the same NLRI toward any other peer, keeps the rail the `rib` row above gives it. The rail is chosen per NLRI and per destination peer, and a withdrawal takes the rail of its announcement. Thomas (typed): "Choose Option B — specifically the narrowed version (send an NLRI on the direct rail when it carries an explicit path-information and the target peer enables ADD-PATH send for that family; otherwise keep it in the RIB)." | Choosing the rail per command, so that one NLRI with a Path Identifier moves a whole batch out of the RIB or keeps its paths in it; reading Path Identifier 0 as no identifier; taking a route out of the RIB toward a peer that does not advertise ADD-PATH send for its family | plan/release/validation/spec-interop-suite-red.md | 2026-12-08 |
 | The dissemination role graph is compiled once per input generation (the published node set, the central bus configuration and the endpoint declarations) and shared by every per-peer resolution, so a session reaching Established costs a lookup, not a compile. The compile itself is then to be keyed on the distinct peer configurations rather than on the peers, so its cost does not grow with the peer count (planned, not yet built). Thomas (voice-transcribed): "yes, do both in that order" | Compiling a delivery graph per session, per peer or per interface event while the node set, bus configuration and declarations are unchanged; a role graph whose compile cost grows with the number of peers sharing one configuration | plan/post-release/engineering/spec-bus-graph-peer-classes.md | 2026-12-08 |

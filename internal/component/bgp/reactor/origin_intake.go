@@ -10,8 +10,10 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -147,41 +149,160 @@ func captureOriginBuild(batch *bgptypes.NLRIBatch, n nlri.NLRI) (*originBuildVal
 	return newOriginBuildValue(input)
 }
 
+// originRails is where one command's batch goes, for each peer
+// getMatchingPeersSel admitted, once origin intake has taken its part of it.
+type originRails struct {
+	// direct takes the whole batch on the direct rail.
+	direct []*Peer
+	// legacyFallback marks the direct peers that fell back solely because their
+	// ordinary owner lacks OriginIntake support (`!supported`), as distinct from
+	// authoritative direct writes (`rib to disable` or no ordinary owner).
+	legacyFallback map[*Peer]struct{}
+	// pathDirect takes, on the direct rail, only the NLRIs of the batch that
+	// carry an explicit Path Identifier (originPathRail). Origin intake took
+	// every other NLRI of the batch for these peers.
+	pathDirect []*Peer
+	// counted[i] is set once intake counted batch.NLRIs[i] in the command's
+	// answer, so the direct part does not count that NLRI a second time
+	// (pathIDCountMerged). Nil when intake took no NLRI.
+	counted []bool
+}
+
+// pathIDCountMerged is the command's count once the direct rail wrote the part
+// of batch that pathIDBatch keeps: count plus each NLRI of that part intake did
+// not already count, never more than the batch holds.
+func pathIDCountMerged(count uint32, batch *bgptypes.NLRIBatch, counted []bool) uint32 {
+	for i, n := range batch.NLRIs {
+		if n == nil {
+			continue
+		}
+		if !nlri.HasPathID(n) {
+			continue
+		}
+		if i < len(counted) {
+			if counted[i] {
+				continue
+			}
+		}
+		count++
+	}
+	return min(count, uint32(len(batch.NLRIs))) //nolint:gosec // bounded parsed native batch
+}
+
+// originPathRail reports whether the NLRIs of an origin batch that carry an
+// explicit Path Identifier leave origin intake for the direct rail toward peer.
+// bgp-rib keeps one origin per scope, family and prefix (electOriginLocked), so
+// two paths of one prefix that their producer told apart by Path Identifier
+// would reach an ADD-PATH peer as one.
+//
+// RFC 7911 Section 5: "The Path Identifier specified in Section 3 can be used
+// to advertise multiple paths for the same address prefix without subsequent
+// advertisements replacing the previous ones." and "a new advertisement for a
+// given address prefix and a given Path Identifier replaces a previous
+// advertisement for the same address prefix and Path Identifier."
+//
+// The caller tests each NLRI with nlri.HasPathID, so `path-information 0` is
+// an identifier like any other. This answers for the peer: it MUST offer
+// ADD-PATH send for the family.
+// RFC 7911 Section 5: "For a BGP speaker to be able to send multiple paths to
+// its peer, that BGP speaker MUST advertise the ADD-PATH Capability with the
+// Send/Receive field set to either 2 or 3"
+// The capability Ze advertises is read, not the session's negotiation: an
+// announcement queued for a peer still coming up is routed before any OPEN,
+// and the advertised capability is fixed for the Peer's life (no site rewrites
+// PeerSettings.Capabilities after construction), so a withdrawal takes the rail
+// its announcement took.
+func originPathRail(peer *Peer, fam family.Family) bool {
+	peer.mu.RLock()
+	caps := peer.settings.Capabilities
+	peer.mu.RUnlock()
+	for _, c := range caps {
+		addPath, ok := c.(*capability.AddPath)
+		if !ok {
+			continue
+		}
+		for _, entry := range addPath.Families {
+			if entry.AFI != fam.AFI {
+				continue
+			}
+			if entry.SAFI != fam.SAFI {
+				continue
+			}
+			if entry.Mode&capability.AddPathSend != 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// pathIDCount counts the NLRIs of batch that carry an explicit Path Identifier.
+func pathIDCount(batch *bgptypes.NLRIBatch) int {
+	count := 0
+	for _, n := range batch.NLRIs {
+		if n == nil {
+			continue
+		}
+		if nlri.HasPathID(n) {
+			count++
+		}
+	}
+	return count
+}
+
+// pathIDBatch is batch narrowed to its NLRIs that carry an explicit Path
+// Identifier: the part of one command that originPathRail sends on the direct
+// rail. The copy shares every other field, so the part is still one command.
+func pathIDBatch(batch *bgptypes.NLRIBatch) bgptypes.NLRIBatch {
+	part := *batch
+	part.NLRIs = make([]nlri.NLRI, 0, len(batch.NLRIs))
+	for _, n := range batch.NLRIs {
+		if n == nil {
+			continue
+		}
+		if nlri.HasPathID(n) {
+			part.NLRIs = append(part.NLRIs, n)
+		}
+	}
+	return part
+}
+
 // offerOriginBatch receives only peers already admitted by getMatchingPeersSel.
 // It removes an ordinary destination from direct output ONLY when its exact
 // configured owner opted into OriginIntake. Unknown configured capability
 // refuses before direct output. Known live legacy owners, explicit roles and
 // API-only/no-RIB peers preserve their rails. No daemon candidate election occurs.
-func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptypes.NLRIBatch, sender plugin.Sender, peers []*Peer, operation rpc.OriginIntakeOperation, output *rpc.UpdateRouteOutput) ([]*Peer, error) {
-	direct, _, err := a.offerOriginBatchWithFallback(ctx, batch, sender, peers, operation, output)
-	return direct, err
-}
-
-// offerOriginBatchWithFallback is offerOriginBatch that also reports which
-// direct-rail peers fell back solely because their ordinary owner lacked
-// OriginIntake support (`!supported`), distinguishing legacy-provider fallback
-// from authoritative direct writes (`rib to disable` or no ordinary owner).
-func (a *reactorAPIAdapter) offerOriginBatchWithFallback(ctx context.Context, batch *bgptypes.NLRIBatch, sender plugin.Sender, peers []*Peer, operation rpc.OriginIntakeOperation, output *rpc.UpdateRouteOutput) ([]*Peer, map[*Peer]struct{}, error) {
+// Toward a peer that takes intake and offers ADD-PATH send for the family, an
+// NLRI carrying an explicit Path Identifier stays out of intake
+// (originPathRail), and the peer is named in pathDirect for that part.
+func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptypes.NLRIBatch, sender plugin.Sender, peers []*Peer, operation rpc.OriginIntakeOperation, output *rpc.UpdateRouteOutput) (originRails, error) {
 	if operation == rpc.OriginIntakeWithdraw {
 		if retirement, tracked := plugin.OriginRetirementFromContext(ctx); tracked {
 			direct, err := a.retireTrackedOriginBatch(ctx, batch, sender, peers, retirement, output)
-			return direct, nil, err
+			return originRails{direct: direct}, err
 		}
 	}
 	if !originBatchEligible(batch) {
 		if batch.OriginAdmissionID != 0 {
-			return nil, nil, errors.New("accepted redistribution cannot claim received, replay or SENT provenance")
+			return originRails{}, errors.New("accepted redistribution cannot claim received, replay or SENT provenance")
 		}
-		return peers, nil, nil
+		return originRails{direct: peers}, nil
 	}
 	if senderName, named := sender.Process(); named {
 		if a.r.DeliveryGraph().SenderRIBToDisabled(senderName) {
-			return peers, nil, nil
+			return originRails{direct: peers}, nil
 		}
+	}
+	// An accepted redistribution names one route its admission must settle in
+	// intake, so it never splits off to the direct rail.
+	pathIDs := 0
+	if batch.OriginAdmissionID == 0 {
+		pathIDs = pathIDCount(batch)
 	}
 	direct := peers
 	partitioned := false
 	var legacyFallback map[*Peer]struct{}
+	var pathDirect []*Peer
 	var producer originProducer
 	var source *originSource
 	var builds []*originBuildValue
@@ -189,18 +310,18 @@ func (a *reactorAPIAdapter) offerOriginBatchWithFallback(ctx context.Context, ba
 	var counted []bool
 	if batch.OriginAdmissionID != 0 {
 		if len(batch.NLRIs) != 1 {
-			return nil, nil, errors.New("one accepted redistribution ID must name exactly one native route")
+			return originRails{}, errors.New("one accepted redistribution ID must name exactly one native route")
 		}
 		var err error
 		producer, err = originBatchProducerOperation(ctx, batch, sender, operation)
 		if err != nil {
-			return nil, nil, err
+			return originRails{}, err
 		}
 		builds = make([]*originBuildValue, 1)
 		if operation == rpc.OriginIntakeAnnounce {
 			builds[0], err = captureOriginBuild(batch, batch.NLRIs[0])
 			if err != nil {
-				return nil, nil, err
+				return originRails{}, err
 			}
 		}
 		counted = make([]bool, 1)
@@ -212,7 +333,7 @@ func (a *reactorAPIAdapter) offerOriginBatchWithFallback(ctx context.Context, ba
 			var err error
 			acceptedSource, err = originSourceFromAdmission(ctx, producer, batch.OriginAdmissionID, batch.NLRIs[0], builds[0], peer, operation)
 			if err != nil {
-				return nil, nil, err
+				return originRails{}, err
 			}
 		}
 		peer.mu.RLock()
@@ -225,11 +346,11 @@ func (a *reactorAPIAdapter) offerOriginBatchWithFallback(ctx context.Context, ba
 			continue
 		}
 		if a.r.api == nil {
-			return nil, nil, opererr.New("BGP route origination has no deciding-process connection", "A concrete destination has a configured ordinary owner; its unavailable capability cannot authorize direct output", "ze show doctor")
+			return originRails{}, opererr.New("BGP route origination has no deciding-process connection", "A concrete destination has a configured ordinary owner; its unavailable capability cannot authorize direct output", "ze show doctor")
 		}
 		owner, supported, err := a.r.api.OriginIntakeOwner(configured.Name())
 		if err != nil {
-			return nil, nil, err
+			return originRails{}, err
 		}
 		if !supported {
 			if legacyFallback == nil {
@@ -241,28 +362,38 @@ func (a *reactorAPIAdapter) offerOriginBatchWithFallback(ctx context.Context, ba
 			}
 			continue
 		}
-		if sess := peer.currentSession(); sess != nil && peer.State() == PeerStateEstablished {
-			senderName, _ := sender.Process()
-			if err := sess.waitOwnerPeerUp(ctx, configured.Name(), senderName); err != nil {
-				return nil, nil, err
-			}
-		}
 		if !partitioned {
 			direct = append(make([]*Peer, 0, len(peers)), peers[:peerIndex]...)
 			partitioned = true
 		}
+		// pathRail is this peer's part of the per-NLRI split: each NLRI that
+		// carries an explicit Path Identifier goes to the direct rail, and
+		// intake takes the rest of the batch (originPathRail).
+		pathRail := pathIDs != 0 && originPathRail(peer, batch.Family)
+		if pathRail {
+			pathDirect = append(pathDirect, peer)
+			if pathIDs == len(batch.NLRIs) {
+				continue
+			}
+		}
+		if sess := peer.currentSession(); sess != nil && peer.State() == PeerStateEstablished {
+			senderName, _ := sender.Process()
+			if err := sess.waitOwnerPeerUp(ctx, configured.Name(), senderName); err != nil {
+				return originRails{}, err
+			}
+		}
 		if !prepared {
 			producer, err = originBatchProducerOperation(ctx, batch, sender, operation)
 			if err != nil {
-				return nil, nil, err
+				return originRails{}, err
 			}
 			if batch.OriginAdmissionID == 0 {
 				source, err = newOriginSource(originSourceInput{kind: originSourceLocalBGP})
 				if err != nil {
-					return nil, nil, err
+					return originRails{}, err
 				}
 			} else if len(batch.NLRIs) != 1 {
-				return nil, nil, errors.New("one accepted redistribution ID must name exactly one native route")
+				return originRails{}, errors.New("one accepted redistribution ID must name exactly one native route")
 			}
 
 			builds = make([]*originBuildValue, len(batch.NLRIs))
@@ -270,7 +401,7 @@ func (a *reactorAPIAdapter) offerOriginBatchWithFallback(ctx context.Context, ba
 				for i, n := range batch.NLRIs {
 					builds[i], err = captureOriginBuild(batch, n)
 					if err != nil {
-						return nil, nil, err
+						return originRails{}, err
 					}
 				}
 			}
@@ -279,7 +410,10 @@ func (a *reactorAPIAdapter) offerOriginBatchWithFallback(ctx context.Context, ba
 		}
 		for i, n := range batch.NLRIs {
 			if err := ctx.Err(); err != nil {
-				return nil, nil, err
+				return originRails{}, err
+			}
+			if pathRail && nlri.HasPathID(n) {
+				continue
 			}
 			currentSource := source
 			if batch.OriginAdmissionID != 0 {
@@ -290,14 +424,14 @@ func (a *reactorAPIAdapter) offerOriginBatchWithFallback(ctx context.Context, ba
 				result, err = a.offerOriginToPeer(ctx, producer, currentSource, builds[i], peer, owner)
 			} else {
 				if n == nil {
-					return nil, nil, errors.New("origin withdrawal native path is nil")
+					return originRails{}, errors.New("origin withdrawal native path is nil")
 				}
 				if n.Family() != batch.Family {
-					return nil, nil, errors.New("origin withdrawal native family differs")
+					return originRails{}, errors.New("origin withdrawal native family differs")
 				}
 				identity, identityErr := newOriginIdentity(batch.Family, originNativeBytes(n), n.PathID(), nlri.HasPathID(n))
 				if identityErr != nil {
-					return nil, nil, identityErr
+					return originRails{}, identityErr
 				}
 				result, err = a.withdrawOriginFromPeer(ctx, producer, currentSource, identity, peer, owner)
 			}
@@ -316,11 +450,11 @@ func (a *reactorAPIAdapter) offerOriginBatchWithFallback(ctx context.Context, ba
 				}
 			}
 			if err != nil {
-				return nil, nil, err
+				return originRails{}, err
 			}
 		}
 	}
-	return direct, legacyFallback, nil
+	return originRails{direct: direct, legacyFallback: legacyFallback, pathDirect: pathDirect, counted: counted}, nil
 }
 
 func originIntakeValue(producer originProducer, source *originSource, build *originBuildValue, peer *Peer, receipt uint64, operation rpc.OriginIntakeOperation) rpc.OriginIntakeInput {

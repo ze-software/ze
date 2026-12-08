@@ -431,7 +431,7 @@ authority and never becomes a new local announcement for a later session.
 A queue refusal is reported as that refusal, rather than as a warning about
 a family that is negotiated. A refusal while retaining the unsent suffix
 keeps its original error identity and explains that some routes can already
-be queued. It tells the operator to inspect `show bgp peer` before
+be queued. It tells the operator to inspect `show bgp` before
 repeating the original announcement after reconnect.
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- announceBatchToPeers, AnnounceNLRIBatch -->
 <!-- source: internal/component/bgp/reactor/reactor_api_retired.go -- queueRetiredAnnounce -->
@@ -896,7 +896,7 @@ write fails, Ze still closes only the pending connection. A preparation failure
 does not prevent the subsequent rejection attempt. One warning and a
 `doctor-bgp-pending-refusal-undelivered` event name the endpoint, failed
 operation and cause. The daemon's `show doctor` and `show errors` retain the
-event; `ze show bgp peer` is the next inspection step. A rejection whose
+event; `ze show bgp` is the next inspection step. A rejection whose
 preparation and write both succeed raises no delivery-failure event.
 <!-- source: internal/component/bgp/reactor/pending_refusal_diagnostic.go -- reportPendingRefusalFailure -->
 <!-- source: internal/component/bgp/reactor/register_diagnostic.go -- init -->
@@ -1346,15 +1346,37 @@ BGP `taskguard` (count, crash record, ERROR log), named by their task:
 | Delivery worker goroutine (task `delivery`) | Async message delivery to the reactor's message receiver | Fail the receive publication: Cease / Unspecific, session down; close `deliveryDone`, exit worker (remaining buffered items are dropped intentionally) |
 | `Listener.safeHandle` (task `accept`) | The handler of one accepted connection | Close that connection; the accept loop keeps running |
 | Initial-sync goroutine | Static routes, queued operations, plugin routes and automatic End-of-RIB | Log panic with stack, then end the session (`endSessionAfterSyncPanic`): the peer moves to Connecting, Cease / Unspecific to the peer with no End-of-RIB before it, Event 8 (AutomaticStop); then clear its session's queueing gate and marker-owed flag, wake forwarded overflow, and return. The operation queue is kept for the next session |
+| Forward worker (`fwdPool.safeBatchHandle`) | One batch of forwarded UPDATEs written to one destination peer | Log panic with stack, then end that destination's session (`teardownPeerAfterForwardPanic`): the peer moves to Connecting, Cease / Unspecific to the peer, Event 8 (AutomaticStop). Every item of the batch is settled and released, and the worker goes on |
 
 Recovery does not itself kill the peer goroutine. A session failure still follows
 the normal reconnect path unless the peer is stopped.
 
+The teardown a recovery makes runs inside that recovery, on the goroutine that
+panicked, and nothing stands behind it: a second panic there would end the
+daemon for every peer. A second panic is likely when the first came from the
+write path, because the recovery's NOTIFICATION and the close's final flush go
+through the socket boundary that has just panicked. The read loop's, the
+forward worker's and the initial sync's recoveries therefore put a boundary of
+their own around each of the two steps that touch the socket. A panic in the
+NOTIFICATION step is logged and the close still runs. A panic in the close step
+is logged and the socket is closed whatever the close had reached. Each line is
+an ERROR under `doctor-internal-defect` with the stack and the step, written
+beside the first panic's line, never in its place, and the same defect is
+raised on the report bus. The stop event is then delivered once, as for a
+teardown that did not panic, so the peer reconnects under its backoff. The
+peer may not have received the NOTIFICATION, and the log says so.
+
+<!-- source: internal/component/bgp/reactor/session_panic_teardown.go — teardownAfterPanic, notifyAfterPanic, closeAfterPanic, containNotifyPanic, containClosePanic, reportTeardownPanic -->
+<!-- source: internal/component/bgp/reactor/session_connection.go — ceaseAfterPanic, ceaseNotifyAfterPanic -->
+<!-- source: internal/component/bgp/reactor/forward_pool.go — safeBatchHandle, teardownPeerAfterForwardPanic -->
+<!-- source: internal/component/bgp/reactor/session_panic_teardown_test.go — TestCeaseAfterPanicContainsTeardownWritePanic, TestSafeBatchHandlePanicSurvivesPanickingTeardownWrite, TestInitialSyncPanicContainsTeardownWritePanic -->
+
 The initial sync's recovery ends its session because the initial update
 stopped at an unknown point: the peer holds no table it can trust, and an
 Established peer whose queue nothing drains would queue every later route and
-suppress every later End-of-RIB. The recovery uses the direct teardown a queued
-teardown uses (`sessionTeardown`, as `runQueuedTeardown` does), never
+suppress every later End-of-RIB. The recovery makes the direct teardown a queued
+teardown makes (`runQueuedTeardown`, through `sessionTeardown`), as an automatic
+stop and with the boundaries above (`Session.teardownAfterPanic`), never
 `Peer.Teardown` or `teardownOf`, which queue the teardown while the sync is in
 flight, into the queue nothing would drain. The peer moves to Connecting first,
 so the reconnect is not refused as a collision. The queued operations stay: the
@@ -1389,9 +1411,8 @@ defers, drops what is staged when it finds the mark still set
 (`discardInterruptedWrite`), before any other writer can take the path. Whether
 the socket took those octets cannot be known after the panic, so their AIGP
 writes are recorded as not delivered. The same release serves the read loop's
-recovery (`ceaseAfterPanic`). The forward worker's recovery keeps its session,
-so there the dropped octets are lost to the peer along with the rest of the
-batch it abandons.
+and the forward worker's recoveries, which end the session the same way
+(`ceaseAfterPanic`).
 <!-- source: internal/component/bgp/reactor/session_write_interrupted.go — discardInterruptedWrite -->
 <!-- source: internal/component/bgp/reactor/session_wire.go — observedBGPWriter -->
 <!-- source: internal/component/bgp/reactor/session_write.go — releaseWrites -->

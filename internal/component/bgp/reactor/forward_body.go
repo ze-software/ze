@@ -512,19 +512,27 @@ func fwdUpdateForDestination(update *message.Update, srcCtxID, destCtxID bgpctx.
 
 	// One memo for every section of this UPDATE, so the identifier a withdrawn
 	// route leaves under is the one its announcement left under: both sections
-	// ask the same table with the same ingress key.
+	// ask the same table with the same ingress key. Every announcement is
+	// re-encoded before any withdrawal, because a withdrawal only looks its
+	// identifier up and would miss a path this UPDATE announces for the first
+	// time. The split's RFC 4271 Section 4.3 dedup compares these identifiers,
+	// and prepareFwdProvenance mirrors it on the received ones
+	// (fwdRegenerateRawPathIDs keeps the same order on the raw rail).
 	memo := fwdPathIDMemo{origin: origin}
 
-	withdrawn, err := fwdReencodeNLRIs(baseUpdate.WithdrawnRoutes, family.IPv4Unicast, srcCtx, destCtx, &memo, true)
-	if err != nil {
-		return nil, BufHandle{}, fmt.Errorf("withdrawn routes: %w", err)
-	}
 	announced, err := fwdReencodeNLRIs(baseUpdate.NLRI, family.IPv4Unicast, srcCtx, destCtx, &memo, false)
 	if err != nil {
 		return nil, BufHandle{}, fmt.Errorf("nlri: %w", err)
 	}
-
-	attrs, err := fwdReencodeMPAttributes(baseUpdate.PathAttributes, srcCtx, destCtx, &memo)
+	attrs, err := fwdReencodeMPAttributes(baseUpdate.PathAttributes, srcCtx, destCtx, &memo, false)
+	if err != nil {
+		return nil, BufHandle{}, fmt.Errorf("multiprotocol attributes: %w", err)
+	}
+	withdrawn, err := fwdReencodeNLRIs(baseUpdate.WithdrawnRoutes, family.IPv4Unicast, srcCtx, destCtx, &memo, true)
+	if err != nil {
+		return nil, BufHandle{}, fmt.Errorf("withdrawn routes: %w", err)
+	}
+	attrs, err = fwdReencodeMPAttributes(attrs, srcCtx, destCtx, &memo, true)
 	if err != nil {
 		return nil, BufHandle{}, fmt.Errorf("multiprotocol attributes: %w", err)
 	}
@@ -638,7 +646,15 @@ func fwdPackUpdateBody(update *message.Update) []byte {
 	return body
 }
 
-func fwdReencodeMPAttributes(attrs []byte, srcCtx, destCtx *bgpctx.EncodingContext, memo *fwdPathIDMemo) ([]byte, error) {
+// fwdReencodeMPAttributes re-frames the NLRIs of MP_UNREACH_NLRI when withdraw
+// is true and of MP_REACH_NLRI when it is false, and copies every other
+// attribute unchanged. fwdUpdateForDestination calls it once per kind so every
+// announcement takes its identifier before any withdrawal looks one up.
+func fwdReencodeMPAttributes(attrs []byte, srcCtx, destCtx *bgpctx.EncodingContext, memo *fwdPathIDMemo, withdraw bool) ([]byte, error) {
+	selected := attribute.AttrMPReachNLRI
+	if withdraw {
+		selected = attribute.AttrMPUnreachNLRI
+	}
 	var out []byte
 	changed := false
 	for off := 0; off < len(attrs); {
@@ -653,41 +669,45 @@ func fwdReencodeMPAttributes(attrs []byte, srcCtx, destCtx *bgpctx.EncodingConte
 
 		value := attrs[off+hdrLen : end]
 		newValue := value
-		// Only MP_REACH and MP_UNREACH carry NLRI framing that this conversion rewrites.
-		//exhaustive:ignore
-		switch code {
-		case attribute.AttrMPReachNLRI:
-			mp, err := attribute.ParseMPReachNLRI(value)
-			if err != nil {
-				return nil, err
+		// Each pass rewrites only the MP attribute it selected; every other
+		// attribute, the other MP attribute included, is copied as it stands.
+		if code == selected {
+			// Only MP_REACH and MP_UNREACH carry NLRI framing that this conversion rewrites.
+			//exhaustive:ignore
+			switch code {
+			case attribute.AttrMPReachNLRI:
+				mp, err := attribute.ParseMPReachNLRI(value)
+				if err != nil {
+					return nil, err
+				}
+				fam := family.Family{AFI: family.AFI(mp.AFI), SAFI: family.SAFI(mp.SAFI)}
+				reencoded, err := fwdReencodeNLRIs(mp.NLRI, fam, srcCtx, destCtx, memo, false)
+				if err != nil {
+					return nil, err
+				}
+				if len(reencoded) != len(mp.NLRI) || (len(reencoded) > 0 && &reencoded[0] != &mp.NLRI[0]) {
+					mp.NLRI = reencoded
+					newValue = make([]byte, mp.Len())
+					mp.WriteTo(newValue, 0)
+				}
+			case attribute.AttrMPUnreachNLRI:
+				mp, err := attribute.ParseMPUnreachNLRI(value)
+				if err != nil {
+					return nil, err
+				}
+				fam := family.Family{AFI: family.AFI(mp.AFI), SAFI: family.SAFI(mp.SAFI)}
+				reencoded, err := fwdReencodeNLRIs(mp.NLRI, fam, srcCtx, destCtx, memo, true)
+				if err != nil {
+					return nil, err
+				}
+				if len(reencoded) != len(mp.NLRI) || (len(reencoded) > 0 && &reencoded[0] != &mp.NLRI[0]) {
+					mp.NLRI = reencoded
+					newValue = make([]byte, mp.Len())
+					mp.WriteTo(newValue, 0)
+				}
+			default:
+				// Other attributes do not carry NLRI framing and need no context conversion.
 			}
-			fam := family.Family{AFI: family.AFI(mp.AFI), SAFI: family.SAFI(mp.SAFI)}
-			reencoded, err := fwdReencodeNLRIs(mp.NLRI, fam, srcCtx, destCtx, memo, false)
-			if err != nil {
-				return nil, err
-			}
-			if len(reencoded) != len(mp.NLRI) || (len(reencoded) > 0 && &reencoded[0] != &mp.NLRI[0]) {
-				mp.NLRI = reencoded
-				newValue = make([]byte, mp.Len())
-				mp.WriteTo(newValue, 0)
-			}
-		case attribute.AttrMPUnreachNLRI:
-			mp, err := attribute.ParseMPUnreachNLRI(value)
-			if err != nil {
-				return nil, err
-			}
-			fam := family.Family{AFI: family.AFI(mp.AFI), SAFI: family.SAFI(mp.SAFI)}
-			reencoded, err := fwdReencodeNLRIs(mp.NLRI, fam, srcCtx, destCtx, memo, true)
-			if err != nil {
-				return nil, err
-			}
-			if len(reencoded) != len(mp.NLRI) || (len(reencoded) > 0 && &reencoded[0] != &mp.NLRI[0]) {
-				mp.NLRI = reencoded
-				newValue = make([]byte, mp.Len())
-				mp.WriteTo(newValue, 0)
-			}
-		default:
-			// Other attributes do not carry NLRI framing and need no context conversion.
 		}
 
 		if len(newValue) != len(value) || (len(newValue) > 0 && &newValue[0] != &value[0]) {
@@ -760,13 +780,19 @@ func fwdReencodeNLRIs(data []byte, fam family.Family, srcCtx, destCtx *bgpctx.En
 		}
 		if destAddPath {
 			var id uint32
+			var known bool
 			if srcAddPath {
-				id, keyErr = memo.framed(fam, received, raw, withdraw)
+				id, known, keyErr = memo.framed(fam, received, raw, withdraw)
 				if keyErr != nil {
 					return true
 				}
 			} else {
-				id = memo.unframed(0, withdraw)
+				id, known = memo.unframed(withdraw)
+			}
+			// A withdrawal of a path with no source mapping leaves as the
+			// reserved placeholder; the final writer resolves or drops it.
+			if !known {
+				id = fwdPathIDUnassigned
 			}
 			binary.BigEndian.PutUint32(out[off:off+4], id)
 			off += 4

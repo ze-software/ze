@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- reactor peer opQueue and the initial-sync gate.
-// Related: peer.go -- queueGateClosedLocked, QueueAnnounce, QueueWithdraw.
+// Related: peer.go -- queueGateClosedLocked, QueueAnnounce; peer_queued_withdraw.go -- queueWithdrawBatch.
 // Related: peer_initial_sync.go -- drainAndCloseQueueGate, the only drainer.
 
 package reactor
@@ -30,7 +30,7 @@ func TestQueueRefusedAfterGateOpens(t *testing.T) {
 
 	route := testRoute("203.0.113.0/24")
 	require.ErrorIs(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, bgptypes.ReplayNone), errQueueGateOpen)
-	require.ErrorIs(t, peer.QueueWithdraw(route.NLRI(), &queuedWithdrawal{}), errQueueGateOpen)
+	require.ErrorIs(t, queueOneWithdrawal(peer, route.NLRI()), errQueueGateOpen)
 	peer.mu.RLock()
 	parked := len(peer.opQueue)
 	peer.mu.RUnlock()

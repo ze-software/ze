@@ -151,7 +151,7 @@ func TestAnnounceDropLoggersRecordTheCounter(t *testing.T) {
 	require.NoError(t, err)
 
 	logAnnounceTooLarge(&bgptypes.NLRIBatch{Family: family.IPv4Unicast}, 256, announceStageNLRI)
-	logRIBRouteTooLarge(wn, 4096, announceStageAttributes)
+	logRIBRouteTooLarge(wn, 1, 4096, announceStageAttributes)
 
 	require.NotNil(t, reg.vec, "a drop must reach the counter through its log function")
 	assert.Equal(t, 1, reg.vec.counters["batch|nlri"].n,

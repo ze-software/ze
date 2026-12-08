@@ -212,7 +212,7 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 	// Stop at first teardown - remaining items stay for next session.
 	//
 	// CONCURRENCY NOTE: Uses index-based loop (not range) so that items appended
-	// by concurrent QueueAnnounce/QueueWithdraw calls during unlocked sends are
+	// by concurrent QueueAnnounce, queueAnnounceBatch and queueWithdrawBatch calls during unlocked sends are
 	// picked up by the next iteration's len(p.opQueue) check. This, combined with
 	// shouldQueue() in the announce/withdraw paths, ensures strict insertion order:
 	// routes arriving while this loop runs are queued (not sent directly) and
@@ -274,51 +274,69 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 			}
 			addPath := p.addPathFor(fam)
 			attrHandle := getBuildBuf()
-			// p.settings.IsIBGP() read directly: this is inside a p.mu.Lock section, so it is
+			nlriHandle := getBuildBuf()
+			// The build reads p.settings directly: this is inside a p.mu.Lock section, so it is
 			// already synchronized with the resolveDynamicPeerSettings write. Using the
 			// p.IsIBGP() accessor here would deadlock (RLock while holding Lock).
-			update := buildRIBRouteUpdateWithRedirect(attrHandle.Buf, op.Route, nextHop, p.settings.LocalAS, p.settings.IsIBGP(), p.asn4(), addPath, p.settings.FlowSpecRedirectNextHop)
+			// The unit is this route and the ones its command queued with it, framed
+			// as the direct write would have framed them (queuedAnnounceRunLocked).
+			unit := p.buildQueuedAnnounceLocked(attrHandle.Buf, nlriHandle.Buf, processed, nextHop, addPath, addr)
 			p.mu.Unlock()
 			queueLocked = false
 			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf, allowASSet: op.AllowASSet, legacyOriginFallback: op.LegacyOriginFallback, directOrigin: op.DirectOrigin}
-			sendErr := session.sendUpdateOwnedWithSplit(context.Background(), update, opMaxMsgSize, addPath, op.Replay, &owner, (*Session).writeUpdate)
-			putBuildBuf(attrHandle)
+			sendErr := session.sendUpdateOwnedWithSplit(context.Background(), unit.update, opMaxMsgSize, addPath, op.Replay, &owner, (*Session).writeUpdate)
 			if sendErr != nil {
-				p.recordOriginRefusal(sendErr, 1, routeWriteFailed)
-				routesLogger().Debug("send error for queued route", "peer", addr, "nlri", op.Route.NLRI(), "error", sendErr)
+				// Charged and named: only the routes the failed send did not write.
+				// The split is re-run with p.mu not held, while unit.update still
+				// holds the build buffers; the queue is read under it.
+				sentOctets, sentKnown := queuedSendSentOctets(unit.update, sendErr, opMaxMsgSize, addPath, fam, announceChunkNLRIBytes)
+				putBuildBuf(attrHandle)
+				putBuildBuf(nlriHandle)
 				p.mu.Lock()
 				queueLocked = true
-				processed++
-				// Split errors: skip route. Connection errors: stop processing.
+				unsent, first := p.queuedUnitUnsentLocked(processed, unit, sentOctets, sentKnown, addPath)
+				p.recordOriginRefusal(sendErr, unsent, routeWriteFailed)
+				routesLogger().Debug("send error for queued route", "peer", addr, "nlri", first, "routes", unsent, "error", sendErr)
+				processed += unit.entries
+				// Split errors: skip the unit. Connection errors: stop processing.
 				if !isRouteScopedSendError(sendErr) {
 					connError = true
 				}
 				continue
 			}
+			putBuildBuf(attrHandle)
+			putBuildBuf(nlriHandle)
 			p.mu.Lock()
 			queueLocked = true
-			processed++
+			processed += unit.entries
 			continue
 
 		case PeerOpWithdraw:
-			// Framed as the direct write would have framed it (queuedWithdrawal).
+			// The run is this withdrawal and the ones its command queued with
+			// it, framed as the direct write would have framed them
+			// (queuedWithdrawalRunLocked, sendQueuedWithdrawalRun).
+			attrHandle := getBuildBuf()
+			nlriHandle := getBuildBuf()
+			runLen := p.queuedWithdrawalRunLocked(processed, p.addPathFor(op.Withdrawal.batch.Family), len(nlriHandle.Buf))
 			p.mu.Unlock()
 			queueLocked = false
-			sendErr := p.sendQueuedWithdrawal(session, op, opMaxMsgSize)
-			if sendErr != nil {
-				p.recordOriginRefusal(sendErr, 1, routeWriteFailed)
-				routesLogger().Debug("send error for withdrawal", "peer", addr, "nlri", op.NLRI, "error", sendErr)
+			run := p.sendQueuedWithdrawalRun(session, &op, runLen, attrHandle.Buf, nlriHandle.Buf, opMaxMsgSize)
+			putBuildBuf(attrHandle)
+			putBuildBuf(nlriHandle)
+			if run.err != nil {
+				p.recordOriginRefusal(run.err, run.unsent, routeWriteFailed)
+				routesLogger().Debug("send error for withdrawal", "peer", addr, "nlri", run.first, "routes", run.unsent, "error", run.err)
 				p.mu.Lock()
 				queueLocked = true
-				processed++
-				if !isRouteScopedSendError(sendErr) {
+				processed += run.entries
+				if !isRouteScopedSendError(run.err) {
 					connError = true
 				}
 				continue
 			}
 			p.mu.Lock()
 			queueLocked = true
-			processed++
+			processed += run.entries
 			continue
 
 		case PeerOpRefreshMarker:
@@ -576,30 +594,6 @@ func logRetiredAcceptedDropped(addr string, op peerOp) {
 		"peer", addr, "nlri", op.Route.NLRI(), "admission", op.Admission)
 }
 
-// sendQueuedWithdrawal sends one withdrawal the opQueue held, framed from the
-// command it came from (queuedWithdrawal.update) into a pooled buffer pair, so
-// the queued withdrawal and the direct one are the same UPDATE. Both drains call
-// it, so they cannot frame a withdrawal differently. A rejected build reaches
-// sendUpdateWithSplit as a nil update, which answers errBuildRejected. It is
-// written on session, the drain's own, never on the session the peer holds by
-// then. MUST be called without p.mu held.
-func (p *Peer) sendQueuedWithdrawal(session *Session, op peerOp, maxMsgSize int) error {
-	attrHandle := getBuildBuf()
-	nlriHandle := getBuildBuf()
-	defer putBuildBuf(attrHandle)
-	defer putBuildBuf(nlriHandle)
-
-	update, addPath, err := op.Withdrawal.update(p, op.NLRI, attrHandle.Buf, nlriHandle.Buf)
-	if err != nil {
-		return err
-	}
-	// Both opQueue drains retain the accepted-entry restriction through every
-	// split and the final socket/table lock. The background drain owns no
-	// caller context; the private shape retains only a restrictive fact.
-	owner := fwdItem{peer: p, session: session, originated: true, registryRetirement: op.Withdrawal.registryRetirement}
-	return session.sendUpdateOwnedWithSplit(context.Background(), update, maxMsgSize, addPath, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
-}
-
 // drainAndCloseQueueGate writes every operation the opQueue still holds, then
 // closes the queueing gate, both under one p.mu hold.
 //
@@ -657,29 +651,40 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 			}
 			addPath := p.addPathFor(fam)
 			attrHandle := getBuildBuf()
-			// p.settings.IsIBGP() read directly: this is inside a p.mu.Lock section, so it is
+			nlriHandle := getBuildBuf()
+			// The build reads p.settings directly: this is inside a p.mu.Lock section, so it is
 			// already synchronized with the resolveDynamicPeerSettings write. Using the
 			// p.IsIBGP() accessor here would deadlock (RLock while holding Lock).
-			update := buildRIBRouteUpdateWithRedirect(attrHandle.Buf, op.Route, nextHop, p.settings.LocalAS, p.settings.IsIBGP(), p.asn4(), addPath, p.settings.FlowSpecRedirectNextHop)
+			// The unit is framed as in the main drain (queuedAnnounceRunLocked).
+			unit := p.buildQueuedAnnounceLocked(attrHandle.Buf, nlriHandle.Buf, finalProcessed, nextHop, addPath, addr)
 			p.mu.Unlock()
 			queueLocked = false
 			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf, allowASSet: op.AllowASSet, legacyOriginFallback: op.LegacyOriginFallback, directOrigin: op.DirectOrigin}
-			sendErr := session.sendUpdateOwnedWithSplit(context.Background(), update, opMaxMsgSize, addPath, op.Replay, &owner, (*Session).writeUpdate)
-			putBuildBuf(attrHandle)
+			sendErr := session.sendUpdateOwnedWithSplit(context.Background(), unit.update, opMaxMsgSize, addPath, op.Replay, &owner, (*Session).writeUpdate)
 			if sendErr != nil {
-				p.recordOriginRefusal(sendErr, 1, routeWriteFailed)
+				// Charged and named: only the routes the failed send did not write.
+				// The split is re-run with p.mu not held, while unit.update still
+				// holds the build buffers; the queue is read under it.
+				sentOctets, sentKnown := queuedSendSentOctets(unit.update, sendErr, opMaxMsgSize, addPath, fam, announceChunkNLRIBytes)
+				putBuildBuf(attrHandle)
+				putBuildBuf(nlriHandle)
+				p.mu.Lock()
+				queueLocked = true
+				unsent, first := p.queuedUnitUnsentLocked(finalProcessed, unit, sentOctets, sentKnown, addPath)
+				p.mu.Unlock()
+				queueLocked = false
+				p.recordOriginRefusal(sendErr, unsent, routeWriteFailed)
 				if isRouteScopedSendError(sendErr) {
-					target := unknownLabel
-					if op.Route != nil && op.Route.NLRI() != nil {
-						target = op.Route.NLRI().String()
-					}
-					p.warnRouteNotSent(addr, target, "queued route not sent", sendErr)
+					// warnRouteNotSent raises a report, so p.mu is not held here.
+					p.warnRouteNotSent(addr, first.String(), "queued route not sent", sendErr)
 				} else {
-					routesLogger().Debug("send error for a queued route", "peer", addr, "error", sendErr)
+					// The session teardown reports the connection loss; this line
+					// names what of the unit it cost.
+					routesLogger().Debug("send error for a queued route", "peer", addr, "nlri", first.String(), "routes", unsent, "error", sendErr)
 				}
 				p.mu.Lock()
 				queueLocked = true
-				finalProcessed++
+				finalProcessed += unit.entries
 				// Every remaining operation is attempted, a connection error
 				// included, so this is the one drain that does not sort the two
 				// kinds of send error apart (isRouteScopedSendError,
@@ -690,35 +695,39 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 				// wire there.
 				continue
 			}
+			putBuildBuf(attrHandle)
+			putBuildBuf(nlriHandle)
 			p.mu.Lock()
 			queueLocked = true
-			finalProcessed++
+			finalProcessed += unit.entries
 
 		case PeerOpWithdraw:
+			// The run is framed as in the main drain (queuedWithdrawalRunLocked).
+			attrHandle := getBuildBuf()
+			nlriHandle := getBuildBuf()
+			runLen := p.queuedWithdrawalRunLocked(finalProcessed, p.addPathFor(op.Withdrawal.batch.Family), len(nlriHandle.Buf))
 			p.mu.Unlock()
 			queueLocked = false
-			sendErr := p.sendQueuedWithdrawal(session, op, opMaxMsgSize)
-			if sendErr != nil {
-				p.recordOriginRefusal(sendErr, 1, routeWriteFailed)
-				if isRouteScopedSendError(sendErr) {
-					target := unknownLabel
-					if op.NLRI != nil {
-						target = op.NLRI.String()
-					}
-					p.warnRouteNotSent(addr, target, "queued withdrawal not sent", sendErr)
+			run := p.sendQueuedWithdrawalRun(session, &op, runLen, attrHandle.Buf, nlriHandle.Buf, opMaxMsgSize)
+			putBuildBuf(attrHandle)
+			putBuildBuf(nlriHandle)
+			if run.err != nil {
+				p.recordOriginRefusal(run.err, run.unsent, routeWriteFailed)
+				if isRouteScopedSendError(run.err) {
+					p.warnRouteNotSent(addr, run.first.String(), "queued withdrawal not sent", run.err)
 				} else {
-					routesLogger().Debug("send error for a queued withdrawal", "peer", addr, "error", sendErr)
+					routesLogger().Debug("send error for a queued withdrawal", "peer", addr, "nlri", run.first.String(), "routes", run.unsent, "error", run.err)
 				}
 				p.mu.Lock()
 				queueLocked = true
-				finalProcessed++
+				finalProcessed += run.entries
 				// Attempted to the end, for the reason the announce case above
 				// states.
 				continue
 			}
 			p.mu.Lock()
 			queueLocked = true
-			finalProcessed++
+			finalProcessed += run.entries
 
 		case PeerOpRefreshMarker:
 			// RFC 7313 Section 4: in its place among the refresh's routes, as in
@@ -892,8 +901,13 @@ func (p *Peer) endSessionAfterSyncPanic(session *Session) {
 		// RFC 4486 Section 3 defines no Cease subcode for an internal failure, so:
 		// RFC 4271 Section 4.5: "If no appropriate Error Subcode is defined, then a
 		// zero (Unspecific) value is used for the Error Subcode field."
-		notice := ceaseNotice(message.NotifyCeaseUnspecific, "")
-		_ = sessionTeardown(session, notice, true) //nolint:errcheck // teardownSession answers nil: a failed NOTIFICATION is logged at WARN by logNotifyErr, and the close goes on.
+		//
+		// The teardown runs inside the recovery of sendInitialRoutes, where a
+		// second panic ends the daemon, and its NOTIFICATION goes through the
+		// write path that may be the one that panicked. So it is the teardown
+		// with a boundary around each socket step (Session.teardownAfterPanic),
+		// which is otherwise the automatic stop sessionTeardown makes.
+		session.teardownAfterPanic(ceaseNotice(message.NotifyCeaseUnspecific, ""))
 	}
 	p.mu.Lock()
 	session.sendingInitialRoutes.Store(0)

@@ -6,6 +6,9 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
@@ -13,9 +16,6 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestForwardSplitConvertsAddPathContext(t *testing.T) {
@@ -446,8 +446,15 @@ func forwardBodyBaseAttrs(t *testing.T, asn uint32) []byte {
 }
 
 func forwardBodyNLRIs(count int, addPath bool) []byte {
+	return forwardBodyNLRIsFrom(0, count, addPath)
+}
+
+// forwardBodyNLRIsFrom encodes count /24 prefixes starting at index start
+// (10.<start/256>.<start%256>.0/24 onward), so a fixture can withdraw a set
+// disjoint from the one it announces.
+func forwardBodyNLRIsFrom(start, count int, addPath bool) []byte {
 	out := make([]byte, 0, count*8)
-	for i := range count {
+	for i := start; i < start+count; i++ {
 		if addPath {
 			var pathID [4]byte
 			binary.BigEndian.PutUint32(pathID[:], uint32(i+1))

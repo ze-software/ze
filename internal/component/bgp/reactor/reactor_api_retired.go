@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var errAnnounceQueueBoundary = errors.New("unsent announcement boundary is unknown")
@@ -67,14 +68,33 @@ func (a *reactorAPIAdapter) queueRetiredAnnounce(ctx context.Context, target ann
 		return announceQueueBoundaryFailure(err)
 	}
 	batch.NLRIs = remaining
-	_, err = a.queueAnnounceForPeer(ctx, target.peer, &batch, attrs, userASPath, facts.isIBGP)
+	queued, err := a.queueAnnounceForPeer(ctx, target.peer, &batch, attrs, userASPath, facts.isIBGP)
 	if err != nil {
-		return opererr.Wrap(err,
-			"BGP announcement could not be queued for the next session",
-			"Some routes can already be queued. The peer's queue refused the remaining routes. Check the session, then repeat the original announcement after it reconnects.",
-			"show bgp peer")
+		return opererr.Wrap(err, "BGP announcement could not be queued for the next session",
+			retiredQueueRefusalWhy(queued, len(batch.NLRIs)), "show bgp")
 	}
 	return nil
+}
+
+// retiredQueueRefusalWhy tells the operator how much of the unsent suffix the
+// next-session queue took when it refused part of it. With no error the queue
+// took every route. Otherwise it took the routes that fit under its cap, in
+// order, and refused the rest (ErrOpQueueFull, which still answers how many it
+// took, possibly none), or took none at all (errQueueGateOpen, a canceled
+// context). The count queued of the unsent routes picks the message.
+func retiredQueueRefusalWhy(queued, unsent int) string {
+	const closed = "The session closed during the send, and the peer's queue for the next session "
+	const retry = " Check the session, then repeat the original announcement after it reconnects."
+	switch queued {
+	case 0:
+		return closed + "took none of the routes that were not sent." + retry
+	case 1:
+		return closed + "is full: it took only the first of the routes that were not sent." + retry
+	default:
+		var tb textbuf.Buffer
+		return tb.Str(closed).Str("is full: it took only the first ").Int(int64(queued)).
+			Str(" of the ").Int(int64(unsent)).Str(" routes that were not sent.").Str(retry).String()
+	}
 }
 
 // announceQueueBoundaryFailure preserves the refusal and its evidence while
@@ -87,7 +107,7 @@ func announceQueueBoundaryFailure(cause error) error {
 	return opererr.Wrap(cause,
 		"BGP announcement could not be completed",
 		"Ze cannot identify the unsent original routes. Some routes can already have reached the peer. Check the session, then repeat the original announcement after it reconnects.",
-		"show bgp peer")
+		"show bgp")
 }
 
 // retiredAnnounceSuffix reuses the same splitter only after a failed write.
@@ -100,25 +120,9 @@ func retiredAnnounceSuffix(update *message.Update, batch *bgptypes.NLRIBatch, fa
 		return batch.NLRIs, nil
 	}
 	maxSize := int(message.MaxMessageLength(msgtype.TypeUPDATE, facts.extended))
-	splitter := message.GetSplitter()
-	defer message.PutSplitter(splitter)
-	seen := 0
-	consumed := 0
-	if err := splitter.Split(update, maxSize, func(family.Family) bool { return facts.addPath }, func(chunk *message.Update) error {
-		if seen < completed {
-			n, err := announceChunkNLRIBytes(chunk, batch.Family)
-			if err != nil {
-				return err
-			}
-			consumed += n
-		}
-		seen++
-		return nil
-	}); err != nil {
+	consumed, err := splitSentNLRIOctets(update, maxSize, facts.addPath, batch.Family, completed, announceChunkNLRIBytes)
+	if err != nil {
 		return nil, err
-	}
-	if completed > seen {
-		return nil, errAnnounceQueueBoundary
 	}
 	offset := 0
 	for consumed > 0 && offset < len(batch.NLRIs) {
@@ -136,6 +140,40 @@ func retiredAnnounceSuffix(update *message.Update, batch *bgptypes.NLRIBatch, fa
 		return nil, errAnnounceQueueBoundary
 	}
 	return batch.NLRIs[offset:], nil
+}
+
+// splitSentNLRIOctets answers how many NLRI octets the first completed chunks
+// of update's split carried, by running the split a failed send made again,
+// with the same maxSize and ADD-PATH answer, over the same update. Those chunks
+// carried a prefix of update's NLRIs, in order, so the octets say which NLRIs
+// reached the wire (retiredAnnounceSuffix, queuedSendSentOctets). chunkOctets
+// reads one chunk's NLRI octets: announceChunkNLRIBytes for an announcement,
+// withdrawChunkNLRIBytes for a withdrawal. It answers errAnnounceQueueBoundary
+// when the split now makes fewer chunks than completed, or chunkOctets refuses
+// a chunk. Bounded by update's build buffers. The caller MUST retain update's
+// borrowed storage through this synchronous use.
+func splitSentNLRIOctets(update *message.Update, maxSize int, addPath bool, fam family.Family, completed int, chunkOctets func(*message.Update, family.Family) (int, error)) (int, error) {
+	splitter := message.GetSplitter()
+	defer message.PutSplitter(splitter)
+	seen := 0
+	consumed := 0
+	if err := splitter.Split(update, maxSize, func(family.Family) bool { return addPath }, func(chunk *message.Update) error {
+		if seen < completed {
+			n, err := chunkOctets(chunk, fam)
+			if err != nil {
+				return err
+			}
+			consumed += n
+		}
+		seen++
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	if completed > seen {
+		return 0, errAnnounceQueueBoundary
+	}
+	return consumed, nil
 }
 
 // announceChunkNLRIBytes reads only the announcement framing the builder made.

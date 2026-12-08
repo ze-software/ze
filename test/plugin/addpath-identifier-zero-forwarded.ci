@@ -1,4 +1,4 @@
-# QUESTION: Does Path Identifier zero remain present in storage and forwarded ADD-PATH framing?
+# QUESTION: Does a route received under Path Identifier zero stay present in storage and reach the next ADD-PATH peer with ADD-PATH framing?
 # A unit test cannot decide the live daemon's stored route and actual negotiated peer wire bytes.
 #
 # Test: a route an ADD-PATH peer announces under Path Identifier 0 is held as a
@@ -11,7 +11,7 @@
 #            no value, so presence follows the negotiated capability: the source
 #            sends 00000000 180A0000, adj-rib-in keys it
 #            ipv4/unicast:10.0.0.0/24:0, and the receiver is sent
-#            00000000 180A0000 (ze's own identifier, Section 2).
+#            00000001 180A0000 (ze's own identifier, Section 2).
 # PREVENTS: a presence test on the identifier's value (`pathID != 0`), which
 #           reads identifier 0 as "no identifier" and shows the route as the bare
 #           prefix, a different route from the one the peer sent
@@ -37,8 +37,10 @@ option=timeout:value=40s
 option=bind:value=127.0.0.2
 option=linger:value=true
 # AS_PATH [65000 65001] after ze's prepend, the same NEXT_HOP, and the NLRI
-# prefixed by the four octets of ze's own Path Identifier 0.
-expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDE94003040101010100000000180A0000
+# prefixed by the four octets of ze's own Path Identifier 1: the forwarding
+# allocator issues from 1, because it reserves 0 for a withdrawal it holds no
+# mapping for (docs/architecture/bgp/structural-forwarding.md).
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDE94003040101010100000001180A0000
 EOF_RECEIVER
 
 stdin=ze-bgp:terminator=EOF_CONF

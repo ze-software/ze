@@ -239,14 +239,15 @@ func TestForwardPathIDLeavesNonAddPathDestinationAlone(t *testing.T) {
 
 // TestForwardPathIDFiniteNamespace seeds valid boundary identifiers as local
 // assignments, then checks their native wire pairs and inverse withdrawals.
-// The fixture selects zero and the maximum; no RFC allocator policy does.
+// The fixture selects 1, the lowest identifier ze issues, and the maximum; no
+// RFC allocator policy does.
 // A third source meets an occupied candidate at wrap and must remain distinct.
-// RFC requirement: RFC7911-2-2 positive -- locally assigned zero and maximum
+// RFC requirement: RFC7911-2-2 positive -- locally assigned lowest and maximum
 // identifiers retain their association with the re-advertised path.
 // RFC requirement: RFC7911-2-2 negative -- wrap cannot give a third source an
 // identifier already advertising another path of the same prefix to this peer.
 // MUTATION: Return an occupied candidate from mintLocked; the third source
-// then collides. Treat a mapped zero as missing; its advertisement then moves.
+// then collides. Treat a mapped lowest identifier as missing; its advertisement then moves.
 func TestForwardPathIDFiniteNamespace(t *testing.T) {
 	// This serial test owns the isolated table until all synchronous body
 	// generation and inverse withdrawals finish. It starts no forward workers.
@@ -262,7 +263,7 @@ func TestForwardPathIDFiniteNamespace(t *testing.T) {
 	paths := []struct {
 		source source.SourceID
 		id     uint32
-	}{{4501, 0}, {4502, ^uint32(0)}}
+	}{{4501, 1}, {4502, ^uint32(0)}}
 	for _, path := range paths {
 		origin := fwdPathOrigin{source: fwdPathSource{sourceID: path.source, peerOwner: uint64(path.source) + 1}, connectionID: 41, messageID: 1}
 		fwdPathIDs.byPath[origin.source] = map[fwdPathKey]fwdPathMapping{key: {id: path.id, origin: origin}}
@@ -292,7 +293,7 @@ func TestForwardPathIDFiniteNamespace(t *testing.T) {
 			"collision avoidance must not renumber a retained path")
 		withdraw := fwdPathIDWire(fwdShapeBody(fwdPathIDNLRI(received), nil, nil), ctxID, path.source)
 		require.Equal(t, path.id, fwdForwardOneWithdrawnPathID(t, withdraw, ctxID, peer),
-			"the native path must remain withdrawable, including identifier zero")
+			"the native path must remain withdrawable, including the lowest identifier")
 	}
 }
 

@@ -35,15 +35,15 @@ option=tcp_connections:value=1
 option=timeout:value=90s
 option=asn:value=65000
 option=linger:value=true
-# ze's own identifiers come from one counter in a fresh daemon: 0 and 1 for
-# the two paths of RD 0:65000:1, 2 for RD 0:65000:2. None is the source's.
-expect=bgp:conn=1:seq=1:contains=00000000600006410000FDE8000000010A00000001600006410000FDE8000000010A
-expect=bgp:conn=1:seq=2:contains=00000002600006510000FDE8000000020A
+# ze's own identifiers come from one counter in a fresh daemon: 1 and 2 for
+# the two paths of RD 0:65000:1, 3 for RD 0:65000:2 (0 is reserved). None is the source's.
+expect=bgp:conn=1:seq=1:contains=00000001600006410000FDE8000000010A00000002600006410000FDE8000000010A
+expect=bgp:conn=1:seq=2:contains=00000003600006510000FDE8000000020A
 # The departure: one UPDATE per recovered path, in any order, each an
 # MP_UNREACH_NLRI holding [identifier ze advertised][96][label 0x800000][RD][10].
-expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002E0200000017800F1400018000000000608000000000FDE8000000010A
 expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002E0200000017800F1400018000000001608000000000FDE8000000010A
-expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002E0200000017800F1400018000000002608000000000FDE8000000020A
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002E0200000017800F1400018000000002608000000000FDE8000000010A
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002E0200000017800F1400018000000003608000000000FDE8000000020A
 EOF_RECEIVER
 
 stdin=ze-bgp:terminator=EOF_CONF

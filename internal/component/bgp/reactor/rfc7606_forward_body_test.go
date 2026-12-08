@@ -5,11 +5,11 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/bgp/message"
-	"github.com/ze-software/ze/internal/component/bgp/wireu"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
 )
 
 // RFC 7606 Section 5.1, second bullet: "An UPDATE message MUST NOT contain more than one of
@@ -54,7 +54,10 @@ func TestForwardSplitsMixedShapeSameContextThatFits(t *testing.T) {
 	ctx, ctxID := registerForwardBodyTestContext(t, true, false)
 	peer := forwardBodyTestPeer(ctx, ctxID)
 
-	withdrawn := forwardBodyNLRIs(3, false)
+	// The withdrawn set is disjoint from the announced one: RFC 4271 Section
+	// 4.3 drops a withdraw of a prefix the same UPDATE announces, which would
+	// leave nothing to withdraw and nothing to prove.
+	withdrawn := forwardBodyNLRIsFrom(4, 3, false)
 	announced := forwardBodyNLRIs(4, false)
 	body := fwdShapeBody(withdrawn, forwardBodyBaseAttrs(t, 65000), announced)
 	require.LessOrEqual(t, message.HeaderLen+len(body), message.MaxMsgLen,
@@ -87,12 +90,15 @@ func TestForwardSplitMixedShapeWithdrawalsFirst(t *testing.T) {
 	ctx, ctxID := registerForwardBodyTestContext(t, true, false)
 	peer := forwardBodyTestPeer(ctx, ctxID)
 
-	body := fwdShapeBody(forwardBodyNLRIs(3, false), forwardBodyBaseAttrs(t, 65000), forwardBodyNLRIs(4, false))
+	// Disjoint withdrawn and announced sets, so the RFC 4271 Section 4.3 dedup
+	// leaves a withdrawal body whose order the loop below can judge.
+	body := fwdShapeBody(forwardBodyNLRIsFrom(4, 3, false), forwardBodyBaseAttrs(t, 65000), forwardBodyNLRIs(4, false))
 	result, ok := buildFwdBody(wireu.NewWireUpdate(body, ctxID), message.MaxMsgLen, ctxID, peer,
 		netip.MustParseAddr("192.0.2.11"), &fwdParseCache{}, fwdPathOrigin{source: fwdPathSource{sourceID: 0, peerOwner: 1}, connectionID: 41, messageID: 1})
 	require.True(t, ok)
 
 	seenAnnounce := false
+	seenWithdraw := false
 	for i, raw := range result.rawBodies {
 		u, err := message.UnpackUpdate(raw)
 		require.NoError(t, err)
@@ -101,10 +107,12 @@ func TestForwardSplitMixedShapeWithdrawalsFirst(t *testing.T) {
 			continue
 		}
 		if len(u.WithdrawnRoutes) > 0 {
+			seenWithdraw = true
 			assert.Falsef(t, seenAnnounce, "body %d withdraws after an announcement was sent", i)
 		}
 	}
 	require.True(t, seenAnnounce, "guard: the fixture announces something")
+	require.True(t, seenWithdraw, "guard: the relay withdraws something, so the order was judged")
 }
 
 // VALIDATES: AC-4 -- a compliant same-context UPDATE that fits is still forwarded by handing
@@ -160,7 +168,9 @@ func TestForwardSplitsMixedShapeAcrossContextsThatFits(t *testing.T) {
 	destCtx, destCtxID := registerForwardBodyTestContext(t, false, false)
 	peer := forwardBodyTestPeer(destCtx, destCtxID)
 
-	withdrawn := forwardBodyNLRIs(3, false)
+	// Disjoint withdrawn and announced sets: RFC 4271 Section 4.3 drops a
+	// withdraw of a prefix the same UPDATE announces.
+	withdrawn := forwardBodyNLRIsFrom(4, 3, false)
 	announced := forwardBodyNLRIs(4, false)
 	// An ASN4 mismatch forces the re-encode branch while leaving NLRI framing alone.
 	body := fwdShapeBody(withdrawn, forwardBodyBaseAttrs(t, 200000), announced)

@@ -73,16 +73,32 @@ func fwdChurnRail(t *testing.T) (*Reactor, *Peer, *Peer, *recordingConn, bgpctx.
 // so the destination reads bytes ze built rather than the ones the source sent.
 func fwdChurnRailWith(t *testing.T, reflected bool) (*Reactor, *Peer, *Peer, *recordingConn, bgpctx.ContextID) {
 	t.Helper()
+	return fwdChurnRailBetween(t, reflected, true)
+}
+
+// fwdChurnRailBetween is fwdChurnRailWith with the destination's RFC 6793 ASN4
+// chosen. false puts the destination on another encoding context than the
+// source, still framing ADD-PATH, so the forward takes the re-encode branch
+// (fwdUpdateForDestination, then Splitter.SplitCompliant) instead of the raw
+// one. The returned context is the source's, the one fwdChurnRelay frames.
+func fwdChurnRailBetween(t *testing.T, reflected, destASN4 bool) (*Reactor, *Peer, *Peer, *recordingConn, bgpctx.ContextID) {
+	t.Helper()
 
 	ctx, ctxID := registerForwardBodyTestContext(t, true, true)
 	require.True(t, ctx.AddPath(family.IPv4Unicast), "guard: the fixture must negotiate ADD-PATH")
+	destCtx, destCtxID := ctx, ctxID
+	if !destASN4 {
+		destCtx, destCtxID = registerForwardBodyTestContext(t, false, true)
+		require.True(t, destCtx.AddPath(family.IPv4Unicast), "guard: the destination must frame ADD-PATH")
+		require.NotEqual(t, ctxID, destCtxID, "guard: the destination must sit on another encoding context")
+	}
 
 	cache := newRecentUpdateCache(100)
 	t.Cleanup(cache.Stop)
 	cache.RegisterConsumer(fwdChurnConsumer)
 
 	src := makeForwardSourcePeer(t, ctx, ctxID)
-	dst, conn := newSyncOrderDest(t, ctx, ctxID)
+	dst, conn := newSyncOrderDest(t, destCtx, destCtxID)
 	dst.testInitialSync().sendingInitialRoutes.Store(0)
 	if reflected {
 		src.settings.PeerAS = src.settings.LocalAS
@@ -342,7 +358,12 @@ func TestForwardPathIDKeptWhenOneUpdateWithdrawsAndAnnouncesIt(t *testing.T) {
 	fwdChurnRelay(t, r, src, ctxID, 9501, pathIDTestBody(t, fwdChurnSourceAS, gone))
 	require.Equal(t, 2, fwdPathEntries(src), "guard: the source advertises two paths for the prefix")
 
-	// One UPDATE withdrawing both pairs and announcing one of them back.
+	// One UPDATE withdrawing both pairs and announcing one of them back. Only
+	// the gone pair's withdraw reaches the destination: RFC 4271 Section 4.3
+	// says to treat an UPDATE that withdraws and announces the same route as
+	// though its WITHDRAWN ROUTES did not contain it, and under ADD-PATH the
+	// route is the (prefix, Path Identifier) pair, so the kept pair's withdraw
+	// is dropped before the relay and never sent.
 	both := append(fwdPathIDNLRI(kept), fwdPathIDNLRI(gone)...)
 	fwdChurnRelay(t, r, src, ctxID, 9502,
 		fwdShapeBody(both, forwardBodyBaseAttrs(t, fwdChurnSourceAS), fwdPathIDNLRI(kept)))
@@ -355,11 +376,84 @@ func TestForwardPathIDKeptWhenOneUpdateWithdrawsAndAnnouncesIt(t *testing.T) {
 
 	announced, withdrawn := fwdChurnSent(t, dst, conn)
 	require.Len(t, announced, 4, "the destination must have received four announcements")
-	require.Len(t, withdrawn, 2, "the destination must have received two withdraws")
+	require.Len(t, withdrawn, 1,
+		"the destination must have received one withdraw: the kept pair's is dropped by the RFC 4271 Section 4.3 dedup")
+	require.Equal(t, announced[1], withdrawn[0],
+		"the one withdraw must name the gone pair, never the kept pair the same UPDATE announced back")
 	assert.Equal(t, announced[0], announced[2],
 		"the pair survived its own UPDATE's withdraw, so it must not be renumbered inside it")
 	assert.Equal(t, announced[0], announced[3],
 		"the re-advertised pair left under a second identifier, so the destination keeps the first one forever")
 	assert.NotEqual(t, announced[0], announced[1],
 		"guard: the two paths of one prefix must reach the destination under different identifiers")
+}
+
+// TestForwardPathIDKeptAcrossContextsWhenOneUpdateWithdrawsAndAnnouncesIt is
+// TestForwardPathIDKeptWhenOneUpdateWithdrawsAndAnnouncesIt on the re-encode
+// branch, for a destination on another encoding context than the source.
+//
+// VALIDATES: when one UPDATE withdraws two pairs of one prefix and announces one
+// of them back, the destination receives the withdraw of the gone pair and none
+// of the kept pair.
+// PREVENTS: binding the one withdraw left to the wrong source path. The split
+// drops the kept pair's withdraw (RFC 4271 Section 4.3; under RFC 7911 the route
+// is the (prefix, Path Identifier) pair), so a binding by position over the
+// source section as received names the kept pair for the gone pair's withdraw,
+// and the writer sends it under the kept pair's identifier: the destination
+// loses the kept pair and keeps the gone one with nothing left to remove it.
+func TestForwardPathIDKeptAcrossContextsWhenOneUpdateWithdrawsAndAnnouncesIt(t *testing.T) {
+	r, src, dst, conn, ctxID := fwdChurnRailBetween(t, false, false)
+
+	const kept = 0x33333333
+	const gone = 0x44444444
+
+	fwdChurnRelay(t, r, src, ctxID, 9600, pathIDTestBody(t, fwdChurnSourceAS, kept))
+	fwdChurnRelay(t, r, src, ctxID, 9601, pathIDTestBody(t, fwdChurnSourceAS, gone))
+	require.Equal(t, 2, fwdPathEntries(src), "guard: the source advertises two paths for the prefix")
+
+	both := append(fwdPathIDNLRI(kept), fwdPathIDNLRI(gone)...)
+	fwdChurnRelay(t, r, src, ctxID, 9602,
+		fwdShapeBody(both, forwardBodyBaseAttrs(t, fwdChurnSourceAS), fwdPathIDNLRI(kept)))
+
+	announced, withdrawn := fwdChurnSent(t, dst, conn)
+	require.Len(t, announced, 3, "the destination must have received both paths and the kept pair again")
+	require.NotEqual(t, announced[0], announced[1],
+		"guard: the two paths of one prefix must reach the destination under different identifiers")
+	require.Equal(t, []uint32{announced[1]}, withdrawn,
+		"the destination must receive the gone pair's withdraw, and never the kept pair's")
+	assert.Equal(t, announced[0], announced[2],
+		"the kept pair survived its own UPDATE's withdraw, so it must not be renumbered inside it")
+}
+
+// TestForwardPathIDNewPairWithdrawnAndAnnouncedInOneUpdate covers a pair the
+// relay has never seen, which one UPDATE both withdraws and announces.
+//
+// VALIDATES: the destination receives the announcement alone, on the raw branch
+// and on the re-encode branch.
+// PREVENTS: a withdrawal rewritten before the announcement in its own UPDATE. A
+// withdrawal only looks its identifier up, so it finds none for a new pair and
+// leaves under another identifier than the announcement. The split's RFC 4271
+// Section 4.3 dedup then keeps it while the provenance, which compares the
+// received identifiers, drops it, and the forward is refused.
+func TestForwardPathIDNewPairWithdrawnAndAnnouncedInOneUpdate(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		destASN4 bool
+	}{
+		{name: "same context", destASN4: true},
+		{name: "other context", destASN4: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, src, dst, conn, ctxID := fwdChurnRailBetween(t, false, tc.destASN4)
+
+			const fresh = 0x55555555
+			fwdChurnRelay(t, r, src, ctxID, 9700,
+				fwdShapeBody(fwdPathIDNLRI(fresh), forwardBodyBaseAttrs(t, fwdChurnSourceAS), fwdPathIDNLRI(fresh)))
+
+			announced, withdrawn := fwdChurnSent(t, dst, conn)
+			require.Len(t, announced, 1, "the destination must receive the announcement")
+			require.Empty(t, withdrawn,
+				"the withdraw of a pair the same UPDATE announces must be dropped, never sent")
+		})
+	}
 }

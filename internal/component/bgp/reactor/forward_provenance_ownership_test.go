@@ -3,6 +3,7 @@
 package reactor
 
 import (
+	"encoding/binary"
 	"encoding/hex"
 	"net/netip"
 	"testing"
@@ -347,6 +348,264 @@ func TestRSWithdrawalOwnershipUnknownPathIDsDoNotAllocate(t *testing.T) {
 	if allocated != 0 {
 		t.Fatalf("unknown withdrawals retained %d path-ID mappings", allocated)
 	}
+}
+
+// unknownWithdrawalRails are the two forward rails that reach the real Session
+// writer: the cached API rail and the route-server fast rail.
+var unknownWithdrawalRails = []string{"cached", "direct"}
+
+// unknownWithdrawalSend forwards one source UPDATE on rail and returns the
+// destination's whole decoded wire history.
+func unknownWithdrawalSend(t *testing.T, f *ownershipRailFixture, rail string, body []byte) []ownershipRailEvent {
+	t.Helper()
+	f.send(t, rail, f.source, f.ctxID, body)
+	return recipientIdentityDrain(t, f)
+}
+
+// unknownWithdrawalMixedBody builds one ADD-PATH IPv4 UPDATE that withdraws
+// one path and announces another.
+// RFC 4271 Section 4.3 body offsets: [0:2] withdrawn length, [2:2+W]
+// withdrawn, then the announcement's attribute length, attributes and NLRI.
+func unknownWithdrawalMixedBody(withdrawn, announced []byte, origin byte) []byte {
+	announce := ownershipRailBody(family.IPv4Unicast, false, announced, origin)
+	body := binary.BigEndian.AppendUint16(nil, uint16(len(withdrawn)))
+	body = append(body, withdrawn...)
+	return append(body, announce[2:]...)
+}
+
+// unknownWithdrawalSetNext moves the isolated allocator's counter.
+func unknownWithdrawalSetNext(next uint32) {
+	fwdPathIDs.mu.Lock()
+	fwdPathIDs.next = next
+	fwdPathIDs.mu.Unlock()
+}
+
+// TestRSWithdrawalOwnershipUnknownPairBesideAnnouncement forwards one UPDATE
+// that withdraws a pair ze never mapped and reannounces another path of the
+// same prefix, through the real Session writer on both rails.
+//
+// VALIDATES: the reannouncement leaves under its own identifier, the unknown
+// withdrawal never reaches the wire, and the announced path's slot survives.
+// PREVENTS: the unknown withdrawal taking the identifier 0 that the first mint
+// also gave the announcement; the splitter then dropped it as the same pair,
+// provenance kept it, and the shortfall guard refused the whole forward.
+func TestRSWithdrawalOwnershipUnknownPairBesideAnnouncement(t *testing.T) {
+	for _, rail := range unknownWithdrawalRails {
+		t.Run(rail, func(t *testing.T) {
+			f := recipientIdentityRail(t, nil)
+			held := unknownWithdrawalSend(t, f, rail,
+				ownershipRailBody(family.IPv4Unicast, false, pathsLimitNLRI(8, syncOrderPrefix), 61))
+			if len(held) != 1 || held[0].withdraw {
+				t.Fatalf("initial advertisement = %+v", held)
+			}
+			mixed := unknownWithdrawalMixedBody(pathsLimitNLRI(7, syncOrderPrefix), pathsLimitNLRI(8, syncOrderPrefix), 62)
+			events := unknownWithdrawalSend(t, f, rail, mixed)
+			if len(events) != 2 || events[1].withdraw || events[1].path != held[0].path || events[1].origin != 62 {
+				t.Fatalf("mixed UPDATE = %+v; want only the reannouncement under %d", events, held[0].path)
+			}
+			events = unknownWithdrawalSend(t, f, rail,
+				ownershipRailBody(family.IPv4Unicast, true, pathsLimitNLRI(8, syncOrderPrefix), 0))
+			if len(events) != 3 || !events[2].withdraw || events[2].path != held[0].path {
+				t.Fatalf("the announced path's slot did not survive the unknown withdrawal: %+v", events)
+			}
+		})
+	}
+}
+
+// TestRSWithdrawalOwnershipEvictedPairBesideAnnouncement withdraws a path the
+// recipient still holds after its source mapping was evicted, in the same
+// UPDATE as a new path of the prefix, through the real Session writer.
+//
+// VALIDATES: the withdrawal leaves under the recipient's identifier, resolved
+// from its ingress index, beside the announcement under a fresh identifier.
+// PREVENTS: the allocator issuing the announcement the placeholder value an
+// unknown withdrawal carries, so the splitter dropped the withdrawal and the
+// recipient kept a stale path.
+func TestRSWithdrawalOwnershipEvictedPairBesideAnnouncement(t *testing.T) {
+	for _, rail := range unknownWithdrawalRails {
+		t.Run(rail, func(t *testing.T) {
+			f := recipientIdentityRail(t, nil)
+			// The held path takes an identifier other than the first one issued,
+			// so the counter can come back around to the placeholder value below.
+			unknownWithdrawalSetNext(5)
+			held := unknownWithdrawalSend(t, f, rail,
+				ownershipRailBody(family.IPv4Unicast, false, pathsLimitNLRI(7, syncOrderPrefix), 63))
+			if len(held) != 1 || held[0].withdraw || held[0].path != 5 {
+				t.Fatalf("initial advertisement = %+v", held)
+			}
+			recipientIdentityEvict(t, f, f.source, 7)
+			unknownWithdrawalSetNext(fwdPathIDUnassigned)
+			mixed := unknownWithdrawalMixedBody(pathsLimitNLRI(7, syncOrderPrefix), pathsLimitNLRI(8, syncOrderPrefix), 64)
+			events := unknownWithdrawalSend(t, f, rail, mixed)
+			if len(events) != 3 {
+				t.Fatalf("mixed UPDATE = %+v; want the withdrawal and the announcement", events)
+			}
+			var withdrawn, announced []ownershipRailEvent
+			for _, event := range events[1:] {
+				if event.withdraw {
+					withdrawn = append(withdrawn, event)
+					continue
+				}
+				announced = append(announced, event)
+			}
+			if len(withdrawn) != 1 || withdrawn[0].path != held[0].path {
+				t.Fatalf("evicted pair's withdrawal = %+v; want it under the recipient's %d", withdrawn, held[0].path)
+			}
+			if len(announced) != 1 || announced[0].origin != 64 {
+				t.Fatalf("announcement = %+v; want the new path", announced)
+			}
+			if announced[0].path == held[0].path || announced[0].path == fwdPathIDUnassigned {
+				t.Fatalf("announcement took identifier %d; want neither the held %d nor the placeholder", announced[0].path, held[0].path)
+			}
+		})
+	}
+}
+
+// TestRSWithdrawalOwnershipUnknownWithdrawalOnly forwards a withdrawal-only
+// UPDATE of a pair ze never mapped while the recipient holds another path of
+// the same prefix.
+//
+// VALIDATES: nothing reaches the wire, and the held path stays withdrawable
+// under its own identifier.
+// PREVENTS: the placeholder identifier reaching the writer as a real slot.
+func TestRSWithdrawalOwnershipUnknownWithdrawalOnly(t *testing.T) {
+	for _, rail := range unknownWithdrawalRails {
+		t.Run(rail, func(t *testing.T) {
+			f := recipientIdentityRail(t, nil)
+			held := unknownWithdrawalSend(t, f, rail,
+				ownershipRailBody(family.IPv4Unicast, false, pathsLimitNLRI(8, syncOrderPrefix), 65))
+			if len(held) != 1 || held[0].withdraw {
+				t.Fatalf("initial advertisement = %+v", held)
+			}
+			events := unknownWithdrawalSend(t, f, rail,
+				ownershipRailBody(family.IPv4Unicast, true, pathsLimitNLRI(7, syncOrderPrefix), 0))
+			if len(events) != 1 {
+				t.Fatalf("unknown withdrawal reached the wire: %+v", events)
+			}
+			events = unknownWithdrawalSend(t, f, rail,
+				ownershipRailBody(family.IPv4Unicast, true, pathsLimitNLRI(8, syncOrderPrefix), 0))
+			if len(events) != 2 || !events[1].withdraw || events[1].path != held[0].path {
+				t.Fatalf("the held path's slot did not survive the unknown withdrawal: %+v", events)
+			}
+		})
+	}
+}
+
+// TestRSWithdrawalOwnershipUnknownWithdrawalSparesLocalZero holds a local path
+// explicitly numbered 0, the value an unknown forwarded withdrawal carries
+// before the writer.
+//
+// VALIDATES: the forwarded unknown withdrawal leaves the local path alone, and
+// the local owner still withdraws its own identifier 0.
+// PREVENTS: the writer guard for the placeholder refusing local or API id 0,
+// or the placeholder removing the local path that shares its value.
+func TestRSWithdrawalOwnershipUnknownWithdrawalSparesLocalZero(t *testing.T) {
+	for _, rail := range unknownWithdrawalRails {
+		t.Run(rail, func(t *testing.T) {
+			f := recipientIdentityRail(t, nil)
+			local := ownershipRailBody(family.IPv4Unicast, false, pathsLimitNLRI(0, syncOrderPrefix), 66)
+			if err := f.destination.session.SendUpdate(ownershipWriterUpdate(t, local)); err != nil {
+				t.Fatal(err)
+			}
+			events := recipientIdentityDrain(t, f)
+			if len(events) != 1 || events[0].withdraw || events[0].path != 0 {
+				t.Fatalf("local identifier-zero advertisement = %+v", events)
+			}
+			events = unknownWithdrawalSend(t, f, rail,
+				ownershipRailBody(family.IPv4Unicast, true, pathsLimitNLRI(7, syncOrderPrefix), 0))
+			if len(events) != 1 {
+				t.Fatalf("unknown forwarded withdrawal reached the wire: %+v", events)
+			}
+			localWithdrawal := ownershipRailBody(family.IPv4Unicast, true, pathsLimitNLRI(0, syncOrderPrefix), 0)
+			if err := f.destination.session.SendUpdate(ownershipWriterUpdate(t, localWithdrawal)); err != nil {
+				t.Fatal(err)
+			}
+			events = recipientIdentityDrain(t, f)
+			if len(events) != 2 || !events[1].withdraw || events[1].path != 0 {
+				t.Fatalf("local identifier-zero withdrawal = %+v", events)
+			}
+		})
+	}
+}
+
+// TestFwdPathIDMintSkipsUnassigned checks the allocator on a fresh table and
+// across wrap.
+//
+// VALIDATES: mintLocked never issues fwdPathIDUnassigned; the first identifier
+// is 1, and wrap skips 0 and the live 1.
+// PREVENTS: a live outgoing identifier equal to an unknown withdrawal's
+// placeholder.
+func TestFwdPathIDMintSkipsUnassigned(t *testing.T) {
+	table := newFwdPathIDTable()
+	first := table.reserve()
+	if first != 1 {
+		t.Fatalf("fresh table issued %d; want 1", first)
+	}
+	unframed := table.generate(fwdPathOrigin{source: fwdPathSource{sourceID: 9, peerOwner: 10}, connectionID: 41, messageID: 1}, 0)
+	if unframed == fwdPathIDUnassigned {
+		t.Fatal("an unframed source was issued the reserved identifier")
+	}
+	table.mu.Lock()
+	table.next = ^uint32(0)
+	table.mu.Unlock()
+	last := table.reserve()
+	if last != ^uint32(0) {
+		t.Fatalf("counter before wrap issued %d; want the maximum", last)
+	}
+	wrapped := table.reserve()
+	if wrapped == fwdPathIDUnassigned || wrapped == first || wrapped == unframed {
+		t.Fatalf("wrap issued %d; want neither the reserved 0 nor a live identifier (%d, %d)", wrapped, first, unframed)
+	}
+	for _, id := range []uint32{first, last, wrapped} {
+		table.release(id)
+	}
+	table.releaseSource(fwdPathSource{sourceID: 9, peerOwner: 10})
+	if len(table.used) != 0 {
+		t.Fatalf("released identifiers left %d reservations", len(table.used))
+	}
+}
+
+// TestFwdPathIDLookupReportsUnknown checks the withdrawal lookups the two
+// rewriters read.
+//
+// VALIDATES: lookupPath and both memo answers report ok=false for a path with
+// no source mapping, and answer the mapped identifier once one exists.
+// PREVENTS: a lookup miss answering 0 as though it were an identifier.
+func TestFwdPathIDLookupReportsUnknown(t *testing.T) {
+	saved := fwdPathIDs
+	fwdPathIDs = newFwdPathIDTable()
+	t.Cleanup(func() { fwdPathIDs = saved })
+	src := fwdPathSource{sourceID: 9, peerOwner: 10}
+	origin := fwdPathOrigin{source: src, connectionID: 41, messageID: 1}
+	raw := pathsLimitNLRI(7, syncOrderPrefix)[4:]
+	var key fwdPathKey
+	var scratch [64]byte
+	if err := fwdPathKeyFor(&key, family.IPv4Unicast, 7, raw, false, scratch[:]); err != nil {
+		t.Fatal(err)
+	}
+	if id, ok := fwdPathIDs.lookupPath(src, &key); ok {
+		t.Fatalf("unmapped path answered identifier %d", id)
+	}
+	memo := fwdPathIDMemo{origin: origin}
+	if id, ok, err := memo.framed(family.IPv4Unicast, 7, raw, true); err != nil || ok {
+		t.Fatalf("framed unknown withdrawal = %d, %v, %v; want ok=false", id, ok, err)
+	}
+	if id, ok := memo.unframed(true); ok {
+		t.Fatalf("unframed unknown withdrawal answered identifier %d", id)
+	}
+	minted := fwdPathIDs.generatePath(origin, &key)
+	if id, ok := fwdPathIDs.lookupPath(src, &key); !ok || id != minted {
+		t.Fatalf("mapped path = %d, %v; want %d", id, ok, minted)
+	}
+	generated, ok := memo.unframed(false)
+	if !ok {
+		t.Fatal("an unframed announcement must always answer")
+	}
+	again := fwdPathIDMemo{origin: origin}
+	if id, ok := again.unframed(true); !ok || id != generated {
+		t.Fatalf("mapped unframed withdrawal = %d, %v; want %d", id, ok, generated)
+	}
+	fwdPathIDs.releaseSource(src)
 }
 
 // TestRSWithdrawalOwnershipInitialExpiryOrdering restores actual sent history

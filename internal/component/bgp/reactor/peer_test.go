@@ -448,7 +448,7 @@ func TestPeerShouldQueue(t *testing.T) {
 	// The gate is open, so the queue refuses: nothing would drain the route.
 	route := testRoute("10.0.0.0/8")
 	require.ErrorIs(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, bgptypes.ReplayNone), errQueueGateOpen)
-	require.ErrorIs(t, peer.QueueWithdraw(route.NLRI(), &queuedWithdrawal{}), errQueueGateOpen)
+	require.ErrorIs(t, queueOneWithdrawal(peer, route.NLRI()), errQueueGateOpen)
 	require.False(t, peer.shouldQueue(), "a refused operation must not close the gate")
 
 	// Queue has items → should queue (preserves insertion order)

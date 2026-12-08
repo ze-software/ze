@@ -135,8 +135,9 @@ func matrixIngressPathID(t *testing.T, src *Peer, fam family.Family, received ui
 		origin.connectionID = session.connectionID
 	}
 	memo := fwdPathIDMemo{origin: origin}
-	id, err := memo.framed(fam, received, rawPrefix, false)
+	id, known, err := memo.framed(fam, received, rawPrefix, false)
 	require.NoError(t, err)
+	require.True(t, known, "an announcement always answers with an identifier")
 	return id
 }
 

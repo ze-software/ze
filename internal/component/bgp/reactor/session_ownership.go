@@ -499,6 +499,21 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 				}
 				break
 			}
+			// refuse-by-default: guards allowNLRI -- a forwarded withdrawal
+			// still carrying fwdPathIDUnassigned after bindSourcePath names a
+			// path neither the source mapping nor this recipient's ingress
+			// index knows, so it was never advertised here. The placeholder
+			// is no outgoing identifier: it must not stage a mover of the
+			// per-prefix owed record or drop a released receipt, and a
+			// local or API path explicitly numbered 0 is not its target.
+			// RFC 7911 Section 5: "If a BGP speaker receives a message to
+			// withdraw a prefix with a Path Identifier not seen before, it
+			// SHOULD silently ignore it."
+			if key.addPath {
+				if key.path.received == fwdPathIDUnassigned {
+					return false, nil
+				}
+			}
 			// RFC 4271 Section 9.2: a withdrawal of a key whose replacement
 			// is being elected may kill the chosen route, so it makes its
 			// source a mover of the record.

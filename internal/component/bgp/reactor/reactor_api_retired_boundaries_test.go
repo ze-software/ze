@@ -55,9 +55,60 @@ func TestAnnounceRetiredQueueRefusalExplainsRecovery(t *testing.T) {
 			var failure *opererr.Error
 			require.ErrorAs(t, err, &failure)
 			require.NotEmpty(t, failure.Problem())
-			require.Contains(t, failure.Why(), "Some routes")
-			require.Equal(t, "show bgp peer", failure.Fix())
-			require.Contains(t, failure.Error(), "\nfix: show bgp peer")
+			require.Contains(t, failure.Why(), "took only the first of the routes that were not sent")
+			require.Equal(t, "show bgp", failure.Fix())
+			require.Contains(t, failure.Error(), "\nfix: show bgp")
+		})
+	}
+}
+
+// TestAnnounceRetiredQueueRefusalCountsWhatWasTaken checks the two other
+// answers of the failed fallback through the public API.
+//
+// VALIDATES: a queue with no room takes none of the three unsent routes and the
+// operator is told it took none; a queue with room for two takes the first two
+// of the three and the operator is told that count and the total. Each case
+// checks the queue's real length, so the message is judged against what was
+// queued.
+// PREVENTS: the refusal telling the operator the queue took "only the first"
+// route when it took none, or when it took several, so the operator cannot
+// tell how much of the announcement to repeat.
+func TestAnnounceRetiredQueueRefusalCountsWhatWasTaken(t *testing.T) {
+	cases := []struct {
+		name     string
+		queueMax int
+		why      string
+	}{
+		{name: "took-none", queueMax: 0, why: "took none of the routes that were not sent"},
+		{name: "took-two", queueMax: 2, why: "took only the first 2 of the 3 routes that were not sent"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			peer, conn := newGroupUpdatesPeer(t, "10.0.0.2", "absent")
+			session := peer.currentSession()
+			t.Cleanup(session.timers.StopAll)
+			t.Cleanup(session.closeConn)
+			peer.opQueueMax = tc.queueMax
+			adapter := groupUpdatesReactor([]*Peer{peer}, false)
+			require.False(t, peer.shouldQueue())
+			batch := gateRailBatch()
+			require.Len(t, batch.NLRIs, 3, "guard: the message counts three unsent routes")
+			sealing := &sealDuringBuildNLRI{NLRI: batch.NLRIs[0], session: session}
+			batch.NLRIs[0] = sealing
+			err := adapter.AnnounceNLRIBatch(t.Context(), selector.All(), batch, plugin.OperatorSender())
+			require.True(t, sealing.sealed)
+			require.ErrorIs(t, err, ErrOpQueueFull)
+			require.Empty(t, conn.written(), "guard: no route reached the wire, so all three are unsent")
+			peer.mu.RLock()
+			queued := len(peer.opQueue)
+			peer.mu.RUnlock()
+			require.Equal(t, tc.queueMax, queued)
+			var failure *opererr.Error
+			require.ErrorAs(t, err, &failure)
+			require.Contains(t, failure.Why(), tc.why)
+			require.NotContains(t, failure.Why(), "took only the first of the routes",
+				"the one-route wording must not answer when the queue took none or several")
+			require.Equal(t, "show bgp", failure.Fix())
 		})
 	}
 }

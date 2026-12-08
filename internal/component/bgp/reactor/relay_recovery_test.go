@@ -469,7 +469,7 @@ func TestRecoveryParserRetainsNativeAddPathAndPrunesSent(t *testing.T) {
 		require.NoError(t, command.Process.DrainEventsApplied(ctx))
 		output, err := command.Process.Conn().SendExecuteCommand(ctx, &rpc.ExecuteCommandInput{
 			Serial: "parser-recovery-sent", Command: "show bgp rib", Peer: "*",
-			Pipe: []rpc.PipeOperation{{Name: "sent"}, {Name: "peer", Args: []string{destination.peer.Settings().Address.String()}}},
+			Pipe: []rpc.PipeOperation{{Name: "sent"}, {Name: "limit", Args: []string{"peer", destination.peer.Settings().Address.String()}}},
 		})
 		require.NoError(t, err)
 		require.NotNil(t, output)

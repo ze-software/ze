@@ -11,11 +11,11 @@
 # Graceful Restart at all.
 # VALIDATES: the source advertises a Restart Time of 120 seconds and sends
 # 10.0.0.0/8 under Path Identifiers 11 and 12; ze re-advertises both to the
-# receiver under its own identifiers 0 and 1. The source then sends a Cease
+# receiver under its own identifiers 1 and 2. The source then sends a Cease
 # NOTIFICATION. bgp-gr's retention verdict for that DOWN names no family, it
 # crosses to the forked reflector as the bgp-gr/retention event, and bgp-rr
 # hands the departure to the engine at once: the receiver is sent the
-# withdrawal of ze's identifiers 0 and 1 long before the Restart Time could
+# withdrawal of ze's identifiers 1 and 2 long before the Restart Time could
 # expire (the peers time out at 60 seconds).
 # PREVENTS: a forked reflector keeping a NOTIFICATION source's routes for the
 # whole Restart Time, by reading an earlier verdict or by defaulting to
@@ -52,16 +52,16 @@ option=timeout:value=60s
 option=asn:value=65000
 option=linger:value=true
 option=established-file:path=receiver-up
-# ze's own identifiers come from one counter in a fresh daemon: 0 and 1 for
+# ze's own identifiers come from one counter in a fresh daemon: 1 and 2 for
 # the two paths of 10.0.0.0/8.
-expect=bgp:conn=1:seq=1:announced=00000000080A00000001080A
+expect=bgp:conn=1:seq=1:announced=00000001080A00000002080A
 # ORIGIN IGP, empty AS_PATH, NEXT_HOP 192.0.2.2, LOCAL_PREF 100,
 # NLRI 198.51.100.0/24: the signal bgp-rr reflects to the source.
 action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C00002024005040000006418C63364
 # The departure withdraws ze's identifiers [00000000][8][10] and
 # [00000001][8][10], never the source's 11 and 12.
-expect=bgp:conn=1:seq=3:withdrawn=00000000080A
 expect=bgp:conn=1:seq=3:withdrawn=00000001080A
+expect=bgp:conn=1:seq=3:withdrawn=00000002080A
 EOF_RECEIVER
 
 stdin=ze-bgp:terminator=EOF_CONF

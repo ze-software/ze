@@ -669,8 +669,9 @@ func relayIngressPathID(t *testing.T, src *Peer, received uint32) uint32 {
 		origin.connectionID = session.connectionID
 	}
 	memo := fwdPathIDMemo{origin: origin}
-	id, err := memo.framed(family.IPv4Unicast, received, relayStoredNLRIWire, false)
+	id, known, err := memo.framed(family.IPv4Unicast, received, relayStoredNLRIWire, false)
 	require.NoError(t, err)
+	require.True(t, known, "an announcement always answers with an identifier")
 	return id
 }
 

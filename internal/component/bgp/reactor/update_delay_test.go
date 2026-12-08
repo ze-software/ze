@@ -563,7 +563,7 @@ func TestUpdateDelayQueueOverrunIsReportedNotSwallowed(t *testing.T) {
 
 	require.ErrorIs(t, p.QueueAnnounce(testRoute("10.0.1.0/24"), bgptypes.NextHopExplicit, bgptypes.ReplayNone), ErrOpQueueFull,
 		"an announce past the cap must be REFUSED, not dropped in silence")
-	require.ErrorIs(t, p.QueueWithdraw(testRoute("10.0.2.0/24").NLRI(), &queuedWithdrawal{}), ErrOpQueueFull,
+	require.ErrorIs(t, queueOneWithdrawal(p, testRoute("10.0.2.0/24").NLRI()), ErrOpQueueFull,
 		"a withdrawal past the cap must be refused too: the peer keeps forwarding to a prefix this speaker took back")
 
 	p.mu.RLock()

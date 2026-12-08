@@ -78,17 +78,18 @@ func recipientIdentityEvict(t *testing.T, f *ownershipRailFixture, source *Peer,
 }
 
 // TestRecipientAddPathIdentitySurvivesCacheEviction reannounces after mapping
-// eviction and forces the allocator back to an advertised zero identifier. Same-
+// eviction and forces the allocator back to the advertised identifier. Same-
 // source and other-source siblings retain distinct identities through withdrawal.
 func TestRecipientAddPathIdentitySurvivesCacheEviction(t *testing.T) {
 	f := recipientIdentityRail(t, nil)
 	first := recipientIdentitySend(t, f, f.source, 7, false, 11)
-	if len(first) != 1 || first[0].withdraw || first[0].path != 0 {
-		t.Fatalf("initial zero-identifier advertisement = %+v", first)
+	// 1 is the first identifier a fresh table issues: fwdPathIDUnassigned is skipped.
+	if len(first) != 1 || first[0].withdraw || first[0].path != 1 {
+		t.Fatalf("initial first-issued advertisement = %+v", first)
 	}
 	recipientIdentityEvict(t, f, f.source, 7)
 	fwdPathIDs.mu.Lock()
-	fwdPathIDs.next = 0
+	fwdPathIDs.next = first[0].path
 	fwdPathIDs.mu.Unlock()
 	recipientIdentitySend(t, f, f.source, 0, false, 12)
 	recipientIdentitySend(t, f, f.other, 0, false, 13)
@@ -144,13 +145,13 @@ func TestRecipientAddPathCollisionPreservesLocalOwner(t *testing.T) {
 	body := ownershipRailBody(family.IPv4Unicast, false, pathsLimitNLRI(7, syncOrderPrefix), 21)
 	f.send(t, "cached", f.source, f.ctxID, body)
 	awaitEntered(t, gate.entered)
-	local := ownershipRailBody(family.IPv4Unicast, false, pathsLimitNLRI(0, syncOrderPrefix), 22)
+	local := ownershipRailBody(family.IPv4Unicast, false, pathsLimitNLRI(1, syncOrderPrefix), 22)
 	if err := f.destination.session.SendUpdate(ownershipWriterUpdate(t, local)); err != nil {
 		t.Fatal(err)
 	}
 	gate.release()
 	events := recipientIdentityDrain(t, f)
-	if len(events) != 2 || events[0].path != 0 || events[1].path == 0 {
+	if len(events) != 2 || events[0].path != 1 || events[1].path == 1 {
 		t.Fatalf("local/colliding forwarded advertisements = %+v", events)
 	}
 	forwardedID := events[1].path
@@ -162,12 +163,12 @@ func TestRecipientAddPathCollisionPreservesLocalOwner(t *testing.T) {
 	if len(events) != 4 || !events[3].withdraw || events[3].path != forwardedID {
 		t.Fatalf("collision withdrawal did not preserve the local path: %+v", events)
 	}
-	localWithdrawal := ownershipRailBody(family.IPv4Unicast, true, pathsLimitNLRI(0, syncOrderPrefix), 0)
+	localWithdrawal := ownershipRailBody(family.IPv4Unicast, true, pathsLimitNLRI(1, syncOrderPrefix), 0)
 	if err := f.destination.session.SendUpdate(ownershipWriterUpdate(t, localWithdrawal)); err != nil {
 		t.Fatal(err)
 	}
 	events = recipientIdentityDrain(t, f)
-	if len(events) != 5 || !events[4].withdraw || events[4].path != 0 {
+	if len(events) != 5 || !events[4].withdraw || events[4].path != 1 {
 		t.Fatalf("explicit local withdrawal lost its identity: %+v", events)
 	}
 	f.destination.adjOut.mu.Lock()
@@ -196,7 +197,7 @@ func TestRecipientAddPathCombinedCollisionReservesStagedIDs(t *testing.T) {
 	body := ownershipRailBody(family.IPv4Unicast, false, nlri, 25)
 	f.send(t, "cached", f.source, f.ctxID, body)
 	awaitEntered(t, gate.entered)
-	local := ownershipRailBody(family.IPv4Unicast, false, pathsLimitNLRI(1, syncOrderPrefix), 26)
+	local := ownershipRailBody(family.IPv4Unicast, false, pathsLimitNLRI(2, syncOrderPrefix), 26)
 	if err := f.destination.session.SendUpdate(ownershipWriterUpdate(t, local)); err != nil {
 		t.Fatal(err)
 	}
@@ -207,10 +208,10 @@ func TestRecipientAddPathCombinedCollisionReservesStagedIDs(t *testing.T) {
 	fwdPathIDs.mu.Unlock()
 	gate.release()
 	events := recipientIdentityDrain(t, f)
-	if len(events) != 3 || events[0].withdraw || events[0].path != 1 || events[1].withdraw || events[2].withdraw {
+	if len(events) != 3 || events[0].withdraw || events[0].path != 2 || events[1].withdraw || events[2].withdraw {
 		t.Fatalf("local and two forwarded advertisements = %+v", events)
 	}
-	if events[1].path != 0 || events[2].path == events[1].path || events[2].path == events[0].path {
+	if events[1].path != 1 || events[2].path == events[1].path || events[2].path == events[0].path {
 		t.Fatalf("combined forward reused a staged or locally owned identifier: %+v", events)
 	}
 	firstID, secondID := events[1].path, events[2].path
@@ -222,12 +223,12 @@ func TestRecipientAddPathCombinedCollisionReservesStagedIDs(t *testing.T) {
 	if len(events) != 5 || !events[4].withdraw || events[4].path != secondID {
 		t.Fatalf("second ingress path lost its withdrawal identity: %+v", events)
 	}
-	localWithdrawal := ownershipRailBody(family.IPv4Unicast, true, pathsLimitNLRI(1, syncOrderPrefix), 0)
+	localWithdrawal := ownershipRailBody(family.IPv4Unicast, true, pathsLimitNLRI(2, syncOrderPrefix), 0)
 	if err := f.destination.session.SendUpdate(ownershipWriterUpdate(t, localWithdrawal)); err != nil {
 		t.Fatal(err)
 	}
 	events = recipientIdentityDrain(t, f)
-	if len(events) != 6 || !events[5].withdraw || events[5].path != 1 {
+	if len(events) != 6 || !events[5].withdraw || events[5].path != 2 {
 		t.Fatalf("forwarded withdrawals removed the local owner: %+v", events)
 	}
 	f.destination.adjOut.mu.Lock()
@@ -334,22 +335,22 @@ func TestRecipientAddPathCollisionReservationReleasedOnRefusal(t *testing.T) {
 	body := ownershipRailBody(family.IPv4Unicast, false, pathsLimitNLRI(7, syncOrderPrefix), 51)
 	f.send(t, "cached", f.source, f.ctxID, body)
 	awaitEntered(t, gate.entered)
-	local := ownershipRailBody(family.IPv4Unicast, false, pathsLimitNLRI(0, syncOrderPrefix), 52)
+	local := ownershipRailBody(family.IPv4Unicast, false, pathsLimitNLRI(1, syncOrderPrefix), 52)
 	if err := s.SendUpdate(ownershipWriterUpdate(t, local)); err != nil {
 		t.Fatal(err)
 	}
 	gate.release()
 	events := recipientIdentityDrain(t, f)
-	if len(events) != 1 || events[0].path != 0 {
+	if len(events) != 1 || events[0].path != 1 {
 		t.Fatalf("PATHS-LIMIT did not preserve only the local path: %+v", events)
 	}
 	fwdPathIDs.mu.RLock()
-	identifiers, references := len(fwdPathIDs.used), fwdPathIDs.used[0]
+	identifiers, references := len(fwdPathIDs.used), fwdPathIDs.used[1]
 	fwdPathIDs.mu.RUnlock()
 	if identifiers != 1 || references != 2 {
-		t.Fatalf("refused collision reservations = %d identifiers, %d zero references; want one identifier held by source mapping and local slot", identifiers, references)
+		t.Fatalf("refused collision reservations = %d identifiers, %d references to the shared identifier; want one identifier held by source mapping and local slot", identifiers, references)
 	}
-	localWithdrawal := ownershipRailBody(family.IPv4Unicast, true, pathsLimitNLRI(0, syncOrderPrefix), 0)
+	localWithdrawal := ownershipRailBody(family.IPv4Unicast, true, pathsLimitNLRI(1, syncOrderPrefix), 0)
 	if err := s.SendUpdate(ownershipWriterUpdate(t, localWithdrawal)); err != nil {
 		t.Fatal(err)
 	}

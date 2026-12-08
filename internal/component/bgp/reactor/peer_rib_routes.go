@@ -49,28 +49,66 @@ import (
 // the UPDATE was announcing. Both rails now take that bound as an explicit region
 // argument to announceAttrs.emit (ai/rules/evidence.md).
 func buildRIBRouteUpdate(attrBuf []byte, route *rib.Route, nextHop netip.Addr, localAS uint32, isIBGP, asn4, addPath bool) *message.Update {
-	return buildRIBRouteUpdateWithRedirect(attrBuf, route, nextHop, localAS, isIBGP, asn4, addPath, false)
+	// The NLRI is parked at the tail of the one buffer, so it is what bounds the
+	// attribute region: reserve it FIRST and let no attribute write reach it. A
+	// NLRI longer than the whole buffer leaves the region empty and the NLRI
+	// buffer short, which the build refuses at its "nlri" stage.
+	nlriOff := max(len(attrBuf)-nlri.LenWithContext(route.NLRI(), addPath), 0)
+	update, err := buildQueuedRoutesUpdate(attrBuf[:nlriOff], attrBuf[nlriOff:], route, nil, nextHop, localAS, isIBGP, asn4, addPath, false)
+	// refuse-by-default: guards sendUpdateOwnedWithSplit -- a nil build is its errBuildRejected, and the refusal is logged here
+	if err != nil {
+		logRIBRouteRefusal(err, route.NLRI(), 1, nextHop, len(attrBuf), len(attrBuf))
+		return nil
+	}
+	return update
 }
 
-func buildRIBRouteUpdateWithRedirect(attrBuf []byte, route *rib.Route, nextHop netip.Addr, localAS uint32, isIBGP, asn4, addPath, flowSpecRedirectNextHop bool) *message.Update {
+// The three refusals of buildQueuedRoutesUpdate. The builder answers them
+// rather than logging, so a caller that tries a larger build first
+// (buildQueuedAnnounceLocked) logs and counts only the build it keeps, once
+// (logRIBRouteRefusal).
+var (
+	errRIBRouteNextHopUnencodable = errors.New("queued route: next-hop is absent or unusable")
+	errRIBRouteNLRITooLarge       = errors.New("queued route: NLRI does not fit the build buffer")
+	errRIBRouteAttributesTooLarge = errors.New("queued route: attributes do not fit the build buffer")
+)
+
+// buildQueuedRoutesUpdate is buildRIBRouteUpdate for a run of queued
+// announcements, in the direct write's two-buffer shape
+// (buildBatchAnnounceOutcome): route's NLRI followed by the NLRI of every entry
+// of more that is not retired, in queue order, written into nlriBuf, and the
+// attributes into attrBuf. more MUST hold only announcements the same command
+// queued with route (peerOp.Batch), so they share its attributes, family and
+// next hop; a nil more builds route alone.
+//
+// It logs nothing. A refusal is one of the three errRIBRoute* values, and the
+// caller logs the one it acts on (logRIBRouteRefusal): errRIBRouteNLRITooLarge
+// when the NLRIs do not fit nlriBuf, errRIBRouteAttributesTooLarge when the
+// attributes, with an MP_REACH_NLRI carrying the NLRIs, do not fit attrBuf.
+func buildQueuedRoutesUpdate(attrBuf, nlriBuf []byte, route *rib.Route, more []peerOp, nextHop netip.Addr, localAS uint32, isIBGP, asn4, addPath, flowSpecRedirectNextHop bool) (*message.Update, error) {
 	// The destination encoding context for AS_PATH (RFC 6793 ASN width). Shared
 	// rather than built per route: it is a pure function of asn4 and is immutable.
 	dstCtx := announceDstCtx(asn4)
 
-	// The NLRI is parked at the tail, so it is what bounds the attribute region:
-	// reserve it FIRST and let no attribute write reach it.
 	routeNLRI := route.NLRI()
 	fam := routeNLRI.Family()
 	// RFC 2545 Section 3; RFC 8950 Section 3; RFC 9830 Section 2.1.
 	if err := message.ValidateFamilyNextHop(fam, nextHop, netip.Addr{}); err != nil {
-		logRIBRouteNextHopUnencodable(routeNLRI, nextHop)
-		return nil
+		return nil, errRIBRouteNextHopUnencodable
 	}
-	nlriLen := nlri.LenWithContext(routeNLRI, addPath)
-	nlriOff := len(attrBuf) - nlriLen
-	if nlriLen < 0 || nlriOff < 0 {
-		logRIBRouteTooLarge(routeNLRI, len(attrBuf), "nlri")
-		return nil
+	routeNLRILen := nlri.LenWithContext(routeNLRI, addPath)
+	nlriLen := routeNLRILen
+	for i := range more {
+		if more[i].Retired {
+			continue
+		}
+		nlriLen += nlri.LenWithContext(more[i].Route.NLRI(), addPath)
+	}
+	if nlriLen < 0 {
+		return nil, errRIBRouteNLRITooLarge
+	}
+	if nlriLen > len(nlriBuf) {
+		return nil, errRIBRouteNLRITooLarge
 	}
 
 	plan := getAnnouncePlan()
@@ -115,11 +153,21 @@ func buildRIBRouteUpdateWithRedirect(attrBuf []byte, route *rib.Route, nextHop n
 	// the batch rail (which copies the caller's block verbatim) would not match.
 	plan.add(asPath, dstCtx)
 
-	// The NLRI goes into the tail region first: the IPv4 rail returns it as the
-	// UPDATE's own NLRI field, and every other family carries it inside MP_REACH.
-	// RFC 7911: WriteNLRI uses ADD-PATH encoding when negotiated.
-	nlri.WriteNLRI(routeNLRI, attrBuf, nlriOff, addPath)
-	nlriData := attrBuf[nlriOff : nlriOff+nlriLen]
+	// The NLRIs go into nlriBuf first: the IPv4 rail returns them as the
+	// UPDATE's own NLRI field, and every other family carries them inside
+	// MP_REACH. RFC 7911: WriteNLRI uses ADD-PATH encoding when negotiated, a
+	// Path Identifier before each NLRI.
+	nlri.WriteNLRI(routeNLRI, nlriBuf, 0, addPath)
+	moreOff := routeNLRILen
+	for i := range more {
+		if more[i].Retired {
+			continue
+		}
+		moreNLRI := more[i].Route.NLRI()
+		nlri.WriteNLRI(moreNLRI, nlriBuf, moreOff, addPath)
+		moreOff += nlri.LenWithContext(moreNLRI, addPath)
+	}
+	nlriData := nlriBuf[:nlriLen]
 
 	// An explicit next hop is not validated upstream of this rail; self is
 	// resolved from the draining session instead of from the stored route.
@@ -133,8 +181,7 @@ func buildRIBRouteUpdateWithRedirect(attrBuf []byte, route *rib.Route, nextHop n
 	if inlineIPv4Unicast(fam, nextHop) {
 		// RFC 8950 Section 3: IPv6 next hops require MP_REACH even for IPv4 unicast.
 		if !nextHop.IsValid() {
-			logRIBRouteNextHopUnencodable(routeNLRI, nextHop)
-			return nil
+			return nil, errRIBRouteNextHopUnencodable
 		}
 		plan.add(plan.nextHopFor(nextHop), nil)
 		nlriBytes = nlriData
@@ -160,8 +207,7 @@ func buildRIBRouteUpdateWithRedirect(attrBuf []byte, route *rib.Route, nextHop n
 		mpReach := attribute.NewMPReachNLRI(attribute.AFI(fam.AFI), attribute.SAFI(fam.SAFI),
 			nextHops, nlriData)
 		if err := mpReach.ValidateNextHops(); err != nil {
-			logRIBRouteNextHopUnencodable(routeNLRI, nextHop)
-			return nil
+			return nil, errRIBRouteNextHopUnencodable
 		}
 		plan.add(mpReach, nil)
 	}
@@ -226,12 +272,12 @@ func buildRIBRouteUpdateWithRedirect(attrBuf []byte, route *rib.Route, nextHop n
 		plan.add(plan.as4PathFor(asPath.Segments), nil)
 	}
 
-	// One bound for every contribution: the region ENDS where the NLRI begins.
-	// Passing attrBuf here instead of attrBuf[:nlriOff] would stop the out-of-slot
-	// write and still let the attributes overwrite the prefix being announced
-	// (ai/rules/evidence.md). attrBuf is backing[off:off+4096] out of a
-	// 128-slot slab (session.go), so its CAP runs into the next peer's buffer.
-	n, ok := plan.emit(nil, attrBuf[:nlriOff])
+	// One bound for every contribution: len(attrBuf), never its cap. attrBuf is
+	// backing[off:off+4096] out of a 128-slot slab (session.go), so its CAP runs
+	// into the next peer's buffer, and buildRIBRouteUpdate hands in the region
+	// below its NLRI so the attributes cannot overwrite the prefix being
+	// announced (ai/rules/evidence.md).
+	n, ok := plan.emit(nil, attrBuf)
 	if !ok {
 		// Not every refusal is oversize. announceAttrs.add refuses an attribute with
 		// no wire form on its own, for a contribution this function did not pre-check
@@ -239,16 +285,34 @@ func buildRIBRouteUpdateWithRedirect(attrBuf []byte, route *rib.Route, nextHop n
 		// the oversize line would tell the operator to reduce a route whose size was
 		// never the problem (ai/rules/cli.md).
 		if errors.Is(plan.refusalCause(), attribute.ErrUnencodableNextHop) {
-			logRIBRouteNextHopUnencodable(routeNLRI, nextHop)
-			return nil
+			return nil, errRIBRouteNextHopUnencodable
 		}
-		logRIBRouteTooLarge(routeNLRI, len(attrBuf), "attributes")
-		return nil
+		return nil, errRIBRouteAttributesTooLarge
 	}
 
 	return &message.Update{
 		PathAttributes: attrBuf[:n],
 		NLRI:           nlriBytes,
+	}, nil
+}
+
+// logRIBRouteRefusal logs and counts the refusal buildQueuedRoutesUpdate
+// answered, for the build a caller keeps. n is the first route of that build
+// and routes how many it held: a refused run is one line and one count, whatever
+// its length. attrOctets and nlriOctets are the sizes of the two buffers that
+// build had, named by the oversize line.
+func logRIBRouteRefusal(err error, n nlri.NLRI, routes int, nextHop netip.Addr, attrOctets, nlriOctets int) {
+	switch {
+	case errors.Is(err, errRIBRouteNextHopUnencodable):
+		logRIBRouteNextHopUnencodable(n, routes, nextHop)
+	case errors.Is(err, errRIBRouteNLRITooLarge):
+		logRIBRouteTooLarge(n, routes, nlriOctets, announceStageNLRI)
+	case errors.Is(err, errRIBRouteAttributesTooLarge):
+		logRIBRouteTooLarge(n, routes, attrOctets, announceStageAttributes)
+	default:
+		// buildQueuedRoutesUpdate answers no other error: only a Ze defect
+		// reaches this arm.
+		panic("BUG: logRIBRouteRefusal: unknown refusal: " + err.Error())
 	}
 }
 
@@ -260,10 +324,10 @@ func buildRIBRouteUpdateWithRedirect(attrBuf []byte, route *rib.Route, nextHop n
 // route's size would help, and the next hop is what must change (ai/rules/cli.md).
 // Reusing the oversize line was the state before this function existed, and it told
 // the operator to reduce attributes on a route whose attributes were fine.
-func logRIBRouteNextHopUnencodable(n nlri.NLRI, nextHop netip.Addr) {
+func logRIBRouteNextHopUnencodable(n nlri.NLRI, routes int, nextHop netip.Addr) {
 	routesLogger().Warn("queued route rejected: next-hop is absent or unusable",
 		"code", codeDoctorBGPRouteNotSent,
-		"family", n.Family(), "nlri", n.String(), "next-hop", nextHop,
+		"family", n.Family(), "nlri", n.String(), "nlri-count", routes, "next-hop", nextHop,
 		"action", "route not sent to this peer; set a usable next-hop for this route")
 }
 
@@ -271,13 +335,13 @@ func logRIBRouteNextHopUnencodable(n nlri.NLRI, nextHop netip.Addr) {
 // caller drops the route rather than sending a truncated or out-of-slot UPDATE, so
 // without this line the route would simply never arrive
 // (ai/rules/evidence.md, ai/rules/cli.md).
-func logRIBRouteTooLarge(n nlri.NLRI, bufLen int, stage string) {
+func logRIBRouteTooLarge(n nlri.NLRI, routes, bufLen int, stage string) {
 	// Counted as well as logged, for the reason announce_metrics.go gives: the
 	// route silently not arriving is the whole symptom.
 	recordAnnounceDroppedOversize(announceRailQueued, stage)
 	routesLogger().Warn("queued route rejected: does not fit the build buffer",
 		"code", codeDoctorBGPRouteNotSent,
-		"family", n.Family(), "nlri", n.String(),
+		"family", n.Family(), "nlri", n.String(), "nlri-count", routes,
 		"buffer-bytes", bufLen, "stage", stage,
 		"action", "route not sent to this peer; reduce the route's attributes")
 }

@@ -52,6 +52,20 @@ import (
 // frees it when it has relayed that pair's withdraw.
 var fwdPathIDs = newFwdPathIDTable()
 
+// fwdPathIDUnassigned is the outgoing Path Identifier ze never issues
+// (mintLocked skips it). Both rewriters write it for a withdrawal whose ingress
+// path has no source mapping, so that withdrawal can never equal an
+// announcement's identifier in the same UPDATE. The splitters' RFC 4271
+// Section 4.3 dedup compares outgoing identifiers and prepareFwdProvenance
+// mirrors it on received ones: the two agree only while an unknown withdrawal
+// stays distinct from every live outgoing identifier. The final writer
+// resolves such a withdrawal through the recipient's ingress index or drops it
+// (adjOutWrite.allow). RFC 7911 Section 3 makes 0 a legal value and Section 2
+// leaves assignment local, so ze reserves it for its own outgoing namespace
+// only. A RECEIVED identifier 0 stays a value (fwdPathIDTable.bySource), and a
+// local or API route may still carry an explicit outgoing 0.
+const fwdPathIDUnassigned uint32 = 0
+
 // fwdPathNLRIMax keeps ordinary IP path keys inline. Larger native NLRIs use
 // overflow rather than truncating FlowSpec's octet-length framing to a prefix.
 const fwdPathNLRIMax = 1 + 32
@@ -172,13 +186,14 @@ func (t *fwdPathIDTable) generatePath(origin fwdPathOrigin, key *fwdPathKey) uin
 	return id
 }
 
-// lookupPath never allocates an identifier for a withdrawal. Unknown paths
-// retain zero on the temporary wire; final ownership admission rejects them.
-func (t *fwdPathIDTable) lookupPath(src fwdPathSource, key *fwdPathKey) uint32 {
+// lookupPath never allocates an identifier for a withdrawal. ok is false when
+// the path has no source mapping: the rewriter then writes fwdPathIDUnassigned,
+// and final ownership admission resolves it against the recipient or drops it.
+func (t *fwdPathIDTable) lookupPath(src fwdPathSource, key *fwdPathKey) (uint32, bool) {
 	t.mu.RLock()
-	mapping := t.byPath[src][*key]
+	mapping, ok := t.byPath[src][*key]
 	t.mu.RUnlock()
-	return mapping.id
+	return mapping.id, ok
 }
 
 // reserve assigns an identifier for a recipient collision. The writer MUST
@@ -272,16 +287,22 @@ func (t *fwdPathIDTable) releasePath(origin fwdPathOrigin, key *fwdPathKey, peer
 	}
 }
 
-// mintLocked returns an identifier no live path holds.
+// mintLocked returns an identifier no live path holds, and never
+// fwdPathIDUnassigned.
 //
-// The counter starts at 0 and 0 is issued like any other value (RFC 7911
-// Section 3 makes it legal). The skip loop ends because it advances through a
-// space of 2^32 values that only 2^32 concurrently advertised paths could fill,
-// and holding that many entries would need tens of gigabytes of table.
+// The counter starts at 0 and wraps through it, so the reserved value is
+// skipped on a fresh table and after every wrap: an unknown withdrawal's
+// placeholder then never equals a live outgoing identifier. The skip loop ends
+// because it advances through a space of 2^32-1 issuable values that only as
+// many concurrently advertised paths could fill, and holding that many entries
+// would need tens of gigabytes of table.
 func (t *fwdPathIDTable) mintLocked() uint32 {
 	for {
 		id := t.next
 		t.next++
+		if id == fwdPathIDUnassigned {
+			continue
+		}
 		if _, live := t.used[id]; !live {
 			return id
 		}
@@ -326,33 +347,39 @@ type fwdPathIDMemo struct {
 	keyScratch [nlrisplit.PrefixKeyScratchSize]byte
 }
 
-// unframed returns ze's identifier without creating state for withdrawals.
-func (m *fwdPathIDMemo) unframed(received uint32, withdraw bool) uint32 {
+// unframed returns ze's identifier without creating state for withdrawals. ok
+// is false for a withdrawal from a source that has no mapping yet; an
+// announcement always answers. Every path from a source that framed none
+// arrives under received identifier 0.
+func (m *fwdPathIDMemo) unframed(withdraw bool) (uint32, bool) {
+	const received = 0
 	if m.have && m.received == received {
-		return m.generated
+		return m.generated, true
 	}
 	if withdraw {
 		fwdPathIDs.mu.RLock()
-		mapping := fwdPathIDs.bySource[m.origin.source][received]
+		mapping, ok := fwdPathIDs.bySource[m.origin.source][received]
 		fwdPathIDs.mu.RUnlock()
-		return mapping.id
+		return mapping.id, ok
 	}
 	id := fwdPathIDs.generate(m.origin, received)
 	m.have, m.received, m.generated = true, received, id
-	return id
+	return id, true
 }
 
 // framed returns ze's identifier for a path whose source framed one. raw is the
-// NLRI the source sent, native framing included.
-func (m *fwdPathIDMemo) framed(fam family.Family, received uint32, raw []byte, withdraw bool) (uint32, error) {
+// NLRI the source sent, native framing included. ok is false for a withdrawal
+// whose path has no source mapping (lookupPath); an announcement always answers.
+func (m *fwdPathIDMemo) framed(fam family.Family, received uint32, raw []byte, withdraw bool) (uint32, bool, error) {
 	var key fwdPathKey
 	if err := fwdPathKeyFor(&key, fam, received, raw, withdraw, m.keyScratch[:]); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if withdraw {
-		return fwdPathIDs.lookupPath(m.origin.source, &key), nil
+		id, ok := fwdPathIDs.lookupPath(m.origin.source, &key)
+		return id, ok, nil
 	}
-	return fwdPathIDs.generatePath(m.origin, &key), nil
+	return fwdPathIDs.generatePath(m.origin, &key), true, nil
 }
 
 // fwdRegenerateRawPathIDs rewrites every Path Identifier a same-context payload
@@ -452,6 +479,14 @@ func fwdRegenerateRawPathIDs(peerWire *wireu.WireUpdate, ctx *bgpctx.EncodingCon
 		}
 	}()
 
+	// Every announcement is patched before any withdrawal. A withdrawal only
+	// looks its identifier up, so one patched first misses a path the same
+	// UPDATE announces for the first time and leaves under another identifier
+	// than its announcement. The splitter's RFC 4271 Section 4.3 dedup compares
+	// these patched identifiers, and prepareFwdProvenance mirrors that dedup on
+	// the received ones, so the two agree only when equal received identifiers
+	// leave under equal patched ones. A withdrawal with no mapping leaves under
+	// fwdPathIDUnassigned, which no announcement can hold.
 	memo := fwdPathIDMemo{origin: origin}
 	if needV4 {
 		section, sectionErr := copied.NLRI()
@@ -461,13 +496,6 @@ func fwdRegenerateRawPathIDs(peerWire *wireu.WireUpdate, ctx *bgpctx.EncodingCon
 		if err := fwdPatchPathIDs(section, family.IPv4Unicast, &memo, false); err != nil {
 			return nil, BufHandle{}, fmt.Errorf("nlri: %w", err)
 		}
-		section, sectionErr = copied.Withdrawn()
-		if sectionErr != nil {
-			return nil, BufHandle{}, sectionErr
-		}
-		if err := fwdPatchPathIDs(section, family.IPv4Unicast, &memo, true); err != nil {
-			return nil, BufHandle{}, fmt.Errorf("withdrawn routes: %w", err)
-		}
 	}
 	if needReach {
 		section, sectionErr := copied.MPReach()
@@ -476,6 +504,15 @@ func fwdRegenerateRawPathIDs(peerWire *wireu.WireUpdate, ctx *bgpctx.EncodingCon
 		}
 		if err := fwdPatchPathIDs(section.NLRIBytes(), section.Family(), &memo, false); err != nil {
 			return nil, BufHandle{}, fmt.Errorf("mp_reach nlri: %w", err)
+		}
+	}
+	if needV4 {
+		section, sectionErr := copied.Withdrawn()
+		if sectionErr != nil {
+			return nil, BufHandle{}, sectionErr
+		}
+		if err := fwdPatchPathIDs(section, family.IPv4Unicast, &memo, true); err != nil {
+			return nil, BufHandle{}, fmt.Errorf("withdrawn routes: %w", err)
 		}
 	}
 	if needUnreach {
@@ -494,7 +531,8 @@ func fwdRegenerateRawPathIDs(peerWire *wireu.WireUpdate, ctx *bgpctx.EncodingCon
 
 // fwdPatchPathIDs replaces the Path Identifier of every native NLRI in data.
 // The registered family splitter owns framing; only the leading four octets
-// belong to ADD-PATH. The walk is bounded by the UPDATE section's length.
+// belong to ADD-PATH. The walk is bounded by the UPDATE section's length. A
+// withdrawal of a path with no source mapping leaves as fwdPathIDUnassigned.
 func fwdPatchPathIDs(data []byte, fam family.Family, memo *fwdPathIDMemo, withdraw bool) error {
 	split := nlrisplit.Get(fam)
 	if withdraw {
@@ -510,10 +548,15 @@ func fwdPatchPathIDs(data []byte, fam family.Family, memo *fwdPathIDMemo, withdr
 		}
 		received := binary.BigEndian.Uint32(raw[:4])
 		var id uint32
-		id, keyErr = memo.framed(fam, received, raw[4:], withdraw)
-		if keyErr == nil {
-			binary.BigEndian.PutUint32(raw[:4], id)
+		var known bool
+		id, known, keyErr = memo.framed(fam, received, raw[4:], withdraw)
+		if keyErr != nil {
+			return true
 		}
+		if !known {
+			id = fwdPathIDUnassigned
+		}
+		binary.BigEndian.PutUint32(raw[:4], id)
 		return true
 	})
 	if err != nil {

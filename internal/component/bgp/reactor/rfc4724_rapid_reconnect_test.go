@@ -110,7 +110,6 @@ func TestPredecessorSyncWritesNothingOnSuccessor(t *testing.T) {
 	firstHold.release()
 	clk.awaitBarrier(t)
 
-	secondHold := holdStaticPhase(t, n.peer)
 	backoffCease(t, firstConn)
 
 	// A join whose barrier wait does not see the session end leaves the run
@@ -124,6 +123,10 @@ func TestPredecessorSyncWritesNothingOnSuccessor(t *testing.T) {
 		fired = true
 		clk.awaitWait(t)
 	}
+	// Hold staticMu only once the first session's runOnce has entered the
+	// reconnect wait (after clearStaticWire released staticMu), so the second
+	// session's sync is held before its static phase.
+	secondHold := holdStaticPhase(t, n.peer)
 	clk.release()
 
 	secondConn := n.accept(t)
