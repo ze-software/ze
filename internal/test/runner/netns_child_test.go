@@ -29,7 +29,7 @@ func registerFixtureHarness(t *testing.T) {
 // then starts with. nil means the child keeps the runner's credential.
 func netnsChildCredential(t *testing.T, netnsMode, rootDaemon bool, argv ...string) *exec.Cmd {
 	t.Helper()
-	proc := exec.Command(argv[0], argv[1:]...) //nolint:gosec // fixed test argv, never started
+	proc := exec.CommandContext(t.Context(), argv[0], argv[1:]...) //nolint:gosec // fixed test argv, never started
 	if netnsChildDropped(netnsTestDropped(netnsMode, rootDaemon), argv[0], argv[1:]) {
 		dropNetnsChild(proc, argv[0], 1000, 1001)
 	}
@@ -107,7 +107,7 @@ func TestARepositoryStepOfADroppedTestKeepsTheRunnerCredential(t *testing.T) {
 // VALIDATES: dropping a child keeps the attributes it already carries.
 // PREVENTS: the credential replacing a process-group or other attribute.
 func TestDroppingAChildKeepsItsOtherAttributes(t *testing.T) {
-	proc := exec.Command("python3") //nolint:gosec // fixed test argv, never started
+	proc := exec.CommandContext(t.Context(), "python3") //nolint:gosec // fixed test argv, never started
 	proc.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	dropNetnsChild(proc, "python3", 1000, 1000)
 	if !proc.SysProcAttr.Setsid {
