@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2026-12-08 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -61,9 +61,10 @@ Ze already meets both by withholding the route (Disposition), and Thomas's
 ruling of 2026-12-07 keeps that withhold (`## Owner decisions (2026-12-07)`).
 Two pieces remain:
 
-1. A functional `.ci` pair runs the registered fixture
+1. Functional `.ci` files run the registered fixture
    `plugin/role-private-otc-boundary` through a real daemon, with `bgp-role`
-   internal and forked.
+   internal and forked, once with a control route whose OTC is Ze's own AS and
+   once with one whose OTC is a public upstream AS.
 2. An interop scenario pair shows FRR, as Ze's external Customer, receiving an
    unmarked route stamped with Ze's AS and never receiving a route carrying a
    Private Use OTC, shows the `private-otc` counter an operator reads to learn
@@ -101,7 +102,7 @@ Two pieces remain:
 - A public OTC, an OTC on an internal session, and an OTC on a session where either AS is Private Use all pass unchanged; a withdraw-only UPDATE is outside the check
 - The four tagged units of RFC9234-5-9 and their discrimination records
 
-**Behavior to change:** none in product code. The change is proof: a `.ci` pair that runs the existing fixture, and an interop scenario pair with its checker.
+**Behavior to change:** none in product code. The change is proof: four `.ci` files (two control variants, each internal and forked) that run the existing fixture, and an interop scenario pair with its checker.
 
 ## Existing Mechanisms
 
@@ -111,8 +112,9 @@ Two pieces remain:
 | OTC preservation | same file, `otcAttrModHandler` | Keeps a present OTC; refuses a suppress operation out loud | Does not apply: unchanged. It is where RFC9234-5-6 is enforced, and the 2026-12-07 ruling forbids any rewrite or strip that would have to pass through it |
 | Egress stamp | same file, the last block of `OTCEgressFilter` | Adds OTC = `dest.LocalAS` when absent, toward a Customer, Peer or RS-Client | Does not apply: unchanged, and it is the positive control of the interop scenario |
 | `remove-private-as` filter | `internal/component/bgp/plugins/filter_remove_private_as` `evaluateRemovePrivateAS` | Operator-attached AS_PATH rewrite for Private Use ASNs; never touches OTC | Does not apply: it is the precedent that Ze changes a private ASN only where an operator attaches a filter, never automatically |
-| Functional fixture | `internal/test/fixture/role_private_otc.go` `rolePrivateOTCBoundary` | Drives the boundary through a daemon; nothing runs it | Extends: gains the `.ci` pair that runs it, unchanged |
+| Functional fixture | `internal/test/fixture/role_private_otc.go` `rolePrivateOTCBoundary` | Drives the boundary through a daemon; nothing runs it | Extends: gains the `.ci` files that run it, unchanged. Each file carries one control route beside the Private Use OTC route, so the fixture's two received updates, one forwarded route update and two Adj-RIB-In routes hold in both control variants of AC-1 |
 | Metric read in interop | `internal/le/interoplab/bgp` operations over `zeCommand("show metrics values")` (`check_extras.go`) | Read Ze's Prometheus series inside a scenario | Extends: the new checker reads `ze_role_route_suppressions_total{reason="private-otc"}` the same way |
+| Forked plugin metrics transport | `internal/component/plugin/cli/cli.go` `withForkedMetrics`; `pkg/plugin/sdk/metrics.go` `NewMetricsPublisher`, `ConnWithMetrics`; `internal/component/plugin/server/dispatch_metrics.go` `opMetricsPublish` | In a forked plugin, `withForkedMetrics` runs the registration's `ConfigureMetrics` (for `bgp-role`, `setMetricsRegistry` in `internal/component/bgp/plugins/role/register.go`) against a `sdk.NewMetricsPublisher`, and `sdk.ConnWithMetrics` carries that publisher to the SDK plugin `RunEngine` builds. The publisher sends its accumulated updates over `ze-plugin-engine:metrics-publish` every `MetricsIntervalDefault` (5 s), and the daemon's `opMetricsPublish` applies them to its own registry. The server side is tested by `TestForkedPluginMetricsMatchInProcess`, `TestForkedPluginMetricsSurviveARestart`, `TestForkedPluginMetricsWaitForTheRegistry` and the `dispatch_metrics_publisher_*_test.go` units, each over a `NewMetricsPublisher` and `ConnWithMetrics` pair, and end to end by `test/plugin/plugin-metrics-forked.ci` with a fixture's counter | Does not apply: unchanged. AC-5 rides on it, and the forked scenario is the first test to read a `bgp-role` counter through it (A-5) |
 | FRR role interop scenarios | `test/interop/scenarios/bgp-role-otc-withdraw-frr`, `bgp-role-rs-client-learned-not-upward-frr`; checkers `checkOTCWithdrawal`, `parseOTCValue` and the operations `opFRRRoute`, `opFRRRouteAbsent`, `opWaitJSONFields` | Prove the OTC stamp and an egress absence against FRR 10.7.1, with a raw injector as the source | Extends: the new scenario reuses the injector, the FRR image, `parseOTCValue` and the absence operation |
 
 ## Design documents
@@ -121,10 +123,10 @@ Two pieces remain:
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `docs/architecture/meta/role.md` | Facts | anchored to `internal/component/bgp/plugins/role/otc.go` | "FRR never changes or removes an OTC Attribute that a route already carries, and has no Private Use test on its value: on egress, when the attribute exists it only decides suppression (local role customer, rs-client or peer withholds the route), and it adds OTC equal to the local AS only when the attribute is absent and the local role is provider, peer or rs-server." | agrees | The design rests on it: a rewrite or a strip has no precedent in FRR, which obeys RFC9234-5-6 without exception, and FRR as the interop receiver never alters the OTC Ze sends, so what it prints is Ze's |
 | `docs/architecture/meta/role.md` | Facts | anchored to `internal/component/bgp/plugins/role/otc.go` | "BIRD never changes or removes an OTC Attribute that a route already carries, and has no Private Use test on its value: its export check only withholds a route carrying OTC from a session whose local role is customer, peer or rs_client, and it sets OTC to `public_as` only when the attribute is absent and the local role is provider, peer or rs_server." | agrees | The design rests on it: BIRD offers no precedent for a rewrite or a strip either |
-| `docs/architecture/meta/role.md` | Design decisions | anchored to `internal/component/bgp/plugins/role/otc.go` | "an OTC Attribute a route already carries is never rewritten or stripped" | agrees | The design is this ruling (the decision of 2026-12-07): it keeps the withhold and changes no product code, so no egress path rewrites, strips or otherwise changes a present OTC; the `.ci` control proves a public OTC arrives byte for byte unchanged, and AC-7 keeps the preserve rule's tagged units green |
+| `docs/architecture/meta/role.md` | Design decisions | anchored to `internal/component/bgp/plugins/role/otc.go` | "an OTC Attribute a route already carries is never rewritten or stripped" | agrees | The design is this ruling (the decision of 2026-12-07): it keeps the withhold and changes no product code, so no egress path rewrites, strips or otherwise changes a present OTC; the `.ci` controls prove a public OTC, Ze's own AS or a public upstream AS, arrives byte for byte unchanged, and AC-7 keeps the preserve rule's tagged units green |
 | `docs/architecture/meta/role.md` | Observability | anchored to `internal/component/bgp/plugins/role/otc.go` | "a private OTC is refused rather than rewritten at public egress" | agrees | The design keeps exactly this, and the interop checker proves the counter the section documents |
-| `standards/rfc/short/rfc9234.md` | Compliance Checklist | `// RFC:` of `internal/component/bgp/plugins/role/otc.go` | "[RFC9234-5-9] [MUST NOT] On egress from the Internet- facing AS, the OTC Attribute MUST NOT contain a value other than the Internet-facing ASN. (S5)" | agrees | The withhold meets it; the `.ci` pair and the interop pair prove it through a daemon and at a foreign receiver |
-| `standards/rfc/short/rfc9234.md` | Compliance Checklist | `// RFC:` of `internal/component/bgp/plugins/role/otc.go` | "[RFC9234-5-6] [MUST] Once the OTC Attribute has been set, it MUST be preserved unchanged (this also applies to an AS Confederation). (S5)" | agrees | The withhold changes no OTC; the `.ci` control carries a public OTC and must arrive byte for byte unchanged |
+| `standards/rfc/short/rfc9234.md` | Compliance Checklist | `// RFC:` of `internal/component/bgp/plugins/role/otc.go` | "[RFC9234-5-9] [MUST NOT] On egress from the Internet- facing AS, the OTC Attribute MUST NOT contain a value other than the Internet-facing ASN. (S5)" | agrees | The withhold meets it, read within the scope of its paragraph on private AS numbers behind an Internet-facing ASN (AC-1 quotes the RFC lines): a Private Use OTC never leaves, while an OTC equal to Ze's AS or set by a public upstream AS leaves unchanged; the `.ci` files and the interop pair prove it through a daemon and at a foreign receiver |
+| `standards/rfc/short/rfc9234.md` | Compliance Checklist | `// RFC:` of `internal/component/bgp/plugins/role/otc.go` | "[RFC9234-5-6] [MUST] Once the OTC Attribute has been set, it MUST be preserved unchanged (this also applies to an AS Confederation). (S5)" | agrees | The withhold changes no OTC; each `.ci` control (OTC 64497, Ze's own AS, and OTC 64496, a public upstream AS) must arrive byte for byte unchanged |
 | `docs/architecture/testing/interop.md` | Design decisions | the `// Design:` page of `internal/le/interoplab/bgp` | "checks only the kernel capabilities it actually requires" | agrees | The scenario pair is pure BGP over the lab network: it declares no kernel capability, so the suite runs it without SRv6, IPsec or any other kernel feature |
 | `docs/architecture/testing/interop.md` | Design decisions | the `// Design:` page of `internal/le/interoplab/bgp` | "End the historical 4.2 api-flow comparison" | agrees | The design adds a scenario pair and a checker beside the others and leaves the historical api-flow comparison and its end condition untouched |
 | `docs/architecture/testing/interop.md` | Design decisions | the `// Design:` page of `internal/le/interoplab/bgp` | "Repair the scoped VPN helper startup race in spec #4" | agrees | The design touches no VPN helper or its fixture; the new checker uses the existing FRR, injector and Ze query operations only |
@@ -146,7 +148,7 @@ Two pieces remain:
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Role filter → forward rail | the filter verdict (false = withheld) of the inserted `bgp-role:otc-egress` member, internal or over `filter-update` when forked | No (proved by the `.ci` pair) |
+| Role filter → forward rail | the filter verdict (false = withheld) of the inserted `bgp-role:otc-egress` member, internal or over `filter-update` when forked | No (proved by the `.ci` files) |
 | Ze → external neighbour | the UPDATE that is not sent; the control UPDATE that is | No (proved by the interop pair) |
 
 ### Changed-Wire Census
@@ -165,7 +167,7 @@ Two pieces remain:
 | A-2 | FRR 10.7.1 prints a received OTC in `show bgp ipv4 unicast <prefix>` | `parseOTCValue` already reads it in `checkOTCWithdrawal` on the same image | The positive control assertion fails loudly if it does not | validated by an existing scenario |
 | A-3 | FRR with no `local-role` adds no OTC of its own, so the value it prints is the one Ze sent | `bgp_otc_filter` and `bgp_otc_egress` both return at once when the peer has no role flag (FRR `f1ebf4328a`); the withdraw scenario relies on the same | Copy that scenario's FRR neighbour block without `local-role` | validated by source |
 | A-4 | Ze treats AS 64497 and 64498 as public: 64496 to 64511 is the RFC 5398 documentation range, outside RFC 6996 Private Use | `otcPrivateASN` tests only 64512 to 65534 and 4200000000 to 4294967294; the tagged units use the same pair | The positive control (stamped route) arrives only on a session the check treats as public-to-public | validated by source |
-| A-5 | With `bgp-role` forked, its suppression counter still reaches the daemon's `show metrics values` | Unverified: the counter is registered through `setMetricsRegistry` in the plugin, and no test reads it from a forked role plugin | The forked scenario asserts it. If it reads nothing, that is a defect in a documented surface, fixed in this work (the scope widens to `internal/component/bgp/plugins/role` and the spec is judged again) | unvalidated |
+| A-5 | With `bgp-role` forked, its suppression counter still reaches the daemon's `show metrics values` | The forked runner's `withForkedMetrics` hands the role registration's `ConfigureMetrics` (`setMetricsRegistry`) a `sdk.NewMetricsPublisher`, and `sdk.ConnWithMetrics` carries that publisher to the SDK plugin; the publisher sends the counter's updates over `ze-plugin-engine:metrics-publish` every 5 s, and the daemon's `opMetricsPublish` applies them (Existing Mechanisms, "Forked plugin metrics transport"). The server-side tests drive that same publisher and connection pair, and `test/plugin/plugin-metrics-forked.ci` carries a fixture's counter end to end; no test reads a `bgp-role` counter through it, and none calls `withForkedMetrics` itself | The forked scenario settles it: the checker reads the counter after the absence window of at least 30 seconds, which spans several 5 s publish intervals. If it reads nothing, that is a defect in a documented surface, fixed in this work (the scope widens to `internal/component/bgp/plugins/role` and the spec is judged again) | transport validated by source and by its tests; unvalidated for a `bgp-role` counter until the forked scenario runs |
 | R-1 | The absence passes vacuously because the session to FRR is down or the injector never delivered the route | An absent prefix reads the same as a dead session | Control prefix present at FRR with OTC = Ze's AS; Ze's RIB holds both injected prefixes; FRR session asserted established after the absence window; the counter reads at least 1; red recorded with the check reverted and the image rebuilt | mitigated |
 | R-2 | FRR echoes a relayed route back to Ze and confuses the readiness barrier | The withdraw scenario needed a prefix-list because it ran on the non-prepending route-server rail | This scenario runs on the plain eBGP rail, where Ze prepends its AS and loop detection drops an echo; keep FRR's outbound limited to its own readiness prefix anyway | mitigated |
 | R-3 | The counter read fails because `show metrics values` answers only with Prometheus enabled | Comment in `test/reload/bgp-role-export-reload.ci` | The scenario's ze.conf enables Prometheus | mitigated |
@@ -175,20 +177,20 @@ Two pieces remain:
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| UPDATE with a Private Use OTC received by the daemon and forwarded toward an external Customer between two public ASNs | → | `privateOTCLeavesPublicAS` in `OTCEgressFilter`, `bgp-role` internal | `test/plugin/role-otc-private-boundary.ci` |
-| Same, `bgp-role` forked | → | same, through `filter-update` | `test/plugin/role-otc-private-boundary-forked.ci` |
+| UPDATE with a Private Use OTC received by the daemon and forwarded toward an external Customer between two public ASNs | → | `privateOTCLeavesPublicAS` in `OTCEgressFilter`, `bgp-role` internal | `test/plugin/role-otc-private-boundary.ci`, `test/plugin/role-otc-private-boundary-upstream.ci` |
+| Same, `bgp-role` forked | → | same, through `filter-update` | `test/plugin/role-otc-private-boundary-forked.ci`, `test/plugin/role-otc-private-boundary-upstream-forked.ci` |
 | Same, received by FRR as Ze's Customer | → | same, on the wire to another implementation | interop scenarios `bgp-role-otc-private-boundary-frr` and `bgp-role-otc-private-boundary-frr-forked` |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | `test/plugin/role-otc-private-boundary.ci`: a source peer at 127.0.0.1 delivers two advertised routes, one carrying a public OTC and one carrying a Private Use OTC; the destination at 127.0.0.2 is an external Customer, and Ze's local AS and the destination's AS are both public | The destination receives the public-OTC route with its OTC byte for byte unchanged and is sent exactly one route update; the peer script rejects either NLRI form of the private-OTC route; Adj-RIB-In holds both routes; fixture `plugin/role-private-otc-boundary` passes | The public-OTC route survives, because RFC9234-5-9 constrains only a value other than the Internet-facing ASN leaving the Internet-facing AS, and RFC9234-5-6 forbids changing it |
-| AC-2 | `test/plugin/role-otc-private-boundary-forked.ci`: AC-1 with `bgp-role` forked | Same outcomes | Same survivors |
+| AC-1 | Two `.ci` files of one shape, mirroring the `internet-facing local OTC` and `public upstream OTC` cases of `TestPrivateOTCBoundaryPreservesOtherSessions`: a source peer at 127.0.0.1 with no role config delivers two advertised routes, a control route and a route carrying OTC 64512 (Private Use); the destination at 127.0.0.2 is an external Customer at AS 64498, and Ze's local AS is 64497, both public. In `test/plugin/role-otc-private-boundary.ci` the control carries OTC 64497, Ze's own AS; in `test/plugin/role-otc-private-boundary-upstream.ci` it carries OTC 64496, a public upstream AS | In each file the destination receives the control with its OTC byte for byte unchanged (64497 in the first, 64496 in the second) and is sent exactly one route update; the peer script rejects either NLRI form of the private-OTC route; Adj-RIB-In holds both routes; fixture `plugin/role-private-otc-boundary` passes | Both controls survive with their OTC unchanged. The own-AS control carries the Internet-facing ASN, which RFC9234-5-9 permits in its own words. The upstream control survives under the scope reading Ze takes of RFC9234-5-9: the sentence closes Section 5's paragraph on private AS numbers behind an Internet-facing ASN (`standards/rfc/full/rfc9234.txt` lines 383-388: "The procedures specified in this document in scenarios that use private AS numbers behind an Internet-facing ASN (e.g., a data-center network [RFC7938] or stub customer) may be used, but any details are outside the scope of this document. On egress from the Internet-facing AS, the OTC Attribute MUST NOT contain a value other than the Internet-facing ASN."), so the values it bounds are the Private Use ASNs behind that ASN, and a public OTC another AS set upstream is outside it. RFC9234-5-6 (lines 390-391: "Once the OTC Attribute has been set, it MUST be preserved unchanged") then forbids changing 64496. A reading that refused every OTC other than the local AS would contradict Section 5's own procedure, which sets the OTC to a Provider's or Peer's AS on ingress (RFC9234-5-3) and carries it on to Customers unchanged, so it would hold every public AS that relays such a route in breach. Neither FRR nor BIRD tests an OTC's value on egress (`docs/architecture/meta/role.md`, Facts) |
+| AC-2 | `test/plugin/role-otc-private-boundary-forked.ci` and `test/plugin/role-otc-private-boundary-upstream-forked.ci`: AC-1's two files with `bgp-role` forked | Same outcomes | Same survivors |
 | AC-3 | Interop `bgp-role-otc-private-boundary-frr`: a raw injector (AS 64512, no role) sends Ze (AS 64497) prefix P1 carrying OTC 64512 and prefix P2 carrying no OTC; FRR (AS 64498, no `local-role`) is Ze's Customer (`role { import provider; }` on Ze's side) | FRR holds P2 with OTC 64497 (read by `parseOTCValue`); Ze's own RIB holds P1 and P2; FRR holds no entry for P1 after a window of at least 30 seconds; the FRR session is still established after that window | P2 survives with Ze's AS as its OTC, which proves the session carries Ze's routes and the stamp still runs, so P1's absence is the boundary's verdict and not a dead session |
 | AC-4 | After AC-3, the checker reads Ze's `show metrics values` (Prometheus enabled in the scenario's ze.conf) | `ze_role_route_suppressions_total{reason="private-otc"}` reads at least 1 | No other reason series counts P1: the destination is a Customer, so the Provider, Peer and RS suppressions and the export set do not apply to it |
 | AC-5 | AC-3 and AC-4 with `bgp-role` forked (`bgp-role-otc-private-boundary-frr-forked`; ze.conf's plugin block alone differs) | Same outcomes | Same survivors |
-| AC-6 | `privateOTCLeavesPublicAS` forced to answer false, the Ze image rebuilt, AC-1 and AC-3 rerun | The `.ci` fails on the extra update to the destination; the scenario fails at P1's absence, with FRR holding P1 carrying OTC 64512, and the counter reads 0; the interop checker's tag `RFC requirement: RFC9234-5-9` gets its discrimination record from `./le rfc record` in `standards/rfc/discrimination/rfc9234/RFC9234-5-9.json` | n/a: a discrimination proof. Restoring the function returns both to green |
+| AC-6 | `privateOTCLeavesPublicAS` forced to answer false, the Ze image rebuilt, AC-1 and AC-3 rerun | Both AC-1 `.ci` files fail on the extra update to the destination; the scenario fails at P1's absence, with FRR holding P1 carrying OTC 64512, and the counter reads 0; the interop checker's tag `RFC requirement: RFC9234-5-9` gets its discrimination record from `./le rfc record` in `standards/rfc/discrimination/rfc9234/RFC9234-5-9.json` | n/a: a discrimination proof. Restoring the function returns both to green |
 | AC-7 | The existing tagged units of RFC9234-5-9 and RFC9234-5-6, and `./le rfc check` for `rfc9234` | All pass, unchanged; the audit `RFC9234-5-9.json` stays `enforced` (re-judged by an agent that wrote none of the tests if the new tag stales it) | Every OTC on an internal session, on a session with a Private Use AS on either side, and on a withdraw-only UPDATE survives unchanged, as `TestPrivateOTCBoundaryPreservesOtherSessions` proves |
 
 ## 🧪 TDD Test Plan
@@ -201,8 +203,10 @@ Two pieces remain:
 ### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `role-otc-private-boundary` | `test/plugin/role-otc-private-boundary.ci` | An operator's public AS receives a route a private domain marked with its own ASN; the external Customer never receives it, while a public-OTC route reaches it unchanged (AC-1) | planned |
-| `role-otc-private-boundary-forked` | `test/plugin/role-otc-private-boundary-forked.ci` | Same with `bgp-role` forked (AC-2) | planned |
+| `role-otc-private-boundary` | `test/plugin/role-otc-private-boundary.ci` | An operator's public AS receives a route a private domain marked with its own ASN; the external Customer never receives it, while a route whose OTC is Ze's own AS reaches it unchanged (AC-1) | planned |
+| `role-otc-private-boundary-upstream` | `test/plugin/role-otc-private-boundary-upstream.ci` | Same private-OTC route; the control's OTC is a public upstream AS (64496), and it reaches the Customer unchanged (AC-1) | planned |
+| `role-otc-private-boundary-forked` | `test/plugin/role-otc-private-boundary-forked.ci` | The own-AS file with `bgp-role` forked (AC-2) | planned |
+| `role-otc-private-boundary-upstream-forked` | `test/plugin/role-otc-private-boundary-upstream-forked.ci` | The upstream file with `bgp-role` forked (AC-2) | planned |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
@@ -214,13 +218,13 @@ Two pieces remain:
 
 | Goal (from Task) | Evidence |
 |------------------|----------|
-| The Internet-facing boundary holds through a real daemon, internal and forked | `test/plugin/role-otc-private-boundary.ci` and `-forked.ci` pass, and fail with the check reverted (AC-1, AC-2, AC-6) |
+| The Internet-facing boundary holds through a real daemon, internal and forked | `test/plugin/role-otc-private-boundary.ci`, `role-otc-private-boundary-upstream.ci` and their `-forked` siblings pass, and fail with the check reverted (AC-1, AC-2, AC-6) |
 | Another implementation never receives a Private Use OTC from Ze's public edge, while Ze's routes still reach it | Interop pair against FRR, with the recorded red (AC-3, AC-5, AC-6) |
 | An operator can see why the route is missing | The checker's read of `ze_role_route_suppressions_total{reason="private-otc"}`, internal and forked (AC-4, AC-5) |
 
 ## Subsystems changed
 
-- `test/plugin` - the `.ci` pair that runs fixture `plugin/role-private-otc-boundary`
+- `test/plugin` - the four `.ci` files (own-AS and upstream controls, each internal and forked) that run fixture `plugin/role-private-otc-boundary`
 - `test/interop/scenarios` - the two scenario directories (ze.conf, frr.conf, frr-image, inject.msg, inject-args)
 - `internal/le/interoplab/bgp` - the scenario pair's checker, tagged `RFC requirement: RFC9234-5-9`, and its registration under both scenario names
 - `standards/rfc/discrimination/rfc9234` - the record `./le rfc record` writes for the new tag
@@ -234,17 +238,17 @@ Two pieces remain:
 ## Design presentation
 
 ### What changes
-- Nothing an operator sees: the boundary Ze already enforces gains a functional test pair and an FRR interop pair, with its counter, that fail if the check is removed
+- Nothing an operator sees: the boundary Ze already enforces gains functional tests (a control whose OTC is Ze's own AS, and one whose OTC is a public upstream AS, each internal and forked) and an FRR interop pair, with its counter, that fail if the check is removed
 
 ### Before and after
 - **Before:** the only proof of the Internet-facing boundary is four unit tests; the fixture written for it is registered and never run, and no other implementation has been shown not to receive the route
-- **After:** with Ze at AS 64497 and FRR at AS 64498 as its Customer, a route that arrived with OTC 64512 never appears in FRR's `show bgp ipv4 unicast`, an unmarked route appears there with OTC 64497, and `show metrics values` on Ze reads `ze_role_route_suppressions_total{reason="private-otc"}` at 1; removing the check turns both the `.ci` and the scenario red
+- **After:** with Ze at AS 64497 and FRR at AS 64498 as its Customer, a route that arrived with OTC 64512 never appears in FRR's `show bgp ipv4 unicast`, an unmarked route appears there with OTC 64497, and `show metrics values` on Ze reads `ze_role_route_suppressions_total{reason="private-otc"}` at 1; removing the check turns the `.ci` files and the scenario red
 
 ### Alternatives set aside
 - Rewrite or strip (the entry recorded on 2026-11-24, which Thomas's ruling of 2026-12-07 replaced as a mis-recording): a Customer, Peer or RS-Client would receive the route with OTC 64497 (Ze's AS), and a neighbour with no role would receive it with no OTC. Set aside because either changes an OTC Attribute that is set, which RFC9234-5-6 forbids on the default path ("MUST be preserved unchanged"), with no justification for breaking the RFC, and because neither FRR (`bgp_otc_egress`) nor BIRD (`bgp_preexport`, `bgp_update_attrs`) ever changes or removes a present OTC or tests its value for a Private Use ASN (`docs/architecture/meta/role.md`, Facts). The role page's 2026-12-07 Design decisions row forbids it
 - FRR as the source of the private OTC (a second FRR container with a Private Use AS and `local-role provider` stamping it): closer to a real data-centre edge, but the raw injector already sources OTC-bearing routes in `bgp-role-otc-withdraw-frr`, and the boundary decision does not depend on who set the OTC
 - The counter read in the fixture rather than the interop checker: set aside because the fixture package's `// Design:` headers name some 140 pages, so the change would owe the decisions of every one of them, while the interop checker already reads `show metrics values`
-- No interop scenario, relying on the `.ci` pair: refused by `ai/rules/interop-and-goal-validation.md` for a protocol behavior
+- No interop scenario, relying on the `.ci` files: refused by `ai/rules/interop-and-goal-validation.md` for a protocol behavior
 
 ### Documents departed from
 none.
@@ -263,7 +267,7 @@ breaking an RFC needs a justification this one lacked (`ai/META-DECISIONS.md`,
 
 ## Implementation Steps
 
-1. **Phase: functional proof.** Write the `.ci` pair through `/ze-test` against the unchanged fixture, run both, then force `privateOTCLeavesPublicAS` false and confirm both go red, then restore.
+1. **Phase: functional proof.** Write the four `.ci` files through `/ze-test` against the unchanged fixture, run them, then force `privateOTCLeavesPublicAS` false and confirm all four go red, then restore.
 2. **Phase: interop proof.** Write the scenario pair and its checker, run it against FRR, then revert the check, rebuild the Ze image, record the red through `./le rfc record`, restore and rebuild.
 3. **Phase: closure.** `./le rfc check` for `rfc9234`; re-judge the audit if the new tag stales it; `/ze-review`.
 
@@ -277,8 +281,8 @@ No enforcing code changes: `privateOTCLeavesPublicAS` already carries the RFC 92
 
 | RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
-| RFC 9234 Section 5, RFC9234-5-9 | Any eBGP session between two public ASNs with the `bgp-role` plugin running (its OTC egress member is inserted on every peer): an advertised unicast route carrying a Private Use OTC is not sent | None: RFC9234-5-11 gives the operator no override, and the `remove-private-as` filter acts on AS_PATH only | `role-otc-private-boundary` pair, `bgp-role-otc-private-boundary-frr` pair, the four tagged units | n/a |
-| RFC 9234 Section 5, RFC9234-5-6 | Every session: a present OTC is sent unchanged or not at all | None | `TestPrivateOTCBoundaryPreservesOtherSessions`; the `.ci` control route | n/a |
+| RFC 9234 Section 5, RFC9234-5-9 | Any eBGP session between two public ASNs with the `bgp-role` plugin running (its OTC egress member is inserted on every peer): an advertised unicast route carrying a Private Use OTC is not sent. Scope reading: the requirement closes the paragraph on private AS numbers behind an Internet-facing ASN (`standards/rfc/full/rfc9234.txt` lines 383-388: "The procedures specified in this document in scenarios that use private AS numbers behind an Internet-facing ASN (e.g., a data-center network [RFC7938] or stub customer) may be used, but any details are outside the scope of this document. On egress from the Internet-facing AS, the OTC Attribute MUST NOT contain a value other than the Internet-facing ASN."), so it bounds Private Use values from behind that ASN; an OTC equal to Ze's AS, or one a public upstream AS set (lines 390-391: "Once the OTC Attribute has been set, it MUST be preserved unchanged"), is sent unchanged | None: RFC9234-5-11 gives the operator no override, and the `remove-private-as` filter acts on AS_PATH only | `role-otc-private-boundary` and `role-otc-private-boundary-upstream` files with their forked siblings, `bgp-role-otc-private-boundary-frr` pair, the four tagged units | n/a |
+| RFC 9234 Section 5, RFC9234-5-6 | Every session: a present OTC is sent unchanged or not at all | None | `TestPrivateOTCBoundaryPreservesOtherSessions`; the own-AS and upstream `.ci` control routes | n/a |
 
 ## Review Gate
 
