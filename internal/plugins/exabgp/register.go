@@ -28,6 +28,7 @@ func init() {
 		{Name: "--add-path", Description: "advertise the add-path capability", ValueHint: registry.FlagValueText},
 		{Name: "--encoder", Description: "script event encoding: text or json (default: text)", ValueHint: registry.FlagValueText},
 		{Name: "--form", Description: "message rendering form modifier <[neighbor:]direction-form> (repeatable)", ValueHint: registry.FlagValueText},
+		{Name: "--api-endpoint", Description: "map ExaBGP process name to Ze bus endpoint <exabgp-name>=<ze-endpoint> (repeatable)", ValueHint: registry.FlagValueText},
 	})
 	registry.RegisterCommandFlags("exabgp migrate", []registry.FlagSpec{
 		{Name: "--dry-run", Description: "preview conversion diagnostics without printing converted config", ValueHint: registry.FlagValueNone},
