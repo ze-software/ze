@@ -45,6 +45,7 @@ type Report struct {
 	EmittersChecked int       `json:"emitters-checked"`
 	PassThrough     int       `json:"pass-through"`
 	PluginsChecked  int       `json:"plugins-checked,omitempty"`
+	ExamplesChecked int       `json:"examples-checked,omitempty"`
 	Findings        []Finding `json:"findings"`
 }
 
@@ -61,6 +62,9 @@ func (r Report) Text() string {
 	tb.Str("Pass-through (var):  ").Int(int64(r.PassThrough)).Byte('\n')
 	if r.PluginsChecked > 0 {
 		tb.Str("Plugins checked:     ").Int(int64(r.PluginsChecked)).Byte('\n')
+	}
+	if r.ExamplesChecked > 0 {
+		tb.Str("Examples checked:    ").Int(int64(r.ExamplesChecked)).Byte('\n')
 	}
 	tb.Byte('\n')
 

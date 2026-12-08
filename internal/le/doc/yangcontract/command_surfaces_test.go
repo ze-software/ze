@@ -520,8 +520,8 @@ func TestDocDriftNoSiblingWikiFailsClosed(t *testing.T) {
 	}{
 		{
 			name:        "catalog-absent operator",
-			old:         "Always: `json`, `save`",
-			replacement: "Always: `json`, `save`, `catalog-absent`",
+			old:         "always: `json`, `save`",
+			replacement: "always: `json`, `save`, `catalog-absent`",
 			want:        "catalog-absent operator",
 		},
 		{
@@ -720,8 +720,8 @@ func TestDocDriftRejectsDuplicateOperatorGroupsOnEveryRenderedSurface(t *testing
 	t.Run("wiki", func(t *testing.T) {
 		out, err := runRenderedWikiMutationFixture(
 			t,
-			"Always: `json`, `save`",
-			"Always: `json`, `save`\nAlways: `catalog-absent`",
+			"always: `json`, `save`",
+			"always: `json`, `save`; always: `catalog-absent`",
 		)
 		if err == nil ||
 			!strings.Contains(out, "duplicate operator availability group") ||
@@ -3028,8 +3028,8 @@ func TestWikiValidatorRejectsDuplicateAndMalformedGroups(t *testing.T) {
 		},
 		{
 			name:        "operator code-span suffix",
-			old:         "Always: `json`, `save`",
-			replacement: "Always: `json`suffix, `save`",
+			old:         "always: `json`, `save`",
+			replacement: "always: `json`suffix, `save`",
 		},
 	}
 	for _, test := range tests {
@@ -3306,8 +3306,8 @@ func TestWikiValidatorRoundTripsCanonicalEmptyPipeSupport(t *testing.T) {
 		},
 		{
 			name:        "unexpected no-support verdict",
-			old:         "**Pipes:**\nAlways: `json`",
-			replacement: "**Pipes:** not available\nAlways: `json`",
+			old:         "**Pipes:** always: `json` ([Pipe operators](#pipe-operators))",
+			replacement: "**Pipes:** not available\n**Pipes:** always: `json` ([Pipe operators](#pipe-operators))",
 		},
 		{
 			name:        "unknown no-support variant",
@@ -3458,8 +3458,8 @@ func TestWikiValidatorAcceptsReservedEmptyHeadingAnchors(t *testing.T) {
 	}
 	content := string(rendered)
 	for _, want := range []string{
-		"- [\\!\\!\\!](#u--212121) (1)",
-		"- [u\\-\\-212121](#u--212121-1) (1)",
+		"- [!!!](#u--212121) (1)",
+		"- [u--212121](#u--212121-1) (1)",
 		"- [！！！](#u--efbc81efbc81efbc81) (1)",
 	} {
 		if !strings.Contains(content, want) {
@@ -3676,8 +3676,8 @@ func TestCommandSurfacesValidateDeclaredFailures(t *testing.T) {
 			},
 			{
 				name:        "mutated hidden failure fix",
-				old:         "No destination can settle until the dispatcher restarts\\. | `ze request plugin restart bgp-rib` |",
-				replacement: "No destination can settle until the dispatcher restarts\\. | `ze show version` |",
+				old:         "No destination can settle until the dispatcher restarts. | `ze request plugin restart bgp-rib` |",
+				replacement: "No destination can settle until the dispatcher restarts. | `ze show version` |",
 				hidden:      hiddenFixtures,
 			},
 			{

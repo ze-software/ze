@@ -25,6 +25,7 @@ import (
 	// Blank import triggers every init() registration, so the command surface
 	// matches the runtime one exactly.
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
+	_ "github.com/ze-software/ze/internal/plugins/help"
 
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/command"

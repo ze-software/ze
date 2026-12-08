@@ -254,7 +254,11 @@ type publishedCommand struct {
 	// Failures are the operational failure modes declared for this exact
 	// command path. The parser rejects an unknown field, so a catalog carrying
 	// declared failures is unreadable without it.
-	Failures    []command.CommandFailure `json:"failures,omitempty"`
+	Failures []command.CommandFailure `json:"failures,omitempty"`
+	// Examples are the canonical example invocations declared for this exact
+	// command path. The parser rejects an unknown field, so a catalog carrying
+	// declared examples is unreadable without it.
+	Examples    []command.CommandExample `json:"examples,omitempty"`
 	Subcommands []string                 `json:"subcommands,omitempty"`
 }
 
@@ -772,6 +776,9 @@ func validatePublishedCommand(source string, entry *publishedCommand, seen map[s
 	if err := command.ValidateCommandFailures(entry.Path, entry.Failures); err != nil {
 		return fmt.Errorf("parse %s: %w", source, err)
 	}
+	if err := command.ValidateCommandExamples(entry.Path, entry.Examples); err != nil {
+		return fmt.Errorf("parse %s: %w", source, err)
+	}
 	return nil
 }
 
@@ -979,7 +986,7 @@ func validateGeneratedWikiCommandSurface(
 		wantRow := rendered.Reset().Str("| ").
 			Str(markdownCodeLiteral(commandMarkdownTableValue(command.Path))).Str(" | ").
 			Str(command.Mode).Str(" | ").
-			Str(markdownLiteralProse(summary)).Str(" |").String()
+			Str(wikiLiteralProse(summary)).Str(" |").String()
 		row, rowCount, rowMalformed := commandSurfaceMarkdownRow(content, command.Path)
 		if rowCount != 1 || rowMalformed || row != wantRow {
 			issues = append(issues, generatedCommandContractIssue(
@@ -997,7 +1004,7 @@ func validateGeneratedWikiCommandSurface(
 		if explanation != "" {
 			lines := strings.Split(explanation, "\n")
 			for index := range lines {
-				lines[index] = markdownLiteralProse(lines[index])
+				lines[index] = wikiLiteralProse(lines[index])
 			}
 			wantDescription := rendered.Reset().Byte('\n').Str(strings.Join(lines, "\n")).
 				Str("\n\n").String()
@@ -1016,6 +1023,15 @@ func validateGeneratedWikiCommandSurface(
 				surface, command.Path, "wiki mode and wire metadata",
 			))
 		}
+		wantUsage := ""
+		if command.Usage != "" {
+			wantUsage = rendered.Reset().Str("Usage: ").
+				Str(markdownCodeLiteral(command.Usage)).String()
+		}
+		issues = append(issues, compareWikiOptionalLine(
+			command.Path, detail, "Usage: ",
+			"usage", wantUsage,
+		)...)
 		wantShape := ""
 		if command.AnswerShape != "" {
 			wantShape = rendered.Reset().Str("Answer shape: ").
@@ -1034,6 +1050,15 @@ func validateGeneratedWikiCommandSurface(
 			command.Path, detail, "Address fields: ",
 			"address fields", wantAddressFields,
 		)...)
+		wantColumnOrders := ""
+		if len(command.ColumnOrders) != 0 {
+			wantColumnOrders = rendered.Reset().Str("Column orders: ").
+				Str(wikiColumnOrders(command.ColumnOrders)).String()
+		}
+		issues = append(issues, compareWikiOptionalLine(
+			command.Path, detail, "Column orders: ",
+			"column orders", wantColumnOrders,
+		)...)
 		wantBackend := ""
 		if len(command.Backend) != 0 {
 			wantBackend = rendered.Reset().Str("**Requires backend:** ").
@@ -1046,7 +1071,7 @@ func validateGeneratedWikiCommandSurface(
 		wantTaskSupport := ""
 		if command.TaskSupport != "" {
 			wantTaskSupport = rendered.Reset().Str("**Task support:** ").
-				Str(markdownLiteralProse(command.TaskSupport)).String()
+				Str(wikiLiteralProse(command.TaskSupport)).String()
 		}
 		issues = append(issues, compareWikiOptionalLine(
 			command.Path, detail, "**Task support:** ",
@@ -1063,8 +1088,8 @@ func validateGeneratedWikiCommandSurface(
 				Str(markdownCodeLiteral(commandMarkdownTableValue(arg.Type))).
 				Str(" | ").Str(required).Str(" | ").
 				Str(wikiTableCodeList(arg.Values)).Str(" | ").
-				Str(markdownLiteralProse(wikiTableProse(normalizeWikiDescription(arg.ShortHelp)))).Str(" | ").
-				Str(markdownLiteralProse(wikiTableProse(normalizeWikiDescription(arg.Description)))).Str(" |")
+				Str(wikiLiteralProse(wikiTableProse(normalizeWikiDescription(arg.ShortHelp)))).Str(" | ").
+				Str(wikiLiteralProse(wikiTableProse(normalizeWikiDescription(arg.Description)))).Str(" |")
 			expectedArgs = append(expectedArgs, rendered.String())
 		}
 		issues = append(issues, compareCommandNamedGroup(
@@ -1088,7 +1113,7 @@ func validateGeneratedWikiCommandSurface(
 		expectedAliases := make([]string, 0, len(command.Aliases()))
 		for _, alias := range command.Aliases() {
 			rendered.Reset().Str("- ").Str(markdownCodeLiteral(alias.Name)).Str(" -- ").
-				Str(markdownLiteralProse(alias.Description)).Str(" (").
+				Str(wikiLiteralProse(alias.Description)).Str(" (").
 				Str(markdownCodeLiteral(alias.Expansion)).Byte(')')
 			expectedAliases = append(expectedAliases, rendered.String())
 		}
@@ -1111,7 +1136,7 @@ func validateGeneratedWikiCommandSurface(
 				rendered.Byte(' ').Str(markdownCodeLiteral("<" + strings.Join(filter.Keys, "|") + ">")).
 					Byte(' ').Str(markdownCodeLiteral("<value>"))
 			}
-			rendered.Str(" -- ").Str(markdownLiteralProse(filter.Description))
+			rendered.Str(" -- ").Str(wikiLiteralProse(filter.Description))
 			expectedFilters = append(expectedFilters, rendered.String())
 		}
 		issues = append(issues, compareCommandNamedGroups(
@@ -1120,6 +1145,9 @@ func validateGeneratedWikiCommandSurface(
 		)...)
 		issues = append(issues, validateWikiCommandFailures(
 			surface, command.Path, detail, command.Failures,
+		)...)
+		issues = append(issues, validateWikiCommandExamples(
+			surface, command.Path, detail, command.Examples,
 		)...)
 		wantSubcommands := ""
 		if len(command.Subcommands) != 0 {
@@ -1174,10 +1202,12 @@ func validateWikiCatalogStructure(
 		}
 	}
 
+	issues = append(issues, validateWikiPipeOperatorTable(surface, content)...)
+
 	headings := wikiVerbHeadings(content)
 	if len(headings) == len(expected) {
 		for index, group := range expected {
-			want := "## " + markdownLiteralProse(group.verb)
+			want := "## " + wikiLiteralProse(group.verb)
 			if headings[index] != want {
 				issues = append(issues, generatedCommandContractIssue(
 					surface, "<wiki catalog>", "wiki verb headings",
@@ -1240,6 +1270,7 @@ func wikiExpectedVerbGroups(live []publishedCommand) []wikiVerbGroup {
 	}
 	nextAnchor("Command Catalog")
 	nextAnchor("Contents")
+	nextAnchor("Pipe operators")
 
 	groups := make([]wikiVerbGroup, 0, len(verbs))
 	for _, verb := range verbs {
@@ -1322,7 +1353,14 @@ func wikiContentsLine(line string) (wikiContentsEntry, bool) {
 func wikiVerbHeadings(content string) []string {
 	var headings []string
 	for _, line := range scanMarkdownLines(content) {
-		if !line.active || line.headingLevel != 2 || line.text == "## Contents" {
+		if !line.active {
+			continue
+		}
+		if line.headingLevel != 2 {
+			continue
+		}
+		switch line.text {
+		case "## Contents", wikiPipeOperatorsHeading:
 			continue
 		}
 		headings = append(headings, line.text)
@@ -2146,6 +2184,9 @@ func scanWikiPipeGroups(content string) wikiPipeGroupScan {
 			scan.noSupport++
 			continue
 		}
+		if parseWikiCompactPipes(line.text, &scan) {
+			continue
+		}
 		label, candidate := wikiPipeGroupLabel(line.text)
 		if !candidate {
 			continue
@@ -2638,7 +2679,7 @@ func primaryHTMLCanonicalID(row *xhtml.Node, expected string) bool {
 
 func primaryHTMLRowIdentity(row *xhtml.Node) (string, bool, bool) {
 	for parent := row.Parent; parent != nil; parent = parent.Parent {
-		if parent.Data == "section" &&
+		if parent.Data == htmlTagSection &&
 			(htmlHasClass(parent, "cli-pipe-guide") || htmlHasClass(parent, htmlClassHiddenFailures)) {
 			return "", false, false
 		}
@@ -3358,7 +3399,7 @@ func operatorHTMLSubtreeClosed(
 func primaryOperatorRows(document renderedHTMLDocument) ([]renderedOperatorRow, bool) {
 	var guides []*xhtml.Node
 	walkOperatorHTML(document.root, func(node *xhtml.Node) {
-		if node.Data == "section" && htmlHasClass(node, "cli-pipe-guide") {
+		if node.Data == htmlTagSection && htmlHasClass(node, "cli-pipe-guide") {
 			guides = append(guides, node)
 		}
 	})
@@ -3890,6 +3931,19 @@ func validatePrimaryCommandContract(
 		renderedFailureDetailValues(actualFailures),
 		expectedFailureGroups, failureGroups, failuresValid,
 	)...)
+
+	expectedExamples := expectedHTMLExampleDetails(command.Examples)
+	actualExamples, exampleGroups, examplesValid := htmlPrimaryExampleDetails(document, row)
+	expectedExampleGroups := 0
+	if len(expectedExamples) != 0 {
+		expectedExampleGroups = 1
+	}
+	issues = append(issues, compareEquivalentDetailValues(
+		path, command.Path, commandExamplesDimension,
+		renderedExampleDetailValues(expectedExamples),
+		renderedExampleDetailValues(actualExamples),
+		expectedExampleGroups, exampleGroups, examplesValid,
+	)...)
 	return issues
 }
 
@@ -3940,7 +3994,7 @@ func htmlDescriptionAndUsage(cell *xhtml.Node) (string, string) {
 	child := cell.FirstChild
 	for ; child != nil; child = child.NextSibling {
 		if child.Type == xhtml.ElementNode &&
-			(child.Data == "br" || child.Data == "details" || child.Data == "div") {
+			(child.Data == "br" || child.Data == "details" || child.Data == htmlTagDiv) {
 			break
 		}
 		description.Str(htmlText(child))
@@ -4272,6 +4326,19 @@ func validatePrimaryMarkdownContract(
 		renderedFailureDetailValues(expectedFailures),
 		renderedFailureDetailValues(actualFailures),
 		expectedFailureGroups, failureGroups, failuresValid,
+	)...)
+
+	expectedExamples := expectedMarkdownExampleDetails(command.Examples)
+	actualExamples, exampleGroups, examplesValid := primaryMarkdownExampleDetails(row)
+	expectedExampleGroups := 0
+	if len(expectedExamples) != 0 {
+		expectedExampleGroups = 1
+	}
+	issues = append(issues, compareEquivalentDetailValues(
+		path, command.Path, commandExamplesDimension,
+		renderedExampleDetailValues(expectedExamples),
+		renderedExampleDetailValues(actualExamples),
+		expectedExampleGroups, exampleGroups, examplesValid,
 	)...)
 	return issues
 }
@@ -5491,6 +5558,19 @@ func validateEquivalentCommandContract(
 		renderedFailureDetailValues(actualFailures),
 		expectedFailureGroups, failureGroups, failuresValid,
 	)...)
+
+	expectedExamples := expectedHTMLExampleDetails(command.Examples)
+	actualExamples, exampleGroups, examplesValid := htmlEquivalentExampleDetails(document, commandNode)
+	expectedExampleGroups := 0
+	if len(expectedExamples) != 0 {
+		expectedExampleGroups = 1
+	}
+	issues = append(issues, compareEquivalentDetailValues(
+		path, command.Path, commandExamplesDimension,
+		renderedExampleDetailValues(expectedExamples),
+		renderedExampleDetailValues(actualExamples),
+		expectedExampleGroups, exampleGroups, examplesValid,
+	)...)
 	return issues
 }
 
@@ -5831,6 +5911,7 @@ func validateEquivalentMarkdownContract(
 		1, aliasGroups, aliasesValid,
 	)...)
 	issues = append(issues, validateEquivalentMarkdownFailures(path, rawContent, command)...)
+	issues = append(issues, validateEquivalentMarkdownExamples(path, rawContent, command)...)
 	return issues
 }
 
@@ -6237,6 +6318,11 @@ func validateLLMSCommandContract(
 		path, command.Path, "command failure", expectedFailures,
 		commandMetaGroups(meta, "failures", parseLLMSFailures),
 	)...)
+	expectedExamples := renderedExampleDetailValues(expectedMarkdownExampleDetails(command.Examples))
+	issues = append(issues, compareCommandNamedGroups(
+		path, command.Path, "command example", expectedExamples,
+		commandMetaGroups(meta, "examples", parseLLMSExamples),
+	)...)
 	return issues
 }
 
@@ -6246,7 +6332,7 @@ func validateCommandMetaSegments(
 	segments []string,
 ) []Issue {
 	known := []string{
-		"wire ", "pipes ", "shape ", "address-fields ", "filters ", "aliases ", "args ", "usage ", "failures ",
+		"wire ", "pipes ", "shape ", "address-fields ", "filters ", "aliases ", "args ", "usage ", "failures ", "examples ",
 	}
 	counts := make(map[string]int, len(known))
 	var issues []Issue

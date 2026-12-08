@@ -121,6 +121,11 @@ func renderPrimaryCommandHTML(commands []publishedCommand) []byte {
 			writeHTMLFailureDefinitionList(&out, command.Failures)
 			out.Str("</div>")
 		}
+		if len(command.Examples) != 0 {
+			out.Str(`<div class="`).Str(htmlClassExamples).Str(`"><strong>Examples</strong>`)
+			writeHTMLExampleDefinitionList(&out, command.Examples)
+			out.Str("</div>")
+		}
 		out.Str("</td><td>")
 		if command.AnswerShape != "" {
 			fmt.Fprintf(&out, "<span>Answer shape</span><code>%s</code>", html.EscapeString(command.AnswerShape))
@@ -202,6 +207,9 @@ func renderPrimaryCommandMarkdown(commands []publishedCommand) []byte {
 		if len(command.Failures) != 0 {
 			out.Str("<br>Failures: ").Str(markdownFailureDetailList(command.Failures, markdownTableCodeLiteral))
 		}
+		if len(command.Examples) != 0 {
+			out.Str("<br>Examples: ").Str(markdownExampleDetailList(command.Examples, markdownTableCodeLiteral))
+		}
 		out.Str(" | ")
 		out.Str(strings.Join(metadata, "<br>"))
 		out.Str(" |\n")
@@ -273,6 +281,15 @@ func renderEquivalentHTML(command *publishedCommand) []byte {
 			out.Str("<tr><td>").Str(html.EscapeString(failure.Message)).Str("</td><td>").
 				Str(html.EscapeString(failure.Why)).Str("</td><td><code>").
 				Str(html.EscapeString(failure.Fix)).Str("</code></td></tr>\n")
+		}
+		out.Str("</tbody></table>")
+	}
+	if len(command.Examples) != 0 {
+		out.Str("\n<h3>Examples</h3>\n<table class=\"").Str(htmlClassEquivalentExample).
+			Str("\"><thead><tr><th>Command</th><th>Summary</th></tr></thead><tbody>\n")
+		for _, example := range command.Examples {
+			out.Str("<tr><td><code>").Str(html.EscapeString(example.Command)).Str("</code></td><td>").
+				Str(html.EscapeString(example.Summary)).Str("</td></tr>\n")
 		}
 		out.Str("</tbody></table>")
 	}
@@ -383,6 +400,13 @@ func renderEquivalentMarkdown(command *publishedCommand) []byte {
 				Str(markdownTableCodeLiteral(failure.Fix)).Str(" |\n")
 		}
 	}
+	if len(command.Examples) != 0 {
+		out.Str("\n## Examples\n\n").Str(exampleTableHeader).Str("\n| --- | --- |\n")
+		for _, example := range command.Examples {
+			out.Str("| ").Str(markdownTableCodeLiteral(example.Command)).Str(" | ").
+				Str(markdownLiteralProse(example.Summary)).Str(" |\n")
+		}
+	}
 	out.Str("\n## Mapping intents\n")
 	return []byte(out.String())
 }
@@ -471,6 +495,9 @@ func renderCommandLLMS(commands []publishedCommand) []byte {
 		}
 		if len(command.Failures) != 0 {
 			meta = append(meta, "failures "+llmsFailureDetailList(command.Failures))
+		}
+		if len(command.Examples) != 0 {
+			meta = append(meta, "examples "+llmsExampleDetailList(command.Examples))
 		}
 		fmt.Fprintf(&out, "- %s (%s): %s\n", markdownCodeLiteral(command.Path), strings.Join(meta, "; "), markdownLiteralProse(command.ShortHelp))
 	}

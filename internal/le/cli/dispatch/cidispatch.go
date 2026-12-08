@@ -36,6 +36,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -147,13 +149,174 @@ func CheckWith(surface Surface, tree string, floor int) (Report, error) {
 			report.EmittersChecked, tree, floor)
 	}
 
+	examplesChecked, exampleFindings := CheckDeclaredExamples(surface, command.ReadDeclarations())
+	report.ExamplesChecked = examplesChecked
+	report.Findings = append(report.Findings, exampleFindings...)
+	if floor > 0 {
+		if report.ExamplesChecked == 0 {
+			return Report{}, fmt.Errorf("the check found 0 declared command examples under %s: example declarations were not read", tree)
+		}
+	}
+
 	sort.Slice(report.Findings, func(i, j int) bool {
 		if report.Findings[i].File != report.Findings[j].File {
 			return report.Findings[i].File < report.Findings[j].File
 		}
-		return report.Findings[i].Line < report.Findings[j].Line
+		if report.Findings[i].Line != report.Findings[j].Line {
+			return report.Findings[i].Line < report.Findings[j].Line
+		}
+		return report.Findings[i].Command < report.Findings[j].Command
 	})
 	return report, nil
+}
+
+// exampleFindingsSource labels findings reported from declared canonical
+// command examples rather than a Go source file.
+const exampleFindingsSource = "command-examples"
+
+// CheckDeclaredExamples validates every declared canonical CommandExample in
+// declarations against the live command surface (plus registered product local
+// commands) and the pipe chain validator.
+func CheckDeclaredExamples(surface Surface, declarations command.Declarations) (checked int, findings []Finding) {
+	for _, entry := range declarations.AllExamples() {
+		for _, example := range entry.Examples {
+			checked++
+			if finding, ok := checkDeclaredExample(surface, declarations, entry.Command, example); ok {
+				findings = append(findings, finding)
+			}
+		}
+	}
+	return checked, findings
+}
+
+func checkDeclaredExample(
+	surface Surface,
+	declarations command.Declarations,
+	ownerPath string,
+	example command.CommandExample,
+) (Finding, bool) {
+	if _, _, err := command.ScanExecution(example.Command); err != nil {
+		return Finding{
+			File:    exampleFindingsSource,
+			Kind:    KindDead,
+			Emitter: ownerPath,
+			Command: example.Command,
+			Detail: opererr.New(
+				"canonical example has invalid syntax: "+err.Error(),
+				"declared examples must parse through the command scanner before they can be published",
+				"fix the Example.Command string declared for "+ownerPath+" and re-run ./le cli dispatch check",
+			).Error(),
+		}, true
+	}
+	cmdPart, piped := command.ReadCommandPart(example.Command)
+	if !surface.Resolves(cmdPart) {
+		if !isProductLocalCommand(ownerPath) {
+			return Finding{
+				File:    exampleFindingsSource,
+				Kind:    KindDead,
+				Emitter: ownerPath,
+				Command: example.Command,
+				Detail: opererr.New(
+					"canonical example command path resolves to no registered daemon or local command",
+					"declared examples must target a live registered command path",
+					"update the Example.Command path declared for "+ownerPath+" and re-run ./le cli dispatch check",
+				).Error(),
+			}, true
+		}
+	}
+	if !piped {
+		return Finding{}, false
+	}
+	if pipeErr := validateExamplePipeChain(ownerPath, cmdPart, example.Command, declarations); pipeErr != "" {
+		return Finding{
+			File:    exampleFindingsSource,
+			Kind:    KindDead,
+			Emitter: ownerPath,
+			Command: example.Command,
+			Detail: opererr.New(
+				"canonical example has invalid pipe chain: "+pipeErr,
+				"every pipe stage in a declared example must resolve to a valid operator and key",
+				"fix the pipe stages in Example.Command for "+ownerPath+" and re-run ./le cli dispatch check",
+			).Error(),
+		}, true
+	}
+	return Finding{}, false
+}
+
+func isProductLocalCommand(path string) bool {
+	if path == "" {
+		return false
+	}
+	if path == "le" {
+		return false
+	}
+	if strings.HasPrefix(path, "le ") {
+		return false
+	}
+	return command.HasLocal(path)
+}
+
+func validateExamplePipeChain(
+	ownerPath, cmdPart, exampleCmd string,
+	declarations command.Declarations,
+) string {
+	pipeErr := validateExamplePipesOnce(cmdPart, exampleCmd)
+	if pipeErr == "" {
+		return ""
+	}
+	// A compiled-in plugin's Registration.Pipes aliases are not installed into
+	// aliasRegistry until Stage 1 starts; expand any declared alias offline
+	// before refusing the chain.
+	expanded, changed := expandPluginDeclaredAliases(ownerPath, exampleCmd, declarations)
+	if !changed {
+		return pipeErr
+	}
+	return validateExamplePipesOnce(cmdPart, expanded)
+}
+
+func validateExamplePipesOnce(cmdPart, exampleCmd string) string {
+	if strings.HasPrefix(strings.ToLower(cmdPart), "monitor ") {
+		_, _, _, pipeErr := command.ProcessRemoteStreamPipes(exampleCmd, "")
+		return pipeErr
+	}
+	_, _, pipeErr := command.ProcessPipesDefaultFormatLocal(exampleCmd, "")
+	return pipeErr
+}
+
+func expandPluginDeclaredAliases(
+	ownerPath, exampleCmd string,
+	declarations command.Declarations,
+) (string, bool) {
+	declared := declarations.ForCommand(ownerPath)
+	if len(declared.Aliases) == 0 {
+		return exampleCmd, false
+	}
+	_, pipeAt, _, err := command.ScanInvocation(exampleCmd)
+	if err != nil {
+		return exampleCmd, false
+	}
+	if pipeAt < 0 {
+		return exampleCmd, false
+	}
+	aliasByName := make(map[string]string, len(declared.Aliases))
+	for _, alias := range declared.Aliases {
+		aliasByName[strings.ToLower(alias.Name)] = alias.Expansion
+	}
+	stages := strings.Split(exampleCmd[pipeAt+1:], "|")
+	changed := false
+	for index, stage := range stages {
+		trimmed := strings.TrimSpace(stage)
+		if expansion, found := aliasByName[strings.ToLower(trimmed)]; found {
+			stages[index] = " " + expansion + " "
+			changed = true
+		}
+	}
+	if !changed {
+		return exampleCmd, false
+	}
+	var tb textbuf.Buffer
+	tb.Str(exampleCmd[:pipeAt+1]).Str(strings.Join(stages, "|"))
+	return tb.String(), true
 }
 
 // ScanFile answers every non-resolving emitter in one file, the number of

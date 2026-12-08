@@ -87,6 +87,9 @@ type catalogCommand struct {
 	// Failures are the operational failure modes declared for this exact
 	// command path. Absent when the command declares none.
 	Failures []commandFailure `json:"failures,omitempty"`
+	// Examples are the canonical example invocations declared for this exact
+	// command path. Absent when the command declares none.
+	Examples []catalogExample `json:"examples,omitempty"`
 	// Subcommands names the children an operator can type after this command.
 	Subcommands []string `json:"subcommands,omitempty"`
 }
@@ -98,6 +101,13 @@ type commandFailure struct {
 	Message string `json:"message"`
 	Why     string `json:"why,omitempty"`
 	Fix     string `json:"fix"`
+}
+
+// catalogExample is one declared canonical example invocation of a command:
+// the invocation without a leading "ze " prefix and its single-line summary.
+type catalogExample struct {
+	Command string `json:"command"`
+	Summary string `json:"summary"`
 }
 
 // hiddenCommandFailure describes one hidden command that declares operational
@@ -366,6 +376,23 @@ func (command *catalogCommand) validate() error {
 	}
 	if err := validateCommandFailures(command.Path, command.Failures); err != nil {
 		return err
+	}
+	if err := validateCommandExamples(command.Path, command.Examples); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateCommandExamples checks that every declared example carries both a
+// command invocation and a summary.
+func validateCommandExamples(commandPath string, examples []catalogExample) error {
+	for index, example := range examples {
+		if strings.TrimSpace(example.Command) == "" {
+			return fmt.Errorf("command %q: example %d states no command", commandPath, index)
+		}
+		if strings.TrimSpace(example.Summary) == "" {
+			return fmt.Errorf("command %q: example %d states no summary", commandPath, index)
+		}
 	}
 	return nil
 }

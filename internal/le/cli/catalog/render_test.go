@@ -231,20 +231,20 @@ func TestRenderLiteralVerbLabelsAndHeadingAnchors(t *testing.T) {
 	}
 	content := string(rendered)
 	for _, want := range []string{
-		"- [\\!\\!\\!](#u--212121) (1)",
+		"- [!!!](#u--212121) (1)",
 		"- [\\`show\\`](#show) (1)",
 		"- [contents](#contents-1) (1)",
-		"- [show\\!](#show-1) (1)",
-		"- [show\\?](#show-2) (1)",
-		"- [show\\-1](#show-1-1) (1)",
-		"## show\\-1",
+		"- [show!](#show-1) (1)",
+		"- [show?](#show-2) (1)",
+		"- [show-1](#show-1-1) (1)",
+		"## show-1",
 		"- [表示](#表示) (1)",
-		"- [u\\-\\-212121](#u--212121-1) (1)",
+		"- [u--212121](#u--212121-1) (1)",
 		"- [！！！](#u--efbc81efbc81efbc81) (1)",
 		"## \\`show\\`",
 		"## contents",
-		"## show\\!",
-		"## show\\?",
+		"## show!",
+		"## show?",
 		"## 表示",
 	} {
 		if !strings.Contains(content, want) {
@@ -318,10 +318,10 @@ func TestWikiCatalogRendersDeclaredSummary(t *testing.T) {
 	content := string(rendered)
 
 	for _, want := range []string{
-		"| `show declared` | read-only | Show what the node declares as its summary\\. |",
-		"### `show declared`\n\nThe explanation runs over two lines\\.\n" +
-			"It reaches the detail block alone\\.\n\nMode: read-only",
-		"| `show terse` | read-only | Show a node that declares no long form\\. |",
+		"| `show declared` | read-only | Show what the node declares as its summary. |",
+		"### `show declared`\n\nThe explanation runs over two lines.\n" +
+			"It reaches the detail block alone.\n\nMode: read-only",
+		"| `show terse` | read-only | Show a node that declares no long form. |",
 		"### `show terse`\n\nMode: read-only",
 	} {
 		if !strings.Contains(content, want) {
@@ -403,7 +403,7 @@ func TestRenderIncludesDeclaredFailuresAndHiddenSection(t *testing.T) {
 	for _, want := range []string{
 		"**Failures:**\n\n| Error | Why | Fix |\n|-------|-----|-----|",
 		`| worker missing \| retry |  | ` + "`" + `ze show bgp rib \| count` + "`" + ` |`,
-		`| dispatcher stopped fatally | The \*dispatcher\* stopped deciding output\. | ` + "`ze request plugin restart bgp-rib`" + ` |`,
+		`| dispatcher stopped fatally | The \*dispatcher\* stopped deciding output. | ` + "`ze request plugin restart bgp-rib`" + ` |`,
 	} {
 		if !strings.Contains(clearSection, want) {
 			t.Errorf("visible command detail missing %q:\n%s", want, clearSection)
@@ -466,10 +466,10 @@ func TestRenderIncludesDeclaredFailuresAndHiddenSection(t *testing.T) {
 		t.Fatalf("hidden commands not rendered sorted by path (idxA=%d idxZ=%d):\n%s", idxA, idxZ, hiddenPart)
 	}
 	for _, want := range []string{
-		"### `request demo a-hidden`\n\nRefresh selected routes\\.\n\nOwner: `bgp-rib`\n\n**Failures:**",
-		`| selected output dispatcher failed fatally | No refresh can settle\. | ` + "`ze request plugin restart bgp-rib`" + ` |`,
+		"### `request demo a-hidden`\n\nRefresh selected routes.\n\nOwner: `bgp-rib`\n\n**Failures:**",
+		`| selected output dispatcher failed fatally | No refresh can settle. | ` + "`ze request plugin restart bgp-rib`" + ` |`,
 		"### `request demo z-hidden`\n\nOwner: `builtin`\n\n**Failures:**",
-		`| schema\-hidden worker unavailable |  | ` + "`ze show demo clean`" + ` |`,
+		`| schema-hidden worker unavailable |  | ` + "`ze show demo clean`" + ` |`,
 	} {
 		if !strings.Contains(hiddenPart, want) {
 			t.Errorf("Hidden commands section missing %q:\n%s", want, hiddenPart)

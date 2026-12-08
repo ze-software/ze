@@ -189,8 +189,8 @@ func TestCatalogArgCarriesBothTexts(t *testing.T) {
 	if !strings.Contains(page, "| Name | Type | Required | Values | Summary | Description |") {
 		t.Errorf("the wiki argument table names no Summary and Description column:\n%s", page)
 	}
-	// The wiki escapes Markdown punctuation and joins the description's lines.
-	if !strings.Contains(page, `| Filter by component name | Keeps the entries whose component name equals this value exactly\. Without it every component is shown\. |`) {
+	// The wiki leaves ordinary prose punctuation unescaped and joins the description's lines.
+	if !strings.Contains(page, `| Filter by component name | Keeps the entries whose component name equals this value exactly. Without it every component is shown. |`) {
 		t.Errorf("the wiki argument row carries neither text:\n%s", page)
 	}
 }

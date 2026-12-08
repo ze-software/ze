@@ -48,6 +48,9 @@ const (
 	wikiHiddenShortHelpLabel   = "wiki hidden command short help"
 )
 
+// htmlTagSection is the HTML element that wraps a command surface section.
+const htmlTagSection = "section"
+
 func decimalCountText(count int) string {
 	var tb textbuf.Buffer
 	return tb.Int(int64(count)).String()
@@ -114,8 +117,8 @@ func expectedWikiFailureRows(failures []command.CommandFailure) []string {
 	var rendered textbuf.Buffer
 	for _, failure := range failures {
 		rendered.Reset().Str("| ").
-			Str(markdownLiteralProse(wikiTableProse(normalizeWikiDescription(failure.Message)))).Str(markdownCellSep).
-			Str(markdownLiteralProse(wikiTableProse(normalizeWikiDescription(failure.Why)))).Str(markdownCellSep).
+			Str(wikiLiteralProse(wikiTableProse(normalizeWikiDescription(failure.Message)))).Str(markdownCellSep).
+			Str(wikiLiteralProse(wikiTableProse(normalizeWikiDescription(failure.Why)))).Str(markdownCellSep).
 			Str(markdownCodeLiteral(commandMarkdownTableValue(wikiTableProse(normalizeWikiDescription(failure.Fix))))).
 			Str(" |")
 		rows = append(rows, rendered.String())
@@ -271,7 +274,7 @@ func validateWikiHiddenCommandsSection(
 			))
 		}
 		if entry.ShortHelp != "" {
-			wantSummary := markdownLiteralProse(wikiTableProse(normalizeWikiDescription(entry.ShortHelp)))
+			wantSummary := wikiLiteralProse(wikiTableProse(normalizeWikiDescription(entry.ShortHelp)))
 			if !wikiLineEquals(detail, wantSummary) {
 				issues = append(issues, generatedCommandContractIssue(
 					surface, entry.Path, wikiHiddenShortHelpLabel,
@@ -412,7 +415,7 @@ func htmlPrimaryFailureDetails(
 	groups := 0
 	valid := true
 	htmlWalk(cells[2], func(node *xhtml.Node) {
-		if node.Data != "div" {
+		if node.Data != htmlTagDiv {
 			return
 		}
 		if !htmlHasClass(node, htmlClassFailures) {
@@ -440,41 +443,7 @@ func htmlPrimaryFailureDetails(
 }
 
 func primaryMarkdownFailureDetails(row string) ([]renderedCommandFailureDetail, int, bool) {
-	cells, valid := markdownTableCells(row)
-	if !valid {
-		return nil, 0, false
-	}
-	if len(cells) != 4 {
-		return nil, 0, false
-	}
-	segments, valid := splitMarkdownOutsideCode(cells[2], "<br>")
-	if !valid {
-		return nil, 0, false
-	}
-	var details []renderedCommandFailureDetail
-	groups := 0
-	for _, segment := range segments {
-		value, found := strings.CutPrefix(strings.TrimSpace(segment), "Failures: ")
-		if !found {
-			continue
-		}
-		groups++
-		items, itemsValid := splitMarkdownOutsideCode(value, "; ")
-		if !itemsValid {
-			return nil, groups, false
-		}
-		if len(items) == 0 {
-			return nil, groups, false
-		}
-		for _, item := range items {
-			parsed, ok := parseMarkdownFailureItem(strings.TrimSpace(item))
-			if !ok {
-				return nil, groups, false
-			}
-			details = append(details, parsed)
-		}
-	}
-	return details, groups, true
+	return primaryMarkdownDetails(row, "Failures: ", parseMarkdownFailureItem)
 }
 
 func parseMarkdownFailureItem(item string) (renderedCommandFailureDetail, bool) {
@@ -554,7 +523,7 @@ func htmlFailureTableRows(
 ) ([]renderedCommandFailureDetail, bool) {
 	var body *xhtml.Node
 	htmlWalk(table, func(node *xhtml.Node) {
-		if node.Data == "tbody" && body == nil {
+		if node.Data == htmlTagTbody && body == nil {
 			body = node
 		}
 	})
@@ -815,7 +784,7 @@ func validatePrimaryHTMLHiddenFailures(
 	expected := normalizeHiddenFailures(hidden)
 	var sections []*xhtml.Node
 	htmlWalk(document.root, func(node *xhtml.Node) {
-		if node.Data == "section" && htmlHasClass(node, htmlClassHiddenFailures) {
+		if node.Data == htmlTagSection && htmlHasClass(node, htmlClassHiddenFailures) {
 			sections = append(sections, node)
 		}
 	})
@@ -855,7 +824,7 @@ func parsePrimaryHTMLHiddenSection(
 		if node.Data == "details" && detailsNode == nil {
 			detailsNode = node
 		}
-		if node.Data == "tbody" && tbody == nil {
+		if node.Data == htmlTagTbody && tbody == nil {
 			tbody = node
 		}
 	})

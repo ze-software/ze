@@ -473,7 +473,23 @@ func commandMetadataLine(command *catalogCommand) string {
 	if len(command.Failures) != 0 {
 		meta = append(meta, "failures "+llmsFailuresValue(command.Failures))
 	}
+	if len(command.Examples) != 0 {
+		meta = append(meta, "examples "+llmsExamplesValue(command.Examples))
+	}
 	return strings.Join(meta, "; ")
+}
+
+// llmsExamplesValue encodes a command's declared canonical examples for one
+// llms.txt metadata segment. Every field sits inside a code span so
+// punctuation never splits the surrounding command line.
+func llmsExamplesValue(examples []catalogExample) string {
+	values := make([]string, 0, len(examples))
+	for _, example := range examples {
+		var item textbuf.Buffer
+		item.Str(markdownCode(example.Command)).Str(" (").Str(markdownCode(example.Summary)).Byte(')')
+		values = append(values, item.String())
+	}
+	return strings.Join(values, ", ")
 }
 
 // llmsFailuresValue encodes a command's declared failure modes for one llms.txt

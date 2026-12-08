@@ -322,10 +322,27 @@ func writeCommandRow(out *textbuf.Buffer, command *catalogCommand) {
 // This cell is repeated for each of the catalog's commands, and "not declared"
 // four times over says nothing a reader scanning the table needs; the detail
 // page states the absences, one command at a time.
+func hasCommandFacts(command *catalogCommand) bool {
+	if len(command.Args) != 0 {
+		return true
+	}
+	if len(command.Backend) != 0 {
+		return true
+	}
+	if command.TaskSupport != "" {
+		return true
+	}
+	if len(command.Subcommands) != 0 {
+		return true
+	}
+	if len(command.Failures) != 0 {
+		return true
+	}
+	return len(command.Examples) != 0
+}
+
 func writeCommandFacts(out *textbuf.Buffer, command *catalogCommand) {
-	if len(command.Args) == 0 && len(command.Backend) == 0 &&
-		command.TaskSupport == "" && len(command.Subcommands) == 0 &&
-		len(command.Failures) == 0 {
+	if !hasCommandFacts(command) {
 		return
 	}
 	out.Str(`<details class="cli-command-facts"><summary>Arguments and execution</summary><div>`)
@@ -348,7 +365,23 @@ func writeCommandFacts(out *textbuf.Buffer, command *catalogCommand) {
 		writeFailureDefinitionListHTML(out, command.Failures)
 		out.Str("</div>")
 	}
+	if len(command.Examples) != 0 {
+		out.Str(`<div class="cli-examples"><strong>Examples</strong>`)
+		writeExampleDefinitionListHTML(out, command.Examples)
+		out.Str("</div>")
+	}
 	out.Str("</div></details>")
+}
+
+// writeExampleDefinitionListHTML writes each declared example as a
+// definition-list pair carrying the invocation in a code span and its summary.
+func writeExampleDefinitionListHTML(out *textbuf.Buffer, examples []catalogExample) {
+	out.Str("<dl>")
+	for _, example := range examples {
+		out.Str("<dt><code>").Str(html.EscapeString(example.Command)).Str("</code></dt><dd>").
+			Str(html.EscapeString(example.Summary)).Str("</dd>")
+	}
+	out.Str("</dl>")
 }
 
 // writeFailureDefinitionListHTML writes each declared failure mode as a
@@ -611,6 +644,17 @@ func writeFailureMarkdownTableRows(out *textbuf.Buffer, failures []commandFailur
 	}
 }
 
+// writeExampleMarkdownTableRows writes a two-column Markdown table of declared
+// canonical examples using table-safe code spans for Command and Markdown prose
+// escaping for Summary.
+func writeExampleMarkdownTableRows(out *textbuf.Buffer, examples []catalogExample) {
+	out.Str("| Command | Summary |\n| --- | --- |\n")
+	for _, example := range examples {
+		out.Str("| ").Str(markdownCellCode(example.Command)).Str(" | ").
+			Str(markdownProse(example.Summary)).Str(" |\n")
+	}
+}
+
 // operatorGuideMirror writes the operator table as the mirror's own section.
 //
 // The mirror carries it because the page does: an operator's class and its
@@ -661,7 +705,23 @@ func commandMirrorDescription(command *catalogCommand) string {
 	if len(command.Failures) != 0 {
 		parts = append(parts, "Failures: "+failureMirrorList(command.Failures, markdownCellCode))
 	}
+	if len(command.Examples) != 0 {
+		parts = append(parts, "Examples: "+exampleMirrorList(command.Examples, markdownCellCode))
+	}
 	return strings.Join(parts, "<br>")
+}
+
+// exampleMirrorList writes a command's declared examples as one mirror line:
+// each example's command inside a code span followed by its escaped summary,
+// separated by semicolons.
+func exampleMirrorList(examples []catalogExample, renderCode func(string) string) string {
+	values := make([]string, 0, len(examples))
+	for _, example := range examples {
+		var item textbuf.Buffer
+		item.Str(renderCode(example.Command)).Str(": ").Str(markdownProse(example.Summary))
+		values = append(values, item.String())
+	}
+	return strings.Join(values, "; ")
 }
 
 // failureMirrorList writes a command's declared failure modes as one mirror

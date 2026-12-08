@@ -64,6 +64,9 @@ const enrichedCommandCatalog = `[{
    "why": "The dispatcher stopped deciding output for every destination.",
    "fix": "ze request plugin restart bgp-rib"}
  ],
+ "examples": [
+  {"command": "show test ipv4 | summary", "summary": "Show a compact IPv4 test overview."}
+ ],
  "subcommands": ["neighbor", "status"]
 }]`
 
@@ -273,6 +276,18 @@ var catalogFieldRenderings = map[string]catalogFieldRendering{
 		Detail:    []string{"ze show bgp rib status", "ze request plugin restart bgp-rib"},
 		LLMS:      []string{"ze show bgp rib status", "ze request plugin restart bgp-rib"},
 	},
+	"examples.command": {
+		Reason:    "the example command shows an operator a canonical invocation they can run directly.",
+		Reference: []string{"show test ipv4 | summary"},
+		Detail:    []string{"show test ipv4 | summary"},
+		LLMS:      []string{"show test ipv4 | summary"},
+	},
+	"examples.summary": {
+		Reason:    "the example summary explains what the canonical example invocation shows or does.",
+		Reference: []string{"Show a compact IPv4 test overview."},
+		Detail:    []string{"Show a compact IPv4 test overview."},
+		LLMS:      []string{"Show a compact IPv4 test overview."},
+	},
 	"subcommands": {
 		Reason:    "the subcommands say what an operator can type after this command.",
 		Reference: []string{"neighbor"},
@@ -401,6 +416,7 @@ var catalogProducerFiles = []string{
 	"internal/component/command/usage.go",
 	"internal/component/command/pipe_operations.go",
 	"internal/component/command/failure.go",
+	"internal/component/command/example.go",
 }
 
 // publishedCatalogFields answers every JSON field the live command catalog

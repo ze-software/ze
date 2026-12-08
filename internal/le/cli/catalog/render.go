@@ -61,6 +61,7 @@ func Render(entries []Entry, hidden ...HiddenFailureEntry) ([]byte, error) {
 		line(&out, ")")
 	}
 	line(&out, "")
+	renderPipeOperatorReference(&out)
 
 	for _, verb := range verbs {
 		group := groups[verb]
@@ -144,6 +145,11 @@ func renderDetail(out *bytes.Buffer, entry *Entry) error {
 		writeCodeSpan(out, entry.WireMethod)
 	}
 	out.WriteByte('\n')
+	if entry.Usage != "" {
+		out.WriteString("Usage: ")
+		writeCodeSpan(out, entry.Usage)
+		out.WriteByte('\n')
+	}
 	if entry.AnswerShape != "" {
 		out.WriteString("Answer shape: ")
 		writeCodeSpan(out, entry.AnswerShape)
@@ -152,6 +158,11 @@ func renderDetail(out *bytes.Buffer, entry *Entry) error {
 	if len(entry.AddressFields) > 0 {
 		out.WriteString("Address fields: ")
 		writeCodeList(out, entry.AddressFields)
+		out.WriteByte('\n')
+	}
+	if len(entry.ColumnOrders) > 0 {
+		out.WriteString("Column orders: ")
+		writeColumnOrders(out, entry.ColumnOrders)
 		out.WriteByte('\n')
 	}
 
@@ -208,6 +219,10 @@ func renderDetail(out *bytes.Buffer, entry *Entry) error {
 
 	if len(entry.Failures) > 0 {
 		renderFailuresTable(out, entry.Failures)
+	}
+
+	if len(entry.Examples) > 0 {
+		renderExamples(out, entry.Examples)
 	}
 
 	if len(entry.Subcommands) > 0 {
@@ -280,6 +295,67 @@ func renderHiddenFailures(out *bytes.Buffer, hidden []HiddenFailureEntry) {
 	}
 }
 
+// renderPipeOperatorReference writes the shared top-level Pipe operators table
+// derived directly from command.PipeOperatorCatalog so per-command entries do
+// not repeat global pipe prose or operator descriptions.
+func renderPipeOperatorReference(out *bytes.Buffer) {
+	line(out, "## Pipe operators")
+	line(out, "")
+	line(out, "Every piped command lists its accepted operators by availability qualifier (`always`, `with-rows`, `when-streaming`, `local-only`); an operator absent from a command's summary is refused by name.")
+	line(out, "")
+	line(out, "| Operator | Class | Surface | Argument | Repeated | Description |")
+	line(out, "|----------|-------|---------|----------|----------|-------------|")
+	for _, op := range command.PipeOperatorCatalog() {
+		surface := "all"
+		if op.LocalOnly {
+			surface = "local-only"
+		}
+		out.WriteString("| ")
+		writeCodeSpan(out, tableCodeValue(op.Name))
+		out.WriteString(" | ")
+		out.WriteString(op.Class.String())
+		out.WriteString(" | ")
+		out.WriteString(surface)
+		out.WriteString(" | ")
+		if hint := op.ArgHint(); hint == "" {
+			out.WriteString("none")
+		} else {
+			writeCodeSpan(out, tableCodeValue(hint))
+		}
+		out.WriteString(" | ")
+		out.WriteString(op.Repeat.String())
+		out.WriteString(" | ")
+		out.WriteString(markdownLiteralProse(tableProse(op.Description)))
+		line(out, " |")
+	}
+	line(out, "")
+}
+
+// renderExamples writes the "**Examples:**" bullet list for one command's
+// declared canonical examples using dynamic code spans and targeted prose
+// escaping.
+func renderExamples(out *bytes.Buffer, examples []command.CommandExample) {
+	line(out, "")
+	line(out, "**Examples:**")
+	for _, example := range examples {
+		out.WriteString("- ")
+		writeCodeSpan(out, tableProse(normalizeLineBreaks(example.Command)))
+		out.WriteString(" -- ")
+		line(out, markdownLiteralProse(tableProse(normalizeLineBreaks(example.Summary))))
+	}
+}
+
+// writeColumnOrders writes one or more declared column orders, separating
+// column names by ", " and distinct record shapes by "; ".
+func writeColumnOrders(out *bytes.Buffer, orders [][]string) {
+	for index, order := range orders {
+		if index > 0 {
+			out.WriteString("; ")
+		}
+		writeCodeList(out, order)
+	}
+}
+
 func renderPipes(out *bytes.Buffer, entry *Entry) error {
 	var unknown []string
 	for _, operator := range entry.PipeOperations {
@@ -293,34 +369,43 @@ func renderPipes(out *bytes.Buffer, entry *Entry) error {
 		return fmt.Errorf("unknown operator availability for %s", strings.Join(unknown, ", "))
 	}
 
+	type availabilityGroup struct {
+		label string
+		names []string
+	}
+	groups := []availabilityGroup{
+		{label: command.PipeAvailableAlways, names: operatorNames(entry.PipeOperations, command.PipeAvailableAlways, false)},
+		{label: command.PipeAvailableWithRows, names: operatorNames(entry.PipeOperations, command.PipeAvailableWithRows, false)},
+		{label: command.PipeAvailableWhenStreaming, names: operatorNames(entry.PipeOperations, command.PipeAvailableWhenStreaming, false)},
+		{label: "local-only", names: operatorNames(entry.PipeOperations, "", true)},
+	}
+
 	line(out, "")
-	line(out, "**Pipes:**")
-	always := operatorNames(entry.PipeOperations, command.PipeAvailableAlways, false)
-	withRows := operatorNames(entry.PipeOperations, command.PipeAvailableWithRows, false)
-	streaming := operatorNames(entry.PipeOperations, command.PipeAvailableWhenStreaming, false)
-	localOnly := operatorNames(entry.PipeOperations, "", true)
-	if len(always) > 0 {
-		out.WriteString("Always: ")
-		writeCodeList(out, always)
-		out.WriteByte('\n')
+	hasGroups := false
+	for _, group := range groups {
+		if len(group.names) > 0 {
+			hasGroups = true
+			break
+		}
 	}
-	if len(withRows) > 0 {
-		line(out, "")
-		out.WriteString("When the answer has rows: ")
-		writeCodeList(out, withRows)
-		line(out, " -- this command has not declared its answer shape, so each of these applies to an answer that carries rows and is refused by name over one that does not.")
-	}
-	if len(streaming) > 0 {
-		line(out, "")
-		out.WriteString("While the command keeps answering: ")
-		writeCodeList(out, streaming)
-		out.WriteByte('\n')
-	}
-	if len(localOnly) > 0 {
-		line(out, "")
-		out.WriteString("Local process only: ")
-		writeCodeList(out, localOnly)
-		line(out, " -- daemon-expanded SSH and web chains refuse these operators.")
+	if hasGroups {
+		out.WriteString("**Pipes:** ")
+		written := 0
+		for _, group := range groups {
+			if len(group.names) == 0 {
+				continue
+			}
+			if written > 0 {
+				out.WriteString("; ")
+			}
+			out.WriteString(group.label)
+			out.WriteString(": ")
+			writeCodeList(out, group.names)
+			written++
+		}
+		line(out, " ([Pipe operators](#pipe-operators))")
+	} else {
+		line(out, "**Pipes:**")
 	}
 	if aliases := operationsFrom(entry.PipeOperations, command.PipeSourceAlias); len(aliases) > 0 {
 		line(out, "")
@@ -484,6 +569,7 @@ func catalogHeadingAnchors(
 	}
 	next("Command Catalog")
 	next("Contents")
+	next("Pipe operators")
 	for _, verb := range verbs {
 		anchors[verb] = next(verb)
 		group := groups[verb]
@@ -516,7 +602,13 @@ func headingAnchor(value string) string {
 	return anchor.String()
 }
 
+// markdownLiteralProse escapes Markdown syntax triggers while leaving ordinary
+// prose punctuation (`.`, `,`, `:`, `;`, `(`, `)`, `/`, `-`, `'`, `"`, `!`,
+// `?`) unescaped. Inline syntax characters (`\`, "`", `*`, `_`, `[`, `]`, `<`,
+// `>`, `~`, `|`) are always escaped, and CommonMark leading block markers
+// (`#`, `- `, `+ `, `---`, `===`, `1. `, `1) `) are escaped at line start.
 func markdownLiteralProse(value string) string {
+	blockEscapeAt := leadingBlockMarkerIndex(value)
 	var escaped textbuf.Buffer
 	escaped.Grow(len(value))
 	for index := range len(value) {
@@ -525,15 +617,120 @@ func markdownLiteralProse(value string) string {
 			escaped.Str(`\\`)
 			continue
 		}
-		if (character >= '!' && character <= '/') ||
-			(character >= ':' && character <= '@') ||
-			(character >= '[' && character <= '`') ||
-			(character >= '{' && character <= '~') {
+		if index == blockEscapeAt {
+			escaped.Byte('\\')
+		} else if isMarkdownSyntaxByte(character) {
 			escaped.Byte('\\')
 		}
 		escaped.Byte(character)
 	}
 	return escaped.String()
+}
+
+// isMarkdownSyntaxByte reports whether character triggers inline Markdown or
+// table-cell syntax and must be backslash-escaped in literal prose.
+func isMarkdownSyntaxByte(character byte) bool {
+	switch character {
+	case '`', '*', '_', '[', ']', '<', '>', '~', '|':
+		return true
+	default:
+		return false
+	}
+}
+
+// leadingBlockMarkerIndex returns the byte index to backslash-escape when a
+// line opens with a CommonMark block marker (`#`, `- `, `+ `, thematic break,
+// setext underline, or ordered list `1. ` / `1) `), or -1 when none applies.
+func leadingBlockMarkerIndex(value string) int {
+	pos := 0
+	for pos < len(value) && pos < 3 && value[pos] == ' ' {
+		pos++
+	}
+	if pos >= len(value) {
+		return -1
+	}
+	switch value[pos] {
+	case '#':
+		return pos
+	case '-':
+		if isListDashOrRule(value[pos:]) {
+			return pos
+		}
+	case '+':
+		if pos+1 == len(value) {
+			return pos
+		}
+		if value[pos+1] == ' ' {
+			return pos
+		}
+		if value[pos+1] == '\t' {
+			return pos
+		}
+	case '=':
+		if isOnlyByteAndSpaces(value[pos:], '=') {
+			return pos
+		}
+	}
+	return orderedListDelimiterIndex(value, pos)
+}
+
+func isListDashOrRule(rest string) bool {
+	if len(rest) == 1 {
+		return true
+	}
+	if rest[1] == ' ' {
+		return true
+	}
+	if rest[1] == '\t' {
+		return true
+	}
+	return isOnlyByteAndSpaces(rest, '-')
+}
+
+func isOnlyByteAndSpaces(rest string, marker byte) bool {
+	count := 0
+	for index := range len(rest) {
+		switch rest[index] {
+		case marker:
+			count++
+		case ' ', '\t':
+		default:
+			return false
+		}
+	}
+	return count > 0
+}
+
+func orderedListDelimiterIndex(value string, start int) int {
+	digits := 0
+	index := start
+	for index < len(value) && value[index] >= '0' && value[index] <= '9' {
+		digits++
+		if digits > 9 {
+			return -1
+		}
+		index++
+	}
+	if digits == 0 {
+		return -1
+	}
+	if index >= len(value) {
+		return -1
+	}
+	switch value[index] {
+	case '.', ')':
+	default:
+		return -1
+	}
+	if index+1 == len(value) {
+		return index
+	}
+	switch value[index+1] {
+	case ' ', '\t':
+		return index
+	default:
+		return -1
+	}
 }
 
 func line(out *bytes.Buffer, value string) {

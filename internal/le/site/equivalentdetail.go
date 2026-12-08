@@ -109,6 +109,9 @@ func equivalentZeCard(command *catalogCommand) string {
 	if len(command.Failures) != 0 {
 		card.Str("\n<h3>Failures</h3>\n").Str(equivalentFailureTable(command))
 	}
+	if len(command.Examples) != 0 {
+		card.Str("\n<h3>Examples</h3>\n").Str(equivalentExampleTable(command))
+	}
 	card.Str("\n</article>\n")
 	return card.String()
 }
@@ -262,6 +265,19 @@ func equivalentFailureTable(command *catalogCommand) string {
 	return out.String()
 }
 
+// equivalentExampleTable renders the command's declared canonical examples as
+// a two-column table carrying the command invocation and summary.
+func equivalentExampleTable(command *catalogCommand) string {
+	var out textbuf.Buffer
+	out.Str(`<table class="cmd-examples"><thead><tr><th>Command</th><th>Summary</th></tr></thead><tbody>`).Byte('\n')
+	for _, example := range command.Examples {
+		out.Str("<tr><td><code>").Str(html.EscapeString(example.Command)).Str("</code></td><td>").
+			Str(html.EscapeString(example.Summary)).Str("</td></tr>\n")
+	}
+	out.Str("</tbody></table>")
+	return out.String()
+}
+
 // argumentValuesHTML renders the closed set one argument accepts, and what an
 // argument whose type states no closed set takes instead.
 func argumentValuesHTML(argument catalogArg) string {
@@ -383,6 +399,9 @@ func equivalentDetailMirror(mapping *equivalentMapping, row *equivalentRow, vend
 	if len(command.Failures) != 0 {
 		out.Str(failureMirrorTable(command.Failures))
 	}
+	if len(command.Examples) != 0 {
+		out.Str(exampleMirrorTable(command.Examples))
+	}
 	out.Str("## Mapping intents\n\n")
 	if len(row.Entries) == 0 {
 		out.Str("No vendor equivalent has been curated yet for this Ze command.\n\n")
@@ -481,6 +500,15 @@ func failureMirrorTable(failures []commandFailure) string {
 	var out textbuf.Buffer
 	out.Str("## Failures\n\n")
 	writeFailureMarkdownTableRows(&out, failures)
+	out.Byte('\n')
+	return out.String()
+}
+
+// exampleMirrorTable writes the examples section of one detail mirror.
+func exampleMirrorTable(examples []catalogExample) string {
+	var out textbuf.Buffer
+	out.Str("## Examples\n\n")
+	writeExampleMarkdownTableRows(&out, examples)
 	out.Byte('\n')
 	return out.String()
 }

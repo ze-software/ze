@@ -38,6 +38,7 @@ import (
 	_ "github.com/ze-software/ze/internal/plugins/debug"
 	_ "github.com/ze-software/ze/internal/plugins/diag"
 	_ "github.com/ze-software/ze/internal/plugins/explain"
+	_ "github.com/ze-software/ze/internal/plugins/help"
 	_ "github.com/ze-software/ze/internal/plugins/host"
 	_ "github.com/ze-software/ze/internal/plugins/init"
 	_ "github.com/ze-software/ze/internal/plugins/passwd"
@@ -91,7 +92,11 @@ type Entry struct {
 	// Failures are the operational failure modes declared for this exact
 	// command path (command.DeclaredForCommand). Absent when the command
 	// declares none.
-	Failures    []command.CommandFailure `json:"failures,omitempty"`
+	Failures []command.CommandFailure `json:"failures,omitempty"`
+	// Examples are the canonical example invocations declared for this exact
+	// command path (command.DeclaredForCommand). Absent when the command
+	// declares none.
+	Examples    []command.CommandExample `json:"examples,omitempty"`
 	Subcommands []string                 `json:"subcommands,omitempty"`
 }
 
@@ -162,6 +167,7 @@ func Collect() ([]Entry, error) {
 			entry.AddressFields = declared.AddressFields
 			entry.ColumnOrders = command.ColumnNames(declared.Columns)
 			entry.Failures = declared.Failures
+			entry.Examples = declared.Examples
 			entries = append(entries, entry)
 			seen[cliPath] = true
 		}
@@ -178,7 +184,9 @@ func Collect() ([]Entry, error) {
 			labelLocalRoute(entries, builtins[index].Path)
 			continue
 		}
-		builtins[index].Failures = declarations.ForCommand(builtins[index].Path).Failures
+		declared := declarations.ForCommand(builtins[index].Path)
+		builtins[index].Failures = declared.Failures
+		builtins[index].Examples = declared.Examples
 		entries = append(entries, builtins[index])
 		seen[builtins[index].Path] = true
 	}
@@ -196,12 +204,14 @@ func Collect() ([]Entry, error) {
 		if mode == "" {
 			mode = modeOffline
 		}
+		declared := declarations.ForCommand(local.Path)
 		entries = append(entries, Entry{
 			Path:        local.Path,
 			ShortHelp:   local.Meta.ShortHelp,
 			Description: local.Meta.Description,
 			Mode:        mode,
-			Failures:    declarations.ForCommand(local.Path).Failures,
+			Failures:    declared.Failures,
+			Examples:    declared.Examples,
 		})
 		seen[local.Path] = true
 	}
@@ -324,6 +334,7 @@ func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.N
 			entry.AddressFields = declared.AddressFields
 			entry.ColumnOrders = command.ColumnNames(declared.Columns)
 			entry.Failures = declared.Failures
+			entry.Examples = declared.Examples
 			entries = append(entries, entry)
 			seen[decl.Name] = true
 		}
