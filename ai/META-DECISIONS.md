@@ -78,13 +78,12 @@ rule: it goes in the spec or commit it applies to.
   that exists only on a non-Linux system waits until after the first
   release.
 - A logic bug or misbehaviour is fixed, never put to Thomas as a question.
-- A question Thomas has already ruled on is never put to him again. Before any
-  agent writes a choice for him, it searches his rulings (the `## Design
+- Look for the information before asking Thomas. Before any agent puts a
+  question or a choice to him, it searches his rulings (the `## Design
   decisions` rows, `plan/records/`, this file) and the pages that document the
-  surface. A ruling is applied by its intent, not its literal wording: it
-  covers every surface that exposes the same thing (the CLI, `ze <verb>`,
-  which resolves the same command tree, the APIs and the web UI), and a case
-  its purpose plainly settles is decided, with the ruling cited.
+  surface, and reads a ruling for its intent. Where that settles the question,
+  it is not asked. Where a doubt remains, or the rulings and pages are
+  inconsistent, it is asked, saying what was found.
 - An agreed design answers the questions that follow from it.
 - VPP is post-release: there is not the time to finish it before the first
   release. The first release ships the kernel dataplane, and no VPP work holds
