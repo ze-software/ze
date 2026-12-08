@@ -234,6 +234,12 @@ with its own address.
 <!-- source: internal/component/bgp/reactor/reactor.go -- md5PeersForListener -->
 <!-- source: internal/core/network/md5_linux.go -- setTCPMD5Sig -->
 
+A dynamic group's `ttl` (GTSM, RFC 5082) is not applied to the listen socket
+either. Ze takes a listen socket's TTL from the peers that exist, so the
+SYN-ACK that answers the first SYN of a group's neighbor leaves with the
+default TTL, not 255. The same spec fixes it.
+<!-- source: internal/component/bgp/reactor/reactor.go -- listenTTLForListener -->
+
 Seven values diverge, and only these seven.
 
 | Field | Value on a member |
