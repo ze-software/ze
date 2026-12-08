@@ -524,16 +524,16 @@ func discardPathNothingPending(path []string) error {
 // Diff returns a textual diff of the user's pending changes, with every secret
 // value masked. It is the ONE diff the web renders: the commit page, the review
 // modal, the audit detail and the terminal all read it.
-// An absent session has no pending intent. A storage or rendering failure
-// returns an operator error, which callers MUST handle before publication or
-// audit. Unreadable saved intent keeps the existing private recovery notice.
+// It opens the user's editor when none is cached, as commit does: after a
+// daemon restart or an idle eviction the account's stored changes are still
+// pending, and a review that answered "nothing" for them would hide what the
+// next commit applies. A storage or rendering failure returns an operator
+// error, which callers MUST handle before publication or audit. Unreadable
+// saved intent keeps the existing private recovery notice.
 func (m *EditorManager) Diff(username string) (string, error) {
-	m.mu.RLock()
-	us, ok := m.sessions[username]
-	m.mu.RUnlock()
-
-	if !ok {
-		return "", nil
+	us, err := m.GetOrCreate(username)
+	if err != nil {
+		return "", editorSessionRefusal(err)
 	}
 
 	us.mu.Lock()
@@ -656,7 +656,10 @@ func (m *EditorManager) pendingChangePaths(username string) []string {
 }
 
 // ChangeCount returns the number of pending changes for the user's session.
-// Returns 0 if no session exists.
+// Returns 0 if no session exists: it reads a cached editor only and never
+// opens one, so a caller that may run with no editor cached (the first request
+// after a restart or an eviction) MUST open it first with GetOrCreate or Diff,
+// as HandleConfigChanges does, or stored changes read as none.
 func (m *EditorManager) ChangeCount(username string) int {
 	m.mu.RLock()
 	us, ok := m.sessions[username]

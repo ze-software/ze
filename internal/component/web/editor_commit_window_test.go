@@ -46,7 +46,7 @@ func (r *laterSaveFailsRecorder) Save(confirm.Pending) error {
 func (r *laterSaveFailsRecorder) Clear() error { return nil }
 
 // newWindowEditorManager is a promoting manager wired to a daemon window whose
-// revert stages the rollback and promotes it, as the hub's confirmRevert does.
+// revert is the hub's confirmRevert (confirm.StagedReloadRevert).
 // The committed config carries the bgp leaves YANG marks mandatory, with values
 // no test sets, so a commit that changes one bgp leaf passes validation and the
 // window decides it.
@@ -56,16 +56,19 @@ func newWindowEditorManager(t *testing.T) (*EditorManager, *config.Schema, *conf
 }
 
 // newWindowEditorManagerRecorded is newWindowEditorManager whose window keeps
-// its record in record.
+// its record in record. The window reverts through the running daemon's own
+// function, confirm.StagedReloadRevert: the rollback is staged through the
+// store's machine entry and accepted by the manager's commit reload, which
+// promotes it. Only the unwind differs from the hub's: a failed clearing is
+// joined to the refusal rather than reported as an unwind step.
 func newWindowEditorManagerRecorded(t *testing.T, record confirm.Recorder) (*EditorManager, *config.Schema, *confirm.Window) {
 	t.Helper()
 	mgr, schema := newPromotingEditorManagerOver(t, windowCommittedConfig)
-	window := confirm.NewWindow(func(rollback []byte) error {
-		if _, err := storage.WriteCandidateVersion(mgr.store, mgr.configPath, rollback, time.Now()); err != nil {
-			return err
-		}
-		return storage.PromoteCandidate(mgr.store, mgr.configPath)
-	}, record)
+	reload := func() error { return storage.PromoteCandidate(mgr.store, mgr.configPath) }
+	revert := confirm.StagedReloadRevert(mgr.store, mgr.configPath, reload, func(refusal, cleanup error) error {
+		return errors.Join(refusal, cleanup)
+	})
+	window := confirm.NewWindow(revert, record)
 	t.Cleanup(window.Stop)
 	mgr.SetConfirmWindow(func() *confirm.Window { return window })
 	return mgr, schema, window

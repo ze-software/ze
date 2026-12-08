@@ -570,7 +570,16 @@ the first request after discard. They refuse a configuration-read failure rather
 than displaying the older startup tree. Explicit discard removes the user's
 persisted browser changes through the shared session discard producer before ending the
 cached editor. Idle eviction preserves those persisted changes.
-<!-- source: internal/component/web/editor.go -- viewTree, Discard, evictInactive -->
+
+The review (`Diff`, behind `/config/diff`, the commit page, the commit audit
+detail and the terminal) and the commit bar route (`/config/changes`) open the
+user's editor the same way when none is cached. A page held open across a
+daemon restart or an idle eviction therefore reviews and counts the stored
+changes the next commit applies, and an editor that cannot open is refused
+rather than answered as an empty review or a zero count. `ChangeCount` itself
+reads a cached editor only: its callers run after a request that opened one.
+<!-- source: internal/component/web/editor.go -- viewTree, Discard, evictInactive, Diff, ChangeCount -->
+<!-- source: internal/component/web/handler_config_commit.go -- HandleConfigChanges -->
 <!-- source: internal/component/web/fragment.go -- HandleFragment -->
 <!-- source: internal/component/web/handler_workbench.go -- HandleWorkbench -->
 

@@ -25,11 +25,21 @@ import (
 // route on every page load and swaps the answer over #commit-bar. Without the
 // gate a read-only session was handed the commit and discard buttons its page
 // had withheld, one fetch after the page rendered.
+//
+// It opens the user's editor before counting. ChangeCount reads a cached
+// editor only, so a page held open across a daemon restart or an idle eviction
+// was answered an empty bar while the account's stored changes were pending.
+// An editor that cannot open is refused, never counted as zero.
 func HandleConfigChanges(mgr *EditorManager, renderer *Renderer, authorizer aaa.Authorizer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := GetUsernameFromRequest(r)
 		if username == "" {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		if _, err := mgr.GetOrCreate(username); err != nil {
+			http.Error(w, editorSessionRefusal(err).Error(), http.StatusInternalServerError)
 			return
 		}
 

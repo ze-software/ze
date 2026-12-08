@@ -645,10 +645,15 @@ The editor manager allows up to 50 concurrent user sessions. Idle sessions (no a
 
 Reopening an evicted editor or reconnecting after a daemon restart restores
 your saved and unsaved web changes. Review, pending counts, save and commit
-refer to those resumed changes. Other users' changes and your SSH sessions
+refer to those resumed changes, including on a page that was already open
+when the daemon restarted: **Review & Commit** there lists the same changes a
+reloaded page does. Other users' changes and your SSH sessions
 remain separate. If the stored intent cannot be read or recovery cannot finish,
-the page refuses to open; repair the reported problem, then reload `/show/`.
+the page and the review refuse to open; repair the reported problem, then
+reload `/show/`.
 <!-- source: internal/component/cli/editor_resume.go -- ResumeSession -->
+<!-- source: internal/component/web/editor.go -- Diff -->
+<!-- source: internal/component/web/handler_config_commit.go -- HandleConfigChanges -->
 
 ## Browser CLI
 
