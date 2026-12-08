@@ -54,6 +54,11 @@ const (
 	// so an opStart after it restarts the process rather than racing a container
 	// that is still shutting down. timeout is the grace period before SIGKILL.
 	opStop
+	// opZeOpenRefusedWarn requires ze's log to carry the WARN line for a
+	// NOTIFICATION that refused its OPEN (requireZeWarnsOpenRefused): argument
+	// is the refusing peer's address and contains[0] the exact code and subcode
+	// attributes the line must carry, such as badPeerASRefusalCodes.
+	opZeOpenRefusedWarn
 )
 
 type operation struct {
@@ -299,6 +304,11 @@ func runOperation(ctx context.Context, network interoplab.Network, lab interopla
 		return waitLogFields(ctx, lab, current.peer, current.timeout, current.fields, current.minimum)
 	case opWaitLogContains:
 		return waitLogContains(ctx, lab, current.peer, current.timeout, current.contains...)
+	case opZeOpenRefusedWarn:
+		if len(current.contains) != 1 {
+			return errors.New("open-refused WARN operation names no single code and subcode run")
+		}
+		return requireZeWarnsOpenRefused(ctx, lab, current.argument, current.contains[0], current.timeout)
 	case opWaitContainsAny:
 		return waitContainsAny(ctx, lab, current.peer, current.command, current.timeout, current.contains...)
 	case opDelayRequireContains:
@@ -536,7 +546,7 @@ func waitFRRRoute(ctx context.Context, lab interoplab.CheckerLab, prefix, family
 		return lab.Query(probeCtx, peerFRR, command, nil)
 	}, func(output string) bool {
 		var hasRoute, measured bool
-		if family == frrFamilyIPv4VPN || family == "ipv6 vpn" {
+		if frrVPNFamily(family) {
 			hasRoute, measured = jsonHasVPNRoute(output, prefix, present)
 		} else {
 			hasRoute, measured = jsonHasRoute(output, prefix)
@@ -544,6 +554,15 @@ func waitFRRRoute(ctx context.Context, lab interoplab.CheckerLab, prefix, family
 		return measured && hasRoute == present
 	})
 	return err
+}
+
+// frrVPNFamily reports whether FRR keys its answer for family by route
+// distinguisher, the shape jsonHasVPNRoute reads and jsonHasRoute does not.
+func frrVPNFamily(family string) bool {
+	if family == frrFamilyIPv4VPN {
+		return true
+	}
+	return family == "ipv6 vpn"
 }
 
 // jsonHasVPNRoute recognizes FRR 10.7.1's RD-keyed VPN exact-prefix answer

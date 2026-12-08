@@ -204,7 +204,15 @@ func needsIPv6(root string) (bool, error) {
 				return nil
 			}
 		}
-		if (relative == zeConfigFile || relative == zePeerConfigFile) && zeRunsOSPFv3(text) {
+		if relative == zeConfigFile || relative == zePeerConfigFile {
+			if zeRunsOSPFv3(text) {
+				returnValue = true
+			}
+			if zeRunsISISIPv6(text) {
+				returnValue = true
+			}
+		}
+		if frrConfigFileName(relative) && frrNeedsIPv6(text) {
 			returnValue = true
 		}
 		return nil
@@ -212,18 +220,87 @@ func needsIPv6(root string) (bool, error) {
 	return returnValue, errors.Join(walkErr, scenarioRoot.Close())
 }
 
+// frrConfigFileName reports whether a scenario file is the config of an FRR
+// container: frr.conf, and the frr-<role>.conf of a second FRR peer
+// (frr-sink.conf, frr-backup.conf).
+func frrConfigFileName(relative string) bool {
+	name := filepath.Base(relative)
+	return strings.HasPrefix(name, peerFRR) && strings.HasSuffix(name, ".conf")
+}
+
+// frrNeedsIPv6 reports whether an FRR config needs an IPv6 address on the
+// shared bridge: it opens an IPv6 BGP address family, or runs IS-IS for IPv6
+// on an interface.
+//
+// FRR 10.7.1 bgp_zebra_nexthop_set (bgpd/bgp_zebra.c) ends an IPv4 session
+// over a directly connected interface with no IPv6 link-local ("nexthop_set
+// failed ... resetting connection", NOTIFICATION FSM Error 5/0) once the peer
+// has any IPv6 address family configured (peer->afc[AFI_IP6][safi]); 10.3.1
+// let every IPv4 session without a link-local through. Docker removes the
+// link-local from eth0 on a network without IPv6, so such a scenario never
+// establishes on an IPv4-only lab network. FRR isisd advertises IPv6
+// reachability from the interface's IPv6 addresses, and RFC 5308 Section 2
+// fills a Hello's Interface Address TLV with link-local addresses only.
+//
+// The scan reads statements, one per line: FRR writes a comment as a line
+// starting with `!`, which matches neither form.
+func frrNeedsIPv6(text string) bool {
+	for line := range strings.Lines(text) {
+		statement := strings.TrimSpace(line)
+		if strings.HasPrefix(statement, "address-family ipv6") {
+			return true
+		}
+		if strings.HasPrefix(statement, "ipv6 router isis") {
+			return true
+		}
+	}
+	return false
+}
+
 // zeRunsOSPFv3 reports whether a Ze config opens an `address-family` block
 // inside an `ospf` block. Every family that container holds (ipv6,
 // ipv6-unicast, ipv6-multicast, ipv4-unicast, ipv4-multicast in
 // ze-ospf-conf.yang) is an OSPFv3 instance, RFC 5838 carrying IPv4 too, and
 // OSPFv3 sends from an IPv6 link-local, which Docker removes from eth0 on a
-// network without IPv6. The scan follows block paths rather than matching
-// text, because the parser accepts both `address-family ipv6 { ... }` and
-// `address-family { ipv6 { ... } }`, and a comment naming either configures
-// nothing. The input is a scenario file from the repository, so the open
-// block count is bounded by that file. An unterminated quote, which the
-// parser refuses, reads as one word running to the end of the file.
+// network without IPv6. The scan follows block paths (zeOpensBlock), because
+// the parser accepts both `address-family ipv6 { ... }` and
+// `address-family { ipv6 { ... } }`.
 func zeRunsOSPFv3(text string) bool {
+	return zeOpensBlock(text, func(path []string) bool {
+		ospf := slices.Index(path, "ospf")
+		return ospf >= 0 && slices.Contains(path[ospf+1:], "address-family")
+	})
+}
+
+// zeRunsISISIPv6 reports whether a Ze config opens an `ipv6-unicast` entry of
+// an `address-family` list inside an `isis` block (ze-isis-conf.yang). That
+// entry turns IPv6 on for the interface, and RFC 5308 Section 2: "For Hello
+// PDUs, the "Interface Address" TLV MUST contain only the link-local IPv6
+// addresses assigned to the interface that is sending the Hello." Docker
+// removes the link-local from eth0 on a network without IPv6.
+func zeRunsISISIPv6(text string) bool {
+	return zeOpensBlock(text, func(path []string) bool {
+		isis := slices.Index(path, "isis")
+		if isis < 0 {
+			return false
+		}
+		family := slices.Index(path[isis+1:], "address-family")
+		if family < 0 {
+			return false
+		}
+		return slices.Contains(path[isis+1+family+1:], "ipv6-unicast")
+	})
+}
+
+// zeOpensBlock reports whether a Ze config opens a block whose path, the
+// words of every open block outermost first, satisfies match. It follows
+// block paths rather than matching text, so a block opens in either the flat
+// (`a b { ... }`) or the nested (`a { b { ... } }`) spelling, and a comment
+// naming one configures nothing. The input is a scenario file from the
+// repository, so the open block count is bounded by that file. An
+// unterminated quote, which the parser refuses, reads as one word running to
+// the end of the file.
+func zeOpensBlock(text string, match func(path []string) bool) bool {
 	var path []string      // The words of every open block, outermost first.
 	var depths []int       // The length of path before each open block.
 	var statement []string // The words since the last statement end.
@@ -241,8 +318,7 @@ func zeRunsOSPFv3(text string) bool {
 			depths = append(depths, len(path))
 			path = append(path, statement...)
 			statement = statement[:0]
-			ospf := slices.Index(path, "ospf")
-			if ospf >= 0 && slices.Contains(path[ospf+1:], "address-family") {
+			if match(path) {
 				return true
 			}
 		case '}':

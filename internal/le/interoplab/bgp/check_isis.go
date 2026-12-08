@@ -83,7 +83,11 @@ func checkISISMaxLinkMetric(ctx context.Context, check *interoplab.CheckContext)
 		Interval:    2 * time.Second,
 		Description: "FRR LSP in the ze IS-IS database",
 	}, database, func(output string) bool {
-		return strings.Contains(output, "0000.0000.0000.0003")
+		// FRR's NET 49.0001.0000.0000.0000.0003.00 holds system ID
+		// 0000.0000.0003, and ze's `show isis database` answers JSON whose
+		// "lsp-id" is <system-id>.<pseudo-id>-<fragment> (types.LSPID): FRR's
+		// router LSP is fragment 0 of pseudo-node 00.
+		return strings.Contains(output, `"lsp-id": "0000.0000.0003.00-00"`)
 	}); err != nil {
 		return fail(3, err)
 	}

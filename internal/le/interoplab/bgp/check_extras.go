@@ -83,15 +83,26 @@ var scenarioExtras = map[string][]operation{
 	"as112-redistribute-lab": {
 		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowAS112PrefixJSON}, contains: []string{as112DirectDelegationPrefix, "65001", "112"}},
 	},
+	// ze.conf sets `asn 65001` in place of the RFC 7534 default 112, and the FRR
+	// session is iBGP, so the AS_PATH FRR holds is exactly [65001]. FRR 10.7.1
+	// prints it as the "string" member of the path's "aspath" object
+	// (aspath_str_update, bgpd/bgp_aspath.c, one `"key":value` per line), so the
+	// closing quote pins the whole path: "65001 112", "112" and "64512 65001"
+	// each fail it.
 	"as112-redistribute-origin-custom-frr": {
-		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowAS112PrefixJSON}, contains: []string{as112DirectDelegationPrefix, "65001", "112"}},
+		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowAS112PrefixJSON}, contains: []string{as112DirectDelegationPrefix, `"string":"65001"`}},
 	},
 	"as112-redistribute-origin-frr": {
 		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowAS112PrefixJSON}, contains: []string{as112DirectDelegationPrefix, "112"}},
 		{kind: opRequireContains, peer: peerBIRD, command: []string{cmdBirdc, "show route for 192.175.48.0/24 all"}, contains: []string{as112DirectDelegationPrefix, "65001", "112"}},
 	},
+	// Both ASNs exceed 65535 (ze 4200000001, FRR 4200000002). FRR 10.7.1's
+	// bgp_show_peer (bgpd/bgp_vty.c) prints the configured remoteAs and localAs
+	// as plain integers (asn_asn2json) and "4byteAs":"advertisedAndReceived"
+	// only when both OPENs carried the RFC 6793 capability; an Established
+	// session to remote AS 4200000001 proves ze's OPEN named that AS.
 	"bgp-4byte-asn-frr": {
-		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowZeNeighborJSON}, contains: []string{"4200000000", stateEstablished}},
+		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowZeNeighborJSON}, contains: []string{`"remoteAs":4200000001`, `"localAs":4200000002`, `"4byteAs":"advertisedAndReceived"`, stateEstablished}},
 	},
 	// FRR 10.3 prints "Paths: (2 available, ...)" and one "AddPath ID: RX <id>,"
 	// line per path, so the two identifiers ze wrote as 0.0.0.1 and 0.0.0.2
@@ -322,8 +333,15 @@ var scenarioExtras = map[string][]operation{
 		{kind: opRequireAbsent, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPFDatabase}, absent: []string{"Net Link States"}, proof: []string{zeLabAddress}},
 		{kind: opDelayRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPFNeighbor}, contains: []string{ospfStateFull}, delay: 5 * time.Second},
 	},
+	// ze, the elected DIS (priority 100 over FRR's 64), originates the LAN's
+	// pseudo-node LSP. FRR 10.7.1 prints an LSP ID as <hostname>.<pseudo-id>-<fragment>
+	// in lowercase hex (lspid_print, isisd/isis_lsp.c), naming ze by its TLV 137
+	// hostname ze-lan. ze numbers the pseudo-node circuit ID * 2 + level
+	// (nonZeroCircuitPseudonode, internal/plugins/isis/dis_wiring.go), and eth0 holds
+	// circuit ID 1 or 2 by start order, so one of these four is ze's pseudo-node
+	// at level 1 or 2. ze's own LSP, ze-lan.00-00, matches none of them.
 	"isis-lan-dis-frr": {
-		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowISISDatabase}, contains: []string{".00-01"}, timeout: 60 * time.Second},
+		{kind: opWaitContainsAny, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowISISDatabase}, contains: []string{"ze-lan.03-00", "ze-lan.04-00", "ze-lan.05-00", "ze-lan.06-00"}, timeout: 60 * time.Second},
 		{kind: opDelayRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowISISNeighbor}, contains: []string{"Up"}, delay: 5 * time.Second},
 	},
 	"ospf-broadcast-frr": {

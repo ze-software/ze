@@ -537,6 +537,15 @@ var scenarioOperations = map[string][]operation{
 	// would prepend 65001. opFRREmptyASPath requires FRR's empty form on every
 	// path, so it refuses 65001 and every other ASN.
 	//
+	// FRR's refusal is also the only real refusal of ze's OPEN the interop suite
+	// holds, so the twelfth operation requires the WARN ze logs for it
+	// (opZeOpenRefusedWarn): FRR's Bad Peer AS (2/2), received in OPENSENT or
+	// OPENCONFIRM. test/plugin/open-refused-notification-warn.ci proves the
+	// line in ESTABLISHED and hands this state to this scenario. It runs last,
+	// so the numbers earlier failure reports cite stay those of the eleven
+	// before it; ze logs at WARN by default, so its 400-line tail still holds
+	// the line.
+	//
 	// BIRD: the whole AS_PATH line is the Local AS alone, which is
 	// `replace-as`. Without it ze sends "65020 65001", which the exact line
 	// does not match and the absence clause refuses.
@@ -556,6 +565,7 @@ var scenarioOperations = map[string][]operation{
 		{kind: opRequireAbsent, peer: peerBIRD, command: []string{cmdBirdc, rfc7705BIRDShowAll}, absent: []string{rfc7705GlobalAS}, proof: []string{rfc7705BIRDASPath}},
 		{kind: opFRRSession, argument: zeLabAddress},
 		{kind: opBIRDSession, argument: birdZeProtocol},
+		{kind: opZeOpenRefusedWarn, argument: frrLabAddress, contains: []string{badPeerASRefusalCodes}},
 	},
 	// RFC 6793 Section 4.2.2, judged by BIRD rather than by ze's own encoder. The
 	// route reaches BIRD over a session ze holds to two octets, so the four-octet

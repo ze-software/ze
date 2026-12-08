@@ -234,4 +234,15 @@ func TestJSONHasVPNRoute(t *testing.T) {
 	if has, measured := jsonHasVPNRoute(tableAbsent, "10.0.3.0/24", false); !measured || !has {
 		t.Fatalf("present prefix in measured table = (%v, %v), want (true, true)", has, measured)
 	}
+
+	// FRR 10.7.1's bytes for an RD node whose routes are all gone:
+	// bgp_show_table still writes the header and the RD key, with an empty
+	// object and zero totals.
+	emptyRD := "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n \"tableVersion\": 6,\n" +
+		" \"routerId\": \"172.30.0.3\",\n \"defaultLocPrf\": 100,\n \"localAS\": 65001,\n" +
+		" \"routes\": {  \"routeDistinguishers\" : { \"65001:1\" : {  }  }  } ," +
+		" \"totalRoutes\": 0, \"totalPaths\": 0,\"numRoutes\":0\n } \n"
+	if has, measured := jsonHasVPNRoute(emptyRD, "10.0.2.0/24", false); !measured || has {
+		t.Fatalf("emptied RD node = (%v, %v), want (false, true)", has, measured)
+	}
 }

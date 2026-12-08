@@ -214,6 +214,7 @@ func TestEveryScenarioOperationUsesRecorder(t *testing.T) {
 		opWaitContains, opWaitContainsAny, opWaitAbsent, opRequireContains, opRequireAbsent,
 		opRequireJSONFields, opWaitJSONFields, opExec, opSignal, opStart, opStop,
 		opWaitLogFields, opWaitLogContains, opDelayRequireContains, opWaitRPKI,
+		opZeOpenRefusedWarn,
 	} {
 		if covered[branch] == 0 {
 			t.Errorf("operation branch %d has no scenario fixture", branch)
@@ -585,23 +586,6 @@ func TestBespokeCheckerBranches(t *testing.T) {
 		}
 		if _, ok := frrReceivedSoftwareVersion("not json"); ok {
 			t.Fatal("an unreadable answer passed as a received version")
-		}
-		const refused = `{"peers":{"fd00:1e::3":{"state":"active","last-notification":{"code":2,"subcode":0,"direction":"received","time":"2026-09-27T15:21:04Z"}}}}`
-		if code, subcode, ok := zeLastNotificationReceived(refused, "fd00:1e::3"); !ok || code != 2 || subcode != 0 {
-			t.Fatalf("last notification = %d/%d, %v; want 2/0, true", code, subcode, ok)
-		}
-		sent := strings.Replace(refused, `"received"`, `"sent"`, 1)
-		if _, _, ok := zeLastNotificationReceived(sent, "fd00:1e::3"); ok {
-			t.Fatal("a NOTIFICATION ze sent passed as one FRR sent")
-		}
-		if _, _, ok := zeLastNotificationReceived(refused, "fd00:1e::4"); ok {
-			t.Fatal("another peer's NOTIFICATION passed as this peer's")
-		}
-		if _, _, ok := zeLastNotificationReceived(`{"peers":{"fd00:1e::3":{"state":"established"}}}`, "fd00:1e::3"); ok {
-			t.Fatal("a peer with no NOTIFICATION passed as refused")
-		}
-		if _, _, ok := zeLastNotificationReceived(`{"peers":{"fd00:1e::3":{"last-notification":{"direction":"received"}}}}`, "fd00:1e::3"); ok {
-			t.Fatal("a NOTIFICATION with no code read as code 0")
 		}
 	})
 
@@ -1737,6 +1721,17 @@ const frrEmptyASPathAnswer = `{
 }
 `
 
+// frrVPNTableAnswer is FRR 10.7.1's `show bgp ipv4 vpn json` once a route
+// distinguisher node exists, octet for octet as bgp_show_table writes it
+// when bgp_show_table_rd walks one RD table holding one prefix with one
+// path. The path object is elided to `{}`: jsonHasVPNRoute reads only that
+// each path is a non-null object.
+const frrVPNTableAnswer = "{\n \"vrfId\": 0,\n \"vrfName\": \"default\",\n" +
+	" \"tableVersion\": 4,\n \"routerId\": \"172.30.0.3\",\n" +
+	" \"defaultLocPrf\": 100,\n \"localAS\": 65001,\n" +
+	" \"routes\": {  \"routeDistinguishers\" : { \"65001:1\" : { %q: [{}]\n" +
+	" }  }  } , \"totalRoutes\": 1, \"totalPaths\": 1,\"numRoutes\":1\n } \n"
+
 func recorderFor(current *operation) *recordingLab {
 	recorder := &recordingLab{}
 	switch current.kind {
@@ -1749,8 +1744,28 @@ func recorderFor(current *operation) *recordingLab {
 	case opGoBGPSession:
 		recorder.output = "state: established"
 	case opFRRRoute:
+		// FRR 10.7.1 keys a VPN exact-prefix answer by route distinguisher, and
+		// waitFRRRoute reads a VPN family through jsonHasVPNRoute alone.
+		if frrVPNFamily(current.family) {
+			recorder.output = fmt.Sprintf(`{"65001:1":{"prefix":%q,"paths":[{}]}}`, current.argument)
+			break
+		}
 		recorder.output = fmt.Sprintf(`{"prefix":%q,"paths":[{}]}`, current.argument)
 	case opFRRRouteAbsent:
+		// FRR 10.7.1 prints one of two shapes for a VPN table query. With no
+		// RD node in the VPN RIB, bgp_show_table_rd prints a bare `{}`, which
+		// bgp_show also prints when no BGP instance exists, so it proves
+		// nothing. Once an RD node exists it prints the measured table, every
+		// RD key with its prefixes (an RD whose routes are gone keeps its key
+		// with `{ }`, because bgp_afi_node_get never frees the RD node), with
+		// top-level totalRoutes and totalPaths. bgp-prefix-sid-malformed-frr
+		// waits for its control 10.0.3.0/24 under RD 65001:1 before this
+		// absence wait, so the real answer is that RD holding the control
+		// and not the withdrawn prefix.
+		if frrVPNFamily(current.family) {
+			recorder.output = fmt.Sprintf(frrVPNTableAnswer, prefixSIDMalformedControlPrefix)
+			break
+		}
 		recorder.output = `{"vrfId":0,"vrfName":"default","tableVersion":0,"routerId":"172.30.0.3","routes":{}}`
 	case opBIRDRoute, opGoBGPRoute:
 		recorder.output = current.argument
@@ -1792,6 +1807,8 @@ func recorderFor(current *operation) *recordingLab {
 		recorder.logs = report.String()
 	case opWaitLogContains:
 		recorder.logs = strings.Join(current.contains, " ")
+	case opZeOpenRefusedWarn:
+		recorder.logs = openRefusedRecordedLine(current.argument, "OPENSENT", current.contains[0])
 	case opExec, opSignal, opStart, opStop:
 		recorder.output = ""
 	default:
@@ -1817,6 +1834,12 @@ func contradictoryRecorderFor(current *operation) *recordingLab {
 	case opFRRRoute:
 		recorder.output = `{}`
 	case opFRRRouteAbsent:
+		// A measured VPN table that holds the prefix, so the refusal is the
+		// route's presence and not an answer jsonHasVPNRoute could not read.
+		if frrVPNFamily(current.family) {
+			recorder.output = fmt.Sprintf(`{"routerId":"172.30.0.3","totalRoutes":1,"routes":{"routeDistinguishers":{"65001:1":{%q:[{}]}}}}`, current.argument)
+			break
+		}
 		recorder.output = fmt.Sprintf(`{"prefix":%q,"paths":[{}]}`, current.argument)
 	case opBIRDRoute, opGoBGPRoute:
 		recorder.output = "measured peer table without requested prefix"
@@ -1848,6 +1871,10 @@ func contradictoryRecorderFor(current *operation) *recordingLab {
 		recorder.logs = "note: result: FAIL\n"
 	case opWaitLogContains:
 		recorder.logs = "measured log without required values"
+	case opZeOpenRefusedWarn:
+		// The same refusal on a session that came up proves nothing about a
+		// refused OPEN, so the one changed attribute is the state.
+		recorder.logs = openRefusedRecordedLine(current.argument, "ESTABLISHED", current.contains[0])
 	default:
 		panic("BUG: contradictory recorder has an unknown operation kind")
 	}
