@@ -9,7 +9,7 @@
 | Kind | packaging |
 | Scope | complete |
 | Level | experimental |
-| Components | docker |
+| Components | deploy/docker |
 | Docs | docs/guide/docker.md |
 | Doc review | 2026-11-28: the VPP row of docs/guide/docker.md now says VPP is planned after the first release instead of pointing to the VM appliance; it states release timing and contradicts nothing in this declaration. Earlier, 2026-10-07: Dockerfile is FROM scratch with ENTRYPOINT /ze, Dockerfile.lab is FROM alpine:3.21 with tini and iproute2; the 119 MB and 137 MB sizes were not measured |
 | Defect review | 2026-10-07: no open spec or journal row found naming the Docker images |

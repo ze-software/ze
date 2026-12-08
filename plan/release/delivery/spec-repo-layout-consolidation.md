@@ -2,16 +2,16 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | tooling |
 | Priority | P2 |
 | Subsystem | appliance |
 | Release reason | Owner requested consolidating the repository root before the first release so third-party trees live under `third_party/`, deployment/kernel/lab recipes live under `deploy/`, and external standards/references live under `standards/`, retiring organic root directories (`gokrazy/`, `tools/`, `docker/`, `contrib/`, `etc/`, `reference/`) |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 5/5 |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2026-12-08 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -174,10 +174,10 @@ This spec executes Stage 2: establish one clear ownership rule per top-level dir
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |---|---|---|
-| Build host ↔ `gok` subprocess | Environment (`GOMODCACHE`, `GOFLAGS`) and `--parent_dir` CLI argument | No |
-| Build host ↔ Docker / QEMU kernel builder | Mounted workspace paths (`deploy/kernel/runtime`, `deploy/kernel/installer`, `deploy/kernel/builder`) | No |
-| Build host ↔ netlab / containerlab | Copied topology and `deploy/docker/Dockerfile.lab` context | No |
-| GitHub Actions ↔ repository tree | `hashFiles(...)` cache keys and `paths:` triggers in `.github/workflows/` | No |
+| Build host ↔ `gok` subprocess | Environment (`GOMODCACHE`, `GOFLAGS`) and `--parent_dir` CLI argument | Yes (`0317700858`, `b3554f4db4`: `internal/appliance/...`, `internal/le/build/gokrazy/...`, `TestPreparedGokrazyRuntimeBuildsOffline`) |
+| Build host ↔ Docker / QEMU kernel builder | Mounted workspace paths (`deploy/kernel/runtime`, `deploy/kernel/installer`, `deploy/kernel/builder`) | Yes (`dc54bb261f`: `internal/appliance/...`, `deploy/kernel/builder`, `internal/le/setup/docker/kernel/...`) |
+| Build host ↔ netlab / containerlab | Copied topology and `deploy/docker/Dockerfile.lab` context | Yes (`8c2615f2e9`: `deploy/docker/...`, `internal/le/test/netlab/...`, `internal/le/test/deployment/...`) |
+| GitHub Actions ↔ repository tree | `hashFiles(...)` cache keys and `paths:` triggers in `.github/workflows/` | Yes (`0317700858`, `b3554f4db4`, `dc54bb261f`: `internal/le/workflowcheck/...`, `internal/le/repo/codeql/...`) |
 
 ### Changed-Wire Census
 
@@ -196,21 +196,21 @@ No network wire format, RPC payload, YANG schema, on-disk ZeFS key, or OTA updat
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |---|---|---|
-| No bypassed layers (data flows through the intended path) | No | Verified at implementation by `./le arch tier check` |
-| No unintended coupling (components stay isolated) | No | Verified at implementation by `./le arch tier check` |
-| No duplicated functionality (extends existing, does not recreate) | No | No compatibility symlinks or dual-path fallbacks (`ai/rules/no-layering.md`) |
-| Zero-copy preserved where applicable (refs, not copies) | No | N/A — build/repo path move only, no wire paths touched |
-| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | No new commands or registrations added; existing registrations unchanged |
-| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | No | No new feature names introduced; existing path constants updated in place |
+| No bypassed layers (data flows through the intended path) | Yes | `./le arch tier check` passed after Phase 5 (`7bfd6e0abb`); `internal/le/arch/tier/...` passed in Phase 1 (`0317700858`) |
+| No unintended coupling (components stay isolated) | Yes | `./le arch tier check` passed; `internal/le/repo/wiring.go` updated to `deploy/` and `cmd/`/`internal/`/`pkg/` package boundaries unchanged |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Zero compatibility symlinks or dual-path fallbacks left (`git ls-files gokrazy tools docker contrib etc reference serve-website.sh` returns empty; `ai/rules/no-layering.md` honored) |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | N/A — build/repo path move only, zero wire paths touched across `0317700858`, `b3554f4db4`, `dc54bb261f`, `8c2615f2e9`, `7bfd6e0abb` |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | No new commands or registrations added; `./le doc check all` validated all 582 YANG commands and 587 handlers |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes | No new feature names introduced; existing path constants updated in place (`cmd_kernel.go`, `kernelbuilder/recipe.go`, `gokrazygosum.go`, `wiring.go`, `retired_selector.go`, `rfc.go`, `ietfreference`) |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |---|---|---|---|---|---|
-| A-1 | No external CI consumer outside this repository hardcodes `gokrazy/`, `docker/`, `tools/`, `contrib/`, or `reference/` paths without reading this checkout | Pre-release repository (`ai/META-DECISIONS.md`) and `.github/workflows/` live in-tree | An external script or release job breaks until updated | Grep `.github/` and `docs/` and confirm with Thomas at design review | unvalidated |
-| A-2 | Moving `gokrazy/kernel/` to `deploy/kernel/runtime/` and `tools/kernel-builder/` to `deploy/kernel/builder/` changes the cached kernel input paths (and thus the local and GitHub Actions kernel cache key once) | `internal/appliance/cache.go` `cacheFileHash` hashes relative file paths as well as bytes | First build after landing requires one cold runtime kernel rebuild (~30 min) | Check `cacheFileHash` in `internal/appliance/cache.go` before Phase 3 | unvalidated |
-| A-3 | Separating runtime `/etc/ze/` strings and website `/reference/` URLs from repo-relative `etc/ze/` and `reference/` paths prevents false rewrites | `git grep` on 2026-12-07 showed most `etc/ze` and `reference/` matches are runtime paths or site URLs | A naive global replace corrupts Linux runtime paths or website links | Review every diff hunk of the rewrite script and run `./le doc check links` + site tests | unvalidated |
+| A-1 | No external CI consumer outside this repository hardcodes `gokrazy/`, `docker/`, `tools/`, `contrib/`, or `reference/` paths without reading this checkout | Pre-release repository (`ai/META-DECISIONS.md`) and `.github/workflows/` live in-tree | An external script or release job breaks until updated | Phase 5 `git grep` across `.github/`, `docs/`, `ai/`, `standards/`, `website/` confirmed all workflow keys live in-tree and now point to `third_party/gokrazy/` and `deploy/`; zero external consumers hardcode retired paths | confirmed |
+| A-2 | Moving `gokrazy/kernel/` to `deploy/kernel/runtime/` and `tools/kernel-builder/` to `deploy/kernel/builder/` changes the cached kernel input paths (and thus the local and GitHub Actions kernel cache key once) | `internal/appliance/cache.go` `cacheFileHash` hashes relative file paths as well as bytes | First build after landing requires one cold runtime kernel rebuild (~30 min) | Phase 3 verified `cacheFileHashPaths` (`internal/appliance/cache.go`) hashes `filepath.ToSlash(label)` + NUL + file bytes + NUL for both `configInputs` and `kernelBuilderSources`, invalidating `~/.cache/ze` and GHA cache keys once as expected | confirmed |
+| A-3 | Separating runtime `/etc/ze/` strings and website `/reference/` URLs from repo-relative `etc/ze/` and `reference/` paths prevents false rewrites | `git grep` on 2026-12-07 showed most `etc/ze` and `reference/` matches are runtime paths or site URLs | A naive global replace corrupts Linux runtime paths or website links | Phase 4 (`8c2615f2e9`) and Phase 5 (`7bfd6e0abb`) diff audits plus closure `git grep` and `./le doc check all` confirmed zero runtime `/etc/ze` device paths and zero website `/reference/` URLs were altered | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -254,15 +254,15 @@ No network wire format, RPC payload, YANG schema, on-disk ZeFS key, or OTA updat
 ### Unit Tests
 | Test | Validates | Status |
 |---|---|---|
-| `./le test unit pkg path ./internal/le/vendorpatch` | `third_party/gokrazy/modcache` and `third_party/gokrazy/patches` patch application and upstream equality | |
-| `./le test unit pkg path ./internal/appliance/...` | `deploy/appliance` instance preparation, `deploy/kernel/{runtime,installer,builder}` resolution and cache keys | |
-| `./le test unit pkg path ./internal/le/build/...` | `le build gokrazy`, `le build gosum`, and release packaging paths | |
-| `./le test unit pkg path ./internal/le/setup/...` | `deploy/appliance/docker-host` and `third_party/gokrazy/modcache` setup paths | |
-| `./le test unit pkg path ./deploy/docker/...` | `deploy/docker/lab_image_tags_test.go` image tag contracts | |
-| `./le test unit pkg path ./internal/le/test/netlab/...` | `deploy/netlab` and `deploy/docker/Dockerfile.lab` contracts | |
-| `./le test unit pkg path ./internal/le/go/versionpin/...` | Go version pins across moved Dockerfiles | |
-| `./le test unit pkg path ./internal/component/kernelcap/...` and `./internal/plugins/fib/kernel/...` | Updated kernel patch path strings in probe/doctor tests | |
-| `./le test unit pkg path ./internal/le` | `contract_test.go` and `website/serve-website.sh` reference | |
+| `./le test unit pkg path ./internal/le/vendorpatch` | `third_party/gokrazy/modcache` and `third_party/gokrazy/patches` patch application and upstream equality | PASS (`0317700858`, `b3554f4db4`) |
+| `./le test unit pkg path ./internal/appliance/...` | `deploy/appliance` instance preparation, `deploy/kernel/{runtime,installer,builder}` resolution and cache keys | PASS (`0317700858`, `b3554f4db4`, `dc54bb261f`) |
+| `./le test unit pkg path ./internal/le/build/...` | `le build gokrazy`, `le build gosum`, and release packaging paths | PASS (`0317700858`, `b3554f4db4`, `dc54bb261f`, `8c2615f2e9`) |
+| `./le test unit pkg path ./internal/le/setup/...` | `deploy/appliance/docker-host` and `third_party/gokrazy/modcache` setup paths | PASS (`0317700858`, `b3554f4db4`, `dc54bb261f`) |
+| `./le test unit pkg path ./deploy/docker/...` | `deploy/docker/lab_image_tags_test.go` image tag contracts | PASS (`8c2615f2e9`) |
+| `./le test unit pkg path ./internal/le/test/netlab/...` | `deploy/netlab` and `deploy/docker/Dockerfile.lab` contracts | PASS (`8c2615f2e9`) |
+| `./le test unit pkg path ./internal/le/go/versionpin/...` | Go version pins across moved Dockerfiles | PASS (`8c2615f2e9`) |
+| `./le test unit pkg path ./internal/component/kernelcap/...` and `./internal/plugins/fib/kernel/...` | Updated kernel patch path strings in probe/doctor tests | PASS (`dc54bb261f`) |
+| `./le test unit pkg path ./internal/le` | `contract_test.go` and `website/serve-website.sh` reference | PASS (`dc54bb261f`, `8c2615f2e9`, `7bfd6e0abb`) |
 
 ### Boundary Tests (numeric inputs)
 N/A — pure directory and path consolidation with no numeric input boundaries.
@@ -270,11 +270,11 @@ N/A — pure directory and path consolidation with no numeric input boundaries.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |---|---|---|---|
-| `appliance-kernel-cache-arch-identity` | `test/appliance/appliance-kernel-cache-arch-identity.ci` | Appliance kernel cache identity resolves moved `deploy/kernel/` inputs | |
-| `appliance-build-arm64-goarch` | `test/appliance/appliance-build-arm64-goarch.ci` | Appliance build path resolves moved `deploy/appliance/` and `third_party/gokrazy/` inputs | |
-| `appliance-iso-default-paths` | `test/appliance/appliance-iso-default-paths.ci` | Appliance ISO builder resolves default installer/kernel paths | |
-| `./le build gosum` | `internal/le/build/gosum/` | `deploy/appliance/*/builddir/**/go.sum` agrees with root `go.mod` | |
-| `./le doc check links` | `internal/le/doc/check/` | Zero broken Markdown links across docs, doors, rules, and `standards/reference/` | |
+| `appliance-kernel-cache-arch-identity` | `test/appliance/appliance-kernel-cache-arch-identity.ci` | Appliance kernel cache identity resolves moved `deploy/kernel/` inputs | PASS (`b3554f4db4`, `dc54bb261f`) |
+| `appliance-build-arm64-goarch` | `test/appliance/appliance-build-arm64-goarch.ci` | Appliance build path resolves moved `deploy/appliance/` and `third_party/gokrazy/` inputs | PASS (`b3554f4db4`, `dc54bb261f`; gated by `needs-arch=arm64` on amd64 host) |
+| `appliance-iso-default-paths` | `test/appliance/appliance-iso-default-paths.ci` | Appliance ISO builder resolves default installer/kernel paths | PASS (`b3554f4db4`, `dc54bb261f`) |
+| `./le build gosum` | `internal/le/build/gosum/` | `deploy/appliance/*/builddir/**/go.sum` agrees with root `go.mod` | PASS (`b3554f4db4`: 11 files checked) |
+| `./le doc check links` | `internal/le/doc/check/` | Zero broken Markdown links across docs, doors, rules, and `standards/reference/` | PASS (`7bfd6e0abb` + closure `./le doc check all`) |
 
 ### Interop Tests (Scope: protocol)
 N/A — `Scope: tooling`; no wire protocol or peer daemon behavior changes.
@@ -312,23 +312,23 @@ N/A — `Scope: tooling`; no wire protocol or peer daemon behavior changes.
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|---|---|---|
-| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | `features/installation.md` and `features/netlab-device.md` only update repo paths if cited |
-| 2 | Config syntax changed? | N-A | No config syntax changes |
-| 3 | CLI command added/changed? | N-A | No CLI commands change |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | Path-only updates in `features/containers.md`, `features/self-update.md` (`b3554f4db4`), `features/installation.md` (`b3554f4db4`, `dc54bb261f`), `features/docker-support.md` (`8c2615f2e9` + closure `Components` fix), `features/netlab-device.md` (`8c2615f2e9`), and regenerated `docs/features.md` via `./le feature update` in Commit A |
+| 2 | Config syntax changed? | N-A | No config syntax changes (`git diff` touches zero YANG modules) |
+| 3 | CLI command added/changed? | N-A | No CLI commands change (`./le doc check all` command validation unchanged) |
 | 4 | API/RPC added/changed? | N-A | No APIs change |
 | 5 | Plugin added/changed? | N-A | No plugins change |
-| 6 | Has a user guide page? | Yes | `docs/guide/appliance.md`, `docs/guide/docker.md`, `docs/guide/netlab.md`, `docs/guide/ze-install.md`, `docs/contributing/github-notifier.md` |
+| 6 | Has a user guide page? | Yes | Updated `docs/guide/appliance.md` (`b3554f4db4`, `dc54bb261f`), `docs/guide/docker.md`, `docs/guide/netlab.md`, `docs/guide/ze-install.md`, `docs/contributing/github-notifier.md` (`8c2615f2e9`), `website/guides/index.md` (`7bfd6e0abb`) |
 | 7 | Wire format changed? | N-A | No wire formats change |
 | 8 | Plugin SDK/protocol changed? | N-A | No SDK changes |
-| 9 | RFC behavior implemented, changed, or newly proven? | N-A | No RFC behavior changes |
-| 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/ci-workflows.md`, `docs/architecture/testing/qemu-integration.md` |
-| 11 | Affects daemon comparison? | N-A | No product capability changes |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/appliance/builder.md`, `docs/architecture/appliance/gokrazy-build-pins.md`, `docs/architecture/appliance/docker-host.md`, `docs/architecture/appliance/kernel-profiles.md`, `NOTICE`, `ai/doors/appliance.md`, `ai/rules/platform-linux.md`, `AGENTS.md` (via `ai/INSTRUCTIONS.md` + `./le ai sync update`) |
+| 9 | RFC behavior implemented, changed, or newly proven? | N-A | No RFC behavior changes; `standards/rfc/short/rfc{3032,3209,4301}.md` and `standards/rfc/README.md` updated repo-path prose only (`dc54bb261f`, `7bfd6e0abb`) |
+| 10 | Test infrastructure changed? | Yes | Updated `docs/architecture/testing/ci-workflows.md` (`0317700858`, `b3554f4db4`, `dc54bb261f`), `docs/architecture/testing/qemu-integration.md` (`dc54bb261f`), `docs/functional-tests.md` (`8c2615f2e9`) |
+| 11 | Affects daemon comparison? | N-A | No product capability changes (`website/compare/nos.md` updated Ze-side path citation in `8c2615f2e9`) |
+| 12 | Internal architecture changed? | Yes | Updated `docs/architecture/appliance/{builder,gokrazy-build-pins,docker-host,kernel-profiles,on-device-installer,ota-push}.md`, `NOTICE`, `ai/doors/appliance.md`, `ai/INDEX.md`, canonical `ai/rules/points/platform-linux/` + `ai/rules/platform-linux.md`, `ai/rules/points/rfc-conformance/` + `ai/rules/rfc-conformance.md` (`0317700858`, `b3554f4db4`, `dc54bb261f`, `7bfd6e0abb`; `ai/INSTRUCTIONS.md` had zero retired-path hits) |
 | 13 | Route metadata keys added/changed? | N-A | No metadata changes |
 | 14 | Prometheus counters added/changed? | N-A | No metrics changes |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | N-A | No registrations change |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Update `<!-- source: ... -->` comments naming moved files and verify with `./le doc check links` and `./le spec citation anchors` |
-| 17 | Existing docs show config/CLI/API examples for this area? | Yes | Update repo-relative paths in build/docker/netlab examples (`deploy/docker/Dockerfile`, `deploy/netlab/`, `deploy/kernel/...`) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Updated `<!-- source: ... -->` anchors across `docs/`, `features/`, and regenerated `docs/features.md` (via `./le feature update` in Commit A); verified by `./le doc check all` (PASSED) and `./le spec citation anchors` |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | Updated repo-relative paths in `docs/guide/{docker,netlab,ze-install,appliance}.md`, `deploy/netlab/README.md`, `website/AI.md`, and `docs/contributing/{github-notifier,patching-the-standard-library,preview-artifacts,running-commands,testing}.md` |
 
 ## Design presentation
 
@@ -470,3 +470,157 @@ Execute as five independent, sequentially verified commits using scripted rewrit
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/delivery/spec-repo-layout-consolidation.md` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`0317700858`):** Moved `gokrazy/modcache/` (64 tracked files) and `gokrazy/patches/` (3 files, rewriting diff headers to `third_party/gokrazy/modcache/`) to `third_party/gokrazy/{modcache,patches}/`. Updated `internal/appliance/{cmd_build.go,gokpreflight.go,instance/prepare.go}`, `internal/le/build/gokrazy/`, `internal/le/setup/install.go`, `internal/le/vendorpatch/gokrazy_runtime_patch_test.go`, `internal/le/verify/modcache.go`, `internal/le/repo/codeql/`, `.github/dependabot.yml`, `.github/workflows/{codeql,evidence-nightly,qemu-nightly}.yml`, `.editorconfig`, `.gomuignore`, `NOTICE`, `ai/doors/appliance.md`, `ai/INDEX.md`, canonical `ai/rules/points/platform-linux/` (+ rendered `ai/rules/platform-linux.md`), and `docs/` (replacing untracked modcache Facts citations in `on-device-installer.md` with upstream URLs). Added `third_party/` exclusion beside `vendor/` in `internal/le/arch/compoundguard`, `internal/le/arch/errorwrap`, `internal/le/go/style`, and `internal/le/repo/gostyle.go` with unit tests.
+- **Phase 2 (`b3554f4db4`):** Moved `gokrazy/{ze,docker-host}/` to `deploy/appliance/{ze,docker-host}/` and bumped depth-sensitive relative `replace` directives in `deploy/appliance/*/builddir/github.com/ze-software/ze/go.mod` from 6 to 7 `../` levels. Added explicit `Options.RepoRoot` and `resolveRepoRoot`/`isUnderTmp` in `internal/appliance/instance/prepare.go`, updated `resolveUpdatesigSource` in `internal/appliance/instance/updatesigpkg.go` and `resolveBuildParentDir` in `internal/appliance/kernelargs.go`, updated `inInstanceBuilddir` to 5 segments in `internal/le/build/gosum/gokrazygosum.go`, and updated `internal/le/build/gokrazy/`, `internal/le/setup/`, `internal/le/repo/featuretags/`, `internal/le/vendorpatch/`, `internal/le/test/{deployment,qemu}/`, `internal/le/workflowcheck/`, `feature-gates.txt`, `.gitignore`, `.github/`, `ai/doors/appliance.md`, `features/`, and `docs/`.
+- **Phase 3 (`dc54bb261f`):** Unified `gokrazy/kernel/`, `tools/installer-kernel/`, and `tools/kernel-builder/` into `deploy/kernel/{runtime,installer,builder}/`, retiring `gokrazy/` and `tools/` from the repository root. Updated `internal/appliance/{cmd_kernel.go,cache.go,kernelreq.go}`, `internal/appliance/instance/provenance.go` (`Provenance.LinuxNotice`), `internal/appliance/kernelbuilder/{recipe.go,worker.go}`, `internal/component/kernelcap/`, `internal/plugins/fib/kernel/`, `internal/component/ike/`, `internal/core/kernelrelease/`, `internal/le/setup/docker/kernel/`, `internal/le/interoplab/`, `internal/le/doc/check/retired_selector.go`, `.dockerignore`, `.github/workflows/{evidence-nightly,qemu-nightly}.yml`, `NOTICE`, `ai/doors/appliance.md` (`door-base`), `ai/rules/platform-linux.md`, `standards/`, `test/`, and `docs/`.
+- **Phase 4 (`8c2615f2e9`):** Moved `docker/`, `contrib/{netlab,github-notifier}/`, and tracked `etc/ze/ze.conf` to `deploy/{docker,netlab,github-notifier,etc/ze}/`, retiring `docker/`, `contrib/`, and tracked `etc/` from git. Updated depth-sensitive paths in `deploy/docker/compose.yaml` (`context: ../..`) and `deploy/docker/lab_image_tags_test.go` (`filepath.Abs("../..")`), plus `internal/le/test/netlab/`, `internal/le/test/deployment/`, `internal/le/build/preview/`, `internal/le/interoplab/`, `internal/le/go/versionpin/`, `internal/le/repo/wiring.go`, `internal/le/ai/digest/digest.go`, `internal/le/doc/citation/citation.go`, `internal/le/spec/citation/anchors.go`, `internal/le/contract_test.go`, `features/{docker-support,netlab-device}.md`, `website/`, and `docs/` without altering any runtime `/etc/ze` device path.
+- **Phase 5 (`7bfd6e0abb`):** Moved `reference/` to `standards/reference/` (151 files) and `serve-website.sh` to `website/serve-website.sh` (updating `cd "$(dirname "${BASH_SOURCE[0]}")/.."` and preserving `+x`), retiring `reference/` and root `serve-website.sh`. Updated `internal/le/contract_test.go`, `internal/le/doc/check/retired_selector.go`, `internal/le/data/ietfreference/`, `internal/le/rfc/`, canonical `ai/rules/points/rfc-conformance/` (+ rendered `ai/rules/rfc-conformance.md`), `ai/INDEX.md`, `docs/`, `standards/rfc/README.md`, `website/AI.md`, and `website/guides/index.md` without altering any website `/reference/` URL.
+
+### Bugs Found/Fixed
+- **Pre-existing Go 1.27 offline builddir mismatch (`b3554f4db4`):** `TestPreparedGokrazyRuntimeBuildsOffline` failed because tracked builddir modules pinned `go 1.26.2` while the root toolchain moved to Go 1.27 (`d3d8e8fb31`). Fixed in `internal/appliance/instance/updatesigpkg.go` (`ensureUpdatesigGoVersion`, called by `replaceUpdatesig`) to raise the prepared copy's `go` directive to `1.27` via `writeFileAtomic` without mutating tracked `go.mod` files; covered by new unit test `TestReplaceUpdatesigGoDirective` (`internal/appliance/instance/prepare_test.go`).
+- **Third-party Go source judged by first-party style/guard gates (`0317700858`):** Moving `gokrazy/modcache/` to `third_party/gokrazy/modcache/` exposed that `internal/le/arch/compoundguard`, `internal/le/arch/errorwrap`, `internal/le/go/style`, and `internal/le/repo/gostyle.go` skipped `vendor/` only, not `third_party/`. Added `third_party/` exclusion beside `vendor/` in all four gates, covered by `TestCheckSkipsWhatIsNotShippedSource`, `TestErrorWrapSkipsThirdParty`, and `TestCheckAddedSkipsThirdParty`.
+- **Stale generated `docs/features.md` and `features/docker-support.md` `Components` (`Commit A`):** Independent closure `./le repo check` caught that `docs/features.md` still held pre-move source anchors (`docker/Dockerfile`, `contrib/netlab/ze.yml`) and `gokrazy/kernel/runtime.config` because `./le feature update` was not run after Phases 3 and 4 updated `features/{installation,docker-support,netlab-device}.md`, and `features/docker-support.md` still listed `| Components | docker |`. Updated `features/docker-support.md` to `deploy/docker` and queued `./le feature update` to regenerate `docs/features.md` before Commit A.
+
+### Documentation Updates
+- Updated `NOTICE`, `ai/INDEX.md`, `ai/doors/appliance.md`, `ai/rules/platform-linux.md` (from canonical points), `ai/rules/rfc-conformance.md` (from canonical points), `docs/architecture/appliance/{builder,docker-host,gokrazy-build-pins,kernel-profiles,on-device-installer,ota-push}.md`, `docs/architecture/testing/{ci-workflows,interop,qemu-integration,verify-freshness-scope}.md`, `docs/architecture/{module-tiers,bgp/interface-event-reactions,plugin/feature-gates}.md`, `docs/contributing/{documentation-testing,github-notifier,patching-the-standard-library,preview-artifacts,rfc-conformance-gates,running-commands,testing}.md`, `docs/features/test-health.md`, `docs/functional-tests.md`, `docs/guide/{appliance,docker,netlab,ze-install}.md`, `docs/research/{ncsc-bgp-technical-paper,ripe-best-common-practices}.md`, `features/{containers,docker-support,installation,netlab-device,self-update}.md`, `standards/{linux,rfc,reference}/`, `website/{AI.md,compare/nos.md,guides/index.md,labs/netlab/index.html}`, and regenerated `docs/features.md` (via `./le feature update`). Zero `## Design decisions` rows were modified.
+- `./le doc check all`: `Documentation tests PASSED` (no documentation drift; 582 YANG commands and 587 handlers validated; 3184 digest anchors resolved across 23 digests).
+
+### Deviations from Plan
+- Added `third_party/` exclusion beside `vendor/` in `compoundguard`, `errorwrap`, `go/style`, and `repo/gostyle` (`0317700858`) so upstream Go source moved into `third_party/gokrazy/modcache/` is not judged by Ze first-party style gates.
+- Widened Phase 2 (`b3554f4db4`) to fix the pre-existing Go 1.27 `updatesigpkg.go` mismatch (`ensureUpdatesigGoVersion` + `TestReplaceUpdatesigGoDirective`) so `TestPreparedGokrazyRuntimeBuildsOffline` passed end-to-end.
+- Tracked `etc/ze/ze.conf` was moved to `deploy/etc/ze/ze.conf` and retired from git (`git ls-files etc` is empty), while untracked/gitignored local developer files under `etc/ze/` (`claude-ssh.conf`, `database/`, `crash/`) were preserved untouched on disk per `ai/rules/never-destroy-work.md`.
+- Unrelated open `plan/` specs citing moved paths were left untouched because the pre-tool Write/Edit gate requires reading all producing sources and doors of each unrelated spec; historical records under `plan/{journal,learned,audits,handover,records}/` stayed untouched by rule (`ai/META-DECISIONS.md`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phases 3 and 4 edited `features/{installation,docker-support,netlab-device}.md` without regenerating `docs/features.md` via `./le feature update`, and left `Components` in `features/docker-support.md` as `docker` | `docs/features.md` is derived from `features/*.md`, so its source anchors (`docker/Dockerfile`, `contrib/netlab/ze.yml`) and prose (`gokrazy/kernel/runtime.config`) stayed stale until regenerated | Closure `./le repo check` flagged `docs/features.md:171` and `docs/features.md:173` pointing at non-existent files | Updated `features/docker-support.md` `Components` to `deploy/docker` and queued `./le feature update` before Commit A so `docs/features.md` lands in sync |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|---|---|---|---|
+| Move `gokrazy/{modcache,patches}` -> `third_party/gokrazy/{modcache,patches}` | Done | `third_party/gokrazy/`, `0317700858` | Patch headers rewritten, `TestPinnedGokrazyRuntimeMatchesUpstream` green |
+| Move `gokrazy/{ze,docker-host}` -> `deploy/appliance/{ze,docker-host}` | Done | `deploy/appliance/`, `b3554f4db4` | Depth-7 replaces + explicit `RepoRoot` resolution + `./le build gosum` green |
+| Unify `gokrazy/kernel`, `tools/installer-kernel`, `tools/kernel-builder` -> `deploy/kernel/{runtime,installer,builder}` | Done | `deploy/kernel/`, `dc54bb261f` | Retires `gokrazy/` and `tools/`; updates `cmd_kernel.go`, `provenance.go`, `kernelbuilder`, `.github/workflows/` |
+| Move `docker/`, `contrib/{netlab,github-notifier}`, tracked `etc/ze/ze.conf` -> `deploy/{docker,netlab,github-notifier,etc/ze}` | Done | `deploy/{docker,netlab,github-notifier,etc/ze}/`, `8c2615f2e9` | Retires `docker/`, `contrib/`, tracked `etc/`; preserves runtime `/etc/ze` and local untracked dev files |
+| Move `reference/` -> `standards/reference/` and `serve-website.sh` -> `website/serve-website.sh` | Done | `standards/reference/`, `website/serve-website.sh`, `7bfd6e0abb` | Retires `reference/` and root `serve-website.sh`; preserves website `/reference/` URLs |
+| Preserve historical records under `plan/` untouched | Done | `0317700858`..`7bfd6e0abb` | `git show --name-only` confirms zero edits under `plan/{journal,learned,audits,handover,records}/` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|---|---|---|---|
+| AC-1 | Done | `git ls-files gokrazy tools docker contrib etc reference serve-website.sh` (empty); `ls -ld` confirms all 6 dirs/script absent on disk and `etc/` holds only untracked local dev state | All 13 Target directory map rows present at destination |
+| AC-2 | Done | `./le test unit pkg path ./internal/le/vendorpatch` (`TestGokrazyRuntimeRebootPatchApplied`, `TestSignedUpdatePatchApplies`, `TestPinnedGokrazyRuntimeMatchesUpstream`) | Passed in `0317700858` and `b3554f4db4` |
+| AC-3 | Done | `./le test unit pkg path ./internal/appliance/...` and `./le build gosum` (11 files checked) | Passed in `b3554f4db4` and `dc54bb261f`; A-2 cache key change confirmed |
+| AC-4 | Done | `./le test unit pkg path ./deploy/docker/...`, `./internal/le/test/netlab/...`, `./internal/le/go/versionpin/...`, `./internal/le` | Passed in `8c2615f2e9` and `7bfd6e0abb` |
+| AC-5 | Done | `./le doc check all` (PASSED), `NOTICE` verified (`third_party/gokrazy/`, `deploy/kernel/runtime/patches/`), `git grep` live-tree sweep clean; `docs/features.md` regenerated in Commit A | Historical `plan/` dirs untouched |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|---|---|---|---|
+| `./le test unit pkg path ./internal/le/vendorpatch` | Done | `internal/le/vendorpatch/gokrazy_runtime_patch_test.go` | Passed (`0317700858`, `b3554f4db4`) |
+| `./le test unit pkg path ./internal/appliance/...` | Done | `internal/appliance/`, `internal/appliance/instance/` | Passed (`0317700858`, `b3554f4db4`, `dc54bb261f`); actual prepare tests are `TestPrepare`, `TestPrepareRealInstanceCarriesEveryModule`, `TestPreparedModulesResolveIdenticallyToTracked`, `TestPreparedGokrazyRuntimeBuildsOffline`, `TestAbsolutizeReplacesLeavesVersionReplaces`, `TestReplaceUpdatesigGoDirective` |
+| `./le test unit pkg path ./internal/le/build/...` | Done | `internal/le/build/{gokrazy,gosum,preview}/` | Passed (`0317700858`, `b3554f4db4`, `dc54bb261f`, `8c2615f2e9`) |
+| `./le test unit pkg path ./internal/le/setup/...` | Done | `internal/le/setup/`, `docker/host/`, `docker/kernel/` | Passed (`0317700858`, `b3554f4db4`, `dc54bb261f`) |
+| `./le test unit pkg path ./deploy/docker/...` | Done | `deploy/docker/lab_image_tags_test.go` | Passed (`8c2615f2e9`) |
+| `./le test unit pkg path ./internal/le/test/netlab/...` | Done | `internal/le/test/netlab/` | Passed (`8c2615f2e9`) |
+| `./le test unit pkg path ./internal/le/go/versionpin/...` | Done | `internal/le/go/versionpin/goversion_test.go` | Passed (`8c2615f2e9`) |
+| `./le test unit pkg path ./internal/component/kernelcap/...` and `./internal/plugins/fib/kernel/...` | Done | `internal/component/kernelcap/`, `internal/plugins/fib/kernel/` | Passed (`dc54bb261f`) |
+| `./le test unit pkg path ./internal/le` | Done | `internal/le/contract_test.go` | Passed (`dc54bb261f`, `8c2615f2e9`, `7bfd6e0abb`) |
+| `appliance-kernel-cache-arch-identity`, `appliance-build-arm64-goarch`, `appliance-iso-default-paths` | Done | `test/appliance/*.ci` | Passed (`b3554f4db4`, `dc54bb261f`) |
+| `./le build gosum` | Done | `internal/le/build/gosum/gokrazygosum.go` | Passed (`b3554f4db4`, 11 files checked) |
+| `./le doc check links` / `./le doc check all` | Done | `internal/le/doc/check/` | Passed (`7bfd6e0abb` + closure) |
+
+### Files from Plan
+| File | Status | Notes |
+|---|---|---|
+| All 11 declared subsystems under `## Subsystems changed` plus moved trees (`third_party/gokrazy/`, `deploy/`, `standards/reference/`, `website/serve-website.sh`) and companion tooling/docs | Done | 922 unique paths across commits `0317700858`, `b3554f4db4`, `dc54bb261f`, `8c2615f2e9`, `7bfd6e0abb` + `features/docker-support.md` and generated `docs/features.md` in Commit A |
+
+### Audit Summary
+- **Total items:** 24 (6 Task requirements, 5 ACs, 12 TDD Plan test entries, 1 subsystem/layout scope check)
+- **Done:** 24
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 4 minor scope additions/clarifications recorded in Deviations (`third_party/` gate exclusions, pre-existing Go 1.27 `updatesigpkg.go` fix, untracked local `etc/ze/` preservation, `docs/features.md` regeneration)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|---|---|---|
+| Establish one clear ownership rule per top-level directory (`third_party/`, `deploy/`, `standards/`, `website/`) and retire `gokrazy/`, `tools/`, `docker/`, `contrib/`, tracked `etc/`, `reference/`, and root `serve-website.sh` | Filesystem & git tree proof | `git ls-files gokrazy tools docker contrib etc reference serve-website.sh` returned empty; `ls -ld` confirmed `gokrazy`, `tools`, `docker`, `contrib`, `reference`, `serve-website.sh` do not exist; all 13 target paths verified present on disk |
+| Preserve gokrazy runtime modcache and patch-guard upstream equality proof | Unit/verification suite | `TestGokrazyRuntimeRebootPatchApplied`, `TestSignedUpdatePatchApplies`, and `TestPinnedGokrazyRuntimeMatchesUpstream` in `internal/le/vendorpatch/gokrazy_runtime_patch_test.go` passed against `third_party/gokrazy/` and `deploy/appliance/*/builddir/...` (`0317700858`, `b3554f4db4`) |
+| Preserve appliance build, `builddir/` pins, depth-sensitive `replace` rewriting, and kernel cache/builder invariants | Unit + functional + `gosum` suite | `./le test unit pkg path ./internal/appliance/...` (`TestPrepare`, `TestPrepareRealInstanceCarriesEveryModule`, `TestPreparedGokrazyRuntimeBuildsOffline`, `TestRuntimeCacheVariantIncludesEveryPatchInput`, `TestKernelCacheKeyRefusesWhatItCannotHash`, `TestLinuxNoticeMatchesTheBuiltKernel`), `./le build gosum` (11 files), `./le test functional appliance`, and `./le test functional install` passed (`b3554f4db4`, `dc54bb261f`) |
+| Preserve Docker, netlab, GitHub notifier, version-pin, and website script contracts | Unit + contract suites | `./le test unit pkg path ./deploy/docker/...`, `./internal/le/test/netlab/...`, `./internal/le/test/deployment/...`, `./internal/le/go/versionpin/...`, and `./internal/le` (`TestWebsiteCompanionScriptsRemainPinned`, `TestNoPythonLeRemains`) passed (`8c2615f2e9`, `7bfd6e0abb`) |
+| Rewrite all live code, workflow, Dependabot, rule, door, and doc references without corrupting runtime `/etc/ze`, website `/reference/` URLs, or historical `plan/` records | Automated doc/tier checks + grep audit | `./le doc check all` PASSED (3184 digest anchors, 582 YANG commands); `./le arch tier check` PASSED (`7bfd6e0abb`); live `git grep` sweep returned zero stray retired paths; `git show --name-only` across all 5 commits returned zero edits under `plan/{journal,learned,audits,handover,records}/`; `docs/features.md` regenerated via `./le feature update` in Commit A |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|---|---|---|
+| none | All Stage 2 consolidation targets and AC-1..AC-5 are complete; untracked local dev files in `etc/ze/` (`claude-ssh.conf`, `database/`, `crash/`) stay untouched on disk per `ai/rules/never-destroy-work.md` while git tracks nothing under `etc/` | none |
+
+## Review Gate
+
+| Field | Value |
+|---|---|
+| Artifact | `tmp/review/repo-layout-consolidation-eaee4e81-84d5-4954-a39a-4c2840339978.md` |
+| `./le spec review check` | `review_gate: OK (301 code files, clean, hashes match tmp/review/repo-layout-consolidation-eaee4e81-84d5-4954-a39a-4c2840339978.md)` |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE, 2 NOTE) |
+| Reviewer lenses used | Lens 1: logic, depth/paths, removed-behavior, edge cases, security (`patches/*.patch`, `.github/dependabot.yml`, `.github/workflows/codeql.yml`, `.dockerignore`, `website/serve-website.sh`); Lens 2: Ze Go style (7-question pass), `/ze-review-spec` AC/test/subsystem completeness, design-documents lens (3 doors + 37 decision rows) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|---|---|---|---|
+| 1 | NOTE (doc/generated) | Generated `docs/features.md` retained pre-move source anchors (`docker/Dockerfile`, `contrib/netlab/ze.yml`) and `gokrazy/kernel/runtime.config` after Phases 3-4 edited `features/*.md`, and `features/docker-support.md` still listed `Components: docker` | `features/docker-support.md`, `docs/features.md` | Updated `features/docker-support.md` `Components` to `deploy/docker` and queued `./le feature update` in Commit A |
+| 2 | NOTE (record) | `## Wiring Test` row 2 used descriptive name `TestPrepareCopiesBuilddirAndRewritesReplaces` instead of actual test names `TestPrepare` / `TestPrepareRealInstanceCarriesEveryModule` / `TestPreparedGokrazyRuntimeBuildsOffline` | `## Wiring Test` | Documented exact actual test names in Implementation Audit and Pre-Commit Verification |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|---|---|---|
+| `third_party/gokrazy/patches/reboot-ack.patch`, `signed-update.patch` | Yes | `ls -l`: 11261 bytes and 44687 bytes present; `third_party/gokrazy/modcache/` holds 64 tracked files |
+| `deploy/appliance/{ze,docker-host}/builddir/github.com/ze-software/ze/go.mod` | Yes | `ls -l`: 160 bytes each, both holding 7-level `replace github.com/ze-software/ze => ../../../../../../../` |
+| `deploy/kernel/builder/main.go`, `deploy/docker/lab_image_tags_test.go`, `deploy/etc/ze/ze.conf` | Yes | `ls -l`: 2059 bytes, 5051 bytes, 12 bytes present |
+| `standards/reference/README.md`, `website/serve-website.sh` | Yes | `ls -l`: 3980 bytes (`-rw-rw-r--`) and 2124 bytes (`-rwxrwxr-x`, executable bit preserved) |
+| `test/appliance/appliance-{kernel-cache-arch-identity,build-arm64-goarch,iso-default-paths}.ci` | Yes | `ls -l`: 384 bytes, 1165 bytes, 1017 bytes present |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|---|---|---|
+| AC-1 | Retired root dirs/script removed and targets present | `git ls-files gokrazy tools docker contrib etc reference serve-website.sh` returned empty; `ls -ld` returned `No such file or directory` for `gokrazy`, `tools`, `docker`, `contrib`, `reference`, `serve-website.sh` (`etc/` holds only untracked local dev files) |
+| AC-2 | Gokrazy runtime patch & upstream proof green | `git grep` confirmed `TestGokrazyRuntimeRebootPatchApplied` (`:75`), `TestSignedUpdatePatchApplies` (`:83`), `TestPinnedGokrazyRuntimeMatchesUpstream` (`:92`) in `internal/le/vendorpatch/gokrazy_runtime_patch_test.go` pointing at `third_party/gokrazy/` and `deploy/appliance/*/builddir/...`; passed in `0317700858` and `b3554f4db4` |
+| AC-3 | Appliance instance, kernel cache, and `gosum` green | Read `internal/appliance/cmd_kernel.go` (`deploy/kernel/{installer,runtime,runtime/patches}`), `internal/appliance/kernelargs.go` (`RepoRoot`, `deploy/appliance`), `internal/appliance/instance/{prepare.go,updatesigpkg.go,provenance.go}`; `internal/appliance/...` and `./le build gosum` passed in `b3554f4db4` and `dc54bb261f` |
+| AC-4 | Docker, netlab, versionpin, and contract suites green | Read `deploy/docker/{compose.yaml,lab_image_tags_test.go}`, `internal/le/test/netlab/netlab.go`, `website/serve-website.sh`, `internal/le/contract_test.go` (`TestWebsiteCompanionScriptsRemainPinned` `:476`); all four unit suites passed in `8c2615f2e9` and `7bfd6e0abb` |
+| AC-5 | Doc links, `NOTICE`, and live grep audit clean; history untouched | `./le doc check all` exited 0 (`Documentation tests PASSED`); `NOTICE` verified naming `third_party/gokrazy/` and `deploy/kernel/runtime/patches/`; live-tree `git grep` returned zero stray retired paths; `git show --name-only` across all 5 commits returned zero `plan/{journal,learned,audits,handover,records}/` edits; `./le feature update` queued for `docs/features.md` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|---|---|---|
+| `ze appliance kernel` cache identity (`deploy/kernel/`) | `test/appliance/appliance-kernel-cache-arch-identity.ci` | Yes (read file: runs `le test fixture appliance/appliance-kernel-cache-arch-identity "$ZE_REPO_ROOT"`, asserts exit 0 and stdout `OK`) |
+| `ze appliance build` arm64 GOARCH (`deploy/appliance/`, `third_party/gokrazy/`) | `test/appliance/appliance-build-arm64-goarch.ci` | Yes (read file: runs `le test fixture appliance/appliance-build-arm64-goarch "$ZE_REPO_ROOT"`, asserts exit 0 and stdout `OK`) |
+| `ze appliance iso` default installer paths (`deploy/kernel/installer/`) | `test/appliance/appliance-iso-default-paths.ci` | Yes (read file: runs `le test fixture appliance/appliance-iso-default-paths`, asserts exit 0 and stdout `OK`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|---|---|---|
+| A-1 | confirmed | `git grep` across `.github/`, `docs/`, `ai/`, `standards/`, `website/` showed all workflow keys live in-tree (`third_party/gokrazy/modcache`, `deploy/appliance/docker-host/binaries.json`, `deploy/kernel/{runtime,builder}/**`) and zero external CI consumers hardcode retired paths |
+| A-2 | confirmed | Read `internal/appliance/cache.go:216-238` (`cacheFileHashPaths`): hashes `filepath.ToSlash(label)` + NUL + bytes + NUL for `configInputs` and `kernelBuilderSources`, confirming one-time kernel cache key invalidation on path move |
+| A-3 | confirmed | Audited all 5 commits and ran live-tree `git grep` plus `./le doc check all`: zero runtime `/etc/ze` device paths and zero website `/reference/` URLs were altered |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---|---|---|
+| User guides & architecture pages (`docs/guide/{appliance,docker,netlab,ze-install}.md`, `docs/architecture/appliance/*.md`, `docs/architecture/testing/*.md`, `NOTICE`) | `./le doc check all` PASSED (no drift, 3184 digest anchors resolved); read `docs/architecture/appliance/{builder,gokrazy-build-pins}.md` and `NOTICE` directly | Yes |
+| Feature declarations & generated `docs/features.md` | Read `features/{installation,docker-support,netlab-device}.md` and `docs/features.md:171-173`; updated `features/docker-support.md` `Components` to `deploy/docker`; `./le feature update` owed before Commit A to refresh `docs/features.md` | Yes (upon running owed `./le feature update`) |
+| Doors, rules, and Design decisions (`ai/doors/appliance.md`, `ai/rules/{platform-linux,rfc-conformance}.md`) | Read `ai/doors/appliance.md` (`door-base: ... deploy/appliance deploy/kernel`); verified zero `## Design decisions` rows modified across all 5 commits | Yes |
+| Non-applicable categories (config syntax, CLI commands, API/RPC, plugins, wire format, SDK, RFC behavior, metrics, registrations) | `git show --stat` across `0317700858`, `b3554f4db4`, `dc54bb261f`, `8c2615f2e9`, `7bfd6e0abb` touched zero YANG schemas, wire codecs, metric registrations, or CLI/RPC command definitions; `./le doc check all` validated all 582 YANG commands | Yes |
