@@ -1,5 +1,5 @@
 // Related: tunnel.go -- tunnelKindNames, the list this test reads
-// Related: gokrazy/kernel/runtime.config, runtime.require -- the kernel side
+// Related: deploy/kernel/runtime/runtime.config, runtime.require -- the kernel side
 //
 // VALIDATES: every tunnel kind ze models is requested as =y in the runtime
 //            kernel fragment and pinned in the require manifest.
@@ -24,7 +24,7 @@ import (
 // "ip6gretap", and ipip6 is ip6tnl with the inner protocol set to IPIP.
 //
 // The map lives in the test because it pins two lists that have no other
-// contact: tunnelKindNames in Go, and the kernel fragment in gokrazy/kernel.
+// contact: tunnelKindNames in Go, and the kernel fragment in deploy/kernel/runtime.
 // A kind added to tunnelKindNames and not to this map fails the test, which is
 // the drift this test exists to catch.
 var kindKernelSymbol = map[TunnelKind]string{
@@ -47,27 +47,27 @@ var kindKernelSymbol = map[TunnelKind]string{
 // state of eight of the nine kinds until 2026-08-11.
 //
 // The require manifest is the half that matters most. enforce_required_symbols
-// (tools/kernel-builder/build.py) accepts =y alone, so a symbol listed there
+// (deploy/kernel/builder/build.py) accepts =y alone, so a symbol listed there
 // cannot silently resolve to =m after a kernel bump.
 func TestTunnelKindsAllHaveKernelSupport(t *testing.T) {
 	root := repoRoot(t)
-	required := requiredSymbols(t, filepath.Join(root, "gokrazy", "kernel", "runtime.require"))
-	requested := requestedSymbols(t, filepath.Join(root, "gokrazy", "kernel", "runtime.config"))
+	required := requiredSymbols(t, filepath.Join(root, "deploy", "kernel", "runtime", "runtime.require"))
+	requested := requestedSymbols(t, filepath.Join(root, "deploy", "kernel", "runtime", "runtime.config"))
 
 	for kind, name := range tunnelKindNames {
 		symbol, ok := kindKernelSymbol[kind]
 		if !ok {
 			t.Errorf("tunnel kind %q has no kernel symbol in kindKernelSymbol: "+
-				"add the symbol to gokrazy/kernel/runtime.config, to "+
+				"add the symbol to deploy/kernel/runtime/runtime.config, to "+
 				"runtime.require, and to the map in this file", name)
 			continue
 		}
 		if !requested[symbol] {
-			t.Errorf("tunnel kind %q needs %s, which gokrazy/kernel/runtime.config "+
+			t.Errorf("tunnel kind %q needs %s, which deploy/kernel/runtime/runtime.config "+
 				"does not request as =y", name, symbol)
 		}
 		if !required[symbol] {
-			t.Errorf("tunnel kind %q needs %s, which gokrazy/kernel/runtime.require "+
+			t.Errorf("tunnel kind %q needs %s, which deploy/kernel/runtime/runtime.require "+
 				"does not pin: a kernel bump can answer =m and nothing fails", name, symbol)
 		}
 	}

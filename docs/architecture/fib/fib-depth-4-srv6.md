@@ -36,7 +36,7 @@ with IPv4 gateways are rejected. An unusable member rejects the route update,
 so the kernel never receives a silently reduced group.
 
 The seg6 encapsulation needs `CONFIG_IPV6_SEG6_LWTUNNEL`, which Ze's runtime
-kernel builds in and `gokrazy/kernel/runtime.require` pins. A kernel without it
+kernel builds in and `deploy/kernel/runtime/runtime.require` pins. A kernel without it
 refuses the route with `EOPNOTSUPP` from `lwtunnel_valid_encap_type`
 (`net/core/lwtunnel.c`, Linux 7.3). `addRichRoute` and `replaceRichRoute` pass
 install errors through `wrapSEG6InstallError`. On a Service SID route, it
@@ -45,13 +45,13 @@ rewrites `EOPNOTSUPP` into an operator error naming the prefix,
 original netlink error.
 
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildSEG6Encap, buildRichRoute, addRichRoute, replaceRichRoute, wrapSEG6InstallError -->
-<!-- source: gokrazy/kernel/runtime.require -- CONFIG_IPV6_SEG6_LWTUNNEL, CONFIG_IPV6_SEG6_FORWARD_TTL, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_IPV6_SEG6_LWTUNNEL, CONFIG_IPV6_SEG6_FORWARD_TTL, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
 
 On a stock Linux kernel, `seg6_build_state` sets `LWTUNNEL_STATE_INPUT_REDIRECT`
 on L3 modes, so forwarded packets skip `ip_forward` and `ip6_forward`
 (`LL-SEG6-HEADEND-NO-TTL-DECREMENT` in
 `docs/architecture/linux-limitations.md`). Ze's runtime kernel carries
-`gokrazy/kernel/patches/0014-seg6-forward-ttl.patch` (marker
+`deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch` (marker
 `CONFIG_IPV6_SEG6_FORWARD_TTL=y`), which sets only
 `LWTUNNEL_STATE_OUTPUT_REDIRECT` on L3 modes (`encap`, `encap.red`, `inline`)
 and keeps `LWTUNNEL_STATE_INPUT_REDIRECT` on L2 modes. Forwarded IPv4 and IPv6
@@ -69,7 +69,7 @@ headroom, so oversized DF-set IPv4 or IPv6 packets return ICMP Fragmentation
 Needed or Packet Too Big to the sender. Locally originated traffic already took
 `seg6_output` and owes no decrement (RFC 2473 Section 3.1).
 
-<!-- source: gokrazy/kernel/patches/0014-seg6-forward-ttl.patch -- seg6_build_state, __seg6_do_srh_encap, CONFIG_IPV6_SEG6_FORWARD_TTL -->
+<!-- source: deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch -- seg6_build_state, __seg6_do_srh_encap, CONFIG_IPV6_SEG6_FORWARD_TTL -->
 
 Oversized DF-clear IPv4 packets still drop on stock and 0014-only kernels
 (`LL-SEG6-HEADEND-NO-DF-CLEAR-FRAG` in
@@ -77,7 +77,7 @@ Oversized DF-clear IPv4 packets still drop on stock and 0014-only kernels
 when `IP_DF` is clear, and `lwtunnel_output` bypasses `ip_output` and
 `ip_finish_output` / `ip_fragment`, so `seg6_output_core` encapsulates past the
 egress MTU and `ip6_fragment` drops the outer packet. Ze's runtime kernel also
-carries `gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch` (marker
+carries `deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch` (marker
 `CONFIG_IPV6_SEG6_FORWARD_FRAG=y`). Inside `seg6_output_core`, oversized
 DF-clear IPv4 packets (and DF-clear IPv4 GSO skbs whose segment size exceeds
 the effective tunnel MTU) are fragmented at the inner IPv4 layer via Linux's
@@ -94,7 +94,7 @@ outer IPv6 `dst`, so split-interface routes where `orig_dst->dev->mtu` exceeds
 the outer IPv6 underlay MTU or learned PMTU remain outside this bound; Ze's
 `buildRichRoute` resolves the IPv4 next hop onto the underlay egress interface.
 
-<!-- source: gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch -- seg6_output_core, seg6_output_ipv4_fragment, seg6_output_ipv4_gso, seg6_output_encap, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
+<!-- source: deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch -- seg6_output_core, seg6_output_ipv4_fragment, seg6_output_ipv4_gso, seg6_output_encap, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
 
 `fib-kernel` enrolls three degrading kernel capabilities for SRv6: `srv6-encap`
 (`CONFIG_IPV6_SEG6_LWTUNNEL`), `srv6-forward-ttl`

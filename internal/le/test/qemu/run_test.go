@@ -508,7 +508,7 @@ func TestRuntimeKernelAssertionIsReportData(t *testing.T) {
 
 // VALIDATES: the guest kernel probe accepts the pinned release, a longer
 // version of it, and the pinned release with a CONFIG_LOCALVERSION suffix
-// (gokrazy/kernel/runtime.config sets -ze), and refuses any other kernel. The
+// (deploy/kernel/runtime/runtime.config sets -ze), and refuses any other kernel. The
 // probe runs in sh against a stand-in uname, so the case pattern itself is
 // what is judged.
 // PREVENTS: Ze's own suffixed runtime kernel (7.2.9-ze) being refused as a

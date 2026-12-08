@@ -432,14 +432,14 @@ const (
 	logLevelDebug                   = "debug"
 	logLevelInfo                    = "info"
 	logLevelWarn                    = "warn"
-	pathEFIConsoleConfig            = "tools/kernel-builder/common/efi-console.config"
-	pathGokrazyKernel               = "gokrazy/kernel"
-	pathGokrazyKernelConfig         = "gokrazy/kernel/kernel.config"
-	pathGokrazyRuntimeConfig        = "gokrazy/kernel/runtime.config"
-	pathInstallerKernel             = "tools/installer-kernel"
-	pathInstallerKernelConfig       = "tools/installer-kernel/kernel.config"
-	pathKernelBuilder               = "tools/kernel-builder"
-	pathKernelBuilderCommon         = "tools/kernel-builder/common"
+	pathEFIConsoleConfig            = "deploy/kernel/builder/common/efi-console.config"
+	pathGokrazyKernel               = "deploy/kernel/runtime"
+	pathGokrazyKernelConfig         = "deploy/kernel/runtime/kernel.config"
+	pathGokrazyRuntimeConfig        = "deploy/kernel/runtime/runtime.config"
+	pathInstallerKernel             = "deploy/kernel/installer"
+	pathInstallerKernelConfig       = "deploy/kernel/installer/kernel.config"
+	pathKernelBuilder               = "deploy/kernel/builder"
+	pathKernelBuilderCommon         = "deploy/kernel/builder/common"
 	textRPKIDirectionReceived       = "rpki direction received"
 	textUpdateRPKIDirectionReceived = "update-rpki direction received"
 	wordWrites                      = "writes"
@@ -490,4 +490,18 @@ const (
 	valueTrue         = "true"
 	valueUnknown      = "unknown"
 	valueYes          = "yes"
+)
+
+// HTTP header names, PEM block types, peer summary headings and other words
+// several fixtures share, each with one meaning.
+const (
+	headerAuthorization    = "Authorization"
+	headerCookie           = "Cookie"
+	headerHXRequest        = "HX-Request"
+	logZeRunning           = "Ze running" // The log line a daemon prints once it serves.
+	pemPrivateKey          = "PRIVATE KEY"
+	reloadOutcomeApplied   = "applied" // The last-outcome of a reload the daemon applied.
+	serviceREST            = "REST"    // The REST listener, as a readiness wait names it.
+	summaryHeadingRemoteAS = "Remote AS"
+	summaryHeadingState    = "State"
 )

@@ -835,8 +835,8 @@ rather than shipping a kind nobody can create. Earlier images carried two of the
 nine, so a config Ze accepted produced a device that never appeared. Measured cost
 of the seven: vmlinuz grew 98304 bytes, 0.60%.
 
-<!-- source: gokrazy/kernel/runtime.config -- the seven tunnel symbols set to =y -->
-<!-- source: gokrazy/kernel/runtime.require -- the same seven pinned -->
+<!-- source: deploy/kernel/runtime/runtime.config -- the seven tunnel symbols set to =y -->
+<!-- source: deploy/kernel/runtime/runtime.require -- the same seven pinned -->
 <!-- source: test/plugin/iface-tunnel-kinds.ci -- every kind created on the appliance kernel -->
 
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list tunnel, choice kind, tunnel-v4-endpoints / tunnel-v6-endpoints groupings -->

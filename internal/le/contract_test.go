@@ -84,7 +84,7 @@ func TestNoPythonLeRemains(t *testing.T) {
 	root := checkoutRoot(t)
 	for _, legacy := range []string{
 		"scripts", "mk", "Makefile",
-		"gokrazy/kernel/Makefile", "tools/installer-kernel/Makefile",
+		"deploy/kernel/runtime/Makefile", "deploy/kernel/installer/Makefile",
 	} {
 		path := filepath.Join(root, filepath.FromSlash(legacy))
 		if info, err := os.Stat(path); err == nil {

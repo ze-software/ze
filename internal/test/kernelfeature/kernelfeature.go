@@ -37,7 +37,7 @@ type Feature struct {
 const flowtableTests = "the nftables flowtable test"
 
 // Features is every option the tests need from a host kernel. Each is =y in
-// Ze's kernel fragments (gokrazy/kernel), which TestZesKernelBuildsEveryFeatureIn
+// Ze's kernel fragments (deploy/kernel/runtime), which TestZesKernelBuildsEveryFeatureIn
 // checks. The order is load order: nf_flow_table before the two modules that
 // depend on it.
 var Features = []Feature{
@@ -256,7 +256,7 @@ func (k Kernel) Explain(symbols ...string) string {
 		case Absent:
 			tb.Str("\nthis kernel (").Str(k.release).Str(") lacks ").Str(symbol).
 				Str(", needed by ").Str(feature.Tests).
-				Str(". Boot Ze's kernel, which builds it in (gokrazy/kernel): on a Linux host, ./le setup docker kernel install, then reboot")
+				Str(". Boot Ze's kernel, which builds it in (deploy/kernel/runtime): on a Linux host, ./le setup docker kernel install, then reboot")
 		case StateUnspecified:
 			panic("BUG: kernelfeature: State answered no state")
 		}

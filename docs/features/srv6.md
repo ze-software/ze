@@ -376,10 +376,10 @@ labels.
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildRichRoute, buildSEG6Encap -->
 
 The kernel needs `CONFIG_IPV6_SEG6_LWTUNNEL`. Ze's runtime kernel builds it in
-and carries `gokrazy/kernel/patches/0014-seg6-forward-ttl.patch`
+and carries `deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch`
 (`CONFIG_IPV6_SEG6_FORWARD_TTL=y`) and
-`gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch`
-(`CONFIG_IPV6_SEG6_FORWARD_FRAG=y`), and `gokrazy/kernel/runtime.require` pins
+`deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch`
+(`CONFIG_IPV6_SEG6_FORWARD_FRAG=y`), and `deploy/kernel/runtime/runtime.require` pins
 all three. On Ze's kernel, forwarded packets traverse `ip_forward` or
 `ip6_forward` before encapsulation: the inner IPv4 TTL or IPv6 Hop Limit
 decrements once (RFC 8986 Section 5.1 H.Encaps S05), expiry at 1 returns ICMP
@@ -397,10 +397,10 @@ warnings under `doctor-srv6-forward-ttl-not-decremented` and
 `CONFIG_IPV6_SEG6_LWTUNNEL` under `doctor-srv6-encap-unavailable`. On a kernel
 without `CONFIG_IPV6_SEG6_LWTUNNEL`, an install fails with an error naming the
 prefix, the missing option, and `ze doctor`.
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_IPV6_SEG6_LWTUNNEL, CONFIG_IPV6_SEG6_FORWARD_TTL, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
-<!-- source: gokrazy/kernel/runtime.require -- CONFIG_IPV6_SEG6_LWTUNNEL, CONFIG_IPV6_SEG6_FORWARD_TTL, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
-<!-- source: gokrazy/kernel/patches/0014-seg6-forward-ttl.patch -- seg6_build_state, CONFIG_IPV6_SEG6_FORWARD_TTL -->
-<!-- source: gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch -- seg6_output_core, seg6_output_ipv4_fragment, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_IPV6_SEG6_LWTUNNEL, CONFIG_IPV6_SEG6_FORWARD_TTL, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_IPV6_SEG6_LWTUNNEL, CONFIG_IPV6_SEG6_FORWARD_TTL, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
+<!-- source: deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch -- seg6_build_state, CONFIG_IPV6_SEG6_FORWARD_TTL -->
+<!-- source: deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch -- seg6_output_core, seg6_output_ipv4_fragment, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- addRichRoute, replaceRichRoute, wrapSEG6InstallError -->
 <!-- source: internal/plugins/fib/kernel/kernelcap_linux.go -- srv6EncapCapability, srv6ForwardTTLCapability, srv6ForwardFragCapability -->
 <!-- source: internal/plugins/fib/kernel/register_doctor_codes.go -- doctorDiagnosticCodes -->

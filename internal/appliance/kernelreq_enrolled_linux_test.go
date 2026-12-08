@@ -20,7 +20,7 @@ import (
 // Method: the blank import of the hub, the daemon's composition root, links
 // every enrolling package the daemon links under the unit-test tag set, and this
 // package's own tests enroll nothing. Each enrolled CONFIG_ symbol must be a
-// line of gokrazy/kernel/runtime.require, which the kernel build refuses to
+// line of deploy/kernel/runtime/runtime.require, which the kernel build refuses to
 // lose. The ze_ike tag is what links the IPsec enrolments the guard below asks
 // for.
 func TestEnrolledKernelSymbolsAreInRuntimeRequire(t *testing.T) {
@@ -29,7 +29,7 @@ func TestEnrolledKernelSymbolsAreInRuntimeRequire(t *testing.T) {
 		t.Fatalf("the hub links no IPsec enrolment, so this test compares nothing it should: %v", symbols)
 	}
 
-	path := filepath.Join("..", "..", "gokrazy", "kernel", "runtime.require")
+	path := filepath.Join("..", "..", "deploy", "kernel", "runtime", "runtime.require")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)

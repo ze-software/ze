@@ -18,7 +18,7 @@ import (
 )
 
 // Ze's private XFRM netlink attributes. Ze's runtime kernel declares them in
-// include/uapi/linux/xfrm.h (gokrazy/kernel/patches/0003-xfrm-state-scope.patch),
+// include/uapi/linux/xfrm.h (deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch),
 // after Linux 7.3's last upstream attribute, XFRMA_IPTFS_PKT_SIZE (41). The
 // vendored netlink library knows neither: a state request carries the scope in
 // XfrmState.ExtraAttrs, and a state dump returns it there.

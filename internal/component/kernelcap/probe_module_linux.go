@@ -16,7 +16,7 @@
 //   - On Ze's own -ze kernel (including inside Docker containers, QEMU guests,
 //     and gokrazy appliances where /lib/modules/<release>/modules.builtin is not
 //     mounted), every networking feature is built in (=y) and /proc/config.gz
-//     (CONFIG_IKCONFIG_PROC=y in gokrazy/kernel/kernel.config) proves presence
+//     (CONFIG_IKCONFIG_PROC=y in deploy/kernel/runtime/kernel.config) proves presence
 //     without needing privileges or external binaries.
 
 package kernelcap

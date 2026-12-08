@@ -4,12 +4,12 @@
 # VALIDATES: all nine kinds in tunnelKindNames (internal/component/iface/tunnel.go)
 #            reach the kernel and leave a link behind, read back by name.
 # PREVENTS:  a kind ze models, YANG accepts, and the kernel cannot build. Eight of
-#            the nine had no symbol in gokrazy/kernel/runtime.config until
+#            the nine had no symbol in deploy/kernel/runtime/runtime.config until
 #            2026-08-11, so the daemon answered `operation not supported` to a
 #            config it had already validated.
 #
 # This test is the RUNTIME half of the guard. The build half is
-# gokrazy/kernel/runtime.require, which fails the kernel build when a symbol
+# deploy/kernel/runtime/runtime.require, which fails the kernel build when a symbol
 # resolves to anything but =y, and TestTunnelKindsAllHaveKernelSupport
 # (internal/component/iface/tunnel_test.go), which fails when a kind is added
 # to tunnelKindNames with no symbol behind it.

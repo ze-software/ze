@@ -127,7 +127,7 @@ func procRootWithUnreadableMPLS(t *testing.T) string {
 // no module reads as PRESENT; a /proc with neither reads as ABSENT; a probe that
 // cannot be read reads as UNKNOWN.
 // PREVENTS: a false refusal on every appliance. ze's runtime kernel builds MPLS
-// in (CONFIG_MPLS_ROUTING=y, gokrazy/kernel/runtime.config), so no mpls_router.ko
+// in (CONFIG_MPLS_ROUTING=y, deploy/kernel/runtime/runtime.config), so no mpls_router.ko
 // exists and readLoadedModules can never list one. Under a refusal a module-list
 // probe would stop the one kernel ze ships that forwards labels.
 func TestMPLSCapabilityReadsBuiltInKernel(t *testing.T) {

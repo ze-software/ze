@@ -7,10 +7,10 @@
 //
 // Behavioral probe for Linux SRv6 seg6 LWTUNNEL encapsulation
 // (CONFIG_IPV6_SEG6_LWTUNNEL), forwarded inner TTL/Hop Limit decrement
-// (CONFIG_IPV6_SEG6_FORWARD_TTL, gokrazy/kernel/patches/0014-seg6-forward-ttl.patch,
+// (CONFIG_IPV6_SEG6_FORWARD_TTL, deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch,
 // RFC 8986 Section 5.1 S05), and forwarded DF-clear IPv4 pre-encapsulation
 // fragmentation (CONFIG_IPV6_SEG6_FORWARD_FRAG,
-// gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch).
+// deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch).
 //
 // Inside a throwaway network and mount namespace, the probe enables forwarding
 // on a single L3 TUN device, installs the same seg6 encap route that
@@ -79,10 +79,10 @@ var (
 
 var (
 	errSRv6ForwardTTLUnchanged = errors.New("forwarded packets leave a seg6 headend with inner TTL unchanged " +
-		"(no CONFIG_IPV6_SEG6_FORWARD_TTL: gokrazy/kernel/patches/0014-seg6-forward-ttl.patch is not applied)")
+		"(no CONFIG_IPV6_SEG6_FORWARD_TTL: deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch is not applied)")
 	errSRv6ForwardFragDropped = errors.New("forwarded oversized DF-clear IPv4 packets are dropped at a seg6 headend " +
 		"instead of fragmented before encapsulation " +
-		"(no CONFIG_IPV6_SEG6_FORWARD_FRAG: gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch is not applied)")
+		"(no CONFIG_IPV6_SEG6_FORWARD_FRAG: deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch is not applied)")
 	errSRv6ProbeTimeout = errors.New("timed out waiting for the SRv6 probe packet on the throwaway TUN device")
 )
 
@@ -124,7 +124,7 @@ func SRv6Encap() Result {
 
 // SRv6ForwardTTL reports whether the running kernel decrements the inner IPv4
 // TTL or IPv6 Hop Limit on forwarded packets entering a seg6 L3 encapsulation
-// route (CONFIG_IPV6_SEG6_FORWARD_TTL, gokrazy/kernel/patches/0014-seg6-forward-ttl.patch).
+// route (CONFIG_IPV6_SEG6_FORWARD_TTL, deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch).
 //
 // Safe for concurrent use.
 func SRv6ForwardTTL() Result {
@@ -135,7 +135,7 @@ func SRv6ForwardTTL() Result {
 // SRv6ForwardFrag reports whether the running kernel fragments forwarded
 // DF-clear IPv4 packets exceeding the effective seg6 MTU before encapsulation
 // (CONFIG_IPV6_SEG6_FORWARD_FRAG,
-// gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch).
+// deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch).
 //
 // Safe for concurrent use.
 func SRv6ForwardFrag() Result {

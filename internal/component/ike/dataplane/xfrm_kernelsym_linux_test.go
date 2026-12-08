@@ -13,8 +13,8 @@ import (
 	"testing"
 )
 
-// kernelFragmentDir is gokrazy/kernel, seen from this package's directory.
-var kernelFragmentDir = filepath.Join("..", "..", "..", "..", "gokrazy", "kernel")
+// kernelFragmentDir is deploy/kernel/runtime, seen from this package's directory.
+var kernelFragmentDir = filepath.Join("..", "..", "..", "..", "deploy", "kernel", "runtime")
 
 // Every kernel transform the XFRM algorithm tables can install is built into
 // Ze's runtime kernel and required by its build. gokrazy ships no modprobe, so

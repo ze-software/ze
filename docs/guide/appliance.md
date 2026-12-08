@@ -109,8 +109,8 @@ The build resolves pinned system packages through the Go module graph.
 
 ## Runtime Kernel Requirements
 
-The runtime kernel is pinned by two manifests, `gokrazy/kernel/kernel.require`
-and `gokrazy/kernel/runtime.require`. Each is
+The runtime kernel is pinned by two manifests, `deploy/kernel/runtime/kernel.require`
+and `deploy/kernel/runtime/runtime.require`. Each is
 checked against the resolved config after the build, and `enforce_required_symbols`
 accepts `=y` alone. A Kconfig answer of `m` therefore fails the BUILD rather than
 shipping an appliance where a feature Ze accepts in config cannot work. Runtime
@@ -134,8 +134,8 @@ Each symbol has a producer in Ze rather than a test that wanted it.
 
 `CONFIG_NET_UDP_TUNNEL` and `CONFIG_TUN` are `=y` in the config fragment and
 are not pinned in a manifest.
-<!-- source: gokrazy/kernel/runtime.require -- runtime requirements -->
-<!-- source: gokrazy/kernel/kernel.require -- base requirements -->
+<!-- source: deploy/kernel/runtime/runtime.require -- runtime requirements -->
+<!-- source: deploy/kernel/runtime/kernel.require -- base requirements -->
 <!-- source: internal/appliance/kernelbuilder/worker.go -- enforceRequiredSymbols -->
 
 ## Hardware drivers
@@ -152,7 +152,7 @@ others from the image when the device is present.
 
 A networking feature never waits for a driver to load. A virtual machine loads
 no driver for hardware it does not have.
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_VIRTIO_NET, CONFIG_BLK_DEV_NVME, CONFIG_E1000E, CONFIG_CFG80211, CONFIG_SND_HDA_INTEL, CONFIG_DRM_I915, CONFIG_SENSORS_K10TEMP -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_VIRTIO_NET, CONFIG_BLK_DEV_NVME, CONFIG_E1000E, CONFIG_CFG80211, CONFIG_SND_HDA_INTEL, CONFIG_DRM_I915, CONFIG_SENSORS_K10TEMP -->
 
 **The load happens one time, when Ze starts.** Ze reads which devices are
 present, loads the driver of each one, and only then lists the interfaces. Ze
@@ -315,7 +315,7 @@ was already built with the L2TP test template, the test runtime environment,
 and an L2TP-capable kernel: skip-build bypasses the test's check of the
 runtime kernel cache, and an image whose kernel lacks PPPoL2TP crash-loops at
 first boot instead of serving.
-<!-- source: gokrazy/kernel/runtime.config -- Ze L2TP/PPP kernel config -->
+<!-- source: deploy/kernel/runtime/runtime.config -- Ze L2TP/PPP kernel config -->
 <!-- source: internal/appliance/cmd_kernel.go -- runKernel -->
 <!-- source: internal/le/test/deployment/actions.go -- Answer -->
 
@@ -524,7 +524,7 @@ fill `/perm`.
 <!-- source: internal/appliance/kernelargs.go -- crashDumpKernelArgs, the cmdline tokens -->
 <!-- source: internal/appliance/kernelreq.go -- the pstore floor and the reserve_mem kernel floor -->
 <!-- source: internal/core/crashlog/kernel_linux.go -- the pstore reader the harvest reads through -->
-<!-- source: gokrazy/kernel/runtime.require -- CONFIG_PSTORE, CONFIG_PSTORE_RAM -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_PSTORE, CONFIG_PSTORE_RAM -->
 
 ## Updating
 
@@ -634,7 +634,7 @@ remains beside it for recovery.
 ## Repo layout
 
 ```
-gokrazy/
+deploy/appliance/
   .gitignore              # excludes *.img
   ze/
     config.json           # gokrazy instance config (what to build, how to start)
@@ -1126,7 +1126,7 @@ the ISO file on the Ventoy data partition, loop-mounts it, and proceeds with
 the installation. When using the `qemu` kernel profile, Ventoy is not supported.
 <!-- source: internal/install/disk/run.go -- runISO Ventoy fallback -->
 <!-- source: internal/install/disk/iso.go -- tryVentoyISO -->
-<!-- source: tools/installer-kernel/hardware.config -- Ventoy-capable profile -->
+<!-- source: deploy/kernel/installer/hardware.config -- Ventoy-capable profile -->
 
 ### Remote operations (push, config-push)
 

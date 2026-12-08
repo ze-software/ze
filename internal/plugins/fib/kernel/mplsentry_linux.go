@@ -243,7 +243,7 @@ var probeMPLSTransitMTU = kernelcap.MPLSIPMTUInThisNamespace
 //
 // Upstream Linux rejects RTA_METRICS on an AF_MPLS route (Linux limitation
 // LL-MPLS-FORWARD-NO-PMTU, docs/architecture/linux-limitations.md); only a
-// kernel carrying gokrazy/kernel/patches/0002-mpls-ip-mtu.patch accepts and
+// kernel carrying deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch accepts and
 // enforces it. Sending the MTU to a stock kernel fails every transit install,
 // so no transit LSP comes up (owner decision, 2026-10-08: install without it
 // and warn). The kernel is asked once, at the first route that has a path MTU

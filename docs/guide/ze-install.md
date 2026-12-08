@@ -1178,7 +1178,7 @@ autoconfiguration all built in (`=y`). Stock distro/cloud kernels ship these as
 modules and cannot boot the initrd. `ze` deliberately ships no installer kernel:
 the right kernel is site-specific.
 
-`tools/installer-kernel/` builds a reference kernel with two profiles:
+`deploy/kernel/installer/` builds a reference kernel with two profiles:
 
 | Profile | File | Added driver requests | Use case |
 |---------|------|---------|----------|

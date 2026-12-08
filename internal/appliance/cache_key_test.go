@@ -37,7 +37,7 @@ func hashedBuilderSources(t *testing.T) map[string]bool {
 
 // TestKernelCacheKeyCoversEveryBuildInput proves the cached-kernel key hashes
 // every input that decides a kernel's bytes: every file under
-// tools/kernel-builder, every BuildSources file, every Ze package those Go files
+// deploy/kernel/builder, every BuildSources file, every Ze package those Go files
 // import, and that no BuildSources file reaches a value or function declared in
 // a host-side kernelbuilder file, where an edit would change the build and keep
 // the key.
@@ -364,7 +364,7 @@ func TestKernelCacheKeyRefusesWhatItCannotHash(t *testing.T) {
 // TestKernelCacheKeyIgnoresHostSideEdits proves an edit to a host-side
 // kernelbuilder file (a probe, a measurement, a refusal's wording) keeps the
 // key, and an edit to a BuildSources file changes it. It runs over a copy of
-// the package, beside the real tools/kernel-builder and Ze packages.
+// the package, beside the real deploy/kernel/builder and Ze packages.
 //
 // VALIDATES: round-2 NOTE 1, a probe or message edit stales no cached kernel.
 // PREVENTS: a thirty-minute rebuild per arch after a wording change.
@@ -374,7 +374,7 @@ func TestKernelCacheKeyIgnoresHostSideEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	mirror := t.TempDir()
-	for _, name := range []string{"go.mod", "tools"} {
+	for _, name := range []string{"go.mod", "deploy"} {
 		if err := os.Symlink(filepath.Join(root, name), filepath.Join(mirror, name)); err != nil {
 			t.Fatal(err)
 		}

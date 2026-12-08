@@ -1,5 +1,5 @@
 # Test (AC-6/AC-8): ze appliance kernel --target runtime resolves the runtime
-# registry (gokrazy/kernel), drives the native shared builder, enforces the
+# registry (deploy/kernel/runtime), drives the native shared builder, enforces the
 # runtime floor, and caches the runtime TREE (vmlinuz + lib/modules) under a
 # target=runtime cache dir, distinct from the installer single-file Image cache.
 

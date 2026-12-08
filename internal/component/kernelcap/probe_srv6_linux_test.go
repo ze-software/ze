@@ -127,7 +127,7 @@ func TestSRv6ProbeClassification(t *testing.T) {
 				wantTTL:   StateAbsent,
 				wantReasons: []string{
 					"CONFIG_IPV6_SEG6_FORWARD_TTL",
-					"gokrazy/kernel/patches/0014-seg6-forward-ttl.patch",
+					"deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch",
 				},
 			},
 			{
@@ -748,7 +748,7 @@ func TestSRv6ProbeDFClearFragClassification(t *testing.T) {
 		if !strings.Contains(reasonText, "CONFIG_IPV6_SEG6_FORWARD_FRAG") {
 			t.Errorf("reason %q does not name CONFIG_IPV6_SEG6_FORWARD_FRAG", reasonText)
 		}
-		if !strings.Contains(reasonText, "gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch") {
+		if !strings.Contains(reasonText, "deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch") {
 			t.Errorf("reason %q does not name patch 0015", reasonText)
 		}
 		if elapsed >= 250*time.Millisecond {

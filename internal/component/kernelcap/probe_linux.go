@@ -116,7 +116,7 @@ var (
 		"so the probe cannot be asked; ze enables one when it programs its first label")
 	errMPLSProbeCreated  = errors.New("the kernel accepted a probe that may not create a route")
 	errMPLSMetricRefused = errors.New("the kernel refuses RTA_METRICS on an AF_MPLS route " +
-		"(no CONFIG_MPLS_IP_MTU: gokrazy/kernel/patches/0002-mpls-ip-mtu.patch is not applied)")
+		"(no CONFIG_MPLS_IP_MTU: deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch is not applied)")
 )
 
 // MPLSIPMTU reports whether the kernel carries Ze's MPLS IP MTU patch, which

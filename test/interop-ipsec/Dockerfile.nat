@@ -12,7 +12,7 @@
 # internal/le/interoplab/ipsec/ipsec.go, which reads them out of nat.conf.
 #
 # iptables rather than nftables: the strongSwan image already carries iptables and
-# gokrazy/kernel/runtime.config carries CONFIG_IP_NF_NAT with no NFT NAT symbol, so
+# deploy/kernel/runtime/runtime.config carries CONFIG_IP_NF_NAT with no NFT NAT symbol, so
 # the Docker lab and the QEMU runner install the same rules.
 
 # conntrack-tools carries `conntrack`, which the port-translated scenarios' rebind step

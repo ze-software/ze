@@ -25,10 +25,10 @@ the ext4 quota feature with a project quota inode
 (`internal/appliance/permformat`), and ext4 is recalled to refuse a read-write
 mount of such a filesystem on a kernel without quota support. `QFMT_V2` is the
 vfsv1 format of ext4's hidden quota inodes, and a module of it would never load.
-`gokrazy/kernel/kernel.config` and `tools/installer-kernel/kernel.config`
+`deploy/kernel/runtime/kernel.config` and `deploy/kernel/installer/kernel.config`
 request both, and their two `kernel.require` manifests require them.
-<!-- source: gokrazy/kernel/kernel.config -- CONFIG_QUOTA, CONFIG_QFMT_V2 -->
-<!-- source: tools/installer-kernel/kernel.config -- CONFIG_QUOTA, CONFIG_QFMT_V2 -->
+<!-- source: deploy/kernel/runtime/kernel.config -- CONFIG_QUOTA, CONFIG_QFMT_V2 -->
+<!-- source: deploy/kernel/installer/kernel.config -- CONFIG_QUOTA, CONFIG_QFMT_V2 -->
 <!-- source: internal/appliance/cmd_kernel.go -- kernelTargetFor, resolveInstallerKernel, resolveRuntimeKernel -->
 <!-- source: internal/appliance/kernelreq.go -- universalKernelRequirements, runtimeKernelRequirements -->
 
@@ -183,7 +183,7 @@ leaves nothing cached and names the URL, both digests and the
 a cached blob again and refuses one that differs, naming the file, both
 digests and the `rm` after which the next build fetches the pinned blob. The
 worker checks each blob once more before `CONFIG_EXTRA_FIRMWARE` names it, so a
-`--firmware-dir` given to `tools/kernel-builder` directly is held to the same
+`--firmware-dir` given to `deploy/kernel/builder` directly is held to the same
 pins, and the provenance record of a `hardware-kms` kernel carries one
 `firmware-url` and one `firmware-sha256` line per blob. The pins sit in a
 `BuildSources` file, so a re-pin moves the kernel cache key.
@@ -219,7 +219,7 @@ A guest then holds only the drivers of the devices it has. A networking
 feature never depends on module loading. A hardware driver reaches its device
 only when a loader inserts it: gokrazy's boot loader inserts only
 `pwm-fan.ko`, which this profile builds in. Modules are not signed.
-<!-- source: gokrazy/kernel/runtime.config -- loadable hardware drivers, CONFIG_MODULES -->
+<!-- source: deploy/kernel/runtime/runtime.config -- loadable hardware drivers, CONFIG_MODULES -->
 
 The last row is the same rule applied to software. Ze mounts no NFS export,
 assembles no RAID array and maps no device, so the appliance never loads
@@ -229,12 +229,12 @@ as modules, and the promptless RPC and lock layers follow them.
 `CONFIG_ROOT_NFS` depends on `NFS_FS=y`, so it drops out and this kernel
 cannot mount its root file system over NFS. `CONFIG_BLK_DEV_MD` and
 `CONFIG_BLK_DEV_DM` are requested as modules, and their children follow.
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_NFS_FS, CONFIG_BLK_DEV_MD, CONFIG_BLK_DEV_DM -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_NFS_FS, CONFIG_BLK_DEV_MD, CONFIG_BLK_DEV_DM -->
 
 The profile turns `CONFIG_KALLSYMS_ALL` off and keeps `CONFIG_KALLSYMS`. The
 kernel's symbol table then holds function names and no data symbols, so the
 backtrace in a captured oops or panic still names its functions.
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_KALLSYMS_ALL -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_KALLSYMS_ALL -->
 <!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/modules.go -- loadModules -->
 
 **Built in by decision.** Three facilities stay built in although no Ze
@@ -256,7 +256,7 @@ feature configures them, and the configuration base stays `defconfig`:
   configuration. One kernel must also boot physical hardware, and `defconfig`
   supplies the generic platform support for it that the fragment does not
   list: on x86, ACPI, PCI, SMP and the serial console.
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_KVM, CONFIG_KVM_INTEL, CONFIG_KVM_AMD; no tracing, SELinux, ACPI or PCI request -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_KVM, CONFIG_KVM_INTEL, CONFIG_KVM_AMD; no tracing, SELinux, ACPI or PCI request -->
 <!-- source: internal/appliance/kernelbuilder/worker.go -- RunWorker -->
 <!-- source: cmd/ze-docker-host/main.go -- main -->
 <!-- source: cmd/ze/setup_features_appliance.go -- the coldplug blank import, under ze_appliance -->
@@ -271,8 +271,8 @@ asks for `CONFIG_DRM_SIMPLEDRM=y`, which depends on `DRM`, and in Linux 7.3
 `DRM` depends on `AGP || AGP=n`, so a modular `AGP` would make `DRM` and
 simpledrm modular too. Only `CONFIG_DRM_I915` and the AGP chipset drivers are
 loadable.
-<!-- source: tools/kernel-builder/common/efi-console.config -- CONFIG_DRM_SIMPLEDRM -->
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_DRM_I915, CONFIG_AGP_INTEL -->
+<!-- source: deploy/kernel/builder/common/efi-console.config -- CONFIG_DRM_SIMPLEDRM -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_DRM_I915, CONFIG_AGP_INTEL -->
 
 Xen support is guest side only: `CONFIG_XEN`, the PVH entry
 (`CONFIG_XEN_PVH`) and the HVM guest (`CONFIG_XEN_PVHVM_GUEST`), the Xen
@@ -283,8 +283,8 @@ default from it. `runtime.require` names `XEN`, `HVC_XEN` and the two
 frontends. It cannot name `XEN_PVH` or `XEN_PVHVM_GUEST`: they exist on x86
 only, and one manifest applies to both architectures. No Xen boot of this
 kernel has been proven.
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_XEN, CONFIG_XEN_PV -->
-<!-- source: gokrazy/kernel/runtime.require -- CONFIG_XEN, CONFIG_XEN_NETDEV_FRONTEND -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_XEN, CONFIG_XEN_PV -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_XEN, CONFIG_XEN_NETDEV_FRONTEND -->
 <!-- source: internal/appliance/kernelconfig_pairing_test.go -- unverifiedRuntimeSymbols -->
 
 ## PPP original-resource ABI
@@ -305,7 +305,7 @@ input ABI1 with every other field zero. Malformed input returns EINVAL,
 a valid request on a bound file returns EBUSY, and the ordinary current network
 namespace CAP_NET_ADMIN requirement is preserved. A successful query leaves
 the file unbound and returns only the compiled feature declaration.
-<!-- source: gokrazy/kernel/patches/0011b-ppp-global-support-query.patch -- ppp_support_ioctl, ppp_support -->
+<!-- source: deploy/kernel/runtime/patches/0011b-ppp-global-support-query.patch -- ppp_support_ioctl, ppp_support -->
 
 Its core mask is SETLINK, ALIAS, CONNECT and BRIDGE. ADDR4/ROUTE4 and
 ADDR6/ROUTE6 are advertised only when the respective address family is built
@@ -316,7 +316,7 @@ Bit10 is declared only if a supported address family is built in.
 CONTROL6 bit9 requires built-in IPv6 and the complete original-unit receive,
 fragment, transmit and multicast implementation. This is compiled support;
 native acceptance and release acceptance require their own evidence.
-<!-- source: gokrazy/kernel/patches/0013d-ppp-control-activation.patch -- PPP_OWNER_CONTROL6, ppp_support_ioctl -->
+<!-- source: deploy/kernel/runtime/patches/0013d-ppp-control-activation.patch -- PPP_OWNER_CONTROL6, ppp_support_ioctl -->
 
 The global result is for capability checking only. It never authorizes a
 mutation or replaces the exact live creator, channel or transport probes below.
@@ -328,14 +328,14 @@ bit10 alongside that family's ADDR bit. A missing bit, ENOTTY or invalid ABI mea
 unsupported; it never enables an errno-based inference, numeric fallback or
 unguarded write. Module loading and executed native acceptance are separate
 from this declaration.
-<!-- source: gokrazy/kernel/patches/0011c-ppp-exact-address-pair-delete.patch -- PPP_OWNER_EXACT_ADDR_PAIR, ppp_owner_ioctl -->
+<!-- source: deploy/kernel/runtime/patches/0011c-ppp-exact-address-pair-delete.patch -- PPP_OWNER_EXACT_ADDR_PAIR, ppp_owner_ioctl -->
 
 Every ABI structure uses fixed 32-bit fields and alignment four. ABI is one;
 reserved fields and input feature fields are zero. `PPPIOCGOWNER` takes the
 captured positive ifindex and nonnegative unit on the original creator file
 and returns supported features. Its structure is 20 bytes. A separately opened
 file attached to the same unit is refused; a true duplicate remains useful.
-<!-- source: gokrazy/kernel/patches/0007-ppp-original-file-link-address-guard.patch -- ppp_owner, ppp_owner_ioctl -->
+<!-- source: deploy/kernel/runtime/patches/0007-ppp-original-file-link-address-guard.patch -- ppp_owner, ppp_owner_ioctl -->
 
 | Bit | Capability | Guarded operation |
 |-----|------------|-------------------|
@@ -348,22 +348,22 @@ file attached to the same unit is refused; a true duplicate remains useful.
 | 8 | CAPTURE | Atomic original PPPoX channel capture into an unbound file |
 | 9 | CONTROL6 | Native ICMPv6 raw and UDP6 sockets bound to the original PPP unit |
 | 10 | EXACT_ADDR_PAIR | Exact retained LOCAL/ADDRESS/prefix deletion; preserve other IPv4 pairs |
-<!-- source: gokrazy/kernel/patches/0011c-ppp-exact-address-pair-delete.patch -- PPP_OWNER_EXACT_ADDR_PAIR, original-resource capability bits -->
-<!-- source: gokrazy/kernel/patches/0013d-ppp-control-activation.patch -- PPP_OWNER_CONTROL6 -->
+<!-- source: deploy/kernel/runtime/patches/0011c-ppp-exact-address-pair-delete.patch -- PPP_OWNER_EXACT_ADDR_PAIR, original-resource capability bits -->
+<!-- source: deploy/kernel/runtime/patches/0013d-ppp-control-activation.patch -- PPP_OWNER_CONTROL6 -->
 
 Only built-in address families are advertised. The unit probe advertises bits
 0–7 as implemented, bit9 with built-in IPv6 and bit10 when either family is
 built in (full mask1791);
 the live channel probe `PPPIOCGCHANOWNER` advertises bits
 6–7.
-<!-- source: gokrazy/kernel/patches/0013d-ppp-control-activation.patch -- ppp_owner_ioctl, PPP_OWNER_CONTROL6 -->
+<!-- source: deploy/kernel/runtime/patches/0013d-ppp-control-activation.patch -- ppp_owner_ioctl, PPP_OWNER_CONTROL6 -->
 
 Live CAPTURE support is confirmed by the actual transport's non-mutating
 `PPPIOCGTRANSPORTOWNER` probe, whose 20-byte layout is u32 abi/features,
 s32 channel/unit, u32 reserved. All input fields except abi are zero; output
 channel and unit (or -1 when unattached) are diagnostic labels only.
 The transport probe does not perform the PPPoX handoff or drain queued packets.
-<!-- source: gokrazy/kernel/patches/0011-pppox-original-channel-capture.patch -- ppp_channel_owner_info, pppox_ioctl -->
+<!-- source: deploy/kernel/runtime/patches/0011-pppox-original-channel-capture.patch -- ppp_channel_owner_info, pppox_ioctl -->
 
 `PPPIOCATTCHANOWNER` is invoked on that original PPPoX socket with a
 16-byte `ppp_fd_peer`: u32 abi, s32 fd, u32 flags/reserved. The fd names a
@@ -406,7 +406,7 @@ LOCAL and ADDRESS. Missing fields or an invalid prefix return EINVAL;
 a nonmatching complete tuple returns EADDRNOTAVAIL; an ambiguous exact native
 match returns EEXIST before effects. The original creator file/device,
 namespace and index checks still apply under the actual writer locks.
-<!-- source: gokrazy/kernel/patches/0011c-ppp-exact-address-pair-delete.patch -- inet_rtm_deladdr, inet6_rtm_deladdr -->
+<!-- source: deploy/kernel/runtime/patches/0011c-ppp-exact-address-pair-delete.patch -- inet_rtm_deladdr, inet6_rtm_deladdr -->
 
 IPv4 compares the peer address itself, rather than merely its subnet, and
 forces the native secondary-promotion path for this guarded deletion only.
@@ -414,7 +414,7 @@ Other pairs remain installed and native notifications/routes follow promotion;
 the per-device, global and default configuration values are never toggled.
 There is no name/procfs write or temporary restoration window. Untagged
 deletion keeps its legacy subnet selection and configured cascade behavior.
-<!-- source: gokrazy/kernel/patches/0011c-ppp-exact-address-pair-delete.patch -- __inet_del_ifa, inet_rtm_deladdr -->
+<!-- source: deploy/kernel/runtime/patches/0011c-ppp-exact-address-pair-delete.patch -- __inet_del_ifa, inet_rtm_deladdr -->
 
 IPv6 validates LOCAL, the stored effective peer and prefix under its native
 locks before deletion. A local-only address's internal zero peer is normalized
@@ -424,7 +424,7 @@ pairs are not selected. All native prefix lengths remain supported: IPv4
 0–32 and IPv6 0–128. Provider cleanup must retain and send the actual complete
 tuple and require its family bit plus bit10, without narrowing to host masks
 or falling back to a weaker selector.
-<!-- source: gokrazy/kernel/patches/0011c-ppp-exact-address-pair-delete.patch -- inet_rtm_deladdr, __inet_del_ifa, inet6_addr_del -->
+<!-- source: deploy/kernel/runtime/patches/0011c-ppp-exact-address-pair-delete.patch -- inet_rtm_deladdr, __inet_del_ifa, inet6_addr_del -->
 
 Go producers must retain their strong original unit/channel owners through the
 actual short syscall or netlink write, without holding a descriptor borrow over
@@ -446,13 +446,13 @@ The complete composed source dispatches this ioctl (`0x4020742b`) and advertises
 CONTROL6 bit9 on global42 and live unit51 when IPv6 is built in. Modular or
 unavailable IPv6 returns EAFNOSUPPORT before construction. The original creator,
 namespace, permission, lifetime and IPv6-only checks remain mandatory.
-<!-- source: gokrazy/kernel/patches/0012-ppp-control-owner-foundation.patch -- ppp_control_socket, ppp_control_socket_ioctl -->
-<!-- source: gokrazy/kernel/patches/0013d-ppp-control-activation.patch -- PPPIOCSOCKETOWNER, ppp_control_socket_ioctl, ppp_support_ioctl, ppp_owner_ioctl -->
+<!-- source: deploy/kernel/runtime/patches/0012-ppp-control-owner-foundation.patch -- ppp_control_socket, ppp_control_socket_ioctl -->
+<!-- source: deploy/kernel/runtime/patches/0013d-ppp-control-activation.patch -- PPPIOCSOCKETOWNER, ppp_control_socket_ioctl, ppp_support_ioctl, ppp_owner_ioctl -->
 
 The constructor also requires the caller to be in the original unit's current
 network namespace. A foreign caller receives EXDEV under the first RTNL lock,
 before capability checks, owner acquisition or socket creation.
-<!-- source: gokrazy/kernel/patches/0013da-ppp-control-current-namespace.patch -- ppp_control_socket_ioctl -->
+<!-- source: deploy/kernel/runtime/patches/0013da-ppp-control-current-namespace.patch -- ppp_control_socket_ioctl -->
 
 The live control owner retains the logical PPP allocation without retaining
 the creator file or a netdevice reference that delays unregister. Retirement
@@ -515,7 +515,7 @@ The final activation patch is admitted only with the complete reviewed receive,
 fragment, transmit and multicast source set. It enables matching-kernel native
 proof, including useful original traffic and exact replacement discrimination.
 Its compiled declaration does not prove those native results or release acceptance.
-<!-- source: gokrazy/kernel/patches/0013d-ppp-control-activation.patch -- complete-source prerequisites, compiled declaration -->
+<!-- source: deploy/kernel/runtime/patches/0013d-ppp-control-activation.patch -- complete-source prerequisites, compiled declaration -->
 
 The receive preparation checks an owned socket's immutable logical PPP binding
 against the packet's retained RX receipt and actual ingress device before UDP6
@@ -524,7 +524,7 @@ raw selection or queue admission. A prefetched, BPF-selected or reuseport-select
 socket that fails this check cannot consume the packet; ordinary eligible lookup
 continues. Tuple-only lookups without a packet cannot select an owned socket.
 Unowned sockets retain the native selection behavior.
-<!-- source: gokrazy/kernel/patches/0013b-ppp-control-ipv6-receive.patch -- compute_score, udp6_lib_lookup4, udp6_lib_lookup_skb, __udp6_lib_lookup_owner, __udp6_lib_demux_lookup, udpv6_rcv, ipv6_raw_deliver -->
+<!-- source: deploy/kernel/runtime/patches/0013b-ppp-control-ipv6-receive.patch -- compute_score, udp6_lib_lookup4, udp6_lib_lookup_skb, __udp6_lib_lookup_owner, __udp6_lib_demux_lookup, udpv6_rcv, ipv6_raw_deliver -->
 
 Receive-copy checks the retained receipt and current original owner again.
 It does not read the queued packet's device field: UDP reuses that storage for
@@ -546,9 +546,9 @@ packet whose first next header is an IPv6 extension or fragment header. Such a
 datagram queued to an unowned UDP6 socket holds the receipt, and with it the
 owner reference that pins the logical PPP interface object and the provider
 module, until that socket reads the datagram or closes.
-<!-- source: gokrazy/kernel/patches/0013b-ppp-control-ipv6-receive.patch -- ppp_control_rx_match, udpv6_recvmsg, rawv6_recvmsg, udp_read_skb, udp_try_make_stateless -->
-<!-- source: gokrazy/kernel/patches/0012-ppp-control-owner-foundation.patch -- ppp_control_rx_candidate, ppp_control_scrub -->
-<!-- source: gokrazy/kernel/patches/0013a-ppp-control-rx-fragments.patch -- ppp_control_rx_stamp -->
+<!-- source: deploy/kernel/runtime/patches/0013b-ppp-control-ipv6-receive.patch -- ppp_control_rx_match, udpv6_recvmsg, rawv6_recvmsg, udp_read_skb, udp_try_make_stateless -->
+<!-- source: deploy/kernel/runtime/patches/0012-ppp-control-owner-foundation.patch -- ppp_control_rx_candidate, ppp_control_scrub -->
+<!-- source: deploy/kernel/runtime/patches/0013a-ppp-control-rx-fragments.patch -- ppp_control_rx_stamp -->
 <!-- test: internal/component/l2tp/ppp/kernel/created_unit_control_socket_receive_integration_linux_test.go TestCreatedUnitControlSocketNativeUDP6ReceivesPeerDatagram, TestCreatedUnitControlSocketNativeUDP6PeekKeepsReceipt -->
 
 Received ICMP errors preserve their RX receipt through the native error clone.
@@ -556,14 +556,14 @@ Fresh local errors and path-MTU notifications receive a TX receipt from the
 original live socket binding. Error-queue and path-MTU dequeue check that role
 and owner before copying. The native checksum, extension, error reporting and
 ancillary-message paths remain in place.
-<!-- source: gokrazy/kernel/patches/0013b-ppp-control-ipv6-receive.patch -- ipv6_icmp_error, ipv6_local_error, ipv6_local_rxpmtu, ipv6_recv_error, ipv6_recv_rxpmtu -->
+<!-- source: deploy/kernel/runtime/patches/0013b-ppp-control-ipv6-receive.patch -- ipv6_icmp_error, ipv6_local_error, ipv6_local_rxpmtu, ipv6_recv_error, ipv6_recv_rxpmtu -->
 
 These receive guards form part of the complete control-socket contract with
 transmit and multicast enforcement, owned route/cache writer guards for PMTU
 and redirects, IPv6-only sockets and refusal of owned reuseport, socket-map
 and family-escape operations before their native effects. The compiled
 capability declaration does not establish native or release acceptance.
-<!-- source: gokrazy/kernel/patches/0013b-ppp-control-ipv6-receive.patch -- private source preconditions, receive-only scope -->
+<!-- source: deploy/kernel/runtime/patches/0013b-ppp-control-ipv6-receive.patch -- private source preconditions, receive-only scope -->
 
 `CreatedUnit.OpenIPv6ControlSocket` exposes this constructor to shared PPP
 callers through the existing joined original-namespace helper. It validates the
@@ -586,7 +586,7 @@ The carrier resolves no interface name and sets no `SO_BINDTODEVICE`: the
 constructor's own device binding is the only device selection, and there is
 no fallback to name-bound sockets.
 <!-- source: internal/component/l2tp/ppp/kernel/ipv6_linux.go -- openIPv6Carrier, openOriginalIPv6Conn, prepareDHCPSocket -->
-<!-- source: gokrazy/kernel/patches/0013c-ppp-control-ipv6-transmit.patch -- ppp_control_mc_idev, __ipv6_sock_mc_join -->
+<!-- source: deploy/kernel/runtime/patches/0013c-ppp-control-ipv6-transmit.patch -- ppp_control_mc_idev, __ipv6_sock_mc_join -->
 
 Constructor and option tests cover this file API and its refusal boundaries.
 On the amd64 runtime kernel, the carrier owner roots prove all four traffic
@@ -674,11 +674,11 @@ ICMP error that arrived on an SA and meets a flagged template-free forward allow
 (an operator bypass's transit gate or forward decision) by its own headers
 (`XFRM_ZE_CAP_ICMP_FORWARD_GATE`). A kernel with only part of that support cannot install a
 scoped SA, even when its configuration passed the build's checks.
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_XFRM_FRAGMENT_GUARD -->
-<!-- source: gokrazy/kernel/runtime.require -- CONFIG_XFRM_FRAGMENT_GUARD -->
-<!-- source: gokrazy/kernel/patches/series -- state-scope, fragment-context and fragment-guard patches -->
-<!-- source: gokrazy/kernel/patches/0003-xfrm-state-scope.patch -- XFRM_ZE_CAP_ICMP_REVERSE, XFRM_ZE_CAP_ICMP_FORWARD_MAP, XFRM_ZE_CAP_ICMP_FORWARD_GATE -->
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- XFRM_FRAGMENT_GUARD -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_XFRM_FRAGMENT_GUARD -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_XFRM_FRAGMENT_GUARD -->
+<!-- source: deploy/kernel/runtime/patches/series -- state-scope, fragment-context and fragment-guard patches -->
+<!-- source: deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch -- XFRM_ZE_CAP_ICMP_REVERSE, XFRM_ZE_CAP_ICMP_FORWARD_MAP, XFRM_ZE_CAP_ICMP_FORWARD_GATE -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- XFRM_FRAGMENT_GUARD -->
 <!-- source: internal/appliance/kernelreq.go -- runtimeKernelRequirements -->
 <!-- source: internal/component/ike/dataplane/xfrm_state_scope_linux.go -- checkXFRMStateScopeCapabilities -->
 
@@ -688,8 +688,8 @@ manifest checks their emitted values. The compiled floor also requires the fan
 driver, even if an edited manifest omits it. This preserves fan control without
 loading a module: gokrazy's `Boot` calls `loadModules` before services, and that
 loader attempts to insert `pwm-fan.ko`.
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_HWMON, CONFIG_PWM, CONFIG_SENSORS_PWM_FAN -->
-<!-- source: gokrazy/kernel/runtime.require -- CONFIG_HWMON, CONFIG_PWM, CONFIG_SENSORS_PWM_FAN -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_HWMON, CONFIG_PWM, CONFIG_SENSORS_PWM_FAN -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_HWMON, CONFIG_PWM, CONFIG_SENSORS_PWM_FAN -->
 <!-- source: internal/appliance/kernelreq.go -- runtimeKernelRequirements -->
 <!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/gokrazy.go -- Boot -->
 <!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/modules.go -- loadModules, loadModule -->
@@ -713,8 +713,8 @@ socket option with `ENOPROTOOPT`, before a signed connection can start. Linux
 7.3 selects its built-in `CRYPTO_LIB_MD5` and `CRYPTO_LIB_UTILS` dependencies
 from `TCP_MD5SIG`; enabling the separate `CRYPTO_MD5` module is not the fix.
 <!-- source: internal/core/network/md5_linux.go -- setTCPMD5Sig -->
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_TCP_MD5SIG -->
-<!-- source: gokrazy/kernel/runtime.require -- CONFIG_TCP_MD5SIG -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_TCP_MD5SIG -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_TCP_MD5SIG -->
 
 A Linux Docker host boots the runtime kernel in place of its distro kernel
 (`le setup docker kernel install`), so the profile also carries what such a
@@ -732,8 +732,8 @@ declared in `runtime.require`. `le setup docker kernel install` refuses a
 cached kernel that lacks an option the host relies on, and
 `TestHostDependencyOptionsAreInTheRuntimeProfile` fails when its tables name an
 option this fragment does not set (`docs/architecture/testing/interop.md`).
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_HOTPLUG_PCI_ACPI, CONFIG_NETFILTER_XT_MATCH_LIMIT -->
-<!-- source: gokrazy/kernel/runtime.require -- CONFIG_HOTPLUG_PCI_ACPI, CONFIG_NETFILTER_XT_MATCH_LIMIT -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_HOTPLUG_PCI_ACPI, CONFIG_NETFILTER_XT_MATCH_LIMIT -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_HOTPLUG_PCI_ACPI, CONFIG_NETFILTER_XT_MATCH_LIMIT -->
 <!-- source: internal/le/setup/docker/kernel/hostdeps.go -- netfilterModuleOptions, ufwModules, slotNameOptions -->
 
 The runtime fragment sets `CONFIG_LOCALVERSION="-ze"`, so the runtime kernel's
@@ -747,7 +747,7 @@ a series' first release: kernel.org names that tarball with two components
 (`linux-7.3.tar.xz`), while the kernel's Makefile always prints
 `VERSION.PATCHLEVEL.SUBLEVEL`, so pin `7.3` builds release `7.3.0` and its
 modules tree is `7.3.0-ze`. A pin with three components builds itself.
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_LOCALVERSION -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_LOCALVERSION -->
 <!-- source: internal/le/test/deployment/gokrazykernel.go -- KernelRelease, versionProblems -->
 <!-- source: internal/le/setup/docker/kernel/dockerkernel.go -- cachedKernelRelease, kernelLocalVersion -->
 <!-- source: internal/le/test/qemu/run_exec.go -- Run.assertRuntimeKernel -->
@@ -778,7 +778,7 @@ modules tree is `7.3.0-ze`. A pin with three components builds itself.
   of the Go worker.** A Docker or QEMU argv test can pass while a stale launch
   path survives beside it.
 - **A test profile goes in a scratch repository root, never in
-  `tools/installer-kernel/`.** The registry is a directory scan, so a
+  `deploy/kernel/installer/`.** The registry is a directory scan, so a
   `<name>.config` plus `<name>.require` pair in the tracked directory IS a
   buildable profile for as long as it sits on disk, and an EXIT trap does not
   survive SIGKILL. Resolution follows the process working directory through
@@ -812,7 +812,7 @@ its `kernel.version` names version 7.3, target and profile `runtime`, the
 cache lock is dated 2026-11-20 00:57, so the build may have started then. It
 is not the kernel today's inputs build. Since 2026-11-20 00:00, the inputs of
 the runtime kernel changed in these commits:
-- 40cf3cfaec and 4663a5e15e change `gokrazy/kernel/patches/0003-xfrm-state-scope.patch`
+- 40cf3cfaec and 4663a5e15e change `deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch`
   (xfrm, ICMP), and 5ab4769de0 changes `0013b-ppp-control-ipv6-receive.patch`
   (UDP and IPv6 sockets).
 - 6aeb10a122 and a3996aa542 add `IPV6_SEG6_FORWARD_TTL` and
@@ -824,9 +824,9 @@ the runtime kernel changed in these commits:
   of `internal/appliance/kernelbuilder`.
 
 The layers `RuntimeKernelLayers` resolves are `kernel.config`,
-`runtime.config`, the include `tools/kernel-builder/common/efi-console.config`,
+`runtime.config`, the include `deploy/kernel/builder/common/efi-console.config`,
 and their manifests. The include did not change, and no non-test file of
-`internal/appliance/kernelbuilder` or `tools/kernel-builder` changed. No
+`internal/appliance/kernelbuilder` or `deploy/kernel/builder` changed. No
 change names a driver symbol or touches a driver's Kconfig, and the kernel
 source is the same 7.3 tarball (the SHA-256 its `kernel.version` records is
 the one `internal/appliance/kernelbuilder/worker.go` pins), so a build of today's inputs resolves the
@@ -839,16 +839,16 @@ newest written on 2026-11-27, hold the same disk and NIC values.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
-| The emitted configuration of the runtime kernel holds `CONFIG_SATA_AHCI=y` and `CONFIG_BLK_DEV_SD=y` on arm64 and on amd64, though no runtime fragment names either symbol: both come from the `defconfig` the build starts from. | gokrazy/kernel/kernel.config, gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: arm64 read by grep on 2026-11-29 by the agent that wrote this row, in the `config` of `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651`, the one arm64 runtime kernel the Mac's cache holds (the "Runtime kernel provenance" paragraph above); amd64 read on the Linux server by the main session on 2026-11-28 in five cached runtime kernels, key `53c57c37` among them (the amd64 row below); this row first named key `53c57c37` for the arm64 read too, and the Mac's cache now holds only the lock file of that key, so that read cannot be repeated and this row no longer rests on it; the inputs changed since 2026-11-20 name no driver symbol (same paragraph); a search of `gokrazy/kernel` and `tools/kernel-builder` on 2026-11-29 finds neither symbol | 2026-11-29 |
-| The emitted configuration of the runtime kernel holds `CONFIG_BLK_DEV_NVME=y` and `CONFIG_IGC=m` on arm64 and on amd64, as `runtime.config` sets them. | gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: arm64 read by grep on 2026-11-29 by the agent that wrote this row, in the `config` of `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651`, the one arm64 runtime kernel the Mac's cache holds (the "Runtime kernel provenance" paragraph above); amd64 read on the Linux server by the main session on 2026-11-28 in five cached runtime kernels, key `53c57c37` among them (the amd64 row below); this row first named key `53c57c37` for the arm64 read too, and the Mac's cache now holds only the lock file of that key, so that read cannot be repeated and this row no longer rests on it; the inputs changed since 2026-11-20 name no driver symbol (same paragraph); the fragment's two lines read | 2026-11-29 |
-| The emitted configuration of the runtime kernel records `# CONFIG_IXGBE is not set` on arm64 and on amd64, and no runtime fragment names the symbol. | gokrazy/kernel/kernel.config, gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: arm64 read by grep on 2026-11-29 by the agent that wrote this row, in the `config` of `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651`, the one arm64 runtime kernel the Mac's cache holds (the "Runtime kernel provenance" paragraph above); amd64 read on the Linux server by the main session on 2026-11-28 in five cached runtime kernels, key `53c57c37` among them (the amd64 row below); this row first named key `53c57c37` for the arm64 read too, and the Mac's cache now holds only the lock file of that key, so that read cannot be repeated and this row no longer rests on it; the inputs changed since 2026-11-20 name no driver symbol (same paragraph); a search of `gokrazy/kernel` and `tools/kernel-builder` on 2026-11-29 finds no `IXGBE` | 2026-11-29 |
-| The runtime fragment sets `CONFIG_IGB=m`, so the runtime kernel is asked to build the `igb` driver as a module, and the installer's `hardware` fragment sets `CONFIG_IGB=y`. | gokrazy/kernel/runtime.config, tools/installer-kernel/hardware.config | verified: both lines read in the fragments on 2026-11-28; the emitted configuration of the runtime kernel was not read for this symbol | 2026-11-28 |
+| The emitted configuration of the runtime kernel holds `CONFIG_SATA_AHCI=y` and `CONFIG_BLK_DEV_SD=y` on arm64 and on amd64, though no runtime fragment names either symbol: both come from the `defconfig` the build starts from. | deploy/kernel/runtime/kernel.config, deploy/kernel/runtime/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: arm64 read by grep on 2026-11-29 by the agent that wrote this row, in the `config` of `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651`, the one arm64 runtime kernel the Mac's cache holds (the "Runtime kernel provenance" paragraph above); amd64 read on the Linux server by the main session on 2026-11-28 in five cached runtime kernels, key `53c57c37` among them (the amd64 row below); this row first named key `53c57c37` for the arm64 read too, and the Mac's cache now holds only the lock file of that key, so that read cannot be repeated and this row no longer rests on it; the inputs changed since 2026-11-20 name no driver symbol (same paragraph); a search of `deploy/kernel/runtime` and `deploy/kernel/builder` on 2026-11-29 finds neither symbol | 2026-11-29 |
+| The emitted configuration of the runtime kernel holds `CONFIG_BLK_DEV_NVME=y` and `CONFIG_IGC=m` on arm64 and on amd64, as `runtime.config` sets them. | deploy/kernel/runtime/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: arm64 read by grep on 2026-11-29 by the agent that wrote this row, in the `config` of `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651`, the one arm64 runtime kernel the Mac's cache holds (the "Runtime kernel provenance" paragraph above); amd64 read on the Linux server by the main session on 2026-11-28 in five cached runtime kernels, key `53c57c37` among them (the amd64 row below); this row first named key `53c57c37` for the arm64 read too, and the Mac's cache now holds only the lock file of that key, so that read cannot be repeated and this row no longer rests on it; the inputs changed since 2026-11-20 name no driver symbol (same paragraph); the fragment's two lines read | 2026-11-29 |
+| The emitted configuration of the runtime kernel records `# CONFIG_IXGBE is not set` on arm64 and on amd64, and no runtime fragment names the symbol. | deploy/kernel/runtime/kernel.config, deploy/kernel/runtime/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: arm64 read by grep on 2026-11-29 by the agent that wrote this row, in the `config` of `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651`, the one arm64 runtime kernel the Mac's cache holds (the "Runtime kernel provenance" paragraph above); amd64 read on the Linux server by the main session on 2026-11-28 in five cached runtime kernels, key `53c57c37` among them (the amd64 row below); this row first named key `53c57c37` for the arm64 read too, and the Mac's cache now holds only the lock file of that key, so that read cannot be repeated and this row no longer rests on it; the inputs changed since 2026-11-20 name no driver symbol (same paragraph); a search of `deploy/kernel/runtime` and `deploy/kernel/builder` on 2026-11-29 finds no `IXGBE` | 2026-11-29 |
+| The runtime fragment sets `CONFIG_IGB=m`, so the runtime kernel is asked to build the `igb` driver as a module, and the installer's `hardware` fragment sets `CONFIG_IGB=y`. | deploy/kernel/runtime/runtime.config, deploy/kernel/installer/hardware.config | verified: both lines read in the fragments on 2026-11-28; the emitted configuration of the runtime kernel was not read for this symbol | 2026-11-28 |
 | The kernel's `config QUOTA` is a bool that selects `QUOTACTL`; `config QFMT_V2` is a tristate that depends on `QUOTA` and selects `QUOTA_TREE`; `config QUOTACTL` is a bool with no prompt and `default n`, so it is set only when an option selects it. | https://github.com/torvalds/linux v7.3 fs/quota/Kconfig | verified: the file fetched at that tag on 2026-11-28 and read through an extract of the fetched text that quotes the three entries, not the whole file | 2026-11-28 |
-| The emitted configuration of the arm64 runtime kernel cached on the owner's Mac holds `CONFIG_QUOTA=y`, `CONFIG_QFMT_V2=y`, `CONFIG_QUOTACTL=y` and `CONFIG_BLK_DEV_LOOP=y`. | gokrazy/kernel/kernel.config, gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: the four lines read on 2026-11-28 in the `config` of the one kernel the Mac's cache then held, `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651`, written on 2026-11-20, after faa6297d78 (2026-11-16) set `CONFIG_QUOTA=y` and `CONFIG_QFMT_V2=y` in `gokrazy/kernel/kernel.config`; no fragment under `gokrazy/kernel` names `CONFIG_BLK_DEV_LOOP` or `CONFIG_QUOTACTL`; the amd64 runtime kernel's emitted configuration is the next row, and the installer kernel's was not read | 2026-11-28 |
-| The emitted configuration of the amd64 runtime kernel cached on the Linux server holds `CONFIG_BLK_DEV_LOOP=y`, `CONFIG_BLK_DEV_NVME=y`, `CONFIG_BLK_DEV_SD=y`, `CONFIG_SATA_AHCI=y`, `CONFIG_IGC=m`, `CONFIG_EXT4_FS=y`, `CONFIG_QUOTA=y`, `CONFIG_QFMT_V2=y`, `CONFIG_QUOTACTL=y` and `CONFIG_CRC32=y`, and records `# CONFIG_IXGBE is not set`. | gokrazy/kernel/kernel.config, gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: read by grep by the main session on 2026-11-28 on the Linux server, in the `config` of each of the five amd64 7.3 runtime kernels its cache then held, `~/.cache/ze/runtime-kernel/7.3-runtime-amd64-runtime-docker-<key>/config`, with the keys `77b841ae-5d7f6651` (written 2026-11-19 11:54), `1562c4ae-5d7f6651` (2026-11-19 15:01), `53c57c37-5d7f6651` (2026-11-20 10:58), `6db1b4aa-5d7f6651` (2026-11-22 17:53) and `002dedad-7b397530` (2026-11-27 21:57, the newest); four keys show every line named; for `77b841ae-5d7f6651` the grep output kept stops at `CONFIG_IGC=m`, so its `CONFIG_EXT4_FS`, `CONFIG_QUOTA`, `CONFIG_QFMT_V2`, `CONFIG_QUOTACTL` and `CONFIG_CRC32` lines were not seen; the installer kernel's emitted configuration was not read | 2026-11-28 |
+| The emitted configuration of the arm64 runtime kernel cached on the owner's Mac holds `CONFIG_QUOTA=y`, `CONFIG_QFMT_V2=y`, `CONFIG_QUOTACTL=y` and `CONFIG_BLK_DEV_LOOP=y`. | deploy/kernel/runtime/kernel.config, deploy/kernel/runtime/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: the four lines read on 2026-11-28 in the `config` of the one kernel the Mac's cache then held, `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651`, written on 2026-11-20, after faa6297d78 (2026-11-16) set `CONFIG_QUOTA=y` and `CONFIG_QFMT_V2=y` in `deploy/kernel/runtime/kernel.config`; no fragment under `deploy/kernel/runtime` names `CONFIG_BLK_DEV_LOOP` or `CONFIG_QUOTACTL`; the amd64 runtime kernel's emitted configuration is the next row, and the installer kernel's was not read | 2026-11-28 |
+| The emitted configuration of the amd64 runtime kernel cached on the Linux server holds `CONFIG_BLK_DEV_LOOP=y`, `CONFIG_BLK_DEV_NVME=y`, `CONFIG_BLK_DEV_SD=y`, `CONFIG_SATA_AHCI=y`, `CONFIG_IGC=m`, `CONFIG_EXT4_FS=y`, `CONFIG_QUOTA=y`, `CONFIG_QFMT_V2=y`, `CONFIG_QUOTACTL=y` and `CONFIG_CRC32=y`, and records `# CONFIG_IXGBE is not set`. | deploy/kernel/runtime/kernel.config, deploy/kernel/runtime/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: read by grep by the main session on 2026-11-28 on the Linux server, in the `config` of each of the five amd64 7.3 runtime kernels its cache then held, `~/.cache/ze/runtime-kernel/7.3-runtime-amd64-runtime-docker-<key>/config`, with the keys `77b841ae-5d7f6651` (written 2026-11-19 11:54), `1562c4ae-5d7f6651` (2026-11-19 15:01), `53c57c37-5d7f6651` (2026-11-20 10:58), `6db1b4aa-5d7f6651` (2026-11-22 17:53) and `002dedad-7b397530` (2026-11-27 21:57, the newest); four keys show every line named; for `77b841ae-5d7f6651` the grep output kept stops at `CONFIG_IGC=m`, so its `CONFIG_EXT4_FS`, `CONFIG_QUOTA`, `CONFIG_QFMT_V2`, `CONFIG_QUOTACTL` and `CONFIG_CRC32` lines were not seen; the installer kernel's emitted configuration was not read | 2026-11-28 |
 | In the kernel's Kconfig, `config MMC_SDHCI_PCI` is a tristate that depends on `MMC_SDHCI && PCI`, and `config MMC_SDHCI` is a tristate that depends on `HAS_DMA`, both in `drivers/mmc/host/Kconfig`; `config MMC_BLOCK`, the MMC block device driver, which its help says is used to mount the file system, is a tristate with `default y` that depends on `BLOCK`, in `drivers/mmc/core/Kconfig`; `drivers/mmc/Kconfig` sources both files inside `if MMC`, so each of the three needs `MMC`, and `MMC_SDHCI_PCI` does not depend on `MMC_BLOCK`. | https://github.com/torvalds/linux v7.3 drivers/mmc/Kconfig, https://github.com/torvalds/linux v7.3 drivers/mmc/host/Kconfig, https://github.com/torvalds/linux v7.3 drivers/mmc/core/Kconfig | verified: the three files fetched at that tag on 2026-11-29 from raw.githubusercontent.com and the entries read | 2026-11-29 |
-| The emitted configuration of the arm64 runtime kernel cached on the owner's Mac holds `CONFIG_MMC=y`, `CONFIG_MMC_BLOCK=y`, `CONFIG_MMC_SDHCI=y` and `CONFIG_MMC_SDHCI_PLTFM=y`, and records `# CONFIG_MMC_SDHCI_PCI is not set`. | gokrazy/kernel/kernel.config, gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: read by grep on 2026-11-29 in the `config` of `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651` (the "Runtime kernel provenance" paragraph above); no file under `gokrazy/kernel` or `tools/kernel-builder` names an MMC symbol, so the values come from the arm64 `defconfig`; the amd64 runtime kernel's emitted configuration is the next row | 2026-11-29 |
-| The emitted configuration of the amd64 runtime kernel cached on the Linux server records `# CONFIG_MMC is not set`, so it builds none of `MMC`, `MMC_BLOCK`, `MMC_SDHCI` and `MMC_SDHCI_PCI`. | gokrazy/kernel/kernel.config, gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: read by grep on 2026-11-29 on the Linux server in the `config` of `7.3-runtime-amd64-runtime-docker-002dedad-7b397530`, written on 2026-11-27 at 21:57 UTC, the newest amd64 runtime kernel its cache holds: the file holds the line `# CONFIG_MMC is not set` and no line for a symbol declared under `drivers/mmc` (the other lines that hold `MMC` are `CONFIG_PCI_MMCONFIG`, `CONFIG_MMCONF_FAM10H` and `# CONFIG_PHY_INTEL_LGM_EMMC is not set`), because `drivers/mmc/Kconfig` declares the other three inside `if MMC` (the Kconfig row above); the `config` of each of the other twelve amd64 runtime kernels the cache holds records the same line; no file under `gokrazy/kernel` or `tools/kernel-builder` names an MMC symbol, so the value comes from the amd64 `defconfig` | 2026-11-29 |
+| The emitted configuration of the arm64 runtime kernel cached on the owner's Mac holds `CONFIG_MMC=y`, `CONFIG_MMC_BLOCK=y`, `CONFIG_MMC_SDHCI=y` and `CONFIG_MMC_SDHCI_PLTFM=y`, and records `# CONFIG_MMC_SDHCI_PCI is not set`. | deploy/kernel/runtime/kernel.config, deploy/kernel/runtime/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: read by grep on 2026-11-29 in the `config` of `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651` (the "Runtime kernel provenance" paragraph above); no file under `deploy/kernel/runtime` or `deploy/kernel/builder` names an MMC symbol, so the values come from the arm64 `defconfig`; the amd64 runtime kernel's emitted configuration is the next row | 2026-11-29 |
+| The emitted configuration of the amd64 runtime kernel cached on the Linux server records `# CONFIG_MMC is not set`, so it builds none of `MMC`, `MMC_BLOCK`, `MMC_SDHCI` and `MMC_SDHCI_PCI`. | deploy/kernel/runtime/kernel.config, deploy/kernel/runtime/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: read by grep on 2026-11-29 on the Linux server in the `config` of `7.3-runtime-amd64-runtime-docker-002dedad-7b397530`, written on 2026-11-27 at 21:57 UTC, the newest amd64 runtime kernel its cache holds: the file holds the line `# CONFIG_MMC is not set` and no line for a symbol declared under `drivers/mmc` (the other lines that hold `MMC` are `CONFIG_PCI_MMCONFIG`, `CONFIG_MMCONF_FAM10H` and `# CONFIG_PHY_INTEL_LGM_EMMC is not set`), because `drivers/mmc/Kconfig` declares the other three inside `if MMC` (the Kconfig row above); the `config` of each of the other twelve amd64 runtime kernels the cache holds records the same line; no file under `deploy/kernel/runtime` or `deploy/kernel/builder` names an MMC symbol, so the value comes from the amd64 `defconfig` | 2026-11-29 |
 
 ## Related
 

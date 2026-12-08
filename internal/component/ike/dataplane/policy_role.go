@@ -92,7 +92,7 @@ func socketPolicyRole(priority int) PolicyRole { //nolint:unused // called only 
 // DISCARD of an SPD catch-all, the node-wide one or an XFRM interface's, which the
 // kernel's ICMP reverse check may pass. Such an entry carries XFRM_POLICY_ICMP.
 //
-// Ze's kernel (K1, gokrazy/kernel/patches/0003-xfrm-state-scope.patch,
+// Ze's kernel (K1, deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch,
 // __xfrm_policy_check) admits an ICMP error that arrived on a Child SA with the
 // XFRM_STATE_ICMP flag, and whose payload header reversed matches the SA, only past
 // the policy the message meets as received: an inbound BLOCK policy matching the

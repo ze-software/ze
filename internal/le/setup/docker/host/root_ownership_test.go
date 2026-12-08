@@ -19,7 +19,7 @@ func TestDockerHostBuildKeepsSelectedRoot(t *testing.T) {
 	selected := fakeRepo(t)
 	decoy := t.TempDir()
 	for root, missing := range map[string]string{selected: "runtime.require", decoy: "kernel.require"} {
-		dir := filepath.Join(root, "gokrazy", "kernel")
+		dir := filepath.Join(root, "deploy", "kernel", "runtime")
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +38,7 @@ func TestDockerHostBuildKeepsSelectedRoot(t *testing.T) {
 	recorder.kernelTree = dockerHostRuntimeKernel
 	req := buildRequest{repo: selected, arch: runtime.GOARCH, pins: fullPins(t), sizeGiB: imageSizeGiBDefault}
 	_, err := recorder.build(context.Background(), req)
-	want := filepath.Join(selected, "gokrazy", "kernel", "runtime.require")
+	want := filepath.Join(selected, "deploy", "kernel", "runtime", "runtime.require")
 	if err == nil {
 		t.Fatal("selected profile without runtime.require was accepted")
 	}

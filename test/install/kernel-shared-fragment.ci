@@ -1,5 +1,5 @@
 # Test (AC-3/AC-5, R-2): the six shared console symbols are single-sourced in
-# tools/kernel-builder/common/efi-console.config and pulled into the runtime +
+# deploy/kernel/builder/common/efi-console.config and pulled into the runtime +
 # installer-hardware profiles via `# ze-include: efi-console`, absent from the
 # qemu profile. Native cache identity proves the resolver's profile membership.
 

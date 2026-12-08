@@ -1,5 +1,5 @@
 # Test: ze appliance iso uses default kernel/initrd paths.
-# Covers the no-flag path for tools/installer-kernel/build/Image and
+# Covers the no-flag path for deploy/kernel/installer/build/Image and
 # tools/installer-initrd/build/initrd.img.gz without requiring external GRUB/xorriso.
 
 # The underscore spelling is equivalent to the dotted appliance environment key.

@@ -67,7 +67,7 @@ func vpnKernelConfig(root string) error {
 	}
 	for _, manifest := range []string{"kernel.require", "runtime.require"} {
 		// #nosec G304 -- the path is the checkout root joined with one of two fixed manifest names.
-		required, err := os.ReadFile(filepath.Join(root, "gokrazy", "kernel", manifest))
+		required, err := os.ReadFile(filepath.Join(root, "deploy", "kernel", "runtime", manifest))
 		if err != nil {
 			return fmt.Errorf("read VPN proof kernel requirements: %w", err)
 		}

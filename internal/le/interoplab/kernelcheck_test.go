@@ -403,7 +403,7 @@ func TestDockerKernelRouteForZesKernelNamesTheRuntimeConfig(t *testing.T) {
 	if strings.Contains(err.Error(), dockerKernelInstallCommand) {
 		t.Errorf("the refusal prescribes installing Ze's kernel on a daemon that runs it: %v", err)
 	}
-	for _, want := range []string{release, "gokrazy/kernel/runtime.config", "gokrazy/kernel/runtime.require"} {
+	for _, want := range []string{release, "deploy/kernel/runtime/runtime.config", "deploy/kernel/runtime/runtime.require"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %s: %v", want, err)
 		}
@@ -425,18 +425,18 @@ func TestDockerKernelRouteForZesKernelNamesTheRuntimeConfig(t *testing.T) {
 
 // VALIDATES: kernelrelease.Suffix is the release suffix the runtime kernel
 // config declares, so a refusal recognizes the kernel Ze builds today.
-// METHOD: read CONFIG_LOCALVERSION from gokrazy/kernel/runtime.config, from the
+// METHOD: read CONFIG_LOCALVERSION from deploy/kernel/runtime/runtime.config, from the
 // package directory the test runs in.
 // PREVENTS: a renamed localversion that leaves every Ze-kernel daemon told to
 // install Ze's kernel.
 func TestZeKernelReleaseSuffixIsTheRuntimeConfigs(t *testing.T) {
-	config, err := os.ReadFile(filepath.Join("..", "..", "..", "gokrazy", "kernel", "runtime.config"))
+	config, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "kernel", "runtime", "runtime.config"))
 	if err != nil {
 		t.Fatalf("read the runtime kernel config: %v", err)
 	}
 	want := `CONFIG_LOCALVERSION="` + kernelrelease.Suffix + `"`
 	if !slices.Contains(strings.Split(string(config), "\n"), want) {
-		t.Errorf("gokrazy/kernel/runtime.config holds no line %s", want)
+		t.Errorf("deploy/kernel/runtime/runtime.config holds no line %s", want)
 	}
 }
 

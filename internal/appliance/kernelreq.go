@@ -27,11 +27,11 @@ var universalKernelRequirements = []string{
 
 // runtimeKernelRequirements is the runtime floor, giving the runtime kernel the
 // same Go-verified guarantee 982 gave the installer. It is intentionally partly
-// redundant with gokrazy/kernel/runtime.require so the verified path has a floor
+// redundant with deploy/kernel/runtime/runtime.require so the verified path has a floor
 // independent of the editable manifest: modules support plus the L2TP/PPP/PPPoE
 // set the ze-qemu evidence tests boot on.
 //
-// The ESP entries carry the IPsec dataplane. gokrazy/kernel/kernel.config sets
+// The ESP entries carry the IPsec dataplane. deploy/kernel/runtime/kernel.config sets
 // CONFIG_XFRM_USER, which gives the kernel the netlink socket interface ze installs
 // through; without CONFIG_INET_ESP the same kernel accepts the install and drops
 // every ESP packet. The image ships two ze binaries and gokrazy randomd and

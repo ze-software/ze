@@ -495,7 +495,7 @@ func embedFirmware(req WorkerRequest, buildTree string) error {
 // embedFirmwareBlobs names blobs in CONFIG_EXTRA_FIRMWARE once each file in
 // req.FirmwareDir matches its pin. This is the check at the point of use: the
 // host verified the blobs before it handed the directory over, and this one
-// holds for every caller of the worker, tools/kernel-builder's --firmware-dir
+// holds for every caller of the worker, deploy/kernel/builder's --firmware-dir
 // included, so the provenance record's firmware pins are what was compiled in.
 func embedFirmwareBlobs(req WorkerRequest, buildTree string, blobs []FirmwareBlob) error {
 	// CONFIG_EXTRA_FIRMWARE lists its files separated by spaces.

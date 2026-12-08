@@ -508,7 +508,7 @@ func applianceISOFixture(ctx context.Context, arch string, magicOffset int, magi
 	}
 	for _, dir := range []string{
 		"appliances",
-		filepath.Join("tools", "installer-kernel"),
+		filepath.Join("deploy", "kernel", "installer"),
 		filepath.Join("build", "kernel"),
 		filepath.Join("build", "initrd"),
 	} {
@@ -517,13 +517,13 @@ func applianceISOFixture(ctx context.Context, arch string, magicOffset int, magi
 		}
 	}
 	for _, name := range []string{"kernel.config", "kernel.require", "qemu.config", "qemu.require"} {
-		if err := os.WriteFile(filepath.Join("tools", "installer-kernel", name), nil, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join("deploy", "kernel", "installer", name), nil, 0o600); err != nil {
 			return err
 		}
 	}
 	// `ze appliance iso` keys the installer kernel cache from the builder
 	// sources, read relative to this directory as from the top of a source tree.
-	// The builder trees are copied, not linked: the key walks tools/kernel-builder,
+	// The builder trees are copied, not linked: the key walks deploy/kernel/builder,
 	// and a walk does not descend a symlinked root, so a link would hand the key
 	// the directory itself as a file it cannot read.
 	for _, rel := range []string{pathKernelBuilder, "internal/appliance/kernelbuilder"} {
@@ -997,7 +997,7 @@ func kernelQEMUFixture(ctx context.Context, args []string) error {
 	}
 	fragments := []string{
 		pathInstallerKernelConfig,
-		"tools/installer-kernel/hardware.config",
+		"deploy/kernel/installer/hardware.config",
 		pathEFIConsoleConfig,
 	}
 	canceled, cancel := context.WithCancel(ctx)
@@ -1096,7 +1096,7 @@ func kernelBuildOwnershipFixture(ctx context.Context, args []string) error {
 		Root: args[0], Version: versionKernelPinned, Arch: runtime.GOARCH, Profile: targetRuntime, Builder: builderDocker,
 		Target: targetRuntime, SourceDir: pathGokrazyKernel, OutputDir: args[1],
 		BuilderDir: pathKernelBuilder, CommonDir: pathKernelBuilderCommon,
-		Modules: valueYes, PatchesDir: "gokrazy/kernel/patches",
+		Modules: valueYes, PatchesDir: "deploy/kernel/runtime/patches",
 		Fragments: []string{
 			pathGokrazyKernelConfig,
 			pathGokrazyRuntimeConfig,
@@ -1270,7 +1270,7 @@ func kernelVersionProvenanceFixture(ctx context.Context, args []string) error {
 		Modules: "no",
 		Fragments: []string{
 			pathInstallerKernelConfig,
-			"tools/installer-kernel/qemu.config",
+			"deploy/kernel/installer/qemu.config",
 		},
 	})
 }
@@ -1279,7 +1279,7 @@ func kernelBuilderNativeFixture(ctx context.Context, args []string) error {
 		return errors.New("kernel-builder-no-shell requires REPOSITORY")
 	}
 
-	entries, err := os.ReadDir(filepath.Join(args[0], "tools", "kernel-builder"))
+	entries, err := os.ReadDir(filepath.Join(args[0], "deploy", "kernel", "builder"))
 	if err != nil {
 		return err
 	}
@@ -1288,7 +1288,7 @@ func kernelBuilderNativeFixture(ctx context.Context, args []string) error {
 			return fmt.Errorf("unexpected command script in native builder: %s", entry.Name())
 		}
 	}
-	if err := requireRegularFile(filepath.Join(args[0], "tools", "kernel-builder", "main.go")); err != nil {
+	if err := requireRegularFile(filepath.Join(args[0], "deploy", "kernel", "builder", "main.go")); err != nil {
 		return fmt.Errorf("native builder entrypoint: %w", err)
 	}
 
@@ -1443,7 +1443,7 @@ func kernelBuilderSingleDriverFixture(ctx context.Context, args []string) error 
 	if err != nil {
 		return err
 	}
-	if err := requireRegularFile(filepath.Join(root, "tools", "kernel-builder", "main.go")); err != nil {
+	if err := requireRegularFile(filepath.Join(root, "deploy", "kernel", "builder", "main.go")); err != nil {
 		return fmt.Errorf("shared native entrypoint: %w", err)
 	}
 	versionData, err := os.ReadFile(filepath.Join(root, "internal", "appliance", "kernel.version")) //nolint:gosec // the path is the fixture's own scratch file
@@ -1489,7 +1489,7 @@ func kernelBuilderSingleDriverFixture(ctx context.Context, args []string) error 
 				Root: root, Version: version, Arch: arch, Profile: profileQEMU, Builder: builderDocker,
 				Target: targetInstaller, SourceDir: pathInstallerKernel, OutputDir: filepath.Join(work, "installer"),
 				BuilderDir: pathKernelBuilder, CommonDir: pathKernelBuilderCommon, Modules: "no",
-				Fragments: []string{pathInstallerKernelConfig, "tools/installer-kernel/qemu.config"},
+				Fragments: []string{pathInstallerKernelConfig, "deploy/kernel/installer/qemu.config"},
 			},
 			worker:   []string{"--modules", "no", flagFragment, "/src/kernel.config", flagFragment, "/src/qemu.config"},
 			wantProv: fmt.Sprintf("version=%s\ntarget=installer\nprofile=qemu\narch=%s\nmodules=no\nbuilder=docker\n", version, arch) + provenanceSource(version),
@@ -1500,7 +1500,7 @@ func kernelBuilderSingleDriverFixture(ctx context.Context, args []string) error 
 				Root: root, Version: version, Arch: arch, Profile: targetRuntime, Builder: builderDocker,
 				Target: targetRuntime, SourceDir: pathGokrazyKernel, OutputDir: filepath.Join(work, "runtime"),
 				BuilderDir: pathKernelBuilder, CommonDir: pathKernelBuilderCommon, Modules: valueYes,
-				PatchesDir: "gokrazy/kernel/patches",
+				PatchesDir: "deploy/kernel/runtime/patches",
 				Fragments: []string{
 					pathGokrazyKernelConfig,
 					pathGokrazyRuntimeConfig,
@@ -1652,7 +1652,7 @@ func kernelRuntimeDepsFixture(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	// A new file under tools/kernel-builder is a new builder input: the key
+	// A new file under deploy/kernel/builder is a new builder input: the key
 	// walks that tree whole, so the file moves the identity before any code
 	// names it.
 	probe := filepath.Join(scratch, filepath.FromSlash(pathKernelBuilder), "zz_runtime_deps_probe.go")
@@ -1682,7 +1682,7 @@ func kernelRuntimeDepsFixture(ctx context.Context, args []string) error {
 // kernelCacheMutationPaths answers the files whose edit MUST move the runtime
 // kernel's cache identity, and the host-side kernelbuilder files whose edit
 // MUST NOT. The build inputs are the profile config and require files, every
-// file under tools/kernel-builder (the key walks it whole, shared fragments
+// file under deploy/kernel/builder (the key walks it whole, shared fragments
 // included), and the kernelbuilder files kernelbuilder.BuildSources names. The
 // other kernelbuilder Go files probe, measure and word refusals, so an edit
 // there keeps every cached kernel (kernelBuilderSources in
@@ -1690,9 +1690,9 @@ func kernelRuntimeDepsFixture(ctx context.Context, args []string) error {
 func kernelCacheMutationPaths(root string) (build, hostSide []string, err error) {
 	build = []string{
 		pathGokrazyKernelConfig,
-		"gokrazy/kernel/kernel.require",
+		"deploy/kernel/runtime/kernel.require",
 		pathGokrazyRuntimeConfig,
-		"gokrazy/kernel/runtime.require",
+		"deploy/kernel/runtime/runtime.require",
 	}
 	err = filepath.WalkDir(filepath.Join(root, filepath.FromSlash(pathKernelBuilder)), func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -1813,7 +1813,7 @@ func kernelSharedFragmentFixture(ctx context.Context, args []string) error {
 		return err
 	}
 	defer os.RemoveAll(scratch) //nolint:errcheck // fixture cleanup
-	common := filepath.Join(scratch, "tools", "kernel-builder", "common", "efi-console.config")
+	common := filepath.Join(scratch, "deploy", "kernel", "builder", "common", "efi-console.config")
 	data, err := os.ReadFile(common) //nolint:gosec // the path is the fixture's own scratch file
 	if err != nil {
 		return err
@@ -1823,7 +1823,7 @@ func kernelSharedFragmentFixture(ctx context.Context, args []string) error {
 		if !hasExactLine(data, symbol+"=y") {
 			return fmt.Errorf("%s missing from shared console fragment", symbol)
 		}
-		for _, rel := range []string{pathGokrazyKernelConfig, "tools/installer-kernel/hardware.config"} {
+		for _, rel := range []string{pathGokrazyKernelConfig, "deploy/kernel/installer/hardware.config"} {
 			profile, err := os.ReadFile(filepath.Join(scratch, filepath.FromSlash(rel))) //nolint:gosec // the path is the fixture's own scratch file
 			if err != nil {
 				return err
@@ -1849,7 +1849,7 @@ func kernelSharedFragmentFixture(ctx context.Context, args []string) error {
 	}
 	// The identity ends in the config hash, over the fragments the profile
 	// resolves, then the builder hash, over every file under
-	// tools/kernel-builder (kernelCacheVariantFor in internal/appliance/cache.go).
+	// deploy/kernel/builder (kernelCacheVariantFor in internal/appliance/cache.go).
 	// The shared fragment lives under that tree, so its edit moves every
 	// profile's builder hash, and membership shows in the config hash alone.
 	for i, profile := range profiles {
@@ -1913,7 +1913,7 @@ func assertRuntimeKernelComposition(root string) error {
 		}
 	}
 	// Physical NIC drivers are loadable in the runtime kernel
-	// (gokrazy/kernel/runtime.config): the composition must still carry each
+	// (deploy/kernel/runtime/runtime.config): the composition must still carry each
 	// one, as a module.
 	loadable := []string{
 		"CONFIG_I40E", "CONFIG_ICE", "CONFIG_BNXT", "CONFIG_MLX5_CORE", "CONFIG_IGB", "CONFIG_IGC",
@@ -1924,7 +1924,7 @@ func assertRuntimeKernelComposition(root string) error {
 		}
 	}
 	configs := [][]byte{combined}
-	installerConfigs, err := filepath.Glob(filepath.Join(root, "tools", "installer-kernel", "*.config"))
+	installerConfigs, err := filepath.Glob(filepath.Join(root, "deploy", "kernel", "installer", "*.config"))
 	if err != nil {
 		return err
 	}

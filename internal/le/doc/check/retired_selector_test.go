@@ -113,7 +113,7 @@ func TestRetiredSelectorValueSweepRefusesEachShape(t *testing.T) {
 
 		// F-2 near-misses.
 		{File: "standards/rfc/short/rfc9999.md", Line: 1, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
-		{File: "gokrazy/kernel/live.txt", Line: 1, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
+		{File: "deploy/kernel/runtime/live.txt", Line: 1, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
 		{File: "internal/le/vendorpatch/live.txt", Line: 1, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
 
 		// F-3 near-misses.

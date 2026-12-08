@@ -171,9 +171,9 @@ func (h *Hugepages) qemuArgs(image string, port int, report HugepagesReport) []s
 	machine := tb.Str("accel=").Str(report.Accelerator).String()
 
 	// The runtime kernel builds the e1000 driver as a module on both
-	// architectures (gokrazy/kernel/runtime.config), and gokrazy loads no NIC
+	// architectures (deploy/kernel/runtime/runtime.config), and gokrazy loads no NIC
 	// module, so a guest given an e1000 has a NIC only once a loader inserts
-	// e1000.ko. arm64 uses virtio-net, the NIC gokrazy/kernel/runtime.require
+	// e1000.ko. arm64 uses virtio-net, the NIC deploy/kernel/runtime/runtime.require
 	// makes built in; amd64 still asks for an e1000.
 	model := "e1000"
 	argv := make([]string, 0, 20)

@@ -82,7 +82,7 @@ func TestDockerStopNamesTheStep(t *testing.T) {
 	for _, step := range steps {
 		for _, tc := range stopCases() {
 			t.Run(step.name+"/"+tc.name, func(t *testing.T) {
-				req := Request{Root: t.TempDir(), Version: "7.1.1", Arch: "amd64", Profile: "qemu", Target: "installer", SourceDir: "configs", OutputDir: "out", BuilderDir: "tools/kernel-builder", CommonDir: "common", Modules: "no", Fragments: []string{"configs/kernel.config"}, Image: "fixture", Stdout: os.Stderr, Stderr: os.Stderr}
+				req := Request{Root: t.TempDir(), Version: "7.1.1", Arch: "amd64", Profile: "qemu", Target: "installer", SourceDir: "configs", OutputDir: "out", BuilderDir: "deploy/kernel/builder", CommonDir: "common", Modules: "no", Fragments: []string{"configs/kernel.config"}, Image: "fixture", Stdout: os.Stderr, Stderr: os.Stderr}
 				pinHostWithoutAContainerStore(t)
 				pinDockerCreateOutput(t)
 				old := runCommand

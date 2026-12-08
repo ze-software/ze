@@ -101,7 +101,7 @@ For a `library` entry, read the module in the module cache:
   channel live through device-down. Stock IPv4 address deletion matches the
   peer's subnet and can cascade from a primary to other secondaries; stock
   IPv6 deletion does not select by the supplied peer.
-  <!-- source: gokrazy/kernel/patches/0011c-ppp-exact-address-pair-delete.patch -- inet_rtm_deladdr, __inet_del_ifa, inet6_addr_del -->
+  <!-- source: deploy/kernel/runtime/patches/0011c-ppp-exact-address-pair-delete.patch -- inet_rtm_deladdr, __inet_del_ifa, inet6_addr_del -->
 
 - **Blocks:** Safe shared PPP session setup, mutation and cleanup when a device
   or transport is renamed, moved, unregistered or replaced while its original
@@ -125,7 +125,7 @@ For a `library` entry, read the module in the module cache:
   `inet6_rtm_deladdr` extracts peer_pfx but passes only pfx/prefix to
   `inet6_addr_del`, whose selector compares `ipv6_addr_equal(pfx, &ifp->addr)`
   and the prefix without checking the peer.
-  <!-- source: gokrazy/kernel/patches/0011c-ppp-exact-address-pair-delete.patch -- inet_rtm_deladdr, __inet_del_ifa, inet6_addr_del -->
+  <!-- source: deploy/kernel/runtime/patches/0011c-ppp-exact-address-pair-delete.patch -- inet_rtm_deladdr, __inet_del_ifa, inet6_addr_del -->
 
 - **Alternatives:** A name/index readback or PPPIOCGUNIT readback checks a label
   before a later writer. A separately opened file attached to the same unit is
@@ -137,7 +137,7 @@ For a `library` entry, read the module in the module cache:
   file/device validation at every actual affected writer and atomic transport
   capture, plus exact address-tuple deletion that preserves other pairs;
   a new label query alone does not lift it.
-  <!-- source: gokrazy/kernel/patches/0011c-ppp-exact-address-pair-delete.patch -- PPP_OWNER_EXACT_ADDR_PAIR, original-resource ABI -->
+  <!-- source: deploy/kernel/runtime/patches/0011c-ppp-exact-address-pair-delete.patch -- PPP_OWNER_EXACT_ADDR_PAIR, original-resource ABI -->
 
 - **Ze meanwhile:** The carried original-resource ABI requires positive
   versioned creator/channel/transport probes and per-operation capabilities.
@@ -152,7 +152,7 @@ For a `library` entry, read the module in the module cache:
   [kernel profiles](appliance/kernel-profiles.md#ppp-original-resource-abi).
   Source admission and a matching native kernel proof remain distinct from
   this verified stock-source limitation.
-  <!-- source: gokrazy/kernel/patches/0011c-ppp-exact-address-pair-delete.patch -- ppp_support_ioctl, PPP_OWNER_EXACT_ADDR_PAIR -->
+  <!-- source: deploy/kernel/runtime/patches/0011c-ppp-exact-address-pair-delete.patch -- ppp_support_ioctl, PPP_OWNER_EXACT_ADDR_PAIR -->
 
 ### LL-XFRM-OUTER-DF-SET-DSCP
 
@@ -229,7 +229,7 @@ For a `library` entry, read the module in the module cache:
   `inet` table and carries no ARP. (b) an nftables `arp` family rule on the
   output hook that rewrites the sender MAC, `arp saddr ether set <vmac>`; the
   appliance kernel has `CONFIG_NF_TABLES_ARP=y` and `CONFIG_NFT_PAYLOAD=y`
-  (`gokrazy/kernel/kernel.config`). The test that settles both is a QEMU
+  (`deploy/kernel/runtime/kernel.config`). The test that settles both is a QEMU
   functional test, `test/vrrp/vrrp-proxy-arp-vmac.ci` (not yet written), on <!-- doc-links: ignore (planned test, not an existing fixture) -->
   the pattern of `vrrp-track.ci`: an Active and a Backup router, a host that
   sends an ARP request for a proxied address, and an AF_PACKET capture that
@@ -367,7 +367,7 @@ For a `library` entry, read the module in the module cache:
 <!-- source: internal/component/ike/engine/config.go -- validateTransportOnePair -->
 <!-- source: internal/component/ike/engine/child_scope.go -- childStateScope -->
 <!-- source: internal/component/ike/dataplane/xfrm_state_scope_linux.go -- checkXFRMStateScopeCapabilities -->
-<!-- source: gokrazy/kernel/patches/0003-xfrm-state-scope.patch -- xfrm_state_scope_from_user, xfrm_state_scope_match -->
+<!-- source: deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch -- xfrm_state_scope_from_user, xfrm_state_scope_match -->
 
 ### LL-XFRM-STATE-ONE-ESP-FORM
 
@@ -528,8 +528,8 @@ For a `library` entry, read the module in the module cache:
 <!-- source: internal/component/ike/ipsec/spd_policy.go -- validateICMPFragments -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- spdForwardGathers, spdTransitPolicies -->
 <!-- source: internal/component/ike/engine/spd_forward_bypass.go -- verifyForwardBypass -->
-<!-- source: gokrazy/kernel/patches/0004-ip-fragment-xfrm-context.patch -- inet_frag_xfrm_context_init -->
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- xfrm_fragment_guard_active, xfrm_fragment_local_out, xfrm_fragment_route -->
+<!-- source: deploy/kernel/runtime/patches/0004-ip-fragment-xfrm-context.patch -- inet_frag_xfrm_context_init -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- xfrm_fragment_guard_active, xfrm_fragment_local_out, xfrm_fragment_route -->
 
 ### LL-RTNL-NEWLINK-NO-ALIAS
 
@@ -601,7 +601,7 @@ For a `library` entry, read the module in the module cache:
   forwarded lookup reads the quote of any other error type, an IPv4
   Parameter Problem among them.
   Ze's runtime kernel carries K1
-  (`gokrazy/kernel/patches/0003-xfrm-state-scope.patch`), which advertises
+  (`deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch`), which advertises
   each lift as a capability bit in its `XFRM_MSG_GETDEFAULT` receipt:
   bit 5 (`XFRM_ZE_CAP_ICMP_REVERSE`) runs the locally addressed reversed
   check for ICMP error types alone, and stops it at an inbound BLOCK policy
@@ -728,7 +728,7 @@ For a `library` entry, read the module in the module cache:
   `dataplane/xfrm_linux.go`) so a consistent error still passes it.
 
 <!-- source: standards/rfc/short/rfc4301.md -- RFC4301-6.2-4 -->
-<!-- source: gokrazy/kernel/patches/0003-xfrm-state-scope.patch -- XFRM_ZE_CAP_ICMP_REVERSE, XFRM_ZE_CAP_ICMP_FORWARD_MAP, XFRM_ZE_CAP_ICMP_FORWARD_GATE, xfrm_out_fwd_icmp_block, __xfrm_route_forward, __xfrm_policy_check, icmp_err_packet -->
+<!-- source: deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch -- XFRM_ZE_CAP_ICMP_REVERSE, XFRM_ZE_CAP_ICMP_FORWARD_MAP, XFRM_ZE_CAP_ICMP_FORWARD_GATE, xfrm_out_fwd_icmp_block, __xfrm_route_forward, __xfrm_policy_check, icmp_err_packet -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- spdTransitPolicies -->
 <!-- source: internal/component/ike/dataplane/xfrm_state_scope_linux.go -- checkXFRMStateScopeCapabilities -->
 <!-- source: internal/component/ike/dataplane/policy_role.go -- catchAllYieldsToICMPErrorCheck -->
@@ -756,10 +756,10 @@ For a `library` entry, read the module in the module cache:
 - **Re-check:** read `mpls_forward` and the attribute switch in
   `rtm_to_route_config` at the new version; the entry is lifted if upstream
   fragments or answers with ICMP and accepts `RTA_METRICS`. Then check that
-  `gokrazy/kernel/patches/0002-mpls-ip-mtu.patch` still applies at the new
+  `deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch` still applies at the new
   version, or is no longer needed.
 - **Ze meanwhile:** works around it. The appliance kernel carries
-  `gokrazy/kernel/patches/0002-mpls-ip-mtu.patch` (`CONFIG_MPLS_IP_MTU`). On a
+  `deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch` (`CONFIG_MPLS_IP_MTU`). On a
   kernel without it, the forwarding owner probes once, installs transit routes
   without the MTU, logs a warning, and `ze doctor` reports
   `doctor-mpls-transit-mtu-unenforced`.
@@ -790,17 +790,17 @@ For a `library` entry, read the module in the module cache:
   new kernel version. Lift this entry if L3 modes drop
   `LWTUNNEL_STATE_INPUT_REDIRECT` or otherwise check and decrement the inner
   TTL and send ICMP Time Exceeded. Then confirm whether
-  `gokrazy/kernel/patches/0014-seg6-forward-ttl.patch` still applies or is no
+  `deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch` still applies or is no
   longer needed.
 - **Ze meanwhile:** Ze's runtime kernel carries
-  `gokrazy/kernel/patches/0014-seg6-forward-ttl.patch` with marker
-  `CONFIG_IPV6_SEG6_FORWARD_TTL=y` pinned in `gokrazy/kernel/runtime.require`.
+  `deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch` with marker
+  `CONFIG_IPV6_SEG6_FORWARD_TTL=y` pinned in `deploy/kernel/runtime/runtime.require`.
   The `fib-kernel` plugin enrolls degrading capabilities `srv6-encap` and
   `srv6-forward-ttl`, probed behaviorally in a throwaway namespace
   (`kernelcap.SRv6Encap`, `kernelcap.SRv6ForwardTTL`).
 
-<!-- source: gokrazy/kernel/patches/0014-seg6-forward-ttl.patch -- seg6_build_state, __seg6_do_srh_encap, CONFIG_IPV6_SEG6_FORWARD_TTL -->
-<!-- source: gokrazy/kernel/runtime.require -- CONFIG_IPV6_SEG6_FORWARD_TTL -->
+<!-- source: deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch -- seg6_build_state, __seg6_do_srh_encap, CONFIG_IPV6_SEG6_FORWARD_TTL -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_IPV6_SEG6_FORWARD_TTL -->
 <!-- source: internal/plugins/fib/kernel/kernelcap_linux.go -- srv6EncapCapability, srv6ForwardTTLCapability -->
 <!-- source: internal/component/kernelcap/probe_srv6_linux.go -- SRv6Encap, SRv6ForwardTTL -->
 
@@ -859,11 +859,11 @@ For a `library` entry, read the module in the module cache:
   new kernel version. Lift this entry if upstream fragments oversized DF-clear
   IPv4 packets before seg6 encapsulation (or otherwise delivers valid fragments
   without relying on outer IPv6 fragmentation that `seg6_local` drops). Then
-  confirm whether `gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch`
+  confirm whether `deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch`
   still applies with `--fuzz=0` or is no longer needed.
 - **Ze meanwhile:** Ze's runtime kernel carries
-  `gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch` with marker
-  `CONFIG_IPV6_SEG6_FORWARD_FRAG=y` pinned in `gokrazy/kernel/runtime.require`.
+  `deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch` with marker
+  `CONFIG_IPV6_SEG6_FORWARD_FRAG=y` pinned in `deploy/kernel/runtime/runtime.require`.
   In `seg6_output_core`, oversized DF-clear IPv4 packets (and DF-clear IPv4 GSO
   skbs whose segment size exceeds effective MTU) are fragmented at the inner
   IPv4 layer via Linux's exported `ip_do_fragment` before `seg6_output_encap`,
@@ -873,8 +873,8 @@ For a `library` entry, read the module in the module cache:
   and `ze doctor` reports missing support as a warning under
   `doctor-srv6-forward-frag-unavailable`.
 
-<!-- source: gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch -- seg6_output_core, seg6_output_ipv4_fragment, seg6_output_ipv4_gso, seg6_output_encap, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
-<!-- source: gokrazy/kernel/runtime.require -- CONFIG_IPV6_SEG6_FORWARD_FRAG -->
+<!-- source: deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch -- seg6_output_core, seg6_output_ipv4_fragment, seg6_output_ipv4_gso, seg6_output_encap, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_IPV6_SEG6_FORWARD_FRAG -->
 <!-- source: internal/plugins/fib/kernel/kernelcap_linux.go -- srv6ForwardFragCapability -->
 <!-- source: internal/plugins/fib/kernel/register_doctor_codes.go -- doctorDiagnosticCodes -->
 <!-- source: internal/component/kernelcap/probe_srv6_linux.go -- SRv6ForwardFrag -->

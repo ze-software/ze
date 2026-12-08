@@ -97,7 +97,7 @@ commands execute inside that guest; `test qemu all` runs as root.
 | Command | Population |
 |---------|------------|
 | `./le test qemu netns suites <comma-separated-suites>` | The explicit kernel-dependent subset for each selected suite. `plugin` includes the ASPA, RFC 2545 next-hop replay, static-into-OSPF redistribution, blind ddos-detect, FIB link-flap recovery, and route-policy and system-RIB placement cases |
-| `le test qemu all` | Every functional suite, the Linux unit pass, the installer phase, and every registered integration package. Six suites run in a per-test network namespace, requiring full `ip`, `setcap` and `getcap` tools |
+| `le test qemu all` | Every functional suite, the Linux unit pass, the installer phase, and every registered integration package. Ten suites run in a per-test network namespace, requiring full `ip`, `setcap` and `getcap` tools |
 | `le test qemu all only needs-linux` | The same suites, each narrowed to the `.ci` tests marked `option=needs-linux`. The unit, installer and integration phases stay whole, and the report names the population it covered |
 | `le test qemu all test test/<dir>/<name>.ci` | That one `.ci`, run from inside the guest; the host command that boots a guest for it is `./le test qemu ci test test/<dir>/<name>.ci` ([below](#running-one-ci-test-in-a-ze-guest)). It runs through the suite that walks its directory (`vmSuiteFor`); a draft, `test/draft/<dir>/<name>.ci`, runs through the same suite with `--draft`. Either takes the same shim, environment and network-namespace preparation. No other suite or phase runs. `./le feature run` and `./le rfc record` reach a capability-gated test this way, through `testqemu.OneCICommand` under `docker-lab harness`; feature run spells it with `OneCICommandWith` over the guest le it built once, named to `docker-lab` as `guest-le` |
 
@@ -107,14 +107,24 @@ named populations in `netnsSelections`; selecting a suite does not run every
 test in its directory.
 
 Functional suite children run under a native deadline, without an external
-`timeout` executable. `ZE_QEMU_SUITE_TIMEOUT` is a positive Go duration such as
-the default `900s`; malformed, zero and negative values refuse before starting
-children. On expiry the lifecycle owner sends TERM to the whole process group,
+`timeout` executable. Each suite's cap is its functional budget
+(`Suite.Budget`, `internal/le/test/functional/budget.go`, the one declaration of
+how long a suite may take) times the concurrency that budget holds at
+(`Suite.BudgetConcurrency`: the suite's own pinned `-p`, else the floor of 8)
+over the concurrency the guest runs the suite at, rounded up and never below
+the budget. At `ZE_QEMU_PARALLEL=2` the plugin suite's 1500 s becomes 6000 s,
+while `reload`, serial on both sides, keeps its 600 s. One cap for every suite
+cut the plugin suite at 887.7 s in the 2026-12-07 nightly, and each test still
+running reported `context canceled`. `ZE_QEMU_SUITE_TIMEOUT`, a positive Go
+duration, replaces every derived cap when set. A malformed, zero or negative
+value, or a `ZE_QEMU_PARALLEL` that is not a positive number, refuses before
+starting children. On expiry the lifecycle owner sends TERM to the whole process group,
 grants fifteen seconds, then sends KILL if needed and joins the owner. Ordinary
 exit codes and the streamed test-count summary are retained. TERM expiry answers
 124; a child killed by KILL answers 137, preserving the previous wrapper's
 status contract.
-<!-- source: internal/le/test/qemu/alltests_deadline.go -- allTestsRun.suiteChild, allTestsRun.suiteTimeout -->
+<!-- source: internal/le/test/qemu/alltests_deadline.go -- allTestsRun.suiteChild, allTestsRun.suiteTimeout, allTestsRun.derivedSuiteTimeout -->
+<!-- source: internal/le/test/functional/budget.go -- Suite.Budget, Suite.BudgetConcurrency -->
 <!-- test: internal/le/test/qemu/alltests_timeout_linux_test.go -- TestQEMUAllSuiteDeadlineUsesNativeOwnership, TestQEMUAllSuiteDeadlineRefusesUnboundedBudgets -->
 
 Both full and selected `test qemu all` runs prepare the guest's conntrack flow
@@ -136,6 +146,30 @@ does not make its conntrack recent-flow ring live.
 <!-- source: internal/le/test/qemu/alltests.go -- allTestsRun.Execute, allTestsRun.executeOne -->
 <!-- test: internal/le/test/qemu/alltests_conntrack_test.go -- TestQEMUAllPreparesConntrackBeforeSuites, TestQEMUAllRefusesConntrackPreparationFailure -->
 
+#### The integration phase takes each package's own cap
+
+`go test -timeout` bounds each package's test binary, so one value for the whole
+integration pass gives every package the same cap. A package that `./le test
+integration <suite>` also runs on a host declares its cap once, in that suite's
+row (`KernelSuite`, `internal/le/test/integration/gates.go`), and the guest takes
+the same cap for it: `integrationTimeout` asks `testintegration.IntegrationTimeout`,
+which answers the largest cap among the suites sharing a package with the
+pattern. Every other package takes `integrationTimeoutDefault`, 120 s.
+
+The pass therefore runs one `go test` per distinct cap, in ascending order, and
+reports each as its own phase, named with its cap (`integration tests (-tags
+integration, -timeout 600s)`). `plannedPhases` states them all from the
+declarations alone, before the first child. Today the 600 s phase holds the
+packages of the `iface` and `gtsm` rows: the iface package outran the old
+single 120 s cap, which killed its binary with no verdict, and its PPPoE client
+end-to-end tests, which skip on a kernel without Ze's original-resource PPP
+support, reach their verdict only here. A cap whose every package is an absent
+optional one reports a skipped phase that says so.
+<!-- source: internal/le/test/integration/gates.go -- KernelSuite, kernelAction, IntegrationTimeout -->
+<!-- source: internal/le/test/qemu/alltests.go -- integrationTimeout, integrationCaps, integrationArgs, allTestsRun.integrationPhases -->
+<!-- test: internal/le/test/qemu/integration_coverage_test.go -- TestIfaceIntegrationRunsInTheGuest, TestEachIntegrationPackageRunsUnderItsOwnCap -->
+<!-- test: internal/le/test/integration/kernel_suite_test.go -- TestEveryKernelRowRunsItsDeclaredSuite, TestIntegrationTimeoutAnswersTheSuiteCap -->
+
 <!-- source: internal/le/test/qemu/alltests.go -- AllTestsRun.Run, the phase population -->
 <!-- source: internal/le/test/qemu/guestlabs.go -- the netns suite selection -->
 
@@ -155,7 +189,7 @@ precondition. Measured 2026-09-04 and 2026-09-05, seven guest boots to establish
 | `packages iproute2` | `ZE-OBSERVER-FAIL: ... ip: invalid argument 'replace' to 'ip'`. BusyBox `ip` has no `neigh replace`, so an observer that programs a neighbour dies in test setup, before any assertion |
 | The three daemon binaries, under canonical names | `qemu: bin/ze-stripped-flow is missing or not executable -- cross-compile it on the host first`. `./le test qemu guest-binaries` builds the whole set on the host into `tmp/qemu/linux-<arch>/bin` through `testfunctional.PrepareGuest`, the one list of what a guest needs, and answers the `ZE_BIN`, `ZE_STRIPPED_BIN` and `ZE_STRIPPED_FLOW_BIN` assignments the guest command passes (`GuestBinaryEnvironment`, `guestbin.go`). `shim()` copies them into the guest-local `/tmp/ze-qemu-bin` as `ze`, `ze-stripped` and `ze-stripped-flow`, copies `ze-fakefilter`, `ze-upgrade` and `ze-containerprobe` from beside `ZE_BIN` (or links the path of one that was not built), and links `le` to the running guest le (`guestLeLink`), because the tools dispatch on basename. `ze-containerprobe` must sit beside the copied `ze`: the container test store copies it into its fixture image from beside its own executable, and a `.ci` runs it off the step's PATH. The daemons are copied, not linked into the 9p share: the guest keeps no page cache for a 9p file nothing maps, so a linked `ze` paged its own text in over the share at every start, about 7300 major faults each, and on a loaded host that outlasted a 20s `.ci` budget before ze wrote anything (`copyIntoShim`, `alltests_shim.go`). Every shim copies again rather than reusing an earlier copy: size and modification time miss a daemon replaced through `cp -p` or `rsync -t`, and a content check would read the whole source over the share, which is what the copy costs. A hand-written build list in the nightly once left `ze-stripped-flow` out, and every run refused here before its first test |
 | The three binaries, STATICALLY linked | `qemu: bin/ze: is dynamically linked against /lib64/ld-linux-x86-64.so.2, which the musl guest does not have`, and nothing runs. `runnableInGuest` (`alltests.go`) reads each binary's PT_INTERP header before the first child. Until 2026-09-05 `verify()` only stat'd the file, and the same cause surfaced as 326 identical per-test failures (`start ze: fork/exec ... : no such file or directory`), because the kernel answers ENOENT for the LOADER while naming the BINARY. Build with `CGO_ENABLED=0`, which is what the native toolchain sets (`internal/le/go/toolchain`) |
-| `packages libcap` | `qemu: setcap is not on the guest PATH, so the per-test network namespace suites cannot hold their capabilities`. The five routed suites run ze as an ordinary user inside a fresh namespace, and `setcap` is what gives that user CAP_NET_ADMIN |
+| `packages libcap` | `qemu: setcap is not on the guest PATH, so the per-test network namespace suites cannot hold their capabilities`. The routed suites run ze as an ordinary user inside a fresh namespace, and `setcap` is what gives that user CAP_NET_ADMIN |
 | The `bgp` verb before the suite | The `ze plugin` help text, and exit 1. `le test plugin <name>` names no suite; the suite form is `le test bgp <suite> <name>`, which is what `vmSuites` passes (`alltests.go`) |
 
 `le test qemu run` installs only `git curl musl-dev` beyond the base image
@@ -265,10 +299,11 @@ test stem. Namespace children use the prepared capability copies of both `le`
 and `ze`; they retain the suite's environment, PATH and guest job parent, and
 never rebuild a pinned daemon.
 
-The invocation timeout remains `ZE_QEMU_SUITE_TIMEOUT`. The stress budget is
+The invocation timeout is the selected test's suite cap: `ZE_QEMU_SUITE_TIMEOUT`
+when set, else that suite's derived cap. The stress budget is
 `ceil(iterations / workers) * (invocation timeout + 15s) + 1m`, with checked
 duration arithmetic and another fifteen seconds on the enclosing stress
-context. The ordinary 900-second suite cap therefore does not cap the whole
+context. The ordinary suite cap therefore does not cap the whole
 stress sequence. Set the host `docker-lab ... timeout` above the sum of these
 bounds for every selected command in that guest, allowing boot and preparation
 time too. A zero-minute stress-repro budget expires immediately and proves no
@@ -418,7 +453,7 @@ binary for source listings.
 <!-- source: internal/le/test/qemu/run.go -- RunOptions.HardwareOnly, acceleration, qemuArgs -->
 <!-- source: internal/le/test/qemu/hugepages.go -- accelerator, Hardware -->
 
-### Six suites do not run in the guest root namespace
+### Ten suites do not run in the guest root namespace
 
 `test qemu all` runs inside an SSH session, and that session's transport lives in
 the guest ROOT network namespace. A suite that programs the firewall, the
@@ -445,13 +480,25 @@ namespace and cuts the session the same way: run one test through
 `le test qemu all test test/draft/<dir>/<name>.ci`, which takes the suite's namespace.
 <!-- source: internal/component/ike/engine/unmatched.go -- installUnmatched, unmatchedPolicies -->
 
+A device a test leaves behind in the guest root namespace reaches every later
+test there too. The daemon's stop deletes only the devices an owning plugin
+created and marked with the `ze:owned:` alias (`deleteOwnedDevicesOnStop`,
+`internal/component/iface/owned_bridge_link.go`); a veth, dummy or route a
+test's own config declared outlives it. On 2026-12-07 the veths of the
+`dns-resolver-forward-*` and `dns-source-*` plugin tests (`zerd40`, `zerd41`),
+`zvmcap`, `zdd0` and the static suite's `zent171` stayed in that namespace and
+answered for later tests' routing reads (`static-kernel-weighted-multipath`,
+`fib-dummy-reload-add`, `init-start-cli-answers`). `reload`, `static`, `ui` and
+`managed` run per test for that reason.
+<!-- source: internal/component/iface/owned_bridge_link.go -- deleteOwnedDevicesOnStop -->
+
 Every row of `vmSuites` therefore states its namespace, and a row that states
 none is refused before the run starts.
 
 | Namespace | Suites | What the child gets |
 |-----------|--------|---------------------|
 | `guest-root` | every other suite | the guest's own namespace, and ze as root |
-| `per-test` | `firewall`, `policy`, `ospf`, `ospfv3`, `pppoe`, `ipsec` | a fresh namespace for each test, entered by the `.ci` runner before it spawns anything, and ze as uid 1000 holding file capabilities |
+| `per-test` | `reload`, `static`, `ui`, `managed`, `firewall`, `policy`, `ospf`, `ospfv3`, `pppoe`, `ipsec` | a fresh namespace for each test, entered by the `.ci` runner before it spawns anything, and ze as uid 1000 holding file capabilities; the runner's other children, the `le` fixtures among them, stay root |
 
 The runner enters the namespace itself, once per test (`enterTestNetns`,
 `internal/test/runner/netns_linux.go`), and only when `ZE_TEST_NETNS` is set
@@ -517,7 +564,17 @@ Routing a suite also un-skips its `option=netns-link` tests. Outside this mode
 the runner SKIPS them (`applyNetnsLinkGate`, `internal/test/runner/caps.go`),
 so eight `test/ospf` and three `test/ospfv3` tests ran in no VM phase at all.
 The `plugin` suite stays in the guest root namespace during whole-suite runs.
-Its ASPA `netns-link` cases are therefore skipped in that mode.
+Its ASPA `netns-link` cases are therefore skipped in that mode. Three of its
+tests cannot hold in a per-test namespace as they stand.
+`ddos-detect-characterize` and `ddos-incident-confidence` read flows from the
+conntrack recent-flow ring, which fills only where accounting is on and a
+`ct`-referencing hook is registered. Both are per-namespace, and
+`prepareConntrack` sets them in the guest root namespace alone; the test `ze`
+does not set them itself, because `ensureConntrackTracking` is compiled only
+under `ze_appliance`. `privilege-drop-disk-store-and-plugins` starts `ze` as
+root and asserts its drop to `sshd`, while this mode starts `ze` as uid 1000.
+<!-- source: internal/plugins/flowexport/conntrack_setup_appliance_linux.go -- ensureConntrackTracking -->
+<!-- source: internal/le/test/qemu/alltests_conntrack.go -- allTestsRun.prepareConntrack -->
 <!-- source: internal/le/test/qemu/alltests.go -- vmSuites -->
 
 A one-CI selection uses the runner's CI parser. A declared `option=netns-link`
@@ -684,7 +741,7 @@ Linux suite is:
 ```text
 ./le test qemu guest-binaries
 mkdir -p tmp/qemu && cp -RL "$(./le go stdpatch goroot)" tmp/qemu/_guest-go
-./le test qemu docker-lab kernel <vmlinuz> harness timeout 5400s \
+./le test qemu docker-lab kernel <vmlinuz> harness timeout 9600s \
   command 'PATH=/workspace/tmp/qemu/_guest-go/bin:$PATH GOROOT=/workspace/tmp/qemu/_guest-go GOTOOLCHAIN=local GOCACHE=/workspace/tmp/qemu/go-cache GOMODCACHE=/workspace/tmp/qemu/gomodcache ZE_BIN=tmp/qemu/linux-<arch>/bin/ze ZE_STRIPPED_BIN=tmp/qemu/linux-<arch>/bin/ze-stripped ZE_STRIPPED_FLOW_BIN=tmp/qemu/linux-<arch>/bin/ze-stripped-flow <guest-le-binary> le test qemu all'
 ```
 
@@ -1767,7 +1824,7 @@ Four constraints the caller has to know:
   <!-- source: internal/test/runner/runner_exec.go -- Runner.runOrchestrated -->
 
 `CONFIG_SECCOMP` and `CONFIG_SECCOMP_FILTER` are pinned in
-`gokrazy/kernel/runtime.require`, so a defconfig that stopped setting them fails
+`deploy/kernel/runtime/runtime.require`, so a defconfig that stopped setting them fails
 the kernel build rather than turning the scenario into a quiet pass.
 
 <!-- source: internal/test/failsyscall/failsyscall_linux.go -- arm, buildFilter, proveArmed -->
@@ -1856,8 +1913,8 @@ The guest is an Alpine live system with no systemd. It provides:
 The VM pairs Ze's runtime kernel with Alpine's initramfs and Alpine's
 `/lib/modules`, which are built for the ISO's own release. No module loads at
 all: not Alpine's, and not one built from Ze's kernel tree. Every symbol a QEMU
-run needs therefore has to be `=y` in `gokrazy/kernel/*.config`, and the
-matching `gokrazy/kernel/*.require` manifest is what makes a silent demotion to
+run needs therefore has to be `=y` in `deploy/kernel/runtime/*.config`, and the
+matching `deploy/kernel/runtime/*.require` manifest is what makes a silent demotion to
 `=m` fail the build instead of the test. `CONFIG_PPP`, `CONFIG_L2TP`,
 `CONFIG_PPPOE`, `CONFIG_VLAN_8021Q`, `CONFIG_DUMMY` and the qdisc set are all
 `=y` for this reason. So is `CONFIG_XFRM_INTERFACE`, the device `set interface
@@ -1870,8 +1927,8 @@ each with `|| true`. Those lines are best-effort and load nothing on a
 `kernel`-supplied boot. They are not the reason those features work.
 
 <!-- source: internal/le/test/qemu/run.go -- Run.setupCommand, the best-effort modprobe list -->
-<!-- source: gokrazy/kernel/runtime.config -- "no module of this kernel can load" -->
-<!-- source: gokrazy/kernel/runtime.require -- the symbols a =m answer must fail -->
+<!-- source: deploy/kernel/runtime/runtime.config -- "no module of this kernel can load" -->
+<!-- source: deploy/kernel/runtime/runtime.require -- the symbols a =m answer must fail -->
 
 ## Interop labs need a QEMU path too
 
@@ -2009,8 +2066,12 @@ config, because the discard count is only visible through the CLI.
 **VM fails to boot:** Check that `qemu-system-x86_64` (or `qemu-system-aarch64`
 on ARM Macs) is installed. On macOS: `brew install qemu`.
 
-**Tests time out:** The default timeout is 120 seconds. Change the timeout in
-the owning action under `internal/le/test/qemu`.
+**Tests time out:** An integration package that a `./le test integration`
+suite also runs takes that suite's cap, declared in its row in
+`internal/le/test/integration/gates.go`; change it there, and the host and the
+guest both follow. Every other package takes `integrationTimeoutDefault`
+(120 s) in `internal/le/test/qemu/alltests.go`
+([The integration phase takes each package's own cap](#the-integration-phase-takes-each-packages-own-cap)).
 
 **Package not found in Alpine:** Check the Alpine package name at
 `https://pkgs.alpinelinux.org/`. Alpine package names sometimes differ from

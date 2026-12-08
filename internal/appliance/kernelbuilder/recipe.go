@@ -17,7 +17,7 @@ import (
 // QEMU guest's toolchain and command line, the request defaults, the provenance
 // record), and worker.go, which is the build itself. The cached-kernel key
 // (internal/appliance, kernelBuilderSources) hashes these, every file under
-// tools/kernel-builder, and every Ze package they import, and nothing else.
+// deploy/kernel/builder, and every Ze package they import, and nothing else.
 //
 // Every other file here is host-side: it probes, measures, or words a refusal,
 // and an edit there keeps every cached kernel. Code that changes what the build
@@ -58,8 +58,8 @@ const (
 	// context; DefaultCommonDir holds the config fragments every profile
 	// shares. internal/appliance hashes the first whole into the cache key and
 	// resolves profiles from the second, so both read these declarations.
-	DefaultBuilderDir = "tools/kernel-builder"
-	DefaultCommonDir  = "tools/kernel-builder/common"
+	DefaultBuilderDir = "deploy/kernel/builder"
+	DefaultCommonDir  = "deploy/kernel/builder/common"
 	defaultImage      = "ze-kernel-builder"
 
 	targetRuntime   = "runtime"
@@ -72,7 +72,7 @@ const (
 
 	// The QEMU guest's toolchain: the Alpine release whose packages build the
 	// kernel, and the packages installed into it. python3 is a kernel build
-	// dependency, as in tools/kernel-builder/Dockerfile: the arm64 runtime build
+	// dependency, as in deploy/kernel/builder/Dockerfile: the arm64 runtime build
 	// reaches drivers/gpu/drm/msm, whose Makefile runs gen_header.py, and without
 	// python3 the guest build dies at GENHDR with "python3: not found".
 	alpineVersion = "3.21"

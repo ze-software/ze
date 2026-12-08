@@ -526,8 +526,8 @@ A capability of this plugin is named `container-NAME`, and its two codes are
 scheduler registers only under that option. It answers unknown, never absent,
 when `/proc/sys/kernel` cannot be read, and unknown refuses nothing.
 
-`gokrazy/kernel/runtime.config` requests `CONFIG_CFS_BANDWIDTH` and
-`CONFIG_FAIR_GROUP_SCHED`, which it depends on. `gokrazy/kernel/runtime.require`
+`deploy/kernel/runtime/runtime.config` requests `CONFIG_CFS_BANDWIDTH` and
+`CONFIG_FAIR_GROUP_SCHED`, which it depends on. `deploy/kernel/runtime/runtime.require`
 declares both, with `CONFIG_TMPFS` and `CONFIG_MEMFD_CREATE`, so a kernel
 build that loses one fails. A runtime kernel built before this change holds
 no `CONFIG_CFS_BANDWIDTH`.

@@ -81,8 +81,8 @@ func DockerKernelRoute(goos string, lab, environment []string) string {
 	if goos == hostGOOSDarwin {
 		return "On macOS the labs run on the `ze` Colima profile, which boots Ze's docker-host image on Ze's runtime kernel." +
 			" If DOCKER_HOST names another daemon, unset it so the labs reach the profile." +
-			" If the profile's kernel lacks the feature, add its options to gokrazy/kernel/runtime.config" +
-			" and gokrazy/kernel/runtime.require, then rebuild the image with `./le setup docker host build`." +
+			" If the profile's kernel lacks the feature, add its options to deploy/kernel/runtime/runtime.config" +
+			" and deploy/kernel/runtime/runtime.require, then rebuild the image with `./le setup docker host build`." +
 			" Start the profile, recreated on a rebuilt image, with:\n" +
 			"  " + dockerhost.DockerHostStart
 	}
@@ -114,8 +114,8 @@ func dockerKernelRouteFor(goos, release string, lab, environment []string) strin
 		return DockerKernelRoute(goos, lab, environment)
 	}
 	return "The Docker daemon already runs Ze's own kernel (" + release + "), so installing Ze's kernel changes nothing:" +
-		" Ze's runtime kernel lacks the feature. Add its options to gokrazy/kernel/runtime.config" +
-		" and gokrazy/kernel/runtime.require, then rebuild the kernel cache entry with:\n" +
+		" Ze's runtime kernel lacks the feature. Add its options to deploy/kernel/runtime/runtime.config" +
+		" and deploy/kernel/runtime/runtime.require, then rebuild the kernel cache entry with:\n" +
 		buildhostdriver.RuntimeKernelBuild(runtime.GOARCH, "")
 }
 

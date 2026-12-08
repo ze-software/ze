@@ -11,7 +11,7 @@
 package interoplab
 
 // TUNDevice is the host's TUN clone device, which module tun provides; Ze's
-// kernel builds it in (CONFIG_TUN=y, gokrazy/kernel/runtime.config). Naming
+// kernel builds it in (CONFIG_TUN=y, deploy/kernel/runtime/runtime.config). Naming
 // a new interface on it with TUNSETIFF needs CAP_NET_ADMIN in the container's
 // network namespace, which every lab peer that runs IPsec already holds for
 // XFRM, and setting the new device's sysctls needs a writable /proc/sys

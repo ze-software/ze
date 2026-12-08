@@ -11,7 +11,7 @@
 // retargeted `bypass-fragment-forgery` proof of owner decision 4 (2026-11-20): the
 // node-wide IKE bypass it was planned against no longer exists, and an operator bypass is
 // projected onto the forward path only on a kernel advertising capability bit 3, whose
-// PRE_ROUTING gathering (gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch,
+// PRE_ROUTING gathering (deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch,
 // xfrm4_fragment_gather) reassembles before ip_forward's FWD check reads the ports.
 // PREVENTS: a first fragment whose ports match the bypass carrying a datagram whose
 // reassembled content is other-port, other-protocol or protected traffic into the clear.

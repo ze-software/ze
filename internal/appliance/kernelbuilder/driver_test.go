@@ -68,14 +68,14 @@ func TestValidateRequestNormalizesAarch64(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "out"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{"tools/kernel-builder", "common"} {
+	for _, dir := range []string{"deploy/kernel/builder", "common"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	req := Request{
 		Root: root, Version: "7.1.1", Arch: "aarch64", Profile: "qemu",
-		SourceDir: "configs", OutputDir: "out", BuilderDir: "tools/kernel-builder",
+		SourceDir: "configs", OutputDir: "out", BuilderDir: "deploy/kernel/builder",
 		CommonDir: "common", Modules: "no", Fragments: []string{"configs/kernel.config"},
 	}
 	if err := validateRequest(&req); err != nil {
@@ -90,7 +90,7 @@ func TestValidateRequestAcceptsAbsoluteOutputAndRejectsUnsafePaths(t *testing.T)
 	hostIs(t, "amd64")
 	root := t.TempDir()
 	writeFixture(t, root, "configs/kernel.config", "CONFIG_A=y\n")
-	for _, dir := range []string{"tools/kernel-builder", "common"} {
+	for _, dir := range []string{"deploy/kernel/builder", "common"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +98,7 @@ func TestValidateRequestAcceptsAbsoluteOutputAndRejectsUnsafePaths(t *testing.T)
 	absolute := filepath.Join(t.TempDir(), "nested", "..", "out")
 	req := Request{
 		Root: root, Version: "7.1.1", Arch: "amd64", Profile: "qemu",
-		SourceDir: "configs", OutputDir: absolute, BuilderDir: "tools/kernel-builder",
+		SourceDir: "configs", OutputDir: absolute, BuilderDir: "deploy/kernel/builder",
 		CommonDir: "common", Modules: "no", Fragments: []string{"configs/kernel.config"},
 	}
 	if err := validateRequest(&req); err != nil {
@@ -135,8 +135,8 @@ func TestRunDockerArgvAndOwnershipRepair(t *testing.T) {
 	writeFixture(t, root, "configs/kernel.require", "CONFIG_A\n")
 	writeFixture(t, root, "common/console.config", "CONFIG_B=y\n")
 	writeFixture(t, root, "common/console.require", "CONFIG_B\n")
-	writeFixture(t, root, "tools/kernel-builder/Dockerfile", "FROM scratch\n")
-	req := Request{Root: root, Version: "7.1.1", Arch: "amd64", Profile: "qemu", Builder: "docker", Target: "installer", SourceDir: "configs", OutputDir: "out", BuilderDir: "tools/kernel-builder", CommonDir: "common", Modules: "no", Fragments: []string{"configs/kernel.config", "common/console.config"}, Image: "fixture", Stdout: os.Stdout, Stderr: os.Stderr}
+	writeFixture(t, root, "deploy/kernel/builder/Dockerfile", "FROM scratch\n")
+	req := Request{Root: root, Version: "7.1.1", Arch: "amd64", Profile: "qemu", Builder: "docker", Target: "installer", SourceDir: "configs", OutputDir: "out", BuilderDir: "deploy/kernel/builder", CommonDir: "common", Modules: "no", Fragments: []string{"configs/kernel.config", "common/console.config"}, Image: "fixture", Stdout: os.Stdout, Stderr: os.Stderr}
 	if err := validateRequest(&req); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestRunDockerArgvAndOwnershipRepair(t *testing.T) {
 		t.Errorf("docker create argv = %v, want containerCreateArgs %v", calls[1], createArgs)
 	}
 	build := strings.Join(calls[0], " ")
-	if !strings.Contains(build, "docker build --platform linux/amd64 -t fixture -f tools/kernel-builder/Dockerfile "+root) {
+	if !strings.Contains(build, "docker build --platform linux/amd64 -t fixture -f deploy/kernel/builder/Dockerfile "+root) {
 		t.Fatalf("docker build argv = %s", build)
 	}
 	worker := strings.Join(calls[1], " ")
@@ -204,7 +204,7 @@ func TestRunDockerArgvAndOwnershipRepair(t *testing.T) {
 
 func TestRunDockerRepairsOwnershipAfterFailure(t *testing.T) {
 	root := t.TempDir()
-	req := Request{Root: root, Version: "7.1.1", Arch: "amd64", Profile: "qemu", Target: "installer", SourceDir: "configs", OutputDir: "out", BuilderDir: "tools/kernel-builder", CommonDir: "common", Modules: "no", Fragments: []string{"configs/kernel.config"}, Image: "fixture", Stdout: os.Stdout, Stderr: os.Stderr}
+	req := Request{Root: root, Version: "7.1.1", Arch: "amd64", Profile: "qemu", Target: "installer", SourceDir: "configs", OutputDir: "out", BuilderDir: "deploy/kernel/builder", CommonDir: "common", Modules: "no", Fragments: []string{"configs/kernel.config"}, Image: "fixture", Stdout: os.Stdout, Stderr: os.Stderr}
 	pinHostWithoutAContainerStore(t)
 	pinDockerCreateOutput(t)
 	old := runCommand

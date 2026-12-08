@@ -14,7 +14,8 @@ plan/
 standards/
 etc/
 .claude/
-gokrazy/
+deploy/appliance/
+third_party/gokrazy/
 ai/
 test/
 !test/perf/configs/

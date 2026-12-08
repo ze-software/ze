@@ -84,7 +84,7 @@ func qemuBuildRequest(t *testing.T, builder string) Request {
 	t.Cleanup(func() { discard.Close() }) //nolint:errcheck,gosec // test output sink
 	return Request{
 		Root: root, Version: "7.1.1", Arch: hostGOARCH, Profile: "qemu", Target: "installer", Modules: "no",
-		SourceDir: "configs", OutputDir: "out", BuilderDir: "tools/kernel-builder", CommonDir: "common",
+		SourceDir: "configs", OutputDir: "out", BuilderDir: "deploy/kernel/builder", CommonDir: "common",
 		Fragments: []string{"configs/kernel.config"}, Builder: builder,
 		Stdout: discard, Stderr: discard,
 	}

@@ -192,19 +192,19 @@ func TestLowerLayerNamesItsLayerPath(t *testing.T) {
 		vendorModulesRel: "# github.com/insomniacslk/dhcp v0.0.0-20240829085014-a3a4c1f04475\n## explicit; go 1.20\n" +
 			"github.com/insomniacslk/dhcp/dhcpv6\n# github.com/gone/module v1.0.0\n## explicit\n" +
 			"# github.com/tool/only v1.0.0\n## explicit\ngithub.com/tool/only\n",
-		"gokrazy/kernel/kernel.config": "# ze-include: inc\nCONFIG_IPV6=y\n# CONFIG_WIDGET is not set\nCONFIG_LOCALVERSION=\"-ze\"\n" +
+		"deploy/kernel/runtime/kernel.config": "# ze-include: inc\nCONFIG_IPV6=y\n# CONFIG_WIDGET is not set\nCONFIG_LOCALVERSION=\"-ze\"\n" +
 			"CONFIG_LATER=y\nCONFIG_UNREQUIRED=y\nCONFIG_BASED=y\n",
-		"gokrazy/kernel/runtime.config": "# ze-base: basep\n# runtime\nCONFIG_XFRM_USER=y\nCONFIG_NF_TABLES=n\n# CONFIG_LATER is not set\n" +
+		"deploy/kernel/runtime/runtime.config": "# ze-base: basep\n# runtime\nCONFIG_XFRM_USER=y\nCONFIG_NF_TABLES=n\n# CONFIG_LATER is not set\n" +
 			"CONFIG_MODULAR=m\n# CONFIG_INC is not set\n",
-		"gokrazy/kernel/kernel.require":  "# fixture\nCONFIG_IPV6\nCONFIG_LATER\nCONFIG_BASED\n",
-		"gokrazy/kernel/runtime.require": "CONFIG_XFRM_USER=y\nCONFIG_MODULAR\n",
+		"deploy/kernel/runtime/kernel.require":  "# fixture\nCONFIG_IPV6\nCONFIG_LATER\nCONFIG_BASED\n",
+		"deploy/kernel/runtime/runtime.require": "CONFIG_XFRM_USER=y\nCONFIG_MODULAR\n",
 		// The base profile sits between kernel.config and runtime.config.
-		"gokrazy/kernel/basep.config":  "CONFIG_BASEONLY=y\n# CONFIG_BASED is not set\n",
-		"gokrazy/kernel/basep.require": "CONFIG_BASEONLY\n",
+		"deploy/kernel/runtime/basep.config":  "CONFIG_BASEONLY=y\n# CONFIG_BASED is not set\n",
+		"deploy/kernel/runtime/basep.require": "CONFIG_BASEONLY\n",
 		// The builder (resolveKernelProfile) layers every include after
 		// every profile fragment, and verifies the include's own manifest.
-		"tools/kernel-builder/common/inc.config":  "CONFIG_INC=y\nCONFIG_INCONLY=y\n",
-		"tools/kernel-builder/common/inc.require": "CONFIG_INC\nCONFIG_INCONLY\n",
+		"deploy/kernel/builder/common/inc.config":  "CONFIG_INC=y\nCONFIG_INCONLY=y\n",
+		"deploy/kernel/builder/common/inc.require": "CONFIG_INC\nCONFIG_INCONLY\n",
 	})
 	linked := linkedPackages{
 		// cmd/go and the standard library's vendored chacha20 stand in the set
@@ -235,7 +235,7 @@ func TestLowerLayerNamesItsLayerPath(t *testing.T) {
 		{"vendor/GITHUB.com/insomniacslk/dhcp", "names no module vendor/modules.txt lists"},
 		{"vendor/../go.mod", "climbs out of its source tree"},
 		{"linux:CONFIG_LATER", "is not enabled"},
-		{"linux:CONFIG_UNREQUIRED", "listed in none of gokrazy/kernel/kernel.require, gokrazy/kernel/basep.require, gokrazy/kernel/runtime.require, tools/kernel-builder/common/inc.require"},
+		{"linux:CONFIG_UNREQUIRED", "listed in none of deploy/kernel/runtime/kernel.require, deploy/kernel/runtime/basep.require, deploy/kernel/runtime/runtime.require, deploy/kernel/builder/common/inc.require"},
 		{"linux:CONFIG_WIDGET", "is not enabled"},
 		{"linux:CONFIG_NF_TABLES", "is not enabled"},
 		{"linux:CONFIG_LOCALVERSION", "is not enabled"},

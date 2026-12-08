@@ -69,18 +69,18 @@ func TestKernelIdentityFromRelease(t *testing.T) {
 
 // VALIDATES: AC-23. Suffix is the release suffix the runtime kernel config
 // declares, so Ze and le recognize the kernel Ze builds today.
-// METHOD: read CONFIG_LOCALVERSION from gokrazy/kernel/runtime.config, from the
+// METHOD: read CONFIG_LOCALVERSION from deploy/kernel/runtime/runtime.config, from the
 // package directory the test runs in.
 // PREVENTS: a renamed localversion that causes Ze on its own kernel to mistake
 // itself for a vendor kernel or tells Docker lab users to install Ze's kernel
 // again.
 func TestZeKernelReleaseSuffixIsTheRuntimeConfigs(t *testing.T) {
-	config, err := os.ReadFile(filepath.Join("..", "..", "..", "gokrazy", "kernel", "runtime.config"))
+	config, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "kernel", "runtime", "runtime.config"))
 	if err != nil {
 		t.Fatalf("read the runtime kernel config: %v", err)
 	}
 	want := `CONFIG_LOCALVERSION="` + Suffix + `"`
 	if !slices.Contains(strings.Split(string(config), "\n"), want) {
-		t.Errorf("gokrazy/kernel/runtime.config holds no line %s", want)
+		t.Errorf("deploy/kernel/runtime/runtime.config holds no line %s", want)
 	}
 }

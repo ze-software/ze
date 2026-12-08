@@ -528,19 +528,19 @@ func cachedKernelRelease(cache, version, builder string) (string, error) {
 		var tb textbuf.Buffer
 		return "", errors.New(tb.Str("the runtime kernel in ").Str(cache).Str(" is release ").Str(release).
 			Str(": ").Err(err).Str("; installed under a bare release it would replace another kernel of that name.").
-			Str(" gokrazy/kernel/runtime.config declares the suffix. Rebuild it with:\n").Str(runtimeKernelRebuild(builder)).String())
+			Str(" deploy/kernel/runtime/runtime.config declares the suffix. Rebuild it with:\n").Str(runtimeKernelRebuild(builder)).String())
 	}
 	if suffix != kernelrelease.Suffix {
 		var tb textbuf.Buffer
 		return "", errors.New(tb.Str("the runtime kernel in ").Str(cache).Str(" is release ").Str(release).
 			Str(", whose CONFIG_LOCALVERSION is ").Str(suffix).Str(", not ").Str(kernelrelease.Suffix).
-			Str(" (gokrazy/kernel/runtime.config). Rebuild it with:\n").Str(runtimeKernelRebuild(builder)).String())
+			Str(" (deploy/kernel/runtime/runtime.config). Rebuild it with:\n").Str(runtimeKernelRebuild(builder)).String())
 	}
 	if !kernelrelease.IsZe(release) {
 		var tb textbuf.Buffer
 		return "", errors.New(tb.Str("the runtime kernel in ").Str(cache).Str(" is release ").Str(release).
 			Str(", which does not end with its CONFIG_LOCALVERSION ").Str(suffix).
-			Str(" (gokrazy/kernel/runtime.config). Rebuild it with:\n").Str(runtimeKernelRebuild(builder)).String())
+			Str(" (deploy/kernel/runtime/runtime.config). Rebuild it with:\n").Str(runtimeKernelRebuild(builder)).String())
 	}
 	if want := testdeployment.KernelRelease(version) + suffix; release != want {
 		var tb textbuf.Buffer

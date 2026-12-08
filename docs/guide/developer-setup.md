@@ -592,7 +592,7 @@ Linux VM.
 which carries it. The nftables flowtable test needs `NF_FLOW_TABLE`,
 `NF_FLOW_TABLE_INET` and `NFT_FLOW_OFFLOAD`, and the tc ingress policer tests
 need `NET_ACT_POLICE` and `NET_ACT_GACT`. Ze's kernel builds all five in
-(`gokrazy/kernel/kernel.config` and `runtime.config`). A distribution kernel
+(`deploy/kernel/runtime/kernel.config` and `runtime.config`). A distribution kernel
 may build them as modules or not at all, and the kernel then answers the test
 with a bare `no such file or directory`. The test still fails, never skips, and
 its failure adds a line for each option the running kernel lacks or has not

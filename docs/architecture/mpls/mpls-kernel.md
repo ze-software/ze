@@ -189,7 +189,7 @@ cannot produce an underflow or an endless stream of empty fragments.
 Upstream `mpls_forward` drops an oversized labeled frame without fragmenting it
 or sending ICMP (Linux limitation `LL-MPLS-FORWARD-NO-PMTU`,
 `docs/architecture/linux-limitations.md`). The runtime kernel applies
-`gokrazy/kernel/patches/0002-mpls-ip-mtu.patch` through the existing patch
+`deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch` through the existing patch
 series. Its native transit path uses the complete constructed label stack,
 fragments DF-clear IPv4 with the kernel's IP fragment helpers, and sends
 each fragment through the original MPLS next hop. DF-set IPv4 produces ICMP
@@ -295,7 +295,7 @@ fragments IPv6, so an oversized IPv6 datagram is answered with Packet Too Big.
 <!-- source: internal/core/mplsfib/pathmtu.go -- PathMTUMinimum, MaxLabelStack -->
 <!-- source: internal/plugins/rsvpte/mtu.go -- pathMTUBelowFloor, onwardPathMTU -->
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildRichRoute -->
-<!-- source: gokrazy/kernel/patches/0002-mpls-ip-mtu.patch -- native IP MTU enforcement -->
+<!-- source: deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch -- native IP MTU enforcement -->
 
 `TestMPLSIntegration_PathMTU` installs entries through `mplsfib.Apply` and
 injects packets over a veth pair. It checks push and transit, exact-fit

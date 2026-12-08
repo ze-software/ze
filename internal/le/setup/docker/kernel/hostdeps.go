@@ -263,7 +263,7 @@ func zeKernelServesHost(release, config string, deps []hostDependency) error {
 	var tb textbuf.Buffer
 	return errors.New(tb.Str("the Ze kernel ").Str(release).Str(" lacks what this host relies on its kernel for,").
 		Str(" and no step ran:").Str(refusal.String()).
-		Str("\nEnable the options in gokrazy/kernel/runtime.config and runtime.require.").String())
+		Str("\nEnable the options in deploy/kernel/runtime/runtime.config and runtime.require.").String())
 }
 
 // kernelOptionsSet answers the options a kernel config builds in or as a

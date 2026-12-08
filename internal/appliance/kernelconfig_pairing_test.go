@@ -10,7 +10,7 @@ import (
 )
 
 // unverifiedRuntimeSymbols are the `CONFIG_*=y` lines in
-// gokrazy/kernel/runtime.config that gokrazy/kernel/runtime.require does NOT
+// deploy/kernel/runtime/runtime.config that deploy/kernel/runtime/runtime.require does NOT
 // assert. Kconfig drops a symbol it does not know without a word, so a name in
 // runtime.config alone buys nothing and says so nowhere: the built .config
 // simply has no line for it, which is indistinguishable from a symbol never
@@ -101,7 +101,7 @@ func readKernelFile(t *testing.T, name string) string {
 	t.Helper()
 	// The test binary runs in internal/appliance; the kernel manifests are at
 	// the repository root.
-	data, err := os.ReadFile(filepath.Join("..", "..", "gokrazy", "kernel", name))
+	data, err := os.ReadFile(filepath.Join("..", "..", "deploy", "kernel", "runtime", name))
 	if err != nil {
 		t.Fatalf("read %s: %v", name, err)
 	}

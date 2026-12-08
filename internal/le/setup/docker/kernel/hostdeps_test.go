@@ -59,7 +59,7 @@ func TestZeKernelServesHostRefusesWhatBrokeTheOwnersHost(t *testing.T) {
 	for _, want := range []string{"interface ens18 is named by its PCI slot", "CONFIG_HOTPLUG_PCI_ACPI", "CONFIG_HOTPLUG_PCI_PCIE",
 		"UFW is installed", "CONFIG_NETFILTER_XT_MATCH_LIMIT", "CONFIG_IP_NF_TARGET_REJECT", "CONFIG_IP6_NF_TARGET_REJECT",
 		"CONFIG_NETFILTER_XT_MATCH_RECENT", "CONFIG_NETFILTER_XT_MATCH_HL", "CONFIG_IP6_NF_MATCH_RT", "no step ran",
-		"gokrazy/kernel/runtime.config"} {
+		"deploy/kernel/runtime/runtime.config"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal lacks %q:\n%v", want, err)
 		}
@@ -163,7 +163,7 @@ func TestReadHostFacts(t *testing.T) {
 // profile, so the kernel Ze builds serves every host the check knows.
 // PREVENTS: the check and the profile drifting apart.
 func TestHostDependencyOptionsAreInTheRuntimeProfile(t *testing.T) {
-	config, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "gokrazy", "kernel", "runtime.config"))
+	config, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "deploy", "kernel", "runtime", "runtime.config"))
 	if err != nil {
 		t.Fatalf("read runtime.config: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestHostDependencyOptionsAreInTheRuntimeProfile(t *testing.T) {
 	}
 	for _, option := range options {
 		if !built[option] {
-			t.Errorf("%s is not =y in gokrazy/kernel/runtime.config", option)
+			t.Errorf("%s is not =y in deploy/kernel/runtime/runtime.config", option)
 		}
 	}
 }

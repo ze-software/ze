@@ -140,7 +140,7 @@ alone: they are its own resolution traffic. The tables are published before the
 VIP is installed and withdrawn after it is removed, so once the macvlan gives the
 VIP up the parent answers for its own address again.
 
-The arp table needs `CONFIG_NF_TABLES_ARP`, which `gokrazy/kernel/kernel.config`
+The arp table needs `CONFIG_NF_TABLES_ARP`, which `deploy/kernel/runtime/kernel.config`
 builds in. The arp family numbers its hooks in its own space (output is 1, not
 the inet 3), which `lowerHook` in the kernel firewall backend handles.
 

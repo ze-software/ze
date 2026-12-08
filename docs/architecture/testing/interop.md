@@ -388,7 +388,7 @@ can the reverse worker begin reading its subsequent KEEPALIVE barrier. Each
 closed capture ends with its actual source/target endpoints, exact frame count
 and declared boundary. Timeout, EOF, truncation or the 256-frame limit cannot
 produce a completion marker. The checker revalidates both intervals, exact
-speaker identities, AS 65004/injector next hop and every LOCAL_PREF code 5,
+speaker identities, AS 65004 / ze's own next hop and every LOCAL_PREF code 5,
 while retaining all three arrivals and both surviving native sessions. The
 workers keep forwarding later bytes, which are explicitly outside the proof.
 When the relay session ends on a transport error, the relay records it as
@@ -1618,7 +1618,7 @@ The TUN clone device is declared once too, as `TUNDevice` and
 container (`kernelProbeContainer`), the IPsec lab's ze, and the home-CPE lab's
 CPE all take it from there. It has no
 preflight: Ze's kernel builds `tun` in (`CONFIG_TUN=y`,
-`gokrazy/kernel/runtime.config`), so a Docker host on Ze's kernel always has
+`deploy/kernel/runtime/runtime.config`), so a Docker host on Ze's kernel always has
 the node, and on any other host Docker refuses the container start with an
 `error gathering device information` line naming `/dev/net/tun`.
 `TestIPsecLabPeersRunWithoutPrivilege` holds the IPsec lab's ze to exactly
@@ -1637,7 +1637,7 @@ It refuses when:
 | Answer | Refusal names |
 |--------|---------------|
 | a row is `unknown` | the probe failure, every non-present row by subsystem, `CONFIG_` symbol, state and reason, and the daemon's kernel release. Unknown does not establish a missing kernel feature and never prescribes an install, kernel rebuild or reboot. Resolve the reported probe failure and rerun the same `/ze doctor --json kernel-capabilities` probe through `./le setup docker kernel check ze '<staged-ze>'`, with the actual supplied executable shell-quoted in the refusal so the retry does not cross-build a different capability population |
-| no row is `unknown` and a row is `absent` or `denied` | every such row by subsystem, `CONFIG_` symbol, state and reason, the daemon's kernel release, and the next step for the platform (`DockerKernelRoute`, owner D-6), its command on a line of its own: on Linux a kernel with every feature or `./le setup docker kernel install` and a reboot; on a daemon whose kernel release already ends in `-ze` (Ze's `CONFIG_LOCALVERSION`: the QEMU guest of `./le test qemu docker-lab`, or a host after the install), on any client system but macOS, Ze's runtime kernel's own fix instead (`dockerKernelRouteFor`: add the options to `gokrazy/kernel/runtime.config` and `runtime.require`, then rebuild the kernel cache entry with `./le build host-driver` and `./bin/ze-host appliance kernel --target runtime --arch <arch>`); on macOS the `ze` Colima profile, which boots Ze's docker-host image on Ze's runtime kernel: unset a DOCKER_HOST that names another daemon, or add the options to `gokrazy/kernel/runtime.config` and `runtime.require` and rebuild the image with `./le setup docker host build`, then `./le setup docker host start`; on any other system the refused run's own le words against the Docker daemon of the Ze-kernel QEMU guest, `./le test qemu docker-lab lab '<the words>'` printed with the words filled in, followed by `env '<NAME=value>'` with each scenario selector variable the suite declared to `ReadEnvironment` and the run set (`IPSEC_INTEROP_SCENARIO=mobike-responder`, for example), so the guest reruns the one scenario rather than the whole suite; or `./le test qemu docker-lab` (boot and check only) when the process is not le or a word or an assignment holds white space or a quote. A `denied` row adds, on a daemon applying AppArmor, `./le setup docker kernel apparmor confirm ze-kernel-probe`; on any other daemon it says the policy the row names must grant the probe its steps, and under SELinux names `sudo ausearch -m avc -ts recent` to read the denial |
+| no row is `unknown` and a row is `absent` or `denied` | every such row by subsystem, `CONFIG_` symbol, state and reason, the daemon's kernel release, and the next step for the platform (`DockerKernelRoute`, owner D-6), its command on a line of its own: on Linux a kernel with every feature or `./le setup docker kernel install` and a reboot; on a daemon whose kernel release already ends in `-ze` (Ze's `CONFIG_LOCALVERSION`: the QEMU guest of `./le test qemu docker-lab`, or a host after the install), on any client system but macOS, Ze's runtime kernel's own fix instead (`dockerKernelRouteFor`: add the options to `deploy/kernel/runtime/runtime.config` and `runtime.require`, then rebuild the kernel cache entry with `./le build host-driver` and `./bin/ze-host appliance kernel --target runtime --arch <arch>`); on macOS the `ze` Colima profile, which boots Ze's docker-host image on Ze's runtime kernel: unset a DOCKER_HOST that names another daemon, or add the options to `deploy/kernel/runtime/runtime.config` and `runtime.require` and rebuild the image with `./le setup docker host build`, then `./le setup docker host start`; on any other system the refused run's own le words against the Docker daemon of the Ze-kernel QEMU guest, `./le test qemu docker-lab lab '<the words>'` printed with the words filled in, followed by `env '<NAME=value>'` with each scenario selector variable the suite declared to `ReadEnvironment` and the run set (`IPSEC_INTEROP_SCENARIO=mobike-responder`, for example), so the guest reruns the one scenario rather than the whole suite; or `./le test qemu docker-lab` (boot and check only) when the process is not le or a word or an assignment holds white space or a quote. A `denied` row adds, on a daemon applying AppArmor, `./le setup docker kernel apparmor confirm ze-kernel-probe`; on any other daemon it says the policy the row names must grant the probe its steps, and under SELinux names `sudo ausearch -m avc -ts recent` to read the denial |
 | the container fails, or prints no JSON | the command it ran, its exit code, stdout and stderr |
 | the answer holds no row | the command it ran |
 | every row is `present` but the probe exits non-zero or answers `ready` false | the command it ran, its exit code and the `ready` it read: the producer's verdict and its rows disagree, so the answer is unread, never a pass |
@@ -2088,7 +2088,15 @@ spelling the parser accepts (`address-family ipv6 { ... }` or
 `address-family { ipv6 { ... } }`), because every family there is an OSPFv3
 instance sending from an IPv6 link-local, and Docker disables IPv6 on `eth0`
 of a network without it (`zeRunsOSPFv3` reads block paths, so a comment
-selects nothing). The scenario's name decides nothing.
+selects nothing). So does a `ze.conf` that opens an `ipv6-unicast` entry of
+an `address-family` list inside its `isis` block (`zeRunsISISIPv6`), because
+an IS-IS Hello's IPv6 Interface Address TLV carries link-local addresses only
+(RFC 5308 Section 2). So does an FRR config (`frr.conf`, `frr-<role>.conf`)
+with an `address-family ipv6 ...` statement or an `ipv6 router isis`
+statement (`frrNeedsIPv6`): FRR 10.7.1's `bgp_zebra_nexthop_set` ends an IPv4
+session over a directly connected interface with no IPv6 link-local with FSM
+Error once the peer has an IPv6 address family configured, where 10.3.1 let it
+through. The scenario's name decides nothing.
 
 A scenario's prestart is Go, not a scenario file: its register file adds an
 `ownerPrestarts` entry, one shell fragment per link-local owner, to
@@ -2122,7 +2130,7 @@ the on-link route via that owned link-local address. A second prefix uses an
 off-link global next hop and must decode as global-only; the IPv6 session must
 remain established after both assertions. These are two routes on one session,
 not identical UPDATEs differing only in their next-hop length.
-<!-- source: internal/le/interoplab/bgp/prepare.go -- prepareScenario, renderScenario, needsIPv6, linkLocalOwners, linkLocalAt, ownerPrestarts, scenarioPrestarts, renderPrestarts, linkLocalPrestart -->
+<!-- source: internal/le/interoplab/bgp/prepare.go -- prepareScenario, renderScenario, needsIPv6, zeRunsOSPFv3, zeRunsISISIPv6, frrNeedsIPv6, linkLocalOwners, linkLocalAt, ownerPrestarts, scenarioPrestarts, renderPrestarts, linkLocalPrestart -->
 <!-- source: internal/le/interoplab/bgp/check_rfc.go -- checkRFC2545NextHops -->
 
 `bgp-rfc2545-third-party-linklocal-frr` is the same sentence for a next hop that
@@ -5188,10 +5196,13 @@ Label-Index off labeled unicast, so Ze keeps RFC 8669 Section 3.1 MUST-ignore, t
 control frame carries a valid SRv6 L3 Service TLV without Label-Index, and the ignored-off-LU case
 is proved in `test/plugin/prefixsid-malformed-receive.ci`), the
 Software Version capability (`frr-software-version` holds two sessions to one FRR: peer `legacy`
-sends the length-prefixed form over IPv4 and must reach Established with FRR showing ze's version,
-while peer `draft` sends the draft's bare form over IPv6 and must be refused, with ze recording
-FRR's NOTIFICATION OPEN Message Error/Unspecific, because FRR 10.3.1 reads the first octet as a
-length, and with ze's log carrying the one WARN `notification received` line that names it), the
+sends the length-prefixed form over IPv4 and peer `draft` the draft's bare form over IPv6, and both
+must reach Established with FRR showing ze's whole version, because FRR 10.7.1 reads either form to
+the same string; the run therefore no longer shows which form ze sent, which rests on ze's
+`softver` unit tests), the refused OPEN
+(`bgp-as-migration-local-as`, where FRR answers ze's first OPEN, AS 65001, with OPEN Message
+Error/Bad Peer AS before the migration AS 65002 brings the session up, requires ze's log to carry
+the one WARN `notification received` line naming that 2/2 in OPENSENT or OPENCONFIRM), the
 RFC 9072 Section 2 boundary (`bgp-open-extended-params-boundary-frr` pads ze's capabilities to 254
 octets with a 200-octet hostname, so the Optional Parameters field is 256 octets and must take the
 extended form, and requires FRR to reach Established and report a prefix of that hostname), and full

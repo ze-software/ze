@@ -583,7 +583,7 @@ func (reader *evidenceReader) kernelOptionGap(layerPath, option string) (string,
 	var tb textbuf.Buffer
 	if !kernelOptionRE.MatchString(option) {
 		return tb.Str("its layer path ").Str(layerPath).
-			Str(" names no CONFIG_ option; write linux:CONFIG_<option>, as linux:CONFIG_IPV6, naming the option of Ze's runtime kernel config (gokrazy/kernel) that builds the layer").String(), true
+			Str(" names no CONFIG_ option; write linux:CONFIG_<option>, as linux:CONFIG_IPV6, naming the option of Ze's runtime kernel config (deploy/kernel/runtime) that builds the layer").String(), true
 	}
 	options, refusal := reader.enabledKernelOptions()
 	if refusal != "" {
@@ -664,7 +664,7 @@ func (reader *evidenceReader) enabledKernelOptions() (map[string]bool, string) {
 	fragments, manifests, err := appliance.RuntimeKernelLayers(reader.tree)
 	if err != nil {
 		reader.kernelRefusal = "cannot resolve Ze's runtime kernel config (" + err.Error() +
-			"), so no linux: layer path can be checked against it; restore the fragments under gokrazy/kernel from git"
+			"), so no linux: layer path can be checked against it; restore the fragments under deploy/kernel/runtime from git"
 		return nil, reader.kernelRefusal
 	}
 	options := map[string]bool{}

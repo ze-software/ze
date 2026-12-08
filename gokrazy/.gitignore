@@ -1,5 +1,0 @@
-# Built images
-*.img
-
-# Module cache is managed by `./le setup install` under third_party/gokrazy/modcache/.
-# Gokrazy init source is whitelisted in third_party/gokrazy/modcache/.gitignore.

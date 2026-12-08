@@ -12,7 +12,7 @@ Third-party code under vendor/, third_party/ (including
 third_party/gokrazy/modcache/), and internal/thirdparty/ keeps its own
 copyright and license, recorded beside it.
 Patches Ze carries against third-party works (under
-third_party/gokrazy/patches/, gokrazy/kernel/patches/, third_party/, and
+third_party/gokrazy/patches/, deploy/kernel/runtime/patches/, third_party/, and
 internal/le/vendorpatch/patches/) are licensed under each upstream work's own
 license rather than Ze's AGPL-3.0-only.
 

@@ -978,7 +978,7 @@ own value is never overwritten: only a table reading exactly 0 is repaired.
 
 <!-- source: internal/plugins/fib/kernel/labelspace_linux.go -- ensureLabelSpace, repairLabelSpace -->
 
-The appliance kernel builds MPLS routing in (`gokrazy/kernel/runtime.config`,
+The appliance kernel builds MPLS routing in (`deploy/kernel/runtime/runtime.config`,
 enforced through `runtime.require`), so an appliance whose configuration puts
 MPLS in use passes the gate. `./le test qemu mpls-boot`
 (`test/appliance/appliance-mpls-qemu.ci`) proves it on a booted image: the seed

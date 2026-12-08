@@ -4,7 +4,7 @@
 <!-- source: internal/appliance/kernelreq.go -- enforceKernelRequirements -->
 <!-- source: internal/appliance/kernelbuilder/worker.go -- RunWorker -->
 
-A profile is valid when both files exist in `tools/installer-kernel/`:
+A profile is valid when both files exist in `deploy/kernel/installer/`:
 
 - `<name>.config` contains Kconfig fragments merged after `kernel.config`.
 - `<name>.require` lists required symbols, one `CONFIG_*` per line. `CONFIG_FOO` and `CONFIG_FOO=y` are equivalent.
@@ -32,14 +32,14 @@ The base profile's `.config` and `.require` are resolved before the child profil
 ## Shared fragments (`# ze-include:`)
 
 A profile's (or base's) `.config` may pull in a shared fragment from
-`tools/kernel-builder/common/` with an include header:
+`deploy/kernel/builder/common/` with an include header:
 
 ```text
 # ze-include: efi-console
 CONFIG_MY_LOCAL_SYMBOL=y
 ```
 
-`# ze-include: efi-console` adds `tools/kernel-builder/common/efi-console.config`
+`# ze-include: efi-console` adds `deploy/kernel/builder/common/efi-console.config`
 (and its paired `.require`) to the resolved fragment list, once, after the base
 and profile fragments. This single-sources a Kconfig subset that more than one
 profile needs: the `efi-console` fragment carries the verified-identical Fintek

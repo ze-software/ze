@@ -1,6 +1,6 @@
 # Door: appliance
 
-<!-- door-base: internal/appliance internal/component/gokrazy internal/install cmd/ze-installer cmd/ze-serial-shell internal/component/config/system deploy/appliance gokrazy -->
+<!-- door-base: internal/appliance internal/component/gokrazy internal/install cmd/ze-installer cmd/ze-serial-shell internal/component/config/system deploy/appliance deploy/kernel -->
 
 Read `ai/doors/system.md` first. This page names what is particular to the
 gokrazy appliance:

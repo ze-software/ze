@@ -1,7 +1,7 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- Ze kernel identity from release suffix
 //
 // Every runtime kernel Ze builds declares CONFIG_LOCALVERSION="-ze" in
-// gokrazy/kernel/runtime.config so its release string ends in "-ze". Both ze
+// deploy/kernel/runtime/runtime.config so its release string ends in "-ze". Both ze
 // and le import this leaf package to classify a running or staged kernel
 // release without duplicating the suffix or crossing the ze/le boundary.
 
@@ -12,7 +12,7 @@ package kernelrelease
 import "strings"
 
 // Suffix is the release suffix carried by every runtime kernel Ze builds. Its
-// source is CONFIG_LOCALVERSION in gokrazy/kernel/runtime.config, pinned by
+// source is CONFIG_LOCALVERSION in deploy/kernel/runtime/runtime.config, pinned by
 // TestZeKernelReleaseSuffixIsTheRuntimeConfigs.
 const Suffix = "-ze"
 

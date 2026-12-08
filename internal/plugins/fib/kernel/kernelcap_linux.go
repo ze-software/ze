@@ -42,7 +42,7 @@ func init() {
 }
 
 // transitMTUCapability is the path MTU an RSVP-TE transit route carries. Only
-// a kernel with gokrazy/kernel/patches/0002-mpls-ip-mtu.patch accepts it, so on
+// a kernel with deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch accepts it, so on
 // a stock kernel addMPLSSwap installs the route without it and this capability
 // reports the loss as a warning (owner decision, 2026-10-08). The backend asks
 // the same question in its own namespace before its first such install
@@ -82,7 +82,7 @@ var srv6EncapCapability = kernelcap.Capability{
 
 // srv6ForwardTTLCapability is RFC 8986 Section 5.1 S05 inner TTL/Hop Limit
 // decrement on forwarded seg6 L3 encapsulation routes. Only a kernel carrying
-// gokrazy/kernel/patches/0014-seg6-forward-ttl.patch
+// deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch
 // (CONFIG_IPV6_SEG6_FORWARD_TTL) performs the decrement; a stock kernel still
 // encapsulates traffic with the inner TTL unchanged, so absence warns without
 // refusing a start.
@@ -102,7 +102,7 @@ var srv6ForwardTTLCapability = kernelcap.Capability{
 
 // srv6ForwardFragCapability is pre-encapsulation IPv4 fragmentation of
 // forwarded DF-clear IPv4 packets exceeding the effective seg6 MTU. Only a
-// kernel carrying gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch
+// kernel carrying deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch
 // (CONFIG_IPV6_SEG6_FORWARD_FRAG) performs this fragmentation; a stock kernel
 // still encapsulates packets that fit within the effective MTU, so absence
 // warns without refusing a start.

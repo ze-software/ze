@@ -70,7 +70,7 @@ func TestTheArm64MachineCarriesItsFirmwareAndMachineType(t *testing.T) {
 }
 
 // VALIDATES: an arm64 VM is given a virtio-net NIC, the one
-// gokrazy/kernel/runtime.require makes built in, and not the e1000.
+// deploy/kernel/runtime/runtime.require makes built in, and not the e1000.
 // PREVENTS: an arm64 appliance that boots, starts ze and never answers SSH:
 // the arm64 runtime kernel builds the e1000 driver as a module, and gokrazy
 // loads no modules, so the forwarded port connects to a guest with no NIC.

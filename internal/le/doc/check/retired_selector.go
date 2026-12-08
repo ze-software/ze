@@ -48,7 +48,7 @@ var retiredSelectorNotZePrefixes = [...]string{
 	"third_party/",
 	"reference/",
 	"website/assets/vendor/xterm/",
-	"gokrazy/kernel/patches/",
+	"deploy/kernel/runtime/patches/",
 	"internal/le/vendorpatch/patches/",
 }
 
@@ -881,19 +881,19 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		why:   selectorHWTCOffloadWhy,
 	},
 	{
-		file:  "gokrazy/kernel/kernel.config",
+		file:  "deploy/kernel/runtime/kernel.config",
 		old:   selectorValNetlink,
 		lines: []string{"# Netlink and xfrm userspace integration."},
 		why:   selectorKernelConfigWhy,
 	},
 	{
-		file:  "gokrazy/kernel/kernel.require",
+		file:  "deploy/kernel/runtime/kernel.require",
 		old:   selectorValNetlink,
 		lines: []string{"#   CONFIG_NFT_COMPAT   xtables compatibility. ze speaks netlink directly and"},
 		why:   selectorKernelConfigWhy,
 	},
 	{
-		file: "gokrazy/kernel/runtime.config",
+		file: "deploy/kernel/runtime/runtime.config",
 		old:  selectorValNetlink,
 		lines: []string{
 			"# L2TP_NETLINK was removed in kernel 7.0 (netlink is always built with L2TP).",

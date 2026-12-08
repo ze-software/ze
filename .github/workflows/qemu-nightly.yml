@@ -40,7 +40,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ze
-          key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'gokrazy/kernel/**', 'tools/kernel-builder/**') }}
+          key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'deploy/kernel/runtime/**', 'deploy/kernel/builder/**') }}
       - name: Materialize the native runtime kernel
         run: |
           ./le build host-driver run
@@ -50,7 +50,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ze
-          key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'gokrazy/kernel/**', 'tools/kernel-builder/**') }}
+          key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'deploy/kernel/runtime/**', 'deploy/kernel/builder/**') }}
       # ze compiles only against Ze's patched crypto/tls, so every later go
       # command in this job runs under the patched GOROOT the generator answers
       # (docs/contributing/patching-the-standard-library.md).
@@ -156,7 +156,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ze
-          key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'gokrazy/kernel/**', 'tools/kernel-builder/**') }}
+          key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'deploy/kernel/runtime/**', 'deploy/kernel/builder/**') }}
       - name: Materialize the native runtime kernel
         run: |
           ./le build host-driver run
@@ -166,7 +166,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ze
-          key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'gokrazy/kernel/**', 'tools/kernel-builder/**') }}
+          key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'deploy/kernel/runtime/**', 'deploy/kernel/builder/**') }}
       - name: LDP against FRR
         env:
           ZE_QEMU_MEMORY: "8192"
@@ -231,7 +231,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ze
-          key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'gokrazy/kernel/**', 'tools/kernel-builder/**') }}
+          key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'deploy/kernel/runtime/**', 'deploy/kernel/builder/**') }}
       - name: Materialize the native runtime kernel
         run: |
           ./le build host-driver run
@@ -241,7 +241,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ze
-          key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'gokrazy/kernel/**', 'tools/kernel-builder/**') }}
+          key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'deploy/kernel/runtime/**', 'deploy/kernel/builder/**') }}
       # ze compiles only against Ze's patched crypto/tls, so every later go
       # command in this job runs under the patched GOROOT the generator answers
       # (docs/contributing/patching-the-standard-library.md).

@@ -335,5 +335,5 @@ The runtime profile carries what a Lima guest needs beyond the Docker set:
 `VSOCKETS` and `VIRTIO_VSOCKETS` (guest agent), `INET_UDP_DIAG` (port
 listing), `VIRTIO_FS` (Colima mounts), `VHOST_NET` (VPP, which needs
 `MACVTAP=y` so that `TAP` does not cap it at `m`), `BINFMT_MISC` (Rosetta) and
-`VIRTIO_CONSOLE` (the vz console). Each is in `gokrazy/kernel/runtime.config`
+`VIRTIO_CONSOLE` (the vz console). Each is in `deploy/kernel/runtime/runtime.config`
 with its reason, and in `runtime.require`.

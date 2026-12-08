@@ -97,8 +97,8 @@ func (p Provenance) LinuxNotice() string {
 		Str("Version: ").Str(p.Version).Str("\n").
 		Str("Source: ").Str(p.SourceURL).Str("\n").
 		Str("SHA-256: ").Str(p.SourceSHA256).Str("\n\n").
-		Str("The kernel configuration (gokrazy/kernel/), the patches applied to the\n").
-		Str("source (gokrazy/kernel/patches/) and the build scripts\n").
-		Str("(tools/kernel-builder/) are published at https://github.com/ze-software/ze.\n").
+		Str("The kernel configuration (deploy/kernel/runtime/), the patches applied to the\n").
+		Str("source (deploy/kernel/runtime/patches/) and the build scripts\n").
+		Str("(deploy/kernel/builder/) are published at https://github.com/ze-software/ze.\n").
 		String()
 }

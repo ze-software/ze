@@ -108,14 +108,14 @@ func TestExplainNamesTheFixForEachMissingFeature(t *testing.T) {
 
 // TestZesKernelBuildsEveryFeatureIn compares the table with its source.
 // VALIDATES: every feature the table names is =y in a fragment of Ze's kernel
-// (gokrazy/kernel/kernel.config, the base every profile carries, or
+// (deploy/kernel/runtime/kernel.config, the base every profile carries, or
 // runtime.config).
 // PREVENTS: a feature added here that Ze's own kernel does not build, which
 // would send a developer to boot a kernel that still lacks it.
 func TestZesKernelBuildsEveryFeatureIn(t *testing.T) {
 	built := map[string]string{}
 	for _, name := range []string{"kernel.config", "runtime.config"} {
-		file, err := os.Open(filepath.Join("..", "..", "..", "gokrazy", "kernel", name))
+		file, err := os.Open(filepath.Join("..", "..", "..", "deploy", "kernel", "runtime", name))
 		if err != nil {
 			t.Fatalf("open fragment: %v", err)
 		}

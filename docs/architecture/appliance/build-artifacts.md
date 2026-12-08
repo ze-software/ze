@@ -291,7 +291,7 @@ that changes no kernel must keep the cache. The key covers:
 | The target, arch and profile | They select the config, and the target decides whether the kernel carries modules (`targetModules`, `recipe.go`) |
 | The backend, `docker` or `qemu` | The Docker image compiles with Debian bookworm's gcc, the QEMU guest with Alpine 3.21's, so the two build different bytes from one tree. The `--builder` value names it; with none, the backend a build here would choose (`kernelbuilder.PreferredBackend`: Docker when installed, else QEMU) |
 | The profile's config fragments, `.require` manifests, and the target's patch series | They are the config and the source the kernel is built from |
-| Every file under `tools/kernel-builder` | The container definition (toolchain and packages), the worker's `main`, and the shared fragments |
+| Every file under `deploy/kernel/builder` | The container definition (toolchain and packages), the worker's `main`, and the shared fragments |
 | The `kernelbuilder` files named in `kernelbuilder.BuildSources` | `worker.go` is the build, and holds the `hardware-kms` firmware pins (`hardwareKMSFirmware`: each blob's linux-firmware commit and SHA-256, checked before the blob is compiled in), so a re-pin moves the key (`kernel-profiles.md`). `recipe.go` holds what the host hands it: the `Request` type, the `docker build` and worker-container `docker create` argv, the worker's `go build` argv and environment, the QEMU guest's Alpine release, packages and command line, the request defaults and normalisation, and the provenance record |
 | Every Ze package those Go files import, followed transitively | The worker and the recipe run that code |
 
@@ -342,7 +342,7 @@ toolchain floats under one key:
 
 | Input not in the key | What drifts |
 |----------------------|-------------|
-| `FROM golang:1.27-bookworm` and `FROM debian:bookworm-slim` in `tools/kernel-builder/Dockerfile` | Tags, not digests: a rebuilt image brings a new Go or Debian point release |
+| `FROM golang:1.27-bookworm` and `FROM debian:bookworm-slim` in `deploy/kernel/builder/Dockerfile` | Tags, not digests: a rebuilt image brings a new Go or Debian point release |
 | The packages `apt-get install` takes in the image, and `apk add` in the QEMU guest | No versions pinned: gcc, binutils and the rest move with the distribution |
 | The Alpine ISO | Its SHA-256 is fetched beside it (`fetchPublishedChecksum`), not pinned in the tree |
 

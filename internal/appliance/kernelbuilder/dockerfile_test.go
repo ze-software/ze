@@ -28,7 +28,7 @@ func TestBuilderImageCopiesEveryFirstPartyImport(t *testing.T) {
 	copied := builderStageCopies(t, root)
 
 	// Seed with the two entry points the Dockerfile builds from.
-	pending := []string{"tools/kernel-builder", "internal/appliance/kernelbuilder"}
+	pending := []string{"deploy/kernel/builder", "internal/appliance/kernelbuilder"}
 	seen := map[string]bool{}
 	for len(pending) > 0 {
 		dir := pending[0]
@@ -70,7 +70,7 @@ func repoRoot(t *testing.T) string {
 // the RUNTIME stage is not available to the compile.
 func builderStageCopies(t *testing.T, root string) []string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(root, "tools", "kernel-builder", "Dockerfile"))
+	data, err := os.ReadFile(filepath.Join(root, "deploy", "kernel", "builder", "Dockerfile"))
 	if err != nil {
 		t.Fatalf("read Dockerfile: %v", err)
 	}
@@ -98,7 +98,7 @@ func builderStageCopies(t *testing.T, root string) []string {
 
 // uncopiedGoFiles returns the non-test Go files in dir that the image does not
 // receive. The granularity is the FILE, not the directory, because the Dockerfile
-// copies tools/kernel-builder/main.go on its own rather than its directory. A
+// copies deploy/kernel/builder/main.go on its own rather than its directory. A
 // directory-level check would call that package uncopied and be wrong, and a
 // second file added beside main.go would break the image build unnoticed.
 func uncopiedGoFiles(t *testing.T, root string, copies []string, dir string) []string {

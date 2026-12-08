@@ -190,12 +190,12 @@ var runtimeVPNSymbols = []string{
 }
 
 // VALIDATES: AC-2 of spec-appliance-kernel-vpn-modules. Every VPN symbol is in
-// the compiled runtime floor and in gokrazy/kernel/runtime.require, so neither
+// the compiled runtime floor and in deploy/kernel/runtime/runtime.require, so neither
 // an edited manifest nor an edited floor can drop one alone.
 // PREVENTS: an appliance whose IKE negotiates a Child SA, or whose config makes
 // a WireGuard link, that the kernel cannot carry.
 func TestRuntimeFloorCarriesVPNSymbols(t *testing.T) {
-	required, err := readKernelRequireManifest(filepath.Join("..", "..", "gokrazy", "kernel", "runtime.require"))
+	required, err := readKernelRequireManifest(filepath.Join("..", "..", "deploy", "kernel", "runtime", "runtime.require"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestRuntimeFloorCarriesVPNSymbols(t *testing.T) {
 			t.Errorf("%s is not in runtimeKernelRequirements", symbol)
 		}
 		if !slices.Contains(required, symbol) {
-			t.Errorf("%s is not in gokrazy/kernel/runtime.require", symbol)
+			t.Errorf("%s is not in deploy/kernel/runtime/runtime.require", symbol)
 		}
 	}
 }
@@ -365,7 +365,7 @@ func TestRuntimeFloorRequiresBuiltInPWMFan(t *testing.T) {
 // PREVENTS: A new floor requirement without a matching request in any fragment.
 func TestRuntimeProfileRequestsFloorSymbols(t *testing.T) {
 	t.Chdir(filepath.Join("..", ".."))
-	profile, err := resolveKernelProfile(".", filepath.Join("gokrazy", "kernel"), "runtime")
+	profile, err := resolveKernelProfile(".", filepath.Join("deploy", "kernel", "runtime"), "runtime")
 	if err != nil {
 		t.Fatal(err)
 	}

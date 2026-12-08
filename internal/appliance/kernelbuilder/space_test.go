@@ -245,7 +245,7 @@ func TestRunDockerReturnsSpaceAfterTheBuild(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, "configs/kernel.config", "CONFIG_A=y\n")
 	writeFixture(t, root, "configs/kernel.require", "CONFIG_A\n")
-	writeFixture(t, root, "tools/kernel-builder/Dockerfile", "FROM scratch\n")
+	writeFixture(t, root, "deploy/kernel/builder/Dockerfile", "FROM scratch\n")
 
 	oldExists, oldFree, oldAvailable, oldRun := pathExists, freeSpace, commandAvailable, runCommand
 	t.Cleanup(func() {
@@ -262,7 +262,7 @@ func TestRunDockerReturnsSpaceAfterTheBuild(t *testing.T) {
 		return nil
 	}
 
-	req := Request{Root: root, Version: "7.1.1", Arch: "amd64", Profile: "qemu", Builder: "docker", Target: "installer", SourceDir: "configs", OutputDir: "out", BuilderDir: "tools/kernel-builder", CommonDir: "common", Modules: "no", Fragments: []string{"configs/kernel.config"}, Image: "fixture", Stdout: os.Stdout, Stderr: os.Stderr}
+	req := Request{Root: root, Version: "7.1.1", Arch: "amd64", Profile: "qemu", Builder: "docker", Target: "installer", SourceDir: "configs", OutputDir: "out", BuilderDir: "deploy/kernel/builder", CommonDir: "common", Modules: "no", Fragments: []string{"configs/kernel.config"}, Image: "fixture", Stdout: os.Stdout, Stderr: os.Stderr}
 	if err := validateRequest(&req); err != nil {
 		t.Fatal(err)
 	}

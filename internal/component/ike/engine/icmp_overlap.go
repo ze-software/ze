@@ -34,7 +34,7 @@ import (
 // LL-XFRM-ICMP-TRANSIT).
 //
 // The inbound flag overrides nothing on Ze's kernel. K1
-// (gokrazy/kernel/patches/0003-xfrm-state-scope.patch) runs the reverse check of
+// (deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch) runs the reverse check of
 // icmp_rcv and icmpv6_rcv for ICMP error types alone and stops it at an inbound BLOCK
 // policy the message matches as received, unless that policy carries XFRM_POLICY_ICMP,
 // which only the catch-all's inbound discard does (dataplane

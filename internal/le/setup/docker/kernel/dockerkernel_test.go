@@ -175,7 +175,7 @@ func TestDockerKernelReleaseNeedsTheZeSuffix(t *testing.T) {
 			t.Errorf("%s: release %q accepted", name, entry.release)
 			continue
 		}
-		for _, want := range []string{"CONFIG_LOCALVERSION", "gokrazy/kernel/runtime.config", "\n  ./le build host-driver\n  ./bin/ze-host appliance kernel --target runtime"} {
+		for _, want := range []string{"CONFIG_LOCALVERSION", "deploy/kernel/runtime/runtime.config", "\n  ./le build host-driver\n  ./bin/ze-host appliance kernel --target runtime"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: refusal does not name %q: %v", name, want, err)
 			}
@@ -188,7 +188,7 @@ func TestDockerKernelReleaseNeedsTheZeSuffix(t *testing.T) {
 // PREVENTS: the install refusing every kernel Ze builds, or a build that
 // ships a bare upstream release name.
 func TestRuntimeKernelConfigDeclaresALocalVersion(t *testing.T) {
-	config, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "gokrazy", "kernel", "runtime.config"))
+	config, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "deploy", "kernel", "runtime", "runtime.config"))
 	if err != nil {
 		t.Fatalf("read runtime.config: %v", err)
 	}

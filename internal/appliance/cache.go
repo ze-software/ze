@@ -114,7 +114,7 @@ func kernelTreeCachePath(version, variant string) string {
 }
 
 // kernelBuilderSources lists the files that decide a built kernel's bytes, and
-// only those: every file under tools/kernel-builder (the container definition,
+// only those: every file under deploy/kernel/builder (the container definition,
 // the worker's main and the shared config fragments), the kernelbuilder files
 // named by kernelbuilder.BuildSources (the worker and what the host hands it),
 // and every non-test Go file of each Ze package those Go files import, followed

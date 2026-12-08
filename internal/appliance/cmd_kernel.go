@@ -49,11 +49,11 @@ func KernelVersion() string { return defaultKernelVersion }
 const (
 	kernelURLKey             = "ze.appliance.kernel.url"
 	kernelBuilderDir         = kernelbuilder.DefaultBuilderDir
-	kernelInstallerConfigDir = "tools/installer-kernel"
+	kernelInstallerConfigDir = "deploy/kernel/installer"
 	kernelInstallerOutputDir = "build/kernel"
-	runtimeKernelConfigDir   = "gokrazy/kernel"
+	runtimeKernelConfigDir   = "deploy/kernel/runtime"
 	runtimeKernelOutputDir   = "tmp/kernel/build"
-	runtimeKernelPatchesDir  = "gokrazy/kernel/patches"
+	runtimeKernelPatchesDir  = "deploy/kernel/runtime/patches"
 	runtimeKernelArtifact    = "vmlinuz"
 	builderDocker            = "docker"
 	builderQEMU              = "qemu"
@@ -610,12 +610,12 @@ func validateRuntimeKernelRelease(modulesDir string) error {
 		releases++
 		name := entry.Name()
 		if !kernelrelease.IsZe(name) {
-			return fmt.Errorf("runtime kernel release %q in %s does not end with %q; set CONFIG_LOCALVERSION=%q in gokrazy/kernel/runtime.config and rebuild",
+			return fmt.Errorf("runtime kernel release %q in %s does not end with %q; set CONFIG_LOCALVERSION=%q in deploy/kernel/runtime/runtime.config and rebuild",
 				name, modulesDir, kernelrelease.Suffix, kernelrelease.Suffix)
 		}
 	}
 	if releases == 0 {
-		return fmt.Errorf("runtime kernel modules directory %s holds no release directory ending with %q; set CONFIG_LOCALVERSION=%q in gokrazy/kernel/runtime.config and rebuild",
+		return fmt.Errorf("runtime kernel modules directory %s holds no release directory ending with %q; set CONFIG_LOCALVERSION=%q in deploy/kernel/runtime/runtime.config and rebuild",
 			modulesDir, kernelrelease.Suffix, kernelrelease.Suffix)
 	}
 	return nil

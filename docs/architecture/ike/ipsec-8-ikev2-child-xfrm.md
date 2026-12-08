@@ -195,7 +195,7 @@ lengths, invalid families, noncanonical prefixes and masks, nonzero padding
 or user selectors, and constrained fields for unsupported protocols. Specific
 fields are accepted only for TCP, UDP, UDP-Lite, SCTP, ICMP and ICMPv6.
 Transport mode retains one selector identical to its legacy selector.
-<!-- source: gokrazy/kernel/patches/0003-xfrm-state-scope.patch -- xfrm_state_scope_from_user -->
+<!-- source: deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch -- xfrm_state_scope_from_user -->
 
 Each state gets an immutable, refcounted scope object, including an empty
 identity for a legacy state. Rekeys get distinct objects. An unchanged-scope
@@ -208,7 +208,7 @@ the error's own headers still have to match that state's set. The shared quote
 decoder checks IPv4 IHL, IPv6 extensions and available bytes; an absent port
 cannot match an exact zero port. Packet offload of a scoped state is refused;
 crypto-only offload retains software checks.
-<!-- source: gokrazy/kernel/patches/0003-xfrm-state-scope.patch -- xfrm_state_scope_match, xfrm_state_clone_and_setup, xfrm_state_update, xfrm_icmp_flow_decode, xfrm_dev_state_add -->
+<!-- source: deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch -- xfrm_state_scope_match, xfrm_state_clone_and_setup, xfrm_state_update, xfrm_icmp_flow_decode, xfrm_dev_state_add -->
 
 The reverse-quote fallback runs only for an ICMP error. `icmp_rcv` re-checks a
 message the inbound check refused only when its type is an error
@@ -226,7 +226,7 @@ catch-all under `unmatched discard`. The readback reports the flag as
 `ICMPErrorYield` on a discard, as `ICMPErrorReturn` on a protect policy and as
 `ICMPErrorPayload` on a template-free forward allow (a transit gate, "Transit
 traffic" below).
-<!-- source: gokrazy/kernel/patches/0003-xfrm-state-scope.patch -- icmp_rcv, icmpv6_rcv, __xfrm_policy_check -->
+<!-- source: deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch -- icmp_rcv, icmpv6_rcv, __xfrm_policy_check -->
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- policyInfoFromKernel -->
 <!-- source: internal/component/ike/dataplane/policy_role.go -- catchAllYieldsToICMPErrorCheck -->
 
@@ -250,8 +250,8 @@ state GC and final policy RCU destruction release it. The count has no disable
 control and is independent of the FWD-default lease. A complete receipt
 establishes the live kernel's advertised capabilities, not full packet proof.
 The general scope boundary still requires the remaining validation below.
-<!-- source: gokrazy/kernel/patches/0003-xfrm-state-scope.patch -- xfrm_get_default, xfrm_state_scope_hold_guard, xfrm_policy_hold_fragment_guard, xfrm_state_gc_destroy, xfrm_policy_destroy_rcu -->
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- XFRM_ZE_CAP_FRAGMENT_GUARD, xfrm_fragment_guard_ready, xfrm_fragment_init -->
+<!-- source: deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch -- xfrm_get_default, xfrm_state_scope_hold_guard, xfrm_policy_hold_fragment_guard, xfrm_state_gc_destroy, xfrm_policy_destroy_rcu -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- XFRM_ZE_CAP_FRAGMENT_GUARD, xfrm_fragment_guard_ready, xfrm_fragment_init -->
 
 Ze's dataplane owns both attributes and their wire form. The vendored
 netlink library knows neither: a state request carries the scope as an opaque
@@ -331,11 +331,11 @@ booted with K1 and K3 in Ze's native own-system guest. Bounded ANY-port
 same-SA and mixed-SA packet checks have passed; the private K2 fault-kernel
 run, remaining queue-lifetime checks and complete mixed-context proof remain
 owed. These observations do not establish full queue-isolation support.
-<!-- source: gokrazy/kernel/patches/0004-ip-fragment-xfrm-context.patch -- inet_frag_xfrm_context_init, inet_frag_xfrm_context_get, inet_frag_xfrm_context_put, inet_frag_alloc, inet_frag_destroy_rcu, ip4_frag_init, ip4_frag_free, ip6frag_init, ip6frag_free -->
+<!-- source: deploy/kernel/runtime/patches/0004-ip-fragment-xfrm-context.patch -- inet_frag_xfrm_context_init, inet_frag_xfrm_context_get, inet_frag_xfrm_context_put, inet_frag_alloc, inet_frag_destroy_rcu, ip4_frag_init, ip4_frag_free, ip6frag_init, ip6frag_free -->
 <!-- test: internal/component/ike/engine/rfc4301_any_scope_fragment_context_integration_linux_test.go TestRFC4301AnyScopeFragmentsKeepSAIdentity -->
 
 **Fragment gathering.** K3 is enrolled
-as `gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch`. It rejects plaintext
+as `deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch`. It rejects plaintext
 fragments at the current authenticated transport-state boundary before
 reassembly, and checks outbound fragments before transformation. IPv6 atomic
 fragments and outer ciphertext fragmentation remain permitted. Native guest
@@ -343,7 +343,7 @@ checks have passed the complete `0xf` receipt, authenticated transport-fragment
 rejection, whole/atomic/ciphertext and nested-tunnel controls, and bounded
 IPv4 clear/forward and IPv6 raw-output port-policy cases. These checks do not
 complete the full route's validation or its RFC discrimination records.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- xfrm_input, xfrm6_fragment_allowed, xfrm_output_fragment_allowed -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- xfrm_input, xfrm6_fragment_allowed, xfrm_output_fragment_allowed -->
 <!-- test: internal/component/ike/dataplane/rfc4301_complete_scope_integration_linux_test.go TestRFC4301KernelAdvertisesCompleteStateScope -->
 <!-- test: internal/component/ike/engine/rfc4301_transport_fragment_boundary_integration_linux_test.go TestRFC4301TransportRejectsAuthenticatedIPv6PlaintextFragments -->
 <!-- test: internal/component/ike/engine/rfc4301_transport_fragment_boundary_integration_linux_test.go TestRFC4301NestedTransportKeepsTunnelFragments -->
@@ -367,8 +367,8 @@ some malformed fragments, so the hook checks that the fragment header was
 removed before it reports a completed packet. Valid atomic fragments continue
 without a queue. Jumbo fragments and incomplete or malformed fragments cannot
 continue as a whole packet through this path.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- xfrm_fragment_net_init, xfrm_fragment_net_exit, xfrm4_fragment_gather, xfrm6_fragment_gather -->
-<!-- source: gokrazy/kernel/patches/0004-ip-fragment-xfrm-context.patch -- frag_expire_skip_icmp -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- xfrm_fragment_net_init, xfrm_fragment_net_exit, xfrm4_fragment_gather, xfrm6_fragment_gather -->
+<!-- source: deploy/kernel/runtime/patches/0004-ip-fragment-xfrm-context.patch -- frag_expire_skip_icmp -->
 
 After successful IPv6 PRE_ROUTING gathering, the receive hook reconstructs
 the extension-header cursor from the retained offset-zero fragment's control
@@ -387,7 +387,7 @@ separate fragment-contract and mapped-ICMP-return gaps remain open. The original
 seven-test population also passed five times in one process, with no skips and
 zero guest exits. The earlier batch-only receive loss remains unlocalized;
 these passes establish no cause or fix for that observation.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- xfrm6_fragment_prerouting -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- xfrm6_fragment_prerouting -->
 
 Before a protected noninitial fragment enters a queue, every tunnel state in
 its secpath must permit it. Historical transport entries do not describe the
@@ -401,7 +401,7 @@ matching stays in the K1 matcher after reassembly. Legacy states with port
 masks also own a guard reference, even if their policies have ANY selectors.
 State construction and migration initialize the selector before getting that
 reference; final GC releases it.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- xfrm_input, xfrm6_fragment_allowed, xfrm_state_noninitial_allowed, xfrm_state_scope_hold_guard, xfrm_fragment_inbound_allowed -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- xfrm_input, xfrm6_fragment_allowed, xfrm_state_noninitial_allowed, xfrm_state_scope_hold_guard, xfrm_fragment_inbound_allowed -->
 
 The carried raw IPv4 and IPv6 paths defer their initial XFRM lookup while the
 guard is active. Before ordinary routing they capture the original flow,
@@ -412,7 +412,7 @@ and contains no socket, namespace, device or original-policy pointer. Each
 policy caches one current generation under its lock; migration refreshes that
 generation while existing captures keep the old identity. The sender releases
 its stack reference on every exit.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- raw_send_hdrinc, rawv6_send_hdrinc, xfrm_raw_route_capture, xfrm_policy_receipt_capture -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- raw_send_hdrinc, rawv6_send_hdrinc, xfrm_raw_route_capture, xfrm_policy_receipt_capture -->
 
 Both IPv4 routing stages use `__ip_route_output_key`, which selects the ordinary
 route without applying XFRM. The similarly named `ip_route_output_key` calls
@@ -443,7 +443,7 @@ image without skips. These regressions do not establish full queue isolation
 or RFC conformance.
 The earlier counter failures establish no packet-handling defect.
 The earlier 35-run population remains evidence for the earlier kernel.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- xfrm_fragment_route, xfrm_raw_route_capture -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- xfrm_fragment_route, xfrm_raw_route_capture -->
 <!-- source: internal/component/ike/engine/fragment_sa_lifetime_integration_linux_test.go -- fragmentSALifetimeReassemblyRequests -->
 <!-- test: internal/component/ike/engine/fragment_sa_lifetime_integration_linux_test.go TestFragmentSAReplacementKeepsQueuedIdentity -->
 <!-- test: internal/component/ike/engine/fragment_sa_lifetime_integration_linux_test.go TestIPv6XFRMFragmentQueueCounter -->
@@ -453,7 +453,7 @@ each network namespace's `xfrm_stat`. It counts successful IPv6 fragment
 insertions that leave an XFRM guard queue incomplete. The retained queue's
 defrag-user range selects input, output and bridge traffic, including visible
 zones. The queue directory's network namespace owns the counter increment.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- LINUX_MIB_XFRMFRAG6QUEUED, xfrm_mib_list, nf_ct_frag6_queue, IP6_DEFRAG_XFRM_IN, __IP6_DEFRAG_XFRM_BRIDGE_IN_END -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- LINUX_MIB_XFRMFRAG6QUEUED, xfrm_mib_list, nf_ct_frag6_queue, IP6_DEFRAG_XFRM_IN, __IP6_DEFRAG_XFRM_BRIDGE_IN_END -->
 
 The counter excludes duplicates, completing fragments, failed insertions and
 failed reassembly. Whole packets, atomic fragments and ordinary conntrack
@@ -463,7 +463,7 @@ queue occupancy or authentication. Locked-thread readers use
 The native regression observed one increment per unique pending admission in
 both arrival orders. Authenticated duplicates, completion and whole controls
 left the count unchanged, and the peer namespace stayed zero.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- nf_ct_frag6_queue, xfrm6_fragment_gather -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- nf_ct_frag6_queue, xfrm6_fragment_gather -->
 <!-- source: internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go -- espPolStat -->
 <!-- test: internal/component/ike/engine/fragment_sa_lifetime_integration_linux_test.go TestIPv6XFRMFragmentQueueCounter -->
 
@@ -475,7 +475,7 @@ then replaces its route through ordinary routing and XFRM lookup using the
 capture. Every IPv6 source-selection, fallback and optimistic-DAD route lookup
 uses the captured bound-interface and source-preference values. The completing
 socket supplies neither route parameters nor policy authority.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- xfrm_raw_route_save, xfrm_fragment_local_out, xfrm_fragment_route, ip6_dst_lookup_params -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- xfrm_raw_route_save, xfrm_fragment_local_out, xfrm_fragment_route, ip6_dst_lookup_params -->
 
 Socket-policy
 lookup materializes an unpublished, dead policy with another deep security
@@ -484,7 +484,7 @@ It inserts no state-cache links and owns no guard, timers or offload device;
 normal policy destruction releases it without accessing its namespace.
 A decode or route failure drops the packet. Successful lookup removes the
 extension from that skb. Ordinary whole UDP keeps its existing route producer.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- xfrm_policy_from_receipt, xfrm_lookup_raw, xfrm_fragment_route, detached_receipt -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- xfrm_policy_from_receipt, xfrm_lookup_raw, xfrm_fragment_route, detached_receipt -->
 
 Both fragment keys include canonical raw authority beside the complete SA
 vector and existing IP, user, interface and zone identity. They copy each
@@ -493,7 +493,7 @@ family, IPv6 flowlabel, captured socket values and receipt identity. Equal
 contexts with absent policies can combine across sockets; unequal authority
 or policy generations cannot. Queue construction owns a receipt reference
 even when the first fragment is later rejected.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- inet_frag_raw_authority, inet_frag_xfrm_context_get -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- inet_frag_raw_authority, inet_frag_xfrm_context_get -->
 
 Queues charge each receipt's
 actual allocation and security-copy allocation, and each successfully inserted
@@ -503,12 +503,12 @@ the charge stays until final RCU queue destruction. These charges bound
 queue-retained references. A live policy separately owns its single current
 cached receipt. Socket skb truesize and write-memory accounting stay with
 their existing owners.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- xfrm_policy_receipt_size, inet_frag_xfrm_context_get, inet_frag_queue_insert, inet_frag_xfrm_context_put -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- xfrm_policy_receipt_size, inet_frag_xfrm_context_get, inet_frag_queue_insert, inet_frag_xfrm_context_put -->
 
 COW takes receipt refs for
 all allocated slots, including inactive ones; exclusive deletion clears its
 receipt, shared deletion retains it, and inactive-slot reuse releases it.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- SKB_EXT_XFRM_RAW_ROUTE, skb_ext_add, __skb_ext_del, __skb_ext_put -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- SKB_EXT_XFRM_RAW_ROUTE, skb_ext_add, __skb_ext_del, __skb_ext_put -->
 
 The transmit transform checks noninitial-fragment permission before it changes
 the inner headers. Selector checks remain in the original state lookup, so
@@ -517,14 +517,14 @@ fragmentation, every state in the bundle must permit the resulting tails.
 Otherwise the permitted branch transforms the whole packet and lets the outer
 output path fragment it. Existing explicit local DONTFRAG and PMTU errors keep
 their earlier priority.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- xfrm_output_fragment_allowed, xfrm_output_one, __xfrm6_output -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- xfrm_output_fragment_allowed, xfrm_output_one, __xfrm6_output -->
 
 The carried patch includes the raw-authority correction and current
 authenticated transport-boundary check. Complete route and transmit-path
 validation, queue-lifetime checks and renewed RFC discrimination records
 remain owed. The constrained fragment-context fixture is unresolved; the
 bounded passing cases do not replace that proof or establish full support.
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- XFRM_FRAGMENT_GUARD, nf_ct_defrag_user, nf_ct6_defrag_user -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- XFRM_FRAGMENT_GUARD, nf_ct_defrag_user, nf_ct6_defrag_user -->
 
 **A tunnel-mode state with no selector carries `XFRM_STATE_AF_UNSPEC`.** A zero
 selector is not "any family" to the kernel. `copy_from_user_state`
@@ -742,11 +742,11 @@ doctor check reports it, judged on the addresses the host holds when it runs.
 <!-- source: internal/component/ike/engine/spd_policy.go -- spdEntryHasTransit, spdForwardGathers -->
 <!-- source: internal/component/ike/dataplane/forward_fragments.go -- ForwardFragmentGatherer, RuntimeKernelBuildFix -->
 <!-- source: internal/component/ike/dataplane/xfrm_state_scope_linux.go -- GathersForwardFragments -->
-<!-- source: gokrazy/kernel/patches/0003-xfrm-state-scope.patch -- xfrm_policy_hold_fragment_guard -->
+<!-- source: deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch -- xfrm_policy_hold_fragment_guard -->
 <!-- test: internal/component/ike/engine/rfc4301_spd_forward_bypass_test.go TestPortScopedBypassForwardPathFollowsFragmentGathering -->
 <!-- test: internal/component/ike/dataplane/forward_fragments_linux_test.go TestXFRMGathersForwardFragmentsReadsCapabilityBit3 -->
 <!-- source: internal/component/ike/engine/register.go -- OnConfigVerify -->
-<!-- source: gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch -- xfrm4_fragment_gather, xfrm6_fragment_gather -->
+<!-- source: deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch -- xfrm4_fragment_gather, xfrm6_fragment_gather -->
 
 **TSi and TSr are read as every combination of their entries.** RFC 7296 Section
 3.13: "a packet matches a given TSi/TSr if it matches at least one of the individual
@@ -1262,7 +1262,7 @@ discard` or an operator `out` or `both` discard, answers `-EPERM` first and the
 error is dropped before the mapping is tried.
 
 **Owner decision, 2026-11-20: the forwarded mapping is Ze's kernel's.** K1
-(`gokrazy/kernel/patches/0003-xfrm-state-scope.patch`) extends
+(`deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch`) extends
 `__xfrm_route_forward`: its out lookup keeps the route's reference on an error
 (`XFRM_LOOKUP_KEEP_DST_REF`), and when that lookup answers `-EPERM` the error
 tries `xfrm_out_fwd_icmp` (`xfrm_out_fwd_icmp_block`), as `icmp_route_lookup`
@@ -1292,7 +1292,7 @@ operator's or the out transit gate of an `in` or `both` ICMP bypass
 (`spdTransitPolicies`), carries an error the mapping cannot carry in clear, as
 the bypass says. The VPP backend reads no ICMP payload on either path and
 refuses both requests (`vppUnsupportedSA`, `vppICMPErrorReturnError`).
-<!-- source: gokrazy/kernel/patches/0003-xfrm-state-scope.patch -- xfrm_out_fwd_icmp_block, __xfrm_route_forward, XFRM_ZE_CAP_ICMP_FORWARD_MAP -->
+<!-- source: deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch -- xfrm_out_fwd_icmp_block, __xfrm_route_forward, XFRM_ZE_CAP_ICMP_FORWARD_MAP -->
 <!-- source: internal/component/ike/dataplane/xfrm_state_scope_linux.go -- checkXFRMStateScopeCapabilities -->
 
 The outbound flag overrides an operator SPD entry, so config verify refuses the
@@ -1831,7 +1831,7 @@ any OUT half: on an OUT allow the flag is what `icmp_route_lookup`'s reversed
 `XFRM_LOOKUP_ICMP` lookup accepts, and an error this node sends about traffic
 the policy covers would then leave sourced from the address it quotes. The
 readback reports the flag as `ICMPErrorPayload`, shown as `icmp-error-payload`.
-<!-- source: gokrazy/kernel/patches/0003-xfrm-state-scope.patch -- __xfrm_policy_check, XFRM_ZE_CAP_ICMP_FORWARD_GATE -->
+<!-- source: deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch -- __xfrm_policy_check, XFRM_ZE_CAP_ICMP_FORWARD_GATE -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- spdTransitPolicies -->
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- xfrmPolicyFromParams, policyInfoFromKernel -->
 <!-- source: internal/component/ike/dataplane/xfrm_state_scope_linux.go -- checkXFRMStateScopeCapabilities -->

@@ -112,7 +112,7 @@ func writeInstallerKernelRegistry(t *testing.T) {
 }
 
 // writeRuntimeKernelRegistry lays down a minimal runtime registry under
-// gokrazy/kernel so resolveKernel(runtime) resolves and enforces.
+// deploy/kernel/runtime so resolveKernel(runtime) resolves and enforces.
 func writeRuntimeKernelRegistry(t *testing.T) {
 	t.Helper()
 	dir := runtimeKernelConfigDir
@@ -740,7 +740,7 @@ func TestKernelBuilderSourceInvalidatesCache(t *testing.T) {
 	}
 	variant3 := mustKernelCacheVariant(t, archAMD64, defaultKernelProfile)
 	if variant3 == variant2 {
-		t.Fatal("a file added under tools/kernel-builder did not change cache variant")
+		t.Fatal("a file added under deploy/kernel/builder did not change cache variant")
 	}
 
 	// A host-side file probes and words refusals: an edit there keeps the key.
@@ -790,7 +790,7 @@ func TestKernelEnvURL(t *testing.T) {
 }
 
 func TestTargetSelectsRegistryDir(t *testing.T) {
-	// VALIDATES: --target runtime resolves gokrazy/kernel, default installer resolves tools/installer-kernel.
+	// VALIDATES: --target runtime resolves deploy/kernel/runtime, default installer resolves deploy/kernel/installer.
 	// PREVENTS: the runtime verified path silently building from the installer registry.
 	installer, err := kernelTargetFor(kernelTargetInstaller)
 	if err != nil {
@@ -832,13 +832,13 @@ func TestCacheVariantIncludesTarget(t *testing.T) {
 func TestRuntimeCacheVariantIncludesEveryPatchInput(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for path, body := range map[string]string{
-		"tools/kernel-builder/main.go":               "package main\n",
+		"deploy/kernel/builder/main.go":              "package main\n",
 		"internal/appliance/kernelbuilder/recipe.go": "package kernelbuilder\n",
 		"internal/appliance/kernelbuilder/worker.go": "package kernelbuilder\n",
-		"go.mod":                           "module github.com/ze-software/ze\n",
-		"gokrazy/kernel/runtime.config":    "CONFIG_NET=y\n",
-		"gokrazy/kernel/patches/series":    "one.patch\n",
-		"gokrazy/kernel/patches/one.patch": "first patch\n",
+		"go.mod":                                  "module github.com/ze-software/ze\n",
+		"deploy/kernel/runtime/runtime.config":    "CONFIG_NET=y\n",
+		"deploy/kernel/runtime/patches/series":    "one.patch\n",
+		"deploy/kernel/runtime/patches/one.patch": "first patch\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			t.Fatal(err)
@@ -849,11 +849,11 @@ func TestRuntimeCacheVariantIncludesEveryPatchInput(t *testing.T) {
 	}
 	profile := kernelProfileResolution{
 		Name:      runtimeKernelProfile,
-		Fragments: []string{"gokrazy/kernel/runtime.config"},
+		Fragments: []string{"deploy/kernel/runtime/runtime.config"},
 	}
 	base := mustKernelCacheVariantFor(t, kernelTargetRuntime, profile)
 
-	if err := os.WriteFile("gokrazy/kernel/patches/one.patch", []byte("edited patch\n"), 0o600); err != nil {
+	if err := os.WriteFile("deploy/kernel/runtime/patches/one.patch", []byte("edited patch\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	edited := mustKernelCacheVariantFor(t, kernelTargetRuntime, profile)
@@ -861,14 +861,14 @@ func TestRuntimeCacheVariantIncludesEveryPatchInput(t *testing.T) {
 		t.Fatal("editing a runtime patch did not invalidate the kernel cache variant")
 	}
 
-	if err := os.WriteFile("gokrazy/kernel/patches/two.patch", []byte("second patch\n"), 0o600); err != nil {
+	if err := os.WriteFile("deploy/kernel/runtime/patches/two.patch", []byte("second patch\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	added := mustKernelCacheVariantFor(t, kernelTargetRuntime, profile)
 	if added == edited {
 		t.Fatal("adding a runtime patch did not invalidate the kernel cache variant")
 	}
-	if err := os.Remove("gokrazy/kernel/patches/two.patch"); err != nil {
+	if err := os.Remove("deploy/kernel/runtime/patches/two.patch"); err != nil {
 		t.Fatal(err)
 	}
 	removed := mustKernelCacheVariantFor(t, kernelTargetRuntime, profile)
@@ -1026,7 +1026,7 @@ func TestRuntimeTargetIgnoresApplianceProfile(t *testing.T) {
 	// VALIDATES: ze appliance kernel --target runtime <name> must NOT inherit the
 	// appliance's installer KernelProfile (which defaults to "qemu"); the runtime
 	// kernel is a single global "runtime" profile. Without the target gate this
-	// resolves gokrazy/kernel/qemu.config (absent) and fails confusingly.
+	// resolves deploy/kernel/runtime/qemu.config (absent) and fails confusingly.
 	t.Chdir(t.TempDir())
 	writeRuntimeKernelRegistry(t)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -1188,7 +1188,7 @@ func TestValidateRuntimeKernelTreeRequiresZeSuffix(t *testing.T) {
 			if err == nil {
 				t.Fatalf("validateRuntimeKernelTree accepted %v, want refusal", tc.releases)
 			}
-			for _, want := range []string{tc.want, kernelrelease.Suffix, "gokrazy/kernel/runtime.config"} {
+			for _, want := range []string{tc.want, kernelrelease.Suffix, "deploy/kernel/runtime/runtime.config"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("refusal %q does not name %q", err.Error(), want)
 				}

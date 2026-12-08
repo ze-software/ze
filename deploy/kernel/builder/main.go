@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 func main() {
@@ -36,7 +37,8 @@ func main() {
 		PatchesDir: *patchesDir, FirmwareDir: *firmwareDir, Fragments: fragments,
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "FATAL: %v\n", err)
+		var tb textbuf.Buffer
+		fmt.Fprintln(os.Stderr, tb.Str("FATAL: ").Str(err.Error()).String())
 		os.Exit(2)
 	}
 }
