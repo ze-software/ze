@@ -16,6 +16,9 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// zeCommandPrefix prefixes every command line printed on a CLI help page.
+const zeCommandPrefix = "ze "
+
 // commandHelpPage builds the help page for the command at path. A nil node is
 // a path the tree does not hold, and it still produces a page.
 //
@@ -30,11 +33,13 @@ func commandHelpPage(path []string, node *command.Node) helpfmt.Page {
 	var tb textbuf.Buffer
 	rawPath := tb.Join(path, " ").String()
 	tb.Reset()
-	cmdPath := tb.Str("ze ").Str(rawPath).String()
+	cmdPath := tb.Str(zeCommandPrefix).Str(rawPath).String()
 
+	declared := command.DeclaredForCommand(rawPath)
 	page := helpfmt.Page{
 		Command:  cmdPath,
-		Failures: failureEntries(command.DeclaredForCommand(rawPath).Failures),
+		Failures: failureEntries(declared.Failures),
+		Examples: exampleLines(declared.Examples),
 	}
 	if node == nil {
 		page.Usage = []string{navigationUsage(cmdPath)}
@@ -52,7 +57,7 @@ func commandHelpPage(path []string, node *command.Node) helpfmt.Page {
 
 	if tokens := command.Usage(path, node); len(tokens) > 0 {
 		tb.Reset()
-		page.Usage = append(page.Usage, tb.Str("ze ").Str(command.UsageLine(tokens)).String())
+		page.Usage = append(page.Usage, tb.Str(zeCommandPrefix).Str(command.UsageLine(tokens)).String())
 	}
 	if len(node.Children) > 0 || len(page.Usage) == 0 {
 		page.Usage = append(page.Usage, navigationUsage(cmdPath))
@@ -88,4 +93,27 @@ func failureEntries(declared []command.CommandFailure) []helpfmt.FailureEntry {
 		}
 	}
 	return entries
+}
+
+// exampleLines formats declared canonical command examples as "ze <cmd>  <summary>"
+// lines for helpfmt.Page.Examples, returning nil when none are declared so
+// internal/core/helpfmt omits the section and never imports upward.
+func exampleLines(declared []command.CommandExample) []string {
+	if len(declared) == 0 {
+		return nil
+	}
+	width := 0
+	for _, example := range declared {
+		if n := len(zeCommandPrefix) + len(example.Command); n > width {
+			width = n
+		}
+	}
+	var tb textbuf.Buffer
+	lines := make([]string, len(declared))
+	for i, example := range declared {
+		cmdLine := tb.Reset().Str(zeCommandPrefix).Str(example.Command).String()
+		tb.Reset().PadRight(cmdLine, width+2).Str(example.Summary)
+		lines[i] = tb.String()
+	}
+	return lines
 }

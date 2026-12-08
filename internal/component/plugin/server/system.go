@@ -51,11 +51,22 @@ func init() {
 		RPCRegistration{WireMethod: "ze-plugin:system-dispatch", Handler: handleSystemDispatch},
 	)
 	// The help answer is one record about one command. Its lists
-	// (pipe-operations, column-orders, address-fields, failures) vary with
-	// the command asked about, so the shape derived from the answer would
+	// (pipe-operations, column-orders, address-fields, failures, examples) vary
+	// with the command asked about, so the shape derived from the answer would
 	// read a record holding one list as that list's rows, and `| count`
 	// would count pipe operations. The declaration states it is a document.
 	command.RegisterShape([]string{cmdSystemCommandHelp}, command.ShapeDoc)
+	command.RegisterExamples(
+		[]string{cmdSystemCommandHelp},
+		command.CommandExample{
+			Command: `system command help name "system command list"`,
+			Summary: "Show detailed help, arguments, and pipe operations for system command list.",
+		},
+		command.CommandExample{
+			Command: `system command help name "system command list" | json`,
+			Summary: "Show detailed help for system command list as JSON.",
+		},
+	)
 }
 
 // cmdSystemCommandHelp is the command path of ze-plugin:system-command-help.
@@ -544,9 +555,10 @@ type CommandHelpText struct {
 }
 
 // BuildCommandHelp answers for one command: what it is, what its answer holds,
-// everything it answers to after a pipe, and any operational failures it
-// declares. Shared by `system command help`, `show command help`, and `plugin
-// command help` so every help surface reports the same complete shape.
+// everything it answers to after a pipe, any operational failures it declares,
+// and any canonical examples it declares. Shared by `system command help`,
+// `show command help`, and `plugin command help` so every help surface reports
+// the same complete shape.
 func BuildCommandHelp(cmd CommandHelpText) *plugin.Response {
 	data := map[string]any{
 		fieldCommand:     cmd.Name,
@@ -574,6 +586,9 @@ func BuildCommandHelp(cmd CommandHelpText) *plugin.Response {
 	}
 	if failures := command.FailuresForCommand(cmd.Name); len(failures) > 0 {
 		data[fieldFailures] = failures
+	}
+	if examples := command.ExamplesForCommand(cmd.Name); len(examples) > 0 {
+		data[fieldExamples] = examples
 	}
 	return &plugin.Response{
 		Status: plugin.StatusDone,

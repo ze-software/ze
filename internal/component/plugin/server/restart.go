@@ -445,6 +445,10 @@ func (s *Server) releasePluginRegistrations(proc *process.Process) {
 	// each path to what it held before the plugin declared so a replacement
 	// starts cleanly without conflict.
 	command.UnregisterPluginFailures(proc.Name())
+	// The declared canonical command examples leave on the same four paths,
+	// restoring each path to what it held before the plugin declared so a
+	// replacement starts cleanly without conflict.
+	command.UnregisterPluginExamples(proc.Name())
 }
 
 // runUnbarrieredStartupHandshake drives the 5-stage handshake for a process that

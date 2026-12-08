@@ -1833,6 +1833,47 @@ them on Stage 1 rollback, plugin stop, or plugin restart.
 <!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, command-failures -->
 <!-- source: internal/component/command/failure.go -- ValidateCommandFailures, PluginFailuresFromDecls, RegisterPluginFailures, UnregisterPluginFailures -->
 
+**Command Example Declaration (Stage 1):**
+
+Each entry of the `commands` list carries an optional `examples` list
+(`[]CommandExampleDecl`, omitted when empty) declaring canonical example
+invocations of the command. Omitting `examples` is valid and leaves existing
+plugins unchanged. `internal/core/ipc/yang/ze-plugin-engine.yang` models the
+same `list examples` (`key "command"`, `ordered-by user`, `max-elements 16`)
+under `declare-registration` `list command`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `commands[].examples[].command` | string | Required. Canonical example command line without a leading `ze ` prefix, starting with the owning command path at a space or `\|` boundary. Non-empty after trim, 1 to 512 bytes, one line with no control character |
+| `commands[].examples[].summary` | string | Required. Single-line summary of what this example shows or does. Non-empty after trim, 1 to 512 bytes, one line with no control character |
+
+The isolated `command-examples` check in `stage1Checks` runs
+`validateExampleDecls` (`command.PluginExamplesFromDecls` ->
+`command.ValidateCommandExamples`) right after `command-failures`. The running
+daemon and offline conformance (`JudgeDeclaration` /
+`./le plugin conformance check`) enforce these rules:
+
+- at most 16 example entries per command (`command.MaxExamplesPerCommand`).
+- at most 512 bytes per field (`command.MaxExampleFieldBytes`).
+- required non-empty `command` and `summary` once whitespace is trimmed.
+- one-line control-character ban (`c < 0x20` or `c == 0x7f`) on both fields.
+- no leading `ze ` prefix on `command`, and `command` must start with the owning
+  normalized command path (exact match or followed by a space or `|`).
+- no duplicate `command` entries within one command, and no examples on an empty
+  command path.
+
+One invalid entry refuses the plugin's Stage 1 registration with clamped values
+(`echoValue`) before any registry write. `registerPluginExamples` writes
+accepted entries into `exampleRegistry` under `startupRegistrationMu` right
+after `registerPluginFailures`, and `command.UnregisterPluginExamples` withdraws
+them on Stage 1 rollback, plugin stop, or plugin restart.
+
+<!-- source: pkg/plugin/rpc/types.go -- CommandExampleDecl, CommandDecl -->
+<!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- declare-registration, list examples -->
+<!-- source: internal/component/plugin/server/startup.go -- validateExampleDecls, registerPluginExamples -->
+<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, command-examples -->
+<!-- source: internal/component/command/example.go -- ValidateCommandExamples, PluginExamplesFromDecls, RegisterPluginExamples, UnregisterPluginExamples -->
+
 **Command Timeout Declaration (Stage 1):**
 
 Each entry of the `commands` list carries an optional `timeout`: the
@@ -1849,7 +1890,7 @@ key, or zero, declares no bound, and the engine applies
 | `commands[].timeout` | int | Optional (`omitempty`). The bound in seconds, 1 to 3600 (`rpc.CommandTimeoutCeilingSeconds`). Absent or 0 means the default of 30 seconds |
 
 The isolated `command-timeouts` check in `stage1Checks` runs
-`validateTimeoutDecls` right after `command-failures`, in the daemon and in
+`validateTimeoutDecls` right after `command-examples`, in the daemon and in
 offline conformance alike. It refuses a negative bound and one above the
 ceiling, naming the command and the ceiling, and never clamps: a plugin never
 runs under a bound it did not declare. `registrationFromRPC` carries an
@@ -3509,6 +3550,17 @@ Announce/Withdraw batch entry points, a sender whose compiled bus filter sets
 keeps every target peer on the direct rail for both announce and withdraw,
 whatever the peer's owner state. For every sender keeping `rib to enable`, an
 ordinary configured owner with intake receives the offer before direct output.
+The offer is made per NLRI: toward a peer whose advertised ADD-PATH capability
+offers send for the batch's family (`originPathRail`), an NLRI that carries an
+explicit Path Identifier (`nlri.HasPathID`, so 0 counts) is not offered, and
+the reactor writes that part of the command on the direct rail as one batch
+(`writePathIDAnnounce`, `writePathIDWithdraw`). The advertised capability, not
+the negotiation, decides, so a queued announcement is routed before any OPEN
+and its withdrawal takes the same rail. An accepted redistribution always stays
+in intake (`docs/architecture/api/architecture.md`, Design decisions,
+2026-12-08).
+<!-- source: internal/component/bgp/reactor/origin_intake.go -- originPathRail, offerOriginBatch -->
+<!-- source: internal/component/bgp/reactor/origin_path_rail.go -- writePathIDAnnounce, writePathIDWithdraw -->
 When the target session is already Established, `offerOriginBatch` first waits
 for that deciding process's peer-up acknowledgement (`waitOwnerPeerUp`,
 exempting callers currently inside `BeginPeerUpDelivery`) so an offer is never

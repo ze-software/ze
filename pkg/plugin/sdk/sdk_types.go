@@ -55,6 +55,9 @@ type CommandDecl = rpc.CommandDecl
 // CommandFailureDecl declares one operational failure mode of a command.
 type CommandFailureDecl = rpc.CommandFailureDecl
 
+// CommandExampleDecl declares one canonical example invocation of a command.
+type CommandExampleDecl = rpc.CommandExampleDecl
+
 // SchemaDecl declares one YANG module the plugin provides; Registration.Schemas
 // holds one for each module.
 type SchemaDecl = rpc.SchemaDecl

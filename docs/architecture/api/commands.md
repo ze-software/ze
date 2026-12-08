@@ -4071,15 +4071,15 @@ name alone. The selected candidate's summary is on message line 2, whole
 
 ### Per-command declarations: what a command says about itself
 
-Six registries let a command say something about itself to the CLI. Each one is
+Seven registries let a command say something about itself to the CLI. Each one is
 keyed by command path. The first five resolve a command to the declaration
 registered on the longest path that is a prefix of it: `show bgp rib best`
 picks up a declaration on `show bgp rib` unless it registers one of its own,
 and a command that must NOT inherit registers an EMPTY declaration (absent and
-empty are different answers). The sixth (`RegisterFailures`) resolves by exact
-normalized command path alone (`commandRegistry[T].get`), with no prefix
-inheritance, because operational failure modes belong to one command's handler
-and never apply to subcommands by inheritance.
+empty are different answers). The sixth (`RegisterFailures`) and seventh
+(`RegisterExamples`) resolve by exact normalized command path alone
+(`commandRegistry[T].get`). Operational failure modes and canonical examples
+belong to one command and never inherit.
 
 | Registry | Declares | Read by |
 |----------|----------|---------|
@@ -4089,17 +4089,21 @@ and never apply to subcommands by inheritance.
 | `RegisterPipeFilters` | the pipe operations this command runs in its own handler, each with its argument kind (`PipeFilter.Argument`: none, optional, text, count, fields or path) and optional YANG key names (`PipeFilter.Keys`, requiring `ArgText` on non-override operations, for keyed `<key> <value>` pipes such as `\| limit <key> <val>`). A generic's name is an override, allowed only where the catalog entry says so (every data operator: `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`; never a format, `no-more`, `save` or `log`) and held to the generic's argument kind when recorded (without `Keys`) and to its answer shape when it answers: one object holding an integer `count` for `count`, the command's rows and at most N of them for `first N` and `last N`, the command's rows for every other data operator. On a monitor each event is held to it instead ("The stream route partitions in one lookup") | `partitionPipeChain`, which validates declared arguments (including exact `<key> <value>` arity, registered key membership, non-empty value and the `maxArgLength` byte cap for keyed operations) and hands them to the handler in `ValidatedArgs.PipeOperations`; `RefusePipeOperationWords`, which refuses one typed as an argument with the pipe form as its fix; `CheckOverrideAnswer` and, on the stream route, `StreamLine.Run`; the completer |
 | `RegisterAliases` | a name an operator types in the operator slot, standing for a chain (see "Pipe aliases" below) | `lookupAlias` |
 | `RegisterFailures` | optional operational failure modes (`message`, optional `why`, `fix` without a leading `fix: ` prefix), matched by exact normalized command path with no prefix inheritance | `FailuresForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `failures`) and `DeclaredForCommand` (for `ze <verb> ... --help`, `ze help command --json` and `--verbose`, `./le cli list`, `./le cli catalog`, and `./le site`) |
+| `RegisterExamples` | optional canonical example invocations (`command` without a leading `ze ` prefix, starting with the owning command path, and single-line `summary`), matched by exact normalized command path with no prefix inheritance | `ExamplesForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `examples`) and `DeclaredForCommand` / `ReadDeclarations().AllExamples()` (for `ze <verb> ... --help`, `ze help command --json` and `--verbose`, `./le cli catalog`, `./le site`, and `./le cli dispatch check`) |
 
-One implementation resolves all five: `commandRegistry[T]` in `column_order.go`.
-The sixth (`failureRegistry`, built on `declarationRegistry[[]CommandFailure]`
-in `column_order.go`) calls exact-path `get` on that same implementation so a
-child command never inherits its parent's handler failures. Runtime lookup reads
-the shared execution grammar and matches each registered path segment to one
-decoded word. Quoting one keyword preserves its identity; one quoted value
-containing spaces cannot stand for several path keywords.
+One implementation resolves all five prefix-inheriting registries:
+`commandRegistry[T]` in `column_order.go`. The sixth (`failureRegistry`, on
+`declarationRegistry[[]CommandFailure]`) and seventh (`exampleRegistry`, on
+`declarationRegistry[[]CommandExample]`) call exact-path `get` on that
+implementation. A child command never inherits its parent's failures or
+examples. Runtime lookup reads the shared execution
+grammar and matches each registered path segment to one decoded word. Quoting
+one keyword preserves its identity; one quoted value containing spaces cannot
+stand for several path keywords.
 
 <!-- source: internal/component/command/failure.go -- CommandFailure, failureRegistry, RegisterFailures, FailuresForCommand, ValidateCommandFailures, PluginFailuresFromDecls, RegisterPluginFailures, UnregisterPluginFailures -->
-<!-- source: internal/component/command/declared.go -- Declared, DeclaredForCommand, failuresIncludingPlugins -->
+<!-- source: internal/component/command/example.go -- CommandExample, exampleRegistry, RegisterExamples, ExamplesForCommand, ValidateCommandExamples, PluginExamplesFromDecls, RegisterPluginExamples, UnregisterPluginExamples -->
+<!-- source: internal/component/command/declared.go -- Declared, DeclaredForCommand, Declarations.AllExamples, failuresIncludingPlugins, examplesIncludingPlugins -->
 <!-- source: internal/component/plugin/server/system.go -- BuildCommandHelp -->
 
 A command whose model declares a value inside its path is typed with that
@@ -4217,8 +4221,9 @@ command's operators from its shape.
 A command whose answer is one record carrying a list needs the declaration,
 because the answer alone reads as that list's rows. `system command help` and
 `show command help` declare `doc`: their record carries `pipe-operations` (and
-`column-orders`, `address-fields` or `failures` when the command asked about
-has them), and without the declaration `| count` counted the pipe operations.
+`column-orders`, `address-fields`, `failures`, or `examples` when the command
+asked about has them), and without the declaration `| count` counted the pipe
+operations.
 
 An answer HAS rows in two spellings, and the second is what makes an identity
 readable. A LIST is rows. A MAP whose values share one shape is rows keyed by
@@ -4756,13 +4761,13 @@ with the command's own description, so the RIB's `count` appears once. Tab
 completion after `|` offers exactly this list, and for a keyed command operation
 Tab after the operation name offers its registered `keys`.
 
-| Surface | Reads | Alias | Shape, column order, address fields | Failures |
-|---------|-------|-------|-------------------------------------|----------|
-| `show command help "<name>"` | the running daemon's registries | Yes, as entries of the `pipe-operations` list, `source` `alias` | Yes, as `answer-shape`, `column-orders` and `address-fields` | Yes, as `failures` (omitted when empty; answers hidden commands on exact lookup) |
-| Tab completion in the daemon-hosted TUI | the running daemon's registries | Yes | Yes | No |
-| `./le cli list` | the compiled tree and `registry.All()` | Yes | Yes | Yes, as `failures` (visible and hidden commands) |
-| `ze help command --json` | the compiled tree and `registry.All()` | Yes | Yes | Yes, as `failures` (visible commands; hidden commands stay omitted) |
-| the wiki catalog (`clicatalog.Collect`) | the compiled tree and `registry.All()` | Yes | Yes | Yes, as `**Failures:**` tables (visible commands, plus `## Hidden commands` via `CollectHiddenFailures` when any hidden command declares failures) |
+| Surface | Reads | Alias | Shape, column order, address fields | Failures | Examples |
+|---------|-------|-------|-------------------------------------|----------|----------|
+| `show command help "<name>"` | the running daemon's registries | Yes, as entries of the `pipe-operations` list, `source` `alias` | Yes, as `answer-shape`, `column-orders` and `address-fields` | Yes, as `failures`. Omitted when empty. Answers hidden commands on exact lookup | Yes, as `examples`. Omitted when empty. Answers hidden commands on exact lookup |
+| Tab completion in the daemon-hosted TUI | the running daemon's registries | Yes | Yes | No | No |
+| `./le cli list` | the compiled tree and `registry.All()` | Yes | Yes | Yes, as `failures` (visible and hidden commands) | No |
+| `ze help command --json` | the compiled tree and `registry.All()` | Yes | Yes | Yes, as `failures` for visible commands. Hidden commands stay omitted | Yes, as `examples` for visible commands. Hidden commands stay omitted |
+| the wiki catalog (`clicatalog.Collect`) | the compiled tree and `registry.All()` | Yes | Yes | Yes, as `**Failures:**` tables (visible commands, plus `## Hidden commands` via `CollectHiddenFailures` when any hidden command declares failures) | Yes, as `**Examples:**` entries (visible commands) |
 
 The wiki catalog's `mode` column names the routes that run a command, read from
 its registrations. A YANG path a daemon RPC serves is `daemon`, or `read-only`

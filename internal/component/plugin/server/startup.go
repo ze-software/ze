@@ -1128,8 +1128,19 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		logger().Error("plugin command failures refused", "plugin", reg.Name, "error", err, "code", diagnostic.CodeDoctorPluginStopped)
 		return fmt.Errorf("command failures refused: %s: %w", reg.Name, err)
 	}
+	if err := registerPluginExamples(reg.Name, input.Commands); err != nil {
+		command.UnregisterPluginFailures(reg.Name)
+		command.UnregisterPluginShapes(reg.Name)
+		command.UnregisterPluginAliases(reg.Name)
+		command.UnregisterPluginPipeFilters(reg.Name)
+		s.registry.Unregister(reg.Name)
+		startupRegistrationMu.Unlock()
+		logger().Error("plugin command examples refused", "plugin", reg.Name, "error", err, "code", diagnostic.CodeDoctorPluginStopped)
+		return fmt.Errorf("command examples refused: %s: %w", reg.Name, err)
+	}
 	addedFamilies, err := registerPluginFamilies(input.Families)
 	if err != nil {
+		command.UnregisterPluginExamples(reg.Name)
 		command.UnregisterPluginFailures(reg.Name)
 		command.UnregisterPluginShapes(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
@@ -1141,6 +1152,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	}
 	if err := s.registerDeclaredBusSends(reg.Name, input.Sends); err != nil {
 		family.UnregisterFamilyBatch(addedFamilies)
+		command.UnregisterPluginExamples(reg.Name)
 		command.UnregisterPluginFailures(reg.Name)
 		command.UnregisterPluginShapes(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
@@ -1154,6 +1166,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	if err := s.registerPluginDriftSubsystems(proc, input.DriftSubsystems); err != nil {
 		s.unregisterDeclaredBusSends(reg.Name)
 		family.UnregisterFamilyBatch(addedFamilies)
+		command.UnregisterPluginExamples(reg.Name)
 		command.UnregisterPluginFailures(reg.Name)
 		command.UnregisterPluginShapes(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
@@ -2310,6 +2323,18 @@ func validateFailureDecls(commands []rpc.CommandDecl) error {
 	return err
 }
 
+// validateExampleDecls validates the canonical example declarations carried by
+// Stage 1 command declarations before any registry write.
+//
+// It delegates to command.PluginExamplesFromDecls so built-in registration,
+// running plugins, offline conformance checks, and compiled-tree tests enforce
+// the exact same bounds, one-line control-character ban, prefix match,
+// uniqueness rule, and clamped refusal text.
+func validateExampleDecls(commands []rpc.CommandDecl) error {
+	_, err := command.PluginExamplesFromDecls(commands)
+	return err
+}
+
 // validateDeclaredText refuses a declared text that runs past its bound or
 // carries a control character its shape does not allow. The caller names the
 // declaration the text belongs to, because this reports on the text alone.
@@ -2399,6 +2424,23 @@ func registerPluginFailures(owner string, commands []rpc.CommandDecl) error {
 		return nil
 	}
 	return command.RegisterPluginFailures(owner, declared)
+}
+
+// registerPluginExamples writes the declared canonical command examples into
+// command.exampleRegistry under the plugin's name.
+//
+// It runs under startupRegistrationMu right after registerPluginFailures, and
+// its failure unwinds every write above it. validateExampleDecls has already
+// validated the declarations in stage1Checks before conversion.
+func registerPluginExamples(owner string, commands []rpc.CommandDecl) error {
+	declared, err := command.PluginExamplesFromDecls(commands)
+	if err != nil {
+		return err
+	}
+	if len(declared) == 0 {
+		return nil
+	}
+	return command.RegisterPluginExamples(owner, declared)
 }
 
 // isLowerKebab reports whether s is a valid lower-kebab-case identifier.

@@ -29,6 +29,8 @@ const (
 	modeOffline = "offline"
 	// keyCatalog is the envelope key of the `help command` answer.
 	keyCatalog = "command-catalog"
+	// cmdHelpCommand is the local command path of `ze help command`.
+	cmdHelpCommand = "help command"
 )
 
 func init() {
@@ -54,8 +56,19 @@ func init() {
 	}, render)
 	// The shape belongs to the answer, so it is declared on both paths that
 	// return it: the local root and the daemon path.
-	command.RegisterShape([]string{"help command", "show command catalog"}, command.ShapeMap)
+	command.RegisterShape([]string{cmdHelpCommand, "show command catalog"}, command.ShapeMap)
 	command.RegisterShape([]string{"help ai", "show command reference"}, command.ShapeBlob)
+	command.RegisterExamples(
+		[]string{cmdHelpCommand},
+		command.CommandExample{
+			Command: cmdHelpCommand,
+			Summary: "List every command this binary carries with its summary.",
+		},
+		command.CommandExample{
+			Command: cmdHelpCommand + " --json",
+			Summary: "Print the full command catalog as JSON.",
+		},
+	)
 }
 
 // render prints a help answer on the local `ze help` route.

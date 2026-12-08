@@ -735,6 +735,14 @@ type CommandFailureDecl struct {
 	Fix     string `json:"fix"`
 }
 
+// CommandExampleDecl declares one canonical example invocation of a command:
+// the full command line without a leading "ze " prefix and a single-line
+// summary of what it shows or does.
+type CommandExampleDecl struct {
+	Command string `json:"command"`
+	Summary string `json:"summary"`
+}
+
 // CommandDecl declares a command the plugin provides.
 //
 // Shape, Columns and AddressFields state what the command's ANSWER holds. All
@@ -796,6 +804,11 @@ type CommandDecl struct {
 	// what the operator sees, an optional explanation, and the exact fix.
 	// Optional: absent or empty means the command declares no failures.
 	Failures []CommandFailureDecl `json:"failures,omitempty"`
+
+	// Examples declares canonical example invocations for this command, each
+	// with the command line (without a leading "ze " prefix) and a single-line
+	// summary. Optional: absent or empty means the command declares no examples.
+	Examples []CommandExampleDecl `json:"examples,omitempty"`
 
 	// Timeout is the command's own bound, in whole seconds: the longest the
 	// engine waits for the plugin's answer to one run of it before it ends the

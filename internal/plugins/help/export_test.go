@@ -67,7 +67,7 @@ func renderAnswer(w io.Writer, path string, answer command.LocalAnswer) int {
 
 // Aliases answers the alias entries of a catalog row's pipe-operations list,
 // the entries the row used to publish under its own `pipe-aliases` key.
-func Aliases(entry commandEntry) []command.PipeOperationEntry {
+func Aliases(entry *commandEntry) []command.PipeOperationEntry {
 	var aliases []command.PipeOperationEntry
 	for _, operation := range entry.PipeOperations {
 		if operation.Source == command.PipeSourceAlias {

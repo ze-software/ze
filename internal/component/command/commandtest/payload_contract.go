@@ -114,7 +114,7 @@ func CheckCommandPayloadContract(commandPath string, rawJSON []byte, opts ...Pay
 
 	if !resolvedOpts.SkipPipeRender {
 		allowEmptyText := declared.ShapeDeclared && declared.Shape == command.ShapeBlob
-		diagnostics = append(diagnostics, checkPipeRenderers(rawJSON, declared.Columns, allowEmptyText)...)
+		diagnostics = append(diagnostics, checkPipeRenderers(trimmedPath, rawJSON, allowEmptyText)...)
 	}
 
 	return diagnostics
@@ -486,14 +486,20 @@ func objectHasDotPath(obj map[string]any, parts []string) bool {
 	return exists
 }
 
-func checkPipeRenderers(rawJSON []byte, columns []command.ColumnOrder, allowEmptyText bool) []string {
+func checkPipeRenderers(commandPath string, rawJSON []byte, allowEmptyText bool) []string {
 	var diagnostics []string
 	input := string(rawJSON)
 	for _, renderer := range shippedRenderers {
 		var pipeLine textbuf.Buffer
-		pipeLine.Str(" | ").Str(renderer)
-		_, ops := command.ParsePipe(pipeLine.String())
-		rendered, pipeErr := command.ApplyPipes(input, ops, nil, columns)
+		pipeLine.Str(commandPath).Str(" | ").Str(renderer)
+		_, format, prepErr := command.ProcessPipesDefaultFormatResult(pipeLine.String(), "")
+		if prepErr != "" {
+			var detail textbuf.Buffer
+			detail.Str("failed: ").Str(prepErr)
+			diagnostics = append(diagnostics, pipeRendererDiag(renderer, detail.String()))
+			continue
+		}
+		rendered, pipeErr := format(input)
 		if pipeErr != "" {
 			var detail textbuf.Buffer
 			detail.Str("failed: ").Str(pipeErr)

@@ -508,6 +508,7 @@ help and the arguments.
 | `Shape` | string | No | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `Columns` | []string | No | The answer's keys, in the order a person reads them. Needs a `Shape` that has rows |
 | `AddressFields` | []string | No | The keys whose value holds an IP address or a prefix. Needs a `Shape` |
+| `Examples` | []CommandExampleDecl | No | Canonical example invocations (`Command` without a leading `ze ` prefix and single-line `Summary`), at most 16 entries per command |
 
 `ShortHelp` and `Description` are two texts, and neither is derived from the
 other. Write the summary as one sentence a reader meets in a list. Write the
@@ -565,6 +566,42 @@ every key of the answer and decorate each string that parses as an address.
 <!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls -->
 <!-- source: internal/component/command/pipe_resolve.go -- resolveJSON -->
 <!-- source: internal/component/command/pipe_origin.go -- originJSON -->
+
+## Declaring Canonical Command Examples
+
+Declare optional `Examples` on a `CommandDecl` so operators see verified example
+invocations in `show command help`, `ze help command`, `ze <cmd> --help`, and
+generated catalogs:
+
+```go
+err := p.Run(ctx, &sdk.Registration{
+    Commands: []sdk.CommandDecl{{
+        Name:      "show my-plugin peers",
+        ShortHelp: "Show the sessions.",
+        Shape:     "tab",
+        Columns:   []string{"address", "state", "up"},
+        Examples: []sdk.CommandExampleDecl{
+            {Command: "show my-plugin peers", Summary: "Show all sessions."},
+            {Command: "show my-plugin peers | json", Summary: "Show all sessions as JSON."},
+        },
+    }},
+})
+```
+<!-- source: pkg/plugin/sdk/sdk_types.go -- CommandExampleDecl, CommandDecl -->
+<!-- source: internal/component/plugin/server/startup.go -- validateExampleDecls, registerPluginExamples -->
+<!-- source: internal/component/command/example.go -- ValidateCommandExamples, MaxExamplesPerCommand, MaxExampleFieldBytes -->
+
+The engine validates every declared example at Stage 1 before storage:
+
+- At most 16 examples per command (`command.MaxExamplesPerCommand`), each field
+  non-empty once whitespace is trimmed and 1 to 512 bytes
+  (`command.MaxExampleFieldBytes`).
+- Both `Command` and `Summary` MUST be single-line text with no control
+  characters (`< 0x20` or `0x7f`).
+- `Command` MUST omit any leading `ze ` prefix and MUST start with the owning
+  command path (exact match or followed by a space or `|`).
+- Duplicate `Command` values within one command are refused.
+<!-- source: internal/component/command/example.go -- ValidateCommandExamples -->
 
 ## Naming a Pipe Alias for Your Command
 

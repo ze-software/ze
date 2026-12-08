@@ -149,7 +149,11 @@ type commandEntry struct {
 	// Failures are the operational failure modes declared for this exact
 	// command path (command.DeclaredForCommand). Absent when the command
 	// declares none.
-	Failures    []command.CommandFailure `json:"failures,omitempty"`
+	Failures []command.CommandFailure `json:"failures,omitempty"`
+	// Examples are the canonical example invocations declared for this exact
+	// command path (command.DeclaredForCommand). Absent when the command
+	// declares none.
+	Examples    []command.CommandExample `json:"examples,omitempty"`
 	Subcommands []string                 `json:"subcommands,omitempty"`
 }
 
@@ -289,6 +293,7 @@ func collectCommands() ([]commandEntry, error) {
 			e.AddressFields = declared.AddressFields
 			e.ColumnOrders = command.ColumnNames(declared.Columns)
 			e.Failures = declared.Failures
+			e.Examples = declared.Examples
 			if node != nil {
 				e.Args = extractArgs(node)
 				e.Grammar = command.Usage(strings.Fields(cliPath), node)
@@ -315,12 +320,14 @@ func collectCommands() ([]commandEntry, error) {
 		if mode == "" {
 			mode = modeOffline
 		}
+		declared := declarations.ForCommand(lc.Path)
 		entries = append(entries, commandEntry{
 			Path:        lc.Path,
 			ShortHelp:   lc.Meta.ShortHelp,
 			Description: lc.Meta.Description,
 			Mode:        mode,
-			Failures:    declarations.ForCommand(lc.Path).Failures,
+			Failures:    declared.Failures,
+			Examples:    declared.Examples,
 		})
 		seen[lc.Path] = true
 	}
@@ -400,6 +407,7 @@ func appendPluginCommands(entries []commandEntry, seen map[string]bool, tree *co
 			e.AddressFields = declared.AddressFields
 			e.ColumnOrders = command.ColumnNames(declared.Columns)
 			e.Failures = declared.Failures
+			e.Examples = declared.Examples
 			entries = append(entries, e)
 			seen[decl.Name] = true
 		}
@@ -620,6 +628,18 @@ func printCommandVerbose(rw *helpfmt.RenderWriter, diag io.Writer, entries []com
 					rw.Line(tb.Slice())
 				}
 				tb.Reset().Str("      fix: ").Str(failure.Fix)
+				rw.Line(tb.Slice())
+			}
+		}
+
+		// Examples
+		if len(e.Examples) > 0 {
+			tb.Reset().Str("  ").Colored(c.BrightYellow).Str("examples:").Colored(c.Reset)
+			rw.Line(tb.Slice())
+			for _, example := range e.Examples {
+				tb.Reset().Str("    ").Str(example.Command)
+				rw.Line(tb.Slice())
+				tb.Reset().Str("      ").Colored(c.Dim).Str(example.Summary).Colored(c.Reset)
 				rw.Line(tb.Slice())
 			}
 		}

@@ -56,6 +56,11 @@ type Declared struct {
 	// plugin (CommandDecl.Failures). Failure declarations never inherit from
 	// ancestor paths.
 	Failures []CommandFailure
+	// Examples are the canonical example invocations declared for this exact
+	// command path, either in-tree (RegisterExamples) or by a compiled-in
+	// plugin (CommandDecl.Examples). Example declarations never inherit from
+	// ancestor paths.
+	Examples []CommandExample
 }
 
 // DeclaredForCommand answers what a command states about its answer, reading
@@ -127,6 +132,7 @@ func (declarations Declarations) ForCommand(name string) Declared {
 		AliasesPath:   aliasesPath,
 		Operations:    operationsIncludingPlugins(name, plugins),
 		Failures:      failuresIncludingPlugins(name, plugins),
+		Examples:      examplesIncludingPlugins(name, plugins),
 	}
 	if declared.ShapeDeclared {
 		declared.Shape = shapes[0]
@@ -543,6 +549,108 @@ func failuresByPlugin(name string, plugins []*pluginregistry.Registration) ([]Co
 				continue
 			}
 			return failures, true
+		}
+	}
+	return nil, false
+}
+
+// AllExamples answers every command path holding non-empty canonical example
+// declarations across both channels (in-tree exampleRegistry and compiled-in
+// plugin Registration.Commands), sorted by normalized command path.
+//
+// Safe for concurrent use.
+func (declarations Declarations) AllExamples() []PluginExamples {
+	plugins := declarations.plugins
+	seen := make(map[string]struct{})
+	for _, path := range registeredExamplePaths() {
+		seen[path] = struct{}{}
+	}
+	for _, registration := range plugins {
+		for index := range registration.Commands {
+			decl := &registration.Commands[index]
+			if len(decl.Examples) == 0 {
+				continue
+			}
+			path := normalizeCommand(decl.Name)
+			if path == "" {
+				continue
+			}
+			seen[path] = struct{}{}
+		}
+	}
+	paths := make([]string, 0, len(seen))
+	for path := range seen {
+		paths = append(paths, path)
+	}
+	slices.Sort(paths)
+
+	out := make([]PluginExamples, 0, len(paths))
+	for _, path := range paths {
+		examples := examplesIncludingPlugins(path, plugins)
+		if len(examples) == 0 {
+			continue
+		}
+		out = append(out, PluginExamples{
+			Command:  path,
+			Examples: examples,
+		})
+	}
+	return out
+}
+
+// examplesIncludingPlugins answers the canonical examples declared for this
+// exact command path across both channels: the in-tree exampleRegistry and
+// compiled-in plugin registrations (Registration.Commands).
+//
+// Like failure declarations, example declarations match exact normalized
+// command paths only and never inherit from an ancestor. At equal path,
+// declarationSite precedence applies: a non-empty in-tree declaration wins
+// over a plugin declaration, while an absent entry or empty floor yields to a
+// non-empty plugin declaration. The returned slice is a defensive clone or nil
+// when none are declared.
+func examplesIncludingPlugins(name string, plugins []*pluginregistry.Registration) []CommandExample {
+	path := normalizeCommand(name)
+	if path == "" {
+		return nil
+	}
+
+	registered, registryFound := exampleRegistry.get(path)
+	pluginExamples, pluginFound := examplesByPlugin(path, plugins)
+
+	registrySite := declarationSite{path: path, declared: registryFound, empty: len(registered) == 0}
+	pluginSite := declarationSite{path: path, declared: pluginFound, empty: len(pluginExamples) == 0}
+	if pluginSite.winsOver(registrySite) {
+		return slices.Clone(pluginExamples)
+	}
+	if len(registered) == 0 {
+		return nil
+	}
+	return slices.Clone(registered)
+}
+
+// examplesByPlugin answers the valid example declarations a compiled-in plugin
+// states on this exact command path (visible or hidden). Declarations that
+// Stage 1 validation would refuse are skipped so offline readers never publish
+// what a daemon refuses to register.
+func examplesByPlugin(name string, plugins []*pluginregistry.Registration) ([]CommandExample, bool) {
+	name = normalizeCommand(name)
+	if name == "" {
+		return nil, false
+	}
+	for _, registration := range plugins {
+		for index := range registration.Commands {
+			decl := &registration.Commands[index]
+			if len(decl.Examples) == 0 {
+				continue
+			}
+			if normalizeCommand(decl.Name) != name {
+				continue
+			}
+			examples := commandExamplesFromDecls(decl.Examples)
+			if ValidateCommandExamples(decl.Name, examples) != nil {
+				continue
+			}
+			return examples, true
 		}
 	}
 	return nil, false

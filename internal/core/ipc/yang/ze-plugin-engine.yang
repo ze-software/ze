@@ -595,6 +595,39 @@ module ze-plugin-engine {
                         ze:help "Corrective command or action for this failure";
                     }
                 }
+                list examples {
+                    key "command";
+                    ordered-by user;
+                    max-elements 16;
+                    description
+                        "Optional canonical command examples declared for this command. Each entry
+                         states one example command line without a leading ze prefix and a
+                         single-line summary of what it shows or does. All entries are validated
+                         for length, single-line text, prefix match, and uniqueness before any row
+                         is stored.";
+                    ze:help "Declared canonical examples for this command";
+                    leaf command {
+                        type string {
+                            length "1..512";
+                        }
+                        mandatory true;
+                        description
+                            "Canonical example command line without a leading ze prefix, starting
+                             with the owning command path. Must be non-empty after trimming
+                             whitespace and free of control characters.";
+                        ze:help "Canonical example command line";
+                    }
+                    leaf summary {
+                        type string {
+                            length "1..512";
+                        }
+                        mandatory true;
+                        description
+                            "Single-line summary of what this example command shows or does. Must
+                             be non-empty after trimming whitespace and free of control characters.";
+                        ze:help "What this example command shows or does";
+                    }
+                }
                 leaf timeout {
                     type uint16 {
                         range "0..3600";

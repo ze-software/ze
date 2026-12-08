@@ -53,6 +53,7 @@ const (
 	fieldAddressFields  = "address-fields"
 	fieldPipeOperations = "pipe-operations"
 	fieldFailures       = "failures"
+	fieldExamples       = "examples"
 )
 
 func init() {

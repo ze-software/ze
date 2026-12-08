@@ -325,6 +325,20 @@ var stage1Checks = []stage1Check{
 		refusalLog: "plugin command failures refused",
 	},
 	{
+		// Declared canonical command examples reach daemon help, CLI help,
+		// generated catalogs, and dispatch validation, so bounds, one-line
+		// control-character checks, prefix match, and uniqueness are enforced
+		// before storage.
+		name: "command-examples", section: sectionStage1, phase: stage1PhaseSink,
+		isolated: func(_ string, input *rpc.DeclareRegistrationInput, _ stage1Site) error {
+			return validateExampleDecls(input.Commands)
+		},
+		wrap: func(plugin string, err error) error {
+			return fmt.Errorf("invalid command examples: %s: %w", plugin, err)
+		},
+		refusalLog: "plugin command examples refused",
+	},
+	{
 		// A command's declared bound is how long the engine waits for its
 		// answer, so a negative bound and one above the ceiling are refused
 		// before the registry stores it, never clamped.

@@ -394,3 +394,132 @@ func TestDeclaredForCommandMergesFailuresWithoutInheritance(t *testing.T) {
 		t.Errorf("DeclaredForCommand returned non-cloned Failures slice: %+v", again.Failures)
 	}
 }
+
+// TestDeclaredForCommandJoinsExamplesAcrossChannels verifies that
+// ReadDeclarations().ForCommand merges exact-path example declarations from
+// in-tree exampleRegistry and compiled-in plugin Registration.Commands
+// (visible and hidden, with or without Shape), applies declarationSite
+// precedence at equal path, returns defensive clones, never inherits from
+// ancestor paths, and exposes every declared path via AllExamples.
+//
+// VALIDATES: spec-cli-catalog-and-pipe-gates AC-3 -- offline example join
+// across both declaration channels with exact-path precedence.
+// PREVENTS: hidden or shapeless plugin commands losing their declared examples,
+// or child commands inheriting parent examples in offline help and catalogs.
+func TestDeclaredForCommandJoinsExamplesAcrossChannels(t *testing.T) {
+	t.Cleanup(EmptyExamplesForTest())
+	snapshot := pluginregistry.Snapshot()
+	pluginregistry.Reset()
+	t.Cleanup(func() { pluginregistry.Restore(snapshot) })
+
+	const (
+		demoParentCmd = "show demo"
+		demoPluginCmd = "show demo plugin"
+		demoHiddenCmd = "request demo hidden replay"
+		demoFloorCmd  = "show demo floor"
+		demoBothCmd   = "show demo both"
+	)
+
+	inTreeExample := CommandExample{
+		Command: demoParentCmd + " | json",
+		Summary: "Show demo output as JSON.",
+	}
+	inTreeBothExample := CommandExample{
+		Command: demoBothCmd + " | json",
+		Summary: "In-tree example winning over plugin.",
+	}
+	pluginVisibleExample := rpc.CommandExampleDecl{
+		Command: demoPluginCmd + " | table",
+		Summary: "Show plugin output as a table.",
+	}
+	pluginHiddenExample := rpc.CommandExampleDecl{
+		Command: demoHiddenCmd,
+		Summary: "Replay hidden demo state.",
+	}
+	pluginFloorExample := rpc.CommandExampleDecl{
+		Command: demoFloorCmd,
+		Summary: "Plugin example overriding empty floor.",
+	}
+	pluginConflictExample := rpc.CommandExampleDecl{
+		Command: demoBothCmd,
+		Summary: "Plugin example shadowed by in-tree.",
+	}
+
+	RegisterExamples([]string{demoParentCmd}, inTreeExample)
+	RegisterExamples([]string{demoFloorCmd})
+	RegisterExamples([]string{demoBothCmd}, inTreeBothExample)
+
+	registerDeclaringPlugin(t,
+		rpc.CommandDecl{
+			Name:     demoPluginCmd,
+			Examples: []rpc.CommandExampleDecl{pluginVisibleExample},
+		},
+		rpc.CommandDecl{
+			Name:     demoHiddenCmd,
+			Hidden:   true,
+			Examples: []rpc.CommandExampleDecl{pluginHiddenExample},
+		},
+		rpc.CommandDecl{
+			Name:     demoFloorCmd,
+			Examples: []rpc.CommandExampleDecl{pluginFloorExample},
+		},
+		rpc.CommandDecl{
+			Name:     demoBothCmd,
+			Examples: []rpc.CommandExampleDecl{pluginConflictExample},
+		},
+	)
+
+	decls := ReadDeclarations()
+
+	// Exact in-tree path hits; child inherits nothing.
+	if got := decls.ForCommand(demoParentCmd).Examples; !slices.Equal(got, []CommandExample{inTreeExample}) {
+		t.Errorf("parent examples = %+v, want [%+v]", got, inTreeExample)
+	}
+	if child := decls.ForCommand("show demo child").Examples; len(child) != 0 {
+		t.Errorf("child inherited parent examples: %+v", child)
+	}
+
+	// Visible plugin command without Shape resolves; child inherits nothing.
+	wantVisible := []CommandExample{{Command: pluginVisibleExample.Command, Summary: pluginVisibleExample.Summary}}
+	if got := decls.ForCommand(demoPluginCmd).Examples; !slices.Equal(got, wantVisible) {
+		t.Errorf("visible plugin examples = %+v, want %+v", got, wantVisible)
+	}
+	if child := decls.ForCommand("show demo plugin detail").Examples; len(child) != 0 {
+		t.Errorf("child inherited plugin parent examples: %+v", child)
+	}
+
+	// Hidden plugin command resolves on exact lookup.
+	wantHidden := []CommandExample{{Command: pluginHiddenExample.Command, Summary: pluginHiddenExample.Summary}}
+	if got := decls.ForCommand(demoHiddenCmd).Examples; !slices.Equal(got, wantHidden) {
+		t.Errorf("hidden plugin examples = %+v, want %+v", got, wantHidden)
+	}
+
+	// Empty in-tree floor yields to non-empty plugin declaration.
+	wantFloor := []CommandExample{{Command: pluginFloorExample.Command, Summary: pluginFloorExample.Summary}}
+	if got := decls.ForCommand(demoFloorCmd).Examples; !slices.Equal(got, wantFloor) {
+		t.Errorf("floor examples = %+v, want %+v", got, wantFloor)
+	}
+
+	// Non-empty in-tree declaration wins over plugin declaration at equal path.
+	both := decls.ForCommand(demoBothCmd)
+	if !slices.Equal(both.Examples, []CommandExample{inTreeBothExample}) {
+		t.Errorf("both examples = %+v, want [%+v]", both.Examples, inTreeBothExample)
+	}
+
+	// Defensive clone check.
+	both.Examples[0].Summary = "mutated"
+	if again := decls.ForCommand(demoBothCmd).Examples; !slices.Equal(again, []CommandExample{inTreeBothExample}) {
+		t.Errorf("ForCommand returned non-cloned Examples slice: %+v", again)
+	}
+
+	// AllExamples enumerates all five declared paths in sorted order.
+	all := decls.AllExamples()
+	gotPaths := make([]string, 0, len(all))
+	for _, entry := range all {
+		gotPaths = append(gotPaths, entry.Command)
+	}
+	wantPaths := []string{demoHiddenCmd, demoParentCmd, demoBothCmd, demoFloorCmd, demoPluginCmd}
+	if !slices.Equal(gotPaths, wantPaths) {
+		t.Errorf("AllExamples() paths = %v, want %v", gotPaths, wantPaths)
+	}
+}
