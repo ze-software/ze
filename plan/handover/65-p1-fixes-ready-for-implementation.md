@@ -31,6 +31,53 @@ Run this over every P1 fix spec. A spec whose last line is `ready to present` is
 grep -c '^## Files to' <path>      # must be 0
 ```
 
+## State on 2026-12-08 (second session, Thomas away)
+
+Trust the check above over this section. Read it first; the 2026-12-07 table below is older.
+
+### What changed for every spec
+
+- Thirteen decision rows landed: four on `docs/architecture/api/commands.md` (three 2026-12-07 tree/pipe/rendering rows from dc66a691f1; the 2026-12-08 row that the shell `ze interface up/down/mtu/mac` commands stay and the CLI has none, 217c3e8dd3), one on `docs/architecture/meta/role.md` (OTC follows RFC 9234), and eight from 9dd069326e (three 2026-11-24 show-bgp rows on commands.md, three yang-config-design.md rows, Q-3/Q-7 on `docs/guide/graceful-restart.md`). Every spec still in design owes a verdict on each derived one, so each needs an author pass before its judge.
+- The author brief (`tmp/session/2026-12-07-222501/scratch/brief-p1-design.md`, section "Since 2026-12-08") lists these rows, the two new owner rules, the decided merge rule, and the lessons that cost refusals. The judge brief is `brief-judge.md` beside it. Judge sibling specs together in one agent: separate judges bounced findings between them.
+- Decided by the main session from rules (recorded in each spec, not put to Thomas): two-block merge of a repeated key is refused as in one block (accepted-input AC-16); data-operand option sets stop at their first operand so `priority -100` keeps working (gnu-option); the time-based chaos seed is spelled `time`, `-1` removed (owner rule: no value begins with a dash); the RIB's action answers carry `address` = IP and `peer` = configured name (show-bgp D-4/D-6); the dynamic-group MD5 bypass split into its own spec.
+
+### Judge-approved, waiting for Thomas's terminal approval
+
+| Spec | Digest |
+|---|---|
+| spec-update-block-name-is-the-list-key | 30a60e60a125 |
+| spec-bgp-received-update-counter-counts-wire-messages | 745a7a575a76 |
+| spec-show-bgp-operators-over-identity-keyed-rows | aec24410f967 |
+| spec-config-yang-accepted-input-correctness | 0e4853fc9e5a |
+| spec-editor-refusal-names-the-active-entry | fe9399eb7e40 |
+
+### In flight when this session stopped (check each: judged, or committed and owing a judge)
+
+| Spec | Last commit | Next |
+|---|---|---|
+| spec-show-bgp-one-name-for-the-peer-address + spec-show-bgp-rib-best-row-top-level-fields | 750d5ab28c | joint judge was running (rib-best lost its approval when amended) |
+| spec-gnu-option-syntax-across-every-program | a9a2417b79 | judge round 5 was running |
+| spec-bgp-add-peer-listener-defects | 96811a9507 | judge round 5 owed |
+| spec-bgp-graceful-restart-rfc-defects + its child -1-deferral-forwarding | 4f3c60d7b2, 709168782d | parent alignment edit was running (child AC-1..AC-10, record-valid hand-off, third-party route removal vs RFC 4724 4.1); then one joint judge |
+| spec-yang-command-arguments-by-leaf-name | uncommitted on disk if the continuation did not land | continuation was finishing 3 edits, deciding C-1 by the release-scope rule, committing; then judge |
+| spec-bgp-dynamic-group-md5-listener (new, from the add-peer split) | 2ef1757f9a skeleton | strongest-tier designer was running; it also corrects docs/guide/bgp-peering.md's false MD5 claim and sets P0/P1 from plan/README.md |
+
+### Owed, not yet started
+
+- Every other P1 spec in design: an author pass for the new decision rows plus its listed REFUSE findings (see the 2026-12-07 sections below), then a judge. Not started this session: typed-identity-keys, config-verify-rejects-unknown-keys, review-typed-config-decode, rpc-mandatory-defaults (+ align when-unique-choice), when-unique-choice, bmp-late-attach, reload-1/-2/-4 and umbrella, peer-deactivate, list-key-leaf-list, link-local-nh, network-services-one-off and -1, plugin-event-bus, rfc4861, daemon umbrella and -1..-6, software-version, validation-change-nlri, rs-replay, tombstone, rib-state-subtree, validation-walks, yang-defaults-once, yang-feature-opt-in, startup-deferred-reapply, redistribution-exit, srv6-evpn, pki-rfc5280, declared-commands-without-leaves, reactor-tuning, peer-leaves, config-bound-authority, bmp-sflow, review-sdk-boundary-versioning, yang-single-source (re-cut), wire-or-delete (re-cut), rpki (land the draft), one-owner-1-bgp and -2-non-bgp skeletons, wave 3 skeletons.
+- config-bound-authority: Thomas's 2026-12-08 answer to its C-1 is recorded on commands.md (shell commands stay, CLI has none); write it into the spec as decided.
+- declared-commands-without-leaves: a census found 29 command nodes declaring no leaf while their rpc input does (l2tp teardown/tunnel/cqm/echo/reliable, `show bgp peer selector`, `show bgp rib` and `rib best` `peer`, `show cache`, `show pki certificate`, `show pppoe session`, `show bfd profile`); its A-1 ("the Task table is the whole residue") is likely wrong. Census script: the yang-command-arguments spec's census section.
+- one-owner-per-domain-fact-2-non-bgp: take two defects no spec owns: the `environment chaos` container lives in hub YANG though only bgp/config reads it (2026-10-12 client-settings row); `envPlumbingTable` in apply_env.go is a central list naming feature keys in config code.
+- Post-release amendments: spec-show-bgp-structured-tree still declares `best-peer` as an address field (now `address`); spec-cli-pipe-column-modifiers should name the nested-record declaration of the rib-best spec (its R-6).
+
+### For Thomas when he returns
+
+- The five approvals above, and any more the in-flight judges record.
+- Two rule sentences were corrected to their objective (ai/rules/points/cli/.../gnu-option-syntax-binds-every-ze-program.md, rendered into ai/rules/cli.md by c4f85af39a and the next ai(rules) commit): a trailing dash-leading token asks a question only when the program does not declare it as an option and it is not a configuration-data or forwarded operand; no option takes a dash-leading value (`--chaos-seed time`, not `-1`).
+- Two of his rulings conflict, post-release only: the 2026-11-24 commands.md row "Keep the raw IP address as the map key" and the 2026-12-07 output-and-pipes.md payload rule "Never use a map keyed by identity". spec-show-bgp-structured-tree records it as a departure to present.
+- Security, found by an automated review, another session's file: deploy/appliance/docker-host/config.json sets gokrazy `"Update": {"NoPassword": true}`, so the update endpoint takes unauthenticated updates.
+- 43 design-decision rows on other pages cite a Source spec that was closed or moved (`./le doc consistency`, design-decisions section).
+
 ## State when this session handed off (2026-12-07 late)
 
 Many agents were still running. Their results land as commits, or as uncommitted spec edits when the auto-mode classifier refused their commit. Trust the check above, not this table.
