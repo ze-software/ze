@@ -42,7 +42,7 @@ func answerCheck() (any, int) {
 		return nil, 3
 	}
 	if !result.Valid {
-		return result, 1
+		return &result, 1
 	}
-	return result, 0
+	return &result, 0
 }

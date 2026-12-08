@@ -236,7 +236,7 @@ func TestResultIsStructuredData(t *testing.T) {
 // PREVENTS: a failing gate whose page still reads OK, which is what a reader
 // acts on.
 func TestThePageCarriesEachSectionAndItsVerdict(t *testing.T) {
-	clean := Result{Checked: 5, DisplayCommandsChecked: 3, RootsChecked: 2, Exempt: map[string]int{"bridge": 1}, Valid: true}.Text()
+	clean := (&Result{Checked: 5, DisplayCommandsChecked: 3, RootsChecked: 2, Exempt: map[string]int{"bridge": 1}, Valid: true}).Text()
 	if !strings.Contains(clean, "cli-grammar: OK") {
 		t.Errorf("the clean page does not carry its verdict:\n%s", clean)
 	}
@@ -247,7 +247,7 @@ func TestThePageCarriesEachSectionAndItsVerdict(t *testing.T) {
 		t.Errorf("the clean page does not carry its exemptions:\n%s", clean)
 	}
 
-	failed := Result{
+	failed := (&Result{
 		Findings:     []grammar.Finding{{Command: "show x", Rule: "R1", Message: "m"}},
 		FlagInYANG:   []FlagHit{{File: "a.yang", Line: 2, Text: "--x"}},
 		DemoLaunch:   []DemoLaunchHit{{File: "b.sh", Line: 3, Token: "t"}},
@@ -263,7 +263,7 @@ func TestThePageCarriesEachSectionAndItsVerdict(t *testing.T) {
 			{Entry: "F4 config set", Reason: "not declared yet", Tracked: 4, Present: 4},
 			{Entry: "F1 --plugins", Reason: "fix in flight", Tracked: 1, Present: 0},
 		},
-	}.Text()
+	}).Text()
 	for _, want := range []string{
 		"## Grammar violations (1)", "## --flag in YANG (1)",
 		"## Dead launch form in demo scripts (1)",
@@ -337,7 +337,7 @@ func TestTheLeFeederFlagsAHyphenatedObjectRoot(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the gate failed over the fixture: %v", err)
 			}
-			if !namesLeFinding(result, test.flagged) {
+			if !namesLeFinding(&result, test.flagged) {
 				t.Fatalf("%s was not flagged (%s); feeder 6 drew:\n%s", test.flagged, test.why, result.Text())
 			}
 		})
@@ -363,7 +363,7 @@ func TestTheLeExemptionIsHonouredAndCounted(t *testing.T) {
 		t.Fatalf("the gate failed over the fixture: %v", err)
 	}
 	for _, root := range []string{"test-unit", "test-chaos"} {
-		if !namesLeFinding(result, root) {
+		if !namesLeFinding(&result, root) {
 			t.Errorf("%s shares the test segment with another root and was not flagged:\n%s", root, result.Text())
 		}
 	}
@@ -380,7 +380,7 @@ func TestTheLeExemptionIsHonouredAndCounted(t *testing.T) {
 		t.Errorf("the run counted %d le exemptions, want %d:\n%s", exemptResult.LeExempt, len(leNamespaceExempt), exemptResult.Text())
 	}
 	for exempt := range leNamespaceExempt {
-		if namesLeFinding(exemptResult, exempt) {
+		if namesLeFinding(&exemptResult, exempt) {
 			t.Errorf("exempt le compound %q was flagged:\n%s", exempt, exemptResult.Text())
 		}
 	}
@@ -394,14 +394,14 @@ func TestALoneCompoundRootIsNotAFinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the gate failed over the fixture: %v", err)
 	}
-	if namesLeFinding(result, "dash-stdio") {
+	if namesLeFinding(&result, "dash-stdio") {
 		t.Errorf("dash-stdio was flagged; no root is called dash and no second root shares the segment:\n%s", result.Text())
 	}
 }
 
 // namesLeFinding reports whether the run drew a root-namespace finding against
 // one command.
-func namesLeFinding(result Result, command string) bool {
+func namesLeFinding(result *Result, command string) bool {
 	for _, finding := range result.Findings {
 		if finding.Command == command {
 			return true
@@ -438,7 +438,7 @@ func flagFixture(t *testing.T) map[string]string {
 }
 
 // rulesFound answers how many findings each rule drew.
-func rulesFound(result Result) map[string]int {
+func rulesFound(result *Result) map[string]int {
 	counts := map[string]int{}
 	for _, hit := range result.FlagFindings {
 		counts[hit.Rule]++
@@ -460,7 +460,7 @@ func TestTheFlagFeederDrawsARowForEachShape(t *testing.T) {
 		t.Fatalf("a tree holding one violation of each flag rule passed:\n%s", result.Text())
 	}
 
-	counts := rulesFound(result)
+	counts := rulesFound(&result)
 	for _, rule := range []string{
 		grammar.RuleFlagIsACommand, grammar.RuleFlagToTheDaemon,
 		grammar.RuleFlagIsAPipe, grammar.RuleFlagUndeclared,
@@ -544,7 +544,7 @@ func TestTheFourUniversalFlagsPassTheGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the gate failed over the fixture: %v", err)
 	}
-	if count := rulesFound(result)[grammar.RuleFlagIsACommand]; count != 0 {
+	if count := rulesFound(&result)[grammar.RuleFlagIsACommand]; count != 0 {
 		t.Errorf("the four universal flags drew %d findings:\n%s", count, result.Text())
 	}
 }
@@ -583,7 +583,7 @@ func TestAFlagSpecNamedByAPackageConstantIsDeclared(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the gate failed over the fixture: %v", err)
 	}
-	if count := rulesFound(result)[grammar.RuleFlagUndeclared]; count != 0 {
+	if count := rulesFound(&result)[grammar.RuleFlagUndeclared]; count != 0 {
 		t.Errorf("a flag declared through a package constant drew %d F4 finding(s):\n%s", count, result.Text())
 	}
 	if result.FlagNamesUnresolved != 1 {
@@ -621,7 +621,7 @@ func TestWhatTheFlagScanCouldNotJudgeIsCounted(t *testing.T) {
 		t.Errorf("the scan reported %d unreadable flag-set names, want the one built from a variable",
 			result.FlagSetNamesUnresolved)
 	}
-	if count := rulesFound(result)[grammar.RuleFlagUndeclared]; count != 0 {
+	if count := rulesFound(&result)[grammar.RuleFlagUndeclared]; count != 0 {
 		t.Errorf("a flag set outside the ze command surface was judged: %d finding(s)", count)
 	}
 }

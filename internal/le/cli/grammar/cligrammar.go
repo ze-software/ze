@@ -40,8 +40,10 @@ import (
 	"strings"
 
 	// Blank imports trigger init() registrations for every command surface, so
-	// BuildCommandTree sees all modules.
+	// BuildCommandTree and ReadDeclarations see all modules and shape declarations.
+	_ "github.com/ze-software/ze/internal/component/config/yang/cli"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
+	_ "github.com/ze-software/ze/internal/plugins/help"
 
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/cache/yang"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/commit/yang"
@@ -347,6 +349,13 @@ func Check(tree string, floor Floor, leRoots []string) (Result, error) {
 	commandPaths(commandTree, "", daemonPaths)
 	checkFlagRegister(surface, daemonPaths, roots, &result)
 
+	// Gates 1-3: display metadata (M1/M2), display path purity (P1/P2), and
+	// pipe naming and alias field parity (N1/N2), each with a floored
+	// population and a Feeder 7-style keyed debt ledger (displaydebt.go).
+	if err := checkDisplayPipeGates(commandTree, tree, &result); err != nil {
+		return Result{}, err
+	}
+
 	sort.Slice(result.Findings, func(i, j int) bool {
 		if result.Findings[i].Command != result.Findings[j].Command {
 			return result.Findings[i].Command < result.Findings[j].Command
@@ -354,7 +363,8 @@ func Check(tree string, floor Floor, leRoots []string) (Result, error) {
 		return result.Findings[i].Rule < result.Findings[j].Rule
 	})
 	result.Valid = len(result.Findings) == 0 && len(result.FlagInYANG) == 0 &&
-		len(result.DemoLaunch) == 0 && len(result.FlagFindings) == 0
+		len(result.DemoLaunch) == 0 && len(result.FlagFindings) == 0 &&
+		len(result.DisplayFindings) == 0
 	return result, nil
 }
 

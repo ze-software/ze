@@ -12,16 +12,19 @@ type legacyPosition struct {
 	prefix, value string
 }
 
+// showCaptureKeywords are the keywords each `show capture` mixed slot holds.
+var showCaptureKeywords = []string{"interface", "raw"}
+
 // legacyPositionKeywords names existing mixed slots, each by its exact path,
 // argument and keyword. Removing a conflicting branch removes its debt.
 var legacyPositionKeywords = map[legacyPosition][]string{
 	{"request config artifact", "artifact"}: {"bytes", "repair", "system", "text", "upload"},
-	{"show capture", "count"}:               {"interface", "raw"},
-	{"show capture", "peer"}:                {"interface", "raw"},
-	{"show capture", "tunnel-id"}:           {"interface", "raw"},
+	{cmdShowCapture, itemCount}:             showCaptureKeywords,
+	{cmdShowCapture, itemPeer}:              showCaptureKeywords,
+	{cmdShowCapture, "tunnel-id"}:           showCaptureKeywords,
 	{"show config artifact", "artifact"}:    {"check", "list", "transfer"},
-	{"show route", "limit"}:                 {"lookup"},
-	{"show route", "prefix"}:                {"lookup"},
+	{cmdShowRoute, itemLimit}:               {"lookup"},
+	{cmdShowRoute, itemPrefix}:              {"lookup"},
 }
 
 func checkPositionConflicts(root *command.Node, result *Result) {

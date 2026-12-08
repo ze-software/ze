@@ -76,10 +76,33 @@ type FlagDebt struct {
 	Present int `json:"present"`
 }
 
+// DisplayDebt is one entry of a Gate 1-3 debt ledger (display metadata, display
+// path purity, or pipe naming and alias parity): what it tracks, why it is
+// still here, and whether the violation is still in the tree.
+//
+// Present zero says the fix landed and the entry can be deleted. It is reported
+// as FIXED rather than failing the gate so concurrent sessions burning down
+// debt never redden unrelated work.
+type DisplayDebt struct {
+	Entry   string `json:"entry"`
+	Reason  string `json:"reason"`
+	Tracked int    `json:"tracked"`
+	Present int    `json:"present"`
+}
+
 // Result is the whole answer of one grammar run. The keys are the script's,
 // unchanged.
 type Result struct {
 	Findings []grammar.Finding `json:"findings"`
+	// DisplayFindings are Gate 1-3 (M1/M2, P1/P2, N1/N2) open violations, the
+	// three debt ledgers apart.
+	DisplayFindings []grammar.DisplayGateFinding `json:"display-findings,omitempty"`
+	// DisplayMetadataDebt is Gate 1 tracked debt (M1/M2).
+	DisplayMetadataDebt []DisplayDebt `json:"display-metadata-debt,omitempty"`
+	// DisplayPathDebt is Gate 2 tracked debt (P1/P2).
+	DisplayPathDebt []DisplayDebt `json:"display-path-debt,omitempty"`
+	// PipeNamingDebt is Gate 3 tracked debt (N1/N2).
+	PipeNamingDebt []DisplayDebt `json:"pipe-naming-debt,omitempty"`
 	// PositionDebt records the existing keyword/value conflicts by slot.
 	PositionDebt []grammar.PositionConflict `json:"position-debt"`
 	FlagInYANG   []FlagHit                  `json:"flag-in-yang"`
@@ -89,9 +112,18 @@ type Result struct {
 	// DisplayCommandsChecked is how many visible executable display commands
 	// (show, monitor) R10 inspected.
 	DisplayCommandsChecked int `json:"display-commands-checked"`
-	DemoScripts            int `json:"demo-scripts-checked"`
-	RootsChecked           int `json:"roots-checked"`
-	RootExempt             int `json:"root-namespace-exempt"`
+	// DisplayMetadataChecked is how many visible piped display commands Gate 1
+	// (M1/M2) inspected.
+	DisplayMetadataChecked int `json:"display-metadata-checked,omitempty"`
+	// DisplayPathPurityChecked is how many visible display commands Gate 2
+	// (P1/P2) inspected.
+	DisplayPathPurityChecked int `json:"display-path-purity-checked,omitempty"`
+	// PipeDeclarationsChecked is how many commands with declared pipe
+	// operations or aliases Gate 3 (N1/N2) inspected.
+	PipeDeclarationsChecked int `json:"pipe-declarations-checked,omitempty"`
+	DemoScripts             int `json:"demo-scripts-checked"`
+	RootsChecked            int `json:"roots-checked"`
+	RootExempt              int `json:"root-namespace-exempt"`
 	// LeRootsChecked is how many le commands feeder 6 read.
 	LeRootsChecked int `json:"le-roots-checked"`
 	// LeExempt counts le commands an exemption spared.
@@ -130,11 +162,20 @@ type Result struct {
 
 // Text renders the gate for a person: the counts, then a section per row set
 // that has rows, then the verdict. It ends in a newline.
-func (r Result) Text() string {
+func (r *Result) Text() string {
 	var tb textbuf.Buffer
 	tb.Str("# CLI Grammar Gate\n\n")
 	tb.Str("Commands checked: ").Int(int64(r.Checked)).Byte('\n')
 	tb.Str("Display commands checked (R10): ").Int(int64(r.DisplayCommandsChecked)).Byte('\n')
+	if r.DisplayMetadataChecked > 0 {
+		tb.Str("Display metadata checked (M1/M2): ").Int(int64(r.DisplayMetadataChecked)).Byte('\n')
+	}
+	if r.DisplayPathPurityChecked > 0 {
+		tb.Str("Display path purity checked (P1/P2): ").Int(int64(r.DisplayPathPurityChecked)).Byte('\n')
+	}
+	if r.PipeDeclarationsChecked > 0 {
+		tb.Str("Pipe declarations checked (N1/N2): ").Int(int64(r.PipeDeclarationsChecked)).Byte('\n')
+	}
 	tb.Str("Roots checked: ").Int(int64(r.RootsChecked)).Byte('\n')
 	tb.Str("le commands checked: ").Int(int64(r.LeRootsChecked)).Byte('\n')
 	if r.LeExempt > 0 {
@@ -237,6 +278,21 @@ func (r Result) Text() string {
 		}
 		tb.Byte('\n')
 	}
+	if len(r.DisplayFindings) > 0 {
+		tb.Str("## Display and pipe gate violations (").Int(int64(len(r.DisplayFindings))).Str(")\n\n")
+		for _, finding := range r.DisplayFindings {
+			tb.Str("  [").Str(finding.Rule).Str("] ").Str(finding.Command)
+			if finding.Item != "" {
+				tb.Str("  (").Str(finding.Item).Byte(')')
+			}
+			tb.Byte('\n')
+			tb.Str("        ").Str(finding.Message).Byte('\n')
+		}
+		tb.Byte('\n')
+	}
+	renderDisplayDebt(&tb, "display-metadata debt (M1/M2)", "displayMetadataDebt", r.DisplayMetadataDebt)
+	renderDisplayDebt(&tb, "display-path debt (P1/P2)", "displayPathDebt", r.DisplayPathDebt)
+	renderDisplayDebt(&tb, "pipe-naming debt (N1/N2)", "pipeNamingDebt", r.PipeNamingDebt)
 	if len(r.DemoLaunch) > 0 {
 		tb.Str("## Dead launch form in demo scripts (").Int(int64(len(r.DemoLaunch))).Str(")\n\n")
 		for _, hit := range r.DemoLaunch {
@@ -254,6 +310,36 @@ func (r Result) Text() string {
 	tb.Str("cli-grammar: FAILED (").Int(int64(len(r.Findings))).Str(" grammar, ").
 		Int(int64(len(r.FlagInYANG))).Str(" flag-in-yang, ").
 		Int(int64(len(r.DemoLaunch))).Str(" demo-launch, ").
-		Int(int64(len(r.FlagFindings))).Str(" flag-register)\n")
+		Int(int64(len(r.FlagFindings))).Str(" flag-register")
+	if len(r.DisplayFindings) > 0 {
+		tb.Str(", ").Int(int64(len(r.DisplayFindings))).Str(" display-pipe")
+	}
+	tb.Str(")\n")
 	return tb.String()
+}
+
+// renderDisplayDebt appends one tracked Gate 1-3 debt ledger section to tb,
+// printing `FIXED, delete this entry` for any resolved row without failing.
+func renderDisplayDebt(tb *textbuf.Buffer, title, ledgerName string, entries []DisplayDebt) {
+	if len(entries) == 0 {
+		return
+	}
+	tb.Str("## Tracked ").Str(title).Str(" (").Int(int64(len(entries))).Str(")\n\n").
+		Str("The reason each entry is still here is in ").Str(ledgerName).
+		Str(" (internal/le/cli/grammar/displaydebt.go), beside the fix.\n\n")
+	for _, entry := range entries {
+		tb.Str("  ").Str(entry.Entry)
+		switch {
+		case entry.Present == 0:
+			tb.Str("  -- FIXED, delete this entry")
+		case entry.Present < entry.Tracked:
+			tb.Str("  -- ").Int(int64(entry.Tracked - entry.Present)).
+				Str(" of ").Int(int64(entry.Tracked)).Str(" fixed, trim this entry")
+		}
+		tb.Byte('\n')
+		if entry.Present < entry.Tracked {
+			tb.Str("        ").Str(entry.Reason).Byte('\n')
+		}
+	}
+	tb.Byte('\n')
 }

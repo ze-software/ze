@@ -95,6 +95,34 @@ a zero population as a failed read.
 <!-- source: internal/component/command/grammar/checker.go -- CheckNode, IsCheckedDisplayNode -->
 <!-- source: internal/le/cli/grammar/cligrammar.go -- walk -->
 
+## Display metadata, path purity, and pipe gates (M1/M2, P1/P2, N1/N2)
+
+Beside `R10`, `./le cli grammar` runs three debt-ledgered gates over every
+visible command collected from the YANG command tree, compiled-in plugin
+registrations, and local command registry. Each gate enforces a non-zero
+population floor and refuses a run that reads zero entries.
+
+| Gate | Rule | What fails | Exempt |
+|------|------|-----------|--------|
+| Gate 1 (display metadata) | `M1` | Visible piped `show` or `monitor` command declares no `answer-shape` (`command.RegisterShape` / `CommandDecl.Shape`) | Commands that do not reach the pipe layer (`!PipeLayerReached`), non-display verbs |
+| Gate 1 (display metadata) | `M2` | Visible piped `show` or `monitor` command declaring `tab` or `map` declares no `column-orders` (`command.RegisterColumns` / `CommandDecl.Columns`) | `doc` and `blob` shapes (no tabular row columns) |
+| Gate 2 (display path purity) | `P1` | Visible non-computation `show` or `monitor` command carries a view or modifier word (`detail`, `brief`, `summary`, `status`, `statistics`, `stats`, `counters`, `all`, `errors`, `extended`, `scope`) at token index `>= 2` | Root subjects at index `1` (`show errors`, `show status`), Class A computation commands, hidden and modifier nodes |
+| Gate 2 (display path purity) | `P2` | Visible non-computation `show` or `monitor` command declares a filter, selector, or paging argument leaf (`name`, `id`, `address`, `peer`, `limit`, `count`, `full`, `mode`, `view`, `address-family`) | Class A computation commands carrying a mandatory non-flag subject leaf outside the filter/selector/paging set |
+| Gate 3 (pipe naming) | `N1` | Non-generic command-owned `ArgText` pipe declares empty `Keys`, or a command pipe uses a retired view synonym (`brief`, `full`, `all`, `stats`, `detail`) | Overrides of generic `command.PipeOperatorCatalog` operators, keyed `\| limit <key> <value>` pipes, and `ArgNone` standard/subject view pipes (`status`, `summary`, `statistics`, `extensive`, `capabilities`, `totals`, `get`, `depth`, `recursive`) |
+| Gate 3 (pipe aliases) | `N2` | Pipe alias expansion (`display`, `select`, `hide`, `get`, `sort`) projects a non-kebab-case field or, when the command declares `column-orders`, a field absent from those column orders (checking both exact and root dotted field names) | Commands with no declared `column-orders` skip column-membership checks while still requiring lowercase kebab-case field names |
+
+<!-- source: internal/component/command/grammar/display_gates.go -- CheckDisplayMetadata, CheckDisplayPathPurity, CheckPipeNaming, CheckPipeAliasFields -->
+
+Three Feeder 7-style debt ledgers in `internal/le/cli/grammar/displaydebt.go`
+(`displayMetadataDebt`, `displayPathDebt`, and `pipeNamingDebt`) record
+pre-existing checkout violations keyed by exact `(rule, command, item)`. Any
+unlisted violation fails the gate, including a new violation on a command that
+already has a debt entry for another item. When a tracked entry is resolved,
+`partitionDisplayDebt` reports `FIXED, delete this entry` and does not fail the
+gate so concurrent sessions burning down debt never break unrelated work.
+
+<!-- source: internal/le/cli/grammar/displaydebt.go -- checkDisplayPipeGates, displayMetadataDebt, displayPathDebt, pipeNamingDebt, partitionDisplayDebt -->
+
 ## Shared command positions
 
 At any prefix shared by two command invocations, the next position can take

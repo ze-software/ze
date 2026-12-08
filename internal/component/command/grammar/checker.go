@@ -48,6 +48,9 @@ var mutationTokens = map[string]bool{
 	"remove": true,
 }
 
+// leafName is the shared selector leaf name checked by both R10 and Gate 2 (P2).
+const leafName = "name"
+
 // selectorKinds are the typed selector keywords that address one member of a set
 // (ai/rules/cli.md "Typed Selectors"). For action commands, a value captured on
 // one of these nodes is already keyword-typed, so it may legitimately precede a
@@ -55,7 +58,7 @@ var mutationTokens = map[string]bool{
 // unit ...`). Display commands do not use selector path nodes; R10 requires
 // display narrowing to go through `| limit <key> <value>`.
 var selectorKinds = map[string]bool{
-	"name":    true,
+	leafName:  true,
 	"id":      true,
 	"index":   true,
 	"address": true,
@@ -66,10 +69,10 @@ var selectorKinds = map[string]bool{
 // displayKeySelectors are the set-member selector names forbidden as mandatory
 // path leaves or selector-named command containers on display commands (R10).
 var displayKeySelectors = map[string]bool{
-	"name": true,
-	"id":   true,
-	"type": true,
-	"key":  true,
+	leafName: true,
+	"id":     true,
+	"type":   true,
+	"key":    true,
 }
 
 // CheckName applies the path-level rules (R1 verb-first, R2 token form, R3 no flag,

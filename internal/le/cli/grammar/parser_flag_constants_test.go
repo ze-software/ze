@@ -54,7 +54,7 @@ func TestAParserFlagNamedByAPackageConstantIsRead(t *testing.T) {
 			if registered {
 				want = 0
 			}
-			if got := rulesFound(result)[grammar.RuleFlagUndeclared]; got != want {
+			if got := rulesFound(&result)[grammar.RuleFlagUndeclared]; got != want {
 				t.Errorf("F4 findings = %d, want %d:\n%s", got, want, result.Text())
 			}
 			for _, finding := range result.FlagFindings {
@@ -118,7 +118,7 @@ func TestParserFlagNamesUseTheirLexicalBinding(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the gate failed over the fixture: %v", err)
 			}
-			if got := rulesFound(result)[grammar.RuleFlagUndeclared]; got != 0 {
+			if got := rulesFound(&result)[grammar.RuleFlagUndeclared]; got != 0 {
 				t.Errorf("F4 findings = %d, want no borrowed outer spelling:\n%s", got, result.Text())
 			}
 			if result.FlagNamesUnresolved != test.unresolved {
