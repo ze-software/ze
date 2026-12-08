@@ -16,6 +16,10 @@ module ze-system-cmd {
         description "Verb-first grammar: process reads under show, lifecycle actions under request.";
     }
 
+    revision 2026-12-07 {
+        description "Document process-mode and pid fields on system subsystem list.";
+    }
+
     // System group
 
     container system {
@@ -83,9 +87,11 @@ started, and the process manager owns that set.";
                 config false;
                 ze:command "ze-plugin:system-subsystem-list";
                 ze:rpc "ze-system-api:subsystem-list";
-                description "Each row carries the process name, its stage, a running flag and a command
-count. The command count comes from the dispatcher registry, which is what
-counts the commands the process actually registered.";
+                description "Each row carries the process name, its stage, a running flag, a command
+count, and process-mode ('internal' for in-daemon plugins or 'external' for
+forked processes). Forked processes with a live OS process also carry pid.
+In-daemon rows omit pid. The command count comes from the dispatcher
+registry, which is what counts the commands the process actually registered.";
                 ze:help "List the subsystems registered in the daemon.";
             }
         }

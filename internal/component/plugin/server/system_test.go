@@ -405,3 +405,96 @@ func TestCommandRowsCarryDescription(t *testing.T) {
 		assert.False(t, present, "row for %q carries description, want the key absent", name)
 	}
 }
+
+// TestSubsystemListRowCarriesProcessMode verifies that SystemSubsystemListResponse
+// reports process-mode for every subsystem and carries pid only for forked
+// processes with a live positive PID. It also keeps the existing keys and
+// envelope.
+//
+// VALIDATES: spec-plugin-smoke-run AC-19 -- subsystem list rows carry
+// process-mode ("internal" or "external") and omit pid for in-daemon or
+// zero-PID rows. The response keeps name, stage, running, command-count, and count.
+// PREVENTS: missing process-mode or leaked zero pid on in-daemon rows.
+func TestSubsystemListRowCarriesProcessMode(t *testing.T) {
+	const (
+		fieldProcessMode = "process-mode"
+		fieldPID         = "pid"
+		forkedPID        = 42424
+	)
+
+	d := NewDispatcher()
+	pm := process.NewProcessManager(nil)
+
+	intProc := process.NewProcess(plugin.PluginConfig{Name: "in-daemon-sub", Internal: true})
+	markProcessRunning(t, intProc)
+	intProc.SetStage(plugin.StageRunning)
+	require.NoError(t, pm.AddProcess(intProc.Name(), intProc))
+	for _, res := range d.Registry().Register(intProc, []CommandDef{
+		{Name: "show in-daemon one", ShortHelp: "First command"},
+		{Name: "show in-daemon two", ShortHelp: "Second command"},
+	}) {
+		require.True(t, res.OK, "register %s: %s", res.Name, res.Error)
+	}
+
+	extProc := process.NewProcess(plugin.PluginConfig{Name: "forked-sub"})
+	setProcessExternalForTest(t, extProc, forkedPID)
+	markProcessRunning(t, extProc)
+	extProc.SetStage(plugin.StageRunning)
+	require.NoError(t, pm.AddProcess(extProc.Name(), extProc))
+	for _, res := range d.Registry().Register(extProc, []CommandDef{
+		{Name: "show forked one", ShortHelp: "Forked command"},
+	}) {
+		require.True(t, res.OK, "register %s: %s", res.Name, res.Error)
+	}
+
+	extNoPID := process.NewProcess(plugin.PluginConfig{Name: "forked-no-pid"})
+	setProcessExternalForTest(t, extNoPID, 0)
+	require.NoError(t, pm.AddProcess(extNoPID.Name(), extNoPID))
+
+	srv := &Server{dispatcher: d}
+	srv.procManager.Store(pm)
+	ctx := &CommandContext{Server: srv}
+
+	resp := SystemSubsystemListResponse(ctx)
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusDone, resp.Status)
+
+	data, ok := resp.Data.(plugin.Map)
+	require.True(t, ok, "expected plugin.Map, got %T", resp.Data)
+	assert.Equal(t, 3, data[fieldCount])
+
+	subs, ok := data[fieldSubsystems].([]map[string]any)
+	require.True(t, ok, "expected []map[string]any, got %T", data[fieldSubsystems])
+	require.Len(t, subs, 3)
+
+	byName := make(map[string]map[string]any, len(subs))
+	for _, row := range subs {
+		name, _ := row["name"].(string)
+		byName[name] = row
+	}
+
+	inRow, ok := byName["in-daemon-sub"]
+	require.True(t, ok, "missing in-daemon-sub row")
+	assert.Equal(t, "in-daemon-sub", inRow["name"])
+	assert.Equal(t, "Running", inRow["stage"])
+	assert.Equal(t, true, inRow["running"])
+	assert.Equal(t, 2, inRow["command-count"])
+	assert.Equal(t, processModeInternal, inRow[fieldProcessMode])
+	_, hasInPID := inRow[fieldPID]
+	assert.False(t, hasInPID, "in-daemon row must omit pid")
+
+	extRow, ok := byName["forked-sub"]
+	require.True(t, ok, "missing forked-sub row")
+	assert.Equal(t, "forked-sub", extRow["name"])
+	assert.Equal(t, "Running", extRow["stage"])
+	assert.Equal(t, true, extRow["running"])
+	assert.Equal(t, 1, extRow["command-count"])
+	assert.Equal(t, processModeExternal, extRow[fieldProcessMode])
+	assert.Equal(t, forkedPID, extRow[fieldPID])
+
+	noPIDRow, ok := byName["forked-no-pid"]
+	require.True(t, ok, "missing forked-no-pid row")
+	assert.Equal(t, processModeExternal, noPIDRow[fieldProcessMode])
+	_, hasZeroPID := noPIDRow[fieldPID]
+	assert.False(t, hasZeroPID, "external row with zero PID must omit pid")
+}

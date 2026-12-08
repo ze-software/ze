@@ -1,12 +1,22 @@
 package show
 
 import (
+	"math"
+	"reflect"
+	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	_ "github.com/ze-software/ze/internal/core/ipc/yang" // Register ze-system-cmd.yang so `system subsystem list` dispatches.
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -116,4 +126,98 @@ func TestHandleShowSystemDate(t *testing.T) {
 	if _, ok := data["timezone"].(string); !ok {
 		t.Errorf("timezone field missing or wrong type: %T", data["timezone"])
 	}
+}
+
+func setShowProcessExternalForTest(t *testing.T, proc *process.Process, pid int) {
+	t.Helper()
+
+	extField := reflect.ValueOf(proc).Elem().FieldByName("isExternal")
+	require.True(t, extField.IsValid(), "process.isExternal field must exist")
+	ext := (*atomic.Bool)(unsafe.Pointer(extField.UnsafeAddr())) //nolint:gosec // G103: test-only field wiring matching runtime_inspect_test.go
+	ext.Store(true)
+
+	if pid > 0 {
+		require.LessOrEqual(t, pid, math.MaxInt32)
+		pidField := reflect.ValueOf(proc).Elem().FieldByName("pid")
+		require.True(t, pidField.IsValid(), "process.pid field must exist")
+		p := (*atomic.Int32)(unsafe.Pointer(pidField.UnsafeAddr())) //nolint:gosec // G103: test-only field wiring matching runtime_inspect_test.go
+		p.Store(int32(pid))                                         //nolint:gosec // G115: checked above
+	}
+}
+
+func indexSubsystemRowsByName(t *testing.T, resp *plugin.Response) (map[string]map[string]any, int) {
+	t.Helper()
+	require.NotNil(t, resp)
+	require.Equal(t, plugin.StatusDone, resp.Status)
+
+	data, ok := resp.Data.(plugin.Map)
+	require.True(t, ok, "expected plugin.Map, got %T", resp.Data)
+
+	count, ok := data["count"].(int)
+	require.True(t, ok, "expected int count, got %T", data["count"])
+
+	rows, ok := data["subsystems"].([]map[string]any)
+	require.True(t, ok, "expected []map[string]any subsystems, got %T", data["subsystems"])
+
+	byName := make(map[string]map[string]any, len(rows))
+	for _, row := range rows {
+		name, _ := row["name"].(string)
+		byName[name] = row
+	}
+	return byName, count
+}
+
+// TestShowSystemSubsystemListMatchesSystemSubsystemList verifies that
+// `show system subsystem list` and `system subsystem list` return identical
+// subsystem rows, including process-mode and pid, from the shared builder.
+//
+// VALIDATES: spec-plugin-smoke-run AC-20 -- dispatching `show system subsystem
+// list` and `system subsystem list` returns rows matching
+// pluginserver.SystemSubsystemListResponse.
+// PREVENTS: show and system subsystem list routes diverging on row shape or
+// process-mode/pid fields.
+func TestShowSystemSubsystemListMatchesSystemSubsystemList(t *testing.T) {
+	const forkedPID = 51515
+
+	srv, err := pluginserver.NewServer(nil, nil)
+	require.NoError(t, err)
+
+	pm := process.NewProcessManager(nil)
+
+	intProc := process.NewProcess(plugin.PluginConfig{Name: "in-daemon-sub", Internal: true})
+	intProc.SetRunning(true)
+	intProc.SetStage(plugin.StageRunning)
+	require.NoError(t, pm.AddProcess(intProc.Name(), intProc))
+
+	extProc := process.NewProcess(plugin.PluginConfig{Name: "forked-sub"})
+	setShowProcessExternalForTest(t, extProc, forkedPID)
+	extProc.SetRunning(true)
+	extProc.SetStage(plugin.StageRunning)
+	require.NoError(t, pm.AddProcess(extProc.Name(), extProc))
+
+	srv.SetProcessManager(pm)
+	ctx := &pluginserver.CommandContext{Server: srv}
+
+	showResp, err := srv.Dispatcher().Dispatch(ctx, "show system subsystem list")
+	require.NoError(t, err)
+	directResp := pluginserver.SystemSubsystemListResponse(ctx)
+	sysResp, err := srv.Dispatcher().Dispatch(ctx, "system subsystem list")
+	require.NoError(t, err)
+
+	showRows, showCount := indexSubsystemRowsByName(t, showResp)
+	directRows, directCount := indexSubsystemRowsByName(t, directResp)
+	sysRows, sysCount := indexSubsystemRowsByName(t, sysResp)
+
+	assert.Equal(t, 2, showCount)
+	assert.Equal(t, directCount, showCount)
+	assert.Equal(t, sysCount, showCount)
+	assert.Equal(t, directRows, showRows)
+	assert.Equal(t, sysRows, showRows)
+
+	assert.Equal(t, "internal", showRows["in-daemon-sub"]["process-mode"])
+	_, hasInPID := showRows["in-daemon-sub"]["pid"]
+	assert.False(t, hasInPID, "in-daemon row must omit pid")
+
+	assert.Equal(t, "external", showRows["forked-sub"]["process-mode"])
+	assert.Equal(t, forkedPID, showRows["forked-sub"]["pid"])
 }

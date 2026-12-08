@@ -3,6 +3,7 @@ module ze-cli-show-cmd {
     prefix clishowcmd;
     import ze-extensions { prefix ze; }
     description "Show command tree for read-only inspection of system and protocol state";
+    revision 2026-12-07 { description "Document process-mode and pid fields on show system subsystem list."; }
     revision 2026-12-06 { description "Move show metrics query onto show metrics and narrow metric name through | limit name <name>."; }
     // The packed label=value form put a keyword from an open set inside a value
     // token.
@@ -126,7 +127,10 @@ Start here when investigating a runtime bug.";
                     config false;
                     ze:command "ze-cmd:show-system-subsystem-list";
                     description "Shows you which components (bgp, dns, web, l2tp, etc.) are active,
-stopped, or failed.";
+stopped, or failed. Each row carries name, stage, running, command-count,
+and process-mode ('internal' for in-daemon plugins or 'external' for forked
+processes), plus pid for forked processes with a live OS PID (omitted for
+in-daemon rows).";
                     ze:help "List every registered subsystem and whether it is running.";
                 }
             }

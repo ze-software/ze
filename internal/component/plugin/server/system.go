@@ -369,8 +369,9 @@ func handleSystemSubsystemList(ctx *CommandContext, _ command.ValidatedArgs) (*p
 }
 
 // SystemSubsystemListResponse returns every registered subsystem with its
-// stage, running flag, and registered command count. Shared by
-// `system subsystem list` and `show system subsystem list`.
+// stage, running flag, registered command count, and process mode ("internal"
+// or "external"). A forked external process also carries its live OS PID.
+// Shared by `system subsystem list` and `show system subsystem list`.
 func SystemSubsystemListResponse(ctx *CommandContext) *plugin.Response {
 	if ctx == nil {
 		return &plugin.Response{
@@ -401,12 +402,19 @@ func SystemSubsystemListResponse(ctx *CommandContext) *plugin.Response {
 	procs := pm.AllProcesses()
 	out := make([]map[string]any, 0, len(procs))
 	for _, p := range procs {
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"name":          p.Name(),
 			"stage":         p.Stage().String(),
 			"running":       p.Running(),
 			"command-count": counts[p.Name()],
-		})
+			"process-mode":  pluginProcessMode(p),
+		}
+		if p.IsExternal() {
+			if pid := p.PID(); pid > 0 {
+				row["pid"] = pid
+			}
+		}
+		out = append(out, row)
 	}
 	return &plugin.Response{
 		Status: plugin.StatusDone,

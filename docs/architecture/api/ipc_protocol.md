@@ -1053,7 +1053,7 @@ Selector patterns: `*` (all), `<ip>` (specific), `!<ip>` (all except)
 | `system command list` | List system commands |
 | `system command help name "<cmd>"` | Command details |
 | `system command complete partial "<partial>"` | Completion |
-| `system subsystem list` | List available subsystems |
+| `system subsystem list` | List available subsystems (`name`, `stage`, `running`, `command-count`, `process-mode`, and `pid` when forked) |
 | `system version software` | Ze version |
 | `system version api` | IPC protocol version |
 | `request shutdown` | Gracefully shutdown: fence config reloads, run parallel `ze-plugin-callback:drain` across drain-registered plugins, then tear down and send BGP Cease |
@@ -1328,10 +1328,24 @@ Before subscribing to events from a subsystem, plugins should check availability
 system subsystem list
 ```
 
-Response:
+Response (`show system subsystem list` returns the same payload from the shared builder):
 ```json
-{"type":"response","response":{"status":"done","data":{"subsystems":["bgp","rib"]}}}
+{
+  "type": "response",
+  "response": {
+    "status": "done",
+    "data": {
+      "subsystems": [
+        {"name": "bgp-hostname", "stage": "Running", "running": true, "command-count": 0, "process-mode": "internal"},
+        {"name": "my-ddos", "stage": "Running", "running": true, "command-count": 3, "process-mode": "external", "pid": 12345}
+      ],
+      "count": 2
+    }
+  }
+}
 ```
+Each row carries `process-mode` (`"internal"` for in-daemon plugins or `"external"` for forked processes) and includes `pid` only for forked processes with a live OS PID.
+<!-- source: internal/component/plugin/server/system.go -- SystemSubsystemListResponse -->
 
 Subscribing to unavailable subsystem returns error:
 ```json
