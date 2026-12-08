@@ -1407,9 +1407,13 @@ route is still queued.
 What was observed about how a session ze closes itself leaves Established, the
 facts `plan/release/fixes/spec-bmp-sflow-export-rfc-defects.md` rests on when
 it chooses the RFC 4271 Section 8.1 event each such close reports; and what was
-observed about the TCP-MD5 keys a BGP listen socket carries, the facts
+observed about the TCP-MD5 keys a BGP listen socket carries: the facts
 `plan/release/fixes/spec-bgp-add-peer-listener-defects.md` rests on when it
-binds a dynamic group's key on its listener (the last five rows).
+adopts a held connection, rebinds a listener and names a refused key set (the
+rows on which SYNs reach accept, on the key an accepted socket gets, and on
+option memory), and the facts
+`plan/release/fixes/spec-bgp-dynamic-group-md5-listener.md` rests on when it
+binds a dynamic group's key on its listener (every TCP-MD5 row).
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
@@ -1422,6 +1426,8 @@ binds a dynamic group's key on its listener (the last five rows).
 | Linux binds a TCP-MD5 key to an address prefix when it is set with `TCP_MD5SIG_EXT` (32) and the flag `TCP_MD5SIG_FLAG_PREFIX` (0x1) in `tcpm_flags`, the prefix length in `tcpm_prefixlen` (at most 32 for IPv4, 128 for IPv6); a key set with plain `TCP_MD5SIG` always covers one address (/32 or /128) | https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c tcp_v4_parse_md5_keys, https://github.com/torvalds/linux v6.12 net/ipv6/tcp_ipv6.c tcp_v6_parse_md5_keys, https://github.com/torvalds/linux v6.12 include/uapi/linux/tcp.h | verified: read both parse functions and the constants at the v6.12 tag | 2026-12-08 |
 | For a remote address, Linux uses the matching key with the longest prefix (`better_md5_match`), and setting a key for an address and prefix length the socket already holds overwrites that key rather than adding a second one | https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c __tcp_md5_do_lookup, https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c __tcp_md5_do_add | verified: read both functions at the v6.12 tag | 2026-12-08 |
 | Linux drops an unsigned segment from an address its socket holds a TCP-MD5 key for (`TCPMD5NOTFOUND`), and a signed segment from an address it holds no key for (`TCPMD5UNEXPECTED`), so a listen socket's key set decides which SYNs reach accept | https://github.com/torvalds/linux v6.12 net/ipv4/tcp.c tcp_inbound_hash, https://github.com/torvalds/linux v6.12 net/ipv4/tcp.c tcp_inbound_md5_hash | verified: read both functions at the v6.12 tag | 2026-12-08 |
+| When a listen socket completes a handshake, Linux looks up the TCP-MD5 key the listen socket holds for the remote address (`tcp_md5_do_lookup` for IPv4, `tcp_v6_md5_do_lookup` for IPv6) and, when there is one, copies it to the accepted socket as a host key (/32 or /128) with `tcp_md5_key_copy` | https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c tcp_v4_syn_recv_sock, https://github.com/torvalds/linux v6.12 net/ipv6/tcp_ipv6.c tcp_v6_syn_recv_sock | verified: read both functions at the v6.12 tag | 2026-12-08 |
+| Linux allocates each TCP-MD5 key a socket holds with `sock_kmalloc`, which charges `sizeof(struct tcp_md5sig_key)` to the socket's option memory and fails once the charge would reach `net.core.optmem_max`, so the setsockopt answers `ENOMEM`; IPv4 and IPv6 keys both go through `tcp_md5_do_add`. The sysctl is per network namespace and defaults to 128 KiB (131072 bytes). The key structure holds a two-pointer list node, a two-pointer RCU head, a 16-byte address, the 80-byte key buffer and eight bytes of small fields, under 256 bytes on a 64-bit kernel | https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c __tcp_md5_do_add, https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c tcp_v4_parse_md5_keys, https://github.com/torvalds/linux v6.12 net/ipv6/tcp_ipv6.c tcp_v6_parse_md5_keys, https://github.com/torvalds/linux v6.12 net/core/sock.c sock_kmalloc, https://github.com/torvalds/linux v6.12 net/core/net_namespace.c preinit_net_sysctl, https://github.com/torvalds/linux v6.12 include/net/tcp.h struct tcp_md5sig_key | verified: read each function and the structure at the v6.12 tag | 2026-12-08 |
 | FRR binds the password of a peer group with a `bgp listen range` on its listen socket as a prefix key: `bgp_md5_set_prefix` passes the range's prefix length to `bgp_md5_set_socket`, and `sockopt_tcp_signature_ext` sets it with `TCP_MD5SIG_EXT` and `TCP_MD5SIG_FLAG_PREFIX` when the length is above zero | https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_network.c bgp_md5_set_prefix, https://github.com/FRRouting/frr frr-10.7.1 lib/sockopt.c sockopt_tcp_signature_ext, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c peer_group_listen_range_add | verified: read the three functions at the frr-10.7.1 tag | 2026-12-08 |
 
 ## Code map
