@@ -279,6 +279,23 @@ the existing program-name normalization. Concurrent developer edits are not
 fixture inputs.
 <!-- source: cmd/ze/ze_le_personality_test.go -- writePersonalityWorkingTree, assertInvocationPair -->
 
+#### Command payload contract checks
+
+Display command handler tests call `commandtest.AssertCommandPayloadContract`
+against the raw JSON payload a handler emits. Use
+`commandtest.CheckCommandPayloadContract` when a test inspects diagnostics
+directly.
+
+The helper verifies that the command declares an `answer-shape` and wraps `tab`
+and `map` rows in a named JSON list envelope. It rejects bare JSON arrays and
+identity-keyed row maps. It checks lowercase kebab-case JSON keys recursively
+and confirms declared `column-orders`, `address-fields`, and pipe-alias fields
+appear when rows are present. By default it verifies `| text`, `| table`,
+`| json`, and `| yaml` rendering. Pass
+`commandtest.PayloadContractOptions{SkipPipeRender: true}` to check structure
+alone.
+<!-- source: internal/component/command/commandtest/payload_contract.go -- AssertCommandPayloadContract, CheckCommandPayloadContract -->
+
 ### Functional tests (`.ci` files)
 
 These spin up real Ze processes and test behavior end-to-end: does the config

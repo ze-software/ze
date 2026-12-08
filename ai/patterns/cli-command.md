@@ -557,11 +557,13 @@ there. `le completion words` answers from the same tables
 [ ] Owner init() linked: run `./le repo update`, which writes the blank import into internal/component/plugin/all
 [ ] If storage-dependent: open the store in the command (storage.OpenReadOnly for a read, resolve.StorageFor for a write) and close it there; never from init()
 [ ] No-owner / process-global only: stays in cmd/ze with RegisterRoot + main.go switch (allowlist)
-[ ] If online display (`show`/`monitor`): no mandatory item selector in YANG (passes `R10` in `./le cli grammar`); register `limit` (`PipeFilter.Keys`) and optional `extensive` via `command.RegisterPipeFilters`
+[ ] If online display (`show`/`monitor`): no mandatory item selector in YANG (passes `R10` in `./le cli grammar`); declare `answer-shape`, `column-orders` (for `tab`/`map`), `address-fields` (if any), `limit` (`PipeFilter.Keys`), optional `extensive`, and canonical examples via `command.RegisterExamples` (or `CommandDecl.Examples`)
+[ ] If online display (`show`/`monitor`): verify emitted JSON against declarations in a unit test with `commandtest.AssertCommandPayloadContract` (or `CheckCommandPayloadContract`)
 [ ] If online action (`request`/`delete`/`update`/`clear`/`send`): YANG tree with `ze:command`, mandatory selector leaf, `RequiresSelector: true` on peer actions (never `limit`/`extensive`)
 [ ] If online: WireMethod in kebab-case matching YANG
 [ ] Functional tests (test/parse/ for offline, test/plugin/ for online)
-[ ] If local-data: MustRegisterLocalData + RegisterShape + RegisterColumns
+[ ] If local-data: MustRegisterLocalData + RegisterShape + RegisterColumns + RegisterExamples (when canonical examples help operators)
 [ ] If local-data: an Evidence row and a walk assertion in internal/test/localdatacoverage,
     and the three counts that move with it (see "Local-data commands: what the route owes")
 ```
+<!-- source: internal/component/command/commandtest/payload_contract.go -- AssertCommandPayloadContract, CheckCommandPayloadContract -->
