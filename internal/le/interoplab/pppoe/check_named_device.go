@@ -18,6 +18,14 @@ import (
 )
 
 const (
+	// namedDeviceScenario is the scenario directory this checker and its plan
+	// serve.
+	namedDeviceScenario = "pppoe-named-device-reconnect-ze-client"
+	// dockerDefaultRouteRemoval is the Ze container's Prestart: it deletes the
+	// default route Docker gives the container through eth0 before ze starts.
+	// The start wrapper runs it under errexit, so a route that cannot be
+	// deleted stops the container before the daemon runs.
+	dockerDefaultRouteRemoval = "ip " + commandRoute + " del default " + commandDev + " " + accessInterface + "\n"
 	// namedDevice is the pppoe-client list key in the scenario's ze.conf, and
 	// the name the kernel device MUST carry on every session.
 	namedDevice = "pppoe0"
@@ -82,7 +90,7 @@ func checkNamedDeviceReconnect(ctx context.Context, check *interoplab.CheckConte
 	lab := check.Lab
 	defer func() { err = appendDiagnostics(ctx, lab, err, zeImageName, accelImageName) }()
 
-	if err := removeDockerDefaultRoute(ctx, lab); err != nil {
+	if err := requireNoDockerDefaultRoute(ctx, lab); err != nil {
 		return err
 	}
 	if _, err := exec(ctx, lab, accelImageName, []string{"ip", "addr", commandAdd, namedProbeTarget + "/32", commandDev, "lo"}); err != nil {
@@ -114,24 +122,46 @@ func checkNamedDeviceReconnect(ctx context.Context, check *interoplab.CheckConte
 	return nil
 }
 
-// removeDockerDefaultRoute deletes the default route Docker gives the Ze
-// container through eth0. A CPE whose only uplink is the session has none,
-// and it sits at metric 0, where fib-kernel's add of the static default would
-// meet EEXIST. It MUST run before the session device exists, so the checker
-// refuses to go on when Ze already holds a PPP device: the static default may
-// then have met Docker's route.
-func removeDockerDefaultRoute(ctx context.Context, lab interoplab.CheckerLab) error {
-	if _, err := exec(ctx, lab, zeImageName, []string{"ip", commandRoute, "del", "default", commandDev, accessInterface}); err != nil {
-		return fmt.Errorf("remove the Docker default route from the Ze container: %w", err)
-	}
-	links, err := pppLinks(ctx, lab, zeImageName)
+// namedDevicePlan answers the role-selected plan with dockerDefaultRouteRemoval
+// as the Ze container's Prestart. A CPE whose only uplink is the session has
+// no default route, and Docker's sits at metric 0, where fib-kernel's add of
+// the static default would meet EEXIST. ze dials the moment it starts and
+// brings pppoe0 up within a second, so a deletion from the checker, which runs
+// after the containers start, raced it and lost (evidence-nightly 2026-12-07).
+// The Prestart runs before the start wrapper execs ze, so no session device
+// can exist while Docker's route does.
+func namedDevicePlan(source interoplab.ScenarioSource, suffix string) (interoplab.ScenarioPlan, error) {
+	plan, err := rolePlan(source, suffix)
 	if err != nil {
-		return fmt.Errorf("read Ze PPP links: %w", err)
+		return interoplab.ScenarioPlan{}, err
 	}
-	if len(links) != 0 {
-		var tb textbuf.Buffer
-		return errors.New(tb.Str("the Ze PPP device [").Join(links, " ").
-			Str("] came up before the Docker default route was removed, so the static default may have met it: rerun the scenario").String())
+	for index := range plan.Peers {
+		if plan.Peers[index].Name == zeImageName {
+			plan.Peers[index].Prestart += dockerDefaultRouteRemoval
+			return plan, nil
+		}
+	}
+	return interoplab.ScenarioPlan{}, errors.New(source.Name + " plans no " + zeImageName +
+		" peer, so Docker's default route cannot be removed before ze starts: write ze-client into its role file")
+}
+
+// requireNoDockerDefaultRoute requires that the Ze container holds no default
+// route through eth0. namedDevicePlan deletes it before ze starts; a route
+// still there means that Prestart did not run, and the static default may then
+// have met Docker's route rather than reaching the kernel through pppoe0.
+func requireNoDockerDefaultRoute(ctx context.Context, lab interoplab.CheckerLab) error {
+	result, err := exec(ctx, lab, zeImageName, []string{"ip", "-o", commandRoute, commandShow, "default", commandDev, accessInterface})
+	if err != nil {
+		return fmt.Errorf("read the Ze container's default routes through %s: %w", accessInterface, err)
+	}
+	if result.ExitCode != 0 {
+		return interoplab.WithSearchedOutput(fmt.Errorf("read the Ze container's default routes through %s: ip exited %d",
+			accessInterface, result.ExitCode), result.Stderr)
+	}
+	if strings.TrimSpace(result.Stdout) != "" {
+		return interoplab.WithSearchedOutput(errors.New("the Ze container still holds Docker's default route through "+
+			accessInterface+", so the static default may have met it: the Prestart namedDevicePlan gives the Ze "+
+			"container did not run before ze started; read the container log for the wrapper's error"), result.Stdout)
 	}
 	return nil
 }

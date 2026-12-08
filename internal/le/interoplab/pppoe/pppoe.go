@@ -165,15 +165,15 @@ var wireCheckers = map[string]interoplab.Checker{}
 
 func checkers() map[string]interoplab.Checker {
 	all := map[string]interoplab.Checker{
-		"01-pppoe-chap-ipv4":                     checkZeClient,
-		"02-ze-ac-pppd-client":                   checkZeAccessConcentrator,
-		"pppoe-pap-ze-client":                    checkZeClientPAP,
-		"pppoe-ipcp-dns-rejected-ze-client":      checkZeClientDNSRejected,
-		"pppoe-chap-rechallenge-ze-client":       checkCHAPRechallenge,
-		"pppoe-peer-terminate-ze-ac":             checkPeerTerminate,
-		"pppoe-named-device-reconnect-ze-client": checkNamedDeviceReconnect,
-		"pppoe-ipv6cp-ze-client":                 checkZeClientIPv6CP,
-		"pppoe-ipv6cp-rejected-ze-client":        checkZeClientIPv6CPRejected,
+		"01-pppoe-chap-ipv4":                checkZeClient,
+		"02-ze-ac-pppd-client":              checkZeAccessConcentrator,
+		"pppoe-pap-ze-client":               checkZeClientPAP,
+		"pppoe-ipcp-dns-rejected-ze-client": checkZeClientDNSRejected,
+		"pppoe-chap-rechallenge-ze-client":  checkCHAPRechallenge,
+		"pppoe-peer-terminate-ze-ac":        checkPeerTerminate,
+		namedDeviceScenario:                 checkNamedDeviceReconnect,
+		"pppoe-ipv6cp-ze-client":            checkZeClientIPv6CP,
+		"pppoe-ipv6cp-rejected-ze-client":   checkZeClientIPv6CPRejected,
 	}
 	maps.Copy(all, wireCheckers)
 	return all
@@ -316,6 +316,16 @@ func scenarioPlan(
 	if plan, exists := scenarioPlans[source.Name]; exists {
 		return plan(source, suffix)
 	}
+	return rolePlan(source, suffix)
+}
+
+// rolePlan answers the plan the scenario's role file selects: Ze as the client
+// against accel-ppp, or Ze as the access concentrator against pppd. A
+// registered plan that only adds to this topology starts from it.
+func rolePlan(
+	source interoplab.ScenarioSource,
+	suffix string,
+) (interoplab.ScenarioPlan, error) {
 	containers := containerNames(suffix)
 	role, err := readRole(source.Directory)
 	if err != nil {

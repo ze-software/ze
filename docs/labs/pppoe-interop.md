@@ -479,12 +479,15 @@ Ze runs the home CPE configuration the guides show. The `pppoe-client pppoe0`
 entry sets `no-default-route`, a static route `0.0.0.0/0` has
 `next { interface pppoe0 }`, and a NAT postrouting term masquerades
 `output-interface "pppoe0"`. A dummy `lan0` at `198.51.100.1/24` stands in for
-the LAN. The checker first deletes the default route Docker gives the
-container through `eth0`. A CPE has no such route, and at metric 0 it would
-collide with fib-kernel's add of the static default. If Ze already holds a PPP
-device at that point, the checker stops and asks for a rerun. It also adds
-`192.0.2.1` to accel-ppp's loopback: only the static default covers that
-address on Ze's side.
+the LAN. The scenario's plan deletes the default route Docker gives the Ze
+container through `eth0`, in the container's start wrapper before it runs ze
+(`namedDevicePlan`, a `Prestart`). A CPE has no such route, and at metric 0 it
+would collide with fib-kernel's add of the static default. The deletion used to
+run in the checker, after the containers started, and ze had `pppoe0` up within
+a second, so the evidence nightly of 2026-12-07 lost that race. The checker
+first requires that no default route through `eth0` remains in Ze's container,
+and stops if one does. It also adds `192.0.2.1` to accel-ppp's loopback: only
+the static default covers that address on Ze's side.
 
 On the first session the checker requires:
 
@@ -510,7 +513,7 @@ of its free list (`get_ip` in `accel-pppd/extra/ippool.c`) and `put_ip` returns
 
 The accel-ppp functions were read at `06f64b1` of the upstream tree. The lab
 runs Alpine's 1.14.0 package.
-<!-- source: internal/le/interoplab/pppoe/check_named_device.go -- checkNamedDeviceReconnect, removeDockerDefaultRoute, namedMasqueradeThroughSession -->
+<!-- source: internal/le/interoplab/pppoe/check_named_device.go -- checkNamedDeviceReconnect, namedDevicePlan, requireNoDockerDefaultRoute, namedMasqueradeThroughSession -->
 <!-- source: test/interop-pppoe/scenarios/pppoe-named-device-reconnect-ze-client/ze.conf -- CPE configuration -->
 
 The scenario passed on 2026-11-08 (`pppoe-named-device-reconnect-ze-client:
