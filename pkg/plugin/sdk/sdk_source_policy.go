@@ -10,9 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strconv"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -205,11 +208,25 @@ func (w *sourcePolicyWorker) serve(ctx context.Context, request sourcePolicyRequ
 	return nil
 }
 
-// call runs the handler, turning a panic into panicked. The recover covers the
-// handler alone, so a fault while answering can never send a second answer.
+// call runs the handler, turning a panic into panicked after logging the stack
+// and writing a recovered-panic crash record. The recover covers the handler
+// alone, so a fault while answering can never send a second answer.
 func (w *sourcePolicyWorker) call(ctx context.Context, input rpc.SourcePolicyInput) (handlerErr, panicked error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			stack := debug.Stack()
+			origin := "plugin-sdk source-policy"
+			if w.plugin != "" {
+				origin += ", plugin " + w.plugin
+			}
+			crashAttr := recordRecoveredCrashAttr(origin, recovered, stack)
+			slogutil.Logger("plugin.sdk").Error("source-policy handler panicked",
+				"plugin", w.plugin,
+				"panic", recovered,
+				"stack", string(stack),
+				"code", report.CodeInternalDefect,
+				crashAttr,
+			)
 			panicked = fmt.Errorf("plugin %s: source-policy handler panic: %v", w.plugin, recovered)
 		}
 	}()

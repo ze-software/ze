@@ -9,10 +9,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
+	"runtime/debug"
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/crashlog"
+	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -120,8 +125,38 @@ func (p *Plugin) getCallback(method string) callbackHandler {
 	return p.callbacks[method]
 }
 
-func bridgeCallbackPanicError(any) error {
-	return fmt.Errorf("%w: bridge callback panic", rpc.ErrBridgeFailed)
+// recordRecoveredCrashAttr writes a recovered-panic crash record and returns
+// the log attribute naming either the written report or the write error.
+func recordRecoveredCrashAttr(origin string, value any, stack []byte) slog.Attr {
+	reportName, err := crashlog.RecordRecoveredPanic(origin, value, stack)
+	if err != nil {
+		return slog.String("crash-record-error", err.Error())
+	}
+	return slog.String("crash-report", reportName)
+}
+
+// bridgeCallbackPanicError logs the recovered bridge callback panic with its
+// stack, writes a recovered-panic crash record, and returns an error wrapping
+// rpc.ErrBridgeFailed while preserving the panic value.
+func (p *Plugin) bridgeCallbackPanicError(method string, r any) error {
+	stack := debug.Stack()
+	origin := "plugin-sdk bridge-callback"
+	if p.name != "" {
+		origin += ", plugin " + p.name
+	}
+	if method != "" {
+		origin += ", method " + method
+	}
+	crashAttr := recordRecoveredCrashAttr(origin, r, stack)
+	slogutil.Logger("plugin.sdk").Error("bridge callback panicked",
+		"plugin", p.name,
+		"method", method,
+		"panic", r,
+		"stack", string(stack),
+		"code", report.CodeInternalDefect,
+		crashAttr,
+	)
+	return fmt.Errorf("%w: bridge callback panic: %v", rpc.ErrBridgeFailed, r)
 }
 
 func (p *Plugin) failBridgeCallbacks(err error) {
@@ -154,7 +189,7 @@ func (p *Plugin) failBridgeCallbacks(err error) {
 func (p *Plugin) handleBridgeCallback(cb rpc.BridgeCallback) (stop bool, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = bridgeCallbackPanicError(r)
+			err = p.bridgeCallbackPanicError(cb.Method, r)
 			cb.Result <- rpc.BridgeCallbackResult{Err: err}
 			p.failBridgeCallbacks(err)
 			stop = true
@@ -178,7 +213,7 @@ func (p *Plugin) handleBridgeCallback(cb rpc.BridgeCallback) (stop bool, err err
 func (p *Plugin) handleBridgeExecuteCommand(req rpc.ExecuteCommandRequest) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = bridgeCallbackPanicError(r)
+			err = p.bridgeCallbackPanicError(callbackExecuteCommand, r)
 			req.Result <- rpc.ExecuteCommandResult{Err: err}
 			p.failBridgeCallbacks(err)
 		}

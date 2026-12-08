@@ -7,9 +7,12 @@ package server
 
 import (
 	"context"
+	"log/slog"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 )
@@ -20,9 +23,9 @@ import (
 // (namespace, eventType) pair. Handlers are called synchronously from
 // deliverEvent; they MUST NOT block on external I/O.
 //
-// A handler that panics is recovered by the dispatch loop, logged, and the
-// remaining handlers for the same event still fire. The panic does NOT
-// propagate to the emitter.
+// A handler that panics is recovered by the dispatch loop, logged with its
+// stack, recorded as a recovered-panic crash file, and the remaining handlers
+// for the same event still fire. The panic does NOT propagate to the emitter.
 type EngineEventHandler func(payload any)
 
 // engineSubscription pairs a registered handler with a retired mark set
@@ -114,7 +117,8 @@ func (e *engineEventSubscribers) unregister(ns events.NamespaceID, et events.Eve
 //
 // Each handler invocation is wrapped in a deferred recover so a single
 // panicking handler does not abort the loop or propagate the panic out
-// to the emitter. Panics are logged via the package logger.
+// to the emitter. Panics are logged with their stack and recorded as
+// recovered-panic crash files.
 func (e *engineEventSubscribers) dispatch(ns events.NamespaceID, et events.EventTypeID, payload any) {
 	e.mu.RLock()
 	key := engineSubKey{Namespace: ns, EventType: et}
@@ -137,15 +141,28 @@ func (e *engineEventSubscribers) dispatch(ns events.NamespaceID, et events.Event
 	}
 }
 
-// invokeHandler runs a single handler with panic recovery, and records a
-// recovered panic for the doctor. Extracted so the dispatch loop is
-// straight-line and the deferred recover scope is exactly one handler
-// invocation.
+// invokeHandler runs a single handler with panic recovery, logs the stack,
+// writes a recovered-panic crash record, and records the panic for the doctor.
+// Extracted so the dispatch loop is straight-line and the deferred recover
+// scope is exactly one handler invocation.
 func (e *engineEventSubscribers) invokeHandler(ns events.NamespaceID, et events.EventTypeID, payload any, h EngineEventHandler) {
 	defer func() {
 		if r := recover(); r != nil {
+			stack := debug.Stack()
+			origin := "plugin server engine-event, event " + ns.String() + ":" + et.String()
+			reportName, recordErr := crashlog.RecordRecoveredPanic(origin, r, stack)
+			crashAttr := slog.String("crash-report", reportName)
+			if recordErr != nil {
+				crashAttr = slog.String("crash-record-error", recordErr.Error())
+			}
 			logger().Error("engine event handler panicked",
-				"namespace", ns, "event-type", et, "panic", r, "code", diagnostic.CodeDoctorPluginPanic)
+				"namespace", ns,
+				"event-type", et,
+				"panic", r,
+				"stack", string(stack),
+				"code", diagnostic.CodeDoctorPluginPanic,
+				crashAttr,
+			)
 			e.recordHandlerPanic(ns, et, r)
 		}
 	}()

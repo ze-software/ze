@@ -2566,7 +2566,7 @@ block the loop that delivers it until the deadline expired.
 | Events | A request is admitted only after every callback that arrived before it has been applied, so the handler never sees state older than an event the engine drained before prepare. Events and other callbacks that arrive while it runs are applied by the loop in their own order, concurrently with the handler. The handler MUST synchronize the state it shares with `OnEvent` and the other callbacks |
 | Deadline | The handler's context ends at the request's absolute `deadline-ms`, or when the plugin stops. A request whose deadline passed while it was queued fails without running the handler. A handler that returns after its deadline fails its receipt |
 | Receipt | Sent only after the handler returns. Requests still queued when the plugin stops are answered with a failed receipt. A receipt is written even after the loop's context has ended, bounded by the later of the request's `deadline-ms` and one second from the moment it is written. The stop `drain` answer is bounded the same way |
-| Panic | The request is answered with an error and the worker runs nothing more, because the owner's state is unknown. Every request already queued is answered with a failed receipt, then the connection ends with the panic: the bridge fails every callback, the wire connection closes, and the loop returns the panic rather than a clean stop |
+| Panic | `sourcePolicyWorker.call` logs the plugin name, panic value, and stack at ERROR and writes a recovered-panic crash record (`crashlog.RecordRecoveredPanic`). The request is answered with an error preserving the panic value and the worker runs nothing more, because the owner's state is unknown. Every request already queued is answered with a failed receipt, then the connection ends with the panic: the bridge fails every callback, the wire connection closes, and the loop returns the panic rather than a clean stop |
 
 The coordinator awaits each owner's receipt before it sends that source's next
 operation, so the queue holds at most one request for each source being changed
@@ -4112,12 +4112,21 @@ the plugin's run goroutine, and the task's own boundary when it came from a
 goroutine the plugin started to read network input (each such reader has its
 own task in "Contained Panics", for example `bmp`/`receive`). A goroutine a
 plugin starts for its own internal work carries no engine boundary, as the
-plugin's other internal workers do not.
+plugin's other internal workers do not. The plugin delivery recovery sites
+(`safeBridgeCall`, `safeDeliverBatch`), engine event subscriber dispatch
+(`engineEventSubscribers.invokeHandler`), SDK bridge callback recovery
+(`bridgeCallbackPanicError`), and SDK source-policy worker recovery
+(`sourcePolicyWorker.call`) also write recovered-panic crash records via
+`crashlog.RecordRecoveredPanic` carrying the panic value and stack trace.
 <!-- source: internal/component/plugin/server/dispatch.go -- dispatchPluginRPC -->
 <!-- source: internal/component/plugin/server/panic_guard.go -- engineOpPanics, engineOpPanicMessage -->
 <!-- source: pkg/plugin/rpc/panic_guard.go -- readerPanics -->
 <!-- source: internal/component/plugin/ipc/panic_guard.go -- acceptorPanics -->
 <!-- source: internal/component/plugin/process/panic_guard.go -- runnerPanics -->
+<!-- source: internal/component/plugin/process/delivery.go -- safeBridgeCall, safeDeliverBatch -->
+<!-- source: internal/component/plugin/server/engine_event.go -- engineEventSubscribers.invokeHandler -->
+<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- bridgeCallbackPanicError -->
+<!-- source: pkg/plugin/sdk/sdk_source_policy.go -- sourcePolicyWorker.call -->
 
 #### Persistent runtime state
 
@@ -5464,7 +5473,11 @@ dispatch. Admission through that blocked ordinary loop would deadlock.
 delivery and plugin-to-engine dispatch. It closes `callbacksStopped` before
 waiting for callback-send admission, waking full-queue senders and unanswered
 result waiters, then closes both callback channels. Buffered replies remain
-authoritative; a callback panic remains an `ErrBridgeFailed` cause.
+authoritative; a callback panic in `handleBridgeCallback` or
+`handleBridgeExecuteCommand` calls `bridgeCallbackPanicError`, which logs the
+panic value and stack at ERROR, writes a recovered-panic crash record via
+`crashlog.RecordRecoveredPanic`, and returns an `ErrBridgeFailed`-wrapping
+error that preserves the formatted panic value.
 `CloseCallbacks` and SDK `Plugin.Close` do not join handlers, so a handler can
 request its own shutdown. SDK `Plugin.Run` drains admitted event deliveries on
 every return path; its owner must await that return before releasing handler
@@ -5472,7 +5485,7 @@ state. `WaitDelivery` belongs outside handlers. This drains admitted work, not
 every queued event, and does not forcibly cancel arbitrary handler work.
 <!-- source: pkg/plugin/rpc/bridge.go -- CloseCallbacks, StopDelivery, WaitDelivery, SendCallback, ExecuteCommand -->
 <!-- source: pkg/plugin/sdk/sdk.go -- Close, Run -->
-<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- bridgeEventLoop -->
+<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- bridgeEventLoop, bridgeCallbackPanicError, handleBridgeCallback, handleBridgeExecuteCommand -->
 
 **Files:**
 

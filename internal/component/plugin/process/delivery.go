@@ -9,10 +9,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime/debug"
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -24,15 +26,43 @@ var _ = env.MustRegister(env.EnvEntry{Key: "ze.plugin.delivery.timeout", Type: "
 // ErrConnectionClosed is returned when the plugin connection is closed during event delivery.
 var ErrConnectionClosed = errors.New("connection closed")
 
+// recordRecoveredCrashAttr writes a recovered-panic crash record and returns
+// the log attribute naming either the written report or the write error.
+func recordRecoveredCrashAttr(origin string, value any, stack []byte) slog.Attr {
+	reportName, err := crashlog.RecordRecoveredPanic(origin, value, stack)
+	if err != nil {
+		return slog.String("crash-record-error", err.Error())
+	}
+	return slog.String("crash-report", reportName)
+}
+
 // safeBridgeCall calls fn with panic recovery. If the plugin handler panics,
-// the panic is caught and returned as an error instead of crashing the
-// engine's delivery loop.
-func safeBridgeCall(fn func() error) (err error) {
+// the panic is caught, logged with its stack, recorded as a recovered-panic
+// crash file, and returned as an error instead of crashing the engine's
+// delivery loop.
+func safeBridgeCall(fn func() error) error {
+	return safeBridgeCallFor("", fn)
+}
+
+// safeBridgeCallFor runs fn with panic recovery and tags the recovered-panic
+// crash record with pluginName when provided.
+func safeBridgeCallFor(pluginName string, fn func() error) (err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
+			stack := debug.Stack()
+			origin := "plugin process direct-bridge"
+			if pluginName != "" {
+				origin += ", plugin " + pluginName
+			}
+			crashAttr := recordRecoveredCrashAttr(origin, rec, stack)
 			err = fmt.Errorf("plugin panic: %v", rec)
-			logger().Error("DirectBridge panic", "panic", rec, "stack", string(debug.Stack()),
-				"code", diagnostic.CodeDoctorPluginPanic)
+			logger().Error("DirectBridge panic",
+				"plugin", pluginName,
+				"panic", rec,
+				"stack", string(stack),
+				"code", diagnostic.CodeDoctorPluginPanic,
+				crashAttr,
+			)
 		}
 	}()
 	return fn()
@@ -156,11 +186,18 @@ func (p *Process) deliveryLoop() {
 }
 
 // safeDeliverBatch wraps deliverBatch with panic recovery.
-// If sendBatch panics, all pending result channels are signaled with
+// If sendBatch panics, the panic is logged with its stack, recorded as a
+// recovered-panic crash file, and all pending result channels are signaled with
 // the panic error so callers (e.g., onPeerStateChange) are not blocked forever.
 func (p *Process) safeDeliverBatch(batch []EventDelivery, eventsBuf []string, timeout time.Duration) (result []string) {
 	defer func() {
 		if rec := recover(); rec != nil {
+			stack := debug.Stack()
+			origin := "plugin process delivery-batch"
+			if p.config.Name != "" {
+				origin += ", plugin " + p.config.Name
+			}
+			crashAttr := recordRecoveredCrashAttr(origin, rec, stack)
 			panicErr := fmt.Errorf("delivery panic: %v", rec)
 			if p.projectionErr == nil {
 				p.projectionErr = panicErr
@@ -169,8 +206,9 @@ func (p *Process) safeDeliverBatch(batch []EventDelivery, eventsBuf []string, ti
 			logger().Error("deliveryLoop panic recovered",
 				"plugin", p.config.Name,
 				"panic", rec,
-				"stack", string(debug.Stack()),
+				"stack", string(stack),
 				"code", diagnostic.CodeDoctorPluginPanic,
+				crashAttr,
 			)
 			// Signal all waiting callers so they are not blocked forever.
 			for _, req := range batch {
@@ -339,7 +377,7 @@ func (p *Process) sendBatch(batch []EventDelivery, events []string, timeout time
 		return p.deliverMixedBatch(batch)
 	}
 	if bridgeReady {
-		return safeBridgeCall(func() error { return p.bridge.DeliverEvents(events) })
+		return safeBridgeCallFor(p.config.Name, func() error { return p.bridge.DeliverEvents(events) })
 	}
 	return p.deliverViaConn(events, timeout)
 }
@@ -386,7 +424,7 @@ func (p *Process) flushStructuredRun(run *[]any) error {
 	}
 	events := *run
 	*run = nil
-	return safeBridgeCall(func() error { return p.bridge.DeliverStructured(events) })
+	return safeBridgeCallFor(p.config.Name, func() error { return p.bridge.DeliverStructured(events) })
 }
 
 // flushTextRun hands deliverMixedBatch's pending text run to the bridge and
@@ -397,7 +435,7 @@ func (p *Process) flushTextRun(run *[]string) error {
 	}
 	events := *run
 	*run = nil
-	return safeBridgeCall(func() error { return p.bridge.DeliverEvents(events) })
+	return safeBridgeCallFor(p.config.Name, func() error { return p.bridge.DeliverEvents(events) })
 }
 
 // deliverViaConn sends events through the socket connection.
