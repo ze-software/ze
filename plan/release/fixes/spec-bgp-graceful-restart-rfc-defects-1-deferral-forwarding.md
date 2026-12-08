@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2026-12-08 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -20,9 +20,13 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 Split from `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` (D7,
 recorded 2026-11-24 from journal row
 `reconciler-claims-state-another-owner-installed`). The parent owns D5a, D5b,
-D8, D9, V1, I1, its own acceptance criteria and its journal rows. This child
-owns D7, the acceptance criteria AC-1 to AC-8 below and the one journal row in
-`## Owned journal rows`.
+D8, D9, D10, D11, V1, I1, its own acceptance criteria and its journal rows.
+This child owns D7, the acceptance criteria AC-1 to AC-10 below and the one
+journal row in `## Owned journal rows`. AC-1 to AC-8 are the ones the parent's
+Task names; AC-9 and AC-10 carry what the parent's D11 (its AC-11, the
+Forwarding State bit) reads from this child: the record-valid fact the start
+hook hands the reactor, and a record written at every stop that arms a marker
+and preserves forwarding, even one whose Loc-RIB holds no BGP route.
 
 **The defect.** `ze` restarts as an RFC 4724 Section 4.1 Restarting Speaker
 after `request restart`: the restart marker is armed, `fib kernel` keeps its
@@ -56,18 +60,27 @@ Loc-RIB, marked stale, until BGP's own selection replaces or removes them.
    restore prepares the restart marker, BGP also hands the storage owner the
    BGP paths the Loc-RIB has selected. The storage owner keeps them in a
    private host-local file beside the marker, next to `database.lock`, and the
-   marker record names that file by digest and length. Nothing is written when
-   the running configuration does not preserve forwarding state
-   (`flush-on-stop` true), and nothing is written on a stop that arms no
-   marker (`SIGTERM`, `request shutdown`, a zero restart time): the next start
-   is then cold, as today.
+   marker record names that file by digest and length. The record is written
+   at every stop that arms a marker while the running configuration preserves
+   forwarding state, even when the Loc-RIB holds no BGP route: it then holds
+   its format version and the kernel boot identity alone, which is still the
+   evidence that this stop left the forwarding plane in place on this boot.
+   Nothing is written when the running configuration does not preserve
+   forwarding state (`flush-on-stop` true), and nothing is written on a stop
+   that arms no marker (`SIGTERM`, `request shutdown`, a zero restart time):
+   the next start is then cold, as today.
 2. **Consumed once, before any plugin starts.** At the next start BGP consumes
    the marker before the first plugin tier is started. The storage owner
    returns the retained routes only with an unexpired grant this router
-   recorded for this database, and only once. BGP seeds them into the Loc-RIB
-   as stale candidates when this start preserves forwarding state, sets
-   `bgp update-delay max-delay`, and runs on the kernel boot that wrote the
-   record. Otherwise it seeds nothing and the start behaves as today.
+   recorded for this database, and only once. Whenever bytes come back, BGP
+   decodes them and compares their boot identity with the running kernel's,
+   and hands the reactor, beside the consumed grant, the record-valid fact:
+   the record came back, decoded whole, and carries the running kernel's boot
+   identity. The fact does not depend on `bgp update-delay max-delay`; the
+   parent's AC-11 reads it for the Forwarding State bit. BGP seeds the routes
+   into the Loc-RIB as stale candidates when the record is valid, this start
+   preserves forwarding state and sets `bgp update-delay max-delay`.
+   Otherwise it seeds nothing and the start behaves as today.
 3. **Selection while deferred.** A stale candidate competes at BGP's real
    administrative distance (`ebgp` or `ibgp`, under `rib { distance }`) and
    metric. A competing route with a worse distance loses and never reaches the
@@ -152,7 +165,7 @@ Loc-RIB, marked stale, until BGP's own selection replaces or removes them.
 **Behavior to preserve:**
 - A cold start installs IGP and BGP routes at once, as today. A cold start is any start with no unexpired marker, no retained-routes record, `flush-on-stop` true or `max-delay` zero.
 - During deferral, a prefix with no stale candidate takes an IGP or static route at once, and so does a prefix whose stale candidate loses on administrative distance.
-- The marker's own behavior: reservation, the refusal of a restart whose marker cannot be persisted, single consumption, the Restart State and Forwarding State bits.
+- The marker's own behavior: reservation, the refusal of a restart whose marker cannot be persisted, single consumption, and the Restart State bit. The reactor's Forwarding State input keeps today's rule (`consumeGRMarker` sets it from `registry.ForwardingStatePreserved` over this start's configuration alone): this spec only hands the reactor the record-valid fact beside the grant, and the parent's AC-11 changes the input to that fact AND `ForwardingStatePreserved`.
 - `fib-kernel`'s `startupSweep`, `waitAndSweepStale`, `staleTables` and `retained`, and `TestRFC4724RestartingSpeakerForwardingState`, are untouched.
 - Internal and forked `sysrib`, and internal and forked `bgp-rib`, select and forward identically.
 
@@ -194,6 +207,19 @@ Loc-RIB, marked stale, until BGP's own selection replaces or removes them.
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "renders its scalar key-value block above" | agrees | Changes no text or table layout |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "are declared command-owned pipe operations" | agrees | Adds no BGP peer view |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "no `request interface` command" | agrees | Adds no `request` command |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-08 | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay" | agrees | Adds, changes and removes no interface command, in the shell or in the CLI |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Each operational subject owns one rich, logically nested data tree" | agrees | Adds no operational subject, view or subcommand, and changes no answer: the before and after examples read the existing `show rib candidates prefix <prefix>`, whose path rows (`selected`, `hidden`, `distance`) show a seeded stale BGP path as the BGP path it was |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "`\| status` and `\| summary` are standard pipe commands across subjects" | agrees | Adds no pipe operation, no `status`, `summary`, `brief` or `detail` subcommand, and no single-key pipe name |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Human rendering (`\| text` and `\| table`) fits the terminal horizontally" | agrees | Changes no renderer and no answer's shape in any format |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Keep the raw IP address as the map key and inject `<key>-name` / `<key>-origin` inside each row object" | agrees | Changes no identity-keyed answer and no `\| resolve` or `\| origin` decoration |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "`peer` holds the configured peer name (for example `"edge1"`) and `address` holds the peer's IP address" | agrees | Changes none of the five `show bgp` peer-row commands |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Nest `show bgp rib` path attributes under `attributes` to match `show bgp rib best` uniformly" | agrees | Changes no `show bgp rib` payload: the stale candidates live in the daemon's Loc-RIB, never in `bgp-rib`'s store that `show bgp rib` reads |
+| `docs/architecture/meta/role.md` | Design decisions | decision of 2026-12-07 | "an OTC Attribute a route already carries is never rewritten or stripped" | agrees | Reads, writes and strips no OTC Attribute: the record holds Loc-RIB selection and forwarding fields only, and a stale candidate is never advertised to a peer (A-4) |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-10-12 | "The settings a client gives feature X (the BFD timers or the BFD profile a BGP peer uses) are X's configuration" | agrees | Adds no YANG node: the design reads the existing `bgp update-delay max-delay` and, through `registry.ForwardingStatePreserved`, `fib kernel flush-on-stop`, each defined by its own feature's module |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "Move them together with BGP BFD into BFD's compound-gated augment" | agrees | Touches no BFD leaf |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "Standardize all BFD clients on the BGP form `bfd { profile <name>; }`" | agrees | Touches no BFD client grammar |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-10-14 | "Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES carries it" | agrees | Touches no COMMUNITIES attribute and no further advertisement: the RFC 4724 Section 4.1 stale mark here is the Restarting Speaker's own forwarding state in the Loc-RIB, distinct from the LLGR_STALE community of a received route, and a stale candidate is never advertised (A-4), so no path this design adds can remove or add LLGR_STALE |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-10-14 | "the Section 4.6 NO_EXPORT the GR egress filter adds is not dropped by the Suppress" | agrees | Sends no route to any neighbour and changes no egress filter or `send-community` handling, so it neither adds nor drops a Section 4.6 NO_EXPORT; that fix is the parent's D5b |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-23 | "Every engine operation names the message it carries" | agrees | Adds no engine operation; the stale field rides the existing `route-view` read, and the new event is declared in the sender's and the receiver's registration |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-25 | "never drops events on queue overflow" | agrees | The per-family and final completion events rely on lossless delivery; the timer covers only a `bgp-rib` that never emits |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-28 | "a plugin that only an optional dependency edge loads" | agrees | The pre-tier hook runs only for registrations in the selected startup set and cannot fail the boot, so it changes no plugin's fail-closed or dropped status. If `bgp-rib` is absent, the timer removes the stale candidates |
@@ -299,11 +325,11 @@ Loc-RIB, marked stale, until BGP's own selection replaces or removes them.
 - **Release:** `bgp-rib` releasing a family, on End-of-RIB or on `Selection_Deferral_Timer` expiry.
 
 ### Transformation Path
-1. **Record at a planned stop.** BGP's preparation is called as today with the accepted capabilities, the store and the recovery identity. It reads the running configuration from the reactor BGP built. When the restart time is above zero and `ForwardingStatePreserved` holds for that configuration, it walks the daemon's Loc-RIB and encodes every prefix whose selected path is a BGP path that is not itself stale: family, prefix, the distance inputs (eBGP or iBGP, distance override), metric, and the forwarding fields of the path and of its equal-cost members. The encoding opens with a format version and the kernel boot identity. BGP passes it to the storage owner with the marker expiry.
+1. **Record at a planned stop.** BGP's preparation is called as today with the accepted capabilities, the store and the recovery identity. It reads the running configuration from the reactor BGP built. When the restart time is above zero (`grmarker.RestartWindow`; at zero `prepareGRMarker` arms no marker and writes nothing, as today) and `ForwardingStatePreserved` holds for that configuration, it walks the daemon's Loc-RIB and encodes every prefix whose selected path is a BGP path that is not itself stale: family, prefix, the distance inputs (eBGP or iBGP, distance override), metric, and the forwarding fields of the path and of its equal-cost members. The encoding opens with a format version and the kernel boot identity. It is written whether or not any prefix qualifies: a Loc-RIB with no BGP best gives a record of the header alone, so the next start can still learn that this stop preserved forwarding on this kernel boot. When the boot identity cannot be read, no record is written and the failure is reported under `doctor-bgp-gr-marker`, as a write failure is. BGP passes the encoding to the storage owner with the marker expiry.
 2. **Publication by the storage owner.** The owner writes the bytes to a private staging file beside `database.lock`, syncs it, renames it to the retained-routes name and syncs the directory. Only then does it publish the marker record, as today, with the file's digest and length added. A record whose digest field is zero names no file. When the write of the file fails, the owner publishes the marker with a zero digest and returns the failure beside success of the marker; BGP reports it under `doctor-bgp-gr-marker` and the restart proceeds. When the marker publication fails, the stop is refused as today and the file, which no record names, is inert and removed at the next reservation, preparation or consumption. The in-memory store keeps the bytes in memory with its marker.
 3. **Restore.** `replaceRestartTree` rebinds the record of an accepted restore to the new tree. The record keeps its digest and length, so the retained routes follow the marker; every path that discards the marker pair also removes the retained-routes file.
-4. **Consumption before the first tier.** The plugin server calls `Registration.BeforeStart` of each registration in the selected startup set, in plugin-name order, before it starts the first plugin phase, with the lowered configuration of this start, the live store and the event bus, and registers the stop function each returns. BGP's hook consumes the marker. The storage owner publishes the cold record first, as today, then returns the expiry and, when the record names a file whose length and digest match, its bytes; it removes the file in every case. BGP keeps the expiry for the reactor it builds later, which takes it in place of consuming the marker itself.
-5. **Seeding.** BGP seeds when all of these hold: the grant is unexpired, the bytes decode whole, the boot identity equals the running kernel's, `ForwardingStatePreserved` holds for this start's configuration, and `bgp update-delay max-delay` is above zero. It inserts each path into the Loc-RIB as a stale candidate of source `bgp`. The Loc-RIB resolves its distance and applies import policy as for any insert. A reason not to seed is logged; a damaged record is also reported under `doctor-bgp-gr-marker`. The hook then subscribes to the two completion events and arms a timer of `max-delay` plus 30 seconds. Its stop function cancels the timer, unsubscribes, and removes the remaining stale candidates.
+4. **Consumption before the first tier.** The plugin server calls `Registration.BeforeStart` of each registration in the selected startup set, in plugin-name order, before it starts the first plugin phase, with the lowered configuration of this start, the live store and the event bus, and registers the stop function each returns. BGP's hook consumes the marker. The storage owner publishes the cold record first, as today, then returns the expiry and, when the expiry is unexpired and the record names a file whose length and digest match, its bytes; it removes the file in every case. BGP's hook then decides the record-valid fact: true only when bytes came back, decode whole and carry a boot identity equal to the running kernel's, and false for every other case (no grant, an expired grant, a record that named no file, a length or digest mismatch, a truncated or altered encoding, another boot, a boot identity that cannot be read). The decision runs whenever bytes come back, before and independent of the seeding conditions of step 5, so `bgp update-delay max-delay` never changes it. BGP keeps the expiry and the fact for the reactor it builds later, which takes both in place of consuming the marker itself. In this spec the reactor stores the fact beside the grant and its Forwarding State input keeps today's rule; the parent's AC-11 makes that input the fact AND `ForwardingStatePreserved`.
+5. **Seeding.** BGP seeds when all of these hold: the record-valid fact is true, `ForwardingStatePreserved` holds for this start's configuration, `bgp update-delay max-delay` is above zero, and the record holds at least one route. It inserts each path into the Loc-RIB as a stale candidate of source `bgp`. The Loc-RIB resolves its distance and applies import policy as for any insert. A reason not to seed is logged; a damaged record is also reported under `doctor-bgp-gr-marker`. When it seeded at least one path, the hook then subscribes to the two completion events and arms a timer of `max-delay` plus 30 seconds; a start that seeded nothing subscribes to nothing and arms no timer. Its stop function cancels the timer, unsubscribes, and removes the remaining stale candidates.
 6. **Selection while deferred.** `selectBest` is unchanged and does not read the stale mark. For a prefix whose stale candidate wins, an arriving worse route is stored as a losing candidate and the Loc-RIB dispatches no change. `sysrib` carries the mark from the Loc-RIB path, or from `RouteViewPath.stale` when forked, into its `protocolRoute`. A stale winner for a prefix Ze has not programmed is recorded as best with no install, no next-hop tracking, no cascade and no permission-sweep install, as an `osInstalled` winner is. A stale winner for a prefix Ze has programmed in this run (a better route won it and then left) is programmed from the stale path's fields with an Update, so the prefix is not left without a route. A change from a stale winner to a fresh one is never a no-op: `sysrib` emits the Add that refreshes the kernel route even when every forwarding field is equal.
 7. **Release.** `evaluateReleasesLocked` and `releaseAll` return every family they release, dirty or not. For each, `bgp-rib` runs `reselectDeferredFamily` when the family is dirty, which publishes its best changes before it returns, and then emits the per-family completion event. A fresh BGP insert replaces the stale path of the same `(source, instance)` key; `Equal` compares the mark, so the Loc-RIB dispatches the change. The daemon's subscriber removes the family's remaining stale candidates on the per-family event and all of them on `SelectionComplete`, after which it cancels the timer and unsubscribes. A prefix with a waiting candidate is promoted and programmed; a prefix with none is removed from the Loc-RIB, `sysrib` sends no Withdraw for an entry it never programmed, and `fib-kernel` sweeps the kernel route on `SelectionComplete`.
 
@@ -312,6 +338,7 @@ Loc-RIB, marked stale, until BGP's own selection replaces or removes them.
 |----------|-----|----------|
 | BGP ↔ storage owner | `RestartMarkerStorage` prepare and consume, carrying opaque bytes | No |
 | Plugin server ↔ `ze_bgp`-gated BGP | `Registration.BeforeStart`; the existing `GRMarkerHooks` seam, unchanged | No |
+| BGP start hook ↔ reactor | The consumed grant and the record-valid fact, kept in process by the hook and taken by the reactor when BGP builds it in the second tier; no plugin boundary is crossed | No |
 | `bgp-rib` (internal or forked) ↔ daemon | EventBus per-family and final completion events; the existing `route-install` RPC for fresh paths | No |
 | Daemon Loc-RIB ↔ `sysrib` (internal or forked) | `locrib.Path` directly, or `RouteViewPath.stale` over the `route-view` read | No |
 
@@ -333,6 +360,7 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 ### Integration Points
 - `RestartMarkerStorage` prepare and consume gain the retained-routes bytes; every caller is updated, the two test fixtures included.
 - `Registration.BeforeStart`, called by the plugin server before the first phase.
+- The reactor takes the consumed grant and the record-valid fact from BGP's start hook in place of `readGRMarker`; the parent's AC-11 reads the fact (its Integration Points, D11).
 - `locrib.Path` stale mark, the stale insert and the two sweeps.
 - `ribevents` per-family completion event, sent by `bgp-rib`, received by `bgp`.
 - `RouteViewPath.stale`.
@@ -371,6 +399,9 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 | R-6 | The record cannot be written (disk full) at a planned restart | `TestPrepareWritesRetainedRoutes`, write-failure case | The marker is still published, the failure is reported, and the next start behaves as today |
 | R-7 | A full table makes the record large and slow to write inside the preparation | Time of the preparation in the `.ci` | The encoding is binary and streamed to the staging file; the request's own context bounds it, and a preparation that exceeds it publishes the marker without the routes |
 | R-8 | On release, `fib-kernel`'s own sweep and the promoted IGP install race for a prefix BGP did not re-learn | The `.ci` reads the final kernel route | Both orders end with the IGP route installed; the per-family event promotes before `SelectionComplete` in the usual case |
+| R-9 | The record-valid fact is decided only when seeding would run, so a start with `max-delay` unset or `flush-on-stop` true hands the reactor false for a valid record | `TestStartHookHandsRecordValidFact`, `max-delay` unset case | The fact is decided in step 4, before and apart from the seeding conditions of step 5 |
+| R-10 | A stop whose Loc-RIB holds no BGP best (no peer up yet, every route withdrawn) writes no record, so the next start can never hand the reactor a valid record after it | `TestPrepareWritesRecordWithNoRoutes` | The record is written whether or not a prefix qualifies; a record of the header alone is valid |
+| R-11 | Between stop and start, on the same kernel boot, a third party removes Ze's protocol-250 routes, and the record still reads valid | None in this spec: the record proves what the stop left and on which boot, not what happened to the table since | The fact states exactly that, and the parent's AC-11 decides the Forwarding State bit from it; `fib-kernel`'s `startupSweep` still sweeps what nothing refreshes |
 
 ## Blast Radius
 
@@ -395,10 +426,12 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 | AC-2 | The same restart; P's family is released: (a) BGP re-learns P, with the same or another next hop; (b) BGP does not re-learn P, including a family for which the peer sent only End-of-RIB while another family is still deferred | (a) the fresh path replaces the stale one, `sysrib` emits an Add or Update, and `fib-kernel` refreshes P so the final sweep keeps it. (b) the per-family event removes the stale candidate at once, the OSPF route is promoted and installed, and the BGP route is gone from the kernel | A prefix with neither a re-learned BGP path nor another candidate leaves the Loc-RIB, and `fib-kernel` removes its kernel route on `SelectionComplete` |
 | AC-3 | The same restart; prefix Q has no retained BGP route; prefix R has one, and a static route for R ranked ahead of eBGP arrives | Q and R are selected and installed in the kernel at once, during deferral | R's stale candidate stays a losing candidate until release removes it |
 | AC-4 | After seeding, `bgp-rib` never emits `SelectionComplete`; or it completes before BGP itself has started | An early completion removes the stale candidates at once. With no completion, the timer removes them `max-delay` plus 30 seconds after the hook ran and the waiting routes are installed | Routes inserted by live protocols are untouched |
-| AC-5 | A stop that owes no record: `flush-on-stop` true in the running configuration, including after a reload changed it; a restart time of zero; `SIGTERM` or `request shutdown`. A start that must not seed: `max-delay` unset, `flush-on-stop` true, an expired grant, a truncated or altered record | No record is written by such a stop, and one left by an earlier stop is not reused. Such a start seeds nothing, removes the record, and installs IGP and BGP routes as a cold start does. A damaged record is reported under `doctor-bgp-gr-marker` with its fix, and `ze` starts | Non-BGP routes and the ordinary BGP start are unchanged. After `SIGTERM` the peers were told the session ended, so the start is not a Restarting Speaker's and today's behavior is the correct one |
+| AC-5 | A stop that owes no record: `flush-on-stop` true in the running configuration, including after a reload changed it; a restart time of zero; `SIGTERM` or `request shutdown`. A start that must not seed: `max-delay` unset, `flush-on-stop` true, an expired grant, a truncated or altered record | No record is written by such a stop, and one left by an earlier stop is not reused. Such a start seeds nothing, removes the record, and installs IGP and BGP routes as a cold start does. A damaged record is reported under `doctor-bgp-gr-marker` with its fix, and `ze` starts. A start that seeds nothing still hands the reactor its record-valid fact (AC-9) | Non-BGP routes and the ordinary BGP start are unchanged. After `SIGTERM` the peers were told the session ended, so the start is not a Restarting Speaker's and today's behavior is the correct one |
 | AC-6 | AC-1 to AC-3 with `bgp-rib` and `sysrib` each internal and forked | The Loc-RIB selection, the absence of FIB writes during deferral and the state after release are the same in every placement; `TestRFC4724RestartingSpeakerForwardingState` is unedited and green | The routing view's snapshot, delta and reset guarantees are unchanged |
 | AC-7 | The retained routes of router A: its database is backed up, copied, inspected, or restored on router B or into another database directory; A is started twice; A's kernel boots again between stop and start | Only A's first start after the planned restart, on the same kernel boot and database tree, seeds stale candidates. B seeds none. A's second start seeds none. After a kernel boot A seeds none, while the marker still sets the Restart State bit | The marker's own grant is unchanged in each case |
 | AC-8 | (a) A full-store restore is accepted with its restart, on a router that preserves forwarding state. (b) A restore is rejected. (c) The retained-routes file cannot be written at `request restart` | (a) the routes follow the marker to the restored tree and are seeded at the next start. (b) no retained-routes file remains. (c) the restart is accepted with its marker, the failure is reported under `doctor-bgp-gr-marker`, and the next start seeds nothing | In (c) the retained BGP routes can be displaced during deferral, as today: RFC 4724 asks for retention "if possible", and refusing the restart would undo the marker's reservation for a full disk |
+| AC-9 | The start after a planned restart, on a store fake with an injected kernel boot identity: (a) a valid record of the same boot, with `bgp update-delay max-delay` set; (b) the same with `max-delay` unset; (c) the same with `flush-on-stop` true in this start's configuration; (d) a record of another boot; (e) a truncated, altered or length-mismatched record; (f) a marker with no record (the stop flushed, or the write failed); (g) an expired grant; (h) no marker | The reactor BGP builds holds the consumed grant and the record-valid fact the hook decided: true in (a), (b) and (c), false in (d) to (g); in (h) it holds no grant and the fact is false. Only (a) seeds stale candidates. In every case the reactor's Forwarding State input is today's `ForwardingStatePreserved` over this start's configuration | The Restart State bit follows the grant as today. The parent's AC-11 makes the Forwarding State input the fact AND `ForwardingStatePreserved`; until it lands, the fact is stored and read by no bit, so no advertised bit changes in this spec |
+| AC-10 | `request restart` with GR, `flush-on-stop` false and the Loc-RIB holding no BGP best (no GR peer has come up, or every BGP route was withdrawn) | The storage owner holds a retained-routes file the marker record names, holding the format version and the boot identity and no route; the next start on the same boot hands the reactor a true record-valid fact, seeds no stale candidate, subscribes to no completion event and arms no timer, and installs IGP and static routes at once | The ordinary BGP start and every non-BGP route are unchanged: with nothing seeded, the start selects as a cold start does |
 
 ## End-to-End User Stories
 
@@ -419,6 +452,8 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 | `TestRestartRoutesFollowMarker` (`internal/component/config/storage`) | AC-7, AC-8: prepare then consume returns the bytes once; another tree, a second consume, a cold record, a length or digest mismatch return none and remove the file; an accepted restore keeps them and a discard removes them; a failed write still publishes the marker | new |
 | `TestRetainedRoutesCodecAndBootIdentity` (`internal/component/bgp/config`) | AC-5, AC-7: round trip of every recorded field; a truncated or altered encoding and another boot identity seed nothing | new |
 | `TestPrepareWritesRetainedRoutes` (`internal/component/bgp/config`) | AC-5, AC-8: records the selected BGP paths when the running configuration preserves forwarding; writes none for `flush-on-stop` true, also after a reload set it, or a zero restart time; a storage write failure leaves the marker prepared and raises the report | new |
+| `TestStartHookHandsRecordValidFact` (`internal/component/bgp/config`) | AC-9: cases (a) to (h) drive the hook with a store fake and an injected boot identity, then build the reactor and read the grant and the fact it holds; only (a) seeds; the Forwarding State input equals `ForwardingStatePreserved` of the start's configuration in every case | new |
+| `TestPrepareWritesRecordWithNoRoutes` (`internal/component/bgp/config`) | AC-10: preparation over a Loc-RIB with no BGP best writes a header-only record the marker names; consuming it on the same boot gives a true fact, no stale candidate, no subscription and no timer | new |
 | `TestBeforeStartRunsBeforeFirstPhase` (`internal/component/plugin/server`) | AC-4: the hook of a selected registration runs before any plugin process is started, an unselected one's does not, and its stop function runs at server stop | new |
 | `TestRetainedStaleSweepOnEventsAndTimer` (`internal/component/bgp/config`) | AC-4: the per-family event sweeps one family, the final event sweeps all and cancels the timer, and the timer sweeps when neither arrives | new |
 | `TestSelectionDeferralEmitsFamilyCompleteBeforeAllComplete` (`internal/component/bgp/plugins/rib`) | AC-2: a dirty family's event follows its reselection; a route-less family's event is emitted on its End-of-RIB while another family is deferred; the timer path emits one per family | new |
@@ -516,7 +551,7 @@ of it.
 
 1. **`request restart`, `flush-on-stop` false, `bgp update-delay max-delay 60`; the kernel holds 198.51.100.0/24 from eBGP; OSPF offers the same prefix 5 seconds after the start, End-of-RIB arrives after 40 seconds.**
    - Before: the kernel route for 198.51.100.0/24 moves to the OSPF next hop at second 5 and back to the BGP next hop at second 40.
-   - After: the kernel route keeps the BGP next hop throughout. `show rib` lists the BGP path as best and the OSPF path as a candidate.
+   - After: the kernel route keeps the BGP next hop throughout. `show rib candidates prefix 198.51.100.0/24` lists the BGP path `selected` and the OSPF path standing by.
 2. **The same restart, and the peer no longer announces 198.51.100.0/24.**
    - Before: OSPF at second 5.
    - After: BGP until the family's End-of-RIB, then OSPF.
@@ -526,6 +561,9 @@ of it.
    - Before and after: B starts cold. With the earlier plan of a store key, B would have held A's BGP routes as candidates and kept its own IGP routes for those prefixes out of the kernel for up to `max-delay`.
 5. **`request restart` while the configuration filesystem is full.**
    - After: the restart is accepted as today, with one more line under `doctor-bgp-gr-marker` saying the retained routes could not be saved, why, and that this restart can move traffic to IGP routes until BGP has selected.
+6. **`request restart` before any GR peer came up, so BGP has selected nothing.**
+   - Before: nothing to retain, and the next start is a Restarting Speaker's with the Forwarding State bit read from configuration.
+   - After: a record holding no route is written beside the marker. The next start seeds nothing and selects as a cold start does, and hands the reactor a valid record, which the parent's AC-11 reads for the Forwarding State bit.
 
 ### Alternatives set aside
 
@@ -554,7 +592,7 @@ none
 1. **Phase: wiring.** `Registration.BeforeStart` and its call before the first plugin phase; the stale mark on `Path` and `RouteViewPath`; the per-family event and its two bus declarations. Tests first: `TestBeforeStartRunsBeforeFirstPhase`, and the functional test written and red on P.
 2. **Phase: Loc-RIB.** The stale insert and the sweeps. Tests: the three `TestLocRIB...`. Page: `docs/architecture/rib/unified-locrib.md`.
 3. **Phase: storage.** The record names the file; prepare, consume, rebind, discard. Test: `TestRestartRoutesFollowMarker`. Page: `docs/architecture/storage-backends.md`.
-4. **Phase: BGP stop and start.** The encoding with the boot identity; preparation; the pre-tier hook consuming, seeding, subscribing and arming the timer; the reactor taking the consumed grant. Tests: `TestRetainedRoutesCodecAndBootIdentity`, `TestPrepareWritesRetainedRoutes`, `TestRetainedStaleSweepOnEventsAndTimer`. Pages: `docs/architecture/hub-architecture.md`, `docs/architecture/plugin/plugin-relationships.md`.
+4. **Phase: BGP stop and start.** The encoding with the boot identity; preparation; the pre-tier hook consuming, seeding, subscribing and arming the timer; the reactor taking the consumed grant and the record-valid fact. Tests: `TestRetainedRoutesCodecAndBootIdentity`, `TestPrepareWritesRetainedRoutes`, `TestPrepareWritesRecordWithNoRoutes`, `TestStartHookHandsRecordValidFact`, `TestRetainedStaleSweepOnEventsAndTimer`. Pages: `docs/architecture/hub-architecture.md`, `docs/architecture/plugin/plugin-relationships.md`.
 5. **Phase: release.** `bgp-rib` reports every released family and emits the event. Test: `TestSelectionDeferralEmitsFamilyCompleteBeforeAllComplete`. Page: `docs/architecture/api/process-protocol.md`.
 6. **Phase: `sysrib`.** The mark in `protocolRoute`; the declined stale winner at the five sites; stale to fresh as a change. Test: `TestSysRIBDeferralRetainsBGPWinnerOverIGP_LocalAndForked`.
 7. **Phase: proof.** The two `.ci` tests green in QEMU, the `RFC4724-4.1-1` tags and their discrimination records, `docs/guide/graceful-restart.md`, and the journal row marked fixed in the closing commit.
@@ -562,7 +600,7 @@ none
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | AC-1 to AC-8 each proven; AC-1 to AC-3 read from the kernel table |
+| Completeness | AC-1 to AC-10 each proven; AC-1 to AC-3 read from the kernel table |
 | Feature completeness | Internal and forked `bgp-rib` and `sysrib` |
 | Correctness | No store key holds the routes; the file is returned once, only with a grant of this tree; another boot seeds nothing; the hook runs before the first phase; `Reselect` keeps the mark; a route-less family emits its event; the timer and the stop function remove what is left |
 | Data flow | No read of `ribevents.ActiveSelectionDeferral` in the sweep; the Loc-RIB, storage, `plugin/registry` and `plugin/server` import nothing from BGP |
@@ -613,7 +651,7 @@ none
 ## Known Limitations
 
 - A daemon that is killed, or stopped by `SIGTERM` or `request shutdown`, writes no record: it arms no marker either, and the next start is cold. RFC 4724 Section 4.1 asks for retention "if possible".
-- After a kernel boot the marker still sets the Restart State bit while no route is retained. Whether the Forwarding State bit is then set is the parent spec's subject, since it is read from configuration alone today.
+- After a kernel boot the marker still sets the Restart State bit while no route is retained. The Forwarding State bit is the parent spec's AC-11 (D11): it is set only when this spec's record came back valid for this start (returned with an unexpired grant, decoded whole, boot identity equal to the running kernel's) and this start's configuration preserves forwarding state. This spec delivers the two inputs that AC-11 reads, the record-valid fact (AC-9) and a record at every forwarding-preserving stop that arms a marker (AC-10); until AC-11 lands, the bit keeps today's rule, read from this start's configuration alone.
 
 ## RFC Documentation (Scope: protocol)
 
@@ -641,7 +679,7 @@ event, and each site where `sysrib` declines a stale winner.
 - [ ] Integration Checklist marks every row Yes / No / N-A with reason
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-8 all demonstrated
+- [ ] AC-1..AC-10 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] Scoped unit tests and the two QEMU `.ci` tests pass in the main checkout (run by the main thread; GitHub CI runs whole-tree verification on push)
