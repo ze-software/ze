@@ -2402,6 +2402,40 @@ use this registered-engine launcher.
 
 <!-- source: internal/test/cli/cmd_plugin_external.go -- CmdPluginExternal -->
 
+## Plugin Smoke Fixtures (`<package>/testdata/smoke.ci`)
+
+Every registered shipped plugin carries its own `.ci` fixture at
+`<package>/testdata/smoke.ci`, discovered from `registry.All()` through
+`reg.RunEngine`. `./le test smoke` parses each fixture with `runner.ParseCIFile`
+and runs its embedded `running.conf` and background helpers in both in-daemon
+(`internal`) and separate-process (`external`) modes. Separate-process mode structurally injects
+`bus { endpoint <name> { internal <name>; process separate; } }` into
+`running.conf`. That injection keeps compiled identity and grants intact and
+skips registrations marked `RunsInProcessOnly: true`.
+
+Three comment directives apply outside `tmpfs=` and `stdin=` blocks:
+
+- `# smoke-opt-out: <reason>`: skip the plugin in smoke runs (requires a
+  non-empty reason, judged at review, never used for a crashing plugin).
+- `# smoke-hold: <duration>`: override the default `3s` post-startup hold
+  window with a Go duration inside `[1s, caseBudget - stopBound]`.
+- `# smoke-no-combine: <reason>`: exclude the fixture from the combined case
+  run by `./le test smoke all`, and keep its individual runs.
+
+Standard `.ci` options such as `option=timeout:value=...`, `option=env:...`,
+and `option=needs-linux` work as in functional suites.
+
+`internal/test/plugins/fakecrash` is a `zetest`-only test plugin that carries
+its own `testdata/smoke.ci` fixture for `./le test smoke selftest`. Because
+`le` compiles without `zetest`, `fakecrash` stays outside the shipped
+`./le test smoke check` population. `fakecrash` exercises every failure class
+and clean mode under `ZE_TEST_FAKECRASH_MODE`. Full harness details are in
+[`smoke-run.md`](smoke-run.md).
+<!-- source: internal/le/test/smoke/discover.go -- DiscoverPlugins, FixturePath, ParseFixtureDirectives, ValidateHoldTime -->
+<!-- source: internal/le/test/smoke/config_inject.go -- InjectSeparateProcessConfig -->
+<!-- source: internal/test/plugins/fakecrash/fakecrash.go -- runPlugin -->
+<!-- source: internal/test/plugins/fakecrash/register.go -- EnvModeKey, init -->
+
 ## The compiled observer API
 
 <!-- source: internal/test/fixture/fixture.go -- Register, Run, Observe, observeConfigured, Dispatch, Poll, ReportFailure -->

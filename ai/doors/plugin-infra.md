@@ -168,6 +168,7 @@ declares another schema is refused at Stage 1 (`refuseChangedSchema`, the
 | `./le arch tier check` | Placement and plugin import ownership |
 | `./le doc yang-contract command-contract` | Every YANG command has a handler |
 | `./le mock plugin-external <name>` | Runs a registered engine through real TLS connect-back (`docs/architecture/testing/ci-format.md`) |
+| `./le test smoke check`, `./le test smoke run plugin <name>` | Every shipped plugin has a valid `testdata/smoke.ci` fixture and survives startup, hold, and clean shutdown under `-race` in both process modes (`./le test smoke run` selects every plugin when `internal/component/plugin/` changes) |
 | `./le job run label plugin command go test -race ./internal/component/plugin/... ./pkg/plugin/...` | The scoped package tests |
 | `sdk.CheckFilterConformance` in a filter's test, under `-race` | The fast-path contract of a filter evaluator, on both transports |
 | `./le doc check all` | Source anchors in any page you edited |

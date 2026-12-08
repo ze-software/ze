@@ -81,7 +81,7 @@ launcher, and the test trees it runs. Here "outside" does not mean a customer. I
 | `docs/architecture/core-design.md`, "Command engine and composition roots" | How le and ze share one codebase, and how a tool registers |
 | `docs/contributing/running-commands.md` | Launcher, tags, job admission, scratch, session identity, full disk |
 | `docs/contributing/testing.md`, `docs/functional-tests.md` | Which suite runs what, and how to run one |
-| `docs/architecture/testing/ci-format.md`, `runner-architecture.md` | The `.ci` format and the runner that reads it |
+| `docs/architecture/testing/ci-format.md`, `runner-architecture.md`, `smoke-run.md` | The `.ci` format, the runner that reads it, and the plugin smoke harness |
 | `docs/architecture/testing/interop.md` | Scenario discovery, the peer per protocol, vacuity traps |
 | `docs/guide/chaos-testing.md`, `docs/performance.md` | `./le chaos run` and `./le perf` |
 | `plan/learned/HOOK-FRICTION.md` | Known false positives of each hook, before you change one |
@@ -133,4 +133,5 @@ lists the command as owed in its report (`ai/rules/commands.md`).
 | `./le repo bootstraps`, `./le repo compiles` | le builds from what git holds. The tree compiles in every shipped flavor |
 | `./le go vet-platforms darwin` | The shipped tree still compiles on the owner's Mac |
 | `./le test weakened selftest` | The weakening detector refuses an unapproved weakening and accepts it once a `ze-test-judge` approval is recorded (`./le test weakened approve`) |
+| `./le test smoke check`, `./le test smoke selftest` | Every shipped plugin carries a valid `testdata/smoke.ci` fixture, and the smoke harness detects every `fakecrash` fault class in both process modes |
 | `./le doc check all` | Pages and source anchors after a doc edit |

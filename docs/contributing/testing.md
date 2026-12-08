@@ -331,6 +331,29 @@ Run a full suite:
 ./le test functional exabgp
 ```
 
+### Plugin smoke tests (`./le test smoke`)
+
+Smoke tests start each selected shipped plugin from its own
+`<package>/testdata/smoke.ci` fixture against a `-race` `ze` binary. Each run
+verifies that the plugin stays `Running` in `show system subsystem list | json`
+across a hold window. A run fails on any crash record, runtime crash signature,
+startup refusal, mid-hold exit, or unclean stop.
+
+| Command | When to run |
+|---------|-------------|
+| `./le test smoke run` | Day to day after you change plugin or dependency code. Selects only plugins whose dependency closure intersects the change set (or every plugin when `internal/component/plugin/` or `cmd/ze` changed) |
+| `./le test smoke run plugin <name>` | Day to day to smoke-test one or more specific registered plugins (`plugin` repeats) |
+| `./le test smoke check` | Whenever you add, move, or edit a plugin or its `testdata/smoke.ci` fixture. Fast read-only completeness and directive check |
+| `./le test smoke selftest` | After you change the smoke harness, recover sites, or crash detection. Runs the `zetest`-only `fakecrash` plugin through every fault class and clean mode |
+| `./le test smoke all` | Release and CI only. Runs every registered shipped plugin in both process modes plus the combined case. Do not run day to day |
+
+Full architecture and fixture directives are in
+[`../architecture/testing/smoke-run.md`](../architecture/testing/smoke-run.md).
+<!-- source: internal/le/test/smoke/actions.go -- actions, RunSmoke -->
+<!-- source: internal/le/test/smoke/select.go -- SelectPlugins -->
+<!-- source: internal/le/test/smoke/discover.go -- CheckFixtures -->
+<!-- source: internal/le/test/smoke/selftest.go -- RunSelftest -->
+
 ### Mutation tests (gomu)
 
 Coverage tells you which lines ran. Mutation testing tells you whether the tests
@@ -1041,6 +1064,10 @@ Reproducing a load-dependent flake is
 | Run one Go test | `./le test unit pkg path ./internal/core/textbuf/ run TestName` |
 | Test the packages my change reaches | `./le test unit pkg changed` |
 | Run one functional test | `./le test bgp plugin 42` |
+| Smoke-test changed or named plugins | `./le test smoke run`, or `./le test smoke run plugin <name>` |
+| Check every shipped plugin has a valid smoke fixture | `./le test smoke check` |
+| Prove the smoke harness catches every fault class | `./le test smoke selftest` |
+| Run the full plugin smoke population (release and CI only) | `./le test smoke all` |
 | Run a component group | `./le test unit bgp` |
 | Judge my committed change set before a push | the scoped package tests and functional suites `./le repo changed scope print both` names; GitHub CI verifies the pushed commit, and no agent runs `./le verify` |
 | Have the release check run: GitHub CI runs it on a pushed commit, and Thomas runs it at his terminal | `./le verify current` |

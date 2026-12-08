@@ -22,6 +22,8 @@ internal/component/bgp/plugins/<name>/
   register.go         # REQUIRED: init() -> registry.Register()
   <name>.go           # REQUIRED: Package doc, logger, RunXxxPlugin()
   <name>_test.go      # Tests
+  testdata/
+    smoke.ci          # REQUIRED: smoke fixture verified by ./le test smoke check
   yang/               # If plugin has YANG config or command schema
     ze-<name>-conf.yang # hand-written; the only hand-written file here
     embed.go          # GENERATED: //go:embed ze-<name>-conf.yang
@@ -352,6 +354,7 @@ Space-separated flags: `"nlri yang capa"`.
 [ ] If the plugin adds a runtime dependency: set DoctorChecks (see ai/rules/repo-maintenance.md)
 [ ] If route metadata: register keys in docs/architecture/meta/README.md, and create docs/architecture/meta/<name>.md from the template there
 [ ] Functional tests in test/plugin/
+[ ] Smoke fixture at <package>/testdata/smoke.ci waking plugin workers, verified by ./le test smoke check and ./le test smoke run plugin <name>
 [ ] No imports of sibling plugins (use DispatchCommand for inter-plugin communication)
 ```
 

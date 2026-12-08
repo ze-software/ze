@@ -127,4 +127,5 @@ Sysctl is not here: it is
 | `./le cli ownership`, `./le cli dispatch check` | One owner per command, and every command string the tree sends still routes |
 | `./le doc yang-contract command-contract` | Every YANG command node has a handler, and every handler a node |
 | `./le repo feature-tags check` | The files derived from `feature-gates.txt` are current |
+| `./le test smoke check`, `./le test smoke run plugin <name>` | Every shipped plugin has a valid `testdata/smoke.ci` fixture and survives startup, hold, and clean shutdown under `-race` in both process modes (`RunsInProcessOnly` plugins skip separate-process) |
 | `./le test functional dhcp`, `static`, `firewall`, `exabgp` | The functional suites for this area. `exabgp` runs every ExaBGP compatibility case |

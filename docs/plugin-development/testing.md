@@ -573,6 +573,28 @@ func TestCommandDispatch(t *testing.T) {
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnExecuteCommand -->
 <!-- source: pkg/plugin/rpc/mux.go -- MuxConn, CallRPC -->
 
+## In-Tree Plugin Smoke Fixture
+
+Every new in-tree shipped plugin registered through `registry.Register` owes a
+smoke fixture at `<package>/testdata/smoke.ci`. The fixture provides a minimal
+`running.conf` that starts the plugin and wakes its background workers or
+timers. `./le test smoke` then verifies that the plugin stays `Running` in
+`show system subsystem list | json` without crashes, races, or unclean stops.
+
+Verify the fixture before you land the plugin:
+
+```bash
+./le test smoke check
+./le test smoke run plugin <plugin-name>
+```
+
+`./le test smoke check` fails if any registered shipped plugin lacks
+`<package>/testdata/smoke.ci` or carries an empty `# smoke-opt-out:` reason.
+Full fixture rules and directives are in
+[`../architecture/testing/smoke-run.md`](../architecture/testing/smoke-run.md).
+<!-- source: internal/le/test/smoke/discover.go -- DiscoverPlugins, FixturePath, CheckFixtures, ParseFixtureDirectives -->
+<!-- source: internal/le/test/smoke/actions.go -- actions, RunSmoke -->
+
 ## CI Integration
 
 ```yaml
