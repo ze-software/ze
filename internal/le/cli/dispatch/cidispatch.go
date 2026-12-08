@@ -302,7 +302,7 @@ func expandPluginDeclaredAliases(
 	for _, alias := range declared.Aliases {
 		aliasByName[strings.ToLower(alias.Name)] = alias.Expansion
 	}
-	stages := strings.Split(exampleCmd[pipeAt+1:], "|")
+	stages := splitExamplePipeStages(exampleCmd[pipeAt+1:])
 	changed := false
 	for index, stage := range stages {
 		trimmed := strings.TrimSpace(stage)
@@ -317,6 +317,34 @@ func expandPluginDeclaredAliases(
 	var tb textbuf.Buffer
 	tb.Str(exampleCmd[:pipeAt+1]).Str(strings.Join(stages, "|"))
 	return tb.String(), true
+}
+
+func splitExamplePipeStages(chain string) []string {
+	var stages []string
+	start := 0
+	var quote byte
+	for i := 0; i < len(chain); i++ {
+		ch := chain[i]
+		if quote != 0 {
+			if quote == '"' && ch == '\\' && i+1 < len(chain) {
+				i++
+				continue
+			}
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch ch {
+		case '"', '\'':
+			quote = ch
+		case '|':
+			stages = append(stages, chain[start:i])
+			start = i + 1
+		}
+	}
+	stages = append(stages, chain[start:])
+	return stages
 }
 
 // ScanFile answers every non-resolving emitter in one file, the number of
