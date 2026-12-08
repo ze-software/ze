@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Priority | P2 |
 | Subsystem | config-cli |
 | Release reason | Post-release burn-down of remaining non-BGP command families onto the 2026-12-07 structured-tree, metadata, and pipe-modifier gates. |
@@ -553,6 +553,7 @@ None. Every change in this spec implements the 2026-08-21 and 2026-12-07 `docs/a
 - **Choice C-3 — Offline `ze show host` fallback (`internal/plugins/host/host.go`):**
   - **(a) Recommended:** Align offline `host.RunShow` with the online structured tree (accepting pipe-driven section selection / rendering the same depth-limited overview and retiring positional `ze show host cpu` arguments so online and offline behave identically).
   - **(b):** Keep positional section arguments on offline `ze show host <section>` only while rationalizing daemon `show host`.
+- **Decisions (2026-12-08):** Thomas approved recommended defaults `C-1(a)`, `C-2(a)`, and `C-3(a)`.
 
 ## Implementation Steps
 

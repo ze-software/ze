@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | tooling |
 | Priority | P1 |
 | Subsystem | evidence |
@@ -513,8 +513,8 @@ none
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Should Gate 3 (`N1`) flag ALL command-owned `ArgText` pipes with empty `Keys` (including pagination `cursor` on `show fleet alarm` and `community-list`/`as-path-list` on `show bgp rib`, tracked as debt to migrate to `\| limit <key> <value>`), or exempt a closed structural list of non-selector text pipes? | (a) (Recommended) Flag every non-generic command-owned `ArgText` pipe with empty `Keys` and seed existing ones in `pipeNamingDebt`, so `\| limit <key> <value>` is the one uniform server-side keyed filter rule everywhere; (b) Maintain a structural exemption list for non-identity filters like `cursor`, `community-list`, and `as-path-list` | |
-| C-2 | Should `cmd/ze/command_help_page.go` (`ze <cmd> --help`) also render declared canonical `Examples` in this spec (via the already-existing `helpfmt.Page.Examples` field), alongside the four surfaces named in the skeleton (`show command help`, `ze help command`, wiki catalog, website CLI Reference)? | (a) (Recommended) Yes, wire `cmd/ze/command_help_page.go` in this spec (about 8 lines, matching how `Failures` is already wired there); (b) Keep `cmd/ze` untouched and cover only the four surfaces named in the skeleton | |
+| C-1 | Should Gate 3 (`N1`) flag ALL command-owned `ArgText` pipes with empty `Keys` (including pagination `cursor` on `show fleet alarm` and `community-list`/`as-path-list` on `show bgp rib`, tracked as debt to migrate to `\| limit <key> <value>`), or exempt a closed structural list of non-selector text pipes? | (a) (Recommended) Flag every non-generic command-owned `ArgText` pipe with empty `Keys` and seed existing ones in `pipeNamingDebt`, so `\| limit <key> <value>` is the one uniform server-side keyed filter rule everywhere; (b) Maintain a structural exemption list for non-identity filters like `cursor`, `community-list`, and `as-path-list` | (a) Approved 2026-12-08 |
+| C-2 | Should `cmd/ze/command_help_page.go` (`ze <cmd> --help`) also render declared canonical `Examples` in this spec (via the already-existing `helpfmt.Page.Examples` field), alongside the four surfaces named in the skeleton (`show command help`, `ze help command`, wiki catalog, website CLI Reference)? | (a) (Recommended) Yes, wire `cmd/ze/command_help_page.go` in this spec (about 8 lines, matching how `Failures` is already wired there); (b) Keep `cmd/ze` untouched and cover only the four surfaces named in the skeleton | (a) Approved 2026-12-08 |
 
 ## Implementation Steps
 

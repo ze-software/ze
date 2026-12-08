@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Priority | P1 |
 | Subsystem | config-cli |
 | Release reason | Post-release expansion of the generic CLI pipe engine and human-readable renderer per owner rulings of 2026-12-07; does not block first-release BGP/BMP protocol correctness. |
@@ -522,6 +522,7 @@ None. Every decision row on every derived design page carries an `agrees` verdic
 - **C-1 (Non-TTY / `width == 0` default width):** When output has no terminal width (redirected stdout, non-TTY `ssh`, browser CLI `<pre>`, REST/MCP/gRPC, and non-TTY `.ci` tests):
   - **Option A (Recommended):** Treat `width == 0` as unbounded horizontal (same as `| wide`), applying width-based auto-transpose and stacked vertical fallback only when a real terminal width is supplied (interactive CLI `m.width`, SSH PTY `pty.Window.Width`, TTY `ZE_CLI_WIDTH`, or local TTY `term.GetSize`), while explicit `| transpose` and `| vertical` still force their layouts everywhere. Preserves redirected pipelines and existing wide `.ci` tests.
   - **Option B:** Default `width == 0` to a fixed column cap (for example `120` columns), auto-transposing/stacking wide non-TTY tables unless the caller appends `| wide`.
+  - **Decision (2026-12-08):** Option A (`C-1(a)`) approved by Thomas.
 
 ## Implementation Steps
 

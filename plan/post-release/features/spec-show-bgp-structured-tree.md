@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | cli |
 | Priority | P1 |
 | Subsystem | bgp |
@@ -622,9 +622,9 @@ All 35 live `show bgp*` commands consolidate into 13 structured-tree commands (1
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | `show bgp irr prefix` consolidation | (a) (Recommended) Fold into `show bgp irr \| get prefixes \| limit peer <sel>` (with short alias `\| prefixes`), matching `show bgp rpki \| get roas` and leaving `show bgp irr` + `show bgp irr check <peer> <prefix>`; (b) Keep `show bgp irr prefix` as a sibling command taking `\| limit peer <sel>` (bare enumerates all enrolled ASN prefix lists) | |
-| C-2 | `show bgp \| history` without a single-peer selector | (a) (Recommended) Return a flat array of transition rows across matched peers (each row carrying `peer`, `address`, `timestamp`, `from`, `to`, `reason`), naturally narrowed by `\| limit peer <sel>` like `\| capabilities` and `\| statistics`; (b) Keep the existing single-peer refusal requiring `show bgp \| limit peer <sel> \| history` to match exactly one peer | |
-| C-3 | `show bgp family <afi> <safi>` retirement (2026-12-01 departure) | (a) (Recommended) Retire `show bgp family <afi> <safi>` into `show bgp \| limit family <afi/safi>` with an actionable refusal on the old path, removing the last path-baked scope subcommand under `show bgp`; (b) Retain `show bgp family <afi> <safi>` beside `show bgp \| limit family <afi/safi>` | |
+| C-1 | `show bgp irr prefix` consolidation | (a) (Recommended) Fold into `show bgp irr \| get prefixes \| limit peer <sel>` (with short alias `\| prefixes`), matching `show bgp rpki \| get roas` and leaving `show bgp irr` + `show bgp irr check <peer> <prefix>`; (b) Keep `show bgp irr prefix` as a sibling command taking `\| limit peer <sel>` (bare enumerates all enrolled ASN prefix lists) | (a) Approved 2026-12-08 |
+| C-2 | `show bgp \| history` without a single-peer selector | (a) (Recommended) Return a flat array of transition rows across matched peers (each row carrying `peer`, `address`, `timestamp`, `from`, `to`, `reason`), naturally narrowed by `\| limit peer <sel>` like `\| capabilities` and `\| statistics`; (b) Keep the existing single-peer refusal requiring `show bgp \| limit peer <sel> \| history` to match exactly one peer | (a) Approved 2026-12-08 |
+| C-3 | `show bgp family <afi> <safi>` retirement (2026-12-01 departure) | (a) (Recommended) Retire `show bgp family <afi> <safi>` into `show bgp \| limit family <afi/safi>` with an actionable refusal on the old path, removing the last path-baked scope subcommand under `show bgp`; (b) Retain `show bgp family <afi> <safi>` beside `show bgp \| limit family <afi/safi>` | (a) Approved 2026-12-08 |
 
 ## Implementation Steps
 
