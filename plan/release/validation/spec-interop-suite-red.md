@@ -9,7 +9,7 @@
 | Scope | tooling |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-08-05 |
+| Updated | 2026-12-08 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -33,6 +33,7 @@ row records diagnosis and cannot satisfy this repair milestone.
 | `ospf-gr-frr`, `ospf-gr-fib-retention`, `ospfv3-gr-frr`, `ospfv3-gr-fib-retention` | Shared config failure recorded on 2026-08-07. Current `ospf-gr-frr` checks FRR adjacency/database and restart recovery, not a BGP count | Prove the configs start and the required OSPF route-retention behaviour; adjacency alone cannot discharge the retained route-retention obligation |
 | `bgp-graceful-restart-frr` | Recorded PASS on 2026-08-07 after adding the missing advertised prefix | Preserve that repair with current regression evidence |
 | Fail-closed route-count reader | `runOperation` propagates query errors; `requireJSONFields` rejects non-JSON, absent or nonnumeric fields | Prove those failures remain failures through the native runner and name the command/scenario |
+| `bgp-addpath-frr`, `addpath-zero-id-frr`, `bgp-paths-limit-frr` (multi-path API origination) | Red in evidence-nightly on 2026-12-08, green on 2026-10-17; cause read at the producers, not run (journal `key-omits-a-fact-the-builder-uses.md`, 2026-12-08) | Repair along the route the owner picks under "Open question: ADD-PATH origination on a RIB-fed peer", then passing evidence for all three |
 
 No current scenario run was made in this reconciliation. All rows remain owned
 here until their required evidence is recorded; no failure has been transferred
@@ -140,6 +141,36 @@ the invalid scenario token placement. At pickup, trace the current native
 process in `internal/le/interoplab/bgp/helper.go` and `ParseUpdateText` before
 claiming either defect survives. Both observable obligations remain: valid
 per-NLRI ADD-PATH input and truthful guidance for invalid input.
+
+## Open question: ADD-PATH origination on a RIB-fed peer (2026-12-08)
+
+Found from the evidence-nightly reds `bgp-addpath-frr`, `addpath-zero-id-frr`
+and `bgp-paths-limit-frr`, confirmed by reading the producers, not by a run.
+When two API announcements carry one prefix with distinct ADD-PATH path ids,
+a peer fed by bgp-rib receives one path. Since a27a951239 such a batch goes
+through `OriginIntake` (`offerOriginBatchWithFallback` and
+`originBatchEligible` in `reactor/origin_intake.go`, which ignore the path id).
+In bgp-rib, `newOriginContribution` (`rib_origins.go`) keys the origin slot
+with `selectedDispatchKey` (`rib_selected_dispatch.go`, family and prefix
+only), and `electOriginLocked` elects one winner per scope and key, so the
+first of two equal-rank paths wins. One slot per native key is designed in at
+three levels: `advertiseKey` (`rib_advertise_capture.go`), "Admitted scoped
+origins" in `docs/architecture/plugin/rib-storage-design.md`, and
+`rpc.SelectedRoute` (`pkg/plugin/rpc/selected.go`), whose withdrawal carries
+no path id. RFC 7911 Section 5 makes the prefix and its Path Identifier the
+unit of an UPDATE.
+
+Thomas, which way is this fixed?
+
+| Option | Route | What it changes |
+|--------|-------|-----------------|
+| A | Give the selected rail a path dimension | `advertiseKey`, the public `rpc.SelectedRoute` contract and the reactor's selected writer gain the path id; the rib-storage-design page changes with them |
+| B | Keep path-id-bearing API origins on the reactor's direct rail | `directOriginKey` (`origin_direct.go`) already keys by path id, and rib-storage-design.md already describes an ADD-PATH direct path beside a selected path; the intake eligibility check sends these batches there |
+| C | Declare multi-path origination unsupported on RIB-fed peers | The three scenarios and every surface that claims multi-path origination are corrected to say so; a refusal names the limit |
+
+Red before the fix, green after:
+`INTEROP_SCENARIO=bgp-addpath-frr ./le test integration interop`, and the same
+for the two other scenarios.
 
 ## Required Reading
 
@@ -279,6 +310,7 @@ reach green (`ai/rules/completion.md`).
 | `interop-check-expects-what-the-peer-cannot-do.md` | 2026-11-14 | `ospfv3-sr-frr`: FRR 10.7.1 ospf6d SR unverified, two fixture gaps of `ospf-sr-frr` likely |
 | `green-that-could-not-have-been-red.md` | 2026-11-14 | `ospf-te-frr` FRR-side assertion met by FRR's own TE Link LSA naming Ze as Link ID |
 | `green-that-could-not-have-been-red.md` | 2026-11-14 | `ospf-debug-inject-frr` wait for "1" met by FRR's own router id |
+| `key-omits-a-fact-the-builder-uses.md` | 2026-12-08 | bgp-rib origin slot keyed without the ADD-PATH path id: `bgp-addpath-frr`, `addpath-zero-id-frr`, `bgp-paths-limit-frr` red |
 
 ## Work Inherited From a Deferral Row
 
