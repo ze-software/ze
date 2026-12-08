@@ -51,16 +51,16 @@ Trust the check above over this section. Read it first; the 2026-12-07 table bel
 | spec-config-yang-accepted-input-correctness | 0e4853fc9e5a |
 | spec-editor-refusal-names-the-active-entry | fe9399eb7e40 |
 
-### In flight when this session stopped (check each: judged, or committed and owing a judge)
+### Revised and committed, next step owed (findings files in the session scratch named in each row)
 
 | Spec | Last commit | Next |
 |---|---|---|
-| spec-show-bgp-one-name-for-the-peer-address + spec-show-bgp-rib-best-row-top-level-fields | 750d5ab28c | joint judge was running (rib-best lost its approval when amended) |
-| spec-gnu-option-syntax-across-every-program | a9a2417b79 | judge round 5 was running |
-| spec-bgp-add-peer-listener-defects | 96811a9507 | judge round 5 owed |
-| spec-bgp-graceful-restart-rfc-defects + its child -1-deferral-forwarding | 4f3c60d7b2, 709168782d | parent alignment edit was running (child AC-1..AC-10, record-valid hand-off, third-party route removal vs RFC 4724 4.1); then one joint judge |
-| spec-yang-command-arguments-by-leaf-name | uncommitted on disk if the continuation did not land | continuation was finishing 3 edits, deciding C-1 by the release-scope rule, committing; then judge |
-| spec-bgp-dynamic-group-md5-listener (new, from the add-peer split) | 2ef1757f9a skeleton | strongest-tier designer was running; it also corrects docs/guide/bgp-peering.md's false MD5 claim and sets P0/P1 from plan/README.md |
+| spec-show-bgp-one-name-for-the-peer-address + spec-show-bgp-rib-best-row-top-level-fields | 750d5ab28c | joint REFUSE (a217ee4d4e43 / 80e4915526b4; judge-refuse-show-bgp-one-name-3.md, -rib-best-5.md): `inject`/`withdraw` act on the manual pool, which has no session, so their `peer` and the manual-pool route rows hold `""`; drop the address lookup and A-6; one-name's D-4 example follows. One reviser for both, then one joint judge |
+| spec-gnu-option-syntax-across-every-program | a9a2417b79 | REFUSE round 5 (3fa3d3c5980c; judge-refuse-gnu-option-5.md): each chaos parser accepts exactly its YANG leaf's lexical form (`+0.1`, `-0`, `+42`) or the plumbing writes the canonical form; row 332 wording; seed Default 0. Verified: the config package's test binary does not link `internal/chaos` |
+| spec-bgp-add-peer-listener-defects | 96811a9507 | judge round 5 owed (doctor code and ENOMEM finding fixed). Raise its urgency: the new P0 spec below depends on it |
+| spec-bgp-graceful-restart-rfc-defects + its child -1-deferral-forwarding | 5af0a5200f, 709168782d | parent's D11 now also checks the kernel still holds every recorded route (`registry.ForwardingStateHeld`, answered by fib-kernel). Child owes: its stale seeding consults the same answer (its R-11). Then one joint judge |
+| spec-yang-command-arguments-by-leaf-name | e1d5013fa0 | judge owed. C-1 decided post-release by the release-scope rule (the narrowing works today); post-release structured-tree amended |
+| spec-bgp-dynamic-group-md5-listener (new, P0: a fail-open authentication boundary per plan/README.md) | 38cdf6cea6 | judge owed. Guide's false MD5 claim corrected in 49b8ff5cdf. Its design reverses the dependency's AC-10 test ("key-less neighbor accepted as today") through ze-test-judge at implementation; it widened scope to mixed-family keys on one port (AC-4) and to refusing `md5 ip` on a dynamic group (AC-10) |
 
 ### Owed, not yet started
 
