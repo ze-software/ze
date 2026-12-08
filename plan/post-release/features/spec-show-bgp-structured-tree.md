@@ -2,225 +2,498 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | design |
+| Scope | cli |
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | Post-release command-surface rationalization applying the 2026-12-07 structured-tree and pipe model to `show bgp*` (depends on Stage 2 pipe engine). |
-| Scope | cli |
+| RFC gaps | - |
 | Depends | `plan/post-release/features/spec-cli-pipe-column-modifiers.md`; `plan/release/fixes/spec-show-bgp-operators-over-identity-keyed-rows.md` (the row-key declaration this spec deletes) |
 | Phase | - |
 | Handoff | - |
+| Design tier | strongest tier |
+| Implementation tier | development tier |
 | Updated | 2026-12-08 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Rationalize all 35 live `show bgp*` commands onto Thomas's 2026-12-07
-structured-tree and Nushell-inspired pipe model
-(`docs/architecture/cli/output-and-pipes.md`,
-`plan/records/ruling-cli-structured-tree-and-pipes.md`).
+Rationalize all 35 live `show bgp*` commands onto the 2026-12-07 structured-tree and Nushell-inspired pipe model (`docs/architecture/cli/output-and-pipes.md`, `plan/records/ruling-cli-structured-tree-and-pipes.md`), reducing the surface from 35 commands to 13 live commands (or 14 if Choice C-1 keeps `show bgp irr prefix` separate) with zero legacy aliases, zero identity-keyed maps, and zero undeclared positional arguments.
 
-This spec coordinates with three existing design specs in `plan/release/fixes/`:
-- `spec-show-bgp-one-name-for-the-peer-address.md` (`peer` = name, `address` = IP)
-- `spec-show-bgp-rib-best-row-top-level-fields.md` (uniform `attributes` nesting on RIB rows)
-- `spec-show-bgp-operators-over-identity-keyed-rows.md` (decorates the shipped keyed maps for the release and adds the row-key declaration; this spec converts those maps to lists of rows and deletes that declaration, as "Keyed answers and the row-key declaration" below states)
+This spec coordinates with three release-fix specs in `plan/release/fixes/`:
+- `spec-show-bgp-one-name-for-the-peer-address.md` (`peer` holds the configured peer name, `address` holds the peer IP address on every peer-row view)
+- `spec-show-bgp-rib-best-row-top-level-fields.md` (uniform `attributes` nesting on RIB route rows)
+- `spec-show-bgp-operators-over-identity-keyed-rows.md` (decorates the shipped identity-keyed maps for the release and adds `identity-key`; this spec converts every such map to a list of rows holding its identity as a field and deletes the `identity-key` mechanism whole)
 
-Note: removing `show bgp peer` and folding `show bgp family <afi> <safi>` into
-`show bgp | limit family <afi/safi>` will require explicit `departs` rows in
-`## Design documents` against the 2026-12-06 `show bgp peer` decision row in
-`docs/architecture/api/commands.md` and the 2026-12-01 `ruling-bgp-family-keyword.md`
-record during the design phase.
+### Target `show bgp*` Rationalization Matrix (35 -> 13 Commands)
 
-Note (amended 2026-12-08): turning the keyed maps into lists of rows also
-departs from the 2026-11-24 row of `docs/architecture/api/commands.md` on the
-decoration shape over identity-keyed maps ("Keep the raw IP address as the map
-key"), which the release fix builds on. The design phase presents that
-departure with the other two, before and after, quoting the row's Decision cell
-whole.
+| Area | Current commands (35) | Target commands (13) | Pipe / view mapping |
+|------|------------------------|----------------------|---------------------|
+| Speaker & peers (`cmd/peer`) | `show bgp`, `show bgp family`, `show bgp peer`, `show bgp peer history`, `show bgp peer rib`, `show bgp health`, `show bgp update-delay` (7) | `show bgp`, `show bgp update-delay` (2) | `show bgp` owns the single speaker-and-peers tree (`peers[]`, `peers-not-established`, nested `capabilities`, `statistics`, `timers`, `messages`, `last-notification`, lazy `session-facts`, lazy `history`) with `\| status`, `\| summary`, `\| peers`, `\| limit peer <sel>`, `\| limit family <afi/safi>`, `\| capabilities` / `\| get capabilities`, `\| statistics` / `\| get statistics`, `\| history` / `\| get history`, `\| session-facts` / `\| get session-facts`, `\| depth <n>`, `\| recursive`. `show bgp peer rib` moves to `show bgp rib \| limit peer <sel>`. `show bgp update-delay` stays a distinct `ShapeDoc` startup hold document. |
+| RPKI (`rpki`) | `show bgp rpki`, `show bgp rpki status`, `show bgp rpki summary`, `show bgp rpki cache`, `show bgp rpki roa`, `show bgp rpki aspa` (6) | `show bgp rpki` (1) | Single rich lazy tree holding settings, counters, `actions`, `peer-actions[]`, full-RTR `cache-servers[]`, lazy `roas` summary, and lazy `aspas` summary. Pipes: `\| status`, `\| summary`, `\| cache` / `\| get cache-servers`, `\| roas` / `\| get roas` (`\| limit prefix <pfx>`, `\| limit asn <asn>`), `\| aspas` / `\| get aspas` (`\| limit asn <asn>`), `\| depth <n>`, `\| recursive`. Eliminates undeclared positional `<prefix>` and `<customer-asn>` arguments. |
+| RIB & Adj-RIB-In (`cmd/rib`, `rib`, `adj_rib_in`) | `show bgp rib`, `show bgp rib status`, `show bgp rib best`, `show bgp rib best status`, `show bgp rib protocol`, `show bgp rib rpf`, `show bgp rib commands`, `show bgp rib events`, `show bgp rib help`, `show bgp adj-rib-in`, `show bgp adj-rib-in status`, `show bgp adj-rib-in pre-policy` (12) | `show bgp rib`, `show bgp rib rpf` (2) | `show bgp rib` moves all 11 single-key filters under `\| limit <key> <value>` (`peer`, `family`, `prefix`, `exact`, `covering`, `path`, `regexp`, `community`, `community-list`, `as-path-list`, `protocol`), drops duplicate `aspath`, replaces `\| detail <pfx>` with `\| limit exact <pfx> \| recursive` (and `\| limit covering <ip> \| recursive` / `\| depth 2`), and adds views `\| best` (with `\| reason`), `\| status`, `\| summary`, `\| adj-rib-in`, and `\| pre-policy`. `show bgp rib rpf` declares its two missing mandatory YANG leaves (`family`, `source`). Redundant `commands`, `events`, and `help` are deleted. |
+| Route server (`rs`) | `show bgp rs peers`, `show bgp rs status` (2) | `show bgp rs` (1) | Single bare subject returning `running`, `lifecycle`, and `peers[]` (each row with `peer` and `address`), plus `\| limit peer <sel>`, `\| status`, and `\| summary`. |
+| IRR (`filter_irr`) | `show bgp irr`, `show bgp irr prefix`, `show bgp irr check` (3) | `show bgp irr`, `show bgp irr check` (2; or 3 under Choice C-1(b)) | `show bgp irr` adds `\| status`, `\| summary`, `\| limit asn <asn>`, `\| limit peer <sel>`, and lazy `\| get prefixes` / `\| prefixes` (Choice C-1 decides folding `irr prefix` vs keeping `show bgp irr prefix \| limit peer <sel>`). `show bgp irr check <peer> <prefix>` stays a Class A computation command (`ShapeDoc`). |
+| Healthcheck (`healthcheck`) | `show bgp healthcheck` (1) | `show bgp healthcheck` (1) | Wraps bare JSON array in `{"probes": [...]}` envelope, upgrades `ShapeMap` to `ShapeTab` with declared `Columns`, replaces undeclared positional `<name>` with `\| limit name <name>`, and adds `\| status` and `\| summary`. |
+| Reject-ASN (`filter_path_asn`) | `show bgp reject-asn`, `show bgp reject-asn known transit-free` (2) | `show bgp reject-asn`, `show bgp reject-asn known transit-free` (2) | Already compliant (`ShapeTab` + `\| limit name` / `ShapeDoc`); kept unchanged. |
+| Wire tools (`bgp/cli`) | `show bgp decode`, `show bgp encode` (2) | `show bgp decode`, `show bgp encode` (2) | Kept as Class A local-data commands; register `command.ShapeDoc` and empty `AddressFields`. |
 
-### Target `show bgp*` Layout
+### Keyed Answers and the Row-Key Declaration (Preserved from 2026-12-08 Amendment)
 
-1. **`show bgp` (absorbs `show bgp peer`, `show bgp peer history`, `show bgp peer rib`, `show bgp health`, and optionally `show bgp family`):**
-   - Single rich speaker-and-peers tree: router totals (including
-     `peers-not-established`) beside `peers[]` list (never an IP-keyed map),
-     where each peer nests `capabilities`, `statistics`, `timers`, `messages`,
-     `session-facts`, and lazy `history`.
-   - Default bare `show bgp` prints the clean router totals and screen-fitting
-     peer table with nested sub-objects summarized.
-   - Standard pipes: `| status`, `| summary`, `| peers`, `| limit peer <sel>`,
-     `| limit family <afi/safi>`, `| get capabilities` / `| capabilities`,
-     `| get statistics` / `| statistics`, `| get history` / `| history`,
-     `| get session-facts` / `| session-facts`, `| depth <n>`, `| recursive`.
-   - Retire `show bgp peer`, `show bgp peer history`, `show bgp peer rib`, and
-     `show bgp health`.
-2. **`show bgp rpki` (collapses all 6 RPKI commands into 1 rich lazy tree):**
-   - Owns validation/ASPA settings, session/VRP/ASPA totals, `cache-servers[]`
-     (full RTR protocol fields, summarized at depth 1), lazy `roas[]`, and lazy
-     `aspas[]`.
-   - Bare `show bgp rpki` prints counters, summarized `cache-servers`, and
-     lazy counts for `roas` and `aspas` without serializing 500k ROAs.
-   - Pipes: `| status`, `| summary`, `| get cache-servers` / `| cache`,
-     `| get roas` / `| roas` with `| limit prefix <pfx>` and `| limit asn <asn>`,
-     `| get aspas` / `| aspas` with `| limit asn <asn>`.
-   - Retire `show bgp rpki status`, `summary`, `cache`, `roa`, and `aspa`.
-3. **`show bgp rib` (unifies RIB narrowing and views):**
-   - Move all single-key filters under `| limit <key> <value>` (`peer`,
-     `family`, `prefix`, `exact`, `covering`, `path`, `regexp`, `community`,
-     `community-list`, `as-path-list`, `protocol`). Drop duplicate `aspath`.
-   - Replace `| detail <pfx>` with `| limit exact <pfx> | recursive` (or
-     `| depth 2`), and replace `show bgp rib status` / `best status` /
-     `adj-rib-in status` with `| status` and `| summary`.
-   - Fold `show bgp rib protocol <proto>` into `show bgp rib | limit protocol <proto>`,
-     `show bgp rib best` into `| best`, and `show bgp adj-rib-in pre-policy`
-     into `| pre-policy` (replacing ad-hoc `| peer` with `| limit peer`).
-   - The bare `show bgp adj-rib-in` joins this subject as a list of route
-     rows (amended 2026-12-08; see "Keyed answers and the row-key
-     declaration").
-   - Declare the two missing YANG input leaves on `show bgp rib rpf`.
-   - Remove or hide redundant `show bgp rib commands`, `events`, and `help`.
-4. **Remaining `show bgp` sub-subjects:**
-   - Replace `show bgp rs peers` and `show bgp rs status` with bare
-     `show bgp rs` (`| limit peer <sel>`, `| status`, `| summary`).
-   - Move `show bgp irr prefix <peer>` to `show bgp irr prefix | limit peer <sel>`
-     (or `show bgp irr | get prefixes | limit peer <sel>`).
-   - Add `answer-shape`, `column-orders`, `| limit name`, `| status`, and
-     `| summary` to `show bgp healthcheck`, and `answer-shape: doc` to
-     `show bgp decode` and `show bgp encode`.
-
-### Keyed answers and the row-key declaration (amended 2026-12-08)
-
-The release fix `spec-show-bgp-operators-over-identity-keyed-rows` keeps the
-shipped answers as they are and makes `| resolve` and `| origin` decorate the
-two that are maps keyed by the peer's IP address. For them it adds a
-declaration of the row key's name: the `identity-key` member of the Stage 1
-command declaration (`pkg/plugin/rpc` `CommandDecl`), its leaf in the engine
-module's `declare-registration` `list command`, its Stage 1 check, the
-per-command registry of the command package, and the key arm of the walk both
-operators share. The payload rule "List of rows with identity field"
-(`docs/architecture/cli/output-and-pipes.md`, "How to structure a command
-payload so pipes work": "Never use a map keyed by identity") is this spec's
-work, and it removes every such map from `show bgp*`:
+The release fix `spec-show-bgp-operators-over-identity-keyed-rows` keeps the shipped answers unchanged and makes `| resolve` and `| origin` decorate identity-keyed maps by adding `identity-key` across `pkg/plugin/rpc` `CommandDecl`, `ze-plugin-engine.yang`, Stage 1 validation, `internal/component/command`, and the shared walk. Under the payload rule "Never use a map keyed by identity" (`docs/architecture/cli/output-and-pipes.md`), this spec removes every identity-keyed map across `show bgp*` and deletes the `identity-key` mechanism whole:
 
 | Keyed answer at HEAD | What this spec makes it |
 |----------------------|-------------------------|
-| `show bgp peer` and `show bgp peer \| extensive`: `peers` keyed by the peer's IP (`handleBgpPeerList`, `buildPeerDetailResponse`) | `peers[]` of `show bgp` (layout item 1), each row holding the IP under `address` and the configured name under `peer` |
-| bare `show bgp adj-rib-in`: `adj-rib-in` keyed by the peer's IP, each value a list of route objects that hold no address (`(*AdjRIBInManager).show`) | a list of route rows in the `show bgp rib` subject, beside `\| pre-policy` (layout item 3). Each route row holds the peer's IP under `address` and the configured name under `peer`, the route-row keys of `spec-show-bgp-rib-best-row-top-level-fields` (its D-5). The spelling of the view is settled in this spec's design phase; its answer is never a map keyed by peer |
-| `show bgp adj-rib-in pre-policy` (amended 2026-12-08, second amendment): no keyed map, but the one view of the subject that names the peer's IP `peer`. Each row of `routes` holds the IP under `peer`, the configured name under `peer-name`, then `peer-owner` and `connection-id`; the next hop at the top; and five attributes (`as-path`, `origin`, `med`, `local-preference`, `community`) twice, at the top and under `attributes`, where every attribute is an object holding its `value` and its three flags (`prePolicyViewPath.row`, `appendPrePolicyAttributes`). Its `coverage` `families` rows hold the IP under `peer` and the name under `peer-name` for an observed session (`(*prePolicyView).addSession`), and the watched name under `peer` for a peer with no observed session (`(*prePolicyStore).snapshot`) | the `\| pre-policy` view of the `show bgp rib` subject (layout item 3), whose route rows take the keys of the bare view (AC-K2) and of the route rows of `spec-show-bgp-rib-best-row-top-level-fields` (its D-5): the peer's IP under `address`, the configured name under `peer` when the session has one, and the path attributes under `attributes` once, none copied to the top. `peer-name` is retired, so `\| resolve` decorates `address` (`address-name`) as on every other view. A coverage row holds the IP under `address` for an observed session, and the configured or watched name under `peer`, so `peer` never holds an IP. `peer-owner` and `connection-id` stay: they name the session, not the peer. The inner form of an attribute (a bare value, as the route row writes it, or its value beside its flags) is settled in this spec's design phase, so that a chain written for a route row answers on this view (AC-K6) |
-| `show bgp rib status`: `route-counts` keyed by the peer's IP, `route-counts-by-owner` and `gr-state` keyed by owner id (`(*RIBManager).statusWithPrefixCounts`) | the answer of `show bgp rib \| status` (layout item 3), each of the three a list of rows holding its identity as a field: the peer's IP under `address`, the owner id under a named field. The answer declares `address` as an address field, so `\| resolve` and `\| origin` reach `route-counts` through the field walk; the refusal the release fix keeps there (its D-1) ends with the one-document declaration |
-| `show bgp adj-rib-in status`: `peers` maps the peer's IP to a route count (its declaration's comment in `adj_rib_in/rib.go` `commandDecls`; declared `doc`, since the values are scalars) | part of the answer of `show bgp rib \| status` (layout item 3): a list of rows, each holding the peer's IP under `address` and its count |
-| any other `show bgp*` answer this spec's census finds keyed by identity | a list of rows holding that identity as a field, the same way |
+| `show bgp peer` and `show bgp peer \| extensive`: `peers` map keyed by peer IP (`handleBgpPeerList`, `buildPeerDetailResponse`) | `peers[]` array on `show bgp`, each row holding the peer IP under `address` and configured name under `peer` |
+| bare `show bgp adj-rib-in`: `adj-rib-in` map keyed by peer IP (`(*AdjRIBInManager).show`) | `show bgp rib \| adj-rib-in` returning a flat `routes[]` array of route rows, each row holding `address` (peer IP), `peer` (configured name when present), and nested `attributes` |
+| `show bgp rib status`: `route-counts` keyed by peer IP, `route-counts-by-owner` and `gr-state` keyed by owner id (`(*RIBManager).statusWithPrefixCounts`) | `show bgp rib \| status` returning arrays of rows: `route-counts[]` (with `address`, `peer`), `route-counts-by-owner[]` (with `owner`), and `gr-state[]` (with `owner`, `address`); `show bgp rib` declares `address`, `peer`, `best-peer`, and `next-hop` as address fields so `\| resolve` and `\| origin` decorate `route-counts[]`, `gr-state[]`, and `\| best` rows through the normal field walk |
+| `show bgp adj-rib-in status`: `peers` map of peer IP to route count (`(*AdjRIBInManager).status`) | `show bgp rib \| adj-rib-in \| status` (and optional `adj-rib-in` section of `show bgp rib \| status`) returning `peers[]` array of rows `{"address": "...", "peer": "...", "routes": N}` |
+| Whole-repo non-BGP `ShapeMap` / `RegisterAddressFields` sweep | Zero non-BGP commands declare `identity-key`; converting the four answers above removes the last keyed answers in Ze |
 
-Two obligations travel with the conversion:
+Two binding obligations govern the conversion:
+- **Per-command deletion:** Converting a command's answer deletes its `identity-key` declaration in both `registry.Registration` and `sdk.Registration` in the same phase (`ai/rules/no-layering.md`), keeping `./le plugin declarations check` green.
+- **Whole-mechanism deletion:** After Ze's last keyed answer is converted (final phase), delete `IdentityKey` from `rpc.CommandDecl`, its leaf in `ze-plugin-engine.yang`, its Stage 1 check, the `internal/component/command` registry, the map-key arm of `| resolve`/`| origin`, and every doc section describing them.
 
-- **Converting a command's answer deletes that command's `identity-key`
-  declaration in the same work** (`ai/rules/no-layering.md`), in its
-  `registry.Registration` and in the `sdk.Registration` it sends at Stage 1, so
-  `./le plugin declarations check` stays green. `show bgp peer` loses it when
-  its rows become `peers[]` of `show bgp`; the Adj-RIB-In plugin loses it when
-  its answer becomes route rows.
-- **The work that converts Ze's last keyed answer deletes the `identity-key`
-  mechanism whole:** the member of `rpc.CommandDecl`, its leaf in
-  `ze-plugin-engine.yang`, its Stage 1 check, the per-command registry, the key
-  arm of the walk, and every page that describes them. No third-party keyed
-  answer keeps it alive: the payload rule makes every answer a list of rows,
-  and the plugin protocol and SDK owe no backward compatibility before the
-  first release (`ai/META-DECISIONS.md`, "Ze is pre-release"). Decided by the
-  main session on 2026-12-08 from that rule and the payload rule.
+## Key Insights
+
+1. **`pkg/plugin/rpc.PipeDecl` and `ze-plugin-engine.yang` lack `Keys` for plugin-declared keyed `| limit` pipes.** Today `command.PipeFilter` carries `Keys []string`, but `rpc.PipeDecl` carries only `Command`, `Name`, `Description`, `Expansion`, and `Argument` (and `ze-plugin-engine.yang` `list pipe` omits both `argument` and `keys`). Adding `Keys []string` (`json:"keys,omitempty"`) to `rpc.PipeDecl`, `leaf argument` and `leaf-list keys` to `ze-plugin-engine.yang`, and Stage 1 validation/forwarding in `plugin/server/startup.go` lets every BGP plugin (`rpki`, `rs`, `adj_rib_in`, `healthcheck`, `filter_irr`) declare keyed `| limit <key> <val>` pipes with full Tab completion, arity/key validation, and `./le plugin declarations check` parity.
+2. **Plugin isolation between `bgp-rib` and `bgp-adj-rib-in` stays intact via `cmd/rib` forwarding over distinct hidden plumbing paths.** `bgp-rib` and `bgp-adj-rib-in` are independent plugins that can run in separate processes. Because `Hidden: true` only hides a plugin command from discovery/completion/help/catalog while full-path execution still succeeds (`internal/component/plugin/server/command.go`, `command_registry.go`), `bgp-adj-rib-in` deletes the retired `show bgp adj-rib-in*` declarations and registers distinct `Hidden: true` internal plumbing commands (`request bgp adj-rib-in query-routes`, `request bgp adj-rib-in query-pre-policy`, `request bgp adj-rib-in query-status`, following its existing `request bgp adj-rib-in claim-replay` pattern). `cmd/rib` `forwardRibRoutes` inspects `validated.PipeOperations()` and forwards `| adj-rib-in`, `| pre-policy`, and `| adj-rib-in | status` via `ctx.Dispatcher().ForwardToPlugin(...)` with zero cross-plugin Go imports, while typing retired `show bgp adj-rib-in*` falls to `show bgp`'s parent refusal handler (`unknownBgpPath`) and returns an actionable `opererr` naming the Stage 3 replacement.
+3. **Retiring `| detail <pfx>` must preserve its provenance fields lazily under `| recursive` / `| depth 2`.** `(*RIBManager).routeDetail` (`rib_pipeline_detail.go`) computes `attributes-changed-at`, `source-peer-owner`, `source-connection-id`, `source-router-id`, `peer-type`, `advertised-peers`, and `learned-best-path`. Evaluating these fields lazily when `command.PipeDepth(ops) >= 2` or `HasPipeOperation(ops, "recursive")` accompanies `| limit exact <pfx>` or `| limit covering <ip>` preserves 100% of `| detail` data without slowing bulk route dumps.
+4. **Bus authorization (`cli:show bgp peer` -> `cli:show bgp`) must stay fail-closed.** Today `handleBgpPeerSessionFacts` and `authorizeLiveDetailPeers` (`cmd/peer/session_facts.go`) check `compiled.MaySend(senderPath, ctx.BusCLIMessage, targetPath)` against `cli:show bgp peer` for plugin callers (`filter_irr`, `exabgp/bridge`, interop fixtures). Moving peer views onto `show bgp` requires enforcing the same per-peer bus authorization inside `handleBgpOverview` for plugin callers using `cli:show bgp` and updating `filter_irr`, `exabgp/bridge`, and fixtures to declare `cli:show bgp` (and `bmp` from `cli:show bgp rib protocol` to `cli:show bgp rib`).
+5. **Doctor fix strings and flowspec-firewall table commands are live callers.** `enum_fix_replay_test.go` replays registered doctor fix strings through the command validator, and `internal/plugins/flowspec-firewall/register_tables.go` registers `"show bgp rib best | family ipv4/flow"`. Every doctor fix string (`gr`, `nlri/mup`, `role`, `rr`, `watchdog`, `reactor`, `redistribute`, `diag`, `diagnostic`), `flowspec-firewall`, REST, Looking Glass, interactive CLI, completion, ExaBGP bridge, chaos checker, MCP schema descriptions, `help_ai.go`, shipped `skills`, `cmd/ze` examples, and `internal/le` helpers must migrate in the same spec so zero broken strings survive.
+6. **`grouping overview-family-input` in `internal/component/bgp/yang/ze-bgp-api.yang` must NOT be deleted.** Although `rpc overview-family` (`show bgp family`) retires, `ze-bgp-reset-cmd.yang` (`request bgp reset external` and `peer-group hard/soft`) still uses `grouping overview-family-input`.
+
+## Discovery
+
+Direct source inspection across all 35 `show bgp*` producers, YANG modules, internal callers, and a whole-repository `git grep` census established:
+- Exactly four identity-keyed maps exist across all of Ze, and all four live inside `show bgp*`: `cmd/peer/peer.go` (`peers` map), `adj_rib_in/rib_commands.go` (`adj-rib-in` map), `adj_rib_in/rib_commands.go` (`status` `peers` map), and `rib/rib_commands.go` (`route-counts`, `route-counts-by-owner`, `gr-state` maps). Zero non-BGP commands use `identity-key`.
+- `show bgp healthcheck` currently returns a raw JSON array (`[]probeInfo`), declares `ShapeMap` with no `Columns`, and parses an undeclared positional `<name>` argument.
+- `show bgp rpki roa` and `show bgp rpki aspa` read undeclared positional `<prefix>` and `<customer-asn>` arguments directly from `args[0]`.
+- `show bgp rib rpf` reads `args[0]` (`family`) and `args[1]` (`source`) without declaring those leaves in `ze-rib-cmd.yang`.
+- `show bgp decode` and `show bgp encode` (`internal/component/bgp/cli`) register no `AnswerShape` or `AddressFields`.
+- `cmd/peer/summary.go` `fetchRIBSummary` calls `show bgp rib status` and decodes `route-counts` / `route-counts-by-owner` as JSON maps, so converting `show bgp rib | status` to lists requires updating `parseRIBSummary` in lockstep.
+
+## Required Reading
+
+### Doors and Architecture Docs
+- [ ] `ai/doors/system.md` - external API, public `pkg/` contracts, process boundary, and registration rules
+  → Constraint: `pkg/plugin/rpc` (`PipeDecl.Keys`, deletion of `CommandDecl.IdentityKey`) is a published contract; every change updates its YANG module, Stage 1 checks, and plugin-development pages in the same work (R-K1).
+- [ ] `ai/doors/commands-cli.md` - single command registry, answer shapes, pipe boundaries, and YANG grammar
+  → Constraint: every command argument is a declared YANG leaf or a declared pipe operation (`| limit <key> <val>`); handlers answer data only and never read undeclared positional args.
+- [ ] `ai/doors/bgp-plugins.md` - dual command/pipe declarations and process isolation across BGP plugins
+  → Constraint: every BGP plugin updates both `registry.Registration` and `sdk.Registration` together (`./le plugin declarations check`) and never imports another plugin's implementation (`./le arch tier check`).
+- [ ] `ai/doors/bgp-engine.md` - BGP YANG modules, reactor diagnostics, and `ze_bgp` gating
+  → Constraint: preserve `grouping overview-family-input` in `ze-bgp-api.yang` and test all BGP packages with `-tags ze_bgp`.
+- [ ] `ai/doors/plugin-infra.md` - Stage 1 registration checks, `PipeDecl` wire shape, and `ExecuteCommandInput.Pipe`
+  → Constraint: Stage 1 validates `PipeDecl.Keys` strictly (bounded count, valid kebab/ASCII tokens, `Argument == "text"` only) and refuses `identity-key` after the final phase.
+- [ ] `ai/doors/core.md` - `internal/core/ipc/yang` compiled module regeneration and upward-import ban
+  → Constraint: regenerate the compiled YANG module after editing `ze-plugin-engine.yang`.
+- [ ] `ai/doors/api-surfaces.md` - REST, Looking Glass (birdwatcher + RFC 8522), web fleet UI, and MCP tool derivation
+  → Constraint: update REST convenience routes (`rest/server.go`), LG handlers (`lg/handler_api.go`, `lg/handler_rfc8522.go`), and MCP descriptions without changing REST/birdwatcher/RFC 8522 external wire JSON.
+- [ ] `ai/doors/system-plugins.md` - ExaBGP bridge, completion, flowspec-firewall, help, and skills
+  → Constraint: migrate ExaBGP bridge (`cli:show bgp`, `peers[]` list) while keeping ExaBGP API 4/5/6 external output byte-compatible.
+- [ ] `ai/doors/hub-engine.md` - `cmd/ze` personalities and no `internal/le` import in shipped `ze`
+  → Constraint: update `cmd/ze` usage/pipe examples only; never couple shipped `ze` to `internal/le`.
+- [ ] `ai/doors/le-tooling.md` - `internal/le` interop helpers, terminal demos, and `le cli dispatch` self-tests
+  → Constraint: keep `internal/le/cli/dispatch/selftest.go`, `interoplab/bgp`, and `terminaldemo` aligned so `./le cli dispatch check` stays green.
+- [ ] `docs/architecture/cli/output-and-pipes.md` - structured-tree model, lazy evaluation, depth summaries, and payload rules
+  → Decision: one rich tree per operational subject, standard `| status` / `| summary` / `| limit <key> <val>` / `| get <branch>`, never a map keyed by identity.
+- [ ] `docs/architecture/api/commands.md` - `## Design decisions`, `## Facts`, pipe overrides, and `RegisterChildBoundary`
+  → Decision: three explicit departures (2026-12-06 `show bgp peer`, 2026-11-24 identity-keyed map decoration, plus 2026-12-01 `show bgp family` in `command-namespacing.md`) require Thomas's approval.
+- [ ] `plan/records/ruling-cli-structured-tree-and-pipes.md` - owner rulings of 2026-12-07
+  → Decision: authoritative target design for `show bgp`, `show bgp rpki`, `show bgp rib`, and sub-subjects.
+- [ ] `plan/post-release/features/spec-cli-pipe-column-modifiers.md` - Stage 2 generic pipe engine prerequisite
+  → Constraint: Stage 3 builds directly on Stage 2's `| select`, `| hide`, `| get`, `| where`, `| exclude`, `| sort`, `| status`, `| summary`, `| depth`, `| recursive`, `PipeDepth`, and `PipeGetPaths`.
+- [ ] `plan/release/fixes/spec-show-bgp-operators-over-identity-keyed-rows.md` - release-fix `identity-key` mechanism
+  → Constraint: preserve AC-K1 through AC-K5 and R-K1 through R-K3; delete per-command `identity-key` on conversion and delete the mechanism whole in the final phase.
+- [ ] `plan/release/fixes/spec-show-bgp-one-name-for-the-peer-address.md` & `plan/release/fixes/spec-show-bgp-rib-best-row-top-level-fields.md` - peer-row and route-row field contracts
+  → Constraint: every peer row carries `peer` (name) and `address` (IP); every RIB route row nests path attributes under `attributes`.
+
+**Key insights:**
+- Every single one of Ze's four identity-keyed maps lives inside `show bgp*`, so converting them allows deleting `identity-key` cleanly in the final phase with zero non-BGP breakage.
+- Adding `Keys` to `rpc.PipeDecl` and `ze-plugin-engine.yang` `list pipe` unblocks uniform `| limit <key> <val>` across all external and compiled-in BGP plugins.
+- `cmd/rib` `forwardRibRoutes` cleanly multiplexes `bgp-rib` and `bgp-adj-rib-in` under `show bgp rib` without any cross-plugin Go import.
 
 ## Current Behavior
 
-The design phase reads every `show bgp*` producer. The keyed answers the
-amendment of 2026-12-08 names were read at HEAD on 2026-12-08:
-
 **Source files read:**
-- [ ] `internal/component/bgp/plugins/cmd/peer/peer.go` - `handleBgpPeerList` writes the bare peer rows into a map keyed by `p.Address.String()` under `peers`; `buildPeerDetailResponse` writes the `| extensive` rows into a map keyed the same way. No bare row holds the address as a field
-- [ ] `internal/component/bgp/plugins/adj_rib_in/rib_commands.go` - `(*AdjRIBInManager).show` answers `{"adj-rib-in": {<peer IP>: [route object, ...]}}`; no route object holds the peer address
-- [ ] `internal/component/bgp/plugins/adj_rib_in/rib.go` - `commandDecls` declares `show bgp adj-rib-in` with shape `map` and `show bgp adj-rib-in status` with shape `doc`, whose `peers` member maps a peer address to a route count
-- [ ] `internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go` - `prePolicyViewPath.row` writes the peer's IP under `routeKeyPeer` (`peer`) and the name under `routeKeyPeerName` (`peer-name`), the next hop at the top, and calls `appendPrePolicyAttributes`, which nests every attribute under `attributes` as an object holding `value` and three flags and copies `as-path`, `origin`, `med`, `local-preference` and `community` to the top; `(*prePolicyView).addSession` writes a coverage row with the IP under `peer` and the name under `peer-name`, and `(*prePolicyStore).snapshot` writes the watched name under `peer` for a peer with no observed session (read 2026-12-08, second amendment)
-- [ ] `internal/component/bgp/plugins/rib/rib_commands.go` - `(*RIBManager).status` calls `statusWithPrefixCounts`, which builds the per-peer counts keyed by peer address (`newRIBStatusCounts`, `counts.add`) beside members keyed by owner id
+- [ ] `internal/component/bgp/plugins/cmd/peer/peer.go` - registers `show bgp peer`, `show bgp peer history`, `show bgp peer rib`, `| capabilities`, `| statistics`, `| extensive`, `| session-facts`, and aliases (`summary`, `peers`); `handleBgpPeerList` and `buildPeerDetailResponse` emit `peers` as a map keyed by peer IP.
+- [ ] `internal/component/bgp/plugins/cmd/peer/summary.go` - `handleBgpOverview` and `handleBgpFamilyOverview` answer `show bgp` and `show bgp family <afi> <safi>`, calling `fetchRIBSummary` (`show bgp rib status`) and decoding `route-counts` / `route-counts-by-owner` as maps.
+- [ ] `internal/component/bgp/plugins/cmd/peer/health.go` - `handleShowBGPHealth` answers `show bgp health` with speaker health totals and `peers-not-established`.
+- [ ] `internal/component/bgp/plugins/cmd/peer/update_delay.go` - `handleBgpUpdateDelay` answers `show bgp update-delay` (`ShapeDoc`).
+- [ ] `internal/component/bgp/plugins/cmd/peer/session_facts.go` - `handleBgpPeerSessionFacts` and `authorizeLiveDetailPeers` enforce per-peer bus authorization against `showBGPPeerBusPrefix` (`cli:show bgp peer`).
+- [ ] `internal/component/bgp/plugins/cmd/peer/fields.go` - shared peer row field builders (`addPeerStateFields`, `addPathsLimitFields`, `addPeerFQDNRowFields`).
+- [ ] `internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang` & `internal/component/bgp/yang/ze-bgp-api.yang` - define `show bgp`, `show bgp family`, `show bgp peer*`, `show bgp health`, `show bgp update-delay`, and `grouping overview-family-input` (also used by `ze-bgp-reset-cmd.yang`).
+- [ ] `internal/component/bgp/plugins/cmd/rib/rib.go` & `yang/ze-rib-cmd.yang` - register `show bgp rib`, `best`, `best status`, `status`, `protocol`, `rpf`, `commands`, `events`, `help` with 12 separate single-key pipe filters (`family`, `prefix`, `exact`, `covering`, `path`, `aspath`, `regexp`, `community`, `community-list`, `as-path-list`, `detail`, `limit peer`) and omit `family`/`source` YANG leaves on `rpf`.
+- [ ] `internal/component/bgp/plugins/rib/rib.go`, `rib_commands.go`, `rib_status_counts.go`, `rib_pipeline.go`, `rib_pipeline_best.go`, `rib_pipeline_detail.go`, `rib_source_commands.go` - implement RIB route queries, `(*RIBManager).routeDetail`, `(*RIBManager).statusWithPrefixCounts` (map-keyed `route-counts`, `route-counts-by-owner`, `gr-state`), `bestPathStatus`, and `ribHelp`/`ribCommandList`/`ribEventList`.
+- [ ] `internal/component/bgp/plugins/adj_rib_in/rib.go`, `rib_commands.go`, `pre_policy_view.go` - declare `show bgp adj-rib-in` (map keyed by IP), `show bgp adj-rib-in status` (`peers` map keyed by IP), and `show bgp adj-rib-in pre-policy` (ad-hoc `| peer`, `| family`, `| exact` filters).
+- [ ] `internal/component/bgp/plugins/rpki/rpki.go`, `rpki_status.go`, `register.go` - declare 6 RPKI commands (`show bgp rpki`, `status`, `summary`, `cache`, `roa`, `aspa`) with undeclared positional args on `roa`/`aspa`.
+- [ ] `internal/component/bgp/plugins/rs/server.go`, `server_handlers.go`, `register.go` - declare `show bgp rs peers` and `show bgp rs status` with no bare `show bgp rs`.
+- [ ] `internal/component/bgp/plugins/filter_irr/cmd_irr.go`, `command.go`, `readmit_engine.go`, `register.go`, `yang/ze-filter-irr-cmd.yang` - declare `show bgp irr`, `show bgp irr prefix <peer>` (mandatory `leaf peer`), `show bgp irr check <peer> <prefix>`; `dispatchEngine.session` calls `show bgp peer | limit peer <peer> | extensive`.
+- [ ] `internal/component/bgp/plugins/healthcheck/healthcheck.go`, `register.go` - `handleShow` returns a bare JSON array, declares `ShapeMap` with no `Columns`, and reads undeclared positional `<name>`.
+- [ ] `internal/component/bgp/cli/register.go`, `decode_answer.go`, `yang/ze-bgp-tools-cmd.yang` - implement `show bgp decode` and `show bgp encode` without registering `AnswerShape` or `AddressFields`.
+- [ ] `internal/component/bgp/plugins/bmp/bmp.go`, `register.go` - declare `cli:show bgp rib protocol` and dispatch `show bgp rib protocol` (`bmp`).
+- [ ] `pkg/plugin/rpc/types.go`, `internal/core/ipc/yang/ze-plugin-engine.yang`, `internal/component/plugin/server/startup.go`, `internal/component/command/pipe_filter.go` - Stage 1 `PipeDecl` and `CommandDecl` wire types, YANG schema, and validation.
+- [ ] `internal/component/api/rest/server.go`, `internal/component/lg/handler_api.go`, `handler_rfc8522.go`, `internal/component/cli/client/main.go`, `model_dashboard.go`, `internal/plugins/completion/peers.go`, `internal/exabgp/bridge/bridge_status.go`, `bridge_show_neighbor.go`, `internal/chaos/inprocess/state_checker.go`, `internal/plugins/flowspec-firewall/register_tables.go`, `internal/plugins/help/help_ai.go` - internal callers dispatching retired `show bgp*` commands or decoding map-keyed `peers` / `route-counts`.
 
-**Behavior to preserve:** filled in the design phase.
+**Behavior to preserve:**
+- External wire formats of REST `/api/v1/...`, Looking Glass birdwatcher JSON (`snake_case`) and RFC 8522 endpoints, and ExaBGP bridge API 4/5/6 responses stay completely unchanged.
+- Per-peer bus authorization (`compiled.MaySend`) stays fail-closed for plugin callers requesting live peer details/session facts (`exabgp/bridge`, `filter_irr`).
+- `show bgp update-delay`, `show bgp reject-asn`, `show bgp reject-asn known transit-free`, `show bgp irr check <peer> <prefix>`, `show bgp decode`, and `show bgp encode` keep their existing command paths and functional semantics.
+- `grouping overview-family-input` in `ze-bgp-api.yang` stays intact for `request bgp reset`.
+- Route provenance fields (`attributes-changed-at`, `source-peer-owner`, `source-connection-id`, `source-router-id`, `peer-type`, `advertised-peers`, `learned-best-path`) remain available on `show bgp rib | limit exact <pfx> | recursive` (and `| limit covering <ip> | recursive`).
+- `peer` (configured name) and `address` (IP address) keep their distinct meanings on every peer-row view; RIB route rows keep path attributes nested under `attributes`.
+- BGP plugin process isolation (`bgp-rib`, `bgp-adj-rib-in`, `bgp-rpki`, `bgp-rs`, `bgp-healthcheck`, `bgp-filter-irr` runnable in separate processes) is preserved.
 
-**Behavior to change:** the keyed answers above become lists of rows (Task, "Keyed answers and the row-key declaration").
+**Behavior to change:**
+- Consolidate all 35 `show bgp*` commands onto the 13-command structured-tree layout (or 14 under Choice C-1(b)) with actionable refusals on retired paths and zero legacy aliases.
+- Convert all four identity-keyed maps (`peers`, `adj-rib-in`, `rib status`, `adj-rib-in status`) to lists of rows holding identity fields, delete each command's `identity-key` on conversion, and delete the `identity-key` mechanism whole after the final conversion.
+- Extend `rpc.PipeDecl`, `ze-plugin-engine.yang` `list pipe`, and Stage 1 validation with `Keys` so plugins declare keyed `| limit <key> <val>` pipes natively.
+- Declare missing YANG leaves on `show bgp rib rpf`, wrap `show bgp healthcheck` in `{"probes": [...]}` with `ShapeTab`/`Columns`, eliminate undeclared positional args on `rpki` and `healthcheck`, and declare `ShapeDoc` on `show bgp decode`/`encode`.
+- Migrate every internal Go caller, doctor fix string, table registration, help text, skill, functional `.ci` test, interop helper, terminal demo, and documentation page to the Stage 3 paths and list shapes.
+
+## Existing Mechanisms
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Keyed command-owned pipe filters & operation helpers | `internal/component/command/pipe_filter.go` `PipeFilter.Keys`, `RegisterPipeFilters`, `HasPipeOperation`, `PipeKeyValues` | Declares, validates (`<key> <val>` arity and key membership), and Tab-completes keyed pipes like `\| limit peer <sel>` for compiled-in Go commands, and lets handlers query declared pipe operations and keyed values | extends: registers `\| limit` keys on `show bgp`, `show bgp rib`, `show bgp irr`, reads `HasPipeOperation`/`PipeKeyValues` in BGP handlers, and wires plugin-declared `PipeDecl.Keys` into `PipeFilter.Keys` |
+| Stage 1 plugin pipe declarations | `pkg/plugin/rpc/types.go` `PipeDecl`, `internal/core/ipc/yang/ze-plugin-engine.yang` `list pipe`, `internal/component/plugin/server/startup.go` `validatePipeDecls`, `registerPluginPipes` | Carries plugin pipe aliases and operations (`Argument`) over Stage 1 and verifies parity in `./le plugin declarations check` | extends: adds `Keys []string` (`leaf-list keys`) and `leaf argument` in YANG plus Stage 1 key validation so `rpki`, `rs`, `adj_rib_in`, `healthcheck`, and `filter_irr` declare `\| limit` keys over Stage 1 |
+| Stage 2 lazy tree operators & depth/get helpers (prerequisite) | `internal/component/command/pipe_operations.go` `PipeDepth`, `PipeGetPaths` (introduced by prerequisite `plan/post-release/features/spec-cli-pipe-column-modifiers.md`; not yet at HEAD) | Once Stage 2 lands, propagates declared `\| get`, `\| depth`, `\| recursive`, `\| status`, `\| summary` to builtin and plugin handlers over `ValidatedArgs.PipeOperations()` and `rpc.ExecuteCommandInput.Pipe` | extends (once Stage 2 lands): BGP handlers read `PipeDepth` and `PipeGetPaths` beside existing `HasPipeOperation`/`PipeKeyValues` to materialize `history`, `session-facts`, `roas`, `aspas`, `prefixes`, and RIB provenance lazily |
+| Child command boundary isolation | `internal/component/command/column_order.go` `RegisterChildBoundary` | Confines a parent command's declared pipes, aliases, shapes, column orders, and address fields so `show bgp` metadata does not leak to `show bgp rib`, `show bgp rpki`, etc. | extends: keeps `RegisterChildBoundary` on `show bgp` and `show bgp rib` children (`update-delay`, `rpf`, `rs`, `rpki`, `irr`, `healthcheck`, `reject-asn`, `decode`, `encode`) |
+| Plugin command forwarding | `internal/component/plugin/server/command.go` `(*Dispatcher).ForwardToPlugin` (invoked via `ctx.Dispatcher().ForwardToPlugin(...)`) | Routes a proxy builtin command to a plugin process by exact command name over DirectBridge or TLS RPC with `PipeOperations` intact | extends: `cmd/rib` `forwardRibRoutes` forwards `\| adj-rib-in`, `\| pre-policy`, and `\| adj-rib-in \| status` to `bgp-adj-rib-in`'s distinct `Hidden: true` internal plumbing commands (`request bgp adj-rib-in query-*`) without cross-plugin imports |
+| Per-peer bus authorization | `internal/component/bgp/plugins/cmd/peer/session_facts.go` `authorizeLiveDetailPeers` | Checks `compiled.MaySend(senderPath, ctx.BusCLIMessage, targetPath)` per peer for plugin callers | extends: generalizes prefix from `cli:show bgp peer` to `cli:show bgp` and enforces it on `handleBgpOverview` for plugin callers |
+| Per-command `identity-key` decoration | `pkg/plugin/rpc/types.go` `CommandDecl.IdentityKey`, `internal/core/ipc/yang/ze-plugin-engine.yang`, `internal/component/plugin/server/startup.go`, `internal/component/command/answer_shape.go`, `pipe_resolve.go`, `pipe_origin.go` (from `spec-show-bgp-operators-over-identity-keyed-rows.md`) | Lets `\| resolve` and `\| origin` decorate identity-keyed JSON maps | replaces (deletes): all four keyed answers convert to row arrays with `address-fields`; after the last conversion, the entire `identity-key` mechanism is deleted |
+| RIB route provenance lookup | `internal/component/bgp/plugins/rib/rib_pipeline_detail.go` `(*RIBManager).routeDetail`, `detailAdvertisements`, `detailLearnedSelection` | Computes `advertised-peers`, `learned-best-path`, and source peer metadata for `\| detail <pfx>` | extends: called lazily by `show bgp rib` when `\| limit exact <pfx>` or `\| limit covering <ip>` is combined with `\| recursive` or `\| depth >= 2` |
+| Payload contract test helper (prerequisite) | `internal/component/command/commandtest/commandtest.go` (`Must`, `Args` exist at HEAD; `CheckCommandPayloadContract` introduced by prerequisite `plan/post-release/engineering/spec-cli-catalog-and-pipe-gates.md` and extended with `\| transpose` by `plan/post-release/features/spec-cli-pipe-column-modifiers.md`) | Once Stage 1 and Stage 2 land, verifies every command payload across `\| text`, `\| table`, `\| transpose`, `\| json`, and `\| yaml` | extends (once Stage 1 & Stage 2 land): used in unit/contract tests for every refactored `show bgp*` command |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/bgp/plugins/cmd/peer`, `cmd/rib`, `rib`, `adj_rib_in`, `rpki`, `rs`, `filter_irr`, `healthcheck`, `command`, `plugin/server` | "The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it, selector words included" | agrees | Retires every path-baked scope/view subcommand (`peer`, `family`, `health`, `status`, `summary`, `best`, `protocol`, `cache`, `roa`, `aspa`) in favor of subject roots plus pipes |
+| `docs/architecture/api/commands.md` | Design decisions | same | "A pipe operation works on the answer of the command before it. It may narrow that answer, extend it, transform it, or deliver it somewhere, such as to a file, and it never changes what the command does. Every pipe operation has a generic implementation that works on any answer. A command may replace the generic implementation of any operation that works on its data with its own, provided its answer has the same data format as the generic's." | agrees | All BGP overrides (`status`, `summary`, `get`, `depth`, `recursive`, `count`, `first`, `last`, `match`) honor the generic contract and never override presentation/delivery operators |
+| `docs/architecture/api/commands.md` | Design decisions | same | "When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed." | agrees | Touches no graceful-restart marker storage or restart flow |
+| `docs/architecture/api/commands.md` | Design decisions | same | "In `\| text` and `\| table` output, a record holding scalar keys beside a nested list renders its scalar key-value block above and each nested list full-width below under its key heading, and a list holding a single object renders vertically as key-value rows instead of horizontal columns; structured formats (`\| json`, `\| yaml`, `\| ndjson`, `\| raw`) keep their data shape unchanged" | agrees | Every top-level subject (`show bgp`, `show bgp rpki`, `show bgp rs`, `show bgp irr`) places scalar summary fields beside nested arrays (`peers[]`, `cache-servers[]`, etc.) without altering structured formats |
+| `docs/architecture/api/commands.md` | Design decisions | same | "BGP peer `capabilities` and `statistics` views are declared command-owned pipe operations (`\| capabilities` and `\| statistics`) on `show bgp`, `show bgp family`, and `show bgp peer <sel> detail` (moving onto bare `show bgp peer` when `spec-fixit-selector-narrows-through-a-pipe.md` lands), never subcommands under `show bgp peer`; `RegisterChildBoundary` confines a parent command's declared pipe filters to the parent just like its shapes, columns, and aliases" | departs | Retires `show bgp peer` and `show bgp family` into `show bgp` (`\| limit peer <sel>`, `\| limit family <afi/safi>`, `\| peers`), so `\| capabilities` and `\| statistics` live on `show bgp` alone (alongside `\| get capabilities` and `\| get statistics`); `RegisterChildBoundary` continues to confine `show bgp`'s pipes away from sibling `show bgp *` subjects |
+| `docs/architecture/api/commands.md` | Design decisions | same | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing and `commit`; no `request interface` command (`migrate`, `up`, `down`, `mtu`, `mac`) exists" | agrees | Adds no `request interface` command |
+| `docs/architecture/api/commands.md` | Design decisions | same | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay: they change the machine's state directly, in place of the Unix commands." | agrees | Touches no `ze interface` shell commands |
+| `docs/architecture/api/commands.md` | Design decisions | same | "Each operational subject owns one rich, logically nested data tree. Its bare default prints what an operator needs with no pipe. Default rendering stops at a bounded depth and summarizes deeper objects or tables, and heavy collections evaluate lazily on the server. `\| depth <n>` and `\| recursive` expand deeper, and `\| get <field>` (plus short command aliases) re-roots a nested branch to depth `0`." | agrees | Directly implements the structured-tree model across `show bgp`, `show bgp rpki`, `show bgp rib`, `show bgp rs`, `show bgp irr`, and `show bgp healthcheck` |
+| `docs/architecture/api/commands.md` | Design decisions | same | "`\| status` and `\| summary` are standard pipe commands across subjects. Server-side indexed narrowing uses `\| limit <key> <value>`. Generic row filtering and shaping follow a simpler Nushell-inspired set: `\| where <field> <op> <value>` (accepting `=` and `==`, plus `!=`, `~`, `>`, `<`, `>=`, `<=`), `\| exclude <text>`, `\| sort <field> [desc]`, `\| select <fields...>` (replacing `\| display`), and `\| hide <fields...>`." | agrees | Directly moves every BGP server-side filter onto `\| limit <key> <value>` and exposes `\| status` and `\| summary` across all BGP subjects |
+| `docs/architecture/api/commands.md` | Design decisions | same | "Human rendering (`\| text` and `\| table`) fits the terminal horizontally. Ze uses horizontal columns when they fit and switches to transposed layout (items across the top, fields down the left) or stacked vertical blocks when columns overflow. Explicit `\| transpose`, `\| vertical`, and `\| wide` override auto-fit. Structured formats (`\| json`, `\| yaml`, `\| ndjson`, `\| raw`) never change shape with screen width." | agrees | Emits clean list-of-rows JSON trees and column orders that work directly with Stage 2's width-aware renderer while keeping structured formats invariant |
+| `docs/architecture/api/commands.md` | Design decisions | same | "`\| resolve` and `\| origin` decoration shape on identity-keyed maps: Keep the raw IP address as the map key and inject `<key>-name` / `<key>-origin` inside each row object." | departs | Eliminates every identity-keyed map in `show bgp*` (and Ze whole), converting all four keyed answers (`peers`, `adj-rib-in`, `rib status`, `adj-rib-in status`) to lists of rows holding `address` as a declared address field and deleting the `identity-key` mechanism |
+| `docs/architecture/api/commands.md` | Design decisions | same | "`peer` vs `address` field names across all five `show bgp` peer-row commands: Carry both fields with distinct meanings" | agrees | Preserves `peer` (configured name) and `address` (IP address) with identical distinct semantics on every surviving peer-row view (`show bgp`, `\| capabilities`, `\| statistics`, `\| status`, `show bgp rs`) and extends it to `show bgp rib \| adj-rib-in` route rows |
+| `docs/architecture/api/commands.md` | Design decisions | same | "Uniform route payload shape and pipe lookup: Nest `show bgp rib` path attributes under `attributes` to match `show bgp rib best` uniformly (separating route metadata from BGP path attributes on both commands), and teach pipe operators (`display`, `where`, `resolve`, `origin`) nested attribute lookup." | agrees | Preserves uniform `attributes` nesting across `show bgp rib`, `\| best`, `\| adj-rib-in`, and `\| pre-policy` |
+| `docs/architecture/api/commands.md` | Facts | same | "`show bgp rib status` is declared one document: its `route-counts` member is keyed by peer address, and its `route-counts-by-owner` and `gr-state` members are keyed by owner id, each `gr-state` object holding the address in `peer-address`. `show bgp rib best status` holds no peer address." | agrees | Current-state baseline fact that this spec converts to row arrays under `show bgp rib \| status` (updating this Facts row in the same work) |
+| `docs/architecture/cli/output-and-pipes.md` | How to structure a command payload so pipes work | `internal/component/command`, `cmd/peer`, `rib`, `adj_rib_in` | "Never use a map keyed by identity" | agrees | Directly enforces this payload rule across every `show bgp*` command and deletes the `identity-key` workaround |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | `internal/component/command`, `internal/component/bgp/plugins/cmd/peer` | "An operational command token position after a shared prefix accepts fixed keywords or operator-supplied values. BGP family selection uses `show bgp family <afi> <safi>`. Both `show bgp` and `show bgp family <afi> <safi>` expose `\| summary`." | departs | Folds `show bgp family <afi> <safi>` into `show bgp \| limit family <afi/safi>` (keeping `\| summary` on `show bgp` and keeping the token-position grammar rule intact for all other commands; Choice C-3 confirms) |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | same | "The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`." | agrees | Touches no EPE or LS-export configuration paths |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/plugin/server`, `pkg/plugin/rpc`, `internal/core/ipc/yang` | "Every engine operation names the message it carries or `none` with a reason, and a plugin identity is authorized by a profile compiled from its filter" | agrees | Preserves per-peer bus-filter profile authorization (`cli:show bgp` and `cli:show bgp rib`) for plugin callers; adds no unannotated engine operation |
+| `docs/architecture/api/process-protocol.md` | Design decisions | same | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every subscribed network event losslessly" | agrees | Touches no event delivery queues |
+| `docs/architecture/api/process-protocol.md` | Design decisions | same | "At boot, a plugin that only an optional dependency edge loads (one the config does not name) is dropped when it fails, and ze starts without it under `doctor-plugin-stopped`" | agrees | Touches no optional-plugin startup policy |
+| `docs/architecture/api/process-protocol.md` | Design decisions | same | "Narrow exception to the 2026-11-23 bus-filter profile rule: `process.NewProcess` mints one internal, non-wire boolean grant (`AllowsASSetOrigination`)" | agrees | Touches no ExaBGP `AS_SET` grant |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin/server`, `internal/component/bgp/reactor`, `cmd/ze` | "When `\| implied` modifies an existing config line (such as inserting automatic members into a `filters [ ... ];` list), it keeps the line intact and places an inline `# implied: ...` comment on the same line" | agrees | Touches no config `\| implied` comment rendering |
+| `docs/architecture/api/architecture.md` | Design decisions | same | "Everything on the bus is a participant named by its configuration path." | agrees | Touches no bus participant path naming |
+| `docs/architecture/api/architecture.md` | Design decisions | same | "A `send > to` list written on a participant replaces the destinations its messages have by registration; it never adds to them." | agrees | Touches no bus `send > to` compilation |
+| `docs/architecture/api/architecture.md` | Design decisions | same | "A `receive > from` list limits who may address a participant. Absent means everybody; present and empty means nobody" | agrees | Touches no bus `receive > from` compilation |
+| `docs/architecture/api/architecture.md` | Design decisions | same | "A send and a receive allow-list of message names (`send > allow`, `receive > allow`) exist on every participant" | agrees | Updates registered message names (`cli:show bgp`, `cli:show bgp rib`) without changing allow-list enforcement |
+| `docs/architecture/api/architecture.md` | Design decisions | same | "What is written on the participant and what is written in the `bus` section compile into one filter per participant." | agrees | Touches no bus filter compilation |
+| `docs/architecture/api/architecture.md` | Design decisions | same | "The bus does not arbitrate between participants: no exclusive-role rule, no commit refusal and no silent winner." | agrees | Touches no bus arbitration |
+| `docs/architecture/api/architecture.md` | Design decisions | same | "One display shows every registered default beside what the operator wrote, the defaults a written list replaced, and the line that produced each effective entry" | agrees | Touches no effective-filter display |
+| `docs/architecture/api/architecture.md` | Design decisions | same | "Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only, while continuing to require TLS on all non-loopback listeners." | agrees | Touches no gNMI listener transport policy |
+| `docs/architecture/api/architecture.md` | Design decisions | same | "Route distribution that is not normal BGP distribution is controlled on the bus only, never on a BGP peer." | agrees | Touches no bus RIB route distribution controls |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/exabgp/bridge`, `internal/component/bgp/plugins/cmd/peer` | "A peer with `rib from disable` answers a route refresh the way ExaBGP does" | agrees | Touches no ExaBGP route-refresh behavior |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | same | "Use the 5.0 format for API 4 neighbor inspection." | agrees | Migrates `bridge_show_neighbor.go` from `show bgp peer \| session-facts` to `show bgp \| session-facts` while preserving 5.0 API 4 output verbatim |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | same | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper; the bridge config section and the internal bridge mode do not exist" | agrees | Touches no ExaBGP endpoint model |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | same | "The routes of a migrated ExaBGP script skip the RIB, and the switch is on the bus, never on the BGP peer." | agrees | Touches no ExaBGP migration or RIB switch |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | same | "ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE delivery at Stage 5 `ready`" | agrees | Touches no ExaBGP UPDATE wire transport |
+| `docs/architecture/fleet-config.md` | Design decisions | `internal/component/bgp/plugins/cmd/peer`, `internal/component/web/fleetui` | "A reload that changes the certificate a serving hub's managed listener presents installs it on the running listener at that reload" | agrees | Touches no managed listener certificate reload |
+| `docs/architecture/fleet-config.md` | Design decisions | same | "Thomas chose “Allow first provisioning and later edits from the device’s web Config tab”." | agrees | Touches no fleet web config provisioning |
+| `docs/architecture/fleet-alarms.md` | Design decisions | `internal/component/plugin/server` | "For a declared device that has never connected, Thomas chose “After the configured offline grace period from declaration”." | agrees | Touches no fleet alarm grace periods |
+| `docs/architecture/fleet-interface.md` | Design decisions | `internal/component/web/fleetui` | "The proposed alarm defaults apply together. A missing relay grant stays visible while the device is offline." | agrees | Touches no fleet alarm defaults |
+| `docs/architecture/fleet-interface.md` | Design decisions | same | "Thomas chose the following rule for Resource high at reconnect. “End the old occurrence. Show a new alarm only if fresh samples qualify.”" | agrees | Touches no fleet resource alarms |
+| `docs/architecture/fleet-interface.md` | Design decisions | same | "When a critical alarm becomes visible again after its cause clears, show its toast to an authorized viewer of the affected device." | agrees | Touches no fleet alarm toast notifications |
+| `docs/architecture/fleet-interface.md` | Design decisions | same | "For Force complete on a staged rollout, Thomas chose “Leave unstarted devices on their prior version”." | agrees | Touches no fleet staged rollouts |
+| `docs/architecture/fleet-interface.md` | Design decisions | same | "Thomas chose “Add the device Alarms tab”." | agrees | Touches no fleet Alarms tab |
+| `docs/architecture/fleet-interface.md` | Design decisions | same | "Do not build the fleet interface in ze by default; build it in zem (and zem-demo), keeping ze_fleet_ui as an opt-in build tag that can be turned on." | agrees | Updates console command strings in `fleetui` only; preserves opt-in `ze_fleet_ui` gating |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/bgp/yang`, `internal/core/ipc/yang`, `internal/component/cli` | "we should use/store the hash of the yang we pre-compiled and check against it to prevent to use changed yang cache" | agrees | Regenerates compiled YANG modules cleanly after modifying BGP and plugin-engine YANG |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "A fresh download generates the built-in YANG cache on its first build. Git tracks the source and generator." | agrees | Tracks only YANG sources and keeps generated cache rules intact |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The interactive CLI and config editor follow shell key conventions: Ctrl+C cancels active overlays or confirmation prompts and clears the input line without quitting" | agrees | Touches no interactive CLI keybindings |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The settings a client gives feature X (the BFD timers or the BFD profile a BGP peer uses) are X's configuration." | agrees | Adds no client configuration settings |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`): Move them together with BGP BFD into BFD's compound-gated augment" | agrees | Touches no BFD YANG modules |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "BFD client grammar across BGP, OSPFv2/OSPFv3, and static routes: Standardize all BFD clients on the BGP form `bfd { profile <name>; }`" | agrees | Touches no BFD client grammar |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/bgp/yang`, `internal/component/cli` | "The short form at the edge of the tree is a screen display only." | agrees | Touches no config hierarchical printer |
+| `docs/architecture/config/syntax.md` | Design decisions | same | "A list the printer groups into one multi-entry block prints its entry on the list's own line, on a screen an operator reads, values included, when it holds exactly one and the line reads back to the same tree." | agrees | Touches no config grouped-list printer |
+| `docs/architecture/config/syntax.md` | Design decisions | same | "A validation hint whose line is the line that opens a context (`peer edge {`, for a missing mandatory field or a duplicate remote address) is not shown in the view under that context's path" | agrees | Touches no editor validation hint placement |
+| `docs/architecture/config/syntax.md` | Design decisions | same | "A deactivated list entry never shares its key with another entry of the same list." | agrees | Touches no deactivated config list keys |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/bgp/yang`, `rib`, `reactor`, `command`, `cli`, `plugin/server`, `cmd/ze` | "A commit fails when it configures a feature that programs only the Linux kernel, or that reads only what the Linux kernel sees of the traffic, while the interfaces run on VPP." | agrees | Touches no VPP/kernel data-plane validation |
+| `docs/architecture/core-design.md` | Design decisions | same | "A configuration that holds such a mismatch is refused at daemon start as well as at commit, reload and `ze config validate`, by one verdict that is the same at each." | agrees | Touches no data-plane mismatch validation |
+| `docs/architecture/core-design.md` | Design decisions | same | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP." | agrees | Touches no VPP firewall verification |
+| `docs/architecture/core-design.md` | Design decisions | same | "Every data-plane selector names the plane it programs, `kernel` or `vpp`" | agrees | Touches no data-plane selectors |
+| `docs/architecture/core-design.md` | Design decisions | same | "BGP egress next-hop rewriting belongs exclusively in the export filter chain, not under session configuration" | agrees | Touches no BGP next-hop rewriting |
+| `docs/architecture/core-design.md` | Design decisions | same | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent" | agrees | Touches no BGP export policy chains |
+| `docs/architecture/core-design.md` | Design decisions | same | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps compiled into `policychain.Chain`" | agrees | Touches no BGP built-in next-hop chain steps |
+| `docs/architecture/core-design.md` | Design decisions | same | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP address) use standard last-write-wins folding" | agrees | Touches no export-chain next-hop folding |
+| `docs/architecture/core-design.md` | Design decisions | same | "Explicit next-hop addresses in `policy { statement <name> { rule <name> { set { next-hop <ip>; } } } }` and `policychain.Sets.NextHop` support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | Touches no policy statement next-hop handling |
+| `docs/architecture/core-design.md` | Design decisions | same | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and preserves the originator-chosen next hop on locally originated routes" | agrees | Touches no forwarded vs originated next-hop rules |
+| `docs/architecture/core-design.md` | Design decisions | same | "Every automatic filter-chain member Ze inserts — both built-in BGP engine steps (`next-hop:auto` at the export tail, `loop-detection` at the import head) and plugin-declared `FilterInsertions` — is published through one queryable implied-filter seam" | agrees | Touches no implied-filter seam |
+| `docs/architecture/core-design.md` | Design decisions | same | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start" | agrees | Touches no daemon startup resilience policy |
+| `docs/architecture/core-design.md` | Design decisions | same | "The rule of 2026-11-23 above, that a configuration which holds a feature that programs only the Linux kernel while the interfaces run on VPP" | agrees | Touches no start-time VPP mismatch handling |
+| `docs/architecture/core-design.md` | Design decisions | same | "The two rows of 2026-11-26 above hold for the additional services only. The essential services" | agrees | Touches no essential-service boot gating |
+| `docs/architecture/core-design.md` | Design decisions | same | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running" | agrees | Touches no mandatory-plugin management-plane fallback |
+| `docs/architecture/core-design.md` | Design decisions | same | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the reactor lock `r.mu`." | agrees | Touches no BGP reactor locking |
+| `docs/architecture/core-design.md` | Design decisions | same | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers." | agrees | Updates reactor doctor remedy strings to `ze show bgp` without altering peer diagnostic detection |
+| `docs/architecture/core-design.md` | Design decisions | same | "An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment" | agrees | Touches no BGP peer commit retry |
+| `docs/architecture/core-design.md` | Design decisions | same | "A firewall term's `source-address` and `destination-address` are leaf-lists" | agrees | Touches no firewall address schema |
+| `docs/architecture/core-design.md` | Design decisions | same | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` in the hybrid router model" | agrees | Touches no MPLS or `sysrib` paths |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | `internal/component/bgp/plugins/rib` | "The RIB owes no order between different prefixes it sends together: selected output to one destination owes no order between UPDATEs for different prefixes" | agrees | Touches no RIB wire advertisement ordering |
+| `docs/architecture/route-selection.md` | Design decisions | `internal/component/bgp/plugins/rib` | "The BGP RIB resolves next hops against directly connected networks without the operator writing a `connected { }` block." | agrees | Touches no connected-route auto-loading or next-hop resolution |
+| `docs/guide/graceful-restart.md` | Design decisions | `internal/component/bgp/plugins/rib`, `gr` | "Graceful Restart and Long-Lived Graceful Restart use symmetric `short-lived` and `long-lived` containers inside `graceful-restart`" | agrees | Touches no GR/LLGR configuration schema |
+| `docs/guide/graceful-restart.md` | Design decisions | same | "Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES carries it" | agrees | Touches no LLGR_STALE wire propagation |
+| `docs/guide/graceful-restart.md` | Design decisions | same | "Toward an IBGP neighbour without LLGR whose `send-community` suppresses standard communities, the Section 4.6 NO_EXPORT the GR egress filter adds is not dropped by the Suppress" | agrees | Touches no GR egress NO_EXPORT handling |
+| `docs/architecture/update-building.md` | Design decisions | `internal/component/bgp/plugins/rib`, `reactor` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in" | agrees | Touches no FlowSpec next-hop wire emission |
+| `docs/architecture/update-building.md` | Design decisions | same | "A condition-flip rebuild of a direct row (`refeed-local`) is a same-session write that carries the stored sent receipt and no replay marker" | agrees | Touches no RIB `refeed-local` or replay revisions |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | `internal/component/bgp/plugins/rib`, `rs`, `plugin/server` | "With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration" | agrees | Preserves pure-value declare mode across all modified BGP plugins (`./le plugin declarations check`) |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | `internal/component/bgp/plugins/rib`, `reactor` | "Record the exact count, latest reason and time for each peer and route refusal class. Update these together when a route is refused." | agrees | Preserves peer route-refusal accounting fields exposed in `show bgp` |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/bgp/cli`, `command`, `cmd/ze` | "An install of Ze that is not a package lives under /usr/local" | agrees | Touches no install layout |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "The launcher runs the latest installed version, unless an environment variable set in the shell that runs it names another" | agrees | Touches no version selection logic |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "The systemd unit that ze install systemd writes runs the launcher." | agrees | Touches no systemd unit generation |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "Old versions are kept: installing a version removes no other." | agrees | Touches no version lifecycle |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "The version commands take the spelling the CLI grammar requires (ai/rules/cli.md)" | agrees | Touches no version commands |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "There is no install.sh. The Linux tarball holds its files under the paths where they are installed" | agrees | Touches no release tarballs |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "Ze does not require root to run. It runs as the ze user" | agrees | Touches no runtime privilege model |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "A first-release version directory holds ze alone" | agrees | Touches no release directory packaging |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same | "On vendor Linux kernels, the generated ze.service unit emits the root-privileged kernel-module loading pre-step" | agrees | Touches no systemd kernel-module loading |
+| `docs/architecture/web-interface.md` | Design decisions | `internal/component/lg`, `web/fleetui`, `bgp/cli`, `cli` | "No default: refuse to start Looking Glass unless auth-mode (open, token, or user) is explicitly configured." | agrees | Touches no Looking Glass startup or auth mode |
+| `docs/architecture/web-interface.md` | Design decisions | same | "Login form + session cookie (matching the web UI), plus header auth for scripts/programs." | agrees | Touches no web/LG login flows |
+| `docs/architecture/web-interface.md` | Design decisions | same | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | Touches no LG JSON API auth |
+| `docs/architecture/web-interface.md` | Design decisions | same | "Enforce each authenticated user's RBAC profile against the underlying show commands Looking Glass dispatches" | agrees | Migrates LG's underlying dispatched commands (`show bgp`, `show bgp rib \| best \| limit family`, `show bgp rib \| limit protocol bmp \| limit peer`) while preserving per-user RBAC dispatch |
+| `docs/architecture/web-interface.md` | Design decisions | same | "A browser that presents no credential to the web UI, or to a looking glass in `user` mode, is sent to the login page" | agrees | Touches no browser login redirects |
+| `docs/architecture/web-interface.md` | Design decisions | same | "The shared-secret authentication mode, and the leaf that holds its value, are both named `secret`" | agrees | Touches no `secret` auth-mode naming |
+| `docs/architecture/web-interface.md` | Design decisions | same | "The looking glass is a public service that needs neither TLS nor authentication." | agrees | Touches no LG TLS/auth policy |
+| `docs/architecture/web-interface.md` | Design decisions | same | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | Migrates RFC 8522 handler dispatch to `show bgp` while keeping its transport and wire JSON unchanged |
+| `docs/architecture/meta/role.md` | Design decisions | `internal/component/bgp/plugins/role` | "Follow the RFC, BIRD and FRR for a private-ASN OTC at the Internet edge: the route is withheld" | agrees | Updates only doctor fix text in `role`; touches no OTC filtering |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/bgp/reactor` | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support." | agrees | Touches no route-flap dampening |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | same | "Interface and neighbor change re-advertisement runs the first flip immediately, then coalesces bursts behind a per-peer cooldown" | agrees | Touches no interface-change re-advertisement |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | same | "The unit of an interface or neighbor change re-advertisement is the candidate family toward the peer whose answer changed" | agrees | Touches no candidate-family re-advertisement |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | same | "A peer's link scope is published by the watch fan-out, the configuration reload and the establishment" | agrees | Touches no peer link-scope publication |
+| `docs/architecture/testing/interop.md` | Design decisions | `internal/component/bgp/reactor`, `internal/le/interoplab/bgp` | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | Touches no Docker interop capability gating |
+| `docs/architecture/testing/interop.md` | Design decisions | same | "End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal." | agrees | Touches no ExaBGP 4.2 api-flow comparison logic |
+| `docs/architecture/testing/interop.md` | Design decisions | same | "Repair the scoped VPN helper startup race in spec #4." | agrees | Touches no VPN interop helper |
+| `docs/features/interfaces.md` | Design decisions | `internal/component/plugin/server` | "`ze init` claims every discovered device by default, including the ones another program owns." | agrees | Touches no `ze init` device discovery |
+| `docs/features/interfaces.md` | Design decisions | same | "`ze init --confirm` takes only an explicit answer: `yes`, `y`, `no` or `n`." | agrees | Touches no `ze init --confirm` prompts |
+| `docs/features/interfaces.md` | Design decisions | same | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing and `commit`; no `request interface` mutation command" | agrees | Adds no `request interface` mutation commands |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | `internal/component/plugin/server`, `lg` | "The looking glass may serve plain HTTP, because what it publishes is public, and one looking glass serves HTTP and HTTPS at the same time." | agrees | Touches no looking-glass listener protocol |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | same | "The web and looking glass use the shared `listenerTLSMaterial` precedence." | agrees | Touches no listener TLS precedence |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | same | "A certificate that cannot be presented never stops ze from starting." | agrees | Touches no certificate startup resilience |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | same | "In `open` mode the RFC 8522 API under `/.well-known/looking-glass/` answers on every listener the operator configures" | agrees | Touches no RFC 8522 transport policy |
+| `docs/architecture/storage-backends.md` | Design decisions | `internal/component/cli` | "Configuration restore uses the active saved filter records in an existing backup." | agrees | Touches no config backup/restore |
+| `docs/architecture/storage-backends.md` | Design decisions | same | "During a live configuration restore, stage the selected configuration with its filter inputs." | agrees | Touches no live restore staging |
+| `docs/architecture/storage-backends.md` | Design decisions | same | "Keep the BGP graceful-restart marker beside the database" | agrees | Touches no GR marker persistence |
+| `docs/contributing/running-commands.md` | Design decisions | `internal/plugins/completion` | "Every Go command le starts, a test run included, keeps its temp dirs in one directory on the drive that holds the per-user cache" | agrees | Touches no `le` temp-dir placement |
+| `docs/contributing/running-commands.md` | Design decisions | same | "The age floor below which the store trim and `./le scratch clean` never remove a build cache entry, whatever the budget, is 90 minutes." | agrees | Touches no scratch cache pruning |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | `cmd/ze` | "Every Ze installer (the ISO, PXE and ONIE installers), run on a disk that already holds a finished Ze install, updates it" | agrees | Touches no appliance installer |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | same | "The ext4 format of the persistent partition carries metadata checksums (`metadata_csum`)" | agrees | Touches no ext4 formatting |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | same | "Every Ze installer (the ISO, PXE and ONIE installers) installs the A/B layout" | agrees | Touches no installer partition layout |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | same | "An installer never reformats the persistent partition without telling the operator first." | agrees | Touches no installer reformat confirmation |
+| `ai/doors/system.md` | Ze is a platform, and other people's code runs against it | system door | "A change under `pkg/` is a change to a published contract. A type, a field, a callback name and the bytes on the wire all count." | agrees | Adds `PipeDecl.Keys` and deletes `CommandDecl.IdentityKey` deliberately with full YANG, Stage 1, and documentation updates |
 
 ## Data Flow
 
 ### Entry Point
-- An operator, a script or an API client runs a `show bgp*` command on any surface. Filled in the design phase.
+- An operator, shell script, REST client, Looking Glass (birdwatcher / RFC 8522), MCP client, ExaBGP wrapper, or internal BGP plugin invokes a `show bgp*` command line (for example `show bgp | limit peer edge1 | get capabilities`, `show bgp rib | best | limit family ipv4/unicast | reason`, `show bgp rpki | get roas | limit prefix 192.0.2.0/24`) over interactive CLI, SSH exec, REST, gRPC, MCP, web console, or plugin `dispatch-command`.
+- Format at entry: plain text command string with optional `|` pipe chain.
 
 ### Transformation Path
-1. Filled in the design phase.
+1. **Surface pipe partition (`internal/component/command/pipe.go`, `pipe_partition.go`):** `ProcessPipesDefaultFormatChecked` parses the command path and pipe chain, expands command-owned aliases (`| peers`, `| cache`, `| roas`, `| aspas`, `| prefixes`, `| capabilities`, `| statistics`, `| history`, `| session-facts`), validates keyed `| limit <key> <val>` keys and arity against `PipeFilter.Keys`, records `renderDepth` / `didGet`, and separates command-owned operations (`PipeOperations`) from trailing generic operators (`| where`, `| sort`, `| select`, `| hide`, `| resolve`, `| origin`, `| count`, `| json`, `| table`, `| text`).
+2. **Dispatcher routing (`internal/component/plugin/server/command.go`):** Matches the longest registered YANG or plugin command path (`show bgp`, `show bgp rib`, `show bgp rpki`, `show bgp rs`, `show bgp irr`, `show bgp healthcheck`, etc.) and hands `ValidatedArgs` (carrying `PipeOperations`) to the builtin handler or sends `rpc.ExecuteCommandInput{Command, Args, Pipe}` over DirectBridge / TLS RPC to the owning plugin.
+3. **Handler & lazy materialization (`cmd/peer`, `cmd/rib` -> `rib` / `adj_rib_in`, `rpki`, `rs`, `filter_irr`, `healthcheck`):**
+   - `cmd/peer` (`handleBgpOverview`): enforces per-peer `cli:show bgp` bus authorization for plugin callers; narrows peers by `| limit peer <sel>` and `| limit family <afi/safi>`; calls `fetchRIBSummary` (`show bgp rib | status`); computes speaker totals (`peers-not-established`, etc.) and `peers[]` rows; attaches lazy `history` or `session-facts` only when requested via `| get`, `| history`, `| session-facts`, or `| recursive` / `| depth >= 2`.
+   - `cmd/rib` (`forwardRibRoutes`): inspects `validated.PipeOperations()`; forwards `| adj-rib-in`, `| pre-policy`, and `| adj-rib-in | status` via `ctx.Dispatcher().ForwardToPlugin(...)` to `bgp-adj-rib-in`'s distinct `Hidden: true` internal plumbing commands (`request bgp adj-rib-in query-routes`, `query-pre-policy`, `query-status`), and forwards all other `show bgp rib` views (`| best`, `| status`, `| summary`, `| limit ...`) to `bgp-rib`.
+   - `bgp-rib`: executes indexed trie/peer/protocol/community/as-path narrowing from `| limit <key> <val>`; attaches `routeDetail` provenance fields (`advertised-peers`, `learned-best-path`, source peer metadata) lazily when `| recursive` or `| depth >= 2` is present on exact/covering queries; emits `| status` with `route-counts[]`, `route-counts-by-owner[]`, and `gr-state[]` as row arrays.
+   - `bgp-adj-rib-in`: emits flat `routes[]` array (each row holding `address`, `peer`, and nested `attributes`) for `| adj-rib-in`, narrows `| pre-policy` via `| limit peer`/`family`/`exact`, and emits `peers[]` array for status.
+   - `bgp-rpki`: returns summary + full `cache-servers[]` + lazy `roas`/`aspas` summaries by default; materializes `roas[]` / `aspas[]` on the server only when `| get roas`/`| roas` or `| get aspas`/`| aspas` (or `| recursive`) is requested, applying `| limit prefix` / `| limit asn` before serialization.
+   - `bgp-rs`, `bgp-filter-irr`, `bgp-healthcheck`: emit structured envelope objects with row arrays (`peers[]`, `probes[]`, lazy `prefixes[]`) narrowed on the server by `| limit`.
+4. **Post-dispatch generic pipe execution & rendering (`internal/component/command`):** Runs trailing generic operators (`| get`, `| where`, `| sort`, `| select`, `| hide`, `| resolve`, `| origin`, `| count`) over the list-of-rows JSON answer (with `| resolve` / `| origin` walking declared `AddressFields` only once `identity-key` is deleted) and renders width-aware depth-capped human text/table or invariant structured JSON/YAML/NDJSON.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Handler to pipe layer | the decoded answer, a list of rows under a named envelope key | No |
+| Operator / API surface ↔ Dispatcher | Command line text + `PipeOperations` through `pluginserver.Dispatcher` | No |
+| `cmd/rib` ↔ `bgp-rib` / `bgp-adj-rib-in` | `(*Dispatcher).ForwardToPlugin` (`ctx.Dispatcher().ForwardToPlugin(...)`) over DirectBridge (internal) or TLS RPC (external) with `rpc.ExecuteCommandInput.Pipe` | No |
+| Daemon ↔ Plugin Stage 1 registration | JSON `declare-registration` carrying `rpc.PipeDecl.Keys` (added) and removing `rpc.CommandDecl.IdentityKey` (final phase) | No |
+| Plugin caller (`filter_irr`, `exabgp/bridge`, `bmp`) ↔ `cmd/peer` / `cmd/rib` | `dispatch-command` checked by compiled bus filter (`cli:show bgp`, `cli:show bgp rib`) | No |
+| Handler ↔ Pipe engine (`internal/component/command`) | Structured JSON map/list payload (zero identity-keyed maps) + declared `Shape`, `Columns`, `AddressFields` | No |
+
+### Changed-Wire Census
+
+**Search evidence:** Scope: entire repository (`internal/`, `cmd/`, `pkg/`, `test/`, `docs/`, `website/`, excluding `plan/`). Terms searched via single-pass `git grep -I -E`: `show bgp peer`, `show bgp peer history`, `show bgp peer rib`, `show bgp health`, `show bgp family`, `show bgp rpki (status|summary|cache|roa|aspa)`, `show bgp rib (status|best|best status|protocol|commands|events|help|rpf)`, `show bgp adj-rib-in`, `show bgp rs (peers|status)`, `show bgp irr prefix`, `show bgp healthcheck`, `cli:show bgp`, wire methods `ze-bgp:(peer-list|peer-history|peer-rib|show-health|overview-family|rib-status|rib-best|rib-best-status|rib-protocol|show-irr-prefix)`, `PipeDecl`, `identity-key`, `ShapeMap`, and `RegisterAddressFields`. Positive controls: `show bgp update-delay` (prod Go=5, test Go=6, `.ci`=1, YANG=1, docs=4) and `show bgp decode` (prod Go=10, test Go=13, `.ci`=3, YANG=2, docs=3), both confirmed present across Go, YANG, `.ci`, and docs. Whole-repo census counts for retired/changed commands: `show bgp peer` (prod Go=183, test Go=127, `.ci/.et/.wb`=97, YANG=4, py/sh=0, docs=56), `show bgp peer history` (prod=4, test=5, `.ci`=1, docs=4), `show bgp peer rib` (prod=6, test=9, `.ci`=2, YANG=1, docs=5), `show bgp health` (prod=12, test=14, `.ci`=6, YANG=4, docs=9), `show bgp family` (prod=5, test=7, YANG=1, docs=7), `show bgp rpki status/summary/cache/roa/aspa` (prod=34, test=36, `.ci`=9, docs=29), `show bgp rib status/best/protocol/commands/events/help` (prod=108, test=90, `.ci`=32, YANG=2, docs=37), `show bgp adj-rib-in*` (prod=42, test=21, `.ci`=10, docs=12), `show bgp rs peers/status` (prod=12, test=10, `.ci`=3, docs=4), `show bgp irr prefix` (prod=5, test=2, docs=3), `show bgp healthcheck` (prod=7, test=6, `.ci`=4, YANG=1, docs=6). In addition, 108 compiled Go functional fixture files under `internal/test/fixture/` invoke retired `show bgp*` paths or declare bus permissions `cli:show bgp peer` / `cli:show bgp rib status` (including `bus_send_fixtures.go`, `bus_send_undeclared_probe.go`, `plugin_claim_permission.go`, `plugin_fixture_02.go`, `plugin_fixture_02_events.go`, `plugin_fixture_06.go`, and `plugin_narrow_grant_corpus.go`). Zero Python or shell script callers exist outside Go/`.ci`/docs.
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
+|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
+| `show bgp` JSON & command path | writer | `internal/component/bgp/plugins/cmd/peer/summary.go` `handleBgpOverview`, `peer.go`, `health.go`, `session_facts.go`, `yang/ze-peer-cmd.yang`, `internal/component/bgp/yang/ze-bgp-api.yang` | Retired RPCs `ze-bgp:peer-list`, `peer-history`, `peer-rib`, `show-health`, `overview-family`; `peers` map keyed by IP in `handleBgpPeerList` / `buildPeerDetailResponse` | change: unify onto `show bgp` with `peers[]` list, lazy `history`/`session-facts`, `\| status`, `\| limit family`; delete retired RPCs while preserving `grouping overview-family-input` |
+| `show bgp` JSON & command path | reader | `internal/component/api/rest/server.go` `handlePeerByName` | Dispatches `show bgp peer \| limit peer <name> \| extensive` | change: dispatch `show bgp \| limit peer <name> \| recursive` and decode `peers[]` list while keeping REST JSON response unchanged |
+| `show bgp` JSON & command path | reader | `internal/component/lg/handler_rfc8522.go` `cmdShowBGPPeer`, `handler_api.go` | Dispatches `show bgp peer` and `\| limit peer <addr> \| extensive` | change: dispatch `show bgp` / `show bgp \| limit peer <addr> \| recursive` and decode `peers[]` list while keeping RFC 8522 / birdwatcher JSON unchanged |
+| `show bgp` JSON & command path | reader | `internal/component/cli/client/main.go` `fetchPeerSelectors`, `fetchPeerSelectorsFromDispatch`; `internal/component/cli/model_dashboard.go` `fetchPeerDetail`; `internal/plugins/completion/peers.go` | Calls `show bgp peer` and unmarshals `peers` as map keyed by IP | change: call `show bgp` / `show bgp \| limit peer <addr> \| recursive` and decode `peers[]` array |
+| `show bgp` JSON & command path | reader | `internal/exabgp/bridge/bridge_declarations.go`, `bridge_status.go` `StatusPeerCommand`, `bridge_show_neighbor.go`; `internal/component/bgp/plugins/filter_irr/register.go`, `readmit_engine.go` `dispatchEngine.session` | Declares `cli:show bgp peer`, dispatches `show bgp peer \| extensive` / `\| session-facts`, decodes map-keyed `peers` | change: declare `cli:show bgp`, dispatch `show bgp \| recursive` / `\| session-facts`, decode `peers[]` array; keep ExaBGP external API output byte-identical |
+| `show bgp` JSON & command path | reader | Doctor fix strings (`gr`, `nlri/mup`, `role`, `rr`, `watchdog`, `reactor`, `redistribute`, `cmd/policy`, `diag`, `core/diagnostic`), `mcp`, `web/fleetui`, `help/help_ai.go`, `skills/data/`, `cmd/ze`, `le/cli/dispatch/selftest.go`, `le/interoplab/bgp`, `le/site/terminaldemo`, `internal/test/fixture/` (including bus-grant fixtures `bus_send_fixtures.go`, `bus_send_undeclared_probe.go`, `plugin_claim_permission.go`, `plugin_fixture_02.go`, `plugin_fixture_02_events.go`, `plugin_narrow_grant_corpus.go`), `test/**/*.ci`, `docs/` | 97 `.ci`/`.et`/`.wb`, 93 `interoplab/bgp`, 108 `internal/test/fixture/` files (including `cli:show bgp peer` bus grants), 56 `docs/`, and live fix/help/demo strings reference retired `show bgp peer` / `health` | change: migrate every live string, bus-grant fixture (`cli:show bgp peer` -> `cli:show bgp`), test, helper, demo, and doc page to `show bgp` / `show bgp \| status`; verify via `./le cli dispatch check` and `enum_fix_replay_test.go` |
+| `show bgp rib` JSON & command path | writer | `internal/component/bgp/plugins/cmd/rib/rib.go`, `yang/ze-rib-cmd.yang`, `internal/component/bgp/plugins/rib/rib_commands.go`, `rib_status_counts.go`, `rib_pipeline.go`, `rib_pipeline_detail.go`, `internal/component/bgp/plugins/adj_rib_in/rib.go`, `rib_commands.go`, `pre_policy_view.go` | `statusWithPrefixCounts` emits map-keyed `route-counts`, `route-counts-by-owner`, `gr-state`; `adj_rib_in` emits map-keyed `adj-rib-in` and `peers`; 12 separate filters on `show bgp rib` | change: unify onto `show bgp rib` with `\| limit <key> <val>`, `\| best`, `\| status`, `\| summary`, `\| adj-rib-in`, `\| pre-policy`, lazy provenance on `\| recursive`, row arrays in place of all maps, and `address`, `peer`, `best-peer`, `next-hop` declared as address fields |
+| `show bgp rib` JSON & command path | reader | `internal/component/bgp/plugins/cmd/peer/summary.go` `fetchRIBSummary`, `parseRIBSummary`; `internal/component/api/rest/server.go` `handleRIB`; `internal/component/lg/handler_api.go`; `internal/component/bgp/plugins/bmp/bmp.go`, `register.go`; `internal/plugins/flowspec-firewall/register_tables.go`; `internal/chaos/inprocess/state_checker.go`; `internal/le/interoplab/bgp`; `internal/test/fixture/` (including `plugin_fixture_06.go` declaring `cli:show bgp rib status`, `atomic_aggregate_policy.go`, `incoming_preopen_update.go`, `bgp_best_route_retained_validation.go`, `vpp_fixture_ecmp.go`); `test/**/*.ci`; `docs/` | `parseRIBSummary` decodes map-keyed `route-counts`; REST/LG/flowspec-firewall call `show bgp rib best \| family`; BMP declares `cli:show bgp rib protocol`; chaos and `plugin_fixture_06.go` use `show bgp rib status` / `cli:show bgp rib status` | change: update all readers to `show bgp rib \| status` (`cli:show bgp rib`, decoding row arrays), `show bgp rib \| best \| limit family`, `show bgp rib \| adj-rib-in`, and `show bgp rib \| limit protocol bmp` |
+| `show bgp` sub-subjects (`rpki`, `rs`, `irr`, `healthcheck`) | writer | `internal/component/bgp/plugins/rpki/rpki.go`, `rs/server.go`, `rs/server_handlers.go`, `filter_irr/cmd_irr.go`, `command.go`, `healthcheck/healthcheck.go` | 6 RPKI commands with positional args; 2 RS commands with no bare root; `irr prefix` mandatory YANG leaf; `healthcheck` bare JSON array + `ShapeMap` + positional arg | change: collapse RPKI to lazy `show bgp rpki`, RS to bare `show bgp rs`, `irr` onto `\| get prefixes \| limit peer` (or Choice C-1(b)), and `healthcheck` onto `{"probes": [...]}` + `ShapeTab` + `\| limit name` |
+| `show bgp` sub-subjects (`rpki`, `rs`, `irr`, `healthcheck`) | reader | `internal/le/interoplab/bgp`, `internal/le/site/terminaldemo`, `internal/test/fixture/` (including `incoming_open_learned.go`, `ui_fixture_show_bgp_plugin_shapes.go`, `ui_fixture_show_column_order_absent_unchanged.go`), `test/**/*.ci`, `docs/`, external CLI/API/MCP operators | 16 `.ci` hits, `internal/test/fixture/` RS/RPKI/healthcheck fixtures, `interoplab/bgp` RPKI/RS checkers, 39 doc hits, plus human operators and API clients | change: migrate all in-tree tests, fixtures, interop helpers, demos, and docs; return actionable refusal hints on retired paths for external operators |
+| Stage 1 `declare-registration` (`PipeDecl.Keys`, `CommandDecl.IdentityKey`) | writer | `pkg/plugin/rpc/types.go`, `pkg/plugin/sdk/sdk_types.go`, `internal/component/bgp/plugins/{rpki,rs,adj_rib_in,healthcheck,filter_irr,rib}` `pipeDecls` / `commandDecls`, third-party Go/non-Go plugins | `PipeDecl` currently has `Argument` but no `Keys`; `CommandDecl` carries `IdentityKey` from the release fix | change: add optional `keys` (`Keys []string`) to `PipeDecl` / `ze-plugin-engine.yang` `list pipe`; delete `identity-key` from `CommandDecl` and `list command` in the final phase; third-party plugins follow updated `docs/plugin-development/` (pre-release contract) |
+| Stage 1 `declare-registration` (`PipeDecl.Keys`, `CommandDecl.IdentityKey`) | reader | `internal/component/plugin/server/startup.go` `validatePipeDecls`, `registerPluginPipes`, `validateShapeDecls`; `internal/component/plugin/declarations.go`; `internal/core/ipc/yang/ze-plugin-engine.yang`; `internal/component/command/answer_shape.go`, `pipe_resolve.go`, `pipe_origin.go` | Strict Stage 1 decoder and `validatePipeDecls` / `validateShapeDecls` read `PipeDecl` and `CommandDecl`; `pipe_resolve.go`/`pipe_origin.go` read row-key registry | change: validate and forward `PipeDecl.Keys` to `command.PipeFilter.Keys`; delete `identity-key` checks, registry, and map-key walk arm in the final phase so strict Stage 1 refuses `identity-key` |
 
 ### Integration Points
-- The per-command declarations of `internal/component/command` (shape, columns, address fields, and the row key this spec deletes).
+- `internal/component/command` (`RegisterPipeFilters`, `RegisterAliases`, `RegisterShape`, `RegisterColumns`, `RegisterAddressFields`, `RegisterChildBoundary`) — every `show bgp*` command registers its exact Stage 3 metadata cleanly in `init()` or via Stage 1.
+- `internal/component/plugin/server` (`validatePipeDecls`, `registerPluginPipes`, `(*Dispatcher).ForwardToPlugin`, `Dispatcher`) — validates plugin `PipeDecl.Keys` and transports `PipeOperations` across DirectBridge and TLS RPC.
+- `internal/component/bgp/plugins/cmd/peer` & `cmd/rib` — builtin command dispatch owners enforcing bus authorization and cross-plugin `ctx.Dispatcher().ForwardToPlugin(...)` routing.
 
-## Acceptance Criteria
-
-The design phase completes this table. The rows below carry the amendment of
-2026-12-08 and are not to be dropped.
-
-| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
-|-------|-------------------|-------------------|-----------------------------|
-| AC-K1 | `show bgp \| json`, with peers at `192.0.2.1` and `2001:db8::1` | `peers` is a JSON array, and each row holds its peer's IP under `address` | none: a `peers` object keyed by address is the shape this spec removes |
-| AC-K2 | the bare Adj-RIB-In view of the `show bgp rib` subject, `\| json`, with two peers holding routes | the answer is a JSON array of route rows, each holding its peer's IP under `address`, and its configured name under `peer` when the session has one | a route row of a session with no configured name holds no `peer`, as a peer row does |
-| AC-K3 | `show bgp rib \| status \| json`, then the same with `\| resolve` | `route-counts`, `route-counts-by-owner` and `gr-state` are JSON arrays of rows, each row holding its identity as a field; under `\| resolve` each `route-counts` row gains `address-name` | an `address-name` holding the empty string when the reverse lookup fails, as beside any field |
-| AC-K4 | each command this spec converts, after its conversion | neither of its two registrations declares `identity-key`, and `./le plugin declarations check` passes | none: a declaration left on a converted command acts on nothing and states something false |
-| AC-K5 | after Ze's last keyed answer is converted: a Stage 1 line whose command entry carries `identity-key`; `ze show plugin declarations \| json`; the member test of the engine module (`TestDeclareRegistrationCommandModelsEveryMember`, added by the release fix) | the strict Stage 1 decoder refuses the line for the member it does not know; no command entry holds `identity-key`; the member test passes with `rpc.CommandDecl` and the module's `list command` both without the member | none: the mechanism serves no answer once the last keyed map is gone |
-| AC-K6 | the pre-policy view of the `show bgp rib` subject, `\| json`, with a route from a session configured with the name `edge1` at `192.0.2.1`, a route from a session with no name at `192.0.2.2`, and a watched peer with no observed session; then the same with `\| resolve` | each route row holds `"address": "192.0.2.1"` and `"peer": "edge1"`, or `"address": "192.0.2.2"` and no `peer`, and its path attributes under `attributes` alone, no attribute key at the top; each coverage row of an observed session holds its IP under `address`; no row holds `peer-name`, and no `peer` holds an IP; under `\| resolve` each route row gains `address-name` | `peer-owner`, `connection-id`, `family`, `prefix` and `path-id` stay at the top: they name the session or the route, and none is a path attribute |
+### Architectural Verification
+| Check | Holds? | Evidence |
+|-------|--------|----------|
+| No bypassed layers (data flows through the intended path) | Yes | Every `show bgp*` command flows through `ProcessPipesDefaultFormatChecked` -> `pluginserver.Dispatcher` -> owning handler/plugin -> `ApplyPipes`; zero raw text formatting in handlers |
+| No unintended coupling (components stay isolated) | Yes | `cmd/rib` reaches `bgp-adj-rib-in` strictly via `ctx.Dispatcher().ForwardToPlugin(...)`; zero cross-plugin Go imports; REST/LG/CLI/MCP remain thin adapters over the dispatcher |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Extends Stage 2 `PipeDepth`/`PipeGetPaths`/`\| status`/`\| summary`/`\| get`, `PipeFilter.Keys`, `authorizeLiveDetailPeers`, and `routeDetail` rather than adding parallel mechanisms |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | Control-plane `show` commands only; BGP UPDATE hot path and pooled buffers are untouched; lazy evaluation avoids serializing 500k ROAs or unrequested peer histories |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | All BGP pipes, aliases, shapes, columns, and address fields register via `command.Register*` or Stage 1 `PipeDecl`/`CommandDecl`; `internal/component/command` and `plugin/server` gain generic `PipeDecl.Keys` support with zero BGP knowledge |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes | Searched `internal/component/command`, `internal/component/cli`, `internal/component/mcp`, `internal/component/plugin`, and `internal/le/cli` for BGP command strings; Tab completion, help catalog, and MCP tools derive purely from YANG + `command` registries + Stage 1 declarations; only explicit caller sites (`rest/server.go`, `lg`, `exabgp/bridge`, `flowspec-firewall`, `cli/client`, `completion/peers.go`, `help_ai.go`, `skills`, doctor fix strings, tests) are migrated |
 
 ## Risks & Assumptions
 
-| ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
-|----|-------------------|----------------------|-------------------------|--------|
-| R-K1 | This spec runs after the first release, when the plugin SDK may owe compatibility, and deleting `identity-key` then removes a released member | `ai/META-DECISIONS.md` frees the protocol from backward compatibility only "Before the first release"; this spec is filed post-release and may run either side of it | the release fix documents the member as serving Ze's own keyed answers only, removed with them, and tells a plugin author to answer a list of rows, so no published page invites a third party to build on it. The design phase reads the compatibility rule in force when it runs; the deletion stays owned here | open |
-| R-K2 | A converted command keeps its `identity-key` declaration | a stale declaration decorates nothing because the walk finds no keyed rows, so no answer and no test goes red | AC-K4 is checked per conversion; the review of each conversion searches both registrations for the member | open |
-| R-K3 | The census misses a keyed answer, and the mechanism is deleted while a Ze answer still needs it | an answer keyed by identity that this spec's census does not list | the census of the design phase searches every `show bgp*` producer for a map keyed by identity; the deletion is the last step and runs after every conversion has landed | open |
+### Assumptions
+| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
+|----|-----------|--------------------------------|----------|--------------|--------|
+| A-1 | Stage 1 (`spec-cli-catalog-and-pipe-gates.md`) and Stage 2 (`spec-cli-pipe-column-modifiers.md`) land before Stage 3 implementation begins, providing `commandtest.CheckCommandPayloadContract` (with `\| transpose`), `\| select`, `\| hide`, `\| get`, `\| where`, `\| exclude`, `\| sort`, `\| status`, `\| summary`, `\| depth`, `\| recursive`, `PipeDepth`, and `PipeGetPaths`. | `Depends` row in spec metadata and `plan/post-release/features/spec-cli-pipe-column-modifiers.md` (which depends on `spec-cli-catalog-and-pipe-gates.md`) | Stage 3 cannot compile or pass tests against `PipeDepth`/`PipeGetPaths`/`CheckCommandPayloadContract`/`\| status`/`\| summary` | Confirm Stage 1 and Stage 2 merged before Phase 1 starts | unvalidated |
+| A-2 | The release fix `spec-show-bgp-operators-over-identity-keyed-rows.md` has landed on `main` (or if still open when Stage 3 starts, Stage 3 removes its `identity-key` code only where present). | `Depends` row and `plan/release/fixes/spec-show-bgp-operators-over-identity-keyed-rows.md` | Phase deleting `identity-key` would find nothing to delete if the release fix never landed | `git grep identity-key` at start of implementation | unvalidated |
+| A-3 | Zero non-BGP commands in Ze declare `identity-key` or return an identity-keyed map requiring it. | Whole-repo sweep of `ShapeMap` and `RegisterAddressFields` during research | Deleting `identity-key` would break a non-BGP command | Re-run `git grep identity-key` before the final deletion phase (R-K3) | unvalidated |
+| A-4 | `grouping overview-family-input` in `ze-bgp-api.yang` is still required by `ze-bgp-reset-cmd.yang` and must stay when `rpc overview-family` is removed. | Direct read of `internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang` | Deleting the grouping breaks YANG compilation for `request bgp reset` | `./le doc yang-contract command-contract` and `go test -tags ze_bgp ./internal/component/bgp/...` | unvalidated |
+| A-5 | `cmd/rib` `forwardRibRoutes` can dispatch via `ctx.Dispatcher().ForwardToPlugin(...)` to distinct `Hidden: true` internal plumbing commands (`request bgp adj-rib-in query-*`) declared by `bgp-adj-rib-in`, while removing the retired `show bgp adj-rib-in*` declarations lets `show bgp`'s parent refusal handler refuse typed `show bgp adj-rib-in*` cleanly. | `internal/component/plugin/server/command.go` (`(*Dispatcher).ForwardToPlugin`, `Hidden` doc comment) and `command_registry.go` (`Hidden` hides from discovery/completion/help while exact-name dispatch remains active), plus `adj_rib_in/rib.go`'s existing `request bgp adj-rib-in claim-replay` hidden plumbing pattern | Forwarding would fail or retired `show bgp adj-rib-in*` would still execute if left registered | Unit test verifying `show bgp rib \| adj-rib-in` and `\| pre-policy` work in-process and forked while typing `show bgp adj-rib-in` returns an `opererr` refusal naming `show bgp rib \| adj-rib-in` | unvalidated |
+| A-6 | Migrated external-facing adapters (REST `/api/v1/...`, Looking Glass birdwatcher + RFC 8522, ExaBGP bridge) only depend on the JSON data returned by `show bgp` and `show bgp rib`, so updating their internal command strings and `peers[]` list decoding keeps their external wire JSON byte-identical. | Direct read of `rest/server.go`, `lg/handler_api.go`, `lg/handler_rfc8522.go`, `exabgp/bridge/bridge_status.go`, `bridge_show_neighbor.go` | External REST/LG/ExaBGP clients could see regressions | Existing REST, LG (`birdwatcher-compat`), and ExaBGP functional `.ci` tests | unvalidated |
+| A-7 | Thomas approves the three explicit departures (`docs/architecture/api/commands.md` 2026-12-06 and 2026-11-24; `docs/architecture/cli/command-namespacing.md` 2026-12-01) and answers Choices C-1, C-2, and C-3 before `Status: ready`. | `docs/contributing/spec-workflow.md` Design approval rules | Implementation cannot proceed on unapproved departures | `./le spec design approve` by Thomas | unvalidated |
+
+### Risks
+| ID | Risk | Early signal | Mitigation / fallback |
+|----|------|--------------|----------------------|
+| R-K1 | This spec runs after the first release, when the plugin SDK may owe compatibility, and deleting `identity-key` then removes a released member | `ai/META-DECISIONS.md` frees the protocol from backward compatibility only before the first release; this spec is filed post-release | The release fix documents `identity-key` as serving Ze's own keyed answers only, removed with them, and tells plugin authors to answer a list of rows. Re-check the compatibility rule in force at implementation start; the deletion stays owned here |
+| R-K2 | A converted command keeps its `identity-key` declaration | A stale declaration decorates nothing because the walk finds no keyed rows, so no answer goes red silently | Check AC-K4 per conversion and grep both `registry.Registration` and `sdk.Registration` for `identity-key` after each phase |
+| R-K3 | The census misses a keyed answer, and `identity-key` is deleted while a Ze answer still needs it | Any remaining map-keyed `show` answer breaks `\| resolve` or `\| origin` | Re-run whole-repo `git grep identity-key` and `ShapeMap` audit before executing the final `identity-key` deletion phase |
+| R-4 | Replacing `cli:show bgp peer` with `cli:show bgp` weakens per-peer bus authorization or breaks `exabgp/bridge` / `filter_irr` under strict bus filters | Plugin callers see unauthorized peers or get denied on allowed peers | Port `authorizeLiveDetailPeers` onto `handleBgpOverview` for plugin callers using `cli:show bgp`; add explicit bus-grant unit and `.ci` tests covering allowed and denied peers |
+| R-5 | Retiring `show bgp peer`, `show bgp rib best`, or `show bgp rib status` leaves stale command strings in doctor fix strings, REST, LG, `flowspec-firewall`, `interoplab/bgp`, or `.ci` tests | `enum_fix_replay_test.go`, `./le cli dispatch check`, or `.ci` / interop failures | Run `./le cli dispatch check`, `enum_fix_replay_test.go`, and whole-repo `git grep` for every retired command path before closure |
+| R-6 | Moving `show bgp adj-rib-in` under `show bgp rib \| adj-rib-in` fails when `bgp-adj-rib-in` is not loaded or runs as an external forked process | Nil/missing-plugin error or broken serialization over TLS RPC | Return a clear `opererr` error naming `bgp-adj-rib-in` and its fix when the plugin is absent; test `show bgp rib \| adj-rib-in` and `\| pre-policy` with `bgp-adj-rib-in` both internal and external (`./le mock plugin-external`) |
+| R-7 | `show bgp rpki` accidentally serializes full `roas[]` or `aspas[]` tables on bare invocation, regressing memory/latency on 500k-VRP caches | Large JSON payload or slow bare `show bgp rpki` | Evaluate `roas[]` and `aspas[]` strictly lazily: bare `show bgp rpki` emits counts/summary objects only and populates the arrays only on `\| get roas`/`\| roas`, `\| get aspas`/`\| aspas`, or `\| recursive` |
+| R-8 | `show bgp rib \| limit exact <pfx> \| recursive` drops one of `routeDetail`'s fields (`advertised-peers`, `learned-best-path`, `source-router-id`, `attributes-changed-at`) | Missing provenance fields compared with old `\| detail <pfx>` | Reuse `(*RIBManager).routeDetail` / `detailAdvertisements` / `detailLearnedSelection` directly on the lazy recursive path and assert every provenance field in unit tests |
+| R-9 | `PipeDecl.Keys` validation in `plugin/server/startup.go` diverges from `command.PipeFilter` validation (`validPipeFilterKey`, max keys, `Argument == "text"`), allowing invalid Stage 1 declarations to panic at registration | Panic or refusal mismatch during Stage 1 | Share or mirror the exact bounds and token rules (`maxKeys = 16`, `maxFieldNameLen = 64`, lowercase ASCII identifier, `Argument == "text"`, no duplicates) in `validatePipeDecls` with negative unit tests |
+
+## Blast Radius
+
+| Question | Answer |
+|----------|--------|
+| What breaks if this is wrong? | Operator CLI commands, REST/LG/ExaBGP/CLI-completion internal dispatch, plugin Stage 1 registration (`PipeDecl.Keys`, `CommandDecl.IdentityKey`), or BGP doctor fix strings break; live BGP peering, FSM, and wire UPDATE encoding are untouched |
+| How is it reverted? | Single commit revert restores all 35 legacy command paths, maps, and `identity-key` declarations with zero on-disk config or wire-state migration |
+| Who else touches this path? | Stage 2 (`spec-cli-pipe-column-modifiers.md`), the three release-fix specs in `plan/release/fixes/`, and any concurrent BGP plugin or interop test spec touching `show bgp*` |
 
 ## Wiring Test
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| `show bgp \| json` through `ze cli -c` | → | the `peers[]` rows of `show bgp` | named in the design phase (AC-K1) |
-| `show bgp rib \| status \| resolve \| json` through `ze cli -c` | → | the status rows and the field walk | named in the design phase (AC-K3) |
-| the pre-policy view of `show bgp rib`, `\| json` and `\| resolve \| json`, through `ze cli -c` | → | the pre-policy route and coverage rows | named in the design phase (AC-K6) |
+| `show bgp \| json` through `ze cli -c` / dispatcher | → | `cmd/peer` `handleBgpOverview` emitting `peers[]` rows and `peers-not-established` | `TestShowBGPOverviewStructuredTreeWiring` (AC-1, AC-K1) |
+| `show bgp \| limit peer <sel> \| get capabilities` and `\| status` | → | `cmd/peer` `handleBgpOverview` narrowed peer + lazy views | `TestShowBGPPeerLimitAndViewsWiring` (AC-2, AC-3) |
+| `show bgp rib \| best \| limit family ipv4/unicast \| reason` | → | `cmd/rib` `forwardRibRoutes` -> `bgp-rib` unified pipeline | `TestShowBGPRIBUnifiedLimitAndBestWiring` (AC-5, AC-6) |
+| `show bgp rib \| adj-rib-in \| json` and `\| pre-policy \| limit peer <sel>` | → | `cmd/rib` `forwardRibRoutes` -> `(*Dispatcher).ForwardToPlugin` -> `bgp-adj-rib-in` hidden plumbing (`request bgp adj-rib-in query-*`) | `TestShowBGPRIBAdjRIBInForwardingWiring` (AC-7, AC-K2) |
+| `show bgp rib \| status \| resolve \| json` through `ze cli -c` / dispatcher | → | `bgp-rib` `statusWithPrefixCounts` row arrays + `command` `\| resolve` field walk | `TestShowBGPRIBStatusRowsAndResolveWiring` (AC-8, AC-K3) |
+| `show bgp rpki` (bare lazy vs `\| get roas \| limit prefix <pfx>`) | → | `bgp-rpki` `handleCommand` lazy branch materialization via `PipeDecl.Keys` | `TestShowBGPRPKILazyTreeWiring` (AC-4, AC-11) |
+| `show bgp rs`, `show bgp irr`, `show bgp healthcheck` | → | `bgp-rs`, `bgp-filter-irr`, `bgp-healthcheck` Stage 1 `PipeDecl.Keys` + structured envelopes | `TestShowBGPSubSubjectsStructuredWiring` (AC-9, AC-10) |
+| Stage 1 `declare-registration` carrying `identity-key` after final phase | → | `plugin/server` strict Stage 1 decoder + `TestDeclareRegistrationCommandModelsEveryMember` | `TestStage1RefusesRemovedIdentityKey` (AC-K5) |
+
+## Acceptance Criteria
+
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-K1 | `show bgp \| json`, with peers at `192.0.2.1` and `2001:db8::1` | `peers` is a JSON array, and each row holds its peer IP under `address` and configured name under `peer` | none: a `peers` object keyed by address is the shape this spec removes |
+| AC-K2 | `show bgp rib \| adj-rib-in \| json`, with two peers holding routes | the answer holds a JSON array `routes` of route rows, each holding its peer IP under `address`, its configured name under `peer` when the session has one, and nested `attributes` | a route row of a session with no configured name holds no `peer`, as a peer row does |
+| AC-K3 | `show bgp rib \| status \| json`, then the same with `\| resolve` | `route-counts`, `route-counts-by-owner`, and `gr-state` are JSON arrays of rows, each row holding its identity as a field (`address` / `owner`); under `\| resolve` each `route-counts` and `gr-state` row gains `address-name` | an `address-name` holding the empty string when the reverse lookup fails, as beside any address field |
+| AC-K4 | each command this spec converts, after its conversion | neither `registry.Registration` nor `sdk.Registration` declares `identity-key`, and `./le plugin declarations check` passes | none: a declaration left on a converted command acts on nothing and states something false |
+| AC-K5 | after Ze's last keyed answer is converted: a Stage 1 line whose command entry carries `identity-key`; `ze show plugin declarations \| json`; `TestDeclareRegistrationCommandModelsEveryMember` | the strict Stage 1 decoder refuses the line for the unknown member; no command entry holds `identity-key`; the member test passes with `rpc.CommandDecl` and `ze-plugin-engine.yang` `list command` both without the member | none: the mechanism serves no answer once the last keyed map is gone |
+| AC-1 | bare `show bgp`, `show bgp \| status`, `show bgp \| summary`, `show bgp \| peers` | bare `show bgp` returns speaker totals (including `peers-not-established`) beside `peers[]` with nested `capabilities`, `statistics`, `timers`, `messages`, `last-notification` summarized at default depth; `\| status` answers health rollups and `peers-not-established`; `\| summary` returns router aggregates and compact peer table; `\| peers` returns the peer list | none: `show bgp peer`, `show bgp health`, and `show bgp family` are retired without aliases |
+| AC-2 | `show bgp \| limit peer <sel>`, `show bgp \| limit family <afi/safi>`, `\| capabilities`, `\| statistics`, `\| history`, `\| session-facts`, `\| get <branch>`, `\| recursive` | server narrows peers by selector or family; `capabilities`, `statistics`, `history`, and `session-facts` materialize lazily and answer identical data through either `\| <view>` or `\| get <branch>`; plugin callers are checked per peer against `cli:show bgp` bus grants | `show bgp \| history` for a peer with no recorded transitions returns an empty list (or single-peer refusal under Choice C-2(b)) |
+| AC-3 | retired paths `show bgp peer`, `show bgp peer history`, `show bgp peer rib`, `show bgp health`, `show bgp family ipv4 unicast` | each retired path returns an `opererr` refusal naming the exact Stage 3 replacement command (`show bgp`, `show bgp \| history`, `show bgp rib \| limit peer <sel>`, `show bgp \| status`, `show bgp \| limit family <afi/safi>`) | none: retired paths are never silently accepted as aliases |
+| AC-4 | bare `show bgp rpki` vs `show bgp rpki \| status`, `\| summary`, `\| cache`, `\| roas \| limit prefix <pfx>`, `\| roas \| limit asn <asn>`, `\| aspas \| limit asn <asn>` | bare `show bgp rpki` returns settings, counters, `actions`, `peer-actions[]`, full `cache-servers[]`, and lazy counts for `roas`/`aspas` without serializing the VRP/ASPA tables; `\| get roas`/`\| roas` and `\| get aspas`/`\| aspas` materialize and filter lazily on the server; the 5 retired RPKI subcommands refuse with Stage 3 fixes | none: bare `show bgp rpki` must never serialize full VRP/ASPA arrays unless requested via `\| get`/`\| roas`/`\| aspas`/`\| recursive` |
+| AC-5 | `show bgp rib \| limit <key> <value>` for all 11 keys (`peer`, `family`, `prefix`, `exact`, `covering`, `path`, `regexp`, `community`, `community-list`, `as-path-list`, `protocol`), plus `show bgp rib \| best \| resolve` / `\| origin` | every key validates via `PipeFilter.Keys`, Tab-completes, and executes server-side indexed filtering; `show bgp rib` declares `address`, `peer`, `best-peer`, and `next-hop` as address fields so `\| best \| resolve` and `\| origin` decorate winning `best-peer` and `next-hop` addresses; legacy bare filter names (`\| family`, `\| prefix`, `\| aspath`, `\| detail`) and retired subcommands (`rib status`, `rib best`, `rib protocol`, `rib commands`, `rib events`, `rib help`) are refused with Stage 3 hints | `\| received`, `\| sent`, `\| best`, `\| reason`, `\| adj-rib-in`, `\| pre-policy`, `\| status`, `\| summary`, `\| count`, `\| first`, `\| last`, `\| match` remain valid declared views/overrides on `show bgp rib` |
+| AC-6 | `show bgp rib \| limit exact <pfx> \| recursive` and `show bgp rib \| limit covering <ip> \| recursive` (and `\| depth 2`) | returns matching routes enriched lazily with `attributes-changed-at`, `source-peer-owner`, `source-connection-id`, `source-router-id`, `peer-type`, `advertised-peers`, and `learned-best-path` | `advertised-peers` or `learned-best-path` omitted when a prefix has no advertisements or no learned candidates, matching prior `routeDetail` semantics |
+| AC-7 | `show bgp rib \| pre-policy \| limit peer <sel> \| limit family <fam> \| limit exact <pfx>`, `show bgp rib \| adj-rib-in \| status`, and retired paths `show bgp adj-rib-in`, `show bgp adj-rib-in status`, `show bgp adj-rib-in pre-policy` | `cmd/rib` forwards via `ctx.Dispatcher().ForwardToPlugin(...)` to `bgp-adj-rib-in`'s distinct `Hidden: true` internal plumbing commands (`request bgp adj-rib-in query-*`) in both internal and forked plugin modes; `adj-rib-in \| status` returns `peers[]` as an array of `{"address", "peer", "routes"}` rows; retired `show bgp adj-rib-in*` paths are removed from `bgp-adj-rib-in` so they are absent from operator discovery and return an actionable `opererr` refusal pointing to `show bgp rib \| adj-rib-in` / `\| pre-policy` / `\| adj-rib-in \| status` if typed in full | when `bgp-adj-rib-in` is not loaded, `show bgp rib \| adj-rib-in` and `\| pre-policy` return an `opererr` naming `bgp-adj-rib-in` and how to enable it |
+| AC-8 | `show bgp rib rpf family <afi/safi> source <ip>` | YANG schema in `ze-rib-cmd.yang` declares mandatory `family` (`zt:address-family`) and `source` (`zt:ip-address`) leaves, so CLI completion, validation, MCP schema, and web forms derive both parameters automatically | none: undeclared positional arguments are rejected by YANG validation |
+| AC-9 | `show bgp rs`, `show bgp rs \| limit peer <sel>`, `show bgp rs \| status`, `show bgp rs \| summary`; `show bgp irr` (`\| status`, `\| summary`, `\| limit asn`, `\| get prefixes \| limit peer <sel>`) | `show bgp rs` returns `running`, `lifecycle`, and `peers[]` (each row carrying `peer` and `address`) while retiring `rs peers` and `rs status`; `show bgp irr` exposes `\| status`, `\| summary`, `\| limit asn`, and lazy `\| get prefixes \| limit peer <sel>` (or `show bgp irr prefix \| limit peer <sel>` under Choice C-1(b)) | `show bgp irr check <peer> <prefix>` remains a Class A computation command |
+| AC-10 | `show bgp healthcheck`, `show bgp healthcheck \| limit name <name>`, `\| status`, `\| summary`; `show bgp decode` & `show bgp encode` | `show bgp healthcheck` answers `{"probes": [...]}` with `ShapeTab` and declared `Columns`, narrows by `\| limit name`, and supports `\| status`/`\| summary`; `show bgp decode` and `show bgp encode` register `command.ShapeDoc` and empty `AddressFields` | `show bgp reject-asn` and `show bgp reject-asn known transit-free` stay unchanged |
+| AC-11 | Stage 1 `declare-registration` carrying `pipes` with `argument: "text"` and `keys: ["peer", "prefix"]` (valid) vs invalid keys (`argument: "none"`, duplicate key, invalid characters, >16 keys) | valid declaration registers `command.PipeFilter` with `Keys` and enables Tab completion and arity/key validation; invalid declarations are refused at Stage 1 naming the offending pipe and key; `./le plugin declarations check` enforces exact parity | none: Stage 1 never accepts undeclared or malformed pipe keys |
+| AC-12 | REST `/api/v1/...`, Looking Glass birdwatcher & RFC 8522, interactive CLI completion & dashboard, ExaBGP bridge, `flowspec-firewall`, BMP, chaos checker, doctor fix replay, and `./le cli dispatch check` | every internal caller dispatches Stage 3 commands, decodes list rows, passes its own unit/functional suite, and preserves external REST, birdwatcher, RFC 8522, and ExaBGP wire JSON; `./le cli dispatch check`, `./le cli grammar`, `./le cli catalog check`, `./le doc yang-contract command-contract`, and `enum_fix_replay_test.go` all pass | none: zero retired `show bgp*` command strings remain in live code, fix strings, demos, or active tests |
+
+## End-to-End User Stories
+
+| # | User does | Path through system | Test proving it works |
+|---|-----------|--------------------|-----------------------|
+| 1 | Operator runs `show bgp`, then narrows to one peer's capabilities (`show bgp \| limit peer edge1 \| capabilities`) and speaker health (`show bgp \| status`) | CLI/SSH -> `ProcessPipesDefaultFormatChecked` -> `Dispatcher` -> `cmd/peer` `handleBgpOverview` -> `fetchRIBSummary` (`show bgp rib \| status`) -> width-aware depth-capped table renderer | `test/ui/show-bgp-structured-tree.ci` |
+| 2 | Operator inspects RPKI summary without dumping 500k ROAs (`show bgp rpki`), then queries one prefix (`show bgp rpki \| roas \| limit prefix 192.0.2.0/24`) | CLI/SSH -> `command` keyed `PipeFilter` (from Stage 1 `PipeDecl.Keys`) -> `Dispatcher` -> `bgp-rpki` lazy handler -> `ApplyPipes` | `test/plugin/rpki-structured-tree.ci` |
+| 3 | Operator queries RIB best routes with selection reasons (`show bgp rib \| best \| limit family ipv4/unicast \| reason`), route provenance (`show bgp rib \| limit exact 10.0.0.0/24 \| recursive`), and RIB status with DNS resolution (`show bgp rib \| status \| resolve`) | CLI/SSH -> `cmd/rib` `forwardRibRoutes` -> `bgp-rib` pipeline + `routeDetail` lazy enrichment + row-array status -> `\| resolve` field walk | `test/plugin/rib-structured-tree.ci` |
+| 4 | Operator inspects Adj-RIB-In and pre-policy routes (`show bgp rib \| adj-rib-in`, `show bgp rib \| pre-policy \| limit peer edge1`) | CLI/SSH -> `cmd/rib` `forwardRibRoutes` -> `(*Dispatcher).ForwardToPlugin` -> `bgp-adj-rib-in` hidden plumbing (`request bgp adj-rib-in query-*`) -> flat `routes[]` list | `test/plugin/adj-rib-in-structured-tree.ci` |
+| 5 | Operator inspects route server (`show bgp rs \| limit peer edge1`), IRR (`show bgp irr \| get prefixes \| limit peer edge1`), and healthcheck probes (`show bgp healthcheck \| limit name probe1`) | CLI/SSH -> `Dispatcher` -> `bgp-rs` / `bgp-filter-irr` / `bgp-healthcheck` -> structured envelopes + `ApplyPipes` | `test/plugin/bgp-subsubjects-structured-tree.ci` |
+| 6 | Operator queries Looking Glass birdwatcher/RFC 8522, REST `/api/v1/`, or runs a migrated ExaBGP `show neighbor` script | HTTP/ExaBGP -> adapter -> `Dispatcher` (`show bgp` / `show bgp rib \| best \| limit family`) -> adapter decodes `peers[]` list -> unchanged external response | Existing `test/plugin/lg-*.ci`, `test/exabgp/*.ci`, REST unit tests |
+| 7 | Third-party plugin registers keyed `\| limit` pipe over Stage 1; malformed or legacy `identity-key` Stage 1 line is refused | Plugin process -> `ze-plugin-engine.yang` Stage 1 -> `plugin/server/startup.go` -> `command.RegisterPluginPipeFilters` | `TestPluginPipeDeclKeysValidation` & `TestStage1RefusesRemovedIdentityKey` |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| named in the design phase | AC-K1 to AC-K6 | |
+| `TestShowBGPOverviewStructuredTreeWiring` | AC-1, AC-K1 (`peers[]` array, `peers-not-established`, nested branches) | |
+| `TestShowBGPPeerLimitAndViewsWiring` | AC-2 (`\| limit peer`, `\| limit family`, `\| capabilities`, `\| statistics`, `\| history`, `\| session-facts`, `\| status`, `\| summary`) | |
+| `TestShowBGPOverviewBusAuthorization` | AC-2, R-4 (per-peer `cli:show bgp` bus grant enforcement for plugin callers) | |
+| `TestShowBGPRetiredPathsRefuseWithFixes` | AC-3 (actionable `opererr` refusals for `show bgp peer`, `peer history`, `peer rib`, `health`, `family`) | |
+| `TestShowBGPRIBUnifiedLimitAndBestWiring` | AC-5 (`\| limit` for all 11 keys, `\| best`, `\| reason`, retired filter/subcommand refusals) | |
+| `TestShowBGPRIBRecursiveProvenance` | AC-6, R-8 (`\| limit exact`/`covering` + `\| recursive` / `\| depth 2` attaches `advertised-peers`, `learned-best-path`, source metadata) | |
+| `TestShowBGPRIBAdjRIBInForwardingWiring` | AC-7, AC-K2 (`cmd/rib` forwarding to `bgp-adj-rib-in`, flat `routes[]` holding `address`/`peer`, `peers[]` status array, missing-plugin refusal) | |
+| `TestShowBGPRIBStatusRowsAndResolveWiring` | AC-8, AC-K3 (`route-counts[]`, `route-counts-by-owner[]`, `gr-state[]` row arrays + `\| resolve` / `\| origin` decoration) | |
+| `TestShowBGPRIBRPFYANGLeaves` | AC-8 (mandatory `family` and `source` leaves declared in `ze-rib-cmd.yang`, validated by YANG) | |
+| `TestShowBGPRPKILazyTreeWiring` | AC-4 (bare lazy summary omits VRP/ASPA tables; `\| roas`/`\| aspas` + `\| limit prefix`/`asn` materialize and filter; 5 retired subcommands refuse) | |
+| `TestShowBGPSubSubjectsStructuredWiring` | AC-9, AC-10 (`show bgp rs`, `show bgp irr`, `show bgp healthcheck` `{"probes":[...]}` + `ShapeTab` + `\| limit name`, `show bgp decode`/`encode` `ShapeDoc`) | |
+| `TestPluginPipeDeclKeysValidation` | AC-11, R-9 (`PipeDecl.Keys` valid registration, Tab completion, negative bounds/token/duplicate/wrong-arg refusals) | |
+| `TestShowBGPCommandPayloadContracts` | AC-1..AC-10 (`commandtest.CheckCommandPayloadContract` over every surviving `show bgp*` command) | |
+| `TestConvertedCommandsCarryNoIdentityKey` | AC-K4 (neither `registry.Registration` nor `sdk.Registration` declares `identity-key`) | |
+| `TestStage1RefusesRemovedIdentityKey` | AC-K5 (strict Stage 1 decoder refuses `identity-key`; `TestDeclareRegistrationCommandModelsEveryMember` passes without it) | |
+| `TestRESTAndLGAndExaBGPMigratedDispatch` | AC-12 (REST, LG birdwatcher/RFC 8522, CLI completion/dashboard, ExaBGP bridge, `flowspec-firewall`, BMP, chaos checker decode Stage 3 payloads with unchanged external contracts) | |
 
-## Implementation Steps
+### Boundary Tests (numeric inputs)
+| Field | Range | Last Valid | Invalid Below | Invalid Above |
+|-------|-------|------------|---------------|---------------|
+| `PipeDecl.Keys` count | `0..16` | `16` keys | N/A (slice length >= 0) | `17` keys (refused at Stage 1) |
+| `PipeDecl.Keys[i]` length | `1..64` bytes | `64` bytes | `0` bytes (`""`, refused) | `65` bytes (refused) |
+| `show bgp rpki \| limit asn <asn>` | `0..4294967295` (`uint32`) | `4294967295` | `-1` (refused) | `4294967296` (refused) |
+| `show bgp irr \| limit asn <asn>` | `1..4294967295` (`uint32`) | `4294967295` | `0` / `-1` (refused) | `4294967296` (refused) |
+| `show bgp \| depth <n>` / `show bgp rib \| depth <n>` | `1..64` (Stage 2 `ArgCount`) | `64` | `0` (refused by pipe validator) | `65` (refused by pipe validator) |
 
-Written in the design phase. The amendment of 2026-12-08 fixes one ordering:
-each conversion deletes its command's `identity-key` declaration (AC-K4), and
-the deletion of the mechanism (AC-K5) is the last step, after every keyed
-answer is converted.
+### Functional Tests
+| Test | Location | End-User Scenario | Status |
+|------|----------|-------------------|--------|
+| `show-bgp-structured-tree` | `test/ui/show-bgp-structured-tree.ci` | Bare `show bgp`, `\| status`, `\| summary`, `\| peers`, `\| limit peer`, `\| limit family`, `\| capabilities`, `\| statistics`, `\| history`, `\| json`, and retired-path refusals | |
+| `rpki-structured-tree` | `test/plugin/rpki-structured-tree.ci` | Bare lazy `show bgp rpki`, `\| status`, `\| summary`, `\| cache`, `\| roas \| limit prefix/asn`, `\| aspas \| limit asn`, and retired RPKI subcommand refusals | |
+| `rib-structured-tree` | `test/plugin/rib-structured-tree.ci` | `show bgp rib` with `\| limit` keys, `\| best \| reason`, `\| limit exact \| recursive` provenance, `\| status \| resolve`, `show bgp rib rpf family ... source ...` | |
+| `adj-rib-in-structured-tree` | `test/plugin/adj-rib-in-structured-tree.ci` | `show bgp rib \| adj-rib-in`, `\| pre-policy \| limit peer`, `\| adj-rib-in \| status` in both internal and forked plugin modes | |
+| `bgp-subsubjects-structured-tree` | `test/plugin/bgp-subsubjects-structured-tree.ci` | `show bgp rs`, `show bgp irr`, `show bgp healthcheck` with `\| limit`, `\| status`, `\| summary`, and `\| json` | |
+| Migrated existing `.ci` suites & Go fixtures | `test/ui/*.ci`, `test/plugin/*.ci`, `test/exabgp/*.ci`, `test/bgp/*.ci`, `test/reload/*.ci`, `internal/test/fixture/*.go` | All ~97 existing `.ci` references and 108 compiled Go fixture files (including bus-grant fixtures `bus_send_fixtures.go`, `bus_send_undeclared_probe.go`, `plugin_claim_permission.go`, `plugin_fixture_02.go`, `plugin_fixture_02_events.go`, `plugin_fixture_06.go`, `plugin_narrow_grant_corpus.go`) updated from retired commands / `cli:show bgp peer` / `cli:show bgp rib status` to Stage 3 syntax and passing | |
 
-## Checklist
-
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Scoped verification run by main thread: `./le test unit pkg path internal/component/bgp/plugins/cmd/peer/`, the same for each package of `## Subsystems changed`, `./le test functional ui`, `./le plugin declarations check`, and `./le go lint run scope` for each changed package
+### Interop Tests (Scope: protocol)
+N-A for new wire-protocol scenarios: this spec changes CLI/API operational inspection commands only and makes zero BGP/RPKI/BMP wire-protocol changes. Existing Docker interop helpers in `internal/le/interoplab/bgp` (93 call sites querying `show bgp peer`, `show bgp rib status`, `show bgp rib best`, `show bgp rpki status`, `show bgp adj-rib-in`) are migrated to Stage 3 commands and list payloads so existing interop suites remain green.
 
 ## Subsystems changed
 
 - `internal/component/bgp/plugins/cmd/peer` - unify `show bgp` tree, retire `show bgp family`, `show bgp peer`, `show bgp peer history`, `show bgp peer rib`, and `show bgp health`, enforce per-peer `cli:show bgp` bus authorization on `handleBgpOverview`, migrate `fetchRIBSummary` to `show bgp rib | status` list rows, and delete `show bgp peer`'s `identity-key` declaration.
 - `internal/component/bgp/yang` - remove retired `rpc overview-family`, `rpc peer-list`, `rpc peer-history`, `rpc peer-rib`, and `rpc bgp-health` while preserving `grouping overview-family-input` for `ze-bgp-reset-cmd.yang`.
-- `internal/component/bgp/plugins/cmd/rib` - unify `show bgp rib` pipes under `| limit`, `| best`, `| status`, `| summary`, `| pre-policy`, and `| adj-rib-in`, forward `| pre-policy` and `| adj-rib-in` to hidden internal `bgp-adj-rib-in` commands via `ForwardToPlugin`, declare `family` and `source` YANG leaves on `show bgp rib rpf`, retire `show bgp rib best`, `best status`, `status`, `protocol`, `commands`, `events`, and `help`, and declare `address` as an address field on `show bgp rib`.
+- `internal/component/bgp/plugins/cmd/rib` - unify `show bgp rib` pipes under `| limit`, `| best`, `| status`, `| summary`, `| pre-policy`, and `| adj-rib-in`, forward `| pre-policy`, `| adj-rib-in`, and `| adj-rib-in | status` to `bgp-adj-rib-in`'s distinct `Hidden: true` internal plumbing commands (`request bgp adj-rib-in query-*`) via `(*Dispatcher).ForwardToPlugin`, declare `family` and `source` YANG leaves on `show bgp rib rpf`, retire `show bgp rib best`, `best status`, `status`, `protocol`, `commands`, `events`, and `help`, and declare `address`, `peer`, `best-peer`, and `next-hop` as address fields on `show bgp rib`.
 - `internal/component/bgp/plugins/rib` - unify `show bgp rib` narrowing under `| limit <key> <val>`, drop duplicate `aspath`, attach provenance fields lazily under `| recursive` / `| depth 2` in place of `| detail <pfx>`, convert `route-counts`, `route-counts-by-owner`, and `gr-state` in `| status` to lists of rows holding identity fields, and retire separate `best`/`status`/`protocol`/`commands`/`events`/`help` handlers.
-- `internal/component/bgp/plugins/adj_rib_in` - convert bare `adj-rib-in` and `status` `peers` maps into flat lists of rows holding `address` (and `peer`), move `pre-policy` filters to `| limit`, give the pre-policy route and coverage rows `address` for the IP and `peer` for the configured name with the attributes nested once (AC-K6), hide internal dispatch paths behind `show bgp rib`, and delete `identity-key` declarations.
+- `internal/component/bgp/plugins/adj_rib_in` - convert bare `adj-rib-in` and `status` `peers` maps into flat lists of rows holding `address` (and `peer`), move `pre-policy` filters to `| limit`, remove retired `show bgp adj-rib-in*` declarations and expose distinct `Hidden: true` internal plumbing commands (`request bgp adj-rib-in query-*`) behind `show bgp rib`, and delete `identity-key` declarations.
 - `internal/component/bgp/plugins/rpki` - collapse all six RPKI commands into one rich lazy `show bgp rpki` tree (`| status`, `| summary`, `| get cache-servers`/`| cache`, `| get roas`/`| roas`, `| get aspas`/`| aspas`, `| limit prefix`, `| limit asn`).
 - `internal/component/bgp/plugins/rs` - replace `show bgp rs peers` and `show bgp rs status` with bare `show bgp rs` (`| limit peer`, `| status`, `| summary`).
-- `internal/component/bgp/plugins/filter_irr` - move `show bgp irr prefix <peer>` to `| limit peer`, add `| status`/`| summary`/`| limit asn` to `show bgp irr`, and migrate `readmit_engine.go` and `register.go` from `show bgp peer` (`cli:show bgp peer`) and map-keyed `peers` to `show bgp` (`cli:show bgp`) and `peers[]` list rows.
+- `internal/component/bgp/plugins/filter_irr` - move `show bgp irr prefix <peer>` to `show bgp irr | get prefixes | limit peer <sel>` (or `show bgp irr prefix | limit peer <sel>` under Choice C-1(b)), add `| status`/`| summary`/`| limit asn` to `show bgp irr`, and migrate `readmit_engine.go` and `register.go` from `show bgp peer` (`cli:show bgp peer`) and map-keyed `peers` to `show bgp` (`cli:show bgp`) and `peers[]` list rows.
 - `internal/component/bgp/plugins/healthcheck` - wrap bare array in `{"probes": [...]}` envelope, upgrade `ShapeMap` to `ShapeTab` with `Columns`, replace positional `<name>` with `| limit name`, and add `| status` and `| summary`.
 - `internal/component/bgp/cli` - register `command.ShapeDoc` and empty `AddressFields` for `show bgp decode` and `show bgp encode`.
 - `internal/component/bgp/plugins/bmp` - migrate `bmp.go` and `register.go` from `show bgp rib protocol` (`cli:show bgp rib protocol`) to `show bgp rib | limit protocol bmp` (`cli:show bgp rib`).
@@ -254,16 +527,239 @@ answer is converted.
 - `internal/le/interoplab/bgp` - migrate interop BGP helpers from retired `show bgp peer`, `show bgp rib status`, `show bgp rib best`, `show bgp rpki status`, `show bgp adj-rib-in`, and `cli:show bgp peer` to Stage 3 commands and list payloads.
 - `internal/le/site/terminaldemo` - update terminal demo scripts and validators citing retired `show bgp*` commands to Stage 3 syntax.
 
-## Required Reading
+### Integration Checklist
+| Integration Point | Applies? | File / reason |
+|-------------------|----------|---------------|
+| YANG schema (new RPCs/config) | Yes | Update `internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang`, `internal/component/bgp/yang/ze-bgp-api.yang`, `internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang`, `internal/component/bgp/plugins/filter_irr/yang/ze-filter-irr-cmd.yang`, `internal/core/ipc/yang/ze-plugin-engine.yang` (remove retired RPCs, declare `rpf` leaves, add `pipe` `argument`/`keys`, delete `command` `identity-key`) |
+| YANG validation constraints | Yes | `ze-rib-cmd.yang` `rpf` leaves use `zt:address-family` and `zt:ip-address` with `mandatory true`; `ze-plugin-engine.yang` `list pipe` `keys` uses bounded `string { length "1..64"; }` and `max-elements 16` |
+| YANG custom validators | N-A | Native YANG types and Stage 1 `validatePipeDecls` enforce all constraints without new custom `ze:validate` callbacks |
+| CLI commands/flags | Yes | Update `cmd/ze/ze_core_pipe.go` and `ze_core_usage.go` examples only; no offline `--flag` changes |
+| CLI grammar (keyword before value) | Yes | Removes all remaining undeclared positional values (`rpki roa`, `rpki aspa`, `healthcheck`, `rib rpf`) and moves all server-side narrowing onto `\| limit <key> <value>` per `ai/rules/cli.md` |
+| Editor autocomplete | Yes | `PipeDecl.Keys` feeds `PipeFilter.Keys` automatically so `completePipeArg` offers keyed `\| limit` keys on every BGP plugin command; `rpf` YANG leaves feed automatic leaf completion |
+| Functional test for new RPC/API | Yes | Add `test/ui/show-bgp-structured-tree.ci`, `test/plugin/rpki-structured-tree.ci`, `test/plugin/rib-structured-tree.ci`, `test/plugin/adj-rib-in-structured-tree.ci`, `test/plugin/bgp-subsubjects-structured-tree.ci` and migrate existing `.ci` suites |
+| Pipe completeness | Yes | Every surviving `show bgp*` command emits pure JSON data through `ApplyPipes` and declares `Shape`, `Columns`, `AddressFields`, and `PipeFilter` metadata |
+| Env var registration | N-A | No environment variables are added or changed |
+| Doctor check for runtime dependencies | N-A | No new runtime dependency (file, socket, port, module, or binary) is added; existing BGP doctor fix strings are updated to `ze show bgp` |
+| Doctor code per problem class | N-A | No new doctor problem class or `Warn`/`Error` log code is added; existing doctor codes keep their codes while updating fix strings |
+| Prometheus counters/metrics | N-A | No Prometheus metric names or labels change |
+| BGP family surface (new SAFI / capability / attribute) | N-A | No new AFI/SAFI, capability, or BGP path attribute is added |
 
-- [ ] `ai/doors/system.md` - external API and third-party plugin contracts
-  → Constraint: `pkg/plugin/rpc` is a published contract; deleting `identity-key` changes it on purpose, with its pages, never as a side effect (R-K1)
-- [ ] `ai/doors/commands-cli.md` - CLI grammar and pipe boundaries
-- [ ] `ai/doors/bgp-plugins.md` - BGP plugin dual-declaration rules (`./le plugin declarations check`)
-  → Constraint: a converted command's `identity-key` is deleted from both of its registrations at once (AC-K4)
-- [ ] `docs/architecture/api/commands.md` - Design decisions
-- [ ] `docs/architecture/cli/output-and-pipes.md` - structured-tree and pipe rationale
-  → Constraint: "Never use a map keyed by identity": every keyed `show bgp*` answer becomes a list of rows holding its identity as a field
-- [ ] `plan/records/ruling-cli-structured-tree-and-pipes.md` - owner rulings
-- [ ] `plan/release/fixes/spec-show-bgp-operators-over-identity-keyed-rows.md` - the row-key declaration and the key arm this spec deletes
-  → Constraint: the release fix's D-0b and R-7 cite this spec's two obligations; a change to them here changes what that spec rests on
+### Documentation Update Checklist
+| # | Question | Applies? | File to update |
+|---|----------|----------|----------------|
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | Existing BGP CLI inspection capabilities are rationalized onto Stage 2 pipes; no new feature file in `features/` is created |
+| 2 | Config syntax changed? | No | Zero configuration YANG syntax changes (checked `ze-bgp-conf.yang` and all plugin `*-conf.yang`) |
+| 3 | CLI command added/changed? | Yes | `docs/guide/command-reference.md`, `docs/guide/command-catalogue.md` (regenerated via `./le cli catalog update`) |
+| 4 | API/RPC added/changed? | Yes | `docs/architecture/api/commands.md` (update `## Design decisions`, `## Facts`, and command/pipe examples for retired `show bgp*` and removed `identity-key`) |
+| 5 | Plugin added/changed? | Yes | `docs/guide/plugins.md`, `docs/guide/rpki.md`, `docs/guide/route-server.md` (update `show bgp rpki*`, `show bgp rs*`, `show bgp adj-rib-in*`, `show bgp irr*`, `show bgp healthcheck` examples) |
+| 6 | Has a user guide page? | Yes | `docs/guide/cli.md`, `docs/guide/bgp.md`, `docs/guide/monitoring.md`, `docs/guide/rpki.md`, `docs/guide/graceful-restart.md`, `docs/guide/troubleshooting.md` (56 `show bgp peer` + 29 RPKI + 37 RIB doc hits verified by census) |
+| 7 | Wire format changed? | No | Zero BGP/RPKI/BMP network wire format changes |
+| 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md`, `docs/plugin-development/commands.md`, `docs/plugin-development/protocol.md`, `ai/rules/plugins.md` (document `PipeDecl.Keys`, remove `CommandDecl.IdentityKey`) |
+| 9 | RFC behavior implemented, changed, or newly proven? | No | Zero RFC protocol behavior changes; `standards/rfc/short/` unaffected |
+| 10 | Test infrastructure changed? | No | Runner and `.ci` format are unchanged; only test scripts and `interoplab/bgp` helper command strings update |
+| 11 | Affects daemon comparison? | No | Checked `docs/comparison.md`: no `show bgp` command syntax dependency |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/cli/output-and-pipes.md`, `docs/architecture/cli/command-namespacing.md` (update 2026-12-01 departure), `docs/architecture/plugin/rib-storage-design.md` |
+| 13 | Route metadata keys added/changed? | No | Zero route metadata keys added or changed |
+| 14 | Prometheus counters added/changed? | No | Zero metrics added or changed |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | `docs/guide/command-catalogue.md` (`./le cli catalog update`), `docs/guide/status.md`, `docs/architecture/api/commands.md` (retired commands and `cli:show bgp` / `cli:show bgp rib` send types) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Derived via `./le spec citation anchors spec plan/post-release/features/spec-show-bgp-structured-tree.md` (252 mentioning pages): pages whose anchored command/pipe symbols change (`docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/cli/output-and-pipes.md`, `docs/architecture/cli/command-namespacing.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/guide/rpki.md`, `docs/plugin-development/commands.md`, `docs/plugin-development/protocol.md`) are updated and verified by `./le doc check all`; unrelated protocol/fleet/installer/telemetry pages anchored to untouched symbols in shared directories (`reactor`, `plugin/server`, `cmd/ze`, `interoplab`) are unaffected because their documented mechanisms do not change |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | Audit all 56 `show bgp peer`, 37 RIB, 29 RPKI, 12 `adj-rib-in`, and 4 RS doc hits under `docs/` and update every stale example |
+
+## Design presentation
+
+### What changes
+
+All 35 live `show bgp*` commands consolidate into 13 structured-tree commands (14 if Choice C-1 keeps `show bgp irr prefix` separate) built directly on Stage 2's pipe engine. Operators type bare `show bgp`, `show bgp rib`, `show bgp rpki`, `show bgp rs`, `show bgp irr`, or `show bgp healthcheck` to see an immediately readable, depth-capped, screen-fitting overview, then narrow on the server with `| limit <key> <value>`, inspect status with `| status` / `| summary`, or zoom into lazy branches (`| get roas`, `| get capabilities`, `| recursive`) without dumping giant tables by default. Every identity-keyed JSON map across `show bgp*` (`peers`, `adj-rib-in`, `rib status`, `adj-rib-in status`) becomes a clean array of rows holding `address` (and `peer` or `owner`), allowing the temporary `identity-key` mechanism to be deleted whole once the last conversion lands. Every internal caller (REST, Looking Glass, CLI completion/dashboard, ExaBGP bridge, BMP, `flowspec-firewall`, doctor fix strings, help, skills, and interop helpers) migrates in lockstep while preserving all external REST, birdwatcher, RFC 8522, and ExaBGP contracts unchanged.
+
+### Before and after
+
+1. **Speaker, peers, family, health, and peer views (`cmd/peer`):**
+   - Before: seven commands (`show bgp`, `show bgp family ipv4 unicast`, `show bgp peer`, `show bgp peer | limit peer edge1 | capabilities`, `show bgp peer history | limit peer edge1`, `show bgp peer rib | limit peer edge1`, `show bgp health`), with `show bgp peer | json` returning an IP-keyed map `{"peers": {"192.0.2.1": {...}}}`.
+   - After: `show bgp` (plus `show bgp update-delay`), returning `{"peers-not-established": ..., "peers": [{"peer": "edge1", "address": "192.0.2.1", ...}]}`, narrowed via `show bgp | limit family ipv4/unicast`, `show bgp | limit peer edge1 | capabilities`, `show bgp | limit peer edge1 | history`, `show bgp | status`, and `show bgp rib | limit peer edge1`. Retired paths return actionable refusals naming the replacement.
+
+2. **RPKI (`rpki`):**
+   - Before: six commands (`show bgp rpki`, `status`, `summary`, `cache`, `roa [prefix]`, `aspa [asn]`) with undeclared positional arguments on `roa` and `aspa`.
+   - After: one lazy `show bgp rpki` tree (`cache-servers[]` full RTR fields summarized at depth 1, lazy counts for `roas` and `aspas`), with `show bgp rpki | status`, `show bgp rpki | summary`, `show bgp rpki | cache`, `show bgp rpki | roas | limit prefix 192.0.2.0/24`, `show bgp rpki | roas | limit asn 65001`, and `show bgp rpki | aspas | limit asn 65001`.
+
+3. **RIB, Adj-RIB-In, and RPF (`cmd/rib`, `rib`, `adj_rib_in`):**
+   - Before: twelve commands (`show bgp rib`, `status`, `best`, `best status`, `protocol`, `rpf` with undeclared args, `commands`, `events`, `help`, `show bgp adj-rib-in`, `status`, `pre-policy`), 12 inconsistent single-key filters (`| family`, `| aspath`, `| detail`, `| limit peer`), and map-keyed `adj-rib-in` / `route-counts` / `peers` JSON.
+   - After: `show bgp rib` with unified `| limit <key> <val>` (all 11 keys, `aspath` removed), `| best` (`| reason`), `| status` (row arrays decorated cleanly by `| resolve`), `| summary`, `| adj-rib-in` (flat `routes[]` holding `address` and `peer`), `| pre-policy | limit peer <sel>`, and `| limit exact <pfx> | recursive` (attaching `advertised-peers` and `learned-best-path` lazily), plus `show bgp rib rpf family <afi/safi> source <ip>` with mandatory YANG leaves.
+
+4. **Route server, IRR, healthcheck, and wire tools (`rs`, `filter_irr`, `healthcheck`, `bgp/cli`):**
+   - Before: `show bgp rs peers` / `show bgp rs status` (no bare `show bgp rs`), `show bgp irr prefix <peer>` (mandatory positional leaf), `show bgp healthcheck [name]` (bare JSON array, `ShapeMap`, undeclared positional arg), and `show bgp decode`/`encode` without declared shapes.
+   - After: bare `show bgp rs` (`| limit peer`, `| status`, `| summary`), `show bgp irr` (`| status`, `| summary`, `| limit asn`, `| get prefixes | limit peer <sel>`, plus `show bgp irr check <peer> <prefix>`), `show bgp healthcheck` (`{"probes": [...]}` + `ShapeTab` + `Columns` + `| limit name` + `| status` + `| summary`), and `show bgp decode`/`encode` declaring `ShapeDoc`.
+
+5. **Row-key (`identity-key`) mechanism:**
+   - Before: Stage 1 `CommandDecl` and `ze-plugin-engine.yang` carry `identity-key`, and `| resolve`/`| origin` maintain a second map-key walk branch.
+   - After: zero identity-keyed answers remain; `identity-key` is deleted from `rpc.CommandDecl`, `ze-plugin-engine.yang`, Stage 1 validation, `internal/component/command`, and docs, and strict Stage 1 refuses it.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| Keep `show bgp peer`, `show bgp rpki status`, `show bgp rib best`, etc. as deprecated aliases | Violates `ai/rules/no-layering.md` and the 2026-12-07 owner ruling ("one name per concept", pre-release clean break with actionable refusals) |
+| Import `adj_rib_in` directly from `rib` to unify `show bgp rib \| adj-rib-in` | Violates `ai/doors/bgp-plugins.md` (`./le arch tier check`) and breaks separate-process plugin execution; `cmd/rib` `(*Dispatcher).ForwardToPlugin` to distinct `Hidden: true` plumbing commands preserves full plugin isolation |
+| Keep `identity-key` in `pkg/plugin/rpc` indefinitely for hypothetical third-party keyed maps | Contradicts the 2026-12-08 amendment and `docs/architecture/cli/output-and-pipes.md` ("Never use a map keyed by identity"); dead compatibility code before first release is forbidden |
+| Keep `\| detail <pfx>` as a separate RIB pipe beside `\| limit exact` + `\| recursive` | Duplicates prefix narrowing outside `\| limit <key> <val>` and violates the 2026-12-07 structured-tree depth expansion rule |
+| Parse `\| limit <key> <val>` ad hoc inside each plugin handler without adding `Keys` to `rpc.PipeDecl` | Breaks Tab completion for `\| limit` keys on plugin commands (`rpki`, `rs`, `adj_rib_in`, `healthcheck`, `filter_irr`) and leaves key/arity validation duplicated in five handlers instead of enforced uniformly at pipe partition time |
+
+### Documents departed from
+
+1. **`docs/architecture/api/commands.md` — `## Design decisions` (2026-12-06):**
+   - Statement departed from: `"BGP peer \`capabilities\` and \`statistics\` views are declared command-owned pipe operations (\`\| capabilities\` and \`\| statistics\`) on \`show bgp\`, \`show bgp family\`, and \`show bgp peer <sel> detail\` (moving onto bare \`show bgp peer\` when \`spec-fixit-selector-narrows-through-a-pipe.md\` lands), never subcommands under \`show bgp peer\`; \`RegisterChildBoundary\` confines a parent command's declared pipe filters to the parent just like its shapes, columns, and aliases"`
+   - What the page says after this work: `show bgp peer` and `show bgp family` are retired into `show bgp` (`| limit peer <sel>`, `| limit family <afi/safi>`, `| peers`), so BGP peer `capabilities` and `statistics` views live on `show bgp` alone (reachable via `| capabilities` / `| get capabilities` and `| statistics` / `| get statistics`), while `RegisterChildBoundary` continues to confine `show bgp`'s declared pipes away from sibling `show bgp *` subjects.
+
+2. **`docs/architecture/api/commands.md` — `## Design decisions` (2026-11-24):**
+   - Statement departed from: `"\`\| resolve\` and \`\| origin\` decoration shape on identity-keyed maps: Keep the raw IP address as the map key and inject \`<key>-name\` / \`<key>-origin\` inside each row object."`
+   - What the page says after this work: Identity-keyed maps no longer exist in `show bgp*` or anywhere in Ze; every operational answer uses lists of rows carrying identity fields (`address`, `peer`, `owner`), `| resolve` and `| origin` decorate declared `address-fields` uniformly on row arrays, and the `identity-key` Stage 1 member and map-key walk arm are removed.
+
+3. **`docs/architecture/cli/command-namespacing.md` — `## Design decisions` (2026-12-01):**
+   - Statement departed from: `"An operational command token position after a shared prefix accepts fixed keywords or operator-supplied values. BGP family selection uses \`show bgp family <afi> <safi>\`. Both \`show bgp\` and \`show bgp family <afi> <safi>\` expose \`\| summary\`."`
+   - What the page says after this work: The token-position rule for operational commands remains unchanged, while BGP family selection folds from `show bgp family <afi> <safi>` into `show bgp | limit family <afi/safi>`, with `show bgp` exposing `| summary` across both unfiltered and family-narrowed views (subject to Choice C-3).
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | `show bgp irr prefix` consolidation | (a) (Recommended) Fold into `show bgp irr \| get prefixes \| limit peer <sel>` (with short alias `\| prefixes`), matching `show bgp rpki \| get roas` and leaving `show bgp irr` + `show bgp irr check <peer> <prefix>`; (b) Keep `show bgp irr prefix` as a sibling command taking `\| limit peer <sel>` (bare enumerates all enrolled ASN prefix lists) | |
+| C-2 | `show bgp \| history` without a single-peer selector | (a) (Recommended) Return a flat array of transition rows across matched peers (each row carrying `peer`, `address`, `timestamp`, `from`, `to`, `reason`), naturally narrowed by `\| limit peer <sel>` like `\| capabilities` and `\| statistics`; (b) Keep the existing single-peer refusal requiring `show bgp \| limit peer <sel> \| history` to match exactly one peer | |
+| C-3 | `show bgp family <afi> <safi>` retirement (2026-12-01 departure) | (a) (Recommended) Retire `show bgp family <afi> <safi>` into `show bgp \| limit family <afi/safi>` with an actionable refusal on the old path, removing the last path-baked scope subcommand under `show bgp`; (b) Retain `show bgp family <afi> <safi>` beside `show bgp \| limit family <afi/safi>` | |
+
+## Implementation Steps
+
+1. **Phase 1: Wiring & Stage 1 `PipeDecl.Keys` (MANDATORY FIRST)** — add `Keys []string` to `pkg/plugin/rpc` `PipeDecl`, add `leaf argument` and `leaf-list keys` to `internal/core/ipc/yang/ze-plugin-engine.yang` (regenerate compiled module), wire validation and `PipeFilter.Keys` forwarding in `internal/component/plugin/server/startup.go`, and write failing wiring tests (`TestPluginPipeDeclKeysValidation`, `TestShowBGPOverviewStructuredTreeWiring`, `TestShowBGPRIBUnifiedLimitAndBestWiring`, `TestShowBGPRPKILazyTreeWiring`).
+   - Tests: `TestPluginPipeDeclKeysValidation`, `TestShowBGPOverviewStructuredTreeWiring`, `TestShowBGPRIBUnifiedLimitAndBestWiring`, `TestShowBGPRPKILazyTreeWiring`
+   - Verify: Stage 1 `PipeDecl.Keys` tests pass; BGP wiring tests fail cleanly against legacy handlers.
+2. **Phase 2: `show bgp` Unified Tree & Peer/Health/Family Retirement (`cmd/peer`, `bgp/yang`)** — enrich `handleBgpOverview` with `peers[]` list, `peers-not-established`, nested branches, lazy `history` and `session-facts`, `| status`, `| summary`, `| peers`, `| limit peer`, `| limit family`, and per-peer `cli:show bgp` bus authorization; retire `show bgp peer`, `peer history`, `peer rib`, `health`, and `family` (keeping `grouping overview-family-input` in `ze-bgp-api.yang`) with actionable refusals; delete `show bgp peer`'s `identity-key` declaration in the same phase (AC-K4).
+   - Tests: `TestShowBGPOverviewStructuredTreeWiring`, `TestShowBGPPeerLimitAndViewsWiring`, `TestShowBGPOverviewBusAuthorization`, `TestShowBGPRetiredPathsRefuseWithFixes`
+   - Verify: tests fail -> implement -> tests pass; `peers` is a JSON array everywhere.
+3. **Phase 3: `show bgp rib` & `adj_rib_in` Unification (`cmd/rib`, `rib`, `adj_rib_in`)** — move all 11 RIB filters under `| limit <key> <val>`, drop `aspath`, attach `routeDetail` provenance lazily on `| recursive` / `| depth >= 2`, convert `route-counts`, `route-counts-by-owner`, `gr-state`, bare `adj-rib-in`, and `adj-rib-in status` `peers` to row arrays, declare `address`, `peer`, `best-peer`, and `next-hop` as address fields on `show bgp rib`, remove retired `show bgp adj-rib-in*` declarations from `bgp-adj-rib-in` in favor of distinct `Hidden: true` internal plumbing commands (`request bgp adj-rib-in query-routes`, `query-pre-policy`, `query-status`) forwarded by `cmd/rib` via `ctx.Dispatcher().ForwardToPlugin(...)`, add actionable refusals for typed `show bgp adj-rib-in*`, declare mandatory `family` and `source` leaves on `show bgp rib rpf`, retire redundant `best`/`status`/`protocol`/`commands`/`events`/`help` paths, update `cmd/peer/summary.go` `fetchRIBSummary`/`parseRIBSummary` to `show bgp rib | status` list decoding, and delete `adj_rib_in`'s `identity-key` declaration in both registrations (AC-K4).
+   - Tests: `TestShowBGPRIBUnifiedLimitAndBestWiring`, `TestShowBGPRIBRecursiveProvenance`, `TestShowBGPRIBAdjRIBInForwardingWiring`, `TestShowBGPRIBStatusRowsAndResolveWiring`, `TestShowBGPRIBRPFYANGLeaves`
+   - Verify: tests pass; `./le plugin declarations check` passes; `./le mock plugin-external bgp-adj-rib-in` passes.
+4. **Phase 4: `show bgp rpki`, `rs`, `irr`, `healthcheck`, and `bgp/cli`** — collapse all 6 RPKI commands into one lazy `show bgp rpki` tree; replace `show bgp rs peers`/`status` with bare `show bgp rs`; update `show bgp irr` (per Choice C-1); wrap `show bgp healthcheck` in `{"probes": [...]}` with `ShapeTab`/`Columns`/`| limit name`/`| status`/`| summary`; register `ShapeDoc` + empty `AddressFields` on `show bgp decode`/`encode`; verify every surviving `show bgp*` command with `commandtest.CheckCommandPayloadContract`.
+   - Tests: `TestShowBGPRPKILazyTreeWiring`, `TestShowBGPSubSubjectsStructuredWiring`, `TestShowBGPCommandPayloadContracts`
+   - Verify: tests pass; `./le plugin declarations check` passes for every BGP plugin.
+5. **Phase 5: Internal Caller, Adapter, Doctor Fix, Help, Skill, Fixture, and Tooling Migration** — migrate REST (`api/rest`), Looking Glass (`lg`), interactive CLI & dashboard (`cli`), shell completion (`plugins/completion`), ExaBGP bridge (`exabgp/bridge`), BMP (`bgp/plugins/bmp`), `filter_irr` readmit (`readmit_engine.go`), `flowspec-firewall` (`register_tables.go`), chaos checker (`chaos/inprocess`), MCP descriptions (`mcp`), web fleet UI (`web/fleetui`), BGP doctor fix strings (`gr`, `nlri/mup`, `role`, `rr`, `watchdog`, `reactor`, `redistribute`, `cmd/policy`, `diag`, `core/diagnostic`), `help/help_ai.go`, `skills/data/`, `cmd/ze` examples, `le/cli/dispatch/selftest.go`, `le/interoplab/bgp`, `le/site/terminaldemo`, and compiled Go functional fixtures under `internal/test/fixture/` (including the 7 bus-grant fixtures `bus_send_fixtures.go`, `bus_send_undeclared_probe.go`, `plugin_claim_permission.go`, `plugin_fixture_02.go`, `plugin_fixture_02_events.go`, `plugin_fixture_06.go`, and `plugin_narrow_grant_corpus.go` declaring `cli:show bgp peer` and `cli:show bgp rib status`).
+   - Tests: `TestRESTAndLGAndExaBGPMigratedDispatch`, `enum_fix_replay_test.go`, `./le cli dispatch check`, `./le cli grammar`, `./le cli catalog check`
+   - Verify: zero retired `show bgp*` command strings remain in production Go, fix strings, fixtures, or `internal/le`.
+6. **Phase 6: Whole-Mechanism `identity-key` Deletion (FINAL CODE PHASE)** — verify via `git grep identity-key` that zero Ze commands still declare `identity-key` (R-K3), then delete `IdentityKey` from `pkg/plugin/rpc/types.go`, its leaf from `internal/core/ipc/yang/ze-plugin-engine.yang` (regenerate compiled module), Stage 1 validation/registration in `internal/component/plugin/server/startup.go`, and the row-key registry + map-key walk arm in `internal/component/command`.
+   - Tests: `TestConvertedCommandsCarryNoIdentityKey`, `TestStage1RefusesRemovedIdentityKey`, `TestDeclareRegistrationCommandModelsEveryMember`
+   - Verify: strict Stage 1 refuses `identity-key`; `| resolve` and `| origin` pass all unit tests over row arrays.
+7. **Phase 7: Functional `.ci` Suites & Documentation** — add the five new `.ci` tests, migrate all ~97 existing `.ci`/`.et`/`.wb` callers, update all affected architecture/guide/plugin-development docs, regenerate `docs/guide/command-catalogue.md` (`./le cli catalog update`), and run `./le doc check all` + `./le doc yang-contract command-contract`.
+   - Tests: `./le test functional ui`, `./le test functional plugin`, `./le test functional exabgp`, `./le doc check all`, `./le doc yang-contract command-contract`
+   - Verify: all scoped unit, functional, catalog, grammar, dispatch, declaration, and doc checks pass.
+
+### Critical Review Checklist
+| Check | What to verify for this spec |
+|-------|------------------------------|
+| Completeness | Every AC-1..AC-12 and AC-K1..AC-K5 has a verified implementation and passing test |
+| Feature completeness | Every user story 1..7 works end to end in both in-process and external plugin modes |
+| Correctness | Zero identity-keyed maps remain in `show bgp*`; `routeDetail` provenance fields survive under `\| limit exact`/`covering` + `\| recursive`; bare `show bgp rpki` never serializes VRP/ASPA arrays |
+| Naming | All JSON keys kebab-case; `peer` = configured name, `address` = IP address uniformly; `attributes` nested uniformly on RIB route rows |
+| Data flow | `cmd/rib` reaches `bgp-adj-rib-in` strictly via `(*Dispatcher).ForwardToPlugin` to distinct `Hidden: true` plumbing commands (zero cross-plugin Go imports); REST/LG/ExaBGP keep external wire formats byte-identical |
+| Operator errors and doctor codes | Every retired command path returns an `opererr` error naming the exact Stage 3 replacement on the last line; `enum_fix_replay_test.go` passes with zero retired fix strings |
+| Rule: `ai/rules/no-layering.md` | Zero legacy command aliases and zero residual `identity-key` declarations or code after Phase 6 |
+
+### Deliverables Checklist
+| Deliverable | Verification method |
+|-------------|---------------------|
+| `PipeDecl.Keys` in `pkg/plugin/rpc`, `ze-plugin-engine.yang`, and `plugin/server` | `./le test unit pkg path ./pkg/plugin/rpc/` and `./internal/component/plugin/server/` |
+| Unified `show bgp` tree + retired `peer*`/`health`/`family` | `./le test unit pkg path ./internal/component/bgp/plugins/cmd/peer/` and `./le test functional ui` |
+| Unified `show bgp rib` + `adj-rib-in` forwarding + `rpf` YANG leaves | `./le test unit pkg path ./internal/component/bgp/plugins/cmd/rib/`, `rib/`, `adj_rib_in/` and `./le mock plugin-external bgp-adj-rib-in` |
+| Unified `show bgp rpki`, `rs`, `irr`, `healthcheck`, `decode`/`encode` | `./le test unit pkg path ./internal/component/bgp/plugins/rpki/`, `rs/`, `filter_irr/`, `healthcheck/`, `cli/` and `./le plugin declarations check` |
+| Migrated callers (REST, LG, CLI, completion, ExaBGP, BMP, flowspec, chaos, doctor, help, skills, `le`) | `./le cli dispatch check`, `./le cli grammar`, `./le cli catalog check`, scoped package tests, `./le test functional exabgp` |
+| Whole-mechanism `identity-key` deletion | `git grep identity-key -- internal/ pkg/ cmd/` returns zero hits outside refusal tests; `TestStage1RefusesRemovedIdentityKey` passes |
+| Updated documentation and command catalog | `./le doc check all` and `./le doc yang-contract command-contract` |
+
+### Security Review Checklist
+| Check | What to look for |
+|-------|-----------------|
+| Per-peer bus authorization | `handleBgpOverview` enforces `compiled.MaySend(senderPath, ctx.BusCLIMessage, targetPath)` per peer for plugin callers (`cli:show bgp`); never leaks peer details/session-facts to unauthorized plugins |
+| Stage 1 `PipeDecl.Keys` input validation | `validatePipeDecls` enforces strict bounds (`<= 16` keys, `1..64` bytes, lowercase ASCII token only, `Argument == "text"` only, no duplicates, no control characters) on untrusted external plugin input |
+| Resource exhaustion (lazy evaluation) | Bare `show bgp rpki` and bare `show bgp` never materialize 500k ROAs/ASPAs or full peer FSM histories unless explicitly requested; `\| limit` narrows on the server before JSON encoding |
+| Looking Glass / REST RBAC | Migrating underlying dispatched commands in `lg` and `api/rest` preserves per-user RBAC authorization and never widens command access |
+
+### Failure Routing
+| Failure | Route To |
+|---------|----------|
+| Compilation error | Fix in the phase that introduced it |
+| Test fails for the wrong reason | Fix the test assertion or setup |
+| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood -> RESEARCH |
+| Lint failure | Fix inline. If architectural -> DESIGN |
+| `./le plugin declarations check` mismatch | Verify single `commandDecls()` / `pipeDecls()` helper feeds both `registry.Registration` and `sdk.Registration` |
+| `enum_fix_replay_test.go` or `./le cli dispatch check` failure | Update the reported retired `show bgp*` string to its Stage 3 equivalent |
+| Functional test fails | Check the AC: wrong AC -> DESIGN, correct AC -> IMPLEMENT |
+| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
+
+## Design Insights
+- Extending `rpc.PipeDecl` with `Keys` (and syncing `ze-plugin-engine.yang` `list pipe` with `argument` and `keys`) closes the last parity gap between compiled-in commands and external/compiled-in plugins for keyed `| limit <key> <val>` pipes.
+- Inspecting `rib_pipeline_detail.go` before retiring `| detail <pfx>` revealed `advertised-peers` and `learned-best-path` provenance fields that must be attached lazily under `| limit exact`/`covering` + `| recursive` so operators lose zero diagnostic data.
+- Auditing `adj_rib_in/rib_commands.go` uncovered the fourth identity-keyed map (`show bgp adj-rib-in status` `peers` map), ensuring the `identity-key` deletion leaves zero orphaned keyed answers.
+
+## Owned journal rows
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+
+## Key Design Decisions
+| Decision | Alternatives Considered | Rationale |
+|----------|------------------------|-----------|
+| Add `Keys []string` to `rpc.PipeDecl` and `ze-plugin-engine.yang` `list pipe` | Ad-hoc parsing inside each BGP plugin handler | Gives every plugin uniform `\| limit <key> <val>` validation, Tab completion, and `./le plugin declarations check` parity with compiled-in commands |
+| Multiplex `\| adj-rib-in` and `\| pre-policy` inside `cmd/rib` via `(*Dispatcher).ForwardToPlugin` to distinct `Hidden: true` plumbing commands (`request bgp adj-rib-in query-*`) | Cross-plugin Go import between `rib` and `adj_rib_in`, or keeping `show bgp adj-rib-in*` registered with `Hidden: true` | Preserves full plugin process isolation (`./le arch tier check`, separate-process execution) while ensuring typed retired `show bgp adj-rib-in*` paths refuse with Stage 3 fixes instead of silently executing |
+| Attach `routeDetail` provenance lazily on `\| limit exact`/`covering` + `\| recursive` / `\| depth >= 2` | Keep `\| detail <pfx>`, or drop `advertised-peers`/`learned-best-path` | Keeps one uniform narrowing syntax (`\| limit`) while preserving 100% of diagnostic provenance without slowing bulk route dumps |
+| Convert all four identity-keyed maps and delete `identity-key` whole in the final phase | Keep `identity-key` alive indefinitely | Enforces "Never use a map keyed by identity" across all of Ze and avoids carrying dead pre-release SDK surface |
+| Enforce per-peer `cli:show bgp` bus authorization in `handleBgpOverview` for plugin callers | Drop per-peer bus checks when retiring `show bgp peer` | Keeps ExaBGP and `filter_irr` fail-closed against unauthorized peer inspection |
+
+## Known Limitations
+- Non-BGP `show` command families (`show host`, `show interface`, `show system`, `show firewall`, etc.) are out of scope here and belong to Stage 4 (`plan/post-release/features/spec-cli-command-rationalization-families.md`).
+- Generic pipe operator implementations (`| select`, `| hide`, `| get`, `| where`, `| exclude`, `| sort`, `| status`, `| summary`, `| depth`, `| recursive`, `| transpose`, `| vertical`, `| wide`) belong to Stage 2 (`plan/post-release/features/spec-cli-pipe-column-modifiers.md`).
+- If `spec-show-bgp-operators-over-identity-keyed-rows.md` has not landed before this spec begins implementation, Phase 6 (`identity-key` deletion) becomes a verification-only check confirming no `identity-key` surface exists.
+
+## Checklist
+
+### Pre-Spec Verification (before the design is presented)
+- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [ ] `ai/INDEX.md` keyword table checked
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
+- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
+- [ ] No code snippets
+- [ ] Subsystems changed names the directories of the feature code, not only test trees, and no file
+- [ ] Current Behavior and Data Flow sections completed
+- [ ] AC-N rows carry testable assertions
+- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
+- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
+- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
+
+### Goal Gates (MUST pass)
+- [ ] AC-1..AC-12 and AC-K1..AC-K5 all demonstrated
+- [ ] Every user story has a working path and a passing test
+- [ ] Wiring Test table complete: every row a concrete test name, none deferred
+- [ ] Scoped tests for every changed package and reached functional suites run in the main checkout by the main thread
+- [ ] Feature code integrated (`internal/*`, `cmd/*`, `pkg/*`), not library-only
+- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
+- [ ] Architectural Verification table filled, including registration over hardcoding
+- [ ] Critical Review passes and `ai/rules/quality.md` is satisfied
+- [ ] Every A-N confirmed or broken, none `unvalidated`
+- [ ] Every item this spec did not do is named in Known Limitations with its own spec
+
+### TDD
+- [ ] Tests written
+- [ ] Tests FAIL (paste output)
+- [ ] Tests PASS (paste output)
+- [ ] Boundary tests for all numeric inputs
+- [ ] Functional `.ci` tests for end-to-end behavior
+- [ ] Interop tests (N-A for wire changes; migrated `internal/le/interoplab/bgp` helpers verified)
+
+### Closure
+- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
+- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
+- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
+- [ ] **Commit B:** `remove plan/post-release/features/spec-show-bgp-structured-tree.md` only
+
+## Review Gate
+
+### Run 1
+| Reviewer | Verdict | Findings |
+|----------|---------|----------|
+| `/ze-review` | - | - |
+| `/ze-review-spec` | - | - |
