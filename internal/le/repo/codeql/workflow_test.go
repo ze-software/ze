@@ -49,7 +49,7 @@ func TestWorkflowTrackedPopulation(t *testing.T) {
 		wantFailure string
 	}{
 		{"cache is not compiled", map[string]string{
-			"gokrazy/modcache/sentinel/cache.go": "package sentinel\nvar _ = codeqlCacheMustNotCompile\n",
+			"third_party/gokrazy/modcache/sentinel/cache.go": "package sentinel\nvar _ = codeqlCacheMustNotCompile\n",
 		}, false, ""},
 		{"new authored root is compiled", map[string]string{
 			"newroot/sentinel.go": "//go:build ze_setup\n\npackage sentinel\nvar _ = codeqlAuthoredSentinel\n",
@@ -61,16 +61,16 @@ func TestWorkflowTrackedPopulation(t *testing.T) {
 			"newroot/.hidden.go": "package sentinel\n",
 		}, false, "unclassified tracked Go"},
 		{"canonical dependency into cache refuses", map[string]string{
-			"authored/import.go":                 "package authored\nimport _ \"example.test/codeql/bridge\"\n",
-			"gokrazy/modcache/dependency/dep.go": "package dependency\n",
-		}, true, "gokrazy/modcache"},
+			"authored/import.go":                             "package authored\nimport _ \"example.test/codeql/bridge\"\n",
+			"third_party/gokrazy/modcache/dependency/dep.go": "package dependency\n",
+		}, true, "third_party/gokrazy/modcache"},
 	}
 	body := workflowBuildBody(t)
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			root := fixtureRepository(t, test.files)
 			if test.link {
-				if err := os.Symlink("gokrazy/modcache/dependency", filepath.Join(root, "bridge")); err != nil {
+				if err := os.Symlink("third_party/gokrazy/modcache/dependency", filepath.Join(root, "bridge")); err != nil {
 					t.Fatal(err)
 				}
 			}

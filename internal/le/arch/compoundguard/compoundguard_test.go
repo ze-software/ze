@@ -89,14 +89,19 @@ func TestCheckLeavesAnUnchangedFileAlone(t *testing.T) {
 	}
 }
 
-// TestCheckSkipsWhatIsNotShippedSource proves tests, vendored code, fixtures
-// and dot directories are not judged even when wholly new.
+// TestCheckSkipsWhatIsNotShippedSource proves tests, vendored and third-party
+// code, fixtures and dot directories are not judged even when wholly new.
 func TestCheckSkipsWhatIsNotShippedSource(t *testing.T) {
 	tree := t.TempDir()
 	whole := []repochanged.LineSpan{{From: 1, To: math.MaxInt}}
 	changed := repochanged.ChangedLines{}
 	for _, path := range []string{
-		"internal/p/p_test.go", "vendor/x/x.go", "internal/p/testdata/t.go", ".golangci/ruleguard/r.go", "README.md",
+		"internal/p/p_test.go",
+		"vendor/x/x.go",
+		"third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/mount.go",
+		"internal/p/testdata/t.go",
+		".golangci/ruleguard/r.go",
+		"README.md",
 	} {
 		writeSource(t, tree, path, changeScopeSource)
 		changed[path] = whole

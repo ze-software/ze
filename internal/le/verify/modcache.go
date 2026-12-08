@@ -14,12 +14,12 @@ import (
 
 // modcacheDir is the gokrazy module cache `ze appliance build` reads with
 // GOPROXY=off (internal/appliance/cmd_build.go, SetGokGoEnv).
-const modcacheDir = "gokrazy/modcache"
+const modcacheDir = "third_party/gokrazy/modcache"
 
 // sharedModcacheLink fills the worktree's gokrazy module cache from the source
 // checkout's and answers the line that reports what it did.
 //
-// Git tracks only the gokrazy init source under gokrazy/modcache, and a
+// Git tracks only the gokrazy init source under third_party/gokrazy/modcache, and a
 // detached worktree carries nothing ignored, so without this every appliance
 // build in a verify worktree resolved its modules offline from an empty cache
 // and failed with "looks unpopulated", whatever the source checkout held. The
@@ -42,7 +42,7 @@ func sharedModcacheLink(root, path string) string {
 // An entry target lacks becomes a symlink to source's entry; a directory both
 // hold is descended into, so the files git tracks in target, which are the
 // commit under test, are never replaced. Every link lands on a path
-// gokrazy/modcache/.gitignore ignores, so the worktree's status is unchanged.
+// third_party/gokrazy/modcache/.gitignore ignores, so the worktree's status is unchanged.
 //
 // The recursion descends only into directories target already holds, which are
 // the tracked gokrazy source tree, so its depth is bounded by that tree.

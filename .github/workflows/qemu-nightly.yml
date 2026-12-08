@@ -69,7 +69,7 @@ jobs:
       - name: Cross-build the guest daemons
         run: ./le test qemu guest-binaries
       - name: Fill the gokrazy module cache
-        # The docker-host image builds with GOPROXY=off over gokrazy/modcache,
+        # The docker-host image builds with GOPROXY=off over third_party/gokrazy/modcache,
         # and git holds only module source there: this downloads what every
         # gokrazy/*/builddir needs, as `./le setup install` does on a workstation.
         run: ./le setup appliance-modules
@@ -249,10 +249,10 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags 'ze_core' -o bin/ze-stripped-linux-amd64 ./cmd/ze
       - name: Fill the gokrazy module cache
         # Both `gokrazy-l2tp-ppp` and the docker-host image build with
-        # GOPROXY=off over gokrazy/modcache, and git holds only module source
+        # GOPROXY=off over third_party/gokrazy/modcache, and git holds only module source
         # there. Fill it as the runner user before `sudo -E` runs
         # `gokrazy-l2tp-ppp`, so that step finds every module and leaves no
-        # root-owned files in gokrazy/modcache.
+        # root-owned files in third_party/gokrazy/modcache.
         run: ./le setup appliance-modules
       # `test qemu docker-lab` boots the cached docker-host image and never builds
       # one inside its deadline. Build it before `sudo -E` runs `gokrazy-l2tp-ppp`,

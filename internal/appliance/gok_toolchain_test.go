@@ -17,7 +17,7 @@ import (
 // that environment carries, which SetGokGoEnv no longer sets itself.
 // PREVENTS: the arm64 build of 2026-10-10, where le's pin (GOTOOLCHAIN=go1.27.0,
 // from the go directive) met a go1.27.1 host. Go then fetched go1.27.0 from a
-// GOMODCACHE that is the checked-in gokrazy/modcache with GOPROXY=off, answered
+// GOMODCACHE that is the checked-in third_party/gokrazy/modcache with GOPROXY=off, answered
 // "toolchain not available" to every command, and gok reported the failed
 // `go list` as "go get ze.invalid/kernel", which reads like a missing replace.
 // That build is now stopped by the refusal rather than by an override.
@@ -26,7 +26,7 @@ import (
 // subprocesses would inherit.
 func TestGokBuildsWithTheHostToolchain(t *testing.T) {
 	work := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(work, "gokrazy", "modcache"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(work, "third_party", "gokrazy", "modcache"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(work)

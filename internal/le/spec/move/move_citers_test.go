@@ -111,11 +111,11 @@ func TestMoveKeepsACitationOfASpecOutsideEveryQueue(t *testing.T) {
 func TestMoveLeavesFrozenCitersAndRewritesGoHeaders(t *testing.T) {
 	const header = "// Design: plan/release/fixes/spec-alpha.md -- the design\n"
 	files := map[string]string{
-		alphaPath:                        alphaText,
-		"internal/x/x.go":                header + "package x\n",
-		"internal/x/x_test.go":           header + "package x\n",
-		"internal/x/testdata/golden.txt": "plan/release/fixes/spec-alpha.md\n",
-		"gokrazy/patches/fix.patch":      "+see plan/release/fixes/spec-alpha.md\n",
+		alphaPath:                               alphaText,
+		"internal/x/x.go":                       header + "package x\n",
+		"internal/x/x_test.go":                  header + "package x\n",
+		"internal/x/testdata/golden.txt":        "plan/release/fixes/spec-alpha.md\n",
+		"third_party/gokrazy/patches/fix.patch": "+see plan/release/fixes/spec-alpha.md\n",
 	}
 	root := checkout(t, files)
 	report, err := Move(root, Request{Spec: alphaPath, Dir: queueDir})
@@ -129,14 +129,14 @@ func TestMoveLeavesFrozenCitersAndRewritesGoHeaders(t *testing.T) {
 		t.Errorf("the Go header reads %q", got)
 	}
 	wantHeld := []string{
-		"gokrazy/patches/fix.patch: " + unrewritten[2].why,
 		"internal/x/testdata/golden.txt: " + unrewritten[1].why,
 		"internal/x/x_test.go: " + unrewritten[0].why,
+		"third_party/gokrazy/patches/fix.patch: " + unrewritten[2].why,
 	}
 	if !slices.Equal(report.Held, wantHeld) {
 		t.Errorf("held = %q\nwant %q", report.Held, wantHeld)
 	}
-	for _, name := range []string{"internal/x/x_test.go", "internal/x/testdata/golden.txt", "gokrazy/patches/fix.patch"} {
+	for _, name := range []string{"internal/x/x_test.go", "internal/x/testdata/golden.txt", "third_party/gokrazy/patches/fix.patch"} {
 		if got := readFixture(t, root, name); got != files[name] {
 			t.Errorf("%s was rewritten: %q", name, got)
 		}

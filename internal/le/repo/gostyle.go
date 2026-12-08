@@ -29,6 +29,18 @@ func CheckAddedGoStyle(change changecheck.Change) (string, error) {
 		if strings.Contains(rel, "/testdata/") {
 			continue
 		}
+		if strings.HasPrefix(rel, "vendor/") {
+			continue
+		}
+		if strings.Contains(rel, "/vendor/") {
+			continue
+		}
+		if strings.HasPrefix(rel, "third_party/") {
+			continue
+		}
+		if strings.Contains(rel, "/third_party/") {
+			continue
+		}
 		after, present, err := change.After(rel)
 		if err != nil {
 			return "", err

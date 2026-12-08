@@ -281,3 +281,55 @@ func TestFormatSegments(t *testing.T) {
 		t.Error("an explicit argument index was parsed: its operand would be guessed")
 	}
 }
+
+// TestErrorWrapSkipsThirdParty proves both check and report skip Go files
+// under third_party/ even when they carry a repeated error wrap.
+func TestErrorWrapSkipsThirdParty(t *testing.T) {
+	tree := t.TempDir()
+	const repeatedSrc = `package ext
+
+import (
+	"errors"
+	"fmt"
+)
+
+func inner() error {
+	return errors.New("parse config: bad")
+}
+
+func outer() error {
+	err := inner()
+	return fmt.Errorf("reload: parse config: %w", err)
+}
+`
+	rel := "third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/mount.go"
+	full := filepath.Join(tree, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(repeatedSrc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := check(tree, fixtureModule, repochanged.ChangedLines{rel: wholeFile})
+	if err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	if got.Files != 0 {
+		t.Errorf("check files judged = %d, want 0", got.Files)
+	}
+	if len(got.Findings) != 0 {
+		t.Errorf("check findings = %+v, want none", got.Findings)
+	}
+
+	rep, err := report(tree, fixtureModule, []string{"."})
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if rep.Files != 0 {
+		t.Errorf("report files judged = %d, want 0", rep.Files)
+	}
+	if len(rep.Findings) != 0 {
+		t.Errorf("report findings = %+v, want none", rep.Findings)
+	}
+}

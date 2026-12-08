@@ -167,7 +167,7 @@ func TestAllCoversEveryGoDirectoryOfTheCheckout(t *testing.T) {
 			// A directory holding its own go.mod is a MODULE of its own, and
 			// `go test ./...` stops at it, so no pattern here can select what is
 			// under it and its contents are not this checkout's population.
-			// gokrazy/modcache is one: it is a gitignored Go module cache of
+			// third_party/gokrazy/modcache is one: it is a gitignored Go module cache of
 			// 12,040 Go directories, present on a developer machine that has
 			// built an appliance image and absent from every fresh clone and
 			// every `git worktree add --detach` the gate materializes. Counting
@@ -221,7 +221,7 @@ func TestAllCoversEveryGoDirectoryOfTheCheckout(t *testing.T) {
 //
 // The figure this constant carried until 2026-09-13 was 1800, a fifth of a
 // 9026-directory count taken on 2026-09-03 in a checkout whose gitignored
-// gokrazy/modcache contributed 12,040 of the directories. No worktree and no
+// third_party/gokrazy/modcache contributed 12,040 of the directories. No worktree and no
 // fresh clone can reach that floor, so the guard failed the gate on every run
 // while passing on the machine that wrote it.
 const goDirectoryFloor = 600

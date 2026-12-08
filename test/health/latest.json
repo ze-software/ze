@@ -184,7 +184,7 @@
         "test_files": 12408,
         "test_funcs": 57572
       },
-      "detail": "12408 Go test files, 124 fuzz targets, 173 benchmarks, 3616 .ci scenarios, 220 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and gokrazy/modcache/ are third-party module trees and are excluded.",
+      "detail": "12408 Go test files, 124 fuzz targets, 173 benchmarks, 3616 .ci scenarios, 220 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.",
       "key": "inventory",
       "label": "In-repo test inventory",
       "question": "Q2",

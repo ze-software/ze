@@ -135,13 +135,13 @@ func TestOnlyACompositionRootIsARegistrationImporter(t *testing.T) {
 // inside the live pre-commit path.
 func TestTheEdgeScanSkipsTheModuleCacheAndSiblingWorktrees(t *testing.T) {
 	root := fixtureTree(t, map[string]string{
-		"go.mod":                          "module example.com/m\n",
-		"internal/a/x.go":                 blankImport("a", "internal/component/thing"),
-		"gokrazy/modcache/copy/y.go":      blankImport("copy", "internal/component/thing"),
-		agentWorktree:                     blankImport("app", "internal/component/thing"),
-		"vendor/other/z.go":               blankImport("other", "internal/component/thing"),
-		"tmp/scratch/t.go":                blankImport("scratch", "internal/component/thing"),
-		"internal/node_modules/deep/n.go": blankImport("deep", "internal/component/thing"),
+		"go.mod":                                 "module example.com/m\n",
+		"internal/a/x.go":                        blankImport("a", "internal/component/thing"),
+		"third_party/gokrazy/modcache/copy/y.go": blankImport("copy", "internal/component/thing"),
+		agentWorktree:                            blankImport("app", "internal/component/thing"),
+		"vendor/other/z.go":                      blankImport("other", "internal/component/thing"),
+		"tmp/scratch/t.go":                       blankImport("scratch", "internal/component/thing"),
+		"internal/node_modules/deep/n.go":        blankImport("deep", "internal/component/thing"),
 	})
 	edges, err := collectEdges(root, fixtureModule)
 	if err != nil {

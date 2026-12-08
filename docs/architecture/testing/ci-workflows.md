@@ -82,21 +82,21 @@ Each build passes its actual tag argument to
 `./le repo codeql packages tags '<tags>'`; no second tag list or authored-root
 list supplies the population. The native selector derives package directories
 from tracked Go files in that complete Go build context. Vendor, the
-`gokrazy/modcache` cache, `testdata`, root tool pins, ruleguard data and the
+`third_party/gokrazy/modcache` cache, `testdata`, root tool pins, ruleguard data and the
 separate-module plugin example are explicit classifications. Unsupported
 tracked forms refuse rather than disappear.
 
 Before returning any package arguments, the selector runs strict
 `go list -deps` for those roots in the same context and checks canonical package
 and source paths. A direct cache root, or an authored dependency or source
-symlink resolving into `gokrazy/modcache`, refuses before the traced build.
+symlink resolving into `third_party/gokrazy/modcache`, refuses before the traced build.
 The workflow checks the selector's exit status and refuses an empty answer;
 there is no `./...` fallback. `paths-ignore` is not extraction evidence.
 
 Before initialization, `./le repo codeql prepare file <manifest> tags ze_setup`
 reserves a new manifest, identifies the tracked
 `test/codeql/authored_sentinel.go` and creates one tiny sentinel in its own
-`gokrazy/modcache/codeql-extraction-*` directory. It calls the same `Guard` with
+`third_party/gokrazy/modcache/codeql-extraction-*` directory. It calls the same `Guard` with
 that exact cache package and saves the actual refusal, source paths, hashes and
 tag context. An occupied manifest refuses before any cache input is created.
 The authored package is independent of the launcher bootstrap; only the normal
@@ -142,7 +142,7 @@ cache entry or copies the full database as a proof artifact.
 
 ### What CodeQL leaves out
 
-`paths-ignore` leaves out `gokrazy/modcache` (downloaded Go modules) and
+`paths-ignore` leaves out `third_party/gokrazy/modcache` (downloaded Go modules) and
 `third_party/unkernel/upstream`, a vendored copy of the Unkernel project
 pinned at one upstream commit (`third_party/unkernel/README.md`). Its
 JavaScript is not Ze's code: a fix for a finding there belongs upstream and

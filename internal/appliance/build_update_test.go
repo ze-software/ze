@@ -14,7 +14,7 @@ import (
 
 func TestNamedBuildEmbedsStoredUpdateIdentity(t *testing.T) {
 	root := writeGokrazyFixture(t)
-	if err := os.MkdirAll(filepath.Join(root, "gokrazy", "modcache"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "third_party", "gokrazy", "modcache"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module github.com/ze-software/ze\n\ngo 1.26\n"), 0o600); err != nil {

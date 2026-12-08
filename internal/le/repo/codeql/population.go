@@ -21,7 +21,7 @@ import (
 	"strings"
 )
 
-const cacheDirectory = "gokrazy/modcache"
+const cacheDirectory = "third_party/gokrazy/modcache"
 
 // Select derives buildable directories from the Git index, never a root list.
 // It MUST finish Guard before returning arguments to a traced build. The caller

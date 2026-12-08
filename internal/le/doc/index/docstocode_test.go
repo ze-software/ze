@@ -325,8 +325,8 @@ func TestTheModuleCacheContributesNoCitation(t *testing.T) {
 	// citation the working tree already makes, under paths no reader can open.
 	// It is gitignored, so no comparison over the committed tree can see this.
 	root := tree(t, map[string]string{
-		"internal/a/a.go":                        "// Design: docs/architecture/x.md -- kept\npackage a\n",
-		"gokrazy/modcache/ze@v1/internal/a/a.go": "// Design: docs/architecture/x.md -- a copy\npackage a\n",
+		"internal/a/a.go": "// Design: docs/architecture/x.md -- kept\npackage a\n",
+		"third_party/gokrazy/modcache/ze@v1/internal/a/a.go": "// Design: docs/architecture/x.md -- a copy\npackage a\n",
 	})
 
 	refs, err := Build(root)

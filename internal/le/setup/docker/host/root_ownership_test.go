@@ -112,10 +112,10 @@ func TestDockerHostNestedGokKeepsSelectedRoot(t *testing.T) {
 	if !strings.Contains(string(output), want) || !strings.Contains(string(output), "module example.invalid/selected") {
 		t.Fatalf("nested preflight output %q lacks selected-root cause %q", output, want)
 	}
-	if _, err := os.Stat(filepath.Join(selected, "gokrazy", "modcache")); err != nil {
+	if _, err := os.Stat(filepath.Join(selected, "third_party", "gokrazy", "modcache")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(decoy, "gokrazy", "modcache")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(decoy, "third_party", "gokrazy", "modcache")); !os.IsNotExist(err) {
 		t.Fatalf("decoy modcache inspection = %v, want absent", err)
 	}
 }

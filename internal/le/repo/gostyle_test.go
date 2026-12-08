@@ -133,6 +133,35 @@ func TestCheckAddedGoStyleReproducesHistoricalViolations(t *testing.T) {
 	}
 }
 
+// VALIDATES: CheckAddedGoStyle skips Go files under third_party/ and vendor/
+// so upstream modules are not refused for Ze formatting or style rules.
+// PREVENTS: commit-gate refusals when vendored or third-party modules land.
+func TestCheckAddedGoStyleSkipsThirdPartyAndVendor(t *testing.T) {
+	t.Parallel()
+
+	badGo := "package ext\n\nimport \"fmt\"\n\nfunc   f(n int) string { return fmt.Sprintf(\"%d\", n) }\n"
+	paths := []string{
+		"third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/mount.go",
+		"third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/status_test.go",
+		"sub/third_party/pkg/a.go",
+		"vendor/example.com/pkg/a.go",
+		"sub/vendor/example.com/pkg/a.go",
+	}
+	change := changecheck.Change{
+		Paths: paths,
+		After: func(rel string) (string, bool, error) {
+			return badGo, true, nil
+		},
+	}
+	got, err := CheckAddedGoStyle(change)
+	if err != nil {
+		t.Fatalf("CheckAddedGoStyle: %v", err)
+	}
+	if got != "" {
+		t.Fatalf("unexpected refusal for third_party/vendor files:\n%s", got)
+	}
+}
+
 // VALIDATES: CheckAddedGoStyle is registered in changecheck so every
 // `./le commit create` runs it.
 func TestCheckAddedGoStyleIsRegistered(t *testing.T) {

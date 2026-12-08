@@ -909,7 +909,7 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 		proc.Env = childEnv(
 			r.childPathEnv(),
 			// Repo root for shell-script tests that must run repo-anchored
-			// tools (e.g. `ze appliance build` resolves gokrazy/modcache from
+			// tools (e.g. `ze appliance build` resolves third_party/gokrazy/modcache from
 			// CWD). Deriving the root from the ze binary's location is wrong
 			// here: the runner builds ze into a temp dir, not <repo>/bin.
 			zeRepoRootEnv(r.baseDir),

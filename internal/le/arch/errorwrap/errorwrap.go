@@ -462,8 +462,8 @@ func literalString(call *ast.CallExpr) (string, bool) {
 }
 
 // judged reports whether a path is shipped Go source this gate reads. Tests,
-// vendored modules, fixtures and dot directories are not: a test's error text
-// reaches no operator, and the other three are not Ze's code.
+// vendored and third-party modules, fixtures and dot directories are not: a
+// test's error text reaches no operator, and the others are not Ze's code.
 func judged(rel string) bool {
 	if !strings.HasSuffix(rel, ".go") {
 		return false
@@ -483,6 +483,9 @@ func judged(rel string) bool {
 // judge.
 func skippedDir(name string) bool {
 	if name == "vendor" {
+		return true
+	}
+	if name == "third_party" {
 		return true
 	}
 	if name == "testdata" {

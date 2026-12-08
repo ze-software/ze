@@ -86,7 +86,7 @@ work against the device that runs the previous image.
 | `docs/architecture/core-design.md`, sections 20 and 21 | The update backends, the device config priority |
 | `docs/architecture/testing/qemu-integration.md` | How a Linux-only change is proven in the QEMU VM |
 | `docs/contributing/patching-the-standard-library.md` | Why gok's Go builds need the patched tree |
-| `ai/rules/platform-linux.md` | QEMU proofs, the runtime kernel, dependency bumps under `gokrazy/modcache/` |
+| `ai/rules/platform-linux.md` | QEMU proofs, the runtime kernel, dependency bumps under `third_party/gokrazy/modcache/` |
 | `ai/patterns/cli-command.md` | Adding an `ze appliance` subcommand through the registry |
 | `ai/digests/aaa-auth.md` | How the credentials an image carries become a login |
 

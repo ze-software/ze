@@ -230,6 +230,12 @@ func isJudgedShippedGo(rel string) bool {
 	if strings.Contains(norm, "/vendor/") {
 		return false
 	}
+	if strings.HasPrefix(norm, "third_party/") {
+		return false
+	}
+	if strings.Contains(norm, "/third_party/") {
+		return false
+	}
 	return true
 }
 

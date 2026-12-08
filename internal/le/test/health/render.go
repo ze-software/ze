@@ -177,7 +177,7 @@ func renderMarkdown(metrics []Metric, history []object) string {
 		"other row, because a number nobody is computing is worse than a bad number.")
 	add("- Counts marked with a floor are ratchets: they may fall, never rise. " +
 		"`./le verify current` enforces them.")
-	add("- Volume figures cover in-repo trees only. `vendor/` and `gokrazy/modcache/` " +
+	add("- Volume figures cover in-repo trees only. `vendor/` and `third_party/gokrazy/modcache/` " +
 		"are third-party module trees; including them inflates the test count roughly sixfold.")
 	add("")
 	return tb.String()

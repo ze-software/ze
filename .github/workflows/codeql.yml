@@ -64,7 +64,7 @@ jobs:
           build-mode: ${{ matrix.build-mode }}
           config: |
             paths-ignore:
-              - gokrazy/modcache
+              - third_party/gokrazy/modcache
               - third_party/unkernel/upstream
 
       # A bare build excludes the feature-gated daemon and appliance surface.

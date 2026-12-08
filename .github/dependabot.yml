@@ -2,7 +2,7 @@
 #
 # NOTE: this file governs update PRs only. GitHub's security-alert *scanning* is
 # always-on and cannot be suppressed here. In particular, alerts on the vendored
-# gokrazy init manifest under gokrazy/modcache/ are handled by bumping the pin per
+# gokrazy init manifest under third_party/gokrazy/modcache/ are handled by bumping the pin per
 # ai/rules/platform-linux.md, NOT by this config.
 #
 # Scoped to the root module (the ze codebase). The gokrazy builddir modules under

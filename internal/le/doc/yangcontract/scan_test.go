@@ -42,7 +42,7 @@ func TestSourceCountsExcludeArtifacts(t *testing.T) {
 	for _, dir := range []string{
 		"tmp/evidence/run/ze/crash",
 		"vendor/dependency",
-		"gokrazy/modcache/module",
+		"third_party/gokrazy/modcache/module",
 		".cache/build",
 		"node_modules/dependency",
 		"internal/probe/testdata",

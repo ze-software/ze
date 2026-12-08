@@ -215,3 +215,21 @@ func TestCheckAddedCatchesPatternsAndIgnoresCommentsAndStrings(t *testing.T) {
 		})
 	}
 }
+
+// TestCheckAddedSkipsThirdParty proves Go files under third_party/ are not
+// judged as Ze-authored shipped code.
+func TestCheckAddedSkipsThirdParty(t *testing.T) {
+	t.Parallel()
+
+	src := "package ext\n\nimport (\n\t\"fmt\"\n\t\"log\"\n)\n\nfunc f(n int) string {\n\tlog.Printf(\"%d\", n)\n\treturn fmt.Sprintf(\"%d\", n)\n}\n"
+	paths := []string{
+		"third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/mount.go",
+		"sub/third_party/mod/a.go",
+	}
+	for _, rel := range paths {
+		hits := CheckAdded(rel, "", src, Options{CheckDesignHeader: true, CheckWarnNames: true})
+		if len(hits) != 0 {
+			t.Errorf("%s: got %+v, want 0 findings", rel, hits)
+		}
+	}
+}

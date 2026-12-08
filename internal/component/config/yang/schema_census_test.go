@@ -149,7 +149,7 @@ func skipCensusDir(root, dir, name string) bool {
 	if strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata" || name == "node_modules" {
 		return true
 	}
-	if dir == filepath.Join(root, "gokrazy", "modcache") {
+	if dir == filepath.Join(root, "third_party", "gokrazy", "modcache") {
 		return true
 	}
 	if filepath.Dir(dir) != root {

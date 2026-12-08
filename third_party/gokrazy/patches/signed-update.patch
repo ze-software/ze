@@ -21,10 +21,10 @@ ze.invalid/updatesig bridge module assembled by internal/appliance/instance.
 Design: docs/architecture/appliance/ota-push.md and
 docs/architecture/appliance/gokrazy-build-pins.md.
 
-diff --git a/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/go.mod b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/go.mod
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/go.mod b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/go.mod
 index 13e622980d..027c0b7d2f 100644
---- a/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/go.mod
-+++ b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/go.mod
+--- a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/go.mod
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/go.mod
 @@ -14,6 +14,7 @@ require (
  	github.com/rtr7/dhcp4 v0.0.0-20220302171438-18c84d089b46
  	github.com/vishvananda/netlink v1.3.1
@@ -33,10 +33,10 @@ index 13e622980d..027c0b7d2f 100644
  )
  
  require (
-diff --git a/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
 index 8300bddb47..9033fb6c20 100644
---- a/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
-+++ b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
+--- a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
 @@ -293,7 +293,7 @@ func initUpdate() error {
  	if strings.Contains(rootdev.PARTUUID(), "-") {
  		gpt = ",gpt"
@@ -96,10 +96,10 @@ index 8300bddb47..9033fb6c20 100644
  
  	return nil
  }
-diff --git a/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
 new file mode 100644
 --- /dev/null
-+++ b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
 @@ -0,0 +1,623 @@
 +package gokrazy
 +
@@ -724,10 +724,10 @@ new file mode 100644
 +	}
 +	return closeErr
 +}
-diff --git a/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update_test.go b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update_test.go
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update_test.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update_test.go
 new file mode 100644
 --- /dev/null
-+++ b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update_test.go
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update_test.go
 @@ -0,0 +1,468 @@
 +package gokrazy
 +

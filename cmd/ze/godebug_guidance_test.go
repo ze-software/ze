@@ -214,7 +214,7 @@ func goroot(t *testing.T) string {
 // The population is what git tracks or would accept, because that is what ze
 // publishes. A walk of
 // the directory tree would read a downloaded module cache instead: 163 files of
-// third-party Go under gokrazy/modcache carry these settings, one of them a live
+// third-party Go under third_party/gokrazy/modcache carry these settings, one of them a live
 // //go:debug directive, and none of them is anything ze tells anybody to do.
 //
 // A file holding a NUL octet in its first 512 is binary and is not read further.

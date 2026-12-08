@@ -186,7 +186,7 @@ func collectInventory(t *tree) (Metric, error) {
 		Str(" fuzz targets, ").Int(int64(benchFuncs)).Str(" benchmarks, ").
 		Int(int64(len(ciFiles))).Str(" .ci scenarios, ").Int(int64(len(etFiles))).
 		Str(" .et editor tests. Counts cover ").Join(testRoots[:], ", ").
-		Str(" only: vendor/ and gokrazy/modcache/ are third-party module trees and are excluded.").
+		Str(" only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.").
 		String()
 
 	return Metric{

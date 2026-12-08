@@ -570,7 +570,7 @@ func TestSelectorMapsTheFunctionalCorpusToItsWalkers(t *testing.T) {
 // unruled seed path in seedPackages, which answers ./... -- the assertion below.
 func TestSelectorMapsGoTreesTheUnitBuildNeverCompiles(t *testing.T) {
 	binary := scopeSelectorAction(t)
-	modcache := "gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/empty/empty.go"
+	modcache := "third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/empty/empty.go"
 	for _, testcase := range []struct {
 		changed string
 		want    []string

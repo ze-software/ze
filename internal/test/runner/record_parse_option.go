@@ -416,7 +416,7 @@ func parseOptionNeedsPath(r *Record, ciFile string, kv map[string]string) error 
 	// Declares a repo-relative path the test cannot run without, where the
 	// path is an OPTIONAL heavyweight artifact rather than something a
 	// checkout carries. The only such artifact today is the appliance module
-	// cache: gokrazy/modcache/.gitignore ignores everything except the
+	// cache: third_party/gokrazy/modcache/.gitignore ignores everything except the
 	// vendored gokrazy init source, so a downloaded module exists only
 	// after `./le setup install`.
 	//

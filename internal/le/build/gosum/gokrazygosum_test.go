@@ -302,7 +302,7 @@ func TestEveryInstanceBuilddirIsJudged(t *testing.T) {
 	for path, want := range map[string]bool{
 		"gokrazy/ze/builddir/example.com/y/go.sum":          true,
 		"gokrazy/docker-host/builddir/example.com/y/go.sum": true,
-		"gokrazy/modcache/example.com/y/go.sum":             false,
+		"third_party/gokrazy/modcache/example.com/y/go.sum": false,
 		"gokrazy/docker-host/go.sum":                        false,
 		"internal/builddir/x/go.sum":                        false,
 	} {

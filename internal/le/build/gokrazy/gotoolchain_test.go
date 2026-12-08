@@ -18,13 +18,13 @@ import (
 // PREVENTS: a cold kernel cache building for 30 minutes before gok finds the
 // old go.
 //
-// Method: a root holding go.mod (go 1.27.0) and gokrazy/modcache, a fixture
+// Method: a root holding go.mod (go 1.27.0) and third_party/gokrazy/modcache, a fixture
 // patched GOROOT whose fake bin/go
 // answers go1.26.3 as the only go on PATH, and a kernel resolver that fails
 // the test if called. The refusal is read from stderr.
 func TestRunRefusesAnOldGoBeforeTheKernel(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "gokrazy", "modcache"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "third_party", "gokrazy", "modcache"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module github.com/ze-software/ze\n\ngo 1.27.0\n"), 0o600); err != nil {

@@ -195,15 +195,15 @@ func TestPreparedModulesResolveIdenticallyToTracked(t *testing.T) {
 	if root == "" {
 		t.Skip("checked-in gokrazy instance not found; not a full checkout")
 	}
-	modcache := filepath.Join(root, "gokrazy", "modcache")
+	modcache := filepath.Join(root, "third_party", "gokrazy", "modcache")
 	// Probe the DOWNLOAD cache, not the modcache directory. Only the vendored
-	// gokrazy init sources under gokrazy/modcache are tracked (60 files); the
+	// gokrazy init sources under third_party/gokrazy/modcache are tracked (60 files); the
 	// download cache that makes `go list` resolve offline is gitignored. A fresh
 	// checkout therefore has the directory but resolves nothing, so every module
 	// lost its baseline and the zero-comparison guard below reddened CI on every
 	// push instead of reporting an absent prerequisite.
 	if _, err := os.Stat(filepath.Join(modcache, "cache", "download")); err != nil {
-		t.Skip("gokrazy/modcache download cache not populated; run ./le setup install")
+		t.Skip("third_party/gokrazy/modcache download cache not populated; run ./le setup install")
 	}
 	srcBuildDir := filepath.Join(root, "gokrazy", Name, buildDirName)
 
@@ -278,7 +278,7 @@ func TestPreparedModulesResolveIdenticallyToTracked(t *testing.T) {
 	}
 
 	if compared == 0 {
-		t.Fatal("no module could be compared, so this test proved nothing; populate gokrazy/modcache with ./le setup install")
+		t.Fatal("no module could be compared, so this test proved nothing; populate third_party/gokrazy/modcache with ./le setup install")
 	}
 	t.Logf("compared resolved module graphs for %d/%d builddir modules", compared, len(mods))
 }
@@ -330,7 +330,7 @@ func baselineModuleDir(t *testing.T, srcDir, updatesigPkg string) string {
 // TestPreparedGokrazyRuntimeBuildsOffline verifies that the patched
 // github.com/gokrazy/gokrazy runtime (including signed_update.go importing
 // ze.invalid/updatesig) compiles offline inside the prepared builddir against
-// the real gokrazy/modcache download cache.
+// the real third_party/gokrazy/modcache download cache.
 //
 // VALIDATES: A-2 -- the prepared ze.invalid/updatesig require + replace bridge
 // compiles github.com/gokrazy/gokrazy end-to-end offline.
@@ -341,9 +341,9 @@ func TestPreparedGokrazyRuntimeBuildsOffline(t *testing.T) {
 	if root == "" {
 		t.Skip("checked-in gokrazy instance not found; not a full checkout")
 	}
-	modcache := filepath.Join(root, "gokrazy", "modcache")
+	modcache := filepath.Join(root, "third_party", "gokrazy", "modcache")
 	if _, err := os.Stat(filepath.Join(modcache, "cache", "download")); err != nil {
-		t.Skip("gokrazy/modcache download cache not populated; run ./le setup install")
+		t.Skip("third_party/gokrazy/modcache download cache not populated; run ./le setup install")
 	}
 
 	prepared, cleanup, err := Prepare(filepath.Join(root, "gokrazy"), testOptions(t))
@@ -473,7 +473,7 @@ func TestNoRtr7KernelReference(t *testing.T) {
 
 	rtr7 := "github.com/rtr7/" + "kernel" // split so this file does not match itself
 	grep := exec.CommandContext(context.Background(), "git", "grep", "-l", "-F", rtr7, "--",
-		".", ":!plan", ":!vendor", ":!gokrazy/modcache")
+		".", ":!plan", ":!vendor", ":!third_party/gokrazy/modcache")
 	grep.Dir = root
 	out, err := grep.Output()
 	var exit *exec.ExitError

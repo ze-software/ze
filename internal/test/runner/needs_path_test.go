@@ -37,18 +37,18 @@ func newNeedsPathFixture(t *testing.T, optionLine string) (*Record, error) {
 // hint) when the declared repo-relative path is absent, and is inert when it is
 // present.
 // PREVENTS: test/install/ze-kernel-overlay.ci failing on every CI run with
-// "shasum: gokrazy/modcache/.../vmlinuz: No such file or directory". The pinned
-// rtr7/kernel module is gitignored (gokrazy/modcache/.gitignore ignores all but
+// "shasum: third_party/gokrazy/modcache/.../vmlinuz: No such file or directory". The pinned
+// rtr7/kernel module is gitignored (third_party/gokrazy/modcache/.gitignore ignores all but
 // the vendored gokrazy init source), so it exists only after
 // `./le setup install`; a fresh checkout has no way to satisfy the test.
 func TestParseCIOptionNeedsPath(t *testing.T) {
 	t.Run("absent-skips-with-reason-and-hint", func(t *testing.T) {
-		rec, err := newNeedsPathFixture(t, "option=needs-path:value=gokrazy/modcache/github.com/rtr7:hint=./le setup install")
+		rec, err := newNeedsPathFixture(t, "option=needs-path:value=third_party/gokrazy/modcache/github.com/rtr7:hint=./le setup install")
 		require.NoError(t, err)
 		require.NotNil(t, rec)
 
 		require.NotEmpty(t, rec.SkipReason, "an absent needs-path must skip, not run")
-		assert.Contains(t, rec.SkipReason, "gokrazy/modcache/github.com/rtr7",
+		assert.Contains(t, rec.SkipReason, "third_party/gokrazy/modcache/github.com/rtr7",
 			"the reason must name the missing path")
 		assert.Contains(t, rec.SkipReason, "./le setup install",
 			"the reason must name the command that materializes it")
@@ -81,7 +81,7 @@ func TestParseCIOptionNeedsPath(t *testing.T) {
 	// VALIDATES: a glob matches a version-pinned artifact, and matches NOTHING
 	// when only a sibling directory exists.
 	// PREVENTS: the fail-open shape the first version shipped -- declaring the
-	// parent dir `gokrazy/modcache/github.com/rtr7` was satisfied by the
+	// parent dir `third_party/gokrazy/modcache/github.com/rtr7` was satisfied by the
 	// unrelated `rtr7/dhcp4@...` entries beside the kernel module, so a checkout
 	// with no kernel passed the gate and died on the missing vmlinuz anyway.
 	t.Run("glob-matches-versioned-artifact", func(t *testing.T) {

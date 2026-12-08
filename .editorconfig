@@ -68,7 +68,7 @@ indent_size = unset
 
 # Third-party code keeps its upstream formatting. Three files under these two
 # trees carry CRLF, and the editor must not rewrite them.
-[{vendor,gokrazy/modcache}/**]
+[{vendor,third_party/gokrazy/modcache}/**]
 charset = unset
 end_of_line = unset
 insert_final_newline = unset

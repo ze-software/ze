@@ -32,7 +32,7 @@ const goDownloadURL = "https://go.dev/dl/"
 // and gok only runs go after it. root is the ze source tree root, where the
 // build runs. It checks the offline module cache, then the go on PATH.
 func checkGokHost(root string) error {
-	modcache := filepath.Join(root, "gokrazy", "modcache")
+	modcache := filepath.Join(root, "third_party", "gokrazy", "modcache")
 	if _, err := os.Stat(modcache); err != nil {
 		return fmt.Errorf("gokrazy module cache not found at %s: the image build resolves every module from it, offline, "+
 			"so it runs only from the ze source tree root (%w)\n"+

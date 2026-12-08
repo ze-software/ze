@@ -68,7 +68,7 @@ func TestGokExitReachesStderr(t *testing.T) {
 // runGokExitChild is the child half: it never returns, because the fake gok
 // simulates an unexpected dependency exit before the CLI can return.
 func runGokExitChild() {
-	if err := os.MkdirAll(filepath.Join("gokrazy", "modcache"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join("third_party", "gokrazy", "modcache"), 0o750); err != nil {
 		os.Exit(3)
 	}
 	crashlog.Init()

@@ -826,7 +826,7 @@ func TestEvidenceNightlyScheduleActionsAndPrivileges(t *testing.T) {
 				t.Errorf("%s job %q runs its Docker lab without %q", name, job.name, required)
 			}
 		}
-		// The docker-host image builds under GOPROXY=off over gokrazy/modcache,
+		// The docker-host image builds under GOPROXY=off over third_party/gokrazy/modcache,
 		// so the cache fill MUST run before the lab, never after it.
 		fill := strings.Index(job.body, "run: ./le setup appliance-modules")
 		labStep := strings.Index(job.body, "./le test qemu docker-lab")

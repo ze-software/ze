@@ -85,7 +85,7 @@ Enrolled and gate-green, but no requirement is proven by BOTH polarities. Some o
 
 **57572 test functions** (ok)
 
-12408 Go test files, 124 fuzz targets, 173 benchmarks, 3616 .ci scenarios, 220 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and gokrazy/modcache/ are third-party module trees and are excluded.
+12408 Go test files, 124 fuzz targets, 173 benchmarks, 3616 .ci scenarios, 220 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.
 
 *Action if this degrades:* This is volume, not health. It is here to state the counting boundary, because a count that silently includes vendored tests inflates by ~6x.
 
@@ -152,5 +152,5 @@ Insufficient data: 2 recorded sample(s), 4 needed before a trend is drawn. With 
 - Every ratio shows its numerator and denominator. A percentage alone hides the case where a score improves because the denominator shrank.
 - `unknown` is not `ok`. A metric whose input is missing sorts above every other row, because a number nobody is computing is worse than a bad number.
 - Counts marked with a floor are ratchets: they may fall, never rise. `./le verify current` enforces them.
-- Volume figures cover in-repo trees only. `vendor/` and `gokrazy/modcache/` are third-party module trees; including them inflates the test count roughly sixfold.
+- Volume figures cover in-repo trees only. `vendor/` and `third_party/gokrazy/modcache/` are third-party module trees; including them inflates the test count roughly sixfold.
 

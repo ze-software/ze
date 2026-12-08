@@ -167,7 +167,7 @@ including files not yet committed. It uses the documentation index's source
 population by asking the index's own `SkipsDir` for every directory, so the two
 walks cannot drift apart. That walk does not enter dot-prefixed directories,
 `vendor`, `tmp`, `testdata` or `node_modules` at any depth, nor the top-level
-`gokrazy/modcache` and `cache` (the build cache, whose stdpatch trees link into
+`third_party/gokrazy/modcache` and `cache` (the build cache, whose stdpatch trees link into
 whichever machine's GOROOT built them). Runtime evidence, module cache copies
 and build cache links therefore contribute neither targets nor read failures,
 while a package merely named `cache` is still counted. The Go

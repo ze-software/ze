@@ -17,7 +17,7 @@
 //	proto            regenerate both protobuf Go files
 //	proto-json-tags  apply explicit proto json_name options to generated Go
 //	web              initialize an isolated config and run the local web server
-//	appliance-modules  download every gokrazy instance's modules into gokrazy/modcache
+//	appliance-modules  download every gokrazy instance's modules into third_party/gokrazy/modcache
 
 // THE BARE COMMAND LISTS THE ACTIONS AND RUNS NOTHING. `setup install` is the
 // install run that the bare name used to start. A developer types an area name
@@ -126,7 +126,7 @@ var actions = leaction.New(area,
 		Does:    doesInstall,
 		Writes:  true,
 		Summary: "download the gokrazy builddir modules",
-		Why:     "download every module each gokrazy/*/builddir needs into gokrazy/modcache, so an image build under GOPROXY=off finds it",
+		Why:     "download every module each gokrazy/*/builddir needs into third_party/gokrazy/modcache, so an image build under GOPROXY=off finds it",
 		Answer:  runApplianceModules,
 	},
 )

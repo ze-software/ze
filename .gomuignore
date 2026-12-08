@@ -14,7 +14,7 @@ zz_generated_*.go
 
 # Vendor and module cache
 vendor/
-gokrazy/modcache/
+third_party/gokrazy/modcache/
 
 # Test infrastructure (mutation testing tests is circular)
 test/

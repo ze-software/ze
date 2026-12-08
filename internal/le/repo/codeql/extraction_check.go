@@ -251,13 +251,13 @@ func validateExtractionManifest(ctx context.Context, root string, proof *extract
 	}
 	cache := filepath.Join(root, filepath.FromSlash(cacheDirectory))
 	if !filepath.IsAbs(proof.CacheFile) {
-		return errors.New("manifest cache sentinel is outside gokrazy/modcache")
+		return errors.New("manifest cache sentinel is outside third_party/gokrazy/modcache")
 	}
 	if proof.CacheFile != filepath.Clean(proof.CacheFile) {
-		return errors.New("manifest cache sentinel is outside gokrazy/modcache")
+		return errors.New("manifest cache sentinel is outside third_party/gokrazy/modcache")
 	}
 	if !insideDirectory(cache, proof.CacheFile) {
-		return errors.New("manifest cache sentinel is outside gokrazy/modcache")
+		return errors.New("manifest cache sentinel is outside third_party/gokrazy/modcache")
 	}
 	if err := requireAuthoredSentinel(ctx, root, proof.AuthoredFile); err != nil {
 		return err
@@ -267,7 +267,7 @@ func validateExtractionManifest(ctx context.Context, root string, proof *extract
 		return fmt.Errorf("resolve manifest cache sentinel: %w", err)
 	}
 	if !insideDirectory(boundary.canonical, canonical) {
-		return errors.New("manifest cache sentinel is outside gokrazy/modcache after resolving symlinks")
+		return errors.New("manifest cache sentinel is outside third_party/gokrazy/modcache after resolving symlinks")
 	}
 	info, err := os.Lstat(proof.CacheFile)
 	if err != nil {

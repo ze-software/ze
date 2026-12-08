@@ -197,8 +197,9 @@ func Check(tree string, changed repochanged.ChangedLines) (CheckReport, error) {
 }
 
 // judged reports whether a changed path is shipped Go source this gate reads.
-// Tests, vendored modules, fixtures and dot directories are not: a test table
-// is not a guard a reader simulates, and the other three are not Ze's code.
+// Tests, vendored and third-party modules, fixtures and dot directories are
+// not: a test table is not a guard a reader simulates, and the others are not
+// Ze's code.
 func judged(path string) bool {
 	if !strings.HasSuffix(path, ".go") {
 		return false
@@ -208,6 +209,9 @@ func judged(path string) bool {
 	}
 	for segment := range strings.SplitSeq(path, "/") {
 		if segment == "vendor" {
+			return false
+		}
+		if segment == "third_party" {
 			return false
 		}
 		if segment == "testdata" {

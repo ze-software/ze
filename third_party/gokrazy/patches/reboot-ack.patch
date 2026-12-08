@@ -21,10 +21,10 @@ exhausted extent with adjacent data.
 Design: docs/architecture/appliance/ota-push.md and
 docs/architecture/appliance/gokrazy-build-pins.md.
 
-diff --git a/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
 index 7701c60973..8300bddb47 100644
---- a/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
-+++ b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
+--- a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
 @@ -66,16 +66,21 @@ func modifyCmdlineFile(f *os.File, offset, length int64, replace func([]byte) []
  	}
  
@@ -107,10 +107,10 @@ index 7701c60973..8300bddb47 100644
  	}
  
 
-diff --git a/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/reboot_ack_test.go b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/reboot_ack_test.go
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/reboot_ack_test.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/reboot_ack_test.go
 new file mode 100644
 --- /dev/null
-+++ b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/reboot_ack_test.go
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/reboot_ack_test.go
 @@ -0,0 +1,99 @@
 +package gokrazy
 +
@@ -212,10 +212,10 @@ new file mode 100644
 +	}
 +}
 
-diff --git a/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/testboot_cmdline_test.go b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/testboot_cmdline_test.go
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/testboot_cmdline_test.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/testboot_cmdline_test.go
 new file mode 100644
 --- /dev/null
-+++ b/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/testboot_cmdline_test.go
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/testboot_cmdline_test.go
 @@ -0,0 +1,87 @@
 +package gokrazy
 +

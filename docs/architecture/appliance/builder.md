@@ -5,13 +5,13 @@ reserved whitespace. The runtime's testboot edit inserts its inactive-root flag
 at that newline. Without it, the update endpoint can accept testboot while the
 next kernel receives no testboot flag and starts the original root again.
 <!-- source: vendor/github.com/gokrazy/tools/internal/packer/write.go -- writeCmdline -->
-<!-- source: gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go -- enableTestboot -->
+<!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go -- enableTestboot -->
 
 The runtime consumes the reserved trailing whitespace when it adds testboot.
 Repeated requests keep one flag. In-place boot-file edits retain the FAT file
 length, pad only the final line, and refuse an edit that exceeds that extent
 before writing. Loader titles and kernel filenames remain unchanged.
-<!-- source: gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go -- testbootCmdline, modifyCmdlineFile -->
+<!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go -- testbootCmdline, modifyCmdlineFile -->
 
 
 `ze appliance` is the build-host tooling for gokrazy-based Ze appliance images.

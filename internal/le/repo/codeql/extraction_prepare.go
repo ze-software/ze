@@ -175,7 +175,7 @@ func requireAuthoredSentinel(ctx context.Context, root, file string) error {
 }
 
 func extractionSourceHash(file string) (digest string, err error) {
-	source, err := os.Open(file) //nolint:gosec // callers validate file as the tracked authored sentinel or an owned regular file inside gokrazy/modcache.
+	source, err := os.Open(file) //nolint:gosec // callers validate file as the tracked authored sentinel or an owned regular file inside third_party/gokrazy/modcache.
 	if err != nil {
 		return "", fmt.Errorf("open CodeQL sentinel: %w", err)
 	}

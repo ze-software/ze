@@ -219,7 +219,7 @@ build_le() {
 # The build inputs of the le personality, as git paths: the module's own Go and
 # every file go:embed bakes in, the vendored dependencies, the three files that
 # decide how any of it compiles, and the shell reader of the feature manifest.
-# gokrazy/modcache holds 57,000 more .go files that no package imports, so it is
+# third_party/gokrazy/modcache holds 57,000 more .go files that no package imports, so it is
 # not an input.
 le_inputs='internal cmd pkg api vendor go.mod go.sum feature-gates.txt feature-tags'
 

@@ -54,7 +54,7 @@ version. Disk usage is what noticed. Timestamps under `cache/download/*/@v/`
 reconstruct which build fetched what, to the minute. A
 `github.com/ze-software/ze@...` directory, or an off-pin copy of a pinned
 module, means some path is preparing an instance without the builddir. Tracked
-files live inside `gokrazy/modcache`, so deleting it is never the answer.
+files live inside `third_party/gokrazy/modcache`, so deleting it is never the answer.
 
 **A green test can encode the defect.** The old test asserted that the builddir
 was absent from the derived directory, and carried a comment explaining why that
@@ -104,13 +104,13 @@ counts needed their own map. 64 pages would otherwise report as 65536.
 
 ## Why a module cache is checked in
 
-The pinned runtime source carries two reviewed patches under `gokrazy/patches/`:
+The pinned runtime source carries two reviewed patches under `third_party/gokrazy/patches/`:
 
-- `gokrazy/patches/reboot-ack.patch`: its synchronous reboot handler
+- `third_party/gokrazy/patches/reboot-ack.patch`: its synchronous reboot handler
   acknowledges the request before stopping services that can remove management
   connectivity, and still completes shutdown before the power operation. The
   canonical diff includes HTTP and retained-extent tests.
-- `gokrazy/patches/signed-update.patch`: advertises `ze-signed` on
+- `third_party/gokrazy/patches/signed-update.patch`: advertises `ze-signed` on
   `/update/features`, adds `PUT /update/ze-statement` to verify OpenSSH SSHSIG
   image statements against `/etc/ze/image-signing.pub` and the monotonic floor
   at `/perm/ze/image-statement.json`, hashes `/update/root` while streaming,
@@ -125,11 +125,11 @@ The patch guard checks both instance pins, verifies each patch's review stamp
 and target scope, reverses `signed-update.patch` then `reboot-ack.patch`, and
 compares the complete maintained runtime source and assets with upstream. It
 excludes only the upstream top-level `docs/` and `website/` directories, which
-`gokrazy/modcache/.gitignore` intentionally leaves out of the tracked runtime.
+`third_party/gokrazy/modcache/.gitignore` intentionally leaves out of the tracked runtime.
 Embedded assets and nested directories named `docs` remain checked. A pin change
 requires a patch review against the new source.
-<!-- source: gokrazy/patches/reboot-ack.patch -- pinned runtime reboot and testboot change -->
-<!-- source: gokrazy/patches/signed-update.patch -- device-side signed OTA verification and /divert refusal -->
+<!-- source: third_party/gokrazy/patches/reboot-ack.patch -- pinned runtime reboot and testboot change -->
+<!-- source: third_party/gokrazy/patches/signed-update.patch -- device-side signed OTA verification and /divert refusal -->
 <!-- source: internal/le/vendorpatch/gokrazy_runtime_patch_test.go -- TestGokrazyRuntimeRebootPatchApplied, TestSignedUpdatePatchApplies, TestPinnedGokrazyRuntimeMatchesUpstream -->
 
 Go subprocesses use `GODEBUG=goindex=0` while building from this tracked module
@@ -142,13 +142,13 @@ in place.
 `gok` (`./le build gokrazy`, wrapping `github.com/gokrazy/tools`) compiles every
 appliance package in module mode and fetches with `go get`. It has no vendor
 support: a `vendor/` tree in a builddir is ignored. The system and kernel
-modules resolve through `gokrazy/modcache/`, with `GOMODCACHE` set by
+modules resolve through `third_party/gokrazy/modcache/`, with `GOMODCACHE` set by
 `buildgokrazy.Run` (`internal/le/build/gokrazy/gokrazy.go`). Ze's prepared build module binds its dependencies to the
 canonical root vendor tree as described below.
 
 Both gok entry points, `ze appliance build` and `./le build gokrazy`, set the
 go environment through one function, `appliance.SetGokGoEnv`: `GOMODCACHE` is
-`gokrazy/modcache/`, `GOFLAGS` gains `-modcacherw`, `GOPROXY` is `off` unless
+`third_party/gokrazy/modcache/`, `GOFLAGS` gains `-modcacherw`, `GOPROXY` is `off` unless
 set explicitly, and `GOTOOLCHAIN` is `local`. The image builds with the go on
 PATH. le pins `GOTOOLCHAIN` to go.mod's version for its linter, and a host go
 of another version would then fetch the pinned toolchain from a module cache
@@ -159,11 +159,11 @@ cannot switch up, so `ze appliance build` and `./le build gokrazy` refuse it
 before anything long starts (the runtime kernel resolves first, and a cold
 cache builds for about 30 minutes), naming both versions and where to install
 a newer go. `ze appliance build` also refuses, at the same point, a run from
-outside the ze source tree root, where `gokrazy/modcache` is absent.
+outside the ze source tree root, where `third_party/gokrazy/modcache` is absent.
 
 The registered `./le build gokrazy` boundary discovers the checkout once and
 passes it to `buildgokrazy.Run(root, args)`. Library callers supply their selected
-source root: its `go.mod`, default `gokrazy/modcache/` and runtime-kernel inputs
+source root: its `go.mod`, default `third_party/gokrazy/modcache/` and runtime-kernel inputs
 stay together even when the invocation directory belongs to another checkout.
 An explicit relative `GOMODCACHE` still belongs to the invocation directory and
 is made absolute before gok runs. Image preparation resolves `--parent_dir`
@@ -172,7 +172,7 @@ arguments through to gok, which interprets their parent directory itself.
 <!-- source: internal/appliance/gokpreflight.go -- checkGokHost, CheckGoToolchain -->
 
 With the proxy off, every module an image needs must already be downloaded
-into `gokrazy/modcache/`, and git holds only module source there, never the
+into `third_party/gokrazy/modcache/`, and git holds only module source there, never the
 `cache/download` entries a build reads first. `./le setup appliance-modules`
 runs `go mod download all` in every module of every `gokrazy/<instance>/builddir`
 (the appliance's `gokrazy/ze` and the docker host's `gokrazy/docker-host`),
@@ -183,18 +183,18 @@ its own; without it the docker-host build fails with "module lookup disabled by
 GOPROXY=off".
 <!-- source: internal/le/setup/install.go -- downloadApplianceDeps, downloadInstanceDeps, FillApplianceModules -->
 
-`gokrazy/modcache/.gitignore` ignores everything except the gokrazy init source
+`third_party/gokrazy/modcache/.gitignore` ignores everything except the gokrazy init source
 (`github.com/gokrazy/gokrazy@*/**`). That committed source carries upstream's
 own `go.mod`, and GitHub's dependency graph scans every `go.mod` in the
 repository as a manifest. When upstream's `go.mod` names a version with a later
 advisory, the alert fires on that file even though the image never builds the
 vulnerable version: the builddir modules pin the fix and minimal version
 selection takes the maximum. A Dependabot alert on a `go.mod` under
-`gokrazy/modcache/` is therefore almost always a stale vendored upstream
+`third_party/gokrazy/modcache/` is therefore almost always a stale vendored upstream
 manifest rather than the real dependency graph.
 
 <!-- source: internal/appliance/cmd_build.go -- SetGokGoEnv: GOMODCACHE, -modcacherw, GOPROXY=off, GOTOOLCHAIN=local -->
-<!-- source: gokrazy/modcache/.gitignore -- the init-source whitelist -->
+<!-- source: third_party/gokrazy/modcache/.gitignore -- the init-source whitelist -->
 
 ### Binding the appliance to vendored product sources
 
@@ -296,7 +296,7 @@ cannot be suppressed there, which is why the alert still arrives.
 
 ## Module cache hygiene
 
-`gokrazy/modcache/` is a real Go module cache and Go never garbage-collects it.
+`third_party/gokrazy/modcache/` is a real Go module cache and Go never garbage-collects it.
 Two kinds of growth are expected, and one is a defect.
 
 Expected: superseded versions after a pin bump, which the bump runbook removes,
@@ -330,11 +330,11 @@ bridge manifests omit upstream-only test dependencies from Ze's graph.
 
 Go's default cache permissions leave directories `r-x`, which makes git unable
 to delete or overwrite modcache files on a later checkout or rebase. Anything
-that downloads into `gokrazy/modcache/` carries `-modcacherw`
+that downloads into `third_party/gokrazy/modcache/` carries `-modcacherw`
 (`GOFLAGS=-modcacherw`). `ze appliance build` and `./le build gokrazy` both
 set it through `SetGokGoEnv` (`internal/appliance/cmd_build.go`). Keep the flag when running `go mod download` by hand. A
 cache written before the flag existed needs a one-time
-`chmod -R u+w gokrazy/modcache`.
+`chmod -R u+w third_party/gokrazy/modcache`.
 
 <!-- source: internal/appliance/cmd_build.go -- ensureModcacheRW -->
 
@@ -443,7 +443,7 @@ not with the disk formats on `on-device-installer.md`, because they are the
 lookup `rootdev.PartitionCmdline` writes for and the numbers
 `rootdev.Partition` appends. The runtime is
 the pinned `github.com/gokrazy/gokrazy`, which is checked in under
-`gokrazy/modcache/`, and its `rootdev` and `gpt` packages come from
+`third_party/gokrazy/modcache/`, and its `rootdev` and `gpt` packages come from
 `github.com/gokrazy/internal` at the version that runtime's own `go.mod`
 names (`v0.0.0-20260625065634-6994f9152c44`, which the root `go.mod` names
 too). Which version each builddir resolves was not read: no `go.mod` under
@@ -462,7 +462,7 @@ serial console document gives the `console=` option is a contract, summarized
 in `standards/linux/short/linux-serial-console.md` with its text in `standards/rfc/full/`, and not a
 row here.
 The packer is
-`github.com/gokrazy/tools`, which is not checked in under `gokrazy/modcache/`
+`github.com/gokrazy/tools`, which is not checked in under `third_party/gokrazy/modcache/`
 either. Its row names the copy under `vendor/`, which is tracked and holds the
 version the root `go.mod` pins.
 
@@ -474,30 +474,30 @@ version the root `go.mod` pins.
 | `rootdev.Partition` forms a partition's path by appending its number to the root device's path, and the numbers are constants: 1 for boot, 2 and 3 for the two roots, 4 for the persistent partition. | https://github.com/gokrazy/internal 6994f9152c44 rootdev/rootdev.go Partition | verified: the function and the constants read in the module cache copy of the pinned version | 2026-11-28 |
 | `rootdev.ActiveRootPartition` panics unless the root partition is 2 or 3. | https://github.com/gokrazy/internal 6994f9152c44 rootdev/rootdev.go ActiveRootPartition | verified: the function read in the module cache copy of the pinned version | 2026-11-28 |
 | `rootdev.PartitionCmdline` names a partition relative to the boot partition, as `PARTUUID=<boot id>/PARTNROFF=<number minus one>`. | https://github.com/gokrazy/internal 6994f9152c44 rootdev/rootdev.go PartitionCmdline | verified: the function read in the module cache copy of the pinned version | 2026-11-28 |
-| The pinned runtime's update handler writes what it receives on `/update/mbr` to `rootdev.BlockDevice()`, and what it receives on `/update/root` to `rootdev.Partition` of the inactive root slot. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go initUpdate | verified: the function read | 2026-11-28 |
-| The pinned runtime mounts the persistent partition from `rootdev.Partition(rootdev.Perm)`. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/mount.go mountfs | verified: the function read | 2026-11-28 |
-| The pinned runtime's `mountfs` mounts the persistent partition on `/perm` as `ext4`, then `vfat`, then `bcachefs`, each with flags 0 and an empty option string, and a mount that fails is logged and the next type is tried. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/mount.go mountfs | verified: the loop over the three types and its `syscall.Mount` call read | 2026-11-28 |
-| The pinned runtime's kexec reboot mounts the boot partition from `rootdev.Partition(rootdev.Boot)` and loads the kernel and its command line from the files `vmlinuz` and `cmdline.txt` of that partition. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/reboot_amd64.go kexecReboot | verified: the function read | 2026-11-28 |
-| The pinned runtime's `switchToInactiveRoot` mounts the inactive root slot from `rootdev.Partition(rootdev.InactiveRootPartition())`. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/gokrazy.go switchToInactiveRoot | verified: the function read from its start to that mount call | 2026-11-28 |
-| The pinned runtime's `readLastInstalledEepromVersion` opens the boot partition from `rootdev.Partition(rootdev.Boot)`. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/eeprom.go readLastInstalledEepromVersion | verified: the function read from its start to the FAT reader it builds on that file | 2026-11-28 |
-| Six Go files of the pinned runtime's root package call `rootdev`: `eeprom.go`, `gokrazy.go`, `mount.go`, `reboot_amd64.go`, `status.go` and `update.go`. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d | verified: a search for `rootdev.` over the Go files of the module's root directory, test files left out, finds calls in these six files and in no other | 2026-11-28 |
-| The pinned runtime's `/update/bootonly` handler writes the boot filesystem it receives to `rootdev.Partition(rootdev.Boot)`, then replaces the `root=` argument of `/cmdline.txt` and of `/loader/entries/gokrazy.conf` on that partition, in place, with `root=` and what `rootdev.PartitionCmdline` answers for the active root; it refuses a replacement longer than the file and pads a shorter one with spaces. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go initUpdate, gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go switchRootPartition, gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go modifyCmdline, gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go modifyCmdlineFile | verified: the handler inside `initUpdate` and the three functions read | 2026-11-28 |
-| The pinned runtime's status page derives the persistent partition's unique ID from the ID `rootdev.PARTUUID` answers, the boot partition's: when that ID holds a hyphen, it replaces a final `01` with `04`. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/status.go initStatus, https://github.com/gokrazy/internal 6994f9152c44 rootdev/rootdev.go PARTUUID | verified: the handler of `/` inside `initStatus` read, and `PARTUUID` read in the module cache copy of the pinned version | 2026-11-28 |
-| The pinned runtime's `mount.go` has a `findGPTPartUUID` of its own, which serves `deviceForSource`, the lookup of an extra mount whose source is written `PARTUUID=<id>`, and which compares every ID `gpt.PartitionUUIDs` answers for each disk. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/mount.go findGPTPartUUID, gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/mount.go deviceForSource | verified: both functions and `mountDevice`, the caller of the second, read | 2026-11-28 |
+| The pinned runtime's update handler writes what it receives on `/update/mbr` to `rootdev.BlockDevice()`, and what it receives on `/update/root` to `rootdev.Partition` of the inactive root slot. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go initUpdate | verified: the function read | 2026-11-28 |
+| The pinned runtime mounts the persistent partition from `rootdev.Partition(rootdev.Perm)`. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/mount.go mountfs | verified: the function read | 2026-11-28 |
+| The pinned runtime's `mountfs` mounts the persistent partition on `/perm` as `ext4`, then `vfat`, then `bcachefs`, each with flags 0 and an empty option string, and a mount that fails is logged and the next type is tried. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/mount.go mountfs | verified: the loop over the three types and its `syscall.Mount` call read | 2026-11-28 |
+| The pinned runtime's kexec reboot mounts the boot partition from `rootdev.Partition(rootdev.Boot)` and loads the kernel and its command line from the files `vmlinuz` and `cmdline.txt` of that partition. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/reboot_amd64.go kexecReboot | verified: the function read | 2026-11-28 |
+| The pinned runtime's `switchToInactiveRoot` mounts the inactive root slot from `rootdev.Partition(rootdev.InactiveRootPartition())`. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/gokrazy.go switchToInactiveRoot | verified: the function read from its start to that mount call | 2026-11-28 |
+| The pinned runtime's `readLastInstalledEepromVersion` opens the boot partition from `rootdev.Partition(rootdev.Boot)`. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/eeprom.go readLastInstalledEepromVersion | verified: the function read from its start to the FAT reader it builds on that file | 2026-11-28 |
+| Six Go files of the pinned runtime's root package call `rootdev`: `eeprom.go`, `gokrazy.go`, `mount.go`, `reboot_amd64.go`, `status.go` and `update.go`. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d | verified: a search for `rootdev.` over the Go files of the module's root directory, test files left out, finds calls in these six files and in no other | 2026-11-28 |
+| The pinned runtime's `/update/bootonly` handler writes the boot filesystem it receives to `rootdev.Partition(rootdev.Boot)`, then replaces the `root=` argument of `/cmdline.txt` and of `/loader/entries/gokrazy.conf` on that partition, in place, with `root=` and what `rootdev.PartitionCmdline` answers for the active root; it refuses a replacement longer than the file and pads a shorter one with spaces. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go initUpdate, third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go switchRootPartition, third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go modifyCmdline, third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go modifyCmdlineFile | verified: the handler inside `initUpdate` and the three functions read | 2026-11-28 |
+| The pinned runtime's status page derives the persistent partition's unique ID from the ID `rootdev.PARTUUID` answers, the boot partition's: when that ID holds a hyphen, it replaces a final `01` with `04`. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/status.go initStatus, https://github.com/gokrazy/internal 6994f9152c44 rootdev/rootdev.go PARTUUID | verified: the handler of `/` inside `initStatus` read, and `PARTUUID` read in the module cache copy of the pinned version | 2026-11-28 |
+| The pinned runtime's `mount.go` has a `findGPTPartUUID` of its own, which serves `deviceForSource`, the lookup of an extra mount whose source is written `PARTUUID=<id>`, and which compares every ID `gpt.PartitionUUIDs` answers for each disk. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/mount.go findGPTPartUUID, third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/mount.go deviceForSource | verified: both functions and `mountDevice`, the caller of the second, read | 2026-11-28 |
 | The Linux kernel resolves `root=PARTUUID=<id>/PARTNROFF=<n>` by finding the partition whose unique ID matches, whatever its number, and adding n to that partition's number on the same disk. | https://github.com/torvalds/linux v7.3 block/early-lookup.c devt_from_partuuid | verified: the function read at that tag, the version `internal/appliance/kernel.version` names, and no patch under `gokrazy/kernel/patches/` names that file | 2026-11-28 |
 | The Linux kernel gives a GPT partition the number of its entry's position in the entry array, counting unused entries: entry index i is partition i plus 1. That number ends the partition's device name, is what its `partition` file in sysfs prints, and is what `BLKPG_RESIZE_PARTITION` finds the partition by. | https://github.com/torvalds/linux v7.3 block/partitions/efi.c efi_partition, https://github.com/torvalds/linux v7.3 block/partitions/core.c add_partition, https://github.com/torvalds/linux v7.3 block/ioctl.c blkpg_do_ioctl | verified: the three files fetched at that tag, the version `internal/appliance/kernel.version` names, and read through extracts of the fetched text that quote the lines, not the whole files. `efi_partition` passes index plus 1 to `put_partition` and skips an invalid entry without renumbering the ones after it. In `core.c`, `blk_add_partitions` hands each slot number to `add_partition`, which names the device with it and stores the partition under it; `part_partition_show` prints it; `bdev_resize_partition` loads the partition by it. `blkpg_do_ioctl` hands the caller's `pno` to `bdev_resize_partition`. No patch under `gokrazy/kernel/patches/` names any of the three files | 2026-11-28 |
 | When no disk's first GPT entry carries the boot ID of a `root=PARTUUID=<id>/PARTNROFF=<n>` command line, `rootdev`'s `findGPTPartUUID` answers the error `PARTUUID=<id> not found`, the ID in lower case, and `findDev` panics with that error, so `BlockDevice`, `ActiveRootPartition` and `Partition` panic. | https://github.com/gokrazy/internal 6994f9152c44 rootdev/rootdev.go findGPTPartUUID, https://github.com/gokrazy/internal 6994f9152c44 rootdev/rootdev.go findDev | verified: both functions, and the three callers of `findDev`, read in the module cache copy of the pinned version | 2026-11-28 |
 | The upstream tests of `rootdev` set the kernel command line through the package's `cmdlineFile` variable alone (`setCmdline` writes a temporary file and points the variable at it), and none reaches the walk of `/sys/block`: the tests of `BlockDevice`, `ActiveRootPartition`, `InactiveRootPartition` and `Partition` give `root=/dev/...` and `ubd0=/dev/...` lines, their `PARTUUID` cases commented out, and the one `PARTUUID` case, of `PartitionCmdline`, goes through `findRaw`, which reads the command line only. | https://github.com/gokrazy/internal 6994f9152c44 rootdev/rootdev_test.go, https://github.com/gokrazy/internal 6994f9152c44 rootdev/rootdev.go PartitionCmdline | verified: the test file read whole and `PartitionCmdline` read, in the module cache copy of the pinned version | 2026-11-28 |
 | The upstream test of gokrazy's GPT reader, `TestPartitionUUIDs`, reads the IDs from a disk snapshot checked in beside it, `testdata/snapshot.gpt.bin`. | https://github.com/gokrazy/internal 6994f9152c44 gpt/gpt_test.go TestPartitionUUIDs | verified: the test read and the `testdata` folder listed, in the module cache copy of the pinned version | 2026-11-28 |
-| In the pinned runtime's `update.go`, `switchRootPartition` has two callers: `nonConcurrentSwitchHandler`, which `initUpdate` registers for `/update/switch` with the inactive root slot, and the `/update/bootonly` handler, which passes `rootdev.ActiveRootPartition()`. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go nonConcurrentSwitchHandler, gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go initUpdate | verified: a search of the file for `switchRootPartition(` finds the definition and those two calls, and the registrations of `/update/switch` and `/update/bootonly` in `initUpdate` read | 2026-11-28 |
-| gokrazy's own FAT package, `github.com/gokrazy/internal/fat`, is what the pinned runtime's `modifyCmdline` reads the boot filesystem with and what the packer's `writeMBR` reads the image's boot filesystem with: each calls `fat.NewReader`. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go modifyCmdline, vendor/github.com/gokrazy/tools/internal/packer/write.go writeMBR | verified: the import of the package in each file, and the `fat.NewReader` call inside each function, found by search; neither function was read past that call | 2026-11-28 |
-| The module cache under `gokrazy/modcache` holds four versions of `github.com/gokrazy/internal`, `v0.0.0-20200407075822-660ad467b7c9`, `v0.0.0-20240629150625-a0f1dee26ef5`, `v0.0.0-20251208203110-3c1aa9087c82` and `v0.0.0-20260625065634-6994f9152c44`, none of them checked in, and the directories of the last two are read-only. The pinned runtime module's `go.mod` requires the last, and every `go.sum` under `gokrazy/ze` and `gokrazy/docker-host` that names the module names that version alone. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/go.mod, gokrazy/ze, gokrazy/docker-host | verified: on 2026-11-28 the four directories listed with their modes in this checkout's module cache, where `git ls-files` holds no file of them; the `require` line of the runtime's `go.mod` read; and a search of the `go.sum` files under the two instance directories found 22 lines naming the module, in 11 files, all of that version. A `go.sum` line records a checksum, not the version a module graph resolves | 2026-11-28 |
+| In the pinned runtime's `update.go`, `switchRootPartition` has two callers: `nonConcurrentSwitchHandler`, which `initUpdate` registers for `/update/switch` with the inactive root slot, and the `/update/bootonly` handler, which passes `rootdev.ActiveRootPartition()`. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go nonConcurrentSwitchHandler, third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go initUpdate | verified: a search of the file for `switchRootPartition(` finds the definition and those two calls, and the registrations of `/update/switch` and `/update/bootonly` in `initUpdate` read | 2026-11-28 |
+| gokrazy's own FAT package, `github.com/gokrazy/internal/fat`, is what the pinned runtime's `modifyCmdline` reads the boot filesystem with and what the packer's `writeMBR` reads the image's boot filesystem with: each calls `fat.NewReader`. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go modifyCmdline, vendor/github.com/gokrazy/tools/internal/packer/write.go writeMBR | verified: the import of the package in each file, and the `fat.NewReader` call inside each function, found by search; neither function was read past that call | 2026-11-28 |
+| The module cache under `third_party/gokrazy/modcache` holds four versions of `github.com/gokrazy/internal`, `v0.0.0-20200407075822-660ad467b7c9`, `v0.0.0-20240629150625-a0f1dee26ef5`, `v0.0.0-20251208203110-3c1aa9087c82` and `v0.0.0-20260625065634-6994f9152c44`, none of them checked in, and the directories of the last two are read-only. The pinned runtime module's `go.mod` requires the last, and every `go.sum` under `gokrazy/ze` and `gokrazy/docker-host` that names the module names that version alone. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/go.mod, gokrazy/ze, gokrazy/docker-host | verified: on 2026-11-28 the four directories listed with their modes in this checkout's module cache, where `git ls-files` holds no file of them; the `require` line of the runtime's `go.mod` read; and a search of the `go.sum` files under the two instance directories found 22 lines naming the module, in 11 files, all of that version. A `go.sum` line records a checksum, not the version a module graph resolves | 2026-11-28 |
 | Neither of Ze's gokrazy instances declares an extra mount: no file under `gokrazy/ze`, `gokrazy/docker-host` or `internal/appliance` names the instance config's `MountDevices` field, in any letter case. | gokrazy/ze, gokrazy/docker-host, internal/appliance, vendor/github.com/gokrazy/internal/config/config.go | verified: a search for `mountdevices` ignoring case found nothing in the three trees on 2026-11-28; the same search finds the field in the vendored `config.go` and in the packer's `packerbuild.go`, the positive control | 2026-11-28 |
 | Ze's own code cannot import a package of `github.com/gokrazy/internal`, and the pinned runtime can. The go command makes code in or below a directory named `internal` importable only by code that shares the import path above it, here `github.com/gokrazy/`. The root `go.mod` requires that module as indirect only, at `v0.0.0-20260625065634-6994f9152c44`, and its packages `deviceconfig` and `mbr` are vendored because the vendored packer imports them; no Go file of the root module outside `vendor/` and `gokrazy/` imports any package of it. The vendored and the module cache copies of `deviceconfig/config.go`, `mbr/mbr.go` and `mbr/bootloader.img` at that version are byte for byte the same. | go.mod, vendor/modules.txt, vendor/github.com/gokrazy/tools/internal/packer/packer.go, vendor/github.com/gokrazy/internal/deviceconfig/config.go DefaultBootPartitionStartLBA, vendor/github.com/gokrazy/internal/mbr/mbr.go Configure | verified: on 2026-11-29, the `require` line of `go.mod` and the module's block of `vendor/modules.txt` read; a search for `"github.com/gokrazy/internal` over the Go files outside `vendor/` and `gokrazy/` found none, and the same search finds the imports of `deviceconfig` and `mbr` in four files of the vendored packer, the positive control; the three pairs of files compared with `cmp`; the rule read in `go help importpath` "Internal packages" (go1.27.4) | 2026-11-29 |
 | The packer's `writeCmdline` writes the image's `/cmdline.txt` as `console=tty1`, then `console=<SerialConsole>` from the instance config, then the kernel package's `cmdline.txt`, then the config's `KernelExtraArgs`; it writes no serial `console=` argument when the value is `disabled` or `off`, writes the value `UART0` as `console=serial0,115200`, and an empty value reads as `serial0,115200`. | vendor/github.com/gokrazy/tools/internal/packer/write.go writeCmdline, vendor/github.com/gokrazy/internal/config/config.go SerialConsoleOrDefault | verified: both functions read in the vendored copies, and the `UART0` case read again on 2026-11-29 in the vendored `writeCmdline`, where a comment calls it backwards compatibility of the versions the root `go.mod` pins, `github.com/gokrazy/tools` at `v0.0.0-20261026191944-942a8faaca93` for `writeCmdline` and `github.com/gokrazy/internal` at `v0.0.0-20260625065634-6994f9152c44` for `SerialConsoleOrDefault`; the module cache copy of that `gokrazy/tools` version differs in `writeCmdline` by one line, the newline the vendored copy appends after the padding | 2026-11-29 |
-| The pinned runtime's `runWithCtty` opens the serial shell's standard input, output and error on the last device listed in `/sys/class/tty/console/active`. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/gokrazy.go runWithCtty | verified: the function read, and `tryStartShell`, which calls it | 2026-11-28 |
+| The pinned runtime's `runWithCtty` opens the serial shell's standard input, output and error on the last device listed in `/sys/class/tty/console/active`. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/gokrazy.go runWithCtty | verified: the function read, and `tryStartShell`, which calls it | 2026-11-28 |
 | For `console=` arguments that name devices of different types, Linux connects `/dev/console` to the last one, and the last entry of `/sys/class/tty/console/active` is the device connected to `/dev/console`. | https://github.com/torvalds/linux v7.3 Documentation/admin-guide/serial-console.rst, https://github.com/torvalds/linux v7.3 Documentation/ABI/testing/sysfs-tty | verified: both documents fetched at that tag, the version `internal/appliance/kernel.version` names, and read through an extract of the fetched text, not the whole files; the kernel code that fills the file was not read | 2026-11-28 |
-| The pinned runtime's `testbootCmdline` appends `gokrazy.try_boot_inactive=1` to the command line unless an argument already equals it, and leaves every other argument as it finds it. | gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go testbootCmdline | verified: the function read | 2026-11-28 |
+| The pinned runtime's `testbootCmdline` appends `gokrazy.try_boot_inactive=1` to the command line unless an argument already equals it, and leaves every other argument as it finds it. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go testbootCmdline | verified: the function read | 2026-11-28 |
 | The kernel's `console_setup` splits a `console=` value at its first comma into the device name and the options, and reads the console's index from the first digit of the device name. | https://github.com/torvalds/linux v7.3 kernel/printk/printk.c console_setup | verified: the function read in the file fetched at that tag; no patch under `gokrazy/kernel/patches/` names the file | 2026-11-29 |
 | The kernel's `uart_parse_options` reads a serial console's options as a decimal speed, then one character of parity, one character of bits and one character of flow control, each only while the string goes on, and reads nothing after them; `uart_set_options` sets 7 data bits for `7` and 8 for any other value, odd parity for `o` or `O`, even parity for `e` or `E` and no parity for any other character, and RTS/CTS flow control for `r` only. | https://github.com/torvalds/linux v7.3 drivers/tty/serial/serial_core.c uart_parse_options, https://github.com/torvalds/linux v7.3 drivers/tty/serial/serial_core.c uart_set_options | verified: both functions read whole in the file fetched at that tag; no patch under `gokrazy/kernel/patches/` names the file | 2026-11-29 |
 | The 8250 driver's `serial8250_console_setup` starts from 9600 baud, no parity, 8 bits and no flow control, and replaces them with what `uart_parse_options` reads when the console has options. | https://github.com/torvalds/linux v7.3 drivers/tty/serial/8250/8250_port.c serial8250_console_setup | verified: the function read whole in the file fetched at that tag; no patch under `gokrazy/kernel/patches/` names the file | 2026-11-29 |

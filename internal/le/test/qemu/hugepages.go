@@ -637,7 +637,7 @@ func findImage(dir string) (string, error) {
 
 // The markers in a build's output that name an unpopulated module cache.
 //
-// `ze appliance build` uses the repository-local gokrazy/modcache and sets
+// `ze appliance build` uses the repository-local third_party/gokrazy/modcache and sets
 // GOPROXY=off (internal/appliance/cmd_build.go, SetGokGoEnv). If the download
 // has never run, the cache lacks a module the build needs, and gok reports it
 // as an incomplete package. "toolchain not available" is not a marker: the
@@ -652,7 +652,7 @@ var modcacheMarkers = []string{"incomplete packages", "GOPROXY=off"}
 func buildHint(out string) string {
 	for _, marker := range modcacheMarkers {
 		if strings.Contains(out, marker) {
-			return " (gokrazy/modcache looks unpopulated -- run `./le setup install` once, then retry)"
+			return " (third_party/gokrazy/modcache looks unpopulated -- run `./le setup install` once, then retry)"
 		}
 	}
 	return ""

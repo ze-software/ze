@@ -235,7 +235,7 @@ The profile turns `CONFIG_KALLSYMS_ALL` off and keeps `CONFIG_KALLSYMS`. The
 kernel's symbol table then holds function names and no data symbols, so the
 backtrace in a captured oops or panic still names its functions.
 <!-- source: gokrazy/kernel/runtime.config -- CONFIG_KALLSYMS_ALL -->
-<!-- source: gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/modules.go -- loadModules -->
+<!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/modules.go -- loadModules -->
 
 **Built in by decision.** Three facilities stay built in although no Ze
 feature configures them, and the configuration base stays `defconfig`:
@@ -691,8 +691,8 @@ loader attempts to insert `pwm-fan.ko`.
 <!-- source: gokrazy/kernel/runtime.config -- CONFIG_HWMON, CONFIG_PWM, CONFIG_SENSORS_PWM_FAN -->
 <!-- source: gokrazy/kernel/runtime.require -- CONFIG_HWMON, CONFIG_PWM, CONFIG_SENSORS_PWM_FAN -->
 <!-- source: internal/appliance/kernelreq.go -- runtimeKernelRequirements -->
-<!-- source: gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/gokrazy.go -- Boot -->
-<!-- source: gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/modules.go -- loadModules, loadModule -->
+<!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/gokrazy.go -- Boot -->
+<!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/modules.go -- loadModules, loadModule -->
 
 The native proof checks the emitted config and refuses preloaded modules
 before VPN traffic. Source checks alone cannot prove that Kconfig kept the
@@ -861,7 +861,7 @@ module it names in code, and nothing else, so a device whose driver the kernel
 builds as a module has no driver until something loads it. Ze loads the modules
 the devices present at boot need, at `ze start`, before anything lists the
 NICs.
-<!-- source: gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/modules.go -- loadModules, loadModule -->
+<!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/modules.go -- loadModules, loadModule -->
 <!-- source: internal/plugins/coldplug/coldplug.go -- coldplug -->
 
 **When it runs.** `ze start` runs every step registered in `cmd/ze/startprep`

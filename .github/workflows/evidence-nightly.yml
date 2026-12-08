@@ -222,7 +222,7 @@ jobs:
           path: ~/.cache/ze
           key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'gokrazy/kernel/**', 'tools/kernel-builder/**') }}
       - name: Fill the gokrazy module cache
-        # The docker-host image builds with GOPROXY=off over gokrazy/modcache,
+        # The docker-host image builds with GOPROXY=off over third_party/gokrazy/modcache,
         # and git holds only module source there: this downloads what every
         # gokrazy/*/builddir needs, as `./le setup install` does on a workstation.
         run: ./le setup appliance-modules
@@ -310,7 +310,7 @@ jobs:
           path: ~/.cache/ze
           key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'gokrazy/kernel/**', 'tools/kernel-builder/**') }}
       - name: Fill the gokrazy module cache
-        # The docker-host image builds with GOPROXY=off over gokrazy/modcache,
+        # The docker-host image builds with GOPROXY=off over third_party/gokrazy/modcache,
         # and git holds only module source there: this downloads what every
         # gokrazy/*/builddir needs, as `./le setup install` does on a workstation.
         run: ./le setup appliance-modules
@@ -401,7 +401,7 @@ jobs:
           path: ~/.cache/ze
           key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'gokrazy/kernel/**', 'tools/kernel-builder/**') }}
       - name: Fill the gokrazy module cache
-        # The docker-host image builds with GOPROXY=off over gokrazy/modcache,
+        # The docker-host image builds with GOPROXY=off over third_party/gokrazy/modcache,
         # and git holds only module source there: this downloads what every
         # gokrazy/*/builddir needs, as `./le setup install` does on a workstation.
         run: ./le setup appliance-modules
@@ -492,7 +492,7 @@ jobs:
           path: ~/.cache/ze
           key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'gokrazy/kernel/**', 'tools/kernel-builder/**') }}
       - name: Fill the gokrazy module cache
-        # The docker-host image builds with GOPROXY=off over gokrazy/modcache,
+        # The docker-host image builds with GOPROXY=off over third_party/gokrazy/modcache,
         # and git holds only module source there: this downloads what every
         # gokrazy/*/builddir needs, as `./le setup install` does on a workstation.
         run: ./le setup appliance-modules
@@ -575,7 +575,7 @@ jobs:
           path: ~/.cache/ze
           key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'gokrazy/kernel/**', 'tools/kernel-builder/**') }}
       - name: Fill the gokrazy module cache
-        # The docker-host image builds with GOPROXY=off over gokrazy/modcache,
+        # The docker-host image builds with GOPROXY=off over third_party/gokrazy/modcache,
         # and git holds only module source there: this downloads what every
         # gokrazy/*/builddir needs, as `./le setup install` does on a workstation.
         run: ./le setup appliance-modules

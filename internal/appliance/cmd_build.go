@@ -348,7 +348,7 @@ func gokSizeArg(n int64) string {
 
 // ensureModcacheRW appends -modcacherw to GOFLAGS (preserving existing
 // flags) so go subprocesses that download into the checked-in
-// gokrazy/modcache leave it user-writable. Go's default read-only cache
+// third_party/gokrazy/modcache leave it user-writable. Go's default read-only cache
 // permissions break later git checkouts/rebases that must delete or
 // overwrite modcache files (git cannot unlink inside r-x directories).
 func ensureModcacheRW() error {
@@ -370,7 +370,7 @@ func ensureModcacheRW() error {
 // afterwards (dockerhost.runGokWith). Both gok entry points use it:
 // runGokInProcess here and buildgokrazy.Run (internal/le/build/gokrazy).
 //
-//   - GOMODCACHE is the checked-in gokrazy/modcache at modcache.
+//   - GOMODCACHE is the checked-in third_party/gokrazy/modcache at modcache.
 //   - GOFLAGS gains -modcacherw (ensureModcacheRW).
 //   - GODEBUG disables the immutable-module index: the tracked runtime source
 //     in this module cache changes when a reviewed patch changes.
@@ -460,7 +460,7 @@ func requirePatchedTree() error {
 // than shelling out to a separate gok binary. gok still spawns its own
 // `go build`/`go list` subprocesses for the target packages. runGokBuild sets
 // their target architecture and CGO-free environment before this function.
-// The subprocesses resolve modules from the repo-local gokrazy/modcache, so
+// The subprocesses resolve modules from the repo-local third_party/gokrazy/modcache, so
 // GOMODCACHE is pointed there. Must run from the ze source tree root.
 func runGokInProcess(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), buildTimeout)
@@ -470,7 +470,7 @@ func runGokInProcess(args []string) error {
 	if err != nil {
 		return fmt.Errorf("getwd: %w", err)
 	}
-	modcache := filepath.Join(wd, "gokrazy", "modcache")
+	modcache := filepath.Join(wd, "third_party", "gokrazy", "modcache")
 	if _, statErr := os.Stat(modcache); statErr != nil {
 		return fmt.Errorf("gokrazy module cache not found at %s; run from the ze source tree root: %w", modcache, statErr)
 	}
@@ -490,7 +490,7 @@ func runGokBuild(cfg *applianceConfig, imgPath string, update *gokUpdate) buildO
 	fmt.Fprintf(os.Stderr, "building gokrazy image...\n")
 	retry := kernelbuilder.HostDriver + " appliance --dir " + shellArg(filepath.Dir(filepath.Dir(imgPath))) + " build " + shellArg(filepath.Base(filepath.Dir(imgPath)))
 
-	// gok resolves modules from the repo-local gokrazy/modcache, so relative
+	// gok resolves modules from the repo-local third_party/gokrazy/modcache, so relative
 	// paths would resolve against the wrong root. Pass absolute paths.
 	parentDir, cleanup, err := resolveBuildParentDir(cfg)
 	defer cleanup()

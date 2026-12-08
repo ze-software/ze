@@ -77,7 +77,7 @@ func checkDockerHostBuildSteps(t *testing.T, workflow, job, body string, labAt i
 // VALIDATES: `./le setup appliance-modules` and `./le setup docker host build
 // arch amd64` both run as the runner user before `sudo -E ... gokrazy-l2tp-ppp`.
 // PREVENTS: `gokrazy-l2tp-ppp` failing under GOPROXY=off against an empty
-// module cache and leaving root-owned files in `gokrazy/modcache`.
+// module cache and leaving root-owned files in `third_party/gokrazy/modcache`.
 func TestQEMURuntimeKernelLabsFillsModcacheBeforeL2TPProof(t *testing.T) {
 	const name = "qemu-nightly.yml"
 	var body string

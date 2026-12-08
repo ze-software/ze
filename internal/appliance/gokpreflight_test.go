@@ -26,7 +26,7 @@ func writeFakeGo(t *testing.T, answer string) {
 func writeGoMod(t *testing.T, goVersion string) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "gokrazy", "modcache"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "third_party", "gokrazy", "modcache"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	mod := "module github.com/ze-software/ze\n\ngo " + goVersion + "\n"
@@ -90,9 +90,9 @@ func TestCheckGokHostNamesAMissingModcache(t *testing.T) {
 	root := t.TempDir()
 	err := checkGokHost(root)
 	if err == nil {
-		t.Fatal("a root with no gokrazy/modcache passed")
+		t.Fatal("a root with no third_party/gokrazy/modcache passed")
 	}
-	for _, want := range []string{filepath.Join(root, "gokrazy", "modcache"), "root of the ze checkout"} {
+	for _, want := range []string{filepath.Join(root, "third_party", "gokrazy", "modcache"), "root of the ze checkout"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal does not name %q:\n%v", want, err)
 		}

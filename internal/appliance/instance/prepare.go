@@ -127,7 +127,7 @@ func deriveConfigJSON(src []byte, extraArgs []string) ([]byte, error) {
 // (vendor/github.com/gokrazy/tools/packer/gotool.go getPkg/getIncomplete),
 // discarding the pins in gokrazy/ze/builddir/*/go.mod. That is not theoretical:
 // derived builds on 2026-07-18 and 2026-07-20 pulled the then-pinned kernel module at
-// two versions NEWER than the pinned one into gokrazy/modcache, and re-fetched
+// two versions NEWER than the pinned one into third_party/gokrazy/modcache, and re-fetched
 // ze itself from the proxy at a fresh pseudo-version each build.
 func Prepare(srcParent string, opts Options) (string, func(), error) {
 	if err := checkInstanceName(opts.Instance); err != nil {

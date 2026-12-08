@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	gokrazyRuntimeRebootPatch       = "gokrazy/patches/reboot-ack.patch"
-	gokrazyRuntimeSignedUpdatePatch = "gokrazy/patches/signed-update.patch"
+	gokrazyRuntimeRebootPatch       = "third_party/gokrazy/patches/reboot-ack.patch"
+	gokrazyRuntimeSignedUpdatePatch = "third_party/gokrazy/patches/signed-update.patch"
 	gokrazyRuntimeModule            = "github.com/gokrazy/gokrazy"
 )
 
@@ -73,15 +73,15 @@ func TestRuntimeSourceComparisonChecksTheWholeFileSet(t *testing.T) {
 }
 
 func TestGokrazyRuntimeRebootPatchApplied(t *testing.T) {
-	assertVendorPatchApplied(t, gokrazyRuntimeRebootPatch, "reapply gokrazy/patches/reboot-ack.patch to the pinned tracked runtime")
+	assertVendorPatchApplied(t, gokrazyRuntimeRebootPatch, "reapply third_party/gokrazy/patches/reboot-ack.patch to the pinned tracked runtime")
 }
 
-// VALIDATES: gokrazy/patches/signed-update.patch is applied to the pinned
+// VALIDATES: third_party/gokrazy/patches/signed-update.patch is applied to the pinned
 // tracked gokrazy runtime source.
 // PREVENTS: building appliance images without device-side signature
 // verification and /divert refusal.
 func TestSignedUpdatePatchApplies(t *testing.T) {
-	assertVendorPatchApplied(t, gokrazyRuntimeSignedUpdatePatch, "reapply gokrazy/patches/signed-update.patch to the pinned tracked runtime")
+	assertVendorPatchApplied(t, gokrazyRuntimeSignedUpdatePatch, "reapply third_party/gokrazy/patches/signed-update.patch to the pinned tracked runtime")
 }
 
 // TestPinnedGokrazyRuntimeMatchesUpstream extends the existing normalization
@@ -141,7 +141,7 @@ func TestPinnedGokrazyRuntimeMatchesUpstream(t *testing.T) {
 			t.Fatalf("%s has no runtime module requirement", path)
 		}
 	}
-	relative := "gokrazy/modcache/" + gokrazyRuntimeModule + "@" + version
+	relative := "third_party/gokrazy/modcache/" + gokrazyRuntimeModule + "@" + version
 	for _, patchPath := range runtimePatches {
 		body, err := os.ReadFile(filepath.Join(root, patchPath))
 		if err != nil {
@@ -221,7 +221,7 @@ func runtimeRegularFiles(root string) (map[string][]byte, error) {
 		}
 		if entry.IsDir() {
 			// These exact top-level non-source trees are intentionally omitted
-			// by gokrazy/modcache/.gitignore; nested assets stay in the proof.
+			// by third_party/gokrazy/modcache/.gitignore; nested assets stay in the proof.
 			if path == filepath.Join(root, "docs") {
 				return filepath.SkipDir
 			}

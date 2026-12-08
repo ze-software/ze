@@ -135,7 +135,7 @@ func TestExtractionProofRefusesManifestCacheDirectoryAlias(t *testing.T) {
 	calls := filepath.Join(t.TempDir(), "codeql-started")
 	environment = append(environment, "CODEQL_PROOF_CALLS="+calls)
 	output, code := extractionEntry(t, root, []string{"check", "file", manifest, "database", t.TempDir(), "executable", tool}, environment...)
-	if code == 0 || !strings.Contains(output, "manifest cache sentinel is outside gokrazy/modcache after resolving symlinks") {
+	if code == 0 || !strings.Contains(output, "manifest cache sentinel is outside third_party/gokrazy/modcache after resolving symlinks") {
 		t.Fatalf("foreign cache alias was accepted or lost its cause: exit %d\n%s", code, output)
 	}
 	if _, err := os.Stat(calls); !errors.Is(err, os.ErrNotExist) {

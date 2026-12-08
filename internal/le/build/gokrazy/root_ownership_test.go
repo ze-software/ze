@@ -132,14 +132,14 @@ func TestRunSourcePreflightKeepsSelectedRoot(t *testing.T) {
 			if !strings.Contains(string(output), want) {
 				t.Fatalf("preflight output %q lacks %q", output, want)
 			}
-			cache := filepath.Join(selected, "gokrazy", "modcache")
+			cache := filepath.Join(selected, "third_party", "gokrazy", "modcache")
 			if got := os.Getenv("GOMODCACHE"); got != cache {
 				t.Errorf("GOMODCACHE = %q, want %q", got, cache)
 			}
 			if _, err := os.Stat(cache); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := os.Stat(filepath.Join(decoy, "gokrazy", "modcache")); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(decoy, "third_party", "gokrazy", "modcache")); !os.IsNotExist(err) {
 				t.Fatalf("decoy modcache inspection = %v, want absent", err)
 			}
 		})

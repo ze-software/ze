@@ -15,15 +15,15 @@ import (
 // no central list, while each real Go context selects only its buildable dirs.
 func TestSelectUsesTrackedFilesAndActualContexts(t *testing.T) {
 	root := fixtureRepository(t, map[string]string{
-		"newroot/new.go":                  "package newroot\n",
-		"gokrazy/authored/main.go":        "package authored\n",
-		"gokrazy/modcache/cache/cache.go": "not Go source\n",
-		"distro/distro.go":                "//go:build ze_distro\n\npackage distro\n",
-		"appliance/appliance.go":          "//go:build ze_appliance\n\npackage appliance\n",
-		"setup/setup.go":                  "//go:build ze_setup\n\npackage setup\n",
-		"darwin/platform_darwin.go":       "package darwin\n",
-		"arm/platform_arm64.go":           "package arm\n",
-		"cgo/cgo.go":                      "package cgo\nimport \"C\"\n",
+		"newroot/new.go":                              "package newroot\n",
+		"gokrazy/authored/main.go":                    "package authored\n",
+		"third_party/gokrazy/modcache/cache/cache.go": "not Go source\n",
+		"distro/distro.go":                            "//go:build ze_distro\n\npackage distro\n",
+		"appliance/appliance.go":                      "//go:build ze_appliance\n\npackage appliance\n",
+		"setup/setup.go":                              "//go:build ze_setup\n\npackage setup\n",
+		"darwin/platform_darwin.go":                   "package darwin\n",
+		"arm/platform_arm64.go":                       "package arm\n",
+		"cgo/cgo.go":                                  "package cgo\nimport \"C\"\n",
 	})
 	fixtureWrite(t, root, "untracked/untracked.go", "package untracked\n")
 	for _, test := range []struct {
@@ -62,25 +62,25 @@ func TestGuardRefusesCanonicalCache(t *testing.T) {
 	for _, kind := range []string{"explicit", "directory", "dependency", "source"} {
 		t.Run(kind, func(t *testing.T) {
 			root := fixtureRepository(t, map[string]string{
-				"gokrazy/modcache/dependency/dep.go": "package dependency\n",
+				"third_party/gokrazy/modcache/dependency/dep.go": "package dependency\n",
 			})
 			packages := []string{"./authored"}
 			switch kind {
 			case "explicit":
-				packages = []string{"./gokrazy/modcache/dependency"}
+				packages = []string{"./third_party/gokrazy/modcache/dependency"}
 			case "directory":
-				if err := os.Symlink("gokrazy/modcache/dependency", filepath.Join(root, "bridge")); err != nil {
+				if err := os.Symlink("third_party/gokrazy/modcache/dependency", filepath.Join(root, "bridge")); err != nil {
 					t.Fatal(err)
 				}
 				packages = []string{"./bridge"}
 			case "dependency":
 				fixtureWrite(t, root, "authored/import.go", "package authored\nimport _ \"example.test/codeql/bridge\"\n")
-				if err := os.Symlink("gokrazy/modcache/dependency", filepath.Join(root, "bridge")); err != nil {
+				if err := os.Symlink("third_party/gokrazy/modcache/dependency", filepath.Join(root, "bridge")); err != nil {
 					t.Fatal(err)
 				}
 			case "source":
-				fixtureWrite(t, root, "gokrazy/modcache/source.go", "package authored\n")
-				if err := os.Symlink("../gokrazy/modcache/source.go", filepath.Join(root, "authored", "linked.go")); err != nil {
+				fixtureWrite(t, root, "third_party/gokrazy/modcache/source.go", "package authored\n")
+				if err := os.Symlink("../third_party/gokrazy/modcache/source.go", filepath.Join(root, "authored", "linked.go")); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -95,7 +95,7 @@ func TestGuardRefusesCanonicalCache(t *testing.T) {
 			if err == nil {
 				t.Fatal("cache request was admitted")
 			}
-			if !strings.Contains(err.Error(), "gokrazy/modcache") {
+			if !strings.Contains(err.Error(), "third_party/gokrazy/modcache") {
 				t.Fatalf("wrong refusal: %v", err)
 			}
 		})

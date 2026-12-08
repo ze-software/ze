@@ -41,7 +41,7 @@ func TestGokPackingFailureReturnsAndCleansIdentity(t *testing.T) {
 func runGokPackingFailureChild(t *testing.T) {
 	t.Helper()
 	root := writeGokrazyFixture(t)
-	for _, dir := range []string{filepath.Join(root, "gokrazy", "modcache")} {
+	for _, dir := range []string{filepath.Join(root, "third_party", "gokrazy", "modcache")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}

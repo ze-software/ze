@@ -225,7 +225,7 @@ func Run(root string, args []string) int {
 	}
 	modcache := os.Getenv("GOMODCACHE")
 	if modcache == "" {
-		modcache = filepath.Join(root, "gokrazy", "modcache")
+		modcache = filepath.Join(root, "third_party", "gokrazy", "modcache")
 	}
 	modcache, err = filepath.Abs(modcache)
 	if err != nil {

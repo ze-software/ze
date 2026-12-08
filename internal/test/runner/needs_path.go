@@ -20,7 +20,7 @@ var (
 // accepting a glob so a version-pinned artifact can be named precisely.
 //
 // Precision matters here because the gate fails OPEN when it is coarse: naming
-// an organization's directory under gokrazy/modcache was once satisfied by an
+// an organization's directory under third_party/gokrazy/modcache was once satisfied by an
 // unrelated module of the same organization that lived beside the one the test
 // read, so a checkout without that module passed the gate and died on the same
 // missing file the gate exists to prevent (ai/rules/evidence.md). A glob lets

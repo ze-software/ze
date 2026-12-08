@@ -50,7 +50,7 @@ graceful-restart path. A successful push reports reboot
 acceptance, not a healthy restarted device. Verify management access, the running
 version and the retained configuration after restart. The QEMU OTA proof checks
 fresh authenticated status and SSH before it reports the updated runtime.
-<!-- source: gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go -- powerHandlerWithShutdown -->
+<!-- source: third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go -- powerHandlerWithShutdown -->
 <!-- source: cmd/ze/hub/drain.go -- runStopDrain, stopDrainDeadline -->
 <!-- source: internal/appliance/cmd_push.go -- doPushUpdater -->
 <!-- source: internal/le/test/qemu/install_ota.go -- executeApplianceOTA, await -->

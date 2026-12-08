@@ -132,7 +132,7 @@ func TestBuildUsesGokBuildFn(t *testing.T) {
 	}
 
 	// runGokBuild passes absolute paths because gok resolves modules from
-	// gokrazy/modcache; relative paths would resolve incorrectly.
+	// third_party/gokrazy/modcache; relative paths would resolve incorrectly.
 	wantImg, _ := filepath.Abs(imgPath)
 	if len(gotArgs) != 9 {
 		t.Fatalf("got %d args, want 9: %v", len(gotArgs), gotArgs)

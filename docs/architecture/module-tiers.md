@@ -129,7 +129,7 @@ package, so both checks import it and neither keeps a copy.
 The `docker-exec-route` check refuses an `exec.Command` or `exec.CommandContext`
 whose program is the docker binary, outside `internal/le/interoplab`, in any
 Go file the tier walk reads, tests included. The walk skips `vendor`, `tmp`,
-`testdata` and the other names in `skipWalk`, `gokrazy/modcache`, and the
+`testdata` and the other names in `skipWalk`, `third_party/gokrazy/modcache`, and the
 top-level build cache `cache/` (`buildCacheDir`, `internal/le/arch/tier/tier.go`),
 whose patched GOROOT holds standard library generators that exec docker. The
 program is caught as a string literal

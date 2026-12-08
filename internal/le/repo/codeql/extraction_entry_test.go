@@ -32,7 +32,7 @@ func TestExtractionPreparationGuardsExactCacheSentinel(t *testing.T) {
 	}
 	tripwire := filepath.Join(t.TempDir(), "cache-loader-started")
 	tools := t.TempDir()
-	shim := "#!/bin/sh\nfor argument do\n case \"$argument\" in *gokrazy/modcache/*) : > \"$CODEQL_CACHE_TRIPWIRE\"; exit 91;; esac\ndone\nexec \"$CODEQL_REAL_GO\" \"$@\"\n"
+	shim := "#!/bin/sh\nfor argument do\n case \"$argument\" in *third_party/gokrazy/modcache/*) : > \"$CODEQL_CACHE_TRIPWIRE\"; exit 91;; esac\ndone\nexec \"$CODEQL_REAL_GO\" \"$@\"\n"
 	writeExtractionExecutable(t, filepath.Join(tools, "go"), shim)
 	output, code := extractionEntry(t, root, []string{"prepare", "file", manifest, "tags", "ze_setup"},
 		"PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"), "CODEQL_REAL_GO="+realGo, "CODEQL_CACHE_TRIPWIRE="+tripwire)
@@ -54,7 +54,7 @@ func TestExtractionPreparationGuardsExactCacheSentinel(t *testing.T) {
 		t.Fatalf("manifest does not identify its exact authored source/context: %s", data)
 	}
 	cache, err := filepath.Rel(root, proof["cache-file"])
-	if err != nil || !strings.HasPrefix(filepath.ToSlash(cache), "gokrazy/modcache/") {
+	if err != nil || !strings.HasPrefix(filepath.ToSlash(cache), "third_party/gokrazy/modcache/") {
 		t.Fatalf("manifest's cache sentinel escaped its cache population: %s (%v)", data, err)
 	}
 	for _, field := range []string{"authored", "cache"} {
@@ -66,7 +66,7 @@ func TestExtractionPreparationGuardsExactCacheSentinel(t *testing.T) {
 			t.Fatalf("%s sentinel is not bound to the bytes prepared: %s", field, data)
 		}
 	}
-	if !strings.Contains(proof["cache-refusal"], "CodeQL refuses gokrazy/modcache path") {
+	if !strings.Contains(proof["cache-refusal"], "CodeQL refuses third_party/gokrazy/modcache path") {
 		t.Fatalf("manifest claims no actual explicit-cache refusal: %s", data)
 	}
 }
@@ -127,7 +127,7 @@ func TestExtractionProofChecksEveryDatabaseRow(t *testing.T) {
 			case "cache":
 				rows = append(rows, cache)
 			case "older-cache":
-				const olderRelative = "gokrazy/modcache/older-extraction/sentinel.go"
+				const olderRelative = "third_party/gokrazy/modcache/older-extraction/sentinel.go"
 				fixtureWrite(t, root, olderRelative, "package oldercache\nfunc OlderCacheSentinel() int { return 23 }\n")
 				rows = [][]string{{olderRelative, filepath.Join(root, filepath.FromSlash(olderRelative))}, authored}
 			case "alias":
@@ -200,7 +200,7 @@ func TestExtractionProofRejectsForeignManifestPaths(t *testing.T) {
 	for _, test := range []struct{ field, refusal string }{
 		{"source-root", "manifest belongs to another checkout"},
 		{"authored-file", "manifest does not name the tracked authored sentinel"},
-		{"cache-file", "manifest cache sentinel is outside gokrazy/modcache"},
+		{"cache-file", "manifest cache sentinel is outside third_party/gokrazy/modcache"},
 	} {
 		t.Run(test.field, func(t *testing.T) {
 			root, manifest, proof := extractionProofFixture(t)
@@ -243,14 +243,14 @@ func TestExtractionProofNamesCodeQLFailure(t *testing.T) {
 func extractionProofFixture(t *testing.T) (string, string, map[string]string) {
 	t.Helper()
 	root := fixtureRepository(t, map[string]string{
-		extractionAuthoredFixture:                         "package codeqlsentinel\nfunc AuthoredSentinel() int { return 17 }\n",
-		"gokrazy/modcache/extraction-fixture/sentinel.go": "package cachefixture\nfunc CacheSentinel() int { return 17 }\n",
+		extractionAuthoredFixture:                                     "package codeqlsentinel\nfunc AuthoredSentinel() int { return 17 }\n",
+		"third_party/gokrazy/modcache/extraction-fixture/sentinel.go": "package cachefixture\nfunc CacheSentinel() int { return 17 }\n",
 	})
 	proof := map[string]string{
 		"source-root": root, "tags": "ze_setup",
 		"authored-file": filepath.Join(root, extractionAuthoredFixture),
-		"cache-file":    filepath.Join(root, "gokrazy", "modcache", "extraction-fixture", "sentinel.go"),
-		"cache-refusal": "CodeQL refuses gokrazy/modcache path",
+		"cache-file":    filepath.Join(root, "third_party", "gokrazy", "modcache", "extraction-fixture", "sentinel.go"),
+		"cache-refusal": "CodeQL refuses third_party/gokrazy/modcache path",
 	}
 	for _, field := range []string{"authored", "cache"} {
 		body, err := os.ReadFile(proof[field+"-file"])

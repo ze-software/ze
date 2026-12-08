@@ -445,7 +445,7 @@ var retiredSelectorLiterals = [...]retiredSelectorException{
 		why:   "the Linux kernel interface-state change the test drives through netlink, not a selector value",
 	},
 	{
-		file:  "gokrazy/patches/signed-update.patch",
+		file:  "third_party/gokrazy/patches/signed-update.patch",
 		old:   selectorValTC,
 		lines: []string{"for _, tc := range []struct {"},
 		why:   "a Go table-test loop variable in the patched gokrazy updater code, not a selector value",

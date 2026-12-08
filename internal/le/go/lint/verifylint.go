@@ -895,7 +895,13 @@ func (r *Runner) population() (map[string]bool, error) {
 	tracked := make(map[string]bool, len(paths))
 	for _, raw := range paths {
 		path := filepath.ToSlash(string(raw))
-		if path == "" || strings.HasPrefix(path, "vendor/") || strings.HasPrefix(path, "gokrazy/modcache/") {
+		if path == "" {
+			continue
+		}
+		if strings.HasPrefix(path, "vendor/") {
+			continue
+		}
+		if strings.HasPrefix(path, "third_party/gokrazy/modcache/") {
 			continue
 		}
 		// A testdata directory is invisible to the Go tool by convention, so

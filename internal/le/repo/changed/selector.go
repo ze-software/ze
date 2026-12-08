@@ -115,7 +115,7 @@ const (
 	// gokrazyModuleCache is a tracked third-party module cache with its own
 	// go.mod. No package here compiles it, and every tree-walking check names it
 	// in a skip list.
-	gokrazyModuleCache = "gokrazy/modcache"
+	gokrazyModuleCache = "third_party/gokrazy/modcache"
 
 	// rfcCorpusPrefix holds the RFC files that suite reads at run time:
 	// short/*.md, extraction/*.json, audit/*.json, discrimination/*.json and
@@ -290,7 +290,7 @@ func (s Scope) resolveSelector(args []string) (ScopeReport, int) {
 		// Every path either seeds a package, seeds nothing by a rule that says
 		// so, or widens the run. An empty seed list therefore means the change
 		// set held nothing a Go package compiles or reads -- an empty set, or a
-		// set of paths under examples/plugin/go and gokrazy/modcache, the two
+		// set of paths under examples/plugin/go and third_party/gokrazy/modcache, the two
 		// trees this module neither compiles nor walks. That is the one state in
 		// which selecting no package is the honest answer, and it is still said
 		// out loud (ai/rules/evidence.md -- a zero value must never be a
@@ -642,7 +642,7 @@ func dependencyMoved(changed string) error {
 //     string. A non-Go kind seeds the tooling packages nonGoPathRules names.
 //   - no directory, classified: the path is in a tree this module neither
 //     compiles nor walks, so it seeds nothing (examples/plugin/go and
-//     gokrazy/modcache, each a separate module).
+//     third_party/gokrazy/modcache, each a separate module).
 //   - not classified: no rule names the kind, and the caller answers with
 //     unclassifiedDirs and names the path on stderr.
 func packageDirsFor(changed string) ([]string, bool) {

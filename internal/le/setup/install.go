@@ -307,7 +307,7 @@ func (s *Setup) applyVendorPatches(report *Report, vendorRoot string) bool {
 	return true
 }
 
-// downloadApplianceDeps fills gokrazy/modcache with the module downloads every
+// downloadApplianceDeps fills third_party/gokrazy/modcache with the module downloads every
 // gokrazy instance's builddir requires. An image build runs with GOPROXY=off
 // over that cache (SetGokGoEnv), and git holds only the module source there,
 // so an instance whose modules were never downloaded fails its build with
@@ -321,7 +321,7 @@ func (s *Setup) downloadApplianceDeps(report *Report) bool {
 		report.Note("  FAIL discover gokrazy instances: " + err.Error())
 		return false
 	}
-	cache := filepath.Join(s.Root, "gokrazy", "modcache")
+	cache := filepath.Join(s.Root, "third_party", "gokrazy", "modcache")
 	environment := applianceDownloadEnvironment(cache)
 	for _, builddir := range builddirs {
 		if !s.downloadInstanceDeps(report, builddir, environment) {

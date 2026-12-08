@@ -90,7 +90,7 @@ const (
 	knownFailures    = "plan/known-failures"
 )
 
-// testRoots are the in-repo test trees. vendor/ and gokrazy/modcache/ are
+// testRoots are the in-repo test trees. vendor/ and third_party/gokrazy/modcache/ are
 // third-party module trees and are excluded.
 var testRoots = [...]string{"internal", "cmd", "pkg", "test"}
 

@@ -799,7 +799,7 @@ complete and linted nothing`, and records the cause in the pass's `error`
 field, so a stopped pass never reads as one more red with findings.
 
 The driver then asserts coverage. Every tracked Go file must be loaded by some
-pass. The exceptions are `vendor/`, `gokrazy/modcache/`, and the `//go:build
+pass. The exceptions are `vendor/`, `third_party/gokrazy/modcache/`, and the `//go:build
 ignore` files that belong to no build. `./le go lint run` executes the
 native plan and returns its flavor rows as structured output; `./le go lint run`
 retains the established target interface.
