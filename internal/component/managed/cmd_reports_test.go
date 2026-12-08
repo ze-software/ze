@@ -414,9 +414,9 @@ func TestShowFleetReportsRefusalsAndCompletion(t *testing.T) {
 		line string
 		want []string
 	}{
-		{fleetDeviceInventoryPath + " | display software-", []string{"software-version"}},
-		{fleetDeviceHealthPath + " | display check", []string{"checked-at"}},
-		{fleetHealthPath + " | display unrep", []string{"unreported"}},
+		{fleetDeviceInventoryPath + " | select software-", []string{"software-version"}},
+		{fleetDeviceHealthPath + " | select check", []string{"checked-at"}},
+		{fleetHealthPath + " | select unrep", []string{"unreported"}},
 		{fleetDeviceInventoryPath + " | lim", []string{"limit"}},
 		{fleetDeviceInventoryPath + " | limit ", []string{"name"}},
 		{fleetDeviceHealthPath + " | lim", []string{"limit"}},

@@ -1612,20 +1612,22 @@ field list, the bounds and the four refusals are in
 
 A plugin declares a CLI pipe alias in the `Pipes` list of the same
 `Registration`. An alias is the word an operator types after the pipe character,
-and it stands for an operator chain. The BGP RPKI plugin declares `summary` on
-`show bgp rpki`, so `show bgp rpki | summary` answers the counters without the
-cache server rows.
+and it stands for an operator chain. For standard catalog operators such as
+`summary`, declare a pipe operation override (`Argument: "none"`) instead of an
+alias. The BGP RPKI plugin declares a `summary` override on `show bgp rpki`, so
+`show bgp rpki | summary` returns the seven counters directly and skips
+`cache-servers` serialization.
 
 ```go
 Pipes: []sdk.PipeDecl{{
 	Command:     "my-plugin status",
 	Name:        "totals",
 	Description: "The counters, without the per-session rows",
-	Expansion:   "display sessions-total sessions-established",
+	Expansion:   "select sessions-total sessions-established",
 }},
 ```
 <!-- source: pkg/plugin/sdk/sdk_types.go -- PipeDecl, Registration -->
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- overviewCommand, summaryAliasExpansion -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, overviewCommand, summaryCommand -->
 
 The pipe layer selects and re-sequences. It renames no key, adds no numbers and
 counts no matching rows. So your handler MUST emit the aggregate fields beside

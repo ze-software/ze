@@ -1,9 +1,10 @@
 // Design: docs/architecture/api/commands.md — CLI table rendering
+// Detail: pipe_table_layout.go — depth-limited summaries and width-aware table orientation
 // Overview: pipe.go — pipe operator framework (table is one operator)
 //
 // pipe_table.go renders JSON data as nushell-style tables with box-drawing
 // characters (table mode) or space-aligned columns (text mode).
-// Supports nested tables (objects/arrays within cells).
+// Supports bounded-depth nested tables and width-aware orientation.
 package command
 
 import (
@@ -11,7 +12,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -21,11 +21,15 @@ const pipeMetaKey = "pipe"
 
 // tableStyle controls rendering: box-drawing (table) or plain spacing (text).
 type tableStyle struct {
-	plain   bool              // true = space-aligned columns, no box-drawing
-	orders  []ColumnOrder     // the command's declared column orders; nil renders alphabetically
-	request columnRequest     // what `| display` and `| fill` asked for; it replaces orders rather than joining them
-	values  map[string]string // object field to child shown in its cell
-	labels  map[string]string // object field to heading in row tables
+	plain       bool              // true = space-aligned columns, no box-drawing
+	orders      []ColumnOrder     // the command's declared column orders; nil renders alphabetically
+	request     columnRequest     // what `| select` and `| fill` asked for; it replaces orders rather than joining them
+	values      map[string]string // object field to child shown in its cell
+	labels      map[string]string // object field to heading in row tables
+	width       int               // terminal width in columns; <= 0 means unbounded horizontal
+	maxDepth    int               // 0 = default (1 for tables, 2 for single record), >0 = cap, RenderDepthRecursive = unbounded
+	depth       int               // current nesting depth during recursive rendering
+	orientation TableOrientation  // layout orientation override
 }
 
 func tableStyleForCommand(path string) tableStyle {
@@ -169,9 +173,11 @@ func homogeneousMapOfMapsKeys(m map[string]any) []string {
 	return refKeys
 }
 
-// renderMapOfMaps renders a map-of-maps as a columnar table.
+// renderMapOfMaps renders a map-of-maps as a columnar table, auto-fitting to
+// terminal width or applying explicit orientation modifiers.
 // The parent key becomes the first column; child keys become the remaining columns.
 func (s tableStyle) renderMapOfMaps(m map[string]any, childKeys []string) string {
+	s = s.withDefaultMaxDepth(defaultTableMaxDepth)
 	// The parent keys identify rows (a peer address, a family name), so they
 	// stay alphabetical. Only the child keys are columns.
 	parentKeys := tableSortedKeys(m)
@@ -210,24 +216,12 @@ func (s tableStyle) renderMapOfMaps(m map[string]any, childKeys []string) string
 		rows[rowIdx] = row
 	}
 
-	// Render.
-	var b textbuf.Buffer
-	b.WriteString(s.drawBorder(widths, '┌', '┬', '┐'))
-
-	// Header row.
-	headerCells := make([]tableCell, len(allCols))
-	for i, col := range allCols {
-		headerCells[i] = cellFromString(col)
-	}
-	s.writeRow(&b, headerCells, widths)
-	b.WriteString(s.drawBorder(widths, '├', '┼', '┤'))
-
-	// Data rows.
-	for _, row := range rows {
-		s.writeRow(&b, row, widths)
-	}
-	b.WriteString(s.drawBorder(widths, '└', '┴', '┘'))
-	return b.String()
+	return s.renderTableMatrix(tableMatrix{
+		headings:         allCols,
+		rows:             rows,
+		colWidths:        widths,
+		firstColIsRowKey: true,
+	})
 }
 
 // objectList returns the non-empty slice when v is a list of JSON objects.
@@ -253,6 +247,7 @@ func (s tableStyle) renderRecord(m map[string]any) string {
 }
 
 func (s tableStyle) renderRecordWithHeadings(m map[string]any, useHeadings bool) string {
+	s = s.withDefaultMaxDepth(defaultRecordMaxDepth)
 	keys := s.orderKeys(tableSortedKeys(m))
 	if len(keys) == 0 {
 		return emptyMarker
@@ -264,10 +259,13 @@ func (s tableStyle) renderRecordWithHeadings(m map[string]any, useHeadings bool)
 	}
 	var scalarKeys []string
 	var lists []listSection
+	canExpandNested := !s.exceedsMaxDepth(s.depth + 1)
 	for _, k := range keys {
-		if arr, isList := objectList(m[k]); isList {
-			lists = append(lists, listSection{key: k, arr: arr})
-			continue
+		if canExpandNested {
+			if arr, isList := objectList(m[k]); isList {
+				lists = append(lists, listSection{key: k, arr: arr})
+				continue
+			}
 		}
 		scalarKeys = append(scalarKeys, k)
 	}
@@ -280,6 +278,7 @@ func (s tableStyle) renderRecordWithHeadings(m map[string]any, useHeadings bool)
 	if len(scalarKeys) > 0 {
 		b.WriteString(s.renderKeyValues(m, scalarKeys, useHeadings))
 	}
+	nestedStyle := s.nested()
 	for _, section := range lists {
 		if b.Len() > 0 {
 			b.Byte('\n')
@@ -290,7 +289,7 @@ func (s tableStyle) renderRecordWithHeadings(m map[string]any, useHeadings bool)
 		}
 		b.WriteString(label)
 		b.WriteString(":\n")
-		b.WriteString(s.renderList(section.arr))
+		b.WriteString(nestedStyle.renderList(section.arr))
 	}
 	return b.String()
 }
@@ -325,7 +324,8 @@ func (s tableStyle) renderKeyValues(m map[string]any, keys []string, useHeadings
 	return b.String()
 }
 
-// renderList renders an array of objects as a columnar table with headers, or
+// renderList renders an array of objects as a columnar table with headers (or
+// transposed / stacked vertical blocks according to width and orientation), or
 // as vertical key-value rows when the array holds a single object.
 func (s tableStyle) renderList(arr []any) string {
 	if len(arr) == 1 {
@@ -333,6 +333,8 @@ func (s tableStyle) renderList(arr []any) string {
 			return s.renderRecordWithHeadings(m, true)
 		}
 	}
+
+	s = s.withDefaultMaxDepth(defaultTableMaxDepth)
 
 	// Collect union of all keys.
 	keySet := make(map[string]bool)
@@ -357,10 +359,12 @@ func (s tableStyle) renderList(arr []any) string {
 	slices.Sort(keys)
 	keys = s.orderKeys(keys)
 
-	// Initialize widths from header names.
+	// Initialize headings and widths from header names.
+	headings := make([]string, len(keys))
 	widths := make([]int, len(keys))
 	for i, k := range keys {
-		widths[i] = displayWidth(s.heading(k))
+		headings[i] = s.heading(k)
+		widths[i] = displayWidth(headings[i])
 	}
 
 	// Build data rows and update widths.
@@ -390,28 +394,16 @@ func (s tableStyle) renderList(arr []any) string {
 		rows[rowIdx] = row
 	}
 
-	// Render.
-	var b textbuf.Buffer
-	b.WriteString(s.drawBorder(widths, '┌', '┬', '┐'))
-
-	// Header row.
-	headerCells := make([]tableCell, len(keys))
-	for i, k := range keys {
-		headerCells[i] = cellFromString(s.heading(k))
-	}
-	s.writeRow(&b, headerCells, widths)
-	b.WriteString(s.drawBorder(widths, '├', '┼', '┤'))
-
-	// Data rows.
-	for _, row := range rows {
-		s.writeRow(&b, row, widths)
-	}
-	b.WriteString(s.drawBorder(widths, '└', '┴', '┘'))
-	return b.String()
+	return s.renderTableMatrix(tableMatrix{
+		headings:  headings,
+		rows:      rows,
+		colWidths: widths,
+	})
 }
 
 // renderPrimitiveList renders an array of non-object values as a single-column table.
 func (s tableStyle) renderPrimitiveList(arr []any) string {
+	s = s.withDefaultMaxDepth(defaultTableMaxDepth)
 	cells := make([]tableCell, len(arr))
 	width := 0
 	for i, item := range arr {
@@ -443,20 +435,28 @@ func (s tableStyle) cellFromField(key string, value any) tableCell {
 }
 
 // cellFromValue creates a table cell from any JSON value.
-// Objects and arrays render as nested sub-tables.
+// Objects and arrays render as nested sub-tables while below maxDepth, and as
+// compact single-line summaries at or beyond maxDepth.
 func (s tableStyle) cellFromValue(v any) tableCell {
+	nextDepth := s.depth + 1
 	switch val := v.(type) {
 	case map[string]any:
+		if s.exceedsMaxDepth(nextDepth) {
+			return cellFromString(summarizeMap(val))
+		}
 		if len(val) == 0 {
 			return cellFromString("")
 		}
-		return cellFromString(strings.TrimRight(s.renderRecord(val), "\n"))
+		return cellFromString(strings.TrimRight(s.nested().renderRecord(val), "\n"))
 	case []any:
+		if s.exceedsMaxDepth(nextDepth) {
+			return cellFromString(summarizeSlice(val))
+		}
 		if len(val) == 0 {
 			return cellFromString("")
 		}
 		if _, ok := val[0].(map[string]any); ok {
-			return cellFromString(strings.TrimRight(s.renderList(val), "\n"))
+			return cellFromString(strings.TrimRight(s.nested().renderList(val), "\n"))
 		}
 		// Inline array of primitives.
 		parts := make([]string, len(val))
@@ -486,11 +486,6 @@ func cellFromString(s string) tableCell {
 		}
 	}
 	return tableCell{lines: lines, width: width}
-}
-
-// displayWidth returns the terminal display width (rune count).
-func displayWidth(s string) int {
-	return utf8.RuneCountInString(s)
 }
 
 // drawBorder creates a horizontal border line using box-drawing characters.
@@ -586,24 +581,24 @@ func (s tableStyle) writeRow(b *textbuf.Buffer, cells []tableCell, widths []int)
 // from the key set alone and this method reads no cell.
 func (s tableStyle) orderKeys(keys []string) []string {
 	request := s.request
-	if len(request.display) == 0 && request.fill == fillNone {
+	if len(request.selected) == 0 && request.fill == fillNone {
 		return s.declaredKeys(keys)
 	}
 
-	displayed, rest := splitByOrder(keys, request.display)
+	selected, rest := splitByOrder(keys, request.selected)
 	if request.fill == fillNone {
-		// A record that shares none of the displayed fields is not the one
+		// A record that shares none of the selected fields is not the one
 		// whose columns the operator was choosing. Emptying it would answer a
 		// nested sub-table with a box and no rows, and the request says
 		// nothing about its sequence, so the command's own declaration orders
-		// it as it does when the operator asks for nothing: `display peers`
+		// it as it does when the operator asks for nothing: `select peers`
 		// keeps the peer rows whole and leading with the peer.
-		if len(displayed) > 0 {
-			return displayed
+		if len(selected) > 0 {
+			return selected
 		}
 		return s.declaredKeys(keys)
 	}
-	return append(displayed, s.fillKeys(keys, rest)...)
+	return append(selected, s.fillKeys(keys, rest)...)
 }
 
 // declaredKeys returns keys with the columns the command declared first, in the

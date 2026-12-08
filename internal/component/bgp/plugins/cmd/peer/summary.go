@@ -38,9 +38,9 @@ func init() {
 }
 
 // selectPeerViewPipe picks the single mutually exclusive view pipe operation
-// (`capabilities`, `statistics`, or when allowPeerViews is set, `extensive` or
-// `session-facts`) carried by validated, returning an operator error when two
-// different views are chained.
+// (`capabilities`, `statistics`, `summary` on `show bgp`/`show bgp family`, or
+// when allowPeerViews is set, `extensive` or `session-facts`) carried by
+// validated, returning an operator error when two different views are chained.
 func selectPeerViewPipe(validated command.ValidatedArgs, allowPeerViews bool, baseCommand string) (string, *plugin.Response, error) {
 	selected := ""
 	for _, op := range validated.PipeOperations() {
@@ -53,6 +53,8 @@ func selectPeerViewPipe(validated command.ValidatedArgs, allowPeerViews bool, ba
 			if name == pipeOpSessionFacts {
 				isView = true
 			}
+		} else if name == pipeOpSummary {
+			isView = true
 		}
 		if !isView {
 			continue
@@ -61,7 +63,7 @@ func selectPeerViewPipe(validated command.ValidatedArgs, allowPeerViews bool, ba
 			if selected != name {
 				fault := opererr.New(
 					"conflicting peer view pipes: "+selected+" and "+name,
-					"extensive, capabilities, statistics, and session-facts each build a different peer view and cannot be combined in one pipe chain",
+					"summary, extensive, capabilities, statistics, and session-facts each build a different peer view and cannot be combined in one pipe chain",
 					baseCommand+" | "+selected,
 				)
 				return "", plugin.OperatorErrorResponse(fault), fault
@@ -244,7 +246,8 @@ func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.Valid
 }
 
 // handleBgpOverviewView dispatches `show bgp` and `show bgp family` across the
-// default summary view and the `| capabilities` / `| statistics` pipe views.
+// default overview, the compact `| summary` override, and the `| capabilities`
+// / `| statistics` pipe views.
 func handleBgpOverviewView(ctx *pluginserver.CommandContext, validated command.ValidatedArgs, selected family.Family) (*plugin.Response, error) {
 	baseCommand := cmdBgp
 	if selected != (family.Family{}) {
@@ -259,6 +262,9 @@ func handleBgpOverviewView(ctx *pluginserver.CommandContext, validated command.V
 	}
 	if view == "" {
 		return handleBgpSummary(ctx, selected)
+	}
+	if view == pipeOpSummary {
+		return buildBgpSummary(ctx, selected, true)
 	}
 	if ctx == nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
@@ -351,9 +357,46 @@ func handleBgpFamilyOverview(ctx *pluginserver.CommandContext, validated command
 	return handleBgpOverviewView(ctx, validated, selected)
 }
 
-// handleBgpSummary builds the same peer rows for all families or one selected
+const (
+	summaryFieldBGPVersion         = "bgp-version"
+	summaryFieldUpDown             = "up-down"
+	summaryFieldEstablishedAt      = "established-at"
+	summaryFieldMessagesReceived   = "messages-received"
+	summaryFieldMessagesSent       = "messages-sent"
+	summaryFieldAcceptedPrefixes   = "accepted-prefixes"
+	summaryFieldSentPrefixes       = "sent-prefixes"
+	summaryFieldAdministrativeDown = "administrative-down"
+	summaryFieldFamilyNegotiated   = "family-negotiated"
+)
+
+// bgpSummaryPeerFields lists the 19 per-peer fields kept by the `| summary`
+// override on `show bgp` and `show bgp family`.
+var bgpSummaryPeerFields = []string{
+	fieldAddress, fieldName, fieldRemoteAS, summaryFieldBGPVersion,
+	fieldState, fieldPeerState, fieldStateReason,
+	summaryFieldUpDown, summaryFieldEstablishedAt, summaryFieldMessagesReceived, summaryFieldMessagesSent,
+	fieldIncomingQueueUpdates, fieldOutgoingQueueWorkItems, fieldOutgoingBufferBytes,
+	summaryFieldAcceptedPrefixes, summaryFieldSentPrefixes, summaryFieldAdministrativeDown, summaryFieldFamilyNegotiated,
+	fieldDescription,
+}
+
+func projectSummaryPeerRow(full map[string]any) map[string]any {
+	projected := make(map[string]any, len(bgpSummaryPeerFields))
+	for _, key := range bgpSummaryPeerFields {
+		if val, ok := full[key]; ok {
+			projected[key] = val
+		}
+	}
+	return projected
+}
+
+// handleBgpSummary builds the full peer rows for all families or one selected
 // family. The family view includes configured peers before negotiation.
 func handleBgpSummary(ctx *pluginserver.CommandContext, selected family.Family) (*plugin.Response, error) {
+	return buildBgpSummary(ctx, selected, false)
+}
+
+func buildBgpSummary(ctx *pluginserver.CommandContext, selected family.Family, compact bool) (*plugin.Response, error) {
 	if ctx == nil || ctx.Reactor() == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
@@ -416,6 +459,9 @@ func handleBgpSummary(ctx *pluginserver.CommandContext, selected family.Family) 
 		setRemoteAS(row, p)
 		addPeerFQDNRowFields(row, p.PeerHostname, p.PeerDomainName)
 		mergeRibPeerCounts(row, p, &rib)
+		if compact {
+			row = projectSummaryPeerRow(row)
+		}
 		peerRows = append(peerRows, row)
 	}
 
@@ -427,7 +473,7 @@ func handleBgpSummary(ctx *pluginserver.CommandContext, selected family.Family) 
 
 	// The aggregates and the peer rows are siblings at the top level, which is
 	// the shape every other multi-view handler answers with (handleBgpHealth in
-	// health.go). A `| display peers` therefore selects a sibling key rather
+	// health.go). A `| select peers` therefore selects a sibling key rather
 	// than descending into an envelope.
 	summary := plugin.Map{
 		fieldRouterID:       routerID,

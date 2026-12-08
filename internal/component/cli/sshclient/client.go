@@ -154,6 +154,12 @@ func execCommandContext(ctx context.Context, creds Credentials, command string) 
 		}
 		return "", fmt.Errorf("request answer framing: %w", err)
 	}
+	if err := sendCLIWidth(session); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", fmt.Errorf("send terminal width: %w", ctxErr)
+		}
+		return "", fmt.Errorf("send terminal width: %w", err)
+	}
 
 	var frame textbuf.Buffer
 	session.Stderr = &frame

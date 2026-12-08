@@ -78,6 +78,7 @@ rules for every `show` and `monitor` command:
 | **Declare metadata once** | Register `answer-shape` (`tab`, `map`, `doc`, `blob`), human-first `column-orders`, and `address-fields` alongside the command. | Operators get logical column order, Tab completion after `\| select` and `\| where`, up-front operator checks, and `\| resolve`/`\| origin`. |
 
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.renderRecord, tableStyle.renderList -->
+<!-- source: internal/component/command/pipe_table_layout.go -- tableStyle.renderTableMatrix, tableStyle.renderAutoFitMatrix, tableStyle.renderTransposedMatrix, tableStyle.renderVerticalBlocks, summarizeMap, summarizeSlice -->
 <!-- source: internal/component/command/answer_shape.go -- RegisterShape, RegisterAddressFields -->
 <!-- source: internal/component/command/column_order.go -- RegisterColumns -->
 
@@ -143,7 +144,8 @@ operations before it builds the response:
   `| recursive`, the handler materializes only the selected branch and applies
   any server-side `| limit <key> <value>` filter before serialization.
 
-<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain -->
+<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, renderDepthInOps -->
+<!-- source: internal/component/command/pipe_filter.go -- PipeDepth, PipeGetPaths -->
 
 ## Horizontal screen-width fitting and table orientation
 
@@ -178,6 +180,7 @@ Operators override auto-fit with three explicit presentation pipes:
   (useful with `| save` or wide displays).
 
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.renderRecord, tableStyle.renderList -->
+<!-- source: internal/component/command/pipe_table_layout.go -- tableStyle.renderTableMatrix, tableStyle.renderAutoFitMatrix, tableStyle.renderTransposedMatrix, tableStyle.renderVerticalBlocks, summarizeMap, summarizeSlice -->
 
 ## The pipe language: Nushell, but simpler
 
@@ -188,21 +191,31 @@ whole language in minutes. Every generic operator lives in one catalog
 
 | Goal | Operator | Behavior | Status |
 |------|----------|----------|--------|
-| **Standard views** | `\| status`, `\| summary` | Subject health (`\| status`) and compact overview/totals (`\| summary`), replacing path-baked `status`, `summary`, and `brief` subcommands | Target (`\| summary` shipped as alias on 3 commands) |
-| **Zoom into branch** | `\| get <field[.sub]>` | Extracts a nested object or table and re-roots it at depth `0` (short command aliases such as `\| roas` or `\| capabilities` expand to it) | Target |
-| **Depth control** | `\| depth <n>`, `\| recursive` | Expands nested structures to depth `<n>` or fully, overriding the default nested summary | Target |
-| **Orientation** | `\| transpose`, `\| vertical`, `\| wide` | Flips columns and rows, stacks vertical cards, or disables auto-fit | Target (1-item vertical shipped) |
-| **Indexed server narrow** | `\| limit <key> <value>` | Narrows rows in the daemon or plugin before serialization on declared `PipeFilter.Keys` | Shipped on 38 commands |
-| **Field-aware filter** | `\| where <field> <op> <value>` | Filters rows generically on any field. Accepts `=` and `==`, plus `!=`, `~`, `>`, `<`, `>=`, `<=` | Target |
-| **Text search** | `\| match <text>`, `\| exclude <text>` | Case-insensitive substring include (`\| match`) or exclude (`\| exclude`) over row values, never field names | `\| match` shipped. `\| exclude` target |
-| **Sort, slice, count** | `\| sort <field> [desc]`, `\| first <n>`, `\| last <n>`, `\| count` | Numeric/duration-aware sorting, head/tail slicing, and row count | `\| first`, `\| last`, `\| count` shipped. `\| sort` target |
-| **Column shaping** | `\| select <fields...>`, `\| hide <fields...>`, `\| fill [alpha] [reverse]` | Selects columns (`\| select` replaces `\| display`), drops columns (`\| hide`), or appends remaining columns (`\| fill`) | `\| display` and `\| fill` shipped. Rename to `\| select` and add `\| hide` target |
+| **Standard views** | `\| status`, `\| summary` | Subject health (`\| status`) and compact overview/totals (`\| summary`), replacing path-baked `status`, `summary`, and `brief` subcommands | Shipped (`show bgp`, `show bgp family`, and `show bgp rpki` declare `summary` overrides) |
+| **Zoom into branch** | `\| get <field[.sub]>` | Extracts a nested object or table and re-roots it at depth `0` (short command aliases expand to it) | Shipped |
+| **Depth control** | `\| depth <n>`, `\| recursive` | Expands nested structures to depth `<n>` or fully, overriding the default nested summary | Shipped |
+| **Orientation** | `\| transpose`, `\| vertical`, `\| wide` | Flips columns and rows, stacks vertical cards, or disables auto-fit | Shipped |
+| **Indexed server narrow** | `\| limit <key> <value>` | Narrows rows in the daemon or plugin before serialization on declared `PipeFilter.Keys` | Shipped |
+| **Field-aware filter** | `\| where <field> <op> <value>` | Filters rows generically on any field. Accepts `=` and `==`, plus `!=`, `~`, `>`, `<`, `>=`, `<=` | Shipped |
+| **Text search** | `\| match <text>`, `\| exclude <text>` | Case-insensitive substring include (`\| match`) or exclude (`\| exclude`) over row values, never field names | Shipped |
+| **Sort, slice, count** | `\| sort <field> [desc]`, `\| first <n>`, `\| last <n>`, `\| count` | Numeric/duration-aware sorting, head/tail slicing, and row count | Shipped |
+| **Column shaping** | `\| select <fields...>`, `\| hide <fields...>`, `\| fill [alpha] [reverse]` | Selects columns (`\| select` replaced `\| display`), drops columns (`\| hide`), or appends remaining columns (`\| fill`) | Shipped |
 | **IP enrichment** | `\| resolve`, `\| origin` | Adds reverse DNS or ASN/network fields on declared `address-fields` | Shipped |
 | **Format and delivery** | `\| text`, `\| table`, `\| json`, `\| yaml`, `\| ndjson`, `\| raw`, `\| no-more`, `\| save <path>`, `\| log` | Universal rendering, paging, local atomic file write, and stream logging | Shipped |
 
 <!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog -->
 <!-- source: internal/component/command/pipe.go -- applyMatch, applyCount, applyTake -->
-<!-- source: internal/component/command/pipe_columns.go -- applyDisplaySelect, selectRecord -->
+<!-- source: internal/component/command/pipe_columns.go -- applySelect, applyHide, selectRecord -->
+<!-- source: internal/component/command/pipe_tree_ops.go -- applyGet, applyStatus, applySummary -->
+<!-- source: internal/component/command/pipe_where_sort.go -- applyWhere, applyExclude, applySort -->
+
+### Grouped Tab completion
+
+After a pipe character, Tab orders candidates into four groups: command views and branches, filters and search, shaping and orientation, and formats.
+Inside each group, candidates stay in alphabetical order, with command-owned views and aliases listed ahead of generic views in group 1.
+After `| select`, `| hide`, `| get`, `| where`, `| sort`, and `| limit`, Tab suggests declared field or key names, comparison operators after `| where <field>`, and `desc` or `asc` after `| sort <field>`.
+
+<!-- source: internal/component/command/completer.go -- pipeCompletionGroupForEntry, completePipeForCommand, completePipeArg, completeCommandFields, completeWhereArg, completeSortArg -->
 
 ### Why both `| limit` and `| where` exist
 

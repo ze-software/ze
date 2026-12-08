@@ -38,7 +38,7 @@ func TestRunPipeUnknownOperator(t *testing.T) {
 func TestRunPipeIntegerPrecision(t *testing.T) {
 	const row = `{"bytes":18446744073709551615,"packets":9007199254740993}`
 	const input = `{"rows":[` + row + `]}`
-	for _, chain := range []string{"json compact", "ndjson", "resolve | origin | json compact", "display bytes packets | json compact"} {
+	for _, chain := range []string{"json compact", "ndjson", "resolve | origin | json compact", "select bytes packets | json compact"} {
 		t.Run(chain, func(t *testing.T) {
 			stdout, stderr, code := runPipeCaptured(t, input, strings.Fields(chain))
 			want := "[" + row + "]\n"

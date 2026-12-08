@@ -41,10 +41,10 @@ func TestValidateGeneratedWikiCommandSurfaceUpgradedFormat(t *testing.T) {
       {"name": "match", "source": "generic", "argument": "text", "class": "data", "available": "with-rows", "overridable": true, "description": "Keep the rows holding this text"},
       {"name": "log", "source": "generic", "argument": "none", "class": "stream", "available": "when-streaming", "description": "Append each update"},
       {"name": "limit", "source": "command", "argument": "text", "keys": ["name"], "available": "always", "description": "Filter by name"},
-      {"name": "summary", "source": "alias", "argument": "none", "available": "always", "description": "Compact view", "expansion": "display name state"}
+      {"name": "brief", "source": "alias", "argument": "none", "available": "always", "description": "Compact view", "expansion": "select name state"}
     ],
     "examples": [
-      {"command": "show demo | summary", "summary": "Show a compact demo overview (v1/v2)."},
+      {"command": "show demo | brief", "summary": "Show a compact demo overview (v1/v2)."},
       {"command": "show demo | json", "summary": "Print demo rows as JSON."}
     ]
   },
@@ -231,7 +231,7 @@ func TestValidateGeneratedWikiCommandSurfaceUpgradedFormat(t *testing.T) {
 			{
 				name: "primary HTML example",
 				path: "reference/cli/index.html",
-				old:  "<dt><code>show demo | summary</code></dt>",
+				old:  "<dt><code>show demo | brief</code></dt>",
 				new:  "<dt><code>show demo | stale</code></dt>",
 			},
 			{
@@ -249,13 +249,13 @@ func TestValidateGeneratedWikiCommandSurfaceUpgradedFormat(t *testing.T) {
 			{
 				name: "equivalent Markdown example",
 				path: "reference/command-equivalents/show-demo/index.md",
-				old:  "`show demo \\| summary`",
+				old:  "`show demo \\| brief`",
 				new:  "`show demo \\| stale`",
 			},
 			{
 				name: "llms.txt example",
 				path: "llms.txt",
-				old:  "`show demo | summary` (`Show a compact demo overview (v1/v2).`)",
+				old:  "`show demo | brief` (`Show a compact demo overview (v1/v2).`)",
 				new:  "`show demo | stale` (`Show a compact demo overview (v1/v2).`)",
 			},
 		} {

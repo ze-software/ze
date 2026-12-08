@@ -32,7 +32,7 @@ func TestPipeOperationsForCommand(t *testing.T) {
 
 	document := byOperationName(PipeOperations(Declared{Shape: ShapeDoc, ShapeDeclared: true}))
 	wantOperation(t, "document", document, "json", PipeSourceGeneric, PipeAvailableAlways, "optional")
-	wantAbsent(t, "document", document, "match", "count", "first", "display", "fill")
+	wantAbsent(t, "document", document, "match", "count", "first", "select", "fill")
 
 	undeclared := byOperationName(PipeOperations(Declared{}))
 	wantOperation(t, "undeclared", undeclared, "match", PipeSourceGeneric, PipeAvailableWithRows, "text")
@@ -57,7 +57,7 @@ func TestPipeOperationsForCommand(t *testing.T) {
 			{Name: "count", Description: "Count matching routes", Argument: ArgNone},
 			{Name: "histogram", Description: "Routes per prefix length", Argument: ArgText},
 		},
-		Aliases: []Alias{{Name: "peers", Description: "The peer rows", Expansion: "display state"}},
+		Aliases: []Alias{{Name: "peers", Description: "The peer rows", Expansion: "select state"}},
 	}
 	list := PipeOperations(declared)
 	own := byOperationName(list)
@@ -73,8 +73,8 @@ func TestPipeOperationsForCommand(t *testing.T) {
 		t.Errorf("own: histogram = %+v, want no class and its own description", got)
 	}
 	wantOperation(t, "alias", own, "peers", PipeSourceAlias, PipeAvailableAlways, "none")
-	if got := own["peers"].Expansion; got != "display state" {
-		t.Errorf("alias: peers expansion = %q, want display state", got)
+	if got := own["peers"].Expansion; got != "select state" {
+		t.Errorf("alias: peers expansion = %q, want select state", got)
 	}
 
 	const path = "show introspection rib"
@@ -152,6 +152,9 @@ func TestPipeOperationsAgreeWithValidator(t *testing.T) {
 
 // agreementChain answers one operator with an argument its contract accepts.
 func agreementChain(generic PipeOperator) string {
+	if generic.Kind == pipeWhere {
+		return generic.Name + " a == b"
+	}
 	switch generic.Arg {
 	case ArgText:
 		return generic.Name + " x"

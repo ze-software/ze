@@ -10,14 +10,26 @@
 | `text` | acts on any answer | all | none | refused | Space-aligned columns |
 | `yaml` | acts on any answer | all | none | refused | YAML output |
 | `raw` | acts on any answer | all | none | refused | Dispatcher JSON, unformatted |
+| `transpose` | acts on any answer | all | none | refused | Flip rows and columns across the screen |
+| `vertical` | acts on any answer | all | none | refused | Render each item as a stacked vertical block |
+| `wide` | acts on any answer | all | none | refused | Keep horizontal columns without width-based flipping |
 | `no-more` | acts on any answer | all | none | no effect | Disable paging |
 | `log` | acts on a stream of updates | all | none | no effect | Append each update instead of replacing it, where the command keeps answering |
 | `save` | acts on any answer | local process only | <path> | applies again, in order | Write the answer to a file |
+| `status` | acts on structured data | all | none | refused | Show health and status fields |
+| `summary` | acts on structured data | all | none | refused | Show compact overview and totals |
+| `get` | acts on structured data | all | <text> | applies again, in order | Extract a nested object, list, or scalar value and re-root it |
+| `depth` | acts on structured data | all | <n> | refused | Expand nested structures up to depth N |
+| `recursive` | acts on structured data | all | none | no effect | Expand all nested structures without a depth limit |
+| `where` | acts on rows | all | <text> | applies again, in order | Keep rows matching a field comparison |
 | `match` | acts on rows | all | <text> | applies again, in order | Keep the rows holding this text |
+| `exclude` | acts on rows | all | <text> | applies again, in order | Drop the rows holding this text |
+| `sort` | acts on rows | all | <text> | refused | Sort rows by a field (ascending or desc) |
 | `count` | acts on rows | all | none | refused | Count the rows |
 | `first` | acts on rows | all | <n> | applies again, in order | Take first N rows |
 | `last` | acts on rows | all | <n> | applies again, in order | Take last N rows |
-| `display` | acts on rows | all | <field>... | applies again, in order | Answer with these fields, in this order |
+| `select` | acts on rows | all | <field>... | applies again, in order | Answer with these fields, in this order |
+| `hide` | acts on rows | all | <field>... | applies again, in order | Drop these fields while keeping the rest |
 | `fill` | acts on rows | all | [<option>] | refused | Bring the remaining columns back, in the command's order or a named one |
 | `resolve` | acts on rows | all | none | no effect | Reverse DNS for IP addresses |
 | `origin` | acts on rows | all | none | no effect | ASN and network for IP addresses |

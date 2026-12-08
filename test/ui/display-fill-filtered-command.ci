@@ -1,4 +1,4 @@
-# Test: `| display` and `| fill` apply to a command that owns pipe filters.
+# Test: `| select` and `| fill` apply to a command that owns pipe filters.
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #
 # VALIDATES: spec-cli-order-pipe AC-9. `show bgp rib` registers eleven pipe

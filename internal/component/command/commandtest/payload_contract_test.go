@@ -128,7 +128,7 @@ func TestAssertCommandPayloadContractOnRealCommandPayloads(t *testing.T) {
 	registerPluginAliasForTest(t, "commandtest-direct-bgp-alias", directTabCmd, command.Alias{
 		Name:        "peer-states",
 		Description: "Show peer names and states",
-		Expansion:   "display peer state",
+		Expansion:   "select peer state",
 	})
 
 	bgpLikePayload := []byte(`{
@@ -201,7 +201,7 @@ func TestCheckCommandPayloadContractValidatesAllRules(t *testing.T) {
 		registerPluginAliasForTest(t, "ct-empty-rows-alias", cmd, command.Alias{
 			Name:        "brief-view",
 			Description: "Name and state",
-			Expansion:   "display name state",
+			Expansion:   "select name state",
 		})
 		if diags := CheckCommandPayloadContract(cmd, []byte(`{"peers":[]}`)); len(diags) > 0 {
 			t.Errorf("unexpected diagnostics for empty row array: %v", diags)
@@ -397,7 +397,7 @@ func TestCheckCommandPayloadContractValidatesAllRules(t *testing.T) {
 		registerPluginAliasForTest(t, "ct-bad-alias-owner", cmd, command.Alias{
 			Name:        "broken-view",
 			Description: "Projects an unemitted key",
-			Expansion:   "display name missing-alias-field",
+			Expansion:   "select name missing-alias-field",
 		})
 		diags := CheckCommandPayloadContract(cmd, []byte(`{"items":[{"name":"edge-1"}]}`))
 		assertContainsDiagnostic(t, diags, "pipe alias", `"broken-view"`, `"missing-alias-field"`)
@@ -412,14 +412,15 @@ func TestCheckCommandPayloadContractValidatesAllRules(t *testing.T) {
 	})
 }
 
-// VALIDATES: spec-cli-catalog-and-pipe-gates A-2, AC-8 -- Gate 4 exercises the
-// exact Stage 1 shipped renderers (text, table, json, yaml), confirms transpose
-// is not yet registered in pipe_catalog.go, detects broken or empty pipe
-// rendering, and honors SkipPipeRender.
-// PREVENTS: Gate 4 failing every command on an unregistered Stage 2 operator or
-// silently ignoring pipe renderer errors.
+// VALIDATES: spec-cli-catalog-and-pipe-gates A-2, AC-8 and
+// spec-cli-pipe-column-modifiers AC-8 -- Gate 4 exercises the shipped renderers
+// (text, table, json, yaml, transpose), confirms transpose is registered in
+// pipe_catalog.go, detects broken or empty pipe rendering, and honors
+// SkipPipeRender.
+// PREVENTS: Gate 4 skipping a shipped renderer or silently ignoring pipe
+// renderer errors.
 func TestCheckCommandPayloadContractValidatesShippedRenderers(t *testing.T) {
-	wantRenderers := []string{"text", "table", "json", "yaml"}
+	wantRenderers := []string{"text", "table", "json", "yaml", "transpose"}
 	if !slices.Equal(shippedRenderers, wantRenderers) {
 		t.Fatalf("shippedRenderers = %v, want %v", shippedRenderers, wantRenderers)
 	}
@@ -433,8 +434,8 @@ func TestCheckCommandPayloadContractValidatesShippedRenderers(t *testing.T) {
 			t.Errorf("shipped renderer %q is not registered in command.PipeOperatorCatalog()", name)
 		}
 	}
-	if catalogNames["transpose"] {
-		t.Errorf("pipe operator %q is now registered in pipe_catalog.go: update shippedRenderers per Stage 2", "transpose")
+	if !catalogNames["transpose"] {
+		t.Errorf("pipe operator %q must be registered in pipe_catalog.go", "transpose")
 	}
 
 	ensureBrokenTextRenderer(t)

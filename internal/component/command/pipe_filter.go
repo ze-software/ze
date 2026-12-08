@@ -8,6 +8,7 @@ package command
 import (
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -262,6 +263,45 @@ func PipeKeyValues(ops []PipeOperation, opName, key string) []string {
 		values = append(values, op.Args[1])
 	}
 	return values
+}
+
+// PipeDepth reports the expansion depth requested by declared `depth` or
+// `recursive` operations in ops. It returns (0, false) when neither is present,
+// (n, false) when `depth <n>` is present, and (0, true) when `recursive` is
+// present.
+func PipeDepth(ops []PipeOperation) (depth int, recursive bool) {
+	for _, op := range ops {
+		if strings.EqualFold(op.Name, pipeNameRecursive) {
+			return 0, true
+		}
+		if strings.EqualFold(op.Name, pipeNameDepth) {
+			if len(op.Args) == 1 {
+				if n, err := strconv.Atoi(op.Args[0]); err == nil && n > 0 {
+					depth = n
+				}
+			}
+		}
+	}
+	return depth, false
+}
+
+// PipeGetPaths returns the dot-path arguments of every declared `get` operation
+// in ops, in chain order. It returns nil when no `get` operation is present.
+func PipeGetPaths(ops []PipeOperation) []string {
+	var paths []string
+	for _, op := range ops {
+		if !strings.EqualFold(op.Name, pipeNameGet) {
+			continue
+		}
+		if len(op.Args) == 0 {
+			continue
+		}
+		if op.Args[0] == "" {
+			continue
+		}
+		paths = append(paths, op.Args[0])
+	}
+	return paths
 }
 
 // sortedPipeFilters sorts filters by name in place and answers them, the

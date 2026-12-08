@@ -339,7 +339,7 @@ system {
 	if shape != shapeTab {
 		return fmt.Errorf("`show bgp rib best` publishes shape %q, want tab", shape)
 	}
-	for _, operator := range []string{pipeCount, pipeFirst, "display", pipeOrigin, pipeResolve} {
+	for _, operator := range []string{pipeCount, pipeFirst, "select", pipeOrigin, pipeResolve} {
 		if _, ok := always[operator]; !ok {
 			return fmt.Errorf("`show bgp rib best` does not publish `%s`: %v", operator, showBGPDeclaredShapesSortedSet(always))
 		}
@@ -352,7 +352,7 @@ system {
 	if shape != shapeDoc {
 		return fmt.Errorf("`show bgp rib status` publishes shape %q, want doc", shape)
 	}
-	for _, operator := range []string{pipeCount, pipeFirst, "display", pipeOrigin, pipeResolve} {
+	for _, operator := range []string{pipeCount, pipeFirst, "select", pipeOrigin, pipeResolve} {
 		if _, ok := always[operator]; ok {
 			return fmt.Errorf("`show bgp rib status` publishes `%s` over an answer with no rows: %v", operator, showBGPDeclaredShapesSortedSet(always))
 		}

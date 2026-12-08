@@ -149,7 +149,7 @@ func TestARecordAnswerReachesTheOperatorOverTheExecChannel(t *testing.T) {
 	}
 }
 
-// TestStreamHeadUsesTheSelectedPositionalSchema drives display over 257
+// TestStreamHeadUsesTheSelectedPositionalSchema drives select over 257
 // positional rows and parses the real exec-channel head.
 //
 // VALIDATES: IR2-14 -- streamed row values and their head field names are
@@ -177,7 +177,7 @@ func TestStreamHeadUsesTheSelectedPositionalSchema(t *testing.T) {
 		}, nil
 	})
 
-	_, stderr := execDeclared(t, srv, "system command list | display help value")
+	_, stderr := execDeclared(t, srv, "system command list | select help value")
 	var head rpc.AnswerTail
 	for line := range strings.SplitSeq(strings.TrimRight(stderr, "\n"), "\n") {
 		kind, tail, err := rpc.ParseAnswerLine([]byte(line))

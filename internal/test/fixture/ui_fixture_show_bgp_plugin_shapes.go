@@ -310,8 +310,8 @@ system {
 		return fmt.Errorf("`show bgp rpki cache` never listed the two configured cache servers: %v", lastCacheRows)
 	}
 
-	// AC-9: display narrows every cache row to exactly the two selected fields.
-	answer, err := cli("show bgp rpki cache | display address state | json")
+	// AC-9: select narrows every cache row to exactly the two selected fields.
+	answer, err := cli("show bgp rpki cache | select address state | json")
 	if err != nil {
 		return err
 	}
@@ -320,12 +320,12 @@ system {
 		return err
 	}
 	if len(displayed) != 2 {
-		return fmt.Errorf("`| display address state` answered %d rows, want 2", len(displayed))
+		return fmt.Errorf("`| select address state` answered %d rows, want 2", len(displayed))
 	}
 	for _, row := range displayed {
 		keys := pluginShapesSortedKeys(row)
 		if len(keys) != 2 || keys[0] != columnAddress || keys[1] != columnState {
-			return fmt.Errorf("`| display address state` answered fields %v", keys)
+			return fmt.Errorf("`| select address state` answered fields %v", keys)
 		}
 	}
 

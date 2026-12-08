@@ -10,6 +10,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/term"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Session request fields shared by the client and the server. The first two
@@ -21,7 +23,10 @@ import (
 // into the stderr answer frame (top/end/wrn/nay): plain SSH clients leave it
 // unset and receive only rendered output on stdout and plain warnings or
 // errors on stderr. AnswerFrameEnabled is its one value; the server refuses
-// any other.
+// any other. EnvCLIWidth carries the client's stdout terminal width in columns
+// (CLIWidthMin..CLIWidthMax) on one-shot exec channels when stdout is a TTY;
+// non-TTY callers leave it unset so the server keeps unbounded horizontal width
+// unless a PTY is attached.
 const (
 	EnvConfigName      = "ZE_CONFIG_NAME"
 	EnvCLIMode         = "ZE_CLI_MODE"
@@ -31,7 +36,44 @@ const (
 	CLIRenderClient    = "client"
 	EnvAnswerFrame     = "ZE_ANSWER_FRAME"
 	AnswerFrameEnabled = "1"
+	EnvCLIWidth        = "ZE_CLI_WIDTH"
+	CLIWidthMin        = 1
+	CLIWidthMax        = 10000
 )
+
+// stdoutTTYWidth reports the stdout terminal width in columns when stdout is a
+// TTY, and (0, false) otherwise. Tests replace it to verify width forwarding
+// without opening a real PTY; tests replacing it MUST NOT call t.Parallel.
+var stdoutTTYWidth = func() (int, bool) {
+	fd := int(os.Stdout.Fd())
+	if !term.IsTerminal(fd) {
+		return 0, false
+	}
+	width, _, err := term.GetSize(fd)
+	if err != nil {
+		return 0, false
+	}
+	if width < CLIWidthMin {
+		return 0, false
+	}
+	return width, true
+}
+
+// sendCLIWidth sends EnvCLIWidth over an exec session when stdout is a TTY.
+// Non-TTY callers send nothing so redirected output stays unbounded.
+func sendCLIWidth(session *ssh.Session) error {
+	width, ok := stdoutTTYWidth()
+	// refuse-by-default: guards ExecCommandStream -- non-TTY stdout omits ZE_CLI_WIDTH so the server keeps unbounded horizontal width.
+	if !ok {
+		return nil
+	}
+	if width < CLIWidthMin {
+		return nil
+	}
+	width = min(width, CLIWidthMax)
+	var tb textbuf.Buffer
+	return session.Setenv(EnvCLIWidth, tb.Int(int64(width)).String())
+}
 
 // InteractiveDialError identifies a failure before an interactive session had
 // an authenticated transport. Errors opening or running the PTY follow it.

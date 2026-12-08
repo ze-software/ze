@@ -34,7 +34,7 @@ func TestPluginPipeDeclWithArgumentIsAnOperation(t *testing.T) {
 	commands := []rpc.CommandDecl{{Name: path}}
 	pipes := []rpc.PipeDecl{
 		{Command: path, Name: "top-talkers", Description: "Rank the rows by bytes.", Argument: "count"},
-		{Command: path, Name: "totals", Description: "The counters alone", Expansion: "display kind"},
+		{Command: path, Name: "totals", Description: "The counters alone", Expansion: "select kind"},
 	}
 	require.NoError(t, validatePipeDecls(pipes, commands))
 	require.NoError(t, registerPluginPipes(owner, pipes, commands))

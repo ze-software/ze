@@ -14,7 +14,7 @@ func TestRouteTableProjectsAttributeValues(t *testing.T) {
 	for _, format := range []string{"text", "table"} {
 		t.Run(format, func(t *testing.T) {
 			_, render, failure := command.ProcessPipesDefaultFormatChecked(
-				cmdRibShow+" | display prefix local-preference | "+format, "")
+				cmdRibShow+" | select prefix local-preference | "+format, "")
 			if failure != "" {
 				t.Fatal(failure)
 			}

@@ -110,28 +110,29 @@ func TestOverviewAggregatesMatchSummaryCommand(t *testing.T) {
 	assert.NotContains(t, half, "cache-servers", "the summary half carries no rows")
 }
 
-// VALIDATES: the `| summary` expansion names every field `show bgp rpki summary`
-// reports, in the order it reports them. A pipe alias selects and re-sequences
-// and computes nothing, so a field the expansion does not name is a field the
-// alias silently drops.
-// PREVENTS: a counter added to the summary payload and not to the alias, where
-// `show bgp rpki | summary` answers fewer fields than `show bgp rpki summary`.
+// VALIDATES: `pipeDecls()` declares `summary` as an override on `show bgp rpki`
+// (`Argument: "none"`, empty `Expansion`) and `summaryCommand()` emits every
+// field in `summaryFieldNames` in exact order.
+// PREVENTS: a counter added to the summary payload without matching
+// `summaryFieldNames`, or `summary` regressing to a `display` alias expansion.
 func TestSummaryAliasExpansionNamesEverySummaryField(t *testing.T) {
 	rp := twoServerPlugin()
 
+	decls := pipeDecls()
+	require.Len(t, decls, 1)
+	assert.Equal(t, commandShowRPKI, decls[0].Command)
+	assert.Equal(t, pipeOpSummary, decls[0].Name)
+	assert.Equal(t, "none", decls[0].Argument)
+	assert.Empty(t, decls[0].Expansion)
+
 	_, summary, err := rp.summaryCommand()
 	require.NoError(t, err)
-
-	selected := strings.Fields(summaryAliasExpansion)
-	require.Greater(t, len(selected), 1, "the expansion names an operator and its fields")
-	assert.Equal(t, "display", selected[0], "selection is what an alias may do")
-	assert.Equal(t, orderedKeys(t, summary), selected[1:])
+	assert.Equal(t, summaryFieldNames, orderedKeys(t, summary))
 }
 
-// VALIDATES: the aggregate half writes the field names the alias expansion is
-// built from, so the one authored list is the one the payload carries.
-// PREVENTS: a rename in the writer that leaves the expansion naming a key the
-// payload no longer holds, which `| display` answers with an empty record.
+// VALIDATES: the aggregate half writes the field names in `summaryFieldNames`,
+// so the one authored list is the one the payload carries.
+// PREVENTS: a rename in the writer that drifts from `summaryFieldNames`.
 func TestSummaryFieldNamesMatchTheWrittenPayload(t *testing.T) {
 	rp := twoServerPlugin()
 

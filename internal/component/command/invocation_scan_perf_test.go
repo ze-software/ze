@@ -280,7 +280,7 @@ func TestReadDispatchLinePipedReusesScannedWords(t *testing.T) {
 	RegisterTableColumnLabels([]string{cmdPath}, map[string]string{"peer": "Neighbor"})
 	RegisterAddressFields([]string{cmdPath}, "peer")
 	RegisterPipeFilters([]string{cmdPath}, PipeFilter{Name: "only", Description: "filter by state", Argument: ArgText})
-	RegisterAliases([]string{cmdPath}, Alias{Name: "brief", Description: "compact view", Expansion: "display peer state | table"})
+	RegisterAliases([]string{cmdPath}, Alias{Name: "brief", Description: "compact view", Expansion: "select peer state | table"})
 
 	line, err := ReadDispatchLine("SHOW PERF DEMO | only up | brief")
 	require.NoError(t, err)

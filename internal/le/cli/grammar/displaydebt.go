@@ -55,7 +55,6 @@ const (
 	debtReasonPathViewWord   = "pre-existing display command with view/modifier segment in path; move to pipe operator in Stage 3"
 	debtReasonPathFilterArg  = "pre-existing display command with filter/selector/paging leaf in path; move to `| limit <key> <value>` or row operators in Stage 3"
 	debtReasonAdHocPipe      = "pre-existing ad-hoc ArgText or retired view pipe; migrate to `| limit <key> <value>` or standard view vocabulary in Stage 3"
-	debtReasonAliasField     = "pre-existing pipe alias field absent from declared column-orders; align column orders or alias expansion in Stage 3"
 )
 
 // displayMetadataDebt is this checkout's tracked Gate 1 debt (M1 missing
@@ -495,15 +494,6 @@ var pipeNamingDebt = map[displayDebtKey]string{
 	{grammar.RulePipeAdHocName, "show system reload history", "operation"}:  debtReasonAdHocPipe,
 	{grammar.RulePipeAdHocName, "show thanks licence", "name"}:              debtReasonAdHocPipe,
 	{grammar.RulePipeAdHocName, "thanks licence", "name"}:                   debtReasonAdHocPipe,
-
-	// N2: pipe alias projected fields absent from single CommandDecl.Columns order.
-	{grammar.RulePipeAliasField, "show bgp rpki", "summary:aspa-enabled"}:         debtReasonAliasField,
-	{grammar.RulePipeAliasField, "show bgp rpki", "summary:aspa-records"}:         debtReasonAliasField,
-	{grammar.RulePipeAliasField, "show bgp rpki", "summary:sessions-established"}: debtReasonAliasField,
-	{grammar.RulePipeAliasField, "show bgp rpki", "summary:sessions-synced"}:      debtReasonAliasField,
-	{grammar.RulePipeAliasField, "show bgp rpki", "summary:sessions-total"}:       debtReasonAliasField,
-	{grammar.RulePipeAliasField, "show bgp rpki", "summary:validation-enabled"}:   debtReasonAliasField,
-	{grammar.RulePipeAliasField, "show bgp rpki", "summary:vrp-count"}:            debtReasonAliasField,
 }
 
 // visibleCommand is one command collected from the YANG command tree, compiled-in

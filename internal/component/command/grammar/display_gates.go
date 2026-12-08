@@ -372,7 +372,7 @@ func aliasFieldItem(aliasName, field string) string {
 }
 
 // projectedAliasFields extracts every projected field name from an alias
-// expansion chain (`display`, `select`, `hide`, `get`, `sort`).
+// expansion chain (`select`, `hide`, `get`, `sort`).
 func projectedAliasFields(expansion string) []string {
 	var fields []string
 	for _, words := range splitAliasPipeStages(expansion) {
@@ -380,7 +380,7 @@ func projectedAliasFields(expansion string) []string {
 			continue
 		}
 		switch strings.ToLower(words[0]) {
-		case "display", "select", "hide":
+		case "select", "hide":
 			fields = append(fields, words[1:]...)
 		case "get", "sort":
 			fields = append(fields, words[1])

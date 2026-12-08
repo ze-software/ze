@@ -64,6 +64,13 @@ func TestCompletionDerivesFromCatalog(t *testing.T) {
 // derivation reads. An entry missing one is an operator no surface can publish
 // and no shape can refuse.
 func TestEveryOperatorStatesItsContract(t *testing.T) {
+	structuredDocOps := map[string]bool{
+		pipeNameDepth:     true,
+		pipeNameGet:       true,
+		pipeNameRecursive: true,
+		pipeNameStatus:    true,
+		pipeNameSummary:   true,
+	}
 	seen := make(map[string]bool, len(pipeCatalog))
 	for _, op := range pipeCatalog {
 		if seen[op.Name] {
@@ -83,9 +90,10 @@ func TestEveryOperatorStatesItsContract(t *testing.T) {
 			t.Errorf("operator %q is global but acts on %v; a global operator owes every shape",
 				op.Name, op.Shapes())
 		}
-		// The second class is owed only where the data supports it, so a
-		// data-dependent operator that claimed every shape would be global.
-		if op.Class == ClassData && op.Applies(ShapeDoc) {
+		// Structured ClassData operators (status, summary, get, depth, recursive)
+		// act on structured JSON documents as well as rows; every other ClassData
+		// operator acts on rows alone, and ShapeBlob stays forbidden on all of them.
+		if op.Class == ClassData && op.Applies(ShapeDoc) && !structuredDocOps[op.Name] {
 			t.Errorf("operator %q is data-dependent but applies to doc, which has no rows", op.Name)
 		}
 		if op.Class == ClassData && op.Applies(ShapeBlob) {

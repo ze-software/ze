@@ -38,6 +38,7 @@ type Completion struct {
 	ShortHelp   string
 	Description string
 	Type        string
+	Group       string
 }
 
 // ConflictType distinguishes live vs stale conflicts.

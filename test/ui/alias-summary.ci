@@ -2,9 +2,10 @@
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #
 # VALIDATES: spec-cli-pipe-aliases AC-6, as `show bgp | summary` was redefined
-#            on 2026-12-02. The alias expands to a `display` over the router and
-#            table aggregates and the session columns of each peer row, so the
-#            peer rows stay while counters it does not name, such as
+#            on 2026-12-02 and migrated to a declared `summary` override in
+#            spec-cli-pipe-column-modifiers. The override emits the router and
+#            table aggregates and the compact session columns of each peer row,
+#            so the peer rows stay while counters it does not name, such as
 #            connections-dropped and keepalives-received, are dropped in text
 #            and in JSON alike.
 #

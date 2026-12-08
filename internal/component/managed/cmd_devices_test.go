@@ -239,10 +239,10 @@ func TestShowFleetDeviceCompletion(t *testing.T) {
 		want []string
 	}{
 		{fleetDevicesPath + " | lab", []string{"label"}},
-		{fleetDevicesPath + " | display hub-", []string{"hub-version"}},
+		{fleetDevicesPath + " | select hub-", []string{"hub-version"}},
 		{fleetDevicePath + " | lim", []string{"limit"}},
 		{fleetDevicePath + " | limit ", []string{"name"}},
-		{fleetDevicePath + " | limit name edge-01 | display ack-v", []string{"ack-version"}},
+		{fleetDevicePath + " | limit name edge-01 | select ack-v", []string{"ack-version"}},
 	} {
 		var fields []string
 		for _, suggestion := range completer.Complete(tc.line) {

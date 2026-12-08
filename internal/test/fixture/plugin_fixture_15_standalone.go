@@ -231,12 +231,21 @@ func plugin15RPKIPipeSummary(ctx context.Context, _ []string) error {
 	if !reflect.DeepEqual(subcommand, half) {
 		return fmt.Errorf("`show bgp rpki summary` and `show bgp rpki | summary` disagree: %v vs %v", subcommand, half)
 	}
-	negativeCode, negativeOut, negativeErr, negativeRunErr := cli("show bgp rpki status | summary | json")
-	if negativeRunErr != nil {
-		return negativeRunErr
+	statusSummary, err := cliJSON("show bgp rpki status | summary | json")
+	if err != nil {
+		return fmt.Errorf("`show bgp rpki status | summary | json` failed: %w", err)
 	}
-	if !strings.Contains(negativeOut+negativeErr, "unknown pipe operator: summary") {
-		return fmt.Errorf("`| summary` reached a command below the one it sits on: exit=%d %q %q", negativeCode, negativeOut, negativeErr)
+	if _, ok := statusSummary["aspa-enabled"]; !ok {
+		return fmt.Errorf("`show bgp rpki status | summary` omitted generic status scalar aspa-enabled: %v", statusSummary)
+	}
+	if _, ok := statusSummary["sessions"]; !ok {
+		return fmt.Errorf("`show bgp rpki status | summary` omitted generic status scalar sessions: %v", statusSummary)
+	}
+	if _, leaked := statusSummary["sessions-total"]; leaked {
+		return fmt.Errorf("`show bgp rpki` summary override leaked onto child `show bgp rpki status`: %v", statusSummary)
+	}
+	if _, leaked := statusSummary["cache-servers"]; leaked {
+		return fmt.Errorf("generic `| summary` on `show bgp rpki status` retained nested cache-servers: %v", statusSummary)
 	}
 	for _, command := range []string{"show bgp rpki", "show bgp rpki | summary", "show bgp rpki summary"} {
 		code, out, stderr, runErr := cli(command)

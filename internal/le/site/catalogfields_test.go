@@ -52,8 +52,8 @@ const enrichedCommandCatalog = `[{
    "description": "Narrow by key"},
   {"name": "peer", "source": "command", "argument": "text", "available": "always",
    "description": "Filter by peer"},
-  {"name": "summary", "source": "alias", "argument": "none", "available": "always",
-   "description": "The aggregate fields", "expansion": "display router-id"}
+  {"name": "brief", "source": "alias", "argument": "none", "available": "always",
+   "description": "The aggregate fields", "expansion": "select router-id"}
  ],
  "answer-shape": "tab",
  "address-fields": ["target"],
@@ -65,7 +65,7 @@ const enrichedCommandCatalog = `[{
    "fix": "ze request plugin restart bgp-rib"}
  ],
  "examples": [
-  {"command": "show test ipv4 | summary", "summary": "Show a compact IPv4 test overview."}
+  {"command": "show test ipv4 | brief", "summary": "Show a compact IPv4 test overview."}
  ],
  "subcommands": ["neighbor", "status"]
 }]`
@@ -187,8 +187,8 @@ var catalogFieldRenderings = map[string]catalogFieldRendering{
 	},
 	"pipe-operations.name": {
 		Reason:    "a pipe operation is a word this command answers to after a bar.",
-		Reference: []string{"match", "limit", "peer", "summary"},
-		Detail:    []string{"match", "limit", "peer", "summary"},
+		Reference: []string{"match", "limit", "peer", "brief"},
+		Detail:    []string{"match", "limit", "peer", "brief"},
 	},
 	"pipe-operations.source": {
 		Reason: "the source decides which list publishes the entry: the command's own pipes, " +
@@ -236,8 +236,8 @@ var catalogFieldRenderings = map[string]catalogFieldRendering{
 	},
 	"pipe-operations.expansion": {
 		Reason:    "the expansion is the chain the alias stands for.",
-		Reference: []string{"display router-id"},
-		Detail:    []string{"display router-id"},
+		Reference: []string{"select router-id"},
+		Detail:    []string{"select router-id"},
 	},
 	"answer-shape": {
 		Reason:    "the declared shape is what decides which operators are always available.",
@@ -278,9 +278,9 @@ var catalogFieldRenderings = map[string]catalogFieldRendering{
 	},
 	"examples.command": {
 		Reason:    "the example command shows an operator a canonical invocation they can run directly.",
-		Reference: []string{"show test ipv4 | summary"},
-		Detail:    []string{"show test ipv4 | summary"},
-		LLMS:      []string{"show test ipv4 | summary"},
+		Reference: []string{"show test ipv4 | brief"},
+		Detail:    []string{"show test ipv4 | brief"},
+		LLMS:      []string{"show test ipv4 | brief"},
 	},
 	"examples.summary": {
 		Reason:    "the example summary explains what the canonical example invocation shows or does.",

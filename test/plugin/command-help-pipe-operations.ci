@@ -74,12 +74,12 @@ cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start help.conf:name=daemon:ready=Ze running.
 
 # show bgp rib: an override (`count`), an own operation (`histogram`) and a
-# generic (`display`), each tagged with its source.
+# generic (`select`), each tagged with its source.
 cmd=foreground:seq=3:exec=ze cli -c 'show command help "show bgp rib" | json':exit=0
 expect=stdout:contains="pipe-operations"
 expect=stdout:pattern="name": ?"count",[^}]*"source": ?"override"
 expect=stdout:pattern="name": ?"histogram",[^}]*"source": ?"command"
-expect=stdout:pattern="name": ?"display",[^}]*"source": ?"generic"
+expect=stdout:pattern="name": ?"select",[^}]*"source": ?"generic"
 expect=stdout:contains=Count matching routes without serializing rows
 reject=stdout:contains="pipe-filters"
 reject=stdout:contains="pipe-aliases"

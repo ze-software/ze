@@ -34,11 +34,11 @@ func TestRenderImprovedCatalogIncludesPipeReferenceUsageColumnsAndExamples(t *te
 			{Name: "log", Source: command.PipeSourceGeneric, Available: command.PipeAvailableWhenStreaming},
 			{Name: "save", Source: command.PipeSourceGeneric, Available: command.PipeAvailableAlways, LocalOnly: true},
 			{Name: "limit", Source: command.PipeSourceCommand, Argument: command.ArgText.String(), Keys: []string{"name"}, Available: command.PipeAvailableAlways, Description: "Filter by name"},
-			{Name: "summary", Source: command.PipeSourceAlias, Argument: command.ArgNone.String(), Available: command.PipeAvailableAlways, Description: "Compact overview", Expansion: "display name state"},
+			{Name: "brief", Source: command.PipeSourceAlias, Argument: command.ArgNone.String(), Available: command.PipeAvailableAlways, Description: "Compact overview", Expansion: "select name state"},
 		},
 		Examples: []command.CommandExample{
 			{
-				Command: "show demo | summary",
+				Command: "show demo | brief",
 				Summary: "Show a compact demo summary.",
 			},
 		},
@@ -56,9 +56,9 @@ func TestRenderImprovedCatalogIncludesPipeReferenceUsageColumnsAndExamples(t *te
 		"Usage: `show demo`",
 		"Column orders: `name`, `state`, `count`; `peer`, `prefix`",
 		"**Pipes:** always: `json`, `save`; with-rows: `match`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))",
-		"Named chains:\n- `summary` -- Compact overview (`display name state`)",
+		"Named chains:\n- `brief` -- Compact overview (`select name state`)",
 		"Command-specific:\n- `limit` `name` `<value>` -- Filter by name",
-		"**Examples:**\n- `show demo | summary` -- Show a compact demo summary.",
+		"**Examples:**\n- `show demo | brief` -- Show a compact demo summary.",
 		"Show demo status (v1/v2).",
 	} {
 		if !strings.Contains(content, want) {

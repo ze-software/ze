@@ -46,7 +46,12 @@ func (c *CommandCompleter) CompleteChecked(input string) ([]Completion, error) {
 func commandCompletions(suggestions []command.Suggestion) []Completion {
 	completions := make([]Completion, len(suggestions))
 	for i, s := range suggestions {
-		completions[i] = Completion{Text: s.Text, ShortHelp: s.Description, Type: s.Type}
+		completions[i] = Completion{
+			Text:      s.Text,
+			ShortHelp: s.Description,
+			Type:      s.Type,
+			Group:     s.Group,
+		}
 	}
 	return completions
 }
@@ -56,7 +61,7 @@ func commandCompletions(suggestions []command.Suggestion) []Completion {
 func CommandGhostText(input string, completions []Completion) string {
 	suggestions := make([]command.Suggestion, len(completions))
 	for i, candidate := range completions {
-		suggestions[i] = command.Suggestion{Text: candidate.Text, Type: candidate.Type}
+		suggestions[i] = command.Suggestion{Text: candidate.Text, Type: candidate.Type, Group: candidate.Group}
 	}
 	return command.GhostTextFrom(input, suggestions)
 }

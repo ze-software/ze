@@ -7,9 +7,13 @@
 // through the registry handler registered here.
 package client
 
-import "github.com/ze-software/ze/internal/component/command/registry"
+import (
+	cmd "github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/registry"
+)
 
 func init() {
+	cmd.RegisterStdoutWidthFunc(stdoutTerminalWidth)
 	registry.MustRegisterRootHandler("cli", func(_ *registry.RuntimeContext, args []string) int {
 		return Run(args)
 	}, registry.Meta{

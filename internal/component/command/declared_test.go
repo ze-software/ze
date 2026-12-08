@@ -149,12 +149,12 @@ func TestDeclaredPassesOverADeclarationWithNoShape(t *testing.T) {
 // A daemon writes the plugin's alias into the registry at the plugin's own
 // path, and lookupAlias reads one path only. A reader that added the plugin's
 // aliases to whatever the registry answered for an ancestor would publish
-// `show demo rows | summary` over a payload that carries no such rows.
+// `show demo rows | brief` over a payload that carries no such rows.
 func TestDeclaredAliasesTakeTheLongestDeclaredPath(t *testing.T) {
 	resetDeclarations(t)
 
 	RegisterAliases([]string{"show demo"},
-		Alias{Name: "summary", Description: "The aggregates alone", Expansion: "display local-as"})
+		Alias{Name: "brief", Description: "The aggregates alone", Expansion: "select local-as"})
 
 	registerDeclaringPluginAliases(t,
 		[]rpc.CommandDecl{{Name: "show demo rows", Shape: "tab"}},
@@ -162,7 +162,7 @@ func TestDeclaredAliasesTakeTheLongestDeclaredPath(t *testing.T) {
 			Command:     "show demo rows",
 			Name:        "peers",
 			Description: "The peer rows alone",
-			Expansion:   "display peers",
+			Expansion:   "select peers",
 		}})
 
 	names := aliasNames(DeclaredForCommand("show demo rows"))
@@ -177,13 +177,13 @@ func TestDeclaredAliasesTakeTheLongestDeclaredPath(t *testing.T) {
 // nothing above it is read.
 //
 // The in-tree alias on the ancestor is what makes this discriminating: a reader
-// that only skipped the PLUGIN's alias would still publish `summary` here, and
+// that only skipped the PLUGIN's alias would still publish `brief` here, and
 // a running daemon publishes neither.
 func TestDeclaredAliasesStopAtAPluginBarrier(t *testing.T) {
 	resetDeclarations(t)
 
 	RegisterAliases([]string{"show demo"},
-		Alias{Name: "summary", Description: "The aggregates alone", Expansion: "display local-as"})
+		Alias{Name: "brief", Description: "The aggregates alone", Expansion: "select local-as"})
 
 	// The alias sits on `show demo`, and the plugin declares both commands:
 	// validatePipeDecls (internal/component/plugin/server/startup.go) refuses an
@@ -197,13 +197,13 @@ func TestDeclaredAliasesStopAtAPluginBarrier(t *testing.T) {
 			Command:     "show demo",
 			Name:        "peers",
 			Description: "The peer rows alone",
-			Expansion:   "display peers",
+			Expansion:   "select peers",
 		}})
 
 	if names := aliasNames(DeclaredForCommand("show demo rows")); len(names) != 0 {
 		t.Errorf("aliases = %v, want none: the plugin's declaration is a barrier on this command", names)
 	}
-	if names := aliasNames(DeclaredForCommand("show demo")); !slices.Equal(names, []string{"peers", "summary"}) {
+	if names := aliasNames(DeclaredForCommand("show demo")); !slices.Equal(names, []string{"brief", "peers"}) {
 		t.Errorf("aliases = %v, want both: the barrier sits below this path, not on it", names)
 	}
 }

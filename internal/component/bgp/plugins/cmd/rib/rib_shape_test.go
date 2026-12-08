@@ -118,13 +118,13 @@ func TestRibScalarPathsDeclareForThemselves(t *testing.T) {
 // writes family, prefix, best-peer, multipath-peers and attributes, and shares
 // exactly two names with the route row `show bgp rib` declares.
 //
-// AC-14 names the chain `| display prefix next-hop`, and that chain cannot
+// AC-14 names the chain `| select prefix next-hop`, and that chain cannot
 // answer next-hop for THIS command: the best-path row carries next-hop inside
-// "attributes", and a record naming at least one displayed field is cut to the
-// displayed ones (tableStyle.orderKeys and selectRecord in
+// "attributes", and a record naming at least one selected field is cut to the
+// selected ones (tableStyle.orderKeys and selectRecord in
 // internal/component/command/pipe_columns.go, documented in
 // docs/architecture/api/commands.md). So "attributes" goes, and next-hop with
-// it. `| display prefix best-peer` names two keys of the same row and proves
+// it. `| select prefix best-peer` names two keys of the same row and proves
 // the same property: the operator's own order reaches the renderer.
 func TestRibBestDeclaresItsOwnRows(t *testing.T) {
 	shape, declared := command.ShapeForCommand(cmdRibBest)
@@ -142,21 +142,21 @@ func TestRibBestDeclaresItsOwnRows(t *testing.T) {
 		}
 	}
 
-	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(cmdRibBest+" | display prefix best-peer", "")
+	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(cmdRibBest+" | select prefix best-peer", "")
 	if errMsg != "" {
-		t.Fatalf("%s | display prefix best-peer was refused: %s", cmdRibBest, errMsg)
+		t.Fatalf("%s | select prefix best-peer was refused: %s", cmdRibBest, errMsg)
 	}
 	answer := format(bestPathFixture)
 	prefixAt := strings.Index(answer, "prefix")
 	peerAt := strings.Index(answer, "best-peer")
 	if prefixAt < 0 || peerAt < 0 {
-		t.Fatalf("%s | display prefix best-peer answered %q, want both fields", cmdRibBest, answer)
+		t.Fatalf("%s | select prefix best-peer answered %q, want both fields", cmdRibBest, answer)
 	}
 	if prefixAt > peerAt {
-		t.Errorf("%s | display prefix best-peer put best-peer before prefix: %q", cmdRibBest, answer)
+		t.Errorf("%s | select prefix best-peer put best-peer before prefix: %q", cmdRibBest, answer)
 	}
 	if strings.Contains(answer, "ipv4") {
-		t.Errorf("%s | display kept the family column: %q", cmdRibBest, answer)
+		t.Errorf("%s | select kept the family column: %q", cmdRibBest, answer)
 	}
 
 	// `| origin` needs a declared address field. Two of the row's values hold a

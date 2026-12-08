@@ -3124,17 +3124,19 @@ syntax. A branch with its own declaration takes precedence.
 <!-- source: internal/component/command/column_order.go -- declarationRegistry.declare -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerColumns, registerShapes -->
 
-`show bgp rpki` declares an alias of its own on that same branch root, so
-`show bgp rpki | summary` answers the RPKI counters and not the peer aggregates.
+`show bgp rpki` declares a `summary` override of its own on that same branch
+root, so `show bgp rpki | summary` answers the RPKI counters and not the peer
+aggregates.
 
-That bare command answers the seven validation counters and one row for each
-cache server, as siblings. That shape is what leaves `| summary` a half to
-select. The RPKI plugin declares the alias on its `registry.Registration`, which
-every reader that links the composition root sees, so `ze help command --json`
-and `./le cli list` both list `summary` on the command. Each row carries the
-command's summary under `description` and its long explanation under
-`description`. The full RPKI command list is in `docs/guide/rpki.md`.
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- overviewCommand, summaryAliasExpansion -->
+The bare command answers the seven validation counters and one row for each
+cache server as siblings. When `| summary` is requested, the handler skips
+serializing `cache-servers` and returns the seven counters directly. The RPKI
+plugin declares the override on its `registry.Registration` (`pipeDecls`),
+which every reader that links the composition root sees, so
+`ze help command --json` and `./le cli list` both list `summary` on the
+command. Each row carries the command's summary and explanation, and the full
+RPKI command list is in `docs/guide/rpki.md`.
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, overviewCommand, summaryCommand -->
 <!-- source: internal/plugins/help/help_command.go -- appendPluginCommands -->
 <!-- source: internal/le/cli/list/commandlist.go -- Collect -->
 <!-- source: internal/le/cli/list/report.go -- joinAliases -->
@@ -5235,7 +5237,14 @@ Inside `ze cli`:
 |---------|--------|
 | Pipe: narrow by key | `show bgp peer \| limit peer edge1`, `show interface \| limit name eth0` |
 | Pipe: full detail | `show bgp peer \| extensive`, `show interface \| limit name eth0 \| extensive` |
+| Pipe: filter rows by field | `show bgp peer \| where state == established`, `show bgp peer \| where uptime > 1h` |
 | Pipe: filter lines | `show bgp peer \| match established` |
+| Pipe: exclude lines | `show bgp peer \| exclude idle` |
+| Pipe: sort rows | `show bgp peer \| sort uptime desc` |
+| Pipe: zoom nested branch | `show bgp \| get peers \| count` |
+| Pipe: standard views | `show bgp \| summary`, `show bgp \| status` |
+| Pipe: expand nesting depth | `show bgp \| depth 3`, `show bgp \| recursive` |
+| Pipe: orientation layout | `show bgp peer \| transpose`, `show bgp peer \| vertical`, `show bgp peer \| wide` |
 | Pipe: count | `show bgp peer \| count` |
 | Pipe: table format | `show bgp rib \| table` |
 | Pipe: text format | `show bgp peer \| text` |
@@ -5248,23 +5257,23 @@ Inside `ze cli`:
 | Pipe: streaming log | `monitor traceroute 8.8.8.8 \| log` |
 | Pipe: first N items | `show bgp rib \| first 100` |
 | Pipe: last N items | `show bgp rib \| last 10` |
-| Pipe: choose columns | `show bgp peer \| display state name` |
-| Pipe: fill the rest back | `show bgp peer \| display state \| fill alpha` |
+| Pipe: choose columns | `show bgp peer \| select state name` |
+| Pipe: drop columns | `show bgp peer \| hide router-id local-address` |
+| Pipe: fill the rest back | `show bgp peer \| select state \| fill alpha` |
 | Pipe: every column by name | `show bgp peer \| fill alpha` |
 | Pipe: disable paging | `show bgp peer \| no-more` |
-| Pipe: named alias | `show bgp \| summary`, `show bgp \| peers` |
+| Pipe: named alias | `show bgp \| peers` |
 | Set default format | `set cli format json` (session override) |
 | Show current format | `set cli format` (no argument) |
-| Tab completion | Contextual command/argument completion <!-- source: internal/component/cli/client/main.go -- pipe operators, interactive model --> <!-- source: internal/component/command/pipe.go -- pipe operator definitions --> <!-- source: internal/component/cli/model_keys.go -- handleSetCLIFormat --> |
+| Tab completion | Contextual command/argument completion <!-- source: internal/component/cli/client/main.go -- pipe operators, interactive model --> <!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog --> <!-- source: internal/component/cli/model_keys.go -- handleSetCLIFormat --> |
 | Command help at the prompt | Tab, then Tab again: [keys that reveal help](cli.md#keys-that-reveal-help) |
 
-`ze cli` with no command argument runs the interactive model in the CLIENT
-process and expands the pipe chain there. Only the aliases compiled into Ze
-itself are registered in that process, so an alias a PLUGIN declares, such as
-`show bgp rpki | summary`, comes back as
-`pipe error: unknown pipe operator: summary`. It resolves over
-`ze cli -c "<command>"` and in the interactive session a plain ssh client
-reaches, where the daemon expands the chain.
+Custom pipe aliases declared by a plugin live in the daemon's registry and
+resolve over `ze cli -c "<command>"` and SSH sessions. A local client-side pipe
+parser only knows built-in catalog operators (including `summary`, `status`,
+`select`, `hide`, `get`, `where`, `exclude`, `sort`, `depth`, `recursive`,
+`transpose`, `vertical`, and `wide`) and compiled-in aliases such as
+`show bgp | peers`.
 <!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand -->
 <!-- source: internal/component/ssh/ssh.go -- execMiddleware -->
 

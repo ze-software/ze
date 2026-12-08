@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -42,11 +43,15 @@ const (
 func parseSessionRequest(environ []string) (SessionRequest, error) {
 	var request SessionRequest
 	// The interactive session honors no exec-only session keys, but a value of
-	// either key this daemon does not define is refused here as on the exec channel.
+	// any exec-only key this daemon does not define is refused here as on the
+	// exec channel.
 	if _, err := clientPresents(environ, routeInteractiveSSH); err != nil {
 		return SessionRequest{}, err
 	}
 	if _, err := execAnswerFramed(environ, routeInteractiveSSH); err != nil {
+		return SessionRequest{}, err
+	}
+	if _, err := execCLIWidth(environ, routeInteractiveSSH); err != nil {
 		return SessionRequest{}, err
 	}
 	var configSeen, modeSeen bool
@@ -164,4 +169,67 @@ func execAnswerFramed(environ []string, route string) (bool, error) {
 		dupWhy:   "the daemon cannot tell whether the client wants answer framing, so it runs no command",
 		unsetFix: "leave it unset for plain SSH output",
 	})
+}
+
+// execCLIWidth reads and validates sshclient.EnvCLIWidth (ZE_CLI_WIDTH) from
+// environ. Absent returns (0, nil) so callers treat width as unbounded unless
+// a PTY is attached. Because the key is untrusted client input, duplicate
+// entries and values outside 1..10000 ASCII base-10 digits are refused by name.
+func execCLIWidth(environ []string, route string) (int, error) {
+	seen := false
+	width := 0
+	for _, entry := range environ {
+		key, value, found := strings.Cut(entry, "=")
+		if !found {
+			continue
+		}
+		if key != sshclient.EnvCLIWidth {
+			continue
+		}
+		if seen {
+			var problem textbuf.Buffer
+			return 0, opererr.New(
+				problem.Str(route).Str(": the session sets ").Str(sshclient.EnvCLIWidth).Str(" more than once").String(),
+				"the daemon cannot tell which terminal width the client asked for, so it runs no command",
+				"set ZE_CLI_WIDTH=<columns> once (1..10000), or leave it unset")
+		}
+		seen = true
+		parsed, ok := parseASCIIWidth(value)
+		if !ok {
+			var problem textbuf.Buffer
+			return 0, opererr.New(
+				problem.Str(route).Str(": ").Str(sshclient.EnvCLIWidth).Str("=").Quoted(value).Str(" is not a valid terminal width").String(),
+				"terminal width must be a base-10 integer between 1 and 10000 columns, and an invalid value is refused rather than guessed",
+				"set ZE_CLI_WIDTH to an integer from 1 to 10000, or leave it unset")
+		}
+		width = parsed
+	}
+	return width, nil
+}
+
+// parseASCIIWidth parses a strict ASCII base-10 column width in
+// [sshclient.CLIWidthMin, sshclient.CLIWidthMax].
+func parseASCIIWidth(value string) (int, bool) {
+	if value == "" {
+		return 0, false
+	}
+	for i := range len(value) {
+		if value[i] < '0' {
+			return 0, false
+		}
+		if value[i] > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, false
+	}
+	if n < sshclient.CLIWidthMin {
+		return 0, false
+	}
+	if n > sshclient.CLIWidthMax {
+		return 0, false
+	}
+	return n, true
 }

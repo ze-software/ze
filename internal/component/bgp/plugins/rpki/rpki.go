@@ -16,6 +16,7 @@ import (
 	"maps"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -47,6 +48,7 @@ const (
 	configRootBGP   = "bgp"
 	configRootPKI   = "pki"
 	commandShowRPKI = "show bgp rpki"
+	pipeOpSummary   = "summary"
 	shapeTab        = "tab"
 	columnAddress   = "address"
 	columnState     = "state"
@@ -228,7 +230,7 @@ type rPKIPlugin struct {
 // A column order names the keys of one ROW, in the order a person reads them,
 // and every name below is a key the producing function writes. A name no
 // producer writes orders nothing and publishes a field that does not exist to
-// `| display` completion, and NOTHING fails when it is wrong:
+// `| select` completion, and NOTHING fails when it is wrong:
 // TestDeclaredColumnsExistInPayload drives each producer and holds the two
 // together.
 //
@@ -305,7 +307,7 @@ func commandDecls() []sdk.CommandDecl {
 	}
 }
 
-// pipeDecls names the pipe aliases this plugin puts on its own commands
+// pipeDecls declares the pipe operations this plugin owns on its own commands
 // (pkg/plugin/rpc/types.go, PipeDecl).
 //
 // It has two readers and MUST stay one function, the same rule commandDecls
@@ -313,16 +315,17 @@ func commandDecls() []sdk.CommandDecl {
 // the composition root reads without starting an engine, and the runner sends
 // it in the Stage 1 registration message, which a running daemon reads.
 //
-// The alias is a selection over the sibling keys the bare command writes.
-// `show bgp rpki summary` keeps answering, and the engine derives from the
-// command list the empty declaration that stops this name reaching a command
-// below the one it sits on.
+// `summary` overrides the standard catalog `summary` operator on `show bgp rpki`
+// so the handler returns only the 7 scalar summary fields and skips serializing
+// `cache-servers`. `show bgp rpki summary` keeps answering, and the engine
+// derives from the command list the empty declaration that stops this override
+// reaching a command below the one it sits on.
 func pipeDecls() []sdk.PipeDecl {
 	return []sdk.PipeDecl{{
 		Command:     commandShowRPKI,
-		Name:        "summary",
+		Name:        pipeOpSummary,
 		Description: "The validation counters, without the cache server rows",
-		Expansion:   summaryAliasExpansion,
+		Argument:    "none",
 	}}
 }
 
@@ -412,8 +415,8 @@ func runRPKIPlugin(conn net.Conn) int {
 		return nil
 	})
 
-	p.OnExecuteCommand(func(serial, command string, args []string, peer string, _ []sdk.PipeOperation) (string, any, error) {
-		return rp.handleCommand(command, args)
+	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
+		return rp.handleCommandWithPipes(command, args, pipes)
 	})
 
 	// Runtime verify deliveries contain changed roots only. Compose them over
@@ -1605,10 +1608,28 @@ func rpkiOriginASFromASPath(asp *attribute.ASPath, localAS uint32) uint32 {
 	}
 }
 
-// handleCommand processes RPKI CLI commands.
+func hasPipeOp(ops []sdk.PipeOperation, name string) bool {
+	for _, op := range ops {
+		if strings.EqualFold(op.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// handleCommand processes RPKI CLI commands without declared pipe operations.
 func (rp *rPKIPlugin) handleCommand(command string, args []string) (string, any, error) {
+	return rp.handleCommandWithPipes(command, args, nil)
+}
+
+// handleCommandWithPipes processes RPKI CLI commands, honoring declared pipe
+// overrides such as `show bgp rpki | summary`.
+func (rp *rPKIPlugin) handleCommandWithPipes(command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
 	switch command {
 	case commandShowRPKI:
+		if hasPipeOp(pipes, pipeOpSummary) {
+			return rp.summaryCommand()
+		}
 		return rp.overviewCommand()
 	case "show bgp rpki status":
 		return rp.statusCommand()
@@ -1807,16 +1828,15 @@ func (rp *rPKIPlugin) roaLookupCommand(prefix string) (string, any, error) {
 	return statusDone, json.RawMessage(b.String()), nil
 }
 
-// summaryFieldNames are the keys of the RPKI aggregate half, in the order both
-// answers write them. It is the one authored list: appendSummaryFields writes
-// these keys, and summaryAliasExpansion selects them.
+// summaryFieldNames are the keys of the RPKI aggregate half, in the order
+// appendSummaryFields writes them for both `show bgp rpki summary` and the
+// `show bgp rpki | summary` override.
 //
 // Four of the seven are computed. vrp-count is the sum of the two family
 // counts, sessions-established counts the sessions in one state,
 // sessions-total spells what `show bgp rpki status` calls sessions, and
 // validation-enabled reads whether any cache server has delivered a set to
-// validate against. A pipe operator can do none of those, which is why the
-// command computes them and the alias only selects them.
+// validate against.
 var summaryFieldNames = []string{
 	"vrp-count",
 	"validation-enabled",
@@ -1827,26 +1847,13 @@ var summaryFieldNames = []string{
 	"aspa-records",
 }
 
-// summaryAliasExpansion is the operator chain `show bgp rpki | summary` stands
-// for. It is built from summaryFieldNames rather than repeating them, so a
-// counter added to the aggregate half reaches the alias with it.
-var summaryAliasExpansion = buildSummaryAliasExpansion()
-
-// buildSummaryAliasExpansion writes the expansion once, at package
-// initialization. Selection is the whole of what a pipe alias may do, so the
-// chain is the display operator and the aggregate field names.
-func buildSummaryAliasExpansion() string {
-	var tb textbuf.Buffer
-	return tb.Str("display ").Join(summaryFieldNames, " ").String()
-}
-
 // appendSummaryFields writes the aggregate half of the RPKI answer: how much
 // data the cache holds, how many sessions carry it, and whether ASPA is on.
 //
 // It writes no leading or trailing brace and no leading comma, so a caller
 // places it. Both `show bgp rpki summary` and the bare `show bgp rpki` write it,
-// which is what lets `show bgp rpki | summary` reproduce the subcommand instead
-// of approximating it.
+// and `show bgp rpki | summary` routes directly to summaryCommand so cache
+// server rows are never serialized for the summary view.
 func (rp *rPKIPlugin) appendSummaryFields(b *textbuf.Buffer, snaps []SessionSnapshot) {
 	v4, v6 := rp.cache.Count()
 
@@ -1892,9 +1899,8 @@ func appendCacheServers(b *textbuf.Buffer, snaps []SessionSnapshot) {
 // overviewCommand answers the bare `show bgp rpki`: the aggregate counters and
 // one row for each cache server, as siblings at one level.
 //
-// The shape is what `show bgp` uses, and it is what a pipe alias needs. An
-// alias selects among sibling keys and computes nothing, so `| summary` answers
-// the aggregate half only because the aggregate half is written here.
+// When `| summary` is requested, handleCommandWithPipes routes directly to
+// summaryCommand so cache-servers serialization is skipped on the server.
 func (rp *rPKIPlugin) overviewCommand() (string, any, error) {
 	snaps := rp.snapshots()
 

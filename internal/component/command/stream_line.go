@@ -86,6 +86,7 @@ func ReadStreamLine(input string, rendering StreamRendering) (StreamLine, error)
 		style: tableStyleForCommand(commandPart),
 		part:  partitionPipeChain(commandPart, ops),
 	}
+	line.style = applyRenderOptions(line.style, RenderOptions{}, line.part.renderDepth)
 	applied, err := streamAppliedOperations(line.part, typed, rendering)
 	if err != nil {
 		return StreamLine{}, err
@@ -105,7 +106,7 @@ func streamAppliedOperations(part pipePartition, typed [][]string, rendering Str
 	case StreamRenderingUnspecified:
 		panic("BUG: ReadStreamLine called without a rendering")
 	}
-	if msg := validatePipesForSurface(part.command, residual, pipeSurfaceStream, false); msg != "" {
+	if msg := validatePipesForSurfaceAfterGet(part.command, residual, pipeSurfaceStream, false, part.didGet); msg != "" {
 		return nil, opererr.New("the live monitor pipe chain was refused", msg,
 			"remove the refused pipe and repeat the monitor command")
 	}

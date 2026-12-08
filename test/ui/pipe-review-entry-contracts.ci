@@ -2,7 +2,7 @@
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #
 # VALIDATES: IR2-3, IR2-7, and IR3-5 -- standalone resolve remains usable; a
-# display typo refuses without an answer; an explicit local-data format uses
+# select typo refuses without an answer; an explicit local-data format uses
 # pipe grammar; show version publishes qualified operators; CLI help is
 # catalog-derived; and the primary website renders shape/address data.
 # PREVENTS: lower-layer coverage passing while the stripped process or a

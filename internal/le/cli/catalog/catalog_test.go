@@ -1,11 +1,14 @@
 package clicatalog
 
 import (
+	"net"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
+	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // VALIDATES: AC-8 at the wiki producer. Every column order, answer shape and
@@ -120,32 +123,93 @@ func TestWikiCatalogNamesAPluginCommand(t *testing.T) {
 	t.Fatalf("the catalog names no %q, so no plugin command reached it", path)
 }
 
-// VALIDATES: AC-2 at the wiki producer. A pipe alias a plugin declares reaches
-// the published catalog, because registry.Registration.Pipes carries it into
-// the compiled tree; until now it existed on the Stage 1 message alone.
+// VALIDATES: AC-2 at the wiki producer. A plugin's declared pipe override
+// (`show bgp rpki | summary`) and a plugin-declared pipe alias both reach the
+// published catalog through registry.Registration.Pipes.
 // PREVENTS: the website and the wiki listing a plugin's commands without the
-// names they answer to.
+// pipe overrides and aliases they answer to.
 func TestWikiCatalogReportsAPluginDeclaredAlias(t *testing.T) {
-	const path = "show bgp rpki"
+	const rpkiPath = "show bgp rpki"
 
+	foundRPKI := false
 	for _, entry := range collectForTest(t) {
-		if entry.Path != path {
+		if entry.Path != rpkiPath {
 			continue
 		}
-		if len(aliasesOf(&entry)) != 1 {
-			t.Fatalf("%q publishes %d aliases, want the one the plugin declares", path, len(aliasesOf(&entry)))
+		foundRPKI = true
+		var foundSummary *command.PipeOperationEntry
+		for i := range entry.PipeOperations {
+			if entry.PipeOperations[i].Name == "summary" {
+				foundSummary = &entry.PipeOperations[i]
+				break
+			}
 		}
-		alias := aliasesOf(&entry)[0]
-		if alias.Name != "summary" {
-			t.Errorf("%q publishes alias %q, want summary", path, alias.Name)
+		if foundSummary == nil {
+			t.Fatalf("%q publishes no summary operation", rpkiPath)
 		}
-		if alias.Description == "" || alias.Expansion == "" {
-			t.Errorf("alias %q publishes description %q and expansion %q; both are owed",
-				alias.Name, alias.Description, alias.Expansion)
+		if foundSummary.Source != command.PipeSourceOverride {
+			t.Errorf("%q publishes summary with source %q, want %q",
+				rpkiPath, foundSummary.Source, command.PipeSourceOverride)
+		}
+		if foundSummary.Description == "" {
+			t.Errorf("%q summary override publishes empty description", rpkiPath)
+		}
+		if foundSummary.Expansion != "" {
+			t.Errorf("%q summary override publishes expansion %q, want empty", rpkiPath, foundSummary.Expansion)
+		}
+		break
+	}
+	if !foundRPKI {
+		t.Fatalf("the catalog names no %q", rpkiPath)
+	}
+
+	const aliasPath = "show zz-catalog-alias fixture"
+	snapshot := pluginregistry.Snapshot()
+	t.Cleanup(func() { pluginregistry.Restore(snapshot) })
+	if err := pluginregistry.Register(pluginregistry.Registration{
+		Name:        "zz-catalog-alias-fixture",
+		Description: "Plugin pipe alias publication fixture",
+		RunEngine:   func(net.Conn) int { return 0 },
+		CLIHandler:  func([]string) int { return 0 },
+		Commands: []rpc.CommandDecl{{
+			Name:      aliasPath,
+			ShortHelp: "Fixture command with a declared pipe alias.",
+			Shape:     "tab",
+			Columns:   []string{"state"},
+		}},
+		Pipes: []rpc.PipeDecl{{
+			Command:     aliasPath,
+			Name:        "brief",
+			Description: "Show the state column alone",
+			Expansion:   "select state",
+		}},
+	}); err != nil {
+		t.Fatalf("register fixture plugin: %v", err)
+	}
+
+	collected, err := Collect()
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	for _, entry := range collected {
+		if entry.Path != aliasPath {
+			continue
+		}
+		aliases := aliasesOf(&entry)
+		if len(aliases) != 1 {
+			t.Fatalf("%q publishes %d aliases, want the one the plugin declares", aliasPath, len(aliases))
+		}
+		alias := aliases[0]
+		if alias.Name != "brief" {
+			t.Errorf("%q publishes alias %q, want brief", aliasPath, alias.Name)
+		}
+		if alias.Description == "" || alias.Expansion != "select state" {
+			t.Errorf("alias %q publishes description %q and expansion %q; want non-empty description and %q",
+				alias.Name, alias.Description, alias.Expansion, "select state")
 		}
 		return
 	}
-	t.Fatalf("the catalog names no %q", path)
+	t.Fatalf("the catalog names no %q", aliasPath)
 }
 
 // TestCatalogArgCarriesBothTexts proves an `args` entry carries the leaf's

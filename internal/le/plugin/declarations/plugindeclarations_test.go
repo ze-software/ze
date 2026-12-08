@@ -260,7 +260,7 @@ func runPiper(conn net.Conn) int {
 	_ = p.Run(nil, sdk.Registration{
 		Commands: commandDecls(),
 		Pipes: []sdk.PipeDecl{
-			{Command: "show piper status", Name: "summary", Expansion: "display total"},
+			{Command: "show piper status", Name: "brief", Expansion: "select total"},
 		},
 	})
 	return 0
@@ -274,7 +274,7 @@ func runPiper(conn net.Conn) int {
 	if len(findings) != 1 {
 		t.Fatalf("an undeclared pipe alias answered %d finding(s): %+v", len(findings), findings)
 	}
-	if findings[0].Command != "show piper status | summary" {
+	if findings[0].Command != "show piper status | brief" {
 		t.Errorf("the finding names %q, and a pipe alias is identified by its command and its name",
 			findings[0].Command)
 	}

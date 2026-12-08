@@ -202,14 +202,14 @@ func validateZeFSConfig() error {
 	if err := contains(raw, `"router-id"`); err != nil {
 		return err
 	}
-	displayed, _ := cli(env, "show bgp | display router-id local-as peers-established")
+	displayed, _ := cli(env, "show bgp | select router-id local-as peers-established")
 	if err := requireAll(displayed, "router-id", "peers-established"); err != nil {
 		return err
 	}
 	if err := notContains(displayed, "peers-configured"); err != nil {
 		return err
 	}
-	filled, _ := cli(env, "show bgp | display router-id | fill alpha")
+	filled, _ := cli(env, "show bgp | select router-id | fill alpha")
 	if err := contains(filled, "peers-configured"); err != nil {
 		return err
 	}

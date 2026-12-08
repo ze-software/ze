@@ -1009,9 +1009,10 @@ func (s *Server) execMiddleware() wish.Middleware {
 
 			// The exec channel reads its declared session keys before any
 			// command runs, so an unknown or duplicate value is refused by name
-			// rather than ignored (execStreamRendering, execAnswerFramed). The
-			// interactive keys (ZE_CONFIG_NAME, ZE_CLI_MODE) select a terminal,
-			// and a one-shot exec has none, so it still ignores them.
+			// rather than ignored (execStreamRendering, execAnswerFramed,
+			// execCLIWidth). The interactive keys (ZE_CONFIG_NAME, ZE_CLI_MODE)
+			// select a terminal, and a one-shot exec has none, so it still
+			// ignores them.
 			rendering, renderingErr := execStreamRendering(sess.Environ())
 			if renderingErr != nil {
 				writeExecError(sess, renderingErr)
@@ -1021,6 +1022,12 @@ func (s *Server) execMiddleware() wish.Middleware {
 			framed, frameErr := execAnswerFramed(sess.Environ(), routeSSHExec)
 			if frameErr != nil {
 				writeExecError(sess, frameErr)
+				sess.Exit(1) //nolint:errcheck // best-effort
+				return
+			}
+			envWidth, widthErr := execCLIWidth(sess.Environ(), routeSSHExec)
+			if widthErr != nil {
+				writeExecError(sess, widthErr)
 				sess.Exit(1) //nolint:errcheck // best-effort
 				return
 			}
@@ -1113,7 +1120,8 @@ func (s *Server) execMiddleware() wish.Middleware {
 			// the chain names, or in the configured default (ze.cli.format) when
 			// it names none. An exec channel holds no per-session "set cli
 			// format" override, so the session format is empty.
-			_, formatOutput, pipeErr := command.ProcessPipesDefaultFormatChecked(input, "")
+			renderOpts := command.RenderOptions{Width: execRenderWidth(sess, envWidth)}
+			_, formatOutput, pipeErr := command.ProcessPipesDefaultFormatCheckedWithOptions(input, "", renderOpts)
 			if pipeErr != "" {
 				fmt.Fprintln(sess.Stderr(), "error:", pipeErr) //nolint:errcheck // best-effort
 				sess.Exit(1)                                   //nolint:errcheck // best-effort
@@ -1139,7 +1147,7 @@ func (s *Server) execMiddleware() wish.Middleware {
 						case rpc.VerdictError, rpc.VerdictAborted, rpc.VerdictPartial:
 							// A completed record outcome owns its progress and its
 							// failure. Render both through the ordinary frame path.
-							if _, writeErr := writeExecAnswer(sess, frame, input, formatOutput, result); writeErr != nil {
+							if _, writeErr := writeExecAnswer(sess, frame, input, formatOutput, renderOpts, result); writeErr != nil {
 								writeExecError(sess, writeErr)
 							}
 							sess.Exit(1) //nolint:errcheck // best-effort
@@ -1157,7 +1165,7 @@ func (s *Server) execMiddleware() wish.Middleware {
 				return
 			}
 
-			completion, writeErr := writeExecAnswer(sess, frame, input, formatOutput, result)
+			completion, writeErr := writeExecAnswer(sess, frame, input, formatOutput, renderOpts, result)
 			if writeErr != nil {
 				// No terminator is written now, which is what states a short
 				// answer to a client reading the frame. The text says why, for
@@ -1177,6 +1185,19 @@ func (s *Server) execMiddleware() wish.Middleware {
 			result.TransportComplete()
 		}
 	}
+}
+
+// execRenderWidth returns the column width for an exec channel: the attached
+// PTY window width when positive, otherwise the validated ZE_CLI_WIDTH value,
+// otherwise 0 (unbounded horizontal width).
+func execRenderWidth(sess ssh.Session, envWidth int) int {
+	pty, _, hasPty := sess.Pty()
+	if hasPty {
+		if pty.Window.Width > 0 {
+			return pty.Window.Width
+		}
+	}
+	return envWidth
 }
 
 // Streaming command detection and argument extraction are handled by

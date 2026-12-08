@@ -4,6 +4,7 @@
 package command
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 )
@@ -14,6 +15,7 @@ type Suggestion struct {
 	Text        string
 	Description string
 	Type        string // one of the suggestion kinds below
+	Group       string // functional group for pipe completions (view, filter, shape, format)
 }
 
 // The kinds a Suggestion carries in its Type field. They are exported because
@@ -51,6 +53,15 @@ func (c *TreeCompleter) SetActiveBackends(backends map[string]string) {
 	c.activeBackends = backends
 }
 
+const pipeNameLimit = "limit"
+
+// groupedPipeOperation pairs a command's pipe operation entry with its
+// Tab-completion group so completePipeForCommand sorts by group then name.
+type groupedPipeOperation struct {
+	entry PipeOperationEntry
+	group PipeCompletionGroup
+}
+
 // pipeSubArgs maps pipe operators to their sub-argument completions.
 var pipeSubArgs = map[string][]Suggestion{
 	"json": {
@@ -63,6 +74,45 @@ var pipeSubArgs = map[string][]Suggestion{
 	},
 }
 
+// whereOpSuggestions lists the eight comparison operators accepted by `| where`.
+var whereOpSuggestions = []Suggestion{
+	{Text: "=", Description: "Equal to", Type: SuggestionPipe},
+	{Text: "==", Description: "Equal to", Type: SuggestionPipe},
+	{Text: "!=", Description: "Not equal to", Type: SuggestionPipe},
+	{Text: "~", Description: "Matches pattern", Type: SuggestionPipe},
+	{Text: ">", Description: "Greater than", Type: SuggestionPipe},
+	{Text: "<", Description: "Less than", Type: SuggestionPipe},
+	{Text: ">=", Description: "Greater than or equal to", Type: SuggestionPipe},
+	{Text: "<=", Description: "Less than or equal to", Type: SuggestionPipe},
+}
+
+// sortDirSuggestions lists the direction keywords accepted by `| sort`.
+var sortDirSuggestions = []Suggestion{
+	{Text: sortDirDesc, Description: "Sort descending", Type: SuggestionPipe},
+	{Text: sortDirAsc, Description: "Sort ascending", Type: SuggestionPipe},
+}
+
+// pipeCompletionGroupForEntry classifies one command pipe operation into the
+// four functional Tab-completion groups (view, filter, shape, format).
+// Generic operators and command overrides keep the group declared in
+// pipeCatalog; command-owned keyed filters (such as `limit`) belong in
+// PipeGroupFilter; all other command-owned operations and aliases are views
+// or branches in PipeGroupView.
+func pipeCompletionGroupForEntry(entry PipeOperationEntry) PipeCompletionGroup {
+	if op, ok := lookupPipeOperatorByName(entry.Name); ok {
+		return op.Group
+	}
+	if entry.Source == PipeSourceCommand {
+		if entry.Name == pipeNameLimit {
+			return PipeGroupFilter
+		}
+		if len(entry.Keys) > 0 {
+			return PipeGroupFilter
+		}
+	}
+	return PipeGroupView
+}
+
 // completePipeForCommand completes one pipe segment of command: its operation
 // name, or the argument of an operation already named.
 //
@@ -70,10 +120,12 @@ var pipeSubArgs = map[string][]Suggestion{
 // (PipeOperationsForCommand), the list `show command help` answers, each with
 // the description that list carries: an override shows the command's own
 // description, not the generic's. A name the chain would refuse on this
-// command is not offered.
+// command is not offered. Suggestions are ordered into four functional groups
+// (views & branches -> filters & search -> shaping & orientation -> formats)
+// and sorted alphabetically within each group.
 //
 // An argument is matched on the LAST token typed, not on everything after the
-// operator name. `| display address st` asks about "st". Matching the whole
+// operator name. `| select address st` asks about "st". Matching the whole
 // tail "address st" against a field name answers nothing after the first
 // field.
 func completePipeForCommand(command, partial string) []Suggestion {
@@ -91,14 +143,32 @@ func completePipeForCommand(command, partial string) []Suggestion {
 		return completePipeArg(command, fields[0], typed, last)
 	}
 
-	var completions []Suggestion
-	for _, operation := range PipeOperationsForCommand(command) {
-		if trimmed != "" && !strings.HasPrefix(operation.Name, trimmed) {
+	operations := PipeOperationsForCommand(command)
+	matched := make([]groupedPipeOperation, 0, len(operations))
+	for _, operation := range operations {
+		if !strings.HasPrefix(operation.Name, trimmed) {
 			continue
 		}
-		completions = append(completions, Suggestion{
-			Text: operation.Name, Description: operation.Description, Type: SuggestionPipe,
+		matched = append(matched, groupedPipeOperation{
+			entry: operation,
+			group: pipeCompletionGroupForEntry(operation),
 		})
+	}
+	slices.SortFunc(matched, func(a, b groupedPipeOperation) int {
+		if a.group != b.group {
+			return cmp.Compare(a.group, b.group)
+		}
+		return strings.Compare(a.entry.Name, b.entry.Name)
+	})
+
+	completions := make([]Suggestion, len(matched))
+	for i, item := range matched {
+		completions[i] = Suggestion{
+			Text:        item.entry.Name,
+			Description: item.entry.Description,
+			Type:        SuggestionPipe,
+			Group:       item.group.String(),
+		}
 	}
 	return completions
 }
@@ -108,29 +178,70 @@ func completePipeForCommand(command, partial string) []Suggestion {
 func completePipeArg(command, opName string, typed []string, last string) []Suggestion {
 	// knownPipeOps is the one list of operator names, so the completer reads
 	// the kind rather than repeating a spelling. An unknown name maps to the
-	// zero kind, which is not this one.
+	// zero kind, which falls through to pipeSubArgs and completePipeKeys.
 	//
-	// `| display` takes field names, which are per-command and live in the
-	// column registry. Generic sub-arguments sit in pipeSubArgs. Keyed
-	// command-owned pipe operations (`PipeFilter.Keys`, such as `| limit
-	// <key> <val>`) complete their registered YANG keys for the first argument
-	// from PipeOperationsForCommand.
-	if knownPipeOps[opName] == pipeDisplay {
-		return completeDisplayFields(command, typed, last)
+	// `| select` and `| hide` take declared field names (omitting fields
+	// already typed on the stage); `| get` takes one declared field/branch;
+	// `| where` takes a field then a comparison operator; `| sort` takes a
+	// field then `desc` or `asc`. Generic sub-arguments sit in pipeSubArgs.
+	// Keyed command-owned pipe operations (`PipeFilter.Keys`, such as
+	// `| limit <key> <val>`) complete their registered YANG keys for the first
+	// argument from PipeOperationsForCommand.
+	//
+	// Only field-taking pipe operators need field, operator, or direction completion here.
+	//exhaustive:ignore
+	switch knownPipeOps[opName] {
+	case pipeSelect, pipeHide:
+		return completeCommandFields(command, typed, last)
+	case pipeGet:
+		if len(typed) > 0 {
+			return nil
+		}
+		return completeCommandFields(command, nil, last)
+	case pipeWhere:
+		return completeWhereArg(command, typed, last)
+	case pipeSort:
+		return completeSortArg(command, typed, last)
 	}
 
-	subs, ok := pipeSubArgs[opName]
-	if ok {
-		var completions []Suggestion
-		for _, s := range subs {
-			if last == "" || strings.HasPrefix(s.Text, last) {
-				completions = append(completions, s)
-			}
-		}
-		return completions
+	if subs, ok := pipeSubArgs[opName]; ok {
+		return filterSuggestionsByPrefix(subs, last)
 	}
 
 	return completePipeKeys(command, opName, typed, last)
+}
+
+func completeWhereArg(command string, typed []string, last string) []Suggestion {
+	switch len(typed) {
+	case 0:
+		return completeCommandFields(command, nil, last)
+	case 1:
+		return filterSuggestionsByPrefix(whereOpSuggestions, last)
+	default:
+		return nil
+	}
+}
+
+func completeSortArg(command string, typed []string, last string) []Suggestion {
+	switch len(typed) {
+	case 0:
+		return completeCommandFields(command, nil, last)
+	case 1:
+		return filterSuggestionsByPrefix(sortDirSuggestions, last)
+	default:
+		return nil
+	}
+}
+
+func filterSuggestionsByPrefix(candidates []Suggestion, prefix string) []Suggestion {
+	var completions []Suggestion
+	for _, s := range candidates {
+		if !strings.HasPrefix(s.Text, prefix) {
+			continue
+		}
+		completions = append(completions, s)
+	}
+	return completions
 }
 
 // completePipeKeys offers the registered YANG key names for the first argument
@@ -161,13 +272,13 @@ func completePipeKeys(command, opName string, typed []string, last string) []Sug
 	return nil
 }
 
-// completeDisplayFields offers the field names the command declared, which is
+// completeCommandFields offers the field names the command declared, which is
 // the only in-process list of what its answer carries. A command that declared
-// no column order can offer none, and the operator types the names by hand.
+// no column order offers no field names, and the operator types them by hand.
 //
-// A name already typed is not offered again, because naming a field twice
-// displays it once.
-func completeDisplayFields(command string, typed []string, last string) []Suggestion {
+// Any name already present in typed is omitted so multi-field operators
+// (`| select`, `| hide`) do not offer a field a second time.
+func completeCommandFields(command string, typed []string, last string) []Suggestion {
 	named := make(map[string]bool, len(typed))
 	for _, name := range typed {
 		named[strings.ToLower(name)] = true
@@ -177,10 +288,13 @@ func completeDisplayFields(command string, typed []string, last string) []Sugges
 	offered := make(map[string]bool)
 	for _, order := range ColumnsForCommand(command) {
 		for _, name := range order {
-			if named[name] || offered[name] {
+			if named[name] {
 				continue
 			}
-			if last != "" && !strings.HasPrefix(name, last) {
+			if offered[name] {
+				continue
+			}
+			if !strings.HasPrefix(name, last) {
 				continue
 			}
 			offered[name] = true

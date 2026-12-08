@@ -38,6 +38,7 @@ const (
 	pipeOpExtensive    = "extensive"
 	pipeOpCapabilities = "capabilities"
 	pipeOpStatistics   = "statistics"
+	pipeOpSummary      = "summary"
 	limitKeyPeer       = "peer"
 )
 
@@ -122,9 +123,15 @@ func init() {
 		Description: "Show per-peer update statistics with rates",
 		Argument:    command.ArgNone,
 	}
+	pipeSummary := command.PipeFilter{
+		Name:        pipeOpSummary,
+		Description: "Router statistics and a compact per-peer session table",
+		Argument:    command.ArgNone,
+	}
 	command.RegisterPipeFilters([]string{cmdBgp, cmdBgpFamily},
 		pipeCapabilities,
 		pipeStatistics,
+		pipeSummary,
 	)
 	command.RegisterPipeFilters([]string{cmdBgpPeer},
 		pipeLimitPeer,
@@ -305,25 +312,13 @@ func registerShapes() {
 	command.RegisterAddressFields([]string{cmdBgpUpdateDelay})
 }
 
-// registerAliases names the two halves of the `show bgp` answer, so an operator
-// who wants one of them types its name rather than the fields it holds.
+// registerAliases registers table column labels and the `| peers` alias on
+// `show bgp` and `show bgp family`.
 //
-// The answer carries the aggregate keys and the peer rows as siblings, so each
-// half is a selection among them and `| display` states both. The aliases sit
-// on `show bgp` alone: the names mean nothing over an answer with no peer rows
-// in it, so the parent boundary stops their inheritance at each child. That
-// covers the plugin subtrees as well as the builtins, because the lookup reads
-// the command STRING and knows nothing about which registry answers it.
-//
-// An alias and a pipe filter that share a name on OVERLAPPING command paths are
-// refused at init, and the refusal is a panic: checkedAlias reports it one way
-// and RegisterPipeFilters the other, whichever registers second
-// (internal/component/command/alias.go). pathsOverlap makes every `show bgp *`
-// path overlap `show bgp`, so a pipe filter named `summary` or `peers`
-// registered anywhere under `show bgp` -- on `show bgp rib`, for one -- stops
-// the daemon from starting. Registering these two names here rather than on one
-// leaf widens that collision surface to the whole subtree. No filter carries
-// either name today.
+// `| summary` is a declared override on the same paths (registered in init),
+// not an alias, because `summary` is a standard catalog operator. `| peers`
+// stays an alias expanding to `select peers`, scoped by RegisterChildBoundary
+// so it never leaks onto child commands under `show bgp`.
 func registerAliases() {
 	command.RegisterTableColumnLabels([]string{cmdBgp, cmdBgpFamily}, map[string]string{
 		"address": "Neighbor", "name": "Peer", "remote-as": "Remote AS", "local-as": "Local AS",
@@ -337,19 +332,9 @@ func registerAliases() {
 	})
 	command.RegisterAliases([]string{cmdBgp, cmdBgpFamily},
 		command.Alias{
-			Name:        "summary",
-			Description: "Router statistics and a compact per-peer session table",
-			Expansion: "display address name remote-as bgp-version " + fieldState + " " +
-				fieldPeerState + " " + fieldStateReason + " up-down established-at messages-received messages-sent " +
-				fieldIncomingQueueUpdates + " " + fieldOutgoingQueueWorkItems + " " + fieldOutgoingBufferBytes + " " +
-				"accepted-prefixes sent-prefixes administrative-down family-negotiated description " +
-				"router-id local-as uptime family peers-configured peers-established peers-in-family table-version rib-entries " +
-				fieldRIBRecordBytes + " " + fieldPeerRecordBytes + " " + fieldPeerOutgoingBufferBytes + " peers",
-		},
-		command.Alias{
 			Name:        "peers",
 			Description: "The peer rows, without the aggregate fields",
-			Expansion:   "display peers",
+			Expansion:   "select peers",
 		},
 	)
 }

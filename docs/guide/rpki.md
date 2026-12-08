@@ -485,29 +485,26 @@ Query RPKI status through the ze CLI:
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- handleCommand, overviewCommand, statusCommand, cacheCommand, roaCommand, summaryCommand, aspaCommand, validateCommand -->
 
 `show bgp rpki aspa <customer-asn>` answers its one result under `entries`, in
-the same row shape the no-argument spelling writes, so `| count` and `| display`
+the same row shape the no-argument spelling writes, so `| count` and `| select`
 act on either. `found` stays beside the rows: it separates a customer with no
 ASPA record from an empty cache, which the row count alone cannot say.
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- aspaCommand -->
 
-`show bgp rpki` answers the counters and the cache server rows as siblings, so
-`show bgp rpki | summary` cuts it down to the counters alone. That name is a pipe
-alias the plugin declares over its own command, and it answers the same record
-`show bgp rpki summary` answers. The seven counters are `vrp-count`,
-`validation-enabled`, `sessions-total`, `sessions-established`,
-`sessions-synced`, `aspa-enabled` and `aspa-records`.
+`show bgp rpki` answers the counters and the cache server rows as siblings.
+Running `show bgp rpki | summary` returns the counters alone and skips serializing `cache-servers` on the server.
+`summary` is a standard catalog operator that the RPKI plugin overrides on `show bgp rpki`, so it answers the same seven counters as `show bgp rpki summary`.
+The seven counters are `vrp-count`, `validation-enabled`, `sessions-total`, `sessions-established`, `sessions-synced`, `aspa-enabled`, and `aspa-records`.
 
 `validation-enabled` is true when validation is active and an unexpired payload
 set is available, including an authenticated empty set. It remains true while
 that set is retained across a transport change, and becomes false on expiration
 or when RPKI is disabled. It is not a claim that every prefix has a covering ROA.
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- summaryFieldNames, summaryAliasExpansion, appendSummaryFields -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, summaryFieldNames, summaryCommand, appendSummaryFields -->
 
-A plugin's pipe alias lives in the daemon's registry. `ze cli` with no command
-argument expands the chain in the client process instead, so `| summary` comes
-back there as `pipe error: unknown pipe operator: summary`. Use
-`ze cli -c "..."` as above, or the interactive session a plain ssh client
-reaches. `show bgp rpki summary` works in every client.
+Because `summary` is a built-in catalog operator, every client recognizes `show bgp rpki | summary`.
+On `ze cli -c` and SSH sessions, the daemon runs the RPKI plugin's `summary` override directly.
+In a local client-side pipe chain, the generic `summary` operator produces the same top-level scalar counters from the `show bgp rpki` payload.
+<!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog -->
 <!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand -->
 
 Example:

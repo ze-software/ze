@@ -16,7 +16,17 @@ import (
 // producer's failure and warning beside this result. No transport I/O happens
 // here, so a pipe refusal remains distinct from a later failed write.
 func RenderCountedDocument(input, sessionFormat, document string, count, faults uint64) (string, RecordAnswer, error) {
-	plan, problem := prepareDocumentPipes(input, sessionFormat, false)
+	return RenderCountedDocumentWithOptions(input, sessionFormat, document, count, faults, RenderOptions{})
+}
+
+// RenderCountedDocumentWithOptions is RenderCountedDocument with explicit
+// human-rendering options (terminal width, nesting depth, and orientation).
+func RenderCountedDocumentWithOptions(
+	input, sessionFormat, document string,
+	count, faults uint64,
+	opts RenderOptions,
+) (string, RecordAnswer, error) {
+	plan, problem := prepareDocumentPipesWithOptions(input, sessionFormat, false, opts)
 	if problem != "" {
 		return "", RecordAnswer{}, errors.New(problem)
 	}
@@ -27,9 +37,10 @@ func RenderCountedDocument(input, sessionFormat, document string, count, faults 
 	} else {
 		// Each selection runs once on the original document. Count its actual
 		// result before a later format adds table lines or wrapper metadata.
-		// Both segments retain the whole chain's field ordering.
+		// Both segments retain the whole chain's field ordering and render options.
 		style := plan.style
 		style.request = columnsInChain(plan.ops)
+		style = applyRenderModifiers(style, plan.ops)
 		rendered, problem = applyPipesWithStyle(document, plan.ops[:last+1], nil, style, pipeSurfaceOneShot)
 		if problem != "" {
 			return "", RecordAnswer{}, errors.New(problem)
@@ -59,7 +70,7 @@ func countedDocumentLastSelection(ops []pipeOp) int {
 		// This predicate selects cardinality-changing operators, not formats.
 		//exhaustive:ignore
 		switch op.kind {
-		case pipeMatch, pipeCount, pipeFirst, pipeLast:
+		case pipeMatch, pipeExclude, pipeWhere, pipeCount, pipeFirst, pipeLast, pipeGet, pipeStatus, pipeSummary:
 			last = index
 		}
 	}
@@ -79,6 +90,10 @@ type documentPipePlan struct {
 }
 
 func prepareDocumentPipes(input, sessionFormat string, saveAllowed bool) (documentPipePlan, string) {
+	return prepareDocumentPipesWithOptions(input, sessionFormat, saveAllowed, RenderOptions{})
+}
+
+func prepareDocumentPipesWithOptions(input, sessionFormat string, saveAllowed bool, opts RenderOptions) (documentPipePlan, string) {
 	var plan documentPipePlan
 	var err error
 	plan.command, plan.ops, err = parseExecutionPipeChain(input)
@@ -87,8 +102,9 @@ func prepareDocumentPipes(input, sessionFormat string, saveAllowed bool) (docume
 	}
 	plan.style = tableStyleForCommand(plan.command)
 	part := partitionPipeChain(plan.command, plan.ops)
+	plan.style = applyRenderOptions(plan.style, opts, part.renderDepth)
 	plan.command, plan.declared, plan.ops, plan.meta = part.command, part.declared, part.residual, part.meta
-	if problem := validatePipesForSurface(plan.command, plan.ops, pipeSurfaceOneShot, saveAllowed); problem != "" {
+	if problem := validatePipesForSurfaceAfterGet(plan.command, plan.ops, pipeSurfaceOneShot, saveAllowed, part.didGet); problem != "" {
 		return plan, problem
 	}
 	if !hasFormatOp(plan.ops) {

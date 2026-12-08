@@ -352,7 +352,7 @@ func TestOnRegistrationRegistersPluginPipes(t *testing.T) {
 				Command:     commandName,
 				Name:        aliasName,
 				Description: "The counters alone",
-				Expansion:   "display kind vrp-count",
+				Expansion:   "select kind vrp-count",
 			}},
 		})
 		if err != nil {
@@ -374,7 +374,7 @@ func TestOnRegistrationRegistersPluginPipes(t *testing.T) {
 		}
 		found = true
 		assert.Equal(t, "The counters alone", alias.Description)
-		assert.Equal(t, "display kind vrp-count", alias.Expansion)
+		assert.Equal(t, "select kind vrp-count", alias.Expansion)
 	}
 	assert.True(t, found, "declared pipe alias missing from the registry: %v", aliases)
 }
@@ -400,7 +400,7 @@ func TestOnRegistrationRefusesMalformedPluginPipe(t *testing.T) {
 			Pipes: []sdk.PipeDecl{{
 				Command:   commandName,
 				Name:      "",
-				Expansion: "display kind",
+				Expansion: "select kind",
 			}},
 		})
 		if err != nil {
@@ -442,7 +442,7 @@ func TestOnRegistrationRefusesPipeOnUndeclaredCommand(t *testing.T) {
 			Pipes: []sdk.PipeDecl{{
 				Command:   claimedCommand,
 				Name:      "totals",
-				Expansion: "display kind",
+				Expansion: "select kind",
 			}},
 		})
 		if err != nil {
@@ -500,7 +500,7 @@ func TestOnRegistrationRollsBackPipesOnLaterFailure(t *testing.T) {
 			Command:     commandName,
 			Name:        "totals",
 			Description: "The counters alone",
-			Expansion:   "display kind",
+			Expansion:   "select kind",
 		}},
 		// The conflict: the AFI number is IPv4's and the name is not.
 		Families: []rpc.FamilyDecl{
@@ -543,7 +543,7 @@ func TestPluginPipesRemovedOnPluginStop(t *testing.T) {
 				Command:     commandName,
 				Name:        aliasName,
 				Description: "The counters alone",
-				Expansion:   "display kind",
+				Expansion:   "select kind",
 			}},
 		})
 		if err != nil {

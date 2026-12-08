@@ -252,7 +252,7 @@ func exerciseDisplayAndFill(ctx context.Context, daemon *uiDisplayFillFilteredCo
 
 	// An unclassified kind is dropped here in silence, so a passing run needs
 	// the answer to change.
-	cut, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show bgp rib | display prefix | text")
+	cut, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show bgp rib | select prefix | text")
 	if err != nil {
 		return err
 	}
@@ -261,14 +261,14 @@ func exerciseDisplayAndFill(ctx context.Context, daemon *uiDisplayFillFilteredCo
 		return err
 	}
 	if !uiDisplayFillFilteredCommandEqualStrings(cutColumns, []string{columnPrefix}) {
-		return fmt.Errorf("the display was dropped on a filtered command: %q", cut)
+		return fmt.Errorf("the select was dropped on a filtered command: %q", cut)
 	}
 	if !strings.Contains(cut, "10.10.1.0/24") {
 		return fmt.Errorf("the rows went missing with the columns: %q", cut)
 	}
 
 	// Fill is the second kind, and it is classified in the same switch.
-	filled, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show bgp rib | display prefix | fill alpha | text")
+	filled, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show bgp rib | select prefix | fill alpha | text")
 	if err != nil {
 		return err
 	}
@@ -277,7 +277,7 @@ func exerciseDisplayAndFill(ctx context.Context, daemon *uiDisplayFillFilteredCo
 		return err
 	}
 	if filledColumns[0] != columnPrefix {
-		return fmt.Errorf("the displayed column must lead: %q", filledColumns)
+		return fmt.Errorf("the selected column must lead: %q", filledColumns)
 	}
 	if len(filledColumns) != len(columns) {
 		return fmt.Errorf("fill did not bring every column back: %q", filledColumns)
@@ -289,7 +289,7 @@ func exerciseDisplayAndFill(ctx context.Context, daemon *uiDisplayFillFilteredCo
 	}
 
 	// A server-side filter of the command's own still folds beside them.
-	both, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show bgp rib | prefix 10.10 | display prefix | text")
+	both, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show bgp rib | prefix 10.10 | select prefix | text")
 	if err != nil {
 		return err
 	}

@@ -102,7 +102,7 @@ expect=stderr:contains= raw
 expect=stderr:contains= log
 expect=stderr:contains= save
 expect=stderr:contains= origin
-expect=stderr:contains= display
+expect=stderr:contains= select
 expect=stderr:contains= fill
 
 # no args -> usage, exit 1 (inline exit is the real per-command proof)

@@ -169,13 +169,13 @@ func TestRenderEquivalentMarkdownEscapesAndRoundTripsDetails(t *testing.T) {
 			},
 			{Name: "active", Source: pipeSourceCommand, Argument: "none", Description: "Keep active rows"},
 			{
-				Name: "summary", Source: pipeSourceAlias, Argument: "none",
+				Name: "compact", Source: pipeSourceAlias, Argument: "none",
 				Description: `Summarize; keep \ markers and \; literal \? punctuation`,
-				Expansion:   `display address; match \ value and \; literal \! punctuation`,
+				Expansion:   `select address; match \ value and \; literal \! punctuation`,
 			},
 			{
 				Name: "brief", Source: pipeSourceAlias, Argument: "none",
-				Description: "Brief rows", Expansion: "display address",
+				Description: "Brief rows", Expansion: "select address",
 			},
 		},
 	}
@@ -183,9 +183,9 @@ func TestRenderEquivalentMarkdownEscapesAndRoundTripsDetails(t *testing.T) {
 	rendered := string(renderEquivalentMarkdown(&command))
 	for _, want := range []string{
 		"`active`: Keep active rows; `family <value>`: Filter\\; preserve \\\\ path and \\\\\\; literal \\\\\\! punctuation",
-		"`summary`: Summarize\\; keep \\\\ markers and \\\\\\; literal \\\\\\? punctuation " +
-			"(`display address; match \\ value and \\; literal \\! punctuation`); " +
-			"`brief`: Brief rows (`display address`)",
+		"`compact`: Summarize\\; keep \\\\ markers and \\\\\\; literal \\\\\\? punctuation " +
+			"(`select address; match \\ value and \\; literal \\! punctuation`); " +
+			"`brief`: Brief rows (`select address`)",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("renderEquivalentMarkdown() omitted escaped detail %q:\n%s", want, rendered)
@@ -260,7 +260,7 @@ func TestRenderMarkdownLiteralValuesRoundTripAcrossSurfaces(t *testing.T) {
 			{
 				Name: "tick``alias", Source: pipeSourceAlias, Argument: "none",
 				Description: "detail; | **strong** <node> \\ tail",
-				Expansion:   "display `one`, next; when): done \\ path",
+				Expansion:   "select `one`, next; when): done \\ path",
 			},
 		},
 	}

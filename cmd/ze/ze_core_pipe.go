@@ -18,10 +18,33 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/term"
+
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// pipeStdoutWidth returns the stdout terminal width in columns when stdout is
+// a TTY, or 0 otherwise. Tests replace it to verify width-aware rendering
+// without opening a real PTY; tests replacing it MUST NOT call t.Parallel.
+var pipeStdoutWidth = stdoutTTYWidth
+
+func stdoutTTYWidth() int {
+	fd := int(os.Stdout.Fd())
+	if !term.IsTerminal(fd) {
+		return 0
+	}
+	width, _, err := term.GetSize(fd)
+	// refuse-by-default: guards runPipe -- unreadable TTY size falls back to unbounded horizontal width (0).
+	if err != nil {
+		return 0
+	}
+	if width <= 0 {
+		return 0
+	}
+	return width
+}
 
 func runPipe(args []string) int {
 	if len(args) == 0 {
@@ -37,7 +60,8 @@ func runPipe(args []string) int {
 	}
 
 	pipeStr := textbuf.Join(args, " ")
-	format, errMsg := command.ProcessStandalonePipesChecked(pipeStr)
+	opts := command.RenderOptions{Width: pipeStdoutWidth()}
+	format, errMsg := command.ProcessStandalonePipesCheckedWithOptions(pipeStr, opts)
 	if errMsg != "" {
 		fmt.Fprintf(os.Stderr, "error: %s\n", errMsg)
 		return 1
@@ -159,7 +183,7 @@ func pipeUsage() {
 			"ze show bgp peer | ze pipe json compact",
 			"ze show bgp peer | ze pipe yaml",
 			"ze show bgp peer | ze pipe first 5",
-			"ze show bgp peer | ze pipe display address state",
+			"ze show bgp peer | ze pipe select address state",
 			"ze show bgp peer | ze pipe match established | ze pipe count",
 		},
 	}

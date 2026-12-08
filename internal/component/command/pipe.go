@@ -34,26 +34,81 @@ import (
 type pipeKind int
 
 const (
-	pipeMatch   pipeKind = iota // | match <pattern>: keep rows holding the text, or rendered lines after a line format
-	pipeCount                   // | count — count items (returns JSON {"count": N})
-	pipeNoMore                  // | no-more — disable paging (currently no-op)
-	pipeJSON                    // | json [pretty|compact] — format as JSON array
-	pipeNDJSON                  // | ndjson — one compact JSON object per line
-	pipeTable                   // | table — nushell-style table rendering with box-drawing
-	pipeText                    // | text — space-aligned columns without box-drawing
-	pipeYAML                    // | yaml — YAML-formatted output
-	pipeRaw                     // | raw — the dispatcher's JSON, byte for byte
-	pipeResolve                 // | resolve — add reverse DNS names for IP address values
-	pipeOrigin                  // | origin — add ASN and network name for IP address values
-	pipeLog                     // | log — append each update instead of replacing
-	pipeFirst                   // | first N — take first N items
-	pipeLast                    // | last N — take last N items
-	pipeDisplay                 // | display <field>... — the fields to answer with, in that order
-	pipeFill                    // | fill [<way>] [reverse] — bring the remaining fields back, in a named order
-	pipeSave                    // | save <path> — write the answer to a file
-	pipeUnknown                 // unrecognized operator
-	pipeInvalid                 // validation error produced while expanding an alias or partitioning the chain
+	pipeMatch     pipeKind = iota // | match <pattern>: keep rows holding the text, or rendered lines after a line format
+	pipeExclude                   // | exclude <pattern>: drop rows holding the text, or rendered lines after a line format
+	pipeWhere                     // | where <field> <op> <value>: keep rows matching a field comparison
+	pipeSort                      // | sort <field> [asc|desc]: sort rows by a field value
+	pipeCount                     // | count — count items (returns JSON {"count": N})
+	pipeNoMore                    // | no-more — disable paging (currently no-op)
+	pipeJSON                      // | json [pretty|compact] — format as JSON array
+	pipeNDJSON                    // | ndjson — one compact JSON object per line
+	pipeTable                     // | table — nushell-style table rendering with box-drawing
+	pipeText                      // | text — space-aligned columns without box-drawing
+	pipeYAML                      // | yaml — YAML-formatted output
+	pipeRaw                       // | raw — the dispatcher's JSON, byte for byte
+	pipeResolve                   // | resolve — add reverse DNS names for IP address values
+	pipeOrigin                    // | origin — add ASN and network name for IP address values
+	pipeLog                       // | log — append each update instead of replacing
+	pipeFirst                     // | first N — take first N items
+	pipeLast                      // | last N — take last N items
+	pipeSelect                    // | select <field>... — the fields to answer with, in that order
+	pipeHide                      // | hide <field>... — drop named fields while keeping the rest
+	pipeFill                      // | fill [<way>] [reverse] — bring the remaining fields back, in a named order
+	pipeGet                       // | get <field[.sub]> — extract a nested object, list, or scalar and re-root it
+	pipeStatus                    // | status — show health and status fields
+	pipeSummary                   // | summary — show compact overview and totals
+	pipeDepth                     // | depth <n> — expand nested structures up to depth N
+	pipeRecursive                 // | recursive — expand all nested structures without a depth limit
+	pipeTranspose                 // | transpose — flip rows and columns across the screen
+	pipeVertical                  // | vertical — render each item as a stacked vertical block
+	pipeWide                      // | wide — keep horizontal columns without width-based flipping
+	pipeSave                      // | save <path> — write the answer to a file
+	pipeUnknown                   // unrecognized operator
+	pipeInvalid                   // validation error produced while expanding an alias or partitioning the chain
 )
+
+// TableOrientation controls how human renderers (`| text`, `| table`) orient
+// multi-row tables relative to the terminal width.
+type TableOrientation uint8
+
+const (
+	// OrientationAuto fits horizontal columns when they fit within Width,
+	// auto-transposes when columns overflow and items fit side by side, and
+	// falls back to stacked vertical blocks when both overflow.
+	OrientationAuto TableOrientation = iota
+	// OrientationTranspose forces items across the top and fields down the left,
+	// splitting items into width-fitted bands when wider than Width.
+	OrientationTranspose
+	// OrientationVertical forces one stacked key-value block per item.
+	OrientationVertical
+	// OrientationWide forces horizontal columns without width-based flipping.
+	OrientationWide
+)
+
+// RenderDepthRecursive removes the default nesting depth cap (`| recursive`).
+const RenderDepthRecursive = -1
+
+// maxRenderDepth caps `| depth <n>` to prevent excessive nesting traversal.
+const maxRenderDepth = 64
+
+// RenderOptions carries display-context parameters for human pipe rendering
+// (`| text` and `| table`). Its zero value is unbounded horizontal width with
+// default depth limits and automatic orientation.
+//
+// Structured formats (`| json`, `| yaml`, `| ndjson`, `| raw`) ignore every
+// field of RenderOptions.
+type RenderOptions struct {
+	// Width is the terminal width in columns. Zero or negative means unbounded
+	// horizontal width unless an explicit orientation operator overrides it.
+	Width int
+	// MaxDepth controls nesting depth for human rendering. Zero uses the
+	// renderer default (depth 1 for tables, depth 2 for a single vertical
+	// record). A positive value caps nesting at that depth. RenderDepthRecursive
+	// removes the depth cap.
+	MaxDepth int
+	// Orientation selects horizontal, transposed, vertical, or automatic layout.
+	Orientation TableOrientation
+}
 
 const (
 	jsonPretty  = "pretty"
@@ -360,6 +415,10 @@ func collectPipeMeta(ops []pipeOp) pipeChainMeta {
 		switch op.kind {
 		case pipeMatch:
 			meta = append(meta, pipeChainStep{Op: "match", Arg: op.arg})
+		case pipeExclude:
+			meta = append(meta, pipeChainStep{Op: pipeNameExclude, Arg: op.arg})
+		case pipeWhere:
+			meta = append(meta, pipeChainStep{Op: pipeNameWhere, Arg: op.arg})
 		case pipeCount:
 			meta = append(meta, pipeChainStep{Op: pipeNameCount})
 		case pipeFirst:
@@ -393,17 +452,64 @@ func collectPipeMeta(ops []pipeOp) pipeChainMeta {
 // table and text renderers only. A program reads json, ndjson and yaml, and
 // column order carries no meaning for a program (owner directive, 2026-08-19).
 //
-// An `| display` the operator typed is the other half of that answer. Its
+// An `| select` the operator typed is the other half of that answer. Its
 // SEQUENCE reaches the same two renderers and replaces the declared order, and
 // so does the sequence an `| fill` asks for. SELECTION reaches every format,
 // because which fields to answer with is a question the operator asked out
 // loud rather than a rendering choice.
 func ApplyPipes(output string, ops []pipeOp, meta pipeChainMeta, columns []ColumnOrder) (string, string) {
-	return applyPipesStyled(output, ops, meta, tableStyle{orders: columns})
+	return ApplyPipesWithOptions(output, ops, meta, columns, RenderOptions{})
+}
+
+// ApplyPipesWithOptions is ApplyPipes with explicit human-rendering options
+// (terminal width, nesting depth, and table orientation). Structured formats
+// ignore opts.
+func ApplyPipesWithOptions(output string, ops []pipeOp, meta pipeChainMeta, columns []ColumnOrder, opts RenderOptions) (string, string) {
+	style := applyRenderOptions(tableStyle{orders: columns}, opts, 0)
+	return applyPipesStyled(output, ops, meta, style)
+}
+
+func applyRenderOptions(style tableStyle, opts RenderOptions, partDepth int) tableStyle {
+	if opts.Width > 0 {
+		style.width = opts.Width
+	}
+	if opts.MaxDepth != 0 {
+		style.maxDepth = opts.MaxDepth
+	}
+	if partDepth != 0 {
+		style.maxDepth = partDepth
+	}
+	if opts.Orientation != OrientationAuto {
+		style.orientation = opts.Orientation
+	}
+	return style
+}
+
+func applyRenderModifiers(style tableStyle, ops []pipeOp) tableStyle {
+	for _, op := range ops {
+		// Only depth and orientation modifiers update tableStyle rendering flags.
+		//exhaustive:ignore
+		switch op.kind {
+		case pipeDepth:
+			if n, err := strconv.Atoi(strings.TrimSpace(op.arg)); err == nil && n > 0 {
+				style.maxDepth = n
+			}
+		case pipeRecursive:
+			style.maxDepth = RenderDepthRecursive
+		case pipeTranspose:
+			style.orientation = OrientationTranspose
+		case pipeVertical:
+			style.orientation = OrientationVertical
+		case pipeWide:
+			style.orientation = OrientationWide
+		}
+	}
+	return style
 }
 
 func applyPipesStyled(output string, ops []pipeOp, meta pipeChainMeta, style tableStyle) (string, string) {
 	style.request = columnsInChain(ops)
+	style = applyRenderModifiers(style, ops)
 	return applyPipesWithStyle(output, ops, meta, style, pipeSurfaceOneShot)
 }
 
@@ -412,6 +518,7 @@ func applyPipesStyled(output string, ops []pipeOp, meta pipeChainMeta, style tab
 // event the chain removed, which RunStreamPipes writes nothing for.
 func applyStreamEventPipes(event string, ops []pipeOp, meta pipeChainMeta, style tableStyle) (string, string) {
 	style.request = columnsInChain(ops)
+	style = applyRenderModifiers(style, ops)
 	return applyPipesWithStyle(event, ops, meta, style, pipeSurfaceStream)
 }
 
@@ -500,6 +607,61 @@ func applyPipesWithStyle(output string, ops []pipeOp, meta pipeChainMeta, style 
 				return "", msg
 			}
 			result = matched
+		case pipeExclude:
+			if op.arg == "" {
+				return "", "exclude requires a pattern"
+			}
+			if lineFormatExecuted {
+				result = applyExcludeLines(result, op.arg)
+				continue
+			}
+			if surface == pipeSurfaceStream {
+				kept, remains := applyEventExclude(result, op.arg)
+				if !remains {
+					return "", ""
+				}
+				result = kept
+				continue
+			}
+			excluded, msg := applyExclude(result, op.arg)
+			if msg != "" {
+				if hasTextFormatOp(ops) {
+					drawn, found, renderMsg := applyRegisteredText(result)
+					if renderMsg != "" {
+						return "", renderMsg
+					}
+					if found {
+						result = applyExcludeLines(drawn, op.arg)
+						lineFormatExecuted = true
+						continue
+					}
+				}
+				return "", msg
+			}
+			result = excluded
+		case pipeWhere:
+			if surface == pipeSurfaceStream {
+				kept, remains, msg := applyEventWhere(result, op)
+				if msg != "" {
+					return "", msg
+				}
+				if !remains {
+					return "", ""
+				}
+				result = kept
+				continue
+			}
+			filtered, msg := applyWhere(result, op)
+			if msg != "" {
+				return "", msg
+			}
+			result = filtered
+		case pipeSort:
+			sorted, msg := applySort(result, op)
+			if msg != "" {
+				return "", msg
+			}
+			result = sorted
 		case pipeCount:
 			if lineFormatExecuted {
 				result = applyCountLines(result)
@@ -570,15 +732,37 @@ func applyPipesWithStyle(output string, ops []pipeOp, meta pipeChainMeta, style 
 				return "", msg
 			}
 			result = taken
-		case pipeDisplay:
+		case pipeSelect:
 			if op.selectionApplied {
 				continue
 			}
-			selected, msg := applyDisplaySelect(result, style.request)
+			selected, msg := applySelect(result, style.request)
 			if msg != "" {
 				return "", msg
 			}
 			result = selected
+		case pipeHide:
+			result = applyHide(result, parseHide(op.arg))
+		case pipeGet:
+			extracted, msg := applyGet(result, op)
+			if msg != "" {
+				return "", msg
+			}
+			result = extracted
+		case pipeStatus:
+			statusDoc, msg := applyStatus(result)
+			if msg != "" {
+				return "", msg
+			}
+			result = statusDoc
+		case pipeSummary:
+			summaryDoc, msg := applySummary(result)
+			if msg != "" {
+				return "", msg
+			}
+			result = summaryDoc
+		case pipeDepth, pipeRecursive, pipeTranspose, pipeVertical, pipeWide:
+			// Human-rendering modifiers applied to tableStyle before formatting.
 		case pipeFill:
 			// A sequence for the remaining fields, which changes no data. The
 			// renderers read it from tableStyle.
@@ -681,8 +865,13 @@ func validatePipeLanguage(ops []pipeOp) string {
 		if isFormatOp(op.kind) {
 			formatCount++
 		}
-		if op.kind == pipeDisplay {
-			if msg := displayError(op.arg); msg != "" {
+		if op.kind == pipeSelect {
+			if msg := selectError(op.arg); msg != "" {
+				return msg
+			}
+		}
+		if op.kind == pipeHide {
+			if msg := hideError(op.arg); msg != "" {
 				return msg
 			}
 		}
@@ -704,7 +893,7 @@ func validatePipeLanguage(ops []pipeOp) string {
 	if msg := validateRepeats(ops); msg != "" {
 		return msg
 	}
-	if msg := validateDisplayNarrowing(ops); msg != "" {
+	if msg := validateSelectNarrowing(ops); msg != "" {
 		return msg
 	}
 	// The entry point checks the surface-dependent stream and save rules.
@@ -795,13 +984,44 @@ func validateKnownPipeArguments(ops []pipeOp) string {
 		if msg := validatePipeArgument(op); msg != "" {
 			return msg
 		}
-		if op.kind != pipeLast {
-			continue
-		}
-		n, err := strconv.Atoi(op.arg)
-		if err == nil {
-			if n > recordsLastLimit {
+		// Only operators with extra syntax or numeric bounds need a second check here.
+		//exhaustive:ignore
+		switch op.kind {
+		case pipeLast:
+			n, err := strconv.Atoi(op.arg)
+			if err == nil && n > recordsLastLimit {
 				return lastRetentionCountError(op.arg)
+			}
+		case pipeDepth:
+			n, err := strconv.Atoi(strings.TrimSpace(op.arg))
+			if err == nil && n > maxRenderDepth {
+				var tb textbuf.Buffer
+				return tb.Str("depth accepts a number between 1 and ").Int(maxRenderDepth).
+					Str(", got ").Str(strings.TrimSpace(op.arg)).String()
+			}
+		case pipeGet:
+			if msg := validateGetOp(op); msg != "" {
+				return msg
+			}
+		case pipeWhere:
+			if msg := validateWhereOp(op); msg != "" {
+				return msg
+			}
+		case pipeSort:
+			if msg := validateSortOp(op); msg != "" {
+				return msg
+			}
+		case pipeSelect:
+			if msg := selectError(op.arg); msg != "" {
+				return msg
+			}
+		case pipeHide:
+			if msg := hideError(op.arg); msg != "" {
+				return msg
+			}
+		case pipeFill:
+			if msg := fillError(op.arg); msg != "" {
+				return msg
 			}
 		}
 	}
@@ -844,6 +1064,9 @@ func validatePipeArgument(op pipeOp) string {
 		if op.kind == pipeMatch {
 			return "match requires a pattern"
 		}
+		if op.kind == pipeExclude {
+			return "exclude requires a pattern"
+		}
 		var tb textbuf.Buffer
 		return tb.Str(entry.Name).Str(" requires text").String()
 	case ArgCount:
@@ -882,6 +1105,12 @@ func validatePipeArgument(op pipeOp) string {
 // properties that only an entry point knows: whether the command streams, and
 // whether filesystem effects belong to the local operator.
 func validatePipesForSurface(command string, ops []pipeOp, surface pipeSurface, saveAllowed bool) string {
+	return validatePipesForSurfaceAfterGet(command, ops, surface, saveAllowed, false)
+}
+
+// validatePipesForSurfaceAfterGet is validatePipesForSurface when a declared
+// `| get` may already have re-rooted the document on the server (didGet).
+func validatePipesForSurfaceAfterGet(command string, ops []pipeOp, surface pipeSurface, saveAllowed, didGet bool) string {
 	if msg := validatePipeLanguage(ops); msg != "" {
 		return msg
 	}
@@ -891,7 +1120,7 @@ func validatePipesForSurface(command string, ops []pipeOp, surface pipeSurface, 
 	if msg := validateSaveOps(ops, saveAllowed); msg != "" {
 		return msg
 	}
-	return validateDeclaredShape(command, ops)
+	return validateDeclaredShapeAfterGet(command, ops, didGet)
 }
 
 func validateStreamOps(ops []pipeOp, surface pipeSurface) string {
@@ -908,45 +1137,44 @@ func validateStreamOps(ops []pipeOp, surface pipeSurface) string {
 	return ""
 }
 
-// validateDisplayNarrowing refuses a chain whose `| display` requests have no
+// validateSelectNarrowing refuses a chain whose `| select` requests have no
 // field in common, because the answer would carry no fields at all and the
 // operator would have no way to see why.
-func validateDisplayNarrowing(ops []pipeOp) string {
+func validateSelectNarrowing(ops []pipeOp) string {
 	var request ColumnOrder
 	seen := 0
 	for _, op := range ops {
-		if op.kind != pipeDisplay {
+		if op.kind != pipeSelect {
 			continue
 		}
 		seen++
-		request = narrowDisplay(request, parseDisplay(op.arg))
+		request = narrowSelect(request, parseSelect(op.arg))
 	}
 	if seen < 2 || len(request) > 0 {
 		return ""
 	}
 	var tb textbuf.Buffer
-	return tb.Str("display selects no field: each display narrows the one before it, ").
+	return tb.Str("select selects no field: each select narrows the one before it, ").
 		Str("and these name nothing in common").String()
 }
 
 // validateDeclaredShape refuses an operator the command's DECLARED shape cannot
 // support, before the command runs.
-//
-// The answer's own shape refuses too, at apply time, and that covers every
-// command including the ones that declare nothing. This exists for the case the
-// answer cannot decide: `show config dump` answers a nested configuration tree,
-// and a tree whose one top-level key holds a map of maps is indistinguishable
-// from rows keyed by identity. The command knows it is one document; the
-// payload does not say so.
-//
-// It is also what makes the published surface true. `ze help command --json`
-// lists a declared command's operators FROM this shape, so without the refusal
-// the catalog would promise nine operators and the runtime would accept
-// fifteen.
 func validateDeclaredShape(command string, ops []pipeOp) string {
+	return validateDeclaredShapeAfterGet(command, ops, false)
+}
+
+// validateDeclaredShapeAfterGet is validateDeclaredShape with didGet indicating
+// whether a declared `| get` already ran on the server and re-rooted the
+// document. Once `| get` appears in the chain (declared or residual), the
+// parent command's declared shape is cleared so downstream row operators act on
+// the re-rooted sub-tree at runtime rather than failing prematurely against the
+// parent ShapeDoc. ShapeBlob still refuses `| get` itself before any reset.
+func validateDeclaredShapeAfterGet(command string, ops []pipeOp, didGet bool) string {
 	shape, declared := ShapeForCommand(command)
 	addressFields := AddressFieldsForCommand(command)
 	rendered := false
+	shapeCleared := didGet
 
 	for _, op := range ops {
 		if isFormatOp(op.kind) {
@@ -971,7 +1199,13 @@ func validateDeclaredShape(command string, ops []pipeOp) string {
 		if !declared {
 			continue
 		}
+		if shapeCleared {
+			continue
+		}
 		if entry.Applies(shape) {
+			if op.kind == pipeGet {
+				shapeCleared = true
+			}
 			continue
 		}
 		// The command is not named: parsePipeChain answers the command WITH its
@@ -1043,6 +1277,9 @@ func operatorNeeds(op PipeOperator) string {
 	if len(shapes) == 1 && shapes[0] == ShapeTab {
 		return "rows read against a declared column order"
 	}
+	if op.Applies(ShapeDoc) {
+		return "structured data"
+	}
 	return "rows"
 }
 
@@ -1066,7 +1303,38 @@ func lookupPipeOperatorByKind(kind pipeKind) (PipeOperator, bool) {
 // An operator that composes is checked by its own path; this refuses the ones
 // where picking a winner would be a guess, so `fill alpha | fill reverse` no
 // longer silently answers the second one alone.
+// validateMutualExclusions refuses conflicting modifiers in one chain:
+// combining `depth` with `recursive`, or combining two orientation modifiers
+// (`transpose`, `vertical`, `wide`).
+func validateMutualExclusions(ops []pipeOp) string {
+	hasDepth := false
+	hasRecursive := false
+	orientations := 0
+	for _, op := range ops {
+		// Only depth/recursive and orientation modifiers are mutually exclusive here.
+		//exhaustive:ignore
+		switch op.kind {
+		case pipeDepth:
+			hasDepth = true
+		case pipeRecursive:
+			hasRecursive = true
+		case pipeTranspose, pipeVertical, pipeWide:
+			orientations++
+		}
+	}
+	if hasDepth && hasRecursive {
+		return "depth and recursive cannot be combined in one chain: use either | depth <n> or | recursive"
+	}
+	if orientations > 1 {
+		return "orientation modifiers cannot be combined in one chain (use only one of: transpose, vertical, wide)"
+	}
+	return ""
+}
+
 func validateRepeats(ops []pipeOp) string {
+	if msg := validateMutualExclusions(ops); msg != "" {
+		return msg
+	}
 	seen := make(map[pipeKind]int, len(ops))
 	for _, op := range ops {
 		seen[op.kind]++
@@ -1302,28 +1570,31 @@ func rowsForOperator(input, operator string) (rows []any, isJSON bool, errMsg st
 // it. An operator the answer cannot support is refused BY NAME: accepting it
 // and answering something is worse, because the answer looks plausible.
 //
-// The fix is the one route the surface offers: no pipe operator selects one
-// named list out of a document (`path` is not an operator, and the catalog
-// holds no selector), while every row operator placed after a format operator
-// acts on the rendered lines (ApplyPipes, lineFormatExecuted). The advice used
-// to say "select one first", which an operator who followed it could not do.
-// arg is the operator's own argument, so the fix reads as the operator types
-// it; it is empty for an operator that takes none.
+// On a multi-list document, the refusal suggests `| get <list-key> | <op>` so
+// the operator can zoom directly into one list. On a single document with no
+// list, line-capable operators suggest `| text | <op>` while field-aware
+// structured operators suggest inspecting the document keys with `| json`.
 func rowOperatorRefusal(operator, arg string, data any) string {
-	var problem, why textbuf.Buffer
+	var problem, why, fix textbuf.Buffer
 	problem.Str(operator).Str(" needs rows, and this answer has none: ")
 	if keys := rowKeys(data); len(keys) > 1 {
 		slices.Sort(keys)
 		problem.Str("it holds several lists (").Str(textbuf.Join(keys, ", ")).Str(")")
-		why.Str("no pipe operator selects one of these lists")
-	} else {
-		problem.Str("it holds one document")
-		why.Str(operator).Str(" acts on the rows of a list")
+		why.Str("zoom into one list first with '| get <list-key>' so ").Str(operator).Str(" acts on its rows")
+		fix.Str("| get ").Str(keys[0]).Str(" | ").Str(operator)
+		if arg != "" {
+			fix.Str(" ").Str(arg)
+		}
+		return opererr.New(problem.String(), why.String(), fix.String()).Error()
 	}
-	why.Str(", but after '| ").Str(pipeNameText).Str("' ").Str(operator).
-		Str(" acts on the rendered lines instead")
-
-	var fix textbuf.Buffer
+	problem.Str("it holds one document")
+	if kind, known := knownPipeOps[operator]; known && !isLineTransformOp(kind) {
+		why.Str(operator).Str(" acts on the rows of a list; inspect the document keys or zoom into a nested list with '| get <field>'")
+		fix.Str("| json")
+		return opererr.New(problem.String(), why.String(), fix.String()).Error()
+	}
+	why.Str(operator).Str(" acts on the rows of a list, but after '| ").Str(pipeNameText).
+		Str("' ").Str(operator).Str(" acts on the rendered lines instead")
 	fix.Str("| ").Str(pipeNameText).Str(" | ").Str(operator)
 	if arg != "" {
 		fix.Str(" ").Str(arg)
@@ -1352,7 +1623,9 @@ func isDataTransformOp(k pipeKind) bool {
 	// This predicate selects operators that change or select answer data.
 	//exhaustive:ignore
 	switch k {
-	case pipeMatch, pipeCount, pipeResolve, pipeOrigin, pipeFirst, pipeLast, pipeDisplay:
+	case pipeMatch, pipeExclude, pipeWhere, pipeSort, pipeCount,
+		pipeResolve, pipeOrigin, pipeFirst, pipeLast,
+		pipeSelect, pipeHide, pipeGet, pipeStatus, pipeSummary:
 		return true
 	default:
 		return false
@@ -1363,7 +1636,8 @@ func isStructuredTransformOp(k pipeKind) bool {
 	// This predicate selects operators that require structured fields.
 	//exhaustive:ignore
 	switch k {
-	case pipeDisplay, pipeFill, pipeResolve, pipeOrigin:
+	case pipeSelect, pipeHide, pipeFill, pipeResolve, pipeOrigin,
+		pipeGet, pipeWhere, pipeSort, pipeStatus, pipeSummary:
 		return true
 	default:
 		return false
@@ -1374,7 +1648,7 @@ func isLineTransformOp(k pipeKind) bool {
 	// This predicate selects operators that can transform rendered lines.
 	//exhaustive:ignore
 	switch k {
-	case pipeMatch, pipeCount, pipeFirst, pipeLast:
+	case pipeMatch, pipeExclude, pipeCount, pipeFirst, pipeLast:
 		return true
 	default:
 		return false
@@ -1635,8 +1909,9 @@ func processPipesChecked(input string) (command string, format func(string) stri
 	}
 	style := tableStyleForCommand(command)
 	part := partitionPipeChain(command, ops)
+	style = applyRenderOptions(style, RenderOptions{}, part.renderDepth)
 	command, ops, meta := part.command, part.residual, part.meta
-	if msg := validatePipesForSurface(command, ops, pipeSurfaceOneShot, true); msg != "" {
+	if msg := validatePipesForSurfaceAfterGet(command, ops, pipeSurfaceOneShot, true, part.didGet); msg != "" {
 		return command, nil, msg
 	}
 
@@ -1662,7 +1937,11 @@ func processPipesChecked(input string) (command string, format func(string) stri
 // ProcessStandalonePipesChecked prepares one pipe chain over JSON read from
 // stdin. Unlike command paths, standalone input has no declaration registry:
 // resolve and origin therefore walk every JSON field whose value is an address.
-func ProcessStandalonePipesChecked(operators string) (format func(string) string, errMsg string) {
+func ProcessStandalonePipesChecked(operators string, opts ...RenderOptions) (format func(string) string, errMsg string) {
+	var renderOpts RenderOptions
+	if len(opts) > 0 {
+		renderOpts = opts[0]
+	}
 	ops, err := parsePipeOps(operators)
 	if err != nil {
 		return nil, err.Error()
@@ -1683,12 +1962,19 @@ func ProcessStandalonePipesChecked(operators string) (format func(string) string
 	}
 	meta := collectPipeMeta(ops)
 	return func(input string) string {
-		result, applyErr := ApplyPipes(input, ops, meta, nil)
+		result, applyErr := ApplyPipesWithOptions(input, ops, meta, nil, renderOpts)
 		if applyErr != "" {
 			return pipeError(applyErr)
 		}
 		return result
 	}, ""
+}
+
+// ProcessStandalonePipesCheckedWithOptions is ProcessStandalonePipesChecked
+// with explicit human-rendering options (terminal width, nesting depth, and
+// table orientation).
+func ProcessStandalonePipesCheckedWithOptions(operators string, opts RenderOptions) (format func(string) string, errMsg string) {
+	return ProcessStandalonePipesChecked(operators, opts)
 }
 
 // PipeFlags captures display-mode and data-transform flags from a pipe chain,
@@ -1746,13 +2032,14 @@ func processStreamPipes(input, sessionFormat string, saveAllowed bool) (cmd stri
 	}
 	style := tableStyleForCommand(cmd)
 	part := partitionPipeChain(cmd, ops)
+	style = applyRenderOptions(style, RenderOptions{}, part.renderDepth)
 	cmd, ops, meta := part.command, part.residual, part.meta
 	// The caller MUST hand these to the handler it starts, as every route
 	// hands the declared list (ContextWithPipeOperations for a handler that
 	// takes a context, not a ValidatedArgs).
 	flags.Declared = slices.Clone(part.declared)
 
-	if msg := validatePipesForSurface(cmd, ops, pipeSurfaceStream, saveAllowed); msg != "" {
+	if msg := validatePipesForSurfaceAfterGet(cmd, ops, pipeSurfaceStream, saveAllowed, part.didGet); msg != "" {
 		return cmd, nil, PipeFlags{}, nil, msg
 	}
 
@@ -1855,7 +2142,14 @@ func defaultFormatFor(command, sessionFormat string) pipeKind {
 // sessionFormat is the caller's per-session format override; pass "" for none.
 // See configuredDefault.
 func ProcessPipesDefaultFormatChecked(input, sessionFormat string) (command string, format func(string) string, errMsg string) {
-	return processPipesDefaultFormat(input, sessionFormat, false)
+	return ProcessPipesDefaultFormatCheckedWithOptions(input, sessionFormat, RenderOptions{})
+}
+
+// ProcessPipesDefaultFormatCheckedWithOptions is ProcessPipesDefaultFormatChecked
+// with explicit human-rendering options (terminal width, nesting depth, and
+// table orientation).
+func ProcessPipesDefaultFormatCheckedWithOptions(input, sessionFormat string, opts RenderOptions) (command string, format func(string) string, errMsg string) {
+	return processPipesDefaultFormat(input, sessionFormat, false, opts)
 }
 
 // ProcessPipesDefaultFormatLocal is ProcessPipesDefaultFormatChecked for a
@@ -1867,11 +2161,18 @@ func ProcessPipesDefaultFormatChecked(input, sessionFormat string) (command stri
 // shell redirect cannot reach: the answer is drawn to a terminal and never
 // reaches a pipe.
 func ProcessPipesDefaultFormatLocal(input, sessionFormat string) (command string, format func(string) string, errMsg string) {
-	return processPipesDefaultFormat(input, sessionFormat, true)
+	return ProcessPipesDefaultFormatLocalWithOptions(input, sessionFormat, RenderOptions{})
 }
 
-func processPipesDefaultFormat(input, sessionFormat string, saveAllowed bool) (command string, format func(string) string, errMsg string) {
-	command, apply, errMsg := processPipesDefaultFormatResult(input, sessionFormat, saveAllowed)
+// ProcessPipesDefaultFormatLocalWithOptions is ProcessPipesDefaultFormatLocal
+// with explicit human-rendering options (terminal width, nesting depth, and
+// table orientation).
+func ProcessPipesDefaultFormatLocalWithOptions(input, sessionFormat string, opts RenderOptions) (command string, format func(string) string, errMsg string) {
+	return processPipesDefaultFormat(input, sessionFormat, true, opts)
+}
+
+func processPipesDefaultFormat(input, sessionFormat string, saveAllowed bool, opts RenderOptions) (command string, format func(string) string, errMsg string) {
+	command, apply, errMsg := processPipesDefaultFormatResult(input, sessionFormat, saveAllowed, opts)
 	if errMsg != "" {
 		return command, nil, errMsg
 	}
@@ -1889,11 +2190,18 @@ func processPipesDefaultFormat(input, sessionFormat string, saveAllowed bool) (c
 // diagnostic-looking text; transports must use this outcome instead of parsing
 // rendered bytes. Caller-local filesystem operators remain refused.
 func ProcessPipesDefaultFormatResult(input, sessionFormat string) (command string, format func(string) (string, string), errMsg string) {
-	return processPipesDefaultFormatResult(input, sessionFormat, false)
+	return ProcessPipesDefaultFormatResultWithOptions(input, sessionFormat, RenderOptions{})
 }
 
-func processPipesDefaultFormatResult(input, sessionFormat string, saveAllowed bool) (command string, format func(string) (string, string), errMsg string) {
-	plan, problem := prepareDocumentPipes(input, sessionFormat, saveAllowed)
+// ProcessPipesDefaultFormatResultWithOptions is ProcessPipesDefaultFormatResult
+// with explicit human-rendering options (terminal width, nesting depth, and
+// table orientation).
+func ProcessPipesDefaultFormatResultWithOptions(input, sessionFormat string, opts RenderOptions) (command string, format func(string) (string, string), errMsg string) {
+	return processPipesDefaultFormatResult(input, sessionFormat, false, opts)
+}
+
+func processPipesDefaultFormatResult(input, sessionFormat string, saveAllowed bool, opts RenderOptions) (command string, format func(string) (string, string), errMsg string) {
+	plan, problem := prepareDocumentPipesWithOptions(input, sessionFormat, saveAllowed, opts)
 	if problem != "" {
 		return plan.command, nil, problem
 	}

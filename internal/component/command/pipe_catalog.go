@@ -7,8 +7,8 @@
 // operator, and what each one promises. Before it, the set was hand-copied into
 // five surfaces and no two agreed — Tab completion had all sixteen, `ze help
 // command --verbose` and the generated wiki page had ten, `ze pipe help` had a
-// different ten, and `display` and `fill` appeared in none of the lists a user
-// or a tool could reach.
+// different ten, and column operators appeared in none of the lists a user or a
+// tool could reach.
 //
 // Everything that names an operator MUST derive it from here
 // (ai/rules/evidence.md).
@@ -174,12 +174,59 @@ const (
 )
 
 // The names of the pipe operators this package spells in more than one place:
-// the catalog entry, the format selector and the chain metadata.
+// the catalog entry, the format selector, parsers, and the chain metadata.
 const (
-	pipeNameJSON  = "json"
-	pipeNameText  = "text"
-	pipeNameCount = "count"
+	pipeNameJSON      = "json"
+	pipeNameText      = "text"
+	pipeNameCount     = "count"
+	pipeNameSelect    = "select"
+	pipeNameHide      = "hide"
+	pipeNameGet       = "get"
+	pipeNameWhere     = "where"
+	pipeNameExclude   = "exclude"
+	pipeNameSort      = "sort"
+	pipeNameStatus    = "status"
+	pipeNameSummary   = "summary"
+	pipeNameDepth     = "depth"
+	pipeNameRecursive = "recursive"
+	pipeNameTranspose = "transpose"
+	pipeNameVertical  = "vertical"
+	pipeNameWide      = "wide"
 )
+
+// PipeCompletionGroup classifies pipe operators into the four functional groups
+// Tab completion presents after a pipe character.
+type PipeCompletionGroup uint8
+
+const (
+	pipeGroupUnspecified PipeCompletionGroup = iota
+	// PipeGroupView covers subject views, sub-tree zoom, and depth expansion.
+	PipeGroupView
+	// PipeGroupFilter covers row filtering, searching, slicing, and counting.
+	PipeGroupFilter
+	// PipeGroupShape covers column shaping, sorting, IP enrichment, orientation, and delivery.
+	PipeGroupShape
+	// PipeGroupFormat covers output rendering formats.
+	PipeGroupFormat
+)
+
+// String answers the completion group's published name.
+func (g PipeCompletionGroup) String() string {
+	switch g {
+	case PipeGroupView:
+		return "view"
+	case PipeGroupFilter:
+		return "filter"
+	case PipeGroupShape:
+		return "shape"
+	case PipeGroupFormat:
+		return "format"
+	case pipeGroupUnspecified:
+		panic("BUG: unspecified pipe completion group")
+	default:
+		panic("BUG: unknown pipe completion group")
+	}
+}
 
 // String answers the argument kind's published name.
 func (a PipeArgKind) String() string {
@@ -244,6 +291,8 @@ type PipeOperator struct {
 	Arg PipeArgKind
 	// Repeat is what a second occurrence in one chain means.
 	Repeat PipeRepeat
+	// Group classifies this operator for grouped Tab completion after a pipe.
+	Group PipeCompletionGroup
 	// Description is the one line every published surface shows.
 	Description string
 	// NeedsAddressField marks an operator that acts on a field holding an IP
@@ -293,12 +342,19 @@ const (
 	// overrideRowsAtMost: the command's rows, at most the N the operation
 	// names, as applyFirst and applyLast answer.
 	overrideRowsAtMost
-	// overrideRows: the command's rows, the envelope every other data operator
-	// answers: applyMatch keeps some rows, applyDisplaySelect keeps some fields
-	// of each row, `fill` changes no data, and applyResolve and applyOrigin add
-	// a field beside an address. Which rows and which fields is the override's
-	// meaning, which no check can read, so its own test holds it.
+	// overrideRows: the command's rows, the envelope every row-acting data
+	// operator answers: applyMatch/applyExclude/applyWhere keep some rows,
+	// applySort reorders rows, applySelect/applyHide shape fields, `fill`
+	// changes no data, and applyResolve/applyOrigin add a field beside an
+	// address. Which rows and which fields is the override's meaning, which no
+	// check can read, so its own test holds it.
 	overrideRows
+	// overrideDocument: one JSON object document, as applyStatus and
+	// applySummary answer.
+	overrideDocument
+	// overrideStructured: any valid structured JSON value (object, array, or
+	// scalar), as applyGet, depth, and recursive answer.
+	overrideStructured
 )
 
 // Applies answers whether this operator can act on an answer of that shape.
@@ -359,42 +415,75 @@ var anyShape = setOf(allShapes...)
 // and ShapeBlob is bytes with no structure at all.
 var rowShapes = setOf(ShapeMap, ShapeTab)
 
+// tableOnlyShapes restricts an operator to tabular answers that carry a
+// declared column order.
+var tableOnlyShapes = setOf(ShapeTab)
+
+// structuredShapes are every structured JSON shape. ShapeBlob is excluded so
+// every ClassData operator refuses raw blobs by name.
+var structuredShapes = setOf(ShapeDoc, ShapeMap, ShapeTab)
+
 // pipeCatalog is the operator language, in the order published surfaces show
-// it: the formats first, then paging, then the operators that act on rows.
+// it: the formats first, orientation and paging, then structured and row data
+// operators.
 var pipeCatalog = []PipeOperator{
-	{Name: pipeNameJSON, Kind: pipeJSON, Class: ClassGlobal, Arg: ArgOptional, Repeat: RepeatRefuse, shapes: anyShape,
+	{Name: pipeNameJSON, Kind: pipeJSON, Class: ClassGlobal, Arg: ArgOptional, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
 		Description: "JSON output", Presentation: true},
-	{Name: "ndjson", Kind: pipeNDJSON, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, shapes: anyShape,
+	{Name: "ndjson", Kind: pipeNDJSON, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
 		Description: "One JSON object per line", Presentation: true},
-	{Name: "table", Kind: pipeTable, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, shapes: anyShape,
+	{Name: "table", Kind: pipeTable, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
 		Description: "Render as table", Presentation: true},
-	{Name: pipeNameText, Kind: pipeText, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, shapes: anyShape,
+	{Name: pipeNameText, Kind: pipeText, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
 		Description: "Space-aligned columns", Presentation: true},
-	{Name: "yaml", Kind: pipeYAML, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, shapes: anyShape,
+	{Name: "yaml", Kind: pipeYAML, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
 		Description: "YAML output", Presentation: true},
-	{Name: "raw", Kind: pipeRaw, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, shapes: anyShape,
+	{Name: "raw", Kind: pipeRaw, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
 		Description: "Dispatcher JSON, unformatted", Presentation: true},
-	{Name: "no-more", Kind: pipeNoMore, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatIdempotent, shapes: anyShape,
+	{Name: pipeNameTranspose, Kind: pipeTranspose, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupShape, shapes: anyShape,
+		Description: "Flip rows and columns across the screen", Presentation: true},
+	{Name: pipeNameVertical, Kind: pipeVertical, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupShape, shapes: anyShape,
+		Description: "Render each item as a stacked vertical block", Presentation: true},
+	{Name: pipeNameWide, Kind: pipeWide, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupShape, shapes: anyShape,
+		Description: "Keep horizontal columns without width-based flipping", Presentation: true},
+	{Name: "no-more", Kind: pipeNoMore, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatIdempotent, Group: PipeGroupShape, shapes: anyShape,
 		Description: "Disable paging", Presentation: true},
-	{Name: "log", Kind: pipeLog, Class: ClassStream, Arg: ArgNone, Repeat: RepeatIdempotent, shapes: anyShape,
+	{Name: "log", Kind: pipeLog, Class: ClassStream, Arg: ArgNone, Repeat: RepeatIdempotent, Group: PipeGroupShape, shapes: anyShape,
 		Description: "Append each update instead of replacing it, where the command keeps answering"},
-	{Name: "save", Kind: pipeSave, Class: ClassGlobal, Arg: ArgPath, Repeat: RepeatCompose, shapes: anyShape,
+	{Name: "save", Kind: pipeSave, Class: ClassGlobal, Arg: ArgPath, Repeat: RepeatCompose, Group: PipeGroupShape, shapes: anyShape,
 		Description: "Write the answer to a file", LocalOnly: true, Presentation: true},
-	{Name: "match", Kind: pipeMatch, Class: ClassData, Arg: ArgText, Repeat: RepeatCompose, shapes: rowShapes,
+	{Name: pipeNameStatus, Kind: pipeStatus, Class: ClassData, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupView, shapes: structuredShapes,
+		Description: "Show health and status fields", override: overrideDocument},
+	{Name: pipeNameSummary, Kind: pipeSummary, Class: ClassData, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupView, shapes: structuredShapes,
+		Description: "Show compact overview and totals", override: overrideDocument},
+	{Name: pipeNameGet, Kind: pipeGet, Class: ClassData, Arg: ArgText, Repeat: RepeatCompose, Group: PipeGroupView, shapes: structuredShapes,
+		Description: "Extract a nested object, list, or scalar value and re-root it", override: overrideStructured},
+	{Name: pipeNameDepth, Kind: pipeDepth, Class: ClassData, Arg: ArgCount, Repeat: RepeatRefuse, Group: PipeGroupView, shapes: structuredShapes,
+		Description: "Expand nested structures up to depth N", override: overrideStructured},
+	{Name: pipeNameRecursive, Kind: pipeRecursive, Class: ClassData, Arg: ArgNone, Repeat: RepeatIdempotent, Group: PipeGroupView, shapes: structuredShapes,
+		Description: "Expand all nested structures without a depth limit", override: overrideStructured},
+	{Name: pipeNameWhere, Kind: pipeWhere, Class: ClassData, Arg: ArgText, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
+		Description: "Keep rows matching a field comparison", override: overrideRows},
+	{Name: "match", Kind: pipeMatch, Class: ClassData, Arg: ArgText, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
 		Description: "Keep the rows holding this text", override: overrideRows},
-	{Name: pipeNameCount, Kind: pipeCount, Class: ClassData, Arg: ArgNone, Repeat: RepeatRefuse, shapes: rowShapes,
+	{Name: pipeNameExclude, Kind: pipeExclude, Class: ClassData, Arg: ArgText, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
+		Description: "Drop the rows holding this text", override: overrideRows},
+	{Name: pipeNameSort, Kind: pipeSort, Class: ClassData, Arg: ArgText, Repeat: RepeatRefuse, Group: PipeGroupShape, shapes: rowShapes,
+		Description: "Sort rows by a field (ascending or desc)", override: overrideRows},
+	{Name: pipeNameCount, Kind: pipeCount, Class: ClassData, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFilter, shapes: rowShapes,
 		Description: "Count the rows", override: overrideCount},
-	{Name: "first", Kind: pipeFirst, Class: ClassData, Arg: ArgCount, Repeat: RepeatCompose, shapes: rowShapes,
+	{Name: "first", Kind: pipeFirst, Class: ClassData, Arg: ArgCount, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
 		Description: "Take first N rows", override: overrideRowsAtMost},
-	{Name: "last", Kind: pipeLast, Class: ClassData, Arg: ArgCount, Repeat: RepeatCompose, shapes: rowShapes,
+	{Name: "last", Kind: pipeLast, Class: ClassData, Arg: ArgCount, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
 		Description: "Take last N rows", override: overrideRowsAtMost},
-	{Name: "display", Kind: pipeDisplay, Class: ClassData, Arg: ArgFields, Repeat: RepeatCompose, shapes: rowShapes,
+	{Name: pipeNameSelect, Kind: pipeSelect, Class: ClassData, Arg: ArgFields, Repeat: RepeatCompose, Group: PipeGroupShape, shapes: rowShapes,
 		Description: "Answer with these fields, in this order", override: overrideRows},
-	{Name: "fill", Kind: pipeFill, Class: ClassData, Arg: ArgOptional, Repeat: RepeatRefuse, shapes: setOf(ShapeTab),
+	{Name: pipeNameHide, Kind: pipeHide, Class: ClassData, Arg: ArgFields, Repeat: RepeatCompose, Group: PipeGroupShape, shapes: rowShapes,
+		Description: "Drop these fields while keeping the rest", override: overrideRows},
+	{Name: "fill", Kind: pipeFill, Class: ClassData, Arg: ArgOptional, Repeat: RepeatRefuse, Group: PipeGroupShape, shapes: tableOnlyShapes,
 		Description: "Bring the remaining columns back, in the command's order or a named one", override: overrideRows},
-	{Name: "resolve", Kind: pipeResolve, Class: ClassData, Arg: ArgNone, Repeat: RepeatIdempotent, shapes: rowShapes,
+	{Name: "resolve", Kind: pipeResolve, Class: ClassData, Arg: ArgNone, Repeat: RepeatIdempotent, Group: PipeGroupShape, shapes: rowShapes,
 		Description: "Reverse DNS for IP addresses", NeedsAddressField: true, override: overrideRows},
-	{Name: "origin", Kind: pipeOrigin, Class: ClassData, Arg: ArgNone, Repeat: RepeatIdempotent, shapes: rowShapes,
+	{Name: "origin", Kind: pipeOrigin, Class: ClassData, Arg: ArgNone, Repeat: RepeatIdempotent, Group: PipeGroupShape, shapes: rowShapes,
 		Description: "ASN and network for IP addresses", NeedsAddressField: true, override: overrideRows},
 }
 
@@ -496,7 +585,11 @@ func RenderOperatorReference() string {
 		class := "acts on any answer"
 		switch op.Class {
 		case ClassData:
-			class = "acts on rows"
+			if op.Applies(ShapeDoc) {
+				class = "acts on structured data"
+			} else {
+				class = "acts on rows"
+			}
 		case ClassStream:
 			class = "acts on a stream of updates"
 		case ClassGlobal:

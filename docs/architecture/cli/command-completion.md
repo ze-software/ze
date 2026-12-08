@@ -130,19 +130,29 @@ Completion remains on `ScanInvocation`: incomplete values are expected while
 typing, so this execution check does not remove partial tokens from Tab or `?`.
 <!-- source: internal/component/command/invocation_scan.go -- ScanInvocation, ScanExecution -->
 
-After a pipe, Tab offers exactly the command's `pipe-operations` list, the one
-`show command help` answers (`PipeOperationsForCommand`), each name with the
-description that list carries: the RIB's `count` shows the RIB's own
-description, and an operation the chain would refuse on that command is not
-offered. For a keyed command-owned pipe operation declaring `PipeFilter.Keys`
-(such as `| limit <key> <value>`), Tab on the first argument offers the
-command's registered key names from `PipeOperationsForCommand`, filtered by any
-typed prefix, and stops offering keys once a key word is complete so the value
-position stays clear. The command part is read by `ReadCommandPart`, and the
-stage being typed starts after the last pipe the chain grammar (`scanChain`)
-reads as a separator, so a bar inside a quoted value (`| match "a|b`) stays in
-its stage rather than starting a new one.
-<!-- source: internal/component/command/completer.go -- completePipeForCommand, completePipeArg, completePipeKeys, typedPipeStage -->
+After a pipe, Tab offers the command's `pipe-operations` list (`PipeOperationsForCommand`), ordered into four functional groups:
+
+1. Command views and branches (`PipeGroupView`): command-owned views and aliases first, then generic `status`, `summary`, `get`, `depth`, and `recursive`.
+2. Filters and search (`PipeGroupFilter`): `limit` when declared, then generic `where`, `match`, `exclude`, `first`, `last`, and `count`.
+3. Shaping, orientation, and delivery (`PipeGroupShape`): `select`, `hide`, `fill`, `sort`, `resolve`, `origin`, `transpose`, `vertical`, `wide`, `no-more`, `save`, and `log`.
+4. Output formats (`PipeGroupFormat`): `text`, `table`, `json`, `yaml`, `ndjson`, and `raw`.
+
+Within each group, suggestions stay sorted alphabetically, and `cli.Completion.Group` carries the group tag forward.
+Each candidate shows the description from `PipeOperationsForCommand`, so an override displays the command's own description and unsupported operators are omitted.
+
+Argument completion after a pipe operator adapts to the operator:
+
+- `| select` and `| hide` offer declared column names from `DeclaredColumnsForCommand`, skipping fields already named in that stage.
+- `| get` offers declared field names on the first argument.
+- `| where` offers declared field names on the first argument and the eight comparison operators (`=`, `==`, `!=`, `~`, `>`, `<`, `>=`, `<=`) on the second argument.
+- `| sort` offers declared field names on the first argument and `asc` or `desc` on the second argument.
+- `| limit` (and any keyed command-owned pipe declaring `PipeFilter.Keys`) offers the registered key names on the first argument and stops once a key word is complete.
+
+The command part is read by `ReadCommandPart`, and the stage being typed starts after the last pipe that `scanChain` reads as a separator.
+A bar inside a quoted value (`| match "a|b`) therefore stays inside its stage rather than starting a new one.
+<!-- source: internal/component/command/pipe_catalog.go -- PipeCompletionGroup -->
+<!-- source: internal/component/command/completer.go -- pipeCompletionGroupForEntry, completePipeForCommand, completePipeArg, completePipeKeys, completeCommandFields, completeWhereArg, completeSortArg, typedPipeStage -->
+<!-- source: internal/component/cli/completer_command.go -- Completion -->
 
 The local `set cli format` preference is offered only in the session's current
 operational mode. Browser completion preserves that distinction even when an

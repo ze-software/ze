@@ -32,8 +32,8 @@ const renderedCommandCatalogFixture = `[{
      "description": "Append updates"},
     {"name": "family", "source": "command", "argument": "text", "available": "always",
      "description": "Filter by family"},
-    {"name": "summary", "source": "alias", "argument": "none", "available": "always",
-     "description": "Show a summary", "expansion": "display address"}
+    {"name": "brief", "source": "alias", "argument": "none", "available": "always",
+     "description": "Show a summary", "expansion": "select address"}
   ],
   "answer-shape": "tab",
   "address-fields": ["address"],
@@ -89,7 +89,7 @@ func writePublishedCommandSurfaceFixture(t *testing.T, root string, dropAddress 
 <p><span>Address fields</span><code>address</code></p>
 <strong>Command pipes</strong><div class="cli-pipe-chips"><code title="Filter by family">family &lt;value&gt;</code></div>
 <details class="cli-pipe-descriptions"><summary>Command pipe descriptions</summary><dl><dt><code>family &lt;value&gt;</code></dt><dd>Filter by family</dd></dl></details>
-<strong>Aliases</strong><dl><dt><code>summary</code></dt><dd>Show a summary <code>display address</code></dd></dl>
+<strong>Aliases</strong><dl><dt><code>brief</code></dt><dd>Show a summary <code>select address</code></dd></dl>
 <p><span>Always</span><code>json · save</code></p>
 <p><span>With rows</span><code>match</code></p>
 <p><span>While streaming</span><code>log</code></p>
@@ -119,7 +119,7 @@ func writePublishedCommandSurfaceFixture(t *testing.T, root string, dropAddress 
 			"",
 			"| Command | Mode | Description | Pipes |",
 			"| --- | --- | --- | --- |",
-			"| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` | Answer shape: `tab`<br>Address fields: `address`<br>Command: `family <value>`: Filter by family<br>Aliases: `summary`: Show a summary (`display address`)<br>Always: `json`, `save`<br>With rows: `match`<br>While streaming: `log`<br>Local process only: `save` |",
+			"| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` | Answer shape: `tab`<br>Address fields: `address`<br>Command: `family <value>`: Filter by family<br>Aliases: `brief`: Show a summary (`select address`)<br>Always: `json`, `save`<br>With rows: `match`<br>While streaming: `log`<br>Local process only: `save` |",
 			"",
 		}, "\n"))
 	// The index lists a command with a vendor equivalent twice: once in the
@@ -166,7 +166,7 @@ func writePublishedCommandSurfaceFixture(t *testing.T, root string, dropAddress 
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 <div><dt>Command pipes</dt><dd><code>family &lt;value&gt;</code>: Filter by family</dd></div>
-<div><dt>Pipe aliases</dt><dd><code>summary</code>: Show a summary (<code>display address</code>)</dd></div>
+<div><dt>Pipe aliases</dt><dd><code>brief</code>: Show a summary (<code>select address</code>)</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Address fields</dt><dd>address</dd></div>
 </dl>
@@ -191,7 +191,7 @@ func writePublishedCommandSurfaceFixture(t *testing.T, root string, dropAddress 
 			"- Pipes, while streaming: log",
 			"- Pipes, local process only: save",
 			"- Command pipes: `family <value>`: Filter by family",
-			"- Pipe aliases: `summary`: Show a summary (`display address`)",
+			"- Pipe aliases: `brief`: Show a summary (`select address`)",
 			"## Mapping intents",
 			"",
 			"- Pipes, always: catalog-absent",
@@ -211,7 +211,7 @@ func writePublishedCommandSurfaceFixture(t *testing.T, root string, dropAddress 
 			"Site note: pipes always: catalog-absent",
 			"",
 			"",
-			"- `show test` (read-only; wire ze-show:test; pipes always: json save, with-rows: match, when-streaming: log, local-only: save; shape tab; address-fields address; filters `family`; aliases `summary`=`display address`; args family:enum; usage `show test <family>`): Show test rows",
+			"- `show test` (read-only; wire ze-show:test; pipes always: json save, with-rows: match, when-streaming: log, local-only: save; shape tab; address-fields address; filters `family`; aliases `brief`=`select address`; args family:enum; usage `show test <family>`): Show test rows",
 			"",
 		}, "\n"))
 }
@@ -227,7 +227,7 @@ func TestDocDriftRejectsPerCommandCatalogMutations(t *testing.T) {
 	}{
 		{name: "operator", old: `"name": "match"`, new: `"name": "count"`},
 		{name: "availability", old: `"available": "when-streaming"`, new: `"available": "always"`},
-		{name: "alias", old: `"name": "summary"`, new: `"name": "brief"`},
+		{name: "alias", old: `"name": "brief"`, new: `"name": "compact"`},
 		{name: "operator class", old: `"class": "global"`, new: `"class": "stale"`},
 		{name: "operator description", old: `"description": "JSON output"`, new: `"description": "stale"`},
 	} {
@@ -566,7 +566,7 @@ func TestDocDriftRejectsDroppedPrimaryFiltersAndAliases(t *testing.T) {
 		{
 			name: "HTML alias",
 			path: "reference/cli/index.html",
-			old:  `<strong>Aliases</strong><dl><dt><code>summary</code></dt><dd>Show a summary <code>display address</code></dd></dl>`,
+			old:  `<strong>Aliases</strong><dl><dt><code>brief</code></dt><dd>Show a summary <code>select address</code></dd></dl>`,
 		},
 		{
 			name: "Markdown filter",
@@ -576,7 +576,7 @@ func TestDocDriftRejectsDroppedPrimaryFiltersAndAliases(t *testing.T) {
 		{
 			name: "Markdown alias",
 			path: "reference/cli/index.md",
-			old:  "Aliases: `summary`: Show a summary (`display address`)<br>",
+			old:  "Aliases: `brief`: Show a summary (`select address`)<br>",
 		},
 	}
 	for _, tc := range tests {
@@ -762,9 +762,9 @@ func TestDocDriftRejectsUnknownEquivalentMarkdownPipeLabel(t *testing.T) {
 	writePublishedCommandSurfaceFixture(t, root, false)
 	mutatePublishedCommandSurface(
 		t, root, "reference/command-equivalents/show-test/index.md",
-		"- Pipe aliases: `summary`: Show a summary (`display address`)",
+		"- Pipe aliases: `brief`: Show a summary (`select address`)",
 		"- Pipes, legacy: nosuchop\n"+
-			"- Pipe aliases: `summary`: Show a summary (`display address`)",
+			"- Pipe aliases: `brief`: Show a summary (`select address`)",
 	)
 
 	out, err := runRenderedCommandDriftFixture(t, root, livePath)
@@ -2375,8 +2375,8 @@ func TestCommandSurfacesRejectUnclosedRegistryAndValueNodes(t *testing.T) {
 		{
 			name:        "equivalent alias descendant",
 			relative:    "reference/command-equivalents/show-test/index.html",
-			old:         "<code>display address</code>",
-			replacement: "<code><b>display address</code>",
+			old:         "<code>select address</code>",
+			replacement: "<code><b>select address</code>",
 		},
 		{
 			name:        "equivalent index descendant",
@@ -2688,17 +2688,17 @@ func TestCommandSurfacesAcceptWrappedEquivalentDetails(t *testing.T) {
 			"<em>Filter</em> by <a href=\"#family\">family</a>")
 	mutatePublishedCommandSurface(t, root,
 		"reference/command-equivalents/show-test/index.html",
-		"<code>summary</code>: Show a summary (<code>display address</code>)",
-		"<span><code>summary</code></span>: <em>Show a</em> "+
-			"<a href=\"#summary\">summary</a> (<code><b>display address</b></code>)")
+		"<code>brief</code>: Show a summary (<code>select address</code>)",
+		"<span><code>brief</code></span>: <em>Show a</em> "+
+			"<a href=\"#brief\">summary</a> (<code><b>select address</b></code>)")
 	mutatePublishedCommandSurface(t, root,
 		"reference/command-equivalents/show-test/index.md",
 		"`family <value>`: Filter by family",
 		"**`family <value>`**: *Filter* by [family](#family)")
 	mutatePublishedCommandSurface(t, root,
 		"reference/command-equivalents/show-test/index.md",
-		"`summary`: Show a summary (`display address`)",
-		"**`summary`**: *Show a* [summary](#summary) (**`display address`**)")
+		"`brief`: Show a summary (`select address`)",
+		"**`brief`**: *Show a* [summary](#brief) (**`select address`**)")
 	mutatePublishedCommandSurface(t, root,
 		"reference/command-equivalents/show-test/index.md",
 		"# `show test`", "# **`show test`**")
@@ -2744,7 +2744,7 @@ func TestCommandSurfacesRejectEquivalentDetailMutations(t *testing.T) {
 		{
 			"HTML alias expansion",
 			"reference/command-equivalents/show-test/index.html",
-			"(<code>display address</code>)", "(<code>display stale</code>)",
+			"(<code>select address</code>)", "(<code>select stale</code>)",
 		},
 		{
 			"HTML duplicate filter",
@@ -2761,14 +2761,14 @@ func TestCommandSurfacesRejectEquivalentDetailMutations(t *testing.T) {
 		{
 			"Markdown alias expansion",
 			"reference/command-equivalents/show-test/index.md",
-			"(`display address`)", "(`display stale`)",
+			"(`select address`)", "(`select stale`)",
 		},
 		{
 			"Markdown duplicate alias",
 			"reference/command-equivalents/show-test/index.md",
-			"`summary`: Show a summary (`display address`)",
-			"`summary`: Show a summary (`display address`); " +
-				"`summary`: Show a summary (`display address`)",
+			"`brief`: Show a summary (`select address`)",
+			"`brief`: Show a summary (`select address`); " +
+				"`brief`: Show a summary (`select address`)",
 		},
 	}
 	for _, tc := range tests {
@@ -3011,11 +3011,11 @@ func TestWikiValidatorRejectsDuplicateAndMalformedGroups(t *testing.T) {
 		{
 			name: "duplicate alias group",
 			old: "Named chains:\n" +
-				"- `summary` -- Show a summary (`display address`)",
+				"- `brief` -- Show a summary (`select address`)",
 			replacement: "Named chains:\n" +
-				"- `summary` -- Show a summary (`display address`)\n\n" +
+				"- `brief` -- Show a summary (`select address`)\n\n" +
 				"Named chains:\n" +
-				"- `summary` -- Show a summary (`display address`)",
+				"- `brief` -- Show a summary (`select address`)",
 		},
 		{
 			name: "duplicate filter group",
@@ -3071,9 +3071,9 @@ func TestPrimaryHTMLAliasRequiresOneStructuralDefinitionEntry(t *testing.T) {
 		t,
 		root,
 		"reference/cli/index.html",
-		`<dt><code>summary</code></dt><dd>Show a summary <code>display address</code></dd>`,
-		`<dt><template><code>summary</code></template></dt>`+
-			`<dd>Show a summary <template><code>display address</code></template></dd>`,
+		`<dt><code>brief</code></dt><dd>Show a summary <code>select address</code></dd>`,
+		`<dt><template><code>brief</code></template></dt>`+
+			`<dd>Show a summary <template><code>select address</code></template></dd>`,
 	)
 	out, err := runRenderedCommandDriftFixture(t, root, livePath)
 	if err == nil || !strings.Contains(out, "pipe aliases") {

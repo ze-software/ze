@@ -61,26 +61,26 @@ func TestIRRCommandsDeclareTheirShape(t *testing.T) {
 // operator reaches.
 //
 // VALIDATES: AC-17.
-// PREVENTS: `| display` answering nothing over a command that declares no
+// PREVENTS: `| select` answering nothing over a command that declares no
 // order. The two names are keys of an "entries" row (showIRR, command.go), so
 // the operator's own order reaches the renderer and the other row keys go.
 func TestIRRStatusDisplaysDeclaredFields(t *testing.T) {
-	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(cmdShowIRR+" | display asn status", "")
+	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(cmdShowIRR+" | select asn status", "")
 	if errMsg != "" {
-		t.Fatalf("%s | display asn status was refused: %s", cmdShowIRR, errMsg)
+		t.Fatalf("%s | select asn status was refused: %s", cmdShowIRR, errMsg)
 	}
 
 	answer := format(irrStatusAnswer(t))
 	asnAt := strings.Index(answer, "asn")
 	statusAt := strings.Index(answer, "status")
 	if asnAt < 0 || statusAt < 0 {
-		t.Fatalf("%s | display asn status answered %q, want both fields", cmdShowIRR, answer)
+		t.Fatalf("%s | select asn status answered %q, want both fields", cmdShowIRR, answer)
 	}
 	if asnAt > statusAt {
-		t.Errorf("%s | display asn status put status before asn: %q", cmdShowIRR, answer)
+		t.Errorf("%s | select asn status put status before asn: %q", cmdShowIRR, answer)
 	}
 	if strings.Contains(answer, "AS-EXAMPLE") {
-		t.Errorf("%s | display kept the as-set column: %q", cmdShowIRR, answer)
+		t.Errorf("%s | select kept the as-set column: %q", cmdShowIRR, answer)
 	}
 }
 

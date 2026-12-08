@@ -309,10 +309,10 @@ func TestCheckPipeNamingAndAliasFields(t *testing.T) {
 		{
 			Command: "show bgp sample",
 			Aliases: []command.Alias{
-				{Name: "compact", Expansion: "display peer state attributes.as-path | table"},
+				{Name: "compact", Expansion: "select peer state attributes.as-path | table"},
 				{Name: "filtered", Expansion: `match "up | active" | count`},
 				{Name: "zoom", Expansion: "get attributes.as-path | select peer"},
-				{Name: "bad-case", Expansion: "display peerName missing_snake"},
+				{Name: "bad-case", Expansion: "select peerName missing_snake"},
 				{Name: "bad-col", Expansion: "select peer unknown-col | hide phantom-col | sort bad-sort"},
 			},
 			ColumnOrders: []command.ColumnOrder{
@@ -323,8 +323,8 @@ func TestCheckPipeNamingAndAliasFields(t *testing.T) {
 			Command: "show no-columns-alias",
 			Aliases: []command.Alias{
 				// Without declared ColumnOrders, valid kebab passes, non-kebab still fails N2.
-				{Name: "ok-kebab", Expansion: "display some-field"},
-				{Name: "bad-camel", Expansion: "display someField"},
+				{Name: "ok-kebab", Expansion: "select some-field"},
+				{Name: "bad-camel", Expansion: "select someField"},
 			},
 		},
 	}

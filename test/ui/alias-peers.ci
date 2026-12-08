@@ -2,7 +2,7 @@
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #
 # VALIDATES: spec-cli-pipe-aliases AC-5. The alias expands to
-#            `display peers`, whose value is an array the table renderer draws
+#            `select peers`, whose value is an array the table renderer draws
 #            as rows. The expansion happens in the client, between ParsePipe and
 #            foldFilters, so this file drives the real daemon to prove the
 #            operator's word reached ApplyPipes rather than a unit test's

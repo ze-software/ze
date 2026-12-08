@@ -195,9 +195,9 @@ func TestRenderAliasOnlyEntryIncludesDetail(t *testing.T) {
 		PipeOperations: []command.PipeOperationEntry{{
 			Source:      command.PipeSourceAlias,
 			Available:   command.PipeAvailableAlways,
-			Name:        "summary",
+			Name:        "brief",
 			Description: "Show a summary",
-			Expansion:   "display address",
+			Expansion:   "select address",
 		}},
 	}})
 	if err != nil {
@@ -206,7 +206,7 @@ func TestRenderAliasOnlyEntryIncludesDetail(t *testing.T) {
 	content := string(rendered)
 	for _, want := range []string{
 		"### `show alias`",
-		"Named chains:\n- `summary` -- Show a summary (`display address`)",
+		"Named chains:\n- `brief` -- Show a summary (`select address`)",
 	} {
 		if !strings.Contains(content, want) {
 			t.Errorf("alias-only catalog omitted %q:\n%s", want, content)

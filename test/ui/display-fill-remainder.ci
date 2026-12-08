@@ -1,11 +1,11 @@
-# Test: `| fill` decides whether the columns `| display` did not name come back,
+# Test: `| fill` decides whether the columns `| select` did not name come back,
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #       and in what sequence.
 #
-# VALIDATES: spec-cli-order-pipe AC-1. `| display state | fill alpha` leads with
+# VALIDATES: spec-cli-order-pipe AC-1. `| select state | fill alpha` leads with
 #            state and brings every other column back by name.
 # VALIDATES: AC-4 and AC-11. A bare `| fill` brings the remainder back in the
-#            order `show bgp peer list` declared, while the displayed name still
+#            order `show bgp peer list` declared, while the selected name still
 #            leads. Two sequences over two disjoint sets of columns, and the
 #            declaration is not the alphabet, so one answer cannot pass for the
 #            other.

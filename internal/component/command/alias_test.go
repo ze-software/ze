@@ -75,7 +75,7 @@ func requireMentions(t *testing.T, message string, words ...string) {
 func TestAliasResolvesGlobal(t *testing.T) {
 	resetAliasTables(t)
 
-	RegisterAliases(nil, Alias{Name: "peers", Description: "The peer rows alone", Expansion: "display peers"})
+	RegisterAliases(nil, Alias{Name: "peers", Description: "The peer rows alone", Expansion: "select peers"})
 
 	payload := `{"router-id":"192.0.2.254","local-as":65000,"peers":[{"address":"192.0.2.1","state":"established"}]}`
 	got := renderThroughPipes(t, "show test summary | peers | json", payload)
@@ -98,8 +98,8 @@ func TestAliasResolvesGlobal(t *testing.T) {
 func TestAliasCommandSpecificBeatsGlobal(t *testing.T) {
 	resetAliasTables(t)
 
-	RegisterAliases(nil, Alias{Name: "peers", Description: "Global", Expansion: "display local-as"})
-	RegisterAliases([]string{"show test summary"}, Alias{Name: "peers", Description: "Per command", Expansion: "display peers"})
+	RegisterAliases(nil, Alias{Name: "peers", Description: "Global", Expansion: "select local-as"})
+	RegisterAliases([]string{"show test summary"}, Alias{Name: "peers", Description: "Per command", Expansion: "select peers"})
 
 	payload := `{"router-id":"192.0.2.254","local-as":65000,"peers":[{"address":"192.0.2.1","state":"established"}]}`
 
@@ -131,7 +131,7 @@ func TestAliasRegistrationRefusesFilterCollision(t *testing.T) {
 		RegisterPipeFilters([]string{"show bgp rib"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
 
 		message := refusalMessage(t, func() {
-			RegisterAliases([]string{"show bgp rib"}, Alias{Name: "histogram", Expansion: "display prefix"})
+			RegisterAliases([]string{"show bgp rib"}, Alias{Name: "histogram", Expansion: "select prefix"})
 		})
 		requireMentions(t, message, "histogram", "show bgp rib", "pipe filter")
 	})
@@ -139,7 +139,7 @@ func TestAliasRegistrationRefusesFilterCollision(t *testing.T) {
 	t.Run("the alias registered first", func(t *testing.T) {
 		resetAliasTables(t)
 
-		RegisterAliases([]string{"show bgp rib"}, Alias{Name: "histogram", Expansion: "display prefix"})
+		RegisterAliases([]string{"show bgp rib"}, Alias{Name: "histogram", Expansion: "select prefix"})
 
 		message := refusalMessage(t, func() {
 			RegisterPipeFilters([]string{"show bgp rib"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
@@ -153,7 +153,7 @@ func TestAliasRegistrationRefusesFilterCollision(t *testing.T) {
 		RegisterPipeFilters([]string{"show bgp rib"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
 
 		message := refusalMessage(t, func() {
-			RegisterAliases(nil, Alias{Name: "histogram", Expansion: "display prefix"})
+			RegisterAliases(nil, Alias{Name: "histogram", Expansion: "select prefix"})
 		})
 		requireMentions(t, message, "histogram", "show bgp rib")
 	})
@@ -162,7 +162,7 @@ func TestAliasRegistrationRefusesFilterCollision(t *testing.T) {
 		resetAliasTables(t)
 
 		RegisterPipeFilters([]string{"show bgp rib"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
-		RegisterAliases([]string{"show bgp health"}, Alias{Name: "histogram", Expansion: "display peers"})
+		RegisterAliases([]string{"show bgp health"}, Alias{Name: "histogram", Expansion: "select peers"})
 
 		if aliases := AliasesForCommand("show bgp health"); len(aliases) != 1 {
 			t.Errorf("AliasesForCommand = %v, want the alias on the unrelated path", aliases)
@@ -179,30 +179,30 @@ func TestAliasRecursionIsRefused(t *testing.T) {
 	t.Run("an expansion naming a registered alias", func(t *testing.T) {
 		resetAliasTables(t)
 
-		RegisterAliases(nil, Alias{Name: "peers", Expansion: "display peers"})
+		RegisterAliases(nil, Alias{Name: "peers", Expansion: "select peers"})
 
 		message := refusalMessage(t, func() {
-			RegisterAliases(nil, Alias{Name: "wide", Expansion: "peers"})
+			RegisterAliases(nil, Alias{Name: "broad", Expansion: "peers"})
 		})
-		requireMentions(t, message, "wide", "peers", "another alias")
+		requireMentions(t, message, "broad", "peers", "another alias")
 	})
 
 	t.Run("an expansion naming nothing known", func(t *testing.T) {
 		resetAliasTables(t)
 
 		message := refusalMessage(t, func() {
-			RegisterAliases(nil, Alias{Name: "wide", Expansion: "sideways"})
+			RegisterAliases(nil, Alias{Name: "broad", Expansion: "sideways"})
 		})
-		requireMentions(t, message, "wide", "sideways", "not a pipe operator")
+		requireMentions(t, message, "broad", "sideways", "not a pipe operator")
 	})
 
 	t.Run("an empty expansion", func(t *testing.T) {
 		resetAliasTables(t)
 
 		message := refusalMessage(t, func() {
-			RegisterAliases(nil, Alias{Name: "wide", Expansion: "  "})
+			RegisterAliases(nil, Alias{Name: "broad", Expansion: "  "})
 		})
-		requireMentions(t, message, "wide", "expands to nothing")
+		requireMentions(t, message, "broad", "expands to nothing")
 	})
 }
 
@@ -214,7 +214,7 @@ func TestAliasRecursionIsRefused(t *testing.T) {
 func TestAliasExpandsOnce(t *testing.T) {
 	resetAliasTables(t)
 
-	RegisterAliases(nil, Alias{Name: "peers", Expansion: "display peers | count"})
+	RegisterAliases(nil, Alias{Name: "peers", Expansion: "select peers | count"})
 
 	_, ops := ParsePipe("show test summary | peers | json")
 	once := expandAliases("show test summary", ops)
@@ -223,7 +223,7 @@ func TestAliasExpandsOnce(t *testing.T) {
 	for _, op := range once {
 		kinds = append(kinds, op.kind)
 	}
-	want := []pipeKind{pipeDisplay, pipeCount, pipeJSON}
+	want := []pipeKind{pipeSelect, pipeCount, pipeJSON}
 	if len(kinds) != len(want) {
 		t.Fatalf("expanded chain = %v, want %v", kinds, want)
 	}
@@ -254,7 +254,7 @@ func TestAliasExpandsOnce(t *testing.T) {
 func TestAliasTakesNoArgument(t *testing.T) {
 	resetAliasTables(t)
 
-	RegisterAliases(nil, Alias{Name: "peers", Expansion: "display peers"})
+	RegisterAliases(nil, Alias{Name: "peers", Expansion: "select peers"})
 
 	_, _, errMsg := processPipesChecked("show test summary | peers established")
 	if errMsg == "" {
@@ -270,9 +270,9 @@ func TestAliasRegistrationRefusesOperatorName(t *testing.T) {
 	resetAliasTables(t)
 
 	message := refusalMessage(t, func() {
-		RegisterAliases(nil, Alias{Name: "display", Expansion: "display peers"})
+		RegisterAliases(nil, Alias{Name: "select", Expansion: "select peers"})
 	})
-	requireMentions(t, message, "display", "pipe operator")
+	requireMentions(t, message, "select", "pipe operator")
 }
 
 // pluginRefusal declares the aliases through the plugin-facing entry point and
@@ -314,34 +314,34 @@ func TestRegisterPluginAliasesReturnsErrorNotPanic(t *testing.T) {
 	}{
 		{
 			name:     "an alias with no name",
-			alias:    Alias{Expansion: "display peers"},
+			alias:    Alias{Expansion: "select peers"},
 			mentions: []string{"no name"},
 		},
 		{
 			name:     "a name a pipe operator carries",
-			alias:    Alias{Name: "count", Expansion: "display peers"},
+			alias:    Alias{Name: "count", Expansion: "select peers"},
 			mentions: []string{"count", "pipe operator"},
 		},
 		{
 			name:     "a name a pipe filter of an overlapping path carries",
 			setup:    func() { RegisterPipeFilters([]string{"show test"}, PipeFilter{Name: "histogram"}) },
-			alias:    Alias{Name: "histogram", Expansion: "display peers"},
+			alias:    Alias{Name: "histogram", Expansion: "select peers"},
 			mentions: []string{"histogram", "show test", "pipe filter"},
 		},
 		{
 			name:     "an expansion naming no operator",
-			alias:    Alias{Name: "wide", Expansion: "sideways"},
-			mentions: []string{"wide", "sideways", "not a pipe operator"},
+			alias:    Alias{Name: "broad", Expansion: "sideways"},
+			mentions: []string{"broad", "sideways", "not a pipe operator"},
 		},
 		{
 			name:     "an expansion naming nothing at all",
-			alias:    Alias{Name: "wide", Expansion: "  "},
-			mentions: []string{"wide", "expands to nothing"},
+			alias:    Alias{Name: "broad", Expansion: "  "},
+			mentions: []string{"broad", "expands to nothing"},
 		},
 		{
 			name:     "a declaration naming no command path",
-			alias:    Alias{Name: "wide", Expansion: "display peers"},
-			mentions: []string{"wide", "no command path"},
+			alias:    Alias{Name: "broad", Expansion: "select peers"},
+			mentions: []string{"broad", "no command path"},
 		},
 	}
 
@@ -376,12 +376,12 @@ func TestRegisterPluginAliasesRefusesBuiltinOperatorName(t *testing.T) {
 
 	message := pluginRefusal(t, PluginAlias{
 		Command: "show test summary",
-		Alias:   Alias{Name: "display", Description: "Taken", Expansion: "display peers"},
+		Alias:   Alias{Name: "select", Description: "Taken", Expansion: "select peers"},
 	})
-	requireMentions(t, message, "display", "pipe operator")
+	requireMentions(t, message, "select", "pipe operator")
 
 	payload := `{"router-id":"192.0.2.254","peers":[{"address":"192.0.2.1"}]}`
-	got := renderThroughPipes(t, "show test summary | display router-id | json", payload)
+	got := renderThroughPipes(t, "show test summary | select router-id | json", payload)
 	if !strings.Contains(got, "192.0.2.254") {
 		t.Errorf("the built-in operator stopped answering: %s", got)
 	}
@@ -400,7 +400,7 @@ func TestRegisterPluginAliasesRefusesFilterNameOnOverlappingPath(t *testing.T) {
 
 		message := pluginRefusal(t, PluginAlias{
 			Command: "show bgp rib best",
-			Alias:   Alias{Name: "histogram", Expansion: "display prefix"},
+			Alias:   Alias{Name: "histogram", Expansion: "select prefix"},
 		})
 		requireMentions(t, message, "histogram", "show bgp rib", "pipe filter")
 	})
@@ -412,7 +412,7 @@ func TestRegisterPluginAliasesRefusesFilterNameOnOverlappingPath(t *testing.T) {
 
 		message := pluginRefusal(t, PluginAlias{
 			Command: "show bgp rib",
-			Alias:   Alias{Name: "histogram", Expansion: "display prefix"},
+			Alias:   Alias{Name: "histogram", Expansion: "select prefix"},
 		})
 		requireMentions(t, message, "histogram", "show bgp rib best", "pipe filter")
 	})
@@ -424,7 +424,7 @@ func TestRegisterPluginAliasesRefusesFilterNameOnOverlappingPath(t *testing.T) {
 
 		if err := RegisterPluginAliases(testOwner, nil, []PluginAlias{{
 			Command: "show bgp health",
-			Alias:   Alias{Name: "histogram", Expansion: "display peers"},
+			Alias:   Alias{Name: "histogram", Expansion: "select peers"},
 		}}); err != nil {
 			t.Fatalf("an alias on a path the filter cannot reach was refused: %v", err)
 		}
@@ -434,8 +434,8 @@ func TestRegisterPluginAliasesRefusesFilterNameOnOverlappingPath(t *testing.T) {
 	})
 }
 
-// VALIDATES: R-1. `summary` on `show bgp rpki` is accepted while `show bgp`
-// already carries `summary`, and each path answers its own.
+// VALIDATES: R-1. `brief` on `show bgp rpki` is accepted while `show bgp`
+// already carries `brief`, and each path answers its own.
 // PREVENTS: the alias-versus-alias check being read as overlapping paths, which
 // refuses the consumer this channel exists to serve. A longer path shadows a
 // shorter one, and shadowing is the declared inheritance mechanism.
@@ -443,21 +443,21 @@ func TestRegisterPluginAliasesAllowsSameNameOnLongerPath(t *testing.T) {
 	resetAliasTables(t)
 
 	RegisterAliases([]string{"show bgp"}, Alias{
-		Name:        "summary",
+		Name:        "brief",
 		Description: "The aggregate fields, without the peer rows",
-		Expansion:   "display router-id",
+		Expansion:   "select router-id",
 	})
 
 	if err := RegisterPluginAliases(testOwner, nil, []PluginAlias{{
 		Command: "show bgp rpki",
-		Alias:   Alias{Name: "summary", Description: "The RPKI counters", Expansion: "display vrp-count"},
+		Alias:   Alias{Name: "brief", Description: "The RPKI counters", Expansion: "select vrp-count"},
 	}}); err != nil {
 		t.Fatalf("the longer path was refused the name the shorter path carries: %v", err)
 	}
 
 	payload := `{"router-id":"192.0.2.254","vrp-count":7}`
 
-	longer := renderThroughPipes(t, "show bgp rpki | summary | json", payload)
+	longer := renderThroughPipes(t, "show bgp rpki | brief | json", payload)
 	if !strings.Contains(longer, "vrp-count") {
 		t.Errorf("the longer path did not answer its own expansion: %s", longer)
 	}
@@ -465,7 +465,7 @@ func TestRegisterPluginAliasesAllowsSameNameOnLongerPath(t *testing.T) {
 		t.Errorf("the longer path answered the shorter path's expansion: %s", longer)
 	}
 
-	shorter := renderThroughPipes(t, "show bgp | summary | json", payload)
+	shorter := renderThroughPipes(t, "show bgp | brief | json", payload)
 	if !strings.Contains(shorter, "192.0.2.254") {
 		t.Errorf("the shorter path lost its own expansion: %s", shorter)
 	}
@@ -483,8 +483,8 @@ func TestRegisterPluginAliasesAllowsSameNameOnLongerPath(t *testing.T) {
 func TestRegisterPluginAliasesRefusesSameNameOnSamePath(t *testing.T) {
 	declareInTree := func() {
 		RegisterAliases([]string{"show bgp"},
-			Alias{Name: "summary", Description: "In tree", Expansion: "display router-id"},
-			Alias{Name: "peers", Description: "In tree", Expansion: "display peers"},
+			Alias{Name: "brief", Description: "In tree", Expansion: "select router-id"},
+			Alias{Name: "peers", Description: "In tree", Expansion: "select peers"},
 		)
 	}
 
@@ -494,9 +494,9 @@ func TestRegisterPluginAliasesRefusesSameNameOnSamePath(t *testing.T) {
 
 		message := pluginRefusal(t, PluginAlias{
 			Command: "show bgp",
-			Alias:   Alias{Name: "summary", Description: "Plugin", Expansion: "display vrp-count"},
+			Alias:   Alias{Name: "brief", Description: "Plugin", Expansion: "select vrp-count"},
 		})
-		requireMentions(t, message, "summary", "show bgp")
+		requireMentions(t, message, "brief", "show bgp")
 	})
 
 	t.Run("the alias already serving keeps serving unchanged", func(t *testing.T) {
@@ -505,7 +505,7 @@ func TestRegisterPluginAliasesRefusesSameNameOnSamePath(t *testing.T) {
 
 		pluginRefusal(t, PluginAlias{
 			Command: "show bgp",
-			Alias:   Alias{Name: "summary", Description: "Plugin", Expansion: "display vrp-count"},
+			Alias:   Alias{Name: "brief", Description: "Plugin", Expansion: "select vrp-count"},
 		})
 
 		aliases := AliasesForCommand("show bgp")
@@ -519,9 +519,9 @@ func TestRegisterPluginAliasesRefusesSameNameOnSamePath(t *testing.T) {
 		}
 
 		payload := `{"router-id":"192.0.2.254","vrp-count":7,"peers":[{"address":"192.0.2.1"}]}`
-		got := renderThroughPipes(t, "show bgp | summary | json", payload)
+		got := renderThroughPipes(t, "show bgp | brief | json", payload)
 		if !strings.Contains(got, "192.0.2.254") || strings.Contains(got, "vrp-count") {
-			t.Errorf("`show bgp | summary` no longer answers what it answered: %s", got)
+			t.Errorf("`show bgp | brief` no longer answers what it answered: %s", got)
 		}
 	})
 
@@ -531,9 +531,9 @@ func TestRegisterPluginAliasesRefusesSameNameOnSamePath(t *testing.T) {
 
 		message := pluginRefusal(t, PluginAlias{
 			Command: "  SHOW   BGP  ",
-			Alias:   Alias{Name: " Summary ", Expansion: "display vrp-count"},
+			Alias:   Alias{Name: " Brief ", Expansion: "select vrp-count"},
 		})
-		requireMentions(t, message, "summary", "show bgp")
+		requireMentions(t, message, "brief", "show bgp")
 	})
 }
 
@@ -545,13 +545,13 @@ func TestRegisterPluginAliasesRefusesSameNameOnSamePath(t *testing.T) {
 func TestRegisterPluginAliasesRefusesExpansionNamingAnAlias(t *testing.T) {
 	resetAliasTables(t)
 
-	RegisterAliases([]string{"show test summary"}, Alias{Name: "peers", Expansion: "display peers"})
+	RegisterAliases([]string{"show test summary"}, Alias{Name: "peers", Expansion: "select peers"})
 
 	message := pluginRefusal(t, PluginAlias{
 		Command: "show test summary",
-		Alias:   Alias{Name: "wide", Expansion: "peers"},
+		Alias:   Alias{Name: "broad", Expansion: "peers"},
 	})
-	requireMentions(t, message, "wide", "peers", "another alias")
+	requireMentions(t, message, "broad", "peers", "another alias")
 }
 
 // VALIDATES: AC-5. An expansion naming a word that is no pipe operator is
@@ -563,9 +563,9 @@ func TestRegisterPluginAliasesRefusesUnknownOperatorInExpansion(t *testing.T) {
 
 	message := pluginRefusal(t, PluginAlias{
 		Command: "show test summary",
-		Alias:   Alias{Name: "wide", Expansion: "display kind | sideways"},
+		Alias:   Alias{Name: "broad", Expansion: "select kind | sideways"},
 	})
-	requireMentions(t, message, "wide", "sideways", "not a pipe operator")
+	requireMentions(t, message, "broad", "sideways", "not a pipe operator")
 }
 
 // VALIDATES: AC-15. Two aliases of one name on one path in a single message are
@@ -578,8 +578,8 @@ func TestRegisterPluginAliasesRefusesDuplicateNameInOneBatch(t *testing.T) {
 		resetAliasTables(t)
 
 		message := pluginRefusal(t,
-			PluginAlias{Command: "show test summary", Alias: Alias{Name: "totals", Description: "First", Expansion: "display kind"}},
-			PluginAlias{Command: "show test summary", Alias: Alias{Name: "totals", Description: "Second", Expansion: "display vrp-count"}},
+			PluginAlias{Command: "show test summary", Alias: Alias{Name: "totals", Description: "First", Expansion: "select kind"}},
+			PluginAlias{Command: "show test summary", Alias: Alias{Name: "totals", Description: "Second", Expansion: "select vrp-count"}},
 		)
 		requireMentions(t, message, "totals", "show test summary")
 
@@ -592,8 +592,8 @@ func TestRegisterPluginAliasesRefusesDuplicateNameInOneBatch(t *testing.T) {
 		resetAliasTables(t)
 
 		if err := RegisterPluginAliases(testOwner, nil, []PluginAlias{
-			{Command: "show test summary", Alias: Alias{Name: "totals", Expansion: "display kind"}},
-			{Command: "show test detail", Alias: Alias{Name: "totals", Expansion: "display vrp-count"}},
+			{Command: "show test summary", Alias: Alias{Name: "totals", Expansion: "select kind"}},
+			{Command: "show test detail", Alias: Alias{Name: "totals", Expansion: "select vrp-count"}},
 		}); err != nil {
 			t.Fatalf("one name on two paths was refused: %v", err)
 		}
@@ -614,9 +614,9 @@ func TestRegisterPluginAliasesIsAllOrNothing(t *testing.T) {
 	resetAliasTables(t)
 
 	err := RegisterPluginAliases(testOwner, nil, []PluginAlias{
-		{Command: "show test summary", Alias: Alias{Name: "totals", Expansion: "display kind"}},
-		{Command: "show test detail", Alias: Alias{Name: "wide", Expansion: "sideways"}},
-		{Command: "show test other", Alias: Alias{Name: "rows", Expansion: "display peers"}},
+		{Command: "show test summary", Alias: Alias{Name: "totals", Expansion: "select kind"}},
+		{Command: "show test detail", Alias: Alias{Name: "broad", Expansion: "sideways"}},
+		{Command: "show test other", Alias: Alias{Name: "rows", Expansion: "select peers"}},
 	})
 	if err == nil {
 		t.Fatal("a message carrying one bad declaration was accepted")
@@ -643,13 +643,13 @@ func TestRegisterPluginAliasesKeepsWhatThePathAlreadyCarries(t *testing.T) {
 		resetAliasTables(t)
 
 		RegisterAliases([]string{"show bgp"},
-			Alias{Name: "summary", Description: "In tree", Expansion: "display router-id"},
-			Alias{Name: "peers", Description: "In tree", Expansion: "display peers"},
+			Alias{Name: "brief", Description: "In tree", Expansion: "select router-id"},
+			Alias{Name: "peers", Description: "In tree", Expansion: "select peers"},
 		)
 
 		if err := RegisterPluginAliases(testOwner, nil, []PluginAlias{{
 			Command: "show bgp",
-			Alias:   Alias{Name: "wide", Description: "Plugin", Expansion: "display vrp-count"},
+			Alias:   Alias{Name: "broad", Description: "Plugin", Expansion: "select vrp-count"},
 		}}); err != nil {
 			t.Fatalf("a name the path does not carry was refused: %v", err)
 		}
@@ -660,7 +660,7 @@ func TestRegisterPluginAliasesKeepsWhatThePathAlreadyCarries(t *testing.T) {
 		}
 
 		payload := `{"router-id":"192.0.2.254","vrp-count":7,"peers":[{"address":"192.0.2.1"}]}`
-		got := renderThroughPipes(t, "show bgp | summary | json", payload)
+		got := renderThroughPipes(t, "show bgp | brief | json", payload)
 		if !strings.Contains(got, "192.0.2.254") {
 			t.Errorf("the alias the path already answered to was dropped: %s", got)
 		}
@@ -669,12 +669,12 @@ func TestRegisterPluginAliasesKeepsWhatThePathAlreadyCarries(t *testing.T) {
 	t.Run("beside the empty declaration that stops inheritance", func(t *testing.T) {
 		resetAliasTables(t)
 
-		RegisterAliases([]string{"show bgp"}, Alias{Name: "summary", Description: "In tree", Expansion: "display router-id"})
+		RegisterAliases([]string{"show bgp"}, Alias{Name: "brief", Description: "In tree", Expansion: "select router-id"})
 		RegisterAliases([]string{"show bgp rpki"})
 
 		if err := RegisterPluginAliases(testOwner, nil, []PluginAlias{{
 			Command: "show bgp rpki",
-			Alias:   Alias{Name: "cache", Description: "Plugin", Expansion: "display servers"},
+			Alias:   Alias{Name: "cache", Description: "Plugin", Expansion: "select servers"},
 		}}); err != nil {
 			t.Fatalf("a declaration on a path carrying the empty declaration was refused: %v", err)
 		}
@@ -698,18 +698,18 @@ func declareForRemoval(t *testing.T) {
 	resetAliasTables(t)
 
 	RegisterAliases([]string{"show bgp"},
-		Alias{Name: "summary", Description: "In tree", Expansion: "display router-id"},
-		Alias{Name: "peers", Description: "In tree", Expansion: "display peers"},
+		Alias{Name: "brief", Description: "In tree", Expansion: "select router-id"},
+		Alias{Name: "peers", Description: "In tree", Expansion: "select peers"},
 	)
 	if err := RegisterPluginAliases(testOwner, nil, []PluginAlias{{
 		Command: "show bgp",
-		Alias:   Alias{Name: "wide", Description: "Declared", Expansion: "display vrp-count"},
+		Alias:   Alias{Name: "broad", Description: "Declared", Expansion: "select vrp-count"},
 	}}); err != nil {
 		t.Fatalf("the first owner was refused a name the path does not carry: %v", err)
 	}
 	if err := RegisterPluginAliases(otherOwner, nil, []PluginAlias{{
 		Command: "show bgp",
-		Alias:   Alias{Name: "rows", Description: "Declared", Expansion: "display peers"},
+		Alias:   Alias{Name: "rows", Description: "Declared", Expansion: "select peers"},
 	}}); err != nil {
 		t.Fatalf("the second owner was refused a name the path does not carry: %v", err)
 	}
@@ -730,14 +730,14 @@ func TestUnregisterPluginAliasesRemovesOnlyThatOwner(t *testing.T) {
 		declareForRemoval(t)
 		UnregisterPluginAliases(testOwner)
 
-		_, _, errMsg := processPipesChecked("show bgp | wide")
+		_, _, errMsg := processPipesChecked("show bgp | broad")
 		if errMsg == "" {
-			t.Fatal("`| wide` still resolves, so the name outlived the owner that declared it")
+			t.Fatal("`| broad` still resolves, so the name outlived the owner that declared it")
 		}
-		requireMentions(t, errMsg, "wide")
+		requireMentions(t, errMsg, "broad")
 
 		for _, alias := range AliasesForCommand("show bgp") {
-			if alias.Name == "wide" {
+			if alias.Name == "broad" {
 				t.Errorf("the removed name is still offered: %v", AliasesForCommand("show bgp"))
 			}
 		}
@@ -747,9 +747,9 @@ func TestUnregisterPluginAliasesRemovesOnlyThatOwner(t *testing.T) {
 		declareForRemoval(t)
 		UnregisterPluginAliases(testOwner)
 
-		got := renderThroughPipes(t, "show bgp | summary | json", payload)
+		got := renderThroughPipes(t, "show bgp | brief | json", payload)
 		if !strings.Contains(got, "192.0.2.254") {
-			t.Errorf("`show bgp | summary` stopped answering what it answered: %s", got)
+			t.Errorf("`show bgp | brief` stopped answering what it answered: %s", got)
 		}
 		got = renderThroughPipes(t, "show bgp | peers | json", payload)
 		if !strings.Contains(got, "192.0.2.1") {
@@ -773,12 +773,12 @@ func TestUnregisterPluginAliasesRemovesOnlyThatOwner(t *testing.T) {
 
 		if err := RegisterPluginAliases(testOwner, nil, []PluginAlias{{
 			Command: "show bgp",
-			Alias:   Alias{Name: "wide", Description: "Declared again", Expansion: "display vrp-count"},
+			Alias:   Alias{Name: "broad", Description: "Declared again", Expansion: "select vrp-count"},
 		}}); err != nil {
 			t.Fatalf("the owner was refused its own name after it left: %v", err)
 		}
 
-		got := renderThroughPipes(t, "show bgp | wide | json", payload)
+		got := renderThroughPipes(t, "show bgp | broad | json", payload)
 		if !strings.Contains(got, "vrp-count") {
 			t.Errorf("the redeclared alias does not answer: %s", got)
 		}
@@ -803,11 +803,11 @@ func TestPluginAliasDoesNotLeakToSiblingLeaf(t *testing.T) {
 	// The in-tree declaration every command under `show` inherits. It is what
 	// makes the barrier observable: a command that inherits it answers `|
 	// inherited`, and a command that carries the barrier answers nothing.
-	RegisterAliases([]string{"show"}, Alias{Name: "inherited", Description: "In tree", Expansion: "display kind"})
+	RegisterAliases([]string{"show"}, Alias{Name: "inherited", Description: "In tree", Expansion: "select kind"})
 
 	if err := RegisterPluginAliases(testOwner, []string{parent, leaf, sibling}, []PluginAlias{{
 		Command: parent,
-		Alias:   Alias{Name: "totals", Description: "The counters alone", Expansion: "display vrp-count"},
+		Alias:   Alias{Name: "totals", Description: "The counters alone", Expansion: "select vrp-count"},
 	}}); err != nil {
 		t.Fatalf("the declaration was refused: %v", err)
 	}
@@ -865,13 +865,13 @@ func TestAliasesForCommandListsPluginAliases(t *testing.T) {
 	resetAliasTables(t)
 
 	RegisterAliases([]string{"show"}, Alias{
-		Name: "kind", Description: "The kind alone", Expansion: "display kind",
+		Name: "kind", Description: "The kind alone", Expansion: "select kind",
 	})
 
 	if err := RegisterPluginAliases(testOwner, []string{declaring}, []PluginAlias{{
 		Command: declaring,
 		Alias: Alias{
-			Name: "totals", Description: "The counters alone", Expansion: "display vrp-count",
+			Name: "totals", Description: "The counters alone", Expansion: "select vrp-count",
 		},
 	}}); err != nil {
 		t.Fatalf("the declaration was refused: %v", err)
@@ -886,7 +886,7 @@ func TestAliasesForCommandListsPluginAliases(t *testing.T) {
 	// an operator types, the description is the line beside it, and the
 	// expansion is what tells a reader what the name does.
 	got := aliases[0]
-	want := Alias{Name: "totals", Description: "The counters alone", Expansion: "display vrp-count"}
+	want := Alias{Name: "totals", Description: "The counters alone", Expansion: "select vrp-count"}
 	if got != want {
 		t.Errorf("AliasesForCommand(%s) = %+v, want %+v", declaring, got, want)
 	}
@@ -913,8 +913,8 @@ func TestLimitAndExtensiveRegistrationDoesNotCollide(t *testing.T) {
 	resetAliasTables(t)
 
 	RegisterAliases([]string{"show bgp"},
-		Alias{Name: "summary", Description: "Summary view", Expansion: "display state"},
-		Alias{Name: "peers", Description: "Peer rows", Expansion: "display peers"},
+		Alias{Name: "brief", Description: "Brief view", Expansion: "select state"},
+		Alias{Name: "peers", Description: "Peer rows", Expansion: "select peers"},
 	)
 
 	inputKeys := []string{"Peer"}

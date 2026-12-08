@@ -22,12 +22,12 @@ action=fill:id=terminal-input:value=set cli format
 action=press:id=terminal-input:key=Enter
 expect=html:contains=id="cli-output">cli format: json</div>
 
-action=fill:id=terminal-input:value=show event namespaces | display count namespaces
+action=fill:id=terminal-input:value=show event namespaces | select count namespaces
 action=press:id=terminal-input:key=Enter
 expect=html:contains=id="cli-output">{
 expect=html:contains="count":
 
-action=fill:id=terminal-input:value=show event namespaces | display count namespaces | text
+action=fill:id=terminal-input:value=show event namespaces | select count namespaces | text
 action=press:id=terminal-input:key=Enter
 expect=html:contains=id="cli-output">count
 expect=html:not-contains="count":
@@ -35,7 +35,7 @@ expect=html:not-contains="count":
 action=fill:id=terminal-input:value=configure
 action=press:id=terminal-input:key=Enter
 expect=html:contains=>config<
-action=fill:id=terminal-input:value=run show event namespaces | display count namespaces
+action=fill:id=terminal-input:value=run show event namespaces | select count namespaces
 action=press:id=terminal-input:key=Enter
 expect=html:contains=id="cli-output">{
 expect=html:contains="count":

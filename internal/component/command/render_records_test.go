@@ -373,7 +373,7 @@ func TestCountDocumentFollowersRefuseBeforeRecords(t *testing.T) {
 		"match show",
 		"first 1",
 		"last 1",
-		"display value",
+		"select value",
 		"fill alpha",
 		"resolve",
 		"origin",
@@ -513,7 +513,7 @@ func TestAPositionalAnswerRendersLikeItsSelfDescribingTwin(t *testing.T) {
 		"system command list | yaml",
 		"system command list | ndjson",
 		"system command list | raw",
-		"system command list | display value | json",
+		"system command list | select value | json",
 		"system command list | match cmd-1 | json",
 		"system command list | first 10 | json",
 		"system command list | count | json compact",
@@ -749,7 +749,7 @@ func TestAnEmptyWalkAnswersTheEmptyCollection(t *testing.T) {
 // TestPositionalDisplayTypoRefusesBeforeWalking drives a field miss against the
 // schema that gives positional values their names.
 //
-// VALIDATES: IR-5 on positional record answers -- a display field absent from
+// VALIDATES: IR-5 on positional record answers -- a select field absent from
 // the head schema is refused before any row is pulled.
 // PREVENTS: bypassing fail-closed selection for arrays, which would restore the
 // complete-row leak on the positional path.
@@ -758,23 +758,23 @@ func TestPositionalDisplayTypoRefusesBeforeWalking(t *testing.T) {
 	var out bytes.Buffer
 	_, err := RenderRecords(
 		&out,
-		"system command list | display typo | json",
+		"system command list | select typo | json",
 		"",
 		recordEnvelope,
 		commandColumns,
 		commandColumnRecords(3, &produced),
 	)
 	if err == nil {
-		t.Fatal("positional display typo was accepted")
+		t.Fatal("positional select typo was accepted")
 	}
 	if !strings.Contains(err.Error(), "typo") {
 		t.Errorf("refusal %q does not name the requested field", err)
 	}
 	if produced != 0 {
-		t.Errorf("refused positional display pulled %d rows, want none", produced)
+		t.Errorf("refused positional select pulled %d rows, want none", produced)
 	}
 	if out.Len() != 0 {
-		t.Errorf("refused positional display wrote %q, want no partial answer", out.String())
+		t.Errorf("refused positional select wrote %q, want no partial answer", out.String())
 	}
 }
 
@@ -1054,7 +1054,7 @@ func TestFormatTransformCompatibilityMatrix(t *testing.T) {
 		name string
 		arg  string
 	}{
-		{pipeDisplay, "display", "address"},
+		{pipeSelect, "select", "address"},
 		{pipeFill, "fill", "address"},
 		{pipeResolve, "resolve", ""},
 		{pipeOrigin, "origin", ""},
@@ -1094,7 +1094,7 @@ func TestIncompatiblePostFormatTransformRefusesBeforeWalking(t *testing.T) {
 	RegisterAddressFields([]string{"show test addresses"}, "address")
 
 	formats := []string{"ndjson", "yaml", "table", "text"}
-	transforms := []string{"display address", "fill alpha", "resolve", "origin"}
+	transforms := []string{"select address", "fill alpha", "resolve", "origin"}
 	for _, format := range formats {
 		for _, transform := range transforms {
 			t.Run(format+"/"+transform, func(t *testing.T) {
@@ -1346,7 +1346,7 @@ func TestRenderRecordsIntegerPrecision(t *testing.T) {
 				"json compact",
 				"ndjson",
 				"resolve | origin | ndjson",
-				"display bytes packets | ndjson",
+				"select bytes packets | ndjson",
 				"ndjson | match 9007199254740993",
 				"yaml",
 				"table",

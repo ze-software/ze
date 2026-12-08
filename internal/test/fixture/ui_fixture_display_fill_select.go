@@ -162,7 +162,7 @@ system {
 		displayFillSelectEnvVar{envConfigDir, workDir},
 	)
 
-	out, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | display state name | text")
+	out, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | select state name | text")
 	if err != nil {
 		return err
 	}
@@ -171,11 +171,11 @@ system {
 		return err
 	}
 	if !displayFillSelectEqualStrings(header, []string{columnState, columnName}) {
-		return fmt.Errorf("peer columns %q, want the two displayed ones", header)
+		return fmt.Errorf("peer columns %q, want the two selected ones", header)
 	}
 	for _, absent := range []string{columnRemoteAS, columnGroup, columnUptime} {
 		if strings.Contains(out, absent) {
-			return fmt.Errorf("a column nobody displayed survived: %q in %q", absent, out)
+			return fmt.Errorf("a column nobody selected survived: %q in %q", absent, out)
 		}
 	}
 	for _, peer := range []string{addrTestNet1First, addrTestNet1Second} {
@@ -184,7 +184,7 @@ system {
 		}
 	}
 
-	// The same command with no | display still answers with every column, so
+	// The same command with no | select still answers with every column, so
 	// the assertions above are a cut rather than a command that answers little.
 	whole, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | text")
 	if err != nil {
@@ -198,7 +198,7 @@ system {
 
 	// A program reads | json. Selection is data, so it travels; sequence is
 	// presentation, so it does not.
-	asJSON, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | display state name | json")
+	asJSON, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | select state name | json")
 	if err != nil {
 		return err
 	}
@@ -206,11 +206,11 @@ system {
 		return fmt.Errorf("| json answered a table: %q", asJSON)
 	}
 	if !strings.Contains(asJSON, `"state"`) || !strings.Contains(asJSON, `"name"`) {
-		return fmt.Errorf("| json dropped a displayed field: %q", asJSON)
+		return fmt.Errorf("| json dropped a selected field: %q", asJSON)
 	}
 	for _, absent := range []string{`"remote-as"`, `"group"`, `"uptime"`} {
 		if strings.Contains(asJSON, absent) {
-			return fmt.Errorf("| json kept %s, which nobody displayed: %q", absent, asJSON)
+			return fmt.Errorf("| json kept %s, which nobody selected: %q", absent, asJSON)
 		}
 	}
 

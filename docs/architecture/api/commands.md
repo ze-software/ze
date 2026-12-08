@@ -1563,6 +1563,19 @@ file. Both sides find the suffix with one function
 (`presentationSuffixLength`), and the client reads the catalog alone, so it
 never refuses an operation it has not heard of.
 
+**The terminal width key.** `sshclient.ExecCommandStream` and
+`sshclient.ExecCommand` send `ZE_CLI_WIDTH` (`sshclient.EnvCLIWidth`) through
+`session.Setenv` when local stdout is a TTY. `parseSessionRequest` validates
+that key through `execCLIWidth` as an ASCII base-10 integer from `1` to `10000`.
+Both exec and interactive routes refuse duplicate or invalid values by name.
+When a PTY is attached, `pty.Window.Width` wins over `ZE_CLI_WIDTH`. The SSH
+server passes `RenderOptions{Width: width}` into both
+`ProcessPipesDefaultFormatCheckedWithOptions` and `RenderRecordsWithOptions`.
+<!-- source: internal/component/cli/sshclient/terminal.go -- EnvCLIWidth, sendCLIWidth -->
+<!-- source: internal/component/ssh/session.go -- parseSessionRequest, execCLIWidth -->
+<!-- source: internal/component/command/pipe.go -- RenderOptions, ProcessPipesDefaultFormatCheckedWithOptions -->
+<!-- source: internal/component/command/render_records.go -- RenderRecordsWithOptions -->
+
 | Line, with the key set | The daemon applies | The client applies |
 |------------------------|--------------------|--------------------|
 | `monitor x \| match up \| save f` | `match` | the default format, `save` |
@@ -4086,7 +4099,7 @@ belong to one command and never inherit.
 | `RegisterShape` | whether the answer holds rows (`tab`, `map`) or one document (`doc`) | `validateDeclaredShape`, before the command runs, and `ze help command --json` |
 | `RegisterColumns` | the order the table and text renderers put this command's columns in | `tableStyle.orderKeys`, through the four `ProcessPipes*` wrappers, and the four catalog readers as `column-orders` |
 | `RegisterAddressFields` | that a field of the answer holds an IP address | `validateDeclaredShape`, which admits `\| resolve` and `\| origin` only where a field is declared |
-| `RegisterPipeFilters` | the pipe operations this command runs in its own handler, each with its argument kind (`PipeFilter.Argument`: none, optional, text, count, fields or path) and optional YANG key names (`PipeFilter.Keys`, requiring `ArgText` on non-override operations, for keyed `<key> <value>` pipes such as `\| limit <key> <val>`). A generic's name is an override, allowed only where the catalog entry says so (every data operator: `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`; never a format, `no-more`, `save` or `log`) and held to the generic's argument kind when recorded (without `Keys`) and to its answer shape when it answers: one object holding an integer `count` for `count`, the command's rows and at most N of them for `first N` and `last N`, the command's rows for every other data operator. On a monitor each event is held to it instead ("The stream route partitions in one lookup") | `partitionPipeChain`, which validates declared arguments (including exact `<key> <value>` arity, registered key membership, non-empty value and the `maxArgLength` byte cap for keyed operations) and hands them to the handler in `ValidatedArgs.PipeOperations`; `RefusePipeOperationWords`, which refuses one typed as an argument with the pipe form as its fix; `CheckOverrideAnswer` and, on the stream route, `StreamLine.Run`; the completer |
+| `RegisterPipeFilters` | the pipe operations this command runs in its own handler. Each states `PipeFilter.Argument` (none, optional, text, count, fields, or path) and optional `PipeFilter.Keys` (`ArgText` on non-overrides, for `\| limit <key> <val>`). A generic name is an override for any data operator (`status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`). Formats, `transpose`, `vertical`, `wide`, `no-more`, `save`, and `log` cannot be overridden. Each override keeps the generic's argument kind (no `Keys`) and answer shape: an integer `count` object for `count`, one JSON object for `status`/`summary` (`overrideDocument`), any JSON value for `get`/`depth`/`recursive` (`overrideStructured`), at most N rows for `first`/`last`, and rows for the rest. On a monitor, each event is checked instead ("The stream route partitions in one lookup"). | `partitionPipeChain` validates declared arguments (keyed arity, key membership, value length) and saves `renderDepth` and `didGet` before it strips overrides. It hands declared operations to the handler in `ValidatedArgs.PipeOperations` (read with `PipeDepth`, `PipeGetPaths`, `HasPipeOperation`, `PipeKeyValues`). `RefusePipeOperationWords` refuses declared words typed as arguments. `CheckOverrideAnswer`, `StreamLine.Run`, and the completer also read this registry. |
 | `RegisterAliases` | a name an operator types in the operator slot, standing for a chain (see "Pipe aliases" below) | `lookupAlias` |
 | `RegisterFailures` | optional operational failure modes (`message`, optional `why`, `fix` without a leading `fix: ` prefix), matched by exact normalized command path with no prefix inheritance | `FailuresForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `failures`) and `DeclaredForCommand` (for `ze <verb> ... --help`, `ze help command --json` and `--verbose`, `./le cli list`, `./le cli catalog`, and `./le site`) |
 | `RegisterExamples` | optional canonical example invocations (`command` without a leading `ze ` prefix, starting with the owning command path, and single-line `summary`), matched by exact normalized command path with no prefix inheritance | `ExamplesForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `examples`) and `DeclaredForCommand` / `ReadDeclarations().AllExamples()` (for `ze <verb> ... --help`, `ze help command --json` and `--verbose`, `./le cli catalog`, `./le site`, and `./le cli dispatch check`) |
@@ -4312,7 +4325,7 @@ expects to read a session summary: `address` as `Neighbor`, `remote-as` as
 `Remote AS`, `accepted-prefixes` as `PfxRcd`, and so on. A heading may hold
 spaces. It replaces the key in the header row of `| table` and `| text` alone,
 and on the key column when a single-object list renders vertically as key-value
-rows. The key a top-level record line starts with keeps its name, and `| display`, `| fill`,
+rows. The key a top-level record line starts with keeps its name, and `| select`, `| hide`, `| fill`,
 `| json`, `| ndjson` and `| yaml` read and write the original keys.
 A program or a test that reads the rendered header therefore reads headings,
 and one that splits a header line on spaces splits a heading in two.
@@ -4320,11 +4333,18 @@ and one that splits a header line on spaces splits a heading in two.
 In `| text` and `| table`, a record holding scalar keys beside one or more
 nested lists renders its scalar key-value block above and places each nested
 list full-width below under a `<key>:` heading. A list holding a single object
-renders vertically as key-value rows instead of horizontal columns, while a
-list of two or more objects stays columnar. Structured formats (`| json`,
-`| yaml`, `| ndjson`, `| raw`) keep the underlying data shape unchanged.
+renders vertically as key-value rows instead of horizontal columns. Multi-row
+tables default to nesting depth `1` and single records default to depth `2`.
+Deeper objects and arrays print compact summaries unless the operator adds
+`| depth <n>` or `| recursive`. When `RenderOptions.Width` supplies a terminal
+width, multi-row tables auto-fit horizontally. They auto-transpose when
+horizontal columns overflow, and fall back to stacked vertical blocks when both
+overflow. Explicit `| transpose` (banded across the screen), `| vertical`, and
+`| wide` override auto-fit. Structured formats (`| json`, `| yaml`, `| ndjson`,
+`| raw`) keep their data shape unchanged across all widths and depths.
 <!-- source: internal/component/command/column_order.go -- RegisterTableColumnValues, RegisterTableColumnLabels -->
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.heading, tableStyle.renderRecord, tableStyle.renderList -->
+<!-- source: internal/component/command/pipe_table_layout.go -- tableStyle.renderTableMatrix, tableStyle.renderAutoFitMatrix, tableStyle.renderTransposedMatrix, tableStyle.renderVerticalBlocks, summarizeMap, summarizeSlice -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
 
 A command declares one order per record shape. `show bgp` renders an
@@ -4332,13 +4352,15 @@ outer record and a list of peer rows. Both carry an `uptime` key in a different
 position. So the renderer applies the declaration that names the most of the
 keys in the record it has in hand.
 
-### `| display` and `| fill`: the operator's own answer
+### `| select`, `| hide`, and `| fill`: the operator's own answer
 
-An operator overrides both halves of that with two generic pipe operators.
-`| display <field>...` names the fields the answer leads with.
-`| fill [alpha] [reverse]` says whether the fields it did not name come back at
-all, and in what sequence. Each takes ONE type of argument, so no token is a
-field name in one position and a keyword in another.
+An operator controls column selection and order with three generic pipe
+operators. `| select <field>...` names the fields the answer keeps (replacing
+the retired `| display` operator outright). `| hide <field>...` drops named
+fields and keeps the rest in declared column order.
+`| fill [alpha] [reverse]` says whether the fields `| select` did not name come
+back at all, and in what sequence. Each takes ONE type of argument, so no token
+is a field name in one position and a keyword in another.
 
 `| fill` on its own orders the remaining fields by the command's own
 declaration. `alpha` orders them by field name instead. `reverse` flips
@@ -4356,7 +4378,7 @@ makes them work under every format:
 
 | Half | Where it is applied | Reaches |
 |------|--------------------|---------|
-| Selection: which fields | `applyDisplaySelect`, over the payload, at the operator's position in the chain | every format, `\| json`, `\| ndjson`, `\| yaml` and `\| raw` included |
+| Selection: which fields | `applySelect` and `applyHide`, over the payload, at the operator's position in the chain | every format, `\| json`, `\| ndjson`, `\| yaml` and `\| raw` included |
 | Sequence: in what order | `columnRequest` carried on `tableStyle` | `\| table` and `\| text` only |
 
 Selection is a data question the operator asked out loud, so a program gets the
@@ -4365,48 +4387,72 @@ answer. Sequence is presentation, so it stops at the two renderers.
 `selectFields` walks the same shapes `tableStyle.renderValue` walks. When the
 operator names a container field, that explicitly chooses its containing record.
 The container's value is narrowed if it holds another requested field, and is
-otherwise kept whole. Thus `display peers` keeps the peer rows, while
-`display peers state` keeps their state fields. A record kept whole was not
+otherwise kept whole. Thus `select peers` keeps the peer rows, while
+`select peers state` keeps their state fields. A record kept whole was not
 the one the operator chose columns for, so the command's declared order still
-sequences it: the rows `display peers` keeps lead with the peer's address, as
+sequences it: the rows `select peers` keeps lead with the peer's address, as
 they do in `show bgp | text`.
 
 Without an explicit container, the record holding the most requested fields
 wins. This distinguishes the peer rows' `uptime` from the outer record's
-`uptime`: `display address remote-as state uptime` selects the peer rows, while
-the aggregate fields in the `summary` alias select the outer record. The chosen
-record keeps only the requested fields it holds; unknown field names do not
-create columns. Selection is applied to the data before formatting, so JSON and
-text retain the same fields.
+`uptime`. `select address remote-as state uptime` selects the peer rows.
+`select router-id local-as uptime` selects the outer record. The chosen record
+keeps only the requested fields it holds, and unknown field names do not create
+columns. Both `select` and `hide` also support dot paths such as
+`attributes.local-pref`. Selection runs on the data before formatting, so JSON
+and text retain the same fields.
 
 An equal match at different record locations is ambiguous and is refused by
-field name, without either record's values. `display uptime` over an answer
-holding both ages cannot silently choose one. The refusal's fix is one display
+field name, without either record's values. `select uptime` over an answer
+holding both ages cannot silently choose one. The refusal's fix is one `select`
 that names a container holding a tied record, taken from the refused answer:
-`display peers uptime`, or `display namespaces count` for
-`show event namespaces | display count`. Naming the container is an explicit
+`select peers uptime`, or `select namespaces count` for
+`show event namespaces | select count`. Naming the container is an explicit
 choice, so nothing is dropped in silence. It does not keep one age alone: the
 answer carries the outer record's `uptime` and, under `peers`, each peer row's
 `uptime`, so every value stays under the record it belongs to. When the tie is
 between two sibling containers, the named one alone is kept. A tied container
 whose own record selected cleanly is named first. When the tied container is
 itself ambiguous inside, the fix names the path down to the record its own
-refusal named, `display router peers uptime`, so each record on the way is
+refusal named, `select router peers uptime`, so each record on the way is
 chosen explicitly. To keep one record alone, add a field only that record
-holds, so it matches more requested fields: `display address uptime` selects
-the peer rows, and `display router-id uptime` the outer record.
+holds, so it matches more requested fields: `select address uptime` selects
+the peer rows, and `select router-id uptime` selects the outer record.
 
-The fix is never a chain of two displays. The second `| display` narrows the
-first (`narrowDisplay`), so `display peers | display uptime` names nothing in
-common, and `validateDisplayNarrowing` refuses it before the command runs.
-`TestDisplayAmbiguityFixRunsAndSelects` reads the fix out of each refusal and
-runs it through the pipe. Row sequences remain selected one record at a time,
-and an empty row sequence stays a valid empty answer.
+The fix is never a chain of two `select` stages with disjoint fields. The second
+`| select` narrows the first (`narrowSelect`), so `select peers | select uptime`
+names nothing in common, and `validateSelectNarrowing` refuses it before the
+command runs. Row sequences remain selected one record at a time, and an empty
+row sequence stays a valid empty answer.
 
-`applyDisplaySelect` decodes the payload through `decodePipeJSON`, the decoder
+`applySelect` decodes the payload through `decodePipeJSON`, the decoder
 every JSON-reading operator shares. It keeps each number as written and refuses
 a payload with trailing data. A uint64 wider than a float64 therefore reaches
 the rendering with its digits intact.
+
+### Structured-tree and row operators: `| get`, `| where`, `| exclude`, `| sort`, `| status`, `| summary`, `| depth`, and `| recursive`
+
+Five `ClassData` operators (`status`, `summary`, `get`, `depth`, and `recursive`)
+apply to `structuredShapes` (`doc`, `map`, `tab`) and are refused on `blob`.
+Once `| get <field[.sub]>` appears in a chain (or a command runs a declared
+`get` override and sets `pipePartition.didGet`), `validateDeclaredShape` clears
+the parent command's declared shape so downstream row operators validate against
+the extracted branch at runtime. On a multi-list document, `rowOperatorRefusal`
+names the list keys and suggests `| get <list-key> | <op>`.
+
+`| where <field> <op> <value>` evaluates `=`, `==`, `!=`, `~`, `>`, `<`, `>=`,
+and `<=`. The `~` operator runs a case-insensitive RE2 regex capped at 256
+bytes. Comparisons are numeric-aware and duration-aware over nested dot paths
+and BGP route `attributes`. The parser refuses `$it` and closure syntax.
+`| exclude <text>` is the exact negation of `| match <text>`.
+`| sort <field> [asc|desc]` runs a stable numeric, duration, or string sort
+and places missing values last.
+
+`partitionPipeChain` records `renderDepth` from `| depth <n>` (`1..64`) or
+`| recursive` (mutually exclusive) and `didGet` from declared `| get`. It does
+this before it strips command-owned operations, so lazy server handlers and
+human renderers stay aligned. Handlers read declared zoom and depth operations
+through `command.PipeDepth(ops)` and `command.PipeGetPaths(ops)`.
 
 **An operation the command does not declare stays in the chain.**
 `partitionPipeChain` takes out only the operations the command's set declares,
@@ -4421,9 +4467,12 @@ filters of its own, and nothing reported the loss.
 `test/ui/display-fill-filtered-command.ci` are what hold that.
 
 <!-- source: internal/component/command/column_order.go -- RegisterColumns, ColumnsForCommand, commandRegistry -->
-<!-- source: internal/component/command/pipe_filter.go -- RegisterPipeFilters, lookupPipeFilters -->
-<!-- source: internal/component/command/pipe_columns.go -- parseDisplay, parseFill, columnsInChain, narrowDisplay, applyDisplaySelect, selectFields, selectRecord, displayAmbiguousError -->
-<!-- source: internal/component/command/pipe.go -- validateDisplayNarrowing -->
+<!-- source: internal/component/command/pipe_filter.go -- RegisterPipeFilters, lookupPipeFilters, PipeDepth, PipeGetPaths -->
+<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, renderDepthInOps -->
+<!-- source: internal/component/command/pipe_columns.go -- parseSelect, parseHide, parseFill, columnsInChain, narrowSelect, applySelect, applyHide, selectFields, selectRecord, selectAmbiguousError -->
+<!-- source: internal/component/command/pipe.go -- validateSelectNarrowing, validateDeclaredShape, rowOperatorRefusal -->
+<!-- source: internal/component/command/pipe_tree_ops.go -- applyGet, applyStatus, applySummary -->
+<!-- source: internal/component/command/pipe_where_sort.go -- applyWhere, applyExclude, applySort -->
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.orderKeys, fillKeys, bestColumnOrder -->
 
 ### A drawing for an answer: the registered text renderer
@@ -4450,7 +4499,7 @@ filter that narrows it.
 
 An alias is a name an operator types in the operator slot, standing for a chain
 they would otherwise retype. `show bgp | peers` says what
-`show bgp | display peers` says.
+`show bgp | select peers` says.
 
 Two callers declare one, and both write the same registry.
 
@@ -4494,21 +4543,24 @@ the chain it stands for. The chain is expanded in the process that PARSES it,
 and for a plugin's alias that process MUST be the daemon. Read "Where an alias
 resolves, and where it does not" below.
 
-`show bgp` and `show bgp family` register two aliases. Their answers carry
-aggregate fields beside the `peers` array, so an alias can select fields from
-either level.
+`show bgp` and `show bgp family` register `peers` as a pipe alias (`select peers`)
+and declare `summary` as a `PipeFilter` override (because `summary` is a standard
+overridable operator in `pipeCatalog`).
 
-| Alias | Fields selected |
-|-------|-----------|
-| `summary` | Router and family aggregates and a peer table with `state`, `peer-state`, `state-reason`, establishment time, wire counters, queue depths and prefix counts. |
-| `peers` | The complete peer rows under `peers`. |
+| Pipe | Kind | Fields returned |
+|------|------|-----------------|
+| `summary` | declared override (`ArgNone`) | Router and family aggregates plus a compact 19-column peer table (`state`, `peer-state`, `state-reason`, establishment time, wire counters, queue depths, and prefix counts). |
+| `peers` | alias (`select peers`) | The complete peer rows under `peers`. |
 
-The BGP RPKI plugin declares a third, `summary` on `show bgp rpki`, over the
-Stage 1 channel the next section describes.
+The BGP RPKI plugin declares `summary` as a pipe override (`Argument: "none"`)
+on `show bgp rpki` over the Stage 1 channel. `show bgp rpki | summary` returns
+its seven scalar counters directly and skips `cache-servers` serialization.
 
 <!-- source: internal/component/command/alias.go -- RegisterAliases, RegisterPluginAliases, checkAlias, checkedAlias, lookupAlias, AliasesForCommand -->
 <!-- source: internal/component/command/pipe.go -- parsePipeChain, expandAliases, parsePipeOps -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerAliases -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, registerAliases -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverviewView, projectSummaryPeerRow -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes -->
 
 ### A plugin declares a pipe alias in its Stage 1 message
 
@@ -4547,7 +4599,7 @@ refuses the whole list, recording nothing, on any of these:
 
 | Collision | Refusal names |
 |-----------|---------------|
-| a generic operator's name the catalog does not let a command override (a format, `no-more`, `save` or `log`: every generic that is not a data operator), or an override stating another argument kind than the generic's | the operation and the generic |
+| a generic operator's name the catalog does not let a command override (a format, `transpose`, `vertical`, `wide`, `no-more`, `save`, or `log`: every generic that is not a data operator), or an override stating another argument kind than the generic's | the operation and the generic |
 | a name an alias carries on an overlapping command path, in-tree or another plugin's | the operation and the alias's path |
 | a global alias's name | the operation and the global alias |
 | a command path that already holds a non-empty operation set, in-tree or another plugin's | the path, its operations and their owner |
@@ -4591,14 +4643,13 @@ daemon logs it as `command registration rejected ... conflicts with builtin`.
 
 #### Collision has two populations, because there are two resolution rules
 
-Reading collision as "any overlapping path" refuses the case the channel exists
-for. `show bgp` carries an alias named `summary`, and every `show bgp *` path
-overlaps `show bgp`, so that reading refuses `show bgp rpki | summary` before it
-is written.
+Reading collision as "any overlapping path" refuses a child command declaring an
+alias name that an ancestor also declares. For example, if a parent path
+declares an alias named `brief`, every child path under it overlaps the parent.
 
 | Pair | Collides when | Why |
 |------|---------------|-----|
-| Alias against alias | the two sit on the SAME normalized command path | `lookupAlias` reads the set on the longest registered prefix and never falls back to a shorter one. A longer path SHADOWS a shorter one, and that is how `show bgp rpki` answers `summary` while `show bgp` answers one of its own |
+| Alias against alias | the two sit on the SAME normalized command path | `lookupAlias` reads the set on the longest registered prefix and never falls back to a shorter one. A longer path SHADOWS a shorter one, so a child command can declare its own alias under the same name |
 | Alias against pipe filter | their command paths OVERLAP | `partitionPipeChain` resolves a command's own filter for the whole subtree the filter covers, so an overlapping filter makes the alias unreachable |
 | Alias against a built-in operator name | always | `ParsePipe` reads the built-in name first, so the alias is never reached |
 
@@ -4664,37 +4715,33 @@ does not have to know the resolution rule.
 This is the obligation every command that wants an alias owes, and it is a
 property of the PAYLOAD rather than of the pipe layer.
 
-`display` keeps the named keys and drops the rest. `fill` re-sequences what
-`display` did not name. `count` replaces the answer with a number. `first` and
-`last` cut the item list. `match` keeps the rendered lines that match a pattern.
-The format operators render one payload a different way.
+`select` keeps the named keys and drops the rest. `hide` drops named keys and
+keeps the rest. `fill` re-sequences what `select` did not name. `count` replaces
+the answer with a number.
 
-None of them renames a key, adds two numbers, counts the rows whose field holds
-a given value, or asks the handler for anything. So a command whose second view
-is a pipe alias MUST EMIT the aggregate fields beside the detail rows, as
-siblings at one level. `show bgp` has always done this, and `show bgp rpki` now
-does it too: `overviewCommand` writes `appendSummaryFields` and
-`appendCacheServers` into one record, and `| summary` selects the first half.
+`first` and `last` cut the item list. `match` and `exclude` filter rows by
+text, `where` filters by field predicates, and `sort` orders rows. The format
+operators render one payload a different way.
+
+None of them renames a key or computes new aggregates that the handler did not
+emit. A command whose second view is a pipe alias MUST EMIT the fields that the
+alias selects as siblings at one level. `show bgp` emits its aggregates beside
+`peers`, so `show bgp | peers` (`select peers`) selects the peer rows alone.
+When a view names a standard catalog operator such as `summary`, or skips heavy
+work on the server, declare an override instead. `show bgp rpki | summary`
+declares a `summary` override (`pipeDecls`, `Argument: "none"`).
+`handleCommandWithPipes` routes it directly to `summaryCommand`, which writes
+the seven `summaryFieldNames` and skips `cache-servers`.
 
 Four of the seven RPKI aggregate fields are computed. `vrp-count` sums the two
-family counts, `sessions-established` counts the sessions in one state,
-`sessions-total` renames what `show bgp rpki status` calls `sessions`, and
-`validation-enabled` is a constant. The command computes them, and the alias
-only selects them.
+family counts, and `sessions-established` counts the sessions in one state.
+`sessions-total` spells what `show bgp rpki status` calls `sessions`.
+`validation-enabled` reads whether an unexpired payload set is available.
 
-The expansion is a second copy of the field names, and `display` names keys and
-reports no miss. A field added to the payload and not to the expansion is
-therefore dropped from the alias in silence. A conversion owes three things:
-
-- one authored list of the field names.
-- an expansion built from that list rather than repeating it.
-- a test holding the list against the bytes the writer produces.
-
-RPKI does this with `summaryFieldNames` and `buildSummaryAliasExpansion`.
-
-Two questions send a candidate back to being a subcommand. Would the operator
-have to supply a value? An alias takes no argument. Does the answer need data the
-parent's payload does not carry? An alias reshapes what was returned.
+Two questions send a candidate back to being a subcommand or a declared pipe
+operation rather than an alias. Would the operator have to supply a value? An
+alias takes no argument. Does the answer need data the parent's payload does not
+carry? An alias reshapes what was returned.
 
 `show bgp rpki roa 192.0.2.0/24` fails both and stays a subcommand.
 `show bgp rpki cache` fails the second one: it reports `preference`,
@@ -4704,7 +4751,7 @@ RFC 8210 Section 10 loads from the most preferred cache that answers, and the
 next one is contacted only when it does not, so the row says which cache the
 records in hand came from.
 
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- overviewCommand, appendSummaryFields, appendCacheServers, summaryFieldNames, buildSummaryAliasExpansion -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, overviewCommand, summaryCommand, appendSummaryFields, appendCacheServers, summaryFieldNames -->
 
 #### Where an alias resolves, and where it does not
 
@@ -4941,16 +4988,17 @@ and no column writes an EMPTY column declaration. That empty declaration is the
 barrier that stops the command inheriting its parent's order. Removal restores
 the empty declaration a shim left behind, rather than deleting the path.
 
-The declaration lives in the daemon's registry. So `| display <partial>` offers
-a plugin command's field names in the daemon-hosted session, and offers none in
-`ze cli` with no command argument. That is the same client-side gap the alias
-table above records, for the same reason.
+The declaration lives in the daemon's registry. So `| select <partial>` (and
+`| hide`, `| get`, `| where`, `| sort`) offers a plugin command's field names in
+the daemon-hosted session, and offers none in `ze cli` with no command argument.
+That is the same client-side gap the alias table above records, for the same
+reason.
 
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
 <!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateDeclaredFieldName, registerPluginShapes -->
 <!-- source: internal/component/command/answer_shape.go -- PluginShapesFromDecls, RegisterPluginShapes, UnregisterPluginShapes -->
 <!-- source: internal/component/command/column_order.go -- declarationRegistry, declare, declareFor, withdraw -->
-<!-- source: internal/component/command/completer.go -- completeDisplayFields, completePipeForCommand -->
+<!-- source: internal/component/command/completer.go -- completeCommandFields, completePipeForCommand, completePipeArg -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters, registerRibAnswerShapes -->
 <!-- source: internal/component/bgp/plugins/filter_irr/cmd_irr.go -- registerIRRShapes -->
 
@@ -4958,16 +5006,19 @@ table above records, for the same reason.
 
 A handler that answers with a row generator runs the same chain, one record at a
 time. `applyPipesRecords` is the record half of `ApplyPipes`. `| match`,
-`| count`, `| first`, `| last`, `| display`, `| resolve` and `| origin` each act
-per record, so `| count` holds nothing and `| last 8` holds eight records.
+`| exclude`, `| where`, `| count`, `| first`, `| last`, `| select`, `| hide`,
+`| resolve`, and `| origin` act on the row stream (`| count` holds nothing and
+`| last 8` holds eight records).
 <!-- source: internal/component/command/pipe_records.go -- applyPipesRecords, applyRecordOp, recordsCounted, recordsLast -->
 
-A format operator changes no record. `RenderRecords` renders what the chain
-produced. It writes per record for one chain alone: `| ndjson`, over an answer
-that declares no column schema, whose chain folded no display metadata.
+A format operator changes no record. `RenderRecords` and
+`RenderRecordsWithOptions` render what the chain produced (honoring
+`RenderOptions.Width`, `MaxDepth`, `Orientation`, and `part.renderDepth`).
+They write per record for one chain alone: `| ndjson`, over an answer
+that declares no column schema, whose chain folded no column metadata.
 Every other format needs a document. A column width needs every row, and metadata
 rides in the envelope.
-<!-- source: internal/component/command/render_records.go -- RenderRecords, streamsPerRecord, writeDocument -->
+<!-- source: internal/component/command/render_records.go -- RenderRecords, RenderRecordsWithOptions, streamsPerRecord, writeDocument -->
 
 `| table` and `| text` therefore collect. That cost is paid once, in the
 renderer, and the record stage forwards the records untouched.

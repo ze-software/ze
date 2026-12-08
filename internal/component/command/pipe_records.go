@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/commands.md — CLI pipe operators
 // Overview: pipe.go — the same operator chain applied to one whole payload
-// Related: pipe_columns.go — the per-record field selection `| display` asks for
+// Related: pipe_columns.go — the per-record field selection `| select` and `| hide` ask for
 //
 // pipe_records.go runs a pipe chain over the records of a streamed answer, one
 // record at a time. It is the record half of pipe.go: the same chain, the same
@@ -63,11 +63,12 @@ func applyPipesRecords(
 	records iter.Seq[rpc.Record],
 ) (iter.Seq[rpc.Record], []string, string) {
 	command, ops := parsePipeChain(input)
-	ops = partitionPipeChain(command, ops).residual
+	part := partitionPipeChain(command, ops)
+	ops = part.residual
 	if msg := ValidatePipes(ops); msg != "" {
 		return faultRecords(msg), fields, ""
 	}
-	if msg := validateDeclaredShape(command, ops); msg != "" {
+	if msg := validateDeclaredShapeAfterGet(command, ops, part.didGet); msg != "" {
 		return faultRecords(msg), fields, ""
 	}
 
@@ -87,6 +88,9 @@ func applyPipesRecords(
 			case pipeMatch:
 				records = recordsMatchingRenderedJSON(records, op.arg)
 				continue
+			case pipeExclude:
+				records = recordsExcludingRenderedJSON(records, op.arg)
+				continue
 			case pipeCount:
 				records = recordsLinesCounted(records)
 				continue
@@ -103,9 +107,21 @@ func applyPipesRecords(
 			fields = nil
 			continue
 		}
-		if op.kind == pipeDisplay {
+		if op.kind == pipeSelect {
 			var msg string
 			records, fields, msg = recordsSelected(records, request, fields)
+			if msg != "" {
+				return nil, fields, msg
+			}
+			continue
+		}
+		if op.kind == pipeHide {
+			records, fields = recordsHidden(records, parseHide(op.arg), fields)
+			continue
+		}
+		if op.kind == pipeWhere {
+			var msg string
+			records, msg = recordsWhere(records, op, fields)
 			if msg != "" {
 				return nil, fields, msg
 			}
@@ -131,11 +147,13 @@ func applyRecordOp(records iter.Seq[rpc.Record], op pipeOp) iter.Seq[rpc.Record]
 	switch op.kind {
 	case pipeMatch:
 		return recordsMatching(records, op.arg)
+	case pipeExclude:
+		return recordsExcluding(records, op.arg)
 	case pipeFirst:
 		return recordsFirst(records, op.arg)
 	case pipeLast:
 		return recordsLast(records, op.arg)
-	case pipeDisplay:
+	case pipeSelect, pipeHide, pipeWhere:
 		return records
 	case pipeResolve:
 		return recordsTransformed(records, func(v any) any {
@@ -154,7 +172,9 @@ func applyRecordOp(records iter.Seq[rpc.Record], op pipeOp) iter.Seq[rpc.Record]
 		// one at a time. Collecting them here would spend the same memory one
 		// stage earlier and hide where it goes.
 		return records
-	case pipeCount, pipeNoMore, pipeJSON, pipeNDJSON, pipeYAML, pipeRaw,
+	case pipeSort, pipeGet, pipeStatus, pipeSummary,
+		pipeDepth, pipeRecursive, pipeTranspose, pipeVertical, pipeWide,
+		pipeCount, pipeNoMore, pipeJSON, pipeNDJSON, pipeYAML, pipeRaw,
 		pipeLog, pipeFill, pipeSave, pipeUnknown, pipeInvalid:
 		// These operators leave records unchanged here: their work or refusal
 		// belongs to the surrounding chain or the final renderer.
@@ -397,7 +417,129 @@ func lastRetentionBytesError() string {
 		Str("-byte command answer limit; request fewer rows").String()
 }
 
-// recordsSelected keeps the fields `| display` named, one record at a time.
+// recordsExcluding drops records whose payload contains pattern, compared
+// without case as `| exclude` compares a row. Faults pass through.
+func recordsExcluding(records iter.Seq[rpc.Record], pattern string) iter.Seq[rpc.Record] {
+	lower := strings.ToLower(pattern)
+	return func(yield func(rpc.Record) bool) {
+		for record := range records {
+			if len(record.Fault) > 0 {
+				if !yield(record) {
+					return
+				}
+				continue
+			}
+			if strings.Contains(strings.ToLower(string(recordPayload(record))), lower) {
+				continue
+			}
+			if !yield(record) {
+				return
+			}
+		}
+	}
+}
+
+// recordsExcludingRenderedJSON keeps rendered NDJSON lines that do not hold
+// pattern. Faults always pass through.
+func recordsExcludingRenderedJSON(records iter.Seq[rpc.Record], pattern string) iter.Seq[rpc.Record] {
+	return recordsExcluding(records, pattern)
+}
+
+// recordsWhere keeps records whose decoded row satisfies the `| where`
+// predicate. Faults always pass through.
+func recordsWhere(records iter.Seq[rpc.Record], op pipeOp, fields []string) (iter.Seq[rpc.Record], string) {
+	expr, msg := parseWhere(op)
+	if msg != "" {
+		return nil, msg
+	}
+	return func(yield func(rpc.Record) bool) {
+		for record := range records {
+			if len(record.Fault) > 0 {
+				if !yield(record) {
+					return
+				}
+				continue
+			}
+			row, ok := decodeRecordAsObject(record.Item, fields)
+			if !ok {
+				continue
+			}
+			if !evalWhereRow(row, expr) {
+				continue
+			}
+			if !yield(record) {
+				return
+			}
+		}
+	}, ""
+}
+
+func decodeRecordAsObject(item json.RawMessage, fields []string) (map[string]any, bool) {
+	if len(fields) == 0 {
+		var obj map[string]any
+		if err := decodePipeJSON(bytes.NewReader(item), &obj); err != nil {
+			return nil, false
+		}
+		return obj, true
+	}
+	var values []any
+	if err := decodePipeJSON(bytes.NewReader(item), &values); err != nil {
+		return nil, false
+	}
+	if len(values) != len(fields) {
+		return nil, false
+	}
+	obj := make(map[string]any, len(fields))
+	for i, field := range fields {
+		obj[field] = values[i]
+	}
+	return obj, true
+}
+
+// recordsHidden drops hidden fields from each record, narrowing positional
+// schemas beside their values when fields is non-empty.
+func recordsHidden(
+	records iter.Seq[rpc.Record],
+	hiddenFields ColumnOrder,
+	fields []string,
+) (iter.Seq[rpc.Record], []string) {
+	if len(hiddenFields) == 0 {
+		return records, fields
+	}
+	hidden := keepFields(hiddenFields)
+	if len(fields) > 0 {
+		indices := make([]int, 0, len(fields))
+		keptFields := make([]string, 0, len(fields))
+		for i, field := range fields {
+			if _, drop := hidden[strings.ToLower(field)]; drop {
+				continue
+			}
+			indices = append(indices, i)
+			keptFields = append(keptFields, field)
+		}
+		return recordsPositionalSelected(records, indices, len(fields)), keptFields
+	}
+	return func(yield func(rpc.Record) bool) {
+		for record := range records {
+			if len(record.Item) > 0 {
+				var element any
+				if err := decodePipeJSON(bytes.NewReader(record.Item), &element); err == nil {
+					if obj, ok := element.(map[string]any); ok {
+						hideRecordFields(obj, hidden)
+						if encoded, marshalErr := json.Marshal(obj); marshalErr == nil {
+							record.Item = encoded
+						}
+					}
+				}
+			}
+			if !yield(record) {
+				return
+			}
+		}
+	}, fields
+}
+
+// recordsSelected keeps the fields `| select` named, one record at a time.
 //
 // Self-describing map rows carry their names in each item. Positional rows carry
 // values only, so fields supplies the head schema and is narrowed with the
@@ -411,14 +553,14 @@ func recordsSelected(
 		return records, fields, ""
 	}
 	if len(fields) > 0 {
-		indices, selectedFields := positionalDisplayFields(fields, request.display)
+		indices, selectedFields := positionalSelectFields(fields, request.selected)
 		if len(selectedFields) == 0 {
-			return nil, fields, displayNoFieldError(request.display)
+			return nil, fields, selectNoFieldError(request.selected)
 		}
 		return recordsPositionalSelected(records, indices, len(fields)), selectedFields, ""
 	}
 
-	keep := keepFields(request.display)
+	keep := keepFields(request.selected)
 	return func(yield func(rpc.Record) bool) {
 		for record := range records {
 			if len(record.Item) > 0 {
@@ -430,7 +572,7 @@ func recordsSelected(
 					return
 				}
 				if !matched {
-					yield(pipeFault(displayNoFieldError(request.display)))
+					yield(pipeFault(selectNoFieldError(request.selected)))
 					return
 				}
 			}
@@ -441,11 +583,11 @@ func recordsSelected(
 	}, fields, ""
 }
 
-func positionalDisplayFields(fields []string, display ColumnOrder) ([]int, []string) {
-	indices := make([]int, 0, len(display))
-	selected := make([]string, 0, len(display))
+func positionalSelectFields(fields []string, selected ColumnOrder) ([]int, []string) {
+	indices := make([]int, 0, len(selected))
+	out := make([]string, 0, len(selected))
 	seen := make([]bool, len(fields))
-	for _, name := range display {
+	for _, name := range selected {
 		for index, field := range fields {
 			if !strings.EqualFold(name, field) {
 				continue
@@ -455,11 +597,11 @@ func positionalDisplayFields(fields []string, display ColumnOrder) ([]int, []str
 			}
 			seen[index] = true
 			indices = append(indices, index)
-			selected = append(selected, field)
+			out = append(out, field)
 			break
 		}
 	}
-	return indices, selected
+	return indices, out
 }
 
 func recordsPositionalSelected(
@@ -487,11 +629,11 @@ func recordsPositionalSelected(
 func selectPositionalItem(item json.RawMessage, indices []int, fieldCount int) (json.RawMessage, string) {
 	var values []any
 	if err := decodePipeJSON(bytes.NewReader(item), &values); err != nil {
-		return nil, "display cannot select a positional row: the row is not a JSON array"
+		return nil, "select cannot select a positional row: the row is not a JSON array"
 	}
 	if len(values) != fieldCount {
 		var tb textbuf.Buffer
-		return nil, tb.Str("display cannot select a positional row: row has ").
+		return nil, tb.Str("select cannot select a positional row: row has ").
 			Int(int64(len(values))).Str(" values, schema has ").
 			Int(int64(fieldCount)).String()
 	}
@@ -501,7 +643,7 @@ func selectPositionalItem(item json.RawMessage, indices []int, fieldCount int) (
 	}
 	encoded, err := json.Marshal(selected)
 	if err != nil {
-		return nil, "display cannot select a positional row: selected values cannot be encoded"
+		return nil, "select cannot select a positional row: selected values cannot be encoded"
 	}
 	return encoded, ""
 }

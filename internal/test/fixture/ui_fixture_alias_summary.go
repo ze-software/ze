@@ -195,7 +195,7 @@ func aliasSummaryRunAssertions(ctx context.Context, daemon *aliasSummaryDaemon, 
 		return fmt.Errorf("the summary does not carry router-id: %q", whole)
 	}
 	// Two counters the compact session table leaves out. Each is in the whole
-	// answer first, so its absence below is the alias's selection.
+	// answer first, so its absence below is the summary override's projection.
 	for _, key := range []string{columnConnectionsDropped, columnKeepalivesReceived} {
 		if !strings.Contains(whole, key) {
 			return fmt.Errorf("the whole answer does not carry %s: %q", key, whole)
@@ -240,7 +240,7 @@ func aliasSummaryRunAssertions(ctx context.Context, daemon *aliasSummaryDaemon, 
 		}
 	}
 
-	// The alias is a selection, so JSON output carries it too.
+	// The summary override projects the data payload, so JSON output carries it too.
 	asJSON, err := cli("show bgp | summary | json")
 	if err != nil {
 		return err
@@ -252,7 +252,7 @@ func aliasSummaryRunAssertions(ctx context.Context, daemon *aliasSummaryDaemon, 
 		return fmt.Errorf("`| summary | json` dropped the peer rows: %q", asJSON)
 	}
 	if strings.Contains(asJSON, columnConnectionsDropped) {
-		return fmt.Errorf("`| summary | json` kept a counter the alias does not select: %q", asJSON)
+		return fmt.Errorf("`| summary | json` kept a counter the summary override excludes: %q", asJSON)
 	}
 	return nil
 }

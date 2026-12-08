@@ -233,7 +233,12 @@ func TestOverridableComesFromTheCatalog(t *testing.T) {
 		}
 	}
 	slices.Sort(overridable)
-	if want := []string{"count", "display", "fill", "first", "last", "match", "origin", "resolve"}; !slices.Equal(overridable, want) {
+	want := []string{
+		"count", "depth", "exclude", "fill", "first", "get", "hide", "last",
+		"match", "origin", "recursive", "resolve", "select", "sort", "status",
+		"summary", "where",
+	}
+	if !slices.Equal(overridable, want) {
 		t.Errorf("overridable generics = %v, want %v", overridable, want)
 	}
 }
@@ -336,7 +341,7 @@ func TestOverrideShapeCheckScope(t *testing.T) {
 		{Name: "first", Args: []string{"1"}},
 		{Name: "last", Args: []string{"1"}},
 		{Name: "match", Args: []string{"up"}},
-		{Name: "display", Args: []string{"prefix"}},
+		{Name: "select", Args: []string{"prefix"}},
 	} {
 		declared := []PipeOperation{operation}
 		for _, document := range []string{`{"routes":[{"a":1},{"a":2},{"a":3}]}`, `not json`} {
@@ -369,12 +374,12 @@ func TestEveryDataOperatorIsOverridable(t *testing.T) {
 
 // TestDataOperatorOverrideAnswerShapeChecked asks whether an override of a
 // data operator beyond count, first and last is held to the rows envelope its
-// generic answers: display, fill, resolve and origin each keep the command's
+// generic answers: select, fill, resolve and origin each keep the command's
 // rows, so a done answer with rows is accepted and one with none, or with two
 // row sets to choose between, is refused naming the command and the operator.
 func TestDataOperatorOverrideAnswerShapeChecked(t *testing.T) {
 	for _, operation := range []PipeOperation{
-		{Name: "display", Args: []string{"prefix"}},
+		{Name: "select", Args: []string{"prefix"}},
 		{Name: "fill"},
 		{Name: "resolve"},
 		{Name: "origin"},
@@ -400,27 +405,27 @@ func TestDataOperatorOverrideAnswerShapeChecked(t *testing.T) {
 }
 
 // TestDisplayOverrideRecordedWithItsArgumentContract asks whether a command
-// may declare `display` now that every data operator is overridable, held to
+// may declare `select` now that every data operator is overridable, held to
 // the generic's argument kind, while a format of the same chain stays refused.
 func TestDisplayOverrideRecordedWithItsArgumentContract(t *testing.T) {
 	ResetPipeFiltersForTest()
 	t.Cleanup(ResetPipeFiltersForTest)
 	if text := recordPanic(func() {
-		RegisterPipeFilters([]string{"show display own"}, PipeFilter{Name: "display", Description: "Select route fields", Argument: ArgFields})
+		RegisterPipeFilters([]string{"show select own"}, PipeFilter{Name: "select", Description: "Select route fields", Argument: ArgFields})
 	}); text != "" {
-		t.Errorf("display declared with the generic's contract panicked: %s", text)
+		t.Errorf("select declared with the generic's contract panicked: %s", text)
 	}
-	if got := PipeFiltersForCommand("show display own"); len(got) != 1 || got[0].Name != "display" {
-		t.Errorf("show display own holds %+v, want its display override", got)
+	if got := PipeFiltersForCommand("show select own"); len(got) != 1 || got[0].Name != "select" {
+		t.Errorf("show select own holds %+v, want its select override", got)
 	}
 	text := recordPanic(func() {
-		RegisterPipeFilters([]string{"show display text"}, PipeFilter{Name: "display", Description: "Select route fields", Argument: ArgText})
+		RegisterPipeFilters([]string{"show select text"}, PipeFilter{Name: "select", Description: "Select route fields", Argument: ArgText})
 	})
-	if !strings.Contains(text, "overrides the generic display with argument text, but the generic takes fields") {
-		t.Errorf("display declared with another argument kind: panic %q", text)
+	if !strings.Contains(text, "overrides the generic select with argument text, but the generic takes fields") {
+		t.Errorf("select declared with another argument kind: panic %q", text)
 	}
 	text = recordPanic(func() {
-		RegisterPipeFilters([]string{"show display table"}, PipeFilter{Name: "table", Description: "own table"})
+		RegisterPipeFilters([]string{"show select table"}, PipeFilter{Name: "table", Description: "own table"})
 	})
 	if !strings.Contains(text, "table") || !strings.Contains(text, "cannot override") {
 		t.Errorf("table declared by a command: panic %q, want a BUG naming that a command cannot override it", text)
@@ -428,10 +433,10 @@ func TestDisplayOverrideRecordedWithItsArgumentContract(t *testing.T) {
 }
 
 // TestCatalogStatesPresentationOperators asks whether the presentation fact
-// holds for the formats, no-more and save, and for no operator that selects
-// or reduces.
+// holds for the formats, orientation modifiers, no-more and save, and for no
+// operator that selects or reduces.
 func TestCatalogStatesPresentationOperators(t *testing.T) {
-	want := []string{"json", "ndjson", "no-more", "raw", "save", "table", "text", "yaml"}
+	want := []string{"json", "ndjson", "no-more", "raw", "save", "table", "text", "transpose", "vertical", "wide", "yaml"}
 	var got []string
 	for _, op := range PipeOperatorCatalog() {
 		if op.Presentation {

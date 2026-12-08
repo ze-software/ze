@@ -15,20 +15,20 @@ import (
 // change that only works for one shape shows up here.
 const columnsPayload = `{"peers":[{"address":"192.0.2.1","description":"transit","remote-as":65001,"state":"established","uptime":"1h0m0s"}]}`
 
-// VALIDATES: `| display` takes every token after its name as its argument,
+// VALIDATES: `| select` takes every token after its name as its argument,
 // which is the precedent `| match <pattern>` set.
 // PREVENTS: a parse that keeps the first field name and drops the rest.
 func TestParsePipeDisplayJoinsFields(t *testing.T) {
-	command, ops := ParsePipe("show bgp | display address state uptime")
+	command, ops := ParsePipe("show bgp | select address state uptime")
 	if command != "show bgp" {
 		t.Fatalf("command = %q, want %q", command, "show bgp")
 	}
-	if len(ops) != 1 || ops[0].kind != pipeDisplay {
-		t.Fatalf("ops = %+v, want one display op", ops)
+	if len(ops) != 1 || ops[0].kind != pipeSelect {
+		t.Fatalf("ops = %+v, want one select op", ops)
 	}
 
 	want := ColumnOrder{"address", "state", "uptime"}
-	if got := parseDisplay(ops[0].arg); !slices.Equal(got, want) {
+	if got := parseSelect(ops[0].arg); !slices.Equal(got, want) {
 		t.Errorf("fields = %v, want %v", got, want)
 	}
 }
@@ -130,7 +130,7 @@ func TestValidatePipesRejectsBadColumnArguments(t *testing.T) {
 		input string
 		names []string
 	}{
-		{"show test peers | display", []string{"display", "field"}},
+		{"show test peers | select", []string{"select", "field"}},
 		{"show test peers | fill sideways", []string{"fill", "sideways", "alpha"}},
 		{"show test peers | fill alpha sideways", []string{"fill", "sideways"}},
 		{"show test peers | fill reverse reverse", []string{"fill", "reverse"}},
@@ -151,12 +151,12 @@ func TestValidatePipesRejectsBadColumnArguments(t *testing.T) {
 
 	// The good arguments stay good.
 	for _, input := range []string{
-		"show test peers | display state address",
+		"show test peers | select state address",
 		"show test peers | fill",
 		"show test peers | fill reverse",
 		"show test peers | fill alpha",
 		"show test peers | fill alpha reverse",
-		"show test peers | display state | fill alpha",
+		"show test peers | select state | fill alpha",
 	} {
 		_, ops := ParsePipe(input)
 		if msg := ValidatePipes(ops); msg != "" {
@@ -177,7 +177,7 @@ func TestColumnOpsSurviveFoldFiltersOnFilteredCommand(t *testing.T) {
 	t.Cleanup(ResetPipeFiltersForTest)
 	RegisterPipeFilters([]string{"show test rib"}, PipeFilter{Name: "source", Description: "Select source", Argument: ArgText})
 
-	command, ops := ParsePipe("show test rib | display state address | fill alpha")
+	command, ops := ParsePipe("show test rib | select state address | fill alpha")
 	part := partitionPipeChain(command, ops)
 	command, ops = part.command, part.residual
 	if command != "show test rib" {
@@ -187,20 +187,20 @@ func TestColumnOpsSurviveFoldFiltersOnFilteredCommand(t *testing.T) {
 	for i, op := range ops {
 		kinds[i] = op.kind
 	}
-	for _, want := range []pipeKind{pipeDisplay, pipeFill} {
+	for _, want := range []pipeKind{pipeSelect, pipeFill} {
 		if !slices.Contains(kinds, want) {
 			t.Fatalf("the partition dropped kind %v: ops = %+v", want, ops)
 		}
 	}
 
-	got := recordFieldOrder(t, renderThroughPipes(t, "show test rib | display state address | text", columnsPayload))
+	got := recordFieldOrder(t, renderThroughPipes(t, "show test rib | select state address | text", columnsPayload))
 	want := []string{"state", "address"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want %v: the request did not reach the renderer", got, want)
 	}
 }
 
-// VALIDATES: `| display` alone answers with the named fields, in the order they
+// VALIDATES: `| select` alone answers with the named fields, in the order they
 // were named, and with nothing else (AC-2).
 // PREVENTS: the operator degrading into ordering, which leaves the nineteen
 // column table the operator was cutting down.
@@ -208,7 +208,7 @@ func TestDisplayAloneSelectsAndSequences(t *testing.T) {
 	ResetColumnsForTest()
 	t.Cleanup(ResetColumnsForTest)
 
-	for _, input := range []string{"show test peers | display state address | text", "show test peers | display state address | table"} {
+	for _, input := range []string{"show test peers | select state address | text", "show test peers | select state address | table"} {
 		got := recordFieldOrder(t, renderThroughPipes(t, input, columnsPayload))
 		want := []string{"state", "address"}
 		if !slices.Equal(got, want) {
@@ -216,29 +216,29 @@ func TestDisplayAloneSelectsAndSequences(t *testing.T) {
 		}
 	}
 
-	rendered := renderThroughPipes(t, "show test peers | display state address | text", columnsPayload)
+	rendered := renderThroughPipes(t, "show test peers | select state address | text", columnsPayload)
 	for _, dropped := range []string{"description", "remote-as", "uptime", "transit"} {
 		if strings.Contains(rendered, dropped) {
-			t.Errorf("a field the operator did not display survived: %q in %q", dropped, rendered)
+			t.Errorf("a field the operator did not select survived: %q in %q", dropped, rendered)
 		}
 	}
 }
 
-// VALIDATES: `| fill alpha` after a `| display` brings the remaining fields
-// back, by name, behind the displayed ones (AC-1).
+// VALIDATES: `| fill alpha` after a `| select` brings the remaining fields
+// back, by name, behind the selected ones (AC-1).
 // PREVENTS: the two operators being read as one. Each answers its own question,
 // and neither changes what the other means.
 func TestDisplayThenFillAlpha(t *testing.T) {
 	ResetColumnsForTest()
 	t.Cleanup(ResetColumnsForTest)
 
-	got := recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state address | fill alpha | text", columnsPayload))
+	got := recordFieldOrder(t, renderThroughPipes(t, "show test peers | select state address | fill alpha | text", columnsPayload))
 	want := []string{"state", "address", "description", "remote-as", "uptime"}
 	if !slices.Equal(got, want) {
-		t.Errorf("header = %v, want the displayed fields then the rest by name %v", got, want)
+		t.Errorf("header = %v, want the selected fields then the rest by name %v", got, want)
 	}
 
-	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state address | fill alpha reverse | text", columnsPayload))
+	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | select state address | fill alpha reverse | text", columnsPayload))
 	want = []string{"state", "address", "uptime", "remote-as", "description"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want the rest in reverse name order %v", got, want)
@@ -273,7 +273,7 @@ func TestDisplayOverridesRegisteredOrder(t *testing.T) {
 		ColumnOrder{"address", "description", "remote-as", "state", "uptime"},
 	)
 
-	got := recordFieldOrder(t, renderThroughPipes(t, "show test peers | display uptime state | fill alpha | text", columnsPayload))
+	got := recordFieldOrder(t, renderThroughPipes(t, "show test peers | select uptime state | fill alpha | text", columnsPayload))
 	want := []string{"uptime", "state", "address", "description", "remote-as"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want the operator's order then the rest %v", got, want)
@@ -295,7 +295,7 @@ func TestDisplayUnknownFieldIsInert(t *testing.T) {
 	ResetColumnsForTest()
 	t.Cleanup(ResetColumnsForTest)
 
-	rendered := renderThroughPipes(t, "show test peers | display state routes-sent | fill alpha | text", columnsPayload)
+	rendered := renderThroughPipes(t, "show test peers | select state routes-sent | fill alpha | text", columnsPayload)
 	got := recordFieldOrder(t, rendered)
 	want := []string{"state", "address", "description", "remote-as", "uptime"}
 	if !slices.Equal(got, want) {
@@ -305,7 +305,7 @@ func TestDisplayUnknownFieldIsInert(t *testing.T) {
 		t.Errorf("a name absent from the payload created a column: %q", rendered)
 	}
 
-	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state routes-sent | text", columnsPayload))
+	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | select state routes-sent | text", columnsPayload))
 	want = []string{"state"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want only the name that matched %v", got, want)
@@ -314,18 +314,18 @@ func TestDisplayUnknownFieldIsInert(t *testing.T) {
 
 // TestDisplayTypoIsRefused drives the producer with a field name no row carries.
 //
-// VALIDATES: IR-5 -- a display request matching no selectable top-level field
+// VALIDATES: IR-5 -- a select request matching no selectable top-level field
 // is refused by name.
 // PREVENTS: a typo returning the complete record and exposing every field the
 // operator intended to remove.
 func TestDisplayTypoIsRefused(t *testing.T) {
-	_, format, errMsg := processPipesChecked("show test peers | display routes-snet | json")
+	_, format, errMsg := processPipesChecked("show test peers | select routes-snet | json")
 	if errMsg != "" {
-		t.Fatalf("build display formatter: %s", errMsg)
+		t.Fatalf("build select formatter: %s", errMsg)
 	}
 	got := format(columnsPayload)
 	if !IsPipeError(got) {
-		t.Fatalf("unknown display field answered data: %s", got)
+		t.Fatalf("unknown select field answered data: %s", got)
 	}
 	if !strings.Contains(got, "routes-snet") {
 		t.Errorf("refusal does not name the requested field: %s", got)
@@ -337,7 +337,7 @@ func TestDisplayTypoIsRefused(t *testing.T) {
 	records := func(yield func(rpc.Record) bool) {
 		yield(rpc.Record{Item: json.RawMessage(`{"address":"192.0.2.1","state":"up"}`)})
 	}
-	streamed := collectRecords(applyRecordsForTest(t, "show test peers | display routes-snet", records))
+	streamed := collectRecords(applyRecordsForTest(t, "show test peers | select routes-snet", records))
 	if len(streamed) != 1 || len(streamed[0].Item) > 0 || !strings.Contains(string(streamed[0].Fault), "routes-snet") {
 		t.Errorf("record path did not fail closed by field name: %+v", streamed)
 	}
@@ -345,20 +345,20 @@ func TestDisplayTypoIsRefused(t *testing.T) {
 
 // VALIDATES: selection keeps the parent key column of a map-of-maps, so the
 // rows stay identifiable (AC-10, R-1).
-// PREVENTS: `| display state` on peers indexed by address answering with a
+// PREVENTS: `| select state` on peers indexed by address answering with a
 // column of states and nothing saying which peer each one is.
 func TestDisplayKeepsParentKeyColumn(t *testing.T) {
 	ResetColumnsForTest()
 	t.Cleanup(ResetColumnsForTest)
 
 	payload := `{"peers":{"192.0.2.1":{"group":"transit","state":"established","uptime":"1h0m0s"},"192.0.2.2":{"group":"peering","state":"idle","uptime":"0s"}}}`
-	rendered := renderThroughPipes(t, "show test peers | display state | text", payload)
+	rendered := renderThroughPipes(t, "show test peers | select state | text", payload)
 
 	if !strings.Contains(rendered, "192.0.2.1") || !strings.Contains(rendered, "192.0.2.2") {
 		t.Errorf("selection dropped the key that identifies each row: %q", rendered)
 	}
 	if strings.Contains(rendered, "transit") || strings.Contains(rendered, "uptime") {
-		t.Errorf("a field the operator did not display survived: %q", rendered)
+		t.Errorf("a field the operator did not select survived: %q", rendered)
 	}
 	if got := headerFields(t, rendered); !slices.Equal(got, []string{"state"}) {
 		t.Errorf("header = %v, want [state]", got)
@@ -367,29 +367,29 @@ func TestDisplayKeepsParentKeyColumn(t *testing.T) {
 
 // VALIDATES: selection reaches a programmatic format, and sequence does not
 // (AC-5).
-// PREVENTS: the two halves of `| display` being treated as one. Which fields to
+// PREVENTS: the two halves of `| select` being treated as one. Which fields to
 // answer with is a question the operator asked out loud, so a program gets the
 // answer. The sequence of JSON keys carries no meaning for a program.
 func TestDisplaySelectionReachesJSON(t *testing.T) {
 	ResetColumnsForTest()
 	t.Cleanup(ResetColumnsForTest)
 
-	for _, input := range []string{"show test peers | display state address | json", "show test peers | display state address | yaml"} {
+	for _, input := range []string{"show test peers | select state address | json", "show test peers | select state address | yaml"} {
 		rendered := renderThroughPipes(t, input, columnsPayload)
 		for _, kept := range []string{"state", "address"} {
 			if !strings.Contains(rendered, kept) {
-				t.Errorf("%q dropped a field the operator displayed: %q", input, rendered)
+				t.Errorf("%q dropped a field the operator selected: %q", input, rendered)
 			}
 		}
 		for _, dropped := range []string{"description", "remote-as", "uptime"} {
 			if strings.Contains(rendered, dropped) {
-				t.Errorf("%q kept a field the operator did not display: %q", input, rendered)
+				t.Errorf("%q kept a field the operator did not select: %q", input, rendered)
 			}
 		}
 	}
 
 	// JSON keys stay alphabetical: the sequence half never leaves the renderer.
-	rendered := renderThroughPipes(t, "show test peers | display state address | json", columnsPayload)
+	rendered := renderThroughPipes(t, "show test peers | select state address | json", columnsPayload)
 	var rows []map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(rendered), &rows); err != nil {
 		t.Fatalf("unmarshal %q: %v", rendered, err)
@@ -402,7 +402,7 @@ func TestDisplaySelectionReachesJSON(t *testing.T) {
 	}
 
 	// A `| fill` asks for every field back, so nothing is selected away.
-	filled := renderThroughPipes(t, "show test peers | display state address | fill alpha | json", columnsPayload)
+	filled := renderThroughPipes(t, "show test peers | select state address | fill alpha | json", columnsPayload)
 	for _, kept := range []string{"description", "remote-as", "uptime"} {
 		if !strings.Contains(filled, kept) {
 			t.Errorf("| fill did not bring %q back to the JSON: %q", kept, filled)
@@ -444,19 +444,19 @@ func TestDisplayThenMatchOnDroppedColumn(t *testing.T) {
 	ResetColumnsForTest()
 	t.Cleanup(ResetColumnsForTest)
 
-	kept := renderThroughPipes(t, "show test peers | display state description | text | match transit", columnsPayload)
+	kept := renderThroughPipes(t, "show test peers | select state description | text | match transit", columnsPayload)
 	if !strings.Contains(kept, "transit") {
-		t.Fatalf("match found nothing while its column was displayed: %q", kept)
+		t.Fatalf("match found nothing while its column was selected: %q", kept)
 	}
 
-	dropped := renderThroughPipes(t, "show test peers | display state | text | match transit", columnsPayload)
+	dropped := renderThroughPipes(t, "show test peers | select state | text | match transit", columnsPayload)
 	if strings.Contains(dropped, "transit") {
-		t.Errorf("match found a value from a column the operator did not display: %q", dropped)
+		t.Errorf("match found a value from a column the operator did not select: %q", dropped)
 	}
 }
 
 // VALIDATES: a nested record follows the rule the table around it follows. It
-// is selected when it carries a field the operator displayed, and it is left
+// is selected when it carries a field the operator selected, and it is left
 // whole when it carries none.
 // PREVENTS: two failures at once. A nested record whose fields the operator
 // never named would otherwise render as a box with no rows, and `| text` and
@@ -468,9 +468,9 @@ func TestDisplaySelectsANestedRecordTheSameWay(t *testing.T) {
 	payload := `{"summary":{"local-as":65000,"peers":[{"address":"192.0.2.1","state":"established","uptime":"1h0m0s"}],"router-id":"192.0.2.254"}}`
 
 	// The peer rows carry "state", so the operator's choice reaches them.
-	rendered := renderThroughPipes(t, "show test summary | display peers state | text", payload)
+	rendered := renderThroughPipes(t, "show test summary | select peers state | text", payload)
 	if !strings.Contains(rendered, "established") {
-		t.Errorf("the displayed nested field was dropped: %q", rendered)
+		t.Errorf("the selected nested field was dropped: %q", rendered)
 	}
 	for _, dropped := range []string{"192.0.2.1", "1h0m0s", "65000", "192.0.2.254"} {
 		if strings.Contains(rendered, dropped) {
@@ -478,9 +478,9 @@ func TestDisplaySelectsANestedRecordTheSameWay(t *testing.T) {
 		}
 	}
 
-	asJSON := renderThroughPipes(t, "show test summary | display peers state | json", payload)
+	asJSON := renderThroughPipes(t, "show test summary | select peers state | json", payload)
 	if !strings.Contains(asJSON, "established") {
-		t.Errorf("| json dropped the displayed nested field: %q", asJSON)
+		t.Errorf("| json dropped the selected nested field: %q", asJSON)
 	}
 	for _, dropped := range []string{"192.0.2.1", "1h0m0s", "65000", "192.0.2.254"} {
 		if strings.Contains(asJSON, dropped) {
@@ -489,22 +489,22 @@ func TestDisplaySelectsANestedRecordTheSameWay(t *testing.T) {
 	}
 
 	// A peer row carries no field called "peers", so it keeps every field.
-	whole := renderThroughPipes(t, "show test summary | display peers | text", payload)
+	whole := renderThroughPipes(t, "show test summary | select peers | text", payload)
 	for _, kept := range []string{"192.0.2.1", "established", "1h0m0s"} {
 		if !strings.Contains(whole, kept) {
-			t.Errorf("a record that names no displayed field lost %q: %q", kept, whole)
+			t.Errorf("a record that names no selected field lost %q: %q", kept, whole)
 		}
 	}
 	if strings.Contains(whole, "65000") {
-		t.Errorf("the outer record kept a field the operator did not display: %q", whole)
+		t.Errorf("the outer record kept a field the operator did not select: %q", whole)
 	}
 }
 
-// VALIDATES: a nested record that `| display` named no field of renders in the
+// VALIDATES: a nested record that `| select` named no field of renders in the
 // command's declared order, as it does when the operator asks for nothing.
 // The operator's request chose the outer record; it said nothing about the
 // rows inside it, so their built-in order still holds. `show bgp | peers` is
-// `display peers`, and its peer rows lead with the peer they are about.
+// `select peers`, and its peer rows lead with the peer they are about.
 // PREVENTS: the rows falling back to alphabetical order, which put
 // accepted-prefixes ahead of the address once the peer rows gained it.
 func TestDisplayKeepsTheDeclaredOrderOfAnUnnamedNestedRecord(t *testing.T) {
@@ -518,7 +518,7 @@ func TestDisplayKeepsTheDeclaredOrderOfAnUnnamedNestedRecord(t *testing.T) {
 	)
 
 	payload := `{"peers":[{"accepted-prefixes":3,"address":"192.0.2.1","state":"established"}],"router-id":"192.0.2.254"}`
-	header := recordFieldOrder(t, renderThroughPipes(t, "show test summary | display peers | text", payload))
+	header := recordFieldOrder(t, renderThroughPipes(t, "show test summary | select peers | text", payload))
 	if len(header) != 0 && header[0] == "peers" {
 		header = header[1:]
 	}
@@ -530,31 +530,31 @@ func TestDisplayKeepsTheDeclaredOrderOfAnUnnamedNestedRecord(t *testing.T) {
 
 // VALIDATES: structured column transforms can follow json/raw while renderers
 // that no longer hold JSON refuse them by operator and chosen format.
-// PREVENTS: post-format display being accepted as an inert success.
+// PREVENTS: post-format select being accepted as an inert success.
 func TestColumnOpsAfterTheFormatOperatorFollowCompatibilityMatrix(t *testing.T) {
 	ResetColumnsForTest()
 	t.Cleanup(ResetColumnsForTest)
 
 	for _, format := range []string{"json compact", "raw"} {
-		before := renderThroughPipes(t, "show test peers | display state address | "+format, columnsPayload)
-		after := renderThroughPipes(t, "show test peers | "+format+" | display state address", columnsPayload)
+		before := renderThroughPipes(t, "show test peers | select state address | "+format, columnsPayload)
+		after := renderThroughPipes(t, "show test peers | "+format+" | select state address", columnsPayload)
 		if before != after {
-			t.Errorf("| %s answered differently by where display was written:\nbefore = %q\nafter  = %q", format, before, after)
+			t.Errorf("| %s answered differently by where select was written:\nbefore = %q\nafter  = %q", format, before, after)
 		}
 	}
 
 	for _, format := range []string{"ndjson", "yaml", "table", "text"} {
-		_, _, errMsg := processPipesChecked("show test peers | " + format + " | display state address")
-		if !strings.Contains(errMsg, "display") || !strings.Contains(errMsg, format) {
-			t.Errorf("| %s | display refusal = %q, want display and %s named", format, errMsg, format)
+		_, _, errMsg := processPipesChecked("show test peers | " + format + " | select state address")
+		if !strings.Contains(errMsg, "select") || !strings.Contains(errMsg, format) {
+			t.Errorf("| %s | select refusal = %q, want select and %s named", format, errMsg, format)
 		}
 	}
 }
 
 // VALIDATES: a bare `| fill` orders the remaining fields by the order the
-// COMMAND declared, while the names `| display` gave still order the fields it
+// COMMAND declared, while the names `| select` gave still order the fields it
 // named. Two sequences, two disjoint key sets, one call.
-// PREVENTS: the easy bug in that call. The displayed names replace the declared
+// PREVENTS: the easy bug in that call. The selected names replace the declared
 // order for the fields they name. It is one line's difference for them to
 // suppress it for the fields they do not. That would silently turn a bare
 // `| fill` into `| fill alpha`.
@@ -567,19 +567,19 @@ func TestFillDefaultUsesTheDeclaredOrderForTheRemainder(t *testing.T) {
 		ColumnOrder{"state", "address", "description", "uptime", "remote-as"},
 	)
 
-	got := recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state address | fill | text", columnsPayload))
+	got := recordFieldOrder(t, renderThroughPipes(t, "show test peers | select state address | fill | text", columnsPayload))
 	want := []string{"state", "address", "description", "uptime", "remote-as"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want the remainder in the declared order %v", got, want)
 	}
 
-	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state address | fill alpha | text", columnsPayload))
+	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | select state address | fill alpha | text", columnsPayload))
 	want = []string{"state", "address", "description", "remote-as", "uptime"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want alpha to force name order over the declaration %v", got, want)
 	}
 
-	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state address | fill reverse | text", columnsPayload))
+	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | select state address | fill reverse | text", columnsPayload))
 	want = []string{"state", "address", "remote-as", "uptime", "description"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want the declared remainder reversed %v", got, want)
@@ -587,7 +587,7 @@ func TestFillDefaultUsesTheDeclaredOrderForTheRemainder(t *testing.T) {
 
 	// A command that declared nothing leaves the remainder by name.
 	ResetColumnsForTest()
-	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state address | fill | text", columnsPayload))
+	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | select state address | fill | text", columnsPayload))
 	want = []string{"state", "address", "description", "remote-as", "uptime"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want name order where no order is declared %v", got, want)
@@ -620,7 +620,7 @@ func TestFillDefaultAloneMatchesTheBuiltInOrder(t *testing.T) {
 }
 
 // TestDisplaySelectsPerRecord checks R-10 of
-// spec-streaming-answer-protocol: `| display` selects one record at a
+// spec-streaming-answer-protocol: `| select` selects one record at a
 // time, on both paths, so the operator credited with the streaming win produces
 // it.
 //
@@ -632,7 +632,7 @@ func TestFillDefaultAloneMatchesTheBuiltInOrder(t *testing.T) {
 // one payload.
 //
 // VALIDATES: R-10, selection happens on one record and needs no other.
-// PREVENTS: `| display` decoding the whole payload, which answers the same
+// PREVENTS: `| select` decoding the whole payload, which answers the same
 // fields at the cost this protocol exists to remove.
 func TestDisplaySelectsPerRecord(t *testing.T) {
 	const rows = 5
@@ -649,7 +649,7 @@ func TestDisplaySelectsPerRecord(t *testing.T) {
 		}
 	}
 
-	for record := range applyRecordsForTest(t, "show test peers | display state", records) {
+	for record := range applyRecordsForTest(t, "show test peers | select state", records) {
 		consumed++
 		if produced != consumed {
 			t.Errorf("the chain had produced %d records when it answered record %d: selection read more than the record in hand", produced, consumed)
@@ -663,8 +663,8 @@ func TestDisplaySelectsPerRecord(t *testing.T) {
 	}
 
 	// The string path, over the two shapes an answer of records takes.
-	request := columnRequest{display: ColumnOrder{"state"}}
-	keep := keepFields(request.display)
+	request := columnRequest{selected: ColumnOrder{"state"}}
+	keep := keepFields(request.selected)
 	for _, payload := range []string{
 		`[{"address":"192.0.2.1","state":"established"},{"address":"192.0.2.2","state":"idle"}]`,
 		`{"peers":[{"address":"192.0.2.1","state":"established"},{"address":"192.0.2.2","state":"idle"}]}`,
@@ -685,13 +685,13 @@ func TestDisplaySelectsPerRecord(t *testing.T) {
 			t.Errorf("%q matched no field", payload)
 			continue
 		}
-		got, msg := applyDisplaySelect(payload, request)
+		got, msg := applySelect(payload, request)
 		if msg != "" {
-			t.Errorf("| display refused %q: %s", payload, msg)
+			t.Errorf("| select refused %q: %s", payload, msg)
 			continue
 		}
 		if got != streamed {
-			t.Errorf("| display answered %q, and the sequence it streamed is %q", got, streamed)
+			t.Errorf("| select answered %q, and the sequence it streamed is %q", got, streamed)
 		}
 		if want := selectWholePayload(t, payload, keep); streamed != want {
 			t.Errorf("the streamed selection is %q, and a whole decode answers %q", streamed, want)
@@ -700,7 +700,7 @@ func TestDisplaySelectsPerRecord(t *testing.T) {
 }
 
 // selectWholePayload is the control for the record-at-a-time selection: it
-// decodes the payload whole, which is what applyDisplaySelect did before it
+// decodes the payload whole, which is what applySelect did before it
 // streamed, and answers what that produces.
 func selectWholePayload(t *testing.T, payload string, keep map[string]struct{}) string {
 	t.Helper()
@@ -722,8 +722,8 @@ func selectWholePayload(t *testing.T, payload string, keep map[string]struct{}) 
 }
 
 // TestDisplayNarrowsRatherThanReplaces covers the measured defect:
-// `display state | display address` answered {address}, a field the FIRST
-// display had already dropped. A second display widened the answer.
+// `select state | select address` answered {address}, a field the FIRST
+// select had already dropped. A second select widened the answer.
 func TestDisplayNarrowsRatherThanReplaces(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -732,14 +732,14 @@ func TestDisplayNarrowsRatherThanReplaces(t *testing.T) {
 	}{
 		{
 			name:  "one request stands",
-			chain: []pipeOp{{kind: pipeDisplay, arg: "address state"}},
+			chain: []pipeOp{{kind: pipeSelect, arg: "address state"}},
 			want:  ColumnOrder{"address", "state"},
 		},
 		{
 			name: "the second narrows the first",
 			chain: []pipeOp{
-				{kind: pipeDisplay, arg: "address state uptime"},
-				{kind: pipeDisplay, arg: "state address"},
+				{kind: pipeSelect, arg: "address state uptime"},
+				{kind: pipeSelect, arg: "state address"},
 			},
 			// The order is the one the LAST request asked for.
 			want: ColumnOrder{"state", "address"},
@@ -747,21 +747,21 @@ func TestDisplayNarrowsRatherThanReplaces(t *testing.T) {
 		{
 			name: "a field the first dropped does not come back",
 			chain: []pipeOp{
-				{kind: pipeDisplay, arg: "state"},
-				{kind: pipeDisplay, arg: "state address"},
+				{kind: pipeSelect, arg: "state"},
+				{kind: pipeSelect, arg: "state address"},
 			},
 			want: ColumnOrder{"state"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := columnsInChain(tt.chain).display
+			got := columnsInChain(tt.chain).selected
 			if len(got) != len(tt.want) {
-				t.Fatalf("display = %v, want %v", got, tt.want)
+				t.Fatalf("selected = %v, want %v", got, tt.want)
 			}
 			for i := range got {
 				if got[i] != tt.want[i] {
-					t.Fatalf("display = %v, want %v", got, tt.want)
+					t.Fatalf("selected = %v, want %v", got, tt.want)
 				}
 			}
 		})
@@ -773,18 +773,18 @@ func TestDisplayNarrowsRatherThanReplaces(t *testing.T) {
 // the chain is refused before it runs and the operator hears why.
 func TestDisplayWithNothingInCommonIsRefused(t *testing.T) {
 	msg := ValidatePipes([]pipeOp{
-		{kind: pipeDisplay, arg: "state"},
-		{kind: pipeDisplay, arg: "address"},
+		{kind: pipeSelect, arg: "state"},
+		{kind: pipeSelect, arg: "address"},
 	})
 	if msg == "" {
-		t.Fatal("display state | display address was accepted; it selects no field")
+		t.Fatal("select state | select address was accepted; it selects no field")
 	}
-	if !strings.HasPrefix(msg, "display ") {
+	if !strings.HasPrefix(msg, "select ") {
 		t.Errorf("refusal %q does not name the operator", msg)
 	}
 }
 
-// VALIDATES: `| display` and `| fill` sequence columns over multi-row columnar
+// VALIDATES: `| select` and `| fill` sequence columns over multi-row columnar
 // tables in both text and table modes, complementing the single-row vertical
 // tests above.
 // PREVENTS: a regression in renderList's multi-row columnar branch going
@@ -805,11 +805,11 @@ func TestDisplayAndFillOverMultiRowColumnarTable(t *testing.T) {
 		chain string
 		want  []string
 	}{
-		{"show test peers | display state address | text", []string{"state", "address"}},
-		{"show test peers | display state address | table", []string{"state", "address"}},
-		{"show test peers | display state address | fill | text", []string{"state", "address", "description", "uptime", "remote-as"}},
-		{"show test peers | display state address | fill alpha | text", []string{"state", "address", "description", "remote-as", "uptime"}},
-		{"show test peers | display state address | fill reverse | text", []string{"state", "address", "remote-as", "uptime", "description"}},
+		{"show test peers | select state address | text", []string{"state", "address"}},
+		{"show test peers | select state address | table", []string{"state", "address"}},
+		{"show test peers | select state address | fill | text", []string{"state", "address", "description", "uptime", "remote-as"}},
+		{"show test peers | select state address | fill alpha | text", []string{"state", "address", "description", "remote-as", "uptime"}},
+		{"show test peers | select state address | fill reverse | text", []string{"state", "address", "remote-as", "uptime", "description"}},
 		{"show test peers | fill alpha | text", []string{"address", "description", "remote-as", "state", "uptime"}},
 	} {
 		got := headerFields(t, renderThroughPipes(t, tc.chain, twoPeers))

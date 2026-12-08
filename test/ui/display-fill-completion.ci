@@ -1,4 +1,4 @@
-# Test: the field names after `| display` complete in the SSH CLI, and the way
+# Test: the field names after `| select` complete in the SSH CLI, and the way
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #       words after `| fill` complete beside them without ever mixing.
 #
@@ -8,7 +8,7 @@
 #            client over a pseudo-terminal, because a unit test on the completer
 #            cannot show that the command text reaching it still carries its
 #            verb.
-# VALIDATES: the split into two operators. `| display` completes field names and
+# VALIDATES: the split into two operators. `| select` completes field names and
 #            `| fill` completes keywords, and neither offers the other's set. A
 #            token that is a field name in one position and a keyword in another
 #            is a token nobody can complete.

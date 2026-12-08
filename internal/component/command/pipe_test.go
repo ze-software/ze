@@ -241,8 +241,8 @@ func TestRowOperatorRefusalNamesAFixThatWorks(t *testing.T) {
 			input: lists,
 			chain: "match alpha",
 			refusal: "match needs rows, and this answer has none: it holds several lists (peers, routes)\n" +
-				"no pipe operator selects one of these lists, but after '| text' match acts on the rendered lines instead\n" +
-				"fix: | text | match alpha",
+				"zoom into one list first with '| get <list-key>' so match acts on its rows\n" +
+				"fix: | get peers | match alpha",
 			fixKeeps: "alpha",
 			fixDrops: "bravo",
 		},
@@ -251,8 +251,8 @@ func TestRowOperatorRefusalNamesAFixThatWorks(t *testing.T) {
 			input: lists,
 			chain: "first 1",
 			refusal: "first needs rows, and this answer has none: it holds several lists (peers, routes)\n" +
-				"no pipe operator selects one of these lists, but after '| text' first acts on the rendered lines instead\n" +
-				"fix: | text | first 1",
+				"zoom into one list first with '| get <list-key>' so first acts on its rows\n" +
+				"fix: | get peers | first 1",
 		},
 		{
 			name:  "count over one document",
@@ -349,7 +349,7 @@ func TestApplyPipesIntegerPrecision(t *testing.T) {
 		{"first 1 | json compact", "[" + row + "]"},
 		{"last 1 | ndjson", row},
 		{"match 9007199254740993 | json compact", "[" + row + "]"},
-		{"display bytes packets | json compact", "[" + selected + "]"},
+		{"select bytes packets | json compact", "[" + selected + "]"},
 		{"resolve | json compact", "[" + row + "]"},
 		{"origin | ndjson", row},
 		{"json compact | first 1", "[" + row + "]"},
@@ -380,7 +380,7 @@ func TestApplyPipesIntegerPrecision(t *testing.T) {
 func TestStandalonePipesIntegerMetadata(t *testing.T) {
 	const input = `{"rows":[{"bytes":18446744073709551615,"packets":9007199254740993}]}`
 	for _, chain := range []string{
-		"first 1 | display bytes packets | json compact",
+		"first 1 | select bytes packets | json compact",
 		"json compact | first 1",
 		"match 9007199254740993 | json compact",
 	} {
@@ -452,7 +452,7 @@ func TestApplyPipesRejectsTrailingJSON(t *testing.T) {
 		`{"bytes":18446744073709551615} trailing`,
 		"[9007199254740993]\n[18446744073709551615]",
 	} {
-		for _, chain := range []string{"json compact", "json pretty", "ndjson", "yaml", "table", "text", "display bytes"} {
+		for _, chain := range []string{"json compact", "json pretty", "ndjson", "yaml", "table", "text", "select bytes"} {
 			t.Run(chain+"/"+input, func(t *testing.T) {
 				_, ops := ParsePipe("show test | " + chain)
 				got, msg := ApplyPipes(input, ops, nil, nil)
@@ -1904,7 +1904,7 @@ func TestAliasSurvivesFoldFiltersOnFilteredCommand(t *testing.T) {
 		PipeFilter{Name: "count", Description: "Count matching routes"},
 		PipeFilter{Name: "first", Description: "Take first N routes", Argument: ArgCount},
 	)
-	RegisterAliases([]string{"show bgp rib"}, Alias{Name: "prefixes", Expansion: "display prefix"})
+	RegisterAliases([]string{"show bgp rib"}, Alias{Name: "prefixes", Expansion: "select prefix"})
 
 	const payload = `{"routes":[{"prefix":"10.10.1.0/24","aspath":"64501 64502","origin":"igp"}]}`
 
@@ -1938,7 +1938,7 @@ func TestFoldFiltersKeepsAnInvalidOpOnAFilteredCommand(t *testing.T) {
 	RegisterPipeFilters([]string{"show bgp rib"},
 		PipeFilter{Name: "peer", Description: "Filter by peer", Argument: ArgText},
 	)
-	RegisterAliases([]string{"show bgp rib"}, Alias{Name: "prefixes", Expansion: "display prefix"})
+	RegisterAliases([]string{"show bgp rib"}, Alias{Name: "prefixes", Expansion: "select prefix"})
 
 	_, _, errMsg := processPipesChecked("show bgp rib | peer 192.0.2.1 | prefixes wide")
 	if errMsg == "" {
@@ -2237,7 +2237,7 @@ func TestPipeAliasArgumentRefused(t *testing.T) {
 	if err := RegisterPluginAliases("declaring-owner", []string{declaring}, []PluginAlias{{
 		Command: declaring,
 		Alias: Alias{
-			Name: "totals", Description: "The counters alone", Expansion: "display vrp-count",
+			Name: "totals", Description: "The counters alone", Expansion: "select vrp-count",
 		},
 	}}); err != nil {
 		t.Fatalf("the declaration was refused: %v", err)
@@ -2481,7 +2481,7 @@ func TestPipeArgumentsFollowTheCatalog(t *testing.T) {
 
 	for _, input := range []string{
 		"show test rows | match established peer",
-		"show test rows | display address state",
+		"show test rows | select address state",
 		"show test rows | save directory with spaces/answer.json",
 	} {
 		_, ops := ParsePipe(input)

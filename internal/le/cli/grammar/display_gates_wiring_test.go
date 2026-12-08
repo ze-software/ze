@@ -107,7 +107,7 @@ func TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead(t *testing.T) {
 		Command: "show wiring-alias",
 		Aliases: []command.Alias{{
 			Name:      "compact",
-			Expansion: "display missing_camel",
+			Expansion: "select missing_camel",
 		}},
 		ColumnOrders: []command.ColumnOrder{{"name", "state"}},
 	}})

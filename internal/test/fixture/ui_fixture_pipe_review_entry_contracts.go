@@ -52,9 +52,9 @@ func pipeReviewEntryContracts(ctx context.Context) error {
 	}
 
 	// A typo must refuse before any answer is emitted.
-	display := uiPipeReviewEntryContractsRunCommand(ctx,
-		[]string{"ze", areaCLI, "-c", "show env list | display tpyofield"}, nil)
-	if err := requireRefusal(display, "display", "no field"); err != nil {
+	selected := uiPipeReviewEntryContractsRunCommand(ctx,
+		[]string{"ze", areaCLI, "-c", "show env list | select tpyofield"}, nil)
+	if err := requireRefusal(selected, "select", "no field"); err != nil {
 		return err
 	}
 
@@ -100,8 +100,12 @@ func pipeReviewEntryContracts(ctx context.Context) error {
 		return err
 	}
 	wantNames := stringSet(
-		"json", "ndjson", "table", "text", "yaml", "raw", "no-more",
-		"log", "save", "match", "count", "first", "last", "display", "fill",
+		"json", "ndjson", "table", "text", "yaml", "raw",
+		"transpose", "vertical", "wide", "no-more",
+		"log", "save",
+		"status", "summary", "get", "depth", "recursive",
+		"where", "match", "exclude", "sort",
+		"count", "first", "last", "select", "hide", "fill",
 	)
 	if err := uiPipeReviewEntryContractsRequire(uiPipeReviewEntryContractsEqualStringSets(keys(byName), wantNames),
 		"show version operator population changed: %#v", uiPipeReviewEntryContractsSortedKeys(byName)); err != nil {
@@ -109,13 +113,16 @@ func pipeReviewEntryContracts(ctx context.Context) error {
 	}
 	always := availabilitySet(byName, "always")
 	if err := uiPipeReviewEntryContractsRequire(uiPipeReviewEntryContractsEqualStringSets(always, stringSet(
-		"json", "ndjson", "table", "text", "yaml", "raw", "no-more", "save")),
+		"json", "ndjson", "table", "text", "yaml", "raw",
+		"transpose", "vertical", "wide", "no-more", "save")),
 		"show version always qualifier changed: %#v", byName); err != nil {
 		return err
 	}
 	withRows := availabilitySet(byName, "with-rows")
 	if err := uiPipeReviewEntryContractsRequire(uiPipeReviewEntryContractsEqualStringSets(withRows, stringSet(
-		"match", "count", "first", "last", "display", "fill")),
+		"status", "summary", "get", "depth", "recursive",
+		"where", "match", "exclude", "sort",
+		"count", "first", "last", "select", "hide", "fill")),
 		"show version with-rows qualifier changed: %#v", byName); err != nil {
 		return err
 	}

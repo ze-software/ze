@@ -144,14 +144,35 @@ func TestCommandModeNilRoot(t *testing.T) {
 	}
 }
 
-// VALIDATES: pipe completions appear after | character.
-// PREVENTS: pipe operators not offered during completion.
+// expectedGroupedPipeOperations sorts ops into the four functional Tab
+// completion groups (view -> filter -> shape -> format) and alphabetically
+// within each group.
+func expectedGroupedPipeOperations(ops []PipeOperationEntry) []PipeOperationEntry {
+	sorted := append([]PipeOperationEntry(nil), ops...)
+	slices.SortFunc(sorted, func(a, b PipeOperationEntry) int {
+		ga := pipeCompletionGroupForEntry(a)
+		gb := pipeCompletionGroupForEntry(b)
+		if ga < gb {
+			return -1
+		}
+		if ga > gb {
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return sorted
+}
+
+// VALIDATES: pipe completions appear after | character in the 4-group order.
+// PREVENTS: pipe operators not offered during completion or ordered outside the
+// view -> filter -> shape -> format grouping.
 func TestCommandModePipeCompletion(t *testing.T) {
 	cc := NewTreeCompleter(testCommandTree())
 
 	comps := cc.Complete("peer list | ")
-	want := make([]string, 0, len(comps))
-	for _, operation := range PipeOperationsForCommand("peer list") {
+	grouped := expectedGroupedPipeOperations(PipeOperationsForCommand("peer list"))
+	want := make([]string, 0, len(grouped))
+	for _, operation := range grouped {
 		want = append(want, operation.Name)
 	}
 	// The completer reads PipeOperationsForCommand itself, so the comparison
@@ -173,12 +194,22 @@ func TestCommandModePipeCompletion(t *testing.T) {
 		}
 	}
 	if got := suggestionTexts(comps); !slices.Equal(got, want) {
-		t.Fatalf("pipe completions = %v, want the command's pipe operations %v", got, want)
+		t.Fatalf("pipe completions = %v, want the command's pipe operations in 4-group order %v", got, want)
 	}
+	groupRank := map[string]int{"view": 1, "filter": 2, "shape": 3, "format": 4}
+	prevRank := 0
 	for _, c := range comps {
 		if c.Type != "pipe" {
 			t.Errorf("pipe completion %q should have type 'pipe', got %q", c.Text, c.Type)
 		}
+		rank := groupRank[c.Group]
+		if rank == 0 {
+			t.Errorf("pipe completion %q has unknown group %q", c.Text, c.Group)
+		}
+		if rank < prevRank {
+			t.Errorf("pipe completion %q group %q appeared after higher group rank %d", c.Text, c.Group, prevRank)
+		}
+		prevRank = rank
 	}
 }
 
@@ -685,7 +716,7 @@ func suggestionTexts(items []Suggestion) []string {
 	return texts
 }
 
-// VALIDATES: the field names after `| display` come from the column registry
+// VALIDATES: the field names after `| select` come from the column registry
 // (AC-8, first field).
 // PREVENTS: an operator having to read the docs to learn what a command's
 // answer carries. The registry is the only in-process list of those names.
@@ -695,19 +726,19 @@ func TestCompleteDisplayFieldsFromRegistry(t *testing.T) {
 	RegisterColumns([]string{"show test peers"}, ColumnOrder{"address", "state", "uptime"})
 
 	cc := NewTreeCompleter(columnCompleterTree())
-	got := suggestionTexts(cc.Complete("show test peers | display "))
+	got := suggestionTexts(cc.Complete("show test peers | select "))
 	want := []string{"address", "state", "uptime"}
 	if !slices.Equal(got, want) {
 		t.Errorf("completions = %v, want the declared names %v", got, want)
 	}
 
-	if got := suggestionTexts(cc.Complete("show test peers | display st")); !slices.Equal(got, []string{"state"}) {
+	if got := suggestionTexts(cc.Complete("show test peers | select st")); !slices.Equal(got, []string{"state"}) {
 		t.Errorf("completions = %v, want [state]", got)
 	}
 
 	// A command that declared no order offers no field names.
 	ResetColumnsForTest()
-	if got := cc.Complete("show test peers | display "); len(got) != 0 {
+	if got := cc.Complete("show test peers | select "); len(got) != 0 {
 		t.Errorf("a command that declared no order offered %v", suggestionTexts(got))
 	}
 }
@@ -723,20 +754,20 @@ func TestCompleteDisplayFieldsAfterFirst(t *testing.T) {
 
 	cc := NewTreeCompleter(columnCompleterTree())
 
-	got := suggestionTexts(cc.Complete("show test peers | display address "))
+	got := suggestionTexts(cc.Complete("show test peers | select address "))
 	if want := []string{"state", "uptime"}; !slices.Equal(got, want) {
 		t.Errorf("completions = %v, want the remaining names %v", got, want)
 	}
-	if got := suggestionTexts(cc.Complete("show test peers | display address st")); !slices.Equal(got, []string{"state"}) {
+	if got := suggestionTexts(cc.Complete("show test peers | select address st")); !slices.Equal(got, []string{"state"}) {
 		t.Errorf("completions = %v, want [state]", got)
 	}
-	if got := suggestionTexts(cc.Complete("show test peers | display address state up")); !slices.Equal(got, []string{"uptime"}) {
+	if got := suggestionTexts(cc.Complete("show test peers | select address state up")); !slices.Equal(got, []string{"uptime"}) {
 		t.Errorf("completions = %v, want [uptime]", got)
 	}
 }
 
 // VALIDATES: a field already typed is not offered again (AC-8).
-// PREVENTS: `| display address address`, which displays one column twice and
+// PREVENTS: `| select address address`, which selects one column twice and
 // hides the names the operator has not used yet.
 func TestCompleteDisplaySkipsTypedFields(t *testing.T) {
 	ResetColumnsForTest()
@@ -744,10 +775,10 @@ func TestCompleteDisplaySkipsTypedFields(t *testing.T) {
 	RegisterColumns([]string{"show test peers"}, ColumnOrder{"address", "state", "uptime"})
 
 	cc := NewTreeCompleter(columnCompleterTree())
-	if got := suggestionTexts(cc.Complete("show test peers | display address state ")); !slices.Equal(got, []string{"uptime"}) {
+	if got := suggestionTexts(cc.Complete("show test peers | select address state ")); !slices.Equal(got, []string{"uptime"}) {
 		t.Errorf("completions = %v, want [uptime]", got)
 	}
-	if got := suggestionTexts(cc.Complete("show test peers | display address a")); len(got) != 0 {
+	if got := suggestionTexts(cc.Complete("show test peers | select address a")); len(got) != 0 {
 		t.Errorf("a name already typed was offered again: %v", got)
 	}
 }
@@ -786,7 +817,7 @@ func TestCompleteFillOffersKeywordsOnly(t *testing.T) {
 func TestCommandModePipeCompletion_WithAliases(t *testing.T) {
 	resetAliasTables(t)
 
-	RegisterAliases([]string{"peer list"}, Alias{Name: "peers", Description: "The peer rows", Expansion: "display state"})
+	RegisterAliases([]string{"peer list"}, Alias{Name: "peers", Description: "The peer rows", Expansion: "select state"})
 
 	cc := NewTreeCompleter(testCommandTree())
 
@@ -830,20 +861,21 @@ func TestCompletionMatchesPipeOperations(t *testing.T) {
 	RegisterPipeFilters([]string{path},
 		PipeFilter{Name: "count", Description: "Count matching routes", Argument: ArgNone},
 		PipeFilter{Name: "histogram", Description: "Routes per prefix length", Argument: ArgText})
-	RegisterAliases([]string{path}, Alias{Name: "brief", Description: "The short view", Expansion: "display state"})
+	RegisterAliases([]string{path}, Alias{Name: "brief", Description: "The short view", Expansion: "select state"})
 
 	offered := NewTreeCompleter(nil).Complete(path + " | ")
-	list := PipeOperationsForCommand(path)
+	list := expectedGroupedPipeOperations(PipeOperationsForCommand(path))
 	if len(offered) != len(list) {
 		t.Fatalf("completion offers %v, want the %d pipe operations %+v", suggestionTexts(offered), len(list), list)
 	}
 	for i, operation := range list {
-		if offered[i].Text != operation.Name || offered[i].Description != operation.Description {
-			t.Errorf("completion %d = %+v, want %s (%s)", i, offered[i], operation.Name, operation.Description)
+		wantGroup := pipeCompletionGroupForEntry(operation).String()
+		if offered[i].Text != operation.Name || offered[i].Description != operation.Description || offered[i].Group != wantGroup {
+			t.Errorf("completion %d = %+v, want %s (%s, group %s)", i, offered[i], operation.Name, operation.Description, wantGroup)
 		}
 	}
 	got := suggestionTexts(offered)
-	for _, refused := range []string{"match", "first", "display"} {
+	for _, refused := range []string{"match", "first", "select"} {
 		if slices.Contains(got, refused) {
 			t.Errorf("completion offers %s, which a document refuses", refused)
 		}

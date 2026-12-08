@@ -1,21 +1,22 @@
-// Design: docs/architecture/api/commands.md — the `| display` and `| fill` pipe operators
+// Design: docs/architecture/api/commands.md — the `| select`, `| hide`, and `| fill` pipe operators
 // Overview: pipe.go — the pipe operator framework that parses and runs them
 // Related: pipe_table.go — the renderer that applies the sequence half
 // Related: column_order.go — the built-in order these operators replace
 //
-// pipe_columns.go implements the two operators an operator uses to choose the
-// columns of an answer.
+// pipe_columns.go implements the operators an operator uses to choose or drop
+// the columns of an answer.
 //
-//	| display <field> [<field> ...]   field names only
+//	| select <field> [<field> ...]    field names or dot paths only
+//	| hide <field> [<field> ...]      field names or dot paths to drop
 //	| fill [alpha] [reverse]          keywords only, never a field name
 //
 // Each one takes ONE type of argument, so no token is a field name in one
 // position and a keyword in another.
 //
-// They are additive and neither changes what the other means. `| display`
-// names the fields the answer leads with, and `| fill` says whether the fields
-// it did not name appear at all and in what sequence. With no `| display`
-// every field is a remaining field, and with no `| fill` nothing is filled in.
+// `| select` and `| fill` are additive and neither changes what the other means.
+// `| select` names the fields the answer leads with, and `| fill` says whether
+// the fields it did not name appear at all and in what sequence. `| hide` drops
+// named fields while keeping all remaining fields in declared column order.
 //
 // WHICH fields the answer carries is a data question, so it is applied here, to
 // the payload, and every format that follows sees the result. In WHAT SEQUENCE
@@ -41,7 +42,7 @@ const (
 	fillWordReverse = "reverse"
 )
 
-// fillWay says how the fields `| display` did not name are ordered.
+// fillWay says how the fields `| select` did not name are ordered.
 //
 // The zero value means the chain carries no `| fill`, so those fields are not
 // filled in at all. reverse is carried beside the way rather than doubling the
@@ -55,42 +56,47 @@ const (
 type fillWay uint8
 
 const (
-	fillNone    fillWay = iota // no `| fill`: the answer carries the displayed fields alone
+	fillNone    fillWay = iota // no `| fill`: the answer carries the selected fields alone
 	fillDefault                // `| fill`: the command's own declared order, and by name when it declared none
 	fillAlpha                  // `alpha`: by field name, whatever the command declared
 )
 
 // columnRequest is what the pipe chain asked for about columns.
 //
-// display is empty when no `| display` was typed, and every field is then a
+// selected is empty when no `| select` was typed, and every field is then a
 // remaining field. fill is fillNone when no `| fill` was typed, and the
 // remaining fields are then absent.
 type columnRequest struct {
-	display ColumnOrder
-	fill    fillWay
-	reverse bool
+	selected ColumnOrder
+	fill     fillWay
+	reverse  bool
 }
 
 // selects reports whether the request hides the fields it did not name. Naming
 // fields and asking for none of the rest is the only combination that does.
 func (r columnRequest) selects() bool {
-	return len(r.display) > 0 && r.fill == fillNone
+	return len(r.selected) > 0 && r.fill == fillNone
 }
 
-// parseDisplay reads a `| display` argument as the field names it lists.
+// parseSelect reads a `| select` argument as the field names it lists.
 //
 // A name is lowercased because a JSON key is lowercase kebab-case
 // (ai/rules/cli.md), and an operator types what they read.
-func parseDisplay(arg string) ColumnOrder {
+func parseSelect(arg string) ColumnOrder {
 	fields := strings.Fields(arg)
 	if len(fields) == 0 {
 		return nil
 	}
-	display := make(ColumnOrder, 0, len(fields))
+	selected := make(ColumnOrder, 0, len(fields))
 	for _, field := range fields {
-		display = append(display, strings.ToLower(field))
+		selected = append(selected, strings.ToLower(field))
 	}
-	return display
+	return selected
+}
+
+// parseHide reads a `| hide` argument as the field names to exclude.
+func parseHide(arg string) ColumnOrder {
+	return parseSelect(arg)
 }
 
 // parseFill reads a `| fill` argument as the way it names and whether it flips
@@ -115,18 +121,18 @@ func parseFill(arg string) (way fillWay, reverse, ok bool) {
 }
 
 // columnsInChain returns what the chain asked for about columns, reading both
-// operators. A second `| display` narrows the first (narrowDisplay), as a
+// operators. A second `| select` narrows the first (narrowSelect), as a
 // second `| match` narrows the rows. A second `| fill` wins, which is what a
 // reader of left-to-right pipes expects of a modifier that replaces rather
 // than accumulates.
 func columnsInChain(ops []pipeOp) columnRequest {
 	var request columnRequest
 	for _, op := range ops {
-		// Only display and fill contribute to the column request.
+		// Only select and fill contribute to the column request.
 		//exhaustive:ignore
 		switch op.kind {
-		case pipeDisplay:
-			request.display = narrowDisplay(request.display, parseDisplay(op.arg))
+		case pipeSelect:
+			request.selected = narrowSelect(request.selected, parseSelect(op.arg))
 		case pipeFill:
 			request.fill, request.reverse, _ = parseFill(op.arg)
 		}
@@ -134,17 +140,12 @@ func columnsInChain(ops []pipeOp) columnRequest {
 	return request
 }
 
-// narrowDisplay composes two `| display` requests: the second NARROWS the
+// narrowSelect composes two `| select` requests: the second NARROWS the
 // first, keeping the fields both name, in the order the second asked for.
-//
-// It used to assign, so the last request simply replaced the first, and
-// `display state | display address` WIDENED — it answered address, a field the
-// first request had already dropped. Narrowing is what a chain means everywhere
-// else: `match X | match Y` keeps the rows matching both.
 //
 // An empty intersection is refused by the validator rather than answered here,
 // so the operator hears why instead of receiving an answer with no fields.
-func narrowDisplay(current, next ColumnOrder) ColumnOrder {
+func narrowSelect(current, next ColumnOrder) ColumnOrder {
 	if len(current) == 0 {
 		return next
 	}
@@ -164,11 +165,36 @@ func narrowDisplay(current, next ColumnOrder) ColumnOrder {
 	return narrowed
 }
 
-// displayError returns the message a `| display` argument earns, and an empty
+// selectError returns the message a `| select` argument earns, and an empty
 // string when the argument is good.
-func displayError(arg string) string {
-	if len(parseDisplay(arg)) == 0 {
-		return "display requires at least one field name"
+func selectError(arg string) string {
+	fields := parseSelect(arg)
+	if len(fields) == 0 {
+		return "select requires at least one field name"
+	}
+	for _, f := range fields {
+		if strings.Contains(f, ".") {
+			if _, pathErr := validateDotPath(f); pathErr != "" {
+				return "select field " + f + ": " + pathErr
+			}
+		}
+	}
+	return ""
+}
+
+// hideError returns the message a `| hide` argument earns, and an empty string
+// when the argument is good.
+func hideError(arg string) string {
+	fields := parseHide(arg)
+	if len(fields) == 0 {
+		return "hide requires at least one field name"
+	}
+	for _, f := range fields {
+		if strings.Contains(f, ".") {
+			if _, pathErr := validateDotPath(f); pathErr != "" {
+				return "hide field " + f + ": " + pathErr
+			}
+		}
 	}
 	return ""
 }
@@ -185,7 +211,7 @@ func fillError(arg string) string {
 		Str(" to flip the order)").String()
 }
 
-// applyDisplaySelect drops every top-level row field `| display` did not name.
+// applySelect drops every row or record field `| select` did not name.
 // A `| fill` anywhere in the chain asks for those fields back, so the payload
 // then passes through and the operators carry sequence alone. Non-JSON input
 // passes through as it does for every other data transform in the chain.
@@ -197,20 +223,20 @@ func fillError(arg string) string {
 // A named table explicitly selects its containing record. Otherwise the record
 // holding the most requested fields is selected; a tie is refused rather than
 // silently dropping one matching record because it appears at another depth.
-func applyDisplaySelect(input string, request columnRequest) (string, string) {
+func applySelect(input string, request columnRequest) (string, string) {
 	if !request.selects() {
 		return input, ""
 	}
 
-	keep := keepFields(request.display)
+	keep := keepFields(request.selected)
 	payload := strings.TrimSpace(input)
 	selectedSequence, matched, empty, sequence, refusal := selectSequence(payload, keep)
 	if refusal != "" {
 		return "", refusal
 	}
 	if sequence {
-		if displaySelectionMiss(matched, empty) {
-			return "", displayNoFieldError(request.display)
+		if selectSelectionMiss(matched, empty) {
+			return "", selectNoFieldError(request.selected)
 		}
 		return selectedSequence, ""
 	}
@@ -224,8 +250,8 @@ func applyDisplaySelect(input string, request columnRequest) (string, string) {
 		return "", refusal
 	}
 	rows, _, hasRows := rowsIn(data)
-	if displayDecodedSelectionMiss(matches > 0, hasRows, len(rows)) {
-		return "", displayNoFieldError(request.display)
+	if selectDecodedSelectionMiss(matches > 0, hasRows, len(rows)) {
+		return "", selectNoFieldError(request.selected)
 	}
 	out, err := json.Marshal(selected)
 	if err != nil {
@@ -234,14 +260,14 @@ func applyDisplaySelect(input string, request columnRequest) (string, string) {
 	return string(out), ""
 }
 
-func displaySelectionMiss(matched, empty bool) bool {
+func selectSelectionMiss(matched, empty bool) bool {
 	if matched {
 		return false
 	}
 	return !empty
 }
 
-func displayDecodedSelectionMiss(matched, hasRows bool, rows int) bool {
+func selectDecodedSelectionMiss(matched, hasRows bool, rows int) bool {
 	if matched {
 		return false
 	}
@@ -251,18 +277,18 @@ func displayDecodedSelectionMiss(matched, hasRows bool, rows int) bool {
 	return rows > 0
 }
 
-func displayNoFieldError(display ColumnOrder) string {
+func selectNoFieldError(selected ColumnOrder) string {
 	var tb textbuf.Buffer
-	return tb.Str("display selects no field: none of ").
-		Str(textbuf.Join(display, ", ")).
-		Str(" matches a top-level row field; check the field name").String()
+	return tb.Str("select selects no field: none of ").
+		Str(textbuf.Join(selected, ", ")).
+		Str(" matches a row or record field; check the field name").String()
 }
 
-// keepFields is the set of field names the operator displayed, in the spelling
+// keepFields is the set of field names the operator selected, in the spelling
 // selectRecord compares against.
-func keepFields(display ColumnOrder) map[string]struct{} {
-	keep := make(map[string]struct{}, len(display))
-	for _, name := range display {
+func keepFields(selected ColumnOrder) map[string]struct{} {
+	keep := make(map[string]struct{}, len(selected))
+	for _, name := range selected {
 		keep[name] = struct{}{}
 	}
 	return keep
@@ -516,6 +542,7 @@ func selectMap(m map[string]any, keep map[string]struct{}) (any, int, string) {
 // This preserves explicit aggregate and row selections such as the aliases.
 func selectRecord(m map[string]any, keep map[string]struct{}) (map[string]any, int, string) {
 	out := make(map[string]any, len(keep)+1)
+	matchedKeys := make(map[string]struct{}, len(keep))
 	matches := 0
 	explicit := false
 	for key, value := range m {
@@ -523,9 +550,11 @@ func selectRecord(m map[string]any, keep map[string]struct{}) (map[string]any, i
 			out[key] = value
 			continue
 		}
-		if _, wanted := keep[strings.ToLower(key)]; !wanted {
+		lowerKey := strings.ToLower(key)
+		if _, wanted := keep[lowerKey]; !wanted {
 			continue
 		}
+		matchedKeys[lowerKey] = struct{}{}
 		matches++
 		switch value.(type) {
 		case map[string]any, []any:
@@ -539,6 +568,29 @@ func selectRecord(m map[string]any, keep map[string]struct{}) (map[string]any, i
 			out[key] = selected
 		} else {
 			out[key] = value
+		}
+	}
+	// Resolve requested dot-paths (e.g. attributes.local-pref) and unqualified
+	// BGP route attributes nested under "attributes".
+	attrs, hasAttrs := m[whereFieldAttributes].(map[string]any)
+	for field := range keep {
+		if _, done := matchedKeys[field]; done {
+			continue
+		}
+		if strings.Contains(field, ".") {
+			if val, found := lookupFieldValue(m, field); found {
+				out[field] = val
+				matchedKeys[field] = struct{}{}
+				matches++
+			}
+			continue
+		}
+		if hasAttrs {
+			if val, found := lookupFieldValue(attrs, field); found {
+				out[field] = val
+				matchedKeys[field] = struct{}{}
+				matches++
+			}
 		}
 	}
 	if explicit {
@@ -580,7 +632,7 @@ func selectRecord(m map[string]any, keep map[string]struct{}) (map[string]any, i
 		}
 	}
 	if candidates > 1 {
-		return nil, matches, displayAmbiguousError(keep, tied)
+		return nil, matches, selectAmbiguousError(keep, tied)
 	}
 	// One container won, and its own record was ambiguous: its fix names a path
 	// from that container down, so name the container too.
@@ -598,25 +650,25 @@ type tiedContainer struct {
 	refusal string
 }
 
-// displayAmbiguousError names only requested keys and the containers that hold
+// selectAmbiguousError names only requested keys and the containers that hold
 // them, never values from either record.
 //
-// The fix is ONE display naming a container and the fields, `display peers
+// The fix is ONE select naming a container and the fields, `select peers
 // uptime`, because naming a container explicitly chooses the record that holds
 // it (selectRecord) and the answer then carries each value under the record it
-// belongs to. It is never a chain of two displays: the second narrows the first
-// (narrowDisplay), so `display peers | display uptime` names nothing in common
-// and validateDisplayNarrowing refuses it.
+// belongs to. It is never a chain of two selects: the second narrows the first
+// (narrowSelect), so `select peers | select uptime` names nothing in common
+// and validateSelectNarrowing refuses it.
 //
 // A tied container whose own record selected cleanly is named first, because
 // naming it alone is enough. When every tied container was itself ambiguous,
-// the fix names the path down to the record its own refusal named, `display
+// the fix names the path down to the record its own refusal named, `select
 // router peers uptime`, so that every record on the way is chosen explicitly.
 //
 // tied holds at least one container whenever two records tie, because only m
 // itself is a candidate without a name. Map order is random, so containers are
 // taken in sorted order, and the same answer always earns the same fix.
-func displayAmbiguousError(keep map[string]struct{}, tied []tiedContainer) string {
+func selectAmbiguousError(keep map[string]struct{}, tied []tiedContainer) string {
 	slices.SortFunc(tied, func(a, b tiedContainer) int { return strings.Compare(a.key, b.key) })
 	for _, container := range tied {
 		if container.refusal != "" {
@@ -628,10 +680,10 @@ func displayAmbiguousError(keep map[string]struct{}, tied []tiedContainer) strin
 		}
 		slices.Sort(fields)
 		var problem, fix textbuf.Buffer
-		problem.Str("display cannot choose one record for fields ").Str(textbuf.Join(fields, ", "))
-		fix.Str("display ").Str(container.key).Byte(' ').Str(textbuf.Join(fields, " "))
+		problem.Str("select cannot choose one record for fields ").Str(textbuf.Join(fields, ", "))
+		fix.Str("select ").Str(container.key).Byte(' ').Str(textbuf.Join(fields, " "))
 		return opererr.New(problem.String(),
-			"These fields occur in more than one record, and choosing one would silently drop the other. Naming the container in the same display shows its values under its name.",
+			"These fields occur in more than one record, and choosing one would silently drop the other. Naming the container in the same select shows its values under its name.",
 			fix.String()).Error()
 	}
 	return qualifiedAmbiguity(tied[0])
@@ -641,7 +693,7 @@ func displayAmbiguousError(keep map[string]struct{}, tied []tiedContainer) strin
 // the container named in front of the path its fix names. Typed against the
 // outer record, the nested fix alone could match a second record there.
 //
-// Every refusal the selection walk returns is displayAmbiguousError's own
+// Every refusal the selection walk returns is selectAmbiguousError's own
 // operator error, so the read-back always succeeds. A refusal it cannot read is
 // still answered as the refusal it is, never as data.
 func qualifiedAmbiguity(container tiedContainer) string {
@@ -649,11 +701,161 @@ func qualifiedAmbiguity(container tiedContainer) string {
 	if err != nil {
 		return container.refusal
 	}
-	path, isDisplay := strings.CutPrefix(nested.Fix(), "display ")
-	if !isDisplay {
+	path, isSelect := strings.CutPrefix(nested.Fix(), "select ")
+	if !isSelect {
 		return container.refusal
 	}
 	var fix textbuf.Buffer
-	fix.Str("display ").Str(container.key).Byte(' ').Str(path)
+	fix.Str("select ").Str(container.key).Byte(' ').Str(path)
 	return opererr.New(nested.Problem(), nested.Why(), fix.String()).Error()
+}
+
+// applyHide drops the named fields from every row or single record in input,
+// keeping all remaining fields in their declared column order. Hiding a field
+// that is absent from a row is a no-op on that row.
+func applyHide(input string, fields ColumnOrder) string {
+	if len(fields) == 0 {
+		return input
+	}
+	var data any
+	if err := decodePipeJSON(strings.NewReader(strings.TrimSpace(input)), &data); err != nil {
+		return input
+	}
+	hidden := keepFields(fields)
+	hideValue(data, hidden)
+	out, err := json.Marshal(data)
+	if err != nil {
+		return input
+	}
+	return string(out)
+}
+
+func hideValue(v any, hidden map[string]struct{}) {
+	switch val := v.(type) {
+	case []any:
+		for _, item := range val {
+			if obj, ok := item.(map[string]any); ok {
+				hideRecordFields(obj, hidden)
+			}
+		}
+	case map[string]any:
+		hideMap(val, hidden)
+	}
+}
+
+func hideMap(m map[string]any, hidden map[string]struct{}) {
+	if len(m) == 0 {
+		return
+	}
+	if _, hasMeta := m[pipeMetaKey]; hasMeta && len(m) == 2 {
+		for key, inner := range m {
+			if key == pipeMetaKey {
+				continue
+			}
+			hideValue(inner, hidden)
+		}
+		return
+	}
+	if len(m) == 1 {
+		for key, inner := range m {
+			if _, dropTop := hidden[strings.ToLower(key)]; dropTop {
+				delete(m, key)
+				return
+			}
+			switch inner.(type) {
+			case map[string]any, []any:
+				hideValue(inner, hidden)
+				return
+			}
+		}
+	}
+	if homogeneousMapOfMapsKeys(m) != nil {
+		for _, inner := range m {
+			if child, ok := inner.(map[string]any); ok {
+				hideRecordFields(child, hidden)
+			}
+		}
+		return
+	}
+	// Envelope or single record: hide matching top-level fields first, then
+	// also drop hidden fields inside any nested row list the record carries.
+	hideRecordFields(m, hidden)
+	if rows, keys, _, hasRows := rowsInKeyed(m); hasRows {
+		if keys != nil {
+			for _, row := range rows {
+				if obj, ok := row.(map[string]any); ok {
+					hideRecordFields(obj, hidden)
+				}
+			}
+			return
+		}
+		for _, row := range rows {
+			if obj, ok := row.(map[string]any); ok {
+				hideRecordFields(obj, hidden)
+			}
+		}
+	}
+}
+
+func hideRecordFields(obj map[string]any, hidden map[string]struct{}) {
+	for field := range hidden {
+		if field == pipeMetaKey {
+			continue
+		}
+		if strings.Contains(field, ".") {
+			deleteDotPath(obj, field)
+			continue
+		}
+		removed := deleteKeyFold(obj, field)
+		if !removed {
+			if attrs, ok := obj[whereFieldAttributes].(map[string]any); ok {
+				deleteKeyFold(attrs, field)
+			}
+		}
+	}
+}
+
+func deleteKeyFold(m map[string]any, target string) bool {
+	if _, exists := m[target]; exists {
+		delete(m, target)
+		return true
+	}
+	for k := range m {
+		if k == pipeMetaKey {
+			continue
+		}
+		if strings.EqualFold(k, target) {
+			delete(m, k)
+			return true
+		}
+	}
+	return false
+}
+
+func deleteDotPath(obj map[string]any, path string) {
+	segments, errMsg := validateDotPath(path)
+	if errMsg != "" {
+		return
+	}
+	if len(segments) < 2 {
+		return
+	}
+	var current any = obj
+	for _, seg := range segments[:len(segments)-1] {
+		m, isMap := current.(map[string]any)
+		if !isMap {
+			return
+		}
+		val, found := m[seg]
+		if !found {
+			val, found = lookupMapKeyFold(m, seg)
+		}
+		if !found {
+			return
+		}
+		current = val
+	}
+	if leaf, isMap := current.(map[string]any); isMap {
+		deleteKeyFold(leaf, segments[len(segments)-1])
+	}
 }

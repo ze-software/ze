@@ -1935,7 +1935,7 @@ func flagRefusal(path, flag, input string) error {
 	return errors.New(tb.String())
 }
 
-// checkOverrideAnswer holds a builtin's answer to the shape of the generic its
+// checkOverrideAnswer holds a handler's answer to the shape of the generic its
 // last declared operation overrides (command.CheckOverrideAnswer), on the
 // dispatcher's route as ServeLocal does on the local one. path is the command
 // path, declared the list the handler was handed. Only a complete answer is
@@ -2109,7 +2109,11 @@ func (d *Dispatcher) dispatchSubsystem(ctx *CommandContext, handler *SubsystemHa
 	if _, argErr := command.ValidateModelArgs(path, args, nil); argErr != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: argErr.Error()}, argErr
 	}
-	return handler.Handle(ctx.Context(), input, pluginPipe(ctx.PipeOperations()))
+	resp, handleErr := handler.Handle(ctx.Context(), input, pluginPipe(ctx.PipeOperations()))
+	if shapeErr := checkOverrideAnswer(path, ctx.PipeOperations(), resp, handleErr); shapeErr != nil {
+		return plugin.OperatorErrorResponse(shapeErr), shapeErr
+	}
+	return resp, handleErr
 }
 
 // ForwardToPlugin routes a command to a plugin process by exact name lookup.
@@ -2228,7 +2232,11 @@ func (d *Dispatcher) dispatchPlugin(ctx *CommandContext, input, lowerInput, peer
 	}
 
 	// Route to process
-	return d.routeToProcess(ctx, matchedPlugin, args, peerSelector)
+	resp, routeErr := d.routeToProcess(ctx, matchedPlugin, args, peerSelector)
+	if shapeErr := checkOverrideAnswer(matchedPlugin.Name, ctx.PipeOperations(), resp, routeErr); shapeErr != nil {
+		return plugin.OperatorErrorResponse(shapeErr), shapeErr
+	}
+	return resp, routeErr
 }
 
 // routeToProcess sends a command request to a plugin process via synchronous RPC.

@@ -258,6 +258,38 @@ func ResetLocalDataForTest() {
 	localData.handlers = make(map[string]LocalDataHandler)
 }
 
+// stdoutWidthHook supplies live stdout terminal width for local-data rendering
+// without adding a golang.org/x/term dependency to this package. Safe for
+// concurrent use.
+var stdoutWidthHook = struct {
+	sync.RWMutex
+	fn func() int
+}{}
+
+// RegisterStdoutWidthFunc installs a callback that returns the current stdout
+// terminal width in columns (or 0 when stdout is not a TTY). Passing nil clears
+// the callback and restores the default unbounded (0) width. Safe for
+// concurrent use.
+func RegisterStdoutWidthFunc(fn func() int) {
+	stdoutWidthHook.Lock()
+	stdoutWidthHook.fn = fn
+	stdoutWidthHook.Unlock()
+}
+
+func currentStdoutWidth() (int, bool) {
+	stdoutWidthHook.RLock()
+	fn := stdoutWidthHook.fn
+	stdoutWidthHook.RUnlock()
+	if fn == nil {
+		return 0, false
+	}
+	width := fn()
+	if width <= 0 {
+		return 0, false
+	}
+	return width, true
+}
+
 // ServeLocal answers a command in this process when a local data handler covers
 // it, rendering the answer through the pipe chain the operator typed.
 //
@@ -268,12 +300,18 @@ func ResetLocalDataForTest() {
 // The chain is expanded LOCALLY, so `| save` is allowed: this is the operator's
 // own process writing as the operator.
 func ServeLocal(input, sessionFormat string) (answer string, code int, served bool) {
+	return ServeLocalWithOptions(input, sessionFormat, RenderOptions{})
+}
+
+// ServeLocalWithOptions is ServeLocal with explicit human-rendering options
+// (terminal width, nesting depth, and table orientation).
+func ServeLocalWithOptions(input, sessionFormat string, opts RenderOptions) (answer string, code int, served bool) {
 	words, _, scanErr := ScanExecution(input)
 	if scanErr != nil {
 		// A malformed invocation still belongs to its registered local prefix.
 		// Raw words are used only to attribute this refusal, never as values
 		// passed to argument validation or a producer.
-		path, _ := parsePipeChain(input)
+		path, _ := ReadCommandPart(input)
 		handler, _ := LookupLocalData(strings.Fields(path))
 		if handler == nil {
 			return "", 0, false
@@ -292,7 +330,7 @@ func ServeLocal(input, sessionFormat string) (answer string, code int, served bo
 	// The same partition every route runs splits the chain: the operations the
 	// command declares reach its handler in the declared list, and the residual
 	// chain renders the answer here (partitionPipeChain).
-	plan, problem := prepareDocumentPipes(input, sessionFormat, true)
+	plan, problem := prepareDocumentPipesWithOptions(input, sessionFormat, true, opts)
 	if problem != "" {
 		return pipeError(problem), 1, true
 	}
@@ -570,7 +608,11 @@ func RenderLocalAnswer(path string, payload any) int {
 	// The PATH is passed, not a placeholder: the renderers read the column
 	// order the command declared, and a placeholder resolves to none, so every
 	// column comes out alphabetical.
-	_, format, errMsg := ProcessPipesDefaultFormatLocal(path, "")
+	var opts RenderOptions
+	if width, ok := currentStdoutWidth(); ok {
+		opts.Width = width
+	}
+	_, format, errMsg := ProcessPipesDefaultFormatLocalWithOptions(path, "", opts)
 	if errMsg != "" {
 		return 1
 	}

@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
@@ -148,12 +147,43 @@ func TestBgpSummarySumsMeasuredBuffersForSelectedPeers(t *testing.T) {
 }
 
 func TestBgpSummaryTextShowsPeerColumns(t *testing.T) {
-	const input = `{"router-id":"192.0.2.254","local-as":65000,"peers":[{"address":"192.0.2.1","state":"opensent","peer-state":"connecting","state-reason":"none","up-down":"5m0s","established-at":"2026-12-01T15:25:00Z","messages-received":10,"session-messages-received":5,"incoming-queue-updates":0,"outgoing-queue-work-items":4,"outgoing-buffer-bytes":8192}]}`
+	established := time.Date(2026, 12, 1, 15, 25, 0, 0, time.UTC)
+	reactor := &mockReactor{
+		stats: plugin.ReactorStats{
+			RouterID: 0xc00002fe,
+			LocalAS:  65000,
+		},
+		peers: []plugin.PeerInfo{
+			{
+				Address:                 netip.MustParseAddr("192.0.2.1"),
+				State:                   plugin.PeerStateConnecting,
+				FSMState:                fsmstate.OpenSent,
+				StateReason:             plugin.PeerStateReasonNone,
+				EstablishedAt:           established,
+				Uptime:                  5 * time.Minute,
+				ConfiguredFamilies:      []family.Family{family.IPv4Unicast},
+				NegotiatedFamilies:      []family.Family{family.IPv4Unicast},
+				WireMessagesMeasured:    true,
+				WireMessagesReceived:    10,
+				SessionMessagesMeasured: true,
+				SessionMessagesReceived: 5,
+				IncomingQueueMeasured:   true,
+				OutgoingQueueMeasured:   true,
+				OutgoingQueueWorkItems:  4,
+				OutgoingBufferMeasured:  true,
+				OutgoingBufferBytes:     8192,
+			},
+		},
+	}
+	ctx := newDispatchContext(reactor)
 	for _, path := range []string{"show bgp", "show bgp family ipv4 unicast"} {
 		t.Run(path, func(t *testing.T) {
-			_, render, problem := command.ProcessPipesDefaultFormatChecked(path+" | summary", "text")
-			require.Empty(t, problem)
-			out := render(input)
+			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, path+" | summary | text")
+			require.NoError(t, err)
+			encoded, err := json.Marshal(resp.Data)
+			require.NoError(t, err)
+			var out string
+			require.NoError(t, json.Unmarshal(encoded, &out))
 			for _, value := range []string{"192.0.2.254", "65000", "Neighbor", "192.0.2.1", "opensent", "connecting", "none", "5m0s", "2026-12-01T15:25:00Z", "MsgRcvd", "InQ (UPDATEs)", "OutQ (work items)", "Out buffer (bytes)"} {
 				assert.Contains(t, out, value)
 			}

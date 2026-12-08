@@ -34,10 +34,12 @@ import (
 // meta records every row-shaping operation of the whole chain, declared ones
 // included, because they shaped the answer as much as a generic one.
 type pipePartition struct {
-	command  string
-	declared []PipeOperation
-	residual []pipeOp
-	meta     pipeChainMeta
+	command     string
+	declared    []PipeOperation
+	residual    []pipeOp
+	meta        pipeChainMeta
+	renderDepth int
+	didGet      bool
 }
 
 // partitionPipeChain splits ops, the expanded and bound chain typed after
@@ -79,8 +81,16 @@ func partitionPipeChainWords(command string, words []string, ops []pipeOp) pipeP
 }
 
 func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (pipeFilterSet, bool)) pipePartition {
-	part := pipePartition{command: trimmed, meta: collectPipeMeta(ops)}
+	part := pipePartition{
+		command:     trimmed,
+		meta:        collectPipeMeta(ops),
+		renderDepth: renderDepthInOps(ops),
+	}
 	if msg := validateKnownPipeArguments(ops); msg != "" {
+		part.residual = []pipeOp{{kind: pipeInvalid, arg: msg}}
+		return part
+	}
+	if msg := validateMutualExclusions(ops); msg != "" {
 		part.residual = []pipeOp{{kind: pipeInvalid, arg: msg}}
 		return part
 	}
@@ -132,12 +142,32 @@ func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (
 			// words typed for accounting and authorization.
 			args = []string{strings.ToLower(args[0]), args[1]}
 		}
+		if filter.Name == pipeNameGet {
+			part.didGet = true
+		}
 		part.declared = append(part.declared, PipeOperation{Name: filter.Name, Args: args})
 	}
 	if len(late) > 0 {
 		part.residual = []pipeOp{{kind: pipeInvalid, arg: lateOperationRefusal(part.command, ops, firstResidual, late)}}
 	}
 	return part
+}
+
+// renderDepthInOps reads the nesting depth requested by `depth <n>` or
+// `recursive` from the full chain before declared overrides are partitioned out.
+func renderDepthInOps(ops []pipeOp) int {
+	depth := 0
+	for _, op := range ops {
+		if op.kind == pipeRecursive {
+			return RenderDepthRecursive
+		}
+		if op.kind == pipeDepth {
+			if n, err := strconv.Atoi(strings.TrimSpace(op.arg)); err == nil && n > 0 {
+				depth = n
+			}
+		}
+	}
+	return depth
 }
 
 // declaredOperation answers the command's declaration op names and the
@@ -463,6 +493,13 @@ func CheckOverrideAnswer(path string, operations []PipeOperation, outcome Answer
 			return overrideShapeRefusal(path, generic, "an answer with no rows")
 		}
 		return nil
+	case overrideDocument:
+		if _, isObject := data.(map[string]any); !isObject {
+			return overrideShapeRefusal(path, generic, "an answer that is not one object")
+		}
+		return nil
+	case overrideStructured:
+		return nil
 	case overrideNone:
 		panic("BUG: command " + path + " recorded an override of " + generic.Name + ", which the catalog does not let a command override")
 	default:
@@ -506,7 +543,9 @@ func checkOverrideRowGenerator(path string, generic PipeOperator) error {
 	switch generic.override {
 	case overrideCount:
 		return overrideShapeRefusal(path, generic, "its rows, one by one, where one count was asked for")
-	case overrideRowsAtMost, overrideRows:
+	case overrideDocument:
+		return overrideShapeRefusal(path, generic, "its rows, one by one, where one document was asked for")
+	case overrideRowsAtMost, overrideRows, overrideStructured:
 		return nil
 	case overrideNone:
 		panic("BUG: command " + path + " recorded an override of " + generic.Name + ", which the catalog does not let a command override")
@@ -544,7 +583,9 @@ func overrideEventJudge(path string, operations []PipeOperation) (judge func(eve
 	switch generic.override {
 	case overrideCount:
 		return func(event string) error { return checkCountEvent(path, generic, event) }, true
-	case overrideRowsAtMost, overrideRows:
+	case overrideDocument:
+		return func(event string) error { return checkDocumentEvent(path, generic, event) }, true
+	case overrideRowsAtMost, overrideRows, overrideStructured:
 		return func(event string) error { return checkRowEvent(path, generic, event) }, true
 	case overrideNone:
 		panic("BUG: command " + path + " recorded an override of " + generic.Name + ", which the catalog does not let a command override")
@@ -569,6 +610,22 @@ func checkCountEvent(path string, generic PipeOperator, event string) error {
 	}
 	if !holdsCount {
 		return overrideEventRefusal(path, generic, "an event with no integer count")
+	}
+	return nil
+}
+
+// checkDocumentEvent holds one event of a document override's stream to one
+// JSON object.
+func checkDocumentEvent(path string, generic PipeOperator, event string) error {
+	if strings.TrimSpace(event) == "" {
+		return nil
+	}
+	var data any
+	if err := json.Unmarshal([]byte(event), &data); err != nil {
+		return overrideEventRefusal(path, generic, "an event that is not one JSON document")
+	}
+	if _, isObject := data.(map[string]any); !isObject {
+		return overrideEventRefusal(path, generic, "an event that is not one object")
 	}
 	return nil
 }
@@ -611,6 +668,10 @@ func overrideShapeText(generic PipeOperator) string {
 		return "the command's rows, at most the N asked for"
 	case overrideRows:
 		return "the command's rows"
+	case overrideDocument:
+		return "one JSON object document"
+	case overrideStructured:
+		return "a structured JSON value"
 	case overrideNone:
 		return "none, because it cannot be overridden"
 	default:
@@ -636,6 +697,10 @@ func overrideEventShapeText(generic PipeOperator) string {
 		return `each event is one object holding an integer count, {"count": N}`
 	case overrideRowsAtMost, overrideRows:
 		return "each event is one row, a JSON document"
+	case overrideDocument:
+		return "each event is one JSON object document"
+	case overrideStructured:
+		return "each event is a structured JSON value"
 	case overrideNone:
 		return "none, because it cannot be overridden"
 	default:

@@ -36,9 +36,19 @@ set cli format          # shows the current default
 In `text` and `table`, a record carrying scalar totals beside a nested list
 (such as `show bgp`) prints the scalar key-value block first and each nested
 list full-width below under its `<key>:` heading. A list containing a single
-object renders vertically as key-value rows so wide single-item answers fit the
-terminal, while multi-item lists render as columnar tables.
+object renders vertically as key-value rows, while multi-item lists render as
+columnar tables.
+
+Default rendering stops at a bounded depth (depth `1` for multi-row tables and
+depth `2` for a single vertical record) and prints compact summaries for deeper
+objects and lists. Use `| depth <n>` (`1` to `64`) or `| recursive` to expand
+deeper branches. When a terminal width is available, `text` and `table` switch
+from horizontal columns to a transposed layout or stacked vertical blocks rather
+than wrapping borders across lines. Use `| transpose`, `| vertical`, or `| wide`
+to force an orientation. Structured formats (`json`, `yaml`, `ndjson`, `raw`)
+never change with terminal width or depth.
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.renderRecord, tableStyle.renderList -->
+<!-- source: internal/component/command/pipe_table_layout.go -- tableStyle.renderTableMatrix, tableStyle.renderAutoFitMatrix, tableStyle.renderTransposedMatrix, tableStyle.renderVerticalBlocks, summarizeMap, summarizeSlice -->
 
 The choice persists for the session via the `ze.cli.format` setting; it can
 also be set permanently through YANG config.
@@ -129,7 +139,7 @@ it cannot recover precision already lost by an upstream producer.
 Formatting still unwraps single-key array wrappers where documented. Malformed
 JSON or trailing content is never accepted as one complete JSON value: format
 operators pass it through, while line-oriented fallbacks keep their existing
-behaviour.
+behavior.
 <!-- source: internal/component/command/pipe.go -- decodePipeJSON, applyJSON, applyNDJSON -->
 <!-- source: internal/component/command/format.go -- formatNumber, writeScalar -->
 
@@ -278,24 +288,27 @@ answers what one command declares, and it reads the two channels together.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerColumns -->
 <!-- source: internal/component/command/answer_shape.go -- RegisterPluginShapes -->
 
-### Choosing the columns: `| display` and `| fill`
+### Choosing the columns: `| select`, `| hide`, and `| fill`
 
-A nineteen-column table answers many questions at once. `| display` cuts it to
-the question you asked:
-
-```
-show bgp peer | display state name
-```
-
-Those two columns render, in that order, and no other column does. Press Tab
-after `| display` and the CLI offers the field names the command declared.
-
-`| fill` brings the rest back, behind what you displayed:
+A nineteen-column table answers many questions at once. `| select` cuts it to
+the question you asked, and `| hide` drops specific columns and keeps the
+rest in declared order:
 
 ```
-show bgp peer | display state | fill          # then the command's own order
-show bgp peer | display state | fill alpha    # then by field name
-show bgp peer | fill alpha reverse            # every column, reverse by name
+show bgp peer | select state name
+show bgp peer | hide router-id local-address
+```
+
+With `| select`, those named columns render in that order, and no other column
+does. Press Tab after `| select` or `| hide` and the CLI offers the field names
+the command declared.
+
+`| fill` brings the rest back, behind what you selected:
+
+```
+show bgp peer | select state | fill          # then the command's own order
+show bgp peer | select state | fill alpha    # then by field name
+show bgp peer | fill alpha reverse           # every column, reverse by name
 ```
 
 | Written | The remaining columns come back |
@@ -305,16 +318,17 @@ show bgp peer | fill alpha reverse            # every column, reverse by name
 | `fill alpha` | by field name, whatever the command declares |
 | `fill ... reverse` | in the same way, flipped |
 
-The two operators are independent. `| display` names the fields that lead, and
-`| fill` says what happens to the ones it did not name. With no `| display`
+The two operators are independent. `| select` names the fields that lead, and
+`| fill` says what happens to the ones it did not name. With no `| select`
 every column is a remaining column, so `| fill alpha` sorts the whole table.
-A nested record that holds none of the fields you displayed is kept whole, in
-the command's own order: `show bgp | display peers` keeps every peer column,
+A nested record that holds none of the fields you selected is kept whole, in
+the command's own order: `show bgp | select peers` keeps every peer column,
 and each row still leads with the peer's address.
 
-Each takes one type of argument, and that is deliberate: `| display` takes field
-names, `| fill` takes keywords. A token that is a field name in one position and
-a keyword in another is a token you cannot complete and cannot read.
+Each takes one type of argument, and that is deliberate: `| select` and `| hide`
+take field names (including dot paths such as `attributes.local-pref`), and
+`| fill` takes keywords. A token that is a field name in one position and a
+keyword in another is a token you cannot complete and cannot read.
 
 A third way was removed on 2026-08-19. `| fill overall` ordered the columns by
 the width they render at, and that width is known only after every cell of the
@@ -322,34 +336,66 @@ whole answer has been rendered, so the first row could not be written until the
 last had been read. A streamed answer cannot do that. `overall` is now refused
 by name, and `| fill` and `| fill alpha` are unaffected.
 
-**`| display` reaches `| json`, `| ndjson` and `| yaml`. `| fill` does not.**
+**`| select` and `| hide` reach `| json`, `| ndjson` and `| yaml`. `| fill` does not.**
 Which fields to answer with is a question you asked out loud, so a program gets
 the answer you asked for. The sequence of JSON keys carries no meaning for a
 program, so it stays alphabetical.
 
 ```
-show bgp peer | display state name | json     # two fields per peer
+show bgp peer | select state name | json     # two fields per peer
 ```
 
-<!-- source: internal/component/command/pipe_columns.go -- parseDisplay, parseFill, applyDisplaySelect -->
+<!-- source: internal/component/command/pipe_columns.go -- parseSelect, parseHide, parseFill, applySelect, applyHide -->
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.orderKeys, fillKeys -->
 
-### A name for a chain: pipe aliases
+### Filtering, sorting, zooming, and standard views
 
-Some selections are worth a name. `show bgp` answers its aggregate
-fields and its peer rows side by side, and an operator usually wants either the
-rows alone or a compact view of both:
+Generic data operators filter, sort, and zoom into structured answers without
+per-command code:
 
 ```
-show bgp | peers      # the complete peer rows, as a table
-show bgp | summary    # router and table counters, and a compact session table
+show bgp | get peers | where peer-state == established | sort uptime desc
+show bgp peer | exclude idle | count
+show bgp | status
+show bgp | summary
 ```
 
-Each is a name for a `| display` you would otherwise type in full. `| peers` is
-`| display peers`. `| summary` names the router and table aggregates and the
-session columns of each peer row: state, peer state, reason, up/down time,
-message counters, queue depths and prefix counts. Press Tab after the pipe
-character and both are offered beside the operators.
+- `| get <field[.sub]>` extracts a nested object, list, or scalar and re-roots
+  it at depth `0` so row operators act directly on it.
+- `| where <field> <op> <value>` keeps matching rows using `=`, `==`, `!=`,
+  `~` (case-insensitive RE2 regex), `>`, `<`, `>=`, or `<=`, with numeric and
+  duration comparisons when values parse as numbers or durations.
+- `| exclude <text>` drops rows matching a case-insensitive substring (the
+  negation of `| match <text>`).
+- `| sort <field> [asc|desc]` performs stable numeric, duration, or string
+  sorting and places rows missing the field last.
+- `| status` and `| summary` are standard overridable views across structured
+  commands. Commands without an override get the generic flat document view.
+
+<!-- source: internal/component/command/pipe_tree_ops.go -- applyGet, applyStatus, applySummary -->
+<!-- source: internal/component/command/pipe_where_sort.go -- applyWhere, applyExclude, applySort -->
+
+### A name for a chain: pipe aliases and standard view overrides
+
+Some selections are worth a short name. `show bgp` answers its aggregate
+fields and its peer rows side by side:
+
+```
+show bgp | peers      # the complete peer rows, as a table (alias for select peers)
+show bgp | summary    # router and table counters, and a compact session table (declared override)
+```
+
+`| peers` is a pipe alias that expands to `| select peers`. `| summary` is a
+standard catalog operator that `show bgp`, `show bgp family`, and `show bgp rpki`
+override in their handlers. On `show bgp`, the override returns the router and
+table aggregates plus the compact 19-column peer session table. On
+`show bgp rpki`, the override returns the seven validation counters directly and
+skips serializing `cache-servers`:
+
+```
+show bgp rpki             # the counters and one row for each cache server
+show bgp rpki | summary   # the seven counters alone
+```
 
 An alias is fixed at registration, which keeps it readable:
 
@@ -358,29 +404,15 @@ An alias is fixed at registration, which keeps it readable:
 - It is expanded before the command runs, so `| json`, `| text` and every other
   format carry it.
 
-A plugin names an alias for its own commands too. The BGP RPKI plugin declares
-`summary` on `show bgp rpki`, so the counters come back without the cache server
-rows:
-
-```
-show bgp rpki             # the counters and one row for each cache server
-show bgp rpki | summary   # the counters alone
-```
-
-`command help "show bgp rpki"` lists the aliases a command answers to, with the
-chain each one stands for.
-
-A plugin's alias is registered in the daemon, and one client does not read it.
-`ze cli` with no command argument runs its own copy of the interactive model and
-expands the chain itself. A plugin's alias comes back there as
-`pipe error: unknown pipe operator: summary`, and Tab does not offer it. Use
-`ze cli -c "show bgp rpki | summary"`, or the interactive session a plain ssh
-client reaches. The aliases built into Ze itself, `| summary` and `| peers` on
-`show bgp`, resolve in every client.
+`show command help "<command>"` lists every operation a command answers to,
+marked `generic`, `override`, `command`, or `alias`. A custom alias declared by
+a plugin is registered in the daemon and resolves over `ze cli -c` and SSH
+sessions.
 
 <!-- source: internal/component/command/alias.go -- RegisterAliases, RegisterPluginAliases, AliasesForCommand -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerAliases -->
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- overviewCommand, summaryAliasExpansion -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverviewView, projectSummaryPeerRow -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, overviewCommand, summaryCommand -->
 <!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand -->
 
 ### Command-specific filters

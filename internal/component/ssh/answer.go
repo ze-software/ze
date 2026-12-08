@@ -128,14 +128,14 @@ func (f *answerFrame) write(line []byte) error {
 // decides the rendering. formatOutput renders a payload the handler built
 // before the answer opened; a payload that is a row generator is rendered by
 // command.RenderRecords instead, which pulls the rows as it writes them.
-func writeExecAnswer(sess ssh.Session, frame *answerFrame, input string, formatOutput func(string) string, result *plugin.RenderedResponse) (rpc.AnswerTail, error) {
+func writeExecAnswer(sess ssh.Session, frame *answerFrame, input string, formatOutput func(string) string, opts command.RenderOptions, result *plugin.RenderedResponse) (rpc.AnswerTail, error) {
 	if result == nil {
-		return writeExecDocument(sess, frame, input, formatOutput, "", nil)
+		return writeExecDocument(sess, frame, input, formatOutput, opts, "", nil)
 	}
 	if records, generated := plugin.RecordRows(result.Response); generated {
-		return writeExecRecords(sess, frame, input, records, result.Response)
+		return writeExecRecordsWithOptions(sess, frame, input, records, opts, result.Response)
 	}
-	return writeExecDocument(sess, frame, input, formatOutput, result.Output, result.Response)
+	return writeExecDocument(sess, frame, input, formatOutput, opts, result.Output, result.Response)
 }
 
 // writeExecWarnings writes the warnings a response states on the session's
@@ -168,10 +168,14 @@ func writeExecWarnings(sess ssh.Session, warnings []string) error {
 // schema left by every selection and enrichment. The frame must use that schema
 // instead of the producer's original fields or it labels values incorrectly.
 func writeExecRecords(sess ssh.Session, frame *answerFrame, input string, records plugin.Records, response *plugin.Response) (rpc.AnswerTail, error) {
+	return writeExecRecordsWithOptions(sess, frame, input, records, command.RenderOptions{}, response)
+}
+
+func writeExecRecordsWithOptions(sess ssh.Session, frame *answerFrame, input string, records plugin.Records, opts command.RenderOptions, response *plugin.Response) (rpc.AnswerTail, error) {
 	// An exec channel holds no per-session `set cli format` override, so the
 	// session format is empty and the configured default applies.
 	walk := &execRecordWalk{Session: sess}
-	answer, err := command.RenderRecords(walk, input, "", records.Key, records.Fields, rpc.HeldRecords(walk.rows(records.Rows)))
+	answer, err := command.RenderRecordsWithOptions(walk, input, "", records.Key, records.Fields, rpc.HeldRecords(walk.rows(records.Rows)), opts)
 	if err != nil {
 		return rpc.AnswerTail{}, err
 	}
@@ -272,13 +276,13 @@ func (walk *execRecordWalk) rows(rows iter.Seq[rpc.RowRecord]) iter.Seq[rpc.RowR
 // says which by counting zero records. The client is what turns that into the OK an
 // operator reads, because only the client knows whether the chain named a
 // format.
-func writeExecDocument(sess ssh.Session, frame *answerFrame, input string, formatOutput func(string) string, output string, response *plugin.Response) (rpc.AnswerTail, error) {
+func writeExecDocument(sess ssh.Session, frame *answerFrame, input string, formatOutput func(string) string, opts command.RenderOptions, output string, response *plugin.Response) (rpc.AnswerTail, error) {
 	completion := execAnswerCompletion(response)
 	var rendered string
 	if metadata, completed := response.RecordAnswerMetadata(); completed {
 		var answer command.RecordAnswer
 		var err error
-		rendered, answer, err = command.RenderCountedDocument(input, "", output, metadata.Count, metadata.Faults)
+		rendered, answer, err = command.RenderCountedDocumentWithOptions(input, "", output, metadata.Count, metadata.Faults, opts)
 		if err != nil {
 			return writeExecDocumentRefusal(sess, frame, completion, err)
 		}

@@ -94,7 +94,7 @@ func TestExecCountedDocumentConfiguredFormatKeepsSelectedCount(t *testing.T) {
 	assert.NotContains(t, body.String(), "2")
 }
 
-// A display request before the selection still controls the text columns
+// A select request before the selection still controls the text columns
 // after it. Splitting the chain must not reconstruct an alphabetical order.
 func TestExecCountedDocumentKeepsWholeChainColumnRequest(t *testing.T) {
 	srv := answerServer(t, func(string) (*plugin.Response, error) {
@@ -103,7 +103,7 @@ func TestExecCountedDocumentKeepsWholeChainColumnRequest(t *testing.T) {
 		return response, completionError
 	})
 	var body strings.Builder
-	answer, err := sshclient.ExecCommandStream(answerCredentials(t, srv), "show cleanup | display state address | first 1 | text", &body)
+	answer, err := sshclient.ExecCommandStream(answerCredentials(t, srv), "show cleanup | select state address | first 1 | text", &body)
 	require.NoError(t, err)
 	assert.Equal(t, rpc.VerdictDone, answer.Verdict)
 	assert.Equal(t, uint64(1), answer.Count)
@@ -121,7 +121,7 @@ func TestExecCountedDocumentKeepsWholeChainColumnRequest(t *testing.T) {
 			keys = append(keys, fields[0])
 		}
 	}
-	assert.Equal(t, []string{"state", "address"}, keys, "explicit display order was lost at the selection frontier")
+	assert.Equal(t, []string{"state", "address"}, keys, "explicit select order was lost at the selection frontier")
 	assert.Contains(t, body.String(), "up")
 	assert.Contains(t, body.String(), "192.0.2.1")
 	assert.NotContains(t, body.String(), "ignored")

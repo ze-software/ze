@@ -214,6 +214,7 @@ func isConfigCommandWithArgs(input string) bool {
 // Returns a tea.Cmd that produces a commandResultMsg with the response.
 func (m Model) executeOperationalCommand(input string) tea.Cmd {
 	executor := m.commandExecutor
+	opts := command.RenderOptions{Width: m.width}
 	return func() tea.Msg {
 		if executor == nil {
 			return commandResultMsg{
@@ -223,9 +224,9 @@ func (m Model) executeOperationalCommand(input string) tea.Cmd {
 		var formatFn func(string) string
 		var pipeErr string
 		if m.filesystemAuthority == FilesystemAuthorityOperatorLocal {
-			_, formatFn, pipeErr = command.ProcessPipesDefaultFormatLocal(input, m.cliFormat)
+			_, formatFn, pipeErr = command.ProcessPipesDefaultFormatLocalWithOptions(input, m.cliFormat, opts)
 		} else {
-			_, formatFn, pipeErr = command.ProcessPipesDefaultFormatChecked(input, m.cliFormat)
+			_, formatFn, pipeErr = command.ProcessPipesDefaultFormatCheckedWithOptions(input, m.cliFormat, opts)
 		}
 		if pipeErr != "" {
 			var tb2 textbuf.Buffer

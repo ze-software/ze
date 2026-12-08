@@ -17,16 +17,16 @@ import (
 )
 
 const (
-	pipeFormatJSON = "json"
-	pipeFormatText = "text"
-	pipeOpDisplay  = "display"
-	pipeOpSelect   = "select"
+	pipeFormatJSON      = "json"
+	pipeFormatText      = "text"
+	pipeFormatTranspose = "transpose"
+	pipeOpDisplay       = "display"
+	pipeOpSelect        = "select"
 )
 
-// shippedRenderers is the Stage 1 set of shipped presentation renderers.
-// Stage 2 (spec-cli-pipe-column-modifiers.md) appends "transpose" once that
-// operator is registered in internal/component/command/pipe_catalog.go.
-var shippedRenderers = []string{pipeFormatText, "table", pipeFormatJSON, "yaml"}
+// shippedRenderers is the set of shipped presentation renderers verified by
+// Gate 4.
+var shippedRenderers = []string{pipeFormatText, "table", pipeFormatJSON, "yaml", pipeFormatTranspose}
 
 // PayloadContractOptions configures optional behavior for CheckCommandPayloadContract.
 type PayloadContractOptions struct {
@@ -61,7 +61,8 @@ func AssertCommandPayloadContract(t testing.TB, commandPath string, rawJSON []by
 // CheckCommandPayloadContract verifies that rawJSON emitted by commandPath
 // conforms to its declared answer-shape, named list envelope, lowercase
 // kebab-case keys, declared column-orders, address-fields, pipe alias
-// projections, and shipped pipe renderers (| text, | table, | json, | yaml).
+// projections, and shipped pipe renderers (| text, | table, | json, | yaml,
+// | transpose).
 // It returns one diagnostic string per violated contract, or nil when valid.
 func CheckCommandPayloadContract(commandPath string, rawJSON []byte, opts ...PayloadContractOptions) []string {
 	resolvedOpts := mergePayloadContractOptions(opts)
@@ -507,8 +508,10 @@ func checkPipeRenderers(commandPath string, rawJSON []byte, allowEmptyText bool)
 			continue
 		}
 		if strings.TrimSpace(rendered) == "" {
-			if renderer == pipeFormatText && allowEmptyText {
-				continue
+			if allowEmptyText {
+				if isTextLikeRenderer(renderer) {
+					continue
+				}
 			}
 			diagnostics = append(diagnostics, pipeRendererDiag(renderer, "produced empty output"))
 			continue
@@ -520,6 +523,13 @@ func checkPipeRenderers(commandPath string, rawJSON []byte, allowEmptyText bool)
 		}
 	}
 	return diagnostics
+}
+
+func isTextLikeRenderer(renderer string) bool {
+	if renderer == pipeFormatText {
+		return true
+	}
+	return renderer == pipeFormatTranspose
 }
 
 func pipeRendererDiag(renderer, detail string) string {

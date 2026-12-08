@@ -1,4 +1,4 @@
-// Design: docs/architecture/api/commands.md -- display selection over nested records
+// Design: docs/architecture/api/commands.md -- select selection over nested records
 
 package command
 
@@ -24,7 +24,7 @@ const recordSelectionPayload = `{"router-id":"192.0.2.254","local-as":65000,"upt
 // four requested columns, so a shared top-level uptime must not hide the rows.
 func TestDisplaySelectsTheOneRecordShapeHoldingRequestedFields(t *testing.T) {
 	resetAliasTables(t)
-	const selection = "show test summary | display address remote-as state uptime | "
+	const selection = "show test summary | select address remote-as state uptime | "
 	const want = `[{"address":"192.0.2.1","remote-as":65001,"state":"established","uptime":"1h0m0s"},{"address":"192.0.2.2","remote-as":65002,"state":"idle","uptime":"0s"}]`
 	rendered := renderThroughPipes(t, selection+"json", recordSelectionPayload)
 	require.False(t, IsPipeError(rendered), "a unique record shape must remain selectable: %s", rendered)
@@ -44,7 +44,7 @@ func TestDisplaySelectsTheOneRecordShapeHoldingRequestedFields(t *testing.T) {
 // instead of silently returning one age and discarding the other records.
 func TestDisplayRefusesAColumnSharedByDifferentRecordShapes(t *testing.T) {
 	resetAliasTables(t)
-	_, format, refusal := processPipesChecked("show test summary | display uptime | json")
+	_, format, refusal := processPipesChecked("show test summary | select uptime | json")
 	require.Empty(t, refusal)
 	rendered := format(recordSelectionPayload)
 	require.True(t, IsPipeError(rendered), "an ambiguous column answered data: %s", rendered)
@@ -53,20 +53,20 @@ func TestDisplayRefusesAColumnSharedByDifferentRecordShapes(t *testing.T) {
 	assert.NotContains(t, rendered, "1h0m0s")
 }
 
-// TestDisplayRecordDisambiguationKeepsExplicitAliases protects the summary
-// and peers alias expansions declared by peer.registerAliases. Naming aggregate
-// fields selects the outer record; naming peers explicitly keeps its rows.
+// TestDisplayRecordDisambiguationKeepsExplicitAliases protects the brief
+// and peers alias expansions. Naming aggregate fields selects the outer record;
+// naming peers explicitly keeps its rows.
 func TestDisplayRecordDisambiguationKeepsExplicitAliases(t *testing.T) {
 	resetAliasTables(t)
 	RegisterAliases([]string{"show test summary"},
-		Alias{Name: "summary", Expansion: "display router-id local-as uptime peers-configured peers-established"},
-		Alias{Name: "peers", Expansion: "display peers"},
+		Alias{Name: "brief", Expansion: "select router-id local-as uptime peers-configured peers-established"},
+		Alias{Name: "peers", Expansion: "select peers"},
 	)
-	for _, alias := range []string{"summary", "peers"} {
+	for _, alias := range []string{"brief", "peers"} {
 		t.Run(alias, func(t *testing.T) {
 			rendered := renderThroughPipes(t, "show test summary | "+alias+" | json", recordSelectionPayload)
 			require.False(t, IsPipeError(rendered), "the explicit alias must remain useful: %s", rendered)
-			if alias == "summary" {
+			if alias == "brief" {
 				assert.JSONEq(t, `{"router-id":"192.0.2.254","local-as":65000,"uptime":"2h0m0s","peers-configured":2,"peers-established":1}`, rendered)
 				return
 			}
@@ -89,7 +89,7 @@ func TestRecordDisplayRefusesAmbiguousColumns(t *testing.T) {
 			}
 		}
 	}
-	selected := collectRecords(applyRecordsForTest(t, "show test summary | display uptime", records))
+	selected := collectRecords(applyRecordsForTest(t, "show test summary | select uptime", records))
 	require.Len(t, selected, 1)
 	assert.Equal(t, 1, produced)
 	assert.Empty(t, selected[0].Item)
@@ -106,7 +106,7 @@ func TestRecordDisplaySelectsUniqueNestedShape(t *testing.T) {
 	records := func(yield func(rpc.Record) bool) {
 		yield(rpc.Record{Item: json.RawMessage(recordSelectionPayload)})
 	}
-	selected := collectRecords(applyRecordsForTest(t, "show test summary | display address remote-as state uptime", records))
+	selected := collectRecords(applyRecordsForTest(t, "show test summary | select address remote-as state uptime", records))
 	require.Len(t, selected, 1)
 	require.Empty(t, selected[0].Fault)
 	assert.JSONEq(t, `{"peers":[{"address":"192.0.2.1","remote-as":65001,"state":"established","uptime":"1h0m0s"},{"address":"192.0.2.2","remote-as":65002,"state":"idle","uptime":"0s"}]}`, string(selected[0].Item))
@@ -121,14 +121,14 @@ func TestRecordDisplaySelectsUniqueNestedShape(t *testing.T) {
 // the container it names: beside an outer scalar, between two sibling
 // containers, one record field down, for several fields at once, and when a
 // tied container is itself ambiguous, where the fix names the path down.
-// PREVENTS: a fix holding a placeholder, or a chain of two displays such as
-// `display peers | display uptime`, which validateDisplayNarrowing refuses
-// because the second display narrows the first to nothing.
+// PREVENTS: a fix holding a placeholder, or a chain of two selects such as
+// `select peers | select uptime`, which validateSelectNarrowing refuses
+// because the second select narrows the first to nothing.
 func TestDisplayAmbiguityFixRunsAndSelects(t *testing.T) {
 	cases := []struct {
 		name       string
 		payload    string
-		display    string
+		fields     string
 		fix        string
 		want       string // after `| json`, which unwraps a sole array container
 		wantRecord string // the record path keeps the object shape
@@ -136,64 +136,64 @@ func TestDisplayAmbiguityFixRunsAndSelects(t *testing.T) {
 		{
 			name:       "outer scalar beside peer rows",
 			payload:    recordSelectionPayload,
-			display:    "uptime",
-			fix:        "display peers uptime",
+			fields:     "uptime",
+			fix:        "select peers uptime",
 			want:       `{"uptime":"2h0m0s","peers":[{"uptime":"1h0m0s"},{"uptime":"0s"}]}`,
 			wantRecord: `{"uptime":"2h0m0s","peers":[{"uptime":"1h0m0s"},{"uptime":"0s"}]}`,
 		},
 		{
 			name:       "show event namespaces count",
 			payload:    `{"namespaces":[{"namespace":"bgp","count":3},{"namespace":"interface","count":2}],"count":2}`,
-			display:    "count",
-			fix:        "display namespaces count",
+			fields:     "count",
+			fix:        "select namespaces count",
 			want:       `{"count":2,"namespaces":[{"count":3},{"count":2}]}`,
 			wantRecord: `{"count":2,"namespaces":[{"count":3},{"count":2}]}`,
 		},
 		{
 			name:       "two sibling containers",
 			payload:    `{"ipv4":[{"prefix":"10.0.0.0/8","uptime":"11m0s"}],"ipv6":[{"prefix":"2001:db8::/32","uptime":"22m0s"}]}`,
-			display:    "uptime",
-			fix:        "display ipv4 uptime",
+			fields:     "uptime",
+			fix:        "select ipv4 uptime",
 			want:       `[{"uptime":"11m0s"}]`,
 			wantRecord: `{"ipv4":[{"uptime":"11m0s"}]}`,
 		},
 		{
 			name:       "tie one record field down",
 			payload:    `{"name":"r1","router":{"uptime":"5h0m0s","peers":[{"address":"192.0.2.1","uptime":"7m0s"}]}}`,
-			display:    "uptime",
-			fix:        "display router peers uptime",
+			fields:     "uptime",
+			fix:        "select router peers uptime",
 			want:       `{"router":{"uptime":"5h0m0s","peers":[{"uptime":"7m0s"}]}}`,
 			wantRecord: `{"router":{"uptime":"5h0m0s","peers":[{"uptime":"7m0s"}]}}`,
 		},
 		{
 			name:       "tied container ambiguous inside",
 			payload:    `{"uptime":"9h0m0s","router":{"uptime":"5h0m0s","peers":[{"uptime":"7m0s"}]}}`,
-			display:    "uptime",
-			fix:        "display router peers uptime",
+			fields:     "uptime",
+			fix:        "select router peers uptime",
 			want:       `{"uptime":"9h0m0s","router":{"uptime":"5h0m0s","peers":[{"uptime":"7m0s"}]}}`,
 			wantRecord: `{"uptime":"9h0m0s","router":{"uptime":"5h0m0s","peers":[{"uptime":"7m0s"}]}}`,
 		},
 		{
 			name:       "clean sibling named before an ambiguous one",
 			payload:    `{"a-router":{"uptime":"5h0m0s","peers":[{"uptime":"7m0s"}]},"other":[{"uptime":"3m0s"}]}`,
-			display:    "uptime",
-			fix:        "display other uptime",
+			fields:     "uptime",
+			fix:        "select other uptime",
 			want:       `[{"uptime":"3m0s"}]`,
 			wantRecord: `{"other":[{"uptime":"3m0s"}]}`,
 		},
 		{
 			name:       "every tied sibling ambiguous inside",
 			payload:    `{"name":"r1","a":{"uptime":"1m0s","peers":[{"uptime":"2m0s"}]},"b":{"uptime":"3m0s","peers":[{"uptime":"4m0s"}]}}`,
-			display:    "uptime",
-			fix:        "display a peers uptime",
+			fields:     "uptime",
+			fix:        "select a peers uptime",
 			want:       `{"a":{"uptime":"1m0s","peers":[{"uptime":"2m0s"}]}}`,
 			wantRecord: `{"a":{"uptime":"1m0s","peers":[{"uptime":"2m0s"}]}}`,
 		},
 		{
 			name:       "several fields",
 			payload:    `{"address":"192.0.2.9","uptime":"3h0m0s","peers":[{"address":"192.0.2.1","uptime":"4m0s","state":"established"}]}`,
-			display:    "uptime address",
-			fix:        "display peers address uptime",
+			fields:     "uptime address",
+			fix:        "select peers address uptime",
 			want:       `{"address":"192.0.2.9","uptime":"3h0m0s","peers":[{"address":"192.0.2.1","uptime":"4m0s"}]}`,
 			wantRecord: `{"address":"192.0.2.9","uptime":"3h0m0s","peers":[{"address":"192.0.2.1","uptime":"4m0s"}]}`,
 		},
@@ -203,10 +203,10 @@ func TestDisplayAmbiguityFixRunsAndSelects(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			resetAliasTables(t)
 
-			_, format, refusal := processPipesChecked(head + "display " + tc.display + " | json")
+			_, format, refusal := processPipesChecked(head + "select " + tc.fields + " | json")
 			require.Empty(t, refusal)
 			rendered := format(tc.payload)
-			require.True(t, IsPipeError(rendered), "the ambiguous display answered data: %s", rendered)
+			require.True(t, IsPipeError(rendered), "the ambiguous select answered data: %s", rendered)
 			fix := ambiguityFix(t, strings.TrimPrefix(rendered, PipeErrorPrefix))
 			assert.Equal(t, tc.fix, fix)
 
@@ -219,7 +219,7 @@ func TestDisplayAmbiguityFixRunsAndSelects(t *testing.T) {
 			records := func(yield func(rpc.Record) bool) {
 				yield(rpc.Record{Item: json.RawMessage(tc.payload)})
 			}
-			faulted := collectRecords(applyRecordsForTest(t, head+"display "+tc.display, records))
+			faulted := collectRecords(applyRecordsForTest(t, head+"select "+tc.fields, records))
 			require.Len(t, faulted, 1)
 			require.Empty(t, faulted[0].Item)
 			var fault struct {

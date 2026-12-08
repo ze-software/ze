@@ -26,6 +26,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"golang.org/x/sys/unix"
+	"golang.org/x/term"
 
 	unicli "github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
@@ -94,15 +95,12 @@ func usage() {
 	p.WriteErr()
 }
 
-// formatOperatorNames returns the mutually exclusive global renderers in
-// catalog order. Other global operators are idempotent or composable.
+// formatOperatorNames returns the mutually exclusive rendering format operators
+// in catalog order.
 func formatOperatorNames() []string {
 	var names []string
 	for _, op := range cmd.PipeOperatorCatalog() {
-		if op.Class != cmd.ClassGlobal {
-			continue
-		}
-		if op.Repeat != cmd.RepeatRefuse {
+		if !op.Renders() {
 			continue
 		}
 		names = append(names, op.Name)
@@ -363,7 +361,7 @@ func runBGP(args []string) int {
 	// daemon handler implements.
 	if *runCmd != "" {
 		input := commandWithFormat(*runCmd, *format)
-		if answer, code, served := cmd.ServeLocal(input, ""); served {
+		if answer, code, served := cmd.ServeLocalWithOptions(input, "", localRenderOptions()); served {
 			tw := openOneShotTranscript("local")
 			defer tw.Close() //nolint:errcheck // best-effort transcript; nil is a no-op
 			return emitLocalResult(input, answer, code, tw)
@@ -562,7 +560,7 @@ func (c *cliClient) execute(command, format string, tw *unicli.TranscriptWriter)
 	// `unknown command`, because YANG declares a wire method that no daemon
 	// handler implements. Serving it here runs the operator's chain over its
 	// answer, through the same pipe layer that renders a daemon answer.
-	if answer, code, served := cmd.ServeLocal(command, format); served {
+	if answer, code, served := cmd.ServeLocalWithOptions(command, format, localRenderOptions()); served {
 		return emitLocalResult(command, answer, code, tw)
 	}
 
@@ -651,6 +649,28 @@ func emitLocalResult(input, answer string, code int, tw *unicli.TranscriptWriter
 	}
 	cmd.WriteAnswer(answer)
 	return code
+}
+
+// stdoutTerminalWidth returns the current stdout terminal width in columns
+// when stdout is a TTY, or 0 when stdout is redirected or non-TTY.
+func stdoutTerminalWidth() int {
+	fd := int(os.Stdout.Fd())
+	if !term.IsTerminal(fd) {
+		return 0
+	}
+	width, _, err := term.GetSize(fd)
+	// refuse-by-default: guards localRenderOptions -- unreadable TTY size falls back to unbounded horizontal width (0).
+	if err != nil {
+		return 0
+	}
+	if width <= 0 {
+		return 0
+	}
+	return width
+}
+
+func localRenderOptions() cmd.RenderOptions {
+	return cmd.RenderOptions{Width: stdoutTerminalWidth()}
 }
 
 func writeLocalDiagnostic(answer string) {

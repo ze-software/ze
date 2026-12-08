@@ -58,6 +58,7 @@ func ReadDispatchLine(input string) (DispatchLine, error) {
 	if hasTableStyleOp(line.part.residual) {
 		line.style = tableStyleForWords(scanned.tokens)
 	}
+	line.style = applyRenderOptions(line.style, RenderOptions{}, line.part.renderDepth)
 	return line, nil
 }
 
@@ -154,7 +155,7 @@ func (l DispatchLine) HasAnswerStep() bool {
 // surface. `| save` is refused here, because the daemon never writes a
 // caller's file, and so is every fault the partition carried.
 func (l DispatchLine) ResidualRefusal() error {
-	msg := validatePipesForSurface(l.part.command, l.part.residual, pipeSurfaceOneShot, false)
+	msg := validatePipesForSurfaceAfterGet(l.part.command, l.part.residual, pipeSurfaceOneShot, false, l.part.didGet)
 	if msg == "" {
 		return nil
 	}

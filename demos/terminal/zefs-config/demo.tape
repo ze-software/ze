@@ -102,12 +102,12 @@ Sleep 3500ms
 Type "clear"
 Enter
 # The operator names the fields they want, in the order they want them.
-Type "ze cli -c 'show bgp | display router-id local-as peers-established'"
+Type "ze cli -c 'show bgp | select router-id local-as peers-established'"
 Enter
 Wait+Screen /(?m)^[^$\n]*peers-established/
 Sleep 3500ms
-# fill brings the fields display did not name back, in field-name order.
-Type "ze cli -c 'show bgp | display router-id | fill alpha'"
+# fill brings the fields select did not name back, in field-name order.
+Type "ze cli -c 'show bgp | select router-id | fill alpha'"
 Enter
 Wait+Screen /peers-configured/
 Sleep 3500ms

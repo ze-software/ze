@@ -1,0 +1,218 @@
+# Test: Stage 2 pipe operators work end-to-end against a live daemon over `ze cli -c`
+#       and legacy `| display` is refused.
+#
+# The one question: through the live daemon and SSH exec path (`ze cli -c`), do
+# every Stage 2 operator (`select`, `hide`, `get`, `where` with =/==/!=/~/>/<,
+# `exclude`, `sort` asc/desc, `status`, `summary`, `depth`, `recursive`,
+# `transpose`, `vertical`, `wide`) reach the pipe engine and produce their
+# contract outputs while retired `| display` is refused with exit 1?
+# Unit tests prove each operator function in isolation; only a live daemon over
+# SSH proves parsing, partitioning, dispatch, rendering, and client/daemon
+# transport honor the whole Stage 2 catalog end-to-end.
+#
+# VALIDATES: spec-cli-pipe-column-modifiers AC-1, AC-2, AC-3, AC-4, AC-5, AC-6.
+# PREVENTS: any Stage 2 operator being dropped by client/daemon partitioning,
+#   refused by declared-shape validation, mis-rendered over SSH, or legacy
+#   `| display` surviving after retirement.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze_test_bgp_port:value=$PORT2
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=peers.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	session {
+		asn { local 65000; }
+	}
+	peer alpha {
+		connection {
+			remote { ip 192.0.2.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65010; } }
+	}
+	peer beta {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65030; } }
+	}
+	peer gamma {
+		connection {
+			remote { ip 192.0.2.3; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65020; } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
+
+# AC-1: `| select` keeps only the requested fields and drops unrequested ones.
+cmd=foreground:seq=3:exec=ze cli -c "show bgp | get peers | select address name remote-as | json compact":exit=0
+expect=stdout:contains="address":"192.0.2.1"
+expect=stdout:contains="name":"alpha"
+expect=stdout:contains="remote-as":65010
+reject=stdout:contains="connections-dropped"
+reject=stdout:contains="uptime"
+
+# AC-1: `| hide` drops only the named fields and keeps the rest.
+cmd=foreground:seq=4:exec=ze cli -c "show bgp peer | hide uptime state-reason | json compact":exit=0
+expect=stdout:contains="name":"alpha"
+expect=stdout:contains="remote-as":65010
+reject=stdout:contains="uptime"
+reject=stdout:contains="state-reason"
+
+# AC-2: `| get` extracts a scalar field and re-roots it.
+cmd=foreground:seq=5:exec=ze cli -c "show bgp | get router-id | json compact":exit=0
+expect=stdout:contains="198.51.100.254"
+reject=stdout:contains="peers"
+
+# AC-2: `| get` traverses nested array index and field path after sorting.
+cmd=foreground:seq=6:exec=ze cli -c "show bgp | get peers | sort name asc | get 0.name | json compact":exit=0
+expect=stdout:contains="alpha"
+reject=stdout:contains="name":"beta"
+reject=stdout:contains=192.0.2.2
+reject=stdout:contains="router-id"
+
+# AC-3: `| where` with `=`.
+cmd=foreground:seq=7:exec=ze cli -c "show bgp peer | where name = alpha | json compact":exit=0
+expect=stdout:contains="name":"alpha"
+reject=stdout:contains="name":"beta"
+reject=stdout:contains=192.0.2.2
+reject=stdout:contains="gamma"
+
+# AC-3: `| where` with `==`.
+cmd=foreground:seq=8:exec=ze cli -c "show bgp peer | where remote-as == 65030 | json compact":exit=0
+expect=stdout:contains="name":"beta"
+reject=stdout:contains="alpha"
+reject=stdout:contains="gamma"
+
+# AC-3: `| where` with `!=`.
+cmd=foreground:seq=9:exec=ze cli -c "show bgp peer | where name != beta | json compact":exit=0
+expect=stdout:contains="name":"alpha"
+expect=stdout:contains="name":"gamma"
+reject=stdout:contains="name":"beta"
+reject=stdout:contains=192.0.2.2
+
+# AC-3: `| where` with `~`.
+cmd=foreground:seq=10:exec=ze cli -c "show bgp peer | where name ~ ^g | json compact":exit=0
+expect=stdout:contains="name":"gamma"
+reject=stdout:contains="alpha"
+reject=stdout:contains="name":"beta"
+reject=stdout:contains=192.0.2.2
+
+# AC-3: `| where` with `>`.
+cmd=foreground:seq=11:exec=ze cli -c "show bgp peer | where remote-as > 65020 | json compact":exit=0
+expect=stdout:contains="name":"beta"
+reject=stdout:contains="alpha"
+reject=stdout:contains="gamma"
+
+# AC-3: `| where` with `<`.
+cmd=foreground:seq=12:exec=ze cli -c "show bgp peer | where remote-as < 65020 | json compact":exit=0
+expect=stdout:contains="name":"alpha"
+reject=stdout:contains="name":"beta"
+reject=stdout:contains=192.0.2.2
+reject=stdout:contains="gamma"
+
+# AC-3: `| exclude` drops matching rows and keeps the rest.
+cmd=foreground:seq=13:exec=ze cli -c "show bgp peer | exclude beta | json compact":exit=0
+expect=stdout:contains="name":"alpha"
+expect=stdout:contains="name":"gamma"
+reject=stdout:contains="name":"beta"
+reject=stdout:contains=192.0.2.2
+
+# AC-3: `| sort` descending orders numerically by remote-as (65030, 65020, 65010).
+cmd=foreground:seq=14:exec=ze cli -c "show bgp | get peers | select name remote-as | sort remote-as desc | json compact":exit=0
+expect=stdout:pattern=beta.*gamma.*alpha
+
+# AC-3: `| sort` ascending orders numerically by remote-as (65010, 65020, 65030).
+cmd=foreground:seq=15:exec=ze cli -c "show bgp | get peers | select name remote-as | sort remote-as asc | json compact":exit=0
+expect=stdout:pattern=alpha.*gamma.*beta
+
+# AC-4: `| status` projects health/status scalar fields and omits non-status fields.
+cmd=foreground:seq=16:exec=ze cli -c "show bgp | status | json compact":exit=0
+expect=stdout:contains="peers-configured":3
+expect=stdout:contains="peers-established":0
+expect=stdout:contains="uptime"
+reject=stdout:contains="router-id"
+reject=stdout:contains="192.0.2.1"
+
+# AC-4: `| summary` override on `show bgp` projects compact peer rows and drops non-summary counters.
+cmd=foreground:seq=17:exec=ze cli -c "show bgp | summary | json compact":exit=0
+expect=stdout:contains="router-id":"198.51.100.254"
+expect=stdout:contains="192.0.2.1"
+reject=stdout:contains="connections-dropped"
+reject=stdout:contains="keepalives-received"
+
+# AC-4: generic `| summary` on a row-only command emits compact count without expanding rows.
+cmd=foreground:seq=18:exec=ze cli -c "show bgp peer | summary | json compact":exit=0
+expect=stdout:contains="count":3
+reject=stdout:contains="192.0.2.1"
+
+# AC-5: `| depth 1` summarizes nested peer rows without expanding them.
+cmd=foreground:seq=19:exec=ze cli -c "show bgp | depth 1 | text":exit=0
+expect=stdout:contains=198.51.100.254
+expect=stdout:contains=3 items
+reject=stdout:contains=alpha
+
+# AC-5: `| recursive` expands deeply nested objects under `show bgp peer | extensive`.
+cmd=foreground:seq=20:exec=ze cli -c "show bgp peer | limit peer alpha | extensive | recursive | text":exit=0
+expect=stdout:contains=192.0.2.1
+expect=stdout:contains=receive-hold-time
+expect=stdout:contains=route-refresh
+
+# AC-6: `| transpose` places items across the top and fields down the left.
+cmd=foreground:seq=21:exec=ze cli -c "show bgp | get peers | select name remote-as | sort name asc | transpose | text":exit=0
+expect=stdout:pattern=Peer[[:space:]]+alpha[[:space:]]+beta[[:space:]]+gamma
+expect=stdout:pattern=Remote AS[[:space:]]+65010[[:space:]]+65030[[:space:]]+65020
+
+# AC-6: `| vertical` renders stacked key-value boxes with no columnar header separator.
+cmd=foreground:seq=22:exec=ze cli -c "show bgp | get peers | select name remote-as | sort name asc | vertical | table":exit=0
+expect=stdout:contains=┌
+expect=stdout:contains=alpha
+expect=stdout:contains=beta
+expect=stdout:contains=gamma
+reject=stdout:contains=├
+
+# AC-6: `| wide` renders horizontal columns.
+cmd=foreground:seq=23:exec=ze cli -c "show bgp | get peers | select name remote-as | sort name asc | wide | text":exit=0
+expect=stdout:pattern=Peer[[:space:]]+Remote AS
+expect=stdout:pattern=alpha[[:space:]]+65010
+
+# AC-1: retired `| display` is refused by name with exit 1.
+cmd=foreground:seq=24:exec=ze cli -c "show bgp peer | display name remote-as":exit=1
+expect=stderr:contains=unknown pipe filter for show bgp peer: display
+reject=stdout:contains=alpha
+
+cmd=stop:seq=25:name=daemon:signal=term

@@ -465,7 +465,7 @@ func TestCLIHelpFormatValuesComeFromCatalog(t *testing.T) {
 // TestEmitLocalResultSeparatesAnswersAndDiagnostics holds both local client
 // call sites to the CLI stdout/stderr contract.
 func TestEmitLocalResultSeparatesAnswersAndDiagnostics(t *testing.T) {
-	diagnostic := "pipe error: display cannot apply here"
+	diagnostic := "pipe error: select cannot apply here"
 	if !command.IsPipeError(diagnostic) {
 		t.Fatalf("diagnostic fixture is not a pipe error: %q", diagnostic)
 	}
@@ -473,7 +473,7 @@ func TestEmitLocalResultSeparatesAnswersAndDiagnostics(t *testing.T) {
 	var stdout string
 	stderr := captureOutput(t, true, func() {
 		stdout = captureOutput(t, false, func() {
-			code = emitLocalResult("show test | display typo", diagnostic, 1, nil)
+			code = emitLocalResult("show test | select typo", diagnostic, 1, nil)
 		})
 	})
 	if code != 1 {
@@ -482,7 +482,7 @@ func TestEmitLocalResultSeparatesAnswersAndDiagnostics(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("diagnostic stdout = %q, want empty", stdout)
 	}
-	if stderr != "pipe error: display cannot apply here\n" {
+	if stderr != "pipe error: select cannot apply here\n" {
 		t.Errorf("diagnostic stderr = %q, want exact pipe error line", stderr)
 	}
 

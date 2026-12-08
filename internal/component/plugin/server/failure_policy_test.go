@@ -886,7 +886,7 @@ func registerRetireTestPlugin(t *testing.T, spec retireTestPluginSpec, crash <-c
 					Command:     spec.commandName,
 					Name:        spec.aliasName,
 					Description: "retire test alias",
-					Expansion:   "display item",
+					Expansion:   "select item",
 				})
 			}
 			if spec.filterName != "" {

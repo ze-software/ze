@@ -156,7 +156,7 @@ func TestTextRendersTheMarkdownTable(t *testing.T) {
 			AddressFields: []string{"peer"},
 			PipeOperations: []command.PipeOperationEntry{
 				{Name: "json", Source: command.PipeSourceGeneric, Available: command.PipeAvailableAlways},
-				{Name: "summary", Source: command.PipeSourceAlias, Description: "the aggregate half", Expansion: "display router-id"},
+				{Name: "brief", Source: command.PipeSourceAlias, Description: "the aggregate half", Expansion: "select router-id"},
 			},
 		},
 		{Verb: "-", Path: "raw-thing", Source: "streaming"},
@@ -166,7 +166,7 @@ func TestTextRendersTheMarkdownTable(t *testing.T) {
 	for _, want := range []string{
 		"# Command Inventory",
 		"| Verb | CLI Path | Wire Method | Source | Shape | Column Order | Address Fields | Aliases |",
-		"| show | show bgp peer | peer-list | builtin | tab | peer, state; up | peer | summary |",
+		"| show | show bgp peer | peer-list | builtin | tab | peer, state; up | peer | brief |",
 		"| - | raw-thing |  | streaming | - | - | - | - |",
 		"Total: 2 commands",
 	} {

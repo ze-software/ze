@@ -89,7 +89,7 @@ func aliasProvider(which aliasCase) Driver {
 		case aliasCaseCollision:
 			registration = sdk.Registration{
 				Commands: []sdk.CommandDecl{{Name: cmdShowBGP}},
-				Pipes:    []sdk.PipeDecl{{Command: cmdShowBGP, Name: aliasSummary, Expansion: "display vrp-count", Description: "The name show bgp already answers to"}},
+				Pipes:    []sdk.PipeDecl{{Command: cmdShowBGP, Name: aliasPeers, Expansion: "select vrp-count", Description: "The name show bgp already answers to"}},
 			}
 		case aliasCaseShape:
 			registration = sdk.Registration{Commands: []sdk.CommandDecl{{Name: "show shape typo", Shape: renderTable, Columns: []string{columnAddress, columnState}}}}
@@ -343,7 +343,7 @@ func aliasDriver(which aliasCase) Driver {
 		case aliasCaseBasic, aliasCaseHelp, aliasCaseNamespaced:
 			// These valid declarations start on the first boot.
 		case aliasCaseCollision:
-			refusal = []string{"pipe alias refused", caseNamePipeAliasThief, aliasSummary, cmdShowBGP, "already registered"}
+			refusal = []string{"pipe alias refused", caseNamePipeAliasThief, aliasPeers, cmdShowBGP, "already registered"}
 		case aliasCaseShape:
 			refusal = []string{"answer shape", caseNameShapeTypo, "show shape typo", renderTable}
 		}
@@ -556,8 +556,18 @@ func runAliasHelp(ctx context.Context, cli func(string) (string, error)) error {
 		return err
 	}
 	carried := aliasMap(builtin)
-	if carried["summary"] == nil || carried["peers"] == nil || carried["summary"]["expansion"] == "" {
-		return fmt.Errorf("bad built-in alias help: %v", builtin)
+	overrides := overrideMap(builtin)
+	if carried["peers"] == nil {
+		return fmt.Errorf("bad built-in alias help (missing peers): %v", builtin)
+	}
+	if carried["peers"]["expansion"] == "" {
+		return fmt.Errorf("bad built-in alias help (empty peers expansion): %v", builtin)
+	}
+	if overrides[aliasSummary] == nil {
+		return fmt.Errorf("bad built-in override help (missing summary): %v", builtin)
+	}
+	if overrides[aliasSummary]["description"] == "" {
+		return fmt.Errorf("bad built-in override help (empty summary description): %v", builtin)
 	}
 	bare, err := helpFor("show command list")
 	if err != nil {
@@ -573,11 +583,21 @@ func runAliasHelp(ctx context.Context, cli func(string) (string, error)) error {
 // aliasMap answers the alias entries of a `show command help` answer by name:
 // its `pipe-operations` entries whose source is `alias`.
 func aliasMap(doc map[string]any) map[string]map[string]any {
+	return pipeOpsBySource(doc, "alias")
+}
+
+// overrideMap answers the override entries of a `show command help` answer by
+// name: its `pipe-operations` entries whose source is `override`.
+func overrideMap(doc map[string]any) map[string]map[string]any {
+	return pipeOpsBySource(doc, "override")
+}
+
+func pipeOpsBySource(doc map[string]any, wantSource string) map[string]map[string]any {
 	result := make(map[string]map[string]any)
 	rows, _ := doc["pipe-operations"].([]any)
 	for _, raw := range rows {
 		row, _ := raw.(map[string]any)
-		if source, _ := row["source"].(string); source != "alias" {
+		if source, _ := row["source"].(string); source != wantSource {
 			continue
 		}
 		name, _ := row["name"].(string)

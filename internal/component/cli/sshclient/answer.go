@@ -88,6 +88,9 @@ func ExecCommandStream(creds Credentials, command string, body io.Writer) (Answe
 	if err := session.Setenv(EnvAnswerFrame, AnswerFrameEnabled); err != nil {
 		return Answer{}, fmt.Errorf("request answer framing: %w", err)
 	}
+	if err := sendCLIWidth(session); err != nil {
+		return Answer{}, fmt.Errorf("send terminal width: %w", err)
+	}
 
 	stdout, err := session.StdoutPipe()
 	if err != nil {

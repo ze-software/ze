@@ -29,7 +29,7 @@ func TestCommandHelpPipeOperations(t *testing.T) {
 		command.PipeFilter{Name: "count", Description: "Count matching routes", Argument: command.ArgNone},
 		command.PipeFilter{Name: "histogram", Description: "Routes per prefix length", Argument: command.ArgText})
 	command.RegisterAliases([]string{path},
-		command.Alias{Name: "brief", Description: "The short view", Expansion: "display state"})
+		command.Alias{Name: "brief", Description: "The short view", Expansion: "select state"})
 
 	response := commandHelp(commandHelpText{Name: path, ShortHelp: "a fixture"})
 	data, ok := response.Data.(plugin.Map)

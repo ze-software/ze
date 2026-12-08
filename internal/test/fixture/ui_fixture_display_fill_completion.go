@@ -152,19 +152,19 @@ system {
 	})
 
 	// `show bgp peer` declares name, group, remote-as, state and uptime.
-	first, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | display ", columnName, columnGroup, columnRemoteAS, columnState, columnUptime)
+	first, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | select ", columnName, columnGroup, columnRemoteAS, columnState, columnUptime)
 	if err != nil {
 		return err
 	}
 	for _, name := range []string{columnName, columnGroup, columnRemoteAS, columnState, columnUptime} {
 		if !strings.Contains(first, name) {
-			return fmt.Errorf("tab after `| display ` did not offer %q:\n%s", name, first)
+			return fmt.Errorf("tab after `| select ` did not offer %q:\n%s", name, first)
 		}
 	}
 
 	// The match is on the last token typed, so a second field completes too,
 	// and the one already typed is gone from the list.
-	second, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | display state ", columnName, columnGroup, columnRemoteAS, columnUptime)
+	second, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | select state ", columnName, columnGroup, columnRemoteAS, columnUptime)
 	if err != nil {
 		return err
 	}

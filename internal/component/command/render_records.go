@@ -62,18 +62,35 @@ type RecordAnswer struct {
 // before any record was pulled, or a write failed part way and the walk stopped
 // because every later record would be produced for nobody.
 func RenderRecords(w io.Writer, input, sessionFormat, key string, fields []string, rows iter.Seq[rpc.Record]) (RecordAnswer, error) {
+	return RenderRecordsWithOptions(w, input, sessionFormat, key, fields, rows, RenderOptions{})
+}
+
+// RenderRecordsWithOptions is RenderRecords with explicit human-rendering
+// options (terminal width, nesting depth, and table orientation).
+func RenderRecordsWithOptions(
+	w io.Writer,
+	input, sessionFormat, key string,
+	fields []string,
+	rows iter.Seq[rpc.Record],
+	opts RenderOptions,
+) (RecordAnswer, error) {
 	command, ops := parsePipeChain(input)
 	style := tableStyleForCommand(command)
 	part := partitionPipeChain(command, ops)
+	style = applyRenderOptions(style, opts, part.renderDepth)
 	chain, meta := part.residual, part.meta
 	if msg := ValidatePipes(chain); msg != "" {
 		return RecordAnswer{}, errors.New(msg)
 	}
-	if msg := validateDeclaredShape(command, chain); msg != "" {
+	if msg := validateDeclaredShapeAfterGet(command, chain, part.didGet); msg != "" {
 		return RecordAnswer{}, errors.New(msg)
 	}
-	if formatBeforeDataTransform(chain) {
-		return renderRecordsDocument(w, key, fields, rows, chain, meta, style)
+	if requiresDocumentPipeline(chain) {
+		docOps := chain
+		if !hasFormatOp(docOps) {
+			docOps = append(slices.Clone(docOps), pipeOp{kind: defaultFormatFor(command, sessionFormat)})
+		}
+		return renderRecordsDocument(w, key, fields, rows, docOps, meta, style)
 	}
 
 	answered := chainAnswersItsOwnDocument(chain)
@@ -166,6 +183,24 @@ func RenderRecords(w io.Writer, input, sessionFormat, key string, fields []strin
 		return answer, nil
 	}
 	return answer, writeDocument(w, held, key, fields, answered, ops, meta, style)
+}
+
+// requiresDocumentPipeline reports whether the chain needs the whole collapsed
+// document before running (format before transform, or whole-collection
+// operators such as sort, get, status, and summary).
+func requiresDocumentPipeline(ops []pipeOp) bool {
+	if formatBeforeDataTransform(ops) {
+		return true
+	}
+	for _, op := range ops {
+		// Only whole-collection operators require collapsing records into a document.
+		//exhaustive:ignore
+		switch op.kind {
+		case pipeSort, pipeGet, pipeStatus, pipeSummary:
+			return true
+		}
+	}
+	return false
 }
 
 // formatBeforeDataTransform reports whether a later operator needs the rendered
@@ -421,7 +456,7 @@ func renderOps(ops []pipeOp, sessionFormat string) []pipeOp {
 	kept := make([]pipeOp, 0, len(ops)+1)
 	selectionApplied := columnsInChain(ops).selects()
 	for _, op := range ops {
-		if op.kind == pipeDisplay {
+		if op.kind == pipeSelect {
 			op.selectionApplied = selectionApplied
 		}
 		if recordRendererKeeps(op.kind) {
@@ -435,10 +470,10 @@ func renderOps(ops []pipeOp, sessionFormat string) []pipeOp {
 }
 
 func recordRendererKeeps(kind pipeKind) bool {
-	// Keep column-order requests and formats; record transforms have already run.
+	// Keep column-order requests, render modifiers, and formats; record transforms have already run.
 	//exhaustive:ignore
 	switch kind {
-	case pipeDisplay, pipeFill:
+	case pipeSelect, pipeFill, pipeDepth, pipeRecursive, pipeTranspose, pipeVertical, pipeWide:
 		return true
 	default:
 		return isFormatOp(kind)

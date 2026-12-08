@@ -1,7 +1,7 @@
-# Test: `| display` cuts a peer table down to the columns the question is about.
+# Test: `| select` cuts a peer table down to the columns the question is about.
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #
-# VALIDATES: spec-cli-order-pipe AC-2. `| display state name` answers with those
+# VALIDATES: spec-cli-order-pipe AC-2. `| select state name` answers with those
 #            two columns and nothing else, through the daemon, the dispatcher
 #            and ApplyPipes rather than through a unit test that calls the
 #            renderer directly.

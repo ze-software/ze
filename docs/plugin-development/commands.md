@@ -619,7 +619,7 @@ err := p.Run(ctx, &sdk.Registration{
         Command:     "show my-plugin status",
         Name:        "totals",
         Description: "The counters, without the per-session rows",
-        Expansion:   "display sessions-total sessions-established",
+        Expansion:   "select sessions-total sessions-established",
     }},
 })
 ```
@@ -635,10 +635,12 @@ err := p.Run(ctx, &sdk.Registration{
 Three rules decide whether your command CAN have an alias.
 <!-- source: internal/component/command/alias.go -- RegisterPluginAliases, checkAlias -->
 
-- **The pipe layer selects. It does not compute.** `display` keeps named keys and
+- **The pipe layer selects. It does not compute.** `select` keeps named keys and
   drops the rest, and no operator renames a key, adds two numbers, or counts
   matching rows. Your handler MUST emit the aggregate fields beside the detail
-  rows, as siblings at one level. `show bgp rpki` is the worked example.
+  rows, as siblings at one level. `show bgp | peers` (`select peers`) is the
+  worked alias example, while `show bgp rpki | summary` uses a declared
+  `summary` override (`Argument: "none"`) to skip serializing `cache-servers`.
 - **The name MUST be free.** It cannot be a built-in operator name, a pipe filter
   name on an overlapping command path, or an alias name the exact same command
   path already carries. One refusal fails your whole Stage 1 registration.
@@ -682,15 +684,29 @@ The rest of the chain, the generic operators, Ze applies to your answer.
 
 A declared operation is taken only while no generic operator precedes it:
 `show my-plugin sessions | table | top-talkers 5` is refused with the line
-reordered. You may declare a generic data operator's name (`count`, `first`,
-`last`, `match`, `display`, `fill`, `resolve`, `origin`) to compute it in the
-handler. Your answer is then held to the generic's shape: `count` answers one
-object holding an integer `count`, `first N` and `last N` at most N of your
-rows, the others your rows. A format, `no-more`, `save` or `log` cannot be
-declared. `show command help "<command>"` lists each operation with `source`
-`command` or `override`.
+reordered. You can declare any overridable generic data operator's name
+(`status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`,
+`sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`)
+to compute it in the handler. Your answer is then held to the generic's shape:
+
+- `count` answers one object holding an integer `count`.
+- `first N` and `last N` answer at most N of your rows.
+- `status` and `summary` answer one JSON object document.
+- `get`, `depth`, and `recursive` answer any valid structured JSON value.
+- The other row operators answer your rows.
+
+A format, an orientation modifier (`transpose`, `vertical`, `wide`), `no-more`,
+`save`, or `log` cannot be declared. `show command help "<command>"` lists each
+operation with `source` `command` or `override`.
+
+In-tree Go handlers that declare `depth`, `recursive`, or `get` for lazy
+evaluation read the parsed operations with `command.PipeDepth(ops)` and
+`command.PipeGetPaths(ops)` alongside `command.HasPipeOperation` and
+`command.PipeKeyValues`. External plugins read the same `Name` and `Args`
+entries from `pipe []sdk.PipeOperation` in `OnExecuteCommand`.
 <!-- source: pkg/plugin/rpc/types.go -- PipeDecl, PipeOperation, ExecuteCommandInput -->
 <!-- source: internal/component/command/pipe_filter_plugin.go -- RegisterPluginPipeFilters -->
+<!-- source: internal/component/command/pipe_filter.go -- PipeDepth, PipeGetPaths, HasPipeOperation, PipeKeyValues -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, CheckOverrideAnswer -->
 
 ## Complex Responses

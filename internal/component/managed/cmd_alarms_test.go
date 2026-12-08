@@ -163,7 +163,7 @@ func TestFleetAlarmCommandRegistrationAndCompletion(t *testing.T) {
 		{fleetAlarmPath + " | sev", []string{"severity"}},
 		{fleetAlarmPath + " | kin", []string{"kind"}},
 		{fleetAlarmPath + " | dev", []string{"device"}},
-		{fleetAlarmPath + " | hid", []string{"hidden"}},
+		{fleetAlarmPath + " | hid", []string{"hidden", "hide"}},
 		{fleetAlarmPath + " | cur", []string{"cursor"}},
 		{fleetAlarmPath + " | fir", []string{"first"}},
 		{fleetAlarmPath + " | lim", nil},
@@ -172,7 +172,7 @@ func TestFleetAlarmCommandRegistrationAndCompletion(t *testing.T) {
 		{fleetAlarmHistoryPath + " | cur", []string{"cursor"}},
 		{fleetAlarmHistoryPath + " | fir", []string{"first"}},
 		{fleetAlarmHistoryPath + " | sev", nil},
-		{fleetAlarmHistoryPath + " | hid", nil},
+		{fleetAlarmHistoryPath + " | hid", []string{"hide"}},
 	} {
 		var got []string
 		for _, s := range completer.Complete(tc.line) {
@@ -433,14 +433,14 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 	require.Len(t, lastPage.Alarms, 1)
 	assert.Equal(t, fullPage.Alarms[2].ID, lastPage.Alarms[0].ID)
 
-	// | display and | fill on ShapeTab
-	_, displayFormat, refusal := command.ProcessPipesDefaultFormatChecked(fleetAlarmPath+" | display id kind severity | json compact", "")
+	// | select and | fill on ShapeTab
+	_, displayFormat, refusal := command.ProcessPipesDefaultFormatChecked(fleetAlarmPath+" | select id kind severity | json compact", "")
 	require.Empty(t, refusal)
 	displayOut := displayFormat(rawJSON)
 	assert.NotContains(t, displayOut, "\"error\"")
 	assert.Contains(t, displayOut, "\"kind\":\"component-down\"")
 
-	_, fillFormat, refusal := command.ProcessPipesDefaultFormatChecked(fleetAlarmPath+" | display id kind | fill | table", "")
+	_, fillFormat, refusal := command.ProcessPipesDefaultFormatChecked(fleetAlarmPath+" | select id kind | fill | table", "")
 	require.Empty(t, refusal)
 	fillOut := fillFormat(rawJSON)
 	assert.Contains(t, fillOut, "component-down")

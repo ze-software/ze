@@ -1170,7 +1170,7 @@ func TestShowBgpCarriesTheSummaryOrder(t *testing.T) {
 	assert.Equal(t, bgpPeerStatisticsColumns, orders[3], "statistics view order")
 
 	names := aliasNames(t, showBgp)
-	assert.True(t, names["summary"], "`show bgp | summary` gives the aggregate fields")
+	assert.False(t, names["summary"], "`show bgp | summary` is now a declared override, not an alias")
 	assert.True(t, names["peers"], "`show bgp | peers` gives the peer rows")
 
 	filters := command.PipeFiltersForCommand(showBgp)
@@ -1178,7 +1178,7 @@ func TestShowBgpCarriesTheSummaryOrder(t *testing.T) {
 	for _, f := range filters {
 		filterNames = append(filterNames, f.Name)
 	}
-	assert.Equal(t, []string{pipeOpCapabilities, pipeOpStatistics}, filterNames)
+	assert.Equal(t, []string{pipeOpCapabilities, pipeOpStatistics, pipeOpSummary}, filterNames)
 }
 
 // TestChildCommandsDoNotInheritTheSummaryOrder verifies AC-7 and A-1, driven

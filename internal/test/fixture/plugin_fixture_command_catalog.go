@@ -165,23 +165,26 @@ func catalogCheckDaemon(ctx context.Context, cliEnv []string, roaHelp map[string
 		return err
 	}
 
-	// The alias barrier, both halves. bgp-rpki declares `summary` on
-	// `show bgp rpki`; `show bgp rpki roa` is a command the same plugin
-	// declares below that path, so it inherits nothing (aliasBarriers,
-	// internal/component/command/alias.go).
+	// The override barrier, both halves. bgp-rpki declares `summary` as an
+	// override on `show bgp rpki`; `show bgp rpki roa` is a command the same
+	// plugin declares below that path, so it must not inherit the override.
 	rpkiHelp, err := catalogHelp(ctx, cliEnv, catalogCommandRPKI)
 	if err != nil {
 		return err
 	}
-	alias := catalogSummaryAlias(rpkiHelp)
-	if alias == nil {
-		return fmt.Errorf("`show command help %q` reports no `%s` alias, only %v", catalogCommandRPKI, aliasSummary, catalogAliasNames(rpkiHelp))
+	override := catalogSummaryOverride(rpkiHelp)
+	if override == nil {
+		return fmt.Errorf("`show command help %q` reports no `%s` override, only %v", catalogCommandRPKI, aliasSummary, catalogOverrideNames(rpkiHelp))
 	}
-	if _, ok := alias["expansion"].(string); !ok {
-		return fmt.Errorf("`show command help %q` reports `%s` with no expansion: %v", catalogCommandRPKI, aliasSummary, alias)
+	desc, ok := override["description"].(string)
+	if !ok {
+		return fmt.Errorf("`show command help %q` reports `%s` override with non-string description: %v", catalogCommandRPKI, aliasSummary, override)
 	}
-	if catalogSummaryAlias(roaHelp) != nil {
-		return fmt.Errorf("`show command help %q` answers to `%s`, which its parent declares and it does not: the alias barrier is gone", catalogCommandROA, aliasSummary)
+	if desc == "" {
+		return fmt.Errorf("`show command help %q` reports `%s` override with empty description: %v", catalogCommandRPKI, aliasSummary, override)
+	}
+	if catalogSummaryOverride(roaHelp) != nil {
+		return fmt.Errorf("`show command help %q` inherits `%s` override from its parent: the override barrier is gone", catalogCommandROA, aliasSummary)
 	}
 
 	// A second plugin, declaring a shape and deliberately no column order, so
@@ -229,11 +232,11 @@ func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) 
 	if parent == nil {
 		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v", catalogCommandRPKI, catalogCommandRPKI, catalogPaths(entries))
 	}
-	if catalogSummaryAlias(parent) == nil {
-		return nil, fmt.Errorf("`ze help command --json` reports no `%s` alias on %q, only %v", aliasSummary, catalogCommandRPKI, catalogAliasNames(parent))
+	if catalogSummaryOverride(parent) == nil {
+		return nil, fmt.Errorf("`ze help command --json` reports no `%s` override on %q, only %v", aliasSummary, catalogCommandRPKI, catalogOverrideNames(parent))
 	}
-	if catalogSummaryAlias(roa) != nil {
-		return nil, fmt.Errorf("`ze help command --json` gives %q the `%s` its parent declares: the alias barrier is gone", catalogCommandROA, aliasSummary)
+	if catalogSummaryOverride(roa) != nil {
+		return nil, fmt.Errorf("`ze help command --json` gives %q the `%s` override its parent declares: the override barrier is gone", catalogCommandROA, aliasSummary)
 	}
 
 	adjEntries, err := catalogPublished(ctx, catalogCommandAdjRIBIn)
@@ -407,11 +410,12 @@ func catalogPublished(ctx context.Context, filter string) (map[string]map[string
 	return entries, nil
 }
 
-// catalogSummaryAlias answers the `summary` pipe alias of one catalog entry, or
-// nil when the entry answers to no such name. It is the one alias bgp-rpki
-// declares, and both surfaces spell the list the same way.
-func catalogSummaryAlias(entry map[string]any) map[string]any {
-	rows := catalogOperations(entry, catalogSourceAlias)
+// catalogSummaryOverride answers the `summary` pipe override of one catalog
+// entry, or nil when the entry declares no such override. It is the one
+// override bgp-rpki declares on `show bgp rpki`, and both surfaces spell the
+// list the same way.
+func catalogSummaryOverride(entry map[string]any) map[string]any {
+	rows := catalogOperations(entry, catalogSourceOverride)
 	for _, raw := range rows {
 		row, ok := raw.(map[string]any)
 		if !ok {
@@ -424,10 +428,10 @@ func catalogSummaryAlias(entry map[string]any) map[string]any {
 	return nil
 }
 
-// catalogAliasNames names every pipe alias one catalog entry answers to, for
-// the report of an alias it does not carry or one it should not.
-func catalogAliasNames(entry map[string]any) []string {
-	rows := catalogOperations(entry, catalogSourceAlias)
+// catalogOverrideNames names every pipe override one catalog entry declares,
+// for the report of an override it does not carry or one it should not.
+func catalogOverrideNames(entry map[string]any) []string {
+	rows := catalogOperations(entry, catalogSourceOverride)
 	names := make([]string, 0, len(rows))
 	for _, raw := range rows {
 		row, ok := raw.(map[string]any)

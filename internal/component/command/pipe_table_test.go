@@ -567,13 +567,13 @@ func TestRenderPicksOrderMatchingTheRecordShape(t *testing.T) {
 }
 
 // VALIDATES: AC-5, A-3. `| peers` renders the peer rows as a table.
-// PREVENTS: the rows arriving as one cell. `display peers` answers a single-key
+// PREVENTS: the rows arriving as one cell. `select peers` answers a single-key
 // map whose value is an array, which renderValue unwraps into rows. A change to
 // that unwrapping would render the whole array in one box.
 func TestPeersAliasRendersRows(t *testing.T) {
 	resetAliasTables(t)
 
-	RegisterAliases([]string{"show bgp"}, Alias{Name: "peers", Expansion: "display peers"})
+	RegisterAliases([]string{"show bgp"}, Alias{Name: "peers", Expansion: "select peers"})
 	RegisterColumns([]string{"show bgp"},
 		ColumnOrder{"address", "state", "uptime"},
 		ColumnOrder{"router-id", "local-as", "peers"},
@@ -605,7 +605,7 @@ func TestPeersAliasRendersRows(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-6. `| summary` renders the aggregate fields, and the peer rows
+// VALIDATES: AC-6. `| brief` renders the aggregate fields, and the peer rows
 // are absent.
 // PREVENTS: the alias selecting the aggregates and leaving the rows beside
 // them, which is what a selection that names no field does to a record.
@@ -613,15 +613,15 @@ func TestSummaryAliasDropsRows(t *testing.T) {
 	resetAliasTables(t)
 
 	RegisterAliases([]string{"show bgp"}, Alias{
-		Name:      "summary",
-		Expansion: "display router-id local-as uptime peers-configured peers-established",
+		Name:      "brief",
+		Expansion: "select router-id local-as uptime peers-configured peers-established",
 	})
 
 	const payload = `{"router-id":"192.0.2.254","local-as":65000,"uptime":"2h0m0s",` +
 		`"peers-configured":2,"peers-established":1,` +
 		`"peers":[{"address":"192.0.2.1","state":"established"}]}`
 
-	rendered := renderThroughPipes(t, "show bgp | summary | text", payload)
+	rendered := renderThroughPipes(t, "show bgp | brief | text", payload)
 
 	for _, kept := range []string{"192.0.2.254", "65000", "2h0m0s"} {
 		if !strings.Contains(rendered, kept) {
