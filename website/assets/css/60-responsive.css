@@ -122,6 +122,12 @@
     .blog-topic { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
     .blog-topic-head { position: static; }
     .blog-topic-head p { max-width: 52rem; }
+    .blog-featured .blog-featured-card.has-media {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto;
+        grid-template-areas: "media" "meta" "title" "copy" "more";
+    }
+    .blog-featured .blog-featured-card.has-media .blog-card-media { margin-bottom: var(--space-4); }
     .site-header { border-radius: 20px; }
     .site-header .nav { padding: 0.65rem 1rem; }
     .nav-links { background: var(--panel); border-color: var(--line); }

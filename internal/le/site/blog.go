@@ -590,6 +590,9 @@ func blogIndexBodyGrouped(articles []blogArticle, groups []blogTopicGroup) strin
 		return page.String()
 	}
 
+	if latest := blogLatestArticle(articles); latest != nil {
+		page.Str(blogIndexFeatured(latest))
+	}
 	page.Str(`                <nav class="blog-topic-nav reveal" aria-label="Blog topics">`).Byte('\n')
 	for _, group := range groups {
 		page.Str(`                    <a href="#topic-`).Str(html.EscapeString(group.Topic.ID)).Str(`">`).
@@ -617,6 +620,54 @@ func blogIndexBodyGrouped(articles []blogArticle, groups []blogTopicGroup) strin
 	}
 	page.Str("            </section>\n")
 	return page.String()
+}
+
+// blogLatestArticle answers the article the grouped index features above its
+// topics: the newest dated one. The articles arrive newest first with undated
+// ones last, so when the first has no date none has, and nil says no article
+// can claim to be the latest; the index then opens directly on its topics.
+func blogLatestArticle(articles []blogArticle) *blogArticle {
+	if len(articles) == 0 {
+		return nil
+	}
+	if articles[0].Date == "" {
+		return nil
+	}
+	return &articles[0]
+}
+
+// blogIndexFeatured renders the latest article as the band between the index
+// hero and the topic links, so a returning reader sees what is new before
+// choosing a topic. The article keeps its card in its topic section as well:
+// the topic counts and lists stay complete, and the band only adds a way in.
+// The illustration loads eagerly because the band is above the fold.
+func blogIndexFeatured(article *blogArticle) string {
+	classes := "card card-post blog-card blog-featured-card"
+	if article.Image != "" {
+		classes += " has-media"
+	}
+	var band textbuf.Buffer
+	band.Str(`                <section class="blog-featured reveal" aria-labelledby="blog-featured-title">`).Byte('\n')
+	band.Str(`                    <h2 class="sr-only" id="blog-featured-title">Latest article</h2>`).Byte('\n')
+	band.Str(`                    <article class="`).Str(classes).Str(" cat-").Str(article.cardCategory()).Str(`">`).Byte('\n')
+	band.Str(`                        <div class="blog-card-meta"><span class="blog-featured-label">Latest article</span><time datetime="`).
+		Str(html.EscapeString(article.Date)).Str(`">`).Str(html.EscapeString(article.Date)).Str("</time>")
+	if article.TopicTitle != "" {
+		band.Str(`<a class="blog-featured-topic" href="#topic-`).Str(html.EscapeString(article.Topic)).Str(`">`).
+			Str(html.EscapeString(article.TopicTitle)).Str("</a>")
+	}
+	band.Str("</div>\n")
+	if media := blogImage(article, blogIndexRoot, "eager", "div", "blog-card-media"); media != "" {
+		band.Str(media).Byte('\n')
+	}
+	band.Str(`                        <h3><a href="`).Str(article.Slug).Str(`/">`).
+		Str(html.EscapeString(article.Title)).Str("</a></h3>\n")
+	if article.Description != "" {
+		band.Str("                        <p>").Str(html.EscapeString(article.Description)).Str("</p>\n")
+	}
+	band.Str(`                        <a class="post-more" href="`).Str(article.Slug).Str(`/">Read the article</a>`).Byte('\n')
+	band.Str("                    </article>\n                </section>\n")
+	return band.String()
 }
 
 // blogIndexCard renders one article's card on the index.
@@ -654,6 +705,11 @@ func blogIndexMirrorGrouped(articles []blogArticle, groups []blogTopicGroup) str
 	if len(groups) == 0 {
 		writeBlogIndexMirrorList(&mirror, articles)
 		return strings.TrimSpace(mirror.String()) + "\n"
+	}
+	if latest := blogLatestArticle(articles); latest != nil {
+		mirror.Str("## Latest article\n\n")
+		writeBlogIndexMirrorList(&mirror, articles[:1])
+		mirror.Byte('\n')
 	}
 	for _, group := range groups {
 		mirror.Str("## ").Str(group.Topic.Title).Str("\n\n")

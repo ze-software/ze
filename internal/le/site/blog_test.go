@@ -607,3 +607,90 @@ func TestBlogTopicValidationRefusesMissingOrUnknownTopic(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: the blog index features its newest dated article at the top, above
+// the topic links, on the page and in its Markdown mirror, and that article
+// keeps its card in its own topic section (website/AI.md, "Owner rulings").
+// PREVENTS: the band featuring the first topic's newest article instead of the
+// newest overall, dropping the article from its topic, or featuring an article
+// with no date.
+func TestBlogIndexFeaturesTheLatestArticle(t *testing.T) {
+	const topicsJSON = `{
+  "topics": [
+    {"id": "architecture", "title": "Architecture", "summary": "Internal design."},
+    {"id": "testing", "title": "Testing", "summary": "Verification work."}
+  ]
+}`
+	render := func(t *testing.T, posts map[string]string) (index, mirror string) {
+		t.Helper()
+		source := blogPostsFixture(t, posts)
+		writeBlogTopicsFixture(t, source, topicsJSON)
+		output := t.TempDir()
+		copyFixture(t, filepath.Join("testdata", "published-site-facts.json"),
+			filepath.Join(output, "data", "site-facts.json"))
+		if _, err := renderBlog(Paths{Repository: repositoryRoot(t), Source: source, Output: output}); err != nil {
+			t.Fatal(err)
+		}
+		return readArtifact(t, output, blogIndexDest), readArtifact(t, output, blogDirectory+"/"+pageMirrorFile)
+	}
+
+	// The newest article sits in the second topic, so a band that took the
+	// first topic's first card would feature Alpha.
+	index, mirror := render(t, map[string]string{
+		"alpha.md": blogTopicPostSource("architecture", "Alpha design", "2026-08-10"),
+		"beta.md":  blogTopicPostSource("testing", "Beta proof", "2026-08-22"),
+		"gamma.md": blogTopicPostSource("architecture", "Gamma memory", "2026-08-04"),
+	})
+
+	bandAt := strings.Index(index, `<section class="blog-featured reveal" aria-labelledby="blog-featured-title">`)
+	navAt := strings.Index(index, `<nav class="blog-topic-nav reveal"`)
+	if bandAt < 0 {
+		t.Fatalf("the blog index has no latest-article band:\n%s", index)
+	}
+	if bandAt > navAt {
+		t.Fatal("the latest-article band is not above the topic links")
+	}
+	band := index[bandAt:navAt]
+	for _, want := range []string{
+		`<span class="blog-featured-label">Latest article</span><time datetime="2026-08-22">2026-08-22</time>`,
+		`<a class="blog-featured-topic" href="#topic-testing">Testing</a>`,
+		`<h3><a href="beta/">Beta proof</a></h3>`,
+		`<a class="post-more" href="beta/">Read the article</a>`,
+	} {
+		if !strings.Contains(band, want) {
+			t.Errorf("the latest-article band is missing %q:\n%s", want, band)
+		}
+	}
+	if strings.Contains(band, "Alpha design") {
+		t.Error("the band featured the first topic's article instead of the newest one")
+	}
+
+	testingAt := strings.Index(index, `id="topic-testing"`)
+	if testingAt < 0 {
+		t.Fatal("the index has no Testing topic section")
+	}
+	if !strings.Contains(index[testingAt:], `<h3><a href="beta/">Beta proof</a></h3>`) {
+		t.Error("the featured article lost its card in its topic section")
+	}
+	if !strings.Contains(index, `<a href="#topic-testing">Testing <span class="blog-topic-count">1</span></a>`) {
+		t.Error("featuring the article changed its topic's count")
+	}
+
+	latestAt := strings.Index(mirror, "## Latest article\n\n- [Beta proof](beta/index.md) (2026-08-22)")
+	if latestAt < 0 {
+		t.Fatalf("the mirror has no latest-article section naming Beta proof:\n%s", mirror)
+	}
+	if latestAt > strings.Index(mirror, "## Architecture") {
+		t.Error("the mirror's latest-article section is not above the topics")
+	}
+
+	undatedIndex, undatedMirror := render(t, map[string]string{
+		"undated.md": "---\ntopic: testing\ntitle: Undated\nauthor: Thomas Mangin\n---\n\nBody.\n",
+	})
+	if strings.Contains(undatedIndex, "blog-featured") {
+		t.Error("an article with no date was featured as the latest on the page")
+	}
+	if strings.Contains(undatedMirror, "Latest article") {
+		t.Error("an article with no date was featured as the latest in the mirror")
+	}
+}
