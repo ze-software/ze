@@ -10,15 +10,17 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2026-12-08 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-## Owner decisions (2026-11-24)
+## Owner decisions
 
-| Topic | Decision |
-|-------|----------|
-| `peer` vs `address` field names across all five `show bgp` peer-row commands | Carry both fields with distinct meanings on all five commands (`show bgp`, `show bgp peer statistics`, `show bgp rs peers`, `show bgp peer capabilities`, `show bgp health`): `peer` holds the configured peer name (for example `"edge1"`) and `address` holds the peer's IP address (for example `"192.0.2.1"`). |
+The ruling this spec builds is a row of `docs/architecture/api/commands.md`,
+`## Design decisions`: the 2026-11-24 row on `peer` and `address` across the
+five `show bgp` peer-row commands (recorded by `9dd069326e`, source
+`plan/records/ruling-show-bgp-peer-and-address-keys.md`). It is cited in
+`## Design documents` and is not copied here.
 
 ## Task
 
@@ -30,9 +32,44 @@ further: the summary rows and the `show bgp peer` rows name it `name`, and the
 other rows do not carry it at all. A chain or a script written for one answer
 does not read the next one.
 
-**The decision.** Thomas decided on 2026-11-24 (table above) that every one of
-these rows carries both facts under two names with one meaning each: `address`
-holds the peer's IP address, and `peer` holds the configured peer name.
+**The decision.** Thomas decided on 2026-11-24 (the row of
+`docs/architecture/api/commands.md` named under Owner decisions) that every one
+of these rows carries both facts under two names with one meaning each:
+`address` holds the peer's IP address, and `peer` holds the configured peer
+name.
+
+**What the rulings settle beyond the row (decided 2026-12-08; each was put to
+Thomas before).** The records answer these, so they are not asked
+(`ai/META-DECISIONS.md`, "Look for the information before asking Thomas"):
+
+- **D-1, the key `name` leaves the peer rows.** The row gives the configured
+  name to `peer` on the `show bgp` row, which holds it under `name` today, so
+  keeping `name` there leaves two keys for one fact on one row: a duplicate
+  spelling, which `ai/rules/cli.md` replaces outright, and two names for one
+  concept, which `docs/contributing/writing-style.md` ("Synonym rotation")
+  excludes. The `show bgp peer` rows are views of the same subject (the
+  2026-12-07 row of `docs/architecture/api/commands.md`: one data tree per
+  subject, `show bgp peer*` folded into `show bgp`), and "One vocabulary per
+  subject" (`docs/architecture/cli/output-and-pipes.md`) gives every view of a
+  subject one field name, so they name the configured name `peer` too.
+  `spec-show-bgp-operators-over-identity-keyed-rows` leaves `name` on the
+  `show bgp peer` row for this spec to move (its `## Design documents` verdict
+  on the 2026-11-24 `peer` and `address` row).
+- **D-2, the action answers of the BGP peer command package follow.** Each
+  writes the peer through the same constant, `fieldPeer`, as the peer rows. Its
+  meaning becomes the configured name, and the ruling's record reads each fact
+  as one key with one meaning, so an action answer that kept the IP address
+  under `peer` would give the package's one key two meanings: a script that
+  reads `peer` from `request peer edge1 teardown` would read `192.0.2.1` where
+  `show bgp health` answers `edge1` for the same peer. "One vocabulary per
+  subject" names the same rename ("Never rename `address` to `peer`"). So every
+  answer of the package names the IP address `address` and the configured name
+  `peer` (AC-10, AC-13 to AC-15). `spec-show-bgp-rib-best-row-top-level-fields`
+  records that this spec settles these answers and no other package's.
+- **D-3, route rows.** Settled by `spec-show-bgp-rib-best-row-top-level-fields`,
+  its D-5: a `show bgp rib` route row and a best row hold the peer's IP address
+  under `address` and the configured name under `peer`. That spec converts them
+  and their readers; this spec does not touch them.
 
 **What moved since the decision was recorded.** Two of the five commands the
 decision names are no longer command paths. The commit `fa97a78301` made
@@ -79,6 +116,9 @@ Ze is unreleased, so the old keys are replaced outright and no alias is kept
 - [ ] `docs/architecture/api/commands.md` - Design decisions
   → Decision: `capabilities` and `statistics` are pipe operations on `show bgp`, `show bgp family` and `show bgp peer`, never subcommands
   → Constraint: a pipe operation a command replaces answers the same data format as the generic one, so the `| capabilities` and `| statistics` rows stay arrays under `peers`
+  → Decision: the 2026-11-24 rows: `peer` is the configured name and `address` the IP on the five peer-row answers; an identity-keyed map keeps the raw IP as its key and `| resolve` decorates inside the row
+- [ ] `docs/architecture/cli/output-and-pipes.md` - "How to structure a command payload so pipes work", "One vocabulary per subject"
+  → Constraint: every view of the `show bgp` subject, and every answer of the BGP peer command package, names the peer's IP `address` and its configured name `peer`; no view keeps `name` or an IP under `peer` (D-1, D-2)
 - [ ] `ai/rules/cli.md` - one concept carries one name
   → Constraint: no alias for a retired key; JSON keys are kebab-case
 - [ ] `ai/doors/bgp-engine.md` - an event field is a contract with plugins outside the repository
@@ -141,7 +181,7 @@ Ze is unreleased, so the old keys are replaced outright and no alias is kept
 - The rendered table header of `show bgp` stays `Neighbor` then `Peer`.
 - `hostname` and `domain` (the FQDN capability the peer sent) stay: they are another fact than the configured name.
 - The birdwatcher and RFC 8522 answers the looking glass serves keep their keys.
-- `show bgp rib` route rows are not touched. Their `peer` key holds the peer address and is listed under `### Choices for Thomas`.
+- `show bgp rib` route rows and best rows are not touched here: `spec-show-bgp-rib-best-row-top-level-fields` gives them `address` and `peer` with the same meanings (its D-5, this spec's D-3). The answers of the RIB's action commands (`request bgp rib inject`, `withdraw`, `refresh-selected`, `refeed-local`) are not touched here either: that spec keeps their `peer` key as it is (its AC-21).
 
 - The ExaBGP answer the bridge writes for `show neighbor` and `peer show` keeps every byte.
 - The text state line keeps every field it has, in the order it has them, and a peer with no configured name gets the line it gets today.
@@ -190,6 +230,19 @@ not touch; each still carries its verdict.
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "a list holding a single object renders vertically as key-value rows" | agrees | The layout rules are not touched and the structured formats keep their shape; only two key names change |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "never subcommands under `show bgp peer`" | agrees | The design names the two views as the pipe operations they are and adds no subcommand |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "no `request interface` command" | agrees | No interface command is added |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-08 | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay" | agrees | No interface command, shell or CLI, is added, removed or changed; the change is the keys inside BGP peer rows and action answers |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Each operational subject owns one rich, logically nested data tree" | agrees | No command path, view subcommand or sub-table is added, and no bare default changes what it prints beyond the key names and the `peer` column that the `\| capabilities`, `\| statistics`, `show bgp health` and `show bgp rs peers` rows gain: the work names keys inside rows that already exist. Inside the `show bgp` subject every view (the summary rows, `\| capabilities`, `\| statistics`, `show bgp health`, `show bgp peer` and its `\| extensive` and `\| session-facts` views, `show bgp rs peers`) names the peer with the same two keys, so `\| get` and a row operator read one vocabulary whichever branch they re-root. Folding `show bgp health`, `show bgp rs peers` and `show bgp peer` into one tree is `spec-show-bgp-structured-tree`'s work; this spec gives those rows the keys the folded tree keeps |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "`\| status` and `\| summary` are standard pipe commands across subjects" | agrees | No pipe operator is added, renamed or removed. `\| limit peer <sel>` keeps its key: it names the selector, not a row field. The row keys serve the generic operators: `\| where peer = edge1` and `\| select address peer`, once `spec-cli-pipe-column-modifiers` builds them, read the same two keys on all five answers. AC-7 and the Wiring Test type `\| display address peer`, the projection that exists at HEAD (`pipeCatalog`); when `\| select` replaces it, that spec moves every chain that types `display`, these included |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Human rendering (`\| text` and `\| table`) fits the terminal horizontally" | agrees | The `\| capabilities`, `\| statistics`, `show bgp health` and `show bgp rs peers` rows gain one column, `peer`, and the `show bgp` and reset rows exchange `name` for `peer` with no change of width. The rendered table follows the renderer's fit, whatever it is when this lands, and the structured formats change key names only, never shape with width |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Keep the raw IP address as the map key" | agrees | `show bgp peer` rows stay keyed by the peer's IP address (AC-6). The decoration `\| resolve` adds lands inside the row as `address-name`, beside `address` on the list answers; `spec-show-bgp-operators-over-identity-keyed-rows` owns the decoration of the map key itself. `peer` holds a name and is in no address-field list, so nothing decorates it |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "`peer` holds the configured peer name" | agrees | This spec builds the row: each of the five answers, and every other peer row and action answer of the BGP peer command package (D-1, D-2), holds the IP address under `address` and the configured name under `peer` (AC-1 to AC-5, AC-10, AC-12 to AC-15). No row of them holds the IP under `peer`, and none carries one fact without the other: a peer with no configured name answers `peer` as the empty string (AC-8). The two pipe views keep the decision as the row names them, since only their paths moved |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Nest `show bgp rib` path attributes under `attributes`" | agrees | Route rows are not touched here: `spec-show-bgp-rib-best-row-top-level-fields` nests their attributes and gives them `address` and `peer` (its D-5, this spec's D-3) |
+| `docs/architecture/cli/output-and-pipes.md` | How to structure a command payload so pipes work | the section the design relies on for one name for each fact across the views of `show bgp` | "Use the same kebab-case field name across every view of a subject." | agrees | After the work every view of the `show bgp` subject names the peer's IP address `address` and its configured name `peer`; today two views name the IP `peer`, the rule's own forbidden example ("Never rename `address` to `peer`"), and two name the configured name `name` (D-1, D-2) |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-10-14 | "Preserve LLGR_STALE on every further advertisement" | agrees | No advertisement, community handling or graceful-restart path is touched; the page is derived from the BGP plugins, where only answer keys and the text state line change |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-10-14 | "the Section 4.6 NO_EXPORT the GR egress filter adds is not dropped by the Suppress" | agrees | No egress filter or `send-community` handling is touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-10-12 | "The settings a client gives feature X" | agrees | No YANG node is added or moved; the change is answer keys and an event field |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "Move them together with BGP BFD into BFD's compound-gated augment" | agrees | No BFD leaf is touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "Standardize all BFD clients on the BGP form" | agrees | No BFD client grammar is touched |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | No commit verdict is touched |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "by one verdict that is the same at each" | agrees | No start, commit, reload or validate verdict is touched |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "The VPP firewall verifier, not a YANG annotation" | agrees | The firewall is not touched |
@@ -498,10 +551,13 @@ Not searched: `website/` beyond the demo validators, and programs outside the re
 none
 
 ### Choices for Thomas
-- **The key `name` on peer rows.** The decision of 2026-11-24 says `peer` holds the configured name. The `show bgp` and `show bgp peer` rows already hold it under `name`. This design renames `name` to `peer` on those rows (recommended: one key for the fact, and the table already labels it `Peer`). The other answer is to keep `name` there and accept two keys for the configured name in the tree. Example: `show bgp peer | json` answers `"192.0.2.1": {"peer": "edge1", ...}` after the change, where it answers `"name": "edge1"` today.
-- **The action answers.** The decision names five show answers. This design also changes the answers of the action commands of the same package, for example `request peer edge1 teardown` answers `"address": "192.0.2.1", "peer": "edge1"` where it answers `"peer": "192.0.2.1"` today (recommended). The other answer is to leave them, with `peer` holding an address there.
-- **Route rows are not in this spec.** `show bgp rib` rows hold the peer address under `peer`, `show bgp rib best` rows under `best-peer`, and `| limit peer` selects on it. After this spec `peer` is a name on a peer row and an address on a route row. Recommended: give the route rows the same two keys in `plan/release/fixes/spec-show-bgp-rib-best-row-top-level-fields.md`, which already moves every reader of the route rows. The other answer is to leave the route rows as they are. Example: a route row would answer `"address": "192.0.2.1", "peer": "edge1"` where it answers `"peer": "192.0.2.1"` today.
-- **Where the decision of 2026-11-24 is recorded.** It is recorded in this spec only. `ai/rules/documentation.md` puts an owner decision in the `## Design decisions` section of `docs/architecture/api/commands.md`, and that row is Thomas's to add.
+- **The RIB's action answers, across the `request` answers.** Found: after this spec and `spec-show-bgp-rib-best-row-top-level-fields` both land, every answer of the BGP peer command package names the peer's IP `address` and its configured name `peer` (D-2), and so does every `show bgp rib` route and best row (that spec's D-5); but four answers of the RIB keep the IP under `peer`, by that spec's AC-21, which reads them as "not route rows": `request bgp rib inject` and `request bgp rib withdraw` (whose peer argument must be an IP address, `injectRoute` refuses anything else), and the hidden `request bgp rib refresh-selected` and `refeed-local`. The ruling's record reads each fact as one key with one meaning, and that spec's D-5 rests on the same reading, so the approved spec and the record disagree here; that is why it is asked rather than decided (`ai/META-DECISIONS.md`, "Look for the information before asking Thomas"). Recommended: the four RIB answers name the IP `address` and, where the RIB holds one (`recordPeerName`), the configured name `peer`, as every other answer of the tree does; this is an amendment of `spec-show-bgp-rib-best-row-top-level-fields` (its AC-21, the action-answer constant its split of `rowKeyPeer` creates, its census rows for those answers and their readers, and its R-5), not of this spec. The other answer is to keep the split. Example: `request bgp rib withdraw 192.0.2.1 ipv4/unicast 10.0.0.0/24` answers `"peer": "192.0.2.1"` today and under the other answer, and `"address": "192.0.2.1", "peer": "edge1"` under the recommendation, as `request peer edge1 teardown` answers after this spec.
+
+Decided and removed from this list on 2026-12-08:
+- **The key `name` on peer rows.** Decided as D-1 (Task): `name` gives way to `peer` on every peer row, by `ai/rules/cli.md` (no duplicate spelling), "Synonym rotation" in `docs/contributing/writing-style.md`, and "One vocabulary per subject" with the 2026-12-07 one-tree row.
+- **The action answers of the BGP peer command package.** Decided as D-2 (Task): they follow, because they write the same constant and the ruling's record gives each fact one key with one meaning; "One vocabulary per subject" names the rename by its words.
+- **Route rows.** Decided by `spec-show-bgp-rib-best-row-top-level-fields`, its D-5 (this spec's D-3): `address` holds the peer's IP address and `peer` the configured name on route rows and best rows, converted by that spec.
+- **Where the decision of 2026-11-24 is recorded.** Not a design choice: it is a row of `docs/architecture/api/commands.md` (`9dd069326e`), cited under Owner decisions and in `## Design documents`.
 
 ## Implementation Steps
 
