@@ -91,7 +91,7 @@ func grpcConfigEnumRefusal(ctx context.Context, address, certificate string) err
 	defer conn.Close() //nolint:errcheck // Closing the client changes no completed assertion.
 	ctx, cancel := context.WithTimeout(ctx, WaitBudget(70, 20*time.Second))
 	defer cancel()
-	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer secret")
+	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", bearerSecret)
 	client := zepb.NewZeConfigServiceClient(conn)
 	var before *zepb.ConfigResponse
 	if !Poll(ctx, WaitAttempts(40, plugin01PollDelay, 40), plugin01PollDelay, func() bool {
@@ -186,7 +186,7 @@ func gnmiSetEnumRefusal(ctx context.Context, plugin *sdk.Plugin, address, certif
 	defer conn.Close() //nolint:errcheck // Closing the client changes no completed assertion.
 	ctx, cancel := context.WithTimeout(ctx, WaitBudget(70, 20*time.Second))
 	defer cancel()
-	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer secret")
+	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", bearerSecret)
 	client := gpb.NewGNMIClient(conn)
 	if !Poll(ctx, WaitAttempts(40, plugin01PollDelay, 40), plugin01PollDelay, func() bool {
 		_, err = client.Capabilities(ctx, &gpb.CapabilityRequest{})

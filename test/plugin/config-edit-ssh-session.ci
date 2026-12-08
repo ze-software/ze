@@ -1,99 +1,69 @@
-# Test: SSH session gets editor for concurrent config editing
-#
-# Flow:
-# 1. BGP daemon starts with SSH configured and config path wired
-# 2. Plugin verifies SSH server is listening on configured port
-# 3. Plugin dispatches a config-related command to verify wiring
-# 4. Daemon shuts down
-#
+# Test: an SSH session gets a config editor under the identity of the user who logged in
+# QUESTION: does a user who logs in over SSH get an editor whose changes are
+#           recorded under that user's own session, and stay out of the running
+#           daemon until committed?
+# WHY NOT A UNIT TEST: the identity comes from the SSH login of a running
+#           daemon, and the session it names is the one the daemon's store
+#           records the change under.
 # VALIDATES: AC-22 -- SSH sessions get editor with session identity.
-# PREVENTS: SSH server starting without ConfigPath, sessions stuck in command-only mode.
-# NOTE: Interactive SSH session editing tested via Go unit test TestSSHSessionGetsEditor.
-
-# ze-peer expectations
-stdin=peer:terminator=EOF_PEER
-option=tcp_connections:value=1
-option=timeout:value=15s
-
-# EOR
-
-# ze-peer runs as a sink: only a dial target, asserts nothing. This test is about
-# the SSH editor session; the BGP peer exists so ze has a session to configure.
+# PREVENTS: SSH server starting without ConfigPath, sessions stuck in
+#           command-only mode, and an editor session that carries no user.
 #
-# // the ipv4/unicast EOR this block declared RACED the run-script's
-# `request shutdown`, which fires at post-startup while ze is still in the OPEN
-# handshake. Observed both ways on a quiet tree: usually the peer logs "open recv /
-# open sent / connection closed before completion" and the EOR never arrives (red),
-# occasionally ze wins the race and sends it (green). That flip is why
-# plan/deferrals.md files this test under "load-sensitive"; the failure signature is
-# identical to the deterministic EOR reds, so the cause is the race, not machine
-# load. Whether ze SHOULD delay shutdown for the EOR is a real question, owned by
-# plan/spec-fixit-redistribute-establishment-stall.md and the "who is entitled to
-# delay a BGP session's EOR" spec -- sinking here does not answer it and must not be
-# read as answering it. Coverage is NOT reduced: this test never asserted BGP wire
-# content -- its editor/SSH assertions and expect=exit:code=0 are what it proves.
-EOF_PEER
+# Until 2026-12-08 this file started a daemon whose plugin dialed the SSH port
+# and read its banner, which proves a listener and no editor. It now opens the
+# editor as bob: `set` works, and `who` marks this session with `*` and names
+# it `bob@...` with its one pending change.
+option=storage:value=disk
+option=timeout:value=90s
 
-# ze bgp configuration with SSH and authentication
-stdin=ze-bgp:terminator=EOF_CONF
-bus {
-	endpoint ssh-session-test {
-		external {
-			run "le test fixture plugin/config-edit-ssh-session $PORT2";
-		}
-		encoding json;
-	}
-}
-
+tmpfs=config-edit-ssh-session.conf:terminator=EOF_CONF
 system {
-	authentication {
-		user admin {
-			password "$2a$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ0123"
-		}
-	}
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+        user bob {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
 }
 
 environment {
-	ssh {
-		enabled true
-		server main {
-			ip 127.0.0.1;
-			port $PORT2;
-		}
-	}
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
 }
 
 bgp {
-	peer peer1 {
-		connection {
-			remote {
-				ip 127.0.0.1
-			}
-			local {
-				ip 127.0.0.1
-				accept false
-			}
-		}
-		session {
-			asn {
-				local 1
-				remote 1
-			}
-			router-id 1.2.3.4
-			family {
-				ipv4/unicast { prefix { maximum 10000; } }
-			}
-			capability {
-				graceful-restart disable
-			}
-		}
-		behavior {
-			group-updates disable
-		}
-	}
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le test peer --mode sink --port $PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=15s
+tmpfs=config-edit-ssh-session.script:terminator=EOF_SCRIPT
+send set bgp router-id 5.6.7.8
+send show | changes
+wait 1 pending change
+send who
+wait * bob@
+wait 1 pending change
+cli show bgp
+has 1.2.3.4
+lacks 5.6.7.8
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start config-edit-ssh-session.conf:timeout=90s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 config-edit-ssh-session.conf config-edit-ssh-session.script user bob:timeout=60s
 expect=exit:code=0
+expect=stderr:contains=OK: session editor script completed
+expect=file:path=config-edit-ssh-session.conf:contains=router-id 1.2.3.4
+expect=file:path=config-edit-ssh-session.conf:not-contains=5.6.7.8

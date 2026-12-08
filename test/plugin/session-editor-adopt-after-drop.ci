@@ -1,0 +1,83 @@
+# Test: an operator who reconnects after an SSH drop adopts the lost session's change and commits it
+# QUESTION: bob sets a leaf over SSH and his connection dies before he commits.
+#           He logs in again: is he offered the lost session's change, does
+#           `adopt all` make it his, and does his `commit now` then reach the
+#           running daemon, when the same commit before adopting did not?
+# WHY NOT A UNIT TEST: the offer is made by the daemon's SSH session factory
+#           when a second login of the same user opens, over the change file
+#           the killed SSH client's session left in the daemon's store. Only
+#           two logins to one daemon show that path.
+# VALIDATES: docs/guide/config-editor.md, "Editing Modes", session mode:
+#            "A session that was lost ... leaves its pending changes behind"
+# PREVENTS: adoption unreachable in the product (Editor.AdoptSession had no
+#           caller), so a reconnected operator could neither commit nor see as
+#           his own what his earlier session typed
+option=storage:value=disk
+option=timeout:value=90s
+
+tmpfs=session-editor-adopt-after-drop.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+        user bob {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+EOF_CONF
+
+# The unaddressed editor is admin's and types nothing: bob is another account,
+# so admin's session id can never be the one bob's sessions carry.
+#
+# The first hold proves the lost change never reached the daemon. It also
+# spans a second, and a session id has one-second resolution: bob's second
+# login gets an id of its own, where a login in the same second would share
+# the lost session's id and own its change without adopting anything.
+#
+# The second hold is the red half: before `adopt all`, bob's commit publishes
+# nothing of the lost session.
+tmpfs=session-editor-adopt-after-drop.script:terminator=EOF_SCRIPT
+open lost user bob
+@lost send set bgp router-id 9.9.9.9
+@lost send show | changes
+@lost wait 1 pending change
+@lost kill
+cli show bgp
+hold 2 lacks 9.9.9.9
+open back user bob
+@back wait To take over every earlier session at once, run: adopt all
+@back send commit now
+hold 2 lacks 9.9.9.9
+@back send adopt all
+@back wait Adopted 1 pending change from 1 earlier session
+@back send commit now
+has 9.9.9.9
+@back kill
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start session-editor-adopt-after-drop.conf:timeout=90s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 session-editor-adopt-after-drop.conf session-editor-adopt-after-drop.script:timeout=70s
+expect=exit:code=0
+expect=file:path=session-editor-adopt-after-drop.conf:contains=router-id 9.9.9.9

@@ -876,7 +876,7 @@ func (client p05RESTClient) request(ctx context.Context, method, path string, pa
 	if err != nil {
 		return nil, 0, "", err
 	}
-	request.Header.Set("Authorization", "Bearer secret")
+	request.Header.Set("Authorization", bearerSecret)
 	request.Header.Set("Content-Type", "application/json")
 	response, err := client.client.Do(request)
 	if err != nil {

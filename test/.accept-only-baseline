@@ -103,9 +103,6 @@ test/plugin/authz-allow.ci
 test/plugin/authz-default.ci
 test/plugin/authz-deny.ci
 test/plugin/cli-credential-resolution.ci
-test/plugin/config-edit-no-daemon.ci
-test/plugin/config-edit-ssh-session.ci
-test/plugin/config-edit-ssh.ci
 test/plugin/config-plaintext-password-at-boot.ci
 test/plugin/debug-toggle.ci
 test/plugin/firewall-irr-commit.ci

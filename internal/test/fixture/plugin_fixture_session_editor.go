@@ -11,9 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,25 +50,47 @@ const (
 	// sessionEditorInput types its text into the editor with no Enter, so a
 	// following key step (Tab) acts on a partial line.
 	sessionEditorInput
+	// sessionEditorOpen opens one more editor over SSH, as the user its text
+	// names, under the session name the step carries. The editor the driver
+	// opened from its arguments stays open beside it, so one script holds the
+	// live sessions of two users at once.
+	sessionEditorOpen
+	// sessionEditorHoldHas reads the command for the step's whole duration and
+	// fails at the first read whose output does not hold the text.
+	sessionEditorHoldHas
+	// sessionEditorHoldLacks is sessionEditorHoldHas for a text that must stay absent.
+	sessionEditorHoldLacks
 )
 
-// sessionEditorWordInput is the script word for sessionEditorInput. It is a
-// constant because the package already spells "input" for a payload field
+// The script words that are not a verb of their own. sessionEditorWordInput is
+// a constant because the package already spells "input" for a payload field
 // (fieldInput), and the two mean different things.
-const sessionEditorWordInput = "input"
+const (
+	sessionEditorWordInput = "input"
+	sessionEditorWordUser  = "user"
+	sessionEditorWordHas   = "has"
+	sessionEditorWordLacks = "lacks"
+	sessionEditorWordHold  = "hold"
+	// sessionEditorNoDaemon is the trailing driver argument that makes
+	// `ze config edit` start its own daemon.
+	sessionEditorNoDaemon = "no-daemon"
+)
 
 // sessionEditorVerbs maps a script word to its verb. It is the grammar, so the
-// parser refuses any word missing here.
+// parser refuses any word missing here. `hold` maps to its has form, and the
+// parser turns it into the lacks form when the line says lacks.
 var sessionEditorVerbs = map[string]sessionEditorVerb{
 	"send":                 sessionEditorSend,
 	"wait":                 sessionEditorWait,
 	"cli":                  sessionEditorCLI,
-	"has":                  sessionEditorHas,
-	"lacks":                sessionEditorLacks,
+	sessionEditorWordHas:   sessionEditorHas,
+	sessionEditorWordLacks: sessionEditorLacks,
 	"key":                  sessionEditorKey,
 	"kill":                 sessionEditorKill,
 	ownedRunnerStop:        sessionEditorStop,
 	sessionEditorWordInput: sessionEditorInput,
+	"open":                 sessionEditorOpen,
+	sessionEditorWordHold:  sessionEditorHoldHas,
 }
 
 // sessionEditorKeys maps a key name a key step accepts to the bytes the
@@ -80,20 +105,44 @@ var sessionEditorKeys = map[string]string{
 type sessionEditorStep struct {
 	verb sessionEditorVerb
 	text string
+	// session names the editor an `@<name>` line or an `open` line addresses.
+	// Empty is the editor the driver opened from its arguments.
+	session string
+	// hold is how long a hold step keeps reading the daemon.
+	hold time.Duration
 }
 
-// sessionEditorStepsMax bounds a script, so a runaway file cannot hold the
-// driver past its .ci timeout one step at a time.
-const sessionEditorStepsMax = 200
+// The bounds of a script. sessionEditorStepsMax keeps a runaway file from
+// holding the driver past its .ci timeout one step at a time,
+// sessionEditorSessionsMax bounds the SSH clients one script keeps open, and
+// sessionEditorHoldSecondsMax bounds one hold.
+const (
+	sessionEditorStepsMax       = 200
+	sessionEditorSessionsMax    = 8
+	sessionEditorHoldSecondsMax = 120
+)
+
+// sessionEditorHoldInterval is the pause between two reads of a hold.
+const sessionEditorHoldInterval = 250 * time.Millisecond
+
+// sessionEditorScriptProgress is what the parser knows after the lines read so
+// far: which editors are open, and whether a cli line or a stop was seen.
+type sessionEditorScriptProgress struct {
+	haveCLI bool
+	killed  bool
+	stopped bool
+	// open holds the named sessions an `open` started and no kill ended.
+	open map[string]bool
+}
 
 // parseSessionEditorScript reads one step per line: a verb, a space, and its
-// text. Blank lines and lines starting with # are skipped. A has or lacks
-// before any cli line is refused, because it would poll no command.
+// text. Blank lines and lines starting with # are skipped. A has, lacks or
+// hold before any cli line is refused, because it would read no command. A
+// line starting `@<name>` addresses the editor an `open <name> user <user>`
+// line started, and a script that leaves such an editor open is refused.
 func parseSessionEditorScript(r io.Reader) ([]sessionEditorStep, error) {
 	var steps []sessionEditorStep
-	haveCLI := false
-	killed := false
-	stopped := false
+	state := sessionEditorScriptProgress{open: map[string]bool{}}
 	scanner := bufio.NewScanner(r)
 	line := 0
 	for scanner.Scan() {
@@ -105,39 +154,17 @@ func parseSessionEditorScript(r io.Reader) ([]sessionEditorStep, error) {
 		if strings.HasPrefix(raw, "#") {
 			continue
 		}
-		word, text, _ := strings.Cut(raw, " ")
-		verb, known := sessionEditorVerbs[word]
-		if !known {
-			return nil, fmt.Errorf("script line %d: unknown verb %q", line, word)
+		step, word, err := sessionEditorParseLine(raw)
+		if err != nil {
+			return nil, fmt.Errorf("script line %d: %w", line, err)
 		}
-		text = strings.TrimSpace(text)
-		if stopped {
-			return nil, fmt.Errorf("script line %d: %s after the daemon was stopped", line, word)
-		}
-		if err := sessionEditorCheckStep(verb, text, killed); err != nil {
+		if err := state.admit(step); err != nil {
 			return nil, fmt.Errorf("script line %d: %s %w", line, word, err)
-		}
-		if verb == sessionEditorKill {
-			killed = true
-		}
-		if verb == sessionEditorStop {
-			stopped = true
-		}
-		if verb == sessionEditorCLI {
-			haveCLI = true
-		}
-		if !haveCLI {
-			if verb == sessionEditorHas {
-				return nil, fmt.Errorf("script line %d: has before any cli line", line)
-			}
-			if verb == sessionEditorLacks {
-				return nil, fmt.Errorf("script line %d: lacks before any cli line", line)
-			}
 		}
 		if len(steps) == sessionEditorStepsMax {
 			return nil, fmt.Errorf("script line %d: more than %d steps", line, sessionEditorStepsMax)
 		}
-		steps = append(steps, sessionEditorStep{verb: verb, text: text})
+		steps = append(steps, step)
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
@@ -145,7 +172,176 @@ func parseSessionEditorScript(r io.Reader) ([]sessionEditorStep, error) {
 	if len(steps) == 0 {
 		return nil, errors.New("script has no steps")
 	}
+	if name, left := state.firstOpen(); left {
+		return nil, fmt.Errorf("script ends with session %q open: end it with `@%s kill`", name, name)
+	}
 	return steps, nil
+}
+
+// sessionEditorParseLine reads one non-blank script line into its step and
+// answers the verb word the line used, which the caller's refusal names.
+func sessionEditorParseLine(raw string) (sessionEditorStep, string, error) {
+	word, text, _ := strings.Cut(raw, " ")
+	session := ""
+	if named, isSession := strings.CutPrefix(word, "@"); isSession {
+		session = named
+		if !sessionEditorPlainName(session) {
+			return sessionEditorStep{}, word, fmt.Errorf("%q does not name a session", word)
+		}
+		word, text, _ = strings.Cut(strings.TrimSpace(text), " ")
+	}
+	verb, known := sessionEditorVerbs[word]
+	if !known {
+		return sessionEditorStep{}, word, fmt.Errorf("unknown verb %q", word)
+	}
+	step := sessionEditorStep{verb: verb, text: strings.TrimSpace(text), session: session}
+	if verb == sessionEditorOpen {
+		opened, err := sessionEditorParseOpen(step)
+		return opened, word, err
+	}
+	if verb == sessionEditorHoldHas {
+		held, err := sessionEditorParseHold(step)
+		return held, word, err
+	}
+	return step, word, nil
+}
+
+// sessionEditorParseOpen reads `open <name> user <user>`: the step's session
+// is the name and its text the user.
+func sessionEditorParseOpen(step sessionEditorStep) (sessionEditorStep, error) {
+	const usage = "open needs `<name> user <user>`"
+	if step.session != "" {
+		return sessionEditorStep{}, errors.New("open takes no @session: " + usage)
+	}
+	fields := strings.Fields(step.text)
+	if len(fields) != 3 {
+		return sessionEditorStep{}, errors.New(usage)
+	}
+	if fields[1] != sessionEditorWordUser {
+		return sessionEditorStep{}, errors.New(usage)
+	}
+	if !sessionEditorPlainName(fields[0]) {
+		return sessionEditorStep{}, fmt.Errorf("open: session name %q is not lower-case letters, digits and hyphens", fields[0])
+	}
+	if filepath.Base(fields[2]) != fields[2] {
+		return sessionEditorStep{}, fmt.Errorf("open: user %q is not a plain name", fields[2])
+	}
+	step.session = fields[0]
+	step.text = fields[2]
+	return step, nil
+}
+
+// sessionEditorParseHold reads `hold <seconds> has <text>` or `hold <seconds>
+// lacks <text>`: the step's text is the needle and its hold the duration.
+func sessionEditorParseHold(step sessionEditorStep) (sessionEditorStep, error) {
+	const usage = "hold needs `<seconds> has <text>` or `<seconds> lacks <text>`"
+	count, rest, _ := strings.Cut(step.text, " ")
+	seconds, err := strconv.Atoi(count)
+	if err != nil {
+		return sessionEditorStep{}, errors.New(usage)
+	}
+	if seconds < 1 {
+		return sessionEditorStep{}, fmt.Errorf("hold lasts %d seconds, and the least is 1", seconds)
+	}
+	if seconds > sessionEditorHoldSecondsMax {
+		return sessionEditorStep{}, fmt.Errorf("hold lasts %d seconds, and the most is %d", seconds, sessionEditorHoldSecondsMax)
+	}
+	kind, needle, _ := strings.Cut(strings.TrimSpace(rest), " ")
+	if kind == sessionEditorWordLacks {
+		step.verb = sessionEditorHoldLacks
+	} else if kind != sessionEditorWordHas {
+		return sessionEditorStep{}, errors.New(usage)
+	}
+	step.text = strings.TrimSpace(needle)
+	step.hold = time.Duration(seconds) * time.Second
+	return step, nil
+}
+
+// sessionEditorPlainName answers whether name can name a session: lower-case
+// letters, digits and hyphens, and at least one of them.
+func sessionEditorPlainName(name string) bool {
+	if name == "" {
+		return false
+	}
+	return strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789-") == ""
+}
+
+// sessionEditorTypes answers whether verb acts on one editor's terminal, the
+// steps an `@<name>` may address. Every other verb acts on the daemon.
+func sessionEditorTypes(verb sessionEditorVerb) bool {
+	// The five verbs that type into or read one editor; the rest read or stop the daemon.
+	//exhaustive:ignore
+	switch verb {
+	case sessionEditorSend, sessionEditorWait, sessionEditorKey, sessionEditorInput, sessionEditorKill:
+		return true
+	}
+	return false
+}
+
+// firstOpen answers the first named session still open, in name order, and
+// whether there is one.
+func (s *sessionEditorScriptProgress) firstOpen() (string, bool) {
+	names := slices.Sorted(maps.Keys(s.open))
+	if len(names) == 0 {
+		return "", false
+	}
+	return names[0], true
+}
+
+// admit answers why step cannot follow the lines read so far, or records it.
+func (s *sessionEditorScriptProgress) admit(step sessionEditorStep) error {
+	if s.stopped {
+		return errors.New("after the daemon was stopped")
+	}
+	if step.verb == sessionEditorOpen {
+		if s.open[step.session] {
+			return fmt.Errorf("names session %q, which is already open", step.session)
+		}
+		if len(s.open) == sessionEditorSessionsMax {
+			return fmt.Errorf("would hold more than %d sessions open", sessionEditorSessionsMax)
+		}
+		s.open[step.session] = true
+		return nil
+	}
+	killed := s.killed
+	if step.session != "" {
+		if !sessionEditorTypes(step.verb) {
+			return errors.New("reads or stops the daemon, so it takes no @session")
+		}
+		if !s.open[step.session] {
+			return fmt.Errorf("addresses session %q, which is not open", step.session)
+		}
+		killed = false
+	}
+	if err := sessionEditorCheckStep(step.verb, step.text, killed); err != nil {
+		return err
+	}
+	if step.verb == sessionEditorKill {
+		if step.session == "" {
+			s.killed = true
+			return nil
+		}
+		delete(s.open, step.session)
+		return nil
+	}
+	if step.verb == sessionEditorStop {
+		if name, left := s.firstOpen(); left {
+			return fmt.Errorf("while session %q is open", name)
+		}
+		s.stopped = true
+		return nil
+	}
+	if step.verb == sessionEditorCLI {
+		s.haveCLI = true
+		return nil
+	}
+	if sessionEditorTypes(step.verb) {
+		return nil
+	}
+	if !s.haveCLI {
+		return errors.New("before any cli line")
+	}
+	return nil
 }
 
 // sessionEditorCheckStep answers why one step cannot run, or nil. kill and
@@ -209,9 +405,15 @@ func sessionEditorPendingAfter(buf []byte, needle string) ([]byte, bool) {
 // sessionEditorDriver drives `ze config edit <config>` over SSH against the
 // running daemon through the steps of a script file, so each .ci of the session
 // editor spec states its typing and its assertions on the running daemon in the
-// .ci itself. Arguments: <ssh-port> <config> <script> [user <name>].
+// .ci itself. Arguments: <ssh-port> <config> <script> [user <name>] [no-daemon].
+//
+// With no-daemon nothing may answer on the port before the editor opens: the
+// editor starts its own daemon, the script runs against it, and the driver
+// fails unless that daemon is gone once the editor has quit. The driver runs
+// `ze init` in the config's folder first, as an operator does: `ze config
+// edit` refuses a folder with no store before it starts any daemon.
 func sessionEditorDriver(ctx context.Context, args []string) error {
-	user, err := sessionEditorUser(args)
+	user, daemon, err := sessionEditorArgs(args)
 	if err != nil {
 		return err
 	}
@@ -223,15 +425,64 @@ func sessionEditorDriver(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", args[2], err)
 	}
-	env, err := sessionEditorClientEnv(ctx, args[0], user)
+	script := sessionEditorScript{port: args[0], config: args[1]}
+	if daemon {
+		script.env, err = sessionEditorClientEnv(ctx, args[0], user)
+		if err != nil {
+			return err
+		}
+		if err := script.run(ctx, steps); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "OK: session editor script completed") //nolint:errcheck // fixture progress line
+		return nil
+	}
+	script.env, err = sessionEditorClientInit(ctx, args[0], user)
 	if err != nil {
 		return err
 	}
-	if err := sessionEditorRun(ctx, env, args[1], steps); err != nil {
+	if output, err := runCommandProcess04(ctx, script.env, nil, "cli", "-c", sessionEditorProbe); err == nil {
+		return fmt.Errorf("no-daemon: a daemon already answers on port %s, so the editor would start none:\n%s", args[0], output)
+	}
+	// With a daemon running, the daemon created this store when it started.
+	storeDir, err := filepath.Abs(filepath.Dir(args[1]))
+	if err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "OK: session editor script completed") //nolint:errcheck // fixture progress line
+	if err := sessionEditorStoreInit(ctx, script.env, storeDir, user, args[0]); err != nil {
+		return fmt.Errorf("no-daemon: ze init in the config's folder %s: %w", storeDir, err)
+	}
+	if err := script.run(ctx, steps); err != nil {
+		return err
+	}
+	// The probe failing is the state waited for: no daemon is left to answer.
+	var answer string
+	var unanswered error
+	if !Poll(ctx, 50, 200*time.Millisecond, func() bool {
+		answer, unanswered = runCommandProcess04(ctx, script.env, nil, "cli", "-c", sessionEditorProbe)
+		return unanswered != nil
+	}) {
+		return fmt.Errorf("no-daemon: the daemon the editor started still answers on port %s after the editor quit:\n%s", args[0], answer)
+	}
+	fmt.Fprintln(os.Stderr, "OK: session editor script completed on the editor's own daemon, which stopped with it") //nolint:errcheck // fixture progress line
 	return nil
+}
+
+// sessionEditorProbe is the command that answers once a daemon serves SSH.
+const sessionEditorProbe = "show version"
+
+// sessionEditorArgs reads the driver's arguments: the user (sessionEditorUser)
+// and whether a daemon is already running, which a trailing no-daemon denies.
+func sessionEditorArgs(args []string) (string, bool, error) {
+	daemon := true
+	if len(args) > 3 {
+		if args[len(args)-1] == sessionEditorNoDaemon {
+			daemon = false
+			args = args[:len(args)-1]
+		}
+	}
+	user, err := sessionEditorUser(args)
+	return user, daemon, err
 }
 
 // sessionEditorUser answers the SSH user the driver logs in as: admin for the
@@ -239,14 +490,14 @@ func sessionEditorDriver(ctx context.Context, args []string) error {
 // .ci can drive a second user (a LIVE conflict needs two). Any other shape is
 // refused with the usage line.
 func sessionEditorUser(args []string) (string, error) {
-	const usage = "usage: session-editor <ssh-port> <config> <script> [user <name>]"
+	const usage = "usage: session-editor <ssh-port> <config> <script> [user <name>] [no-daemon]"
 	if len(args) == 3 {
 		return valueTestUser, nil
 	}
 	if len(args) != 5 {
 		return "", errors.New(usage)
 	}
-	if args[3] != "user" {
+	if args[3] != sessionEditorWordUser {
 		return "", errors.New(usage)
 	}
 	if args[4] == "" {
@@ -258,10 +509,29 @@ func sessionEditorUser(args []string) (string, error) {
 	return args[4], nil
 }
 
-// sessionEditorClientEnv writes user's SSH credentials with `ze init` into a
-// client directory of its own, so two users in one .ci stay apart, reuses
-// them when the same user reconnects, and waits until the daemon answers.
+// sessionEditorClientEnv is sessionEditorClientInit, then a wait until the
+// daemon answers.
 func sessionEditorClientEnv(ctx context.Context, port, user string) ([]string, error) {
+	env, err := sessionEditorClientInit(ctx, port, user)
+	if err != nil {
+		return nil, err
+	}
+	var last string
+	var lastErr error
+	if !Poll(ctx, 50, 200*time.Millisecond, func() bool {
+		last, lastErr = runCommandProcess04(ctx, env, nil, "cli", "-c", sessionEditorProbe)
+		// refuse-by-default: guards Poll -- false asks Poll to try again; the error itself is kept in lastErr and reported below
+		return lastErr == nil
+	}) {
+		return nil, fmt.Errorf("daemon did not become reachable: %w: %s", lastErr, last)
+	}
+	return env, nil
+}
+
+// sessionEditorClientInit writes user's SSH credentials with `ze init` into a
+// client directory of its own, so two users in one .ci stay apart, and reuses
+// them when the same user reconnects. It answers the client's environment.
+func sessionEditorClientInit(ctx context.Context, port, user string) ([]string, error) {
 	clientDir, err := filepath.Abs("client-db-" + user)
 	if err != nil {
 		return nil, err
@@ -278,27 +548,50 @@ func sessionEditorClientEnv(ctx context.Context, port, user string) ([]string, e
 		"NO_COLOR=1",
 		"TERM=xterm",
 	)
-	// A later script for the same user in one .ci reconnects over the
-	// credentials the first one wrote, and `ze init` refuses a database that
-	// already exists.
-	_, statErr := os.Stat(filepath.Join(clientDir, "database"))
-	if errors.Is(statErr, os.ErrNotExist) {
-		initInput := user + "\ntestpass\n127.0.0.1\n" + port + "\n\n"
-		if _, err := runCommandProcess04(ctx, env, strings.NewReader(initInput), "init"); err != nil {
-			return nil, err
-		}
-	} else if statErr != nil {
-		return nil, fmt.Errorf("client database for %s: %w", user, statErr)
-	}
-	var last string
-	if !Poll(ctx, 50, 200*time.Millisecond, func() bool {
-		output, err := runCommandProcess04(ctx, env, nil, "cli", "-c", "show version")
-		last = output
-		return err == nil
-	}) {
-		return nil, fmt.Errorf("daemon did not become reachable: %s", last)
+	if err := sessionEditorStoreInit(ctx, env, clientDir, user, port); err != nil {
+		return nil, err
 	}
 	return env, nil
+}
+
+// sessionEditorStoreInit runs `ze init` for user in dir, with env's other
+// settings, unless dir already holds a store: a later script for the same user
+// in one .ci reconnects over the credentials the first one wrote, and `ze
+// init` refuses a database that already exists.
+func sessionEditorStoreInit(ctx context.Context, env []string, dir, user, port string) error {
+	_, statErr := os.Stat(filepath.Join(dir, "database"))
+	if statErr == nil {
+		return nil
+	}
+	if !errors.Is(statErr, os.ErrNotExist) {
+		return fmt.Errorf("store of %s in %s: %w", user, dir, statErr)
+	}
+	initInput := user + "\ntestpass\n127.0.0.1\n" + port + "\n\n"
+	_, err := runCommandProcess04(ctx, overrideEnv04(env, "ZE_CONFIG_DIR="+dir), strings.NewReader(initInput), "init")
+	return err
+}
+
+// sessionEditorSession is one editor the script holds open over a PTY.
+type sessionEditorSession struct {
+	name       string
+	cmd        *exec.Cmd
+	terminal   *os.File
+	pending    []byte
+	transcript bytes.Buffer
+	// ended is set once a kill step reaped the client.
+	ended bool
+}
+
+// sessionEditorScript is what one run of a script works on: where the daemon
+// listens, the config the editors open, and the first editor's environment,
+// which the daemon steps (cli, has, lacks, hold, stop) read the daemon with.
+type sessionEditorScript struct {
+	// port is the daemon's SSH port, which an open step logs another user in
+	// on. Empty for a caller that built its own environment: open is refused.
+	port   string
+	dir    string
+	config string
+	env    []string
 }
 
 // sessionEditorRun opens the editor over a PTY, runs the steps, and quits.
@@ -313,73 +606,153 @@ func sessionEditorRun(ctx context.Context, env []string, config string, steps []
 // path it is given (resolve.StoreDir), so a bare stored name reaches the store
 // of the directory it is typed in.
 func sessionEditorRunIn(ctx context.Context, env []string, dir, config string, steps []sessionEditorStep) error {
-	cmd := exec.CommandContext(ctx, "ze", "config", "edit", config) //nolint:gosec // the fixture chooses the program and its arguments
+	return sessionEditorScript{dir: dir, config: config, env: env}.run(ctx, steps)
+}
+
+// start opens one editor as env's user and waits for its first frame.
+func (script sessionEditorScript) start(ctx context.Context, name string, env []string) (*sessionEditorSession, error) {
+	cmd := exec.CommandContext(ctx, "ze", "config", "edit", script.config) //nolint:gosec // the fixture chooses the program and its arguments
 	cmd.Env = env
-	cmd.Dir = dir
+	cmd.Dir = script.dir
 	terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 30, Cols: 160})
 	if err != nil {
-		return err
+		return nil, err
 	}
-
-	defer terminal.Close() //nolint:errcheck // fixture teardown
-	defer func() {
-		if cmd.ProcessState == nil {
-			_, _ = killSessionEditor(cmd, terminal) //nolint:errcheck // fixture teardown after a failed step
-		}
-	}()
-
-	var transcript bytes.Buffer
-	pending, err := sessionEditorWaitFor(ctx, terminal, nil, &transcript, "\x1b[?1049h")
+	session := &sessionEditorSession{name: name, cmd: cmd, terminal: terminal}
+	session.pending, err = sessionEditorWaitFor(ctx, terminal, nil, &session.transcript, "\x1b[?1049h")
 	if err != nil {
-		return fmt.Errorf("config editor did not draw its first frame: %w\n%s", err, transcript.String())
+		return session, fmt.Errorf("config editor did not draw its first frame: %w", err)
 	}
+	return session, nil
+}
+
+// sessionEditorTeardown kills and reaps every client a failed step left
+// running, and closes every terminal.
+func sessionEditorTeardown(sessions []*sessionEditorSession) {
+	for _, session := range sessions {
+		if session.cmd.ProcessState == nil {
+			_, _ = killSessionEditor(session.cmd, session.terminal) //nolint:errcheck // fixture teardown after a failed step
+		}
+		_ = session.terminal.Close() //nolint:errcheck // fixture teardown
+	}
+}
+
+// sessionEditorTranscripts answers what every editor of the script showed: the
+// one transcript alone for a script with one editor, and each under its
+// session's name for a script that opened more.
+func sessionEditorTranscripts(sessions []*sessionEditorSession) string {
+	if len(sessions) == 1 {
+		return sessions[0].transcript.String()
+	}
+	var all strings.Builder
+	for _, session := range sessions {
+		name := session.name
+		if name == "" {
+			name = "(the driver's own)"
+		}
+		all.WriteString("--- session ")
+		all.WriteString(name)
+		all.WriteString(" ---\n")
+		all.WriteString(session.transcript.String())
+		all.WriteString("\n")
+	}
+	return all.String()
+}
+
+// run opens the first editor, runs the steps, and quits that editor unless a
+// kill ended it. An editor an open step started is ended by its own kill.
+func (script sessionEditorScript) run(ctx context.Context, steps []sessionEditorStep) error {
+	var sessions []*sessionEditorSession
+	defer func() { sessionEditorTeardown(sessions) }()
+
+	first, err := script.start(ctx, "", script.env)
+	if first != nil {
+		sessions = append(sessions, first)
+	}
+	if err != nil {
+		return fmt.Errorf("%w\n%s", err, sessionEditorTranscripts(sessions))
+	}
+	named := map[string]*sessionEditorSession{"": first}
 	command := ""
-	killed := false
 	for i, step := range steps {
+		if step.verb == sessionEditorOpen {
+			opened, err := script.open(ctx, step)
+			if opened != nil {
+				sessions = append(sessions, opened)
+				named[step.session] = opened
+			}
+			if err != nil {
+				return fmt.Errorf("step %d (open %s): %w\n%s", i+1, step.session, err, sessionEditorTranscripts(sessions))
+			}
+			continue
+		}
+		session := named[step.session]
+		if session == nil {
+			return fmt.Errorf("step %d (%q): no session %q is open", i+1, step.text, step.session)
+		}
 		switch step.verb {
 		case sessionEditorSend:
-			_, err = terminal.WriteString(step.text + "\r")
+			_, err = session.terminal.WriteString(step.text + "\r")
 		case sessionEditorWait:
-			pending, err = sessionEditorWaitFor(ctx, terminal, pending, &transcript, step.text)
+			session.pending, err = sessionEditorWaitFor(ctx, session.terminal, session.pending, &session.transcript, step.text)
 		case sessionEditorCLI:
 			command = step.text
 		case sessionEditorHas:
-			err = sessionEditorPoll(ctx, env, command, step.text, true)
+			err = sessionEditorPoll(ctx, script.env, command, step.text, true)
 		case sessionEditorLacks:
-			err = sessionEditorPoll(ctx, env, command, step.text, false)
+			err = sessionEditorPoll(ctx, script.env, command, step.text, false)
+		case sessionEditorHoldHas:
+			err = sessionEditorHold(ctx, script.env, command, step.text, true, step.hold)
+		case sessionEditorHoldLacks:
+			err = sessionEditorHold(ctx, script.env, command, step.text, false, step.hold)
 		case sessionEditorKey:
-			_, err = terminal.WriteString(sessionEditorKeys[step.text])
+			_, err = session.terminal.WriteString(sessionEditorKeys[step.text])
 		case sessionEditorInput:
-			_, err = terminal.WriteString(step.text)
+			_, err = session.terminal.WriteString(step.text)
 		case sessionEditorKill:
 			var tail string
-			tail, err = killSessionEditor(cmd, terminal)
-			transcript.WriteString(tail)
-			killed = true
+			tail, err = killSessionEditor(session.cmd, session.terminal)
+			session.transcript.WriteString(tail)
+			session.ended = true
 		case sessionEditorStop:
-			_, err = runCommandProcess04(ctx, env, nil, "signal", ownedRunnerStop)
+			_, err = runCommandProcess04(ctx, script.env, nil, "signal", ownedRunnerStop)
+		case sessionEditorOpen:
+			panic("BUG: the open step was handled before the switch")
 		case sessionEditorUnspecified:
 			panic("BUG: parseSessionEditorScript produced an unspecified step")
 		}
 		if err != nil {
-			return fmt.Errorf("step %d (%q): %w\n%s", i+1, step.text, err, transcript.String())
+			return fmt.Errorf("step %d (%q): %w\n%s", i+1, step.text, err, sessionEditorTranscripts(sessions))
 		}
 	}
-	if killed {
+	if first.ended {
 		return nil
 	}
-	if _, err := terminal.WriteString("quit\r"); err != nil {
-		return fmt.Errorf("quit: %w\n%s", err, transcript.String())
+	if _, err := first.terminal.WriteString("quit\r"); err != nil {
+		return fmt.Errorf("quit: %w\n%s", err, sessionEditorTranscripts(sessions))
 	}
-	tail, err := readPTYUntil04(terminal, nil, true)
-	transcript.WriteString(tail)
+	tail, err := readPTYUntil04(first.terminal, nil, true)
+	first.transcript.WriteString(tail)
 	if err != nil {
-		return fmt.Errorf("config editor did not exit after quit: %w\n%s", err, transcript.String())
+		return fmt.Errorf("config editor did not exit after quit: %w\n%s", err, sessionEditorTranscripts(sessions))
 	}
-	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("config editor exited: %w\n%s", err, transcript.String())
+	if err := first.cmd.Wait(); err != nil {
+		return fmt.Errorf("config editor exited: %w\n%s", err, sessionEditorTranscripts(sessions))
 	}
 	return nil
+}
+
+// open starts the editor of an open step: it logs the step's user in on the
+// driver's port and opens the same config beside the editors already open.
+func (script sessionEditorScript) open(ctx context.Context, step sessionEditorStep) (*sessionEditorSession, error) {
+	if script.port == "" {
+		return nil, errors.New("this caller gave the script no SSH port to log another user in on")
+	}
+	env, err := sessionEditorClientEnv(ctx, script.port, step.text)
+	if err != nil {
+		return nil, err
+	}
+	return script.start(ctx, step.session, env)
 }
 
 // sessionEditorWaitFor reads the PTY from pending until needle appears, records
@@ -416,6 +789,49 @@ func sessionEditorPoll(ctx context.Context, env []string, command, needle string
 		return fmt.Errorf("%q never held %q; last output:\n%s", command, needle, last)
 	}
 	return fmt.Errorf("%q still held %q; last output:\n%s", command, needle, last)
+}
+
+// sessionEditorHold reads `ze cli -c command` for the whole of duration and
+// fails at the first read that disagrees with want (sessionEditorHoldRead).
+func sessionEditorHold(ctx context.Context, env []string, command, needle string, want bool, duration time.Duration) error {
+	return sessionEditorHoldRead(ctx, command, needle, want, duration, sessionEditorHoldInterval, func() (string, error) {
+		return runCommandProcess04(ctx, env, nil, "cli", "-c", command)
+	})
+}
+
+// sessionEditorHoldRead calls read every interval for the whole of duration.
+// Every answer must hold needle (want true) or lack it (want false), and a
+// read that fails is a failure of the hold: an answer that could not be read
+// says nothing about the value. The last read starts after duration has
+// passed, so a value that a deadline inside the hold would change is read on
+// the far side of that deadline. A poll (has, lacks) waits for a state to
+// arrive; a hold proves a state did not leave.
+func sessionEditorHoldRead(ctx context.Context, command, needle string, want bool, duration, interval time.Duration, read func() (string, error)) error {
+	start := time.Now()
+	for {
+		elapsed := time.Since(start)
+		output, err := read()
+		if err != nil {
+			return fmt.Errorf("hold: %q could not be read %s into a hold of %s: %w", command, elapsed.Round(time.Millisecond), duration, err)
+		}
+		held := strings.Contains(output, needle)
+		if held != want {
+			if want {
+				return fmt.Errorf("hold: %q lost %q %s into a hold of %s; output:\n%s", command, needle, elapsed.Round(time.Millisecond), duration, output)
+			}
+			return fmt.Errorf("hold: %q gained %q %s into a hold of %s; output:\n%s", command, needle, elapsed.Round(time.Millisecond), duration, output)
+		}
+		if elapsed >= duration {
+			return nil
+		}
+		timer := time.NewTimer(min(interval, duration-elapsed))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("hold: %q was cut short %s into a hold of %s: %w", command, elapsed.Round(time.Millisecond), duration, ctx.Err())
+		case <-timer.C:
+		}
+	}
 }
 
 // killSessionEditor kills the client, reads its terminal to the end, and reaps

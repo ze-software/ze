@@ -61,7 +61,7 @@ func peerCreateDeleteRIB13(ctx context.Context, args []string) error {
 	}
 	driver := restLifecycle13{
 		base:    "http://127.0.0.1:" + args[0] + "/api/v1",
-		headers: map[string]string{"Authorization": "Bearer secret", headerContentType: mediaTypeJSON},
+		headers: map[string]string{"Authorization": bearerSecret, headerContentType: mediaTypeJSON},
 	}
 	return Observe(ctx, "lifecycle-driver", &sdk.Registration{
 		Receives: bgpReceiveDecls([]string{eventUpdate}, nil),

@@ -91,7 +91,7 @@ func pppoeBackendCommit(ctx context.Context, address, certificate string) error 
 		return err
 	}
 	defer conn.Close() //nolint:errcheck // Closing a read/test client changes no assertion.
-	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer secret")
+	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", bearerSecret)
 	client := zepb.NewZeConfigServiceClient(conn)
 	if !Poll(ctx, WaitAttempts(40, plugin01PollDelay, 40), plugin01PollDelay, func() bool {
 		_, err = client.GetRunningConfig(ctx, &zepb.Empty{})

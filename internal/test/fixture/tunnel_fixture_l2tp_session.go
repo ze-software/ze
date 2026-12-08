@@ -278,7 +278,7 @@ func tunnelL2TPCallREST(ctx context.Context, port int) (map[string]any, error) {
 	base := fmt.Sprintf("http://127.0.0.1:%d/api/v1", port)
 	ready := Poll(ctx, 40, 300*time.Millisecond, func() bool {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/commands", http.NoBody)
-		req.Header.Set("Authorization", "Bearer secret")
+		req.Header.Set("Authorization", bearerSecret)
 		response, err := client.Do(req)
 		if err != nil {
 			return false
@@ -291,7 +291,7 @@ func tunnelL2TPCallREST(ctx context.Context, port int) (map[string]any, error) {
 	}
 	payload := strings.NewReader(`{"command":"request l2tp outgoing-call remote lns1 called 5551234"}`)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/execute", payload)
-	req.Header.Set("Authorization", "Bearer secret")
+	req.Header.Set("Authorization", bearerSecret)
 	req.Header.Set("Content-Type", "application/json")
 	client.Timeout = 25 * time.Second
 	response, err := client.Do(req)

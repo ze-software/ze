@@ -1,11 +1,65 @@
-# Test: ze config edit without daemon starts ephemeral daemon
+# Test: ze config edit without a daemon starts an ephemeral daemon
+# QUESTION: with no daemon running, does `ze config edit <config>` start one
+#           for that config, open the editor on it, and stop it when the
+#           editor quits?
+# WHY NOT A UNIT TEST: the daemon is a second process `ze config edit` forks,
+#           and the proof is that it answers over SSH while the editor is open
+#           and no longer answers once the editor has quit.
+# VALIDATES: AC-5 -- config edit with no daemon starts an ephemeral daemon and
+#            edits through it (startEphemeralDaemon, stopEphemeralDaemon in
+#            internal/component/config/cli/cmd_edit.go).
+# PREVENTS: Editor failing silently when daemon not available, and an
+#           ephemeral daemon left running after the editor exits.
 #
-# This test validates the ephemeral daemon concept by verifying
-# ze init works as a bootstrap step for the config editor.
-# Full interactive TUI testing is not possible in .ci format.
+# Until 2026-12-08 this file ran `ze init` alone and started no editor. No
+# cmd= line here starts a daemon. The driver's `no-daemon` argument fails when
+# anything answers on the port before the editor opens, so the daemon that
+# answers `show bgp` with this config's router-id is the one the editor
+# started, and it fails again when that daemon still answers after `quit`.
 #
-# VALIDATES: AC-5 -- ze init bootstraps credentials for editor.
-# PREVENTS: Editor failing silently when daemon not available.
+# `ze config edit` refuses a folder with no store ("no configuration store:
+# database; run ze init") before it starts any daemon, so the driver runs
+# `ze init` in the config's folder first, as the operator does. With a daemon
+# already running that store exists: the daemon created it at start.
+option=storage:value=disk
+option=timeout:value=90s
 
-cmd=foreground:seq=1:exec=le test fixture plugin/config-edit-no-daemon:timeout=10s
+tmpfs=config-edit-no-daemon.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+EOF_CONF
+
+tmpfs=config-edit-no-daemon.script:terminator=EOF_SCRIPT
+cli show bgp
+has 1.2.3.4
+send show | changes
+wait No pending changes
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=le test fixture plugin/session-editor $PORT2 config-edit-no-daemon.conf config-edit-no-daemon.script no-daemon:timeout=80s
 expect=exit:code=0
+expect=stderr:contains=OK: session editor script completed on the editor's own daemon, which stopped with it

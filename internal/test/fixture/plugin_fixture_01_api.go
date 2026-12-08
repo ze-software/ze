@@ -127,7 +127,7 @@ func plugin01RESTAt(ctx context.Context, endpoint, method, path string, payload 
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer secret")
+	req.Header.Set("Authorization", bearerSecret)
 	req.Header.Set("Content-Type", "application/json")
 	client := http.Client{Timeout: 5 * time.Second}
 	response, err := client.Do(req)
@@ -160,7 +160,7 @@ func plugin01RESTReadyAt(ctx context.Context, endpoint string) bool {
 	if err != nil {
 		return false
 	}
-	req.Header.Set("Authorization", "Bearer secret")
+	req.Header.Set("Authorization", bearerSecret)
 	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
 		return false

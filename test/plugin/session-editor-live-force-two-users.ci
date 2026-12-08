@@ -1,0 +1,80 @@
+# Test: a forced commit reaches the other user's editor while it is still connected
+# QUESTION: with bob's SSH editor open and holding a pending change, does
+#           admin's `commit now force` apply over it, and does bob's open
+#           editor say so and drop the change, without bob reconnecting?
+# WHY NOT A UNIT TEST: the notice crosses two live SSH sessions of one daemon,
+#           through the change files in its store and each editor's poll for
+#           other sessions' changes. Only two connected clients show it.
+# VALIDATES: docs/guide/config-editor.md, "commit now force": the LIVE refusal
+#            names bob and applies nothing; force applies admin's value; every
+#            editor session of bob's reports "Your change at <path> was
+#            discarded by admin's forced commit" at its next check, and
+#            `show | changes` there no longer lists it
+# PREVENTS: a discard notice that only a reconnect delivers (the sibling
+#           session-editor-commit-force-conflict.ci kills bob first, so it
+#           cannot tell), and a refused commit that still reached the daemon
+option=storage:value=disk
+option=timeout:value=90s
+
+tmpfs=session-editor-live-force-two-users.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+        user bob {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+EOF_CONF
+
+# The unaddressed lines are admin's editor; `@bob` is bob's, open throughout.
+tmpfs=session-editor-live-force-two-users.script:terminator=EOF_SCRIPT
+open bob user bob
+@bob send set bgp router-id 9.9.9.9
+@bob send show | changes
+@bob wait 1 pending change
+send set bgp router-id 5.6.7.8
+send commit now
+wait LIVE
+wait bob
+cli show bgp
+has 1.2.3.4
+lacks 5.6.7.8
+send commit now force
+wait Session committed: 1 change(s) applied
+has 5.6.7.8
+lacks 9.9.9.9
+@bob wait discarded by admin's forced commit
+@bob send show | changes
+@bob wait No pending changes
+hold 3 has 5.6.7.8
+@bob kill
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start session-editor-live-force-two-users.conf:timeout=90s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 session-editor-live-force-two-users.conf session-editor-live-force-two-users.script:timeout=70s
+expect=exit:code=0
+expect=file:path=session-editor-live-force-two-users.conf:contains=router-id 5.6.7.8
+expect=file:path=session-editor-live-force-two-users.conf:not-contains=9.9.9.9

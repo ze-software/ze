@@ -1,0 +1,113 @@
+# Test: while an SSH editor's confirm window is open, the config writers outside the editors are refused
+# QUESTION: admin opens a `commit confirmed` window over SSH and disconnects.
+#           Are a REST config session commit and a gNMI Set each refused
+#           naming admin's window, with the running config unchanged, and does
+#           the REST commit go through once admin has run `commit accept`?
+# WHY NOT A UNIT TEST: the window is the daemon's, and each writer reaches it
+#           through its own listener (SSH, REST, gNMI) of one running daemon.
+# VALIDATES: docs/guide/config-editor.md, "Commit Confirmed": while a window is
+#            open, the config writers outside the editors' commit are refused
+#            for every user with "A confirmed commit by <user> is pending",
+#            because the revert would wipe what they wrote
+# PREVENTS: a REST or gNMI write landing inside a window and being wiped by
+#           its revert, and a window that still refuses writers after accept
+#
+# The fixture plugin/confirm-window-writers
+# (internal/test/fixture/plugin_fixture_confirm_window_writers.go) is the REST
+# and gNMI client. `refused` tries 7.7.7.7 over REST and 8.8.8.8 over gNMI and
+# requires both refusals and the window's 5.6.7.8 still running; `accepted`
+# commits 7.7.7.7 over REST and requires it running.
+# `ze config rollback` from the shell is not driven here: test/parse owns it.
+option=storage:value=disk
+option=timeout:value=150s
+
+tmpfs=session-editor-window-refuses-other-writers.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+            profile [ admin ]
+        }
+    }
+    authorization {
+        profile admin {
+            run { default-action allow; }
+            edit { default-action allow; }
+        }
+    }
+}
+
+environment {
+    api-server {
+        rest {
+            enabled true;
+            server main {
+                ip 127.0.0.1;
+                port $PORT3;
+            }
+        }
+    }
+    gnmi {
+        enabled true
+        auth-mode user
+        server main { ip 127.0.0.1; port $PORT; }
+    }
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+EOF_CONF
+
+tmpfs=session-editor-window-refuses-other-writers-open.script:terminator=EOF_OPEN
+send set bgp router-id 5.6.7.8
+send commit confirmed 600
+wait commit accept
+cli show bgp
+has 5.6.7.8
+kill
+EOF_OPEN
+
+tmpfs=session-editor-window-refuses-other-writers-accept.script:terminator=EOF_ACCEPT
+wait Confirm within
+cli show bgp
+has 5.6.7.8
+lacks 7.7.7.7
+lacks 8.8.8.8
+send commit accept
+wait accepted: the confirmed configuration
+kill
+EOF_ACCEPT
+
+tmpfs=session-editor-window-refuses-other-writers-after.script:terminator=EOF_AFTER
+cli show bgp
+has 7.7.7.7
+lacks 5.6.7.8
+EOF_AFTER
+
+cmd=foreground:seq=1:exec=ze start session-editor-window-refuses-other-writers.conf:timeout=150s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 session-editor-window-refuses-other-writers.conf session-editor-window-refuses-other-writers-open.script:timeout=60s
+cmd=foreground:seq=3:exec=le test fixture plugin/confirm-window-writers refused $PORT3 $PORT admin 5.6.7.8:timeout=60s
+expect=stderr:contains=OK: REST config session commit refused inside the window
+expect=stderr:contains=OK: gNMI Set refused inside the window
+expect=stderr:contains=OK: running bgp router-id is 5.6.7.8
+cmd=foreground:seq=4:exec=le test fixture plugin/session-editor $PORT2 session-editor-window-refuses-other-writers.conf session-editor-window-refuses-other-writers-accept.script:timeout=60s
+cmd=foreground:seq=5:exec=le test fixture plugin/confirm-window-writers accepted $PORT3 $PORT admin 7.7.7.7:timeout=60s
+expect=stderr:contains=OK: REST config session commit applied after the window closed
+expect=stderr:contains=OK: running bgp router-id is 7.7.7.7
+cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT2 session-editor-window-refuses-other-writers.conf session-editor-window-refuses-other-writers-after.script:timeout=60s
+expect=exit:code=0
+expect=file:path=session-editor-window-refuses-other-writers.conf:contains=router-id 7.7.7.7
+expect=file:path=session-editor-window-refuses-other-writers.conf:not-contains=5.6.7.8

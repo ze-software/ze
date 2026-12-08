@@ -134,7 +134,7 @@ func runDPDoorGNMI(ctx context.Context, plugin *sdk.Plugin, address, certificate
 	defer conn.Close() //nolint:errcheck // fixture client cleanup
 	callCtx, cancel := context.WithTimeout(ctx, WaitBudget(70, 20*time.Second))
 	defer cancel()
-	callCtx = metadata.AppendToOutgoingContext(callCtx, "authorization", "Bearer secret")
+	callCtx = metadata.AppendToOutgoingContext(callCtx, "authorization", bearerSecret)
 	client := gpb.NewGNMIClient(conn)
 
 	var lastCapErr error
@@ -442,7 +442,8 @@ func runEphemeralEditorPTY(ctx context.Context, env []string, dir string, zeArgs
 			_, err = terminal.WriteString(step.text + "\r")
 		case sessionEditorWait:
 			pending, err = sessionEditorWaitFor(stepCtx, terminal, pending, &transcript, step.text)
-		case sessionEditorUnspecified, sessionEditorCLI, sessionEditorHas, sessionEditorLacks, sessionEditorKey, sessionEditorKill, sessionEditorStop, sessionEditorInput:
+		case sessionEditorUnspecified, sessionEditorCLI, sessionEditorHas, sessionEditorLacks, sessionEditorKey, sessionEditorKill, sessionEditorStop, sessionEditorInput,
+			sessionEditorOpen, sessionEditorHoldHas, sessionEditorHoldLacks:
 			return transcript.String(), fmt.Errorf("step %d uses unsupported ephemeral step verb %v", i+1, step.verb)
 		}
 		if err != nil {

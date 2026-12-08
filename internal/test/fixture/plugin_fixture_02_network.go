@@ -95,7 +95,7 @@ func auditRequest02(ctx context.Context, client *http.Client, method, path strin
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer secret")
+	req.Header.Set("Authorization", bearerSecret)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -123,7 +123,7 @@ func auditRESTReady02(ctx context.Context, client *http.Client) bool {
 	if err != nil {
 		return false
 	}
-	req.Header.Set("Authorization", "Bearer secret")
+	req.Header.Set("Authorization", bearerSecret)
 	resp, err := client.Do(req)
 	if err != nil {
 		return false

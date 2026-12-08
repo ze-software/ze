@@ -1,0 +1,83 @@
+# Test: a commit over a value that moved under the session is refused as STALE
+# QUESTION: bob sets a leaf over SSH, the committed value of that leaf then
+#           changes without bob's change being touched, and bob commits: is
+#           his commit refused, naming the STALE conflict and the committed
+#           value, with the running daemon left on that value?
+# WHY NOT A UNIT TEST: the conflict is judged against what the daemon holds
+#           committed when bob's SSH session commits, after another user's
+#           session changed it. Two connected sessions of one daemon show it.
+# VALIDATES: docs/guide/config-editor.md, "`commit now` is refused when your
+#            change conflicts ... with a value committed since you made it
+#            (STALE)"
+# PREVENTS: bob's commit silently overwriting a value he never saw
+#
+# How the committed value moves. admin cannot simply commit the same leaf
+# while bob's change is pending: that commit is refused as LIVE, and its
+# forced form discards bob's change, which leaves nothing to be STALE
+# (pendingChangesConflict, internal/component/cli/editor_draft.go). So admin
+# opens a confirmed commit (5.6.7.8), bob sets his value on top of it, and
+# admin aborts: the committed value goes back to 1.2.3.4 under bob, whose
+# change still says it replaced 5.6.7.8.
+option=storage:value=disk
+option=timeout:value=90s
+
+tmpfs=session-editor-stale-conflict.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+        user bob {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+EOF_CONF
+
+# The unaddressed lines are admin's editor; `@bob` is bob's.
+tmpfs=session-editor-stale-conflict.script:terminator=EOF_SCRIPT
+send set bgp router-id 5.6.7.8
+send commit confirmed 600
+wait commit accept
+cli show bgp
+has 5.6.7.8
+open bob user bob
+@bob send set bgp router-id 9.9.9.9
+@bob send show | changes
+@bob wait 1 pending change
+send commit abort
+has 1.2.3.4
+lacks 5.6.7.8
+@bob send commit now
+@bob wait STALE
+@bob wait committed=1.2.3.4
+hold 3 has 1.2.3.4
+lacks 9.9.9.9
+@bob kill
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start session-editor-stale-conflict.conf:timeout=90s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 session-editor-stale-conflict.conf session-editor-stale-conflict.script:timeout=70s
+expect=exit:code=0
+expect=file:path=session-editor-stale-conflict.conf:contains=router-id 1.2.3.4
+expect=file:path=session-editor-stale-conflict.conf:not-contains=9.9.9.9

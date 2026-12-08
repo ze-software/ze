@@ -1,0 +1,64 @@
+# Test: `rollback <N>` inside your own open confirm window is refused and points to `commit abort`
+# QUESTION: with admin's `commit confirmed` window open, is admin's
+#           `rollback 1` refused with the command that ends the window, the
+#           running config untouched, and does `commit abort` then revert it?
+# WHY NOT A UNIT TEST: the window belongs to the daemon, and the refusal has
+#           to reach the operator's SSH editor with the running config intact.
+# VALIDATES: docs/guide/config-editor.md, "Commit Confirmed": `rollback <N>`
+#            in a session editor is refused while a window is open, and the
+#            owner's refusal points to `commit abort`
+# PREVENTS: a rollback written under an open window, which the window's
+#           revert would then wipe or be wiped by
+option=storage:value=disk
+option=timeout:value=90s
+
+tmpfs=session-editor-rollback-window-refused.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+EOF_CONF
+
+tmpfs=session-editor-rollback-window-refused.script:terminator=EOF_SCRIPT
+send set bgp router-id 5.6.7.8
+send commit confirmed 600
+wait commit accept
+cli show bgp
+has 5.6.7.8
+send rollback 1
+wait rollback refused while your confirmed commit is pending
+wait commit abort
+hold 3 has 5.6.7.8
+send commit abort
+has 1.2.3.4
+lacks 5.6.7.8
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start session-editor-rollback-window-refused.conf:timeout=90s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 session-editor-rollback-window-refused.conf session-editor-rollback-window-refused.script:timeout=70s
+expect=exit:code=0
+expect=file:path=session-editor-rollback-window-refused.conf:contains=router-id 1.2.3.4
+expect=file:path=session-editor-rollback-window-refused.conf:not-contains=5.6.7.8

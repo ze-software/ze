@@ -1,0 +1,70 @@
+# Test: an accepted confirmed commit is still running after its deadline
+# QUESTION: after `commit confirmed 10` and `commit accept`, does the running
+#           daemon keep the committed value once the ten seconds have passed?
+# WHY NOT A UNIT TEST: the revert is the daemon's own timer acting on its
+#           running config. Only a daemon left alone past the deadline shows
+#           whether accept disarmed it.
+# VALIDATES: docs/guide/config-editor.md, "Commit Confirmed": `commit accept`
+#            stops the timer and the config is permanent
+# PREVENTS: an accept that answers "accepted" and disarms nothing. The
+#           siblings session-editor-commit-confirmed-accept.ci,
+#           -reconnect.ci and -accept-keeps-candidate.ci read the daemon only
+#           inside their open window, where an accept that did nothing reads
+#           the same as one that worked
+#
+# The duration is the subject here: `hold 14` reads `show bgp` for fourteen
+# seconds, past the ten-second deadline, and fails at the first read without
+# the committed value. The window is ten seconds and not shorter so that the
+# accept, typed as soon as the commit answers, lands inside it on a loaded host.
+option=storage:value=disk
+option=timeout:value=90s
+
+tmpfs=session-editor-commit-confirmed-accept-outlasts-window.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+EOF_CONF
+
+tmpfs=session-editor-commit-confirmed-accept-outlasts-window.script:terminator=EOF_SCRIPT
+send set bgp router-id 5.6.7.8
+send commit confirmed 10
+wait commit accept
+send commit accept
+wait accepted: the confirmed configuration
+cli show bgp
+has 5.6.7.8
+hold 14 has 5.6.7.8
+lacks 1.2.3.4
+send commit accept
+wait no confirmed commit is pending
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start session-editor-commit-confirmed-accept-outlasts-window.conf:timeout=90s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 session-editor-commit-confirmed-accept-outlasts-window.conf session-editor-commit-confirmed-accept-outlasts-window.script:timeout=70s
+expect=exit:code=0
+expect=file:path=session-editor-commit-confirmed-accept-outlasts-window.conf:contains=router-id 5.6.7.8
+expect=file:path=session-editor-commit-confirmed-accept-outlasts-window.conf:not-contains=1.2.3.4

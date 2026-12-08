@@ -1,0 +1,76 @@
+# Test: `rollback <N>` over SSH brings back an earlier config once it is committed
+# QUESTION: after a commit over SSH, does `rollback` to the revision before it
+#           put that revision in the candidate, show it under `show | compare`,
+#           leave the daemon alone until `commit now`, and then return the
+#           running config to the earlier value?
+# WHY NOT A UNIT TEST: the revision comes from the history the daemon's store
+#           wrote at the commit, and the restored value has to reach the
+#           running daemon through the session's commit.
+# VALIDATES: docs/guide/config-editor.md, "Rollback": in a session editor,
+#            rollback restores the saved configuration to that session's
+#            candidate; review the changes and commit them to apply it
+# PREVENTS: a rollback that publishes without review, one that restores the
+#           wrong revision, and one whose commit never reaches the daemon
+#
+# Revision 2, not 1: stored history lists the active version first ("its
+# newest entry can be the configuration already in use"), so after one commit
+# revision 1 is the config just committed and revision 2 is the one before it.
+option=storage:value=disk
+option=timeout:value=90s
+
+tmpfs=session-editor-rollback-restores.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+EOF_CONF
+
+# After the rollback the candidate shows 1.2.3.4 alone, so 5.6.7.8 on the
+# screen after `show | compare` is the compare naming the committed value it
+# would replace. The hold proves the rollback itself applied nothing.
+tmpfs=session-editor-rollback-restores.script:terminator=EOF_SCRIPT
+send set bgp router-id 5.6.7.8
+send commit now
+wait Session committed: 1 change(s) applied
+cli show bgp
+has 5.6.7.8
+lacks 1.2.3.4
+send rollback 2
+wait Rolled back to
+send show | compare
+wait 5.6.7.8
+hold 3 has 5.6.7.8
+send commit now
+wait Session committed:
+has 1.2.3.4
+lacks 5.6.7.8
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start session-editor-rollback-restores.conf:timeout=90s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 session-editor-rollback-restores.conf session-editor-rollback-restores.script:timeout=70s
+expect=exit:code=0
+expect=file:path=session-editor-rollback-restores.conf:contains=router-id 1.2.3.4
+expect=file:path=session-editor-rollback-restores.conf:not-contains=5.6.7.8

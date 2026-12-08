@@ -325,7 +325,7 @@ func restPeerLifecycle13(ctx context.Context, args []string) error {
 	driver := restLifecycle13{
 		base:     "http://127.0.0.1:" + args[0] + "/api/v1",
 		peerPort: args[1],
-		headers:  map[string]string{"Authorization": "Bearer secret", headerContentType: mediaTypeJSON},
+		headers:  map[string]string{"Authorization": bearerSecret, headerContentType: mediaTypeJSON},
 	}
 	return observe13(ctx, "lifecycle-driver", func(ctx context.Context, plugin *sdk.Plugin) error {
 		if _, ok := waitHTTP13(ctx, driver.base+"/commands", driver.headers, 50, 300*time.Millisecond); !ok {

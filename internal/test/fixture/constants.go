@@ -495,6 +495,7 @@ const (
 // HTTP header names, PEM block types, peer summary headings and other words
 // several fixtures share, each with one meaning.
 const (
+	bearerSecret           = "Bearer secret" // The Authorization value of the API token "secret" the fixtures configure.
 	headerAuthorization    = "Authorization"
 	headerCookie           = "Cookie"
 	headerHXRequest        = "HX-Request"

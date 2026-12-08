@@ -1,96 +1,63 @@
-# Test: ze config edit routes commands through daemon via SSH
-#
-# Flow:
-# 1. BGP daemon starts with SSH configured
-# 2. Plugin verifies SSH server is listening
-# 3. Plugin dispatches commands through SSH executor
-# 4. Daemon shuts down
-#
-# VALIDATES: AC-4 — config edit connects via SSH for command execution.
+# Test: ze config edit routes commands through the daemon via SSH
+# QUESTION: does `ze config edit` reach the running daemon over SSH, so that an
+#           operational command typed in the editor is answered by the daemon
+#           and a commit typed there changes the daemon's running config?
+# WHY NOT A UNIT TEST: the answer comes from another process, the daemon,
+#           through the SSH connection `ze config edit` opens.
+# VALIDATES: AC-4 -- config edit connects via SSH for command execution.
 # PREVENTS: Editor unable to reach daemon for operational commands.
-
-# ze-peer expectations
-stdin=peer:terminator=EOF_PEER
-option=tcp_connections:value=1
-option=timeout:value=15s
-
-# ze-peer runs as a sink: only a dial target, asserts nothing. This test is about
-# `ze config edit` dispatching over SSH (see the flow above); the BGP peer exists
-# so ze has a session to configure, and the run-script calls `request shutdown` at
-# post-startup.
 #
-# // the ipv4/unicast EOR this block declared was unreachable BY
-# CONSTRUCTION, not merely flaky: `request shutdown` fires while ze is still in the
-# OPEN handshake, so the peer logs "open recv / open sent / connection closed before
-# completion" and the EOR is never sent. The assertion could not fail for a real
-# reason, only pass vacuously (before F1) or hang the verdict (after F1). Coverage is
-# NOT reduced: nothing here ever asserted BGP wire content -- the SSH dispatch
-# assertions in the run-script and expect=exit:code=0 are what this test proves.
-# Per plan/spec-fixit-redistribute-establishment-stall.md the honest fixes are
-# --mode sink (peer is scaffolding, as here) or reaching Established before shutdown;
-# reaching Established would test BGP, which is not this test's subject.
-EOF_PEER
+# Until 2026-12-08 this file never ran `ze config edit`: a plugin dialed the
+# SSH port, printed a NOTE and carried on when the dial failed, and dispatched
+# `show bgp` from inside the daemon. It now runs the editor. `run show runtime
+# memory` is answered by the daemon alone: `heap-objects` is a key of that
+# answer and appears nowhere in the config the editor displays.
+option=storage:value=disk
+option=timeout:value=90s
 
-# ze bgp configuration with SSH
-stdin=ze-bgp:terminator=EOF_CONF
-bus {
-	endpoint config-edit-test {
-		external {
-			run "le test fixture plugin/config-edit-ssh $PORT2";
-		}
-		encoding json;
-	}
-}
-
+tmpfs=config-edit-ssh.conf:terminator=EOF_CONF
 system {
-	authentication {
-		user admin {
-			password "$2a$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ0123"
-		}
-	}
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
 }
 
 environment {
-	ssh {
-		enabled true
-		server main {
-			ip 127.0.0.1;
-			port $PORT2;
-		}
-	}
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
 }
 
 bgp {
-	peer peer1 {
-		connection {
-			remote {
-				ip 127.0.0.1
-			}
-			local {
-				ip 127.0.0.1
-				accept false
-			}
-		}
-		session {
-			asn {
-				local 1
-				remote 1
-			}
-			router-id 1.2.3.4
-			family {
-				ipv4/unicast { prefix { maximum 10000; } }
-			}
-			capability {
-				graceful-restart disable
-			}
-		}
-		behavior {
-			group-updates disable
-		}
-	}
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le test peer --mode sink --port $PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=15s
+tmpfs=config-edit-ssh.script:terminator=EOF_SCRIPT
+send run show runtime memory
+wait heap-objects
+send set bgp router-id 5.6.7.8
+send commit now
+wait Session committed: 1 change(s) applied
+cli show bgp
+has 5.6.7.8
+lacks 1.2.3.4
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start config-edit-ssh.conf:timeout=90s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 config-edit-ssh.conf config-edit-ssh.script:timeout=60s
 expect=exit:code=0
+expect=stderr:contains=OK: session editor script completed
+expect=file:path=config-edit-ssh.conf:contains=router-id 5.6.7.8

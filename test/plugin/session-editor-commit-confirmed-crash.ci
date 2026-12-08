@@ -1,0 +1,79 @@
+# Test: a daemon killed inside a confirm window comes back on the config from before the commit
+# QUESTION: admin runs `commit confirmed` over SSH and the daemon is killed
+#           with SIGKILL before any accept. Is an offline rollback refused
+#           while the window's record waits in the store, and does the next
+#           start boot the config from before the commit?
+# WHY NOT A UNIT TEST: the record has to survive a process that got no chance
+#           to write anything on its way out, and be found by a new process.
+# VALIDATES: docs/guide/config-editor.md, "Commit Confirmed": the open window
+#            is recorded in the store before the commit applies; if the daemon
+#            stops while the window is open the next start reverts it before
+#            the configuration is read; with the daemon stopped, `ze config
+#            rollback` is refused and names `ze start <file>`
+# PREVENTS: a crash that makes an unconfirmed commit permanent, because the
+#           countdown that would have reverted it died with the daemon. The
+#           sibling session-editor-commit-confirmed-restart.ci stops the
+#           daemon with `ze signal stop`, which lets it write on the way out
+option=storage:value=disk
+option=timeout:value=150s
+option=env:var=ze.log.config.confirm:value=info
+
+tmpfs=session-editor-commit-confirmed-crash.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+EOF_CONF
+
+tmpfs=session-editor-commit-confirmed-crash-before.script:terminator=EOF_BEFORE
+cli show bgp
+has 1.2.3.4
+send set bgp router-id 5.6.7.8
+send commit confirmed 600
+wait commit accept
+has 5.6.7.8
+kill
+EOF_BEFORE
+
+tmpfs=session-editor-commit-confirmed-crash-after.script:terminator=EOF_AFTER
+cli show bgp
+has 1.2.3.4
+lacks 5.6.7.8
+send commit accept
+wait no confirmed commit is pending
+kill
+EOF_AFTER
+
+cmd=background:seq=1:exec=ze start session-editor-commit-confirmed-crash.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 session-editor-commit-confirmed-crash.conf session-editor-commit-confirmed-crash-before.script:timeout=60s
+cmd=stop:seq=3:name=daemon:signal=kill
+cmd=foreground:seq=4:exec=ze config rollback 1 session-editor-commit-confirmed-crash.conf:exit=2
+expect=stderr:contains=ze start
+cmd=foreground:seq=5:exec=ze start session-editor-commit-confirmed-crash.conf:timeout=90s
+expect=stderr:contains=reverted an unconfirmed commit left pending at shutdown
+cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT2 session-editor-commit-confirmed-crash.conf session-editor-commit-confirmed-crash-after.script:timeout=60s
+expect=exit:code=0
+expect=file:path=session-editor-commit-confirmed-crash.conf:contains=router-id 1.2.3.4
+expect=file:path=session-editor-commit-confirmed-crash.conf:not-contains=5.6.7.8
