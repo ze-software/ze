@@ -47,6 +47,10 @@
 # needs-linux produced on the unprivileged GitHub runner
 # (ai/rules/qemu-testing.md).
 option=needs-linux:caps=net-admin,bpf
+# The recent-flow ring is fed from conntrack, and a fresh per-test network
+# namespace tracks nothing: accounting starts off and no conntrack hook exists
+# until a ruleset references ct. This asks the runner to set both there.
+option=netns-conntrack
 # Serialize against every other ddos test: they all flood the SAME loopback
 # interface and the detector picks the victim by top-destination-bytes over that
 # interface, so a sibling's concurrent flood is indistinguishable from this

@@ -34,7 +34,10 @@
 #           transferring ownership of a root-owned store.
 
 option=storage:value=disk
-option=needs-linux:caps=net-admin,net-raw,net-bind,bpf
+# daemon=root: ze starts as root and drops itself, and setup.sh relies on the
+# runner's own work directory, which a per-test namespace would otherwise hand
+# to ZE_TEST_UID.
+option=needs-linux:caps=net-admin,net-raw,net-bind,bpf:daemon=root
 option=timeout:value=90s
 option=env:var=ZE_CRASH_DIR:value=cli-crash
 option=env:var=ze.ssh.username:value=admin

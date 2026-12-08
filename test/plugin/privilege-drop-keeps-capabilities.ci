@@ -22,7 +22,9 @@
 # OpenSSH Linux hosts; `check-daemon-caps.sh` resolves its numeric UID/GID from
 # `/etc/passwd` rather than hardcoding a single distro UID.
 
-option=needs-linux:caps=net-admin,net-raw,net-bind,bpf
+# daemon=root: in a per-test network namespace the runner would otherwise start
+# `ze start` as ZE_TEST_UID, and a ze that is not root never drops to sshd.
+option=needs-linux:caps=net-admin,net-raw,net-bind,bpf:daemon=root
 option=timeout:value=60s
 option=env:var=ZE_CONFIG_DIR:value=cfg
 option=env:var=XDG_DATA_HOME:value=cfg
