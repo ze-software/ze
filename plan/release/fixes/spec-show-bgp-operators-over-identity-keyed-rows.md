@@ -14,12 +14,6 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-## Owner decisions (2026-11-24)
-
-| Topic | Decision |
-|-------|----------|
-| `\| resolve` and `\| origin` decoration shape on identity-keyed maps | Keep the raw IP address as the map key and inject `<key>-name` / `<key>-origin` inside each row object. |
-
 ## Task
 
 **The problem.** Two `show bgp` answers are rows keyed by the peer's IP
@@ -33,8 +27,12 @@ sits under.
   answer is declared to hold an IP address", although every row is addressed
   by one.
 
-**The decision.** Thomas decided on 2026-11-24 (table above) that the key
-stays the raw IP address and the decoration goes inside each row.
+**The decision.** Thomas decided on 2026-11-24 that the key stays the raw IP
+address and the decoration goes inside each row: the 2026-11-24 row of
+`docs/architecture/api/commands.md`, "Design decisions", on the decoration
+shape over identity-keyed maps (record
+`plan/records/ruling-show-bgp-decoration-inside-keyed-rows.md`), cited in
+`## Design documents`.
 
 **What the decision leaves open, and how this design settles it.**
 
@@ -81,9 +79,9 @@ absorbed". This spec does not duplicate it and does not pre-empt it:
 | D-0, order of the two specs | This spec fixes the answers as they are shipped; the structured tree replaces them after the release. Release scope (`ai/META-DECISIONS.md`, "Goal and scope") keeps a spec in `plan/release/` when a feature Ze implements does not work as advertised: `show bgp peer \| resolve` is accepted and decorates nothing, and `show bgp adj-rib-in \| resolve` is refused although its rows are addressed. The restructuring is a new shape and is post-release by its own filing |
 | D-0b, what this spec leaves for the structured tree | No answer changes shape here: no key is rewritten, no map becomes a list, no command path moves. When a command's answer becomes a list of rows carrying `address`, the field walk decorates it and the command's key-name declaration is deleted in that same work (`ai/rules/no-layering.md`); the declaration itself stays for any keyed answer a third-party plugin still writes. R-7 holds this |
 | D-1, `show bgp rib status` (was C-1) | Left as it is: one document, the address operators refused by name. Release scope answers it: the refusal is the advertised behaviour, and decorating a one-document answer is a new capability for every one-document command. The structured tree moves that answer under `show bgp rib \| status`, where `route-counts` becomes a list of rows under the payload rule and the field walk reaches it |
-| D-2, the key name of `show bgp adj-rib-in` (was C-2) | `address`. The payload rule "One vocabulary per subject" (`output-and-pipes.md`) forbids naming the peer's IP `peer` in one view and `address` in another, and `spec-show-bgp-one-name-for-the-peer-address` gives a peer row `address` for the IP and `peer` for the name. Route rows of `show bgp rib` are that spec's choice, not this one's |
+| D-2, the key name of `show bgp adj-rib-in` (was C-2) | `address`. The key of these rows is the peer's IP address, and the 2026-11-24 row of `docs/architecture/api/commands.md` on `peer` and `address` gives that fact the name `address` and gives `peer` the configured name; the payload rule "One vocabulary per subject" (`output-and-pipes.md`) forbids naming the peer's IP `peer` in one view and `address` in another. `spec-show-bgp-one-name-for-the-peer-address` applies the row to the peer rows, and `spec-show-bgp-rib-best-row-top-level-fields` (its D-5, 2026-12-08) gives the route rows of `show bgp rib` the same two keys, so `\| resolve` names the decoration of a peer's IP `address-name` on every view |
 | D-3, the origin keys (was C-3) | The three siblings `<name>-asn`, `<name>-as-name` and `<name>-prefix`. The decision of 2026-11-24 writes `<key>-origin` as the shorthand of "the origin decoration under the key's name"; read for its intent, it puts the decoration inside the row under a name derived from the key. The decision of 2026-11-30 on `commands.md` makes each pipe operation one generic implementation with one data format, so `\| origin` writes the same three keys beside a row key as beside a field |
-| D-4, recording the decision of 2026-11-24 (was C-4) | Not a choice: a decision Thomas made is written as a row of the `## Design decisions` section of the page of its subject (`ai/rules/rule-precedence.md`), here `docs/architecture/api/commands.md`, by the main session. This spec keeps the table above until that row exists |
+| D-4, recording the decision of 2026-11-24 (was C-4) | Recorded: commit `9dd069326e` wrote it as a 2026-11-24 row of `docs/architecture/api/commands.md`, "Design decisions". This spec keeps no copy of it and cites the row in `## Design documents`, with an `agrees` verdict |
 
 ## Required Reading
 
@@ -196,6 +194,9 @@ installer, which this spec does not touch; each still carries its verdict.
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Each operational subject owns one rich, logically nested data tree" | agrees | No subcommand, view or sub-table is added, and no subject is split: the two commands exist today and keep their paths. The bare answers are unchanged, since a decoration appears only under an operator the caller typed. Under `show bgp adj-rib-in \| resolve` the decoration is one lookup per peer, never a collection the operator did not ask for. Moving `show bgp peer` into `show bgp` is the post-release `spec-show-bgp-structured-tree` (D-0, D-0b) |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Generic row filtering and shaping follow a simpler Nushell-inspired set" | agrees | No pipe is added, renamed or path-baked, and no single-key pipe name is created. `\| resolve` and `\| origin` keep their names and act through their generic walk; the new declaration only lets that walk name a row key. AC-12 uses `\| display`, the projection operator shipped today, which `spec-cli-pipe-column-modifiers` renames `\| select` |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "fits the terminal horizontally" | agrees | No renderer changes. The derived key is one more field of a row: a human table shows it as a column, or as a row of a transposed or stacked layout when the table overflows, and AC-12 names the field, not the orientation. The JSON answer holds the same keyed map with the added key at every width |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Keep the raw IP address as the map key" | agrees | This is the decision the design builds (D-4). No key of `show bgp peer` or `show bgp adj-rib-in` is rewritten or replaced (AC-6), and the decoration is written inside the row the key names: into the row object, or into each route object of a row that is a list. `<key>-origin` is read as the origin decoration under the key's name, the three keys `\| origin` writes beside a field (D-3) |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "holds the configured peer name" | agrees | The declared key name is `address`, the name the row gives the peer's IP address, and the key of both answers is that IP, so `address-name` decorates the fact the row calls `address` (D-2). No peer row gains or loses a field here: the bare `show bgp peer` row keeps its configured name under `name`, and moving it to `peer` is `spec-show-bgp-one-name-for-the-peer-address`'s work (R-4) |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Uniform route payload shape and pipe lookup" | agrees | No route row of `show bgp rib` or `show bgp rib best` changes here; that nesting is `spec-show-bgp-rib-best-row-top-level-fields`'s work. The key arm writes the decoration at the top of each Adj-RIB-In route object, beside the route's own facts, and the field walk keeps reaching an address field at any depth, so a field inside `attributes` stays reachable |
 | `docs/architecture/meta/role.md` | Design decisions | decision of 2026-12-07 | "Follow the RFC, BIRD and FRR for a private-ASN OTC at the Internet edge" | agrees | No egress path and no route attribute is touched; the page is reached only through the plugin server's delivery graph, which this change does not edit |
 | `docs/architecture/cli/output-and-pipes.md` | How to structure a command payload so pipes work | a section the design relies on | "Never use a map keyed by identity." | agrees | The design adds no keyed map and keeps the shape of every answer. It decorates the keyed maps two shipped commands already write, so that the advertised operators work on them until `spec-show-bgp-structured-tree` turns them into lists of rows carrying `address`; at that point the command's key-name declaration is deleted with its keyed map (D-0b, R-7) |
 | `docs/architecture/cli/output-and-pipes.md` | How to structure a command payload so pipes work | a section the design relies on | "Register `answer-shape` (`tab`, `map`, `doc`, `blob`), human-first `column-orders`, and `address-fields` alongside the command." | agrees | The key name is declared once, in the same per-command declaration and the same Stage 1 command entry as these three, and the operator reads it as data. The one-vocabulary rule of the same table decides the name `address` (D-2) |
@@ -229,6 +230,9 @@ installer, which this spec does not touch; each still carries its verdict.
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "use/store the hash of the yang we pre-compiled" | agrees | No YANG changes, so no precompiled schema changes |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "A fresh download generates the built-in YANG cache on its first build" | agrees | No generated YANG file is touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | "Ctrl+C cancels active overlays or confirmation prompts" | agrees | Key handling is not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-10-12 | "are X's configuration" | agrees | No YANG node is added, moved or augmented; the new member is a field of the Stage 1 command declaration, which no config module defines |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "Move them together with BGP BFD into BFD's compound-gated augment" | agrees | BGP's BFD leaves are not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "Standardize all BFD clients on the BGP form" | agrees | No BFD client grammar is touched |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "The short form at the edge of the tree is a screen display only" | agrees | The config printer is not touched |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups into one multi-entry block prints its entry on the list's own line" | agrees | The config printer is not touched |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line is the line that opens a context" | agrees | The editor view is not touched |
@@ -453,7 +457,7 @@ installer, which this spec does not touch; each still carries its verdict.
 none
 
 ### Choices for Thomas
-None. On 2026-12-08 each earlier choice was read again against the rulings and the pages, under the rule that a question the rulings answer is not asked: C-1 to C-3 are settled in the Task as D-1 to D-3, with the source that settles each, and C-4 is the main session's recording of a decision Thomas already made (D-4). The earlier text is kept below as history.
+None. On 2026-12-08 each earlier choice was read again against the rulings and the pages, under the rule that a question the rulings answer is not asked: C-1 to C-3 are settled in the Task as D-1 to D-3, with the source that settles each, and C-4 was the recording of a decision Thomas already made, now a row of `docs/architecture/api/commands.md` (D-4). The 2026-11-24 row on `peer` and `address`, recorded the same day, confirms D-2. The earlier text is kept below as history.
 
 - **Was C-1, `show bgp rib status`.** The skeleton listed it. It is declared one document, so the address operators are refused there by name; inside it `route-counts` is keyed by peer address and `gr-state` holds the address in a `peer-address` field. This design leaves it as it is (recommended): the same names are read with `show bgp peer | resolve`. The other answer is to let the address operators act on a document, which changes them for every one-document command (`show bgp rib rpf` among them) and is a design of its own. Example of the other answer: `show bgp rib status | resolve | json` would answer `"route-counts": {"192.0.2.1": {"address-name": "edge1.example.net", "in": 12, "out": 3}}`.
 - **Was C-2, the key name of `show bgp adj-rib-in`.** This design declares `address`, the one name the decision of 2026-11-24 on peer rows gives a peer's IP address (recommended), so a route gains `address-name`. The other answer is `peer`, the key `show bgp rib` route rows hold the peer address under today, so a route would gain `peer-name` as it does under `show bgp rib | resolve`. It follows the answer to the route-row choice of `spec-show-bgp-one-name-for-the-peer-address`.
