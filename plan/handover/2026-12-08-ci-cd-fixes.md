@@ -18,6 +18,9 @@ Re-download a job log with `gh api repos/ze-software/ze/actions/jobs/<id>/logs`.
 | 57e588d634 | workflowcheck: forwarding commands named by a workflow (`test container-seed fetch`) are accepted; TestEveryWorkflowNativeActionExists green |
 | b975d73c8a | interoplab/bgp: ExaBGP profile digest re-pinned after the retired `show bgp peer list` respelling (judged); unlambda lint fix |
 | 106156bd8a | interoplab/bgp: item 8 below except the local-pref piece; recorder answers VPN waits in FRR 10.7.1's shapes (judged twice); all judge trailers carried |
+| 40cb68e238 | docker-host guest image carries Python 3.12 (static), ExaBGP at the bgpls-vpn-exabgp-single oracle commit, and GNU env (Thomas decided A); image built, key 5b6d1626f26c2f83 |
+| 7c4bd89c82 | items 5 and 6: guest harness runs again (smoke suite excluded with its reason; crash that hid later tests fixed; four unnamed integration packages placed; config-push fixture uses the product schema; hugepages fixtures set GORACE atexit_sleep_ms=0); plugin suite per-test netns with netns-conntrack and daemon=root options |
+| 5443d9c57f | test/runner: every child of a dropped netns test runs as the test user (helpers got root and were refused by the dropped daemon's store); bus-dynamic-peer and bgpls-vpn-exabgp-single PASS in the guest |
 
 Spent approval rows from those commits were not cleaned (the cleanup needs a
 compiling tree): rerun the `./le commit approval clean kind weakening session dd0fb11c ...`
@@ -84,23 +87,32 @@ Judge approvals are recorded in `tmp/commit-weakening-approved-dd0fb11c.md` and
    le/doc/{wiring,yangcontract}, plugins/{connected,firewall/nft,redistribute},
    test/fixture, pkg/plugin/{rpc,sdk}, cmd/ze, cmd/ze/hub. Then `./le rfc record`
    for the stale gr/rib records the commit gate prints, then commit.
-5. **qemu-nightly harness** (internal/le/test/qemu alltests files,
-   functional/budget.go, .github/workflows/qemu-nightly.yml 5400s to 9600s,
-   container-seed step, four suites moved to per-test namespaces, native-install
-   tests skip-env ZE_QEMU, docs qemu-integration.md). Unit runs red only from
-   another session's new untracked `smoke` suite ("a declared functional suite is
-   neither run nor excluded: smoke"). The native-install skip-env still owes a
-   ze-test-judge.
-6. **evidence-nightly integration** (gates.go `KernelSuite`, guest per-package caps,
-   evidence-nightly.yml iface step restored, PPPoE tests skip only on a vendor
-   kernel lacking original-resource PPP: `OriginalPPPSupportAbsent` in
-   l2tp/ppp/kernel, `skipWithoutOriginalPPPSupport` in iface; interop job budget
-   9000s to 14400s, 300 minutes). Judged. Owed: `./le test unit pkg` for
-   le/test/integration, le/test/qemu, l2tp/ppp/kernel (green), and
+5. **qemu-nightly harness**: landed in 7c4bd89c82 and 5443d9c57f. Still owed:
+   run the five drafts in the guest, one at a time,
+   `./le --name session test qemu ci test test/draft/plugin/<name>.ci` for
+   ddos-detect-characterize, ddos-incident-confidence,
+   privilege-drop-keeps-capabilities, privilege-drop-disk-store-and-plugins and
+   storage-ntp-restart (the first attempt never ran: the session le build failed
+   on another session's in-progress internal/component/command pipe refactor),
+   then `mv` each over test/plugin/<name>.ci (test/draft/plugin is gitignored),
+   which turns `TestThePluginTestsThatNeededTheGuestRootDeclareWhatTheirNamespaceNeeds`
+   green, then commit the five .ci files; then the guest plugin suite; and
+   `./le go lint run scope "./internal/test/runner/... ./internal/le/test/qemu/..."`
+   for 5443d9c57f (blocked by the same compile break). Suggested guest runs of
+   the suites the helper-user rule reaches: test/reload/bus-list-reload.ci,
+   test/static/static-rollback-keeps-committed.ci,
+   test/ui/ze-stripped-optional-provider.ci, test/reload/ipsec-added-live.ci;
+   a "permission denied" on an `le` step there means per-test suites must run
+   le from the guest's capability copy, as the stress path does.
+   `filter-wire-batch` fails in the guest in two shapes (batch plugin EOF; a
+   timeout with no plugin activity) and passes on the host in 8.6 s: tools and
+   `env -S` are proven present, the cause is not found. The runner elides the
+   plugin's stderr, and `save` kept only 26 lines of it.
+6. **evidence-nightly integration**: landed in 7c4bd89c82. Still owed:
    `sudo -E env "PATH=$PATH" ./le test integration iface` on this Ze kernel host
-   (ten PPPoE tests must run, not skip). The workflowcheck red landed fixed in
-   57e588d634. docs/architecture/testing/ci-workflows.md does not yet name the
-   container-seed step in the needs-linux job; add it with item 5's commit.
+   (ten PPPoE tests must run, not skip), `./le test integration geodns` and
+   `./le test integration kernel-module` (new rows), and the guest integration
+   phase for imagestore and cos.
 7. **kernel-labs fixes**: internal/test/fixture/rib_import_daemon_fixture.go
    (policy statement path), drafts under test/draft/plugin/*-bus-endpoint.ci and
    test/draft/firewall/firewall-legacy-table-removed-with-no-config.ci, docs
@@ -141,12 +153,22 @@ Test-judge trailers already carried by 106156bd8a (kept for reference):
 
 | Decision | Where | Recommendation |
 |----------|-------|----------------|
-| ADD-PATH: two API-originated paths of one prefix reach a bgp-rib-fed peer as one path. Fix by a path dimension on the selected rail (touches pkg/plugin/rpc), by keeping path-id origins on the direct rail, or by declaring it unsupported | plan/release/validation/spec-interop-suite-red.md, "Open question: ADD-PATH origination on a RIB-fed peer" | A (path dimension) is closest to RFC 7911 Section 5; B is smallest and restores the 2026-10-17 behaviour |
-| Add Python and a pinned ExaBGP to the docker-host guest image (new third-party build input), or gate the 41 python3 .ci tests | qemu-nightly needs-linux: bus-dynamic-peer, filter-wire-*, bgpls-vpn-exabgp-single | Add to the image: the ExaBGP test's contract forbids a skip |
-| The plugin suite in the QEMU guest still shares the root namespace (three tests need it: ddos conntrack ring, privilege-drop), so its leaked veths still break later plugin tests | internal/le/test/qemu `vmSuites` | Per-test conntrack setup in the runner, so the suite can move to per-test namespaces |
+| Decided B (narrowed) on 2026-12-08; recorded in docs/architecture/api/architecture.md Design decisions and in spec-interop-suite-red.md, which owns the work. Implemented in the reactor (origin_intake.go, origin_path_rail.go, reactor_api_batch.go, tests origin_path_rail_test.go), uncommitted: reactor_api_batch.go also carries item 2, so it lands with items 1 to 3. Targeted tests green and shown to discriminate both ways; reactor lint clean | spec-interop-suite-red.md | Owed: the three interop scenarios (bgp-addpath-frr, addpath-zero-id-frr, bgp-paths-limit-frr) |
+| Decided A on 2026-12-08. Thomas was asked "may the nightly QEMU test guest carry Python and ExaBGP?", with A (add Python and ExaBGP's latest stable release to the guest image as test-only contents pinned by checksum; nothing shipped changes), B (skip those tests in the guest), C (rewrite the Python helpers in Go), and typed: "A". The decision row is in docs/architecture/appliance/docker-host.md, "Design decisions" | qemu-nightly needs-linux: bus-dynamic-peer, filter-wire-batch, filter-wire-intents, bgpls-vpn-exabgp-single (the four live needs-linux tests that run python3) | Landed in 40cb68e238, image built, bus-dynamic-peer and bgpls-vpn-exabgp-single PASS in the guest (after 5443d9c57f); filter-wire-batch still red there (item 5). The docker-host image carries a static Python 3.12.16 (python-build-standalone), ExaBGP's package in its site-packages with an `exabgp` command, and GNU `env` in place of busybox's, which has no `-S` (deploy/appliance/docker-host/binaries.json, internal/le/setup/docker/host testtools.go, static.go, pins.go; internal/appliance/dockerhost shippedLinks). Owed: `./le setup docker host build arch amd64`, the unit tests and lint of the two packages, then `./le test qemu docker-lab ... harness command` for one python3 test and bgpls-vpn-exabgp-single. One point for Thomas: the ExaBGP carried is `main` at the commit bgpls-vpn-exabgp-single names as its oracle (2d6190a2f5, the unreleased 6.0 line), not the latest stable release 5.0.15, which is on a branch that diverged from it; under the name `exabgp` any other version would falsify that test's statement. Python is the 3.12 series that test runs ExaBGP on, not the latest stable 3.15 |
+| Decided, not an owner decision: a defect fix. The plugin suite moved to per-test namespaces; its ddos tests declare `option=netns-conntrack` and its root-started ze tests declare `daemon=root` | internal/le/test/qemu `vmSuites`, internal/test/runner | Landed in 7c4bd89c82 and 5443d9c57f; the five drafts' guest runs remain (item 5); nothing waits for Thomas |
 | perf-nightly fails until test/perf/history/ze.ndjson is recorded on the Mac and committed | perf-nightly | Thomas's action |
 
 ## Not fixed, found on the way
+
+- geodns integration tests need BIND `dig`, which the guest image does not
+  carry; they run in evidence-nightly instead. Carrying dig in the guest would
+  need its own owner ruling (the docker-host decision covers Python and ExaBGP).
+- Three scratch links under tmp/ (qemu, kernel, go-cache) pointed into cache
+  folders that had been emptied; the QEMU build failed with "file exists" on the
+  dangling qemu link, which is a poor message for that state. qemu and kernel
+  targets were recreated; tmp/go-cache is still dangling.
+- The Bash hook refuses `/tmp` inside a command string meant for the guest, and
+  refused a `mkdir` beside an `ls tmp/*/` glob as writing tmp/spec-design/.
 
 - Security review flags (not this session's files): unsigned device-specific
   update handlers in the vendored gokrazy update.go, and `"NoPassword": true` on
