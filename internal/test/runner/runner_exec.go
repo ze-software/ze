@@ -19,7 +19,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -584,11 +583,12 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 	var netnsHostInode uint64
 	var netnsUID, netnsGID int
 	var netnsHasUID bool
-	// netnsDropped is whether this test's ze is dropped to ZE_TEST_UID: in netns
-	// mode, unless the test declared daemon=root (NetnsRootDaemon), whose ze
-	// keeps the root runner's credential and whose work directory stays the
-	// runner's, exactly as in the guest root namespace. Every chown for the
-	// dropped user and the credential itself read this one answer.
+	// netnsDropped is whether this test's processes, ze and every helper, run
+	// as ZE_TEST_UID (netnsTestDropped): in netns mode, unless the test declared
+	// daemon=root (NetnsRootDaemon), whose processes keep the root runner's
+	// credential and whose work directory stays the runner's, exactly as in the
+	// guest root namespace. Every chown for the dropped user and each child's
+	// credential (netnsChildDropped) read this one answer.
 	netnsDropped := false
 	// Outside netns mode every child forks from plugin.StartChild's spawner
 	// thread, which lives as long as the runner, so its death signal fires only
@@ -642,12 +642,13 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 				return false
 			}
 		}
-		netnsDropped = !rec.NetnsRootDaemon
-		// The ze daemon is dropped to a normal user; make it own the directory it
-		// runs in so it can chdir in, read config, and write daemon.ready (see
-		// chownTree). The work directory rather than the tmpfs one: every child
-		// runs there now, and a test that declares no tmpfs files still has a
-		// daemon that must write into it.
+		netnsDropped = netnsTestDropped(netnsMode, rec.NetnsRootDaemon)
+		// The test's processes are dropped to a normal user; make it own the
+		// directory they run in so ze can chdir in, read config, and write
+		// daemon.ready, and a helper can write beside it (see chownTree). The
+		// work directory rather than the tmpfs one: every child runs there now,
+		// and a test that declares no tmpfs files still has a daemon that must
+		// write into it.
 		if netnsDropped && rec.WorkDir != "" {
 			if chErr := chownTree(rec.WorkDir, netnsUID, netnsGID); chErr != nil {
 				rec.Error = fmt.Errorf("prepare work dir for netns child: %w", chErr)
@@ -867,6 +868,14 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 				rec.Error = fmt.Errorf("close peer expect file: %w", err)
 				return false
 			}
+			// CreateTemp makes the file 0600 for the root runner, and a dropped
+			// peer opens it as the test user.
+			if netnsChildDropped(netnsDropped, binName, args) {
+				if err := os.Chown(tmpFile.Name(), netnsUID, netnsGID); err != nil {
+					rec.Error = fmt.Errorf("chown peer expect file for netns child: %w", err)
+					return false
+				}
+			}
 			// The block itself stays in stdinContent: the peer's linger setting
 			// is read from it below. Only stdinDest decides what is piped.
 			args = append(args, tmpFile.Name())
@@ -1045,22 +1054,19 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 			proc.Stderr = teeDaemonStderr(&clientStderr, awaitStderrSW, binName == binNameZe)
 		}
 
-		// Fix B: drop the ze daemon to a normal user so its readiness handshake
-		// works (A-4: the readiness file is written after dropPrivileges, so a
-		// root ze never writes it). The setcap'd binary keeps ambient CAP_NET_ADMIN
-		// for nftables. Peer and fixture helpers stay privileged (root under sudo) so
-		// they can read nftables state and signal the daemon. The credential is set
-		// beside whatever attributes the command already carries, never in
-		// place of them; startWithETXTBSYRetry then lays the process group and
-		// the death signal over it. A test that declared daemon=root is not
-		// dropped (netnsDropped): what it proves is ze's own drop from root, which
-		// a ze already started as ZE_TEST_UID skips (privilege.Drop answers nil
-		// for a non-root caller).
-		if netnsDropped && binName == binNameZe {
-			if proc.SysProcAttr == nil {
-				proc.SysProcAttr = &syscall.SysProcAttr{}
-			}
-			proc.SysProcAttr.Credential = &syscall.Credential{Uid: uint32(netnsUID), Gid: uint32(netnsGID)} //nolint:gosec // uid/gid from local dev env
+		// Fix B: drop the test's processes to a normal user. ze's readiness
+		// handshake needs it (A-4: the readiness file is written after
+		// dropPrivileges, so a root ze never writes it), and the setcap'd binary
+		// keeps its file capabilities for nftables. Every other child runs as
+		// the same user, holding the le copy's grant as ambient capabilities, so
+		// a helper that runs `ze cli` opens the store the daemon created as its
+		// owner (netnsChildDropped, dropNetnsChild). A test that declared
+		// daemon=root is not dropped (netnsDropped): what it proves is ze's own
+		// drop from root, which a ze already started as ZE_TEST_UID skips
+		// (privilege.Drop answers nil for a non-root caller), and its helpers
+		// stay root beside it.
+		if netnsChildDropped(netnsDropped, binName, args) {
+			dropNetnsChild(proc, binName, netnsUID, netnsGID)
 		}
 
 		// Preserve the pre-launch offsets, but publish the open span only after

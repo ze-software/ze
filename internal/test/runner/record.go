@@ -302,10 +302,12 @@ type Record struct {
 	// on the default host path the option is inert and never touches the host.
 	NetnsConntrack bool
 
-	// NetnsRootDaemon keeps this test's ze at the runner's own credential in
-	// per-test netns mode (option=needs-linux:daemon=root): the runner does not
-	// drop it to ZE_TEST_UID or hand it the work directory, and the caps= gate
-	// judges the runner's capabilities rather than the dropped daemon's grant.
+	// NetnsRootDaemon keeps this test's processes, ze and every helper, at the
+	// runner's own credential in per-test netns mode
+	// (option=needs-linux:daemon=root): the runner does not drop them to
+	// ZE_TEST_UID (netnsTestDropped) or hand them the work directory, and the
+	// caps= gate judges the runner's capabilities rather than the dropped
+	// daemon's grant.
 	// A test declares it when what it proves is ze's own privilege drop from
 	// root, or when ze is started as root by a fixture. Outside netns mode ze
 	// already runs at the runner's credential, so it changes nothing there.

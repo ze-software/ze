@@ -203,8 +203,8 @@ var vmSuites = []vmSuite{
 	{
 		Name: "ui", Args: []string{"ui", allTests}, Concurrency: scaledConcurrency, Namespace: perTest,
 		Why: "init-start-cli-answers met the devices and routes the plugin suite left in the guest" +
-			" root namespace (2026-12-07). Only ze drops to ZE_TEST_UID there: the le fixtures," +
-			" and the ze-stripped-flow they start, stay root",
+			" root namespace (2026-12-07). Every process of a test runs as ZE_TEST_UID there," +
+			" the le fixtures and the ze-stripped-flow they start included, unless it declares daemon=root",
 	},
 	{
 		Name: "editor", Args: []string{"editor"}, Concurrency: takeNoP, Namespace: guestRoot,

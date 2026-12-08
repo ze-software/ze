@@ -1585,6 +1585,23 @@ process controller; neither daemon copy receives them, and `caps=` continues
 to judge the daemon's production grant. The namespace role always uses numeric
 UID1000, while the guest's cidata account has the host owner's UID. Direct
 inspection therefore works even when UID1000 has no passwd or sudo account.
+
+In that mode every process of a test runs as `ZE_TEST_UID`, as every process
+of a test runs as one user on a developer's host: ze, and every helper the
+runner starts (scripts, interpreters, `le` fixtures, the peer, background
+processes). A helper that runs `ze cli` therefore opens the store the daemon
+created as its owner; as root it was refused with `database owner 1000, caller
+0: run maintenance as owner 1000`. Each helper also holds the `le` copy's grant
+above as ambient capabilities, so `ip link set lo up` or a fixture that programs
+the namespace keeps the authority it held as root, while ze gets the credential
+alone and keeps its file capabilities. A `go test` over the module's packages
+runs in the checkout, shares nothing with the daemon and writes the runner's
+build cache, so it keeps the runner's credential. A test that declares
+`option=needs-linux:daemon=root` keeps every process root.
+<!-- source: internal/test/runner/netns_child.go -- netnsTestDropped, netnsChildDropped, dropNetnsChild -->
+<!-- source: internal/test/runner/netns_child_linux.go -- grantHelperCapabilities -->
+<!-- test: internal/test/runner/netns_child_test.go -- TestANetnsHelperOfADroppedTestRunsAsTheTestUser, TestADaemonRootTestKeepsEveryChildRoot, TestOutsideNetnsModeNoChildIsDropped, TestARepositoryStepOfADroppedTestKeepsTheRunnerCredential -->
+<!-- test: internal/test/runner/netns_child_linux_test.go -- TestADroppedHelperHoldsTheFixtureGrantAndZeOnlyItsOwn, TestTheFixtureGrantBitsAreTheDaemonGrantPlusProcessControl -->
 <!-- source: internal/test/runner/caps_fixture.go -- FixtureProcessControlCapability, NetnsFixtureSetcap -->
 <!-- source: internal/test/runner/caps_fixture_inspection.go -- FixtureProcessInspectionCapability -->
 <!-- test: internal/test/runner/caps_fixture_test.go -- TestNetnsFixtureSetcapAddsOnlyProcessControl, TestNetnsFixtureSetcapKeepsTheDaemonGrant -->

@@ -500,7 +500,7 @@ none is refused before the run starts.
 | Namespace | Suites | What the child gets |
 |-----------|--------|---------------------|
 | `guest-root` | every other suite | the guest's own namespace, and ze as root |
-| `per-test` | `plugin`, `reload`, `static`, `ui`, `managed`, `firewall`, `policy`, `ospf`, `ospfv3`, `pppoe`, `ipsec` | a fresh namespace for each test, entered by the `.ci` runner before it spawns anything, and ze as uid 1000 holding file capabilities, unless the test declares `daemon=root`; the runner's other children, the `le` fixtures among them, stay root |
+| `per-test` | `plugin`, `reload`, `static`, `ui`, `managed`, `firewall`, `policy`, `ospf`, `ospfv3`, `pppoe`, `ipsec` | a fresh namespace for each test, entered by the `.ci` runner before it spawns anything, and every process of the test as uid 1000, unless the test declares `daemon=root`, which keeps them all root: ze holding its file capabilities, and every helper (scripts, interpreters, `le` fixtures, the peer) holding the `le` copy's grant as ambient capabilities. A `go test` over the module's packages runs in the checkout and keeps the runner's credential |
 
 The runner enters the namespace itself, once per test (`enterTestNetns`,
 `internal/test/runner/netns_linux.go`), and only when `ZE_TEST_NETNS` is set
@@ -517,7 +517,12 @@ capability the dropped daemon will not hold is skipped with its name rather
 than admitted by the root runner's own probe. The fixture copy of `le` receives
 that same set plus `CAP_KILL` and `CAP_SYS_PTRACE` through
 `runner.NetnsFixtureSetcap`. It can stop an owned privileged metadata helper
-and inspect a nondumpable daemon's executable directly. The namespace role is
+and inspect a nondumpable daemon's executable directly. The `.ci` runner gives
+every helper it starts as uid 1000 the same set as ambient capabilities
+(`netnsFixtureCapBits`, `grantHelperCapabilities`), so a fixture holds the same
+authority whether the runner or a daemon starts it, and `ip link set lo up` in a
+helper still holds `CAP_NET_ADMIN`; ze gets the credential alone and keeps its
+file capabilities. The namespace role is
 numeric UID1000 even when the host owner's cidata UID is different, so direct
 inspection cannot depend on UID1000 having a passwd or sudo account. These
 test-controller authorities do not reach either daemon copy or the `caps=` gate.
@@ -551,7 +556,11 @@ outlives the run.
 <!-- source: internal/le/test/qemu/netns.go -- netnsDevNodes, netnsDevNodesScript -->
 <!-- source: internal/le/test/qemu/netns.go -- netnsHarnessSource -->
 <!-- source: internal/test/runner/caps.go -- netnsDaemonCapBits, NetnsDaemonSetcap -->
-<!-- source: internal/test/runner/caps_fixture.go -- FixtureProcessControlCapability, NetnsFixtureSetcap -->
+<!-- source: internal/test/runner/caps_fixture.go -- FixtureProcessControlCapability, NetnsFixtureSetcap, netnsFixtureCapBits -->
+<!-- source: internal/test/runner/netns_child.go -- netnsTestDropped, netnsChildDropped, dropNetnsChild -->
+<!-- source: internal/test/runner/netns_child_linux.go -- grantHelperCapabilities -->
+<!-- test: internal/test/runner/netns_child_test.go -- TestANetnsHelperOfADroppedTestRunsAsTheTestUser, TestADaemonRootTestKeepsEveryChildRoot, TestOutsideNetnsModeNoChildIsDropped -->
+<!-- test: internal/test/runner/netns_child_linux_test.go -- TestADroppedHelperHoldsTheFixtureGrantAndZeOnlyItsOwn -->
 <!-- source: internal/test/runner/caps_fixture_inspection.go -- FixtureProcessInspectionCapability -->
 <!-- test: internal/le/test/qemu/netns_fixture_capabilities_test.go -- TestNamespacePreparationKeepsFixtureProcessControlOffDaemons -->
 <!-- test: internal/le/test/qemu/netns_fixture_inspection_test.go -- TestNamespacePreparationMakesInspectionIndependentOfAccounts -->
