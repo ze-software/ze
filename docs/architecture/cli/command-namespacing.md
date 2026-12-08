@@ -303,6 +303,17 @@ Feeder 7 of the grammar gate checks all of this.
 [`root-namespace-grammar.md`](root-namespace-grammar.md) records what each of
 its four findings means.
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| Go's `flag` package reads `-name` and `--name` as the same flag, looks a flag up by its exact name only, so `-abc` is one flag named `abc` and no prefix of a name is accepted, and takes the word after a flag that is not boolean as its value whatever that word begins with. | https://go.googlesource.com/go go1.27.4 src/flag/flag.go FlagSet.parseOne | verified: read the package comment ("One or two dashes may be used; they are equivalent.") and `parseOne`, which strips one or two dashes, looks the rest up in `f.formal` and takes `f.args[0]` as the value, in the GOROOT of go1.27.4 | 2026-12-08 |
+| Go's `flag` package stops parsing at the first operand or after `--`, so an option written after an operand is left among the operands, unparsed. | https://go.googlesource.com/go go1.27.4 src/flag/flag.go FlagSet.parseOne | verified: read the package comment ("Flag parsing stops just before the first non-flag argument ("-" is a non-flag argument) or after the terminator "--".") and `parseOne`'s return on a word that is not dash-leading, in the GOROOT of go1.27.4 | 2026-12-08 |
+| Go's `flag` package answers an undeclared `-h`, `--h`, `-help` or `--help` as a help request (`ErrHelp`), and a set with `ExitOnError` exits the process with status 0 for it and 2 for any other parse error. | https://go.googlesource.com/go go1.27.4 src/flag/flag.go FlagSet.Parse | verified: read the `name == "help" \|\| name == "h"` branch of `parseOne` and the `ExitOnError` case of `Parse`, in the GOROOT of go1.27.4 | 2026-12-08 |
+| Go's `FlagSet.PrintDefaults` prints every declared flag with one dash, `-name`, whatever its length. | https://go.googlesource.com/go go1.27.4 src/flag/flag.go FlagSet.PrintDefaults | verified: read its `fmt.Fprintf(&b, "  -%s", flag.Name)` line in the GOROOT of go1.27.4 | 2026-12-08 |
+| GNU's conventions read an argument as an option when it begins with a dash, a one-dash token as a cluster of one-letter options (`-abc` is `-a -b -c`), an option argument either as the next token or joined to its letter (`-o foo` or `-ofoo`), a long option as `--name` or `--name=value`, a lone `-` as an ordinary operand, and `--` as the end of options, after which every argument is an operand even when it begins with a dash. | https://sourceware.org/glibc/manual latest html_node/Argument-Syntax.html | verified: read section 26.1.1 "Program Argument Syntax Conventions" of the GNU C Library manual on 2026-12-08 | 2026-12-08 |
+| GNU's `getopt` and `argp_parse` reorder argv so options written among or after operands are parsed as if they came first, unless the `_POSIX_OPTION_ORDER` environment variable is defined, and GNU lets a user abbreviate a long option to any unique prefix. | https://sourceware.org/glibc/manual latest html_node/Argument-Syntax.html | verified: read section 26.1.1 of the GNU C Library manual on 2026-12-08, which calls the reordering "nonstandard" | 2026-12-08 |
+
 ## Design decisions
 
 | Decision | It forbids | Source | Date |
