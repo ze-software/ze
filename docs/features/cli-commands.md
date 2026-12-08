@@ -122,7 +122,7 @@ its fields hold an IP address. The CLI refuses an operator that declaration
 cannot support, by name, before the command runs:
 
 ```
-show bgp rib status | count
+show bgp update-delay | count
 count cannot apply here: this command answers one document, and count acts on rows; to act on the rendered lines instead, use | text | count
 ```
 
@@ -132,10 +132,13 @@ runtime cannot disagree. `| resolve` and `| origin` are listed only where the
 command declares a field that holds an address.
 
 Every `show bgp` command declares one. Go compiled into the daemon declares
-twenty paths. A plugin process declares the other eleven in its startup
-message: six under `show bgp rpki`, two under `show bgp rs`, two under
-`show bgp adj-rib-in`, and `show bgp healthcheck`. An undeclared command still
-refuses what it cannot support, from the answer it has in hand, after it runs.
+ten paths (`show bgp`, `show bgp update-delay`, `show bgp rib`,
+`show bgp rib rpf`, `show bgp irr`, `show bgp irr check`, `show bgp reject-asn`,
+`show bgp reject-asn known transit-free`, `show bgp decode`, and
+`show bgp encode`). A plugin process declares the other three in its startup
+message: `show bgp rpki`, `show bgp rs`, and `show bgp healthcheck`. An
+undeclared command still refuses what it cannot support, from the answer it has
+in hand, after it runs.
 No operator selects one list out of an answer that holds several, so that
 refusal names the route the CLI does offer: a row operator placed after
 `| text` acts on the rendered lines.
@@ -207,7 +210,9 @@ config selects that config, not another config with the daemon's active path.
 Invalid or missing selections are refused.
 
 `ze config edit -f <file>` edits a loose file offline. It does not bypass an
-active writer's store lock. For a running daemon, omit `-f`.
+active writer's store lock. For a running daemon, omit `-f`. It refuses a name
+the folder's store holds as a stored config, naming `ze config edit <name>`.
+<!-- source: internal/component/config/cli/editor_stdin.go -- refuseFileModeStoredConfig -->
 <!-- source: internal/component/cli/sshclient/terminal.go -- RunInteractive -->
 <!-- source: internal/component/ssh/session.go -- parseSessionRequest -->
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->

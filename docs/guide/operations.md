@@ -194,8 +194,8 @@ success. This confirms acceptance; completion still follows clean teardown.
 
 ```bash
 ze cli                                       # interactive CLI
-ze cli -c "show bgp peer"                    # single command
-ze show bgp peer                             # read-only shorthand
+ze cli -c "show bgp"                         # single command
+ze show bgp                                  # read-only shorthand
 ze cli -c "request peer transit teardown 2"  # one-shot command
 ```
 <!-- source: internal/component/cli/client/main.go -- Run -->
@@ -417,7 +417,7 @@ fi
 ### Peer Health
 
 ```bash
-ze cli -c "show bgp peer"       # brief peer list with state
+ze cli -c "show bgp | peers"    # peer rows alone
 ze cli -c "show bgp"            # summary table with uptime and prefix counts
 ```
 
@@ -529,7 +529,7 @@ ze env get ze.log              # details for one var
 | Flag | Purpose |
 |------|---------|
 | `-d`, `--debug` | Enable debug logging (sets `ze.log=debug`) |
-| `ze config edit -f <file>` | Edit a loose file without opening its store |
+| `ze config edit -f <file>` | Edit a loose file without opening its store; a name the store holds as a stored config is refused |
 | `--plugin <name>` | Load additional plugin for YANG/native configs (repeatable). Hub/orchestrator configs reject this; use `bus { endpoint ... }` in the config instead. |
 | `--pprof <addr:port>` | Start pprof HTTP server for profiling |
 | `--chaos-seed <N>` | Chaos testing seed (0=off, -1=time-based) |
@@ -871,7 +871,7 @@ Symptom: session establishes briefly then NOTIFICATION received
 
 1. **Check RIB plugin is loaded and bound:**
    ```bash
-   ze cli -c "show bgp rib status"
+   ze cli -c "show bgp rib | status"
    ```
 
 2. **Check peer is sending updates** inside an interactive `ze cli` session (or open `monitor bgp`):
@@ -882,7 +882,7 @@ Symptom: session establishes briefly then NOTIFICATION received
 
 3. **Check RPKI validation:** If bgp-rpki is loaded, routes may be pending validation. Check:
    ```bash
-   ze cli -c "show bgp rpki status"
+   ze cli -c "show bgp rpki | status"
    ```
 
 ### Crash Capture
@@ -931,7 +931,7 @@ For bug reports, collect:
 ze --version                   # ze version
 ze config validate config.conf        # config validity
 ze status                      # daemon state
-ze cli -c "show bgp peer"       # peer states
+ze cli -c "show bgp | peers"    # peer states
 ze cli -c "show bgp"            # session summary
 ze env list -v                 # effective configuration
 ze signal quit                 # goroutine dump (kills daemon!)

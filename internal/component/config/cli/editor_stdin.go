@@ -11,12 +11,46 @@ import (
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/cliio"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
 )
 
+// refuseFileModeStoredConfig refuses `ze config edit -f` of a name the
+// folder's store holds as a stored config (fileNamesStoredConfig, the rule
+// shell rollback and offline set follow). File mode edits the file on disk and
+// records its versions under its name, so its saves would land in the stored
+// config's rollback history while the config `ze config cat` prints and bare
+// `ze start` boots stays as it was. It runs before the create prompt and the
+// editor, so the refusal needs no terminal. A folder with no store, and a
+// loose file whose history alone the store keeps, pass. A store that does not
+// open refuses with its own error, the one opening the editor would return.
+func refuseFileModeStoredConfig(configPath string) error {
+	folder, err := resolve.StorageFor(configPath)
+	if errors.Is(err, storage.ErrNoStore) {
+		// refuse-by-default: guards cmdEditWithStorage -- a folder with no store holds no stored config, so the name can only be the loose file
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer folder.Close() //nolint:errcheck // The check only reads; the editor reopens the store.
+	stored, err := fileNamesStoredConfig(folder, configPath)
+	if err != nil {
+		return err
+	}
+	if stored {
+		return opererr.New(
+			"ze config edit -f: "+configPath+" is a stored config, not a loose file",
+			"-f edits the file on disk and would record it in the stored config's history, while the config ze start boots stays unchanged",
+			"ze config edit "+configPath)
+	}
+	return nil
+}
+
 // openEditableConfig opens configPath as the explicit file it names, which is
-// what `ze config edit -f` edits: a store in its folder only records the
-// file's history. It resolves persistence only after the caller parsed its
+// what `ze config edit -f` edits once refuseFileModeStoredConfig let the name
+// through: a store in its folder only records the file's history. It
+// resolves persistence only after the caller parsed its
 // file. A missing store does not create one; a busy or invalid store refuses
 // the write. The caller MUST close the returned editor to release offline
 // ownership.

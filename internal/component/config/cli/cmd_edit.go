@@ -454,6 +454,11 @@ func cmdEditWithStorage(store storage.Storage, args []string) int {
 		if configPath == "" {
 			configPath = resolve.DefaultConfigName
 		}
+		if err := refuseFileModeStoredConfig(configPath); err != nil {
+			var tb textbuf.Buffer
+			tb.Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // Terminal error report.
+			return exitError
+		}
 		if _, err := os.Stat(configPath); os.IsNotExist(err) {
 			if !promptCreateConfig(configPath) {
 				return exitError

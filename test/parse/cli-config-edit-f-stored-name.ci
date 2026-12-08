@@ -1,0 +1,43 @@
+# Test: `ze config edit -f` refuses a name the store holds as a stored config.
+# QUESTION: from the real binary, does file mode refuse a config name the
+#   folder's store holds, when a loose file of the same name sits beside the
+#   store, before it opens the editor?
+#   A unit test cannot drive this case through the command: past the check the
+#   command opens the interactive editor. Only the binary shows the refusal
+#   reaches the operator before any terminal is needed.
+# VALIDATES: import a.conf under the name small.conf, with a loose small.conf
+#   in the folder. `ze config edit -f small.conf` exits 2 with the operator
+#   error naming small.conf as a stored config and the fix
+#   `ze config edit small.conf`. The stored config gains no rollback revision
+#   (history stays empty), and `ze config cat small.conf` still shows the import
+#   (editor_stdin.go refuseFileModeStoredConfig, cmd_edit.go cmdEditWithStorage).
+# PREVENTS: file mode opening the loose small.conf and recording each save as
+#   a revision of the stored config, while the config `ze start` boots stays
+#   unchanged.
+# ISOLATION: the store is the per-test working directory.
+tmpfs=a.conf:terminator=EOF_FIRST
+system {
+	host importhost
+}
+EOF_FIRST
+
+tmpfs=small.conf:terminator=EOF_LOOSE
+system {
+	host loosehost
+}
+EOF_LOOSE
+
+option=env:var=ze.config.dir:value=.
+
+cmd=foreground:seq=1:exec=le test fixture storage/empty-tree:exit=0
+cmd=foreground:seq=2:exec=ze config import --name small.conf a.conf:exit=0
+cmd=foreground:seq=3:exec=ze config history small.conf:exit=0
+expect=stdout:contains=No rollback revisions found
+cmd=foreground:seq=4:exec=ze config edit -f small.conf:exit=2
+expect=stderr:contains=small.conf is a stored config, not a loose file
+expect=stderr:contains=fix: ze config edit small.conf
+cmd=foreground:seq=5:exec=ze config history small.conf:exit=0
+expect=stdout:contains=No rollback revisions found
+cmd=foreground:seq=6:exec=ze config cat small.conf:exit=0
+expect=stdout:contains=importhost
+reject=stdout:contains=loosehost

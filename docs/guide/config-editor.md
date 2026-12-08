@@ -728,8 +728,10 @@ stopped during a confirmed commit left its window recorded, because that
 daemon's next start would revert it. Any other name is a loose file: the
 command writes it and records its previous content only when that folder
 already holds a store. Without one it prints `no version recorded`; it does
-not create a store. `ze config edit -f <file>` always edits the file it names
-as a loose file. `history`, numbered `diff`, and `rollback` require the
+not create a store. `ze config edit -f <file>` edits the file it names as a
+loose file, and refuses a name the store holds as a stored config, naming
+`ze config edit <name>` (see [Editing Modes](#editing-modes)). `history`,
+numbered `diff`, and `rollback` require the
 folder's history and name `ze init` when it is absent. An offline writer
 refuses while the daemon owns that store. Import, stored rename and indexed
 rollback instead send their operations to that store's owning daemon.
@@ -796,7 +798,15 @@ The selected source determines the editor's mode.
 
 **File mode** (`ze config edit -f <file>`): the editor reads and writes the
 explicit loose file. It keeps its `.edit` recovery file alongside it, and
-records rollback versions in an existing store in the file's folder.
+records rollback versions in an existing store in the file's folder. A name
+that store holds as a stored config (the rule shell rollback follows, see
+[Rollback](#rollback)) is not a loose file, whether or not a file of that
+name sits in the folder: `-f` refuses it before the editor opens and names
+`ze config edit <name>`, which edits the stored config through the daemon.
+Saving such a file would add it to the stored config's history while the
+config `ze start` boots stays unchanged.
+<!-- source: internal/component/config/cli/editor_stdin.go -- refuseFileModeStoredConfig -->
+
 `commit confirmed` restores from that history, so in a folder with no store it
 refuses before writing anything and names `ze init`. A file changed externally
 since it was opened causes commit to fail rather than overwrite the edit.
@@ -1065,7 +1075,9 @@ with its square.
 <!-- source: internal/component/cli/editor_draft.go -- openChangeFile, writeChangeFile, readCommittedTree -->
 <!-- source: internal/component/config/parser.go -- ParseAt -->
 
-Use file mode (`ze config edit -f`) for the blocked operations above.
+File mode (`ze config edit -f`) edits a loose file the store does not hold;
+a configuration the store holds is edited in session mode
+(`ze config edit <name>`), and `-f` refuses it.
 
 | Feature | File mode | Session mode | Backup mode |
 |---------|-----------|--------------|-------------|
