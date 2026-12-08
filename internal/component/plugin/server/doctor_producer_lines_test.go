@@ -253,7 +253,8 @@ func TestReloadRecordsAndClearsCapabilityRestore(t *testing.T) {
 // `ze doctor` with nothing to report.
 // METHOD: a registered engine that blocks after its connection closes. This
 // package cannot shorten process.pluginStopGrace, so the test spends the real
-// 3s grace. Not parallel: it swaps the state store and the plugin registry.
+// grace (3s in production, 8s under -race). Not parallel: it swaps the state
+// store and the plugin registry.
 func TestCleanupRecordsTheEngineThatMissedItsGrace(t *testing.T) {
 	useLastStopStore(t)
 	const name = "test-server-cleanup-late-engine"

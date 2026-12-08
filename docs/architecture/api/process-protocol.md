@@ -6156,7 +6156,7 @@ the SDK's `Run`, and the plugin's own exit then writes out the stderr it already
 wrote: every ze process points `os.Stderr` at a pipe a goroutine copies on
 (`crashlog.Init`), and only an orderly exit drains it, so a kill on the stop
 lost the plugin's last line. A plugin still running `pluginExitGrace` (1
-second) after its connection closed is SIGKILLed with its group; one that
+second in production, 5 seconds under `-race`) after its connection closed is SIGKILLed with its group; one that
 exited on its own is reaped only after its group is signaled, so its
 descendants get the same stop. A plugin that never connected back is killed at
 once. `ProcessManager.Stop` cancels the context every plugin process context
@@ -6196,7 +6196,9 @@ that stays locked for the life of ze and so is never destroyed.
 <!-- source: internal/component/plugin/shell.go -- Shell, ShellAvailable -->
 <!-- source: internal/component/plugin/process/process.go -- startFailure -->
 <!-- source: internal/component/plugin/sysproc.go -- KillGroupOnCancel, KillProcessGroup -->
-<!-- source: internal/component/plugin/process/process.go -- pluginExitGrace, superviseExit, pluginGroup, monitorCmd -->
+<!-- source: internal/component/plugin/process/exit_grace_norace.go -- pluginExitGrace, pluginStopGrace -->
+<!-- source: internal/component/plugin/process/exit_grace_race.go -- pluginExitGrace, pluginStopGrace -->
+<!-- source: internal/component/plugin/process/process.go -- superviseExit, pluginGroup, monitorCmd -->
 <!-- source: internal/component/plugin/process/exitwait_linux.go -- stopGivesExitGrace, newPluginShell, waitExitedUnreaped -->
 <!-- source: internal/component/plugin/process/exitwait_other.go -- stopGivesExitGrace, newPluginShell -->
 <!-- source: internal/core/crashlog/stderr.go -- redirectStderr -->
@@ -6503,7 +6505,8 @@ its write cannot be marked; its withdrawal is then written after it, from the
 same queue. An original whose record vanished without a withdrawal, because its
 accepting Process ended, is not marked and is written: on a direct destination
 it stays, as the Process's routes already written there stay.
-<!-- source: internal/component/bgp/reactor/peer.go -- QueueWithdraw, retireQueuedAcceptedLocked -->
+<!-- source: internal/component/bgp/reactor/peer.go -- retireQueuedAcceptedLocked -->
+<!-- source: internal/component/bgp/reactor/peer_queued_withdraw.go -- queueWithdrawBatch -->
 <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes, drainAndCloseQueueGate -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- destinationBatchQueues, withdrawBatchFromPeers, splitOnAdvertised -->
 

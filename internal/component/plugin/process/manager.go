@@ -1,6 +1,8 @@
 // Design: docs/architecture/api/process-protocol.md — multi-process coordination and respawn
 // Overview: process.go — Process struct and lifecycle
 // Related: delivery.go — event delivery pipeline
+// Related: exit_grace_norace.go — production exit and stop grace bounds (!race)
+// Related: exit_grace_race.go — widened exit and stop grace bounds (race)
 
 package process
 
@@ -39,22 +41,11 @@ const (
 	MaxTotalRespawns = 20
 )
 
-// pluginStopGrace is how long Stop gives every plugin goroutine to finish once the
-// connections are closed. It is the daemon's own shutdown budget (cmd/ze/hub/main.go
-// gives eng.Stop 3s and warns when that is missed), so the two bounds are one number:
-// a wait shorter than the budget it sits inside discards cleanup the daemon was still
-// willing to wait for. See Stop for what a plugin does after its read loop ends, and
-// what was measured when this wait expired first.
-//
-// It is a var rather than a const so a test can drive the EXPIRED branch without
-// spending the real grace on it. Same test seam as hasCaps in
-// internal/test/runner/caps.go: never written outside a test.
-var pluginStopGrace = 3 * time.Second
-
 // respawnJoinMargin is how long Respawn waits, past the stopped process's own
 // exit grace (stopExitGrace), for that process to end before it starts the
 // replacement: the two make Process.StopJoinBound. A join that expires is
-// raised as doctor-plugin-restart-overlap (recordRestartOverlap). A var for the same test seam as pluginStopGrace:
+// raised as doctor-plugin-restart-overlap (recordRestartOverlap). A var for the
+// same test seam as pluginStopGrace (exit_grace_norace.go, exit_grace_race.go):
 // never written outside a test.
 var respawnJoinMargin = time.Second
 
@@ -515,7 +506,8 @@ func (pm *ProcessManager) stop(order func([]plugin.PluginConfig) [][]string, ter
 	// ReadRequest, causing it to return an error and exit the event loop.
 	// For external plugins: the same closed connection ends the plugin's SDK Run,
 	// and on Linux its superviseExit kills the process group only when the plugin is
-	// still running pluginExitGrace later (process.go); elsewhere this cancel kills
+	// still running pluginExitGrace later (superviseExit in process.go; bounds in
+	// exit_grace_norace.go and exit_grace_race.go). Elsewhere this cancel kills
 	// the group at once.
 	if !terminal {
 		if managerCancel != nil {
@@ -556,9 +548,10 @@ func (pm *ProcessManager) stop(order func([]plugin.PluginConfig) [][]string, ter
 	// An external consumer instead owes its real process and stderr-relay join
 	// before providers close. Both waits use the same deadline, never a new grace.
 	//
-	// The bound is the daemon's own shutdown budget, so there is one number to reason
-	// about rather than two: cmd/ze/hub/main.go gives eng.Stop 3s and warns when it is
-	// missed. An engine that returns promptly costs nothing here.
+	// In production the bound matches the daemon shutdown budget in
+	// cmd/ze/hub/main.go (3s in exit_grace_norace.go). Race builds widen
+	// pluginStopGrace in exit_grace_race.go. An engine that returns promptly
+	// costs nothing here.
 	if len(late) > 0 {
 		slices.Sort(late)
 		late = slices.Compact(late)

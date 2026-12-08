@@ -5,6 +5,8 @@
 // Detail: manager.go — multi-process coordination and respawn
 // Detail: exitwait_linux.go — the Linux fork, and the unreaped exit wait the stop's group kill relies on
 // Detail: exitwait_other.go — the fork and stop on every other platform
+// Detail: exit_grace_norace.go — production exit and stop grace bounds (!race)
+// Detail: exit_grace_race.go — widened exit and stop grace bounds (race)
 // Related: ../sysproc_linux.go — Linux-specific process isolation
 // Related: ../sysproc_other.go — non-Linux process isolation
 // Related: ../ipc/tls.go — PluginAcceptor used by startExternal (ExpectPlugin then Wait for TLS connect-back)
@@ -1333,25 +1335,13 @@ func (p *Process) startChildCmd(cmd *exec.Cmd, usesShell bool) error {
 // waiting in the pipe, and reads it before the bound can fire.
 const stderrDrainGrace = 2 * time.Second
 
-// pluginExitGrace is how long a stopped external plugin is given to exit on its
-// own, once its connection is closed, before its process group is killed. Only
-// Linux gives it (stopGivesExitGrace, exitwait_*.go).
-//
-// A plugin's last lines are not in the daemon's pipe yet when the stop comes:
-// every ze process points os.Stderr at a pipe of its own that a goroutine
-// copies on (crashlog.Init), and only the plugin's orderly exit drains it
-// (crashlog.Flush). A plugin whose SDK Run returns on the closed connection
-// exits in milliseconds, so it never waits this long; only a plugin that goes
-// on running after its connection is closed pays it, and then it is killed.
-// ProcessManager.Stop and the respawn join wait past it (manager.go).
-const pluginExitGrace = time.Second
-
 // stopExitGrace is how long this process's goroutines can run on past a stop
-// before its plugin is gone: pluginExitGrace for a forked plugin the stop
-// gives that grace (external program or separate-process compiled plugin), and
-// nothing for an in-daemon plugin, whose engine ends with its closed
-// connection, or where the stop kills at once (stopGivesExitGrace).
-// ProcessManager.Stop and the respawn join add it to their own waits.
+// before its plugin is gone: pluginExitGrace (exit_grace_norace.go,
+// exit_grace_race.go) for a forked plugin the stop gives that grace (external
+// program or separate-process compiled plugin), and nothing for an in-daemon
+// plugin, whose engine ends with its closed connection, or where the stop kills
+// at once (stopGivesExitGrace). ProcessManager.Stop and the respawn join add it
+// to their own waits.
 func (p *Process) stopExitGrace() time.Duration {
 	if p.config.RunsInDaemon() {
 		return 0
@@ -1363,8 +1353,9 @@ func (p *Process) stopExitGrace() time.Duration {
 }
 
 // StopJoinBound is how long a caller waits, after Stop, for this process to
-// end: its exit grace (stopExitGrace) plus respawnJoinMargin, 2s for a forked
-// plugin on Linux and 1s for one that runs in the daemon. Respawn joins the
+// end: its exit grace (stopExitGrace) plus respawnJoinMargin, 2s in production
+// (6s under -race) for a forked plugin on Linux and 1s for one that runs in the
+// daemon. Respawn joins the
 // process it replaces for this long, and the server's restart waits this long
 // for a replacement it stopped (rollbackReplacement). It bounds the end of the
 // process only: the runtime cleanup that follows waits for the process's calls
@@ -1830,7 +1821,9 @@ func (p *Process) monitorCmd(cmd *exec.Cmd, relayDone <-chan struct{}, stderr *s
 
 	waitErr := cmd.Wait()
 	p.pid.Store(0)
-	p.exit.record(forkExitStatus(cmd, waitErr))
+	cleanExit := actualForkCleanupSuccess(cmd, waitErr)
+	exitStatus := forkExitStatus(cmd, waitErr)
+	p.exit.record(exitStatus)
 	// Where waitExitedUnreaped had no answer the exit is recorded only now, past
 	// the reap: a kill that raced it in between is the one this cannot exclude.
 	group.exit(false)
@@ -1857,7 +1850,11 @@ func (p *Process) monitorCmd(cmd *exec.Cmd, relayDone <-chan struct{}, stderr *s
 	// out. Release the descriptor only once the relay has read them, which is
 	// what keeps a plugin's last line -- its verdict, or its panic block.
 	drainStderrRelay(relayDone, stderr)
-	p.finishTerminalCleanup(actualForkCleanupSuccess(cmd, waitErr), forkExitStatus(cmd, waitErr))
+	if !cleanExit {
+		logger().Warn("forked plugin exited with a non-zero status; read its log lines above for the cause",
+			"plugin", p.config.Name, "status", exitStatus, "code", diagnostic.CodeDoctorPluginCrashed)
+	}
+	p.finishTerminalCleanup(cleanExit, exitStatus)
 	close(p.externalDone)
 }
 
