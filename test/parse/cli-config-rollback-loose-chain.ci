@@ -1,0 +1,45 @@
+# Test: ze config set, rollback and numbered diff of a loose file in a folder with a store.
+# QUESTION: from the real binary, does a loose file the store holds no config
+#   for keep its own history: two sets record two revisions, rollback 1 restores
+#   the file to before the last set, a second rollback 1 undoes that rollback,
+#   and `ze config diff 1 <file>` shows what the second rollback changed?
+#   The stored-config route this file's name must NOT take is chosen in the
+#   binary's dispatch, which a unit test with an injected store does not reach.
+# VALIDATES: the file on disk reads host second after the first rollback and
+#   host third after the second; history lists four revisions; the diff against
+#   revision 1 shows second -> third; the store holds no config of the name, so
+#   `ze config cat test.conf` refuses (cmd_rollback.go rollbackLooseFile,
+#   cmd_set.go cmdSetImpl, cmd_diff.go readDiffInputs).
+# PREVENTS: a loose file's rollback taken over by the stored route, or its
+#   history lost, so an offline edit cannot be undone.
+# ISOLATION: the store is the per-test working directory.
+tmpfs=test.conf:terminator=EOF_FILE
+system {
+	host first
+}
+EOF_FILE
+
+option=env:var=ze.config.dir:value=.
+
+cmd=foreground:seq=1:exec=le test fixture storage/empty-tree:exit=0
+cmd=foreground:seq=2:exec=ze config set test.conf system host second:exit=0
+cmd=foreground:seq=3:exec=ze config set test.conf system host third:exit=0
+cmd=foreground:seq=4:exec=ze config history test.conf:exit=0
+expect=stdout:pattern=(?m)^2[ ]
+reject=stdout:pattern=(?m)^3[ ]
+cmd=foreground:seq=5:exec=ze config rollback 1 test.conf:exit=0
+expect=stdout:contains=Rolled back to revision 1
+cmd=foreground:seq=6:exec=cat test.conf:exit=0
+expect=stdout:contains=second
+reject=stdout:contains=third
+cmd=foreground:seq=7:exec=ze config rollback 1 test.conf:exit=0
+expect=stdout:contains=Rolled back to revision 1
+cmd=foreground:seq=8:exec=cat test.conf:exit=0
+expect=stdout:contains=third
+reject=stdout:contains=second
+cmd=foreground:seq=9:exec=ze config history test.conf:exit=0
+expect=stdout:pattern=(?m)^4[ ]
+reject=stdout:pattern=(?m)^5[ ]
+cmd=foreground:seq=10:exec=ze config diff 1 test.conf:exit=0
+expect=stdout:contains=second -> third
+cmd=foreground:seq=11:exec=ze config cat test.conf:exit=2

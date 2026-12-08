@@ -1,37 +1,13 @@
-# Test: ze config archive with named block and file:// location
-# This tests the config archive subcommand with a named archive destination
-stdin=config:terminator=EOF_CONF
-system {
-	host testhost
-	archive local {
-		location file:///tmp/ze-ci-archive-test
-	}
-}
-bgp {
-	router-id 10.0.0.1
-	session {
-		asn {
-			local 65533
-		}
-	}
-	peer peer1 {
-		connection {
-			remote {
-				ip 127.0.0.1
-			}
-			local {
-				ip 127.0.0.1
-			}
-		}
-		session {
-			asn {
-				remote 65534
-			}
-		}
-	}
-}
-EOF_CONF
-
+# Test: ze config archive refuses a config file named after the archive name.
+# VALIDATES: `ze config archive local test.conf` exits 2 before asking any
+#   daemon: it names the unused argument, says the running daemon archives its
+#   own config, and ends with `fix: ze config archive local`. It never reaches
+#   the daemon credential lookup (cmd_archive.go, cmdArchiveImpl).
+# PREVENTS: the file argument silently ignored while the daemon archives the
+#   config it selected, so the operator believes test.conf was archived.
+# NOT HERE: an archive written to a file:// location needs a live daemon, which
+#   this suite does not run; test/ui/config-archive-prune.ci proves that route.
+#   This file used to claim it while asserting only the credential refusal.
 tmpfs=test.conf:terminator=EOF_FILE
 system {
 	host testhost
@@ -39,32 +15,10 @@ system {
 		location file:///tmp/ze-ci-archive-test
 	}
 }
-bgp {
-	router-id 10.0.0.1
-	session {
-		asn {
-			local 65533
-		}
-	}
-	peer peer1 {
-		connection {
-			remote {
-				ip 127.0.0.1
-			}
-			local {
-				ip 127.0.0.1
-			}
-		}
-		session {
-			asn {
-				remote 65534
-			}
-		}
-	}
-}
 EOF_FILE
 
-
-cmd=foreground:seq=1:exec=ze config archive local test.conf
-expect=exit:code=2
-expect=stderr:contains=no credentials
+cmd=foreground:seq=1:exec=ze config archive local test.conf:exit=2
+expect=stderr:contains="test.conf" is not used
+expect=stderr:contains=the running daemon archives its own config
+expect=stderr:contains=fix: ze config archive local
+reject=stderr:pattern=no credentials

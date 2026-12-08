@@ -1,0 +1,54 @@
+# Test: ze config rollback of a stored config moves the stored config, beside a same-named file.
+# QUESTION: from the real binary, does `ze config rollback <N> <name>` of a config
+#   the store holds publish revision N as the config `ze config cat` prints (the
+#   one `ze start` boots), and does a second rollback return to the first,
+#   while a file of the same name sits in the folder?
+#   A unit test injects the store; only the binary enters through `ze config`
+#   with none, which is where the stored config was read as the loose file.
+# VALIDATES: import A, import --yes B: history lists two revisions. Rollback 2
+#   publishes A (cat shows importhost), history grows to three. Rollback 2
+#   again publishes B (cat shows replacedhost), history grows to four. The file
+#   small.conf on disk keeps its bytes throughout (cmd_rollback.go,
+#   cmdRollbackThrough, fileNamesStoredConfig).
+# PREVENTS: "Rolled back to revision N" printed and exit 0 while the stored
+#   config stays as it was and the file on disk is rewritten instead.
+# ISOLATION: the store is the per-test working directory.
+tmpfs=small.conf:terminator=EOF_FILE
+system {
+	host importhost
+}
+EOF_FILE
+
+tmpfs=replacement.conf:terminator=EOF_REPLACEMENT
+system {
+	host replacedhost
+}
+EOF_REPLACEMENT
+
+option=env:var=ze.config.dir:value=.
+
+cmd=foreground:seq=1:exec=le test fixture storage/empty-tree:exit=0
+cmd=foreground:seq=2:exec=ze config import small.conf:exit=0
+cmd=foreground:seq=3:exec=ze config import --yes --name small.conf replacement.conf:exit=0
+cmd=foreground:seq=4:exec=ze config history small.conf:exit=0
+expect=stdout:pattern=(?m)^2[ ]
+reject=stdout:pattern=(?m)^3[ ]
+cmd=foreground:seq=5:exec=ze config rollback 2 small.conf:exit=0
+expect=stdout:contains=Rolled back to revision 2
+cmd=foreground:seq=6:exec=ze config cat small.conf:exit=0
+expect=stdout:contains=importhost
+reject=stdout:contains=replacedhost
+cmd=foreground:seq=7:exec=ze config history small.conf:exit=0
+expect=stdout:pattern=(?m)^3[ ]
+reject=stdout:pattern=(?m)^4[ ]
+cmd=foreground:seq=8:exec=ze config rollback 2 small.conf:exit=0
+expect=stdout:contains=Rolled back to revision 2
+cmd=foreground:seq=9:exec=ze config cat small.conf:exit=0
+expect=stdout:contains=replacedhost
+reject=stdout:contains=importhost
+cmd=foreground:seq=10:exec=ze config history small.conf:exit=0
+expect=stdout:pattern=(?m)^4[ ]
+reject=stdout:pattern=(?m)^5[ ]
+cmd=foreground:seq=11:exec=cat small.conf:exit=0
+expect=stdout:contains=importhost
+reject=stdout:contains=replacedhost

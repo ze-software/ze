@@ -1,7 +1,9 @@
 # Test: ze config import refuses an existing config without confirmation.
 # VALIDATES: importing onto a name the store already holds, with no terminal and
 #            no --yes, asks nothing, exits 2, and names --yes as the way to
-#            confirm (cmd_import.go, confirmImportReplace).
+#            confirm (cmd_import.go, cmdImportConfirmed); the stored config is
+#            then read back and still holds the first import, not the refused
+#            replacement.
 # PREVENTS: a script hanging on a prompt, or replacing a config nobody confirmed.
 # ISOLATION: the destination is the per-test working directory.
 tmpfs=small.conf:terminator=EOF_FILE
@@ -23,3 +25,6 @@ cmd=foreground:seq=2:exec=ze config import small.conf:exit=0
 cmd=foreground:seq=3:exec=ze config import --name small.conf replacement.conf:exit=2
 expect=exit:code=2
 expect=stderr:contains=destination config small.conf already exists; rerun with --yes to replace it
+cmd=foreground:seq=4:exec=ze config cat small.conf:exit=0
+expect=stdout:contains=importhost
+reject=stdout:contains=replacedhost

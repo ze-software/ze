@@ -1,56 +1,15 @@
-# Test: ze config archive without archive block fails
-# This tests that config archive fails gracefully when no system.archive blocks exist
-stdin=config:terminator=EOF_CONF
-bgp {
-	router-id 10.0.0.1
-	session {
-		asn {
-			local 65533
-		}
-	}
-	peer peer1 {
-		connection {
-			remote {
-				ip 127.0.0.1
-			}
-			local {
-				ip 127.0.0.1
-			}
-		}
-		session {
-			asn {
-				remote 65534
-			}
-		}
-	}
-}
-EOF_CONF
-
-tmpfs=test.conf:terminator=EOF_FILE
-bgp {
-	router-id 10.0.0.1
-	session {
-		asn {
-			local 65533
-		}
-	}
-	peer peer1 {
-		connection {
-			remote {
-				ip 127.0.0.1
-			}
-			local {
-				ip 127.0.0.1
-			}
-		}
-		session {
-			asn {
-				remote 65534
-			}
-		}
-	}
-}
-EOF_FILE
-
-cmd=foreground:seq=1:exec=ze config archive backup test.conf
-expect=exit:code=2
+# Test: ze config archive with no running daemon to ask refuses and says why.
+# VALIDATES: `ze config archive backup`, in a folder with no daemon and no
+#   daemon credentials, exits 2 and names the missing credentials, so nothing
+#   is reported archived (cmd_archive.go, cmdArchiveImpl; sshclient
+#   LoadCredentialsWithFlags).
+# PREVENTS: an archive request that no daemon received reported as success.
+# NOT HERE: the refusal of an archive name that no `system { archive { } }`
+#   block declares is the daemon's answer to `request config archive <name>`
+#   and needs a live daemon, which this suite does not run. This file used to
+#   claim that refusal while asserting only an exit code, and its file argument
+#   was ignored. Proving it needs a test/ui fixture step that runs
+#   `ze config archive <undeclared>` against the daemon config-archive-prune
+#   starts and checks the refusal names the declared blocks.
+cmd=foreground:seq=1:exec=ze config archive backup:exit=2
+expect=stderr:contains=no credentials
