@@ -209,6 +209,7 @@ import (
 	_ "github.com/ze-software/ze/internal/le/test/runner"
 	_ "github.com/ze-software/ze/internal/le/test/scale"
 	_ "github.com/ze-software/ze/internal/le/test/sensitivity"
+	_ "github.com/ze-software/ze/internal/le/test/smoke"
 	_ "github.com/ze-software/ze/internal/le/test/static"
 	_ "github.com/ze-software/ze/internal/le/test/stressrepro"
 	_ "github.com/ze-software/ze/internal/le/test/traffic"

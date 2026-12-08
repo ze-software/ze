@@ -66,8 +66,9 @@ func TestEveryGatingNameIsASuite(t *testing.T) {
 	// resolved to `functional-unrun` and internal/le/rfc refused the tag on it
 	// (plan/learned/006-rfc-evidence-oracle-selection-rule.md, "The owner's
 	// answer on the unbootable subsystems").
-	if got := len(Gating); got != 27 {
-		t.Errorf("the native gating run declares %d suites, want 27", got)
+	// 28 since 2026-12-07, when smoke joined the run list (spec-plugin-smoke-run.md).
+	if got := len(Gating); got != 28 {
+		t.Errorf("the native gating run declares %d suites, want 28", got)
 	}
 }
 

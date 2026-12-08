@@ -28,20 +28,10 @@ import (
 	"github.com/ze-software/ze/internal/le/job"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
+	"github.com/ze-software/ze/internal/le/test/crashsig"
 	testfunctional "github.com/ze-software/ze/internal/le/test/functional"
 	"github.com/ze-software/ze/internal/test/runner"
 )
-
-var crashSignatures = []string{
-	"slice bounds out of range",
-	"panic:",
-	"fatal error:",
-	"DATA RACE",
-	"runtime error:",
-	"index out of range",
-	"invalid memory address",
-	"nil pointer dereference",
-}
 
 var usageSignatures = []string{
 	"unknown command:",
@@ -416,8 +406,8 @@ func run(ctx context.Context, root string, opts Options, deps runDependencies) (
 			if result.code != 0 {
 				report.Failed++
 			}
-			signature := crashSignature(result.output)
-			hit := signature != "" || (opts.AnyFailure && result.code != 0)
+			signature, matched := crashSignature(result.output)
+			hit := matched || (opts.AnyFailure && result.code != 0)
 			if deps.selected != nil && !hit {
 				count, err := deps.selected.request.Count(result.output)
 				if err != nil {
@@ -715,7 +705,7 @@ func crashExcerpt(output string) string {
 	lines := strings.Split(output, "\n")
 	index := -1
 	for i, line := range lines {
-		if crashSignature(line) != "" {
+		if _, ok := crashSignature(line); ok {
 			index = i
 			break
 		}
@@ -728,13 +718,8 @@ func crashExcerpt(output string) string {
 	return strings.Join(lines[low:high], "\n")
 }
 
-func crashSignature(output string) string {
-	for _, signature := range crashSignatures {
-		if strings.Contains(output, signature) {
-			return signature
-		}
-	}
-	return ""
+func crashSignature(output string) (string, bool) {
+	return crashsig.Match(output)
 }
 
 func outputTail(output string, count int) string {

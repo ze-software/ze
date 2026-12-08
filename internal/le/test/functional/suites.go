@@ -124,6 +124,7 @@ const (
 	suiteBfd        = "bfd"
 	suiteDhcp       = "dhcp"
 	suiteContainer  = "container"
+	suiteSmoke      = "smoke"
 )
 
 // allTests is the le test flag that selects every .ci of a suite, and bgpVerb
@@ -175,6 +176,7 @@ var Gating = []string{
 	suiteBfd,
 	suiteDhcp,
 	suiteVrrp,
+	suiteSmoke,
 }
 
 // Suites defines what each name runs. Gating decides which of them gate, and
@@ -267,6 +269,13 @@ var Suites = []Suite{
 		Why: "VRRP config, show and doctor. The tests that boot a daemon carry" +
 			" option=needs-linux and skip off Linux; the config, show and doctor tests run" +
 			" on every host, so the suite gates rather than supplying release evidence only",
+	},
+	{
+		Name: suiteSmoke, Args: []string{"smoke", "run"},
+		Summary: "run the plugin smoke suite",
+		Why: "plugin smoke runs (le test smoke run); selects plugins reached by the change" +
+			" set via dependency closure and fails on crashes, races, startup refusals," +
+			" or unclean stops",
 	},
 	{
 		Name: suiteStatic, Args: []string{"static", allTests},
