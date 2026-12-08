@@ -705,7 +705,14 @@ func (f *fibKernel) processEvent(batch *incomingBatch) {
 		if f.stopped.Load() {
 			return
 		}
-		c := &batch.Changes[i]
+		// A copy, because the batch is the event's payload: other subscribers
+		// read it too. Its table takes the form every comparison below uses.
+		// sysrib publishes the main table as 0 or 254, and startupSweep lists
+		// it as 0, so a change naming 254 would not own its own retained route
+		// (ownsSlotLocked) and its exclusive add would meet EEXIST.
+		change := batch.Changes[i]
+		change.TableID = forwardingTable(change.TableID)
+		c := &change
 		if !c.Prefix.IsValid() {
 			logger().Warn("fib-kernel: skipping change with empty prefix")
 			continue

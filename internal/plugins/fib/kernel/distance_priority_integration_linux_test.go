@@ -139,13 +139,15 @@ func TestNetlinkIntegration_IPv6BGPDefaultCoexistsWithMetric1024Default(t *testi
 		require.NoError(t, err)
 		require.Len(t, listed, 2, "both Ze eBGP (metric 20) and foreign (metric 1024) defaults must coexist: %+v", listed)
 
-		selected := requireForwards(t, h, "2001:db8:ffff::1", "::/0", "2001:db8:253:3::1", rtprotZE)
+		// Both gateways sit in ze-v6def0's connected subnets, so the kernel
+		// resolves either default over that dummy, never over lo.
+		selected := requireForwardsVia(t, h, "2001:db8:ffff::1", "::/0", "2001:db8:253:3::1", link.Name, rtprotZE)
 		assert.Equal(t, 20, selected.Priority, "eBGP default must install at administrative distance 20")
 
 		routes.Remove(family.IPv6Unicast, v6Default, bgpProto, 0)
 		apply(v6Default, routeaction.Withdraw)
 
-		fallback := requireForwards(t, h, "2001:db8:ffff::1", "::/0", "fd29:29:29::1", unix.RTPROT_RA)
+		fallback := requireForwardsVia(t, h, "2001:db8:ffff::1", "::/0", "fd29:29:29::1", link.Name, unix.RTPROT_RA)
 		assert.Equal(t, 1024, fallback.Priority, "withdrawing eBGP default must leave foreign metric-1024 default intact")
 	})
 }

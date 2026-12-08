@@ -118,14 +118,21 @@ func forwardingDecision(t *testing.T, h *netlink.Handle, dest string) (netlink.R
 // the selected entry so a caller can read the metric the kernel chose.
 func requireForwards(t *testing.T, h *netlink.Handle, dest, prefix, nextHop string, proto int) netlink.Route {
 	t.Helper()
+	return requireForwardsVia(t, h, dest, prefix, nextHop, "lo", proto)
+}
+
+// requireForwardsVia is requireForwards over the named device: the one whose
+// connected subnet holds nextHop, which is where the kernel resolves it.
+func requireForwardsVia(t *testing.T, h *netlink.Handle, dest, prefix, nextHop, device string, proto int) netlink.Route {
+	t.Helper()
 	route, err := forwardingDecision(t, h, dest)
 	require.NoError(t, err, "kernel has no forwarding decision for %s", dest)
 	require.NotNil(t, route.Dst, "kernel selected a default route for %s", dest)
-	lo, err := h.LinkByName("lo")
+	link, err := h.LinkByName(device)
 	require.NoError(t, err)
 	assert.Equal(t, prefix, route.Dst.String(), "kernel selected another prefix for %s", dest)
 	assert.Equal(t, nextHop, route.Gw.String(), "kernel selected another next-hop for %s", dest)
-	assert.Equal(t, lo.Attrs().Index, route.LinkIndex, "kernel selected another device for %s", dest)
+	assert.Equal(t, link.Attrs().Index, route.LinkIndex, "kernel selected another device than %s for %s", device, dest)
 	assert.Equal(t, netlink.RouteProtocol(proto), route.Protocol, "kernel selected another owner's route for %s", dest)
 	assert.Equal(t, unix.RT_TABLE_MAIN, route.Table, "kernel selected a route outside the main table for %s", dest)
 	return route

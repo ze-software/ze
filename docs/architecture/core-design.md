@@ -3677,6 +3677,16 @@ nothing stale, so nothing is swept: startup raises the same error with the
 listing's error, and the same WARN line, rather than leaving the stale routes
 unreported.
 
+The kernel lists the main table as 254, and a producer may name it as 0 or
+254 (sysrib accepts both). fib-kernel holds it as 0 everywhere it compares a
+table: the listing passes each kernel table through `forwardingTable`, and
+`processEvent` does the same to each change before it programs or withdraws
+it. A change that named the main table as 254 once failed to own the route
+startup retained there, listed as 0, so its exclusive add met EEXIST on Ze's
+own route and the superseded priorities beside it stayed in the kernel.
+<!-- source: internal/plugins/fib/kernel/richroute.go -- mainTableID, forwardingTable -->
+<!-- source: internal/plugins/fib/kernel/fibkernel.go -- processEvent, ownsSlotLocked -->
+
 `fib-kernel` applies the same startup-list, reclaim, sweep, and stop-flush
 lifecycle to protocol-250 `AF_MPLS` swap/pop in-labels using bucketed daemon
 state keys (`meta/fib-kernel/label-owner/in-label/{bucket}`, saved before

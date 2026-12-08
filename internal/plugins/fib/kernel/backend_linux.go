@@ -237,19 +237,6 @@ func (n *netlinkBackend) replaceOwnedRoute(route *netlink.Route) error {
 	return nil
 }
 
-// mainTableID is Linux's RT_TABLE_MAIN. A change names the main table as 0,
-// and the kernel lists it as 254, so the two compare through forwardingTable.
-const mainTableID = 254
-
-// forwardingTable answers a kernel table ID in a change's form: the main
-// table becomes 0, the table a change carries when it names none.
-func forwardingTable(kernelTable uint32) uint32 {
-	if kernelTable == mainTableID {
-		return 0
-	}
-	return kernelTable
-}
-
 // listZeRoutes lists Ze's routes in every routing table.
 //
 // A bare RouteList answers the main table only: the bindings drop every

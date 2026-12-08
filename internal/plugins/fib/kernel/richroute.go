@@ -64,3 +64,19 @@ func routePriority(distance uint8, metric uint32) uint32 {
 	}
 	return metric
 }
+
+// mainTableID is Linux's RT_TABLE_MAIN. fib-kernel holds the main table as 0,
+// while the kernel lists it as 254 and a producer may name it either way, so
+// every table it compares passes through forwardingTable first.
+const mainTableID = 254
+
+// forwardingTable answers a table ID in the form fib-kernel compares: the main
+// table becomes 0, the table a change carries when it names none. A kernel
+// listing and an incoming change both pass through it, so a route Ze installed
+// in the main table is one table whichever spelling named it.
+func forwardingTable(table uint32) uint32 {
+	if table == mainTableID {
+		return 0
+	}
+	return table
+}
