@@ -3,64 +3,80 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P3 |
+| Priority | P1 |
 | Subsystem | config-cli |
-| Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
+| Release reason | Post-release expansion of the generic CLI pipe engine and human-readable renderer per owner rulings of 2026-12-07; does not block first-release BGP/BMP protocol correctness. |
 | Scope | cli |
-| Depends | - |
-| Phase | 0/1 |
+| Depends | `plan/post-release/engineering/spec-cli-catalog-and-pipe-gates.md` |
+| Phase | - |
 | Handoff | - |
-| Updated | 2026-08-19 |
+| Updated | 2026-12-07 |
+
+Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-`spec-cli-order-pipe` shipped two column operators, `| display <field>...` and
-`| fill [alpha] [reverse]`. It named two modifiers it deliberately left
-out, and this spec is where both live until somebody decides they run. Neither
-is started. Both rows are recorded in the retired deferral shard "cli-order-pipe".
+Expand the generic pipe operator engine (`internal/component/command`) and the
+human table/text renderer (`pipe_table.go`) to implement Thomas's 2026-12-07
+structured-tree and Nushell-inspired pipe model
+(`plan/records/ruling-cli-structured-tree-and-pipes.md`,
+`docs/architecture/cli/output-and-pipes.md`).
 
-## The two deferred modifiers
+This spec was originally opened as a skeleton for two deferred operators
+(`| hide` and `| sort`) from `spec-cli-order-pipe`. It is amended to hold the
+complete Stage 2 generic pipe engine and width-aware renderer upgrade so all
+generic pipe work lands coherently in one design:
 
-### 1. Exclusion, so an operator names what to DROP
+1. **Column selection and exclusion:** Rename `| display <fields...>` to
+   `| select <fields...>` outright (pre-release, one name per concept) and add
+   `| hide <fields...>` to drop named columns while keeping the rest in
+   declared order. Update all callers, tests, aliases, completions, and docs.
+2. **Sub-tree zooming:** Add `| get <field[.sub]>` to extract a nested object
+   or table and re-root it at depth `0` so row operators act directly on it.
+   Update `rowOperatorRefusal` on multi-list documents to suggest
+   `| get <list-key> | <op>`.
+3. **Field-aware row filtering, negated search, and row sorting:**
+   - `| where <field> <op> <value>` supporting `=`, `==`, `!=`, `~`, `>`, `<`,
+     `>=`, and `<=` (numeric- and duration-aware when values parse as numbers
+     or durations), without `$it` or closure syntax.
+   - `| exclude <text>` as the negated counterpart to `| match <text>`.
+   - `| sort <field> [desc]` for row ordering.
+4. **Standard subject views:** Register `| status` and `| summary` as standard
+   pipe operators that commands declare or override with consistent answer
+   shapes.
+5. **Depth-limited nested summaries:** Stop default rendering in `| text` and
+   `| table` at a bounded nesting depth (depth `1` for tables, depth `2` for a
+   single vertical record), printing compact nested summaries (counts and key
+   health facts) instead of nested table-in-table or JSON-in-a-cell output.
+   Add `| depth <n>` and `| recursive` to expand deeper, and pass parsed
+   depth/zoom operations to handlers so heavy collections evaluate lazily.
+6. **Horizontal screen-width fitting and orientation:** Pass terminal width
+   from SSH PTY and interactive CLI into the text/table renderer. Use
+   horizontal columns when they fit, automatically transpose (items across the
+   top, fields down the left) when columns overflow and items fit side by side,
+   and fall back to stacked vertical blocks when both overflow. Add explicit
+   `| transpose` (banded when wider than screen), `| vertical`, and `| wide`
+   overrides. Never alter `| json`, `| yaml`, `| ndjson`, or `| raw` by screen
+   width.
+7. **Grouped Tab completion:** Order Tab suggestions after `|` by command views
+   and branches, then filters and search, then shaping and orientation, then
+   formats, and offer declared field names after `| select`, `| hide`, `| get`,
+   `| where`, `| sort`, and `| limit`.
 
-Today "every column except these two" means naming the other seventeen. This is
-the modifier `spec-cli-order-pipe` judged worth adding next, ahead of any
-positional wildcard variant.
+## Subsystems changed
 
-Open questions a design phase owes an answer to:
+- `internal/component/command` - pipe catalog, parser, validators, operators (`select`, `hide`, `get`, `where`, `exclude`, `sort`, `status`, `summary`, `depth`, `recursive`, `transpose`, `vertical`, `wide`), depth-limited and width-aware text/table renderer, and grouped Tab completion.
+- `internal/component/cli` - forward terminal width into pipe rendering and interactive model.
+- `internal/component/ssh` - forward SSH PTY window width into exec/shell pipe rendering.
+- `internal/component/plugin/server` - propagate declared zoom/depth operations to builtin and plugin handlers for lazy evaluation.
 
-- Which operator carries it. A third operator (`| hide <field>...`) keeps the
-  one-argument-kind rule. A prefix on a field name inside `| display` breaks
-  that rule, because a token would then be a field name in one spelling and a
-  modifier in another.
-- What it means beside `| display`. Naming a field in both is a contradiction
-  the grammar has to answer rather than resolve by accident.
-- Whether it selects in the programmatic formats. `| display` does, because
-  which fields to answer with is a data question the operator asked out loud
-  (`docs/features/formatting.md`). The same argument reaches an exclusion.
+## Required Reading
 
-### 2. Row ordering, which is a different axis entirely
-
-Sorting the ROWS of an answer by a field's value is neither `| display` nor
-`| fill`: both order and select COLUMNS. `knownPipeOps`
-(`internal/component/command/pipe.go`) holds no operator that sorts rows at all.
-
-Open questions:
-
-- Its own name, because folding it into `display` would make one operator carry
-  two axes.
-- Where it applies. `renderList` has rows in an array, `renderMapOfMaps` has
-  rows keyed by a parent value that already sorts alphabetically, and
-  `renderRecord` has no rows at all.
-- Whether it is client-side over the dispatcher's JSON like every other generic
-  operator, or a server-side fold for the commands that own pipe filters.
-
-## Why this is parked rather than open
-
-`spec-cli-order-pipe` closed with the syntax the owner specified and nothing
-more (`ai/rules/simplicity.md`). Neither modifier blocks anything the shipped
-operators do. This file exists so the two rows have a destination that names
-the work rather than the word "later" (`ai/rules/planning.md`).
+- [ ] `ai/doors/system.md` - external API and third-party plugin contracts
+- [ ] `ai/doors/commands-cli.md` - command model, pipe catalog, and completion boundaries
+- [ ] `docs/architecture/api/commands.md` - Design decisions (including 2026-12-06 and 2026-12-07 rows)
+- [ ] `docs/architecture/cli/output-and-pipes.md` - full rationale, tree model, depth summaries, orientation rules, and Nushell-inspired vocabulary
+- [ ] `plan/records/ruling-cli-structured-tree-and-pipes.md` - owner rulings
 
 ## Work Inherited From a Deferral Row
 
@@ -72,7 +88,7 @@ the work rather than the word "later" (`ai/rules/planning.md`).
 
 Deferred by spec-cli-order-pipe.
 
-Row ordering: an operator that sorts the ROWS by a field's value, as distinct from `display` and `fill`, which order and select the COLUMNS
+Row ordering: an operator that sorts the ROWS by a field's value, as distinct from `select` (formerly `display`) and `fill`, which order and select the COLUMNS
 
 ### From `cli-order-pipe.md`, 2026-08-19
 

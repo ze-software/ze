@@ -12,6 +12,7 @@ Read the grammar rule before designing any new command.
 | Rule | When it applies |
 |------|----------------|
 | `ai/rules/cli.md` | Every command producing output MUST support all pipe operators. Its response payload MUST be structured data, never text a renderer already formatted, so `\| json`, `\| yaml` and `\| table` each render it |
+| `docs/architecture/cli/output-and-pipes.md` | Explains one rich data tree per subject, default bare usability, depth-limited summaries, and horizontal screen-width auto-fit. Also defines the simpler Nushell-inspired pipes (`\| select`, `\| get`, `\| where`, `\| exclude`, `\| sort`, `\| hide`, `\| status`, `\| summary`, `\| limit`, `\| depth`, `\| recursive`, `\| transpose`). |
 | `ai/rules/cli.md` | If the command emits JSON: kebab-case keys and the envelope conventions |
 | `ai/rules/evidence.md` | If the command lists or enumerates things (help, show, status) |
 | `ai/rules/goroutine-lifecycle.md` | If the command launches background work (monitor, streaming) |

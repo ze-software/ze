@@ -94,6 +94,7 @@ The daemon dispatcher they feed is
 | `docs/architecture/api/commands.md` | Where a command is served, dispatch keys, answer shapes, pipes, pipe aliases, the two help texts |
 | `docs/architecture/command-ownership.md` | Which package owns a command, and the self-containment guards |
 | `docs/architecture/cli/command-namespacing.md`, `command-verbs.md`, `root-namespace-grammar.md` | Which root, which verb, which token order |
+| `docs/architecture/cli/output-and-pipes.md` | Why one rich data tree per subject, default bare output, depth summaries, screen-width auto-transpose, and the simpler Nushell-inspired pipe model (`\| select`, `\| get`, `\| where`, `\| status`, `\| summary`, `\| limit`, `\| depth`, `\| recursive`, `\| transpose`) |
 | `docs/architecture/cli/error-surface.md` | Where a fault appears on every surface, and how it reads |
 | `docs/architecture/cli/command-completion.md`, `plugin-modes.md` | Completion and the plugin CLI modes |
 | `docs/architecture/api/json-format.md` | The JSON keys and envelopes |

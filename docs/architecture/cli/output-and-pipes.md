@@ -1,0 +1,263 @@
+# CLI Output Design, Data Trees, and Pipe Philosophy
+
+This page explains how Ze organizes operational command output and why Ze uses a
+Nushell-inspired, simpler pipe model. Read this page before you design a `show`
+or `monitor` command, change a response payload, or add a pipe operator.
+
+Other CLI pages own adjacent contracts. `command-verbs.md` sets the verb axis.
+`command-namespacing.md` sets object roots and offline flags.
+`root-namespace-grammar.md` documents the `R1` to `R11` grammar gates. This page
+owns how data is shaped, rendered on a terminal, and filtered through pipes.
+
+## The objective
+
+An operator uses `show` commands during outages and daily maintenance. Two goals
+govern every design choice on this surface:
+
+1. **The bare command prints what an operator needs by default.** Running
+   `show bgp`, `show bgp rpki`, `show interface`, or `show host` with no pipe
+   MUST print a clean, screen-fitting overview. Pipes exist for narrowing,
+   comparing, drilling deeper, and scripting, never to repair unreadable default
+   output.
+2. **One data model serves both humans and programs.** Every command returns
+   structured records rather than pre-formatted text. Humans read the data
+   through `| text` and `| table` on any terminal width. Scripts read the exact
+   same data through `| json`, `| yaml`, `| ndjson`, or `| raw`.
+
+<!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog, AnswerShape -->
+
+## Why one rich data tree beats fragmented subcommands
+
+A command tree fragments when authors invent a new subcommand for each view or
+nested field. That pattern produces dozens of sibling paths that read the same
+state (`show bgp peer`, `show bgp peer history`, `show bgp peer rib`,
+`show bgp health`, `show bgp rpki status`, `show bgp rpki summary`,
+`show bgp rpki cache`, `show bgp rpki roa`, `show bgp rpki aspa`, and ten
+`show host` leaves).
+
+Fragmentation hurts operators and code in four ways:
+
+- Operators must memorize whether a modifier sits before `|`
+  (`show ospf neighbor detail`) or after `|` (`show bgp | summary`).
+- Views cannot compose. A separate `show bgp health` subcommand cannot combine
+  with peer narrowing or custom column selection.
+- Sibling handlers drift in shape and key names. `show bgp` emits `peers` as a
+  list with `address`, while `show bgp peer` emits `peers` as an IP-keyed map.
+- Every new presentation view adds a new YANG node, wire method, handler, and
+  help entry instead of reusing the pipe engine.
+
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerList -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary -->
+
+The target architecture replaces fragmented views with **one rich, logically
+nested data tree per subject** (`plan/records/ruling-cli-structured-tree-and-pipes.md`,
+2026-12-07). Each subject owns its full operational state tree:
+
+- `show bgp` owns speaker totals and `peers[]`, where each peer holds its
+  identity, state, counters, `capabilities`, `statistics`, `timers`, `messages`,
+  and `history`. `show bgp peer*` subcommands are retired.
+- `show bgp rpki` owns validation settings, session and record totals,
+  `cache-servers[]`, `roas[]`, and `aspas[]`. All five RPKI subcommands become
+  pipes over `show bgp rpki`.
+- `show bgp rib` owns route tables, direction views, best-path views, and
+  summaries under uniform `| limit <key> <value>` filters.
+- `show host` owns host overview fields alongside `cpu`, `memory`, `nics`,
+  `storage`, `thermal`, `dmi`, `kernel`, and `platform`.
+
+## How to structure a command payload so pipes work
+
+Data must be structured to allow filtering before the renderer formats it. Follow five payload
+rules for every `show` and `monitor` command:
+
+| Rule | Requirement | Why |
+|------|-------------|-----|
+| **Named envelope** | Wrap rows in a top-level object with a named list key (`{"peers": [...]}`). Never return a bare array. | Aggregates and summary scalars sit beside the list key and row readers keep working. |
+| **List of rows with identity field** | Store collections as JSON arrays where each item carries its own identity field (`address`, `name`, `id`, `prefix`). Never use a map keyed by identity. | Row operators (`\| where`, `\| sort`, `\| select`, `\| limit`) address fields by name and stream cleanly. |
+| **Siblings for aggregates** | Place summary totals (`peers-configured`, `peers-established`, `vrp-count`) as top-level scalar siblings beside the list key. | `\| text` and `\| table` render scalars above and the list full-width below. `\| summary` selects totals cleanly. |
+| **One vocabulary per subject** | Use the same kebab-case field name across every view of a subject. Never rename `address` to `peer`, `description` to `group`, or `next-hop` to `nexthop`. | A pipe chain written for one view works identically on every narrowed or expanded view of that subject. |
+| **Declare metadata once** | Register `answer-shape` (`tab`, `map`, `doc`, `blob`), human-first `column-orders`, and `address-fields` alongside the command. | Operators get logical column order, Tab completion after `\| select` and `\| where`, up-front operator checks, and `\| resolve`/`\| origin`. |
+
+<!-- source: internal/component/command/pipe_table.go -- tableStyle.renderRecord, tableStyle.renderList -->
+<!-- source: internal/component/command/answer_shape.go -- RegisterShape, RegisterAddressFields -->
+<!-- source: internal/component/command/column_order.go -- RegisterColumns -->
+
+Order declared columns in the sequence an operator reads a row:
+
+1. **Identity** (`peer`, `address`, `name`, `prefix`, `id`)
+2. **Health and state** (`state`, `status`, `uptime`, `state-reason`, `last-error`)
+3. **Primary operational numbers** (`remote-as`, `routes-received`, `routes-sent`, `rx-packets`, `tx-packets`)
+4. **Secondary diagnostic fields** (timers, flags, internal counters)
+
+## Depth-limited rendering, nested summaries, and lazy evaluation
+
+Putting all of a subject's data in one rich tree creates two risks. The renderer
+can print unreadable tables inside table cells. The handler can also serialize
+huge collections such as 500,000 RPKI ROAs on a bare command. Depth limiting
+and lazy evaluation prevent both.
+
+### Default depth limit and nested summaries
+
+Default rendering stops at a bounded nesting depth (depth `1` for tables, depth
+`2` for a single vertical record). Deeper fields hold nested objects or nested
+tables. For those fields, the renderer prints a **compact summary** instead of
+a nested table or raw JSON blob:
+
+```text
+validation-enabled   true
+aspa-enabled         true
+sessions             2/2 established, 2 synced
+vrp-count            482100
+aspa-records         1420
+
+cache-servers:
+address        port  state        synced  version  details
+192.0.2.10     3323  established  true    1        serial 412, timers 3600/600/7200
+192.0.2.11     3323  established  true    1        serial 412, timers 3600/600/7200
+
+roas:   482100 entries (use | get roas or | roas)
+aspas:  1420 entries (use | get aspas or | aspas)
+```
+
+Operators expand nested data in two explicit ways:
+
+- **Expand inline by depth:** `| depth <n>` expands nested objects and tables up
+  to level `<n>`. `| recursive` removes the depth cap and expands all nested
+  branches.
+- **Zoom into one branch:** `| get <field>` (or a short command alias such as
+  `| roas`, `| aspas`, `| capabilities`, `| history`) extracts that nested
+  object or table and re-roots it at depth `0`. Because the branch sits at
+  depth `0`, it renders full-width and every row operator (`| limit`, `| where`,
+  `| match`, `| exclude`, `| sort`, `| count`, `| first`, `| transpose`) acts
+  directly on its rows.
+
+### Lazy server-side evaluation for heavy collections
+
+Heavy child collections (such as `roas` in `show bgp rpki` or full FSM history
+in `show bgp`) MUST NOT serialize hundreds of thousands of rows when the
+operator runs the bare command. The handler reads the parsed command-owned pipe
+operations before it builds the response:
+
+- On a bare command, the handler emits summary metadata for heavy branches
+  (count, sync state, or summary object) and skips row materialization.
+- When the chain zooms into that branch (`| get roas`, `| roas`) or requests
+  `| recursive`, the handler materializes only the selected branch and applies
+  any server-side `| limit <key> <value>` filter before serialization.
+
+<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain -->
+
+## Horizontal screen-width fitting and table orientation
+
+Scrolling down a terminal is easy. Wrapping wide tables horizontally breaks
+column alignment and makes output unreadable. Human formats (`| text` and
+`| table`) therefore adapt layout to the terminal width. Structured formats
+(`| json`, `| yaml`, `| ndjson`, `| raw`) keep their exact shape.
+
+| Orientation | Shape | When Ze uses it |
+|-------------|-------|-----------------|
+| **Horizontal table** | Fields across the top, one item per row | Default whenever the full column width fits the terminal width |
+| **Transposed table** | Items across the top, fields down the left | Automatically when horizontal columns overflow but items fit side by side. With one item, this produces a vertical key-value block |
+| **Stacked vertical blocks** | One key-value block per item, stacked down the screen | Automatically when both horizontal columns and side-by-side items overflow the terminal width |
+
+An example of flipped columns and rows for three peers on a narrow screen:
+
+```text
+                edge1        edge2        edge3
+address         192.0.2.1    192.0.2.2    192.0.2.3
+remote-as       65001        65002        65003
+state           established  established  active
+uptime          4d 02:15:00  1d 11:04:12  0s
+capabilities    6 items      6 items      0 items
+```
+
+Operators override auto-fit with three explicit presentation pipes:
+
+- `| transpose` forces items across the top and fields down the left. If the
+  items are wider than the terminal, Ze prints them in width-fitted bands.
+- `| vertical` forces one stacked key-value block per item.
+- `| wide` forces standard horizontal columns without width-based flipping
+  (useful with `| save` or wide displays).
+
+<!-- source: internal/component/command/pipe_table.go -- tableStyle.renderRecord, tableStyle.renderList -->
+
+## The pipe language: Nushell, but simpler
+
+Ze's pipe pipeline carries structured records, inspired by Nushell, but omits
+programming syntax (`$it`, closures, or sigils) so network operators learn the
+whole language in minutes. Every generic operator lives in one catalog
+(`internal/component/command/pipe_catalog.go`).
+
+| Goal | Operator | Behavior | Status |
+|------|----------|----------|--------|
+| **Standard views** | `\| status`, `\| summary` | Subject health (`\| status`) and compact overview/totals (`\| summary`), replacing path-baked `status`, `summary`, and `brief` subcommands | Target (`\| summary` shipped as alias on 3 commands) |
+| **Zoom into branch** | `\| get <field[.sub]>` | Extracts a nested object or table and re-roots it at depth `0` (short command aliases such as `\| roas` or `\| capabilities` expand to it) | Target |
+| **Depth control** | `\| depth <n>`, `\| recursive` | Expands nested structures to depth `<n>` or fully, overriding the default nested summary | Target |
+| **Orientation** | `\| transpose`, `\| vertical`, `\| wide` | Flips columns and rows, stacks vertical cards, or disables auto-fit | Target (1-item vertical shipped) |
+| **Indexed server narrow** | `\| limit <key> <value>` | Narrows rows in the daemon or plugin before serialization on declared `PipeFilter.Keys` | Shipped on 38 commands |
+| **Field-aware filter** | `\| where <field> <op> <value>` | Filters rows generically on any field. Accepts `=` and `==`, plus `!=`, `~`, `>`, `<`, `>=`, `<=` | Target |
+| **Text search** | `\| match <text>`, `\| exclude <text>` | Case-insensitive substring include (`\| match`) or exclude (`\| exclude`) over row values, never field names | `\| match` shipped. `\| exclude` target |
+| **Sort, slice, count** | `\| sort <field> [desc]`, `\| first <n>`, `\| last <n>`, `\| count` | Numeric/duration-aware sorting, head/tail slicing, and row count | `\| first`, `\| last`, `\| count` shipped. `\| sort` target |
+| **Column shaping** | `\| select <fields...>`, `\| hide <fields...>`, `\| fill [alpha] [reverse]` | Selects columns (`\| select` replaces `\| display`), drops columns (`\| hide`), or appends remaining columns (`\| fill`) | `\| display` and `\| fill` shipped. Rename to `\| select` and add `\| hide` target |
+| **IP enrichment** | `\| resolve`, `\| origin` | Adds reverse DNS or ASN/network fields on declared `address-fields` | Shipped |
+| **Format and delivery** | `\| text`, `\| table`, `\| json`, `\| yaml`, `\| ndjson`, `\| raw`, `\| no-more`, `\| save <path>`, `\| log` | Universal rendering, paging, local atomic file write, and stream logging | Shipped |
+
+<!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog -->
+<!-- source: internal/component/command/pipe.go -- applyMatch, applyCount, applyTake -->
+<!-- source: internal/component/command/pipe_columns.go -- applyDisplaySelect, selectRecord -->
+
+### Why both `| limit` and `| where` exist
+
+`| limit <key> <value>` runs inside the daemon or plugin **before** rows are
+serialized. On a 1,000,000-route BGP RIB or a 500,000-entry RPKI ROA table,
+server-side narrowing avoids serializing unwanted rows across the wire.
+
+`| where <field> <op> <value>` runs generically over any command's row output
+with zero per-command code. It supports equality (`=` and `==`), inequality
+(`!=`), substring or regex match (`~`), and numeric/duration comparisons (`>`,
+`<`, `>=`, `<=`). A command that has a fast index can override `where` and keep
+the exact same syntax and answer shape.
+
+### Why `| select` and `| get` are two operators
+
+`| select <fields...>` keeps specific columns inside each row and preserves
+the table structure (`show bgp | peers | select peer address state uptime`).
+`| get <field>` descends into one nested object or list and makes that branch
+the new root (`show bgp rpki | get roas | limit prefix 203.0.113.0/24`). Keeping
+the two operations separate prevents ambiguity when a record holds both scalar
+fields and nested lists.
+
+## Checklist for agents adding or updating a display command
+
+Follow these rules whenever you add or change a `show` or `monitor` command:
+
+1. **Attach to the existing subject tree first.** Do not add a subcommand for
+   `status`, `summary`, `brief`, `detail`, `statistics`, `counters`, `errors`,
+   `all`, or a nested section. Put the data in the parent subject's tree and
+   expose a pipe view or branch instead.
+2. **Make the bare output immediately useful.** Choose default fields and
+   nesting depth so a human running the bare command sees the answer they need
+   without horizontal wrapping.
+3. **Use the uniform envelope.** Emit a top-level object with scalar summary
+   fields beside a named JSON array of row objects, each carrying its identity
+   as a field.
+4. **Declare all metadata in registration.** Declare `answer-shape`, human-first
+   `column-orders`, `address-fields` (if any field holds an IP or prefix),
+   `limit` keys (`PipeFilter.Keys`), and any short branch aliases.
+5. **Keep heavy branches lazy.** Summarize large nested tables on bare calls and
+   materialize rows only when selected by `| get` / branch alias or expanded
+   with `| depth` / `| recursive`.
+6. **Verify every alias and column against emitted JSON.** Write a test proving
+   every declared column name, address field, and alias expansion matches the
+   exact kebab-case keys the handler writes.
+7. **Run the command and doc gates.** Run `./le cli grammar`,
+   `./le cli catalog check`, and `./le doc check all`.
+
+## See also
+
+- `docs/architecture/api/commands.md` for the authoritative `## Design decisions`
+  table, local-data routing, and pipe partitioning.
+- `docs/architecture/cli/command-verbs.md` for the verb axis and read vs action
+  selector placement.
+- `docs/architecture/cli/root-namespace-grammar.md` for the `R1` to `R11` and
+  `F1` to `F4` grammar feeders.
+- `plan/records/ruling-cli-structured-tree-and-pipes.md` for Thomas's 2026-12-07
+  rulings that established this model.

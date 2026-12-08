@@ -88,7 +88,7 @@ Ask the question from Bash instead
 
 | Feature kind | Read first | Then read | Cross-cutting |
 |---|---|---|---|
-| CLI command | `ai/patterns/cli-command.md` | `ai/rules/cli.md`, `ai/rules/cli.md`, `docs/architecture/cli/command-namespacing.md` (rooting + filters-not-flags) | `ai/rules/evidence.md` if it lists things |
+| CLI command | `ai/patterns/cli-command.md`, `docs/architecture/cli/output-and-pipes.md` | `ai/rules/cli.md`, `docs/architecture/cli/command-namespacing.md` (rooting + filters-not-flags) | `ai/rules/evidence.md` if it lists things |
 | Caller-held command input | `docs/architecture/api/commands.md`, Caller-supplied configuration inspection | `command.DecodeContent`, `registry.Meta.SuppliedInput`, and the owner's YANG arguments | Derive controls and bounds from registration and schema; keep content out of command records |
 | Web page/endpoint | `ai/patterns/web-endpoint.md` | `docs/architecture/web-interface.md`, `docs/architecture/web-components.md` | SSE: `docs/architecture/web-components.md` SSE section |
 | Plugin | `ai/patterns/plugin.md` | `ai/rules/plugins.md`, `ai/rules/goroutine-lifecycle.md` | `ai/rules/go-standards.md` for registered names; `ai/rules/plugins.md` if it calls another package's function directly; `ai/rules/evidence.md` because registration metadata feeds the generated website plugin catalog |
