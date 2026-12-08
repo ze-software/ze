@@ -691,7 +691,7 @@ func TestVendoringWithoutGoIsAFailureRatherThanASkip(t *testing.T) {
 func TestVendoringDownloadsEveryApplianceModule(t *testing.T) {
 	root := t.TempDir()
 	for _, module := range []string{"github.com/gokrazy/gokrazy", "github.com/gokrazy/serial-busybox", instance.KernelModule} {
-		path := filepath.Join(root, "gokrazy", "ze", "builddir", filepath.FromSlash(module), "go.mod")
+		path := filepath.Join(root, "deploy", "appliance", "ze", "builddir", filepath.FromSlash(module), "go.mod")
 		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			t.Fatal(err)
 		}

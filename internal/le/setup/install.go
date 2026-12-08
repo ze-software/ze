@@ -311,11 +311,11 @@ func (s *Setup) applyVendorPatches(report *Report, vendorRoot string) bool {
 // gokrazy instance's builddir requires. An image build runs with GOPROXY=off
 // over that cache (SetGokGoEnv), and git holds only the module source there,
 // so an instance whose modules were never downloaded fails its build with
-// "module lookup disabled by GOPROXY=off". Every gokrazy/<instance>/builddir is
+// "module lookup disabled by GOPROXY=off". Every deploy/appliance/<instance>/builddir is
 // walked, the appliance's and the docker host's alike, so no instance depends
 // on another having been built first.
 func (s *Setup) downloadApplianceDeps(report *Report) bool {
-	builddirs, err := filepath.Glob(filepath.Join(s.Root, "gokrazy", "*", "builddir"))
+	builddirs, err := filepath.Glob(filepath.Join(s.Root, "deploy", "appliance", "*", "builddir"))
 	// refuse-by-default: guards FillApplianceModules -- false is this step's failure, and the report carries the error
 	if err != nil {
 		report.Note("  FAIL discover gokrazy instances: " + err.Error())

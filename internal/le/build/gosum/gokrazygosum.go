@@ -1,6 +1,6 @@
 // Design: docs/architecture/appliance/gokrazy-build-pins.md -- the packed go.sum gate
 //
-// Package buildgosum compares the tracked `gokrazy/<instance>/builddir/**/go.sum`
+// Package buildgosum compares the tracked `deploy/appliance/<instance>/builddir/**/go.sum`
 // files with the root module's go.sum. A go.sum line is `module version hash`,
 // so the same (module, version) carrying two DIFFERENT hashes says one of the
 // two files records a module content that the other would refuse.
@@ -39,14 +39,14 @@ const (
 )
 
 // inInstanceBuilddir reports whether path lies in a gokrazy instance's
-// builddir, gokrazy/<instance>/builddir/: every instance (ze, docker-host)
-// carries pins, so every one is judged, not only the appliance's.
+// builddir, deploy/appliance/<instance>/builddir/: every instance (ze,
+// docker-host) carries pins, so every one is judged, not only the appliance's.
 func inInstanceBuilddir(path string) bool {
-	parts := strings.SplitN(path, "/", 4)
-	if len(parts) != 4 {
+	parts := strings.SplitN(path, "/", 5)
+	if len(parts) != 5 {
 		return false
 	}
-	return parts[0] == "gokrazy" && parts[2] == "builddir"
+	return parts[0] == "deploy" && parts[1] == "appliance" && parts[3] == "builddir"
 }
 
 // name is the word this command is typed as.

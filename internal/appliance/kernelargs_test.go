@@ -152,12 +152,12 @@ func TestValidateIsolatedCPUs(t *testing.T) {
 }
 
 // writeGokrazyFixture lays out a minimal checked-in gokrazy tree
-// (<root>/gokrazy/ze/{config.json,builddir/...}) and chdirs the test into root,
-// which is what resolveBuildParentDir resolves "gokrazy" against.
+// (<root>/deploy/appliance/ze/{config.json,builddir/...}) and chdirs the test into root,
+// which is what resolveBuildParentDir resolves "deploy/appliance" against.
 func writeGokrazyFixture(t *testing.T) (root string) {
 	t.Helper()
 	root = t.TempDir()
-	mod := filepath.Join(root, "gokrazy", "ze", "builddir", "github.com", "ze-software", "ze")
+	mod := filepath.Join(root, "deploy", "appliance", "ze", "builddir", "github.com", "ze-software", "ze")
 	if err := os.MkdirAll(mod, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -167,13 +167,13 @@ func writeGokrazyFixture(t *testing.T) (root string) {
 		}
 	}
 	write(filepath.Join(mod, "go.mod"), "module gokrazy/build/github.com/ze-software/ze\n\ngo 1.26\n")
-	kernelMod := filepath.Join(root, "gokrazy", "ze", "builddir", filepath.FromSlash(instance.KernelModule))
+	kernelMod := filepath.Join(root, "deploy", "appliance", "ze", "builddir", filepath.FromSlash(instance.KernelModule))
 	if err := os.MkdirAll(kernelMod, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	write(filepath.Join(kernelMod, "go.mod"), "module gokrazy/build/ze\n\ngo 1.26\n\nrequire "+instance.KernelModule+" v0.0.0\n")
 	setTestRuntimeKernelTree(t)
-	write(filepath.Join(root, "gokrazy", "ze", "config.json"), `{"Hostname":"ze"}`)
+	write(filepath.Join(root, "deploy", "appliance", "ze", "config.json"), `{"Hostname":"ze"}`)
 	t.Chdir(root)
 	return root
 }
@@ -203,7 +203,7 @@ func TestResolveBuildParentDirAlwaysPrepares(t *testing.T) {
 			}
 			defer cleanup()
 
-			tracked := filepath.Join(root, "gokrazy")
+			tracked := filepath.Join(root, "deploy", "appliance")
 			if parent == tracked {
 				t.Fatalf("build would run from the tracked dir %s", tracked)
 			}

@@ -1,6 +1,6 @@
 # Door: appliance
 
-<!-- door-base: internal/appliance internal/component/gokrazy internal/install cmd/ze-installer cmd/ze-serial-shell internal/component/config/system gokrazy -->
+<!-- door-base: internal/appliance internal/component/gokrazy internal/install cmd/ze-installer cmd/ze-serial-shell internal/component/config/system deploy/appliance gokrazy -->
 
 Read `ai/doors/system.md` first. This page names what is particular to the
 gokrazy appliance:
@@ -45,7 +45,7 @@ gokrazy appliance:
 | A fleet tool | Authenticated SSH configuration upload, source-aware publication and explicit acceptance receipt, plus a separate legacy boot inbox | core-design section 21, `docs/architecture/appliance/remote-operations.md`, `docs/architecture/appliance/device-config.md` |
 | Anyone at the serial console | The login gate before `ze-recovery-shell` | `docs/architecture/appliance-serial-login.md` |
 | A standalone Linux box | The update manifest and `selfUpdater` | `docs/architecture/appliance/self-update.md` |
-| gokrazy upstream | `gok`, the updater module, and the module pins under `gokrazy/ze/builddir` | `docs/architecture/appliance/gokrazy-build-pins.md` |
+| gokrazy upstream | `gok`, the updater module, and the module pins under `deploy/appliance/ze/builddir` | `docs/architecture/appliance/gokrazy-build-pins.md` |
 | A bricked install | The recovery console PID 1 routes to instead of exiting | `docs/architecture/appliance/installer-initrd.md`, "PID 1 cannot exit" |
 
 An image already in the field is the contract. This applies to a change to a `/perm/ze/` path,
@@ -124,5 +124,5 @@ work against the device that runs the previous image.
 | `./le test unit installer` | The initrd logic behind the `ze_installer` tag |
 | `./le test qemu installer`, `./le test qemu installer-iso`, `./le test qemu installer-scenarios` | A real install in a VM, the ISO, panic recovery and NIC pinning |
 | `./le test qemu all` | The whole functional population inside the QEMU Linux VM |
-| `./le build gosum` | The `gokrazy/ze/builddir/**/go.sum` files agree with the root module |
+| `./le build gosum` | The `deploy/appliance/ze/builddir/**/go.sum` files agree with the root module |
 | `./le arch iface-resolution`, `./le arch fs-persistence` | Interface names go through the resolver. Runtime state goes through zefs |

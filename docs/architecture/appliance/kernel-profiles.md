@@ -869,7 +869,7 @@ before it opens its store, so before `bootstrapFromDiscovery` and before the
 iface component's apply in `hub.Run` enumerate interfaces. The start path names
 no step. The appliance flavor links the loader by a blank import in
 `cmd/ze/setup_features_appliance.go`, and the loader runs only when
-`ze.gokrazy.enabled` is set, which `gokrazy/ze/config.json` does. A
+`ze.gokrazy.enabled` is set, which `deploy/appliance/ze/config.json` does. A
 `ze_appliance` binary started anywhere else loads nothing.
 <!-- source: cmd/ze/startprep/startprep.go -- Register, Run -->
 <!-- source: cmd/ze/ze_core_start.go -- cmdStart -->

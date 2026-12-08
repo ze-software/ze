@@ -521,7 +521,7 @@ var retiredProducers = []retiredProducer{
 	},
 	{
 		Target: "ze-gokrazy-deps-download",
-		Reason: "the subject is one Go toolchain command per packed builddir: `go mod download all` under gokrazy/ze/builddir, reached by a find loop and no repository logic",
+		Reason: "the subject is one Go toolchain command per packed builddir: `go mod download all` under deploy/appliance/ze/builddir, reached by a find loop and no repository logic",
 	},
 	{
 		Target: "ze-gokrazy-run",

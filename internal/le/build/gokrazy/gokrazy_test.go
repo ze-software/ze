@@ -59,12 +59,12 @@ func fakeRuntimeKernel(t *testing.T) *[]string {
 }
 
 // writeInstanceFixture lays out a checked-in gokrazy tree
-// (<root>/gokrazy/ze/{config.json,builddir/...}) and returns the root and the
-// parent dir, mirroring the shape of the repository's own gokrazy/.
+// (<root>/deploy/appliance/ze/{config.json,builddir/...}) and returns the root and the
+// parent dir, mirroring the shape of the repository's own deploy/appliance/.
 func writeInstanceFixture(t *testing.T) (root, parent string) {
 	t.Helper()
 	root = t.TempDir()
-	parent = filepath.Join(root, "gokrazy")
+	parent = filepath.Join(root, "deploy", "appliance")
 	mod := filepath.Join(parent, "ze", "builddir", "github.com", "ze-software", "ze")
 	if err := os.MkdirAll(mod, 0o755); err != nil {
 		t.Fatal(err)
@@ -252,11 +252,11 @@ func TestBuildGokrazyFailsClosedOnUnpreparableParentDir(t *testing.T) {
 // VALIDATES: the `./le build gokrazy` wiring row: same resolver, then Prepare.
 // PREVENTS: an image whose kernel gok resolves on its own.
 func TestRunResolvesRuntimeKernelByDefault(t *testing.T) {
-	_, parent := writeInstanceFixture(t)
+	root, parent := writeInstanceFixture(t)
 	asked := fakeRuntimeKernel(t)
 	t.Setenv("GOARCH", "arm64")
 
-	got, cleanup, err := prepareArgs(".", []string{"--parent_dir", parent, "-i", "ze", "overwrite"})
+	got, cleanup, err := prepareArgs(root, []string{"--parent_dir", parent, "-i", "ze", "overwrite"})
 	if err != nil {
 		t.Fatalf("prepareArgs: %v", err)
 	}
@@ -293,12 +293,12 @@ func TestRunHasNoKernelOverride(t *testing.T) {
 	if env.IsRegistered(knob) {
 		t.Fatalf("%s is registered; an image must carry ze's runtime kernel and no other", knob)
 	}
-	_, parent := writeInstanceFixture(t)
+	root, parent := writeInstanceFixture(t)
 	asked := fakeRuntimeKernel(t)
 	t.Setenv(knob, t.TempDir())
 	t.Setenv("GOARCH", "amd64")
 
-	_, cleanup, err := prepareArgs(".", []string{"--parent_dir", parent, "-i", "ze", "overwrite"})
+	_, cleanup, err := prepareArgs(root, []string{"--parent_dir", parent, "-i", "ze", "overwrite"})
 	if err != nil {
 		t.Fatalf("prepareArgs: %v", err)
 	}
@@ -308,7 +308,7 @@ func TestRunHasNoKernelOverride(t *testing.T) {
 	}
 }
 
-// repoRoot walks up to the module root (the directory holding gokrazy/ze). It
+// repoRoot walks up to the module root (the directory holding deploy/appliance/ze). It
 // returns "" when the layout is absent.
 func repoRoot(t *testing.T) string {
 	t.Helper()
@@ -317,7 +317,7 @@ func repoRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "gokrazy", "ze", "config.json")); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, "deploy", "appliance", "ze", "config.json")); err == nil {
 			return dir
 		}
 		parent := filepath.Dir(dir)
@@ -353,7 +353,7 @@ func snapshotTracked(t *testing.T, dir string) map[string]string {
 
 // TestBuildGokrazyLeavesTrackedTreeClean verifies that preparing the REAL checked-in
 // instance -- including with an out-of-tree kernel selected, the case that used
-// to write into the tracked go.mod -- leaves every file under gokrazy/ze
+// to write into the tracked go.mod -- leaves every file under deploy/appliance/ze
 // byte-identical, and removes the prepared copy afterwards.
 //
 // This is the acceptance criterion the whole spec exists for: a build step must
@@ -371,8 +371,8 @@ func TestBuildGokrazyLeavesTrackedTreeClean(t *testing.T) {
 	if root == "" {
 		t.Skip("checked-in gokrazy instance not found; not a full checkout")
 	}
-	tracked := filepath.Join(root, "gokrazy", "ze")
-	parent := filepath.Join(root, "gokrazy")
+	tracked := filepath.Join(root, "deploy", "appliance", "ze")
+	parent := filepath.Join(root, "deploy", "appliance")
 
 	fakeRuntimeKernel(t)
 	t.Setenv("GOARCH", runtime.GOARCH)
@@ -384,7 +384,7 @@ func TestBuildGokrazyLeavesTrackedTreeClean(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := snapshotTracked(t, tracked)
 
-			got, cleanup, err := prepareArgs(".", []string{"--parent_dir", parent, "-i", "ze", "overwrite"})
+			got, cleanup, err := prepareArgs(root, []string{"--parent_dir", parent, "-i", "ze", "overwrite"})
 			if err != nil {
 				t.Fatalf("prepareArgs: %v", err)
 			}
@@ -399,7 +399,7 @@ func TestBuildGokrazyLeavesTrackedTreeClean(t *testing.T) {
 
 			after := snapshotTracked(t, tracked)
 			if len(before) != len(after) {
-				t.Fatalf("gokrazy/ze changed size: %d files before, %d after", len(before), len(after))
+				t.Fatalf("deploy/appliance/ze changed size: %d files before, %d after", len(before), len(after))
 			}
 			for path, stamp := range before {
 				if after[path] != stamp {
@@ -521,7 +521,7 @@ func TestRunEnsuresYANGCacheBeforePrepareArgs(t *testing.T) {
 	defer read.Close() //nolint:errcheck // test pipe cleanup
 	oldStderr := os.Stderr
 	os.Stderr = write
-	code := Run(root, []string{"--parent_dir", filepath.Join(root, "gokrazy"), "-i", "ze", "overwrite", "--full", "x.img"})
+	code := Run(root, []string{"--parent_dir", filepath.Join(root, "deploy", "appliance"), "-i", "ze", "overwrite", "--full", "x.img"})
 	os.Stderr = oldStderr
 	write.Close() //nolint:errcheck,gosec // test pipe
 	stderr, err := io.ReadAll(read)

@@ -68,7 +68,7 @@ func TestRunRefusesAnOldGoBeforeTheKernel(t *testing.T) {
 	}
 	oldStderr := os.Stderr
 	os.Stderr = write
-	code := Run(root, []string{"--parent_dir", filepath.Join(root, "gokrazy"), "-i", "ze", "overwrite", "--full", "x.img"})
+	code := Run(root, []string{"--parent_dir", filepath.Join(root, "deploy", "appliance"), "-i", "ze", "overwrite", "--full", "x.img"})
 	os.Stderr = oldStderr
 	write.Close() //nolint:errcheck,gosec // test pipe
 	stderr, err := io.ReadAll(read)

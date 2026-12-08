@@ -179,7 +179,7 @@ func TestDockerHostBuildActionBuildsTheInstance(t *testing.T) {
 		t.Fatalf("gok ran %d times, want 1", len(recorder.gokRuns))
 	}
 	args := strings.Join(recorder.gokRuns[0], " ")
-	for _, want := range []string{"-i docker-host", "overwrite", "--full ", "--target_storage_bytes 17179869184", filepath.Join(repo, "gokrazy")} {
+	for _, want := range []string{"-i docker-host", "overwrite", "--full ", "--target_storage_bytes 17179869184", filepath.Join(repo, "deploy", "appliance")} {
 		if !strings.Contains(args, want) {
 			t.Errorf("gok args %q lack %q", args, want)
 		}
@@ -200,7 +200,7 @@ func TestDockerHostBuildActionBuildsTheInstance(t *testing.T) {
 		}
 	}
 
-	members := readTar(t, filepath.Join(repo, "gokrazy", "docker-host", "extrafiles_arm64.tar"))
+	members := readTar(t, filepath.Join(repo, "deploy", "appliance", "docker-host", "extrafiles_arm64.tar"))
 	for name, mode := range map[string]int64{
 		guestLibDir + "/sudo":           0o4755,
 		guestLibDir + "/sshd":           0o755,
@@ -246,7 +246,7 @@ func TestDockerHostBuildStopsAtAFetchRefusal(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(recorder.cacheDir, "arm64")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the refusal left a cache entry: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(repo, "gokrazy", "docker-host", "extrafiles_arm64.tar")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(repo, "deploy", "appliance", "docker-host", "extrafiles_arm64.tar")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the refusal wrote the extra files tar: %v", err)
 	}
 }

@@ -177,7 +177,7 @@ func prepareArgs(root string, args []string) ([]string, func(), error) {
 		if err != nil {
 			return nil, noop, err
 		}
-		prepared, cleanup, err := instance.Prepare(abs, instance.Options{Instance: name, KernelTree: tree, Arch: arch})
+		prepared, cleanup, err := instance.Prepare(abs, instance.Options{RepoRoot: root, Instance: name, KernelTree: tree, Arch: arch})
 		if err != nil {
 			return nil, noop, fmt.Errorf("prepare gokrazy instance from %s: %w", abs, err)
 		}

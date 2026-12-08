@@ -86,7 +86,7 @@ Ze can run as a Linux daemon or in a container. There is also an immutable
 appliance image built with Linux and gokrazy, with a read-only root filesystem
 and persistent storage under `/perm`. The [appliance guide](guide/appliance.md)
 and [Docker guide](guide/docker.md) describe those deployment choices.
-<!-- source: gokrazy/ze/config.json -- appliance package composition -->
+<!-- source: deploy/appliance/ze/config.json -- appliance package composition -->
 <!-- source: docs/guide/appliance.md -- image contents and filesystem layout -->
 <!-- source: docs/guide/docker.md -- container deployment -->
 

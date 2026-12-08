@@ -46,7 +46,7 @@ CONSUMES the isolation; the image side REQUESTS it.
 
 ## Kernel arguments go through a derived instance config
 
-The checked-in `gokrazy/ze/config.json` is never edited. `gok` resolves
+The checked-in `deploy/appliance/ze/config.json` is never edited. `gok` resolves
 `<parent_dir>/<instance>/config.json`, so `materializeDerivedParent` builds a
 temporary parent directory, symlinks every sibling entry, and writes a
 raw-JSON-patched `config.json`. The patch keeps unknown fields by decoding into

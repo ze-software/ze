@@ -57,7 +57,7 @@ const (
 )
 
 // webGuestPort is the web UI port the default appliance seed configures
-// (`set environment web server default port 8080` in gokrazy/ze/ze.conf). The
+// (`set environment web server default port 8080` in deploy/appliance/ze/ze.conf). The
 // configuration upload is served there.
 const webGuestPort = 8080
 
@@ -71,7 +71,7 @@ const webUploadMax = 30 * time.Second
 
 // imageConfigPath is the gokrazy instance config whose Hostname is the name the
 // image boots with before Ze applies `system host` (docs/guide/appliance.md).
-var imageConfigPath = filepath.Join("gokrazy", "ze", "config.json")
+var imageConfigPath = filepath.Join("deploy", "appliance", "ze", "config.json")
 
 // HostnameStep is one kernel host name the proof required.
 type HostnameStep struct {

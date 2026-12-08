@@ -130,9 +130,11 @@ the few suites it happened to run.
 `ZE_SKIP_SUITES` outranks the map, and the closing report names each suite it
 left out.
 
-The functional test target runs 27 suites: encode, plugin, parse, decode, reload,
-ui, editor, managed, l2tp, firewall, policy, ipsec, ldp, rsvpte, isis, ospf, ospfv3,
-web, installer, appliance, l2tp-wire, isis-wire, ospf-wire, runner, bfd, dhcp, vrrp.
+The functional test target runs 28 suites. The core and daemon suites are
+encode, plugin, parse, decode, reload, ui, editor, managed, web, installer,
+appliance, runner, and smoke. The protocol and dataplane suites are l2tp,
+firewall, policy, ipsec, ldp, rsvpte, isis, ospf, ospfv3, l2tp-wire,
+isis-wire, ospf-wire, bfd, dhcp, and vrrp.
 
 `./le repo check` is a fast (~0.2s) post-verify check that catches recurring
 implementation mistakes: stale source anchors, line-number anchors, unwired
@@ -146,6 +148,7 @@ of what you changed pass, before presenting work as complete.
 <!-- source: internal/le/verify/status/answer.go -- Answer -->
 <!-- source: internal/le/go/staticcheck/actions.go -- Answer -->
 <!-- source: internal/le/test/functional/actions.go -- Answer -->
+<!-- source: internal/le/test/functional/suites.go -- Gating, Suites -->
 
 The following shipped test suites are **not in the default release gate** and
 must be run manually:
@@ -1095,7 +1098,9 @@ fixture reaches").
 | Chaos web | `le test bgp chaos-web` | `test/chaos-web/*.ci` | Runs chaos dashboard HTTP endpoint checks through the BGP `.ci` runner. Each test execs `le chaos run --in-process --web`, against the same le build as the chaos suite. |
 | ExaBGP compatibility | `le test exabgp` | `test/exabgp-compat/{encoding,api,old-4.2,old-5.0}/*.ci` | Runs the ExaBGP compatibility fixtures through the Go `le test` runner, starts the mock BGP peer, runs the ExaBGP wrapper client, and checks the expected wire output. |
 | Runner | `le test runner` | `test/runner/*.ci` | Exercises the `.ci` orchestration grammar and the native verify-freshness, a commit never refused for a red (`commit-not-refused-for-a-red`), the derived push debt (`commit-push-needs-no-verify-record` and `commit-push-script-rechecks` drive `./le commit push` and its push-only script with no verify record, `verify-worktree-cut-sweep` writes the green record a full or cut verification earns, `verify-records-at-asking-root` shows the green and scoped records land at the asking root and change nothing a push owes, `commit-attest-empty-commit` and `commit-review-owed-trailer` answer a person act from the commit trailers), in-flight failure-query, change-set-selection and derived-artifact fixtures (`le-derived-artifact-lifecycle` drives `le ai hooks` over a scratch checkout: session startup leaves the artifact absent, its first named read renders it, a write to one of its inputs removes it, and a later named read rebuilds it before that command runs; `le-rfc-ledger-is-derived` walks the same loop for the five RFC outputs, and runs `./le rfc check` over a tree holding none of them to prove the gate judges the summaries rather than a page). The compiled Go fixtures use throwaway Git repositories and need no interpreter. |
+| Smoke | `le test smoke run` | `<plugin package>/testdata/smoke.ci` | Starts each selected registered plugin from its own fixture against a race-instrumented `ze` binary in in-daemon (`internal`) and separate-process (`external`) modes. Verifies `show system subsystem list \| json` before and after the hold window. Fails on crash records, runtime crash signatures, startup refusals, mid-hold exits, or unclean stops. See [`architecture/testing/smoke-run.md`](architecture/testing/smoke-run.md). |
 <!-- source: internal/test/cli/cmd_bgp.go -- BGP suite routing -->
+<!-- source: internal/le/test/smoke/actions.go -- actions, RunSmoke -->
 <!-- source: internal/test/cli/ci_runner.go -- shared .ci suites -->
 <!-- source: internal/test/cli/cmd_editor.go -- .et suite runner -->
 <!-- source: internal/test/cli/cmd_web.go -- .wb suite runner -->
@@ -1177,6 +1182,31 @@ dependencies. It checks plugin initialization and the exact source bytes in the
 generated YANG declarations. Adding a nested plugin and schema repeats the
 proof. Module and toolchain downloads are disabled.
 <!-- source: internal/test/fixture/one_off_proof_test.go -- TestToolFixturesReachTheirProducer, toolGeneratorSources, toolGeneratorRunProgram -->
+
+### Plugin Smoke Suite (`./le test smoke`)
+
+`./le test smoke` exercises every registered shipped plugin against a
+race-instrumented `ze` binary (`-race`, `CGO_ENABLED=1`) using each plugin's
+own `<package>/testdata/smoke.ci` fixture. It accepts four fixed verbs:
+
+```bash
+./le test smoke run                          # Run plugins reached by the change set
+./le test smoke run plugin bgp-rib           # Run named registered plugin(s)
+./le test smoke check                        # Verify every shipped plugin has a valid smoke.ci
+./le test smoke selftest                     # Prove every fakecrash fault mode goes red
+./le test smoke all                          # Run all shipped plugins + combined case (release/CI only)
+```
+
+For each runnable plugin, the harness executes both in-daemon (`internal`) and
+separate-process (`external`, injecting
+`bus { endpoint <name> { internal <name>; process separate; } }`) cases. Plugins
+declaring `RunsInProcessOnly: true` run in-daemon and report separate-process
+as `SKIP` (`RunsInProcessOnly`). Full architecture, selection rules, directives,
+and verdict priorities are in
+[`architecture/testing/smoke-run.md`](architecture/testing/smoke-run.md).
+<!-- source: internal/le/test/smoke/actions.go -- actions, Answer, RunSmoke -->
+<!-- source: internal/le/test/smoke/discover.go -- CheckFixtures -->
+<!-- source: internal/le/test/smoke/selftest.go -- RunSelftest -->
 
 ### Per-suite wall-clock budget
 
@@ -1881,7 +1911,7 @@ network namespace, so a test that reads them cannot tell its own SPIs and
 selectors from a sibling's. `./le test qemu all` runs each ipsec test in a
 namespace of its own, because a real-XFRM daemon's default SPD catch-all DISCARD
 would otherwise drop the run's SSH session
-(`docs/architecture/testing/qemu-integration.md`, "Six suites do not run in the
+(`docs/architecture/testing/qemu-integration.md`, "Ten suites do not run in the
 guest root namespace"); the group still serializes a run that shares one
 namespace, such as `./le test ipsec` on a Linux host. The two rekey
 tests watch the SPI set for a make-before-break replacement arriving, and
@@ -2867,6 +2897,17 @@ name `fakeowner`, because the engine judges the authenticated process name.
 <!-- source: internal/test/plugins/fakeowner/register.go -- init -->
 <!-- source: internal/test/plugins/fakeowner/fakeowner.go -- makeRequests, dispatchCommand -->
 <!-- source: internal/test/plugins/fakeowner/namespace_linux.go -- startNamespaceHolder -->
+
+`fakecrash` (`internal/test/plugins/fakecrash`) is the `zetest`-only fault
+plugin for `./le test smoke selftest`. `ZE_TEST_FAKECRASH_MODE`
+(`ze.test.fakecrash.mode`) selects its mode in both in-daemon and
+separate-process runs. Crash modes inject unrecovered goroutine panics
+(`mode-a`), recovered `taskguard` panics (`mode-b`), immediate exit without
+handshake (`mode-c`), and data races (`mode-d`). Lifecycle modes inject
+configure refusal (`refuse`), mid-hold exit (`mid-hold-exit`), unclean stop
+(`unclean-stop`), and a passing baseline (`clean`).
+<!-- source: internal/test/plugins/fakecrash/fakecrash.go -- runPlugin, startFault -->
+<!-- source: internal/test/plugins/fakecrash/register.go -- EnvModeKey, init -->
 
 ### Kernel Capability and Module-Loader Fixture Overrides
 
@@ -5147,6 +5188,18 @@ excluded from all normal test targets.
 ./le test integration traffic
 ```
 
+The iface package's ten PPPoE client end-to-end tests attach PPP channels
+through Ze's original-resource PPP support, which only Ze's runtime kernel
+carries. On a stock distribution kernel where the probe reports that support
+absent, those ten tests skip and name it. Every other test in the package runs.
+On Ze's kernel, on an unclassified kernel release, or when the probe cannot
+inspect the kernel, those tests fail rather than skip. They
+reach their verdict in Ze's QEMU guest, under the same 600 s cap, as the nightly
+runs them through `test qemu all`
+(`docs/architecture/testing/ci-workflows.md` says where each part runs).
+<!-- source: internal/component/iface/pppoe_config_integration_linux_test.go -- skipWithoutOriginalPPPSupport -->
+<!-- source: internal/component/l2tp/ppp/kernel/original_attachment_linux.go -- OriginalPPPSupportAbsent -->
+
 ### Running on macOS (QEMU)
 
 macOS cannot run these tests natively. They run in Ze's own QEMU guest, which
@@ -5348,7 +5401,7 @@ this the failure was only on stderr, which the gokrazy supervisor captures
 away from serial, and a first-boot crash-loop was undiagnosable from the
 console.
 <!-- source: cmd/ze/hub/main.go -- logStartupFailure -->
-<!-- source: gokrazy/ze/config.json -- ze.log.backend=kmsg,stderr -->
+<!-- source: deploy/appliance/ze/config.json -- ze.log.backend=kmsg,stderr -->
 
 The `test/ui/startup-failure-slog.ci` functional test pins the slog mirror
 from the user entry point: a daemon started with an unparsable

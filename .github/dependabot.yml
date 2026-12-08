@@ -6,7 +6,7 @@
 # ai/rules/platform-linux.md, NOT by this config.
 #
 # Scoped to the root module (the ze codebase). The gokrazy builddir modules under
-# gokrazy/ze/builddir/ are hand-pinned for the appliance and are deliberately NOT
+# deploy/appliance/ze/builddir/ are hand-pinned for the appliance and are deliberately NOT
 # managed here (a Dependabot PR against them would fight the pin); bump them via the
 # runbook above.
 version: 2

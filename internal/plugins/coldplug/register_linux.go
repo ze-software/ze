@@ -22,7 +22,7 @@ import (
 const stepName = "kernel-module-coldplug"
 
 // applianceKey is the switch the gokrazy image sets on `ze start`
-// (gokrazy/ze/config.json, Environment); internal/component/config registers
+// (deploy/appliance/ze/config.json, Environment); internal/component/config registers
 // it. A ze_appliance binary started anywhere else (a test host, a container)
 // lacks it and loads nothing, so it never loads modules into a host it does
 // not own.

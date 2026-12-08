@@ -47,9 +47,9 @@ func runGokPackingFailureChild(t *testing.T) {
 		}
 	}
 	for path, contents := range map[string]string{
-		filepath.Join(root, "go.mod"):                       "module github.com/ze-software/ze\n\ngo 1.26\n",
-		filepath.Join(root, "gokrazy", "ze", "config.json"): `{"Hostname":"ze","DeviceType":"ze-test-invalid-device"}`,
-		filepath.Join(root, "gokrazy", "ze", "ze.conf"):     "set system host fixture\n",
+		filepath.Join(root, "go.mod"):                                   "module github.com/ze-software/ze\n\ngo 1.26\n",
+		filepath.Join(root, "deploy", "appliance", "ze", "config.json"): `{"Hostname":"ze","DeviceType":"ze-test-invalid-device"}`,
+		filepath.Join(root, "deploy", "appliance", "ze", "ze.conf"):     "set system host fixture\n",
 	} {
 		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 			t.Fatal(err)

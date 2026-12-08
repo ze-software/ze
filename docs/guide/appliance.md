@@ -3,7 +3,7 @@
 Build a bootable VM image with Ze baked in using [gokrazy](https://gokrazy.org/). The default target is x86_64, and `image.arch` in `appliance.json` selects another architecture for `./bin/ze-host appliance build`. At runtime, the appliance is minimal: Linux kernel, gokrazy init, and Ze as the only application, with no package manager, no general shell (except authenticated emergency serial console), no unused distro daemons, and automatic process supervision.
 
 Suitable for N100-class mini PCs, Proxmox VMs, or QEMU testing.
-<!-- source: gokrazy/ze/config.json -- Packages, KernelPackage, Environment -->
+<!-- source: deploy/appliance/ze/config.json -- Packages, KernelPackage, Environment -->
 
 ## Prepare the build-host command
 
@@ -105,7 +105,7 @@ Initialize the named appliance before its first build:
 ```
 
 The build resolves pinned system packages through the Go module graph.
-<!-- source: gokrazy/ze/builddir/github.com/gokrazy/gokrazy/go.mod -- pinned gokrazy version -->
+<!-- source: deploy/appliance/ze/builddir/github.com/gokrazy/gokrazy/go.mod -- pinned gokrazy version -->
 
 ## Runtime Kernel Requirements
 
@@ -310,7 +310,7 @@ drives a real LAC against it:
 The test image is built from a temporary gokrazy instance config so the normal
 appliance config is left unchanged. It disables IPv6CP in that test image
 because the current static L2TP pool is IPv4-only. Set
-`ZE_GOKRAZY_SKIP_BUILD=1` to run against an existing `tmp/gokrazy/ze.img` that
+`ZE_GOKRAZY_SKIP_BUILD=1` to run against an existing `tmp/deploy/appliance/ze.img` that
 was already built with the L2TP test template, the test runtime environment,
 and an L2TP-capable kernel: skip-build bypasses the test's check of the
 runtime kernel cache, and an image whose kernel lacks PPPoL2TP crash-loops at
@@ -398,7 +398,7 @@ Write the image to a USB drive or internal disk on your N100 machine:
 
 Use the exact `.img` path printed by the named build's `image ready:` line.
 Named builds write into the selected appliance directory, normally
-`~/.config/ze/appliances/edge-01/`; `tmp/gokrazy/ze.img` belongs to other build
+`~/.config/ze/appliances/edge-01/`; `tmp/deploy/appliance/ze.img` belongs to other build
 and test workflows. Set `ZE_IMAGE` to the named image you just built, verify
 its accompanying `.sha256` file, and identify the target device before writing.
 <!-- source: internal/appliance/cmd_build.go -- buildOne -->
@@ -436,11 +436,11 @@ the built-in admin (fail-closed) and prints "local admin login disabled".
 ### Seed config
 
 The initial Ze config is stored as the seed template in
-`gokrazy/ze/ze.conf`. `./bin/ze-host appliance assemble` uses it when no base or
+`deploy/appliance/ze/ze.conf`. `./bin/ze-host appliance assemble` uses it when no base or
 per-appliance overlay exists. The seed database holds no active config that can
 shadow the template, so the appliance builds its effective config on first
 boot.
-<!-- source: gokrazy/ze/ze.conf -- seed template -->
+<!-- source: deploy/appliance/ze/ze.conf -- seed template -->
 <!-- source: internal/appliance/cmd_assemble.go -- resolveSeedConfig -->
 
 ```bash
@@ -455,7 +455,7 @@ set environment ntp enabled false
 set interface dhcp-auto true
 ```
 
-To change the seed config, edit `gokrazy/ze/ze.conf`, or use the structured
+To change the seed config, edit `deploy/appliance/ze/ze.conf`, or use the structured
 workflow's `config-base` and per-appliance `ze.conf` files.
 
 ### Runtime config
@@ -467,8 +467,8 @@ run as the store owner after the daemon stops.
 
 ### Environment variables
 
-Ze's environment is set in `gokrazy/ze/config.json` under `PackageConfig`:
-<!-- source: gokrazy/ze/config.json -- Environment array -->
+Ze's environment is set in `deploy/appliance/ze/config.json` under `PackageConfig`:
+<!-- source: deploy/appliance/ze/config.json -- Environment array -->
 
 | Variable | Value | Purpose |
 |----------|-------|---------|
@@ -662,8 +662,8 @@ The gok source is vendored under `vendor/github.com/gokrazy/`. The small
 ### Builds never run from this directory
 
 The tree above is the build *input*; no build runs inside it. Every image build
-first copies the instance it names (`gokrazy/ze` for the appliance,
-`gokrazy/docker-host` for `./le setup docker host build`) to a fresh directory
+first copies the instance it names (`deploy/appliance/ze` for the appliance,
+`deploy/appliance/docker-host` for `./le setup docker host build`) to a fresh directory
 under the project `tmp/`, including the whole `builddir`, rewriting each filesystem-path `replace` to an
 absolute path so it still resolves from the new depth. gok is then pointed at the
 copy, and the copy is deleted afterwards.
@@ -715,7 +715,7 @@ boots as `ze` until Ze applies `system host`. Removing the setting on reload
 leaves the current kernel name in place (see `docs/guide/configuration.md`,
 "System Host Name").
 <!-- source: cmd/ze/hub/main_system_hostname.go -- applyKernelHostname, applyKernelHostnameFromMap -->
-<!-- source: gokrazy/ze/config.json -- Hostname -->
+<!-- source: deploy/appliance/ze/config.json -- Hostname -->
 
 Write an appliance config file (arch, kernel profile, credentials, networking):
 
@@ -745,7 +745,7 @@ unrestricted recovery public keys: assembly refuses SSH certificates and
 When the appliance runs VPP, reserve hugepages at boot by adding `image.hugepages`
 to the config. `./bin/ze-host appliance build` bakes `default_hugepagesz`/`hugepagesz`/`hugepages`
 into the boot cmdline (via a derived gokrazy instance config; the checked-in
-`gokrazy/ze/config.json` is never modified). Declare `image.memory` so the build
+`deploy/appliance/ze/config.json` is never modified). Declare `image.memory` so the build
 rejects a reservation over 50% of target RAM and `./bin/ze-host appliance run` sizes QEMU's
 `-m` to match. Sizes are byte-size strings (`10b`, `512mb`, `1gb`, `1tb`;
 case-insensitive, 1024-based):

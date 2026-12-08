@@ -312,7 +312,7 @@ func prepareInstance(tree, work string) (string, error) {
 		return "", err
 	}
 
-	source := filepath.Join(tree, "gokrazy", "ze")
+	source := filepath.Join(tree, "deploy", "appliance", "ze")
 	link := filepath.Join(instance, "builddir")
 	if err := os.RemoveAll(link); err != nil {
 		return "", err

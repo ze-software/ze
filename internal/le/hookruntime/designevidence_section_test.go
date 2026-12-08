@@ -22,7 +22,7 @@ import (
 
 const (
 	underFileLauncher = "ze"
-	underFileTracked  = "gokrazy/ze/probe.go"
+	underFileTracked  = "deploy/appliance/ze/probe.go"
 	neverHeldProducer = "internal/le/never_held.go"
 )
 
@@ -83,7 +83,7 @@ func TestDesignEvidenceReadsOnlyAHeadingThatOpensItsLine(t *testing.T) {
 // TestDesignEvidenceJudgesANameUnderAFileAsWritten checks that a name whose
 // ancestor is the root-level ze file is no resolution failure: a name that is
 // no source kind is skipped, and a source name is matched as shorthand, so the
-// tracked gokrazy/ze/probe.go must be read before the edit lands.
+// tracked deploy/appliance/ze/probe.go must be read before the edit lands.
 //
 // A name that climbs out of the checkout to a file there keeps its refusal.
 //

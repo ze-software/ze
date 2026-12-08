@@ -17,7 +17,7 @@ import (
 )
 
 // repoRoot walks up from the test's working directory to the module root (the
-// directory holding go.mod alongside gokrazy/). It returns "" when the layout is
+// directory holding go.mod alongside deploy/appliance/). It returns "" when the layout is
 // not present, so the tests below can skip rather than fail in a stripped tree.
 func repoRoot(t *testing.T) string {
 	t.Helper()
@@ -26,7 +26,7 @@ func repoRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "gokrazy", Name, "config.json")); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, "deploy", "appliance", Name, "config.json")); err == nil {
 			return dir
 		}
 		parent := filepath.Dir(dir)
@@ -51,7 +51,7 @@ func TestPrepareRealInstanceCarriesEveryModule(t *testing.T) {
 	if root == "" {
 		t.Skip("checked-in gokrazy instance not found; not a full checkout")
 	}
-	srcBuildDir := filepath.Join(root, "gokrazy", Name, buildDirName)
+	srcBuildDir := filepath.Join(root, "deploy", "appliance", Name, buildDirName)
 
 	// Enumerate the tracked modules rather than hardcoding a count, so adding a
 	// gokrazy submodule cannot leave this test asserting a stale number.
@@ -78,7 +78,7 @@ func TestPrepareRealInstanceCarriesEveryModule(t *testing.T) {
 		t.Fatalf("no go.mod under %s; the fixture assumption is wrong", srcBuildDir)
 	}
 
-	prepared, cleanup, err := Prepare(filepath.Join(root, "gokrazy"), testOptions(t))
+	prepared, cleanup, err := Prepare(filepath.Join(root, "deploy", "appliance"), testOptions(t))
 	if err != nil {
 		t.Fatalf("Prepare the real instance: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestPreparedModulesResolveIdenticallyToTracked(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(modcache, "cache", "download")); err != nil {
 		t.Skip("third_party/gokrazy/modcache download cache not populated; run ./le setup install")
 	}
-	srcBuildDir := filepath.Join(root, "gokrazy", Name, buildDirName)
+	srcBuildDir := filepath.Join(root, "deploy", "appliance", Name, buildDirName)
 
 	var mods []string
 	if err := filepath.WalkDir(srcBuildDir, func(path string, d os.DirEntry, err error) error {
@@ -224,7 +224,7 @@ func TestPreparedModulesResolveIdenticallyToTracked(t *testing.T) {
 		t.Fatalf("walk checked-in builddir: %v", err)
 	}
 
-	prepared, cleanup, err := Prepare(filepath.Join(root, "gokrazy"), testOptions(t))
+	prepared, cleanup, err := Prepare(filepath.Join(root, "deploy", "appliance"), testOptions(t))
 	if err != nil {
 		t.Fatalf("Prepare the real instance: %v", err)
 	}
@@ -303,6 +303,9 @@ func baselineModuleDir(t *testing.T, srcDir, updatesigPkg string) string {
 	if !referencesGokrazyRuntime(f) {
 		return srcDir
 	}
+	if err := ensureUpdatesigGoVersion(f); err != nil {
+		t.Fatalf("raise baseline go directive to %s: %v", updatesigGoVersion, err)
+	}
 	if err := f.AddRequire(UpdatesigModule, updatesigVersion); err != nil {
 		t.Fatalf("add baseline %s require: %v", UpdatesigModule, err)
 	}
@@ -346,7 +349,7 @@ func TestPreparedGokrazyRuntimeBuildsOffline(t *testing.T) {
 		t.Skip("third_party/gokrazy/modcache download cache not populated; run ./le setup install")
 	}
 
-	prepared, cleanup, err := Prepare(filepath.Join(root, "gokrazy"), testOptions(t))
+	prepared, cleanup, err := Prepare(filepath.Join(root, "deploy", "appliance"), testOptions(t))
 	if err != nil {
 		t.Fatalf("Prepare the real instance: %v", err)
 	}
@@ -386,14 +389,14 @@ func TestPrepareRealInstanceLeavesTrackedTreeClean(t *testing.T) {
 	if root == "" {
 		t.Skip("checked-in gokrazy instance not found; not a full checkout")
 	}
-	tracked := filepath.Join(root, "gokrazy", Name)
+	tracked := filepath.Join(root, "deploy", "appliance", Name)
 
 	before, err := snapshotTree(tracked)
 	if err != nil {
 		t.Fatalf("snapshot before: %v", err)
 	}
 
-	prepared, cleanup, err := Prepare(filepath.Join(root, "gokrazy"), testOptions(t, "hugepages=512"))
+	prepared, cleanup, err := Prepare(filepath.Join(root, "deploy", "appliance"), testOptions(t, "hugepages=512"))
 	if err != nil {
 		t.Fatalf("Prepare the real instance: %v", err)
 	}
@@ -486,11 +489,11 @@ func TestNoRtr7KernelReference(t *testing.T) {
 		t.Fatalf("git grep: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(root, "gokrazy", Name, buildDirName, "github.com", "rtr7")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, "deploy", "appliance", Name, buildDirName, "github.com", "rtr7")); !os.IsNotExist(err) {
 		t.Errorf("the rtr7 builddir module is still present: %v", err)
 	}
 
-	data, err := os.ReadFile(filepath.Join(root, "gokrazy", Name, "config.json"))
+	data, err := os.ReadFile(filepath.Join(root, "deploy", "appliance", Name, "config.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

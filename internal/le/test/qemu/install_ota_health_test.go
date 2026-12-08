@@ -154,7 +154,7 @@ func TestApplianceOTAHealthConfiguredProtocolsCannotBeDormant(t *testing.T) {
 			fixture := newOTAProtocolFixture(t, false)
 			polls := stopOTAHealthPolling(fixture)
 			seed := "set environment ssh enabled true\n" + test.seed
-			path := filepath.Join(fixture.installer.Tree, "gokrazy", "ze", "ze.conf")
+			path := filepath.Join(fixture.installer.Tree, "deploy", "appliance", "ze", "ze.conf")
 			if err := os.WriteFile(path, []byte(seed), 0o600); err != nil {
 				t.Fatal(err)
 			}

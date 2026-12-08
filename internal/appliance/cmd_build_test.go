@@ -144,7 +144,7 @@ func TestBuildUsesGokBuildFn(t *testing.T) {
 	// The parent is the prepared copy under tmp/, NEVER the tracked gokrazy dir.
 	// Asserting inequality alone would pass for any wrong path, so also pin the
 	// prefix and confirm the pins traveled.
-	tracked, _ := filepath.Abs("gokrazy")
+	tracked, _ := filepath.Abs(filepath.Join("deploy", "appliance"))
 	if gotArgs[1] == tracked {
 		t.Errorf("gok was pointed at the tracked dir %s", tracked)
 	}
@@ -185,7 +185,7 @@ func TestBuildUsesGokBuildFn(t *testing.T) {
 // silently shipping a feature-less appliance image (the desync that left this
 // test asserting a stale "ze_core only" after SSH was gated on).
 func TestGokrazyConfigMatchesApplianceBuildTags(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "gokrazy", "ze", "config.json")) //nolint:gosec // repo fixture
+	data, err := os.ReadFile(filepath.Join("..", "..", "deploy", "appliance", "ze", "config.json")) //nolint:gosec // repo fixture
 	if err != nil {
 		t.Fatalf("read gokrazy config: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestGokrazyConfigMatchesApplianceBuildTags(t *testing.T) {
 
 	for tag := range want {
 		if !got[tag] {
-			t.Errorf("gokrazy config GoBuildTags missing %q (ze_core/ze_appliance base or a feature-gates.txt gate); add it to gokrazy/ze/config.json", tag)
+			t.Errorf("gokrazy config GoBuildTags missing %q (ze_core/ze_appliance base or a feature-gates.txt gate); add it to deploy/appliance/ze/config.json", tag)
 		}
 	}
 	for tag := range got {

@@ -110,7 +110,7 @@ func (b *builder) build(ctx context.Context, req buildRequest) (builtImage, erro
 	if err != nil {
 		return builtImage{}, err
 	}
-	tarPath := filepath.Join(req.repo, "gokrazy", instanceName, "extrafiles_"+req.arch+".tar")
+	tarPath := filepath.Join(req.repo, "deploy", "appliance", instanceName, "extrafiles_"+req.arch+".tar")
 	b.say("extra files " + tarPath)
 	busybox := filepath.Join(req.repo, "cmd", "ze-serial-shell", "_gokrazy", "extrafiles_"+req.arch+".tar")
 	if err := writeExtraFiles(tarPath, extraFileInputs{busyboxTar: busybox, staticDir: staticDir, dockerTgz: inputs.docker}); err != nil {
@@ -244,7 +244,7 @@ func (b *builder) say(line string) {
 // built from the repository's docker-host instance.
 func gokArgs(repo, image string, sizeGiB int) []string {
 	return []string{
-		"--parent_dir", filepath.Join(repo, "gokrazy"),
+		"--parent_dir", filepath.Join(repo, "deploy", "appliance"),
 		"-i", instanceName,
 		"overwrite",
 		"--full", image,
@@ -326,7 +326,7 @@ func restoreEnviron(saved []string) error {
 var digestRoots = []string{
 	"cmd/ze-docker-host",
 	"internal/appliance/dockerhost",
-	"gokrazy/docker-host",
+	"deploy/appliance/docker-host",
 	"internal/le/setup/docker/host",
 	"internal/appliance/instance",
 	"internal/le/build/gokrazy",
@@ -336,7 +336,7 @@ var digestRoots = []string{
 // regenerates from the root go.sum during an image build. Skipping it keeps a
 // clean checkout or detached worktree on the same image key as a checkout
 // where gok has already run.
-const derivedZeBuildDirGoSum = "gokrazy/docker-host/builddir/github.com/ze-software/ze/go.sum"
+const derivedZeBuildDirGoSum = "deploy/appliance/docker-host/builddir/github.com/ze-software/ze/go.sum"
 
 // sourceDigest digests every file under digestRoots (the extra files tar and
 // derivedZeBuildDirGoSum excepted, being build-time outputs, and test files

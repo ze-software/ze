@@ -349,7 +349,7 @@ signal, which is step 1. A SIGHUP in the window is then lost, not fatal.
 | Supervisor | How SIGHUP starts ignored |
 |------------|---------------------------|
 | systemd (`ze install systemd`) | The generated unit runs `ExecStart=/bin/sh -c 'trap "" HUP; exec <ze> start'`. systemd has no directive that ignores a signal (`IgnoreSIGPIPE=` covers SIGPIPE only), and `exec` keeps ze as the main PID, so `ExecReload` still signals ze. `ze doctor` reads the ze path out of this line |
-| gokrazy appliance | Not settable: the gokrazy supervisor starts ze directly, and its package config (`gokrazy/ze/config.json`) carries flags and environment only. No appliance code sends SIGHUP, and `ze signal reload` sends `request reload` over SSH, not a signal |
+| gokrazy appliance | Not settable: the gokrazy supervisor starts ze directly, and its package config (`deploy/appliance/ze/config.json`) carries flags and environment only. No appliance code sends SIGHUP, and `ze signal reload` sends `request reload` over SSH, not a signal |
 | Your own supervisor | Set SIGHUP to SIG_IGN in the process that execs ze (`trap "" HUP` in a shell), or send no SIGHUP until ze has started |
 <!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile, execStartShell -->
 <!-- source: internal/plugins/systemd/doctor.go -- execStartExecutable -->

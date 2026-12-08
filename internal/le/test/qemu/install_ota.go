@@ -134,7 +134,7 @@ func (installer *Installer) executeApplianceOTA(ctx context.Context) (report Ins
 	if before.PermUUID == "" {
 		return report, errors.New("appliance status has no persistent partition identity")
 	}
-	seed, err := os.ReadFile(filepath.Join(installer.Tree, "gokrazy", "ze", "ze.conf")) //nolint:gosec // Shipped appliance seed.
+	seed, err := os.ReadFile(filepath.Join(installer.Tree, "deploy", "appliance", "ze", "ze.conf")) //nolint:gosec // Shipped appliance seed.
 	if err != nil {
 		return report, err
 	}

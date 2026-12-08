@@ -18,8 +18,8 @@ func init() {
 		ShortHelp: "run gokrazy's gok offline from a prepared instance",
 		Description: "Run gokrazy's gok with the checked-in module cache, offline, from a prepared instance. " +
 			"Takes gok's own arguments, for example " +
-			"`--parent_dir gokrazy -i ze overwrite --full ze.img`. " +
-			"`overwrite` builds from a prepared copy of the instance under tmp/, so the tracked gokrazy/ directory is never written.",
+			"`--parent_dir deploy/appliance -i ze overwrite --full ze.img`. " +
+			"`overwrite` builds from a prepared copy of the instance under tmp/, so the tracked deploy/appliance/ directory is never written.",
 		Mode:    "offline",
 		Section: registry.SectionTest,
 	})

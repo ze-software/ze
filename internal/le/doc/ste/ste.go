@@ -119,6 +119,7 @@ var excludeDirs = []string{
 	"tmp/",
 	"vendor/",
 	"third_party/",
+	"deploy/",
 	"gokrazy/",
 	".git/",
 	"backups/",

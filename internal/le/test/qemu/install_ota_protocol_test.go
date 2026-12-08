@@ -184,7 +184,7 @@ func newOTAProtocolFixture(t *testing.T, legacy bool) *otaProtocolFixture {
 	installer.Options.Arch = runtime.GOARCH
 	installer.Options.Image = ""
 	installer.Options.BootTimeout = 2 * time.Second
-	seedDir := filepath.Join(installer.Tree, "gokrazy", "ze")
+	seedDir := filepath.Join(installer.Tree, "deploy", "appliance", "ze")
 	if err := os.MkdirAll(seedDir, 0o700); err != nil {
 		t.Fatal(err)
 	}

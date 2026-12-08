@@ -2,7 +2,7 @@
 # (spec-kernel-capability-gate AC-15).
 #
 # Drives internal/le/test/qemu/mplsboot.go, which builds a HOST ze, inits an
-# appliance whose seed configuration is gokrazy/ze/ze.conf plus `set fib kernel`
+# appliance whose seed configuration is deploy/appliance/ze/ze.conf plus `set fib kernel`
 # and `set ldp`, builds the gokrazy image, boots it in QEMU, and asks the Ze CLI
 # `show ldp neighbor | json` over SSH. That configuration puts MPLS in use, so
 # the kernel capability gate refuses to start Ze on a kernel without MPLS

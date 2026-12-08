@@ -24,7 +24,7 @@ import (
 // without the kernel capability gate ever judging MPLS.
 func TestTheMPLSSeedKeepsTheDefaultAndPutsMPLSInUse(t *testing.T) {
 	tree := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(tree, "gokrazy", "ze"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(tree, "deploy", "appliance", "ze"), 0o750); err != nil {
 		t.Fatalf("make the fixture tree: %v", err)
 	}
 	base := "set environment ssh enabled true\n"
@@ -51,7 +51,7 @@ func TestTheMPLSSeedKeepsTheDefaultAndPutsMPLSInUse(t *testing.T) {
 // and so can only ever time out.
 func TestTheMPLSSeedRefusesAMissingDefault(t *testing.T) {
 	if _, err := (&MPLSBoot{run: &Hugepages{Tree: t.TempDir()}}).seed(); err == nil {
-		t.Error("a checkout with no gokrazy/ze/ze.conf answered a seed")
+		t.Error("a checkout with no deploy/appliance/ze/ze.conf answered a seed")
 	}
 }
 

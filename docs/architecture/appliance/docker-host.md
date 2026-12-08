@@ -1,7 +1,7 @@
 # The docker-host image
 
 Ze's lab Docker host is a gokrazy image built from Ze's runtime kernel and a
-second instance, `gokrazy/docker-host`. It boots as a Lima/Colima guest on
+second instance, `deploy/appliance/docker-host`. It boots as a Lima/Colima guest on
 macOS (the `ze` Colima profile) and as the QEMU `docker-lab` guest, so every lab
 Docker daemon runs on Ze's kernel and Ze's system (owner decision in
 `ai/META-DECISIONS.md`). This page describes what is built; the design was
@@ -9,7 +9,7 @@ spec-ze-image-docker-host, closed on 2026-10-22, whose record is in git history.
 
 ## The instance
 
-`gokrazy/docker-host/config.json` packs one Ze program, `cmd/ze-docker-host`,
+`deploy/appliance/docker-host/config.json` packs one Ze program, `cmd/ze-docker-host`,
 plus gokrazy's `randomd` and `dhcp`. It bakes no `/etc/machine-id`: the program
 generates one per disk on the first boot. `Update.NoPassword` is set, so
 gokrazy's web server listens only on its unix socket
@@ -185,7 +185,7 @@ it writes its own, and the copy needs a file to copy.
 
 ## The pin file
 
-`gokrazy/docker-host/binaries.json` is the only home of the third-party
+`deploy/appliance/docker-host/binaries.json` is the only home of the third-party
 versions and sums: the builder container image (by digest), Docker's static
 release per arch, and the source tarballs for OpenSSH, sudo, iptables,
 iproute2, libcap, nftables and nftables' libmnl and libnftnl dependencies. le's
@@ -217,7 +217,7 @@ The key is `ImageKey` over the pins, the SHA-256 of the runtime kernel's
 a rebuilt entry keeps its name and changes its bytes, and `docker-lab command`
 refuses an image embedding any other kernel) and
 a source digest of `cmd/ze-docker-host`, `internal/appliance/dockerhost`,
-`gokrazy/docker-host` (generated instance artifacts excepted), `internal/le/setup/docker/host`,
+`deploy/appliance/docker-host` (generated instance artifacts excepted), `internal/le/setup/docker/host`,
 `internal/appliance/instance` and `internal/le/build/gokrazy` (test files and
 `testdata` excepted, `digestRoots`), the arch's busybox tar,
 the builder recipe and the size. When the entry holds the image, the build

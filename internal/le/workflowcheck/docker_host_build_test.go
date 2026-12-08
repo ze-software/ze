@@ -11,7 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const sharedDockerHostInputsCacheKey = "ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}"
+const sharedDockerHostInputsCacheKey = "ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}"
 
 // TestDockerLabJobsBuildAndCacheDockerHostImage pins every workflow job that
 // boots Ze's docker-host image to building it first and sharing its non-sparse

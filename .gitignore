@@ -169,14 +169,14 @@ internal/appliance/build/
 # module is only `replace ze => <repo root>`, so every line of its go.sum is
 # already in the root go.sum. Tracking it created a second place to update on
 # each dependency bump. The native appliance dependency resolver regenerates
-# this file. The other gokrazy/ze/builddir go.sum files stay tracked because
+# this file. The other deploy/appliance/ze/builddir go.sum files stay tracked because
 # kernel dependencies that appear nowhere else.
-gokrazy/ze/builddir/github.com/ze-software/ze/go.sum
-gokrazy/docker-host/builddir/github.com/ze-software/ze/go.sum
+deploy/appliance/ze/builddir/github.com/ze-software/ze/go.sum
+deploy/appliance/docker-host/builddir/github.com/ze-software/ze/go.sum
 
 # The docker-host image's third-party binaries (busybox, OpenSSH, sudo) are
 # assembled per arch at build time from pinned inputs, never committed.
-gokrazy/docker-host/extrafiles_*.tar
+deploy/appliance/docker-host/extrafiles_*.tar
 
 # Derived documentation indexes, generated on demand and never committed.
 # `./le doc index update` writes them

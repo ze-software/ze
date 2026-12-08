@@ -227,7 +227,7 @@ func resolveSeedConfig(baseDir, name string, cfg *applianceConfig) (string, erro
 	var seed string
 	switch {
 	case base == "" && overlay == "":
-		defaultPath := filepath.Join("gokrazy", "ze", "ze.conf")
+		defaultPath := filepath.Join("deploy", "appliance", "ze", "ze.conf")
 		if data, err := os.ReadFile(defaultPath); err == nil { //nolint:gosec // source tree default
 			seed = string(data)
 		}

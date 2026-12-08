@@ -52,7 +52,7 @@ const mplsSeedLines = "set fib kernel\nset ldp\n"
 
 // defaultSeedPath is the seed an appliance boots with when it names none. The
 // proof starts from it so the appliance keeps its SSH server and DHCP.
-var defaultSeedPath = filepath.Join("gokrazy", "ze", "ze.conf")
+var defaultSeedPath = filepath.Join("deploy", "appliance", "ze", "ze.conf")
 
 // MPLSBootReport is one run of the appliance MPLS boot proof.
 //

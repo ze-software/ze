@@ -19,7 +19,7 @@ func TestSourceDigestCoversEveryPathThatShapesTheImage(t *testing.T) {
 	shaping := []string{
 		"cmd/ze-docker-host",
 		"internal/appliance/dockerhost",
-		"gokrazy/docker-host",
+		"deploy/appliance/docker-host",
 		"internal/le/setup/docker/host",
 		"internal/appliance/instance",
 		"internal/le/build/gokrazy",
@@ -76,17 +76,17 @@ func TestSourceDigestCoversEveryPathThatShapesTheImage(t *testing.T) {
 // continuing to hash tracked builddir go.sum files.
 //
 // VALIDATES: adding or modifying
-// gokrazy/docker-host/builddir/github.com/ze-software/ze/go.sum keeps the
+// deploy/appliance/docker-host/builddir/github.com/ze-software/ze/go.sum keeps the
 // source digest identical, while modifying a tracked builddir go.sum such as
-// gokrazy/docker-host/builddir/github.com/gokrazy/gokrazy/go.sum changes it.
+// deploy/appliance/docker-host/builddir/github.com/gokrazy/gokrazy/go.sum changes it.
 // PREVENTS: a clean checkout or detached worktree missing the cached
 // docker-host.img because gok has not generated the derived ze go.sum there,
 // or a tracked builddir go.sum change silently reusing a stale image.
 func TestSourceDigestIgnoresDerivedZeBuildDirGoSum(t *testing.T) {
 	const (
 		arch         = "arm64"
-		zeGoSum      = "gokrazy/docker-host/builddir/github.com/ze-software/ze/go.sum"
-		trackedGoSum = "gokrazy/docker-host/builddir/github.com/gokrazy/gokrazy/go.sum"
+		zeGoSum      = "deploy/appliance/docker-host/builddir/github.com/ze-software/ze/go.sum"
+		trackedGoSum = "deploy/appliance/docker-host/builddir/github.com/gokrazy/gokrazy/go.sum"
 	)
 
 	repo := t.TempDir()

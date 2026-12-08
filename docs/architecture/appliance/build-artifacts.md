@@ -386,7 +386,7 @@ the current inputs (`servedKernelCachePath`, `servableKernelCachePaths`).
 `~/.cache/ze/docker-host/`: `downloads/` holds each pinned input checked
 against its sha256, `<arch>/static-<key>/` the static OpenSSH, sudo and
 iptables binaries the builder container made, and `<arch>/<key>/docker-host.img`
-the image. `gokrazy/docker-host/binaries.json` is the pin file: the only home of
+the image. `deploy/appliance/docker-host/binaries.json` is the pin file: the only home of
 every third-party URL, version and sha256 the image carries, and of the builder
 image digest. The key covers the pins, the runtime kernel key and the source
 of every path that shapes the image, so a change to any of them builds a new

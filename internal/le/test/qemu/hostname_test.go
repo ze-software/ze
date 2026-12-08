@@ -40,7 +40,7 @@ func TestTheImageHostNameIsReadFromTheGokrazyConfig(t *testing.T) {
 	write := func(t *testing.T, body string) string {
 		t.Helper()
 		tree := t.TempDir()
-		if err := os.MkdirAll(filepath.Join(tree, "gokrazy", "ze"), 0o750); err != nil {
+		if err := os.MkdirAll(filepath.Join(tree, "deploy", "appliance", "ze"), 0o750); err != nil {
 			t.Fatalf("make the fixture tree: %v", err)
 		}
 		if err := os.WriteFile(filepath.Join(tree, imageConfigPath), []byte(body), 0o600); err != nil {

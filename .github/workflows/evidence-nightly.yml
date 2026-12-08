@@ -150,6 +150,12 @@ jobs:
       # These six actions need CAP_NET_ADMIN or CAP_NET_BIND_SERVICE. Preserve
       # PATH across sudo so the Go toolchain remains available. Later actions
       # still run after an earlier failure, yielding the whole nightly verdict.
+      #
+      # The iface package's ten PPPoE client end-to-end tests attach PPP
+      # channels through Ze's original-resource PPP support, which the hosted
+      # kernel lacks. They skip here, naming that support, and every other
+      # iface test runs under -race; the ten run to a verdict in the Ze-kernel
+      # guest, in the integration phase of `test qemu all` (qemu-nightly.yml).
       - name: Interface integration
         run: sudo -E env "PATH=$PATH" ./le test integration iface
       - name: FIB integration
@@ -184,7 +190,7 @@ jobs:
   # keeps a container-lab failure distinct from kernel integration evidence.
   interop:
     runs-on: ubuntu-latest
-    timeout-minutes: 210
+    timeout-minutes: 300
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -224,7 +230,7 @@ jobs:
       - name: Fill the gokrazy module cache
         # The docker-host image builds with GOPROXY=off over third_party/gokrazy/modcache,
         # and git holds only module source there: this downloads what every
-        # gokrazy/*/builddir needs, as `./le setup install` does on a workstation.
+        # deploy/appliance/*/builddir needs, as `./le setup install` does on a workstation.
         run: ./le setup appliance-modules
       # `test qemu docker-lab` boots the cached docker-host image and never builds
       # one inside its deadline. Cache the downloaded tarballs and static musl
@@ -238,7 +244,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: Build the docker-host image
         run: ./le setup docker host build arch amd64
       - name: Save the docker-host build inputs cache
@@ -248,19 +254,23 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: BGP interoperability in the Ze-kernel guest
         env:
           ZE_QEMU_MEMORY: "12288"
           ZE_QEMU_CPUS: "3"
           ZE_QEMU_BOOT_TIMEOUT: "300"
-        # The bound covers the guest boot, the peer image builds (22 to 33
-        # minutes cold) and every scenario of the suite (221, about 23 s each
-        # when green: 144 took 56 minutes on 2026-10-28). 5400s interrupted the
-        # suite after 144 and 87 scenarios on 2026-10-28 and 2026-10-30.
-        # 9000s leaves the job's 210 minutes room for a cold runtime-kernel
-        # build (19 minutes).
-        run: ./le test qemu docker-lab lab "test integration interop" timeout 9000s
+        # The bound covers the guest boot, the peer image builds (22 to 41
+        # minutes cold) and every scenario of the suite (286 on 2026-12-07,
+        # about 25 s each on average, an OSPF one up to 2 minutes). 9000s
+        # interrupted the suite at scenario 257 of 286 on 2026-12-07, after
+        # 41 minutes of image preparation, so that run needed about 165
+        # minutes; 5400s had stopped it after 144 and 87 scenarios on
+        # 2026-10-28 and 2026-10-30. 14400s leaves more than an hour over
+        # that run, and the job's 300 minutes leave an hour for a cold
+        # runtime-kernel build (19 minutes) and the other steps, under
+        # GitHub's 360-minute job limit.
+        run: ./le test qemu docker-lab lab "test integration interop" timeout 14400s
       - name: The hosted runner's own Docker kernel, for information
         # The probe ze is built by the docker-lab step; a run that stopped
         # before building it leaves nothing to probe.
@@ -312,7 +322,7 @@ jobs:
       - name: Fill the gokrazy module cache
         # The docker-host image builds with GOPROXY=off over third_party/gokrazy/modcache,
         # and git holds only module source there: this downloads what every
-        # gokrazy/*/builddir needs, as `./le setup install` does on a workstation.
+        # deploy/appliance/*/builddir needs, as `./le setup install` does on a workstation.
         run: ./le setup appliance-modules
       # `test qemu docker-lab` boots the cached docker-host image and never builds
       # one inside its deadline. Cache the downloaded tarballs and static musl
@@ -326,7 +336,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: Build the docker-host image
         run: ./le setup docker host build arch amd64
       - name: Save the docker-host build inputs cache
@@ -336,7 +346,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: IKEv2/IPsec interoperability in the Ze-kernel guest
         env:
           ZE_QEMU_MEMORY: "12288"
@@ -403,7 +413,7 @@ jobs:
       - name: Fill the gokrazy module cache
         # The docker-host image builds with GOPROXY=off over third_party/gokrazy/modcache,
         # and git holds only module source there: this downloads what every
-        # gokrazy/*/builddir needs, as `./le setup install` does on a workstation.
+        # deploy/appliance/*/builddir needs, as `./le setup install` does on a workstation.
         run: ./le setup appliance-modules
       # `test qemu docker-lab` boots the cached docker-host image and never builds
       # one inside its deadline. Cache the downloaded tarballs and static musl
@@ -417,7 +427,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: Build the docker-host image
         run: ./le setup docker host build arch amd64
       - name: Save the docker-host build inputs cache
@@ -427,7 +437,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: RADIUS admin-login interoperability against FreeRADIUS in the Ze-kernel guest
         env:
           ZE_QEMU_MEMORY: "12288"
@@ -494,7 +504,7 @@ jobs:
       - name: Fill the gokrazy module cache
         # The docker-host image builds with GOPROXY=off over third_party/gokrazy/modcache,
         # and git holds only module source there: this downloads what every
-        # gokrazy/*/builddir needs, as `./le setup install` does on a workstation.
+        # deploy/appliance/*/builddir needs, as `./le setup install` does on a workstation.
         run: ./le setup appliance-modules
       # `test qemu docker-lab` boots the cached docker-host image and never builds
       # one inside its deadline. Cache the downloaded tarballs and static musl
@@ -508,7 +518,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: Build the docker-host image
         run: ./le setup docker host build arch amd64
       - name: Save the docker-host build inputs cache
@@ -518,7 +528,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: L2TP PPP/NCP interoperability in the Ze-kernel guest
         env:
           ZE_QEMU_MEMORY: "12288"
@@ -577,7 +587,7 @@ jobs:
       - name: Fill the gokrazy module cache
         # The docker-host image builds with GOPROXY=off over third_party/gokrazy/modcache,
         # and git holds only module source there: this downloads what every
-        # gokrazy/*/builddir needs, as `./le setup install` does on a workstation.
+        # deploy/appliance/*/builddir needs, as `./le setup install` does on a workstation.
         run: ./le setup appliance-modules
       # `test qemu docker-lab` boots the cached docker-host image and never builds
       # one inside its deadline. Cache the downloaded tarballs and static musl
@@ -591,7 +601,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: Build the docker-host image
         run: ./le setup docker host build arch amd64
       - name: Save the docker-host build inputs cache
@@ -601,7 +611,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: PPPoE client against accel-ppp in the Ze-kernel guest
         env:
           ZE_QEMU_MEMORY: "12288"

@@ -14,7 +14,7 @@ import (
 
 // areaDescription is what the gate judges. The area's long help and the action's Why both
 // read it, so the two cannot drift.
-const areaDescription = "the packed gokrazy/<instance>/builddir/**/go.sum files agree with the root module about what a version contains"
+const areaDescription = "the packed deploy/appliance/<instance>/builddir/**/go.sum files agree with the root module about what a version contains"
 
 // checkVerb names the gate, which is also what the bare command line runs.
 const checkVerb = "check"

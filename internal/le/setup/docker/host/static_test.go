@@ -21,7 +21,7 @@ func TestDockerHostFunctionalToolPayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	members := readTar(t, filepath.Join(repo, "gokrazy", "docker-host", "extrafiles_arm64.tar"))
+	members := readTar(t, filepath.Join(repo, "deploy", "appliance", "docker-host", "extrafiles_arm64.tar"))
 	for _, name := range []string{"ip", "nft", "setcap", "getcap"} {
 		header, found := members[guestLibDir+"/"+name]
 		if !found {

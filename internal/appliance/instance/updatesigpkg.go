@@ -8,6 +8,7 @@ package instance
 
 import (
 	"fmt"
+	"go/version"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,15 +29,16 @@ const UpdatesigModule = "ze.invalid/updatesig"
 const (
 	updatesigPackageDir  = "updatesig"
 	updatesigVersion     = "v0.0.0"
+	updatesigGoVersion   = "1.27"
 	gokrazyRuntimeModule = "github.com/gokrazy/gokrazy"
 )
 
-// resolveUpdatesigSource locates pkg/updatesig for a gokrazy parent directory.
-// It checks <repoRoot>/pkg/updatesig next to srcParent first; when an instance's
-// builddir is symlinked from another checkout (as in symlinked test fixtures),
-// it falls back to the resolved builddir's enclosing repository root.
-func resolveUpdatesigSource(srcParent, srcInstance string) (string, error) {
-	direct := filepath.Join(filepath.Dir(srcParent), "pkg", "updatesig")
+// resolveUpdatesigSource locates pkg/updatesig for a gokrazy build. It checks
+// <repoRoot>/pkg/updatesig first; when an instance's builddir is symlinked from
+// another checkout (as in symlinked test fixtures), it walks upward from the
+// resolved builddir to find the enclosing repository's pkg/updatesig directory.
+func resolveUpdatesigSource(repoRoot, srcInstance string) (string, error) {
+	direct := filepath.Join(repoRoot, "pkg", "updatesig")
 	if info, err := os.Stat(direct); err == nil {
 		if info.IsDir() {
 			return direct, nil
@@ -45,13 +47,22 @@ func resolveUpdatesigSource(srcParent, srcInstance string) (string, error) {
 	srcBuildDir := filepath.Join(srcInstance, buildDirName)
 	resolved, err := filepath.EvalSymlinks(srcBuildDir)
 	if err == nil {
-		// resolved is <repoRoot>/gokrazy/<instance>/builddir.
-		resolvedRepo := filepath.Dir(filepath.Dir(filepath.Dir(resolved)))
-		candidate := filepath.Join(resolvedRepo, "pkg", "updatesig")
-		if info, statErr := os.Stat(candidate); statErr == nil {
-			if info.IsDir() {
-				return candidate, nil
+		dir := filepath.Dir(resolved)
+		for {
+			if isUnderTmp(dir, resolved) {
+				break
 			}
+			candidate := filepath.Join(dir, "pkg", "updatesig")
+			if info, statErr := os.Stat(candidate); statErr == nil {
+				if info.IsDir() {
+					return candidate, nil
+				}
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
 		}
 	}
 	return "", fmt.Errorf("updatesig bridge: %s not found, so %s cannot be assembled for %s", direct, UpdatesigModule, gokrazyRuntimeModule)
@@ -92,7 +103,7 @@ func assembleUpdatesigPackage(srcDir, destination string) error {
 	}
 
 	var tb textbuf.Buffer
-	goMod := tb.Str("module ").Str(UpdatesigModule).Str("\n\ngo 1.27\n").String()
+	goMod := tb.Str("module ").Str(UpdatesigModule).Str("\n\ngo ").Str(updatesigGoVersion).Byte('\n').String()
 	if err := writeFileAtomic(filepath.Join(destination, GoModName), []byte(goMod), 0o600); err != nil {
 		return fmt.Errorf("updatesig bridge: write go.mod: %w", err)
 	}
@@ -171,6 +182,9 @@ func replaceUpdatesig(buildDir, pkg string) error {
 		// Go reads a cached dependency's go.mod from GOMODCACHE/cache/download/.../@v/*.mod
 		// (the unpatched upstream manifest), not the unpacked patched go.mod, so
 		// the builddir module MUST require UpdatesigModule alongside replacing it.
+		if err := ensureUpdatesigGoVersion(f); err != nil {
+			return fmt.Errorf("updatesig bridge: set go %s in %s: %w", updatesigGoVersion, path, err)
+		}
 		if err := f.AddRequire(UpdatesigModule, updatesigVersion); err != nil {
 			return fmt.Errorf("updatesig bridge: require %s in %s: %w", UpdatesigModule, path, err)
 		}
@@ -193,6 +207,19 @@ func replaceUpdatesig(buildDir, pkg string) error {
 	}
 	if updated == 0 {
 		return fmt.Errorf("updatesig bridge: no builddir module under %s references %s", buildDir, gokrazyRuntimeModule)
+	}
+	return nil
+}
+
+// ensureUpdatesigGoVersion raises f's go directive to updatesigGoVersion when
+// absent or older, so a prepared builddir module can require the assembled
+// ze.invalid/updatesig bridge offline without mutating the tracked go.mod.
+func ensureUpdatesigGoVersion(f *modfile.File) error {
+	if f.Go == nil {
+		return f.AddGoStmt(updatesigGoVersion)
+	}
+	if version.Compare("go"+f.Go.Version, "go"+updatesigGoVersion) < 0 {
+		return f.AddGoStmt(updatesigGoVersion)
 	}
 	return nil
 }

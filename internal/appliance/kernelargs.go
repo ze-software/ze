@@ -116,10 +116,11 @@ func crashDumpKernelArgs(img ImageConfig) ([]string, error) {
 // checked-in gokrazy dir is never built from and never written to.
 func resolveBuildParentDir(cfg *applianceConfig) (string, func(), error) {
 	noop := func() {}
-	parentDir, err := filepath.Abs("gokrazy")
+	repoRoot, err := filepath.Abs(".")
 	if err != nil {
 		return "", noop, err
 	}
+	parentDir := filepath.Join(repoRoot, "deploy", "appliance")
 	extraArgs, err := hugepageKernelArgs(cfg.Image)
 	if err != nil {
 		return "", noop, fmt.Errorf("prepare hugepage kernel args: %w", err)
@@ -136,11 +137,12 @@ func resolveBuildParentDir(cfg *applianceConfig) (string, func(), error) {
 	extraArgs = append(extraArgs, crashArgs...)
 	// The image boots ze's runtime kernel and no other: the cache entry for the
 	// image's arch, else a native build on this host.
-	tree, err := runtimeKernelTreeFn(filepath.Dir(parentDir), cfg.Image.Arch)
+	tree, err := runtimeKernelTreeFn(repoRoot, cfg.Image.Arch)
 	if err != nil {
 		return "", noop, fmt.Errorf("resolve the %s runtime kernel: %w", cfg.Image.Arch, err)
 	}
 	prepared, cleanup, err := instance.Prepare(parentDir, instance.Options{
+		RepoRoot:        repoRoot,
 		Instance:        instance.Name,
 		ExtraKernelArgs: extraArgs,
 		KernelTree:      tree,

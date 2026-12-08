@@ -71,7 +71,7 @@ jobs:
       - name: Fill the gokrazy module cache
         # The docker-host image builds with GOPROXY=off over third_party/gokrazy/modcache,
         # and git holds only module source there: this downloads what every
-        # gokrazy/*/builddir needs, as `./le setup install` does on a workstation.
+        # deploy/appliance/*/builddir needs, as `./le setup install` does on a workstation.
         run: ./le setup appliance-modules
       # `test qemu docker-lab` boots the cached docker-host image and never builds
       # one inside its deadline. Cache the downloaded tarballs and static musl
@@ -85,7 +85,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: Build the docker-host image
         run: ./le setup docker host build arch amd64
       - name: Save the docker-host build inputs cache
@@ -95,7 +95,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       # Ze's image carries no Go, and the unit, installer and integration phases
       # of `test qemu all` compile in the guest. The patched tree's links name
       # this runner's GOROOT, outside every share, so the guest gets a copy that
@@ -104,6 +104,17 @@ jobs:
         run: |
           mkdir -p tmp/qemu
           cp -RL "$GOROOT" tmp/qemu/_guest-go
+      # test/container/container-redis pulls the pinned Redis image from the
+      # fixture registry, which serves it only from the seed under the
+      # checkout's cache link; the guest reaches that seed through its mount of
+      # the checkout (containerRegistryRedisImage, internal/test/fixture).
+      - name: Seed the pinned Redis image for the container suite
+        run: ./le test container-seed fetch
+      # The guest command's timeout is the job's 180 minutes less 20: the steps
+      # before it took 4 minutes on warm caches (2026-12-07), the boot is capped
+      # at ZE_QEMU_BOOT_TIMEOUT, and the guest's own teardown takes up to two
+      # more. At 5400s the functional suites used the whole budget and the
+      # unit, installer and integration phases never ran.
       - name: Run every Linux-only functional test in the VM
         env:
           ZE_QEMU_MEMORY: "8192"
@@ -114,7 +125,7 @@ jobs:
           ./le test qemu docker-lab
           kernel tmp/kernel/build/vmlinuz
           harness
-          timeout 5400s
+          timeout 9600s
           command 'ZE_QEMU_LINUX_ONLY=1 PATH=/workspace/tmp/qemu/_guest-go/bin:$PATH GOROOT=/workspace/tmp/qemu/_guest-go GOTOOLCHAIN=local GOCACHE=/workspace/tmp/qemu/go-cache GOMODCACHE=/workspace/tmp/qemu/gomodcache ZE_BIN=tmp/qemu/linux-amd64/bin/ze ZE_STRIPPED_BIN=tmp/qemu/linux-amd64/bin/ze-stripped ZE_STRIPPED_FLOW_BIN=tmp/qemu/linux-amd64/bin/ze-stripped-flow ZE_QEMU_SKIP_SUITES=web ZE_QEMU_PARALLEL=2 tmp/qemu/linux-amd64/le test qemu all'
 
   protocol-labs:
@@ -265,7 +276,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: Build the docker-host image
         run: ./le setup docker host build arch amd64
       - name: Save the docker-host build inputs cache
@@ -275,7 +286,7 @@ jobs:
           path: |
             ~/.cache/ze/docker-host/downloads
             ~/.cache/ze/docker-host/amd64/static-*
-          key: ze-docker-host-inputs-amd64-${{ hashFiles('gokrazy/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
+          key: ze-docker-host-inputs-amd64-${{ hashFiles('deploy/appliance/docker-host/binaries.json', 'internal/le/setup/docker/host/static.go') }}
       - name: L2TP PPP appliance proof
         run: sudo -E env "PATH=$PATH" "XDG_CACHE_HOME=$HOME/.cache" ./le test deployment gokrazy-l2tp-ppp
       - name: PPPoE against accel-ppp

@@ -19,7 +19,7 @@ func fixture(t *testing.T) string {
 	root := t.TempDir()
 	write(t, root, "feature-gates.txt", manifest)
 	write(t, root, ".golangci.yml", "linters:\n  build-tags:\n    - ze_core\n    - ze_bgp\n  enable:\n    - errcheck\n")
-	write(t, root, filepath.Join("gokrazy", "ze", "config.json"),
+	write(t, root, filepath.Join("deploy", "appliance", "ze", "config.json"),
 		"{\n  \"Hostname\": \"ze\",\n  \"GoBuildTags\": [\"ze_core\", \"ze_appliance\"],\n  \"Packages\": []\n}\n")
 	write(t, root, filepath.Join("docs", "guide", "quickstart.md"),
 		"Install it:\n\n    CGO_ENABLED=0 go install -tags 'ze_core ze_distro' example.test/m/cmd/ze@latest\n\nThen run it.\n")
@@ -97,7 +97,7 @@ func TestCheckNamesEveryStaleFile(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("check over a stale tree answered %d, want 1", code)
 	}
-	want := []string{".golangci.yml", "gokrazy/ze/config.json", "docs/guide/quickstart.md", ".github/workflows/codeql.yml"}
+	want := []string{".golangci.yml", "deploy/appliance/ze/config.json", "docs/guide/quickstart.md", ".github/workflows/codeql.yml"}
 	if strings.Join(report.Stale, ",") != strings.Join(want, ",") {
 		t.Fatalf("check named %v, want %v", report.Stale, want)
 	}
@@ -133,7 +133,7 @@ func TestWriteEditsOnlyTheTagList(t *testing.T) {
 		t.Errorf(".golangci.yml is not the manifest order with its neighbors kept:\n%s", golangci)
 	}
 
-	gokrazy := read(t, root, filepath.Join("gokrazy", "ze", "config.json"))
+	gokrazy := read(t, root, filepath.Join("deploy", "appliance", "ze", "config.json"))
 	if !strings.Contains(gokrazy, "  \"GoBuildTags\": [\"ze_core\", \"ze_appliance\", \"ze_bgp\", \"ze_lg\", \"ze_web\"],\n") {
 		t.Errorf("gokrazy config.json is not the sorted order behind the two base tags:\n%s", gokrazy)
 	}
@@ -197,7 +197,7 @@ func TestAMissingAnchorStopsTheRun(t *testing.T) {
 	}{
 		"golangci without the key":   {".golangci.yml", "linters:\n  enable:\n    - errcheck\n"},
 		"golangci with no items":     {".golangci.yml", "linters:\n  build-tags:\n  enable:\n    - errcheck\n"},
-		"gokrazy without the key":    {filepath.Join("gokrazy", "ze", "config.json"), "{\n  \"Hostname\": \"ze\"\n}\n"},
+		"gokrazy without the key":    {filepath.Join("deploy", "appliance", "ze", "config.json"), "{\n  \"Hostname\": \"ze\"\n}\n"},
 		"quickstart without the run": {filepath.Join("docs", "guide", "quickstart.md"), "Install it somehow.\n"},
 		"codeql with one combo":      {filepath.Join(".github", "workflows", "codeql.yml"), "      - run: CGO_ENABLED=0 go build -tags 'ze_core ze_distro' ./...\n"},
 		"codeql with three combos": {filepath.Join(".github", "workflows", "codeql.yml"),
@@ -225,7 +225,7 @@ func TestAMissingAnchorStopsTheRun(t *testing.T) {
 // PREVENTS: a report a developer cannot read at a terminal.
 func TestBothReportsRenderNativeWording(t *testing.T) {
 	current := CheckReport{}
-	want := "feature-tag lists are current (.golangci.yml, gokrazy/ze/config.json, docs/guide/quickstart.md, .github/workflows/codeql.yml)\n"
+	want := "feature-tag lists are current (.golangci.yml, deploy/appliance/ze/config.json, docs/guide/quickstart.md, .github/workflows/codeql.yml)\n"
 	if got := current.Text(); got != want {
 		t.Errorf("a current check renders\n%q\nwant\n%q", got, want)
 	}
@@ -235,13 +235,13 @@ func TestBothReportsRenderNativeWording(t *testing.T) {
 		t.Errorf("a stale check renders %q", got)
 	}
 
-	updated := WriteReport{Updated: []string{".golangci.yml", "gokrazy/ze/config.json"}}
-	if got := updated.Text(); got != "updated .golangci.yml\nupdated gokrazy/ze/config.json\n" {
+	updated := WriteReport{Updated: []string{".golangci.yml", "deploy/appliance/ze/config.json"}}
+	if got := updated.Text(); got != "updated .golangci.yml\nupdated deploy/appliance/ze/config.json\n" {
 		t.Errorf("a write renders %q", got)
 	}
 
 	quiet := WriteReport{}
-	wantQuiet := "feature-tag lists already current (.golangci.yml, gokrazy/ze/config.json, docs/guide/quickstart.md, .github/workflows/codeql.yml)\n"
+	wantQuiet := "feature-tag lists already current (.golangci.yml, deploy/appliance/ze/config.json, docs/guide/quickstart.md, .github/workflows/codeql.yml)\n"
 	if got := quiet.Text(); got != wantQuiet {
 		t.Errorf("a write that changed nothing renders\n%q\nwant\n%q", got, wantQuiet)
 	}

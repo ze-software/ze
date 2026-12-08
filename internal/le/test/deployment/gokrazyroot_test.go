@@ -40,7 +40,7 @@ func stageRootedBuildTree(t *testing.T) (string, string) {
 	}
 
 	tree := t.TempDir()
-	for _, rel := range []string{"go.mod", "feature-gates.txt", KernelVersionFile, filepath.Join("gokrazy", "ze", "config.json")} {
+	for _, rel := range []string{"go.mod", "feature-gates.txt", KernelVersionFile, filepath.Join("deploy", "appliance", "ze", "config.json")} {
 		body, err := os.ReadFile(filepath.Join(root, rel)) //nolint:gosec // the checkout's own files
 		if err != nil {
 			t.Fatalf("read %s: %v", rel, err)

@@ -20,7 +20,7 @@ import (
 
 // PinFile is the pin file's path from the repository root. It is the only
 // home of the third-party versions and sha256 sums the image carries.
-const PinFile = "gokrazy/docker-host/binaries.json"
+const PinFile = "deploy/appliance/docker-host/binaries.json"
 
 // pinArches are the image architectures a download can be pinned for.
 var pinArches = []string{archAMD64, archARM64}

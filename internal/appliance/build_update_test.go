@@ -20,7 +20,7 @@ func TestNamedBuildEmbedsStoredUpdateIdentity(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module github.com/ze-software/ze\n\ngo 1.26\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "gokrazy", "ze", "ze.conf"), []byte("set system host fixture\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "deploy", "appliance", "ze", "ze.conf"), []byte("set system host fixture\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	dir := initTestAppliance(t, "update-device", nil)

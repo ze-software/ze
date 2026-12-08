@@ -341,7 +341,7 @@ disagree, the manifest is right and the row is stale.
 | `./le arch iface-resolution` | `internal/le/arch/ifaceresolution.Answer` | no Ze code resolves a configured interface name straight against the kernel: every logical name goes through the shared resolver |
 | `./le arch tier` | `internal/le/arch/tier.Answer` | module-tier placement: a config-driven engine lives in internal/component/ when a feature depends on it and in internal/plugins/ otherwise, internal/core/ imports neither, and no always-on package imports a compile-out-able feature |
 | `./le build gokrazy` | `internal/le/build/gokrazy.Answer` | run gokrazy's gok with the checked-in module cache, offline, from a prepared instance: `le build gokrazy <gok args>` |
-| `./le build gosum` | `internal/le/build/gosum.Answer` | the packed gokrazy/ze/builddir/**/go.sum files agree with the root module about what a version contains |
+| `./le build gosum` | `internal/le/build/gosum.Answer` | the packed deploy/appliance/ze/builddir/**/go.sum files agree with the root module about what a version contains |
 | `./le build host-driver` | `internal/le/build/hostdriver.Answer` | build ze-host, the `ze appliance ...` driver that runs on the build machine, at bin/ze-host |
 | `./le build installer` | `internal/le/build/installer.Answer` | cross-build the installer initrd PID 1 for amd64 or arm64 |
 | `./le build preview` | `internal/le/build/preview.Answer` | prepare and check unpublished Linux amd64/arm64 binaries and archives, with optional immutable native Docker image exports; see `docs/contributing/preview-artifacts.md` |
@@ -423,6 +423,7 @@ disagree, the manifest is right and the row is stale.
 | `./le test netlab` | `internal/le/test/netlab.Answer` | render and validate the netlab daemon integration |
 | `./le test qemu` | `internal/le/test/qemu.Answer` | proofs that boot a real appliance image in a virtual machine and ask it what it did |
 | `./le test sensitivity` | `internal/le/test/sensitivity.Answer` | no more tests than the committed floor pass unconditionally or sit behind a build tag nothing supplies, which no count of tests can reveal |
+| `./le test smoke` | `internal/le/test/smoke.Answer` | start selected or named registered shipped plugins from `testdata/smoke.ci` under `-race`, and verify `show system subsystem list` across a hold window. Check fixture completeness and run the `fakecrash` selftest |
 | `./le test stress-repro` | `internal/le/test/stressrepro.Answer` | reproduce load-dependent functional-test failures under bounded CPU, GC, and process pressure |
 | `./le test unit` | `internal/le/test/unit.Answer` | the five race-instrumented component-group Go test suites, the installer initrd behind its own tag, `pkg`: named packages tested or vetted under the feature tags and admitted, and `all`: the whole checkout under the race detector |
 | `./le test weakened` | `internal/le/test/weakened.Answer` | detect and record test weakenings against a commit baseline |
@@ -561,6 +562,7 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | CI workflows: which suite runs where, and what blocks | `docs/architecture/testing/ci-workflows.md` |
 | CodeQL tracked package selection and cache dependency refusal | `internal/le/repo/codeql/`, `docs/architecture/testing/ci-workflows.md` |
 | Test runner | `docs/architecture/testing/runner-architecture.md` |
+| Plugin smoke runs | `docs/architecture/testing/smoke-run.md` |
 | ExaBGP mapping | `docs/exabgp/exabgp-code-map.md` |
 | ExaBGP compat | `docs/exabgp/exabgp-differences.md` |
 
@@ -641,6 +643,7 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | ADD-PATH | `edge-cases/addpath.md` |
 | extended message | `edge-cases/extended-message.md` |
 | test, functional, .ci, verify failures | `docs/functional-tests.md` (top-level, not architecture/), `testing/ci-format.md` |
+| smoke, le test smoke, smoke.ci, fakecrash, crashsig, smoke-opt-out, smoke-hold, smoke-no-combine | `docs/architecture/testing/smoke-run.md`, `internal/le/test/smoke/`, `internal/le/test/crashsig/`, `internal/test/plugins/fakecrash/` |
 | RFC requirement coverage, RFC MUST tests, rfc-requirements, RFC requirement tag, ./le rfc check, ./le rfc update | `./le rfc check`, `standards/rfc/requirements/<stem>.md` (one RFC's rows), `ai/RFC-REQUIREMENTS.md` (the index), `ai/skills/ze-rfc.md`, `docs/contributing/rfc-implementation-guide.md`, `docs/functional-tests.md` (RFC Requirement Tags) |
 | RFC partial proof, clause-scoped evidence, tested/gap selectors, zero whole credit | `docs/contributing/rfc-conformance-gates.md` (Clause-scoped evidence), `ai/skills/ze-rfc-audit.md`; existing records retain identities, scope edits invalidate audit binding |
 | RFC Linux limit, linux-limit annotation, linux-cannot, attainable ceiling, ceiling exclusions | `docs/contributing/rfc-conformance-gates.md` (The Linux-limit annotation; Coverage figures), `docs/architecture/linux-limitations.md` (the register), `docs/contributing/gh-pages.md` (Quality pages); a verified kernel `blocks` entry and owner attestation are required; proof denominators never shrink |
@@ -697,7 +700,7 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | self-update, manifest, auto-update | `docs/architecture/appliance/self-update.md`, `docs/guide/self-update.md` |
 | ASPA, path verification, RTR | `docs/guide/rpki.md` (ASPA Path Verification), `internal/component/bgp/plugins/rpki/`, `docs/features/rfc-status.md` (draft-ietf-sidrops-aspa-verification) |
 | BMP, monitoring protocol | `docs/guide/bmp.md`, `internal/component/bgp/plugins/bmp/`, `docs/architecture/api/commands.md` (bmp-sessions, bmp-peers) |
-| docker-host, setup docker host, docker-host image, ze Colima profile, ze-docker-host | `docs/architecture/appliance/docker-host.md`, `internal/appliance/dockerhost/`, `cmd/ze-docker-host/`, `internal/le/setup/docker/host/`, `gokrazy/docker-host/binaries.json`, `./le setup docker host build`, `./le setup docker host start` |
+| docker-host, setup docker host, docker-host image, ze Colima profile, ze-docker-host | `docs/architecture/appliance/docker-host.md`, `internal/appliance/dockerhost/`, `cmd/ze-docker-host/`, `internal/le/setup/docker/host/`, `deploy/appliance/docker-host/binaries.json`, `./le setup docker host build`, `./le setup docker host start` |
 | docker, container, scratch, lab image | `docs/guide/docker.md` (both images), `docker/Dockerfile`, `docker/Dockerfile.lab` |
 | labtest, package test server container, real server in a unit test, stayrtr container, docker build tag, docker-peers, ZE_REQUIRE_DOCKER | `docs/architecture/testing/interop.md` (A package test's own server container (labtest)), `internal/le/interoplab/labtest/labtest.go`, `docs/architecture/testing/qemu-integration.md` (The docker population), `./le test integration docker-peers` |
 | lab cleanup, leftover containers, orphan lab resources, killed lab run, lab owner labels, ze.lab.run, ze.lab.pid, ze.lab.launch, ZE_LAB_LAUNCH, ChildEnvironment, CleanupOwnedOrphans | `docs/architecture/testing/interop.md`, `./le test integration clean dry`, `./le test integration clean`, `internal/le/interoplab/orphans.go`, `internal/le/interoplab/run_identity.go` |

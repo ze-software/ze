@@ -63,7 +63,7 @@ const (
 func TestOneKeyHashingTwoWaysIsAConflict(t *testing.T) {
 	root := tree(t, map[string]string{
 		"go.sum": "example.com/x v1.0.0 " + hashOne + "\n",
-		"gokrazy/ze/builddir/example.com/y/go.sum": "example.com/x v1.0.0 " + hashTwo + "\n",
+		"deploy/appliance/ze/builddir/example.com/y/go.sum": "example.com/x v1.0.0 " + hashTwo + "\n",
 	})
 
 	report, err := Check(root)
@@ -80,7 +80,7 @@ func TestOneKeyHashingTwoWaysIsAConflict(t *testing.T) {
 	if got.RootHash != hashOne || got.BuilddirHash != hashTwo {
 		t.Errorf("the conflict carries %s and %s", got.RootHash, got.BuilddirHash)
 	}
-	if got.Path != "gokrazy/ze/builddir/example.com/y/go.sum" {
+	if got.Path != "deploy/appliance/ze/builddir/example.com/y/go.sum" {
 		t.Errorf("the conflict names the file %q", got.Path)
 	}
 }
@@ -88,7 +88,7 @@ func TestOneKeyHashingTwoWaysIsAConflict(t *testing.T) {
 func TestAKeyTheRootDoesNotHoldIsNotAConflict(t *testing.T) {
 	root := tree(t, map[string]string{
 		"go.sum": "example.com/x v1.0.0 " + hashOne + "\n",
-		"gokrazy/ze/builddir/example.com/y/go.sum": "example.com/only v2.0.0 " + hashTwo + "\n",
+		"deploy/appliance/ze/builddir/example.com/y/go.sum": "example.com/only v2.0.0 " + hashTwo + "\n",
 	})
 
 	report, err := Check(root)
@@ -106,7 +106,7 @@ func TestAKeyTheRootDoesNotHoldIsNotAConflict(t *testing.T) {
 func TestVersionSkewIsNotAConflict(t *testing.T) {
 	root := tree(t, map[string]string{
 		"go.sum": "example.com/x v1.0.0 " + hashOne + "\n",
-		"gokrazy/ze/builddir/example.com/y/go.sum": "example.com/x v2.0.0 " + hashTwo + "\n",
+		"deploy/appliance/ze/builddir/example.com/y/go.sum": "example.com/x v2.0.0 " + hashTwo + "\n",
 	})
 
 	report, err := Check(root)
@@ -122,7 +122,7 @@ func TestTheZipLineAndTheGoModLineAreSeparateEntries(t *testing.T) {
 	root := tree(t, map[string]string{
 		"go.sum": "example.com/x v1.0.0 " + hashOne + "\n" +
 			"example.com/x v1.0.0/go.mod " + hashOne + "\n",
-		"gokrazy/ze/builddir/example.com/y/go.sum": "example.com/x v1.0.0 " + hashOne + "\n" +
+		"deploy/appliance/ze/builddir/example.com/y/go.sum": "example.com/x v1.0.0 " + hashOne + "\n" +
 			"example.com/x v1.0.0/go.mod " + hashTwo + "\n",
 	})
 
@@ -144,7 +144,7 @@ func TestAnUntrackedBuilddirGosumIsNotRead(t *testing.T) {
 	})
 	// Written after `git add`, so it is on disk and not in the index. A local
 	// build leaves such a file behind and the image does not carry it.
-	path := filepath.Join(root, "gokrazy", "ze", "builddir", "example.com", "y", "go.sum")
+	path := filepath.Join(root, "deploy", "appliance", "ze", "builddir", "example.com", "y", "go.sum")
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatalf("fixture directory: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestNoTrackedBuilddirGosumSaysSoAndPasses(t *testing.T) {
 
 func TestAMissingRootGosumIsAnError(t *testing.T) {
 	root := tree(t, map[string]string{
-		"gokrazy/ze/builddir/example.com/y/go.sum": "example.com/x v1.0.0 " + hashTwo + "\n",
+		"deploy/appliance/ze/builddir/example.com/y/go.sum": "example.com/x v1.0.0 " + hashTwo + "\n",
 	})
 
 	if _, err := Check(root); err == nil {
@@ -190,7 +190,7 @@ func TestConflictsFollowTheOrderOfTheFile(t *testing.T) {
 	root := tree(t, map[string]string{
 		"go.sum": "example.com/b v1.0.0 " + hashOne + "\n" +
 			"example.com/a v1.0.0 " + hashOne + "\n",
-		"gokrazy/ze/builddir/example.com/y/go.sum": "example.com/b v1.0.0 " + hashTwo + "\n" +
+		"deploy/appliance/ze/builddir/example.com/y/go.sum": "example.com/b v1.0.0 " + hashTwo + "\n" +
 			"example.com/a v1.0.0 " + hashTwo + "\n",
 	})
 
@@ -213,7 +213,7 @@ func TestTextNamesEveryConflictAndTheRemedy(t *testing.T) {
 		Files:  1,
 		Shared: 1,
 		Conflicts: []Conflict{{
-			Path: "gokrazy/ze/builddir/example.com/y/go.sum", Module: "example.com/x",
+			Path: "deploy/appliance/ze/builddir/example.com/y/go.sum", Module: "example.com/x",
 			Version: "v1.0.0", RootHash: hashOne, BuilddirHash: hashTwo,
 		}},
 	}
@@ -221,7 +221,7 @@ func TestTextNamesEveryConflictAndTheRemedy(t *testing.T) {
 	text := report.Text()
 	for _, want := range []string{
 		"1 hash conflict(s)", "example.com/x v1.0.0", hashOne, hashTwo,
-		"gokrazy/ze/builddir/example.com/y/go.sum", "would refuse",
+		"deploy/appliance/ze/builddir/example.com/y/go.sum", "would refuse",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the page does not carry %q:\n%s", want, text)
@@ -262,7 +262,7 @@ func TestReportIsStructuredDataWithKebabCaseKeys(t *testing.T) {
 // TestAnswerRefusesAnArgument: the word names no action, so the table refuses
 // it with the usage code 2 (spec-le-cli-usability D-P3-stray).
 func TestAnswerRefusesAnArgument(t *testing.T) {
-	payload, code := Answer([]string{"gokrazy/"})
+	payload, code := Answer([]string{"deploy/appliance/"})
 	if payload != nil || code != 2 {
 		t.Fatalf("Answer took a path argument: payload=%v code=%d", payload, code)
 	}
@@ -273,7 +273,7 @@ func TestAnswerReportsTheTreeItJudges(t *testing.T) {
 		"go.sum":            "example.com/x v1.0.0 " + hashOne + "\n",
 		"feature-gates.txt": "ze_core\n",
 		"go.mod":            "module example.com/fixture\n",
-		"gokrazy/ze/builddir/example.com/y/go.sum": "example.com/x v1.0.0 " + hashTwo + "\n",
+		"deploy/appliance/ze/builddir/example.com/y/go.sum": "example.com/x v1.0.0 " + hashTwo + "\n",
 	})
 	t.Setenv("ZE_REPO_ROOT", root)
 	resetRootCache(t)
@@ -300,11 +300,11 @@ func TestAnswerReportsTheTreeItJudges(t *testing.T) {
 // PREVENTS: a docker-host pin drifting from the root module unnoticed.
 func TestEveryInstanceBuilddirIsJudged(t *testing.T) {
 	for path, want := range map[string]bool{
-		"gokrazy/ze/builddir/example.com/y/go.sum":          true,
-		"gokrazy/docker-host/builddir/example.com/y/go.sum": true,
-		"third_party/gokrazy/modcache/example.com/y/go.sum": false,
-		"gokrazy/docker-host/go.sum":                        false,
-		"internal/builddir/x/go.sum":                        false,
+		"deploy/appliance/ze/builddir/example.com/y/go.sum":          true,
+		"deploy/appliance/docker-host/builddir/example.com/y/go.sum": true,
+		"third_party/gokrazy/modcache/example.com/y/go.sum":          false,
+		"deploy/appliance/docker-host/go.sum":                        false,
+		"internal/builddir/x/go.sum":                                 false,
 	} {
 		if got := inInstanceBuilddir(path); got != want {
 			t.Errorf("inInstanceBuilddir(%q) = %v, want %v", path, got, want)

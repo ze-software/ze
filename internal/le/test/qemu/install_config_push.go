@@ -203,7 +203,7 @@ func (installer *Installer) executeApplianceConfigPush(ctx context.Context) (rep
 }
 
 func (installer *Installer) configPushSeed(key ssh.PublicKey, port int) (string, error) {
-	data, err := os.ReadFile(filepath.Join(installer.Tree, "gokrazy", "ze", "ze.conf")) //nolint:gosec // Checked-out appliance seed.
+	data, err := os.ReadFile(filepath.Join(installer.Tree, "deploy", "appliance", "ze", "ze.conf")) //nolint:gosec // Checked-out appliance seed.
 	if err != nil {
 		return "", err
 	}

@@ -5,7 +5,7 @@
 // feature-gates.txt but live inside files a program cannot read at run time:
 //
 //   - .golangci.yml            build-tags  = ze_core + every gate tag, in manifest order
-//   - gokrazy/ze/config.json   GoBuildTags = ze_core, ze_appliance + every gate tag, sorted
+//   - deploy/appliance/ze/config.json   GoBuildTags = ze_core, ze_appliance + every gate tag, sorted
 //   - docs/guide/quickstart.md the go install command = ze_core, ze_distro + every gate tag, sorted
 //   - .github/workflows/codeql.yml the two shipped go build combos
 //
@@ -63,7 +63,7 @@ func targets(declared, sorted []string) []target {
 
 	return []target{
 		{rel: ".golangci.yml", rewrite: func(b []byte) ([]byte, error) { return rewriteGolangci(b, golangci) }},
-		{rel: filepath.Join("gokrazy", "ze", "config.json"), rewrite: func(b []byte) ([]byte, error) { return rewriteGokrazy(b, gokrazy) }},
+		{rel: filepath.Join("deploy", "appliance", "ze", "config.json"), rewrite: func(b []byte) ([]byte, error) { return rewriteGokrazy(b, gokrazy) }},
 		{rel: filepath.Join("docs", "guide", "quickstart.md"), rewrite: func(b []byte) ([]byte, error) { return rewriteQuickstart(b, quickstart) }},
 		// codeql.yml builds the two shipped combos, and the two lists above
 		// already carry exactly those personality prefixes.
@@ -178,7 +178,7 @@ func rewriteGokrazy(content []byte, tags []string) ([]byte, error) {
 		}
 	}
 	if at < 0 {
-		return nil, errors.New("gokrazy/ze/config.json: `GoBuildTags` key not found")
+		return nil, errors.New("deploy/appliance/ze/config.json: `GoBuildTags` key not found")
 	}
 
 	indent := lines[at][:len(lines[at])-len(strings.TrimLeft(lines[at], " \t"))]

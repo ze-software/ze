@@ -34,8 +34,8 @@ const (
 	buildDirName = "builddir"
 
 	// Name is the ze appliance's gokrazy instance name under the parent dir; it
-	// names both gokrazy/ze/ and the `gok -i` argument of an appliance build.
-	// Other instances (gokrazy/docker-host) are named by their callers.
+	// names both deploy/appliance/ze/ and the `gok -i` argument of an appliance build.
+	// Other instances (deploy/appliance/docker-host) are named by their callers.
 	Name = "ze"
 
 	// GoModName is the module manifest filename, exported so tests that walk a
@@ -56,6 +56,12 @@ const (
 
 // Options controls how an instance is prepared.
 type Options struct {
+	// RepoRoot is the Ze repository root containing tmp/ and pkg/updatesig.
+	// When empty, Prepare walks upward from srcParent to find the enclosing
+	// go.mod directory (falling back to filepath.Dir(srcParent) for synthetic
+	// fixtures with no go.mod).
+	RepoRoot string
+
 	// Instance is the gokrazy instance directory under the parent dir, and the
 	// `gok -i` argument the caller passes. Required: two instances exist (ze,
 	// docker-host), so there is no default to fall back to.
@@ -125,7 +131,7 @@ func deriveConfigJSON(src []byte, extraArgs []string) ([]byte, error) {
 // instance dir it chdirs into, and when it is absent gok synthesizes an empty
 // module and resolves every package over the network with `go get`
 // (vendor/github.com/gokrazy/tools/packer/gotool.go getPkg/getIncomplete),
-// discarding the pins in gokrazy/ze/builddir/*/go.mod. That is not theoretical:
+// discarding the pins in deploy/appliance/ze/builddir/*/go.mod. That is not theoretical:
 // derived builds on 2026-07-18 and 2026-07-20 pulled the then-pinned kernel module at
 // two versions NEWER than the pinned one into third_party/gokrazy/modcache, and re-fetched
 // ze itself from the proxy at a fresh pseudo-version each build.
@@ -158,9 +164,11 @@ func Prepare(srcParent string, opts Options) (string, func(), error) {
 		return "", nil, err
 	}
 
-	// Project tmp/, never the system temp dir (ai/rules/testing.md). srcParent is
-	// <repo>/gokrazy, so its parent is the repo root whatever the caller's cwd is.
-	tmpRoot := filepath.Join(filepath.Dir(srcParent), "tmp")
+	// Project tmp/, never the system temp dir (ai/rules/testing.md). Resolve the
+	// repository root explicitly rather than assuming srcParent sits one level
+	// below the checkout root.
+	repoRoot := resolveRepoRoot(opts.RepoRoot, srcParent)
+	tmpRoot := filepath.Join(repoRoot, "tmp")
 	if err := os.MkdirAll(tmpRoot, 0o750); err != nil {
 		return "", nil, fmt.Errorf("create project tmp dir %s: %w", tmpRoot, err)
 	}
@@ -244,7 +252,7 @@ func Prepare(srcParent string, opts Options) (string, func(), error) {
 		return "", nil, err
 	}
 	if needsUpdatesig {
-		updatesigSrc, srcErr := resolveUpdatesigSource(srcParent, srcInstance)
+		updatesigSrc, srcErr := resolveUpdatesigSource(repoRoot, srcInstance)
 		if srcErr != nil {
 			cleanup()
 			return "", nil, srcErr
@@ -262,21 +270,59 @@ func Prepare(srcParent string, opts Options) (string, func(), error) {
 	return tmpParent, cleanup, nil
 }
 
+// resolveRepoRoot returns the repository root for srcParent. When repoRoot is
+// non-empty it is used directly. Otherwise it walks upward from srcParent for a
+// directory holding go.mod that does not enclose srcParent via tmp/ (preventing
+// synthetic test fixtures under a repo-hosted TMPDIR from escaping into the
+// outer checkout), falling back to filepath.Dir(srcParent) for fixtures with no
+// go.mod.
+func resolveRepoRoot(repoRoot, srcParent string) string {
+	if repoRoot != "" {
+		return repoRoot
+	}
+	start, err := filepath.Abs(srcParent)
+	if err != nil {
+		start = srcParent
+	}
+	dir := start
+	for {
+		if _, statErr := os.Stat(filepath.Join(dir, GoModName)); statErr == nil {
+			if !isUnderTmp(dir, start) {
+				return dir
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return filepath.Dir(srcParent)
+		}
+		dir = parent
+	}
+}
+
+// isUnderTmp reports whether target lies inside root/tmp.
+func isUnderTmp(root, target string) bool {
+	tmpDir := filepath.Join(root, "tmp")
+	if target == tmpDir {
+		return true
+	}
+	return strings.HasPrefix(target, tmpDir+string(filepath.Separator))
+}
+
 // checkInstanceName refuses an instance name that is empty or is not one
 // directory under the parent: the name is joined to two paths, the source and
 // the prepared copy, so a separator or a dot name would leave the parent.
 func checkInstanceName(name string) error {
 	if name == "" {
-		return fmt.Errorf("no gokrazy instance named: pass the instance directory under gokrazy/ (%q for the appliance)", Name)
+		return fmt.Errorf("no gokrazy instance named: pass the instance directory under deploy/appliance/ (%q for the appliance)", Name)
 	}
 	if strings.ContainsRune(name, '/') {
-		return fmt.Errorf("gokrazy instance %q is not one directory name: name the directory under gokrazy/, without a path", name)
+		return fmt.Errorf("gokrazy instance %q is not one directory name: name the directory under deploy/appliance/, without a path", name)
 	}
 	if name == "." {
-		return fmt.Errorf("gokrazy instance %q is not a directory name: name the directory under gokrazy/", name)
+		return fmt.Errorf("gokrazy instance %q is not a directory name: name the directory under deploy/appliance/", name)
 	}
 	if name == ".." {
-		return fmt.Errorf("gokrazy instance %q is not a directory name: name the directory under gokrazy/", name)
+		return fmt.Errorf("gokrazy instance %q is not a directory name: name the directory under deploy/appliance/", name)
 	}
 	return nil
 }
@@ -340,7 +386,7 @@ func reapStalePrepared(tmpRoot string) {
 
 // copyBuildDir copies a gokrazy builddir tree, rewriting each go.mod's
 // filesystem-path replace directives to absolute paths (the checked-in ze module
-// replaces itself with a relative path six levels up, which no longer points at
+// replaces itself with a relative path seven levels up, which no longer points at
 // the repo root once the instance moves). Copying rather than symlinking keeps
 // the prepared build from sharing, and racing on, the checked-in builddir.
 //

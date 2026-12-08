@@ -20,7 +20,7 @@
 # the root ze and le launchers and the two Docker images source it.
 #
 # Four consumers cannot parse this manifest at runtime: .golangci.yml
-# build-tags, gokrazy/ze/config.json GoBuildTags, the go install command in
+# build-tags, deploy/appliance/ze/config.json GoBuildTags, the go install command in
 # docs/guide/quickstart.md, and the shipped CodeQL build combinations.
 # `./le repo feature-tags update` regenerates those lists, and `./le repo feature-tags
 # check` rejects drift. Native stress, integration, and deployment actions read

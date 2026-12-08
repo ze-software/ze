@@ -126,7 +126,7 @@ var actions = leaction.New(area,
 		Does:    doesInstall,
 		Writes:  true,
 		Summary: "download the gokrazy builddir modules",
-		Why:     "download every module each gokrazy/*/builddir needs into third_party/gokrazy/modcache, so an image build under GOPROXY=off finds it",
+		Why:     "download every module each deploy/appliance/*/builddir needs into third_party/gokrazy/modcache, so an image build under GOPROXY=off finds it",
 		Answer:  runApplianceModules,
 	},
 )

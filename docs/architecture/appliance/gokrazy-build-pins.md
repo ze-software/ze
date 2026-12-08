@@ -5,13 +5,13 @@ gokrazy instance directly, because the kernel command line has to change. The
 build therefore prepares a temporary "derived parent" instance and runs `gok`
 inside it.
 
-Two instances exist: `gokrazy/ze` (the appliance) and `gokrazy/docker-host`
+Two instances exist: `deploy/appliance/ze` (the appliance) and `deploy/appliance/docker-host`
 (the lab Docker host, `docker-host.md`). `Prepare` copies the instance its
 caller names in `Options.Instance` and refuses an empty name or one that is not
 a single directory: there is no default instance. `le build gokrazy` takes the
 name from gok's `-i` flag and refuses a build that names a parent dir and no
 instance. Each instance carries its own `builddir`, and `./le build gosum`
-judges the go.sum files under every `gokrazy/<instance>/builddir/`.
+judges the go.sum files under every `deploy/appliance/<instance>/builddir/`.
 
 <!-- source: internal/appliance/instance/prepare.go -- Options.Instance, checkInstanceName -->
 <!-- source: internal/le/build/gokrazy/gokrazy.go -- instanceOf -->
@@ -34,7 +34,7 @@ shipped an unpinned Linux kernel.
 
 - The derived parent **copies** the builddir and rewrites each `go.mod`
   filesystem-path replace to an absolute path. A symlink and a plain copy both
-  break, because the self-replace is a relative path six levels up and is
+  break, because the self-replace is a relative path seven levels up and is
   therefore depth-sensitive. Synthesizing a module was rejected too: `gok`
   cannot reproduce the self-replace, and the tracked module is what makes the
   dependency cache populate.
@@ -174,8 +174,8 @@ arguments through to gok, which interprets their parent directory itself.
 With the proxy off, every module an image needs must already be downloaded
 into `third_party/gokrazy/modcache/`, and git holds only module source there, never the
 `cache/download` entries a build reads first. `./le setup appliance-modules`
-runs `go mod download all` in every module of every `gokrazy/<instance>/builddir`
-(the appliance's `gokrazy/ze` and the docker host's `gokrazy/docker-host`),
+runs `go mod download all` in every module of every `deploy/appliance/<instance>/builddir`
+(the appliance's `deploy/appliance/ze` and the docker host's `deploy/appliance/docker-host`),
 skipping the reserved kernel module. `./le setup install` ends with the same
 fill. A machine that builds an image and installs nothing else, such as the
 `evidence-nightly` runner before `./le test qemu docker-lab`, runs the action on
@@ -237,7 +237,7 @@ not receive these appliance replacements and remain outside this binding.
 
 ### The eight builddir modules
 
-`gokrazy/ze/builddir/` holds eight modules (`gokrazy/docker-host/builddir/`
+`deploy/appliance/ze/builddir/` holds eight modules (`deploy/appliance/docker-host/builddir/`
 holds the same set less `heartbeat`, `ntp` and `serial-busybox`). Six are tracked locks whose
 `go.sum` shows a diff on a bump:
 
@@ -344,7 +344,7 @@ cache written before the flag existed needs a one-time
 |-------|--------------|------------|
 | `./le test qemu vpp-hugepages` | Builds a real image through `ze appliance build`, boots it in QEMU, asserts the kernel command line and the reserved hugepage count | The default boot proof |
 | `./le test qemu mpls-boot` | Builds a real image whose seed adds `set fib kernel` and `set ldp`, boots it in QEMU, asserts `show ldp neighbor \| json` answers over the Ze CLI | The appliance kernel carries MPLS, so the kernel capability gate lets Ze start |
-| `./le test qemu appliance-hostname` | Builds an image whose seed adds `set system host cpe-lab` and one that leaves it unset. Boots the first in QEMU, asserts `show host all \| json` reports `cpe-lab`, uploads the same config with `cpe-lab2` through the web UI's `/config/upload` and asserts the name changes without a reboot, then boots the second and asserts the name stays the `Hostname` of `gokrazy/ze/config.json` | The kernel host name follows `system host` at start and on reload (`reconcileKernelHostname`, `cmd/ze/hub/main_system_hostname.go`) |
+| `./le test qemu appliance-hostname` | Builds an image whose seed adds `set system host cpe-lab` and one that leaves it unset. Boots the first in QEMU, asserts `show host all \| json` reports `cpe-lab`, uploads the same config with `cpe-lab2` through the web UI's `/config/upload` and asserts the name changes without a reboot, then boots the second and asserts the name stays the `Hostname` of `deploy/appliance/ze/config.json` | The kernel host name follows `system host` at start and on reload (`reconcileKernelHostname`, `cmd/ze/hub/main_system_hostname.go`) |
 | `./le test deployment gokrazy-l2tp-ppp` | Builds the appliance and boots it against a real LAC | The L2TP path |
 | `test/appliance/serial-login.ci` | Boots nothing. Its header says the QEMU plan applies "when appliance serial test infrastructure is ready"; it asserts the argv[0] shell-invocation gate offline | Never a boot proof |
 <!-- source: internal/le/test/qemu/hostname.go -- Hostname.Run, hostnameOf, imageHostName, Hostname.upload -->
@@ -424,7 +424,7 @@ carry it. A kernel tree with no provenance, or one built before the build record
 its source, is refused with the record or field it lacks. The cache serves any
 entry that holds a `vmlinuz`, so the refusal prints the `rm -r` of that cache
 entry: the next build then finds the cache cold and rebuilds the kernel. A
-checked-in `gokrazy/ze/config.json` that already places a file at
+checked-in `deploy/appliance/ze/config.json` that already places a file at
 `/etc/linux-gpl-notice` is refused too, naming the entry
 `PackageConfig["github.com/ze-software/ze/cmd/ze"].ExtraFileContents["/etc/linux-gpl-notice"]`
 to remove.
@@ -447,7 +447,7 @@ the pinned `github.com/gokrazy/gokrazy`, which is checked in under
 `github.com/gokrazy/internal` at the version that runtime's own `go.mod`
 names (`v0.0.0-20260625065634-6994f9152c44`, which the root `go.mod` names
 too). Which version each builddir resolves was not read: no `go.mod` under
-`gokrazy/*/builddir` names that module. That module is not checked in, so its
+`deploy/appliance/*/builddir` names that module. That module is not checked in, so its
 rows name the upstream commit of the pinned version: the code was read in this
 checkout's module cache copy of it.
 
@@ -491,8 +491,8 @@ version the root `go.mod` pins.
 | The upstream test of gokrazy's GPT reader, `TestPartitionUUIDs`, reads the IDs from a disk snapshot checked in beside it, `testdata/snapshot.gpt.bin`. | https://github.com/gokrazy/internal 6994f9152c44 gpt/gpt_test.go TestPartitionUUIDs | verified: the test read and the `testdata` folder listed, in the module cache copy of the pinned version | 2026-11-28 |
 | In the pinned runtime's `update.go`, `switchRootPartition` has two callers: `nonConcurrentSwitchHandler`, which `initUpdate` registers for `/update/switch` with the inactive root slot, and the `/update/bootonly` handler, which passes `rootdev.ActiveRootPartition()`. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go nonConcurrentSwitchHandler, third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go initUpdate | verified: a search of the file for `switchRootPartition(` finds the definition and those two calls, and the registrations of `/update/switch` and `/update/bootonly` in `initUpdate` read | 2026-11-28 |
 | gokrazy's own FAT package, `github.com/gokrazy/internal/fat`, is what the pinned runtime's `modifyCmdline` reads the boot filesystem with and what the packer's `writeMBR` reads the image's boot filesystem with: each calls `fat.NewReader`. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go modifyCmdline, vendor/github.com/gokrazy/tools/internal/packer/write.go writeMBR | verified: the import of the package in each file, and the `fat.NewReader` call inside each function, found by search; neither function was read past that call | 2026-11-28 |
-| The module cache under `third_party/gokrazy/modcache` holds four versions of `github.com/gokrazy/internal`, `v0.0.0-20200407075822-660ad467b7c9`, `v0.0.0-20240629150625-a0f1dee26ef5`, `v0.0.0-20251208203110-3c1aa9087c82` and `v0.0.0-20260625065634-6994f9152c44`, none of them checked in, and the directories of the last two are read-only. The pinned runtime module's `go.mod` requires the last, and every `go.sum` under `gokrazy/ze` and `gokrazy/docker-host` that names the module names that version alone. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/go.mod, gokrazy/ze, gokrazy/docker-host | verified: on 2026-11-28 the four directories listed with their modes in this checkout's module cache, where `git ls-files` holds no file of them; the `require` line of the runtime's `go.mod` read; and a search of the `go.sum` files under the two instance directories found 22 lines naming the module, in 11 files, all of that version. A `go.sum` line records a checksum, not the version a module graph resolves | 2026-11-28 |
-| Neither of Ze's gokrazy instances declares an extra mount: no file under `gokrazy/ze`, `gokrazy/docker-host` or `internal/appliance` names the instance config's `MountDevices` field, in any letter case. | gokrazy/ze, gokrazy/docker-host, internal/appliance, vendor/github.com/gokrazy/internal/config/config.go | verified: a search for `mountdevices` ignoring case found nothing in the three trees on 2026-11-28; the same search finds the field in the vendored `config.go` and in the packer's `packerbuild.go`, the positive control | 2026-11-28 |
+| The module cache under `third_party/gokrazy/modcache` holds four versions of `github.com/gokrazy/internal`, `v0.0.0-20200407075822-660ad467b7c9`, `v0.0.0-20240629150625-a0f1dee26ef5`, `v0.0.0-20251208203110-3c1aa9087c82` and `v0.0.0-20260625065634-6994f9152c44`, none of them checked in, and the directories of the last two are read-only. The pinned runtime module's `go.mod` requires the last, and every `go.sum` under `deploy/appliance/ze` and `deploy/appliance/docker-host` that names the module names that version alone. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/go.mod, deploy/appliance/ze, deploy/appliance/docker-host | verified: on 2026-11-28 the four directories listed with their modes in this checkout's module cache, where `git ls-files` holds no file of them; the `require` line of the runtime's `go.mod` read; and a search of the `go.sum` files under the two instance directories found 22 lines naming the module, in 11 files, all of that version. A `go.sum` line records a checksum, not the version a module graph resolves | 2026-11-28 |
+| Neither of Ze's gokrazy instances declares an extra mount: no file under `deploy/appliance/ze`, `deploy/appliance/docker-host` or `internal/appliance` names the instance config's `MountDevices` field, in any letter case. | deploy/appliance/ze, deploy/appliance/docker-host, internal/appliance, vendor/github.com/gokrazy/internal/config/config.go | verified: a search for `mountdevices` ignoring case found nothing in the three trees on 2026-11-28; the same search finds the field in the vendored `config.go` and in the packer's `packerbuild.go`, the positive control | 2026-11-28 |
 | Ze's own code cannot import a package of `github.com/gokrazy/internal`, and the pinned runtime can. The go command makes code in or below a directory named `internal` importable only by code that shares the import path above it, here `github.com/gokrazy/`. The root `go.mod` requires that module as indirect only, at `v0.0.0-20260625065634-6994f9152c44`, and its packages `deviceconfig` and `mbr` are vendored because the vendored packer imports them; no Go file of the root module outside `vendor/` and `gokrazy/` imports any package of it. The vendored and the module cache copies of `deviceconfig/config.go`, `mbr/mbr.go` and `mbr/bootloader.img` at that version are byte for byte the same. | go.mod, vendor/modules.txt, vendor/github.com/gokrazy/tools/internal/packer/packer.go, vendor/github.com/gokrazy/internal/deviceconfig/config.go DefaultBootPartitionStartLBA, vendor/github.com/gokrazy/internal/mbr/mbr.go Configure | verified: on 2026-11-29, the `require` line of `go.mod` and the module's block of `vendor/modules.txt` read; a search for `"github.com/gokrazy/internal` over the Go files outside `vendor/` and `gokrazy/` found none, and the same search finds the imports of `deviceconfig` and `mbr` in four files of the vendored packer, the positive control; the three pairs of files compared with `cmp`; the rule read in `go help importpath` "Internal packages" (go1.27.4) | 2026-11-29 |
 | The packer's `writeCmdline` writes the image's `/cmdline.txt` as `console=tty1`, then `console=<SerialConsole>` from the instance config, then the kernel package's `cmdline.txt`, then the config's `KernelExtraArgs`; it writes no serial `console=` argument when the value is `disabled` or `off`, writes the value `UART0` as `console=serial0,115200`, and an empty value reads as `serial0,115200`. | vendor/github.com/gokrazy/tools/internal/packer/write.go writeCmdline, vendor/github.com/gokrazy/internal/config/config.go SerialConsoleOrDefault | verified: both functions read in the vendored copies, and the `UART0` case read again on 2026-11-29 in the vendored `writeCmdline`, where a comment calls it backwards compatibility of the versions the root `go.mod` pins, `github.com/gokrazy/tools` at `v0.0.0-20261026191944-942a8faaca93` for `writeCmdline` and `github.com/gokrazy/internal` at `v0.0.0-20260625065634-6994f9152c44` for `SerialConsoleOrDefault`; the module cache copy of that `gokrazy/tools` version differs in `writeCmdline` by one line, the newline the vendored copy appends after the padding | 2026-11-29 |
 | The pinned runtime's `runWithCtty` opens the serial shell's standard input, output and error on the last device listed in `/sys/class/tty/console/active`. | third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/gokrazy.go runWithCtty | verified: the function read, and `tryStartShell`, which calls it | 2026-11-28 |

@@ -185,10 +185,10 @@ func TestRenamePreviewAndApplyUseTrackedFilesAndMoveMirroredPath(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, "go.mod", "module "+testOldModule+"\n\ngo 1.26\n")
 	writeFixture(t, root, "internal/a/a.go", "package a\nimport _ \""+testOldModule+"/internal/x\"\n")
-	writeFixture(t, root, "gokrazy/ze/builddir/"+testOldModule+"/go.mod", "require "+testOldModule+" v0.0.0\n")
+	writeFixture(t, root, "deploy/appliance/ze/builddir/"+testOldModule+"/go.mod", "require "+testOldModule+" v0.0.0\n")
 	writeFixture(t, root, ".gitignore", "ignored.go\n")
 	writeFixture(t, root, "ignored.go", "import \""+testOldModule+"/ignored\"\n")
-	gitInitAndAdd(t, root, []string{"go.mod", "internal/a/a.go", "gokrazy/ze/builddir/" + testOldModule + "/go.mod"})
+	gitInitAndAdd(t, root, []string{"go.mod", "internal/a/a.go", "deploy/appliance/ze/builddir/" + testOldModule + "/go.mod"})
 
 	before := mustRead(t, filepath.Join(root, "go.mod"))
 	preview, err := Rename(root, RenameOptions{New: testNewModule})
@@ -212,7 +212,7 @@ func TestRenamePreviewAndApplyUseTrackedFilesAndMoveMirroredPath(t *testing.T) {
 	if got := mustRead(t, filepath.Join(root, "go.mod")); !strings.HasPrefix(got, "module "+testNewModule) {
 		t.Fatalf("go.mod not renamed: %s", got)
 	}
-	newMirror := filepath.Join(root, filepath.FromSlash("gokrazy/ze/builddir/"+testNewModule+"/go.mod"))
+	newMirror := filepath.Join(root, filepath.FromSlash("deploy/appliance/ze/builddir/"+testNewModule+"/go.mod"))
 	if _, err := os.Stat(newMirror); err != nil {
 		t.Fatalf("mirrored path not moved: %v", err)
 	}
@@ -223,8 +223,8 @@ func TestRenamePreviewAndApplyUseTrackedFilesAndMoveMirroredPath(t *testing.T) {
 
 func TestRenameCollisionRefusesBeforeRewritingFiles(t *testing.T) {
 	root := t.TempDir()
-	oldMirror := "gokrazy/ze/builddir/" + testOldModule + "/go.mod"
-	newMirror := "gokrazy/ze/builddir/" + testNewModule + "/occupied"
+	oldMirror := "deploy/appliance/ze/builddir/" + testOldModule + "/go.mod"
+	newMirror := "deploy/appliance/ze/builddir/" + testNewModule + "/occupied"
 	writeFixture(t, root, "go.mod", "module "+testOldModule+"\n")
 	writeFixture(t, root, oldMirror, "require "+testOldModule+" v0.0.0\n")
 	writeFixture(t, root, newMirror, "occupied\n")

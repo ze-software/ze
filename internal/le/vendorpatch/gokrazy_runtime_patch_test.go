@@ -112,7 +112,7 @@ func TestPinnedGokrazyRuntimeMatchesUpstream(t *testing.T) {
 			t.Fatalf("%s was reviewed against %s, but %s was reviewed against %s", patchPath, patchVersion, runtimePatches[0], version)
 		}
 	}
-	manifests, err := filepath.Glob(filepath.Join(root, "gokrazy", "*", "builddir", "github.com", "gokrazy", "gokrazy", "go.mod"))
+	manifests, err := filepath.Glob(filepath.Join(root, "deploy", "appliance", "*", "builddir", "github.com", "gokrazy", "gokrazy", "go.mod"))
 	if err != nil {
 		t.Fatal(err)
 	}

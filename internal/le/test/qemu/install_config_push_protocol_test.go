@@ -250,7 +250,7 @@ func newConfigPushProtocolFixture(t *testing.T) *configPushProtocolFixture {
 	}
 	installer.ops.Start = fixture.start
 	installer.ops.Run = fixture.run
-	seedDir := filepath.Join(installer.Tree, "gokrazy", "ze")
+	seedDir := filepath.Join(installer.Tree, "deploy", "appliance", "ze")
 	if err := os.MkdirAll(seedDir, 0o700); err != nil {
 		t.Fatal(err)
 	}

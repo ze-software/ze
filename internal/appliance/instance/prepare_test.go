@@ -100,7 +100,7 @@ func TestDeriveConfigJSONNoExtraArgs(t *testing.T) {
 }
 
 // zeModRelative is the shape of the checked-in ze builddir module: it replaces
-// ze with a path six levels up, which is the repository root only at the
+// ze with a path seven levels up, which is the repository root only at the
 // builddir's original depth.
 const zeModRelative = `module gokrazy/build/github.com/ze-software/ze
 
@@ -108,7 +108,7 @@ go 1.26
 
 require github.com/ze-software/ze v0.0.0
 
-replace github.com/ze-software/ze => ../../../../../../
+replace github.com/ze-software/ze => ../../../../../../../
 `
 
 // gokrazyMod is the runtime builddir module: it pins github.com/gokrazy/gokrazy
@@ -130,13 +130,13 @@ require example.com/standalone v1.0.0 // indirect
 `
 
 // writePreparedParentFixture lays out a gokrazy parent dir shaped like the
-// checked-in one: <root>/gokrazy/ze/{config.json,ze.conf,builddir/...} plus
-// <root>/pkg/updatesig for the ze.invalid/updatesig bridge. It returns the
-// repo root and the parent dir.
+// checked-in one: <root>/deploy/appliance/ze/{config.json,ze.conf,builddir/...} plus
+// <root>/go.mod and <root>/pkg/updatesig for the ze.invalid/updatesig bridge. It
+// returns the repo root and the parent dir.
 func writePreparedParentFixture(t *testing.T, origConfig []byte) (root, srcParent string) {
 	t.Helper()
 	root = t.TempDir()
-	srcParent = filepath.Join(root, "gokrazy")
+	srcParent = filepath.Join(root, "deploy", "appliance")
 	zeMod := filepath.Join(srcParent, "ze", "builddir", "github.com", "ze-software", "ze")
 	gokMod := filepath.Join(srcParent, "ze", "builddir", "github.com", "gokrazy", "gokrazy")
 	standaloneMod := filepath.Join(srcParent, "ze", "builddir", "example.com", "standalone")
@@ -152,6 +152,7 @@ func writePreparedParentFixture(t *testing.T, origConfig []byte) (root, srcParen
 			t.Fatal(err)
 		}
 	}
+	write(filepath.Join(root, GoModName), []byte("module github.com/ze-software/ze\n\ngo 1.27\n"))
 	write(filepath.Join(zeMod, "go.mod"), []byte(zeModRelative))
 	write(filepath.Join(zeMod, "go.sum"), []byte("codeberg.org/example v0.0.0 h1:deadbeef=\n"))
 	write(filepath.Join(gokMod, "go.mod"), []byte(gokrazyMod))
@@ -341,8 +342,8 @@ require ze.invalid/kernel v0.0.0
 // VALIDATES: the leak on gok's os.Exit build-failure path is bounded.
 // PREVENTS: unbounded accumulation of orphaned tmp/appliance-build-* dirs.
 func TestReapStalePreparedDirs(t *testing.T) {
-	_, srcParent := writePreparedParentFixture(t, []byte(`{"Hostname":"ze"}`))
-	tmpRoot := filepath.Join(filepath.Dir(srcParent), "tmp")
+	root, srcParent := writePreparedParentFixture(t, []byte(`{"Hostname":"ze"}`))
+	tmpRoot := filepath.Join(root, "tmp")
 	if err := os.MkdirAll(tmpRoot, 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +421,10 @@ func TestPrepareIsolatesConcurrentBuilds(t *testing.T) {
 // script) silently producing an unpinned image by forgetting the builddir.
 func TestPrepareFailsClosedWithoutBuildDir(t *testing.T) {
 	root := t.TempDir()
-	srcParent := filepath.Join(root, "gokrazy")
+	srcParent := filepath.Join(root, "deploy", "appliance")
+	if err := os.WriteFile(filepath.Join(root, GoModName), []byte("module github.com/ze-software/ze\n\ngo 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(srcParent, "ze"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +456,10 @@ func TestPrepareAcceptsSymlinkedBuildDir(t *testing.T) {
 
 	// A second parent whose builddir is a symlink to the real one.
 	linkRoot := t.TempDir()
-	linkParent := filepath.Join(linkRoot, "gokrazy")
+	linkParent := filepath.Join(linkRoot, "deploy", "appliance")
+	if err := os.WriteFile(filepath.Join(linkRoot, GoModName), []byte("module github.com/ze-software/ze\n\ngo 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	linkInstance := filepath.Join(linkParent, "ze")
 	if err := os.MkdirAll(linkInstance, 0o755); err != nil {
 		t.Fatal(err)
@@ -601,7 +608,7 @@ func TestPrepareBindsCanonicalVendorSources(t *testing.T) {
 // caller names, and refuses a name that is empty or is not one directory.
 //
 // VALIDATES: spec-ze-image-docker-host Phase 1, a second instance
-// (gokrazy/docker-host) prepared through the same function as gokrazy/ze.
+// (deploy/appliance/docker-host) prepared through the same function as deploy/appliance/ze.
 // PREVENTS: a build of one instance silently preparing the other, and a name
 // that escapes the parent dir.
 func TestPrepareTakesTheInstanceName(t *testing.T) {
@@ -775,5 +782,58 @@ func TestPrepareAssemblesUpdatesigBridge(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), UpdatesigModule) {
 		t.Errorf("missing pkg/updatesig refusal does not name %s: %v", UpdatesigModule, err)
+	}
+}
+
+// TestReplaceUpdatesigGoDirective verifies replaceUpdatesig raises an older or
+// absent go directive to updatesigGoVersion so offline builds can require
+// ze.invalid/updatesig without mutating tracked builddir go.mod files, while
+// preserving a newer go directive unchanged.
+//
+// VALIDATES: prepared builddir go.mod files satisfy ze.invalid/updatesig's go
+// directive minimum under GOPROXY=off.
+// PREVENTS: Go 1.27 refusing to build github.com/gokrazy/gokrazy offline when
+// a tracked builddir module still declares go 1.26.2.
+func TestReplaceUpdatesigGoDirective(t *testing.T) {
+	cases := []struct {
+		name    string
+		goLine  string
+		wantVer string
+	}{
+		{name: "upgrades older 1.26.2", goLine: "go 1.26.2\n\n", wantVer: updatesigGoVersion},
+		{name: "preserves newer 1.27.4", goLine: "go 1.27.4\n\n", wantVer: "1.27.4"},
+		{name: "adds when absent", goLine: "", wantVer: updatesigGoVersion},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			buildDir := t.TempDir()
+			modDir := filepath.Join(buildDir, "github.com", "gokrazy", "gokrazy")
+			if err := os.MkdirAll(modDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			modPath := filepath.Join(modDir, GoModName)
+			content := "module gokrazy/build/ze\n\n" + tc.goLine + "require github.com/gokrazy/gokrazy v0.0.0-20260703061218-a4a45a20149d // indirect\n"
+			if err := os.WriteFile(modPath, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			pkgDir := filepath.Join(t.TempDir(), updatesigPackageDir)
+			if err := replaceUpdatesig(buildDir, pkgDir); err != nil {
+				t.Fatalf("replaceUpdatesig: %v", err)
+			}
+			data, err := os.ReadFile(modPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := modfile.Parse(modPath, data, nil)
+			if err != nil {
+				t.Fatalf("parse updated go.mod: %v", err)
+			}
+			if f.Go == nil {
+				t.Fatalf("updated go.mod has no go directive:\n%s", data)
+			}
+			if f.Go.Version != tc.wantVer {
+				t.Errorf("go directive = %q, want %q:\n%s", f.Go.Version, tc.wantVer, data)
+			}
+		})
 	}
 }
