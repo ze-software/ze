@@ -1,6 +1,6 @@
 # Test: Add peer workflow — set remote as and receive-hold-time, commit
-# VALIDATES: spec-editor-4 AC-1: complete add-peer workflow
-# VALIDATES: spec-editor-4 AC-5: exit after workflow
+# VALIDATES: spec-editor-4 AC-1: complete add-peer workflow, the peer committed to the store
+# VALIDATES: spec-editor-4 AC-5: exit after workflow returns to operational mode
 # PREVENTS: Multi-step peer creation failing silently
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -59,3 +59,14 @@ input=enter
 expect=viewport:contains=peer-10
 expect=viewport:contains=10.0.0.1
 expect=viewport:contains=65001
+
+# The committed config holds the peer
+expect=key:path=file/active/test.conf:contains=peer-10
+expect=key:path=file/active/test.conf:contains=10.0.0.1
+expect=key:path=file/active/test.conf:contains=65001
+
+# Exit after the workflow
+input=type:text=exit
+input=enter
+expect=error:none
+expect=mode:is=operational

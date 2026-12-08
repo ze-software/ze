@@ -1,6 +1,9 @@
-# Test: commit confirmed sets timer active
-# VALIDATES: "commit confirmed N" activates timer state
+# Test: commit confirmed opens a window, and the commit reverts when the window expires
+# VALIDATES: "commit confirmed N" activates timer state and applies the change to the store
 # VALIDATES: Status message shows the countdown and names commit accept and commit abort
+# VALIDATES: with no accept, the expired window restores the configuration from
+#            before the commit, in the editor and in the store, and the timer stops
+# PREVENTS: a confirmed commit that stays applied after its deadline
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
@@ -30,17 +33,34 @@ bgp {
 EOF_CONF
 
 option=file:path=test.conf
-option=timeout:value=10s
+option=timeout:value=20s
 
 # Make a change
 input=type:text=set bgp router-id 5.6.7.8
 input=enter
 expect=dirty:true
 
-# Commit with confirm
-input=type:text=commit confirmed 60
+# Commit with confirm. Two seconds keeps the window open through the checks
+# below (the first countdown tick only lowers it to one second) and lets it
+# expire well inside the test's budget.
+input=type:text=commit confirmed 2
 input=enter
 expect=timer:active
 expect=status:contains=Confirm within
 expect=status:contains=Use 'commit accept' or 'commit abort'
 expect=error:none
+expect=key:path=file/active/test.conf:contains=router-id 5.6.7.8
+
+# No accept: the window expires and the commit is reverted
+wait=timer:expire
+expect=timer:inactive
+expect=status:contains=Timeout: configuration automatically rolled back
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=router-id 1.2.3.4
+expect=key:path=file/active/test.conf:not-contains=5.6.7.8
+
+input=type:text=show bgp router-id
+input=enter
+expect=viewport:contains=1.2.3.4
+expect=viewport:not-contains=5.6.7.8

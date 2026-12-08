@@ -841,7 +841,7 @@ option=open:value=paths-limit:family=<f>[,<f>]:limit=<N>
 | Key | Range | What reads it |
 |-----|-------|---------------|
 | `seconds` | 0, or 3 to 65535 | `session_negotiate` takes the smaller of this and ze's `receive-hold-time`, then calls `timers.SetHoldTime`. RFC 4271 Section 4.2. 1 and 2 fail the file |
-| `restart-time` | 0 to 4095 | `grStateManager.onSessionDown` arms the restart timer on it, `runPeer` gives it to `startEORTimer`, and `show bgp peer` prints it. RFC 4724 Section 3 gives the field 12 bits |
+| `restart-time` | 0 to 4095 | `grStateManager.onSessionDown` arms the restart timer on it, `runPeer` gives it to `startEORTimer`, and `show bgp` prints it. RFC 4724 Section 3 gives the field 12 bits |
 | `stale-time` | 0 to 16777215 | `enterLLGRLocked` arms one timer per family on it. RFC 9494 Section 3 gives the field 24 bits |
 | `limit` | 0 to 65535 | The Max Paths field of the code 76 entry this peer advertises. `pathsLimitAdmission.filter` drops paths past it, so ze sends this peer no more than `limit` paths for one prefix |
 | `family` | a family name, or a comma-separated list | The `<AFI, SAFI, Flags>` tuples of code 64, the 7-octet tuples of code 71, and the entries of code 76 |
@@ -2927,7 +2927,17 @@ leave. A typed `set` still runs the normal immediate validation and cannot
 seed a refused value. The next `commit`, `commit verify` or `show | errors`
 validates the candidate through the product code; the fixture supplies no
 validation result and writes nothing to the active configuration.
-<!-- source: internal/component/cli/testing/fixture.go -- parseFixture, applyFixture -->
+
+`fixture=commit:path=<full setting path>:value=<value>` is the other side: a
+value committed to the active configuration behind every session's back, as a
+writer outside the editors (an API config session, a managed push) commits
+one. It runs on the simulated daemon's window worker and is refused, failing
+its step, while a confirmed commit is pending (`confirm.WriteOutside`). It
+stages the active configuration with the value set through a non-session
+editor and promotes it, with or without `option=reload`. No session's change
+file or draft changes, so a session that changed the same leaf meets a STALE
+conflict at its next `commit now`. Path and value follow the api-set rules.
+<!-- source: internal/component/cli/testing/fixture.go -- parseFixture, applyFixture, commitOutOfBand -->
 <!-- test: internal/component/cli/testing/api_set_fixture_test.go -- TestAPISetFixtureReachesCommit, TestAPISetFixtureRefusesBadDeclarations -->
 
 ### Expectations
@@ -3015,9 +3025,47 @@ refuses nonpositive durations or overflow after concurrency headroom is applied.
 <!-- source: internal/component/cli/testing/runner.go -- testBudget, runTestCaseIn -->
 
 `restart=editor` recreates the selected editor using its own construction mode
-and session identity. A named `session=` keeps its user and origin across
-restart and switch-back; it does not inherit the initial file session's identity.
+and session identity. A named `session=` keeps its user, origin and session id
+across restart and switch-back; it does not inherit the initial file session's
+identity. The restarted editor gets every option the first one had (reload,
+lifecycle executor, fake monitor, history), and a session editor loads the
+saved draft, as an SSH session editor does when it opens.
 <!-- source: internal/component/cli/testing/runner.go -- runTestCaseIn -->
+
+### Sessions and the simulated daemon
+
+`session=<name>:user=<user>,origin=<origin>[,start=<RFC 3339 time>]` opens a
+session editor and selects it; `session=<name>` selects it again, and
+`session=initial` selects the editor the test started with (a new session may
+not take that name). Each session editor, and the initial one under
+`option=session:user=<user>:origin=<origin>`, is built by
+`cli.NewSessionEditor`, the constructor of the SSH session editor: the user is
+validated, the daemon's validation context is set, a saved draft is loaded,
+and the simulated daemon's reload and window are installed. The session id is
+`<user>@<origin>%<start>`. Without `start=` the start is the creation time,
+so a test that types an id (`disconnect alice@ssh%2026-01-01T00:00:00Z`) or
+asserts one in `who` names a `start=`. Two sessions of one user need distinct
+origins or starts, as two logins in one second share an id.
+
+`option=reload:mode=success` simulates the daemon's reload: it promotes the
+staged candidate, as the daemon promotes one it applied, so a commit reaches
+`file/active/<config>`. `mode=fail` refuses every reload with "daemon not
+reachable". A missing or other mode is refused. Every editor of the test gets
+the reload: a session editor at construction, the initial file editor after
+it, and every restarted editor.
+
+`option=confirm-window` gives every session editor one daemon
+confirmed-commit window, recorded in the test's store
+(`confirm.NewStoreRecorder`) and reverting through the running daemon's own
+revert, `confirm.StagedReloadRevert`, which stages the rollback and accepts it
+through the reload, so it needs `option=reload`. Session `commit confirmed`,
+`commit accept` and `commit abort` then run through it, another user's commit
+is refused while it is open, `wait=timer:expire` waits for its deadline revert,
+and a session reports a window closed elsewhere at its two-second draft poll.
+<!-- source: internal/component/cli/testing/daemon.go -- newHeadlessDaemon, accept -->
+<!-- source: internal/component/config/confirm/store.go -- StagedReloadRevert -->
+<!-- source: internal/component/cli/testing/parser.go -- parseSession -->
+<!-- source: internal/component/cli/session_editor.go -- NewSessionEditor -->
 
 ### Wait Actions
 

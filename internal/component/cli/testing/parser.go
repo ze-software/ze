@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -57,16 +58,22 @@ type testCase struct {
 	Waits    []WaitAction    // Wait actions
 	Sessions []SessionAction // Session create/switch actions
 	Restarts []struct{}      // Restart markers (no parameters)
-	Fixtures []apiSetFixture // Candidate setup through the real API editor writer
+	Fixtures []editorFixture // api-set candidates and out-of-band commits, in step order
 	Steps    []Step          // Ordered sequence of steps (preserves interleaving)
 }
 
 // SessionAction represents a session creation or switch directive.
 type SessionAction struct {
-	Name   string // Session name (for switching)
-	User   string // Username (empty for switch-only)
-	Origin string // Origin type (empty for switch-only)
+	Name   string    // Session name (for switching)
+	User   string    // Username (empty for switch-only)
+	Origin string    // Origin type (empty for switch-only)
+	Start  time.Time // start=<RFC3339>: the session id's timestamp; zero takes the creation time
 }
+
+// initialSessionName names the editor a test starts with, so `session=initial`
+// switches back to it after other sessions opened. A session= that creates a
+// session under this name is refused: it would hide the initial editor.
+const initialSessionName = "initial"
 
 // TmpfsBlock represents an embedded file.
 type TmpfsBlock struct {
@@ -474,7 +481,10 @@ func (tc *testCase) parseWait(rest string) error {
 }
 
 // parseSession parses a session creation or switch directive.
-// Format: session=name:user=X,origin=Y (create) or session=name (switch).
+// Format: session=name:user=X,origin=Y[,start=<RFC3339>] (create) or
+// session=name (switch). start fixes the session id, user@origin%start, so a
+// later input can type it; `session=initial` switches back to the editor the
+// test started with.
 func (tc *testCase) parseSession(rest string) error {
 	// Split name from params: "alice:user=alice,origin=ssh" or just "alice"
 	parts := strings.SplitN(rest, ":", 2)
@@ -495,14 +505,19 @@ func (tc *testCase) parseSession(rest string) error {
 			if len(kv) != 2 {
 				return fmt.Errorf("session parameter must be key=value: %s", pair)
 			}
-			if kv[0] != "user" && kv[0] != "origin" {
-				return fmt.Errorf("unknown session parameter: %s", kv[0])
-			}
-			if kv[0] == "user" {
+			switch kv[0] {
+			case "user":
 				sa.User = kv[1]
-			}
-			if kv[0] == "origin" {
+			case "origin":
 				sa.Origin = kv[1]
+			case "start":
+				start, err := time.Parse(time.RFC3339, kv[1])
+				if err != nil {
+					return fmt.Errorf("session parameter start=%s: write an RFC 3339 time such as 2026-01-01T00:00:00Z: %w", kv[1], err)
+				}
+				sa.Start = start
+			default:
+				return fmt.Errorf("unknown session parameter: %s", kv[0])
 			}
 		}
 		if sa.User == "" {
@@ -510,6 +525,9 @@ func (tc *testCase) parseSession(rest string) error {
 		}
 		if sa.Origin == "" {
 			return errSessionCreationRequiresOriginParameter
+		}
+		if name == initialSessionName {
+			return fmt.Errorf("session=%s names the editor the test starts with: give the new session another name", name)
 		}
 	}
 

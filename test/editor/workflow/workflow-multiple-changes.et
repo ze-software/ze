@@ -1,5 +1,6 @@
-# Test: Multiple changes in single session — set + delete, then commit
-# VALIDATES: spec-editor-4: multiple operations before commit
+# Test: Multiple changes in single session — three sets, then one commit
+# VALIDATES: spec-editor-4: multiple operations before commit, each of the three
+#            changes in the editor and in the committed config
 # PREVENTS: Multiple mutations interfering with each other
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -60,3 +61,8 @@ input=type:text=show
 input=enter
 expect=viewport:contains=5.6.7.8
 expect=viewport:contains=65100
+expect=viewport:contains=receive-hold-time 120
+expect=key:path=file/active/test.conf:contains=router-id 5.6.7.8
+expect=key:path=file/active/test.conf:contains=65100
+expect=key:path=file/active/test.conf:contains=receive-hold-time 120
+expect=key:path=file/active/test.conf:not-contains=receive-hold-time 90

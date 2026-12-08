@@ -1,0 +1,55 @@
+# Test: A value committed since the session changed it is a STALE conflict
+# VALIDATES: alice changes a leaf, a commit outside the editors
+#            (fixture=commit) changes the same leaf, alice's `commit now` is
+#            refused naming STALE with both values and publishes nothing, and
+#            `commit now force` applies alice's value.
+# PREVENTS: a commit that silently overwrites a value committed after the
+#           session read it, and a force that does not override STALE.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=20s
+option=reload:mode=success
+
+session=alice:user=alice,origin=ssh
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.change.alice:contains=5.6.7.8
+
+# Another surface commits the same leaf behind alice's back.
+fixture=commit:path=bgp router-id:value=9.9.9.9
+expect=key:path=file/active/test.conf:contains=9.9.9.9
+expect=key:path=file/active/test.conf:not-contains=1.2.3.4
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=commit blocked: 1 conflict(s)
+expect=viewport:contains=STALE bgp router-id: you=5.6.7.8, committed=9.9.9.9
+expect=key:path=file/active/test.conf:contains=9.9.9.9
+expect=key:path=file/active/test.conf:not-contains=5.6.7.8
+# A commit saves the session's leaf changes to the shared draft before it
+# checks them (Editor.SaveDraft consumes them from the change file), so the
+# refused change stays pending in the draft, not in the change file.
+expect=key:path=file/active/test.conf.draft:contains=5.6.7.8
+expect=key:path=file/active/test.conf.change.alice:absent
+
+input=type:text=commit now force
+input=enter
+expect=error:none
+expect=status:contains=1 change(s) applied and reloaded
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+expect=key:path=file/active/test.conf:not-contains=9.9.9.9
+expect=key:path=file/active/test.conf.change.alice:absent
+expect=key:path=file/active/test.conf.draft:absent

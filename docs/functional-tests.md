@@ -888,9 +888,9 @@ path, not a next-hop metric with the same JSON field name.
 
 ### Driving the SSH session editor from a script
 
-`le test fixture plugin/session-editor <ssh-port> <config> <script> [user <name>]`
+`le test fixture plugin/session-editor <ssh-port> <config> <script> [user <name>] [no-daemon]`
 initializes a private local client store with `ze init`, using `admin` or the user
-named by trailing `user <name>`, and password `testpass`. `ze init` does not
+named by `user <name>`, and password `testpass`. `ze init` does not
 contact the daemon. The driver polls `ze cli -c "show version"` over SSH until
 the daemon answers, then opens `ze config edit <config>` over a PTY and runs the
 script, so a `.ci` states both its typing and its assertions on the running daemon.
@@ -908,6 +908,45 @@ and `#` lines are skipped:
 | `key` | press the named key with no Enter: `ctrl-d` ends the editor's paste mode (`load terminal`), and `tab` completes the line or opens its completion box (`session-editor-commit-completion.ci`) |
 | `kill` | kill the editor's SSH client, as a dropped connection does; takes no text, and no `send`, `input`, `wait` or `key` may follow it |
 | `stop` | stop the daemon with `ze signal stop`; takes no text, follows a `kill`, and is the last step. It does not wait for the exit: a `.ci` that starts a second daemon on the same store runs `le test fixture daemon/await-exit` first, as `session-editor-commit-confirmed-restart.ci` does |
+| `hold <seconds> has <text>` | run the `cli` command again and again for that many seconds (1 to 120), and fail at the first answer that does not hold the text, or that cannot be read. The last run starts after the seconds have passed |
+| `hold <seconds> lacks <text>` | the same, for a text that must stay absent |
+| `open <name> user <user>` | open one more editor over SSH as that user, beside the editors already open, and call it `<name>` (lower-case letters, digits, hyphens). At most eight are open at once |
+| `@<name> <step>` | run a `send`, `wait`, `input`, `key` or `kill` step in the editor `open <name>` started. A line with no `@` addresses the editor the driver opened from its arguments |
+
+The helpers of a `.ci` run one after another, so two driver lines can never
+hold two users connected at the same moment. `open` does: the script keeps the
+driver's own editor and each named editor connected until its `kill`, and
+addresses each by name. `session-editor-live-force-two-users.ci` holds bob's
+editor open while admin forces a commit over his change, then reads the
+discard notice in bob's editor. Every named editor ends with its own
+`@<name> kill`: a script that leaves one open is refused when it is read. A
+name can be opened again after its kill, which is a reconnect. The `cli`,
+`has`, `lacks`, `hold` and `stop` steps act on the daemon, as the user the
+driver logged in as, and take no `@<name>`. A failing step of a script with
+more than one editor carries each editor's transcript under its name.
+
+`has` and `lacks` wait for a state to arrive. `hold` proves a state did not
+leave: a value that a deadline would change (an unconfirmed commit reverting,
+a countdown expiring) is read on the far side of that deadline. Give the hold
+more seconds than the deadline it has to outlast, as
+`session-editor-commit-confirmed-accept-outlasts-window.ci` does. The duration
+is the subject of such a test, so it is not a sleep waiting for something to
+settle.
+
+With a trailing `no-daemon`, the driver starts no editor against a running
+daemon. It fails if anything already answers on the port, opens the editor,
+which starts a daemon of its own for the config, runs the script against it,
+and fails unless that daemon has stopped once the editor quit
+(`config-edit-no-daemon.ci`).
+
+`le test fixture plugin/confirm-window-writers <refused|accepted> <rest-port> <gnmi-port> <owner> <router-id>`
+is the config writers outside the editors, for a `.ci` whose window an SSH
+editor opened. `refused` commits a REST config session and sends a gNMI Set of
+`bgp router-id`, requires each to be refused with "a confirmed commit by
+`<owner>` is pending", and requires gNMI Get to still answer `<router-id>`.
+`accepted` requires a REST config session that sets `<router-id>` to commit
+and gNMI Get to answer it (`session-editor-window-refuses-other-writers.ci`).
+<!-- source: internal/test/fixture/plugin_fixture_confirm_window_writers.go -- confirmWindowWriters -->
 
 `has` and `lacks` poll, because the daemon applies a commit after the editor
 reports it. `wait` matches the raw PTY stream, and the editor redraws only the
@@ -949,7 +988,8 @@ The IRR-over-SSH reload fixture puts SSH and its BGP peer on different loopback
 addresses so the runner's existing two-port lease also covers the IRR mock.
 <!-- source: test/reload/bgp-filter-irr-loaded-over-ssh.ci -->
 
-<!-- source: internal/test/fixture/plugin_fixture_session_editor.go -- sessionEditorDriver, parseSessionEditorScript, sessionEditorKeys, sessionEditorRun, killSessionEditor -->
+<!-- source: internal/test/fixture/plugin_fixture_session_editor.go -- sessionEditorDriver, sessionEditorArgs, parseSessionEditorScript, sessionEditorParseOpen, sessionEditorParseHold, sessionEditorHoldRead, sessionEditorKeys, sessionEditorRun, killSessionEditor -->
+<!-- test: internal/test/fixture/plugin_fixture_session_editor_sessions_test.go -- TestParseSessionEditorScriptSessions, TestParseSessionEditorScriptHold, TestSessionEditorHoldRead, TestSessionEditorArgs -->
 
 ### Changing a live test that already passes
 
@@ -1478,7 +1518,7 @@ never performed. `NETLAB=/path/to/netlab` names a specific install.
 `test/plugin/netlab-lab-profile.ci` is the second half and runs inside the normal plugin
 suite, because it needs no netlab. It reads `deploy/netlab/golden/r3.conf` through
 `ZE_REPO_ROOT`, starts a daemon from it, logs in as the user that render declared, and
-parses `show bgp peer | json compact` with `json.loads`. The render check proves the
+parses `show bgp | json compact` with `json.loads`. The render check proves the
 templates still emit what ze accepts. The functional test proves ze still runs what they
 emitted.
 <!-- source: internal/le/test/netlab/actions.go -- Actions -->
@@ -3832,7 +3872,7 @@ connection from that peer, and waits for that connection to close. The filtered
 case must deliver no NOTIFICATION and must retain one
 `doctor-bgp-pending-refusal-undelivered` event in both `show errors` and
 `show doctor`, naming the second connection's endpoint, `write NOTIFICATION`,
-the EIO cause and `ze show bgp peer`. The unfiltered control must send the
+the EIO cause and `ze show bgp`. The unfiltered control must send the
 exact 21-byte Cease / Connection Collision response and retain no such event.
 Both runs then send an UPDATE over the original socket and require the received
 route, one connection establishment, no dropped connection and Established
@@ -4299,12 +4339,12 @@ Six UI functional tests cover operational display narrowing through `| limit <ke
 
 | Scenario | What it proves |
 |----------|----------------|
-| `test/ui/limit-bare-peer-answers-all.ci` | Bare `show bgp peer` returns lightweight rows for every configured peer and omits detail-only keys (`connect-retry-counter`, `messages`, `timer`) |
-| `test/ui/limit-narrows-to-one-peer.ci` | `show bgp peer \| limit peer <sel> \| raw` narrows server-side before serialization so the wire payload contains only matched peers |
+| `test/ui/limit-bare-peer-answers-all.ci` | Bare `show bgp` returns peer rows for every configured peer and keeps lazy branches summarized |
+| `test/ui/limit-narrows-to-one-peer.ci` | `show bgp \| limit peer <sel> \| raw` narrows server-side before serialization so the wire payload contains only matched peers |
 | `test/ui/limit-then-shape-chains.ci` | Chained `\| limit peer <sel>` composes with `\| extensive`, `\| capabilities`, `\| statistics`, and residual `\| json`, and refuses declared pipes placed after residual formatting |
-| `test/ui/limit-completes-after-pipe.ci` | Interactive Tab completion over SSH offers `limit`/`extensive`/view pipes after `\|` and registered YANG key names after `\| limit ` (`peer` on BGP, `name`/`type` on `show interface`) |
+| `test/ui/limit-completes-after-pipe.ci` | Interactive Tab completion over SSH offers `limit`/`extensive`/view pipes after `\|` and registered YANG key names after `\| limit ` (`peer`/`family` on BGP, `name`/`type` on `show interface`) |
 | `test/ui/limit-class-k-and-rib.ci` | `show bgp rib \| limit peer <sel>` across the `bgp-rib` bus and Class K commands (`show bfd profile`, `show env get`, `show skill`, `show interface`) narrow by registered key and refuse unknown keys |
-| `test/ui/limit-old-form-is-refused.ci` | Retired display spellings (`show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> history`, `show bgp rib \| peer <sel>`, `show policy chain peer <sel>`, `show interface name <n> detail`) fail without compatibility aliases |
+| `test/ui/limit-old-form-is-refused.ci` | Retired display spellings (`show bgp peer`, `show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> history`, `show bgp rib \| peer <sel>`, `show policy chain peer <sel>`, `show interface name <n> detail`) fail without compatibility aliases |
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, validateKeyedDeclaredArgument -->
 <!-- source: internal/component/command/completer.go -- completePipeForCommand, completePipeArg, completePipeKeys -->
 <!-- source: internal/test/fixture/register_ui_limit_completes_after_pipe.go -- limitCompletesAfterPipe -->
@@ -5020,17 +5060,25 @@ Editor tests run through `./le test functional editor`; select one with `./le jo
 | `expect=mode:is=` | `expect=mode:is=command` | Assert editor mode |
 | `expect=key:path=` | `expect=key:path=file/active/test.conf:contains=65001` | Assert a decoded persistent value |
 | `expect=key:glob=` | `expect=key:glob=object/*:count=3` | Match keys with `path.Match` under the glob's literal prefix; `count`, `contains` and `not-contains` apply to the matched set, as in `.ci` key expectations |
-| `restart=` | `restart=editor` | Simulate exit + relaunch with the same store |
+| `restart=` | `restart=editor` | Simulate exit + relaunch with the same store; a session keeps its id and loads a saved draft |
+| `session=` | `session=alice:user=alice,origin=ssh,start=2026-01-01T00:00:00Z` | Open a session editor built as an SSH session's is; `session=<name>` switches to it, `session=initial` to the editor the test started with |
+| `option=reload:mode=` | `option=reload:mode=success` | Simulate the daemon's reload: `success` promotes the staged candidate, `fail` refuses it; every editor of the test gets it |
+| `option=confirm-window` | `option=confirm-window` | Give every session editor the daemon's confirmed-commit window (needs `option=reload`) |
 | `fixture=api-set:path=...:value=...` | `fixture=api-set:path=bgp router-id:value=192.0.2.1` | Prepare a candidate through the API's editor writer, to exercise commit-time validation |
+| `fixture=commit:path=...:value=...` | `fixture=commit:path=bgp router-id:value=9.9.9.9` | Commit a value to the active configuration behind every session's back, as an API config session does |
 
 An API candidate fixture runs at its authored step on the selected editor.
 It names a full setting path from the root and keeps its value exactly as
 written after `:value=`. It lets a test reach commit-time validation of a
 value the interactive `set` command would refuse immediately. It uses the
 real `Editor.SetValue`; a subsequent typed command performs normal product
-validation. The grammar is documented in
-[API candidate fixtures](architecture/testing/ci-format.md#api-candidate-fixtures).
-<!-- source: internal/component/cli/testing/fixture.go -- parseFixture, applyFixture -->
+validation. A commit fixture instead publishes its value into the active
+configuration, so a session that changed the same leaf meets a STALE conflict.
+The grammar is documented in
+[API candidate fixtures](architecture/testing/ci-format.md#api-candidate-fixtures),
+and the sessions and simulated daemon in
+[Sessions and the simulated daemon](architecture/testing/ci-format.md#sessions-and-the-simulated-daemon).
+<!-- source: internal/component/cli/testing/fixture.go -- parseFixture, applyFixture, commitOutOfBand -->
 
 Config fixtures are seeded once, and session drafts, versions and history use
 the same lifetime store owner. File expectations still inspect loose fixtures

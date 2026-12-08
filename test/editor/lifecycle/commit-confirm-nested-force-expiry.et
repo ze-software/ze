@@ -1,0 +1,91 @@
+# Test: a nested forced confirmed commit restarts the window, and its expiry reverts every change of the window
+# VALIDATES: file mode -- inside an open window a plain `commit confirmed` is refused
+#            and applies nothing; `commit confirmed <seconds> force` applies the new
+#            change and restarts the countdown at <seconds>; at expiry the revert
+#            restores the backup the FIRST commit recorded, so the changes of both
+#            commits are gone from the store
+# PREVENTS: the nested commit's own backup (which holds the first commit's result)
+#           becoming the revert target, so a timeout undoes only half the window;
+#           a nested commit that leaves the 60-second countdown running (the wait
+#           below would then outlast the test's budget)
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+  peer peer1 {
+  	connection {
+  		remote {
+  			ip 1.1.1.1
+  		}
+  		local {
+  			ip auto
+  		}
+  	}
+  	session {
+  		asn {
+  			remote 65001
+  		}
+  	}
+    timer { receive-hold-time 90; }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=20s
+
+# Two changes, committed in a 60-second window
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=dirty:true
+input=type:text=set bgp session asn local 65100
+input=enter
+expect=error:none
+input=type:text=commit confirmed 60
+input=enter
+expect=error:none
+expect=timer:active
+expect=status:contains=Confirm within
+expect=key:path=file/active/test.conf:contains=router-id 5.6.7.8
+expect=key:path=file/active/test.conf:contains=65100
+
+# A third change inside the window
+input=type:text=set bgp peer peer1 timer receive-hold-time 120
+input=enter
+expect=error:none
+expect=dirty:true
+
+# A plain confirmed commit is refused while the window is open
+input=type:text=commit confirmed 30
+input=enter
+expect=error:contains=a confirmed commit is pending
+expect=timer:active
+expect=dirty:true
+expect=key:path=file/active/test.conf:not-contains=receive-hold-time 120
+
+# The forced form applies the third change and restarts the countdown
+input=type:text=commit confirmed 2 force
+input=enter
+expect=error:none
+expect=timer:active
+expect=status:contains=Confirm within
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=receive-hold-time 120
+
+# The restarted window expires: the store is back to the config from before
+# the first commit
+wait=timer:expire
+expect=timer:inactive
+expect=error:none
+expect=status:contains=Timeout: configuration automatically rolled back
+expect=key:path=file/active/test.conf:contains=router-id 1.2.3.4
+expect=key:path=file/active/test.conf:contains=local 65000
+expect=key:path=file/active/test.conf:contains=receive-hold-time 90
+expect=key:path=file/active/test.conf:not-contains=5.6.7.8
+expect=key:path=file/active/test.conf:not-contains=65100
+expect=key:path=file/active/test.conf:not-contains=receive-hold-time 120

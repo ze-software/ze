@@ -1,0 +1,75 @@
+# Test: Another user is refused while a confirmed commit is pending; the owner accepts elsewhere
+# VALIDATES: while alice's daemon window is open, bob's `commit now` and
+#            `commit accept` are refused with "a confirmed commit by alice is
+#            pending", the active configuration keeps alice's commit only and
+#            bob keeps his pending change; alice accepts from a second session
+#            of hers, her first session reports the window closed elsewhere,
+#            and bob's commit then applies.
+# PREVENTS: a window that only the session which opened it can see, and a
+#           refused commit that loses the refused user's change.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=30s
+option=reload:mode=success
+option=confirm-window
+
+session=alice:user=alice,origin=ssh
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=error:none
+input=type:text=commit confirmed 60
+input=enter
+expect=error:none
+expect=status:contains=Confirm within 60s
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+
+session=bob:user=bob,origin=ssh
+input=type:text=set bgp session asn local 65009
+input=enter
+expect=error:none
+input=type:text=commit now
+input=enter
+expect=error:contains=a confirmed commit by alice is pending
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+expect=key:path=file/active/test.conf:not-contains=65009
+expect=key:path=file/active/test.conf.change.bob:contains=65009
+
+# The window belongs to alice: bob cannot close it either.
+input=type:text=commit accept
+input=enter
+expect=error:contains=a confirmed commit by alice is pending
+
+# A second session of alice answers her window.
+session=alice-console:user=alice,origin=local
+input=type:text=commit accept
+input=enter
+expect=error:none
+expect=status:contains=Commit accepted
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+
+# Her first session sees the window closed by another session at its next poll.
+session=alice
+wait=ms:2500
+expect=status:contains=The confirmed commit window was closed by another session.
+expect=timer:inactive
+
+# With the window closed, bob's kept change commits on top of alice's.
+session=bob
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=1 change(s) applied
+expect=key:path=file/active/test.conf:contains=65009
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+expect=key:path=file/active/test.conf.change.bob:absent

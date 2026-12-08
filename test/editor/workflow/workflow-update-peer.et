@@ -1,6 +1,7 @@
 # Test: Update peer workflow — edit into peer, change receive-hold-time, commit
-# VALIDATES: spec-editor-4 AC-3: update peer workflow
-# VALIDATES: spec-editor-4 AC-5: exit after workflow
+# VALIDATES: spec-editor-4 AC-3: update peer workflow, the new hold time committed
+#            to the store in place of the old one
+# VALIDATES: spec-editor-4 AC-5: exit after workflow returns to operational mode
 # PREVENTS: Context-relative set breaking on update
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -55,3 +56,13 @@ input=enter
 expect=status:contains=committed
 expect=dirty:false
 expect=error:none
+
+# The new value landed at the peer, in place of the old one
+expect=key:path=file/active/test.conf:contains=receive-hold-time 120
+expect=key:path=file/active/test.conf:not-contains=receive-hold-time 90
+
+# Exit after the workflow
+input=type:text=exit
+input=enter
+expect=error:none
+expect=mode:is=operational

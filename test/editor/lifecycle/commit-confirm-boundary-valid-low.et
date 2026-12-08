@@ -1,5 +1,6 @@
 # Test: Commit confirm accepts minimum valid seconds (1)
-# VALIDATES: commit confirmed 1 is valid (minimum)
+# VALIDATES: commit confirmed 1 is valid (minimum): it opens a window, which
+#            expires and reverts the commit
 # BOUNDARY: Last valid at lower boundary
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -37,12 +38,16 @@ input=type:text=set bgp router-id 5.6.7.8
 input=enter
 expect=dirty:true
 
-# Commit confirm 1 should succeed (accepted, not rejected as invalid).
-# Use 2 seconds rather than 1: the headless test harness processes the
-# 1-second countdown tick before the assertion runs, which auto-rolls back.
-# Boundary rejection is tested by commit-confirm-boundary-invalid-low.et
-# (0 is rejected). Value 2 still exercises the low end of the valid range.
-input=type:text=commit confirmed 2
+# Commit confirm 1 must open a window, not be refused as out of range. The
+# first countdown tick, one second later, already ends a one-second window, so
+# the test waits for that expiry straight after the command instead of
+# asserting on the countdown line, which a slow run could miss. The wait
+# refuses to start without an active confirmation timer, so it fails when 1 is
+# refused. The refusal of 0 is tested by commit-confirm-boundary-low.et.
+input=type:text=commit confirmed 1
 input=enter
-expect=status:contains=Confirm within
+wait=timer:expire
 expect=error:none
+expect=timer:inactive
+expect=status:contains=Timeout: configuration automatically rolled back
+expect=key:path=file/active/test.conf:contains=router-id 1.2.3.4

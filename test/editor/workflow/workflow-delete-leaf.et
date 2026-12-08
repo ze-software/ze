@@ -1,5 +1,6 @@
 # Test: Delete leaf — remove receive-hold-time, verify removed
-# VALIDATES: spec-editor-4: leaf deletion workflow
+# VALIDATES: spec-editor-4: leaf deletion workflow, the committed config no longer
+#            holds the leaf and keeps the rest of the peer
 # PREVENTS: Leaf deletion leaving stale state
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -44,3 +45,8 @@ input=type:text=commit now
 input=enter
 expect=status:contains=committed
 expect=dirty:false
+
+# The committed config lost the leaf and kept the peer
+expect=key:path=file/active/test.conf:not-contains=receive-hold-time
+expect=key:path=file/active/test.conf:contains=peer1
+expect=key:path=file/active/test.conf:contains=1.1.1.1

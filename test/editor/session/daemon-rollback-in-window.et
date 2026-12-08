@@ -1,0 +1,77 @@
+# Test: Session rollback is refused inside the daemon window and staged after abort
+# VALIDATES: the owner's `rollback 1` while her confirmed commit is pending is
+#            refused, names `commit abort`, and leaves the active
+#            configuration as the window holds it; after `commit abort`,
+#            `rollback 2` stages the configuration before the current one into
+#            the session's candidate without writing the active configuration,
+#            and `commit now` publishes it.
+# PREVENTS: a rollback that writes the file directly while a window is open,
+#           so the window's revert wipes it, or that bypasses the commit path.
+# DEPENDS: the session-editor rollback fix (docs/guide/config-editor.md,
+#          Commit Confirmed: "The owner's `rollback <N>` refusal points to
+#          `commit abort`").
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=30s
+option=reload:mode=success
+option=confirm-window
+
+session=alice:user=alice,origin=ssh
+
+# First commit: the configuration the abort returns to later.
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=error:none
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+
+# Second change, under a confirmed commit.
+input=type:text=set bgp session asn local 65009
+input=enter
+expect=error:none
+input=type:text=commit confirmed 60
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf:contains=65009
+
+input=type:text=rollback 1
+input=enter
+expect=error:contains=commit abort
+expect=key:path=file/active/test.conf:contains=65009
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+
+input=type:text=commit abort
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf:not-contains=65009
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+
+# The abort published the reverted configuration as a new version, and stored
+# history includes the active version (docs/guide/config-editor.md, Rollback),
+# so revision 1 is the configuration in use and revision 2 is the one before
+# it: the unconfirmed commit the abort reverted. rollback 2 stages it and
+# writes nothing active.
+input=type:text=rollback 2
+input=enter
+expect=error:none
+expect=content:contains=65009
+expect=key:path=file/active/test.conf:not-contains=65009
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf:contains=65009
+expect=key:path=file/active/test.conf:contains=5.6.7.8

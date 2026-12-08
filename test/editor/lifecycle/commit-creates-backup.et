@@ -1,6 +1,7 @@
 # Test: Commit creates backup file
-# VALIDATES: Commit saves backup before overwriting
-# VALIDATES: History shows backup after commit
+# VALIDATES: Commit saves backup before overwriting: one history entry appears in
+#            the store, holding the config from before the commit
+# VALIDATES: History shows backup after commit, as a numbered dated entry
 # PREVENTS: Lost data from accidental commit
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -22,6 +23,7 @@ input=type:text=show | history
 input=enter
 expect=viewport:contains=No backups
 expect=error:none
+expect=key:glob=file/2*/test.conf:count=0
 
 # Make a change
 input=type:text=set bgp router-id 5.6.7.8
@@ -35,9 +37,19 @@ expect=dirty:false
 expect=status:contains=committed
 expect=error:none
 
+# The commit recorded one history entry holding the replaced config. A dated
+# entry holds `sha256:<hex>` of its bytes and object/<hex> holds the bytes
+# (storage writeVersionObject), so the content is read from the one object.
+expect=key:glob=file/2*/test.conf:count=1
+expect=key:glob=file/2*/test.conf:contains=sha256
+expect=key:glob=object/*:count=1
+expect=key:glob=object/*:contains=router-id 1.2.3.4
+expect=key:glob=object/*:not-contains=5.6.7.8
+
 # Verify backup was created - history should now show a backup
 input=type:text=show | history
 input=enter
 expect=viewport:contains=test
 expect=viewport:not-contains=No backups
+expect=viewport:pattern=(?m)^1\. [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}  \S
 expect=error:none

@@ -1,0 +1,70 @@
+# Test: discard all undoes a rename and a copy of a peer
+# VALIDATES: file mode -- after `rename bgp peer peer1 to peer2` and
+#            `copy bgp peer peer2 to peer3`, `discard all` puts peer1 back, leaves
+#            neither new name, and clears dirty; the store never held the new names
+# PREVENTS: a discard that drops leaf edits but keeps structural renames or copies
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+  peer peer1 {
+  	connection {
+  		remote {
+  			ip 1.1.1.1
+  		}
+  		local {
+  			ip auto
+  		}
+  	}
+  	session {
+  		asn {
+  			remote 65001
+  		}
+  	}
+    timer { receive-hold-time 90; }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+# With a change pending, `show` is the change view, which prints the renamed
+# entry's old name as `-` rows. Without the change markers it is the candidate
+# alone, which is what the checks below read.
+input=type:text=option changes disable
+input=enter
+expect=error:none
+
+input=type:text=rename bgp peer peer1 to peer2
+input=enter
+expect=error:none
+expect=dirty:true
+input=type:text=copy bgp peer peer2 to peer3
+input=enter
+expect=error:none
+
+input=type:text=show
+input=enter
+expect=viewport:contains=peer peer2
+expect=viewport:contains=peer peer3
+expect=viewport:not-contains=peer peer1
+
+input=type:text=discard all
+input=enter
+expect=error:none
+expect=status:contains=Changes discarded
+expect=dirty:false
+
+input=type:text=show
+input=enter
+expect=viewport:contains=peer peer1
+expect=content:not-contains=peer2
+expect=content:not-contains=peer3
+expect=key:path=file/active/test.conf:contains=peer peer1
+expect=key:path=file/active/test.conf:not-contains=peer2

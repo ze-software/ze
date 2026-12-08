@@ -1,5 +1,6 @@
 # Test: Commit succeeds with valid config
-# VALIDATES: Commit saves changes when config is valid
+# VALIDATES: Commit saves changes when config is valid: the store's active config
+#            holds the new value and no longer the old one
 # VALIDATES: Status message confirms commit
 # VALIDATES: Dirty flag cleared after commit
 # VALIDATES: No errors on valid config
@@ -50,3 +51,7 @@ input=enter
 expect=status:contains=committed
 expect=dirty:false
 expect=error:none
+
+# The committed config holds the new value
+expect=key:path=file/active/test.conf:contains=router-id 5.6.7.8
+expect=key:path=file/active/test.conf:not-contains=1.2.3.4

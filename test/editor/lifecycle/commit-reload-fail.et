@@ -1,5 +1,6 @@
 # Test: Commit fails cleanly when daemon reload fails
 # VALIDATES: Transactional commit leaves dirty state and reports reload failure
+# VALIDATES: the store's active config still holds the old value
 # PREVENTS: Accepting an un-applied candidate after daemon reload failure
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -49,3 +50,7 @@ expect=status:contains=commit failed
 expect=status:contains=daemon not reachable
 expect=dirty:true
 expect=error:none
+
+# The refused candidate did not become the active config
+expect=key:path=file/active/test.conf:contains=router-id 1.2.3.4
+expect=key:path=file/active/test.conf:not-contains=5.6.7.8

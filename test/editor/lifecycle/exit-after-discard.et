@@ -1,5 +1,6 @@
 # Test: Exit works after set + discard
-# VALIDATES: spec-editor-1 AC-3: discard clears dirty, enabling exit
+# VALIDATES: spec-editor-1 AC-3: discard clears dirty, enabling exit to
+#            operational mode with no prompt
 # PREVENTS: Dirty stuck true after discard
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -38,9 +39,16 @@ input=enter
 expect=dirty:true
 expect=status:contains=set
 
-# Discard — should clear dirty
+# Discard - should clear dirty
 input=type:text=discard
 input=enter
 expect=dirty:false
 expect=status:contains=discarded
 expect=error:none
+
+# Exit is no longer held
+input=type:text=exit
+input=enter
+expect=error:none
+expect=mode:is=operational
+expect=prompt:contains=ze>

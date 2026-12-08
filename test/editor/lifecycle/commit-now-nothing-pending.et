@@ -1,0 +1,45 @@
+# Test: commit now with nothing pending answers "no changes to commit" in file mode and applies nothing
+# VALIDATES: file mode gives the answer the SSH editor and the web terminal give
+#            (contract.NothingToCommit, model_commands_commit.go runCommitSession):
+#            no commit is reported and no history entry is recorded
+# PREVENTS: file mode reporting "Configuration committed" for a commit that wrote nothing
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+  peer peer1 {
+  	connection {
+  		remote {
+  			ip 1.1.1.1
+  		}
+  		local {
+  			ip auto
+  		}
+  	}
+  	session {
+  		asn {
+  			remote 65001
+  		}
+  	}
+    timer { receive-hold-time 90; }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+expect=dirty:false
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=no changes to commit
+expect=dirty:false
+expect=key:glob=file/2*/test.conf:count=0
+expect=key:path=file/active/test.conf:contains=router-id 1.2.3.4

@@ -1,5 +1,6 @@
 # Test: Load file relative replace - replaces at current context
-# VALIDATES: Relative replace only affects current context subtree
+# VALIDATES: Relative replace only affects current context subtree: the peer's old
+#            content (remote address, remote as, hold time) is removed
 # VALIDATES: Root config preserved when in nested context
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -53,3 +54,23 @@ expect=content:contains=replaced peer
 
 expect=dirty:true
 expect=error:none
+
+# The whole config shows the peer with its new content only. With a change
+# pending, `show` is the change view, which prints what the load removed as
+# `-` rows; `option changes disable` makes it the candidate alone, so the
+# not-contains checks below read the candidate and nothing else.
+input=type:text=top
+input=enter
+expect=context:root
+input=type:text=option changes disable
+input=enter
+expect=error:none
+input=type:text=show
+input=enter
+expect=viewport:contains=peer peer1
+expect=viewport:contains=replaced peer
+expect=content:not-contains=1.1.1.1
+expect=content:not-contains=65001
+expect=content:not-contains=receive-hold-time
+expect=content:contains=router-id 1.2.3.4
+expect=content:contains=local 65000

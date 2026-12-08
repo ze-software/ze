@@ -1,7 +1,8 @@
 # Test: Discard reverts changes
-# VALIDATES: Discard resets working content to original
+# VALIDATES: Discard resets working content to original: a changed router-id is
+#            back at its committed value
 # VALIDATES: Dirty flag cleared after discard
-# VALIDATES: Content returns to pre-change state
+# VALIDATES: Content returns to pre-change state and the store is untouched
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
@@ -21,11 +22,12 @@ option=timeout:value=10s
 expect=content:contains=router-id 1.2.3.4
 expect=dirty:false
 
-# Make a change that would add new content
-input=type:text=set bgp session asn local 65000
+# Change a value the config holds
+input=type:text=set bgp router-id 5.6.7.8
 input=enter
 expect=dirty:true
 expect=status:contains=set
+expect=content:contains=router-id 5.6.7.8
 
 # Discard changes
 input=type:text=discard
@@ -38,3 +40,6 @@ expect=error:none
 input=type:text=show
 input=enter
 expect=viewport:contains=router-id 1.2.3.4
+expect=content:not-contains=5.6.7.8
+expect=key:path=file/active/test.conf:contains=router-id 1.2.3.4
+expect=key:path=file/active/test.conf:not-contains=5.6.7.8

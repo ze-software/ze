@@ -1,0 +1,31 @@
+# Test: commit now with nothing pending answers "no changes to commit" in a session and applies nothing
+# VALIDATES: spec-session-editor-file-mode-parity AC-29: a session commit with no
+#            change of its own reports "no changes to commit", records no history
+#            entry and leaves no draft
+# PREVENTS: an empty session commit reported as applied, or recorded as a revision
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+  router-id 1.2.3.4;
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=local
+
+expect=dirty:false
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=no changes to commit
+expect=dirty:false
+expect=key:glob=file/2*/test.conf:count=0
+expect=key:path=file/active/test.conf.draft:absent
+expect=key:path=file/active/test.conf:contains=router-id 1.2.3.4

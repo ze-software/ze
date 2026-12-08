@@ -1,6 +1,6 @@
 # Test: Load file absolute replace - replaces entire config
 # VALIDATES: Load command with file absolute replace syntax works
-# VALIDATES: Content is completely replaced
+# VALIDATES: Content is completely replaced: the old router-id is gone
 # VALIDATES: Marks config as dirty after load
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -35,3 +35,9 @@ expect=dirty:true
 expect=viewport:contains=5.6.7.8
 expect=viewport:contains=local
 expect=error:none
+
+# Nothing of the replaced config remains
+input=type:text=show
+input=enter
+expect=viewport:contains=router-id 5.6.7.8
+expect=content:not-contains=1.2.3.4

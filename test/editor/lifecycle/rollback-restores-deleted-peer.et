@@ -1,0 +1,68 @@
+# Test: rollback brings back a peer a commit deleted, in file mode
+# VALIDATES: delete a peer, commit, then `rollback 1` restores the revision from
+#            before the delete: the store and the editor hold the peer again
+# PREVENTS: a rollback that restores the editor view but not the store, or that
+#           loses the deleted entry
+# File mode publishes the restored revision itself (Editor.rollback writes the
+# active config), so nothing is left pending after the rollback and no commit
+# follows it; session/rollback-restores-deleted-peer.et covers the session form,
+# where the rollback is a candidate that a commit applies.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+  peer peer1 {
+  	connection {
+  		remote {
+  			ip 1.1.1.1
+  		}
+  		local {
+  			ip auto
+  		}
+  	}
+  	session {
+  		asn {
+  			remote 65001
+  		}
+  	}
+    timer { receive-hold-time 90; }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+input=type:text=delete bgp peer peer1
+input=enter
+expect=status:contains=Deleted
+expect=dirty:true
+
+input=type:text=commit now
+input=enter
+expect=status:contains=committed
+expect=dirty:false
+expect=key:path=file/active/test.conf:not-contains=peer1
+
+input=type:text=show | history
+input=enter
+expect=viewport:pattern=(?m)^1\.
+expect=error:none
+
+input=type:text=rollback 1
+input=enter
+expect=error:none
+expect=status:contains=Rolled back
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=peer peer1
+expect=key:path=file/active/test.conf:contains=1.1.1.1
+
+input=type:text=show
+input=enter
+expect=viewport:contains=peer peer1
+expect=viewport:contains=1.1.1.1

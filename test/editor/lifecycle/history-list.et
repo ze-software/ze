@@ -1,6 +1,7 @@
 # Test: History shows backup list
-# VALIDATES: History command lists backups after commit
-# VALIDATES: Output format shows filename and date
+# VALIDATES: History command lists backups after commit, one per history entry
+#            the store holds
+# VALIDATES: Output format shows the entry number, its date and time, and its file
 # PREVENTS: User can't see available backups
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -48,10 +49,12 @@ input=type:text=commit now
 input=enter
 expect=dirty:false
 expect=status:contains=committed
+expect=key:glob=file/2*/test.conf:count=1
 
 # Now history should show backup
 input=type:text=show | history
 input=enter
 expect=viewport:not-contains=No backups
 expect=viewport:contains=test
+expect=viewport:pattern=(?m)^1\. [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}  \S
 expect=error:none

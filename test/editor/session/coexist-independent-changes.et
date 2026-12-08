@@ -1,0 +1,65 @@
+# Test: Two sessions coexist with independent change files
+# VALIDATES: Multi-session coexistence -- each session's change is written to its
+#            own change file, which holds only that session's edit; each session's
+#            show | changes lists its own change only, and show | changes all
+#            counts both
+# PREVENTS: One session's edits landing in, or replacing, another session's change file
+# NOTE: adoption of an orphaned session is not tested here. No editor command
+#       reaches Editor.AdoptSession, so an .et cannot drive it. This file was
+#       session/adopt.et, which claimed adoption in its name only.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+# Alice makes a change
+session=alice:user=alice,origin=ssh
+input=type:text=set bgp session asn local 65001
+input=enter
+expect=status:contains=set
+
+# Bob makes a different change
+session=bob:user=bob,origin=ssh
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=status:contains=set
+
+# Each session has its own change file, holding its own edit only
+expect=key:path=file/active/test.conf.change.alice:contains=#alice @ssh
+expect=key:path=file/active/test.conf.change.alice:contains=65001
+expect=key:path=file/active/test.conf.change.alice:not-contains=5.6.7.8
+expect=key:path=file/active/test.conf.change.bob:contains=#bob @ssh
+expect=key:path=file/active/test.conf.change.bob:contains=5.6.7.8
+expect=key:path=file/active/test.conf.change.bob:not-contains=65001
+
+# Bob sees his own changes via show | changes
+input=type:text=show | changes
+input=enter
+expect=viewport:contains=router-id
+expect=viewport:not-contains=65001
+expect=error:none
+
+# Alice sees hers, not Bob's
+session=alice
+input=type:text=show | changes
+input=enter
+expect=viewport:contains=65001
+expect=viewport:not-contains=5.6.7.8
+expect=error:none
+
+# All changes summary via show | changes all
+session=bob
+input=type:text=show | changes all
+input=enter
+expect=status:contains=2 pending changes across 2 sessions
+expect=error:none

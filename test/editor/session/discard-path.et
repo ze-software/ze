@@ -1,7 +1,9 @@
 # Test: Discard with path restores committed value
 # VALIDATES: spec-concurrent-config AC-12: discard path restores committed value
-# VALIDATES: Dirty flag reflects remaining pending changes
-# PREVENTS: Discard path leaving stale session entries
+#            at that path and keeps the session's other change in its change file
+# VALIDATES: Dirty flag reflects remaining pending changes: still set while one
+#            change remains, cleared once the last is discarded
+# PREVENTS: Discard path leaving stale session entries, or dropping changes outside its path
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
@@ -21,19 +23,39 @@ option=session:user=thomas:origin=local
 # Start clean
 expect=dirty:false
 
-# Set a value to make it dirty
+# Two changes
 input=type:text=set bgp session asn local 65001
 input=enter
 expect=dirty:true
 expect=error:none
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.change.thomas:contains=65001
+expect=key:path=file/active/test.conf.change.thomas:contains=5.6.7.8
 
-# Discard only the changed path
+# Discard only the first changed path: the other change stays
 input=type:text=discard bgp session asn local
 input=enter
-expect=dirty:false
+expect=dirty:true
 expect=error:none
+expect=status:contains=Discarded: bgp session asn local
+expect=key:path=file/active/test.conf.change.thomas:contains=5.6.7.8
+expect=key:path=file/active/test.conf.change.thomas:not-contains=65001
 
-# Verify content reverted -- show to refresh viewport
+# Verify content reverted at that path only -- show to refresh viewport
 input=type:text=show
 input=enter
 expect=viewport:contains=65000
+expect=viewport:contains=5.6.7.8
+expect=content:not-contains=65001
+
+# Discarding the last changed path leaves nothing pending
+input=type:text=discard bgp router-id
+input=enter
+expect=dirty:false
+expect=error:none
+input=type:text=show
+input=enter
+expect=viewport:contains=1.2.3.4
+expect=content:not-contains=5.6.7.8

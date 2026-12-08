@@ -1,0 +1,67 @@
+# Test: A forced commit overrides another user's pending change and tells them
+# VALIDATES: alice's `commit now` is refused over bob's pending change of the
+#            same leaf (LIVE); `commit now force` publishes alice's value,
+#            removes only the overridden entry from bob's change file (his
+#            other change stays pending), and bob's session reports "was
+#            discarded by alice's forced commit" at its next draft poll.
+# PREVENTS: a forced commit that leaves the overridden change to come back
+#           at bob's next commit, that drops bob's unrelated change, or that
+#           never tells bob.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=30s
+option=reload:mode=success
+
+session=bob:user=bob,origin=ssh
+input=type:text=set bgp router-id 7.7.7.7
+input=enter
+expect=error:none
+input=type:text=set bgp session asn local 65009
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.change.bob:contains=7.7.7.7
+expect=key:path=file/active/test.conf.change.bob:contains=65009
+
+session=alice:user=alice,origin=ssh
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+input=type:text=commit now
+input=enter
+expect=status:contains=conflict
+expect=key:path=file/active/test.conf:contains=1.2.3.4
+
+input=type:text=commit now force
+input=enter
+expect=error:none
+expect=status:contains=1 change(s) applied and reloaded
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+expect=key:path=file/active/test.conf:not-contains=7.7.7.7
+expect=key:path=file/active/test.conf:not-contains=65009
+expect=key:path=file/active/test.conf.change.bob:not-contains=7.7.7.7
+expect=key:path=file/active/test.conf.change.bob:contains=65009
+
+# Bob's session is told at its next check for other sessions' changes.
+session=bob
+wait=ms:2500
+expect=status:contains=Your change at bgp router-id was discarded by alice's forced commit
+expect=content:contains=5.6.7.8
+expect=content:not-contains=7.7.7.7
+
+# What bob commits now is his remaining change only.
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=1 change(s) applied
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+expect=key:path=file/active/test.conf:contains=65009

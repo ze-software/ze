@@ -1,0 +1,57 @@
+# Test: discard all drops every pending change in file mode
+# VALIDATES: without an editing session, `discard all` drops every change: dirty
+#            is cleared, the committed values are back, and the store is untouched
+# PREVENTS: `discard all` keeping some changes, or being refused outside a session
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+  peer peer1 {
+  	connection {
+  		remote {
+  			ip 1.1.1.1
+  		}
+  		local {
+  			ip auto
+  		}
+  	}
+  	session {
+  		asn {
+  			remote 65001
+  		}
+  	}
+    timer { receive-hold-time 90; }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+# Two changes
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=dirty:true
+input=type:text=set bgp peer peer1 timer receive-hold-time 120
+input=enter
+expect=error:none
+
+input=type:text=discard all
+input=enter
+expect=error:none
+expect=status:contains=Changes discarded
+expect=dirty:false
+
+input=type:text=show
+input=enter
+expect=viewport:contains=router-id 1.2.3.4
+expect=viewport:contains=receive-hold-time 90
+expect=content:not-contains=5.6.7.8
+expect=content:not-contains=receive-hold-time 120
+expect=key:path=file/active/test.conf:contains=router-id 1.2.3.4
+expect=key:path=file/active/test.conf:not-contains=5.6.7.8

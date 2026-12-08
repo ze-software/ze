@@ -1,0 +1,63 @@
+# Test: commit now is refused over warnings alone, naming commit now force, and the forced commit applies
+# VALIDATES: AC-12 through the editor in file mode -- a candidate whose only issue is
+#            a warning (a password that is not a hash) is refused by `commit now`
+#            with 0 errors and the forced form named, and applies nothing;
+#            `commit now force` commits it, reports the warning it skipped, and the
+#            store holds it
+# PREVENTS: force never reaching the store, or a warning-only candidate committing
+#           without force
+# The fixture sets the password through the editor's API writer, as
+# internal/component/web/editor_commit_window_test.go does for the web
+# terminal: the commit's validation is what is under test.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+  peer peer1 {
+  	connection {
+  		remote {
+  			ip 1.1.1.1
+  		}
+  		local {
+  			ip auto
+  		}
+  	}
+  	session {
+  		asn {
+  			remote 65001
+  		}
+  	}
+    timer { receive-hold-time 90; }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+fixture=api-set:path=system authentication user bob password:value=notahash
+expect=dirty:true
+
+# Warnings alone refuse a plain commit, and the refusal names the forced form
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=commit blocked: 0 error(s)
+expect=status:contains='commit now force' commits over the warnings
+expect=viewport:contains=password
+expect=dirty:true
+expect=key:path=file/active/test.conf:not-contains=bob
+
+# The forced commit applies over the warnings
+input=type:text=commit now force
+input=enter
+expect=error:none
+expect=status:contains=commit now force: skipping
+expect=status:contains=committed
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=user bob

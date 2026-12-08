@@ -1,6 +1,9 @@
-# Test: Editor commit writes config via storage interface
-# VALIDATES: AC-4 -- draft and config written through storage
-# Uses filesystem storage (blob requires configDir infrastructure)
+# Test: Editor commit writes the change, the draft and the config through the storage interface
+# VALIDATES: AC-4 -- draft and config written through storage: in a blob store
+#            (the backup artifact `ze config edit --backup` edits), set writes the
+#            session's change file, save writes the draft, and commit publishes the
+#            config and its active version, leaving no draft and no change file
+# PREVENTS: an editor that writes beside the store instead of through it
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
@@ -30,20 +33,37 @@ bgp {
 EOF_CONF
 
 option=file:path=test.conf
+option=storage:value=blob
+option=session:user=thomas:origin=local
 option=timeout:value=10s
 
 # Verify initial state
 expect=errors:count=0
 expect=dirty:false
+expect=key:path=file/active/test.conf:contains=router-id 1.2.3.4
+expect=key:path=meta/config/test.conf/active:absent
 
-# Make a change via storage-backed editor
+# The change is written to the session's change file in the store
 input=type:text=set bgp router-id 5.6.7.8
 input=enter
 expect=dirty:true
+expect=error:none
+expect=key:path=file/active/test.conf.change.thomas:contains=5.6.7.8
 
-# Commit writes through storage interface
+# Save writes the draft in the store
+input=type:text=save
+input=enter
+expect=status:contains=Changes saved to draft
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=5.6.7.8
+
+# Commit publishes the config and its active version through the store
 input=type:text=commit now
 input=enter
 expect=status:contains=committed
 expect=dirty:false
 expect=error:none
+expect=key:path=meta/config/test.conf/active:exists
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+expect=key:path=file/active/test.conf.draft:absent
+expect=key:path=file/active/test.conf.change.thomas:absent

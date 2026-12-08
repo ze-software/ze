@@ -96,7 +96,25 @@ func newHeadlessModel(store storage.Storage, configPath string) (*headlessModel,
 	if err != nil {
 		return nil, fmt.Errorf("creating editor: %w", err)
 	}
+	return newHeadlessEditorModel(ed, store)
+}
 
+// newHeadlessSessionModel creates a headless model over the session editor
+// production builds for an SSH session (cli.NewSessionEditor): the daemon's
+// validation context, the identity, a saved draft loaded, and the daemon's
+// reload notifier and confirmed-commit window when the test declares them.
+func newHeadlessSessionModel(daemon *headlessDaemon, identity sessionIdentity) (*headlessModel, error) {
+	ed, err := cli.NewSessionEditor(daemon.sessionSpec(identity))
+	if err != nil {
+		return nil, fmt.Errorf("creating session editor: %w", err)
+	}
+	return newHeadlessEditorModel(ed, daemon.store)
+}
+
+// newHeadlessEditorModel wraps ed in a model that owns it, sized like a fresh
+// terminal before its declared timer work starts. A model that cannot be built
+// closes ed.
+func newHeadlessEditorModel(ed *cli.Editor, store storage.Storage) (*headlessModel, error) {
 	model, err := cli.NewModel(ed, cli.FilesystemAuthorityOperatorLocal)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("creating model: %w", err), ed.Close())
@@ -122,39 +140,6 @@ func newHeadlessModel(store storage.Storage, configPath string) (*headlessModel,
 	return hm, nil
 }
 
-// newHeadlessModelWithSession creates a headless model with session identity activated.
-func newHeadlessModelWithSession(store storage.Storage, configPath, user, origin string) (*headlessModel, error) {
-	ed, err := cli.NewEditorWithStorage(store, configPath)
-	if err != nil {
-		return nil, fmt.Errorf("creating editor: %w", err)
-	}
-
-	session := cli.NewEditSession(user, origin)
-	ed.SetSession(session)
-
-	model, err := cli.NewModel(ed, cli.FilesystemAuthorityOperatorLocal)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("creating model: %w", err), ed.Close())
-	}
-
-	newModel, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	if m, ok := newModel.(cli.Model); ok {
-		model = m
-	}
-
-	hm := &headlessModel{
-		stopped: make(chan struct{}),
-		model:   model,
-		editor:  ed,
-		store:   store,
-	}
-
-	hm.model.UpdateCompletions()
-	hm.processCmd(hm.model.Init())
-
-	return hm, nil
-}
-
 // newHeadlessBackupModel creates a headless model over a backup artifact,
 // built by the constructor `ze config edit --backup` uses, so the test drives
 // the same session, draft and offline publication the command does.
@@ -166,23 +151,7 @@ func newHeadlessBackupModel(store storage.Storage, configPath, user string) (*he
 	if err != nil {
 		return nil, fmt.Errorf("creating backup editor: %w", err)
 	}
-	model, err := cli.NewModel(ed, cli.FilesystemAuthorityOperatorLocal)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("creating model: %w", err), ed.Close())
-	}
-	newModel, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	if m, ok := newModel.(cli.Model); ok {
-		model = m
-	}
-	hm := &headlessModel{
-		stopped: make(chan struct{}),
-		model:   model,
-		editor:  ed,
-		store:   store,
-	}
-	hm.model.UpdateCompletions()
-	hm.processCmd(hm.model.Init())
-	return hm, nil
+	return newHeadlessEditorModel(ed, store)
 }
 
 // newHeadlessCommandModel creates a command-only headless model (no editor).

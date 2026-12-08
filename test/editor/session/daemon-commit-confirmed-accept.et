@@ -1,0 +1,49 @@
+# Test: Session commit confirmed through the daemon window, then accept keeps it
+# VALIDATES: an SSH-style session's `commit confirmed` opens the daemon's
+#            window (option=confirm-window), applies the commit to the active
+#            configuration, and `commit accept` keeps it past the deadline.
+# PREVENTS: session `commit confirmed` refused as needing a daemon in tests,
+#           and an accepted window still reverting at its deadline.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=30s
+option=reload:mode=success
+option=confirm-window
+
+session=alice:user=alice,origin=ssh
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.change.alice:contains=5.6.7.8
+
+input=type:text=commit confirmed 2
+input=enter
+expect=error:none
+expect=status:contains=1 change(s) applied and reloaded
+expect=status:contains=Confirm within 2s
+expect=timer:active
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+expect=key:path=file/active/test.conf.change.alice:absent
+
+input=type:text=commit accept
+input=enter
+expect=error:none
+expect=status:contains=Commit accepted
+
+# Past the 2s deadline the accepted commit still holds.
+wait=ms:3500
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+expect=key:path=file/active/test.conf:not-contains=1.2.3.4
+expect=key:path=file/active/test.conf.draft:absent
+expect=timer:inactive

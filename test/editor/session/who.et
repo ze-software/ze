@@ -1,6 +1,7 @@
 # Test: who command lists active editing sessions
-# VALIDATES: AC-28 -- who lists all active/orphaned sessions with change counts
-# PREVENTS: Sessions invisible to other editors
+# VALIDATES: AC-28 -- who lists all active/orphaned sessions with change counts:
+#            alice with her two pending changes, bob (the caller, starred) with his one
+# PREVENTS: Sessions invisible to other editors, or listed with a wrong count
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
@@ -16,13 +17,16 @@ EOF_CONF
 option=file:path=test.conf
 option=timeout:value=10s
 
-# Alice makes a change
+# Alice makes two changes
 session=alice:user=alice,origin=ssh
 input=type:text=set bgp session asn local 65001
 input=enter
 expect=status:contains=set
+input=type:text=set bgp router-id 9.9.9.9
+input=enter
+expect=status:contains=set
 
-# Bob makes a change
+# Bob makes one change
 session=bob:user=bob,origin=ssh
 input=type:text=set bgp router-id 5.6.7.8
 input=enter
@@ -35,4 +39,6 @@ input=enter
 expect=viewport:contains=alice@ssh
 expect=viewport:contains=bob@ssh
 expect=viewport:contains=pending
+expect=viewport:pattern=(?m)^\s*alice@ssh%\S+ - 2 pending changes
+expect=viewport:pattern=(?m)^\* bob@ssh%\S+ - 1 pending change(\s|$)
 expect=error:none

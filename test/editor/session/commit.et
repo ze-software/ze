@@ -1,8 +1,11 @@
-# Test: Commit applies session changes to config file
-# VALIDATES: spec-concurrent-config AC-6: commit applies only current session changes
-# VALIDATES: Draft file deleted after commit (no remaining pending changes)
-# VALIDATES: Dirty flag cleared after commit
-# PREVENTS: Config file not updated on commit, draft lingering after commit
+# Test: Commit applies only the current session's changes to the config
+# VALIDATES: spec-concurrent-config AC-6: commit applies only current session changes:
+#            thomas's commit applies his one change, while bob's pending change in
+#            another session stays in bob's change file and out of the config
+# VALIDATES: Draft file deleted after commit (no saved draft remains)
+# VALIDATES: Dirty flag cleared after commit, and still set in bob's session
+# PREVENTS: Config file not updated on commit, draft lingering after commit, a
+#           commit carrying another session's pending change
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
@@ -17,25 +20,39 @@ EOF_CONF
 
 option=file:path=test.conf
 option=timeout:value=10s
-option=session:user=thomas:origin=local
 
-# Initial state clean
+# Thomas sets a value
+session=thomas:user=thomas,origin=local
 expect=dirty:false
-
-# Set a value
 input=type:text=set bgp session asn local 65001
 input=enter
 expect=dirty:true
 expect=error:none
 
-# Commit the change
+# Bob sets another one, in his own session
+session=bob:user=bob,origin=ssh
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=dirty:true
+expect=error:none
+
+# Thomas commits
+session=thomas
 input=type:text=commit now
 input=enter
 expect=dirty:false
 expect=error:none
+expect=status:contains=1 change(s) applied
 
-# Verify config file updated with new value
+# Verify config file updated with thomas's value only
 expect=key:path=file/active/test.conf:contains=65001
+expect=key:path=file/active/test.conf:not-contains=5.6.7.8
 
-# Verify draft file deleted (no pending changes remain)
+# Verify draft file deleted (no saved draft remains) and thomas's change file gone
 expect=key:path=file/active/test.conf.draft:absent
+expect=key:path=file/active/test.conf.change.thomas:absent
+
+# Bob's change is still pending, in his change file and his session
+expect=key:path=file/active/test.conf.change.bob:contains=5.6.7.8
+session=bob
+expect=dirty:true

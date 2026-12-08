@@ -1,5 +1,7 @@
 # Test: Exit blocked when dirty
-# VALIDATES: spec-editor-1 AC-2: exit warns about unsaved changes
+# VALIDATES: spec-editor-1 AC-2: exit warns about unsaved changes and stays in
+#            configuration mode; a key other than y cancels the exit and keeps
+#            the change
 # PREVENTS: Losing unsaved changes on exit
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -32,13 +34,23 @@ option=timeout:value=10s
 # Start clean
 expect=dirty:false
 
-# Make a change — should be dirty
+# Make a change - should be dirty
 input=type:text=set bgp router-id 5.6.7.8
 input=enter
 expect=dirty:true
 expect=status:contains=set
 
-# Try to exit — should show warning (dirty blocks exit)
-# The exit command is handled in handleEnter, not dispatchCommand,
-# so we verify dirty is true which means exit would be blocked.
+# Exit is held: the status names the ways out and the mode stays config
+input=type:text=exit
+input=enter
+expect=status:contains=Pending changes
+expect=status:contains=commit now
+expect=status:contains=discard all
+expect=mode:is=config
 expect=dirty:true
+
+# Any key but y cancels the exit and keeps the change
+input=type:text=n
+expect=mode:is=config
+expect=dirty:true
+expect=content:contains=router-id 5.6.7.8

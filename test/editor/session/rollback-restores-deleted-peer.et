@@ -1,0 +1,77 @@
+# Test: rollback brings back a peer a session commit deleted, and the next commit applies it
+# VALIDATES: session mode -- delete a peer and commit; `rollback 1` loads the
+#            revision from before the delete as pending changes (dirty, listed by
+#            show | changes); `commit now` applies them, and an editor opened on
+#            the store afterwards reads the peer back
+# PREVENTS: a session rollback that publishes without a commit, or a commit of the
+#           rollback that leaves the deleted entry out
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+  peer peer1 {
+  	connection {
+  		remote {
+  			ip 1.1.1.1
+  		}
+  		local {
+  			ip auto
+  		}
+  	}
+  	session {
+  		asn {
+  			remote 65001
+  		}
+  	}
+    timer { receive-hold-time 90; }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=local
+
+input=type:text=delete bgp peer peer1
+input=enter
+expect=error:none
+expect=dirty:true
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=applied
+expect=dirty:false
+
+# A fresh editor reads the config without the peer
+restart=editor
+expect=content:not-contains=peer1
+
+# The rollback is a candidate, not a publication
+input=type:text=rollback 1
+input=enter
+expect=error:none
+expect=status:contains=Rolled back
+expect=dirty:true
+
+input=type:text=show | changes
+input=enter
+expect=viewport:contains=peer1
+expect=error:none
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=applied
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=peer peer1
+
+# A fresh editor reads the peer back from the store
+restart=editor
+expect=content:contains=peer peer1
+expect=content:contains=1.1.1.1

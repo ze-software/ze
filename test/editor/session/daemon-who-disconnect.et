@@ -1,0 +1,75 @@
+# Test: who lists every session by id, and disconnect drops one session's changes
+# VALIDATES: `who` lists each session id (user@origin%start) with its pending
+#            change count and marks the caller's own; `disconnect <id>` from
+#            another user drops only that session's entries, so alice's other
+#            session keeps hers; an unknown id is refused and drops nothing.
+# PREVENTS: disconnect deleting every session of the user (the whole change
+#           file), and a typo in the id silently answering success.
+# DEPENDS: the session-scoped disconnect fix; before it, disconnect removes the
+#          user's whole change file and accepts any id.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=20s
+option=reload:mode=success
+
+session=alice-ssh:user=alice,origin=ssh,start=2026-01-01T00:00:00Z
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=error:none
+
+session=alice-console:user=alice,origin=local,start=2026-01-01T00:00:01Z
+input=type:text=set bgp session asn local 65011
+input=enter
+expect=error:none
+
+session=bob:user=bob,origin=ssh,start=2026-01-01T00:00:02Z
+input=type:text=set bgp router-id 9.9.9.9
+input=enter
+expect=error:none
+
+input=type:text=who
+input=enter
+expect=error:none
+expect=viewport:contains=  alice@local%2026-01-01T00:00:01Z - 1 pending change
+expect=viewport:contains=  alice@ssh%2026-01-01T00:00:00Z - 1 pending change
+expect=viewport:contains=* bob@ssh%2026-01-01T00:00:02Z - 1 pending change
+
+input=type:text=disconnect alice@ssh%2026-01-01T00:00:00Z
+input=enter
+expect=error:none
+expect=status:contains=Disconnected session: alice@ssh%2026-01-01T00:00:00Z
+expect=key:path=file/active/test.conf.change.alice:not-contains=5.6.7.8
+expect=key:path=file/active/test.conf.change.alice:contains=65011
+expect=key:path=file/active/test.conf.change.bob:contains=9.9.9.9
+expect=key:path=file/active/test.conf:contains=1.2.3.4
+
+input=type:text=who
+input=enter
+expect=viewport:not-contains=alice@ssh%2026-01-01T00:00:00Z
+expect=viewport:contains=  alice@local%2026-01-01T00:00:01Z - 1 pending change
+
+# An id no session holds is refused and changes nothing.
+input=type:text=disconnect alice@ssh%2026-01-01T09:09:09Z
+input=enter
+expect=error:contains=alice@ssh%2026-01-01T09:09:09Z
+expect=key:path=file/active/test.conf.change.alice:contains=65011
+
+# Alice's remaining session commits what she kept.
+session=alice-console
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf:contains=65011
+expect=key:path=file/active/test.conf:not-contains=5.6.7.8
+expect=key:path=file/active/test.conf:not-contains=9.9.9.9

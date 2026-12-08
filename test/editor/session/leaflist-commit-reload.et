@@ -31,8 +31,8 @@ input=enter
 expect=error:none
 expect=status:contains=1 change(s) applied and reloaded
 
-# The editor's committed view holds the member. The on-disk promotion is the
-# daemon's job (doReload promotes the candidate); the mock reload notifier
-# does not promote, so the file itself is asserted by the unit test
-# TestCommitSessionCandidateAppliesLeafList and the QEMU daemon-effect test.
+# The editor's committed view holds the member, and the reload of
+# option=reload:mode=success promotes the candidate as the daemon does, so
+# the active configuration holds it too.
 expect=content:contains=8.8.8.8
+expect=key:path=file/active/test.conf:contains=8.8.8.8

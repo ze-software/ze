@@ -1,0 +1,57 @@
+# Test: a LIVE conflict blocks the commit of each of the two sessions that disagree
+# VALIDATES: AC-8 LIVE half -- when two sessions hold different values at one path,
+#            the session that commits is refused with a LIVE conflict, and so is the
+#            other one; neither commit reaches the store and both changes stay pending
+# PREVENTS: the second session to commit silently overwriting the first one's pending value
+# NOTE: this file was session/conflict-stale.et, which never produced a STALE
+#       conflict (the committed value changing after the edit) but this LIVE
+#       one. A STALE test is separate.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+# Alice sets local as to 65001
+session=alice:user=alice,origin=ssh
+input=type:text=set bgp session asn local 65001
+input=enter
+expect=status:contains=set
+
+# Bob sets local as to 65002 (same path, different value)
+session=bob:user=bob,origin=ssh
+input=type:text=set bgp session asn local 65002
+input=enter
+expect=status:contains=set
+
+# Bob commits -- blocked by live conflict with Alice
+session=bob
+input=type:text=commit now
+input=enter
+expect=status:contains=conflict
+expect=viewport:contains=LIVE
+expect=dirty:true
+
+# Alice commits -- blocked by live conflict with Bob
+session=alice
+input=type:text=commit now
+input=enter
+expect=status:contains=conflict
+expect=viewport:contains=LIVE
+expect=dirty:true
+
+# Neither value reached the store, and both stay pending
+expect=key:path=file/active/test.conf:contains=local 65000
+expect=key:path=file/active/test.conf:not-contains=65001
+expect=key:path=file/active/test.conf:not-contains=65002
+expect=key:path=file/active/test.conf.change.alice:contains=65001
+expect=key:path=file/active/test.conf.change.bob:contains=65002

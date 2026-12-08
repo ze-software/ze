@@ -1,0 +1,49 @@
+# Test: A session commit publishes only that session's changes
+# VALIDATES: alice and bob change different paths; alice's commit puts her
+#            change in the active configuration and not bob's, bob's change
+#            file still holds his change, and `who` lists bob with one pending
+#            change and alice with none.
+# PREVENTS: a commit that carries another session's pending change.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=20s
+option=reload:mode=success
+
+session=alice:user=alice,origin=ssh,start=2026-01-01T00:00:00Z
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=error:none
+
+session=bob:user=bob,origin=ssh,start=2026-01-01T00:00:01Z
+input=type:text=set bgp session asn local 65009
+input=enter
+expect=error:none
+
+session=alice
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=1 change(s) applied and reloaded
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+expect=key:path=file/active/test.conf:contains=65000
+expect=key:path=file/active/test.conf:not-contains=65009
+expect=key:path=file/active/test.conf.change.alice:absent
+expect=key:path=file/active/test.conf.change.bob:contains=65009
+
+session=bob
+input=type:text=who
+input=enter
+expect=error:none
+expect=viewport:contains=* bob@ssh%2026-01-01T00:00:01Z - 1 pending change
+expect=viewport:not-contains=alice@ssh%2026-01-01T00:00:00Z

@@ -272,12 +272,13 @@ func runTestCaseInContext(ctx context.Context, tc *testCase, tmpDir string) *Tes
 	configPath := ""
 	width := 80
 	height := 24
-	reloadMode := ""         // "success", "fail", or "" (standalone)
-	lifecycleMode := ""      // "wired" = canonical lifecycle executor
-	useHistoryStore := false // option=history:store -- persist history in the shared tree
-	editorMode := "config"   // option=mode:value=operational -- operational-only mode
-	monitorPing := ""        // option=monitor:ping=fake -- deterministic ping factory + resolvers
-	storageMode := ""        // option=storage:value=tree|blob -- blob is a `ze config edit --backup` artifact
+	reloadMode := ""           // "success", "fail", or "" (standalone)
+	lifecycleMode := ""        // "wired" = canonical lifecycle executor
+	useHistoryStore := false   // option=history:store -- persist history in the shared tree
+	editorMode := "config"     // option=mode:value=operational -- operational-only mode
+	monitorPing := ""          // option=monitor:ping=fake -- deterministic ping factory + resolvers
+	storageMode := ""          // option=storage:value=tree|blob -- blob is a `ze config edit --backup` artifact
+	withConfirmWindow := false // option=confirm-window -- the daemon's confirmed-commit window
 	sessionUser := ""
 	sessionOrigin := ""
 
@@ -299,10 +300,19 @@ func runTestCaseInContext(ctx context.Context, tc *testCase, tmpDir string) *Tes
 					height = h
 				}
 			}
-		case "reload":
-			if mode, ok := opt.Values["mode"]; ok {
-				reloadMode = mode
+		case optionReload:
+			mode, ok := opt.Values["mode"]
+			if !ok {
+				result.Error = "option=reload needs mode=success or mode=fail"
+				return result
 			}
+			reloadMode = mode
+		case optionConfirmWindow:
+			if len(opt.Values) != 0 {
+				result.Error = "option=confirm-window takes no value: write option=confirm-window"
+				return result
+			}
+			withConfirmWindow = true
 		case "lifecycle":
 			if mode, ok := opt.Values["mode"]; ok {
 				lifecycleMode = mode
@@ -346,6 +356,14 @@ func runTestCaseInContext(ctx context.Context, tc *testCase, tmpDir string) *Tes
 			result.Error = errors.Join(errors.New(result.Error), err).Error()
 		}
 	}()
+	// One simulated daemon serves every model, as one daemon serves every SSH
+	// session. Its window stops after the models close (defers run last first).
+	daemon, daemonErr := newHeadlessDaemon(configStore, configPath, reloadMode, withConfirmWindow)
+	if daemonErr != nil {
+		result.Error = daemonErr.Error()
+		return result
+	}
+	defer daemon.stop()
 	var models []*headlessModel
 	defer func() {
 		for _, model := range models {
@@ -374,6 +392,9 @@ func runTestCaseInContext(ctx context.Context, tc *testCase, tmpDir string) *Tes
 		return hm, nil
 	}
 
+	// The initial session editor keeps this identity across restart=.
+	initialIdentity := sessionIdentity{user: sessionUser, origin: sessionOrigin, start: time.Now()}
+
 	// createModel builds a HeadlessModel based on the current mode.
 	createModel := func() (*headlessModel, error) {
 		if editorMode == "operational" || editorMode == "command" {
@@ -389,16 +410,34 @@ func runTestCaseInContext(ctx context.Context, tc *testCase, tmpDir string) *Tes
 			return nil, fmt.Errorf("config file not found: %s", configPath)
 		}
 		if sessionUser != "" {
-			return sizeModel(newHeadlessModelWithSession(configStore, configPath, sessionUser, sessionOrigin))
+			return sizeModel(newHeadlessSessionModel(daemon, initialIdentity))
 		}
 		return sizeModel(newHeadlessModel(configStore, configPath))
 	}
 
-	// wireHistory sets up history persistence on the model.
-	wireHistory := func(hm *headlessModel) {
+	// wire gives every model the test's options: the initial one, each
+	// session= and each restart=, so no model silently runs without one.
+	wire := func(hm *headlessModel) {
+		hm.setTmpDir(tmpDir)
 		hm.store = configStore
 		if useHistoryStore {
 			hm.Model().SetHistory(cli.NewHistory(configStore, "testuser"))
+		}
+		// A session editor got the daemon at construction (NewSessionEditor);
+		// a backup editor publishes offline and MUST NOT get a notifier.
+		if hm.editor != nil && !hm.editor.HasSession() && daemon.reload != nil {
+			hm.SetReloadNotifier(daemon.reload)
+		}
+		// Lifecycle controls use the same executor as every other operation.
+		// The fixture installs no unscoped callback bypassing command dispatch.
+		if lifecycleMode == "wired" {
+			hm.Model().SetCommandExecutor(func(string) (cli.CommandOutput, error) {
+				return cli.CommandOutput{}, nil
+			})
+		}
+		// Deterministic monitor ping factory + resolvers if requested.
+		if monitorPing == "fake" {
+			wireFakePingMonitor(hm)
 		}
 	}
 
@@ -407,8 +446,7 @@ func runTestCaseInContext(ctx context.Context, tc *testCase, tmpDir string) *Tes
 		result.Error = fmt.Sprintf("creating editor: %v", hmErr)
 		return result
 	}
-	hm.setTmpDir(tmpDir)
-	wireHistory(hm)
+	wire(hm)
 
 	// Each selection retains its construction recipe. Restarting a named
 	// session must not fall back to the file's initial mode or identity.
@@ -418,30 +456,9 @@ func runTestCaseInContext(ctx context.Context, tc *testCase, tmpDir string) *Tes
 	}
 	createCurrent := createModel
 	// Multi-session map: session name -> model and its construction recipe.
+	// The initial editor is selectable as session=initial.
 	// SEQUENTIAL: test steps run serially; no concurrent map access.
-	sessions := map[string]editorInstance{}
-
-	// Configure mock reload notifier if requested
-	switch reloadMode {
-	case "success":
-		hm.SetReloadNotifier(func() error { return nil })
-	case "fail":
-		hm.SetReloadNotifier(func() error { return errDaemonNotReachable })
-	}
-
-	// Lifecycle controls use the same executor as every other operation.
-	// The fixture installs no unscoped callback bypassing command dispatch.
-	if lifecycleMode == "wired" {
-		m := hm.Model()
-		m.SetCommandExecutor(func(string) (cli.CommandOutput, error) {
-			return cli.CommandOutput{}, nil
-		})
-	}
-
-	// Configure deterministic monitor ping factory + resolvers if requested.
-	if monitorPing == "fake" {
-		wireFakePingMonitor(hm)
-	}
+	sessions := map[string]editorInstance{initialSessionName: {model: hm, create: createModel}}
 
 	// Process steps in order (inputs, expectations, waits, sessions interleaved)
 	for stepIdx, step := range tc.Steps {
@@ -452,14 +469,15 @@ func runTestCaseInContext(ctx context.Context, tc *testCase, tmpDir string) *Tes
 		stepNum := stepIdx + 1
 		switch step.Type {
 		case StepFixture:
-			fixtureErr := hm.applyFixture(tc.Fixtures[step.FixtureIndex])
+			fixture := tc.Fixtures[step.FixtureIndex]
+			fixtureErr := applyFixture(fixture, hm, daemon)
 			result.Steps = append(result.Steps, trace.StepResult{
-				Step: stepNum, Kind: etFixture, Assert: "api-set",
+				Step: stepNum, Kind: etFixture, Assert: fixture.name(),
 				Passed: fixtureErr == nil, Detail: trace.ErrString(fixtureErr),
 			})
 			if fixtureErr != nil {
 				var tb textbuf.Buffer
-				result.Error = tb.Str("step ").Int(int64(stepNum)).Str(" (fixture api-set): ").Err(fixtureErr).String()
+				result.Error = tb.Str("step ").Int(int64(stepNum)).Str(" (fixture ").Str(fixture.name()).Str("): ").Err(fixtureErr).String()
 				return result
 			}
 
@@ -481,8 +499,14 @@ func runTestCaseInContext(ctx context.Context, tc *testCase, tmpDir string) *Tes
 				})
 				hm, createCurrent = existing.model, existing.create
 			} else {
+				// The identity is fixed here, so a restart reattaches the same
+				// session id; start= makes that id one the test can type.
+				identity := sessionIdentity{user: sa.User, origin: sa.Origin, start: sa.Start}
+				if identity.start.IsZero() {
+					identity.start = time.Now()
+				}
 				createSession := func() (*headlessModel, error) {
-					return sizeModel(newHeadlessModelWithSession(configStore, configPath, sa.User, sa.Origin))
+					return sizeModel(newHeadlessSessionModel(daemon, identity))
 				}
 				newHM, sessionErr := createSession()
 				result.Steps = append(result.Steps, trace.StepResult{
@@ -494,7 +518,7 @@ func runTestCaseInContext(ctx context.Context, tc *testCase, tmpDir string) *Tes
 					result.Error = tb.Str("step ").Int(int64(stepNum)).Str(" (session ").Str(sa.Name).Str("): ").Err(sessionErr).String()
 					return result
 				}
-				newHM.setTmpDir(tmpDir)
+				wire(newHM)
 				sessions[sa.Name] = editorInstance{model: newHM, create: createSession}
 				hm, createCurrent = newHM, createSession
 			}
@@ -516,8 +540,7 @@ func runTestCaseInContext(ctx context.Context, tc *testCase, tmpDir string) *Tes
 				result.Error = tb.Str("step ").Int(int64(stepNum)).Str(" (restart): ").Err(restartErr).String()
 				return result
 			}
-			newHM.setTmpDir(tmpDir)
-			wireHistory(newHM)
+			wire(newHM)
 			for name, session := range sessions {
 				if session.model == hm {
 					session.model = newHM

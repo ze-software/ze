@@ -1,5 +1,6 @@
 # Test: Live disagreement conflict blocks commit
 # VALIDATES: spec-per-user-drafts AC-4 -- commit when another user has different value at same path
+# VALIDATES: the refused commit leaves the store unchanged and the session's change pending
 # PREVENTS: Two sessions silently overwriting each other's changes
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -35,3 +36,10 @@ input=type:text=commit now
 input=enter
 expect=status:contains=conflict
 expect=viewport:contains=LIVE
+
+# The refusal applied nothing: the store keeps the committed value and Bob's
+# change is still pending
+expect=dirty:true
+expect=key:path=file/active/test.conf:contains=local 65000
+expect=key:path=file/active/test.conf:not-contains=65002
+expect=key:path=file/active/test.conf.change.bob:contains=65002

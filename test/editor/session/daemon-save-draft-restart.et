@@ -1,0 +1,46 @@
+# Test: A saved draft is resumed by the restarted session editor and committed
+# VALIDATES: `save` moves the session's change into the shared draft; after
+#            restart=editor the session editor, built as the SSH session
+#            editor is, loads that draft, and `commit now` publishes it to the
+#            active configuration and clears the draft.
+# PREVENTS: a restart that drops saved work, or a resumed draft that commit
+#           does not publish.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=20s
+option=reload:mode=success
+
+session=alice:user=alice,origin=ssh
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=status:contains=saved
+expect=key:path=file/active/test.conf.draft:contains=5.6.7.8
+expect=key:path=file/active/test.conf.change.alice:absent
+expect=key:path=file/active/test.conf:not-contains=5.6.7.8
+
+restart=editor
+expect=content:contains=5.6.7.8
+expect=key:path=file/active/test.conf.draft:contains=5.6.7.8
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=1 change(s) applied and reloaded
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+expect=key:path=file/active/test.conf:not-contains=1.2.3.4
+expect=key:path=file/active/test.conf.draft:absent

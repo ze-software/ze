@@ -1,7 +1,8 @@
 # Test: commit confirmed then commit accept
-# VALIDATES: commit accept after commit confirmed makes it permanent
+# VALIDATES: commit accept after commit confirmed makes it permanent: the timer
+#            stops, and past the window's deadline the store and the editor still
+#            hold the new value
 # PREVENTS: Confirmed changes being rolled back
-# NOTE: Timer state not tracked in headless mode - check status messages instead
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
@@ -31,20 +32,34 @@ bgp {
 EOF_CONF
 
 option=file:path=test.conf
-option=timeout:value=10s
+option=timeout:value=20s
 
 # Make a change
 input=type:text=set bgp router-id 5.6.7.8
 input=enter
 expect=dirty:true
 
-# Commit with confirm
-input=type:text=commit confirmed 60
+# Commit with a three-second window, short enough to wait past
+input=type:text=commit confirmed 3
 input=enter
 expect=status:contains=Confirm within
+expect=timer:active
 
 # Confirm the commit
 input=type:text=commit accept
 input=enter
 expect=status:contains=Commit accepted
 expect=error:none
+expect=timer:inactive
+
+# Wait past the deadline the window had: nothing reverts
+wait=ms:4500
+expect=timer:inactive
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=router-id 5.6.7.8
+expect=key:path=file/active/test.conf:not-contains=1.2.3.4
+
+input=type:text=show bgp router-id
+input=enter
+expect=viewport:contains=5.6.7.8

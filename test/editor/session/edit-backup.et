@@ -46,3 +46,4 @@ expect=key:path=meta/config/router.conf/active:exists
 expect=key:path=meta/config/router.conf/candidate:absent
 expect=key:path=file/active/router.conf:contains=65001
 expect=key:path=file/draft/router.conf:absent
+expect=key:path=file/active/router.conf.draft:absent

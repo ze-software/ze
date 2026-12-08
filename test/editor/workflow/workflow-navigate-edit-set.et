@@ -1,5 +1,6 @@
 # Test: Navigate, edit, set — full navigation workflow
-# VALIDATES: spec-editor-4: navigation + edit + set integration
+# VALIDATES: spec-editor-4: navigation + edit + set integration, the context-relative
+#            set landing at bgp peer peer1 timer
 # PREVENTS: Context navigation breaking set command
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -60,3 +61,9 @@ expect=context:root
 input=type:text=show
 input=enter
 expect=viewport:contains=1.1.1.1
+
+# The value landed at bgp peer peer1 timer, replacing the old one
+input=type:text=show bgp peer peer1 timer
+input=enter
+expect=viewport:contains=receive-hold-time 120
+expect=viewport:not-contains=receive-hold-time 90

@@ -1,0 +1,66 @@
+# Test: the discard forms of an editing session
+# VALIDATES: in a session a bare `discard` is refused and names both forms
+#            (`discard all`, `discard <path>`) and drops nothing; `discard <path>`
+#            drops the change at that path and keeps the other one in the change
+#            file; `discard all` drops the rest, removes the change file and clears
+#            dirty
+# PREVENTS: a bare discard dropping every change of a session, or `discard all`
+#           leaving the session's change file behind
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+  router-id 1.2.3.4;
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=local
+
+input=type:text=set bgp session asn local 65001
+input=enter
+expect=error:none
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=error:none
+expect=dirty:true
+expect=key:path=file/active/test.conf.change.thomas:contains=65001
+expect=key:path=file/active/test.conf.change.thomas:contains=5.6.7.8
+
+# A bare discard is refused, names both forms and drops nothing
+input=type:text=discard
+input=enter
+expect=error:contains=discard all
+expect=error:contains=discard <path>
+expect=dirty:true
+expect=key:path=file/active/test.conf.change.thomas:contains=65001
+expect=key:path=file/active/test.conf.change.thomas:contains=5.6.7.8
+
+# discard <path> drops that change only
+input=type:text=discard bgp router-id
+input=enter
+expect=error:none
+expect=status:contains=Discarded: bgp router-id
+expect=dirty:true
+expect=key:path=file/active/test.conf.change.thomas:contains=65001
+expect=key:path=file/active/test.conf.change.thomas:not-contains=5.6.7.8
+
+# discard all drops the rest and the change file
+input=type:text=discard all
+input=enter
+expect=error:none
+expect=status:contains=Session changes discarded
+expect=dirty:false
+expect=key:path=file/active/test.conf.change.thomas:absent
+
+input=type:text=show
+input=enter
+expect=viewport:contains=65000
+expect=viewport:contains=1.2.3.4
+expect=content:not-contains=65001
+expect=content:not-contains=5.6.7.8

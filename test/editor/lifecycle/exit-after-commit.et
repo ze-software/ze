@@ -1,5 +1,6 @@
 # Test: Exit works after set + commit
-# VALIDATES: spec-editor-1 AC-4: commit clears dirty, enabling exit
+# VALIDATES: spec-editor-1 AC-4: commit clears dirty, enabling exit to
+#            operational mode with no prompt
 # PREVENTS: Dirty stuck true after commit
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -40,9 +41,16 @@ input=type:text=set bgp router-id 5.6.7.8
 input=enter
 expect=dirty:true
 
-# Commit — should clear dirty
+# Commit - should clear dirty
 input=type:text=commit now
 input=enter
 expect=dirty:false
 expect=status:contains=committed
 expect=error:none
+
+# Exit is no longer held
+input=type:text=exit
+input=enter
+expect=error:none
+expect=mode:is=operational
+expect=prompt:contains=ze>

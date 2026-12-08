@@ -1,5 +1,6 @@
 # Test: Exit works on clean editor (no changes)
-# VALIDATES: spec-editor-1 AC-1: editor not dirty after open
+# VALIDATES: spec-editor-1 AC-1: editor not dirty after open, and exit leaves
+#            configuration mode for operational mode with no prompt
 # PREVENTS: False dirty on open blocking exit
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -29,6 +30,14 @@ EOF_CONF
 option=file:path=test.conf
 option=timeout:value=10s
 
-# Verify editor starts clean — exit should work
+# Verify editor starts clean
 expect=dirty:false
 expect=error:none
+expect=mode:is=config
+
+# Exit leaves configuration mode at once
+input=type:text=exit
+input=enter
+expect=error:none
+expect=mode:is=operational
+expect=prompt:contains=ze>

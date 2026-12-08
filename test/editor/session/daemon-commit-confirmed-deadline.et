@@ -1,0 +1,42 @@
+# Test: Session commit confirmed through the daemon window reverts at its deadline
+# VALIDATES: an unaccepted window reverts the active configuration when its
+#            deadline passes, and the owner's session reports the timeout at
+#            its next check (the two-second draft poll).
+# PREVENTS: a deadline that passes with the unconfirmed commit still active.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=30s
+option=reload:mode=success
+option=confirm-window
+
+session=alice:user=alice,origin=ssh
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=error:none
+
+input=type:text=commit confirmed 1
+input=enter
+expect=error:none
+expect=timer:active
+expect=key:path=file/active/test.conf:contains=5.6.7.8
+
+# The daemon's window reverts; the session observes it through draft polling.
+wait=timer:expire
+expect=timer:inactive
+expect=status:contains=Timeout: configuration automatically rolled back.
+expect=key:path=file/active/test.conf:contains=1.2.3.4
+expect=key:path=file/active/test.conf:not-contains=5.6.7.8
+expect=key:path=file/active/test.conf.change.alice:absent
+expect=content:contains=1.2.3.4
+expect=content:not-contains=5.6.7.8

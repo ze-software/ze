@@ -1,0 +1,74 @@
+# Test: a second plain confirmed commit is refused while a window is open, and leaves the window and the candidate as they were
+# VALIDATES: file mode -- `commit confirmed <seconds>` without force inside an open
+#            window is refused, naming commit accept, commit abort and the forced
+#            form; the window keeps running, the new change stays pending and
+#            unapplied, and commit abort then reverts the first commit
+# PREVENTS: a second window silently replacing the first, or a refused commit
+#           applying its change
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+  peer peer1 {
+  	connection {
+  		remote {
+  			ip 1.1.1.1
+  		}
+  		local {
+  			ip auto
+  		}
+  	}
+  	session {
+  		asn {
+  			remote 65001
+  		}
+  	}
+    timer { receive-hold-time 90; }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+# A first window over one change
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=dirty:true
+input=type:text=commit confirmed 60
+input=enter
+expect=error:none
+expect=timer:active
+expect=key:path=file/active/test.conf:contains=router-id 5.6.7.8
+
+# A new change, then a second plain window
+input=type:text=set bgp peer peer1 timer receive-hold-time 120
+input=enter
+expect=error:none
+expect=dirty:true
+input=type:text=commit confirmed 60
+input=enter
+expect=error:contains=a confirmed commit is pending
+expect=error:contains=commit accept
+expect=error:contains=commit abort
+expect=error:contains=commit confirmed <seconds> force
+expect=timer:active
+expect=dirty:true
+expect=content:contains=receive-hold-time 120
+expect=key:path=file/active/test.conf:contains=router-id 5.6.7.8
+expect=key:path=file/active/test.conf:not-contains=receive-hold-time 120
+
+# The first window is still the one to answer: abort reverts its commit
+input=type:text=commit abort
+input=enter
+expect=error:none
+expect=status:contains=rolled back
+expect=timer:inactive
+expect=key:path=file/active/test.conf:contains=router-id 1.2.3.4
+expect=key:path=file/active/test.conf:not-contains=5.6.7.8
+expect=key:path=file/active/test.conf:not-contains=receive-hold-time 120
