@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/events"
@@ -416,7 +417,12 @@ func CompileBus(interner *TagInterner, participants []BusParticipantInput) (*Com
 	return compileBus(interner, participants, nil)
 }
 
+// compileBusCalls counts compileBus runs. Only this package's tests read it,
+// to prove which callers share a compile rather than run their own.
+var compileBusCalls atomic.Uint64
+
 func compileBus(interner *TagInterner, participants []BusParticipantInput, held []busTagSource) (*CompiledBus, error) {
+	compileBusCalls.Add(1)
 	if interner == nil {
 		interner = NewTagInterner()
 	}

@@ -371,9 +371,7 @@ func DisseminationPeersFromSettings(peers []*PeerSettings) []pluginserver.Delive
 func (r *Reactor) publishDeliveryGraphLocked() {
 	peers := make([]pluginserver.DeliveryPeer, 0, len(r.peers)+len(r.dynamicGroups))
 	for _, peer := range r.peers {
-		dp := deliveryPeerFromSettingsWithAS(peer.settings, peer.resolvedPeerAS.Load())
-		r.applyCreatedPeerMetaLocked(&dp, peer.settings.Address)
-		peers = append(peers, dp)
+		peers = append(peers, r.publishedDeliveryPeerLocked(peer))
 	}
 	for _, group := range r.dynamicGroups {
 		if node, ok := dynamicGroupDeliveryPeer(group, true); ok {
@@ -396,6 +394,17 @@ func (r *Reactor) publishDeliveryGraphLocked() {
 	r.deliveryGraph.Store(g)
 	r.deliveryPublished = true
 	r.releaseAbsentReplayFenceOwnersLocked(g)
+}
+
+// publishedDeliveryPeerLocked is the node publishDeliveryGraphLocked publishes
+// for peer, before shared secondary paths are stripped from the snapshot. A
+// session's dissemination destination (Peer.disseminationDestination) equals
+// it, so its resolution reads the role graph compiled over the published set.
+// The caller MUST hold r.mu.
+func (r *Reactor) publishedDeliveryPeerLocked(peer *Peer) pluginserver.DeliveryPeer {
+	dp := deliveryPeerFromSettingsWithAS(peer.settings, peer.resolvedPeerAS.Load())
+	r.applyCreatedPeerMetaLocked(&dp, peer.settings.Address)
+	return dp
 }
 
 // releaseAbsentReplayFenceOwnersLocked releases any replay fence owner that is

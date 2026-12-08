@@ -353,10 +353,23 @@ take additional locks safely.
 
 **On transition into `StateEstablished`:**
 
-1. Capture negotiated capabilities via `session.Negotiated()`.
-2. Store as `NewNegotiatedCapabilities` on the peer.
-3. Set per-peer encoding contexts via `setEncodingContexts(neg)`.
-4. `enterEstablished(session)`. It resets the session-ready expectation
+1. Clear any recorded dial failure (`clearDialFailure`), capture the
+   negotiated capabilities via `session.Negotiated()` and store them as
+   `NewNegotiatedCapabilities` on the peer.
+2. Set per-peer encoding contexts via `setEncodingContexts(neg)`, which
+   ends in `refreshForwardFacts`: the session's forwarding facts are rebuilt,
+   their dissemination snapshot included (`buildDisseminationSnapshot`). Its
+   owner resolution (`ResolveDisseminationOwnerWithRIB`) reads the role graph
+   the plugin server compiled once over the published node set, so it is a
+   lookup for a peer whose settings are the published ones; a destination
+   that is not one published node compiles a graph of its own.
+3. `session.startRecovery(p)`, so the first owed key has a worker before
+   Established is published, then mark the cycle as having reached
+   Established.
+4. Open the session's peer-up delivery latch (`openPeerUpDelivery`), so an
+   origin offer racing the publication waits for the deciding process's UP
+   acknowledgement.
+5. `enterEstablished(session)`. It resets the session-ready expectation
    set to the plugin bindings that push routes and declare
    `SignalsSessionReady` (`Peer.resetAPISync`), raises the replay fence
    over those that also declare `FencesLiveForwards`
@@ -369,19 +382,26 @@ take additional locks safely.
    that sees Established already sees the gate closed, so `shouldQueue()`
    is true during event delivery and routes do not bypass the queue.
    `setState` itself no longer touches the gate.
-5. `SetEstablishedNow()` records the establishment timestamp.
-6. Emit `session established` info log with local AS, peer AS.
-7. Reset the peer-up barrier for this session.
-8. Notify the reactor via `reactor.notifyPeerEstablished(p)` and
-   `reactor.notifyPeerNegotiated(p, neg)`.
-9. Call `startInitialRoutes(session)`. Unless the startup convergence
-   hold owns this peer's initial routing update, it calls
-   `spawnInitialSync(session)`, which starts the session's one sync
-   goroutine (`runInitialSync`, per-session lifecycle, not per-event)
-   through the session's start latch. A second start of the same
-   session, or a start after it ended, spawns nothing. The runOnce
-   session-end defer joins that goroutine before it clears
-   `p.session`.
+6. `setEstablishedNow()` records the establishment timestamp, and the
+   End-of-RIB timer starts when graceful restart was negotiated.
+7. A dynamic peer re-resolves its settings from the OPEN
+   (`resolveDynamicPeerSettings`), and the session captures its source
+   receipt; a refused receipt closes the session.
+8. Emit `session established` info log with local AS, peer AS, and the
+   RFC 8212 absent-policy warning.
+9. `startEstablishedSession(session)`: reset the peer-up barrier for this
+   session, start the BFD client, then the initial routing update
+   (`holdOrStartInitialRoutes`). Unless the startup convergence hold owns
+   this peer's initial routing update, it calls `spawnInitialSync(session)`,
+   which starts the session's one sync goroutine (`runInitialSync`,
+   per-session lifecycle, not per-event) through the session's start latch.
+   A second start of the same session, or a start after it ended, spawns
+   nothing. The runOnce session-end defer joins that goroutine before it
+   clears `p.session`. Last, the reactor is notified (`announceEstablished`).
+   When the startup convergence hold owns the initial update,
+   `holdOrStartInitialRoutes` takes over the session's peer-up delivery and
+   `startEstablishedSession` returns there: the notification comes later,
+   when the hold releases the peer.
 
 Before its queue drain the sync waits for the peer-up barrier
 (`waitPeerUpBarrier`), which reports what ended the wait. Every barrier plugin

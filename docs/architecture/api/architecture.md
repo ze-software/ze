@@ -267,7 +267,22 @@ grants remain complete. A BGP-section reload that reads no dynamic groups
 includes the retained group templates when checking source eligibility; each
 template has its own graph node before a remote endpoint exists.
 Cold role resolution keeps each original peer node, including peers with the
-same address and different TCP ports. A changed effective owner joins the
+same address and different TCP ports. The role graph over the published node
+set is compiled once per input generation (the published delivery graph, the
+central bus configuration and the endpoint declarations, compared by content)
+and shared by every per-peer resolution: callers of one generation wait on its
+one compile, and a caller of another generation compiles without waiting
+behind it. A destination that is exactly one published node, a reload
+candidate equal to its published node included, reads the shared graph under
+its own label, so a session reaching Established costs a lookup, not a
+compile. A destination that is not (an unpublished dynamic peer, a candidate
+or peer whose settings differ from its published node, a template, peers
+sharing an address whose shared secondary path the published set strips)
+compiles an isolated graph of its own. Both answer the same, except for
+siblings of one group carrying different group bus blocks, where the build
+takes the first sibling's: the shared graph keeps the published order, so its
+answer is the live graph's. A refusal names the peer by its name, else its bus
+path. A changed effective owner joins the
 existing session-restart decision even when the raw grant lists stay equal.
 Per-peer config operations cache the pure candidate population, including dynamic
 group sources, once per transaction. Each verify or apply resolves an isolated
@@ -277,6 +292,7 @@ a final-only edit therefore compares the same ownership authority on both sides.
 Residual reconciliation operations run that same candidate ownership check before
 import-relaxation preflight, matching whole-section verify and apply.
 <!-- source: internal/component/bgp/reactor/dissemination_snapshot.go -- disseminationSnapshot, buildDisseminationSnapshot, resolveDisseminationSettings -->
+<!-- source: internal/component/plugin/server/dissemination.go -- sharedRoleGraph, roleGraph, disseminationNodeIndex, resolveIsolatedDisseminationOwner, peerDisplayName -->
 <!-- source: internal/component/bgp/reactor/operation_candidate.go -- operationCandidateSlot, copyOperationCandidate -->
 <!-- source: internal/component/bgp/reactor/operation.go -- reloadCandidatePeer, swapPeerForOperation, verifyConfigOperation -->
 
@@ -2365,3 +2381,4 @@ read at the version named. And what the bus does with a central
 | One display shows every registered default beside what the operator wrote, the defaults a written list replaced, and the line that produced each effective entry | An implied relationship that no display shows | plan/release/fixes/spec-explicit-plugin-and-attach-config.md | 2026-11-23 |
 | Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only, while continuing to require TLS on all non-loopback listeners. | Requiring TLS on a loopback gNMI listener; serving gNMI without TLS on a non-loopback listener | 0969ff2894 | 2026-11-24 |
 | Route distribution that is not normal BGP distribution is controlled on the bus only, never on a BGP peer. Each bus participant says, in a `rib` block of its `bus { endpoint <name> }` or `bus { participant <path> }` entry, whether it sends to the RIB (`to`) and whether it receives from the RIB (`from`), each `enable` or `disable`, both `enable` by default. A producer with `to disable` sends its commands to the peer as written, outside the RIB's election; a peer with `to disable` keeps what it receives out of the RIB; `from disable` means the RIB sends the participant nothing. Thomas: "You just decide if something goes to the rib or from the rib. The default being on" (voice-transcribed) | A RIB or distribution setting in the `bgp` block or on a BGP peer's own configuration, the `bus` block augmented onto a BGP node included; one direction implying the other; a default of `disable` | plan/release/fixes/spec-exabgp-origin-intake-compatibility.md | 2026-12-04 |
+| The dissemination role graph is compiled once per input generation (the published node set, the central bus configuration and the endpoint declarations) and shared by every per-peer resolution, so a session reaching Established costs a lookup, not a compile. The compile itself is then to be keyed on the distinct peer configurations rather than on the peers, so its cost does not grow with the peer count (planned, not yet built). Thomas (voice-transcribed): "yes, do both in that order" | Compiling a delivery graph per session, per peer or per interface event while the node set, bus configuration and declarations are unchanged; a role graph whose compile cost grows with the number of peers sharing one configuration | plan/post-release/engineering/spec-bus-graph-peer-classes.md | 2026-12-08 |

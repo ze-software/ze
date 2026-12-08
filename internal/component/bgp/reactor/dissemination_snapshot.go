@@ -92,10 +92,8 @@ func (p *Peer) buildDisseminationSnapshot(session *Session, settings *PeerSettin
 		snapshot.err = errors.New("select-routes: plugin server is unavailable")
 		return snapshot
 	}
-	peer := deliveryPeerFromSettings(settings)
-	p.reactor.applyCreatedPeerMeta(&peer, settings.Address)
 	var ribState pluginserver.PeerRIBState
-	snapshot.owner, ribState, snapshot.err = p.reactor.api.ResolveDisseminationOwnerWithRIB(peer, SelectedDisseminationRole)
+	snapshot.owner, ribState, snapshot.err = p.reactor.api.ResolveDisseminationOwnerWithRIB(p.disseminationDestination(settings), SelectedDisseminationRole)
 	if snapshot.err != nil {
 		return snapshot
 	}
@@ -126,6 +124,17 @@ func (p *Peer) buildDisseminationSnapshot(session *Session, settings *PeerSettin
 	// Successful resolution has rechecked every required grant. Unrelated
 	// next-hop or interface facts do not change this authority publication.
 	return previous
+}
+
+// disseminationDestination is the node a session with settings is resolved as.
+// For a peer whose settings are the published ones it equals
+// Reactor.publishedDeliveryPeerLocked's node, so every session of one input
+// generation reads the one role graph the plugin server compiled over the
+// published set instead of compiling its own. Caller MUST NOT hold r.mu.
+func (p *Peer) disseminationDestination(settings *PeerSettings) pluginserver.DeliveryPeer {
+	peer := deliveryPeerFromSettings(settings)
+	p.reactor.applyCreatedPeerMeta(&peer, settings.Address)
+	return peer
 }
 
 // resolveDisseminationSettings runs before any reload mutation, so a changed

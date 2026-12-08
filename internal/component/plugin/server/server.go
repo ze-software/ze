@@ -105,6 +105,11 @@ type Server struct {
 	deliveryGraphMu   sync.Mutex                     // serializes DeliveryGraph read-modify-write refreshes and publishes (delivery_graph.go)
 	deliveryGraph     atomic.Pointer[DeliveryGraph]  // compiled bus delivery index (delivery_graph.go)
 	prevDeliveryGraph atomic.Pointer[DeliveryGraph]  // previous delivery graph retained for post-swap unbind delivery
+	// roleGraphMu guards roleGraphs, the dissemination role graphs shared by
+	// per-peer resolutions: [0] the live generation's, [1] the one it
+	// replaced. Never held across a compile (dissemination.go, roleGraph).
+	roleGraphMu sync.Mutex
+	roleGraphs  [2]*sharedRoleGraph
 	// One live notification worker per running endpoint connection. Stop cancels
 	// and joins these independently of the post-startup deliveries on wg.
 	filterPushMu      sync.Mutex
