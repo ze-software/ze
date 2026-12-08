@@ -1,0 +1,61 @@
+# Test: a web user's confirmed commit that nobody accepts reverts, and every surface says so
+# accept-only: the registered native fixture asserts the stream, the SSH screen and the running configuration
+# Question: when a web user applies a change with automatic rollback and never
+# accepts it, does the web user's live-update stream (what the notification bar
+# shows) carry the countdown and then "Timeout: configuration automatically
+# rolled back", does an SSH user of another account see "A confirmed commit by
+# alice is pending" while the window is open, and does the daemon's running
+# configuration hold the change inside the window and the old value after it?
+# A unit test drives the window and the notices in one process with a fake
+# store; only a running daemon owns the window, the timer, the revert through
+# its reload, the /events stream and the SSH session editor together
+# (docs/guide/config-editor.md, "Commit Confirmed").
+#
+# The fixture waits for each state it asserts (the stream's text, the SSH
+# screen, `show config running`); nothing sleeps. The window is 30 seconds so
+# the SSH editor opens well inside it on a loaded host.
+
+option=storage:value=disk
+option=timeout:value=120s
+
+tmpfs=web-confirmed-commit-timeout.conf:terminator=EOF_CONF
+system {
+    host baseline-host;
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+            profile [ admin ];
+        }
+        user alice {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+            profile [ admin ];
+        }
+    }
+    authorization {
+        profile admin {
+            run { default-action allow; }
+            edit { default-action allow; }
+        }
+    }
+}
+environment {
+    ssh {
+        enabled true;
+        server main { ip 127.0.0.1; port $PORT2; }
+    }
+    web {
+        enabled true;
+        server main { ip 127.0.0.1; port $PORT3; }
+    }
+}
+bgp {
+    router-id 10.0.0.250;
+    session { asn { local 64999; } }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start web-confirmed-commit-timeout.conf:timeout=120s
+cmd=foreground:seq=2:exec=le test fixture ui/web-confirmed-commit-timeout $PORT2 web-confirmed-commit-timeout.conf https://127.0.0.1:$PORT3:timeout=110s
+expect=exit:code=0
+expect=file:path=web-confirmed-commit-timeout.conf:contains=router-id 10.0.0.250
+expect=file:path=web-confirmed-commit-timeout.conf:not-contains=10.0.0.77

@@ -1,0 +1,65 @@
+# Test: /config/recover discards one account's unreadable change file in a live daemon and keeps the rest
+# accept-only: the registered native fixtures assert the refusal, the recovery, both accounts and the running configuration
+# Question: with admin's per-account change file replaced by bytes its parser
+# refuses, does admin's editor page refuse to open and name the file and the
+# recovery form, does the form ask to confirm exactly those bytes, and after
+# confirming does admin's editor open with nothing pending while alice's
+# pending change is kept and the running configuration is unchanged? A
+# package handler test recovers over an in-process store; only a daemon shows
+# the editor wiring, the authenticated route, the store guard and the other
+# account's intent together (docs/guide/web-interface.md, "Resilience").
+#
+# The store is planted while no daemon holds it: the daemon owns the store's
+# lock, so the change file is written between a `ze signal stop` and the next
+# start, and recovery runs in the live second daemon. Each fixture waits for
+# the state it asserts; the restart barrier is daemon/await-exit.
+
+option=storage:value=disk
+option=timeout:value=120s
+
+tmpfs=web-recover-change-file.conf:terminator=EOF_CONF
+system {
+    host baseline-host;
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+            profile [ admin ];
+        }
+        user alice {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+            profile [ admin ];
+        }
+    }
+    authorization {
+        profile admin {
+            run { default-action allow; }
+            edit { default-action allow; }
+        }
+    }
+}
+environment {
+    ssh {
+        enabled true;
+        server main { ip 127.0.0.1; port $PORT2; }
+    }
+    web {
+        enabled true;
+        server main { ip 127.0.0.1; port $PORT3; }
+    }
+}
+bgp {
+    router-id 10.0.0.250;
+    session { asn { local 64999; } }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start web-recover-change-file.conf:timeout=120s
+cmd=foreground:seq=2:exec=le test fixture ui/web-recover-change-file-stage $PORT2 web-recover-change-file.conf https://127.0.0.1:$PORT3:timeout=60s
+cmd=foreground:seq=3:exec=le test fixture daemon/await-exit:timeout=30s
+expect=stderr:contains=OK: the first daemon exited
+cmd=foreground:seq=4:exec=le test fixture ui/web-recover-change-file-plant web-recover-change-file.conf:timeout=30s
+cmd=foreground:seq=5:exec=ze start web-recover-change-file.conf:timeout=120s
+cmd=foreground:seq=6:exec=le test fixture ui/web-recover-change-file-recover $PORT2 web-recover-change-file.conf https://127.0.0.1:$PORT3:timeout=60s
+expect=exit:code=0
+expect=file:path=web-recover-change-file.conf:contains=router-id 10.0.0.250
+expect=file:path=web-recover-change-file.conf:not-contains=admin-pending

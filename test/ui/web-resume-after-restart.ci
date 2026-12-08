@@ -1,0 +1,57 @@
+# Test: a web user's pending changes survive a daemon restart and then commit
+# accept-only: the registered native fixtures assert the page, the review and the running configuration
+# Question: after a web user saves one change to the draft and leaves a second
+# unsaved, and the daemon is stopped with `ze signal stop` and started again on
+# the same store, does the user's page show the same pending count, does the
+# review list both values, and does committing then put both into the daemon's
+# running configuration? A unit test resumes an editor over a store in one
+# process; only two daemon lives over one disk store prove the intent outlives
+# the process that held it (docs/guide/web-interface.md, "Session Limits").
+#
+# Each fixture waits for the state it asserts (the login, `show config
+# running`); the restart barrier is daemon/await-exit, not a sleep.
+
+option=storage:value=disk
+option=timeout:value=120s
+
+tmpfs=web-resume-after-restart.conf:terminator=EOF_CONF
+system {
+    host baseline-host;
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+            profile [ admin ];
+        }
+    }
+    authorization {
+        profile admin {
+            run { default-action allow; }
+            edit { default-action allow; }
+        }
+    }
+}
+environment {
+    ssh {
+        enabled true;
+        server main { ip 127.0.0.1; port $PORT2; }
+    }
+    web {
+        enabled true;
+        server main { ip 127.0.0.1; port $PORT3; }
+    }
+}
+bgp {
+    router-id 10.0.0.250;
+    session { asn { local 64999; } }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start web-resume-after-restart.conf:timeout=120s
+cmd=foreground:seq=2:exec=le test fixture ui/web-resume-after-restart-stage $PORT2 web-resume-after-restart.conf https://127.0.0.1:$PORT3:timeout=60s
+cmd=foreground:seq=3:exec=le test fixture daemon/await-exit:timeout=30s
+expect=stderr:contains=OK: the first daemon exited
+cmd=foreground:seq=4:exec=ze start web-resume-after-restart.conf:timeout=120s
+cmd=foreground:seq=5:exec=le test fixture ui/web-resume-after-restart-resume $PORT2 web-resume-after-restart.conf https://127.0.0.1:$PORT3:timeout=60s
+expect=exit:code=0
+expect=file:path=web-resume-after-restart.conf:contains=router-id 10.0.0.66
+expect=file:path=web-resume-after-restart.conf:contains=host resumed-host

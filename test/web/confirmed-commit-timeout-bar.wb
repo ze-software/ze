@@ -1,0 +1,42 @@
+# Test: the notification bar counts a web user's confirmed commit down, then reports its timeout
+# Question: after a web user runs `commit confirmed 12` and never accepts it,
+# does the notification bar of an open page show "Confirm within", then that the
+# configuration was automatically rolled back, and does the committed
+# configuration hold the old router-id again? The native fixture
+# ui/web-confirmed-commit-timeout proves the stream's content, the SSH screen
+# and `show config running`; this journey proves the browser swaps those
+# notices into the bar of a page the operator holds, which no Go client can.
+#
+# The web UI runs on a daemon (option=server:kind=daemon): only a daemon owns
+# the confirmed-commit window. Its baseline router-id is 1.2.3.4
+# (internal/test/labconfig/web.go). The bar's texts are waited for with
+# wait-html, which polls the page in hand; nothing sleeps. A colon cannot stand
+# in a directive value, so the timeout line is matched from its second clause.
+
+option=timeout:value=90s
+option=server:kind=daemon
+
+action=open:path=/cli
+expect=element:id=terminal-input
+action=fill:id=terminal-input:value=configure
+action=press:id=terminal-input:key=Enter
+action=wait
+action=fill:id=terminal-input:value=set bgp router-id 10.0.0.77
+action=press:id=terminal-input:key=Enter
+action=wait
+action=fill:id=terminal-input:value=commit confirmed 12
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=commit accept
+
+action=open:path=/show/bgp/
+action=wait-html:contains=Confirm within
+action=wait-html:contains=configuration automatically rolled back
+
+action=open:path=/cli
+expect=element:id=terminal-input
+action=fill:id=terminal-input:value=show confirmed bgp router-id
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=html:id=cli-output:contains=1.2.3.4
+expect=html:id=cli-output:not-contains=10.0.0.77
