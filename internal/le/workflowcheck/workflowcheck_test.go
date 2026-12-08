@@ -27,6 +27,7 @@ import (
 	_ "github.com/ze-software/ze/internal/le/setup"
 	_ "github.com/ze-software/ze/internal/le/setup/docker/host"
 	_ "github.com/ze-software/ze/internal/le/setup/docker/kernel"
+	_ "github.com/ze-software/ze/internal/le/test/containerseed"
 	_ "github.com/ze-software/ze/internal/le/test/deployment"
 	_ "github.com/ze-software/ze/internal/le/test/fuzz"
 	_ "github.com/ze-software/ze/internal/le/test/integration"
@@ -217,6 +218,11 @@ var nativeActionPattern = regexp.MustCompile(
 // An action whose keyword carries another le command line, as `test qemu
 // docker-lab lab "<words>"` does (leaction.KindWords), runs that command
 // too, so the nested command is answered after the wrapper.
+//
+// A command that forwards its words to its own program (leroot.Forwards), as
+// `le test container-seed fetch` does, publishes no action table: the words
+// after its name are that program's command line. It is answered as the bare
+// command, which actionExists judges by registration.
 func nativeActionsIn(source string) []string {
 	matches := nativeActionPattern.FindAllStringSubmatchIndex(source, -1)
 	actions := make([]string, 0, len(matches))
@@ -235,6 +241,10 @@ func nativeActionsIn(source string) []string {
 				actions = append(actions, command)
 				continue
 			}
+			if leroot.Forwards(command) {
+				actions = append(actions, command)
+				continue
+			}
 			actions = append(actions, command+"/"+fourth)
 			actions = append(actions, nestedLeActions(command, fourth, lineAfter(source, match[17]))...)
 			continue
@@ -248,6 +258,10 @@ func nativeActionsIn(source string) []string {
 		}
 		if leroot.LookupCommand(first+" "+second) != nil {
 			if third == "" {
+				actions = append(actions, first+" "+second)
+				continue
+			}
+			if leroot.Forwards(first + " " + second) {
 				actions = append(actions, first+" "+second)
 				continue
 			}
@@ -371,10 +385,13 @@ func TestEveryWorkflowNativeActionExists(t *testing.T) {
 
 func TestNativeActionExtractorHandlesWorkflowCommands(t *testing.T) {
 	source := "run: sudo -E env PATH=$PATH ./le test integration iface && ./le verify deps vulnerability\n" +
-		"# ./le test integration absent-action\n"
+		"# ./le test integration absent-action\n" +
+		"run: ./le test container-seed fetch\n"
 	// Both areas are two words, so the extractor must ask the registry where
-	// each area ends rather than take the first word as the area.
-	want := []string{"test integration/iface", "verify deps/vulnerability"}
+	// each area ends rather than take the first word as the area. The seed
+	// forwards its words to its own program, so `fetch` is no action of a
+	// table and the command is answered bare.
+	want := []string{"test integration/iface", "verify deps/vulnerability", "test container-seed"}
 	if got := nativeActionsIn(stripComments(source)); !slices.Equal(got, want) {
 		t.Fatalf("actions = %v, want %v", got, want)
 	}
