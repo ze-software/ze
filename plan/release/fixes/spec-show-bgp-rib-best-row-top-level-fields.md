@@ -79,8 +79,11 @@ views of a subject, and no table printed inside a table cell by default.
 4. A route row and a best row name the peer the way a peer row does (D-5):
    `address` holds the peer's IP address, which a route row holds under
    `peer` and a best row under `best-peer` today, and `peer` holds the
-   session's configured name when it has one. A best row lists its equal-cost
-   siblings under `multipath-addresses`, in place of `multipath-peers`.
+   session's configured name, the empty string when it has none. A best row
+   lists its equal-cost siblings under `multipath-addresses`, in place of
+   `multipath-peers`. The four action answers of the RIB that name a peer
+   (`request bgp rib inject`, `withdraw`, and the hidden `refresh-selected`
+   and `refeed-local`) take the same two keys (D-6).
 5. Every reader of the route rows the repository carries follows: the looking
    glass, the interop checkers, the fixtures, the `.ci` scenarios, the unit
    tests and the documentation pages.
@@ -123,8 +126,14 @@ before asking Thomas"):
   name the same fact `peer-name` on one view and `address-name` on the other.
 
 So a route row holds the peer's IP address under `address`, and the session's
-configured name under `peer`, written only when the session has one, as a
-peer row writes it. The RIB already keeps that name for each session
+configured name under `peer`, the empty string when the session has none, as
+a peer row writes it (`spec-show-bgp-one-name-for-the-peer-address`, its
+AC-8). The key is written on every row because the 2026-11-24 row forbids a
+row "carrying one of the two facts without the other": a row that left `peer`
+out would carry the address alone, and a table or a projection would read two
+row shapes in one answer. (This text left the key out for an unnamed session
+until 2026-12-08; it was aligned with that spec, whose reading the row's words
+support.) The RIB already keeps that name for each session
 (`recordPeerName`). A best row describes the best path and names that path's
 peer with the same two keys, in place of `best-peer`, so a chain written for a
 route row reads the best row too; its equal-cost siblings are a list of
@@ -138,22 +147,50 @@ addresses, `multipath-addresses`. `| resolve` and `| origin` decorate
   (`parseLimitPeerOperation`), so the keyword gets a constant of its own.
 - The RIB metrics keep their `peer` label: a label name is not a row key
   (`rib.go`, `metricLabelPeer`).
-- The answers of the RIB's action commands that name a peer are not route
-  rows, and keep `peer` with the value it holds today:
-  `request bgp rib inject` (`injectRoute`) and `request bgp rib withdraw`
-  (`withdrawRoute`), which answer the peer argument as the caller gave it,
-  and the hidden internal `request bgp rib refresh-selected`
-  (`refreshSelected`) and `request bgp rib refeed-local` (`refeedLocal`, both
-  its answers, with no direct row and with rows rebuilt), which answer the
-  destination's address. Each writes that key through `rowKeyPeer`, the
-  constant `showRow` writes, so renaming the row key through it would change
-  all four in silence. The constant is therefore split three ways: the route
-  row and the best row write `address` and `peer` through constants of their
-  own, the `limit` keyword reads its own (above), and the four action answers
-  write `peer` through a constant named for action answers, which this work
-  does not rename (AC-21). `spec-show-bgp-one-name-for-the-peer-address`
-  settles the action answers of the BGP peer command package only (its
-  action-answer choice); no spec renames the RIB's action answers today.
+
+**D-6, the RIB's action answers follow (decided 2026-12-08 by the main
+session).** Four answers of the RIB name a peer, each through `rowKeyPeer`,
+the constant `showRow` writes, and each with the IP under `peer`:
+`request bgp rib inject` (`injectRoute`) and `request bgp rib withdraw`
+(`withdrawRoute`), which echo the peer argument as the caller gave it (an IP
+address: both refuse anything else with `netip.ParseAddr`), and the hidden
+internal `request bgp rib refresh-selected` (`refreshSelected`) and
+`request bgp rib refeed-local` (`refeedLocal`, both its answers, with no
+direct row and with rows rebuilt), which answer the destination's address
+beside its `owner` and `session`. The earlier text of this spec kept them out
+of the rename as "not route rows" (AC-21 before 2026-12-08). That line was
+this spec's own scope boundary, never a ruling, and the reading D-5 rests on
+reaches these answers word for word: the 2026-11-24 row's record gives each
+fact one key with one meaning, so `peer` cannot hold an address in a RIB
+answer while it holds a name in every view, and
+`spec-show-bgp-one-name-for-the-peer-address` decides the action answers of
+the BGP peer command package the same way (its D-2, and its D-4 for these
+four). So the question is not put to Thomas (`ai/META-DECISIONS.md`, "Look
+for the information before asking Thomas"), and each of the four answers
+names the IP `address`, with the value it holds under `peer` today, and the
+configured name `peer`:
+
+- `refresh-selected` and `refeed-local` name the configured name of the
+  session they act on, read by owner from the names `recordPeerName` keeps
+  (`peerNames[req.owner]`), the empty string when it has none.
+- `inject` and `withdraw` file the route under an address label, with no
+  session needed ("The peer address is a label", the `inject` rpc of
+  `ze-rib-api`). They name the configured name of the session the RIB knows at
+  that address (the owner whose observed address, `peerAddressLocked`, is that
+  address, then its entry in `peerNames`), the empty string when no session
+  there has one. The config refuses two peers
+  with one remote IP (`checkDuplicateRemoteIPs`), so at most one configured
+  peer holds the address; A-6 covers a removed peer the RIB still retains.
+
+Example: `request bgp rib withdraw 192.0.2.1 ipv4/unicast 10.0.0.0/24`, with
+a session `edge1` at `192.0.2.1`, answers `"address": "192.0.2.1", "peer":
+"edge1"` where it answers `"peer": "192.0.2.1"` today. The `ze-rib-api`
+module declares the `inject` and `withdraw` outputs: each output `peer`
+(an `ip-address`) becomes `address`, and an output `peer` holding the name is
+added. `rowKeyPeer` is therefore split two ways: the route row, the best row
+and the four action answers write `address` and `peer` through the row-key
+constants, and the `limit` keyword reads its own constant (above), which keeps
+the selector word `peer`.
 
 ## Required Reading
 
@@ -194,6 +231,11 @@ addresses, `multipath-addresses`. `| resolve` and `| origin` decorate
 - [ ] `internal/component/bgp/plugins/rib/rib_pipeline.go` - `serializeRouteItem` seeds a row with `family` and `prefix` and calls `enrichRouteMapFromEntry` (received route) or `enrichRouteMapFromRoute` (sent route) against that same row; for a sent route it writes `next-hop` itself; `showRow` adds `peer` (the row-key constant `rowKeyPeer`, holding `item.Peer`, the peer's address), `direction` and the three `origin-*` keys of a local route. `parseLimitPeerOperation` accepts `limit peer <selector>` by comparing its key with that same constant, and refuses any other key
 - [ ] `internal/component/bgp/plugins/rib/rib_peer_name.go` - `recordPeerName` keeps the configured name a state event states for each session, keyed by owner, and removes it when the session has none; `selectsPeer` matches a name selector against that name and any other selector against the session's address
 - [ ] `internal/component/bgp/plugins/rib/rib.go` - `metricLabelPeer` is the Prometheus label `peer`, kept apart from the JSON row keys by its own constant
+- [ ] `internal/component/bgp/plugins/rib/rib_commands.go` - `injectRoute` and `withdrawRoute` parse the peer argument with `netip.ParseAddr`, refuse anything else, and answer it as given under `rowKeyPeer` beside `injected` or `withdrawn`, `family` and (withdraw) `existed`; `refreshSelected` answers `req.peer.String()` under `rowKeyPeer` beside `owner`, `session`, `family` and `settled`
+- [ ] `internal/component/bgp/plugins/rib/rib_replay.go` - `refeedLocal` answers `req.peer.String()` under `rowKeyPeer` beside `owner`, `session`, `family` and `rebuilt`, in both its answers (no direct row, rows rebuilt)
+- [ ] `internal/component/bgp/plugins/rib/yang/ze-rib-api.yang` - the `inject` and `withdraw` rpcs declare an output leaf `peer` of type `zt:ip-address`, "The peer address the route was filed under, echoed as given"; `inject` describes its peer as "a label; no live BGP session required"
+- [ ] `internal/component/bgp/reactor/reactor_readvertise.go` - `dispatchBoundFamilyCommand`, the sender of `refresh-selected` and `refeed-local`, reads only the status of the answer (`status, _, err :=`) and discards its data
+- [ ] `internal/component/bgp/config/resolve.go` - `checkDuplicateRemoteIPs` refuses two configured peers with one remote IP
 - [ ] `internal/component/bgp/plugins/rib/rib_attr_format.go` - `enrichRouteMapFromEntry` writes `stale` and `stale-level`, then `next-hop` as a plain string, then `origin`, `as-path`, `med`, `local-preference`, `community`, `large-community` and `extended-community`, each as an object holding `value` and the three flag booleans; `enrichRouteMapFromRoute` writes the same seven attribute objects for a sent route
 - [ ] `internal/component/command/pipe_columns.go` - `columnRequest` holds what `| display` named and the `| fill` way (`fillNone`, `fillDefault`, `fillAlpha`) with `reverse`; `columnsInChain` builds it from the chain alone, with no command; `applyDisplaySelect(input, request)` selects on the bounded path; `selectRecord` counts the requested fields a record holds, then searches every unrequested key for a nested record: a nested record with more matches replaces the row, one with as many is refused through `displayAmbiguousError`, and a requested key that holds a container chooses its record explicitly
 - [ ] `internal/component/command/pipe_table.go` - `tableStyle` carries `orders`, `request`, `values` and `labels`; `tableStyleForCommand(path)` and `tableStyleForWords(words)` are the only two constructors; `tableStyle.orderKeys` sends a record's key set through `declaredKeys` (no display, no fill), returns the displayed keys alone (display without fill), or appends `fillKeys` (display with fill), which sorts the rest by name for `fill alpha`, by the best-matching declared order for a bare `fill`, and reverses for `reverse`; `renderList` makes one column per key of the rows; `cellFromField` shows a declared child of an object-valued field (`RegisterTableColumnValues`); `cellFromValue` renders any other object as a sub-table inside the cell
@@ -228,7 +270,8 @@ addresses, `multipath-addresses`. `| resolve` and `| origin` decorate
 **Behavior to change:**
 - A route row carries its path attributes under `attributes`.
 - A best row carries `stale` and `stale-level` at its top level.
-- A route row holds the peer's address under `address` and the session's configured name under `peer`; a best row holds the same two keys for its best path, and `multipath-addresses` in place of `multipath-peers`. No row holds the address under `peer` or `best-peer`.
+- A route row holds the peer's address under `address` and the session's configured name under `peer` (the empty string for a session with none); a best row holds the same two keys for its best path, and `multipath-addresses` in place of `multipath-peers`. No row holds the address under `peer` or `best-peer`.
+- The four RIB action answers that name a peer (`inject`, `withdraw`, `refresh-selected`, `refeed-local`) hold the address under `address` and the configured name under `peer` (D-6); the `ze-rib-api` outputs of `inject` and `withdraw` declare both.
 - `display` over the four route commands answers every requested field, whether the row or its `attributes` holds it, and `fill` orders the attribute fields with the row's own.
 - `show bgp rib best | table` prints one column for each attribute.
 
@@ -278,7 +321,7 @@ addresses, `multipath-addresses`. `| resolve` and `| origin` decorate
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Generic row filtering and shaping follow a simpler Nushell-inspired set" | agrees | No operator is added, renamed or kept under a second name. The column selection is extended under the name it has today, and the rename to `\| select` with `\| where`, `\| hide` and `\| sort` is `spec-cli-pipe-column-modifiers`'s work; each of them finds a field inside `attributes` through the declaration this spec adds. No single-key pipe is added; the RIB's own operations keep their names until `spec-show-bgp-structured-tree` folds them |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "fits the terminal horizontally" | agrees | The design adds no width rule and no orientation; the spread columns are the same kind of column the width fitting will measure. `\| json`, `\| yaml`, `\| ndjson` and `\| raw` keep the nested row, whatever the width |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Uniform route payload shape and pipe lookup" | agrees | This is the decision the design builds: the route rows of `show bgp rib`, `show bgp peer rib` and `show bgp rib protocol` nest their path attributes under `attributes` as the best row does, the route's RIB facts stay at the top of both, and the nested-record declaration lets the row operators find a field inside `attributes` (AC-1 to AC-6). `resolve` and `origin` reach a nested field today (AC-12). `display` is extended under its current name; `where` and the rename to `select` are built by `spec-cli-pipe-column-modifiers` over the same declaration (R-6) |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "holds the configured peer name" | agrees | The route rows and the best row take the same two keys with the same meanings (D-5): `address` the peer's IP address, `peer` the configured name, written when the session has one. No row holds the IP under `peer` or `best-peer` (AC-19). The row names five peer-row commands and no route row; D-5 extends it to the route views by "One vocabulary per subject", and changes no peer row, which `spec-show-bgp-one-name-for-the-peer-address` converts |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "holds the configured peer name" | agrees | The route rows, the best row and the RIB's four action answers take the same two keys with the same meanings (D-5, D-6): `address` the peer's IP address, `peer` the configured name, the empty string when the session has none, so no row carries one fact without the other. No row holds the IP under `peer` or `best-peer` (AC-19). The row names five peer-row commands and no route row; D-5 extends it to the route views by "One vocabulary per subject", and changes no peer row, which `spec-show-bgp-one-name-for-the-peer-address` converts |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Keep the raw IP address as the map key" | agrees | No answer here is a map keyed by identity: route rows and best rows are lists under `routes` and `best-path`, so no key is rewritten, and `\| resolve` writes `address-name` inside the row beside `address` |
 | `docs/architecture/plugin/rib-storage-design.md` | Design decisions | decision of 2026-12-04 | "The RIB owes no order between different prefixes it sends together" | agrees | What the RIB sends to a peer is not touched; the rows of a show answer keep the order the walk gives them |
 | `docs/architecture/route-selection.md` | Design decisions | decision of 2026-11-28 | "It loads the connected routes source itself" | agrees | Next-hop resolution is not touched; the resolvability keys of a row keep their place at the top |
@@ -329,10 +372,10 @@ addresses, `multipath-addresses`. `| resolve` and `| origin` decorate
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "One display shows every registered default beside what the operator wrote" | agrees | That display is not touched |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-24 | "Keep allowing plaintext gNMI on loopback" | agrees | gNMI is not touched |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-12-04 | "is controlled on the bus only, never on a BGP peer" | agrees | Route distribution is not touched |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "we should use/store the hash of the yang we pre-compiled" | agrees | No YANG changes, so the precompiled schema is not touched |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "A fresh download generates the built-in YANG cache on its first build" | agrees | No generated YANG file is added |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "we should use/store the hash of the yang we pre-compiled" | agrees | One YANG module changes, `ze-rib-api` (the `inject` and `withdraw` output leaves, D-6), and its precompiled declarations are regenerated by the build from the changed source; nothing reads a precompiled schema past that change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "A fresh download generates the built-in YANG cache on its first build" | agrees | No generated YANG file is added or tracked: the `ze-rib-api` change is to its `.yang` source, and the generated `compiled.go` stays in the local cache |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | "follow shell key conventions" | agrees | Key handling is not touched |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-10-12 | "are X's configuration" | agrees | No YANG node is added or moved; the nested-record declaration is a registration of the command package, not config |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-10-12 | "are X's configuration" | agrees | No config node is added or moved: the only YANG change is two output leaves of the RIB's own `inject` and `withdraw` rpcs in its `ze-rib-api` module (D-6), the RIB's settings for no other feature; the nested-record declaration is a registration of the command package, not config |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "Move them together with BGP BFD into BFD's compound-gated augment" | agrees | BGP's BFD leaves are not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "Standardize all BFD clients on the BGP form" | agrees | No BFD client grammar is touched |
 | `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "BGP family selection uses `show bgp family <afi> <safi>`" | agrees | No token position changes; the RIB's `family` operation stays a pipe operation |
@@ -424,6 +467,26 @@ over `internal`, `cmd`, `pkg`, `scripts`, `test` and `website/src`, in Go,
   the table. The rows above judge the attribute and stale keys; where a
   reader among them also reads a peer key, the D-5 rows govern that key.
 
+- **S5, action-answer readers (D-6), run on 2026-12-08 after D-6 was
+  decided:** two searches over `internal`, `cmd`, `pkg`, `test` and
+  `website/src`, in Go, `.ci`, `.et`, `.wb`, Python, shell, JavaScript and
+  TypeScript files, with no cut-off. (a) The senders of `inject` and
+  `withdraw`: the strings `bgp rib inject`, `bgp rib withdraw`,
+  `rib inject ` and `rib withdraw `, 54 files; in each, a quoted JSON key
+  text, a map index, a struct tag or the constant naming `peer`, read at the
+  command it decodes: three hits read an inject, withdraw or refeed answer
+  (the reader rows below), and every other hit decodes an event's `peer`
+  object, a route row (the D-5 rows), or another command's answer: a BFD
+  session and a list of peers with their processes in `plugin_fixture_02.go`,
+  an RPKI status row in `plugin_fixture_14.go`. (b) The
+  senders of the hidden commands: `refresh-selected`, `refeed-local`,
+  `RefreshSelectedCommand` and `RefeedLocalCommand`, 23 files, each read: the
+  reactor's sender, its tests' fakes, the RIB's own tests, two `.ci`
+  scenarios and their fixture, which read no answer, and help, catalog and
+  comment text. A search of `docs` for an inject or withdraw answer found no
+  example that shows its keys. Positive controls: `TestInjectRoute_Basic`
+  (`"peer":"10.0.0.1"`) and `dispatchBoundFamilyCommand`.
+
 Positive controls: S1 found `rib_pipeline_best.go`, the writer of
 `best-path`, and `check_srv6_resolvability.go`, a decoder that names neither
 command in its decoder. Every call of `enrichRouteMapFromEntry`,
@@ -459,15 +522,19 @@ usage table.
 | same | reader | `internal/test/fixture/plugin_fixture_15_show.go` line 456 and `register_show_rib_best_addpath.go` line 91 (read `next-hop` and `med` inside `attributes`), run by `test/plugin/lg-best-table.ci` and the show-rib-best scenarios | map index into `attributes` | preserved: the attributes stay where they are. No reader of a best row's stale mark was found, so the move of `stale` owes no reader conversion |
 | same | reader | decoders of `best-path` that read only top-level keys: `check_best_route_transit_predicate.go` lines 38-41 and `check_rpki_reload.go` lines 203-204 (`prefix`, `best-peer`), `rpki_selected_revalidation.go` (`prefix`, `best-peer`), `plugin_fixture_06_fib.go` (`prefix`), `plugin_fixture_13_rib.go` line 648 (text contains of a prefix and a next-hop address) | struct tags, map index, text | preserved for `prefix` and the attributes, and a text match does not read depth; their `best-peer` reads migrate to `address` (D-5 rows) |
 | same | reader | a script or API client outside the repository | none in the tree | no migration: Ze is unreleased |
-| peer keys of route rows and best rows (D-5): `peer` (address) becomes `address`, `peer` (configured name) is added, `best-peer` becomes `address`, `multipath-peers` becomes `multipath-addresses` | writer | `rib_pipeline.go` `showRow` (through `rowKeyPeer`) and the session names of `rib_peer_name.go`; `rib_pipeline_best.go` `bestResult`, `bestResultFor`; `parseLimitPeerOperation`, which reads the same constant for the `limit` key | the address written under `peer`, `best-peer` and `multipath-peers`; no name written | migrates: the address under `address`, the name under `peer` when the session has one, the siblings under `multipath-addresses`; the `limit` key keeps `peer` under its own constant |
+| peer keys of route rows and best rows (D-5): `peer` (address) becomes `address`, `peer` (configured name) is added, `best-peer` becomes `address`, `multipath-peers` becomes `multipath-addresses` | writer | `rib_pipeline.go` `showRow` (through `rowKeyPeer`) and the session names of `rib_peer_name.go`; `rib_pipeline_best.go` `bestResult`, `bestResultFor`; `parseLimitPeerOperation`, which reads the same constant for the `limit` key | the address written under `peer`, `best-peer` and `multipath-peers`; no name written | migrates: the address under `address`, the name under `peer` (the empty string for a session with none), the siblings under `multipath-addresses`; the `limit` key keeps `peer` under its own constant |
 | same | reader | `cmd/rib/rib.go` `registerPipeFilters` and `registerRibAnswerShapes`: the column orders naming `peer`, `best-peer` and `multipath-peers`, and the address fields `peer` and `best-peer` | declarations | migrates: the route orders name `peer` then `address`, the best order `family`, `prefix`, `peer`, `address`, `multipath-addresses`; the address field is `address` on all four commands. `multipath-addresses` is declared no address field, as `multipath-peers` is not, because the walk passes array elements by |
 | same | reader | `internal/component/lg/handler_ui.go`, the `peer` read that fills `peer-address` in `normalizeRouteRows`'s loop and `bestPathPeerKey` (`best-peer`) in `normalizeBestPathRows` | map index | migrates: both read `address`; the birdwatcher and RFC 8522 keys the looking glass writes stay |
 | same | reader | interop checkers decoding route or best rows: `check_srv6_resolvability.go` (`peer`, `best-peer`), `check_paths_limit_receive.go` line 127 (`peer`; its line 196 reads a Prometheus label and stays), `check_fib_depth.go` line 903, `check_gr_retention_bird_predicate.go` line 320, `check_llgr.go` line 311 (its line 375 decodes FRR's answer and stays), `check_rfc2545_neighbor_flip.go` line 393, `check_best_route_transit_predicate.go` line 40, `check_rpki_reload.go` line 204 | struct tags `peer`, `best-peer` | migrates: each reads `address`; an assertion keeps the value it compares |
 | same | reader | fixtures decoding route or best rows: `pending_refusal_daemon_fixture.go` line 357, `plugin_fixture_13_rib.go` (lines 251-365 `best-peer`, line 681 `peer`), `plugin_fixture_16.go` line 615, `srv6_bestpath_fixture.go` line 69, `rfc4271_prospective_readers.go` line 41, `plugin_fixture_06_fib.go` and `plugin_fixture_10.go` (`best-peer`, `multipath-peers`), `plugin_fixture_15_show.go` line 451 (the best-row field list), `rfc4271_next_hop_daemon_fixture.go` line 308, `rfc8212_reload_observe.go` line 385, `rpki_selected_revalidation.go` line 179, `policy_final_alternate.go` line 82, `static_kernel_igp_cost_fixture.go` line 109, `sysrib_bgp_metrics_daemon_fixture.go` line 218; and `test/reload/bgp-rib-maximum-paths-reload.ci` line 171 (`has show bgp rib best => multipath-peers`) | struct tags, map index, text | migrates: each reads the new key, with no assertion removed. The other `peer` reads of those files decode events or peer rows and stay |
 | same | reader (comments) | `test/plugin/multipath-basic.ci`, the scenario that runs `plugin_fixture_10.go`: its `PREVENTS` line, the description that ends "verifies multipath-peers", and the comment on the linger option, each naming `multipath-peers` | comment text | migrates: each comment names `multipath-addresses`, in the phase that renames the key |
 | same | reader | the unit tests of the changed packages that build or assert a route or best row with `peer`, `best-peer` or `multipath-peers` (`cmd/rib/rib_shape_test.go`, the looking glass's `extract_routes_test.go`, `ribfake_test.go`, `handler_ui_test.go`, `handler_api_pagination_test.go`, `graph_trace_test.go`, the interop checkers' tests) | row fixtures | migrates in the phase that renames the key; each fixture is written in the producer's new shape |
-| peer key of the RIB's action answers (D-5): not renamed | writer | `rib_commands.go` `injectRoute`, `withdrawRoute`, `refreshSelected`; `rib_replay.go` `refeedLocal` (both answers), each through `rowKeyPeer` | the peer under `peer` | preserved: each writes `peer` with today's value through the action-answer constant the split of `rowKeyPeer` gives it (AC-21) |
-| same | reader | every caller and test that reads these answers: the RIB package's tests of the four commands (`rib_commands_test.go`, `rib_refresh_selected_test.go`, `rib_refeed_local_test.go` among them, found by a search for the four command names over `internal`, `cmd`, `pkg` and `test`), the senders of the two hidden commands, and a script outside the repository that runs `request bgp rib inject` or `withdraw` | map index, text | preserved: no key or value of these answers changes |
+| peer keys of the RIB's action answers (D-6): `peer` (address) becomes `address`, `peer` (configured name) is added | writer | `rib_commands.go` `injectRoute`, `withdrawRoute`, `refreshSelected`; `rib_replay.go` `refeedLocal` (both answers), each through `rowKeyPeer` | the address under `peer`; no name | migrates: the address under `address` with today's value, the configured name under `peer` (the empty string when none) |
+| same | writer (declaration) | `internal/component/bgp/plugins/rib/yang/ze-rib-api.yang`, the `inject` and `withdraw` outputs | leaf `peer` of type `zt:ip-address` | migrates: leaf `address` (`zt:ip-address`, the description it has today) and leaf `peer` (a string: the configured name of the session at that address, empty when none) |
+| same | reader | `rib_test.go` `TestInjectRoute_Basic` (`"peer":"10.0.0.1"` in the inject answer); `rib_next_hop_visibility_test.go` (`resp[rowKeyPeer]` and two whole-map assertions of the inject answer); `rib_refeed_local_test.go` (a whole-map assertion of the refeed-local answer naming `rowKeyPeer`) | text, map index, map equality | migrates: each assertion reads `address` with the value it compares today and `peer` with the name the test's session has (the empty string where it has none), none removed |
+| same | reader | `rib_commands_test.go` (the withdraw test reads `existed`), `rib_refresh_selected_test.go` (reads `settled`), the other `refeed-local` assertions of `rib_refeed_local_test.go` (read `rebuilt`), `plugin_fixture_02.go` (text contains `"existed":true`), `test/plugin/rib-unresolved-next-hop-visibility.ci` (contains `"injected":"10.80.1.0/24"`) | map index, text | preserved: none reads the peer key, and a substring of another key keeps its bytes |
+| same | reader | the senders of the hidden commands: `reactor_readvertise.go` `dispatchBoundFamilyCommand` (called by the readvertise pass and by `reactor_api_batch.go` for a prefix-restricted `refresh-selected`); the reactor tests' fake RIB answers (`rib_slot_refresh_test.go`, `reactor_readvertise_selected_test.go`, `{"settled": true}`) | status only | preserved: the sender discards the answer's data, and a fake answer holds no peer key |
+| same | reader | a script or API client outside the repository that runs `request bgp rib inject` or `withdraw` | none in the tree | no migration: Ze is unreleased, and the `ze-rib-api` outputs state the two keys |
 
 Not route rows, and out of scope: the decoders S2 found outside S1, and the
 ones the census of 2026-12-07 had listed in error, read another daemon's or
@@ -498,7 +565,8 @@ events).
 | R-2 | The nested-record rule changes `display` or `fill` on a command that did not ask for it | a test of `pipe_columns_test.go` or `pipe_table_test.go` goes red | the rule applies only where a command declares a nested record; `TestDisplayUndeclaredNestedRecordKeepsTieRefusal` holds today's refusal | open |
 | R-3 | A row field and an attribute share a name on a later row kind | the table shows one column where the JSON holds two values | the renderer prints both, the nested one headed by the container and the name; A-3 keeps the RIB rows free of it | open |
 | R-4 | The row grows and the per-row allocation of a million-route walk rises | `bestRowWriter` reuses one buffer; a route row is a map marshaled per row | the route row gains one map per row; the implementation measures `./le perf` on the route walk before and after and reports the figure | open |
-| R-5 | A sibling spec edits the same declarations | `spec-show-bgp-one-name-for-the-peer-address` converts the peer rows and leaves the route rows to this spec, which gives them the same keys (D-5); `spec-show-bgp-operators-over-identity-keyed-rows` owns identity keys | this spec changes route rows and best rows only; the RIB's action answers keep `peer` under a constant of their own (AC-21), and that sibling's action-answer choice covers the BGP peer command package's answers, not the RIB's | open |
+| R-5 | A sibling spec edits the same declarations | `spec-show-bgp-one-name-for-the-peer-address` converts the peer rows and leaves the route rows to this spec, which gives them the same keys (D-5); `spec-show-bgp-operators-over-identity-keyed-rows` owns identity keys | this spec changes the RIB's route rows, best rows and four action answers (D-5, D-6, AC-21); that sibling converts the peer rows and the BGP peer command package's action answers (its D-2) and names the RIB's four answers as this spec's work (its D-4); both write `peer` as the empty string for a peer with no name | open |
+| A-6 | `inject` and `withdraw` name at most one configured peer for an address | config refuses two peers with one remote IP (`checkDuplicateRemoteIPs`); a peer removed from config keeps its owner in `peerMeta` only until `forgetPeerSourceLocked`, which deletes its name too, but a retained owner and a new owner at one address under two names was not traced | `TestRIBActionAnswersNameAddressAndPeer` covers a named session, an address with no session, and two owners at one address; the implementation names the owner whose session is up (`peerUp`) when the owners at the address disagree, and writes the empty string when none or both of them are up: one name, or none, never a guess between two | unvalidated |
 | A-5 | The row writers can read each session's configured name as they write a row | `recordPeerName` keeps it by owner under `peerMu`; how a `RouteItem` reaches its owner in every walk (streamed, bounded, best, protocol) was not traced | `TestRouteRowsNamePeerByAddressAndName` over a named and an unnamed session, on each walk; if a walk cannot reach the owner, the name travels on the item where the walk builds it, never through a second record | unvalidated |
 | R-6 | `spec-cli-pipe-column-modifiers` renames `\| display` to `\| select` and adds `\| where`, `\| hide`, `\| sort` and the depth-limited renderer without reading the nested-record declaration, so `\| where next-hop = ...` finds nothing and the depth limit summarizes `attributes` as one cell | that spec does not name the declaration today | the declaration is documented in `docs/architecture/api/commands.md`, "Per-command declarations", and in `docs/architecture/cli/output-and-pipes.md`, "How to structure a command payload so pipes work", in the phase that adds it, so that spec's design reads it; the main session is told the spec needs that line | open |
 | R-7 | A best table gains attribute columns before the width fitting exists, and wraps on a narrow terminal | `show bgp rib best \| table` today prints five columns with one sub-table cell | the best table gains the columns `show bgp rib \| table` already prints at the same width; the width fitting of `spec-cli-pipe-column-modifiers` covers both | open |
@@ -512,6 +580,7 @@ events).
 | `show bgp rib \| table` and `show bgp rib best \| table` through `ze cli -c` | → | the table renderer over a declared nested record | `test/plugin/show-bgp-rib-nested-attributes.ci` |
 | `show bgp rib \| json` and `show bgp rib best \| json` through `ze cli -c`, against a session configured with a name | → | `showRow` and `bestResultFor` naming the peer by `address` and `peer` (D-5) | `test/plugin/show-bgp-rib-nested-attributes.ci` |
 | `show bgp rib best \| display prefix \| fill alpha \| text` through `ze cli -c` | → | the column sequence over the spread key set | `test/plugin/show-bgp-rib-nested-attributes.ci` |
+| `request bgp rib inject 192.0.2.1 ipv4/unicast 10.9.0.0/24 \| json` and `request bgp rib withdraw 192.0.2.1 ipv4/unicast 10.9.0.0/24 \| json` through `ze cli -c`, against the session configured with a name | → | `injectRoute`, `withdrawRoute` naming the peer by `address` and `peer` (D-6) | `test/plugin/show-bgp-rib-nested-attributes.ci` |
 | `show bgp rib \| display prefix \| fill alpha \| text` through `ze cli -c` | → | the same, on the route row | `test/ui/display-fill-filtered-command.ci` (existing, unchanged) |
 | the looking-glass route table and `GET /api/looking-glass/routes/...` | → | `extractRoutes` | `test/plugin/lg-received-sent.ci`, `test/plugin/lg-best-table.ci` |
 
@@ -537,9 +606,9 @@ events).
 | AC-16 | every row writer of the RIB plugin, over a received, a sent, a local and a best route | the set of top-level keys and the set of keys under `attributes` share no name | none: a shared name would make one column stand for two values |
 | AC-17 | `display prefix \| fill alpha \| text`, `display prefix \| fill \| text` and `display prefix \| fill alpha reverse \| text`, after `show bgp rib` and after `show bgp rib best` | each header leads with `prefix`; the rest holds every column of the bare `\| text` of that command, the attribute columns included and no `attributes` column, ordered by name for `alpha`, by the command's declared order for a bare `fill`, and reversed for `reverse`; the count equals the bare table's | none: a fill that dropped or boxed the nested fields would hide attributes the bare table shows |
 | AC-18 | a command that declares a nested record and answers positional rows with a head schema, given `display` naming a field of the nested record | the chain is refused with today's no-field message, naming the field; no row is cut in silence | the positional branch keeps today's selection: no route command answers positionally, and A-4 records it |
-| AC-19 | `show bgp rib \| json` and `show bgp rib best \| json`, with a route from a session configured with the name `edge1` at `192.0.2.1` and a route from a session with no name at `192.0.2.2` | the first route's row and its best row hold `"address": "192.0.2.1"` and `"peer": "edge1"`; the second holds `"address": "192.0.2.2"` and no `peer`; a tied best path lists its siblings' addresses under `multipath-addresses`; no row holds a key `best-peer` or `multipath-peers`, and no `peer` holds an IP address | a locally originated route carries under `address` what it carries under `peer` today, and `peer` only when its source has a configured name |
+| AC-19 | `show bgp rib \| json` and `show bgp rib best \| json`, with a route from a session configured with the name `edge1` at `192.0.2.1` and a route from a session with no name at `192.0.2.2` | the first route's row and its best row hold `"address": "192.0.2.1"` and `"peer": "edge1"`; the second holds `"address": "192.0.2.2"` and `"peer": ""`; a tied best path lists its siblings' addresses under `multipath-addresses`; no row holds a key `best-peer` or `multipath-peers`, and no `peer` holds an IP address | a locally originated route carries under `address` what it carries under `peer` today, and under `peer` its source's configured name, the empty string when it has none. A row without the key `peer` is not permitted: the 2026-11-24 row forbids one fact without the other |
 | AC-20 | `show bgp rib \| limit peer edge1` and `\| limit peer 192.0.2.1`, after `show bgp rib` and `show bgp rib best`; and the RIB metrics | each `limit` selects the same routes as before the change, and `limit address ...` is refused by the same message that refuses any key but `peer`; the metric series keep their `peer` label | none |
-| AC-21 | each RIB action answer that names a peer, for a session `edge1` at `192.0.2.1`: `request bgp rib inject` and `request bgp rib withdraw` given `192.0.2.1`, `request bgp rib refresh-selected`, and `request bgp rib refeed-local` with no direct row and with a row rebuilt | each answer holds the peer under `peer` with the value it holds before this work (the argument as given, or `192.0.2.1`), beside its other keys unchanged; none gains `address` | none: these answers are not route rows (D-5), and the split of `rowKeyPeer` keeps them out of the rename |
+| AC-21 | each RIB action answer that names a peer, for a session `edge1` at `192.0.2.1`: `request bgp rib inject` and `request bgp rib withdraw` given `192.0.2.1`, `request bgp rib refresh-selected`, and `request bgp rib refeed-local` with no direct row and with a row rebuilt; and `inject` and `withdraw` given `198.51.100.7`, an address no session holds | each answer for `edge1` holds `"address": "192.0.2.1"` (for `inject` and `withdraw`, the argument as given, the value `peer` holds today) and `"peer": "edge1"`, beside its other keys unchanged; the answers for `198.51.100.7` hold that address under `address` and `"peer": ""`; no answer holds an address under `peer`; the `ze-rib-api` outputs of `inject` and `withdraw` declare `address` (an IP address) and `peer` (the configured name) | `injected`, `withdrawn`, `existed`, `family`, `owner`, `session`, `settled` and `rebuilt` stay: none names the peer. The route is still filed under the address, never under the name (D-6) |
 
 ## 🧪 TDD Test Plan
 
@@ -552,7 +621,8 @@ events).
 | `TestRouteRowKeysDoNotCollideWithAttributes` | AC-16 | |
 | `TestRibOperationsSelectTheSameRoutes` | AC-13, AC-20 | |
 | `TestRouteRowsNamePeerByAddressAndName` | AC-19, A-5: red today, the address is under `peer` and no name is written; over the streamed, bounded, protocol and best walks | |
-| `TestRIBActionAnswersKeepPeerKey` (RIB plugin package) | AC-21: one answer from each of `injectRoute`, `withdrawRoute`, `refreshSelected` and both answers of `refeedLocal`, each holding `peer` with today's value and no `address`; green today, and red if the route-row rename reaches an action answer | |
+| `TestRIBActionAnswersNameAddressAndPeer` (RIB plugin package) | AC-21, A-6: one answer from each of `injectRoute`, `withdrawRoute`, `refreshSelected` and both answers of `refeedLocal`, for a session named `edge1`, each holding `address` with the value `peer` holds today and `peer` `edge1`; `inject` and `withdraw` for an address no session holds answer `peer` as the empty string; two owners at one address under two names answer the name of the one that is up; red today, the address is under `peer` and no name is written | |
+| `TestRIBAPIOutputsDeclareAddressAndPeer` (RIB YANG package) | AC-21: the `inject` and `withdraw` outputs of `ze-rib-api` hold a leaf `address` of type `ip-address` and a leaf `peer` of type string; red today, `peer` is the `ip-address` leaf | |
 | `TestDisplaySelectsFieldOfDeclaredNestedRecord` (command package) | AC-5, AC-6: red today, refused or cut | |
 | `TestDisplayExplicitContainerStillNarrows` | AC-7 | |
 | `TestDisplayUndeclaredNestedRecordKeepsTieRefusal` | AC-8 | |
@@ -573,7 +643,8 @@ events).
 | the interop scenarios whose checkers decode a route row | `internal/le/interoplab/bgp` | existing scenarios; each converted checker is run against its scenario by the main thread | |
 
 ## Subsystems changed
-- `internal/component/bgp/plugins/rib` - the route row nests its path attributes; the stale marks sit at the top of both row kinds; both rows name the peer by `address` and `peer`, the best row its siblings by `multipath-addresses`; the `limit` key keeps `peer` under its own constant, and the action answers keep `peer` under theirs (AC-21)
+- `internal/component/bgp/plugins/rib` - the route row nests its path attributes; the stale marks sit at the top of both row kinds; both rows name the peer by `address` and `peer`, the best row its siblings by `multipath-addresses`; the `limit` key keeps `peer` under its own constant; the four action answers that name a peer write `address` and `peer` (D-6, AC-21), naming the session by owner or by address
+- `internal/component/bgp/plugins/rib/yang` - the `ze-rib-api` outputs of `inject` and `withdraw` declare `address` (the IP, as `peer` did) and `peer` (the configured name)
 - `internal/component/bgp/plugins/cmd/rib` - the four route commands declare `attributes` as the nested record of their row; the column orders name `peer` and `address` and the best order the attribute keys; the address field is `address`
 - `internal/component/command` - the nested-record declaration on the table style, the column selection over it on the bounded and record paths, the column sequence over the spread key set, and the table and text columns from it
 - `internal/component/lg` - both row kinds take one lift of `attributes`, and the peer's address is read from `address`
@@ -581,10 +652,10 @@ events).
 The test readers (interop checkers, fixtures, `.ci` scenarios, unit tests in other packages) are in the census and follow in the phase that changes the writer.
 
 ### Integration Checklist
-- [ ] YANG: N-A, no leaf or command changes. CLI grammar: N-A, no token changes. Pipe completeness: Yes, the nested-record declaration of the four route commands, read by `display`, `fill`, `table` and `text`. Doctor check: N-A, no new problem class. Plugin declarations: N-A, the Stage 1 declaration is not changed. Discovery: `docs/architecture/api/commands.md`, "Per-command declarations", and `docs/architecture/cli/output-and-pipes.md`, "How to structure a command payload so pipes work" (its "Declare metadata once" rule), gain the declaration, which is where `ai/INDEX.md` and `ai/doors/commands-cli.md` send a reader of command answers
+- [ ] YANG: Yes, two output leaves of `ze-rib-api` (`inject` and `withdraw`: `address` and `peer`, D-6); no config leaf and no command path changes, so `./le yang glue check` and `./le doc yang-contract command-contract` are owed. CLI grammar: N-A, no token changes. Pipe completeness: Yes, the nested-record declaration of the four route commands, read by `display`, `fill`, `table` and `text`. Doctor check: N-A, no new problem class. Plugin declarations: N-A, the Stage 1 declaration is not changed. Discovery: `docs/architecture/api/commands.md`, "Per-command declarations", and `docs/architecture/cli/output-and-pipes.md`, "How to structure a command payload so pipes work" (its "Declare metadata once" rule), gain the declaration, which is where `ai/INDEX.md` and `ai/doors/commands-cli.md` send a reader of command answers
 
 ### Documentation Update Checklist
-- [ ] `docs/architecture/api/commands.md` ("RIB Commands", "`| display` and `| fill`", "Per-command declarations"), `docs/architecture/cli/output-and-pipes.md` ("How to structure a command payload so pipes work"), `docs/guide/command-reference.md`, and the seven pages the census key search found showing a route command beside an attribute key (`docs/guide/monitoring.md`, `docs/functional-tests.md`, `docs/guide/mcp/overview.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/api/ipc_protocol.md`, `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`): each is checked, and an example or key table that shows a route row or a best row follows the nested row and the peer keys of D-5, in the phase that changes the writer. The pages that name `best-peer`, `multipath-peers` or a route row's `peer` are found by the same key search. `docs/architecture/api/birdwatcher-compat.md`, "9. Testing": the sentence "the plugin answers under `best-path`, each row naming its winner in `best-peer` and nesting its attributes under `attributes`" becomes "the plugin answers under `best-path`, each row naming its winner's address in `address` and its configured name in `peer`, and nesting its attributes under `attributes`", in the Rows phase; the birdwatcher keys the looking glass writes do not change. `./le spec citation anchors spec plan/release/fixes/spec-show-bgp-rib-best-row-top-level-fields.md` lists the anchored claims
+- [ ] `docs/architecture/api/commands.md` ("RIB Commands", "`| display` and `| fill`", "Per-command declarations"), `docs/architecture/cli/output-and-pipes.md` ("How to structure a command payload so pipes work"), `docs/guide/command-reference.md`, and the seven pages the census key search found showing a route command beside an attribute key (`docs/guide/monitoring.md`, `docs/functional-tests.md`, `docs/guide/mcp/overview.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/api/ipc_protocol.md`, `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`): each is checked, and an example or key table that shows a route row or a best row follows the nested row and the peer keys of D-5, in the phase that changes the writer. The pages that name `best-peer`, `multipath-peers` or a route row's `peer` are found by the same key search. `docs/architecture/api/birdwatcher-compat.md`, "9. Testing": the sentence "the plugin answers under `best-path`, each row naming its winner in `best-peer` and nesting its attributes under `attributes`" becomes "the plugin answers under `best-path`, each row naming its winner's address in `address` and its configured name in `peer`, and nesting its attributes under `attributes`", in the Rows phase; the birdwatcher keys the looking glass writes do not change. The `ze-rib-api` descriptions of the `inject` and `withdraw` outputs state the two keys (they are the published contract of those answers; a search of `docs` found no page that shows either answer's keys), and `docs/guide/route-injection.md` is checked for a sentence on what `inject` answers, in the Rows phase. `./le spec citation anchors spec plan/release/fixes/spec-show-bgp-rib-best-row-top-level-fields.md` lists the anchored claims
 
 ## Design presentation
 
@@ -592,7 +663,8 @@ The test readers (interop checkers, fixtures, `.ci` scenarios, unit tests in oth
 - A route row of `show bgp rib`, `show bgp peer rib` and `show bgp rib protocol` carries its path attributes under `attributes`, as a best row does.
 - `stale` and `stale-level` sit at the top of both row kinds.
 - A command can declare that a key of its row holds a nested record of that row. `display` then finds a field in the row or in that record, `fill` orders that record's fields with the row's own, and `| table` and `| text` print them as columns. Every entry that renders an answer reads the declaration. The four route commands declare `attributes`.
-- Both row kinds name the peer as a peer row does: `address` for its IP address, `peer` for the session's configured name. `best-peer` and `multipath-peers` give way to `address` and `multipath-addresses` (D-5).
+- Both row kinds name the peer as a peer row does: `address` for its IP address, `peer` for the session's configured name. `best-peer` and `multipath-peers` give way to `address` and `multipath-addresses` (D-5). A session with no name answers `peer` as the empty string, as a peer row does.
+- The RIB's four action answers that name a peer (`request bgp rib inject`, `withdraw`, `refresh-selected`, `refeed-local`) name it the same way, and the `ze-rib-api` outputs of `inject` and `withdraw` declare both keys (D-6).
 - The looking glass, the interop checkers, the fixtures, the scenarios and the pages follow in the same work. No flat copy of an attribute, and no second key for the peer, is kept.
 
 ### Before and after
@@ -602,6 +674,7 @@ The test readers (interop checkers, fixtures, `.ci` scenarios, unit tests in oth
 - **After:** both chains answer every field asked for, after `show bgp rib best` and after `show bgp rib`.
 - **Table:** `show bgp rib | table` prints the same eleven columns before and after. `show bgp rib best | table` prints one cell holding a sub-table of attributes today, and one column for each attribute after.
 - **Fill:** `show bgp rib best | display prefix | fill alpha | text` prints today `prefix`, then `attributes` (a sub-table), `best-peer`, `family`, `multipath-peers`. After, it prints `prefix`, then `address`, `as-path`, `community`, `family`, `local-preference`, `med`, `multipath-addresses`, `next-hop`, `origin`, `peer` and the other columns of the bare table, by name.
+- **An action answer:** `request bgp rib withdraw 192.0.2.1 ipv4/unicast 10.0.0.0/24`, with a session `edge1` at `192.0.2.1`, answers `"withdrawn": "10.0.0.0/24", "peer": "192.0.2.1", "family": "ipv4/unicast", "existed": true` before, and `"withdrawn": "10.0.0.0/24", "address": "192.0.2.1", "peer": "edge1", "family": "ipv4/unicast", "existed": true` after.
 - **A stale best path:** `"attributes": {"stale": true, "stale-level": 1, ...}` today, `"stale": true, "stale-level": 1, "attributes": {...}` after.
 
 ### Alternatives set aside
@@ -610,6 +683,8 @@ The test readers (interop checkers, fixtures, `.ci` scenarios, unit tests in oth
 - **Leave `display` alone and document `display attributes next-hop`, or `| get attributes` once it exists.** The operator still types one chain for the top of the row and another for the attributes, `| get` drops the prefix that says which route a row is, and the table of `show bgp rib` loses its attribute columns to one cell.
 - **Wait for `spec-cli-pipe-column-modifiers` and build the lookup into `| select`.** That spec is post-release, and the release fix is the uniform row; the declaration added here is what `| select` reads when the rename lands, so no work is done twice.
 - **Leave the route rows' peer keys as they are, or rename only the address.** Leaving them keeps `peer` an address on the route views while it is a name on the peer views, which "One vocabulary per subject" and the 2026-11-24 row exclude (D-5). Renaming only the address, with no name, is smaller, but a route table would then name the peer of a route only by its address, where every peer view names it by both; the RIB already holds the name (`recordPeerName`), so carrying it costs one lookup per row.
+- **Keep the action answers' `peer` as the address (this spec's text until 2026-12-08).** Smaller, and no YANG leaf changes. Set aside because `peer` would then hold an address in four RIB answers and a name in every other answer of the tree, the one key with two meanings the 2026-11-24 row's record excludes, and a script that reads `peer` from a withdrawal would read `192.0.2.1` where `show bgp health` answers `edge1` (D-6).
+- **Leave `peer` out of a row or an answer whose session has no name.** One less key on a dynamic peer's rows. Set aside because the 2026-11-24 row forbids a row carrying one of the two facts without the other, and an answer would then hold two row shapes; `spec-show-bgp-one-name-for-the-peer-address` writes the empty string, and both specs keep one convention.
 - **Keep the flat keys beside `attributes` for a time.** Two places for one fact, and `ai/rules/cli.md` forbids a kept second spelling before the first release.
 
 ### Documents departed from
@@ -620,6 +695,8 @@ None.
 
 Decided and removed from this list on 2026-12-08:
 - **`peer` and `address` on route rows.** Decided as D-5 (Task) and designed here: a route row and a best row hold the peer's IP address under `address` and the configured name under `peer`, and `multipath-peers` becomes `multipath-addresses`. The earlier reading, that the peer-row ruling and "One vocabulary per subject" left it open, missed the rule's own words, "Never rename `address` to `peer`", the 2026-11-24 row's meaning of `peer` now recorded on `docs/architecture/api/commands.md`, and the `address` that `spec-show-bgp-operators-over-identity-keyed-rows` gives the Adj-RIB-In rows of the same subject.
+- **The RIB's action answers.** Decided as D-6 (Task) by the main session, by the reading D-5 uses and as `spec-show-bgp-one-name-for-the-peer-address` decides them (its D-4): `request bgp rib inject`, `withdraw`, `refresh-selected` and `refeed-local` answer the IP under `address` and the configured name under `peer`, so `request bgp rib withdraw 192.0.2.1 ipv4/unicast 10.0.0.0/24` answers `"address": "192.0.2.1", "peer": "edge1"`. The earlier AC-21, which kept them out, was this spec's own scope line and no ruling; it is replaced.
+- **A session with no configured name.** Aligned with `spec-show-bgp-one-name-for-the-peer-address` (its AC-8): `peer` is the empty string, never left out, because the 2026-11-24 row forbids one of the two facts without the other.
 - **The operator `where`.** Decided by the 2026-12-07 row of `docs/architecture/api/commands.md`: `where` is part of the standard pipe set, built by `spec-cli-pipe-column-modifiers`. This spec adds the declaration it reads and builds no operator.
 - **The pre-policy received view.** Left unchanged here: its rows hold the IP under `peer`, the name under `peer-name`, and five attributes both at the top and under `attributes` (`prePolicyViewPath.row`). `spec-show-bgp-structured-tree` folds `show bgp adj-rib-in pre-policy` into `show bgp rib \| pre-policy`, and its "Keyed answers and the row-key declaration" (the `show bgp adj-rib-in pre-policy` row, amended 2026-12-08) and AC-K6 give those rows the IP under `address`, the configured name under `peer`, and the attributes under `attributes` once, retiring `peer-name`, by "One vocabulary per subject" (`docs/architecture/cli/output-and-pipes.md`). That spec owns the alignment.
 - **Where the decision of 2026-11-24 is recorded.** Not a design choice: it is a row of `docs/architecture/api/commands.md` (`9dd069326e`), cited at the head of this spec and in `## Design documents`.
@@ -628,7 +705,7 @@ Decided and removed from this list on 2026-12-08:
 
 1. **Phase: Wiring** -- write `show-bgp-rib-nested-attributes.ci` outside `test/` first (`/ze-test`) and run it against the unchanged tree to settle A-1. Write the unit tests of the test plan and see each one red for the reason its row states.
 2. **Phase: Pipe layer** -- add the nested-record declaration to the command package and carry it on the table style from both constructors; hand it to both selection functions; spread the nested fields into the key set before `orderKeys`, so display, fill and the declared order judge them; render them as columns. No command declares it yet, so no answer changes. Update "Per-command declarations" and "`| display` and `| fill`" of `docs/architecture/api/commands.md`, and "How to structure a command payload so pipes work" of `docs/architecture/cli/output-and-pipes.md`.
-3. **Phase: Rows** -- nest the attributes of the route row, move the stale marks to the top of both rows, name the peer by `address` and `peer` on both rows and the siblings by `multipath-addresses` (D-5), split `rowKeyPeer` so the `limit` key and the action answers keep `peer` under constants of their own (AC-20, AC-21), declare `attributes` for the four route commands, and name the new keys in the column orders and the address fields. In the same phase: share the lift in the looking glass, and convert each reader the census marks "migrates" and the pages that show a row.
+3. **Phase: Rows** -- nest the attributes of the route row, move the stale marks to the top of both rows, name the peer by `address` and `peer` on both rows and the siblings by `multipath-addresses` (D-5), split `rowKeyPeer` so the `limit` key keeps `peer` under a constant of its own (AC-20), give the four action answers `address` and `peer` and change the two `ze-rib-api` output leaves (D-6, AC-21), declare `attributes` for the four route commands, and name the new keys in the column orders and the address fields. In the same phase: share the lift in the looking glass, and convert each reader the census marks "migrates" and the pages that show a row.
 4. **Phase: Prove** -- the scoped package tests under `ze_bgp`, the named `.ci` scenarios, `./le doc check all`, the route-walk figure of R-4 and the changed-code lint of the four packages, run by the main thread.
 
 ## Owned journal rows
