@@ -1,0 +1,36 @@
+# Smoke fixture for the redistribute-orchestrator plugin (`internal/plugins/redistribute`).
+# Wakes redistribute-orchestrator's issuequeue worker, replayCoordinator,
+# factory consumer publication, OnStarted run worker subscribed to all
+# redistevents.Producers() route-change streams, watchConsumers observer, and
+# BGP peer-state event handlers.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+redistribute {
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "redistribute-orchestrator"

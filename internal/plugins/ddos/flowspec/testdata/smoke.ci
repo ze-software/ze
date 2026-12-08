@@ -1,0 +1,42 @@
+# Smoke fixture for the ddos-flowspec plugin (`internal/plugins/ddos/flowspec`).
+# Wakes the 1-second max-mitigation-duration cap worker (`startMaxDurationWorker`),
+# Stage 5 DDoS event subscriptions, and OnStarted recorded-announcement check.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+ddos {
+	flowspec {
+		response-level alert;
+		action discard;
+		hold-down 5;
+		probe-interval 2;
+		probe-window 2;
+		max-mitigation-duration 10;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "ddos-flowspec"

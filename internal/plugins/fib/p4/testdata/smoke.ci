@@ -1,0 +1,40 @@
+# Smoke fixture for the fib-p4 plugin (`internal/plugins/fib/p4`).
+# Wakes fib-p4's OnStarted f.run worker subscribed to sysrib best-change events
+# and show fib p4 command handler.
+# smoke-no-combine: fib-p4 is an alternate ProgramsFIB backend kept separate from fib-kernel in the combined config
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+fib {
+	p4 {
+		target "127.0.0.1:9559";
+		device-id 1;
+		flush-on-stop false;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "fib-p4"

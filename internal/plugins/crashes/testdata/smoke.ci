@@ -1,0 +1,6 @@
+# Smoke fixture for the crashes plugin (`internal/plugins/crashes`).
+# crashes registers with HideFromSelection: true and a no-op RunEngine solely
+# to carry BootEffect (harvestAtDaemonStart), offline `show crashes` fallback,
+# and crash-capture doctor checks; it never speaks the plugin SDK protocol or
+# enters the Running subsystem state.
+# smoke-opt-out: crashes is a HideFromSelection boot-effect-only registration whose RunEngine returns 0 immediately without speaking the plugin SDK protocol or reaching Running

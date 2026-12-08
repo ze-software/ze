@@ -1,0 +1,54 @@
+# Smoke fixture for the l2tp-pool plugin (`internal/component/l2tp/plugins/pool`).
+# Wakes the L2TPv2 control plane listener ($PORT2), builds the IPv4 subscriber
+# address pool bitmap, subscribes SessionDown/PoolAnswerUndelivered/DNS snapshot
+# EventBus handlers, and registers the `show l2tp pool` command handler.
+# smoke-no-combine: shares l2tp and environment.l2tp config blocks with sibling L2TP plugins
+
+option=timeout:value=30s
+option=env:var=ze.l2tp.skip-kernel-probe:value=true
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	l2tp {
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+l2tp {
+	enabled true;
+	shared-secret s3cr3t;
+	pool {
+		ipv4 {
+			gateway 10.255.0.1;
+			start 10.255.0.10;
+			end 10.255.0.100;
+			dns-primary 192.0.2.53;
+			dns-secondary 192.0.2.54;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "l2tp-pool"

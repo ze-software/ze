@@ -1,0 +1,50 @@
+# Smoke fixture for the bgp-nlri-vpls plugin (RFC 4761 / RFC 4762).
+# Wakes family auto-load for l2vpn/vpls and the SDK family registration RPC loop.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bgp {
+	peer smoke-nlri-vpls {
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+		connection {
+			remote { ip 127.0.0.36; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65036; }
+			router-id 192.0.2.36;
+			family {
+				l2vpn/vpls { prefix { maximum 10000; } }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "bgp-nlri-vpls"

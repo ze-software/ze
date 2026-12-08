@@ -1,0 +1,5 @@
+# Smoke fixture for the vpp plugin (`internal/component/vpp`).
+# VPP lifecycle startup (`runConfiguredVPP` / `VPPManager.Run`) requires either
+# `/usr/bin/vpp` with `/etc/vpp/startup.conf` or a live external VPP binary API
+# socket, and VPP is post-release (`ai/META-DECISIONS.md`).
+# smoke-opt-out: requires a live VPP dataplane daemon (post-release, unavailable in host smoke environment)

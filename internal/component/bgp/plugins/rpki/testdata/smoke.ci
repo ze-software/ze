@@ -1,0 +1,60 @@
+# Smoke fixture for the bgp-rpki plugin (RFC 6811 / RFC 8210).
+# Wakes the RTR cache-server client goroutine syncing VRPs from the loopback
+# le mock rtr server, the 1s validation-timeout fail-open timer (minimum YANG
+# value), VRP table publication, and route validation/RPC handlers.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bgp {
+	rpki {
+		cache-server 127.0.0.1 {
+			trusted-network true;
+			port $PORT2;
+		}
+		validation-timeout 1;
+	}
+	peer smoke-rpki {
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+		connection {
+			remote { ip 127.0.0.41; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65041; }
+			router-id 192.0.2.41;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock rtr --port $PORT2 --vrp 10.0.0.0/8,24,65041:ready=le mock rtr: listening on
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "bgp-rpki"

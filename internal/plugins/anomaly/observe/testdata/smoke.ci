@@ -1,0 +1,38 @@
+# Smoke fixture for the anomaly-observe plugin (`internal/plugins/anomaly/observe`).
+# Wakes the 1-second stale-incident sweep worker goroutine (`startStaleSweep`)
+# and subscribes the incident lifecycle ring to anomaly Detected/Ongoing/Cleared events.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+anomaly {
+	observe {
+		incident-ring-size 64;
+		stale-incident-timeout 5;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "anomaly-observe"

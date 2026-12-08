@@ -1,0 +1,39 @@
+# Smoke fixture for the rib (sysrib) plugin (`internal/component/sysrib`).
+# Wakes the routeViewClient Loc-RIB consumer stream, distance table publication,
+# routeViewHealth monitor, sysrib/mplsfib event handlers, and `show rib` /
+# `show nexthop-table` / `show ecmp-groups` command handlers.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+rib {
+	distance {
+		static 10;
+		ebgp 20;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "rib"

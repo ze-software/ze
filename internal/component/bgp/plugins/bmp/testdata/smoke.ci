@@ -1,0 +1,69 @@
+# Smoke fixture for the bgp-bmp plugin (RFC 7854 / RFC 8671).
+# Wakes the BMP TCP receiver accept/session loop on 127.0.0.1:$PORT3, the BMP
+# sender collector dialer connecting to that loopback receiver, and the 1s
+# periodic statistics-report timer worker.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	bmp {
+		enabled true;
+		server smoke-bmp {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+bgp {
+	bmp {
+		sender {
+			collector smoke-bmp-collector {
+				address 127.0.0.1;
+				port $PORT3;
+			}
+			route-monitoring-policy all;
+			statistics-timeout 1;
+		}
+	}
+	peer smoke-bmp {
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+		connection {
+			remote { ip 127.0.0.12; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65012; }
+			router-id 192.0.2.12;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "bgp-bmp"

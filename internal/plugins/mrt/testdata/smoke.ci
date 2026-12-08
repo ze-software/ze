@@ -1,0 +1,42 @@
+# Smoke fixture for the mrt plugin (`internal/plugins/mrt`).
+# Wakes the updates asyncWriter worker goroutine and periodic TABLE_DUMP_V2
+# RIB dump loop goroutine (`ribDumpLoop`) writing inside the case scratch dir.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+mrt {
+	updates {
+		file "mrt-updates.dump";
+		interval 60;
+	}
+	routes {
+		file "mrt-routes.dump";
+		interval 60;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "mrt"

@@ -1,0 +1,57 @@
+# Smoke fixture for the l2tp-auth-radius plugin (`internal/component/l2tp/plugins/authradius`).
+# Wakes the L2TPv2 control plane listener ($PORT3), installs RADIUS auth and
+# accounting UDP clients against the loopback mock RADIUS server ($PORT2), and
+# attaches the accounting, CoA-health, and config-transaction EventBus handlers.
+# smoke-no-combine: shares l2tp and environment.l2tp config blocks with sibling L2TP plugins
+
+option=timeout:value=30s
+option=env:var=ze.l2tp.skip-kernel-probe:value=true
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	l2tp {
+		server main {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+l2tp {
+	enabled true;
+	shared-secret s3cr3t;
+	auth {
+		radius {
+			server radius1 {
+				address 127.0.0.1;
+				port $PORT2;
+				shared-key testing123;
+			}
+			timeout 5;
+			retries 2;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock radius --port $PORT2 --key testing123 --user smokeuser:smokepass:name=mock-radius:ready=radius-mock: listening
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "l2tp-auth-radius"

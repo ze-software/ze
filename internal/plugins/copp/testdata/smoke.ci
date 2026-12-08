@@ -1,0 +1,41 @@
+# Smoke fixture for the copp plugin (`internal/plugins/copp`).
+# Wakes copp's OnConfigure/OnConfigVerify/OnConfigApply/OnConfigRollback
+# lifecycle, translatePolicy ACL/rate-limit lowering, and firewall.RegisterTables
+# / ApplyAll installation of inet ze_copp.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+control-plane-protection {
+	bgp {
+		rate 100/second;
+		burst 20;
+		trusted-source [ 192.0.2.0/24 ];
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "copp"

@@ -1,0 +1,38 @@
+# Smoke fixture for the irr plugin (`internal/plugins/irr`).
+# Wakes the IRR owner scheduler/fetch worker goroutine (`owner.start`) on
+# OnStarted, Stage 5 interest-changed event subscription, and loopback whois
+# target (`le mock irr` on 127.0.0.1:$PORT2).
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	irr {
+		server 127.0.0.1:$PORT2;
+		refresh-interval 60;
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "irr"

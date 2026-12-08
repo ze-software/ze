@@ -1,0 +1,1 @@
+# smoke-opt-out: bgp-filter-loop is a HideFromSelection catalog registration for reactor-internal loop detection whose RunEngine returns 0 immediately without an SDK handshake and cannot start as a daemon subsystem under ze start

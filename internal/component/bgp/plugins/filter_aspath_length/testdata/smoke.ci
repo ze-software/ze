@@ -1,0 +1,66 @@
+# Smoke fixture for the bgp-filter-aspath-length plugin.
+# Wakes as-path-length bounds compilation on OnConfigure, policy statement
+# match condition wiring, and config transaction verify/apply handlers.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+policy {
+	as-path-length smoke-aspath-len {
+		min 1;
+		max 10;
+	}
+	statement smoke-aspath-len-stmt {
+		rule match {
+			when {
+				as-path-length smoke-aspath-len;
+			}
+			action continue;
+		}
+		default deny;
+	}
+}
+bgp {
+	peer smoke-filter-aspath-length {
+		filter {
+			import { filters [ smoke-aspath-len-stmt ]; final accept; }
+			export { final accept; }
+		}
+		connection {
+			remote { ip 127.0.0.15; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65015; }
+			router-id 192.0.2.15;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "bgp-filter-aspath-length"

@@ -1,0 +1,51 @@
+# Smoke fixture for the rsvp-te plugin (`internal/plugins/rsvpte`).
+# Wakes RSVP-TE's admission controller, tunnel reconciliation, runRefreshLoop
+# (1s refresh-period), runCleanupLoop, and raw-IP signaling engine setup when
+# CAP_NET_RAW is held.
+
+option=needs-linux
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	refresh-period 1;
+	interface lo {
+		max-bandwidth 10e9;
+		max-reservable-bandwidth 8e9;
+		address 127.0.0.1/8;
+	}
+	tunnel to-egress {
+		destination 10.0.0.9;
+		tunnel-id 1;
+		bandwidth 1e9;
+		explicit-route 1 {
+			address 10.0.0.9/32;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "rsvp-te"

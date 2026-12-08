@@ -1,0 +1,45 @@
+# Smoke fixture for the bfd plugin (`internal/component/bfd`).
+# Wakes the single-hop BFD UDP control (:3784) and echo (:3785) engine loop,
+# the RFC 5880 slow-start 1s transmit timer for single-hop-session 203.0.113.9,
+# and the plugin issuequeue reporter.
+
+option=timeout:value=30s
+option=env:var=ze.bfd.test-parallel:value=true
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bfd {
+	enabled true;
+	profile smoke-bfd {
+		detect-multiplier 3;
+		desired-min-tx-us 100000;
+		required-min-rx-us 100000;
+	}
+	single-hop-session 203.0.113.9 {
+		profile smoke-bfd;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "bfd"

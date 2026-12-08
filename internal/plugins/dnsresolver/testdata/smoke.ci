@@ -1,0 +1,49 @@
+# Smoke fixture for the dnsresolver plugin (`internal/plugins/dnsresolver`).
+# Wakes the caching resolver worker (`res.start`), UDP+TCP loopback listeners on
+# 127.0.0.1:$PORT2, OnStarted dnssource snapshot replay/publication, and upstream
+# forwarding to `le mock dns` on 127.0.0.1:$PORT3.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+service {
+	dns-resolver {
+		enabled true;
+		listener lan {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		allow-from 127.0.0.1/32;
+		forward {
+			server 127.0.0.1 {
+				port $PORT3;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock dns --port $PORT3
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "dnsresolver"

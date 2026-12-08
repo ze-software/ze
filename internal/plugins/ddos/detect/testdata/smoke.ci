@@ -1,0 +1,45 @@
+# Smoke fixture for the ddos-detect plugin (`internal/plugins/ddos/detect`).
+# Wakes the trafficstat 1 Hz rate subscription (`subscribeLocked`), baseline
+# restore on OnStarted, blind-feed watch, and issuequeue report-bus worker.
+# Requires Linux because its interface dependency has no default non-Linux backend.
+
+option=needs-linux
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+ddos {
+	detect {
+		enabled true;
+		check-interval 1;
+		confirm-duration 2;
+		clear-consecutive-checks 5;
+		baseline-window 10;
+		startup-grace 0;
+		characterize-enable false;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "ddos-detect"

@@ -1,0 +1,41 @@
+# Smoke fixture for the ldp plugin (`internal/plugins/ldp`).
+# Wakes LDP's issuequeue worker, local FEC label origination, mpls-fib replay
+# subscription, discoveryManager with a 1s hello-interval on lo, and
+# runAdjacencyExpiry timer goroutine.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+ldp {
+	lsr-id 10.0.0.1;
+	transport-address 10.0.0.1;
+	hello-interval 1;
+	hello-hold-time 3;
+	keepalive-time 15;
+	interfaces [ lo ];
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "ldp"

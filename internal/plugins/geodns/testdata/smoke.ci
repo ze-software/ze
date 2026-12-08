@@ -1,0 +1,51 @@
+# Smoke fixture for the geodns plugin (`internal/plugins/geodns`).
+# Wakes the authoritative GeoDNS UDP+TCP server manager (`newServerManager`)
+# bound on loopback 127.0.0.1:$PORT2 with zone, SOA/NS, and source host-set lookup.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+service {
+	geodns {
+		enabled true;
+		listener loopback {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		zone geodns.example.;
+		nameserver 192.0.2.53;
+		host-set default {
+			host app.geodns.example. {
+				address 192.0.2.10;
+			}
+		}
+		source 0.0.0.0/0 {
+			host-set default;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "geodns"

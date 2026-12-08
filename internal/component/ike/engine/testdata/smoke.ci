@@ -1,0 +1,69 @@
+# Smoke fixture for the ike plugin (`internal/component/ike/engine`).
+# Wakes the IKEv2 UDP/NAT-T transport listener on loopback ($PORT2 / $PORT3),
+# the responder PeerSession goroutine, addressWorker, issuequeue reporter,
+# and the 5s metrics updater ticker under the unprivileged noop dataplane.
+# smoke-no-combine: sets ze.test.ike.port ($PORT2/$PORT3) and ze.test.ike.dataplane=noop for unprivileged IKEv2 UDP/NAT-T binding
+
+option=timeout:value=30s
+option=env:var=ze.test.ike.port:value=$PORT2
+option=env:var=ze.test.ike.dataplane:value=noop
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+vpn {
+	ipsec {
+		esp-group smoke-esp {
+			lifetime 3600;
+			proposal 1 {
+				encryption aes256;
+				hash sha256;
+			}
+		}
+		ike-group smoke-ike {
+			key-exchange ikev2;
+			lifetime 28800;
+			proposal 1 {
+				dh-group 14;
+				encryption aes256;
+				hash sha256;
+			}
+		}
+		site-to-site {
+			peer smoke-peer {
+				ike-group smoke-ike;
+				esp-group smoke-esp;
+				connection-type respond;
+				local-address 127.0.0.1;
+				remote-address 127.0.0.2;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret smoke-test-key-1234;
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "ike"

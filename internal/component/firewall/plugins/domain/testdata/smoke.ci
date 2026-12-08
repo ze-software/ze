@@ -1,0 +1,44 @@
+# Smoke fixture for the firewall-domain plugin (`internal/component/firewall/plugins/domain`).
+# Wakes the domain-group refreshWorker goroutine, DNS schedule timer (ttl-floor 1s),
+# state-store cache persistence, and firewall set publication path.
+# smoke-no-combine: overrides system.dns.resolv-conf-path and firewall backend leaf to isolate DNS refresh lookups from host resolvers
+
+option=needs-linux:caps=net-admin
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	dns {
+		resolv-conf-path "";
+	}
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	domain-group smoke_dg {
+		domain-names [ smoke.example.test ];
+		ttl-floor 1;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "firewall-domain"

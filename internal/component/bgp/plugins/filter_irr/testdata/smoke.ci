@@ -1,0 +1,61 @@
+# smoke-no-combine: configures singleton system { irr { ... } } against a per-case le mock irr server, which would duplicate the system irr container when merged with irr and firewall-irr
+# Smoke fixture for the bgp-filter-irr plugin.
+# Wakes bgp-filter-irr's interest publication, irr dataset fetch against the
+# loopback mock IRR server (minimum 60s refresh-interval), dataset-stored
+# notification listener, and filter evaluation handlers.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	irr {
+		server 127.0.0.1:$PORT2;
+		refresh-interval 60;
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bgp {
+	peer smoke-filter-irr {
+		filter {
+			import { filters [ bgp-filter-irr:65019 ]; final accept; }
+			export { final accept; }
+		}
+		connection {
+			remote { ip 127.0.0.19; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65019; }
+			router-id 192.0.2.19;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			irr {
+				as-set AS-TEST;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "bgp-filter-irr"

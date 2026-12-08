@@ -1,0 +1,76 @@
+# Smoke fixture for the bgp-healthcheck plugin.
+# Wakes the healthcheck probe scheduler goroutine at 1s interval / 1s
+# fast-interval (minimum periodic YANG values), shell probe execution ("true"),
+# state machine transition (INIT -> UP), and watchdog announce dispatch.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bgp {
+	healthcheck {
+		probe smoke-hc {
+			command "true";
+			group smoke-hc-grp;
+			interval 1;
+			fast-interval 1;
+			rise 1;
+			fall 1;
+			debounce true;
+		}
+	}
+	peer smoke-healthcheck {
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+		connection {
+			remote { ip 127.0.0.24; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65024; }
+			router-id 192.0.2.24;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+		update {
+			attribute {
+				origin igp;
+				next-hop 192.0.2.24;
+			}
+			nlri {
+				ipv4/unicast add 198.51.100.24/32;
+			}
+			watchdog {
+				name smoke-hc-grp;
+				withdraw true;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "bgp-healthcheck"

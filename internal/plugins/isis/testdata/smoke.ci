@@ -1,0 +1,43 @@
+# Smoke fixture for the isis plugin (`internal/plugins/isis`).
+# Wakes IS-IS's engine initialization, issuequeue worker, BGP-LS exporter,
+# locator-origin publisher, redistribution consumer/producer wiring, passive
+# interface circuit registration, and own-LSP origination / SPF scheduling.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+isis {
+	net 49.0001.0000.0000.0001.00;
+	level l1-l2;
+	hostname smoke-isis;
+	interfaces {
+		interface lo {
+			passive true;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "isis"

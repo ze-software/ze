@@ -1,0 +1,39 @@
+# Smoke fixture for the iface-ra plugin (`internal/plugins/iface/ra`).
+# Wakes iface-ra's runRAPlugin SDK lifecycle alongside its interface dependency
+# (where init() registered newSenderFromFactory and RA forwarding doctor check).
+# Loaded via bus endpoint because iface-ra declares no ConfigRoots.
+
+option=needs-linux
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint iface-ra {
+		internal iface-ra;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "iface-ra"

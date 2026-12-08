@@ -1,0 +1,41 @@
+# Smoke fixture for the container plugin (`internal/plugins/container`).
+# Wakes container's OnConfigure/OnStarted supervisor initialization, leftover
+# sweep, configInstaller, startedEngine, imagestore registry sibling, and
+# reconciliation of disabled instance "smoke" (without requiring root or
+# external OCI daemon).
+
+option=needs-linux
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance smoke {
+		image "alpine:3.20";
+		enabled false;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "container"

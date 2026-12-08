@@ -1,0 +1,1 @@
+# smoke-opt-out: bgp-capa is a decode-only capability registration whose RunEngine returns 0 immediately without an SDK handshake and cannot start as a daemon subsystem under ze start

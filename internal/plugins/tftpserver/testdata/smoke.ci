@@ -1,0 +1,46 @@
+# Smoke fixture for the tftpserver plugin (`internal/plugins/tftpserver`).
+# Wakes transfer generation/semaphore setup, issuequeue report-bus worker,
+# root-directory validation, and TFTP UDP listener bind on loopback (lenient
+# at boot when unprivileged).
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=tftp-root/boot.txt:terminator=EOF_TFTP
+smoke-tftp-payload
+EOF_TFTP
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+service {
+	tftp-server {
+		enabled true;
+		listen-interface lo;
+		root-directory tftp-root;
+		max-transfers 4;
+		timeout 2;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "tftpserver"
