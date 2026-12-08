@@ -459,6 +459,13 @@ func (e *Editor) DeleteByPath(fullPath []string) error {
 		}
 	}
 
+	// Every delete below records the path as given: a path the schema cannot
+	// resolve (a value typed after a single-value leaf, an unknown name) would
+	// sit in the change file where no review, discard or commit can address it.
+	if err := e.refuseUnresolvableDelete(fullPath); err != nil {
+		return err
+	}
+
 	// Not a list entry: resolve the target node from schema so session mode
 	// preserves container deletes as structural ops instead of misrecording them
 	// as leaf deletes.
@@ -577,15 +584,23 @@ func (e *Editor) refuseUnknownSetting(path []string, key string) error {
 // says why the change cannot be kept, and gives the closest valid command or
 // the names the level accepts.
 func unknownSettingError(parent []string, name string, level schemaGetter) error {
+	return unknownNameError(cmdSet, "a commit could never apply it", parent, name, level)
+}
+
+// unknownNameError is the refusal of verb for name under parent, a level of
+// the configuration that does not define it. consequence says what keeping the
+// command would mean. A `set` suggestion shows what follows the name; any
+// other verb names the node alone.
+func unknownNameError(verb, consequence string, parent []string, name string, level schemaGetter) error {
 	var b textbuf.Buffer
-	b.Str("set refused: ")
+	b.Str(verb).Str(" refused: ")
 	if len(parent) == 0 {
 		b.Str("the configuration")
 	} else {
 		b.Join(parent, " ")
 	}
 	b.Str(" has no setting named ").Str(name).Str(".\n")
-	b.Str("The configuration schema does not define it, so a commit could never apply it.\n")
+	b.Str("The configuration schema does not define it, so ").Str(consequence).Str(".\n")
 	lister, ok := level.(interface{ Children() []string })
 	if !ok {
 		b.Str("Nothing can be set under ").Join(parent, " ").Str(": it is a single value.")
@@ -593,22 +608,67 @@ func unknownSettingError(parent []string, name string, level schemaGetter) error
 	}
 	known := lister.Children()
 	if closest := suggest.Command(name, known); closest != "" {
-		b.Str("Did you mean:\n  set ")
+		b.Str("Did you mean:\n  ").Str(verb).Byte(' ')
 		if len(parent) != 0 {
 			b.Join(parent, " ").Byte(' ')
 		}
 		b.Str(closest)
-		switch level.Get(closest).(type) {
-		case *config.LeafNode, *config.MultiLeafNode, *config.BracketLeafListNode, *config.ValueOrArrayNode:
-			b.Str(" <value>")
-		default:
-			b.Str(" ...") // A block: its own settings follow the name.
+		if verb == cmdSet {
+			switch level.Get(closest).(type) {
+			case *config.LeafNode, *config.MultiLeafNode, *config.BracketLeafListNode, *config.ValueOrArrayNode:
+				b.Str(" <value>")
+			default:
+				b.Str(" ...") // A block: its own settings follow the name.
+			}
 		}
 		return errors.New(b.String())
 	}
 	b.Str("The names it accepts are: ").Join(known, ", ").Byte('.')
 	return errors.New(b.String())
 }
+
+// refuseUnresolvableDelete refuses a delete path the schema cannot resolve,
+// before any mutator runs. The resolver is the one review, discard and commit
+// read recorded paths with (config.CanonicalEditPath), so a path it accepts
+// here stays addressable there. The refusal names the deepest level the path
+// reaches and the word that level does not hold.
+func (e *Editor) refuseUnresolvableDelete(fullPath []string) error {
+	_, resolveErr := config.CanonicalEditPath(e.schema, fullPath)
+	if resolveErr == nil {
+		return nil
+	}
+	reached := 0
+	var level config.Node
+	for reached < len(fullPath) {
+		node := e.schema.LookupTokenPath(fullPath[:reached+1])
+		if node == nil {
+			break
+		}
+		level = node
+		reached++
+	}
+	if reached == len(fullPath) {
+		// The schema walk reaches the end, so the resolver refused the
+		// address itself (a list key it cannot read): its reason is the answer.
+		return fmt.Errorf("delete refused: %s: %w", textbuf.Join(fullPath, " "), resolveErr)
+	}
+	parent, name := fullPath[:reached], fullPath[reached]
+	if level == nil {
+		return unknownNameError(cmdDelete, deleteNothingNamed, parent, name, e.schema)
+	}
+	holder, isLevel := level.(config.ChildProvider)
+	if !isLevel {
+		var b textbuf.Buffer
+		b.Str("delete refused: ").Join(parent, " ").Str(" is a single value, so nothing named ").
+			Str(name).Str(" lies under it.\n")
+		b.Str("To delete the value, name the setting without it:\n  delete ").Join(parent, " ")
+		return errors.New(b.String())
+	}
+	return unknownNameError(cmdDelete, deleteNothingNamed, parent, name, holder)
+}
+
+// deleteNothingNamed is what a delete of a name the schema lacks would mean.
+const deleteNothingNamed = "there is nothing by that name to delete"
 
 // ListEntryCreateTarget reports whether fullPath addresses a keyed list entry
 // to create directly (`set <list> <key>` or a multi-leaf-key address), and
@@ -828,6 +888,13 @@ func (e *Editor) writeThroughDeleteListEntry(parentPath []string, listName, key 
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
 
+	// The parent is found before the change file is touched, so a refused
+	// delete records nothing.
+	target := e.sessionDeleteParent(parentPath)
+	if target == nil {
+		return errPathNotFound
+	}
+
 	changePath := ChangePath(e.originalPath, e.session.User)
 	changeTree, changeMeta, changeOps, err := e.openChangeFile(guard, changePath)
 	if err != nil {
@@ -858,21 +925,21 @@ func (e *Editor) writeThroughDeleteListEntry(parentPath []string, listName, key 
 	if err := e.writeChangeFile(guard, changePath, changeTree, changeMeta, changeOps); err != nil {
 		return err
 	}
-
-	var target *config.Tree
-	if len(parentPath) == 0 {
-		target = e.tree
-	} else {
-		target = e.WalkPath(parentPath)
-	}
-	if target == nil {
-		return errPathNotFound
-	}
 	target.RemoveListEntry(listName, key)
 
 	e.dirty.Store(true)
 	e.draftSaved = false
 	return nil
+}
+
+// sessionDeleteParent answers the working-tree node a session delete removes
+// a child of: the root for an empty path, or nil when the session's tree holds
+// nothing at the path.
+func (e *Editor) sessionDeleteParent(parentPath []string) *config.Tree {
+	if len(parentPath) == 0 {
+		return e.tree
+	}
+	return e.WalkPath(parentPath)
 }
 
 // writeThroughDeleteContainer records a container deletion as a structural op
@@ -911,6 +978,13 @@ func (e *Editor) writeThroughDeleteNamed(parentPath []string, name string, opTyp
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
 
+	// The parent is found before the change file is touched, so a refused
+	// delete records nothing.
+	target := e.sessionDeleteParent(parentPath)
+	if target == nil {
+		return errPathNotFound
+	}
+
 	changePath := ChangePath(e.originalPath, e.session.User)
 	changeTree, changeMeta, changeOps, err := e.openChangeFile(guard, changePath)
 	if err != nil {
@@ -939,16 +1013,6 @@ func (e *Editor) writeThroughDeleteNamed(parentPath []string, name string, opTyp
 
 	if err := e.writeChangeFile(guard, changePath, changeTree, changeMeta, changeOps); err != nil {
 		return err
-	}
-
-	var target *config.Tree
-	if len(parentPath) == 0 {
-		target = e.tree
-	} else {
-		target = e.WalkPath(parentPath)
-	}
-	if target == nil {
-		return errPathNotFound
 	}
 	remove(target, name)
 

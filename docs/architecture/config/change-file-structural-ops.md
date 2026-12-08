@@ -151,7 +151,24 @@ same file as a storage key or an absolute path. Staging a candidate does not
 consume creation or publish it before reload acceptance.
 Unknown or malformed ownership paths fail resolution explicitly; they never
 mean non-overlap. Conflict checks and draft pruning propagate that failure
-before commit or ownership consumption. A resolved `EditPath` keeps canonical
+before commit or ownership consumption. One case is exempt: a deletion in the
+remaining program that the schema cannot address (an earlier build recorded
+`delete-container <leaf> <value>`) removes no node, so it ends no creation.
+Discard keeps the creation in the remaining footprint and logs the record,
+which can only spare a materialization from pruning, so a stale record from
+another session of the account cannot block discarding this one.
+<!-- source: internal/component/cli/editor_create_entry.go -- creationFootprint -->
+
+A session delete never records a path the schema cannot resolve, and never
+writes its op before finding the parent it removes from: a refused delete
+leaves the change file unchanged. During replay, a deletion whose parent the
+tree does not hold has nothing left to remove and applies as a no-op. A
+session that creates an entry's parent, deletes the entry and keeps the
+parent therefore commits, because the deletion replays before the
+assignments that rebuild that parent. Strict replay still refuses a deletion
+whose parent the schema cannot address.
+<!-- source: internal/component/cli/editor_commands.go -- refuseUnresolvableDelete, writeThroughDeleteNamed, writeThroughDeleteListEntry -->
+<!-- source: internal/component/cli/editor_draft.go -- applyStructuralOps, deletionParentAbsent --> A resolved `EditPath` keeps canonical
 tokens and only the multi-token entry boundaries needed by comparisons, not
 a duplicate identity-token array. Rebase resolves each operand once.
 <!-- source: internal/component/cli/editor_create_entry.go -- planCreations, structuralOpConflicts, rebaseCreatedMetadata, creationFootprint, pruneCreationMaterializations -->

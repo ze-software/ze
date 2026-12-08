@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
 // creationPlan keeps recorded intent separate from its replay. Moves of entries
@@ -705,12 +706,24 @@ func creationFootprint(schema *config.Schema, ops []config.StructuralOp, histori
 		if historical || (op.Type != config.StructuralOpDeleteEntry && op.Type != config.StructuralOpDeleteContainer && op.Type != config.StructuralOpDeleteList) {
 			continue
 		}
+		deleted, err := config.ResolveEditPath(schema, op.SourcePath(schema))
+		if err != nil {
+			// A deletion the schema cannot address (an earlier build recorded
+			// `delete-container <leaf> <value>`) removes no node, so it ends no
+			// creation. Keeping the creation in the remaining footprint can only
+			// spare a materialization from pruning, never prune an owned one,
+			// and the owner can still discard the session that holds it.
+			draftLogger.Warn("structural deletion names no configuration node; it ends no creation",
+				"code", diagnostic.CodeDoctorStoreIntegrity,
+				"path", op.SourcePath(schema), "session", op.SessionKey(), "error", err)
+			continue
+		}
 		for path := range paths {
-			within, err := config.EditPathHasPrefix(schema, path, op.SourcePath(schema))
+			created, err := config.ResolveEditPath(schema, path)
 			if err != nil {
 				return nil, err
 			}
-			if within {
+			if created.HasPrefix(deleted) {
 				delete(paths, path)
 			}
 		}
