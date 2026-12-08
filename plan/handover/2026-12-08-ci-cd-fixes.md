@@ -21,6 +21,8 @@ Re-download a job log with `gh api repos/ze-software/ze/actions/jobs/<id>/logs`.
 | 40cb68e238 | docker-host guest image carries Python 3.12 (static), ExaBGP at the bgpls-vpn-exabgp-single oracle commit, and GNU env (Thomas decided A); image built, key 5b6d1626f26c2f83 |
 | 7c4bd89c82 | items 5 and 6: guest harness runs again (smoke suite excluded with its reason; crash that hid later tests fixed; four unnamed integration packages placed; config-push fixture uses the product schema; hugepages fixtures set GORACE atexit_sleep_ms=0); plugin suite per-test netns with netns-conntrack and daemon=root options |
 | 5443d9c57f | test/runner: every child of a dropped netns test runs as the test user (helpers got root and were refused by the dropped daemon's store); bus-dynamic-peer and bgpls-vpn-exabgp-single PASS in the guest |
+| a483197c59 | test/plugin: the five tests that needed the guest root declare netns-conntrack or daemon=root; each PASS in the guest |
+| 14612e1cde | test/runner: noctx lint fix in the netns credential tests |
 
 Spent approval rows from those commits were not cleaned (the cleanup needs a
 compiling tree): rerun the `./le commit approval clean kind weakening session dd0fb11c ...`
@@ -87,18 +89,12 @@ Judge approvals are recorded in `tmp/commit-weakening-approved-dd0fb11c.md` and
    le/doc/{wiring,yangcontract}, plugins/{connected,firewall/nft,redistribute},
    test/fixture, pkg/plugin/{rpc,sdk}, cmd/ze, cmd/ze/hub. Then `./le rfc record`
    for the stale gr/rib records the commit gate prints, then commit.
-5. **qemu-nightly harness**: landed in 7c4bd89c82 and 5443d9c57f. Still owed:
-   run the five drafts in the guest, one at a time,
-   `./le --name session test qemu ci test test/draft/plugin/<name>.ci` for
-   ddos-detect-characterize, ddos-incident-confidence,
-   privilege-drop-keeps-capabilities, privilege-drop-disk-store-and-plugins and
-   storage-ntp-restart (the first attempt never ran: the session le build failed
-   on another session's in-progress internal/component/command pipe refactor),
-   then `mv` each over test/plugin/<name>.ci (test/draft/plugin is gitignored),
-   which turns `TestThePluginTestsThatNeededTheGuestRootDeclareWhatTheirNamespaceNeeds`
-   green, then commit the five .ci files; then the guest plugin suite; and
-   `./le go lint run scope "./internal/test/runner/... ./internal/le/test/qemu/..."`
-   for 5443d9c57f (blocked by the same compile break). Suggested guest runs of
+5. **qemu-nightly harness**: landed in 7c4bd89c82, 5443d9c57f, a483197c59 (the
+   five root-guest plugin tests, each PASS in the guest, promoted;
+   `TestThePluginTestsThatNeededTheGuestRootDeclareWhatTheirNamespaceNeeds`
+   green) and 14612e1cde (noctx lint in the netns credential tests; the scoped
+   lint of internal/test/runner and internal/le/test/qemu reports 0 issues).
+   Still owed: the guest plugin suite. Suggested guest runs of
    the suites the helper-user rule reaches: test/reload/bus-list-reload.ci,
    test/static/static-rollback-keeps-committed.ci,
    test/ui/ze-stripped-optional-provider.ci, test/reload/ipsec-added-live.ci;
@@ -155,7 +151,7 @@ Test-judge trailers already carried by 106156bd8a (kept for reference):
 |----------|-------|----------------|
 | Decided B (narrowed) on 2026-12-08; recorded in docs/architecture/api/architecture.md Design decisions and in spec-interop-suite-red.md, which owns the work. Implemented in the reactor (origin_intake.go, origin_path_rail.go, reactor_api_batch.go, tests origin_path_rail_test.go), uncommitted: reactor_api_batch.go also carries item 2, so it lands with items 1 to 3. Targeted tests green and shown to discriminate both ways; reactor lint clean | spec-interop-suite-red.md | Owed: the three interop scenarios (bgp-addpath-frr, addpath-zero-id-frr, bgp-paths-limit-frr) |
 | Decided A on 2026-12-08. Thomas was asked "may the nightly QEMU test guest carry Python and ExaBGP?", with A (add Python and ExaBGP's latest stable release to the guest image as test-only contents pinned by checksum; nothing shipped changes), B (skip those tests in the guest), C (rewrite the Python helpers in Go), and typed: "A". The decision row is in docs/architecture/appliance/docker-host.md, "Design decisions" | qemu-nightly needs-linux: bus-dynamic-peer, filter-wire-batch, filter-wire-intents, bgpls-vpn-exabgp-single (the four live needs-linux tests that run python3) | Landed in 40cb68e238, image built, bus-dynamic-peer and bgpls-vpn-exabgp-single PASS in the guest (after 5443d9c57f); filter-wire-batch still red there (item 5). The docker-host image carries a static Python 3.12.16 (python-build-standalone), ExaBGP's package in its site-packages with an `exabgp` command, and GNU `env` in place of busybox's, which has no `-S` (deploy/appliance/docker-host/binaries.json, internal/le/setup/docker/host testtools.go, static.go, pins.go; internal/appliance/dockerhost shippedLinks). Owed: `./le setup docker host build arch amd64`, the unit tests and lint of the two packages, then `./le test qemu docker-lab ... harness command` for one python3 test and bgpls-vpn-exabgp-single. One point for Thomas: the ExaBGP carried is `main` at the commit bgpls-vpn-exabgp-single names as its oracle (2d6190a2f5, the unreleased 6.0 line), not the latest stable release 5.0.15, which is on a branch that diverged from it; under the name `exabgp` any other version would falsify that test's statement. Python is the 3.12 series that test runs ExaBGP on, not the latest stable 3.15 |
-| Decided, not an owner decision: a defect fix. The plugin suite moved to per-test namespaces; its ddos tests declare `option=netns-conntrack` and its root-started ze tests declare `daemon=root` | internal/le/test/qemu `vmSuites`, internal/test/runner | Landed in 7c4bd89c82 and 5443d9c57f; the five drafts' guest runs remain (item 5); nothing waits for Thomas |
+| Decided, not an owner decision: a defect fix. The plugin suite moved to per-test namespaces; its ddos tests declare `option=netns-conntrack` and its root-started ze tests declare `daemon=root` | internal/le/test/qemu `vmSuites`, internal/test/runner | Landed in 7c4bd89c82, 5443d9c57f and a483197c59; nothing waits for Thomas |
 | perf-nightly fails until test/perf/history/ze.ndjson is recorded on the Mac and committed | perf-nightly | Thomas's action |
 
 ## Not fixed, found on the way
