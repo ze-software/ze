@@ -215,10 +215,24 @@ A member is built from the group's own resolved settings, so it inherits every l
 - ADD-PATH require and refuse sets
 - import and export filter chains
 - static routes
-- MD5, BFD and capture
+- BFD and capture
 - `bus` block overrides
 - community send, AS override, route reflector client and cluster ID
 - the local-AS options
+
+A TCP-MD5 password (RFC 2385) on a dynamic group is not enforced yet. A member
+inherits the password, but Ze sets a listen socket's keys from the peers that
+exist, one address each, and a member exists only after its connection was
+accepted. So no listen socket holds the group's password for the group's
+range. A neighbor in the range that sends no password is accepted, and its
+session runs unauthenticated. A neighbor configured with the password cannot
+connect, because Linux drops a signed SYN from an address the listen socket
+holds no key for. Until this is fixed
+(`plan/release/fixes/spec-bgp-dynamic-group-md5-listener.md`), do not rely on
+`md5` on a dynamic group: configure a neighbor that needs TCP-MD5 as a peer
+with its own address.
+<!-- source: internal/component/bgp/reactor/reactor.go -- md5PeersForListener -->
+<!-- source: internal/core/network/md5_linux.go -- setTCPMD5Sig -->
 
 Seven values diverge, and only these seven.
 
