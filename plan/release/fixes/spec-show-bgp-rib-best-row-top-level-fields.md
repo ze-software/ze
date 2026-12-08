@@ -95,7 +95,7 @@ is kept (`ai/rules/cli.md`).
 `| select` (no duplicate name kept) and adds `| where`, `| hide`, `| get`,
 `| sort`, `| depth` and `| recursive`. None of them exists yet (`pipeCatalog`,
 `internal/component/command/pipe_catalog.go`), and
-`plan/post-release/features/spec-cli-pipe-column-modifiers.md` builds them.
+`spec-cli-pipe-column-modifiers` builds them.
 This spec builds none of them and renames nothing. It adds the declaration that
 tells a row operator which nested record belongs to the row; the column
 selection reads it under whichever name it carries, and the operators that
@@ -291,7 +291,7 @@ the selector word `peer`.
 | Address decoration | `pipe_resolve.go` `resolveJSON`, `pipe_origin.go` | Walk nested maps and decorate declared address fields | does not apply: they reach a nested `next-hop` today and need no change; an acceptance criterion holds it |
 | Explicit container in a display | `selectRecord`, the `explicit` branch | `display attributes next-hop` keeps the named container narrowed | does not apply as the fix: it makes the operator type a different chain for each row depth, which is what the decision removes. It keeps working |
 | Command-owned pipe operation | `pipe_catalog.go`, the `override` of `display` | Lets a command replace a row operator with its own | does not apply: the output formats cannot be replaced by a command, so a RIB-owned `display` would still leave `\| table` with one `attributes` cell |
-| The 2026-12-07 operator set (`\| select`, `\| where`, `\| hide`, `\| get`, `\| sort`, `\| depth`, `\| recursive`, width fitting) | `plan/post-release/features/spec-cli-pipe-column-modifiers.md`; `docs/architecture/cli/output-and-pipes.md`, "The pipe language: Nushell, but simpler" | Not built: the page marks them Target | does not apply here: that spec builds and renames them. The declaration this spec adds is the field lookup they read, so a field inside `attributes` is a field of the row to each of them; this spec builds none and keeps no duplicate name |
+| The 2026-12-07 operator set (`\| select`, `\| where`, `\| hide`, `\| get`, `\| sort`, `\| depth`, `\| recursive`, width fitting) | `spec-cli-pipe-column-modifiers`; `docs/architecture/cli/output-and-pipes.md`, "The pipe language: Nushell, but simpler" | Not built: the page marks them Target | does not apply here: that spec builds and renames them. The declaration this spec adds is the field lookup they read, so a field inside `attributes` is a field of the row to each of them; this spec builds none and keeps no duplicate name |
 | Looking-glass row normalizer | `internal/component/lg/handler_ui.go` `normalizeBestPathRows` | Lifts `attributes` to the top of a best row | extends: `normalizeRouteRows` takes the same lift, through one shared step |
 | Peer naming of the `show bgp` peer rows | `docs/architecture/api/commands.md`, the 2026-11-24 row on `peer` and `address`; built for peer rows by `spec-show-bgp-one-name-for-the-peer-address` | `peer` is the configured name and `address` the IP address on a peer row | extends to the route rows and the best row: the same two keys with the same meanings (D-5) |
 | The RIB's record of session names | `rib_peer_name.go` `recordPeerName`, read by `selectsPeer` | Keeps each session's configured name for the name selector | extends by use: the row writers read it to write `peer`; no second record of the name is kept |
