@@ -15,6 +15,9 @@ Re-download a job log with `gh api repos/ze-software/ze/actions/jobs/<id>/logs`.
 | d7545b5fe8 | interoplab/pppoe removes Docker's default route before ze dials |
 | 65de12228b | test/ui limit tests: EBGP peers get an RFC 8212 policy (config corpus green) |
 | bc6831fb31 | journal row + spec-interop-suite-red owns the ADD-PATH origin election defect |
+| 57e588d634 | workflowcheck: forwarding commands named by a workflow (`test container-seed fetch`) are accepted; TestEveryWorkflowNativeActionExists green |
+| b975d73c8a | interoplab/bgp: ExaBGP profile digest re-pinned after the retired `show bgp peer list` respelling (judged); unlambda lint fix |
+| 106156bd8a | interoplab/bgp: item 8 below except the local-pref piece; recorder answers VPN waits in FRR 10.7.1's shapes (judged twice); all judge trailers carried |
 
 Spent approval rows from those commits were not cleaned (the cleanup needs a
 compiling tree): rerun the `./le commit approval clean kind weakening session dd0fb11c ...`
@@ -95,32 +98,38 @@ Judge approvals are recorded in `tmp/commit-weakening-approved-dd0fb11c.md` and
    9000s to 14400s, 300 minutes). Judged. Owed: `./le test unit pkg` for
    le/test/integration, le/test/qemu, l2tp/ppp/kernel (green), and
    `sudo -E env "PATH=$PATH" ./le test integration iface` on this Ze kernel host
-   (ten PPPoE tests must run, not skip). workflowcheck
-   `TestEveryWorkflowNativeActionExists` ("native root \"test\" is not registered")
-   was under diagnosis by an agent at hand-off; its result is not recorded here.
+   (ten PPPoE tests must run, not skip). The workflowcheck red landed fixed in
+   57e588d634. docs/architecture/testing/ci-workflows.md does not yet name the
+   container-seed step in the needs-linux job; add it with item 5's commit.
 7. **kernel-labs fixes**: internal/test/fixture/rib_import_daemon_fixture.go
    (policy statement path), drafts under test/draft/plugin/*-bus-endpoint.ci and
    test/draft/firewall/firewall-legacy-table-removed-with-no-config.ci, docs
    plugin-overview.md and system-architecture.md. Owed: `./le test qemu ci test <path>`
    for each (QEMU runtime-kernel guest), then move each draft over its live file
    (dropping the `-bus-endpoint` suffix), then commit.
-8. **Interop scenarios** (internal/le/interoplab/bgp, scenario configs under
-   test/interop/scenarios, docs testing/interop.md, spec
-   spec-software-version-mode-implements-two-of-four.md): needsIPv6 for FRR 10.7.1;
-   SRv6 SID static routes; four needle fixes and frr-software-version (judged;
-   trailer lines below); local-pref scenario re-pinned to next-hop self (RFC-tagged
-   checkLocalPrefStrip, judged); open-refused WARN proof moved to
-   bgp-as-migration-local-as (`opZeOpenRefusedWarn`, owes a judge); md5 scenario
-   `ip 172.30.0.2;` removed. Unit reds under diagnosis at hand-off: recorder
-   timeouts in bgp-prefix-sid-{malformed,duplicate-tlv}-frr and
-   `TestExaBGPProfileOrderAndTimingFixture` digest. Expected red until a lab
-   recording is refreshed: `TestLocalPrefStripReplaysTheLabRecording`.
+8. **Interop scenarios**: landed in 106156bd8a except the local-pref piece.
+   Still uncommitted: bgp-local-pref-strip-gobgp re-pinned to the bgp-rib relay
+   with next-hop self (internal/le/interoplab/bgp check_rfc.go,
+   check_local_pref_wire.go and its test, the scenario's ze.conf; RFC-tagged
+   checkLocalPrefStrip, judged, RFC approval in the dd0fb11c ledger). The commit
+   gate refuses it until the RFC4271-5.1.5-2 mutant record is re-taken; the
+   gate prints the `./le rfc discriminate` and `./le rfc record` lines, and the
+   record's break is the LOCAL_PREF suppress in applyFactsLocalPref. Red until a
+   lab recording is refreshed: `TestLocalPrefStripReplaysTheLabRecording`.
    Owed: `INTEROP_SCENARIO=<name> ./le test integration interop` for each changed
-   scenario (one at a time, Docker on the Ze kernel), refresh the local-pref
-   recording (needs its own judge), then mark the md5 journal row in
+   scenario (one at a time, Docker on the Ze kernel: bgp-4byte-asn-frr,
+   as112-redistribute-origin-custom-frr, isis-lan-dis-frr, isis-max-metric-frr,
+   frr-software-version, bgp-as-migration-local-as, bgp-md5-auth-frr,
+   bgp-prefix-sid-duplicate-tlv-frr, bgp-prefix-sid-malformed-frr, both SRv6
+   next-hop scenarios, bgp-local-pref-strip-gobgp), refresh the local-pref
+   recording (needs its own judge), re-take the RFC record, commit the
+   local-pref piece, then mark the md5 journal row in
    plan/journal/session-never-establishes-with-the-peer.md fixed.
+   A VPN absence wait can only pass once FRR holds an RD table in that family
+   (FRR prints bare `{}` for an empty VPN RIB), so a new scenario needing VPN
+   absence must first prove a control route there, as prefix-sid-malformed does.
 
-Test-judge trailers for item 8's commit body:
+Test-judge trailers already carried by 106156bd8a (kept for reference):
 
 - Test-judge: internal/le/interoplab/bgp/check_extras.go (bgp-4byte-asn-frr): the old needle 4200000000 is no ASN either config sets; FRR 10.7.1 bgp_show_peer prints remoteAs/localAs via asn_asn2json and 4byteAs advertisedAndReceived, so the new needles plus Established prove more.
 - Test-judge: internal/le/interoplab/bgp/check_extras.go (as112-redistribute-origin-custom-frr): the old needle 112 contradicts the scenario (origin 65001 replaces 112 over iBGP); "string":"65001" pins the whole AS path.
