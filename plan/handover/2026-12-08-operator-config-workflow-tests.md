@@ -17,10 +17,10 @@ ordered, not spec-owned. Five commits have landed:
 
 | # | Item | State |
 |---|------|-------|
-| 1 | `ze config set`, `deactivate`, `activate` on a stored config | Done in 9434d2e3d1 (publish through the store). Left: `ze config edit -f` of a name the store also holds still records the loose file in the stored history; Thomas to say whether `-f` should refuse such a name |
+| 1 | `ze config set`, `deactivate`, `activate` on a stored config | Done in 9434d2e3d1 (publish through the store); `ze config edit -f` of a stored name refuses (ed0cc94222, Thomas's ruling) |
 | 2 | Web editor scenarios end to end | Done: fe377e711a (after a restart the web review and pending count showed 0 while commit applied the resumed changes; fixed) and 75c4f401d5 (confirmed-commit timeout, restart resume, change-file recovery, browser bar journey; stressed) |
 | 3 | `startEphemeralDaemon` (`internal/component/config/cli/cmd_edit.go`) appends `ZE_CONFIG_DIR=` to the environment without removing an existing spelling; check whether an operator's own `ZE_CONFIG_DIR` or `ze.config.dir` overrides the store the editor chose | Not investigated |
-| 4 | Thomas to confirm the four session-adoption choices built in e3bdadf591: the opening screen offers, a command adopts; no check that the earlier session is still connected; permission `config set`; only the same user@origin. Once confirmed, record them as a `## Design decisions` row of `docs/architecture/config/yang-config-design.md` | Waiting on Thomas |
+| 4 | The four session-adoption choices | Thomas accepted them; recorded as Design decisions rows of `docs/architecture/config/yang-config-design.md` (ed0cc94222) |
 | 5 | The SSH driver's `wait` has no bound of its own, so a wait that never matches hangs until the runner's 3-minute kill with no transcript | Not started |
 
 ## Known reds met, not caused by this work
