@@ -92,7 +92,6 @@ Many agents were still running. Their results land as commits, or as uncommitted
 | Decision | Where |
 |---|---|
 | The auto-mode classifier refused several agents' spec-only `./le commit create` ("Undermining Oversight"). Those specs sit uncommitted. The main session did not commit them on the agents' behalf. Commit them himself, or tell the main session to | `git status plan/` |
-| Does the 2026-12-06 interface ruling also remove the offline `ze interface up/down/mtu/mac` commands | spec-config-bound-authority, Choices for Thomas |
 | Remove the superseded startup-stall spec (drops its never-built functional fixture test) and mark journal row `plugin-startup-barrier-deadlock` 2026-10-27 fixed | spec-plugin-startup-stall-covers-stage-work, Disposition |
 | Remove the superseded withdraw-only-exported spec (010e649057 landed it; its LLGR, RFC 7313 and memory-bound ACs were never traced to a test); roadmap.md and release-user-defects-by-impact.md still list it open | spec-bgp-withdraw-only-exported-routes, Disposition |
 | Two of his rulings conflict for the peer leaves `auto-commit-delay` and `max-batch-size`: the 2026-11-24 ruling names them under the peer's `rib out`, and the 2026-12-04 api/architecture row forbids a RIB or distribution setting on a BGP peer. Keep `set bgp peer <name> rib out auto-commit-delay 300` (rec) or move them to `behavior` beside `op-queue-size` | spec-peer-leaves-the-peer-parser-never-reads C-1 (designed 9388cd1455) |
