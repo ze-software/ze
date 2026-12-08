@@ -687,7 +687,7 @@ answer of does not change the draft.
 | `ze config dump <file>` | Dump parsed config as JSON tree |
 | `ze config diff <a> <b>` | Compare two config files |
 | `ze config diff <N> <file>` | Compare rollback revision N against current |
-| `ze config set <file> <path> <value>` | Set a single value programmatically |
+| `ze config set <file> <path> <value>` | Set a single value programmatically, in a stored config or a loose file |
 | `ze config history <file>` | List available rollback revisions |
 | `ze config rollback <N> <file>` | Restore revision N |
 | `ze config archive <name>` | Ask the running daemon to archive its config to the named destination ([details](config-archive.md)) |
@@ -717,14 +717,23 @@ need on-disk revision history that a piped config does not have.
 
 `validate`, `show`, and a diff between two explicit paths read those paths
 without opening a store. Equal filenames in different folders remain separate
-inputs. An offline `set` writes the supplied file and records its previous
-content only when that folder already holds a store. Without one it prints
-`no version recorded`; it does not create a store. `history`, numbered `diff`,
-and `rollback` require the folder's history and name `ze init` when it is absent.
-An offline writer refuses while the daemon owns that store. Import, stored
-rename and indexed rollback instead send their operations to that store's
-owning daemon.
-<!-- source: internal/component/config/cli/editor_stdin.go -- openEditableConfig, noticeUnrecordedVersion -->
+inputs. An offline `set`, `deactivate` or `activate` of a stored config (one
+the folder's store holds, the rule shell rollback follows, see
+[Rollback](#rollback)) edits the store's active version and publishes the
+result as a new active version, the previous one kept as its rollback, as
+import's replace and shell rollback do: `ze config cat` prints it and bare
+`ze start` boots it. A file of the same name in the folder is left as it is.
+Such an edit is refused, naming `ze start <config>`, while a daemon that
+stopped during a confirmed commit left its window recorded, because that
+daemon's next start would revert it. Any other name is a loose file: the
+command writes it and records its previous content only when that folder
+already holds a store. Without one it prints `no version recorded`; it does
+not create a store. `ze config edit -f <file>` always edits the file it names
+as a loose file. `history`, numbered `diff`, and `rollback` require the
+folder's history and name `ze init` when it is absent. An offline writer
+refuses while the daemon owns that store. Import, stored rename and indexed
+rollback instead send their operations to that store's owning daemon.
+<!-- source: internal/component/config/cli/editor_stdin.go -- openEditableConfig, openOfflineConfig, publishStoredEdit, noticeUnrecordedVersion -->
 <!-- source: internal/component/config/cli/cmd_diff.go -- compareDiffInputs -->
 <!-- source: internal/component/config/cli/cmd_import.go -- cmdImportThroughDaemon -->
 <!-- source: internal/component/config/cli/config_rename_daemon.go -- renameConfigThroughDaemon -->

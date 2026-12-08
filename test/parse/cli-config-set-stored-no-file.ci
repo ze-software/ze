@@ -1,0 +1,41 @@
+# Test: offline ze config set of a stored config with no file of its name on disk.
+# QUESTION: from the real binary, does `ze config set <name> <path> <value>`
+#   edit a config only the store holds, publishing it as the config `ze config
+#   cat` prints, with the config it replaced kept as the rollback revision?
+#   A unit test drives cmdSet in-process; only the binary enters through
+#   `ze config` with the folder named by ze.config.dir, where set read the
+#   name from disk and failed with "cannot read config file".
+# VALIDATES: import a.conf as small.conf. `ze config set small.conf system host
+#   edited` exits 0 and `ze config cat small.conf` shows edited. History lists
+#   two revisions. `ze config rollback 2 small.conf` returns to the imported
+#   config (importhost). No small.conf is ever written into the folder
+#   (editor_stdin.go openOfflineConfig, publishStoredEdit).
+# PREVENTS: a stored config that the offline set cannot edit unless a stray
+#   file of its name sits beside the store, and a set that leaves nothing to
+#   roll back to.
+# ISOLATION: the store is the per-test working directory.
+tmpfs=a.conf:terminator=EOF_FIRST
+system {
+	host importhost
+}
+EOF_FIRST
+
+option=env:var=ze.config.dir:value=.
+
+cmd=foreground:seq=1:exec=le test fixture storage/empty-tree:exit=0
+cmd=foreground:seq=2:exec=ze config import --name small.conf a.conf:exit=0
+cmd=foreground:seq=3:exec=ze config set small.conf system host edited:exit=0
+cmd=foreground:seq=4:exec=ze config cat small.conf:exit=0
+expect=stdout:contains=host edited
+reject=stdout:contains=importhost
+cmd=foreground:seq=5:exec=ze config history small.conf:exit=0
+expect=stdout:pattern=(?m)^2[ ]
+reject=stdout:pattern=(?m)^3[ ]
+cmd=foreground:seq=6:exec=ze config rollback 2 small.conf:exit=0
+expect=stdout:contains=Rolled back to revision 2
+cmd=foreground:seq=7:exec=ze config cat small.conf:exit=0
+expect=stdout:contains=importhost
+reject=stdout:contains=host edited
+cmd=foreground:seq=8:exec=ls:exit=0
+expect=stdout:contains=a.conf
+reject=stdout:contains=small.conf

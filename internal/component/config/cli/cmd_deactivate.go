@@ -87,7 +87,7 @@ func runDeactivateLike(store storage.Storage, args []string, activate bool) int 
 	configPath := fs.Arg(0)
 	path := fs.Args()[1:]
 
-	ed, err := openEditableConfig(store, configPath)
+	ed, err := openOfflineConfig(store, configPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitError

@@ -80,7 +80,7 @@ bgp {
 ```
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
 
-The two bus endpoint blocks load the filter and Adj-RIB-In. The Adj-RIB-In plugin is not required to make the filter decision, but it provides `show bgp adj-rib-in` so you can verify which routes passed; it receives `bgp:update-received` and `bgp:state` by default with no per-peer wiring needed.
+The two bus endpoint blocks load the filter and Adj-RIB-In. The Adj-RIB-In plugin is not required to make the filter decision, but it provides `show bgp rib | adj-rib-in` so you can verify which routes passed. It receives `bgp:update-received` and `bgp:state` by default with no per-peer wiring needed.
 
 The suffix in `bgp-filter-irr:65001` is the peer's remote ASN. It selects the dynamic list associated with AS 65001. Use the corresponding ASN in each peer's filter reference. Prefixes that do not match that list are rejected by the implicit deny.
 
@@ -91,7 +91,7 @@ No per-peer `bus` block is needed for `bgp-filter-irr`. A filter reference invok
 
 ## Add it to an existing stored configuration
 
-If the stored `ze.conf` already contains the BGP peer but no IRR filter, stop Ze and add these settings to the stored configuration. An offline `ze config set` writes the file path it is given and never resolves a stored name, so the stored configuration travels through stdin: `ze config cat` reads it, one `ze config set -` stage applies each setting, and `ze config import` stores the result as a new version.
+If the stored `ze.conf` already contains the BGP peer but no IRR filter, stop Ze and add these settings to the stored configuration. Run in the store's folder, an offline `ze config set ze.conf ...` edits the stored configuration directly, but each command records its own version. So the stored configuration travels through stdin instead: `ze config cat` reads it, one `ze config set -` stage applies each setting, and `ze config import` stores the result as one new version.
 
 ```console
 $ sudo systemctl stop ze.service
@@ -107,7 +107,7 @@ $ sudo systemctl start ze.service
 ```
 
 The import replaces the stored `ze.conf` only because `--yes` confirms it; the previous version stays available to `ze config rollback`. Nothing here contacts the daemon, which is stopped anyway. Starting Ze loads the plugin; the `irr` plugin fetches the AS-SET in the background the first time and stores it. An UPDATE that arrives before the list is rejected at once and kept for another evaluation, as [After a restart](#after-a-restart) describes. Replace `ze.conf`, `customer-a`, `AS-CUSTOMER`, and `65001` with the stored configuration key, peer name, AS-SET, and remote ASN for your deployment.
-<!-- source: internal/component/config/cli/editor_stdin.go -- openEditableConfig -->
+<!-- source: internal/component/config/cli/editor_stdin.go -- openOfflineConfig, openStdinConfig -->
 <!-- source: internal/component/config/cli/cmd_import.go -- cmdImportWithStorage -->
 
 Run `ze config cat ze.conf` before and after these commands to review the stored changes. This offline workflow is separate from the live SSH workflow in the demonstration below.
@@ -161,7 +161,7 @@ After committing the configuration and establishing the BGP session, check the g
 
 ```console
 $ ze cli -c 'show bgp irr | no-more'
-$ ze cli -c 'show bgp irr prefix customer-a | no-more'
+$ ze cli -c 'show bgp irr | prefixes | limit peer customer-a | no-more'
 ```
 
 These commands use the CLI's default `text` format. Its indented key/value layout can resemble YAML, but it is not YAML. `text` is the default unless `environment { cli { format { default ... } } }` changes it. Select another format explicitly with `| yaml`, `| json`, or `| table`.
@@ -175,7 +175,7 @@ $ ze cli -c 'show bgp irr check customer-a 203.0.113.0/24 | no-more'
 $ ze cli -c 'show bgp irr check customer-a 192.0.2.0/24 | no-more'
 ```
 
-Each result reports `accepted: true` or `accepted: false`. Use `show bgp adj-rib-in` to confirm that only accepted routes entered the inbound RIB.
+Each result reports `accepted: true` or `accepted: false`. Use `show bgp rib | adj-rib-in` to confirm that only accepted routes entered the inbound RIB.
 
 ## Refresh and failure behavior
 

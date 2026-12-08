@@ -88,7 +88,7 @@ func cmdSetImpl(store storage.Storage, args []string) int {
 		store = backup
 	}
 
-	ed, err := openEditableConfig(store, configPath)
+	ed, err := openOfflineConfig(store, configPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitError
