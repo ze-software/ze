@@ -1096,12 +1096,16 @@ func buildCommitMeta(existingMeta, draftMeta *config.MetaTree, myEntries []confi
 	}
 
 	// For each committed entry, record user and time (no session, no previous).
-	// This overwrites any prior metadata for leaves this session changed.
-	// For whole-leaf deletes (Value="" and no member), remove any existing
-	// metadata instead of creating a tombstone -- deleted leaves don't need
-	// metadata in the committed config. Member operations (add or remove of
-	// one leaf-list member) annotate the leaf like a set: the leaf still
-	// exists with its remaining members.
+	// This overwrites any prior metadata for leaves this session changed, so
+	// the leaf's annotations are removed first: SetEntry replaces only an entry
+	// of the same user and time, and an earlier commit's annotation left beside
+	// the new one carries the value its line was parsed with, which the
+	// serializer then prints as a `set` line of its own before the current one.
+	// For whole-leaf deletes (Value="" and no member), nothing is recorded in
+	// their place, never a tombstone -- deleted leaves don't need metadata in
+	// the committed config. Member operations (add or remove of one leaf-list
+	// member) annotate the leaf like a set: the leaf still exists with its
+	// remaining members.
 	for _, se := range myEntries {
 		pathParts := se.Path
 		if len(pathParts) == 0 {
@@ -1110,15 +1114,14 @@ func buildCommitMeta(existingMeta, draftMeta *config.MetaTree, myEntries []confi
 		leafName := pathParts[len(pathParts)-1]
 		parentPath := pathParts[:len(pathParts)-1]
 		target := walkOrCreateMeta(commitMeta, schema, parentPath)
+		target.RemoveEntry(leafName)
 		if se.Entry.Value == "" && se.Entry.Member == "" {
-			// Delete: remove all metadata for this leaf (not a tombstone).
-			target.RemoveEntry(leafName)
-		} else {
-			target.SetEntry(leafName, config.MetaEntry{
-				User: user,
-				Time: commitTime,
-			})
+			continue
 		}
+		target.SetEntry(leafName, config.MetaEntry{
+			User: user,
+			Time: commitTime,
+		})
 	}
 
 	// Copy metadata from draft for non-session entries (hand-written lines).

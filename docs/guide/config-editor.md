@@ -11,7 +11,9 @@ ze config edit myconfig.conf        # Edit specific file
 ```
 
 Stored editing runs inside the owning daemon over an SSH terminal session. When
-no daemon answers, the editor starts an ephemeral daemon and connects to it.
+no daemon answers, the editor starts an ephemeral daemon and connects to it,
+and stops that daemon when the editor quits. The config's folder must hold a
+store (`ze init` creates one); a running daemon creates it at start.
 Once connected, the local process holds no writable store handle. Terminal
 resizing and input travel over the SSH PTY, and the daemon persists drafts and
 command history.
@@ -802,6 +804,13 @@ committed configuration no longer reads or parses, the edit is refused and the
 change file is left as it was: it is never treated as an empty configuration.
 <!-- source: internal/component/cli/editor_draft.go -- readCommittedTreeFrom, writeThroughSet, writeThroughDelete -->
 
+The committed configuration is written as `set` lines, and each leaf a session
+committed carries the user and time of its last commit. A later commit of the
+same leaf, a committed `rollback` included, replaces that line: the file holds
+the leaf's current value once and never the value it replaced. Earlier values
+are in the history `show | history` lists.
+<!-- source: internal/component/cli/editor_commit.go -- buildCommitMeta -->
+
 The session CLI retains its shared saved-draft view, including other sessions'
 saved values and annotations. Commit still publishes only the committing
 session's changes. The browser instead keeps its candidate view isolated.
@@ -901,8 +910,10 @@ committed content. The downloaded artifact preserves those saved sessions.
 When the editor takes the config name from the store, it reads the store's
 instance name. If that key exists but cannot be read (a CRC mismatch, an I/O
 error), `ze config edit` exits with an error that names `ze doctor` and
-`ze init`, rather than opening `ze.conf`. With no store at all it uses
-`ze.conf`.
+`ze init`, rather than opening `ze.conf`. With no store at all in the config's
+folder, `ze config edit` exits with `no configuration store` and names
+`ze init`, before it looks for a daemon or starts one; `ze config edit -f`
+needs no store and, given no file, edits `ze.conf`.
 <!-- source: internal/component/config/cli/cmd_edit.go -- cmdEditWithStorage -->
 <!-- source: internal/core/resolve/resolve.go -- DefaultConfig -->
 <!-- source: internal/component/config/cli/backup_flag.go -- openBackup, publishInBackup -->

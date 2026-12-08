@@ -5175,6 +5175,48 @@ func TestBuildCommitMetaPreservesExisting(t *testing.T) {
 	assert.Equal(t, "", got.Source, "committed metadata should have no source (not from active session)")
 }
 
+// TestBuildCommitMetaReplacesEarlierCommitOfSameLeaf verifies that a commit of a
+// leaf an earlier commit already annotated leaves one annotation, the new one,
+// and that the committed file then holds the leaf's current value alone.
+//
+// VALIDATES: buildCommitMeta overwrites the prior committed annotation of a
+// leaf this commit sets, whoever committed it and whenever.
+//
+// PREVENTS: the committed config file keeping `set bgp router-id <old>` as a
+// line of its own after a later commit (a rollback included) changed the leaf:
+// the earlier annotation carries the value its line was parsed with, and the
+// serializer prints one line per annotation.
+func TestBuildCommitMetaReplacesEarlierCommitOfSameLeaf(t *testing.T) {
+	schema := testNavSchema()
+	firstCommit := time.Date(2026, 3, 11, 10, 0, 0, 0, time.UTC)
+	secondCommit := time.Date(2026, 3, 12, 14, 0, 0, 0, time.UTC)
+
+	for _, earlier := range []string{"alice", "prior-user"} {
+		t.Run("earlier commit by "+earlier, func(t *testing.T) {
+			// What ParseWithMeta holds for `#<user> %<time> set router-id 5.6.7.8`.
+			existingMeta := config.NewMetaTree()
+			existingMeta.SetEntry("router-id", config.MetaEntry{User: earlier, Time: firstCommit, Value: "5.6.7.8"})
+
+			myEntries := []config.SessionEntry{
+				{Path: config.EditTokens{"router-id"}, Entry: config.MetaEntry{User: "alice", Source: "s1", Previous: "5.6.7.8", Value: "1.2.3.4"}},
+			}
+			result, err := buildCommitMeta(existingMeta, config.NewMetaTree(), myEntries, nil, "alice", secondCommit, schema)
+			require.NoError(t, err)
+
+			entries := result.AllEntries()["router-id"]
+			require.Len(t, entries, 1, "the leaf keeps one committed annotation")
+			assert.Equal(t, "alice", entries[0].User)
+			assert.Equal(t, secondCommit, entries[0].Time)
+
+			tree := config.NewTree()
+			tree.Set("router-id", "1.2.3.4")
+			committed := config.SerializeSetWithMeta(tree, result, schema)
+			assert.Contains(t, committed, "set router-id 1.2.3.4")
+			assert.NotContains(t, committed, "5.6.7.8", "the value the commit replaced is not a line of the committed file")
+		})
+	}
+}
+
 // TestBuildCommitMetaDeleteRemoves verifies that buildCommitMeta removes metadata
 // for deleted leaves instead of creating tombstones.
 //
