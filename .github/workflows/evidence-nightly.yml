@@ -234,7 +234,7 @@ jobs:
         run: ./le setup appliance-modules
       # `test qemu docker-lab` boots the cached docker-host image and never builds
       # one inside its deadline. Cache the downloaded tarballs and static musl
-      # binaries (about 100 MiB, non-sparse) under the same key qemu-nightly.yml
+      # binaries (about 180 MiB, non-sparse) under the same key qemu-nightly.yml
       # uses, rather than the 64 GiB sparse raw image itself, because
       # actions/cache untars without --sparse and would expand 64 GiB of zeroes.
       - name: Restore the docker-host build inputs cache
@@ -326,7 +326,7 @@ jobs:
         run: ./le setup appliance-modules
       # `test qemu docker-lab` boots the cached docker-host image and never builds
       # one inside its deadline. Cache the downloaded tarballs and static musl
-      # binaries (about 100 MiB, non-sparse) under the same key qemu-nightly.yml
+      # binaries (about 180 MiB, non-sparse) under the same key qemu-nightly.yml
       # uses, rather than the 64 GiB sparse raw image itself, because
       # actions/cache untars without --sparse and would expand 64 GiB of zeroes.
       - name: Restore the docker-host build inputs cache
@@ -417,7 +417,7 @@ jobs:
         run: ./le setup appliance-modules
       # `test qemu docker-lab` boots the cached docker-host image and never builds
       # one inside its deadline. Cache the downloaded tarballs and static musl
-      # binaries (about 100 MiB, non-sparse) under the same key qemu-nightly.yml
+      # binaries (about 180 MiB, non-sparse) under the same key qemu-nightly.yml
       # uses, rather than the 64 GiB sparse raw image itself, because
       # actions/cache untars without --sparse and would expand 64 GiB of zeroes.
       - name: Restore the docker-host build inputs cache
@@ -508,7 +508,7 @@ jobs:
         run: ./le setup appliance-modules
       # `test qemu docker-lab` boots the cached docker-host image and never builds
       # one inside its deadline. Cache the downloaded tarballs and static musl
-      # binaries (about 100 MiB, non-sparse) under the same key qemu-nightly.yml
+      # binaries (about 180 MiB, non-sparse) under the same key qemu-nightly.yml
       # uses, rather than the 64 GiB sparse raw image itself, because
       # actions/cache untars without --sparse and would expand 64 GiB of zeroes.
       - name: Restore the docker-host build inputs cache
@@ -591,7 +591,7 @@ jobs:
         run: ./le setup appliance-modules
       # `test qemu docker-lab` boots the cached docker-host image and never builds
       # one inside its deadline. Cache the downloaded tarballs and static musl
-      # binaries (about 100 MiB, non-sparse) under the same key qemu-nightly.yml
+      # binaries (about 180 MiB, non-sparse) under the same key qemu-nightly.yml
       # uses, rather than the 64 GiB sparse raw image itself, because
       # actions/cache untars without --sparse and would expand 64 GiB of zeroes.
       - name: Restore the docker-host build inputs cache

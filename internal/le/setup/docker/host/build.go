@@ -113,7 +113,8 @@ func (b *builder) build(ctx context.Context, req buildRequest) (builtImage, erro
 	tarPath := filepath.Join(req.repo, "deploy", "appliance", instanceName, "extrafiles_"+req.arch+".tar")
 	b.say("extra files " + tarPath)
 	busybox := filepath.Join(req.repo, "cmd", "ze-serial-shell", "_gokrazy", "extrafiles_"+req.arch+".tar")
-	if err := writeExtraFiles(tarPath, extraFileInputs{busyboxTar: busybox, staticDir: staticDir, dockerTgz: inputs.docker}); err != nil {
+	extra := extraFileInputs{busyboxTar: busybox, staticDir: staticDir, dockerTgz: inputs.docker, tools: inputs.tools}
+	if err := writeExtraFiles(tarPath, extra); err != nil {
 		return builtImage{}, err
 	}
 
@@ -209,20 +210,30 @@ func runtimeKernelRefusal(tree, arch string, cause error) error {
 // fetchedInputs are the sum-checked downloads a build reads.
 type fetchedInputs struct {
 	docker  string
+	tools   testTools
 	sources map[string]string
 }
 
-// fetchInputs fetches the arch's docker tarball and every source tarball.
+// fetchInputs fetches the arch's docker tarball, the functional tests' Python
+// and ExaBGP, and every source tarball.
 func (b *builder) fetchInputs(ctx context.Context, req buildRequest) (fetchedInputs, error) {
-	pin, err := req.pins.Download("docker", req.arch)
+	_, docker, err := b.fetchDownload(ctx, req, dockerCLI)
 	if err != nil {
 		return fetchedInputs{}, err
 	}
-	b.say("fetch " + pin.URL)
-	docker, err := b.fetch(ctx, req.pins, pin)
+	pythonPin, python, err := b.fetchDownload(ctx, req, pythonPinName)
 	if err != nil {
 		return fetchedInputs{}, err
 	}
+	series, err := pythonSeries(req.pins, pythonPin)
+	if err != nil {
+		return fetchedInputs{}, err
+	}
+	_, exabgp, err := b.fetchDownload(ctx, req, exabgpPinName)
+	if err != nil {
+		return fetchedInputs{}, err
+	}
+	tools := testTools{pythonArchive: python, pythonSeries: series, exabgpArchive: exabgp}
 	sources := make(map[string]string, len(req.pins.Sources()))
 	for _, source := range req.pins.Sources() {
 		b.say("fetch " + source.URL)
@@ -232,7 +243,22 @@ func (b *builder) fetchInputs(ctx context.Context, req buildRequest) (fetchedInp
 		}
 		sources[source.Name] = path
 	}
-	return fetchedInputs{docker: docker, sources: sources}, nil
+	return fetchedInputs{docker: docker, tools: tools, sources: sources}, nil
+}
+
+// fetchDownload fetches the download of a name that serves req's arch, and
+// answers its pin and the path of the sum-checked file.
+func (b *builder) fetchDownload(ctx context.Context, req buildRequest, name string) (Pin, string, error) {
+	pin, err := req.pins.Download(name, req.arch)
+	if err != nil {
+		return Pin{}, "", err
+	}
+	b.say("fetch " + pin.URL)
+	path, err := b.fetch(ctx, req.pins, pin)
+	if err != nil {
+		return Pin{}, "", err
+	}
+	return pin, path, nil
 }
 
 // say writes one progress line.

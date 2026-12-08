@@ -70,14 +70,19 @@ func dockerTgz(t *testing.T) []byte {
 	return buffer.Bytes()
 }
 
-// fullPins writes a pin file with the arm64 docker download and every source
-// the static build needs.
+// fullPins writes a pin file with the arm64 docker and Python downloads, the
+// ExaBGP download that serves every arch, and every source the static build
+// needs.
 func fullPins(t *testing.T) *Pins {
 	t.Helper()
 	sum := strings.Repeat("a", 64)
 	body := `{"builder": "alpine@sha256:` + strings.Repeat("b", 64) + `",
-"downloads": [{"name": "docker", "version": "29.9.2", "arch": "arm64", "url": "https://example.invalid/docker-29.9.2.tgz", "sha256": "` + sum + `"}],
+"downloads": [
+ {"name": "docker", "version": "29.9.2", "arch": "arm64", "url": "https://example.invalid/docker-29.9.2.tgz", "sha256": "` + sum + `"},
+ {"name": "python", "version": "3.12.16", "arch": "arm64", "url": "https://example.invalid/cpython-3.12.16-aarch64-static-full.tar.zst", "sha256": "` + sum + `"},
+ {"name": "exabgp", "version": "0123456789abcdef", "url": "https://example.invalid/0123456789abcdef.tar.gz", "sha256": "` + sum + `"}],
 "sources": [
+ {"name": "coreutils", "version": "9.12", "url": "https://example.invalid/coreutils-9.12.tar.xz", "sha256": "` + sum + `"},
  {"name": "openssh", "version": "9.9p2", "url": "https://example.invalid/openssh-9.9p2.tar.gz", "sha256": "` + sum + `"},
  {"name": "sudo", "version": "1.9.16p2", "url": "https://example.invalid/sudo-1.9.16p2.tar.gz", "sha256": "` + sum + `"},
  {"name": "iptables", "version": "1.8.13", "url": "https://example.invalid/iptables-1.8.13.tar.xz", "sha256": "` + sum + `"},
@@ -120,8 +125,13 @@ func newRecordingBuilder(t *testing.T) *recordingBuilder {
 		fetch: func(_ context.Context, _ *Pins, pin Pin) (string, error) {
 			path := filepath.Join(downloads, fileName(pin))
 			body := []byte("source " + pin.Name)
-			if pin.Name == "docker" {
+			switch pin.Name {
+			case dockerCLI:
 				body = docker
+			case pythonPinName:
+				body = pythonArchive(t)
+			case exabgpPinName:
+				body = exabgpArchive(t)
 			}
 			writeFile(t, path, body)
 			return path, nil

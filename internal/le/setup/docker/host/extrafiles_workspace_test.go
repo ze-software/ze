@@ -24,6 +24,7 @@ func TestExtraFilesCarriesTheFunctionalWorkspace(t *testing.T) {
 		busyboxTar: filepath.Join(repo, "cmd", "ze-serial-shell", "_gokrazy", "extrafiles_arm64.tar"),
 		staticDir:  static,
 		dockerTgz:  docker,
+		tools:      testToolArchives(t),
 	}); err != nil {
 		t.Fatal(err)
 	}

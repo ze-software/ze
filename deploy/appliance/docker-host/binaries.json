@@ -14,6 +14,26 @@
             "arch": "amd64",
             "url": "https://download.docker.com/linux/static/stable/x86_64/docker-29.9.2.tgz",
             "sha256": "9ac225999fd5e863f7694c728ef23d480616b1e5639328fa309befd4243d69eb"
+        },
+        {
+            "name": "python",
+            "version": "3.12.16",
+            "arch": "arm64",
+            "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-aarch64-unknown-linux-musl-lto%2Bstatic-full.tar.zst",
+            "sha256": "442b2da334cc601481a9c16806d07a2f6f949d3754a3295e30cc7d64fdc518f6"
+        },
+        {
+            "name": "python",
+            "version": "3.12.16",
+            "arch": "amd64",
+            "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-x86_64-unknown-linux-musl-lto%2Bstatic-full.tar.zst",
+            "sha256": "74692eabcf4d1c40b294c9bb47d3e57b92e07f946f36d80d1b66fc1f9d1d173d"
+        },
+        {
+            "name": "exabgp",
+            "version": "2d6190a2f55c98ffff6716b97f9a2e021ef8a7b6",
+            "url": "https://github.com/Exa-Networks/exabgp/archive/2d6190a2f55c98ffff6716b97f9a2e021ef8a7b6.tar.gz",
+            "sha256": "805194474473b932e096334ae3e554c9f3f18fbf792dc2d38e93d0d58207e651"
         }
     ],
     "sources": [
@@ -64,6 +84,12 @@
             "version": "7.3.0",
             "url": "https://kernel.org/pub/linux/utils/net/iproute2/iproute2-7.3.0.tar.xz",
             "sha256": "5c1789d290bba048a6135ed1ab81b0402dd0fb528d1f1421765c42b1fc3d6289"
+        },
+        {
+            "name": "coreutils",
+            "version": "9.12",
+            "url": "https://ftp.gnu.org/gnu/coreutils/coreutils-9.12.tar.xz",
+            "sha256": "a480198559733e9b3da999e90543ac6f888a2caa544d8d664c5a1f17e528e210"
         }
     ]
 }

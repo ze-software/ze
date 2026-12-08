@@ -25,8 +25,9 @@ const PinFile = "deploy/appliance/docker-host/binaries.json"
 // pinArches are the image architectures a download can be pinned for.
 var pinArches = []string{archAMD64, archARM64}
 
-// Pin is one pinned third-party input: a release download (per arch) or a
-// source tarball (arch empty) built in the pinned builder container.
+// Pin is one pinned third-party input: a release download (per arch, or arch
+// empty when one file serves every arch, as Python source does) or a source
+// tarball (arch empty) built in the pinned builder container.
 type Pin struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
@@ -37,8 +38,8 @@ type Pin struct {
 
 // Pins is a pin file that passed LoadPins: every entry names an http(s) URL
 // (the sha256, not the transport, vouches for the bytes) and
-// a 64-digit lowercase sha256, every download an arch Ze builds, and the
-// builder image a digest.
+// a 64-digit lowercase sha256, every download an arch Ze builds or none, and
+// the builder image a digest.
 type Pins struct {
 	builder   string
 	downloads []Pin
@@ -70,8 +71,9 @@ func LoadPins(path string) (*Pins, error) {
 		return nil, fmt.Errorf("pin file %s: builder %q is not pinned by digest (want <image>@sha256:<64 hex digits>)", path, body.Builder)
 	}
 	for _, pin := range body.Downloads {
-		if !slices.Contains(pinArches, pin.Arch) {
-			return nil, fmt.Errorf("pin file %s: download %s has arch %q, want one of %s", path, pin.Name, pin.Arch, strings.Join(pinArches, ", "))
+		if pin.Arch != "" && !slices.Contains(pinArches, pin.Arch) {
+			return nil, fmt.Errorf("pin file %s: download %s has arch %q, want one of %s, or no arch for a file that serves every arch",
+				path, pin.Name, pin.Arch, strings.Join(pinArches, ", "))
 		}
 		if err := checkPin(pin); err != nil {
 			return nil, fmt.Errorf("pin file %s: %w", path, err)
@@ -148,14 +150,27 @@ func (p *Pins) Builder() string { return p.builder }
 // Sources are the source tarballs built in the builder container.
 func (p *Pins) Sources() []Pin { return slices.Clone(p.sources) }
 
-// Download answers the pinned release download of a name for an arch.
+// Download answers the pinned release download of a name for an arch: the
+// entry of that arch, or the entry with no arch, which serves every arch.
 func (p *Pins) Download(name, arch string) (Pin, error) {
-	for _, pin := range p.downloads {
-		if pin.Name == name && pin.Arch == arch {
+	for _, pin := range p.downloadsFor(arch) {
+		if pin.Name == name {
 			return pin, nil
 		}
 	}
 	return Pin{}, fmt.Errorf("pin file %s has no %s download for %s: add one with its url and sha256", p.path, name, arch)
+}
+
+// downloadsFor answers every download an image of arch carries, in the pin
+// file's order: the entries of that arch and the entries with no arch.
+func (p *Pins) downloadsFor(arch string) []Pin {
+	var serving []Pin
+	for _, pin := range p.downloads {
+		if pin.Arch == arch || pin.Arch == "" {
+			serving = append(serving, pin)
+		}
+	}
+	return serving
 }
 
 // KeyInputs are the image inputs outside the pin file.
@@ -171,11 +186,12 @@ type KeyInputs struct {
 
 // ImageKey answers the cache key of the image built from these pins for one
 // arch and the other inputs: the first 16 hex digits of a sha256 over the
-// builder digest, the arch's docker download, every source pin, the kernel
-// key and the source digest. The same inputs always give the same key.
+// builder digest, every download the arch's image carries (Docker, and the
+// test tools Python and ExaBGP), every source pin, the kernel key and the
+// source digest. The same inputs always give the same key. It refuses an arch
+// with no docker download: an image without Docker is no docker host.
 func ImageKey(p *Pins, in KeyInputs) (string, error) {
-	docker, err := p.Download("docker", in.Arch)
-	if err != nil {
+	if _, err := p.Download(dockerCLI, in.Arch); err != nil {
 		return "", err
 	}
 	if in.KernelKey == "" {
@@ -192,7 +208,7 @@ func ImageKey(p *Pins, in KeyInputs) (string, error) {
 		}
 	}
 	write("builder", p.builder, "arch", in.Arch, "kernel", in.KernelKey, "source", in.SourceDigest)
-	for _, pin := range append([]Pin{docker}, p.sources...) {
+	for _, pin := range append(p.downloadsFor(in.Arch), p.sources...) {
 		write(pin.Name, pin.Version, pin.URL, pin.SHA256)
 	}
 	return hex.EncodeToString(hash.Sum(nil))[:16], nil

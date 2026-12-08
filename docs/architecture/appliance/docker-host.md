@@ -7,6 +7,12 @@ Docker daemon runs on Ze's kernel and Ze's system (owner decision in
 `ai/META-DECISIONS.md`). This page describes what is built; the design was
 spec-ze-image-docker-host, closed on 2026-10-22, whose record is in git history.
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| The QEMU test guest carries Python and ExaBGP, as test-only contents of the docker-host image pinned by checksum, and nothing shipped changes. Thomas was asked "may the nightly QEMU test guest carry Python and ExaBGP?", with the choices A (add Python and ExaBGP's latest stable release to the guest image as test-only contents pinned by checksum; nothing shipped changes), B (skip those tests in the guest) and C (rewrite the Python helpers in Go). He answered: "A". | Skipping or gating a functional test in the guest because it runs `python3` or ExaBGP; rewriting a test's Python helper in Go to get it past the guest; a Python or an ExaBGP that a test fetches, installs or builds when it runs, or that no checksum pins; either of them in a shipped Ze image or binary. | plan/handover/2026-12-08-ci-cd-fixes.md | 2026-12-08 |
+
 ## The instance
 
 `deploy/appliance/docker-host/config.json` packs one Ze program, `cmd/ze-docker-host`,
@@ -20,8 +26,9 @@ through it, the Docker socket. The kernel command line names both
 consoles, `hvc0` (vz, virtio console) and `ttyS0` (QEMU), so either boot logs.
 The third-party binaries (busybox, a static musl OpenSSH built without OpenSSL,
 a static musl sudo, legacy iptables, iproute2's `ip`, nftables' `nft`, libcap's
-`setcap` and `getcap`, and Docker's static release) reach
-the image as the extra files tar
+`setcap` and `getcap`, GNU coreutils' `env`, and Docker's static release) and
+the functional tests' Python and ExaBGP ("The functional tests' tools", below)
+reach the image as the extra files tar
 `extrafiles_<arch>.tar`, under `/usr/lib/ze-docker-host/`. The tar is assembled
 at build time and never committed.
 
@@ -97,7 +104,9 @@ second into the boot, after the kernel printed its own banner. Then it:
    elsewhere, such as `/linuxrc`, is skipped), sudo, sshd, ssh-keygen and
    the `systemctl` shim, plus `/bin/bash` as busybox `sh`. Full iproute2
    replaces busybox's `ip` alias; `nft`, `setcap` and `getcap` are also on
-   `PATH` for the functional harness's namespace and firewall probes;
+   `PATH` for the functional harness's namespace and firewall probes. GNU
+   `env` replaces busybox's `env` alias, and `/usr/bin/python3` and
+   `/usr/bin/exabgp` link to the functional tests' tools;
 9. writes `sshd_config` (public keys only, no root login, stream-local
    forwarding for the Docker socket) and a persistent ed25519 host key;
 10. starts the supervisor, sshd, and Lima's `boot.sh`, which writes
@@ -186,20 +195,25 @@ it writes its own, and the copy needs a file to copy.
 ## The pin file
 
 `deploy/appliance/docker-host/binaries.json` is the only home of the third-party
-versions and sums: the builder container image (by digest), Docker's static
-release per arch, and the source tarballs for OpenSSH, sudo, iptables,
-iproute2, libcap, nftables and nftables' libmnl and libnftnl dependencies. le's
+versions and sums: the builder container image (by digest), the downloads
+(Docker's static release and the test tools' static Python per arch, and
+ExaBGP's source archive, which names no arch and so serves every arch), and
+the source tarballs for OpenSSH, sudo, iptables, iproute2, libcap, GNU
+coreutils, nftables and nftables' libmnl and libnftnl dependencies. le's
 `setup docker host` area (`internal/le/setup/docker/host`) loads it with
 `LoadPins`, which refuses an unknown key, a sum that is not 64 lowercase hex
 digits, a download for an arch Ze does not build, and a builder not pinned by
 digest. `Fetcher.Fetch` downloads into `~/.cache/ze/docker-host/downloads/`
 and checks the sha256 on the download and again on every reuse of the cached
 copy; a mismatch refuses naming the file, both sums and the pin file, and
-leaves nothing in the cache. `ImageKey` digests the builder, the arch's Docker
-pin, every source pin, the runtime kernel key and the guest source digest, so
-the same inputs always give the same key and a change to any gives a new one.
+leaves nothing in the cache. `ImageKey` digests the builder, every download
+the arch's image carries (Docker, Python and ExaBGP), every source pin, the
+runtime kernel key and the guest source digest, so the same inputs always give
+the same key and a change to any gives a new one. A pin of the other arch
+leaves this arch's key alone.
 
-<!-- source: internal/le/setup/docker/host/pins.go -- LoadPins, ImageKey -->
+<!-- source: internal/le/setup/docker/host/pins.go -- LoadPins, Pins.Download, ImageKey -->
+<!-- test: internal/le/setup/docker/host/testtools_test.go -- TestImageKeyCoversTheTestTools -->
 <!-- source: internal/le/setup/docker/host/fetch.go -- Fetcher.Fetch -->
 
 ## Building the image: `./le setup docker host build`
@@ -241,8 +255,8 @@ it does not rediscover a different checkout from the invocation directory.
 
 1. every pinned input is fetched and checked against its sha256, so a
    mismatch refuses before anything is written;
-2. OpenSSH, sudo, legacy iptables and the functional harness's networking
-   tools are built as static musl binaries in the
+2. OpenSSH, sudo, legacy iptables, the functional harness's networking
+   tools and GNU `env` are built as static musl binaries in the
    pinned Alpine builder container (`staticRecipe`), cached under
    `<arch>/static-<key>/`. musl, not glibc: a static musl binary reads
    `/etc/passwd` and `/etc/group` itself, while a static glibc binary still
@@ -256,9 +270,9 @@ it does not rediscover a different checkout from the invocation directory.
    under a one-hour bound and is removed by name when the bound or a cancel
    ends it;
 3. `extrafiles_<arch>.tar` is written into the instance directory: busybox
-   from ze-serial-shell's tar, the static binaries (sudo `04755`) and
-   Docker's binaries under `/usr/lib/ze-docker-host/`, every member owned by
-   root;
+   from ze-serial-shell's tar, the static binaries (sudo `04755`), Docker's
+   binaries and the functional tests' Python and ExaBGP under
+   `/usr/lib/ze-docker-host/`, every member owned by root;
 4. gok builds the image through `le build gokrazy`'s path (prepared instance,
    the arch's runtime kernel, `--target_storage_bytes` of the size, 64 GiB by
    default, 2 to 1024 accepted). `start` and the QEMU lab guest always boot
@@ -290,6 +304,83 @@ limited `ip` applet. Runtime proof still runs the kernel fixtures through
 `test qemu all` inside the own-system guest.
 <!-- test: internal/le/setup/docker/host/static_test.go -- TestDockerHostFunctionalToolPayload -->
 <!-- test: internal/appliance/dockerhost/guest_tools_linux_test.go -- TestFunctionalToolsOverrideTheBusyboxAliases -->
+
+## The functional tests' tools
+
+The `needs-linux` job of `qemu-nightly.yml` boots this image (`./le test qemu
+docker-lab ... harness command ...`) and runs every `.ci` test marked
+`option=needs-linux` in it. Some of those tests run a Python helper or plugin,
+and one runs real ExaBGP as its BGP peer, so the image carries both, as
+test-only contents (the decision is in "Design decisions", above). No shipped
+Ze image or binary holds any of it: the docker-host image is the lab and test
+guest, built on the machine that boots it.
+
+| Tool | In the image | Pinned as | How a test reaches it |
+|------|--------------|-----------|-----------------------|
+| Python | `/usr/lib/ze-docker-host/python/bin/python3`, one static musl binary holding every extension module, and its library under `python/lib/python<series>/` | download `python`, one per arch: python-build-standalone's `lto+static-full` archive | `python3` on `PATH` (`/usr/bin/python3`), in a `.ci` command, a `run` line of a config, or a `#!/usr/bin/env python3` first line |
+| ExaBGP | its package in that Python's `site-packages/exabgp/`, and `python/bin/exabgp`, the command pip writes for the `exabgp = 'exabgp.application.main:main'` script of ExaBGP's `pyproject.toml` | download `exabgp`, with no arch: the GitHub source archive of one commit | `exabgp` on `PATH` (`/usr/bin/exabgp`): `test/plugin/bgpls-vpn-exabgp-single.ci` runs `exabgp server` when `command -v exabgp` finds one, before its `uv` fallback |
+| GNU `env` | `/usr/lib/ze-docker-host/env`, linked as `/usr/bin/env` over busybox's alias | source `coreutils`, built static in the builder container | the `#!/usr/bin/env -S python3 -I` first line of an isolated plugin script |
+
+The library leaves out what no test runs and what cannot run: the
+interpreter's own test suite, pip and its installer, the static library and
+build configuration, and the Tk programs (`pythonLibraryLeftOut`). The image's
+root is read-only, so Python writes no bytecode cache and compiles each module
+it imports on every start.
+
+Which versions, and why:
+
+- **ExaBGP is the commit `test/plugin/bgpls-vpn-exabgp-single.ci` names**, not
+  the latest stable release. That test is the only one that runs ExaBGP in the
+  guest. Its header states what it proves about "real ExaBGP at immutable
+  commit" of ExaBGP `main`, the 6.0 line, which has no stable release; the
+  latest stable release, 5.0.15, is on the `5.0` branch, which diverged from
+  that commit. The test takes an `exabgp` on `PATH` to be that commit, so an
+  image with any other ExaBGP under that name would make its statement false.
+  `TestPinnedTestToolsAreTheOnesTheTestNames` holds the pin to the commit the
+  test names, so the two are bumped together.
+- **Python is the series that test runs ExaBGP on** (`uv run --python 3.12`,
+  the same series `exaBGPPython` names for the ExaBGP compatibility stage),
+  at the latest patch release python-build-standalone publishes. The same
+  test holds the pin to that series.
+- **GNU coreutils is the latest stable release.**
+
+What was observed about these inputs is in "Facts", below. One point no run
+has settled yet: the guest runs a test as root, and its `passwd` holds no
+`nobody` account, the user a BGP daemon commonly drops to. Whether ExaBGP
+started as root there still lets the test's helper write its `exabgp.up` file
+is proven only by a guest run of `bgpls-vpn-exabgp-single` on this image.
+
+### Alternatives set aside
+
+| Alternative | Why not |
+|-------------|---------|
+| Python and ExaBGP in a container on the guest's Docker, seeded by `./le test container-seed fetch` | A test starts `python3` as a child of `ze` or of the runner, with pipes, a working directory and often a network namespace of its own. A `python3` that is `docker run` shares none of them, and ExaBGP must reach `ze` on the test's loopback |
+| A tree on the share, as the Go toolchain is (`tmp/qemu/_guest-go`) | It would be outside the image and its cache key, fetched by a workflow step each run. The decision places the tools in the image |
+| `uv` in the image, as the host tests use | `uv` downloads the interpreter and builds ExaBGP when the test runs: a network fetch inside a test, pinned by no checksum of Ze's |
+| python-build-standalone's `install_only` archive | Dynamically linked against musl, which the image does not carry (Facts, above) |
+| CPython built from python.org's source in the builder container | A second, long source build to maintain, for the interpreter the host tests already get from python-build-standalone through `uv` |
+| Alpine's `python3` package copied out of the builder container | An `apk` package is pinned by no checksum, and nothing of Alpine's userland runs in the guest |
+| An `env` personality in `ze-docker-host`, beside its `systemctl` one | It would re-implement part of GNU `env`'s `-S` parsing. The image already replaces a limited busybox applet with the real tool, as full iproute2 replaces `ip` |
+| Rewriting the fourteen `-S` first lines | It changes what the tests run on every host to suit one guest |
+
+<!-- source: internal/le/setup/docker/host/testtools.go -- copyTestTools, copyPython, copyExaBGP, exabgpLauncher, pythonLibraryLeftOut -->
+<!-- source: internal/le/setup/docker/host/static.go -- staticRecipe -->
+<!-- source: internal/appliance/dockerhost/guest_linux.go -- shippedLinks -->
+<!-- test: internal/le/setup/docker/host/testtools_test.go -- TestDockerHostTestToolPayload, TestTestToolsRefuseAnArchiveThatIsNotTheirs, TestPinnedTestToolsAreTheOnesTheTestNames -->
+<!-- test: internal/appliance/dockerhost/guest_tools_linux_test.go -- TestFunctionalTestToolsAreOnThePath -->
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| The guest's busybox, version 1.34.1, refuses `env -S` with `env: unrecognized option: S`; its usage is `env [-i0] [-u NAME]... [-] [NAME=VALUE]... [PROG ARGS]`. | cmd/ze-serial-shell/_gokrazy/extrafiles_amd64.tar | verified: its `usr/local/bin/ze-recovery-shell` member, copied under the name `busybox`, was run as `busybox env -S 'echo hi'` and `busybox env --help` | 2026-12-08 |
+| Four live tests marked `option=needs-linux` run `python3`, and two of them, `filter-wire-batch` and `filter-wire-intents`, start a plugin whose first line is `#!/usr/bin/env -S python3 -I`. | test/plugin/bgpls-vpn-exabgp-single.ci, test/plugin/bus-dynamic-peer.ci, test/plugin/filter-wire-batch.ci, test/plugin/filter-wire-intents.ci | verified: `grep -rl python3 test --include=*.ci` filtered by `grep -l option=needs-linux`, leaving out `test/draft/` | 2026-12-08 |
+| The `musl` `install_only` archive of python-build-standalone is dynamically linked: its `python/bin/python3.12` requests the interpreter `/lib/ld-musl-x86_64.so.1` and needs `libc.so`. | https://github.com/astral-sh/python-build-standalone 20261201 cpython-3.12.16+20261201-x86_64-unknown-linux-musl-install_only_stripped.tar.gz | verified: `file` and `readelf -d -l` on the member, after the archive's sha256 matched the release's stated digest | 2026-12-08 |
+| The `musl` `lto+static-full` archive of python-build-standalone holds `python/install/bin/python3.12`, a statically linked executable, the library under `python/install/lib/python3.12/` with a `lib-dynload` holding only `.empty`, build objects under `python/build/`, and no directory member. | https://github.com/astral-sh/python-build-standalone 20261201 cpython-3.12.16+20261201-x86_64-unknown-linux-musl-lto+static-full.tar.zst | verified: `tar -tv` of the archive and `file` on the member, after the archive's sha256 matched the release's stated digest | 2026-12-08 |
+| The arm64 `lto+static-full` archive of the same release has the layout of the amd64 one. | https://github.com/astral-sh/python-build-standalone 20261201 cpython-3.12.16+20261201-aarch64-unknown-linux-musl-lto+static-full.tar.zst | unverified: `./le setup docker host build arch arm64`, which checks the pinned sha256 (the digest GitHub's release API states) and refuses an archive without the interpreter or its library | 2026-12-08 |
+| ExaBGP at this commit declares `requires-python = ">=3.12"`, `dependencies = []` and the script `exabgp = 'exabgp.application.main:main'`, and its package is the directory `src/exabgp/`, which holds `application/main.py`. | https://github.com/Exa-Networks/exabgp 2d6190a2f55c98ffff6716b97f9a2e021ef8a7b6 pyproject.toml | verified: read `pyproject.toml` and the member list of the commit's source archive | 2026-12-08 |
+| ExaBGP's latest stable release is 5.0.15, and GitHub compares this commit with the tag `5.0.15` as `diverged`: the commit is on `main` and in no stable release. | https://github.com/Exa-Networks/exabgp 2d6190a2f55c98ffff6716b97f9a2e021ef8a7b6 compare/2d6190a2f55c98ffff6716b97f9a2e021ef8a7b6...5.0.15 | verified: PyPI's `exabgp` record names 5.0.15 as the latest version, and GitHub's compare API answered `diverged`, 1778 ahead and 3048 behind | 2026-12-08 |
+| The guest's `passwd` holds root, sshd and the Lima user, and no `nobody` account. | internal/appliance/dockerhost/accounts.go writeAccounts | verified: read the function | 2026-12-08 |
 
 ## The `ze` Colima profile: `start`, `stop`, `check`
 

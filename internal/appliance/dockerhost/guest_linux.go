@@ -59,6 +59,15 @@ var shippedLinks = map[string]string{
 	"/usr/sbin/nft":    shippedDir + "/nft",
 	"/usr/sbin/setcap": shippedDir + "/setcap",
 	"/usr/sbin/getcap": shippedDir + "/getcap",
+	// The functional tests' tools, test-only contents of the image. GNU env
+	// replaces busybox's applet, which has no -S and so cannot start a script
+	// whose first line is `#!/usr/bin/env -S python3 -I`. python3 is the
+	// static interpreter the tests' helpers and plugins run on. exabgp
+	// starts the ExaBGP the image carries in that interpreter's
+	// site-packages, the BGP peer of the tests that need the real one.
+	"/usr/bin/env":     shippedDir + "/env",
+	"/usr/bin/python3": shippedDir + "/python/bin/python3",
+	"/usr/bin/exabgp":  shippedDir + "/python/bin/exabgp",
 	// Docker's static release, unpacked under shippedDir/docker: dockerd
 	// finds containerd, the shim, runc, docker-proxy and docker-init on PATH.
 	"/usr/bin/dockerd":                 shippedDir + "/docker/dockerd",

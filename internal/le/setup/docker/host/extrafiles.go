@@ -46,13 +46,16 @@ type extraFileInputs struct {
 	staticDir string
 	// dockerTgz is Docker's static release tarball for the arch.
 	dockerTgz string
+	// tools are the archives of the functional tests' Python and ExaBGP.
+	tools testTools
 }
 
 // writeExtraFiles writes the instance's extrafiles_<arch>.tar at target:
-// busybox, the static binaries (sudo setuid root, spec A-9) and Docker's
-// binaries under guestLibDir, every member owned by root with a fixed
-// modification time so the same inputs give the same bytes. It writes a
-// partial file and renames it, so gok never reads half a tar.
+// busybox, the static binaries (sudo setuid root, spec A-9), Docker's
+// binaries and the functional tests' Python and ExaBGP under guestLibDir,
+// every member owned by root with a fixed modification time so the same
+// inputs give the same bytes. It writes a partial file and renames it, so gok
+// never reads half a tar.
 func writeExtraFiles(target string, in extraFileInputs) error {
 	partial := target + ".partial-" + strconv.Itoa(os.Getpid())
 	file, err := os.Create(partial) //nolint:gosec // the instance's extra files tar
@@ -80,8 +83,9 @@ func writeExtraFiles(target string, in extraFileInputs) error {
 
 // writeExtraFileMembers writes every member in a fixed order.
 func writeExtraFileMembers(archive *tar.Writer, in extraFileInputs) error {
+	members := &memberWriter{archive: archive, dirs: map[string]bool{}}
 	for _, dir := range extraFileDirs {
-		if err := archive.WriteHeader(rootHeader(dir+"/", tar.TypeDir, 0o755, 0)); err != nil {
+		if err := members.dir(dir); err != nil {
 			return err
 		}
 	}
@@ -99,7 +103,10 @@ func writeExtraFileMembers(archive *tar.Writer, in extraFileInputs) error {
 			return err
 		}
 	}
-	return copyDocker(archive, in.dockerTgz)
+	if err := copyDocker(archive, in.dockerTgz); err != nil {
+		return err
+	}
+	return copyTestTools(members, in.tools)
 }
 
 // copyBusybox copies busybox out of ze-serial-shell's tar.

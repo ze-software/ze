@@ -25,7 +25,7 @@ import (
 // a fully static musl binary the image carries under /usr/lib/ze-docker-host.
 var staticBinaryNames = []string{
 	"sshd", "sshd-session", "ssh-keygen", "sftp-server", sudoBinary, "xtables-legacy-multi",
-	"getcap", "ip", "nft", "setcap",
+	"getcap", "ip", "nft", "setcap", "env",
 }
 
 // dockerCLI is the Docker client, and the name of Docker's pin and runtime.
@@ -37,7 +37,7 @@ const sudoBinary = "sudo"
 // staticSourceNames are the source pins the recipe builds, each named by a
 // shell variable `<name>_tar` holding its tarball's file name.
 var staticSourceNames = []string{
-	"openssh", "sudo", "iptables", "libmnl", "libnftnl", "nftables", "libcap", "iproute2",
+	"openssh", "sudo", "iptables", "libmnl", "libnftnl", "nftables", "libcap", "iproute2", "coreutils",
 }
 
 // safeFileName is what a tarball name must look like to be quoted into the
@@ -49,7 +49,12 @@ var safeFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 // (D-13, A-12). OpenSSH omits OpenSSL (A-7), sudo omits PAM, and iptables
 // retains the legacy backend (A-5, D-5). The nft binary uses bundled mini-GMP and its
 // noninteractive text interface. libtool needs its own -all-static rather
-// than -static. The sources arrive sum-checked in /in, never fetched here.
+// than -static. GNU coreutils is built for its env alone: busybox's env has no
+// -S, which the functional tests' `#!/usr/bin/env -S python3 -I` scripts need.
+// Its whole tree is built, because its generated headers are made only by the
+// default target, and its configure refuses to run as root without
+// FORCE_UNSAFE_CONFIGURE. The sources arrive sum-checked in /in, never
+// fetched here.
 const staticRecipe = `set -eux
 apk add --no-cache build-base linux-headers file pkgconf perl bison flex
 mkdir -p /build
@@ -102,6 +107,12 @@ cd /build && tar -xJf "/in/$iproute2_tar" && cd "${iproute2_tar%.tar.xz}"
 make -j"$(nproc)" SUBDIRS='lib ip' SHARED_LIBS=n LDFLAGS=-static
 strip ip/ip
 cp ip/ip /out/ip
+cd /build && tar -xJf "/in/$coreutils_tar" && cd "${coreutils_tar%.tar.xz}"
+FORCE_UNSAFE_CONFIGURE=1 ./configure --prefix=/usr --disable-nls --disable-acl --disable-xattr \
+  --disable-libcap --without-selinux --without-libgmp LDFLAGS=-static
+make -j"$(nproc)"
+strip src/env
+cp src/env /out/env
 for binary in /out/*; do file "$binary"; file "$binary" | grep -Eq 'statically linked|static-pie linked'; done
 `
 
