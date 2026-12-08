@@ -1,0 +1,23 @@
+# Non-normative RIPE Best Common Practices captured from https://www.ripe.net/publications/docs/ripe-documents/best-common-practices/
+# See standards/reference/README.md before citing any of these as a requirement.
+doc	date	state	updated_by	file	title
+ripe-823	2024-05-01	Published		standards/reference/ripe/ripe-823.md	DNS Resolver Recommendations
+ripe-772	2021-12-14	Published		standards/reference/ripe/ripe-772.md	Requirements For IPv6 in ICT Equipment
+ripe-759	2021-04-16	Published		standards/reference/ripe/ripe-759.md	Architectural Considerations for IoT Device Security in the Home
+ripe-706	2018-06-07	Published		standards/reference/ripe/ripe-706.md	Mutually Agreed Norms for Routing Security (MANRS) Implementation Guide
+ripe-690	2017-10-16	Published		standards/reference/ripe/ripe-690.md	Best Current Operational Practice for Operators: IPv6 prefix assignment for end-users - persistent vs non-persistent, and what size to choose
+ripe-631	2015-02-23	Published		standards/reference/ripe/ripe-631.md	IPv6 Troubleshooting for Residential ISP Helpdesks
+ripe-580	2013-01-07	Published		standards/reference/ripe/ripe-580.md	RIPE Routing Working Group Recommendations on Route Flap Damping
+ripe-554	2012-06-04	Obsoleted	ripe-772	standards/reference/ripe/ripe-554.md	Requirements for IPv6 in ICT Equipment
+ripe-501	2010-11-20	Obsoleted	ripe-554,ripe-772	standards/reference/ripe/ripe-501.md	Requirements For IPv6 in ICT Equipment
+ripe-432	2008-05-09	Published		standards/reference/ripe/ripe-432.md	Network Hygiene Pays Off - The Business Case for IP Source Address Verification
+ripe-431	2008-05-09	Published		standards/reference/ripe/ripe-431.md	RIPE Anti-Spoofing Task Force HOW-TO
+ripe-409	2007-06-06	Published		standards/reference/ripe/ripe-409.md	Good Practice In Minimising Email Abuse
+ripe-399	2006-12-18	Published		standards/reference/ripe/ripe-399.md	RIPE Routing Working Group Recommendations on Route Aggregation
+ripe-378	2006-05-10	Obsoleted	ripe-580	standards/reference/ripe/ripe-378.md	RIPE Routing Working Group Recommendations On Route-flap Damping
+ripe-351	2005-10-06	Published		standards/reference/ripe/ripe-351.md	De-Bogonising New Address Blocks
+ripe-206	2000-03-07	Obsoleted	ripe-409	standards/reference/ripe/ripe-206.md	Good Practice For Combating Unsolicited Bulk Email
+ripe-203	1999-06-07	Published		standards/reference/ripe/ripe-203.md	Recommendations for DNS SOA Values
+ripe-192	1999-02-06	Published		standards/reference/ripe/ripe-192.md	Simple DNS Configuration Example
+ripe-114	1994-05-06	Published		standards/reference/ripe/ripe-114.md	Taking Care Of Your Domain
+ripe-063	1992-06-02	Published		standards/reference/ripe/ripe-063.md	RIPE Recommendation on Operational Contacts

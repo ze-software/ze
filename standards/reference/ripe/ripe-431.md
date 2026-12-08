@@ -1,6 +1,6 @@
 # RIPE-431: RIPE Anti-Spoofing Task Force HOW-TO
 
-<!-- Non-normative reference document. See reference/README.md. -->
+<!-- Non-normative reference document. See standards/reference/README.md. -->
 
 | Field | Value |
 |-------|-------|

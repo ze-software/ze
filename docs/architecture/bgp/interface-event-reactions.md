@@ -39,8 +39,8 @@ reduce the risk to normally converging routes. RFC 7454 §7 recommends using
 the adjusted thresholds, while the UK NCSC BGP technical paper still recommends
 against enabling route-flap dampening. Ze's product decision is to leave
 route-flap dampening unsupported. Local Markdown copies of both references sit
-in `reference/ripe/ripe-378.md` and
-`reference/ncsc/border-gateway-protocol-technical-paper.md`.
+in `standards/reference/ripe/ripe-378.md` and
+`standards/reference/ncsc/border-gateway-protocol-technical-paper.md`.
 [RIPE-580](https://ftp.ripe.net/ripe/docs/ripe-580.pdf),
 [RFC 7196 §§1 and 6](https://www.rfc-editor.org/rfc/rfc7196.html#section-6),
 [RFC 7454 §7](https://www.rfc-editor.org/rfc/rfc7454.html#section-7).

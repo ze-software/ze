@@ -1,4 +1,4 @@
-// Design: reference/README.md -- the deliberate refresh of the reference tree
+// Design: standards/reference/README.md -- the deliberate refresh of the reference tree
 //
 // actions.go is the table. The dispatch, the listing, the help line and the
 // refusals are internal/le/le/action, which every ported area shares.
@@ -25,8 +25,8 @@ var actions = leaction.New(area,
 	leaction.Action{
 		Verb:    "update",
 		Summary: "download the IETF texts the reference tree holds",
-		Why: "read the IETF datatracker for every working group under reference/ietf/, download the texts the tree" +
-			" holds and lacks, and rewrite reference/ietf/INDEX.tsv. It reaches the network, never writes standards/rfc/full" +
+		Why: "read the IETF datatracker for every working group under standards/reference/ietf/, download the texts the tree" +
+			" holds and lacks, and rewrite standards/reference/ietf/INDEX.tsv. It reaches the network, never writes standards/rfc/full" +
 			" or standards/rfc/drafts, and deletes nothing",
 		Writes: true,
 		Answer: runWrite,

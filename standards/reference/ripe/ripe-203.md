@@ -1,6 +1,6 @@
 # RIPE-203: Recommendations for DNS SOA Values
 
-<!-- Non-normative reference document. See reference/README.md. -->
+<!-- Non-normative reference document. See standards/reference/README.md. -->
 
 | Field | Value |
 |-------|-------|

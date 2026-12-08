@@ -18,9 +18,9 @@ Each command tries the tiers in order and stops at the first success:
 | 2 | Download from the release server, SHA-256 verified before caching |
 | 3 | Local native Go build for the kernel and initrd |
 
-A downloaded artifact is also copied into the `tools/` build directory, so
+A downloaded artifact is also copied into the `build/kernel/` build directory, so <!-- doc-links: ignore (build/kernel/ is an untracked local build output directory) -->
 `ze appliance iso` finds it with no extra flag. `defaultISOKernelPath` checks
-the XDG cache before the `tools/` path, which makes a cached download visible to
+the XDG cache before the `build/kernel/` path, which makes a cached download visible to <!-- doc-links: ignore (build/kernel/ is an untracked local build output directory) -->
 the ISO command automatically.
 
 Download URLs come from `ze.appliance.kernel.url` and `ze.appliance.initrd.url`,

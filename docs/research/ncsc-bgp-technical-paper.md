@@ -3,11 +3,11 @@
 This note maps the recommendations of two non-normative operational BGP guidance
 documents onto Ze's current implementation and open specification backlog:
 
-- [NCSC Technical Report: Responsible Use of the Border Gateway Protocol (BGP) for ISP Interworking (v1.0)](../../reference/ncsc/border-gateway-protocol-technical-paper.md)
-- [RIPE-378: RIPE Routing Working Group Recommendations On Route-flap Damping](../../reference/ripe/ripe-378.md)
+- [NCSC Technical Report: Responsible Use of the Border Gateway Protocol (BGP) for ISP Interworking (v1.0)](../../standards/reference/ncsc/border-gateway-protocol-technical-paper.md)
+- [RIPE-378: RIPE Routing Working Group Recommendations On Route-flap Damping](../../standards/reference/ripe/ripe-378.md)
 
 Neither document is a wire-protocol standard and neither is enrolled in the RFC
-conformance ledger (`reference/README.md`). As with RFC 7454 (BCP 194), each
+conformance ledger (`standards/reference/README.md`). As with RFC 7454 (BCP 194), each
 item is judged by whether Ze provides the mechanism, what Ze does by default,
 and whether an open spec already owns the remaining work. No blanket compliance
 claim is made.

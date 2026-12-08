@@ -1,6 +1,6 @@
 # RIPE-351: De-Bogonising New Address Blocks
 
-<!-- Non-normative reference document. See reference/README.md. -->
+<!-- Non-normative reference document. See standards/reference/README.md. -->
 
 | Field | Value |
 |-------|-------|

@@ -3,7 +3,7 @@
 Text versions of RFCs relevant to ZeBGP implementation.
 
 Best-practice and Informational documents that must not create requirements live in
-`reference/ietf/`, not here. See `reference/README.md`.
+`standards/reference/ietf/`, not here. See `standards/reference/README.md`.
 
 RFCs and Internet-Drafts that Ze will never implement live in `standards/rfc/declined/`
 (`texts/` and `short/`), outside `standards/rfc/full/`, `standards/rfc/drafts/`, and `standards/rfc/short/`,

@@ -2,7 +2,7 @@
 // Related: check.go -- the centralized check driver that runs this stage
 // Related: inventory.go -- SourcePath, the one lookup of an RFC's own text
 //
-// check_reference.go keeps the non-normative documents under reference/ out of
+// check_reference.go keeps the non-normative documents under standards/reference/ out of
 // the requirement corpus. Only the owner moves a document from there into
 // standards/rfc/full/ or standards/rfc/drafts/, and that move is what enrolls it as a source.
 package rfc
@@ -18,9 +18,9 @@ import (
 )
 
 // checkReferenceSources refuses every requirement artifact keyed by a stem
-// whose only text is under reference/: a summary under standards/rfc/short/ and an
+// whose only text is under standards/reference/: a summary under standards/rfc/short/ and an
 // extraction sign-off under standards/rfc/extraction/. It also refuses a summary that
-// cites a reference/ path, whatever standards/rfc/full/ or standards/rfc/drafts/ hold, because the
+// cites a standards/reference/ path, whatever standards/rfc/full/ or standards/rfc/drafts/ hold, because the
 // citation names a non-normative document as the source of its rows.
 //
 // The text lookup is SourcePath, the same one every quote check reads, so a
@@ -62,7 +62,7 @@ func checkReferenceSources(tree string, summaries map[string]bool) ([]string, er
 }
 
 // referenceOnly answers the refusal for an artifact whose stem has a text under
-// reference/ and none under standards/rfc/full/ or standards/rfc/drafts/.
+// standards/reference/ and none under standards/rfc/full/ or standards/rfc/drafts/.
 func referenceOnly(tree string, held map[string]string, rel, stem string) (string, bool) {
 	copyRel, present := held[stem]
 	if !present {
@@ -79,7 +79,7 @@ func referenceOnly(tree string, held map[string]string, rel, stem string) (strin
 }
 
 // referenceTexts answers the tree-relative path of every `<stem>.txt` under
-// reference/, keyed by stem. A tree without reference/ holds none, which is an
+// standards/reference/, keyed by stem. A tree without standards/reference/ holds none, which is an
 // answer; any other read failure is an error, because an unread tree would
 // pass every artifact.
 func referenceTexts(tree string) (map[string]string, error) {
@@ -112,8 +112,8 @@ func referenceTexts(tree string) (map[string]string, error) {
 	return out, nil
 }
 
-// citesReference answers whether a text names a path under the top-level
-// reference/ tree.
+// citesReference answers whether a text names a path under the
+// standards/reference/ tree.
 func citesReference(content string) bool {
 	return citesTree(content, referenceRel)
 }
@@ -136,7 +136,7 @@ func citesTree(content, treeRel string) bool {
 	}
 }
 
-// pathByte answers whether a byte can sit inside a path token, so a reference/
+// pathByte answers whether a byte can sit inside a path token, so a standards/reference/
 // it precedes is a segment of a longer path rather than its start.
 func pathByte(b byte) bool {
 	if b >= 'a' && b <= 'z' {

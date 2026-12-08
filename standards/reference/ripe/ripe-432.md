@@ -1,6 +1,6 @@
 # RIPE-432: Network Hygiene Pays Off - The Business Case for IP Source Address Verification
 
-<!-- Non-normative reference document. See reference/README.md. -->
+<!-- Non-normative reference document. See standards/reference/README.md. -->
 
 | Field | Value |
 |-------|-------|

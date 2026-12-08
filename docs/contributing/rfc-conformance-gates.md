@@ -123,12 +123,12 @@ carries one. `./le rfc check` reads the summaries, the tags and the audits
 rather than any of the five, so no gate compares a re-render against a committed
 copy.
 
-`reference/` holds non-normative IETF documents (BCPs, Informational RFCs,
+`standards/reference/` holds non-normative IETF documents (BCPs, Informational RFCs,
 active drafts) and is never a requirement source. `./le rfc check` refuses a
-summary or an extraction sign-off whose stem has a text under `reference/` and
+summary or an extraction sign-off whose stem has a text under `standards/reference/` and
 none under `standards/rfc/full/` or `standards/rfc/drafts/`. It also refuses a summary that cites a
-`reference/` path. Only the owner moves a document into `standards/rfc/full/` or
-`standards/rfc/drafts/`, as `reference/README.md` states.
+`standards/reference/` path. Only the owner moves a document into `standards/rfc/full/` or
+`standards/rfc/drafts/`, as `standards/reference/README.md` states.
 <!-- source: internal/le/rfc/check_reference.go -- checkReferenceSources -->
 
 `standards/rfc/declined/` holds RFCs and Internet-Drafts that Ze will never implement
@@ -141,7 +141,7 @@ stem filed under `standards/rfc/declined/` that also appears in `standards/rfc/f
 A contract Ze obeys that someone else wrote and that is neither an RFC nor an
 Internet-Draft (sFlow v5, the OpenConfig gNMI authentication text) is read by
 the tooling from the same store as an RFC, `standards/rfc/short/` and `standards/rfc/full/`, never
-from `standards/rfc/declined/` or `reference/`. A contract added since 2026-11-30 (ONIE's
+from `standards/rfc/declined/` or `standards/reference/`. A contract added since 2026-11-30 (ONIE's
 NOS interface, GRUB's environment block, the Linux efivarfs, ext4 and
 serial-console documents, the UEFI boot variables and GPT) is kept under
 `standards/<publisher>/` instead, which the tooling does not read yet: its rows

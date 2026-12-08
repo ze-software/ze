@@ -1,6 +1,6 @@
 # RIPE-631: IPv6 Troubleshooting for Residential ISP Helpdesks
 
-<!-- Non-normative reference document. See reference/README.md. -->
+<!-- Non-normative reference document. See standards/reference/README.md. -->
 
 | Field | Value |
 |-------|-------|

@@ -46,7 +46,7 @@ var retiredSelectorValues = [...]string{
 var retiredSelectorNotZePrefixes = [...]string{
 	"vendor/",
 	"third_party/",
-	"reference/",
+	"standards/reference/",
 	"website/assets/vendor/xterm/",
 	"deploy/kernel/runtime/patches/",
 	"internal/le/vendorpatch/patches/",

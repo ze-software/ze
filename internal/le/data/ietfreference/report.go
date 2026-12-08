@@ -1,4 +1,4 @@
-// Design: reference/README.md -- what the data ietf-reference command answers
+// Design: standards/reference/README.md -- what the data ietf-reference command answers
 // Related: refresh.go -- the refresh that produces it
 //
 // report.go holds what the one action ANSWERS, apart from what produced it.
@@ -13,7 +13,7 @@ import (
 // how each row compares with the previous index, and every file it fetched.
 //
 // A row is keyed "<wg>/<stem>". NoLongerListed names files under
-// reference/ietf/<wg>/ that no selected row points at: they are kept, never
+// standards/reference/ietf/<wg>/ that no selected row points at: they are kept, never
 // deleted, and the owner decides what happens to each.
 type Report struct {
 	Index          string   `json:"index"`

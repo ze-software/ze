@@ -472,8 +472,8 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 			collected.Enrolled, carriers, baselineEvidence(tree, committed.Tags), baseEnrolled)))...)
 	}
 	findings = append(findings, inGroup(CheckRequirementLists, notes(collected.ParseErrors))...)
-	// A document under reference/ is non-normative until the owner moves it into
-	// standards/rfc/full/ or standards/rfc/drafts/ (reference/README.md).
+	// A document under standards/reference/ is non-normative until the owner moves it into
+	// standards/rfc/full/ or standards/rfc/drafts/ (standards/reference/README.md).
 	referenceErrors, err := checkReferenceSources(tree, stems)
 	if err != nil {
 		return CheckReport{}, err

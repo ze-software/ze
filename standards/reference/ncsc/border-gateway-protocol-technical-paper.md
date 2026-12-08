@@ -1,6 +1,6 @@
 # Technical Report: Responsible Use of the Border Gateway Protocol (BGP) for ISP Interworking
 
-<!-- Non-normative reference document. See reference/README.md. -->
+<!-- Non-normative reference document. See standards/reference/README.md. -->
 
 | Field | Value |
 |-------|-------|

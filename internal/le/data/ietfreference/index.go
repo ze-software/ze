@@ -1,4 +1,4 @@
-// Design: reference/README.md -- the non-normative IETF reference tree
+// Design: standards/reference/README.md -- the non-normative IETF reference tree
 // Related: refresh.go -- the refresh that reads and writes this format
 //
 // index.go is the INDEX.tsv format: four comment lines, then one row per
@@ -78,7 +78,7 @@ func renderIndex(groups []string, rows []row, today time.Time) []byte {
 	b.WriteString("# Snapshot of the IETF datatracker taken " + today.Format(time.DateOnly) +
 		": every published " + names + " RFC\n")
 	b.WriteString("# whose IETF category is BCP or Informational, and every active " + names + " draft.\n")
-	b.WriteString("# Non-normative. See reference/README.md before citing any of these as a requirement.\n")
+	b.WriteString("# Non-normative. See standards/reference/README.md before citing any of these as a requirement.\n")
 	b.WriteString("# columns: wg\tkind\tstem\tcategory (drafts: intended status)\trevision\tlocation\tobsoleted-by\ttitle\n")
 	for i := range rows {
 		r := &rows[i]

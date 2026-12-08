@@ -374,7 +374,7 @@ func isShippedReleaseScript(path string) bool {
 // this list, in a reviewed commit.
 var websiteCompanionScripts = []string{
 	"website/assets/ze-lab-ports.py",
-	"serve-website.sh",
+	"website/serve-website.sh",
 }
 
 // isWebsiteCompanionScript reports whether path is exactly one of the files in
@@ -476,10 +476,10 @@ func TestShippedReleaseScriptsRemainPackagedSubjects(t *testing.T) {
 func TestWebsiteCompanionScriptsRemainPinned(t *testing.T) {
 	for path, want := range map[string]bool{
 		"website/assets/ze-lab-ports.py": true,
-		"serve-website.sh":               true,
+		"serve-website.sh":               false,
 		"website/assets/other.py":        false,
 		"website/tools/build.py":         false,
-		"website/serve-website.sh":       false,
+		"website/serve-website.sh":       true,
 		"other.sh":                       false,
 		"scripts/serve-website.sh":       false,
 		"website/Makefile":               false,

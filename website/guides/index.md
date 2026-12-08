@@ -9,7 +9,7 @@ To test Ze with an AI coding agent, start with [Use Ze with an AI agent](ai-agen
 - [Quickstart](quickstart/): run two local BGP peers and verify a received route.
 - [Install Ze](ze-install/): install the daemon or provision an appliance.
 - [Build and install on Ubuntu](ubuntu-build-install/): compile, install, initialize the store, and start SSH.
-- [Docker](docker/): build the image, keep state across recreation, and manage it with Compose.
+- [Docker](docker/): build the image, keep state across recreation, and manage it with Compose. <!-- doc-links: ignore (website relative guide URL /guides/docker/) -->
 - [VM and gokrazy appliance](appliance/): build and boot a disk image or installer ISO.
 - [containerlab and netlab](netlab/): run the supplied topology with the lab image.
 - [CLI tour](cli/): use interactive, one-shot, pipe, and runtime commands.

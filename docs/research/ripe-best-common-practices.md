@@ -2,37 +2,37 @@
 
 This note catalogues all 20 documents published under the
 [RIPE Best Common Practices](https://www.ripe.net/publications/docs/ripe-documents/best-common-practices/)
-category (captured as Markdown under `reference/ripe/` and indexed in
-`reference/ripe/INDEX.tsv`) and evaluates which recommendations Ze should adopt
+category (captured as Markdown under `standards/reference/ripe/` and indexed in
+`standards/reference/ripe/INDEX.tsv`) and evaluates which recommendations Ze should adopt
 as default behavior even when no RFC requires them.
 
 None of these documents are wire-protocol standards and none are enrolled in
-the RFC conformance ledger (`reference/README.md`).
+the RFC conformance ledger (`standards/reference/README.md`).
 
 ## Complete catalog (all 20 RIPE BCP documents)
 
 | Document | Title | Date | RIPE state | Ze relevance | Local copy |
 |----------|-------|------|------------|--------------|------------|
-| RIPE-823 | DNS Resolver Recommendations | 2024-05-01 | Published | **High (DNS resolver)** | `reference/ripe/ripe-823.md` |
-| RIPE-772 | Requirements For IPv6 in ICT Equipment | 2021-12-14 | Published (updates RIPE-501, RIPE-554) | **High (Router / Firewall / IPv6 defaults)** | `reference/ripe/ripe-772.md` |
-| RIPE-759 | Architectural Considerations for IoT Device Security in the Home | 2021-04-16 | Published | Low (home Wi-Fi / IoT onboarding: DPP, BRSKI, MUD) | `reference/ripe/ripe-759.md` |
-| RIPE-706 | Mutually Agreed Norms for Routing Security (MANRS) Implementation Guide | 2018-06-07 | Published | **High (BGP filtering, IRR, RPKI, anti-spoofing)** | `reference/ripe/ripe-706.md` |
-| RIPE-690 | IPv6 prefix assignment for end-users - persistent vs non-persistent, and what size to choose | 2017-10-16 | Published | **High (DHCPv6-PD, L2TP/PPPoE IPv6 subscriber defaults)** | `reference/ripe/ripe-690.md` |
-| RIPE-631 | IPv6 Troubleshooting for Residential ISP Helpdesks | 2015-02-23 | Published | Out of NOS scope (ISP helpdesk triage procedures) | `reference/ripe/ripe-631.md` |
-| RIPE-580 | RIPE Routing Working Group Recommendations on Route Flap Damping | 2013-01-07 | Published (updates RIPE-178, RIPE-210, RIPE-229, RIPE-378) | **High (BGP RFD — Ze excludes RFD per RIPE-378)** | `reference/ripe/ripe-580.md` |
-| RIPE-554 | Requirements for IPv6 in ICT Equipment | 2012-06-04 | Obsoleted by RIPE-772 | Superseded by RIPE-772 | `reference/ripe/ripe-554.md` |
-| RIPE-501 | Requirements For IPv6 in ICT Equipment | 2010-11-20 | Obsoleted by RIPE-554, RIPE-772 | Superseded by RIPE-772 | `reference/ripe/ripe-501.md` |
-| RIPE-432 | Network Hygiene Pays Off - The Business Case for IP Source Address Verification | 2008-05-09 | Published | Medium (rationale for RIPE-431 anti-spoofing) | `reference/ripe/ripe-432.md` |
-| RIPE-431 | RIPE Anti-Spoofing Task Force HOW-TO | 2008-05-09 | Published | **High (uRPF, BCP 38, martian/bogon filtering)** | `reference/ripe/ripe-431.md` |
-| RIPE-409 | Good Practice In Minimising Email Abuse | 2007-06-06 | Published (updates RIPE-206) | Out of NOS scope (SMTP / email anti-abuse) | `reference/ripe/ripe-409.md` |
-| RIPE-399 | RIPE Routing Working Group Recommendations on Route Aggregation | 2006-12-18 | Published | **High (BGP aggregation, NO_EXPORT, NOPEER)** | `reference/ripe/ripe-399.md` |
-| RIPE-378 | RIPE Routing Working Group Recommendations On Route-flap Damping | 2006-05-10 | Obsoleted by RIPE-580 | **High (Followed: Ze excludes RFD; §5.0 flap stats open)** | `reference/ripe/ripe-378.md` |
-| RIPE-351 | De-Bogonising New Address Blocks | 2005-10-06 | Published | **Medium (Bogon filter freshness invariant)** | `reference/ripe/ripe-351.md` |
-| RIPE-206 | Good Practice For Combating Unsolicited Bulk Email | 2000-03-07 | Obsoleted by RIPE-409 | Out of NOS scope (email / superseded) | `reference/ripe/ripe-206.md` |
-| RIPE-203 | Recommendations for DNS SOA Values | 1999-06-07 | Published | Medium (authoritative DNS SOA defaults in GeoDNS) | `reference/ripe/ripe-203.md` |
-| RIPE-192 | Simple DNS Configuration Example | 1999-02-06 | Published | Low (legacy BIND 8 zone file examples) | `reference/ripe/ripe-192.md` |
-| RIPE-114 | Taking Care Of Your Domain | 1994-05-06 | Published | Out of NOS scope (1994 domain administration advice) | `reference/ripe/ripe-114.md` |
-| RIPE-063 | RIPE Recommendation on Operational Contacts | 1992-06-02 | Published | Out of NOS scope (NOC email role conventions) | `reference/ripe/ripe-063.md` |
+| RIPE-823 | DNS Resolver Recommendations | 2024-05-01 | Published | **High (DNS resolver)** | `standards/reference/ripe/ripe-823.md` |
+| RIPE-772 | Requirements For IPv6 in ICT Equipment | 2021-12-14 | Published (updates RIPE-501, RIPE-554) | **High (Router / Firewall / IPv6 defaults)** | `standards/reference/ripe/ripe-772.md` |
+| RIPE-759 | Architectural Considerations for IoT Device Security in the Home | 2021-04-16 | Published | Low (home Wi-Fi / IoT onboarding: DPP, BRSKI, MUD) | `standards/reference/ripe/ripe-759.md` |
+| RIPE-706 | Mutually Agreed Norms for Routing Security (MANRS) Implementation Guide | 2018-06-07 | Published | **High (BGP filtering, IRR, RPKI, anti-spoofing)** | `standards/reference/ripe/ripe-706.md` |
+| RIPE-690 | IPv6 prefix assignment for end-users - persistent vs non-persistent, and what size to choose | 2017-10-16 | Published | **High (DHCPv6-PD, L2TP/PPPoE IPv6 subscriber defaults)** | `standards/reference/ripe/ripe-690.md` |
+| RIPE-631 | IPv6 Troubleshooting for Residential ISP Helpdesks | 2015-02-23 | Published | Out of NOS scope (ISP helpdesk triage procedures) | `standards/reference/ripe/ripe-631.md` |
+| RIPE-580 | RIPE Routing Working Group Recommendations on Route Flap Damping | 2013-01-07 | Published (updates RIPE-178, RIPE-210, RIPE-229, RIPE-378) | **High (BGP RFD — Ze excludes RFD per RIPE-378)** | `standards/reference/ripe/ripe-580.md` |
+| RIPE-554 | Requirements for IPv6 in ICT Equipment | 2012-06-04 | Obsoleted by RIPE-772 | Superseded by RIPE-772 | `standards/reference/ripe/ripe-554.md` |
+| RIPE-501 | Requirements For IPv6 in ICT Equipment | 2010-11-20 | Obsoleted by RIPE-554, RIPE-772 | Superseded by RIPE-772 | `standards/reference/ripe/ripe-501.md` |
+| RIPE-432 | Network Hygiene Pays Off - The Business Case for IP Source Address Verification | 2008-05-09 | Published | Medium (rationale for RIPE-431 anti-spoofing) | `standards/reference/ripe/ripe-432.md` |
+| RIPE-431 | RIPE Anti-Spoofing Task Force HOW-TO | 2008-05-09 | Published | **High (uRPF, BCP 38, martian/bogon filtering)** | `standards/reference/ripe/ripe-431.md` |
+| RIPE-409 | Good Practice In Minimising Email Abuse | 2007-06-06 | Published (updates RIPE-206) | Out of NOS scope (SMTP / email anti-abuse) | `standards/reference/ripe/ripe-409.md` |
+| RIPE-399 | RIPE Routing Working Group Recommendations on Route Aggregation | 2006-12-18 | Published | **High (BGP aggregation, NO_EXPORT, NOPEER)** | `standards/reference/ripe/ripe-399.md` |
+| RIPE-378 | RIPE Routing Working Group Recommendations On Route-flap Damping | 2006-05-10 | Obsoleted by RIPE-580 | **High (Followed: Ze excludes RFD; §5.0 flap stats open)** | `standards/reference/ripe/ripe-378.md` |
+| RIPE-351 | De-Bogonising New Address Blocks | 2005-10-06 | Published | **Medium (Bogon filter freshness invariant)** | `standards/reference/ripe/ripe-351.md` |
+| RIPE-206 | Good Practice For Combating Unsolicited Bulk Email | 2000-03-07 | Obsoleted by RIPE-409 | Out of NOS scope (email / superseded) | `standards/reference/ripe/ripe-206.md` |
+| RIPE-203 | Recommendations for DNS SOA Values | 1999-06-07 | Published | Medium (authoritative DNS SOA defaults in GeoDNS) | `standards/reference/ripe/ripe-203.md` |
+| RIPE-192 | Simple DNS Configuration Example | 1999-02-06 | Published | Low (legacy BIND 8 zone file examples) | `standards/reference/ripe/ripe-192.md` |
+| RIPE-114 | Taking Care Of Your Domain | 1994-05-06 | Published | Out of NOS scope (1994 domain administration advice) | `standards/reference/ripe/ripe-114.md` |
+| RIPE-063 | RIPE Recommendation on Operational Contacts | 1992-06-02 | Published | Out of NOS scope (NOC email role conventions) | `standards/reference/ripe/ripe-063.md` |
 
 ## Candidate default behaviors for Ze
 

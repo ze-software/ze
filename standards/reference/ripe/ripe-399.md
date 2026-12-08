@@ -1,6 +1,6 @@
 # RIPE-399: RIPE Routing Working Group Recommendations on Route Aggregation
 
-<!-- Non-normative reference document. See reference/README.md. -->
+<!-- Non-normative reference document. See standards/reference/README.md. -->
 
 | Field | Value |
 |-------|-------|

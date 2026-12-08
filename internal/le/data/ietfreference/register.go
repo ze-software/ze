@@ -13,7 +13,7 @@ import (
 
 func init() {
 	leroot.Register(area, leroot.GroupGenerate, Answer, registry.Meta{
-		Description: "The non-normative IETF reference tree: fetch each working group's BCP and Informational RFCs and active drafts from the datatracker and rewrite reference/ietf/INDEX.tsv.",
+		Description: "The non-normative IETF reference tree: fetch each working group's BCP and Informational RFCs and active drafts from the datatracker and rewrite standards/reference/ietf/INDEX.tsv.",
 		ShortHelp:   "refresh the IETF reference texts",
 		Mode:        "offline",
 		// SectionTest is where ze files a tool rather than a product command;

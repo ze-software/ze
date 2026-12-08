@@ -1,4 +1,4 @@
-// Design: reference/README.md -- the non-normative IETF reference tree
+// Design: standards/reference/README.md -- the non-normative IETF reference tree
 // Related: datatracker.go -- the datatracker reads this refresh is built on
 // Related: index.go -- the INDEX.tsv format, read and written
 // Related: report.go -- what a refresh answers
@@ -6,7 +6,7 @@
 // The refresh is all or nothing up to the filesystem. Every datatracker read
 // and every text download finishes in memory before the first file is
 // written, so a fetch that fails leaves the tree and the previous index as
-// they were. It writes only under reference/ietf/: a document the owner holds
+// they were. It writes only under standards/reference/ietf/: a document the owner holds
 // in standards/rfc/full or standards/rfc/drafts is named by its row and never copied or touched,
 // because a file there is a candidate for enrolment and widens RFC validation.
 
@@ -26,7 +26,7 @@ import (
 
 // ietfRel is the tree this refresh owns. Its subdirectories ARE the working
 // groups: adding a group is creating its directory, and nothing else names one.
-const ietfRel = "reference/ietf"
+const ietfRel = "standards/reference/ietf"
 
 // indexRel is the index this refresh owns, relative to the tree.
 const indexRel = ietfRel + "/INDEX.tsv"
@@ -43,7 +43,7 @@ const (
 	kindRFC   = "rfc"
 )
 
-// Refresh rewrites reference/ietf/INDEX.tsv from the datatracker, downloads
+// Refresh rewrites standards/reference/ietf/INDEX.tsv from the datatracker, downloads
 // the text of every selected document the reference tree holds and lacks (or,
 // for a draft, whose revision moved), and reports what changed against the
 // previous index. It never deletes: a file no longer selected is reported.
@@ -88,7 +88,7 @@ func Refresh(ctx context.Context, root string, today time.Time, src Sources) (Re
 	return report, nil
 }
 
-// workingGroups answers the subdirectories of reference/ietf, sorted. A tree
+// workingGroups answers the subdirectories of standards/reference/ietf, sorted. A tree
 // with none is refused: an empty index would claim the groups publish nothing.
 func workingGroups(root string) ([]string, error) {
 	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(ietfRel)))
@@ -102,7 +102,7 @@ func workingGroups(root string) ([]string, error) {
 		}
 	}
 	if len(groups) == 0 {
-		return nil, fmt.Errorf("no working-group directory under %s: create reference/ietf/<wg>/ for each group to track", ietfRel)
+		return nil, fmt.Errorf("no working-group directory under %s: create standards/reference/ietf/<wg>/ for each group to track", ietfRel)
 	}
 	return groups, nil
 }

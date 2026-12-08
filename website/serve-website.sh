@@ -2,7 +2,7 @@
 # Serve the generated site with a fresh, self-signed preview certificate.
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 if [[ ! -f ../gh-pages/index.html ]]; then
     printf 'The preview site is missing. Build it with ./le site build first.\n' >&2
     exit 1

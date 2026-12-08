@@ -1,6 +1,6 @@
 # RIPE-192: Simple DNS Configuration Example
 
-<!-- Non-normative reference document. See reference/README.md. -->
+<!-- Non-normative reference document. See standards/reference/README.md. -->
 
 | Field | Value |
 |-------|-------|

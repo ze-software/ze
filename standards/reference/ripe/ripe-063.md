@@ -1,6 +1,6 @@
 # RIPE-063: RIPE Recommendation on Operational Contacts
 
-<!-- Non-normative reference document. See reference/README.md. -->
+<!-- Non-normative reference document. See standards/reference/README.md. -->
 
 | Field | Value |
 |-------|-------|

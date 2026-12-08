@@ -1,4 +1,4 @@
-// Design: reference/README.md -- the non-normative IETF reference tree
+// Design: standards/reference/README.md -- the non-normative IETF reference tree
 // Related: refresh.go -- the refresh these reads feed
 //
 // datatracker.go holds every network read: the datatracker's REST API for
@@ -95,7 +95,7 @@ func (s Sources) groupID(ctx context.Context, wg string) (string, error) {
 		return "", err
 	}
 	if len(groups) != 1 {
-		return "", fmt.Errorf("working group %q matches %d datatracker groups, want 1: is reference/ietf/%s named for an IETF acronym?", wg, len(groups), wg)
+		return "", fmt.Errorf("working group %q matches %d datatracker groups, want 1: is standards/reference/ietf/%s named for an IETF acronym?", wg, len(groups), wg)
 	}
 	return strconv.Itoa(groups[0].ID), nil
 }

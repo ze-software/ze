@@ -80,8 +80,8 @@ const (
 	draftsRel         = DraftsRel
 	// referenceRel holds non-normative IETF documents that are never a
 	// requirement source; referenceReadmeRel states that rule.
-	referenceRel       = "reference"
-	referenceReadmeRel = "reference/README.md"
+	referenceRel       = "standards/reference"
+	referenceReadmeRel = "standards/reference/README.md"
 	declinedRel        = DeclinedRel
 	declinedReadmeRel  = DeclinedReadmeRel
 )

@@ -1,6 +1,6 @@
 // Design: docs/contributing/rfc-conformance-gates.md -- the declined refusal
 // Related: check.go -- the centralized check driver that runs this stage
-// Related: check_reference.go -- the sibling stage for reference/ and shared citesTree helper
+// Related: check_reference.go -- the sibling stage for standards/reference/ and shared citesTree helper
 // Related: inventory.go -- SourcePath, the one lookup of an RFC's own text
 //
 // check_declined.go keeps RFCs and Internet-Drafts filed under standards/rfc/declined/

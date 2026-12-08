@@ -1,4 +1,4 @@
-// Design: reference/README.md -- the non-normative IETF reference tree
+// Design: standards/reference/README.md -- the non-normative IETF reference tree
 // Related: refresh.go -- the refresh these tests call as a function
 //
 // VALIDATES: the refresh selects BCP and Informational RFCs and active drafts
@@ -159,8 +159,8 @@ func fixtureWorld() *datatracker {
 func fixtureTree(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	writeFile(t, root, "reference/ietf/alpha/.keep", "")
-	writeFile(t, root, "reference/ietf/beta/.keep", "")
+	writeFile(t, root, "standards/reference/ietf/alpha/.keep", "")
+	writeFile(t, root, "standards/reference/ietf/beta/.keep", "")
 	writeFile(t, root, "standards/rfc/full/rfc9001.txt", "owner copy of rfc9001\n")
 	writeFile(t, root, "standards/rfc/drafts/draft-ietf-alpha-two.txt", "owner copy of alpha-two\n")
 	return root
@@ -200,14 +200,14 @@ func serve(t *testing.T, d *datatracker) Sources {
 
 const wantIndex = "# Snapshot of the IETF datatracker taken 2026-10-08: every published ALPHA and BETA RFC\n" +
 	"# whose IETF category is BCP or Informational, and every active ALPHA and BETA draft.\n" +
-	"# Non-normative. See reference/README.md before citing any of these as a requirement.\n" +
+	"# Non-normative. See standards/reference/README.md before citing any of these as a requirement.\n" +
 	"# columns: wg\tkind\tstem\tcategory (drafts: intended status)\trevision\tlocation\tobsoleted-by\ttitle\n" +
-	"alpha\tdraft\tdraft-ietf-alpha-one\tProposed Standard\t03\treference/ietf/alpha\t\tAlpha One\n" +
+	"alpha\tdraft\tdraft-ietf-alpha-one\tProposed Standard\t03\tstandards/reference/ietf/alpha\t\tAlpha One\n" +
 	"alpha\tdraft\tdraft-ietf-alpha-two\tunset\t07\tstandards/rfc/drafts\t\tHeld In standards/rfc/drafts\n" +
 	"alpha\trfc\trfc9001\tBCP\t\tstandards/rfc/full\t\tHeld In standards/rfc/full\n" +
-	"alpha\trfc\trfc9002\tInformational\t\treference/ietf/alpha\t\tTitle Over Two Lines\n" +
-	"beta\trfc\trfc8001\tInformational\t\treference/ietf/beta\t\tBeta First Page\n" +
-	"beta\trfc\trfc8002\tBCP\t\treference/ietf/beta\trfc9998,rfc9999\tBeta Second Page\n"
+	"alpha\trfc\trfc9002\tInformational\t\tstandards/reference/ietf/alpha\t\tTitle Over Two Lines\n" +
+	"beta\trfc\trfc8001\tInformational\t\tstandards/reference/ietf/beta\t\tBeta First Page\n" +
+	"beta\trfc\trfc8002\tBCP\t\tstandards/reference/ietf/beta\trfc9998,rfc9999\tBeta Second Page\n"
 
 // TestRefreshWritesIndex proves the whole refresh over a fixture world: the
 // group list comes from the directories, only BCP and Informational RFCs and
@@ -226,10 +226,10 @@ func TestRefreshWritesIndex(t *testing.T) {
 		t.Fatalf("INDEX.tsv:\n%s\nwant:\n%s", got, wantIndex)
 	}
 	for rel, want := range map[string]string{
-		"reference/ietf/alpha/rfc9002.txt":              "text of rfc9002\n",
-		"reference/ietf/alpha/draft-ietf-alpha-one.txt": "text of alpha-one 03\n",
-		"reference/ietf/beta/rfc8001.txt":               "text of rfc8001\n",
-		"reference/ietf/beta/rfc8002.txt":               "text of rfc8002\n",
+		"standards/reference/ietf/alpha/rfc9002.txt":              "text of rfc9002\n",
+		"standards/reference/ietf/alpha/draft-ietf-alpha-one.txt": "text of alpha-one 03\n",
+		"standards/reference/ietf/beta/rfc8001.txt":               "text of rfc8001\n",
+		"standards/reference/ietf/beta/rfc8002.txt":               "text of rfc8002\n",
 	} {
 		if got := readFile(t, root, rel); got != want {
 			t.Errorf("%s = %q, want %q", rel, got, want)
@@ -262,7 +262,7 @@ func TestRefreshNeverWritesRFCTrees(t *testing.T) {
 	if got := readFile(t, root, "standards/rfc/drafts/draft-ietf-alpha-two.txt"); got != "owner copy of alpha-two\n" {
 		t.Errorf("standards/rfc/drafts/draft-ietf-alpha-two.txt rewritten: %q", got)
 	}
-	for _, rel := range []string{"reference/ietf/alpha/rfc9001.txt", "reference/ietf/alpha/draft-ietf-alpha-two.txt"} {
+	for _, rel := range []string{"standards/reference/ietf/alpha/rfc9001.txt", "standards/reference/ietf/alpha/draft-ietf-alpha-two.txt"} {
 		if exists(root, rel) {
 			t.Errorf("%s written beside the owner's copy", rel)
 		}
@@ -291,7 +291,7 @@ func TestRefreshSecondRun(t *testing.T) {
 	if _, err := Refresh(context.Background(), root, fixtureDay, sources); err != nil {
 		t.Fatalf("first Refresh: %v", err)
 	}
-	writeFile(t, root, "reference/ietf/beta/rfc7000.txt", "dropped upstream\n")
+	writeFile(t, root, "standards/reference/ietf/beta/rfc7000.txt", "dropped upstream\n")
 	d.mu.Lock()
 	d.answers[docURI("10", "draft")] = page("",
 		doc("draft-ietf-alpha-one", "", "ps", "04", "Alpha One", 1)+","+
@@ -303,7 +303,7 @@ func TestRefreshSecondRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Refresh: %v", err)
 	}
-	if got := readFile(t, root, "reference/ietf/alpha/draft-ietf-alpha-one.txt"); got != "text of alpha-one 04\n" {
+	if got := readFile(t, root, "standards/reference/ietf/alpha/draft-ietf-alpha-one.txt"); got != "text of alpha-one 04\n" {
 		t.Errorf("revised draft text = %q, want revision 04", got)
 	}
 	if n := d.hitsFor("/rfc/rfc8001.txt"); n != 1 {
@@ -315,10 +315,10 @@ func TestRefreshSecondRun(t *testing.T) {
 	if report.Unchanged != 5 || len(report.Added) != 0 {
 		t.Errorf("report = %+v, want 5 unchanged, 0 added", report)
 	}
-	if !slices.Equal(report.NoLongerListed, []string{"reference/ietf/beta/rfc7000.txt"}) {
+	if !slices.Equal(report.NoLongerListed, []string{"standards/reference/ietf/beta/rfc7000.txt"}) {
 		t.Errorf("no-longer-listed = %v", report.NoLongerListed)
 	}
-	if !exists(root, "reference/ietf/beta/rfc7000.txt") {
+	if !exists(root, "standards/reference/ietf/beta/rfc7000.txt") {
 		t.Error("an unlisted file was deleted")
 	}
 }
@@ -326,7 +326,7 @@ func TestRefreshSecondRun(t *testing.T) {
 // previousIndex is a well-formed index from an earlier run, so a refresh
 // reads past it and reaches the fetch that fails.
 const previousIndex = "# an earlier run\n" +
-	"alpha\trfc\trfc9002\tInformational\t\treference/ietf/alpha\t\tOld Title\n"
+	"alpha\trfc\trfc9002\tInformational\t\tstandards/reference/ietf/alpha\t\tOld Title\n"
 
 // TestRefreshRefusesMalformedIndex proves a previous index line with the
 // wrong column count stops the refresh before any fetch, rather than being
@@ -360,7 +360,7 @@ func TestRefreshFailureLeavesIndex(t *testing.T) {
 			if got := readFile(t, root, indexRel); got != previousIndex {
 				t.Errorf("index rewritten after a failure: %q", got)
 			}
-			for _, rel := range []string{"reference/ietf/alpha/rfc9002.txt", "reference/ietf/beta/rfc8001.txt"} {
+			for _, rel := range []string{"standards/reference/ietf/alpha/rfc9002.txt", "standards/reference/ietf/beta/rfc8001.txt"} {
 				if exists(root, rel) {
 					t.Errorf("%s written by a failed refresh", rel)
 				}
