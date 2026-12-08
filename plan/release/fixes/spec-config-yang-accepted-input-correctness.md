@@ -2,142 +2,491 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | design |
 | Priority | P1 |
 | Subsystem | config-cli |
 | Release reason | Deferring full YANG coverage does not permit silently wrong accepted configuration; separate shipped reference/action correctness from full YANG expansion. |
 | Scope | config |
-| Depends | - |
+| Depends | `plan/release/fixes/spec-validation-walks-every-schema-section.md` (AC-17 reaches every top-level section only once that spec lands; until then a state node under `bgp` is not seen by the walk) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-05 |
+| Updated | 2026-12-08 |
+
+Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Complete review round 10 of a639bb22e9 for already accepted grouped actions and validate the traffic-control default-class reference path. Determine whether the 2026-10-21 action-without-input augment refusal and silently ignored uses augment are reachable through accepted release schema/config. Repair and prove reachable accepted-config failures; explicitly retain unsupported-form expansion with the post-release full-YANG parent. The journal reports are evidence leads, not proof every shipped module uses them.
+Ze accepts three kinds of configuration text and then does something other
+than what the text says, with no message. This spec makes each one a refusal
+that names the text and the fix. It also finishes the review of the landed
+grouped-action fix, and records which of its earlier obligations landed.
 
-This ownership split preserves the original obligations and evidence. Migration alone neither admits implementation nor closes any criterion; original owner pauses and dependency ordering still apply.
+The criteria keep their numbers, because other specs and the journal cite
+them. Four are met at HEAD and stay in the table as a record: AC-8, AC-13,
+AC-14, and the third case of AC-16.
 
-Also repair the already accepted operational transaction declarations entering
-editable configuration through `schemaFromResolved` and `yangToNode`.
-Commit `857da9e798c` added `config false` request containers to
-`internal/plugins/cos/yang/ze-cos-conf.yang` and
-`internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang`.
-Their registered modules reach `config.YANGSchema`, whose configuration
-projection imports those containers; the web root navigation then includes
-`/show/request/`. Main observed the resulting
-`TestWebHandlerGoldenOutput/post-cli-mode` and
-`TestWebHandlerGoldenOutput/get-show-finder` fixture failures. Configuration
-mutation acceptance has not been executed and is not claimed by this finding.
-RFC 7950 section 7.21.1 states, at `rfc/full/rfc7950.txt`: "Data nodes
-representing state data are not part of configuration datastores."
+**Open work, by producer.**
 
-This repair is confined to the accepted operational/configuration boundary,
-not new YANG forms or full-YANG expansion. Preserve the hidden CoS and shaper
-transaction routes registered by `commandDecls` and the AS112 synthetic
-listener anchors consumed by `DiscoverListenerServices`. Blanket removal of
-every read-only entry from `yangToNode` would remove those listener anchors;
-refreshing the two web fixtures would approve the incorrect navigation.
+1. **A word after a presence container (AC-15).** `(*Parser).parseContainer`
+   (`internal/component/config/parser.go`) gives every presence container a
+   value mode: a word or a string after the container's name is stored as
+   the container's value, whatever the word is. `graceful-restart disable`
+   stores `disable`. The consumer expects a block, finds a string, and the
+   feature is off. `graceful-restart enable` and a typing error do the same.
+   The set form refuses the same word (`unknown field: disable`), so a
+   config that boots cannot be committed again from the editor. 964 `.ci`
+   bodies under `test/` write `graceful-restart disable`.
+2. **A list entry written in two blocks of one container (AC-16).**
+   `Tree.mergeFrom` (`internal/component/config/tree.go`, its list branch)
+   stores the later block's entry in place of the earlier one under a key
+   both blocks use, in every list that is not a sequence, and no message
+   says so. Read, not run, and confirmed by the design judge of
+   `plan/release/fixes/spec-editor-refusal-names-the-active-entry.md`:
+   - `bgp { group g { peer a { } } }` then `bgp { group g { peer b { } } }`:
+     the second `group g` replaces the first, and peer a is gone.
+   - `bgp { group g { inactive: peer a { } } }` then
+     `bgp { group g { peer a { } } }`: the deactivated peer is gone.
+   - Under the ExaBGP migration schema, two active inline routes for one
+     prefix that differ only in `path-information`, written in two
+     `static { }` blocks. At HEAD the merge keeps both
+     (`allowsDuplicateInlineListEntry`, since commit 7327b0564c), so this
+     case is met and owes only its test.
+   - `static { inactive: route 10.0.0.0/8 next-hop 192.0.2.1
+     path-information 1; }`, then the same route with `path-information 2`,
+     then the same route with `path-information 1`, in three blocks. The
+     merge compares the third route only with the entry stored under the
+     prefix, replaces the deactivated route, and the file loads although
+     its text writes a deactivated entry and an active one under one key.
 
-Also distinguish literal numeric `#N` endings in accepted list keys from
-generated duplicate-entry suffixes before serialization. Source inspection
-found that `serialize_set.go` `serializeSetList` calls `list_key.go`
-`setFormEntry` and `ListKeyTokens`, which remove a numeric suffix through
-`serialize.go` `StripListKeySuffix`. Thus set output shortens a literal
-single key `edge#3` or a final composite-key value `beta#3`, although
-`Parser.addParsedListEntry` accepts those string values and `Tree.toMap`
-retains their identities. `WritePositionalListEntry`, `WriteInlineListEntry`
-and set inline-list writers also call that normalizer. Ordinary named
-single-key brace output already retains the key. This finding is
-source-traced, not runtime reproduced; the enum-refusal required-path tests
-exercise required Path/SetHint and raw dispatch, not serializer round trips.
+   Thomas ruled, in the words that approved the editor-refusal design
+   (voice-transcribed), that this loss is "fixed separately": that spec
+   keeps its own rule, and this one takes the loss.
 
-Also repair the silent loss of a list entry written in two blocks of a
-container written twice. The design judge of
-`plan/release/fixes/spec-editor-refusal-names-the-active-entry.md` found it on
-2026-12-05, and Thomas ruled, in the words that approved that design
-(voice-transcribed), that it is "fixed separately": that spec keeps its own
-rule, and this one takes the loss. `Tree.mergeFrom`
-(`internal/component/config/tree.go`, its list branch) stores the later
-block's entry, whole, in place of the earlier one under a key both blocks
-use, in every list that is not a sequence (`keepsRepeatedEntries`), and no
-message says so. Read, not run, and confirmed by that judge at the code:
+   **Decided 2026-12-08, by the main session, from how the design fits: a
+   list entry written again, under a key it holds, in a second block of one
+   container is refused, as one block refuses it.** One block refuses it at
+   the producer: `(*Parser).addParsedListEntry`
+   (`internal/component/config/parser_list.go`) compares the new entry with
+   every entry written under its key and answers "duplicate list key for
+   <list>: <key>" on the new entry's line, unless
+   `allowsDuplicateParsedListEntries` admits the repeat or either entry is
+   deactivated. An inline list's entries take the same refusal in
+   `(*Parser).addParsedInlineListEntry`
+   (`internal/component/config/parser_freeform.go`), which admits a repeat
+   `allowsDuplicateInlineListEntry` tells apart (both read 2026-12-08). The
+   reasons:
+   - `docs/architecture/config/syntax.md`, "Leaf-List (single or multiple
+     values)", says a container written as two blocks merges into one, its
+     leaf-lists keeping the members of both "as repeated statements in one
+     block do". The list branch of the same merge is the one place that
+     does something else, so the same text loads or not by where a brace
+     sits.
+   - RFC 7950 Section 7.8.2: the key values "uniquely identify a list
+     entry". A file that writes two entries under one key in two blocks
+     says two things about one entry, and keeping either one silently
+     drops the other.
 
-- `bgp { group g { peer a { } } }` then `bgp { group g { peer b { } } }`: the
-  second `group g` entry replaces the first, and peer a is gone.
-- `bgp { group g { inactive: peer a { } } }` then
-  `bgp { group g { peer a { } } }`: the deactivated peer is gone.
-- Under the ExaBGP migration schema, two active inline routes for one prefix
-  that differ only in `path-information`, written in two `static { }` blocks:
-  the later replaces the earlier, where one block keeps both.
-- Against the row of 2026-12-05 in the Design decisions of
-  `docs/architecture/config/syntax.md` (a deactivated entry never shares its
-  key with another entry): `static { inactive: route 10.0.0.0/8 next-hop
-  192.0.2.1 path-information 1; }`, then `static { route 10.0.0.0/8 next-hop
-  192.0.2.1 path-information 2; }`, then `static { route 10.0.0.0/8 next-hop
-  192.0.2.1 path-information 1; }` loads although its text writes the
-  forbidden pair, because the second block replaces the deactivated route
-  before the third is judged.
+   Two behaviours stay as they are today, because the block parser keeps
+   them too: an inline list keeps both entries when they differ in
+   `path-information` or in their route distinguisher
+   (`allowsDuplicateInlineListEntry`), and a list declared a sequence with
+   `ze:ordered` keeps every entry (`keepsRepeatedEntries`). A keyless list
+   with a display key and a list whose only child is `content`, which one
+   block admits, are kept across two blocks for the same reason; today the
+   merge replaces them, which is the loss this spec removes. The deactivated
+   pair is decided by the 2026-12-05 row of the syntax page and owned by
+   `spec-editor-refusal-names-the-active-entry`. This spec owns the rule:
+   that spec's AC-13 and
+   `plan/release/fixes/spec-update-block-name-is-the-list-key.md`'s R-4 cite
+   AC-16 and keep no merge rule of their own. The sentence of the syntax
+   page that says "any other list keeps the second block's entry under a key
+   both use" describes the loss; it is corrected in this spec's
+   implementation (Documentation Update Checklist), which departs from that
+   section text and from no decision row.
+3. **Data written under a state node (AC-17, added 2026-12-07).**
+   `(*schemaBuilder).yangToNodeOfAnyOS`
+   (`internal/component/config/yang_schema.go`) builds a schema node for
+   every node of a `-conf` module and never asks whether the node is
+   `config false`. RFC 7950 Section 7.21.1 says: "Data nodes representing
+   state data are not part of configuration datastores." The two
+   `config false` listener anchors of the AS112 `-conf` module
+   (`ipv4-anycast-listener`, `ipv6-anycast-listener`) are therefore lists an
+   operator can write, in a file and in the editor, and the editor offers
+   them. Read, not run. This is the producing boundary the 2026-11-12
+   journal row names. The CoS and shaper request roots left it because
+   their declarations moved (AC-13); the boundary itself did not change.
+4. **The review and the two goyang rows (AC-10, AC-11, AC-12).** Review
+   round 10 over commit a639bb22e9 (each use of a grouped action owns its
+   input and output) has not run. Of the two goyang journal rows of
+   2026-10-21, the uses-augment row is fixed (the `goyang-uses-augment`
+   vendor patch), and the action row is open: an augment of the `input` of
+   an action that declares neither `input` nor `output` is refused
+   "not found".
 
-Whether the fix merges the two entries or refuses the file is a design of its
-own, not made here. Two facts bind it. `docs/architecture/config/syntax.md`,
-"Entries written under one key", documents that a container written in two
-blocks keeps the second block's entry under a key both use, so the fix owes
-that page its change. The approved
-`plan/release/fixes/spec-editor-refusal-names-the-active-entry.md` plans
-`TestMergeRefusesDeactivatedTwinAcrossBlocks`, which asserts that two active
-entries keep the later block's, so that test is a user of the behaviour this
-fix changes and is converted with it.
+**Landed, kept as a record.**
+
+| Criterion | What landed | Evidence at HEAD |
+|-----------|-------------|------------------|
+| AC-8 | `default-class` is a leafref to `../class/name` | `internal/component/traffic/yang/ze-traffic-control-conf.yang`; the functional test `yang-leafref-default-class` under `test/parse` asserts the refusal names the leaf, the absent name and the classes that exist, and that a present class validates (commits bccd1e7cf5, 65a25421f0) |
+| AC-13 | The CoS and shaper request roots left the `-conf` modules | Commits 6db3da0fdf and 8f4e7bc2ef. `TestCoSSessionCommandStaysOutsideConfiguration` and `TestShaperRateCommandStaysOutsideConfiguration`, in the `yang` package of each plugin, assert the schema holds no `request` root, the profile configuration stays, and the hidden transaction command stays declared once. The body of 6db3da0fdf records both web navigation goldens passing unchanged |
+| AC-14 | A literal `#N` key ending is key data in every writer | See Provenance and retained evidence |
+
+Full YANG coverage, new YANG forms and whole-RFC enrollment are not in this
+spec. They stay with
+`plan/post-release/features/spec-config-yang-reference-types.md`.
+
+## Required Reading
+
+- [ ] `ai/doors/config-yang.md` - the config and YANG boundaries
+  → Constraint: `schemaFromResolved` takes the top-level nodes of every module whose name ends in `-conf`; a node of such a module is in the config schema whatever its `config` statement says.
+  → Constraint: `ze config validate`, the load and the editor commit judge a tree through `config.ValidateCustomSections`, and the walk reaches only `validatedSections` until `spec-validation-walks-every-schema-section` lands.
+  → Constraint: config text changes through a parsed tree or `set` lines only, so the fixture conversion of AC-15 is judged by the parser, never by a text match alone.
+- [ ] `ai/doors/commands-cli.md` - the editor
+  → Constraint: "One surface fixed, the other not" is a recorded trap: the file form and the set form must refuse the same text with the same words.
+- [ ] `docs/architecture/config/syntax.md`, "Entries written under one key" and `## Design decisions`, row of 2026-12-05
+  → Decision: a list holds one entry per key; the parser refuses a second entry as a duplicate list key and admits it in five named cases. A deactivated entry never shares its key with another entry.
+  → Constraint: the page says a container written in two blocks keeps the second block's entry under a key both use. AC-16 changes that sentence.
+  → Constraint: "Leaf-List (single or multiple values)" says two blocks of one container merge "as repeated statements in one block do". AC-16 makes the list branch of the merge follow that sentence, so the refusal and the admitted repeats across two blocks are exactly the block parser's.
+- [ ] `plan/release/fixes/spec-editor-refusal-names-the-active-entry.md`
+  → Constraint: its AC-12 refuses, at the merge, a pair of which either entry is deactivated. Its planned `TestMergeRefusesDeactivatedTwinAcrossBlocks` also asserts that two active entries keep the later block's. That assertion is a user of the behavior AC-16 changes and is converted with it, in whichever spec lands second.
+- [ ] `standards/rfc/short/rfc7950.md`, and the full text at Sections 7.5.1, 7.15, 7.17 and 7.21.1
+  → Constraint: a presence container's meaning is its existence; a container holds child nodes and no value. State data is not part of a configuration datastore.
+- [ ] `ai/rules/user-facing-errors.md`
+  → Constraint: each refusal names the text, why it is refused, and the line that fixes it.
+
+## Current Behavior
+
+**Source files read:**
+- [ ] `internal/component/config/parser.go` - `parseContainer`: for a presence container, a semicolon stores `true`; a word or a string stores that word as the container's value with no check; a parenthesis stores the joined content. A non-presence container given a word that is not a child is refused by `containerGivenValue`, which names the container's fields.
+- [ ] `internal/component/config/tree.go` - `MergeContainer` and `mergeFrom`: leaves of the later block replace, leaf-lists accumulate, containers recurse. In the list branch a sequence (`keepsRepeatedEntries`) keeps every entry; an inline list keeps both entries when `allowsDuplicateInlineListEntry` tells them apart, comparing only the entry stored under the storage key; any other entry under a held key replaces the stored one. With no schema the answer is replace.
+- [ ] `internal/component/config/parser_list.go` - `addParsedListEntry` refuses a second entry written under a held key as "duplicate list key for <list>: <key>", on the new entry's line only, comparing with every entry written under that key, unless `allowsDuplicateParsedListEntries` admits it (a `ze:ordered` list, the anonymous entries of a keyless list with a display key, a list whose only child is `content`) or either entry is deactivated.
+- [ ] `internal/component/config/line_error.go` - `LineError`, built by `lineErrorf` and `newLineError`, ties a parse refusal to one line and owns the "line N: " prefix. The tree records no source line for an entry, so today nothing can name the line of the earlier of two entries.
+- [ ] `internal/component/config/parser_freeform.go` - `addParsedInlineListEntry` refuses a second inline entry under a held key as "duplicate list key for <list>: <key>", comparing with every entry written under the key, unless `allowsDuplicateInlineListEntry` admits it (a `ze:ordered` inline list, or two entries that both carry `path-information`, or both a route distinguisher, and differ in it) or either entry is deactivated.
+- [ ] `internal/component/config/yang_schema.go` - `buildResolved` walks `ConfModuleNames`; `yangToNodeOfAnyOS` converts leaves, leaf-lists, lists, containers, rpcs and actions and reads no `config` statement. `hasHiddenExtension` and `hasListenerExtension` set the `Hidden` and `Listener` marks.
+- [ ] `internal/component/config/yang/validator.go` - `walkTree` walks each key of a lowered section against the compiled model cursor and recurses into containers and list entries. It never asks whether a node is state.
+- [ ] `internal/component/config/validate_sections.go` - `validatedSections` lists the sections the walk reaches; `bgp` is not among them.
+- [ ] `internal/component/config/serialize.go` - `serializePresenceContainer` writes a presence container's value after its name unless the value is `true`.
+- [ ] `docs/architecture/config/syntax.md` - "Entries written under one key" documents the five admitted repeats and the later-block-wins sentence.
+
+Also found by search, as evidence only: `MergeContainer` has six callers, two in the block parser, two in the freeform parser, one in `ApplyRelocations` and the ExaBGP migration's `overlayNeighbor` and `overlayCapability`. The set parser stores `true` for a presence container named alone and descends into it otherwise. No shipped module declares an `action` statement, and no shipped augment targets an `input` or `output`. Two shipped presence containers declare no child and carry a value their consumer parses: `bgp-prefix-sid` and `bgp-prefix-sid-srv6`.
+
+**Behavior to preserve:**
+- A presence container written alone, or as a block, loads as today. `name true` stays the written-out flag.
+- A presence container that declares no child keeps its value and parenthesis forms: its consumer reads the value (`bgp-prefix-sid-srv6`).
+- Leaves, leaf-lists and containers of a container written twice merge as today, the later leaf winning.
+- Every list the page says holds several entries under one key keeps them across blocks: a sequence, a keyless list with a display key, a list whose only child is `content`, an inline list whose entries differ in `path-information` or in their route distinguisher.
+- The AS112 listener anchors stay in the schema with their `ze:listener` mark, so `DiscoverListenerServices` still finds them and the port conflict check still fires.
+- The hidden CoS and shaper transaction commands stay declared and dispatched.
+- Every reference check of the landed reference work (leafref, identityref, instance-identifier) refuses and accepts what it does today.
+
+**Behavior to change:**
+- A word after a presence container that declares children is refused, in the file form and the set form, unless the word is `true`.
+- An entry of a later block under a key an earlier block holds is refused, unless the list admits the repeat.
+- Data under a `config false` node is refused at validate, load and commit, and the editor and the web editor no longer offer such a node.
+
+## Existing Mechanisms
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Refusal of a value on a container | `internal/component/config/parser.go`, `containerGivenValue` and `containerValueFix` | Refuses a word after a non-presence container and names the fields the container takes | Extends: a presence container that declares children takes the same refusal for a word that is not `true` |
+| Presence value mode | `internal/component/config/parser.go`, `parseContainer` | Stores any word after any presence container | Replaces, for a container that declares children: the unchecked store is deleted there. Kept for a container with no child, where the value is the container's whole content |
+| The block parser's duplicate question | `internal/component/config/parser_list.go`, `addParsedListEntry` and `allowsDuplicateParsedListEntries`; `allowsDuplicateInlineListEntry` in the freeform parser | Decides, inside one block, whether a second entry under a held key is a duplicate or an admitted repeat | Extends: the merge of two blocks asks the same question of the same functions, so one rule decides both |
+| Later-block-wins for a list entry | `internal/component/config/tree.go`, `mergeFrom`, list branch | Replaces the stored entry | Replaces: the replacement is deleted, not kept beside the refusal |
+| The inline list's one-block refusal | `internal/component/config/parser_freeform.go`, `(*Parser).addParsedInlineListEntry` | Refuses a second inline entry under a held key as "duplicate list key", comparing with every entry written under the key, unless `allowsDuplicateInlineListEntry` tells them apart or either is deactivated | Extends: the merge asks the same question of every entry written under the key, where today it compares only the entry stored under the storage key (Task case 4) |
+| The line of a parse refusal | `internal/component/config/line_error.go`, `LineError`, `lineErrorf`, `newLineError` | Ties a refusal to the one line that holds it and owns the "line N: " prefix every surface prints | Extends: the merge refusal is a `LineError` on the later entry's line, and its text names the earlier entry's line. The parser, which read both lines, records for the length of one parse the line each list entry opened on; the tree gains no line field, so no printer, lowered map or plugin payload changes |
+| The merge's existing refusal | `internal/component/config/tree.go`, `checkMergedRepeatsLocked` | Refuses a merge that would deactivate a repeated member of an ordered leaf-list, and returns the error through `MergeContainer` | Extends: the new refusal travels the same error route, so every caller already carries it |
+| Sequence declaration | `ze:ordered`, read by `getOrderedExtension`; `keepsRepeatedEntries` | Declares that a list keeps repeats | Does not change. It is also the way a list of the ExaBGP migration schema is declared to keep both entries, should A-3 prove wrong |
+| The hidden mark | `internal/component/config/yang_schema.go`, `hasHiddenExtension`; `ListNode.Hidden` and its siblings | Keeps a node out of completion, the web editor and the annotated views | Extends: the schema build sets the mark on a `config false` node, so no completion or web code changes |
+| State knowledge in the compiled model | `(*Node).ReadOnly` of the compiled YANG model | Answers whether a node's effective `config` is false; read today only by the leafref load check | Extends: the validator walk reads it |
+| The section walk | `internal/component/config/validate_sections.go`, `ValidateCustomSections`; `internal/component/config/yang/validator.go`, `(*Validator).walkTree` | Carries every validator finding to `ze config validate`, the load and the editor commit | Extends: the state finding is one more finding of the walk |
+| The listener anchor | `ze:listener` on a `config false` list, `config.RegisterListenerDefault` | Lets a service that binds a fixed address take part in the port conflict check | Does not change: the node stays in the schema |
+| The goyang action patch | The `goyang-entry-dup-rpc` vendor patch; `TestAugmentCreatesInputOfAction` | Gives each use of a grouped action its own input and output, and parents an input created by an augment | Does not change. The action that declares neither section stays with the post-release spec (AC-11) |
+
+## Design documents
+
+Eighty-three decision rows sit on the pages derived for `internal/component/config`, `internal/component/cli`, `internal/exabgp/migration` and `test/parse`. Four rows say something about this change: the user-message rule of the system door, the 2026-12-05 row on entries that share a key, the start row of `core-design.md`, and the page section AC-16 rewrites. The others decide subjects this change does not reach, and each says in a few words why. The section AC-16 rewrites is documentation, not a decision row: the main session decided the two-block rule on 2026-12-08 from how the design fits (Task, item 2), so the `departs` row below is on that section's text alone.
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | One schema, one command registry, every interface | the door every change reads | "**Every message a user sees names the problem, why, and the exact fix**" | agrees | Each of the three refusals names the text, the reason and the line that fixes it (AC-15, AC-16, AC-17). |
+| `docs/architecture/config/syntax.md` | Entries written under one key | derived for `internal/component/config` | "where any other list keeps the second block's entry under a key both use" | departs | The page describes the loss this spec removes, and contradicts its own "Leaf-List" paragraph, which says two blocks merge "as repeated statements in one block do". After the change such an entry is refused as one block refuses it, the inline exception and `ze:ordered` sequences keep both entries as today, and the sentence is rewritten in the same work (AC-16). See Documents departed from. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived for `internal/component/config` | "Repeated members of a leaf-list are values, not entries, and keep their own rule" | agrees | The row forbids a deactivated entry and another entry under one key, and says the lists that hold several entries by design keep doing so. The merge now refuses the pair across blocks as the parser does inside one, the fourth Task case included, and asks the same admission question, so every by-design list keeps its entries. Leaf-list members are not touched. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived for `internal/component/config` | "The short form at the edge of the tree is a screen display only" | agrees | No printer changes. A presence container that declares children never printed a value other than the flag, so no printed form is lost. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived for `internal/component/config` | "A list the printer groups into one multi-entry block" | agrees | Grouped lists and their one-line form are not touched. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived for `internal/component/config` | "is not shown in the view under that context's path" | agrees | Where a hint is drawn is unchanged; the state finding is reported through the existing hint route. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "are leaf-lists, so the config editor adds, removes and places one member at a time" | agrees | No leaf-list form or edit command is touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "The configuration of one service never makes `ze start` exit or refuse to start" | agrees | AC-15 and AC-16 refuse a text, in the class the parser's unknown-field and duplicate-key refusals already are; what a start does with a file that does not parse is not changed. AC-17 is one more section finding, and what a start does with a section finding is decided by the existing start path. No service-level refusal is added. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "is superseded for the start" | agrees | The data-plane mismatch verdict is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "The two rows of 2026-11-26 above hold for the additional services only" | agrees | Which services hold the boot is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "ze keeps only the management plane running" | agrees | Plugin boot failure handling is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | The data-plane gate is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "by one verdict that is the same at each" | agrees | The data-plane verdict is not touched. The state finding is likewise one finding of one walk that validate, load and commit share. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "The VPP firewall verifier, not a YANG annotation" | agrees | No `ze:backend` annotation and no verifier is touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "Every data-plane selector names the plane it programs" | agrees | No selector value is touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | No BGP session or filter configuration is touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "exposed in two authoring forms" | agrees | The policy statement and the built-in chain references are not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "are BGP engine steps compiled into `policychain.Chain`" | agrees | The export chain's built-in steps are not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "use standard last-write-wins folding" | agrees | Next-hop folding inside a chain is not touched. The later leaf of a container written twice still wins; only a list entry stops being replaced. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | Next-hop address support is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | Route origination is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "is published through one queryable implied-filter seam" | agrees | The implied display is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "reaches the peers without the reactor lock `r.mu`" | agrees | The reactor is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "is reported for the affected peers" | agrees | Peer definition failures are not touched. A peer whose capability block holds a refused word is a text refusal of the file, before any peer is defined. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "retries every BGP neighbour whose effective definition requires re-establishment" | agrees | Commit-time peer retry is not touched. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "flow through `locrib` and `sysrib` in the hybrid router model" | agrees | MPLS route installation is not touched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived for `internal/component/config` | "use/store the hash of the yang we pre-compiled" | agrees | No YANG input changes; the state mark is read from the compiled model as built. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived for `internal/component/config` | "A fresh download generates the built-in YANG cache on its first build" | agrees | No generated YANG file is added to Git. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived for `internal/component/config` | "follow shell key conventions" | agrees | No key binding is touched. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "The pipe wins" | agrees | No command or pipe is added or changed. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "A pipe operation works on the answer of the command before it" | agrees | No pipe operation is touched. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "reserve storage for its restart marker before it is needed" | agrees | The restart marker is not touched. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "renders its scalar key-value block above" | agrees | No renderer is touched. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "are declared command-owned pipe operations" | agrees | No BGP peer view is touched. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "no `request interface` command" | agrees | No command is added. The hidden CoS and shaper transaction commands stay as they are. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay" | agrees | No shell command and no CLI command is added or removed. An interface change from the CLI still goes through configuration editing and `commit`, and the three refusals are refusals of that configuration text. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "Each operational subject owns one rich, logically nested data tree" | agrees | No operational subject, show command or data tree is touched. The refusals are parse and validation messages of the configuration, not operational answers. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "are standard pipe commands across subjects" | agrees | No pipe is added, renamed or removed. |
+| `docs/architecture/api/commands.md` | Design decisions | derived for `internal/component/config` | "fits the terminal horizontally" | agrees | No renderer is touched. A refusal is one line of text whose shape does not depend on the screen. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived for `internal/component/config` | "Every engine operation names the message it carries" | agrees | No engine operation is added. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived for `internal/component/config` | "never drops events on queue overflow" | agrees | Event delivery is not touched. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived for `internal/component/config` | "is dropped when it fails, and ze starts without it" | agrees | Plugin boot is not touched. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived for `internal/component/config` | "mints one internal, non-wire boolean grant" | agrees | No grant is touched. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived for `internal/component/config` and `internal/component/cli` | "starts each declared external program in query mode" | agrees | Offline validation still joins a declared external plugin's schema first. A presence container or a state node that schema declares is then judged by the same rules, with no list of names in the engine. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "it keeps the line intact and places an inline `# implied: ...` comment" | agrees | The `\| implied` display is not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "Everything on the bus is a participant named by its configuration path" | agrees | Bus participants are not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "replaces the destinations its messages have by registration" | agrees | What a written `send > to` list means is not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "limits who may address a participant" | agrees | The meaning of an absent or empty list is not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "A send and a receive allow-list of message names" | agrees | Absent and empty keep their meanings. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "compile into one filter per participant" | agrees | Filter compilation is not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "The bus does not arbitrate between participants" | agrees | No arbitration is added. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "One display shows every registered default beside what the operator wrote" | agrees | The display is not touched. A listener default registered for a state anchor is still shown from its registration. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "Keep allowing plaintext gNMI on loopback" | agrees | Listener TLS rules are not touched. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived for `internal/component/config` | "is controlled on the bus only, never on a BGP peer" | agrees | No RIB distribution setting is added anywhere. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "refuse to start Looking Glass unless auth-mode" | agrees | Looking-glass authentication is not touched. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "Login form + session cookie" | agrees | No login surface is touched. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "Gate the JSON API under the same per-user authentication" | agrees | No API route is touched. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "Enforce each authenticated user's RBAC profile" | agrees | Authorization is not touched. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "is sent to the login page and returned to the page it asked for after login" | agrees | No redirect is touched. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "are both named `secret` on every surface" | agrees | No leaf is renamed. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "The looking glass is a public service that needs neither TLS nor authentication" | agrees | Looking-glass transport is not touched. |
+| `docs/architecture/web-interface.md` | Design decisions | derived for `internal/component/config` | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | The API's transport rule is not touched. |
+| `docs/architecture/storage-backends.md` | Design decisions | derived for `internal/component/config` | "uses the active saved filter records in an existing backup" | agrees | Restore is not touched. A restored config that holds a refused text is refused by the parse a load runs. |
+| `docs/architecture/storage-backends.md` | Design decisions | derived for `internal/component/config` | "stage the selected configuration with its filter inputs" | agrees | Restore staging is not touched. |
+| `docs/architecture/storage-backends.md` | Design decisions | derived for `internal/component/config` | "Keep the BGP graceful-restart marker beside the database" | agrees | The restart marker is not touched; the `graceful-restart` capability container is configuration, not that marker. |
+| `docs/architecture/fleet-config.md` | Design decisions | derived for `internal/component/config` | "installs it on the running listener at that reload" | agrees | Managed listener reload is not touched. |
+| `docs/architecture/fleet-config.md` | Design decisions | derived for `internal/component/config` | "while it is offline, through the post-release fleet web surface" | agrees | Fleet device editing is not touched. |
+| `docs/architecture/testing/interop.md` | Design decisions | derived for `test/parse` | "checks only the kernel capabilities it actually requires" | agrees | No interop suite's requirement check is touched; the new functional tests need no kernel feature. |
+| `docs/architecture/testing/interop.md` | Design decisions | derived for `test/parse` | "End the historical 4.2 api-flow comparison" | agrees | No historical fixture's verdict is touched. |
+| `docs/architecture/testing/interop.md` | Design decisions | derived for `test/parse` | "Repair the scoped VPN helper startup race in spec #4" | agrees | That repair is not touched. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived for `internal/component/config` | "The looking glass may serve plain HTTP" | agrees | Listener protocol choice is not touched. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived for `internal/component/config` | "use the shared `listenerTLSMaterial` precedence" | agrees | Certificate selection is not touched. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived for `internal/component/config` | "A certificate that cannot be presented never stops ze from starting" | agrees | Certificate handling at start is not touched. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived for `internal/component/config` | "answers on every listener the operator configures, HTTP or HTTPS, and the people calling it choose which to use" | agrees | The API's transport is not touched. |
+| `docs/architecture/route-selection.md` | Design decisions | derived for `internal/component/config` | "resolves next hops against directly connected networks" | agrees | Implied plugin loading is not touched. |
+| `docs/architecture/fleet-alarms.md` | Design decisions | derived for `internal/component/config` | "After the configured offline grace period from declaration" | agrees | Fleet alarms are not touched. |
+| `docs/architecture/config/system-update.md` | Design decisions | derived for `internal/component/config` | "is named by calendar version with a two-digit year" | agrees | Release naming is not touched. |
+| `docs/architecture/appliance/self-update.md` | Design decisions | derived for `internal/component/config` | "The automatic update is for Linux only" | agrees | Self-update is not touched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "answers a route refresh the way ExaBGP does" | agrees | Route refresh is not touched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "Use the 5.0 format for API 4 neighbor inspection" | agrees | Neighbor inspection is not touched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | What the migration writes for a script is not touched. Only what it answers when a template and its neighbor write one entry changes, from a silent replacement to a refusal. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "The routes of a migrated ExaBGP script skip the RIB" | agrees | The `rib` lines the migration writes are not touched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "request `base64` (`plugin.FormatBase64`) UPDATE delivery at Stage 5" | agrees | The wrapper's transport is not touched. |
+| `docs/architecture/update-building.md` | Design decisions | derived for `internal/exabgp/migration` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in" | agrees | The leaf the migration writes for Simpson actions is not touched. |
+| `docs/architecture/update-building.md` | Design decisions | derived for `internal/exabgp/migration` | "A condition-flip rebuild of a direct row" | agrees | UPDATE building is not touched. |
+
+## Data Flow
+
+### Entry Point
+- A config file read by `ze config validate`, by the daemon at start and on reload, and by `ze config migrate`; a `set` line typed in the SSH editor or the web editor; a set or set-meta file replayed; an ExaBGP file read by the migration.
+
+### Transformation Path
+1. AC-15. The file parser reaches a presence container's name. A semicolon, a block, or the word `true` is the flag or the block, as today. For any other word, string or parenthesis, a container that declares no child stores it, and a container that declares children is refused. The set parser refuses the same word with the same message.
+2. AC-16. While it parses, the file parser records the line each list entry opened on, for the length of that parse. It closes a block of a container the tree already holds and calls `MergeContainer`. For each entry of the later block, in a list, written under a key the earlier block holds, the merge asks the question the block parser asks (`allowsDuplicateParsedListEntries` for a list, `allowsDuplicateInlineListEntry` for an inline list): is this repeat admitted, compared with every entry written under that key? Admitted: the entry is added under a generated storage key, as in one block. Not admitted: the merge returns a typed refusal that carries the list, the written key, the stored entry and the incoming entry. The parser turns it into a `LineError` on the incoming entry's line whose text names the stored entry's line. With no schema node the repeat cannot be shown admitted and is refused. `ApplyRelocations` and the migration overlay, which read no text lines, receive the same refusal through the error they already return and name the two places instead: the old and the new path of the move, and the template and the neighbor.
+3. AC-17. The schema build marks a `config false` node hidden. `ValidateCustomSections` lowers each walked section and `walkTree` reaches a key whose node is state: it adds one finding for the path. The caller prints it, refuses the load, or refuses the commit.
+
+### Boundaries Crossed
+| Boundary | How | Verified |
+|----------|-----|----------|
+| Parser to tree, two blocks | `Tree.MergeContainer(name, child, schema)` returns an error | No |
+| Tree to validator | `Tree.ToMap`, walked with the compiled model cursor | No |
+| Validator to operator | `ValidationError` carried as `SectionValidationError` | No |
+| Schema to completion and web | The `Hidden` mark on the schema node | No |
+
+### Integration Points
+- `containerGivenValue`: the refusal text and its fix line for AC-15.
+- `allowsDuplicateParsedListEntries` and `allowsDuplicateInlineListEntry`: the one admission question for AC-16.
+- `(*Node).ReadOnly`: the state answer for AC-17.
+
+## Risks & Assumptions
+
+| ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
+|----|-------------------|----------------------|-------------------------|--------|
+| A-1 | A presence container that declares children and holds a word reaches no consumer that reads the word, so removing the line from a fixture keeps what the fixture tested | The journal row of 2026-09-20 traced `graceful-restart disable` to "no graceful restart at all" in three traffic fixtures; the other 961 were not traced | The converted suites. A fixture that goes red names a consumer that read the string as presence; its test intent then decides between the flag form and no line, and the commit body lists each | unvalidated |
+| A-2 | The only presence containers whose value a consumer parses are the ones that declare no child | `bgp-prefix-sid` and `bgp-prefix-sid-srv6` were found by search; the 80 presence statements were not each read | `TestEveryPresenceContainerWithChildrenRefusesAWord` walks the shipped schema; a fixture that writes a parsed value on a container with children shows as a refusal in the converted suites, and that container's value becomes a leaf in the same work | unvalidated |
+| A-3 | No ExaBGP file that ExaBGP accepts gives a template and its neighbor one key in a list the migration schema does not declare a sequence | `overlayNeighbor`'s comment says ExaBGP unions the api blocks; ExaBGP's source was not read for the other lists | The ExaBGP compatibility fixtures and the migration tests. If one trips the refusal, ExaBGP's rule for that list is read at its source by a design agent, recorded in the `## Facts` of `docs/architecture/exabgp-bridge.md`, and the list is declared `ze:ordered` in the migration schema when ExaBGP keeps both | unvalidated |
+| A-4 | Every node kind a state node can be carries the hidden mark | `ListNode.Hidden` read; the container and leaf kinds were not | `TestStateNodeIsHiddenInConfigSchema` covers a list, a container and a leaf | unvalidated |
+| A-5 | An operator can write the AS112 anchors today | Read at `yangToNodeOfAnyOS`, not run | `TestStateNodeDataRefusedInConfiguration` red before the fix. If it is green before the fix, another guard already refuses, AC-17 closes on that test, and the spec names the guard | unvalidated |
+| A-6 | The value of a presence container with no child survives the set form | The file printer and parser were read; the set parser descends into a presence container given tokens | `TestPresenceValueRoundTripsThroughSetForm`. Red means the set form loses a value the file form holds, which is fixed here as related code | unvalidated |
+| R-1 | A shipped config, a `.ci` body, a doc example or a benchmark writes one container in two blocks with a shared list key and loads today | A merge refusal in a scoped suite | Each such text is corrected in the same work (`ai/META-DECISIONS.md`, "Ze is pre-release") | open |
+| R-2 | The conversion of 964 fixtures touches an ExaBGP-syntax body, where `graceful-restart` is a flex node and the word is legal | The fixtures of the ExaBGP compatibility suite and of the migration package | The conversion script parses each body with the Ze schema and edits only a body the Ze parser refuses for this reason | open |
+| R-3 | A web golden or a completion fixture lists an AS112 anchor | A golden diff naming `anycast-listener` | The golden is corrected through `/ze-test-judge`, since the old expectation shows a state node as editable | open |
+| R-4 | This spec, the editor-refusal spec and the leaf-list spec all change `mergeFrom` | Their Tasks | Each changes one branch: this one the list branch, the leaf-list spec the leaf-list branch, the editor-refusal spec the deactivated pair, which this rule contains. The two-block rule for active entries is this spec's alone: the editor-refusal spec's AC-13 and the update-block spec's R-4 cite AC-16. The second to land converts the first's test of two active entries | open |
+| R-6 | The earlier entry's line is not known on a path that merges two blocks | `ApplyRelocations` and the migration overlay merge trees that carry no text lines | Those paths name the two places instead (Data Flow step 2). The file parser always holds both lines, and `TestMergeRefusalNamesBothLines` proves it. A refusal that names one line and not the other is a test failure, never a fallback | open |
+| R-5 | A state node sits in a section the walk does not reach | `validatedSections` | `Depends`; AC-17's `bgp` case is proven only after it | open |
+
+## Wiring Test
+
+| Entry Point | → | Feature Code | Test |
+|-------------|---|--------------|------|
+| `ze config validate` on a file with `graceful-restart disable` | → | `parseContainer` | `test/parse/presence-container-word-refused.ci` |
+| Editor `set` of the same word | → | the set parser's container branch | `TestEditorRefusesWordAfterPresenceContainer` |
+| `ze config validate` on a file with `bgp { group g { ... } }` twice | → | `mergeFrom`, through `MergeContainer` | `test/parse/list-entry-in-two-blocks-refused.ci` |
+| `ze config validate` on a file that writes an AS112 anchor | → | `walkTree`, through `ValidateCustomSections` | `test/parse/state-node-not-configurable.ci` |
+| Editor commit after a `set` under a state node | → | the same walk, through `(*ConfigValidator).sectionErrors` | `TestEditorCommitRefusesStateNodeData` |
 
 ## Acceptance Criteria
 
-- AC-8: traffic-control `default-class` is a leafref to `../class/name`; `ze config validate` refuses a config naming an absent class with the path and the fix, and accepts one naming a present class (functional test).
+| AC ID | Input / Condition | Expected Behavior |
+|-------|-------------------|-------------------|
+| AC-8 | Traffic-control `default-class` naming an absent class, and naming a present one | Met at HEAD. `ze config validate` refuses the first with the leaf, the name and the classes that exist, and accepts the second. This spec owes one green run of `yang-leafref-default-class`. Permitted survivor: a qdisc with no `default-class`, because the leaf is optional. |
+| AC-10 | Commit a639bb22e9 and the tests it added | An agent that wrote none of it reviews the commit as round 10 and records the round in this spec's Review Gate: the producers at HEAD, each form it judged, and each finding. A finding that makes an accepted module load wrong is fixed here with a test. A finding that refuses a valid form no shipped module uses goes to the post-release spec. Permitted survivor: a clean round. |
+| AC-11 | The two goyang journal rows of 2026-10-21 | The uses-augment row is fixed and owes nothing. The action row is classified: no shipped module declares an `action`, the result is a refusal and never a wrong load, so it is post-release work. Its ownership moves to `plan/post-release/features/spec-config-yang-reference-types.md`, whose owned journal rows table gains the row in the commit that removes it from this spec's table. Permitted survivor: the refusal itself, until that spec runs. |
+| AC-12 | The landed reference checks | The tests of `internal/component/config/yang` named `reference` and `rfc7950_reference`, and the `reference-*` functional tests under `test/parse`, pass unchanged after this spec's changes. No RFC row is enrolled or changed by this spec. Permitted survivor: every accepted reference form, because nothing here narrows one. |
+| AC-13 | The CoS and shaper request roots | Met at HEAD (see the Landed table). This spec marks the 2026-11-12 journal row fixed when AC-17 lands, because the row names the boundary AC-17 closes. |
+| AC-14 | A literal `#N` key ending | Met and run green on 2026-12-04; see Provenance. |
+| AC-15 | A word, a string or a parenthesis after a presence container that declares children, in the file form and in the set form | Refused, naming the container, the word, the fields the container takes and the fix: the block form, the container alone to turn it on, or no line to leave it off. Both forms give the same message. Permitted survivors: the container alone; the container with a block; `name true`, the written-out flag; and any value on a presence container that declares no child, because that value is the container's whole content and its consumer judges it. |
+| AC-16 | A container written in two blocks of one file, the later block writing a list entry under a key the earlier block holds | Refused, as one block refuses the same two entries (`addParsedListEntry`, `addParsedInlineListEntry`). The file parser's refusal is on the later entry's line and names: the container written twice, the list, the key, the line of the earlier entry and the line of the later one, and the fix, which is to write the entry once, in one block, holding the statements of both. In substance: `line 7: group g is written again in a second bgp block; line 2 already holds group g, and a list holds one entry per key. Fix: write group g once, in one bgp block, with the statements of both`. `ApplyRelocations` and the migration overlay refuse the same pair and name the two places in place of lines (the two paths of the move; the template and the neighbor). Each of the four Task cases has a test: the first, second and fourth are refused, the third keeps both routes. A model with no schema node refuses the pair, since nothing shows the repeat admitted. Permitted survivors, each with a test: an inline list's two entries that differ in `path-information` and two that differ in their route distinguisher are both kept, as today and as in one block; a list declared a sequence with `ze:ordered` keeps the entries of both blocks in order, as today; a keyless list with a display key and a list whose only child is `content` keep the entries of both blocks, as one block keeps them (today the merge replaces them); and every leaf, leaf-list and container of the two blocks merges as before, the later leaf winning. The sentence of `docs/architecture/config/syntax.md`, "Entries written under one key", that says "any other list keeps the second block's entry under a key both use" is rewritten in the same work to state the refusal and the admitted repeats. |
+| AC-17 | Data under a `config false` node of a `-conf` module, written by any writer | Refused at validate, load and editor commit with one finding that names the path, says the node is state the daemon fills, and says to delete the line. The editor's completion and the web editor do not offer the node. Permitted survivors: the node itself in the schema, with its `ze:listener` mark, so the AS112 port conflict is still detected; and a tree that writes nothing under a state node. |
 
-- AC-10: the remaining review of the landed grouped-action fix records current producers and evidence for accepted forms.
-- AC-11: each remaining goyang observation is classified against a concrete release input; a reachable accepted construct is enforced rather than silently ignored.
-- AC-12: the existing accepted reference forms retain the checks described by historical AC-1..7; no full-YANG support or RFC enrollment is claimed from this limited repair.
-- AC-13: the accepted CoS and shaper operational transaction declarations do not become editable configuration nodes or `/show/request/` navigation. Prove rejection of their configuration mutation paths and retention of ordinary configuration roots, hidden transaction dispatch and AS112 listener-conflict detection. Resolve the two observed root-navigation handler golden failures at the producing boundary without refreshing fixtures to accept the operational root; retain their rendering assertions.
-- AC-14: serialization and replay preserve accepted literal single-key `edge#3` and composite-key final value `beta#3` identities through set and set-meta output, and preserve literal suffixes in affected brace/inline writers. Distinguish literal key data from generated duplicate identity before writing; retain anonymous entries and existing generated `#N` duplicate controls. Prove each affected writer with native round-trip tests and unchanged ordinary named brace output; blanket removal of suffix stripping does not satisfy this criterion. The finding is currently source-traced, with no serializer runtime proof.
+## 🧪 TDD Test Plan
 
-- AC-15: a word after a presence container that the container's type does not accept (`graceful-restart disable`) is refused at parse, file and editor alike, naming the container and the fix; a presence container written with no word, or with a value its YANG declares, still loads. Moved 2026-11-14 from `plan/release/fixes/spec-yang-single-source-of-truth.md` with its two journal rows: accepted configuration that is silently wrong, this spec's release reason.
+### Unit Tests
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestPresenceContainerRefusesUndeclaredWord` (`internal/component/config`) | `disable`, `enable`, `false`, a quoted string and a parenthesis after a presence container with children are each refused, and the message names the container and its fields | |
+| `TestPresenceContainerKeepsFlagAndBlock` (`internal/component/config`) | The container alone, with `true`, and with a block load as before | |
+| `TestPresenceContainerWithoutChildrenKeepsItsValue` (`internal/component/config`) | `bgp-prefix-sid-srv6` keeps its value and its parenthesis form | |
+| `TestEveryPresenceContainerWithChildrenRefusesAWord` (`internal/component/config`) | Walks the shipped schema: no presence container with children stores a word (A-2) | |
+| `TestSetFormRefusesWordAfterPresenceContainer` (`internal/component/config`) | The set form gives the file form's message | |
+| `TestPresenceValueRoundTripsThroughSetForm` (`internal/component/config`) | A-6 | |
+| `TestEditorRefusesWordAfterPresenceContainer` (`internal/component/cli`) | The editor refuses the `set` and the session stays committable | |
+| `TestMergeRefusesListEntryWrittenInTwoBlocks` (`internal/component/config`) | Task case 1: refused, naming `bgp`, `group` and `g` | |
+| `TestMergeRefusesEntryUnderRepeatedParentKey` (`internal/component/config`) | Task case 2: refused at `group g`, and the deactivated peer is not lost | |
+| `TestMergeRefusalNamesBothLines` (`internal/component/config`) | Task case 1 through the file parser: the refusal is on the later entry's line and its text names the earlier entry's line, the container, the list, the key and the fix | |
+| `TestMergeKeepsInlineRoutesDifferingInPathInformation` (`internal/component/config`) | Task case 3: two inline routes under one prefix in two blocks, differing in `path-information`, are both kept, in order | |
+| `TestMergeKeepsInlineRoutesDifferingInRouteDistinguisher` (`internal/component/config`) | Two inline routes under one prefix in two blocks, differing in `rd`, are both kept | |
+| `TestMergeKeepsSequenceEntriesOfBothBlocks` (`internal/component/config`) | A `ze:ordered` list written under one key in two blocks keeps both entries, the first block's first | |
+| `TestMergeKeepsDisplayKeyEntriesOfBothBlocks` (`internal/component/config`) | Two `update { }` blocks of one peer, in two blocks of the peer, are both kept, as in one block | |
+| `TestMergeKeepsContentEntriesOfBothBlocks` (`internal/component/config`) | Two entries of a list whose only child is `content`, in two blocks, are both kept, as in one block | |
+| `TestMergeStillMergesLeavesLeafListsAndContainers` (`internal/component/config`) | In two blocks that repeat no list key, a leaf takes the later value, a leaf-list keeps the members of both and a container merges | |
+| `TestMergeJudgesEveryEntryWrittenUnderTheKey` (`internal/component/config`) | Task case 4: the third block's route is refused against the deactivated one, although a repeat sits between them | |
+| `TestMergeWithoutSchemaRefusesSharedKey` (`internal/component/config`) | With no schema node, a shared key is refused, never replaced | |
+| `TestRelocationRefusesEntryHeldAtBothLocations` (`internal/component/config`) | `ApplyRelocations` carries the refusal and names the move | |
+| `TestOverlayRefusesEntryOfTemplateAndNeighbor` (`internal/exabgp/migration`) | The overlay carries the refusal, prefixed by the neighbor and its templates | |
+| `TestStateNodeIsHiddenInConfigSchema` (`internal/component/config`) | A `config false` list, container and leaf carry the hidden mark; the AS112 anchors keep `Listener` (A-4) | |
+| `TestStateNodeDataRefusedInConfiguration` (`internal/component/config/yang`) | Data under a state node gives one finding naming the path; a tree without it gives none (A-5) | |
+| `TestAS112ListenerConflictStillDetected` (`internal/component/config`) | The port conflict check still finds the anchors after the mark | |
+| `TestEditorCommitRefusesStateNodeData` (`internal/component/cli`) | The editor commit refuses and names the path | |
 
-- AC-16: a container written in two blocks loses no list entry without a message. In a list that is not a sequence, an entry of the later block under a key the earlier block holds is either merged with the earlier entry or refused with a message naming the container written twice, both entries and the fix, as this criterion's design decides, on every path that merges two blocks (the hierarchical parser, `ApplyRelocations`, the ExaBGP migration). Each of the four cases in the Task is proven by a test, and `docs/architecture/config/syntax.md` states the rule chosen. Added 2026-12-05 with its journal row: accepted configuration that is silently wrong, this spec's release reason.
+### Functional Tests (when operator-facing)
+| Test | Location | End-User Scenario | Status |
+|------|----------|-------------------|--------|
+| `presence-container-word-refused` | `test/parse/presence-container-word-refused.ci` | An operator validates a file with `graceful-restart disable`, reads which container, which word and what to write, and the corrected file validates | |
+| `list-entry-in-two-blocks-refused` | `test/parse/list-entry-in-two-blocks-refused.ci` | An operator validates a file that writes `group g` in two `bgp` blocks, reads which entry, which container and the lines of both, and the file with one block validates with both peers | |
+| `state-node-not-configurable` | `test/parse/state-node-not-configurable.ci` | An operator validates a file that writes an AS112 listener anchor and reads that the node is state; the file without it validates | |
+| `yang-leafref-default-class` | `test/parse/yang-leafref-default-class.ci` | Exists; one green run is AC-8's evidence | |
+
+## Subsystems changed
+- `internal/component/config` - the file parser and the set parser refuse a word after a presence container that declares children; the merge of two blocks refuses a list entry under a held key unless the list admits it; the schema build marks a state node hidden.
+- `internal/component/config/yang` - the validator walk refuses data under a state node.
+- `internal/component/cli` - tests of the editor only.
+- `internal/exabgp/migration` - a test of the overlay's refusal only.
+- `test/parse` - the three functional tests. The fixtures the new refusals name are corrected wherever they sit in the repository, by a script, and each corrected suite is run.
+
+### Integration Checklist
+- [ ] YANG schema: N-A, no node is added or changed. CLI grammar: N-A, no command. Doctor check: N-A, no runtime dependency; the three refusals are parse and validation messages on paths that already report. Completion: the hidden mark removes state nodes from it (AC-17). Functional tests: the three under `test/parse`. RFC summary: N-A, no row is enrolled (AC-12).
+
+### Documentation Update Checklist
+- [ ] `docs/architecture/config/syntax.md`: "Container (block)" states that a presence container that declares children takes no word but `true`. In "Basic Syntax Patterns", "Entries written under one key", the sentence "where any other list keeps the second block's entry under a key both use", and the inline-list exception sentence after it, are replaced by the rule of AC-16: a container written in two blocks refuses a list entry under a key both blocks write, as one block does, naming both lines and the fix; a `ze:ordered` sequence, an inline list's entries that differ in `path-information` or route distinguisher, a keyless list with a display key and a `content` list keep the entries of both blocks. The `<!-- source: -->` anchors of that section name the merge function that refuses. Each page edit lands in the phase that changes its code. `docs/architecture/config/yang-config-design.md`: where it describes the schema build, it states that a `config false` node of a `-conf` module is in the schema, hidden, and refused when written. The AS112 design page: the anchors are state. `./le spec citation anchors spec plan/release/fixes/spec-config-yang-accepted-input-correctness.md` names the anchored claims.
+
+## Design presentation
+
+### What changes
+- A word after a presence container is refused unless the container has nothing else to hold. Today any word is stored and the feature is silently off.
+- A list entry written again in a second block of its container is refused. Today the second replaces the first and everything in the first is lost.
+- A line under a state node is refused, and the editor stops offering the node. Today it is stored as configuration.
+
+### Before and after
+- **Before:** `capability { graceful-restart disable; }` loads. The peer has no graceful restart, as it would with `graceful-restart enable` or `graceful-restart requrie`. In the editor, `commit` on that config answers `unknown field: disable`.
+- **After:** the file is refused, in substance: `graceful-restart` takes no value `disable`; it holds `short-lived`, `long-lived`, ...; write `graceful-restart { ... }` to configure it, `graceful-restart` alone to turn it on, or remove the line to leave it off. `bgp-prefix-sid-srv6 ( l3-service 2001:db8:: )` still loads.
+- **Before:** `bgp { group g { peer a { } } }` followed by `bgp { group g { peer b { } } }` loads with peer b only.
+- **After:** the file is refused, in substance: line 7: `group g` is written again in a second `bgp` block; line 2 already holds `group g`, and a list holds one entry per key; write `group g` once, in one `bgp` block, with the statements of both. Two ADD-PATH routes under one prefix and two flow routes of an ExaBGP config still load from two blocks, as today. Two `update { }` blocks of one peer written in two blocks of that peer now load with both, as they do in one block, where today the second replaces the first (read at `mergeFrom`, not run).
+- **Before:** `as112 { ipv4-anycast-listener x { ip 192.0.2.1; } }` loads, and the editor completes `ipv4-anycast-listener`.
+- **After:** validate, load and commit answer, in substance: `as112 ipv4-anycast-listener` is state the daemon fills, not configuration; delete the line. The port conflict between AS112 and another listener on port 53 is still reported.
+
+### Alternatives set aside
+- AC-15, accept `disable` and `enable` as words of every presence container. It invents a vocabulary no YANG node declares, and a typing error would still need the refusal. The container alone and no line already say on and off.
+- AC-15, read a word after a presence container as one of its children, as a non-presence container does. A text that stored a value yesterday would silently mean something else today; a refusal says so.
+- AC-16, merge the two entries leaf by leaf. It loses nothing, but one block refuses the same two entries as a duplicate list key, so the same text would load or not by where a brace sits, and a deactivated twin would be merged into its active entry against the 2026-12-05 row.
+- AC-16, keep the replacement and print a warning. The earlier entry is still lost, and a warning is not read at boot.
+- AC-16, keep the later-block-wins sentence and refuse only the deactivated pair, as the editor-refusal spec alone would. Two active entries under one key would still load or not by where a brace sits, against the page's own "as repeated statements in one block do" and RFC 7950 Section 7.8.2.
+- AC-16, name only the later entry's line, as the one-block refusal does today. The operator then searches the file for the earlier block; the parser read both lines, so the refusal names both.
+- AC-17, leave state nodes out of the config schema. The AS112 anchors are found through the schema, so the port conflict check would lose them.
+- AC-17, refuse in each writer. It is one rule in the file parser, the set parser, the editor and the web editor, and a writer added later would have none; the walk sees the stored data whatever wrote it.
+
+### Documents departed from
+- `docs/architecture/config/syntax.md`, "Basic Syntax Patterns", "Entries written under one key". The page says that in a container written in two blocks a list that is no sequence "keeps the second block's entry under a key both use", where its own "Leaf-List" paragraph says two blocks merge "as repeated statements in one block do". Before: `bgp { group g { peer a { } } }` on line 2, then `bgp { group g { peer b { } } }` on line 7, loads with peer b only. After: the file is refused on line 7, naming `group g`, the two `bgp` blocks, lines 2 and 7, and the fix. The inline exception (two routes differing in `path-information` or route distinguisher) and `ze:ordered` sequences keep both entries, as today. The sentence is rewritten in this spec's implementation to say so. The main session decided the rule on 2026-12-08 from how the design fits (Task, item 2: the page's own merge sentence, the producer's one-block refusal, and RFC 7950 Section 7.8.2); it is documentation, so no decision row is departed from.
+
+### Choices for Thomas
+none
+
+## Implementation Steps
+
+1. **Phase: Presence word** -- write the AC-15 unit tests red; make the file parser refuse through the existing container-value refusal and make the set parser give the same message; green. Write the conversion script, run it over the bodies the Ze parser now refuses, and run each converted suite (A-1, A-2, R-2). Update "Container (block)" in the syntax page. Promote `presence-container-word-refused` through `/ze-test`.
+2. **Phase: Two blocks** -- write the AC-16 unit tests red, the refusal tests and the survivor tests alike (a survivor test that is green before the change is recorded as such: it guards the behaviour kept); record in the parser the line each list entry opened on, for one parse; make the list branch of the merge ask the block parser's admission question against every entry written under the key, delete the replacement, refuse with no schema, and return a refusal the parser ties to both lines; green. Correct each text R-1 names. Convert the two-active-entries assertion of `TestMergeRefusesDeactivatedTwinAcrossBlocks` if it has landed. Rewrite the sentence of "Entries written under one key". Promote `list-entry-in-two-blocks-refused`.
+3. **Phase: State nodes** -- write the AC-17 tests red (A-5 first); set the hidden mark in the schema build and add the finding to the walk, with the RFC 7950 Section 7.21.1 sentence quoted above it; green. Update the two design pages. Promote `state-node-not-configurable`. Mark the 2026-11-12 journal row fixed.
+4. **Phase: Review and records** -- run round 10 over a639bb22e9 in an independent agent and record it (AC-10); move the action row's ownership (AC-11); run the reference tests and `yang-leafref-default-class` (AC-12, AC-8); mark the two `unwired-feature.md` rows and the `silent-fall-through.md` row fixed with their tests.
+
+## Work Not Done
+
+| Item | Destination |
+|------|-------------|
+| Full YANG coverage, new unsupported forms, whole-RFC judgment and enrollment; historical AC-1 to AC-7 and AC-9 beyond the accepted release surface | `plan/post-release/features/spec-config-yang-reference-types.md` |
+| An augment of the `input` of an action that declares neither `input` nor `output` (AC-11) | `plan/post-release/features/spec-config-yang-reference-types.md` |
 
 ## Owned journal rows
 
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
-| `operational-schema-enters-configuration.md` | 2026-11-12 | CoS/shaper operational request roots enter editable schema |
-| `format-cannot-hold-a-state-the-tree-holds.md` | 2026-11-13 | literal numeric suffix in serialized list keys |
-| `parser-refuses-a-form-its-producer-emits.md` | 2026-10-21 | goyang `ToEntry` refuses an augment of an action's absent `input` (the action-without-input row AC-11 classifies; moved 2026-11-14 from `spec-yang-single-source-of-truth`) |
+| `operational-schema-enters-configuration.md` | 2026-11-12 | CoS/shaper operational request roots enter editable schema; closes with AC-17 |
+| `format-cannot-hold-a-state-the-tree-holds.md` | 2026-11-13 | literal numeric suffix in serialized list keys; fixed, AC-14 |
+| `parser-refuses-a-form-its-producer-emits.md` | 2026-10-21 | goyang `ToEntry` refuses an augment of an action's absent `input`; AC-11 moves it to the post-release spec |
 | `unwired-feature.md` | 2026-09-20 | a bare word after any presence container is stored as its value (`parseContainer` value mode); AC-15 |
 | `unwired-feature.md` | 2026-10-10 | the same `parseContainer` value mode seen from the SSH editor; AC-15 |
 | `silent-fall-through.md` | 2026-12-05 | `Tree.mergeFrom` replaces a list entry written in two blocks of a container written twice, with no message; AC-16 |
 
-## Implementation Ownership
+## Disposition
 
-| Scope | Current owner |
-|---|---|
-| Full YANG coverage, new unsupported forms, whole-RFC judgment/enrollment; historical AC-1..7,9 beyond the accepted release surface. | `plan/post-release/features/spec-config-yang-reference-types.md` |
-| Accepted reference/action correctness under AC-8, operational/configuration projection under AC-13, literal-key serialization under AC-14, remaining landed-fix review and applicability/repair of the two goyang journal rows. | `plan/release/fixes/spec-config-yang-accepted-input-correctness.md` |
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-07 |
+| Checked at | 2f0d41480d |
+| Verdict | REWORK |
+| Landed | AC-8 (bccd1e7cf5, 65a25421f0), AC-13 (6db3da0fdf, 8f4e7bc2ef), AC-14 (502ca26aac, b7cb35b1df), the third case of AC-16 (7327b0564c) |
+| Still occurs | AC-15 at `parseContainer`; AC-16 at the list branch of `mergeFrom`; the state boundary at `yangToNodeOfAnyOS` |
+| Not run | AC-10 (review round 10), AC-11 (classification), AC-12 (regression run) |
+| Other specs | None owns an item of this spec. `spec-editor-refusal-names-the-active-entry` owns the deactivated pair, `spec-config-yang-list-key-leaf-list` the leaf-list branch of the merge, `spec-config-verify-rejects-unknown-keys` unknown keys, `spec-config-yang-when-unique-choice` `when`, `unique` and `choice` |
 
-## Files to Modify
-
-- `internal/component/config/yang/loader_grammar.go`, `internal/component/config/yang/loader_structure.go`, `internal/component/config/yang/loader.go`, `internal/component/config/yang/loader_reference.go` - accepted schema/action loading and reachable augment handling only.
-- `internal/component/config/yang/reference_path.go`, `internal/component/config/yang/validator_reference.go`, `internal/component/config/yang/validator.go`, `internal/component/config/yang/validator_lexical.go` - preserve enforcement of already accepted reference forms.
-- `internal/component/config/validate_sections.go`, `internal/component/config/yang_schema.go`, `internal/component/config/yang/module_default.go` - accepted-config validation and schema integration where the applicability review identifies a repair.
-- `internal/component/traffic/yang/ze-traffic-control-conf.yang` - AC-8 default-class reference.
-- `internal/component/config/list_key.go`, `internal/component/config/serialize.go`, `internal/component/config/serialize_set.go` - distinguish literal numeric key suffixes from generated duplicate identities in affected writers under AC-14; preserve existing anonymous and duplicate forms.
-
-These paths bound the accepted-input repair and review, not a claim that every
-file needs an edit. Unsupported-form expansion and full-YANG coverage stay
-with the feature sibling.
-
-## Work Not Done
-
-| Scope | Current owner |
-|---|---|
-| Full YANG coverage, new unsupported forms, whole-RFC judgment/enrollment; historical AC-1..7,9 beyond the accepted release surface. | `plan/post-release/features/spec-config-yang-reference-types.md` |
+The goal holds: three producers still accept text and do something else. The
+skeleton's shape did not fit `main`. It listed files, three of its criteria
+had landed, its third Task case for AC-16 described a merge that commit
+7327b0564c had already changed, and it left the merge decision open. This
+design decides it from the rule the block parser already applies. The goyang
+rows were written against a loader that has since gained the uses-augment
+patch and the parenting of an augmented input, so one is fixed and the other
+is a refusal of a form no shipped module writes. The state boundary is added
+because the 2026-11-12 row names it and the landed fix moved two
+declarations without changing it.
 
 ## Provenance and retained evidence
 
@@ -149,8 +498,7 @@ under beside the list (`Tree.ListEntryKey`). A repeat keeps its generated
 the key as written, so a literal `edge#3` stays `edge#3` in set and brace
 output. The lowered maps carry a repeat's written key as `!list-key`, which
 plugins read with `configvalue.EntryKey`; the watchdog's own `#N` stripper is
-replaced by it. The tests are in
-`internal/component/config/list_written_key_test.go`:
+replaced by it. The tests are in the config package's written-key test file:
 `TestListRepeatIsWrittenUnderItsKey`,
 `TestListRepeatRoundTripsThroughTheFileForm`,
 `TestListKeyEndingInHashDigitsIsKeyData`,
@@ -158,11 +506,10 @@ replaced by it. The tests are in
 `TestKeylessRepeatsKeepTheirOrder`,
 `TestPruneInactiveLeavesTheActiveRepeatUnderItsKey` and
 `TestLoweredMapKeepsWrittenKeys`. The functional test is
-`test/parse/config-fmt-repeated-list-key.ci`, already promoted out of
-`test/draft/parse/`. It goes red when the file printer is given the storage
+`config-fmt-repeated-list-key` under `test/parse`, already promoted out of
+the draft tree. It goes red when the file printer is given the storage
 key instead of the written key (observed). The round-trip proofs of literal
-suffixes are in
-`internal/component/config/list_key_hash_suffix_test.go`.
+suffixes are in the config package's hash-suffix test file.
 `TestCompositeKeyFinalHashSuffixRoundTrips` proves a two-leaf key whose final
 value is `beta#3`, beside `beta`, through the file form, the set form and the
 set-meta form, read back to the same tree with its metadata.
@@ -189,4 +536,17 @@ because a composite key's final value reaches the set line as a pair value
 for the `beta#3` entry read `set routing session alpha interface beta`, and
 it went green again once the code was restored.
 
-Split from `plan/post-release/features/spec-config-yang-reference-types.md` during the approved release-organization migration. The complete original planning record, requirements, decisions, risks, implementation narrative and evidence are retained under Historical planning record in `plan/post-release/features/spec-config-yang-reference-types.md`. This child claims no new test result or completion.
+Split from `plan/post-release/features/spec-config-yang-reference-types.md` during the approved release-organization migration. The complete original planning record, requirements, decisions, risks, implementation narrative and evidence are retained under Historical planning record in `plan/post-release/features/spec-config-yang-reference-types.md`.
+
+## Review Gate
+
+| Run | Scope | Lenses | BLOCKER | ISSUE | NOTE | Verdict |
+|-----|-------|--------|---------|-------|------|---------|
+
+## Checklist
+
+- [ ] Tests written
+- [ ] Tests FAIL (paste output)
+- [ ] Tests PASS (paste output)
+- [ ] Scoped verification run by main thread: `./le test unit pkg path ./internal/component/config/`, `./le test unit pkg path ./internal/component/config/yang/`, `./le test unit pkg path ./internal/component/cli/`, `./le test unit pkg path ./internal/exabgp/migration/`, the functional suites of each converted fixture, and the changed-code lint of each package
+- [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove <spec-path>`)
