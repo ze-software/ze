@@ -150,7 +150,7 @@ func TestShowFleetDeviceUnknownName(t *testing.T) {
 	server := registryDispatcher(t)
 	resp := dispatchRegistry(t, server, fleetDevicePath+" | limit name absent")
 	require.Equal(t, plugin.StatusError, resp.Status)
-	require.Contains(t, resp.Error, "absent: unknown device")
+	require.Contains(t, resp.Error, fleetDevicePath+" | limit name absent: unknown device")
 	require.Contains(t, resp.Error, fleetDevicesPath)
 
 	bareResp := dispatchRegistry(t, server, fleetDevicePath)
@@ -175,13 +175,14 @@ func TestShowFleetDeviceReadsOnlyRequestedConfig(t *testing.T) {
 	})
 	server := registryDispatcher(t)
 	resp := dispatchRegistry(t, server, fleetDevicePath+" | limit name absent")
-	require.Contains(t, resp.Error, "absent: unknown device")
+	require.Contains(t, resp.Error, fleetDevicePath+" | limit name absent: unknown device")
 	require.Empty(t, reads)
 	var detail fleetDeviceDetail
 	registryAnswer(t, server, fleetDevicePath+" | limit name edge-02", &detail)
 	require.Equal(t, fleet.VersionHash([]byte("target config")), detail.HubVersion)
 	require.Equal(t, []string{"edge-02"}, reads)
 	resp = dispatchRegistry(t, server, fleetDevicePath+" | limit name edge-01")
+	require.Contains(t, resp.Error, fleetDevicePath+" | limit name edge-01: unable to read the device registry")
 	require.Contains(t, resp.Error, "cannot read unrelated configuration")
 }
 

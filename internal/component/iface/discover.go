@@ -13,10 +13,10 @@ import (
 // Ze interface type names matching the YANG schema list/container names.
 //
 // TypeBridge, TypeVeth and TypeDummy are exported because they are the types an
-// operator can ask Ze to CREATE, so the `ze interface create` and `ze interface
-// migrate` commands name them too. They read them from here: a second spelling
-// in the CLI package drifts from this one, and the CLI is where an operator
-// meets the difference.
+// operator can ask Ze to CREATE, so the `create interface` command names them
+// too. Its CLI dispatcher reads them from here: a second spelling in the CLI
+// package drifts from this one, and the CLI is where an operator meets the
+// difference.
 // enumeration: gated by TestCreatableTypesMatchTheModel
 const (
 	zeTypeEthernet  = "ethernet"

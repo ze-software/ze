@@ -358,7 +358,7 @@ func TestShowFleetReportsRefusalsAndCompletion(t *testing.T) {
 	} {
 		resp := dispatchRegistry(t, server, cmd)
 		require.Equal(t, plugin.StatusError, resp.Status, cmd)
-		require.Contains(t, resp.Error, "unable to read the device registry", cmd)
+		require.Contains(t, resp.Error, cmd+": unable to read the device registry", cmd)
 		require.Contains(t, resp.Error, "ze show doctor", cmd)
 	}
 
@@ -387,7 +387,7 @@ func TestShowFleetReportsRefusalsAndCompletion(t *testing.T) {
 	} {
 		resp := dispatchRegistry(t, server, cmd)
 		require.Equal(t, plugin.StatusError, resp.Status, cmd)
-		require.Contains(t, resp.Error, "absent: unknown device", cmd)
+		require.Contains(t, resp.Error, cmd+": unknown device", cmd)
 		require.Contains(t, resp.Error, fleetDevicesPath, cmd)
 	}
 	for _, cmd := range []string{fleetDeviceInventoryPath, fleetDeviceHealthPath} {

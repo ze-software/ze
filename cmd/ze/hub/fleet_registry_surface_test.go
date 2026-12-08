@@ -16,9 +16,12 @@ import (
 
 // TestFleetRegistryCommandsOnEverySurface checks that each daemon surface
 // offers both registry commands, then dispatches their operator spelling.
-// With no managed server the refusal from each handler names its subject.
+// With no managed server the refusal from each handler names the command line
+// exactly as the operator typed it, `| limit name <name>` included
+// (handleFleetDevice, registryReadRefusal).
 //
-// VALIDATES: fleet-1 AC-34, including the argument of the detail command.
+// VALIDATES: fleet-1 AC-34, including the device name the detail command
+// takes through `| limit name`.
 // PREVENTS: a command listed in the schema that never reaches its handler.
 func TestFleetRegistryCommandsOnEverySurface(t *testing.T) {
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
@@ -27,7 +30,7 @@ func TestFleetRegistryCommandsOnEverySurface(t *testing.T) {
 	}
 	t.Cleanup(server.Stop)
 	arms := surfaceArms(t, server)
-	for _, path := range []string{"show fleet devices", "show fleet device name"} {
+	for _, path := range []string{"show fleet devices", "show fleet device"} {
 		for _, surface := range []command.Surface{
 			command.SurfaceCLI, command.SurfaceSSH, command.SurfaceMCP, command.SurfaceREST,
 			command.SurfaceGRPC, command.SurfaceWebAdmin, command.SurfaceWebCompletion,
@@ -41,7 +44,7 @@ func TestFleetRegistryCommandsOnEverySurface(t *testing.T) {
 			}
 		}
 	}
-	for _, line := range []string{"show fleet devices", "show fleet device name edge-01"} {
+	for _, line := range []string{"show fleet devices", "show fleet device | limit name edge-01"} {
 		response, err := server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, line)
 		if err != nil {
 			t.Fatalf("dispatch %q: %v", line, err)

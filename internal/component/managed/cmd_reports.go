@@ -96,7 +96,7 @@ func lookupManagedDevice(
 		return pluginserver.ManagedDevice{}, unknownFleetDeviceRefusal(path, name)
 	}
 	if err != nil {
-		return pluginserver.ManagedDevice{}, registryReadRefusal(path+" "+name, err)
+		return pluginserver.ManagedDevice{}, registryReadRefusal(fleetDeviceLimitFix(path, name), err)
 	}
 	return device, nil
 }

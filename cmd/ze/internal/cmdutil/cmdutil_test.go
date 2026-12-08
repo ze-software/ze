@@ -201,12 +201,15 @@ func TestTrailingValueCommandsResolveFromArgv(t *testing.T) {
 		t.Errorf("declared value-taking commands exercised = %d, want >= 20", covered)
 	}
 
+	// `update bgp peer` declares the mandatory selector every command below it
+	// inherits (ze-peer-cmd.yang), so `prefix` is an action word typed after an
+	// inline selector, with nothing behind it.
 	t.Run("inline selector still reorders", func(t *testing.T) {
-		res, ok := resolveForTest(t, []string{"show", "bgp", "peer", "edge1", "detail"}, "show")
+		res, ok := resolveForTest(t, []string{"update", "bgp", "peer", "edge1", "prefix"}, "update")
 		if !ok || !res.Valid || !res.Declared {
-			t.Fatalf("`ze show bgp peer edge1 detail` does not resolve (ok=%v valid=%v declared=%v)", ok, res.Valid, res.Declared)
+			t.Fatalf("`ze update bgp peer edge1 prefix` does not resolve (ok=%v valid=%v declared=%v)", ok, res.Valid, res.Declared)
 		}
-		const want = "show bgp peer detail edge1"
+		const want = "update bgp peer prefix edge1"
 		if got := res.dispatchString(); got != want {
 			t.Errorf("dispatch = %q, want %q: an inline selector moves to the end, the daemon is keyed on the action word", got, want)
 		}
@@ -742,9 +745,12 @@ func TestLocalHandlerWithFormatKeywordPathStillRuns(t *testing.T) {
 // IT DOES NOT PROTECT THE HARNESS, AND NOTHING HERE DOES. Every scenario query
 // now goes through the native interop runner, which dispatches `ze cli -c` and
 // therefore never enters RunCommand at all. `show isis neighbor` is asked of
-// FRR's vtysh, not of ze, and `show bgp peer list` appears nowhere under
-// test/interop/. Only `show bgp rib status` is a live harness query, and it
-// reaches the daemon by the `ze cli -c` path this test does not exercise.
+// FRR's vtysh, not of ze. `show bgp rib status` (zeShowBGPRIBStatus) and
+// `show bgp peer` (the session-state waits in
+// internal/le/interoplab/bgp/checkers.go, and the base of every
+// `show bgp peer | limit peer <address> | extensive` the BGP checks send) are
+// live harness queries, and they reach the daemon by the `ze cli -c` path this
+// test does not exercise.
 //
 // So read this as three named paths kept resolving, no more. A regression in
 // the verb form would go unnoticed by the interop suite; what covers the verb
@@ -752,7 +758,7 @@ func TestLocalHandlerWithFormatKeywordPathStillRuns(t *testing.T) {
 func TestInteropHarnessCommandsResolve(t *testing.T) {
 	for _, path := range []string{
 		"show bgp rib status",
-		"show bgp peer list",
+		"show bgp peer",
 		"show isis neighbor",
 	} {
 		t.Run(path, func(t *testing.T) {

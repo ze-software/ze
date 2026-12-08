@@ -28,7 +28,8 @@ Removing the BGP peer command package now removes its RPC declaration too.
 command YANG, the same container-merge pattern `bgp-filter-irr` uses.
 
 The `prefix-updated` timestamp and the `prefix-stale` display in
-`show bgp peer detail` are populated by this command.
+`show bgp peer | limit peer <selector> | extensive` (`buildPeerDetailResponse`)
+are populated by this command.
 
 ## Constraint
 

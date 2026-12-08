@@ -147,7 +147,7 @@ func ResolveCommand(args []string, cmdName string) (Resolution, bool, error) {
 	res := Resolution{Tree: tree, InlineAt: -1}
 
 	// Separate the command words from the positional values typed after or
-	// inside them, for example `show bgp peer edge1 detail`.
+	// inside them, for example `update bgp peer edge1 prefix`.
 	localRel, localValues, _ := extractLocalValues(verbWords, res.Tree)
 	res.Local, _, err = cli.AbsoluteVerbPath(cmdName, localRel)
 	if err != nil {
@@ -184,7 +184,7 @@ func ResolveCommand(args []string, cmdName string) (Resolution, bool, error) {
 //
 // The two extraction shapes end differently here, on purpose. A trailing value
 // (`show pki certificate name web`) comes back in the position it was typed. An
-// inline selector (`show bgp peer edge1 detail`) is REORDERED to sit after the
+// inline selector (`update bgp peer edge1 prefix`) is REORDERED to sit after the
 // action word, which is the form the daemon is keyed on.
 func (r Resolution) dispatchString() string {
 	var tb textbuf.Buffer
@@ -392,8 +392,8 @@ func commandList(tree *cli.Command) []CommandEntry {
 //     walk consumes a selector mid-path rather than stopping short of the
 //     action word. The value sits between a resource token and a later action
 //     token, and a node further down the remaining path declares a mandatory
-//     argument for it: "show bgp peer edge1 detail" ->
-//     treeWords=["show","bgp","peer","detail"], values=["edge1"]. Only this
+//     argument for it: "update bgp peer edge1 prefix" ->
+//     treeWords=["update","bgp","peer","prefix"], values=["edge1"]. Only this
 //     shape reorders, and DispatchString is where the value goes back.
 //
 //   - TRAILING. The walk reaches a node that ENDS A DECLARED COMMAND and meets
@@ -453,8 +453,8 @@ func ExtractValues(words []string, tree *cli.Command, verb string) (treeWords, v
 // credentials` (test/ui/debug-enable-show.ci).
 //
 // The INLINE shape still applies here, because it REORDERS rather than trims: a
-// handler registered at `show bgp peer detail` is not reachable from the words
-// `show bgp peer edge1 detail` in the order they were typed.
+// handler registered at `update bgp peer prefix` would not be reachable from the words
+// `update bgp peer edge1 prefix` in the order they were typed.
 func extractLocalValues(words []string, tree *cli.Command) (treeWords, values []string, inlineAt int) {
 	return extractValues(words, tree, nil)
 }
@@ -518,9 +518,9 @@ func endsDeclaredCommand(verb string, rel []string) (bool, error) {
 // value with more command words after it, where those later words reach a node
 // declaring a mandatory argument the selector fills. It is asked before the
 // trailing shape because the daemon asks it first: matchBuiltinTokens sorts its
-// keys longest-first, so `show ospf neighbor 1.2.3.4 detail` binds to the
-// four-word key with a selector rather than to the three-word key with two
-// spare arguments.
+// keys longest-first, so `update bgp peer 192.0.2.1 prefix` binds to the
+// four-word key `update bgp peer prefix` with a selector rather than to a
+// shorter key with two spare arguments.
 //
 // THE looksLikeSelector BRANCH DECIDES NOTHING. Its condition is a conjunction
 // whose second half is the very expression the next line returns, so both

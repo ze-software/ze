@@ -23,7 +23,7 @@ import (
 // PREVENTS: regression where a future CLI keyword is added to the
 // show/clear interface tree without updating reservedIfaceNames.
 func TestValidateIfaceName_ReservedKeywords(t *testing.T) {
-	reserved := []string{"brief", "scan", "type", "errors", "counters"}
+	reserved := []string{"brief", "scan", "rate", "errors", "counters"}
 	for _, name := range reserved {
 		err := ValidateIfaceName(name)
 		if err == nil {
@@ -33,6 +33,20 @@ func TestValidateIfaceName_ReservedKeywords(t *testing.T) {
 		if !strings.Contains(err.Error(), "reserved CLI keyword") {
 			t.Errorf("ValidateIfaceName(%q) = %v, want error mentioning %q", name, err, "reserved CLI keyword")
 		}
+	}
+}
+
+// TestValidateIfaceName_RetiredKeywordIsAName verifies that a word leaves the
+// reserved set when it leaves the show/clear interface command tree.
+//
+// VALIDATES: the reserved set is derived from the command tree
+// (loadReservedIfaceNames), not kept by hand: `type` was a `show interface`
+// child until the type selector moved to `show interface | limit type <type>`,
+// and an operator may now name an interface `type`.
+// PREVENTS: a hand-kept reserved list that refuses a name no command uses.
+func TestValidateIfaceName_RetiredKeywordIsAName(t *testing.T) {
+	if err := ValidateIfaceName("type"); err != nil {
+		t.Errorf("ValidateIfaceName(%q) = %v, want nil: no show or clear interface command uses it", "type", err)
 	}
 }
 

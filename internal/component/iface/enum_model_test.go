@@ -80,24 +80,62 @@ func TestRPFModesMatchTheModel(t *testing.T) {
 }
 
 // TestCreatableTypesMatchTheModel ties the interface types an operator can ask
-// Ze to create to the enumeration the migrate command declares.
+// Ze to create to the type keywords `create interface` offers.
 //
-// VALIDATES: the enumeration at request/interface/migrate/create/type names
-// exactly the three exported creatable types, and each is a type Ze supports.
+// The model tells a type keyword from the other children of `create
+// interface`. A type keyword is a grouping node with no ze:command of its own,
+// and its `name` selector is the command that creates the interface (`create
+// interface dummy name <n>`). The `unit` and `address` children each carry a
+// ze:command of their own and act on an interface that already exists, so they
+// name no type. A grouping child with no creating `name` selector fails the
+// test rather than being skipped.
+//
+// VALIDATES: the type keywords under `create interface` name exactly the three
+// exported creatable types, and each is a type Ze supports.
 // PREVENTS: a type the command offers that the backend cannot create, and a
 // creatable type no command names.
 func TestCreatableTypesMatchTheModel(t *testing.T) {
-	const path = "request/interface/migrate/create/type"
-
-	declared, err := configyang.EnumValues(path)
+	schema, err := configyang.DefaultLoader()
 	if err != nil {
-		t.Fatalf("read the enumeration at %s: %v", path, err)
+		t.Fatalf("load the YANG model: %v", err)
 	}
+	tree := configyang.BuildCommandTree(schema)
+	if tree == nil {
+		t.Fatal("the YANG model builds no command tree")
+	}
+	createNode := tree.Children["create"]
+	if createNode == nil {
+		t.Fatal("the command tree has no create verb")
+	}
+	interfaceNode := createNode.Children["interface"]
+	if interfaceNode == nil {
+		t.Fatal("the command tree has no create interface")
+	}
+
+	var declared []string
+	for keyword, child := range interfaceNode.Children {
+		if child.WireMethod != "" {
+			// A command of its own (unit, address) acts on an interface that
+			// already exists, so it names no type to create.
+			continue
+		}
+		selector := child.Children["name"]
+		if selector == nil {
+			t.Errorf("create interface %s runs no command and has no name selector, so it is neither a type keyword nor a command", keyword)
+			continue
+		}
+		if selector.WireMethod == "" {
+			t.Errorf("create interface %s name runs no command, so the type keyword %s creates nothing", keyword, keyword)
+			continue
+		}
+		declared = append(declared, keyword)
+	}
+	slices.Sort(declared)
 
 	creatable := []string{TypeBridge, TypeDummy, TypeVeth}
 	slices.Sort(creatable)
 	if !slices.Equal(declared, creatable) {
-		t.Errorf("the model declares %v at %s, and the creatable types are %v", declared, path, creatable)
+		t.Errorf("create interface offers the types %v, and the creatable types are %v", declared, creatable)
 	}
 
 	supported := SupportedTypes()

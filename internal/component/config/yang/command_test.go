@@ -1332,7 +1332,7 @@ func TestArgDefsPopulated(t *testing.T) {
 		"show tcp-check":               4, // host, port, source, timeout
 		"show probe-round":             4, // dest, probes, max-hops, timeout
 		"show dns lookup":              2, // hostname, type
-		"show dns cache record":        1, // name
+		"show dns cache record":        0, // name moved to | limit name <name>
 		"clear dns cache record":       2, // name, type
 		"show capture":                 4, // protocol, tunnel-id, count, peer
 		"show capture raw":             4, // action, protocol, format, count
@@ -1354,6 +1354,21 @@ func TestArgDefsPopulated(t *testing.T) {
 		if len(node.ArgDefs) != wantCount {
 			t.Errorf("command %q: want %d ArgDefs, got %d", path, wantCount, len(node.ArgDefs))
 		}
+	}
+
+	// A count of zero no longer proves the node is a command, which a leaf
+	// inside ze:command did, so the command whose leaf moved to the pipe is
+	// asserted by the handler it still dispatches to.
+	const (
+		recordPath   = "show dns cache record"
+		recordMethod = "ze-resolve:show-dns-cache-record"
+	)
+	recordNode := navigateTree(tree, recordPath)
+	if recordNode == nil {
+		t.Fatalf("command %q not found in tree", recordPath)
+	}
+	if recordNode.WireMethod != recordMethod {
+		t.Errorf("command %q: want WireMethod %q, got %q", recordPath, recordMethod, recordNode.WireMethod)
 	}
 
 	// The count above cannot tell one leaf from another, so the leaf the DF

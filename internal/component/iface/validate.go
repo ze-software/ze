@@ -23,7 +23,7 @@ const (
 // reservedIfaceNames holds CLI keywords that MUST NOT be used as
 // interface names -- every direct child of the `show interface` or
 // `clear interface` containers in the YANG command tree. Allowing an
-// operator to call an interface `counters` (or `brief`, `type`, etc.)
+// operator to call an interface `counters` (or `brief`, etc.)
 // creates an unresolvable grammar ambiguity where
 // `show interface counters` could mean "the counters subview" or
 // "details of the interface named counters".

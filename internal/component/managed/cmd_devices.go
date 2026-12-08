@@ -103,9 +103,11 @@ func splitFleetLabel(pair string) (key, value string, valid bool) {
 	return key, value, key != "" && value != ""
 }
 
+// unknownFleetDeviceRefusal names the device command as the operator types it,
+// `<path> | limit name <name>`, never a positional spelling no parser accepts.
 func unknownFleetDeviceRefusal(path, name string) *plugin.Response {
 	return plugin.OperatorErrorResponse(opererr.New(
-		path+" "+name+": unknown device",
+		fleetDeviceLimitFix(path, name)+": unknown device",
 		"the hub has no declaration or record for this device",
 		fleetDevicesPath,
 	))
@@ -217,7 +219,7 @@ func handleFleetDevice(ctx *pluginserver.CommandContext, validated command.Valid
 		return unknownFleetDeviceRefusal(fleetDevicePath, name), nil
 	}
 	if err != nil {
-		return registryReadRefusal(fleetDevicePath+" "+name, err), nil
+		return registryReadRefusal(fleetDeviceLimitFix(fleetDevicePath, name), err), nil
 	}
 	detail := fleetDeviceDetail{
 		fleetDeviceRow: rowForDevice(&device), FirstConnected: deviceTime(device.FirstConnected),
