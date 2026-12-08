@@ -114,9 +114,9 @@ ruled out, and the suites `ZE_SKIP_SUITES` left out, and it says which package
 it could not answer for when the run widened.
 <!-- source: internal/le/test/functional/actions.go -- previewVerb -->
 
-A gating run under `ZE_COVER=1` WRITES that artifact, and it runs every suite
-whatever the map says: only a run of every gating suite may publish, so a
-recording run that narrowed could never refresh the map. Each suite records into
+A gating run under `ZE_COVER=1` writes that artifact and runs every suite
+whatever the map says. Only a full gating run may publish, so a narrowed
+recording run never refreshes the map. Each suite records into
 its own `GOCOVERDIR`, and `reduceCoverage` (`internal/le/test/functional/run.go`)
 reduces the directory to the packages that suite REACHED: a package it covered
 outside `register.go` and outside every `func init()` body. A suite that records
@@ -130,11 +130,10 @@ the few suites it happened to run.
 `ZE_SKIP_SUITES` outranks the map, and the closing report names each suite it
 left out.
 
-The functional test target runs 28 suites. The core and daemon suites are
-encode, plugin, parse, decode, reload, ui, editor, managed, web, installer,
-appliance, runner, and smoke. The protocol and dataplane suites are l2tp,
-firewall, policy, ipsec, ldp, rsvpte, isis, ospf, ospfv3, l2tp-wire,
-isis-wire, ospf-wire, bfd, dhcp, and vrrp.
+The functional test target runs 28 suites: encode, plugin, parse, decode, reload,
+ui, editor, managed, l2tp, firewall, policy, ipsec, ldp, rsvpte, isis, ospf, ospfv3,
+web, installer, appliance, l2tp-wire, isis-wire, ospf-wire, runner, bfd, dhcp, vrrp,
+smoke.
 
 `./le repo check` is a fast (~0.2s) post-verify check that catches recurring
 implementation mistakes: stale source anchors, line-number anchors, unwired

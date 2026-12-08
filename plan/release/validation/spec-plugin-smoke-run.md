@@ -662,3 +662,206 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/validation/spec-plugin-smoke-run.md` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`18120e030f`):** Registered `./le test smoke` (`internal/le/test/smoke`, blank-imported in `internal/le/register.go`) with fixed action verbs `run` (repeatable `plugin <name>`), `all`, `check`, and `selftest`. Extracted shared runtime crash signatures to `internal/le/test/crashsig/` for both `stressrepro` and `smoke`. Added `zetest`-only `internal/test/plugins/fakecrash` and blank-imported it in `internal/test/plugins/all/all.go`.
+- **Phase 2 (`039d46532f`):** Extended `pluginserver.SystemSubsystemListResponse` (`internal/component/plugin/server/system.go`) with `process-mode` (via `pluginProcessMode`) and conditional `pid` (for forked processes with `pid > 0`), shared by `system subsystem list` and `show system subsystem list`. Updated `ze-system-cmd.yang` and `ze-cli-show-cmd.yang`, added unit/parity tests and `test/plugin/subsystem-list-mode.ci`, and updated API and command docs.
+- **Phase 3 (`18120e030f`, `bd9ed84e4c`):** Implemented `-race` DUT build (`BuildRaceDUT`), per-case `ze.crash.dir`, structural `bus { endpoint <name> { internal <name>; process separate; } }` injection (`InjectSeparateProcessConfig`), `RunsInProcessOnly` skips, `show system subsystem list | json` polling before and after hold (`JudgeRunningSet`), hold-time boundary validation (`ValidateHoldTime`), clean `SIGTERM` stop, verdict classification (`JudgeCase`), and `selftest` (16/16 cases across 8 modes and both process modes). Added a symmetric non-zero fork exit warning in `Process.monitorCmd` and split `pluginExitGrace`/`pluginStopGrace` into `exit_grace_norace.go` (1s/3s) and `exit_grace_race.go` (5s/8s).
+- **Phase 4 (`355f5af232`, `18120e030f`):** Fixed `(*Plugin).bridgeCallbackPanicError` (`pkg/plugin/sdk/sdk_dispatch.go`) so it keeps the panic value (still wrapping `rpc.ErrBridgeFailed`), logs the stack trace, and writes a recovered-panic crash record. Routed `sourcePolicyWorker.call`, `safeBridgeCallFor`, `safeDeliverBatch`, and `engineEventSubscribers.invokeHandler` onto `crashlog.RecordRecoveredPanic`. Marked `plan/journal/recovered-panic-loses-its-value.md` row fixed.
+- **Phase 5 (`18120e030f`):** Implemented `SelectPlugins` (strict named lookup, `all`/`./...`/widened full scope with combined case, plugin-host/`cmd/ze` full-set trigger, `repochanged.Packages` plus batched `go list -deps` closure, and empty docs-only fast path), `AssembleCombined`/`RunCombinedCase`, and added `suiteSmoke = "smoke"` to `Suites` and `Gating` in `internal/le/test/functional/suites.go`.
+- **Phase 6 (`c79a2cd820`, `02d43ed7f3`):** Added `<package>/testdata/smoke.ci` fixtures for all 97 registered shipped plugins (93 runnable fixtures plus 4 justified non-empty `# smoke-opt-out:` registrations: `bgp-capa`, `bgp-filter-loop`, `crashes`, `vpp`). Added `docs/architecture/testing/smoke-run.md` and updated `docs/functional-tests.md`, `docs/contributing/testing.md`, `docs/architecture/testing/ci-format.md`, `docs/plugin-development/testing.md`, `ai/patterns/plugin.md`, `ai/INDEX.md`, and the four subsystem doors.
+
+### Bugs Found/Fixed
+- `bridgeCallbackPanicError` (`pkg/plugin/sdk/sdk_dispatch.go`) dropped the recovered panic value and stack trace and wrote no crash record (`plan/journal/recovered-panic-loses-its-value.md`): fixed in `355f5af232`, covered by `TestBridgeCallbackPanicKeepsValueAndStack`.
+- `Process.monitorCmd` (`internal/component/plugin/process/process.go`) did not log a `doctor-plugin-crashed` warning when a forked plugin exited non-zero: fixed in `bd9ed84e4c`, covered by `TestMonitorCmdLogsNonZeroExitWarning`.
+- Under `-race`, TSAN `racefini()` on forked `os.Exit(0)` could exceed the 1s `pluginExitGrace` and trigger `SIGKILL`: widened `-race` bounds in `exit_grace_race.go` (keeping `!race` 1s/3s unchanged in `exit_grace_norace.go`) in `bd9ed84e4c`, covered by `TestPluginStopGraceExceedsExitGrace`.
+- `docs/functional-tests.md` split the 28-suite release-gate sentence into three sentences during a concurrent STE edit (`b3554f4db4`), breaking `checkFunctionalTestsMD` (`./le doc yang-contract doc-drift`): restored the single-sentence `functional test target runs 28 suites: ... .` form in closure Commit A; `./bin/le-smoke/le doc yang-contract doc-drift` now reports `No documentation drift detected.`.
+
+### Documentation Updates
+- `docs/architecture/testing/smoke-run.md` (`02d43ed7f3`) -- smoke architecture, verbs, selection, combined case, verdict priority, directives, and `fakecrash` selftest (`actions.go`, `register.go`, `discover.go`, `select.go`, `combine.go`, `build.go`, `runner.go`, `config_inject.go`, `verdict.go`, `types.go`, `selftest.go`, `crashsig.go`, `suites.go`, `fakecrash.go`, `system.go`, `runtime_inspect.go`).
+- `docs/architecture/diagnostics/crash-capture.md` (`355f5af232`) -- recovered-panic table for the four plugin-boundary recovery sites (`sdk_dispatch.go`, `sdk_source_policy.go`, `delivery.go`, `engine_event.go`).
+- `docs/architecture/api/process-protocol.md` (`355f5af232`, `bd9ed84e4c`) -- callback/source-policy panic recovery and `-race` `pluginExitGrace` bounds (`exit_grace_norace.go`, `exit_grace_race.go`, `process.go`).
+- `docs/architecture/api/ipc_protocol.md`, `docs/guide/command-reference.md`, `docs/architecture/api/commands.md` (`039d46532f`, `9f4fb67c91`) -- `process-mode` and `pid` fields on `system subsystem list` and `show system subsystem list` (`system.go`, `cmd/show/system.go`).
+- `docs/functional-tests.md`, `docs/contributing/testing.md`, `docs/architecture/testing/ci-format.md`, `docs/plugin-development/testing.md`, `ai/patterns/plugin.md`, `ai/INDEX.md`, `ai/doors/{le-tooling,plugin-infra,system-plugins,bgp-plugins}.md` (`02d43ed7f3`, `b3554f4db4`, closure Commit A) -- smoke suite documentation, fixture contract, and door gates.
+- `website/changes/fragments/plugin-smoke-run.md` (closure Commit A) -- operator news fragment.
+- `./bin/le-smoke/le doc check all`: YANG/handler contract (582 commands), command usage contract, command help shape, source anchors (6589 code paths), rules checks (35 rules), digest anchors (3184 anchors), and `./bin/le-smoke/le doc yang-contract doc-drift` (`No documentation drift detected.`) all pass.
+
+### Deviations from Plan
+- Split `pluginExitGrace` / `pluginStopGrace` into `exit_grace_norace.go` (`!race`: 1s/3s) and `exit_grace_race.go` (`race`: 5s/8s) and added a symmetric non-zero exit warning in `Process.monitorCmd` (`bd9ed84e4c`) so `-race` separate-process plugins exit cleanly and `unclean-stop (external)` surfaces identically to in-daemon mode.
+- Per approved Choice C-1(a) (2026-12-07), separate-process defects for the 18 system plugins without `RunsInProcessOnly` stay tracked in `plan/post-release/engineering/spec-system-plugins-in-process-only.md` rather than adding opt-outs to those fixtures.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `docs/functional-tests.md` split the 28-suite release-gate list across three sentences during STE rewriting (`b3554f4db4`) | `checkFunctionalTestsMD` (`internal/le/doc/yangcontract/drift.go`) requires the exact pattern `functional test target runs N suites: a, b, c.` | `./bin/le-smoke/le doc check all` during closure Step 4 | Restored the single-sentence suite list in `docs/functional-tests.md` and verified `./bin/le-smoke/le doc yang-contract doc-drift` reports zero drift |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| `./le test smoke` with fixed verbs `run` (`plugin <name>`), `all`, `check`, `selftest` | Done | `internal/le/test/smoke/actions.go`, `register.go`, `internal/le/register.go` | Verified by `./le cli grammar` and unit tests |
+| Registry-driven fixture discovery and completeness check across shipped plugins | Done | `internal/le/test/smoke/discover.go` (`DiscoverPlugins`, `CheckFixtures`) | 97 shipped plugins checked (`exit 0`) |
+| Both in-daemon and separate-process (`bus endpoint ... process separate`) modes; `RunsInProcessOnly` skip | Done | `internal/le/test/smoke/runner.go`, `config_inject.go` | Preserves compiled identity and skips `RunsInProcessOnly` |
+| Shared `crashsig` single declaration for `stressrepro` and `smoke` | Done | `internal/le/test/crashsig/crashsig.go`, `internal/le/test/stressrepro/run.go` | Covered by `TestStressReproReadsSharedCrashSignatures` |
+| Fix `bridgeCallbackPanicError` and 4 ad-hoc recover sites onto `crashlog.RecordRecoveredPanic` | Done | `pkg/plugin/sdk/sdk_dispatch.go`, `sdk_source_policy.go`, `internal/component/plugin/process/delivery.go`, `internal/component/plugin/server/engine_event.go` | Journal row `recovered-panic-loses-its-value.md` marked fixed |
+| Add `process-mode` and `pid` to `SystemSubsystemListResponse` and verify via daemon dispatcher | Done | `internal/component/plugin/server/system.go`, `ze-system-cmd.yang`, `ze-cli-show-cmd.yang`, `internal/le/test/smoke/verdict.go` | Covered by unit, parity, and `test/plugin/subsystem-list-mode.ci` |
+| Day-to-day dependency-closure selection, `all` / `./...` combined case, `Suites` + `Gating` entry | Done | `internal/le/test/smoke/select.go`, `combine.go`, `internal/le/test/functional/suites.go` | 28 gating suites (`TestEveryGatingNameIsASuite` approved) |
+| `fakecrash` selftest plugin and 97 per-plugin `testdata/smoke.ci` fixtures | Done | `internal/test/plugins/fakecrash/`, 97 `<pkg>/testdata/smoke.ci` | 16/16 live selftest pass; 97/97 `smoke check` pass |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/le/test/smoke/discover.go` (`CheckFixtures`), `TestSmokeCheckRefusesPluginWithoutFixture` | Missing fixture fails non-zero naming plugin, package, expected path |
+| AC-2 | Done | `internal/le/test/smoke/discover.go` (`ParseFixtureDirectives`), `TestSmokeCheckRefusesEmptyOptOutReason` | Empty/whitespace `# smoke-opt-out:` refused |
+| AC-3 | Done | `internal/test/plugins/fakecrash/fakecrash.go` (`runModeA`), `TestSmokeVerdictFailsOnCrashSignature`, `TestSmokeSelftestEveryModeRed` | Unrecovered goroutine panic caught with `panic:` signature |
+| AC-4 | Done | `internal/test/plugins/fakecrash/fakecrash.go` (`runModeB`), `TestSmokeVerdictFailsOnCrashRecord`, `TestSmokeSelftestEveryModeRed` | Recovered panic caught via `ze.crash.dir` quoting panic value |
+| AC-5 | Done | `internal/test/plugins/fakecrash/fakecrash.go` (`modeImmediateExit`), `TestSmokeVerdictFailsOnAbsentPlugin`, `TestSmokeSelftestEveryModeRed` | Never-started plugin caught as absent from running set |
+| AC-6 | Done | `internal/test/plugins/fakecrash/fakecrash.go` (`runModeD`), `internal/le/test/smoke/build.go` (`BuildRaceDUT`), `TestSmokeSelftestEveryModeRed` | `-race` catches `DATA RACE` signature on stderr |
+| AC-7 | Done | `internal/le/test/smoke/verdict.go` (`JudgeCase`), `TestSmokeVerdictFailsOnAbsentPlugin`, `TestSmokeSelftestEveryModeRed` (`refuse`) | Configure refusal caught as `startup-refusal` with evidence path |
+| AC-8 | Done | `internal/le/test/smoke/verdict.go` (`JudgeCase`), `internal/component/plugin/process/process.go` (`monitorCmd`), `TestSmokeVerdictFailsOnUncleanStop`, `TestSmokeSelftestEveryModeRed` (`unclean-stop`) | Non-zero exit or stop timeout fails case |
+| AC-9 | Done | `internal/le/test/smoke/runner.go` (`runDaemonLifecycle`), `TestSmokeVerdictFailsOnUncleanStop`, `TestSmokeSelftestEveryModeRed` (`mid-hold-exit`) | Post-hold `show system subsystem list` catches mid-hold exit |
+| AC-10 | Done | `internal/le/test/smoke/selftest.go` (`RunSelftest`), `TestSmokeSelftestEveryModeRed` | `clean` passes in both internal and external modes |
+| AC-11 | Done | `internal/le/test/smoke/runner.go` (`RunCase`), `config_inject.go` (`InjectSeparateProcessConfig`), `TestSmokeSkipsSeparateProcessForInProcessOnly` | Forkable plugins run both modes; `RunsInProcessOnly` skips external visibly |
+| AC-12 | Done | `internal/le/test/smoke/select.go` (`selectByDependencyClosure`), `TestSmokeSelectsCasesFromPublishedScope` | Single-plugin closure selects only that plugin |
+| AC-13 | Done | `internal/le/test/smoke/select.go` (`isPluginHostOrDaemonPackage`), `TestSmokeSelectsEveryCaseForPluginHost` | `internal/component/plugin/` or `cmd/ze` selects all plugins |
+| AC-14 | Done | `internal/le/test/smoke/select.go` (`SelectPlugins`), `combine.go` (`AssembleCombined`, `RunCombinedCase`), `TestSmokeSelectsCasesFromPublishedScope`, `TestSmokeCombineSkipsNonCombinableFixture` | `all` and `./...` select full set plus combined case honoring `# smoke-no-combine:` |
+| AC-15 | Done | `internal/le/test/smoke/actions.go` (`RunSmoke`), `select.go` (`SelectionEmpty`), `TestSmokeSelectsNothingForDocsOnlyChange` | Docs-only change skips build and exits 0 with clear message |
+| AC-16 | Done | `pkg/plugin/sdk/sdk_dispatch.go` (`bridgeCallbackPanicError`), `TestBridgeCallbackPanicKeepsValueAndStack` | Preserves panic value, `rpc.ErrBridgeFailed` wrap, stack log, crash record |
+| AC-17 | Done | `pkg/plugin/sdk/sdk_source_policy.go`, `internal/component/plugin/process/delivery.go`, `internal/component/plugin/server/engine_event.go`, `TestSourcePolicyPanicWritesCrashRecord`, `TestDeliveryRecoverWritesCrashRecord`, `TestEngineEventHandlerPanicWritesCrashRecord` | All 4 sites record crash file with value and stack and keep existing returns and codes |
+| AC-18 | Done | `internal/le/test/smoke/runner.go` (`RunCase`), `TestSmokeSkipsSeparateProcessForInProcessOnly` (`needs-linux-skipped-on-non-linux`) | Non-Linux host skips `option=needs-linux` visibly |
+| AC-19 | Done | `internal/component/plugin/server/system.go` (`SystemSubsystemListResponse`), `TestSubsystemListRowCarriesProcessMode`, `test/plugin/subsystem-list-mode.ci` | Adds `process-mode` (`internal`/`external`) and live forked `pid`; omits `pid` in-daemon |
+| AC-20 | Done | `internal/component/cmd/show/system.go`, `internal/component/plugin/server/system.go`, `TestShowSystemSubsystemListMatchesSystemSubsystemList`, `test/plugin/subsystem-list-mode.ci` | Both commands return identical rows from one builder |
+| AC-21 | Done | `test/plugin/subsystem-list-mode.ci` | Live `ze cli -c` dispatch through daemon returns live rows on both commands and `\| table` |
+| AC-22 | Done | `internal/le/test/smoke/verdict.go` (`JudgeRunningSet`), `runner.go` (`pollRunningSet`), `TestSmokeStartedCheckReadsRunningSet` | Started and post-hold checks strictly verify `stage`, `running`, `process-mode`, and live `pid` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestSmokeCheckRefusesPluginWithoutFixture` | Done | `internal/le/test/smoke/check_test.go` | Exact name |
+| `TestSmokeCheckRefusesEmptyOptOutReason` | Done | `internal/le/test/smoke/check_test.go` | Exact name |
+| `TestSmokeSelectsCasesFromPublishedScope` | Done | `internal/le/test/smoke/select_test.go` | Exact name |
+| `TestSmokeSelectsEveryCaseForPluginHost` | Done | `internal/le/test/smoke/select_test.go` | Exact name |
+| `TestSmokeSelectsNothingForDocsOnlyChange` | Done | `internal/le/test/smoke/select_test.go` | Exact name |
+| `TestSmokeSkipsSeparateProcessForInProcessOnly` | Done | `internal/le/test/smoke/verdict_test.go` | Exact name |
+| `TestSmokeVerdictFailsOnCrashRecord` | Done | `internal/le/test/smoke/verdict_test.go` | Exact name |
+| `TestSmokeVerdictFailsOnCrashSignature` | Done | `internal/le/test/smoke/verdict_test.go` | Exact name |
+| `TestSmokeVerdictFailsOnUncleanStop` | Done | `internal/le/test/smoke/verdict_test.go` | Exact name |
+| `TestSmokeVerdictFailsOnAbsentPlugin` | Done | `internal/le/test/smoke/verdict_test.go` | Exact name |
+| `TestSmokeStartedCheckReadsRunningSet` | Done | `internal/le/test/smoke/verdict_test.go` | Exact name |
+| `TestSmokeHoldTimeValidation` | Done | `internal/le/test/smoke/verdict_test.go` | Exact name (boundary coverage) |
+| `TestBridgeCallbackPanicKeepsValueAndStack` | Done | `pkg/plugin/sdk/sdk_panic_recovery_test.go` | Exact name |
+| `TestSourcePolicyPanicWritesCrashRecord` | Done | `pkg/plugin/sdk/sdk_panic_recovery_test.go` | Exact name |
+| `TestDeliveryRecoverWritesCrashRecord` | Done | `internal/component/plugin/process/delivery_panic_test.go` | Exact name |
+| `TestEngineEventHandlerPanicWritesCrashRecord` | Done | `internal/component/plugin/server/engine_event_panic_test.go` | Exact name |
+| `TestStressReproReadsSharedCrashSignatures` | Done | `internal/le/test/stressrepro/crashsig_test.go` | Exact name |
+| `TestSubsystemListRowCarriesProcessMode` | Done | `internal/component/plugin/server/system_test.go` | Exact name |
+| `TestShowSystemSubsystemListMatchesSystemSubsystemList` | Done | `internal/component/cmd/show/system_test.go` | Exact name |
+| `TestAutoloadSkippedWhenSeparateEndpointConfigured` | Done | `internal/component/plugin/server/autoload_separate_test.go` | Exact name |
+| `TestSmokeSelftestEveryModeRed` | Done | `internal/le/test/smoke/selftest_test.go` | Exact name |
+| `subsystem-list-mode` | Done | `test/plugin/subsystem-list-mode.ci` | Functional test |
+| `fakecrash` selftest fixture | Done | `internal/test/plugins/fakecrash/testdata/smoke.ci` | 16/16 live selftest cases |
+| 97 shipped plugin fixtures | Done | `<plugin package>/testdata/smoke.ci` | All 97 registered plugins covered |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/le/test/smoke/*` (15 Go files), `internal/le/register.go` | Done | Matches `## Subsystems changed` (`18120e030f`) |
+| `internal/le/test/crashsig/*` (2 Go files), `internal/le/test/stressrepro/*` (2 Go files) | Done | Matches `## Subsystems changed` (`18120e030f`) |
+| `internal/le/test/functional/suites.go`, `functional_test.go` | Done | Matches `## Subsystems changed` (`18120e030f`) |
+| `internal/test/plugins/fakecrash/*` (4 files), `internal/test/plugins/all/all.go` | Done | Matches `## Subsystems changed` (`18120e030f`) |
+| `pkg/plugin/sdk/sdk_dispatch.go`, `sdk_source_policy.go`, `sdk_panic_recovery_test.go` | Done | Matches `## Subsystems changed` (`355f5af232`) |
+| `internal/component/plugin/process/delivery.go`, `delivery_panic_test.go`, `process.go`, `manager.go`, `exit_grace_norace.go`, `exit_grace_race.go`, `fork_exit_status_test.go` | Done | Matches `## Subsystems changed` (`355f5af232`, `bd9ed84e4c`) |
+| `internal/component/plugin/server/engine_event.go`, `engine_event_panic_test.go`, `system.go`, `system_test.go`, `autoload_separate_test.go`, `doctor_producer_lines_test.go` | Done | Matches `## Subsystems changed` (`355f5af232`, `039d46532f`, `bd9ed84e4c`) |
+| `internal/component/cmd/show/system_test.go`, `yang/ze-cli-show-cmd.yang`, `internal/core/ipc/yang/ze-system-cmd.yang` | Done | Matches `## Subsystems changed` and TDD Plan (`039d46532f`) |
+| `test/plugin/subsystem-list-mode.ci` + 97 `<plugin>/testdata/smoke.ci` fixtures | Done | Matches `## Subsystems changed` (`039d46532f`, `c79a2cd820`) |
+| `plan/journal/recovered-panic-loses-its-value.md`, docs, doors, `website/changes/fragments/plugin-smoke-run.md` | Done | Journal, docs, and news fragment complete |
+
+### Audit Summary
+- **Total items:** 54 (8 Task requirements, 22 ACs, 24 TDD/functional test entries)
+- **Done:** 54
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (recorded in Deviations: `-race` exit grace split + symmetric `monitorCmd` warning; C-1(a) 18 system plugins tracked in `spec-system-plugins-in-process-only.md`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Every registered shipped plugin carries its own `testdata/smoke.ci` fixture and a check refuses any plugin without one or with an empty opt-out | Automated gate + unit tests | `./le test smoke check` exited 0 (`97 plugins checked`) in `c79a2cd820`; `TestSmokeCheckRefusesPluginWithoutFixture` and `TestSmokeCheckRefusesEmptyOptOutReason` (`internal/le/test/smoke/check_test.go`) |
+| Smoke harness detects every crash, recovered panic, data race, unstarted plugin, config refusal, mid-hold exit, and unclean stop in both process modes, while passing clean plugins | End-to-end fault-injection selftest (`-race`) | `./le test smoke selftest` passed 16/16 cases (`mode-a`, `mode-b`, `mode-c`, `mode-d`, `refuse`, `mid-hold-exit`, `unclean-stop`, `clean` x `internal`/`external`, `18120e030f`); guarded by `TestSmokeSelftestEveryModeRed` (`internal/le/test/smoke/selftest_test.go`) |
+| Day-to-day `./le test smoke run` runs only change-reached or named plugins, while `all` / `./...` runs the full set plus combined case | Unit tests + functional suite registration | `TestSmokeSelectsCasesFromPublishedScope`, `TestSmokeSelectsEveryCaseForPluginHost`, `TestSmokeSelectsNothingForDocsOnlyChange`, `TestSmokeCombineSkipsNonCombinableFixture` (`internal/le/test/smoke/select_test.go`); `suiteSmoke` in `Gating` and `Suites` (`internal/le/test/functional/suites.go`) |
+| Running-set inspection reports `process-mode` (`internal`/`external`) and live forked `pid` identically across `show system subsystem list` and `system subsystem list` on every daemon command surface | Functional `.ci` test + unit parity tests | `test/plugin/subsystem-list-mode.ci` (`1/1 PASS`, `039d46532f`) asserting `ze cli -c` JSON and `\| table` output plus `/proc/<pid>` liveness; `TestSubsystemListRowCarriesProcessMode` and `TestShowSystemSubsystemListMatchesSystemSubsystemList` |
+| Fix `bridgeCallbackPanicError` and 4 ad-hoc recover sites to keep panic value, log stack, and write recovered-panic crash records | Unit tests + live `mode-b` selftest | `TestBridgeCallbackPanicKeepsValueAndStack`, `TestSourcePolicyPanicWritesCrashRecord`, `TestDeliveryRecoverWritesCrashRecord`, `TestEngineEventHandlerPanicWritesCrashRecord` (`355f5af232`); `selftest` `mode-b` (internal + external) caught `BUG: fakecrash mode-b recovered callback panic` from `ze.crash.dir` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Separate-process support or `Registration.RunsInProcessOnly` declarations for the 18 system plugins that access same-process daemon state | Approved Choice C-1(a) (2026-12-07): keep those fixtures honest without opt-outs and track their separate-process resolution in the dedicated post-release spec | `plan/post-release/engineering/spec-system-plugins-in-process-only.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/plugin-smoke-run-031e7859-87b1-49b0-8a2b-c268c097e1c4.md` |
+| `./le spec review check` | `review_gate: OK (144 code files, clean, hashes match tmp/review/plugin-smoke-run-031e7859-87b1-49b0-8a2b-c268c097e1c4.md)` |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE, 2 NOTEs in test-only smoke tooling) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, style-7q (`ze-go-style.md`), design-docs (21 derived pages), spec-completeness (`/ze-review-spec`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | ISSUE (doc-drift) | `docs/functional-tests.md` split the 28-suite release-gate sentence into three sentences, failing `checkFunctionalTestsMD` (`./le doc yang-contract doc-drift`) | `docs/functional-tests.md` | Restored single-sentence `functional test target runs 28 suites: ... .` form in closure Commit A; `./bin/le-smoke/le doc yang-contract doc-drift` now reports `No documentation drift detected.` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/le/test/smoke/` (15 files), `internal/le/test/crashsig/` (2 files), `internal/test/plugins/fakecrash/` (4 files) | Yes | Committed in `18120e030f`, verified present and type-checked by `gopls check` (43/43 Go files, 0 diagnostics) and `le go style check` (43/43 OK) |
+| `test/plugin/subsystem-list-mode.ci` | Yes | Committed in `039d46532f` (168 lines), pinned in `tmp/review/plugin-smoke-run-031e7859-87b1-49b0-8a2b-c268c097e1c4.md` |
+| 97 `<plugin package>/testdata/smoke.ci` fixtures | Yes | Committed in `c79a2cd820` (40 BGP, 15 non-BGP component, 42 system plugins), all 97 pinned in review artifact (144 total code files) |
+| `docs/architecture/testing/smoke-run.md` and `website/changes/fragments/plugin-smoke-run.md` | Yes | `smoke-run.md` committed in `02d43ed7f3`; `plugin-smoke-run.md` created in closure Commit A and verified by `le doc ste check` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-2 | Missing fixture and empty `# smoke-opt-out:` refused | `internal/le/test/smoke/check_test.go` (`TestSmokeCheckRefusesPluginWithoutFixture`, `TestSmokeCheckRefusesEmptyOptOutReason`); `discover.go` (`CheckFixtures`, `ParseFixtureDirectives`); 97/97 `smoke check` pass |
+| AC-3..AC-10 | All 7 fault modes fail with named evidence and clean mode passes in both process modes | `internal/le/test/smoke/selftest.go` (`selftestMatrix`, `RunSelftest`), `selftest_test.go` (`TestSmokeSelftestEveryModeRed`), `verdict_test.go` (4 verdict tests), `internal/test/plugins/fakecrash/fakecrash.go` |
+| AC-11, AC-18 | Dual-mode execution, `RunsInProcessOnly` skip, `option=needs-linux` skip | `internal/le/test/smoke/runner.go` (`RunCase`), `config_inject.go` (`InjectSeparateProcessConfig`), `verdict_test.go` (`TestSmokeSkipsSeparateProcessForInProcessOnly`, `TestSmokeInjectSeparateProcessConfig`) |
+| AC-12..AC-15 | Change-set closure selection, plugin-host/`cmd/ze` full-set trigger, combined case, empty docs-only fast path | `internal/le/test/smoke/select.go` (`SelectPlugins`), `combine.go` (`AssembleCombined`, `RunCombinedCase`), `select_test.go` (6 test functions) |
+| AC-16..AC-17 | SDK bridge panic value/stack/crash record plus 4 recover sites record crash files | `pkg/plugin/sdk/sdk_dispatch.go`, `sdk_source_policy.go`, `internal/component/plugin/process/delivery.go`, `internal/component/plugin/server/engine_event.go`, verified by 4 unit tests in `355f5af232` |
+| AC-19..AC-22 | `process-mode` plus forked `pid` on both subsystem-list commands and smoke running-set check | `internal/component/plugin/server/system.go` (`SystemSubsystemListResponse`), `system_test.go`, `cmd/show/system_test.go`, `test/plugin/subsystem-list-mode.ci`, `verdict.go` (`JudgeRunningSet`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `./le test smoke selftest` (16 cases, 8 modes x 2 process modes) | `internal/test/plugins/fakecrash/testdata/smoke.ci` | Yes: read file; exercises `ze start running.conf`, `bus { endpoint fakecrash { internal fakecrash; } }`, and `show system subsystem list \| json` |
+| `show system subsystem list` & `system subsystem list` (`\| json` & `\| table`) | `test/plugin/subsystem-list-mode.ci` | Yes: read file; boots in-daemon `in-hostname` (`bgp-hostname`) and separate-process `my-ddos` (`ddos-flowspec`), checks JSON parity, `/proc/<pid>`, and `\| table` |
+| Shipped plugin smoke fixtures (97 registered plugins) | 93 runnable `<pkg>/testdata/smoke.ci` + 4 justified opt-outs (`bgp-capa`, `bgp-filter-loop`, `crashes`, `vpp`) | Yes: read all 4 opt-out registrations (`RunEngine` no-op / post-release VPP); `le repo check` reports 0 unwired symbols in spec packages |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `selftest` `mode-b` (external) wrote `BUG: fakecrash mode-b recovered callback panic` into the case's isolated `ze.crash.dir` (`18120e030f`) |
+| A-2 | confirmed | `selftest` `clean` (external) and representative named runs (`bgp-hostname`, `bgp-rib`, `sysctl`, `rib`, `static`, `ddos-flowspec`) passed both modes; non-forkable system plugins surface honestly per C-1(a) |
+| A-3 | confirmed | `TestAutoloadSkippedWhenSeparateEndpointConfigured` (`internal/component/plugin/server/autoload_separate_test.go`) and separate-process runs pass without duplicate copies |
+| A-4 | confirmed | `./le test smoke check` verified 97 shipped registrations and excluded `zetest`-only `fakecrash` |
+| A-5 | confirmed | All 97 fixtures configure shortest YANG timers and name woken workers; `TestRepositoryConfigsValidate` passed (`c79a2cd820`) |
+| A-6 | confirmed | `test/plugin/subsystem-list-mode.ci`, `selftest` clean (internal + external), and named runs observed every started plugin in `show system subsystem list` |
+| A-7 | confirmed | `pkg/plugin/sdk` imports `internal/core/crashlog` with zero import cycle; `gopls check`, `go test -race ./pkg/plugin/sdk/`, and scoped lint passed (`355f5af232`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| CLI / API / IPC (`process-mode`, `pid` on subsystem list) | `docs/guide/command-reference.md`, `docs/architecture/api/ipc_protocol.md`, `docs/architecture/api/commands.md` verified against `SystemSubsystemListResponse` (`internal/component/plugin/server/system.go`) and `pluginProcessMode` (`runtime_inspect.go`) | Yes |
+| Plugin SDK / crash capture (recover sites + `-race` exit grace) | `docs/architecture/api/process-protocol.md`, `docs/architecture/diagnostics/crash-capture.md` verified against `sdk_dispatch.go`, `sdk_source_policy.go`, `delivery.go`, `engine_event.go`, `exit_grace_*.go` | Yes |
+| Test infrastructure, doors, and plugin pattern | `docs/architecture/testing/smoke-run.md`, `docs/functional-tests.md` (drift fixed in closure), `docs/contributing/testing.md`, `docs/architecture/testing/ci-format.md`, `docs/plugin-development/testing.md`, `ai/patterns/plugin.md`, `ai/INDEX.md`, `ai/doors/{le-tooling,plugin-infra,system-plugins,bgp-plugins}.md` | Yes |
+| All `No` categories (feature scope, config syntax, wire format, RFCs, comparison, route metadata, metrics, shipped inventory) | Verified against `plugin-smoke-run-stat.txt`: no `features/*.md`, no config YANG syntax change, no BGP wire/RFC/metadata/metrics change, `fakecrash` is `zetest`-only | Yes |
+| Automated doc gates | `./bin/le-smoke/le doc check all` (6589 source anchors, 582 YANG commands, 3184 digest anchors) and `./bin/le-smoke/le doc yang-contract doc-drift` (`No documentation drift detected.`) | Yes |

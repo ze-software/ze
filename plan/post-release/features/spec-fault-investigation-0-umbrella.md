@@ -102,7 +102,7 @@ None pending. The one question previously held here — whether AC-22, R-18 and 
 | `plan/release/fixes/spec-crash-capture.md` | blocked | Kernel harvest and its OTA proof |
 | `plan/post-release/features/spec-doctor-coverage-14-system-plugins.md` | ready | Adds doctor checks for the `crashes` plugin |
 | `plan/post-release/features/spec-crash-capture-memory-image.md` | skeleton | kdump, already in Known Limitations |
-| `plan/release/validation/spec-plugin-smoke-run.md` | ready | Owns the journal row `recovered-panic-loses-its-value` (2026-11-01), and its D-3 moves the recover sites outside `taskguard` onto it: overlaps child 4 |
+| `spec-plugin-smoke-run` | closed | Owns the journal row `recovered-panic-loses-its-value` (2026-11-01), and its D-3 moves the recover sites outside `taskguard` onto it: overlaps child 4 |
 | `spec-single-owner-lifecycle-1-plugin-process` | closed | Plugin exit, `ReportCrash` and the failure policy: children 2 and 3 |
 | `spec-daemon-drain-before-stop` | closed | The daemon stop path: child 2 |
 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-3-plugin-infra.md` | design | Its item 2, SDK recovery for goroutines a plugin starts itself, moved here on 2026-12-07 as AC-24 (child 4) |
